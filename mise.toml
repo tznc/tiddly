@@ -1,0 +1,18 @@
+[env]
+ANDROID_SDK_ROOT = "/Users/tzeyiing/.local/share/mise/installs/android-sdk/13.0"
+ANDROID_HOME = "/Users/tzeyiing/.local/share/mise/installs/android-sdk/13.0"
+NDK_HOME = "/Users/tzeyiing/.local/share/mise/installs/android-sdk/13.0/ndk/29.0.13846066"
+ANDROID_NDK_HOME = "/Users/tzeyiing/.local/share/mise/installs/android-sdk/13.0/ndk/29.0.13846066"
+PATH = "/Users/tzeyiing/.local/share/mise/installs/android-sdk/13.0/emulator:/Users/tzeyiing/.local/share/mise/installs/node/24.14.1/bin:/Users/tzeyiing/.local/share/mise/installs/elixir/1.19.5-otp-27/bin:/Users/tzeyiing/.local/share/mise/installs/elixir/1.19.5-otp-27/.mix/escripts:/Users/tzeyiing/.local/share/mise/installs/erlang/27.3.4.6/bin:/Users/tzeyiing/.cargo/bin:/Users/tzeyiing/.local/share/mise/installs/android-sdk/13.0/cmdline-tools/13.0/bin:/Users/tzeyiing/.local/share/mise/installs/java/26.0.1/bin:/Users/tzeyiing/.local/share/mise/installs/python/3.11.3/bin:/Users/tzeyiing/.local/share/mise/installs/go/1.23.9/bin:/Users/tzeyiing/.local/share/mise/installs/pnpm/10.12.1:/Users/tzeyiing/.local/bin:/Users/tzeyiing/.codeium/windsurf/bin:/opt/homebrew/opt/libpq/bin:/usr/local/opt/libpq/bin:/usr/local/opt/libpq/bin:/opt/homebrew/opt/postgresql@11/bin:/Users/tzeyiing/.bun/bin:/Users/tzeyiing/google-cloud-sdk/bin:/Users/tzeyiing/Library/Python/3.10/bin:/opt/homebrew/opt/openjdk/bin:/opt/homebrew/opt/node@14/bin:/Users/tzeyiing/.asdf/shims:/Users/tzeyiing/.asdf/bin:/Library/Frameworks/Python.framework/Versions/3.10/bin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/System/Cryptexes/App/usr/bin:/usr/bin:/bin:/usr/sbin:/sbin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/local/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/bin:/var/run/com.apple.security.cryptexd/codex.system/bootstrap/usr/appleinternal/bin:/Library/Apple/usr/bin:/usr/local/go/bin:/Users/tzeyiing/.local/bin:/Users/tzeyiing/Library/pnpm:/Users/tzeyiing/.codeium/windsurf/bin:/opt/homebrew/opt/libpq/bin:/usr/local/opt/libpq/bin:/opt/homebrew/opt/postgresql@11/bin:/Users/tzeyiing/.bun/bin:/Users/tzeyiing/google-cloud-sdk/bin:/Users/tzeyiing/Library/Python/3.10/bin:/opt/homebrew/opt/openjdk/bin:/opt/homebrew/opt/node@14/bin:/Library/Frameworks/Python.framework/Versions/3.10/bin:/Users/tzeyiing/.orbstack/bin:/Users/tzeyiing/bin/flutter/bin:/Users/tzeyiing/Library/Android/sdk/cmdline-tools/latest/bin/:/Users/tzeyiing/Library/Android/sdk/build-tools/latest/bin/:/Users/tzeyiing/Library/Android/sdk/platform-tools/latest/bin/:/Users/tzeyiing/.orbstack/bin:/Users/tzeyiing/bin/flutter/bin:/Users/tzeyiing/Library/Android/sdk/cmdline-tools/latest/bin/:/Users/tzeyiing/Library/Android/sdk/build-tools/latest/bin/:/Users/tzeyiing/Library/Android/sdk/platform-tools/latest/bin/:/Users/tzeyiing/.local/share/mise/installs/android-sdk/latest/cmdline-tools/latest/bin:/Users/tzeyiing/.local/share/mise/installs/android-sdk/latest/platform-tools"
+_.path = [
+  "{{env.HOME}}/.local/share/mise/installs/android-sdk/13.0/cmdline-tools/13.0/bin",
+  "{{env.HOME}}/.local/share/mise/installs/android-sdk/13.0/platform-tools",
+  "{{env.HOME}}/.local/share/mise/installs/android-sdk/13.0/emulator"
+]
+APPLE_DEVELOPMENT_TEAM = "6SQLTRQKPD"
+
+[tools]
+java = "17"
+node = "24.3.0"
+ruby = "3.2"
+rust = "1.94.1"
