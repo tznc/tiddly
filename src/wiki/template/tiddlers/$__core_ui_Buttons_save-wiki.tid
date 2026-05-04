@@ -1,0 +1,25 @@
+title: $:/core/ui/Buttons/save-wiki
+tags: $:/tags/PageControls
+caption: {{$:/core/images/done-button}} Sync status
+description: Changes sync to the current folder automatically
+
+\whitespace trim
+<$button popup=<<qualify "$:/state/popup/save-wiki">> tooltip="Changes sync to the current folder automatically" aria-label="Sync status" class=<<tv-config-toolbar-class>> selectedClass="tc-selected">
+<span class="tc-dirty-indicator">
+<%if [<tv-config-toolbar-icons>match[yes]] %>
+{{$:/core/images/done-button}}
+<%endif%>
+<%if [<tv-config-toolbar-text>match[yes]] %>
+<span class="tc-btn-text">Sync status</span>
+<%endif%>
+</span>
+</$button>
+<$reveal state=<<qualify "$:/state/popup/save-wiki">> type="popup" position="belowleft" animate="yes">
+<div class="tc-drop-down">
+<p>Changes sync to the current folder automatically.</p>
+<$button class="tc-btn-invisible">
+<$action-sendmessage $message="tm-server-refresh"/>
+Refresh from folder
+</$button>
+</div>
+</$reveal>

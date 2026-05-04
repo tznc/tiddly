@@ -1,0 +1,63 @@
+title: $:/plugins/tauri-shim/embedded-save-saver.js
+type: application/javascript
+module-type: saver
+
+(function() {
+"use strict";
+
+function EmbeddedSyncSaver() {
+}
+
+/**
+ * TiddlyWiki's SaverHandler still dispatches tm-save-wiki to saver modules (full HTML),
+ * even when a syncadaptor is active. Per-tiddler persistence is implemented by the
+ * syncer + tauri syncadaptor (tw_put_tiddler). This saver flushes the sync queue and
+ * waits for it to go idle so "Save" is not a silent no-op.
+ */
+EmbeddedSyncSaver.prototype.save = function(text,method,callback) {
+	if(typeof $tw === "undefined" || !$tw.syncer) {
+		callback(new Error("Tauri sync is not available; open a wiki folder in the app."));
+		return true;
+	}
+	var syncer = $tw.syncer;
+	var done = false;
+	var deadline = Date.now() + 120000;
+	function finish(err) {
+		if(done) {
+			return;
+		}
+		done = true;
+		callback(err);
+	}
+	function tick() {
+		if(Date.now() > deadline) {
+			finish(new Error("Timed out while saving changes to the wiki folder."));
+			return;
+		}
+		syncer.processTaskQueue();
+		var adaptor = syncer.syncadaptor;
+		var ready = !adaptor || !adaptor.isReady || adaptor.isReady();
+		if(syncer.numTasksInProgress === 0 && ready && !syncer.isDirty()) {
+			finish(null);
+			return;
+		}
+		setTimeout(tick, 50);
+	}
+	setTimeout(tick, 0);
+	return true;
+};
+
+EmbeddedSyncSaver.prototype.info = {
+	name: "tauri-embedded-sync",
+	priority: 200,
+	capabilities: ["save","autosave"]
+};
+
+exports.canSave = function() {
+	return !!(window.__TW_TAURI_BRIDGE__ || (window.parent && window.parent.__TW_TAURI_BRIDGE__));
+};
+
+exports.create = function(wiki) {
+	return new EmbeddedSyncSaver();
+};
+})();

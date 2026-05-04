@@ -1,11 +1,9 @@
 :root {
-  color: #1b1a17;
+  color: #1f1d18;
   background:
-    radial-gradient(circle at top, rgba(214, 176, 106, 0.28), transparent 34%),
-    linear-gradient(180deg, #f5efe2 0%, #e8dec9 100%);
-  font-family:
-    "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia,
-    serif;
+    radial-gradient(circle at top, rgba(193, 137, 59, 0.24), transparent 28%),
+    linear-gradient(180deg, #f7f1e4 0%, #e6dbc2 100%);
+  font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -24,15 +22,214 @@ body {
   min-height: 100vh;
 }
 
+button,
+input {
+  font: inherit;
+}
+
+code {
+  font-family: "SFMono-Regular", ui-monospace, monospace;
+}
+
+.app-shell {
+  min-height: 100vh;
+}
+
+.app-shell--onboarding {
+  display: grid;
+  place-items: center;
+  padding: 2.5rem;
+}
+
+.status-card,
+.onboarding {
+  width: min(72rem, 100%);
+  border: 1px solid rgba(79, 57, 26, 0.14);
+  border-radius: 1.5rem;
+  background: rgba(255, 250, 241, 0.9);
+  box-shadow: 0 28px 90px rgba(82, 58, 26, 0.12);
+}
+
+.status-card {
+  max-width: 32rem;
+  padding: 2rem 2.25rem;
+}
+
+.onboarding {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(18rem, 0.8fr);
+  overflow: hidden;
+}
+
+.onboarding__hero {
+  padding: 3rem;
+  background:
+    linear-gradient(160deg, rgba(255, 247, 231, 0.9), rgba(244, 229, 196, 0.84)),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(122, 89, 47, 0.05),
+      rgba(122, 89, 47, 0.05) 14px,
+      transparent 14px,
+      transparent 28px
+    );
+}
+
+.status-card__eyebrow,
+.workspace-header__eyebrow,
+.wiki-loading__eyebrow {
+  margin: 0 0 0.5rem;
+  color: #8a6332;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.status-card__title,
+.workspace-header__title,
+.wiki-loading__title {
+  margin: 0;
+  color: #2d2213;
+  font-size: clamp(1.9rem, 4vw, 3rem);
+  line-height: 1;
+}
+
+.status-card__copy,
+.workspace-header__path,
+.wiki-loading__copy,
+.recent-panel__empty,
+.mobile-drawer__item code {
+  color: #5a4630;
+  line-height: 1.6;
+}
+
+.primary-button,
+.workspace-header__menu,
+.mobile-drawer__action {
+  cursor: pointer;
+  border: 0;
+  border-radius: 999px;
+  background: #3d6a57;
+  color: #fff9ef;
+  transition:
+    transform 120ms ease,
+    box-shadow 120ms ease,
+    opacity 120ms ease;
+}
+
+.primary-button:hover,
+.workspace-header__menu:hover,
+.mobile-drawer__action:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 28px rgba(45, 88, 71, 0.22);
+}
+
+.primary-button:disabled,
+.workspace-header__menu:disabled,
+.mobile-drawer__action:disabled {
+  cursor: default;
+  opacity: 0.6;
+  transform: none;
+  box-shadow: none;
+}
+
+.primary-button {
+  margin-top: 1.5rem;
+  padding: 0.9rem 1.5rem;
+}
+
+.recent-panel {
+  padding: 2rem;
+  border-left: 1px solid rgba(79, 57, 26, 0.12);
+  background: rgba(255, 253, 247, 0.82);
+}
+
+.recent-panel__title,
+.mobile-drawer__header h2 {
+  margin: 0 0 1rem;
+  color: #2d2213;
+  font-size: 1.15rem;
+}
+
+.recent-panel__list,
+.mobile-drawer__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.recent-panel__item,
+.mobile-drawer__item {
+  width: 100%;
+  padding: 0.95rem 1rem;
+  border: 1px solid rgba(79, 57, 26, 0.12);
+  border-radius: 1rem;
+  background: rgba(250, 245, 235, 0.86);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.recent-panel__item {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.recent-panel__item + .recent-panel__item,
+.mobile-drawer__item + .mobile-drawer__item {
+  margin-top: 0.75rem;
+}
+
+.recent-panel__item code,
+.mobile-drawer__item code {
+  display: block;
+  font-size: 0.85rem;
+}
+
+.app-shell--desktop,
+.app-shell--mobile {
+  display: grid;
+  grid-template-rows: auto 1fr;
+}
+
+.workspace-header {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid rgba(79, 57, 26, 0.12);
+  background: rgba(253, 248, 236, 0.9);
+  backdrop-filter: blur(12px);
+}
+
+.workspace-header__meta {
+  min-width: 0;
+}
+
+.workspace-header__title {
+  font-size: clamp(1.6rem, 3vw, 2.2rem);
+}
+
+.workspace-header__path {
+  margin: 0.35rem 0 0;
+  overflow-wrap: anywhere;
+}
+
+.workspace-header__menu {
+  width: 2.75rem;
+  height: 2.75rem;
+  font-size: 1.2rem;
+}
+
 .wiki-app {
   position: relative;
-  min-height: 100vh;
+  min-height: 0;
 }
 
 .wiki-frame {
   display: block;
   width: 100%;
-  min-height: 100vh;
+  min-height: calc(100vh - 7rem);
   border: 0;
   background: #f5efe2;
 }
@@ -64,25 +261,58 @@ body {
   box-shadow: 0 24px 60px rgba(79, 59, 29, 0.12);
 }
 
-.wiki-loading__eyebrow {
-  margin: 0 0 0.5rem;
-  color: #8a673b;
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
+.mobile-drawer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  width: min(82vw, 22rem);
+  height: 100vh;
+  padding: 1.25rem;
+  background: rgba(255, 250, 242, 0.98);
+  box-shadow: 0 20px 50px rgba(45, 33, 18, 0.16);
+  transform: translateX(-100%);
+  transition: transform 160ms ease;
 }
 
-.wiki-loading__title {
-  margin: 0;
-  color: #2f2416;
-  font-size: clamp(1.8rem, 4vw, 2.7rem);
-  line-height: 1;
+.mobile-drawer--open {
+  transform: translateX(0);
 }
 
-.wiki-loading__copy {
-  margin: 1rem 0 0;
-  color: #5b4a32;
-  font-size: 1rem;
-  line-height: 1.6;
+.mobile-drawer__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+
+.mobile-drawer__action {
+  padding: 0.65rem 1rem;
+  font-size: 0.95rem;
+}
+
+.mobile-drawer__item--active {
+  border-color: rgba(61, 106, 87, 0.3);
+  background: rgba(221, 237, 229, 0.84);
+}
+
+@media (max-width: 860px) {
+  .app-shell--onboarding {
+    padding: 1rem;
+  }
+
+  .onboarding {
+    grid-template-columns: 1fr;
+  }
+
+  .recent-panel {
+    border-top: 1px solid rgba(79, 57, 26, 0.12);
+    border-left: 0;
+  }
+
+  .onboarding__hero,
+  .recent-panel {
+    padding: 1.5rem;
+  }
 }

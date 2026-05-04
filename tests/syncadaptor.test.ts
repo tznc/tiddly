@@ -1,0 +1,363 @@
+/**
+ * Tests for the compiled syncadaptor tiddler.
+ *
+ * Reads the generated `.tid` file, strips the TW header, and executes the JS
+ * body in a lightweight sandbox that provides stub $tw, exports, and a mock
+ * __TW_TAURI_BRIDGE__. This lets us verify the adaptor contracts without
+ * booting TiddlyWiki.
+ */
+
+import fs from "node:fs/promises";
+import path from "node:path";
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+const ADAPTOR_TID = path.join(
+  process.cwd(),
+  "src/wiki/.generated/template/tiddlers/tauri-syncadaptor.tid",
+);
+
+// TW header ends at the first blank line.
+function stripTidHeader(source: string): string {
+  const blank = source.indexOf("\n\n");
+  return blank === -1 ? source : source.slice(blank + 2);
+}
+
+type AdaptorClass = new (options: { wiki: unknown }) => AdaptorInstance;
+
+type AdaptorInstance = {
+  hasStatus: boolean;
+  recipe: string;
+  isLoggedIn: boolean;
+  isReadOnly: boolean;
+  isAnonymous: boolean;
+  isReady(): boolean;
+  getStatus(callback: (err: Error | null, ...rest: unknown[]) => void): void;
+  getSkinnyTiddlers(callback: (err: Error | null, tiddlers?: unknown[]) => void): void;
+  loadTiddler(title: string, callback: (err: Error | null, fields?: unknown) => void): void;
+  saveTiddler(
+    tiddler: { fields: Record<string, unknown> },
+    callback: (err: Error | null, adaptorInfo?: unknown, revision?: string) => void,
+  ): void;
+  deleteTiddler(
+    title: string,
+    callback: (err: Error | null) => void,
+    options?: { tiddlerInfo?: { adaptorInfo?: { bag?: string } } },
+  ): void;
+  getUpdatedTiddlers(
+    syncer: { tiddlerInfo: Record<string, { revision?: string | null }> },
+    callback: (err: Error | null, updates?: { modifications: string[]; deletions: string[] }) => void,
+  ): void;
+};
+
+type MockBridge = {
+  tw_get_status: ReturnType<typeof vi.fn>;
+  tw_get_skinny_tiddlers: ReturnType<typeof vi.fn>;
+  tw_get_tiddler: ReturnType<typeof vi.fn>;
+  tw_put_tiddler: ReturnType<typeof vi.fn>;
+  tw_delete_tiddler: ReturnType<typeof vi.fn>;
+  tw_reload_wiki_store: ReturnType<typeof vi.fn>;
+};
+
+function makeBridge(overrides: Partial<MockBridge> = {}): MockBridge {
+  return {
+    tw_get_status: vi.fn().mockResolvedValue({
+      username: "local",
+      anonymous: false,
+      readOnly: false,
+      space: { recipe: "default" },
+      wikiRootPath: "/wiki",
+    }),
+    tw_get_skinny_tiddlers: vi.fn().mockResolvedValue([]),
+    tw_get_tiddler: vi.fn().mockResolvedValue({ title: "Test", text: "body" }),
+    tw_put_tiddler: vi.fn().mockResolvedValue({ bag: "default", revision: "1", savedPath: "/wiki/tiddlers/Test.tid" }),
+    tw_delete_tiddler: vi.fn().mockResolvedValue(undefined),
+    tw_reload_wiki_store: vi.fn().mockResolvedValue(undefined),
+    ...overrides,
+  };
+}
+
+function makeStubTw() {
+  return {
+    browser: true,
+    utils: {
+      each<T>(
+        collection: Record<string, T> | T[] | null | undefined,
+        callback: (value: T, key: string | number) => void,
+      ) {
+        if (!collection) return;
+        if (Array.isArray(collection)) {
+          collection.forEach((value, index) => callback(value, index));
+        } else {
+          Object.entries(collection).forEach(([key, value]) => callback(value, key));
+        }
+      },
+      isDate(value: unknown): value is Date {
+        return value instanceof Date;
+      },
+      stringifyDate(date: Date): string {
+        return date.toISOString();
+      },
+      stringifyList(values: string[]): string {
+        return values.join(" ");
+      },
+      Logger: class {
+        setSaveBuffer(_buf: unknown) {}
+        log(_msg: string, ..._args: unknown[]) {}
+      },
+    },
+  };
+}
+
+let adaptorSource = "";
+
+beforeAll(async () => {
+  const raw = await fs.readFile(ADAPTOR_TID, "utf8");
+  adaptorSource = stripTidHeader(raw);
+});
+
+function evalAdaptor(bridge: MockBridge): AdaptorClass {
+  const exports: Record<string, unknown> = {};
+  const stubWindow = { __TW_TAURI_BRIDGE__: bridge, parent: { __TW_TAURI_BRIDGE__: bridge } };
+  const $tw = makeStubTw();
+  // Use indirect eval so the code runs in function scope, not strict module scope.
+  // We pass $tw, exports, window as locals the adaptor code uses.
+  // eslint-disable-next-line no-new-func
+  const runner = new Function("exports", "$tw", "window", "src", "eval(src);");
+  runner(exports, $tw, stubWindow, adaptorSource);
+  return exports.adaptorClass as AdaptorClass;
+}
+
+const stubWiki = { getTiddler: (_title: string) => undefined };
+
+describe("compiled syncadaptor module shape", () => {
+  it("exports adaptorClass as a constructor — regression for esbuild CommonJS wrapping fix", () => {
+    const AdaptorClass = evalAdaptor(makeBridge());
+    expect(AdaptorClass).toBeTypeOf("function");
+    expect(typeof AdaptorClass.prototype.getStatus).toBe("function");
+    expect(typeof AdaptorClass.prototype.saveTiddler).toBe("function");
+    expect(typeof AdaptorClass.prototype.loadTiddler).toBe("function");
+    expect(typeof AdaptorClass.prototype.deleteTiddler).toBe("function");
+    expect(typeof AdaptorClass.prototype.getSkinnyTiddlers).toBe("function");
+    expect(typeof AdaptorClass.prototype.getUpdatedTiddlers).toBe("function");
+  });
+});
+
+describe("syncadaptor getStatus", () => {
+  it("calls tw_get_status, sets hasStatus, and isReady() flips to true", async () => {
+    const bridge = makeBridge();
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    expect(adaptor.isReady()).toBe(false);
+
+    await new Promise<void>((resolve, reject) => {
+      adaptor.getStatus((err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
+
+    expect(bridge.tw_get_status).toHaveBeenCalledOnce();
+    expect(adaptor.hasStatus).toBe(true);
+    expect(adaptor.isReady()).toBe(true);
+    expect(adaptor.isReadOnly).toBe(false);
+    expect(adaptor.isAnonymous).toBe(false);
+  });
+
+  it("retries after 200 ms when bridge is not installed yet", async () => {
+    vi.useFakeTimers();
+    const bridge = makeBridge();
+
+    // Window starts with no bridge; we install it after the adaptor is constructed.
+    const stubWindow = { __TW_TAURI_BRIDGE__: undefined as unknown, parent: { __TW_TAURI_BRIDGE__: undefined as unknown } };
+    const exports: Record<string, unknown> = {};
+    const $tw = makeStubTw();
+    // eslint-disable-next-line no-new-func
+    const runner = new Function("exports", "$tw", "window", "src", "eval(src);");
+    runner(exports, $tw, stubWindow, adaptorSource);
+    const AdaptorClass = exports.adaptorClass as AdaptorClass;
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    let resolved = false;
+    adaptor.getStatus((err) => {
+      if (!err) resolved = true;
+    });
+
+    // Bridge still absent — callback not called yet.
+    expect(resolved).toBe(false);
+
+    // Install the bridge into the window stub.
+    stubWindow.__TW_TAURI_BRIDGE__ = bridge;
+    stubWindow.parent.__TW_TAURI_BRIDGE__ = bridge;
+
+    await vi.advanceTimersByTimeAsync(200);
+    await Promise.resolve(); // flush microtasks after the promise resolves
+
+    expect(resolved).toBe(true);
+    expect(adaptor.hasStatus).toBe(true);
+
+    vi.useRealTimers();
+  });
+});
+
+describe("syncadaptor getSkinnyTiddlers", () => {
+  it("returns tiddler list from bridge via callback", async () => {
+    const skinny = [{ title: "Note1", bag: "default" }, { title: "Note2", bag: "default" }];
+    const bridge = makeBridge({ tw_get_skinny_tiddlers: vi.fn().mockResolvedValue(skinny) });
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    const result = await new Promise<unknown[]>((resolve, reject) => {
+      adaptor.getSkinnyTiddlers((err, tiddlers) => {
+        if (err) reject(err);
+        else resolve(tiddlers!);
+      });
+    });
+
+    expect(result).toHaveLength(2);
+    expect((result[0] as Record<string, string>).title).toBe("Note1");
+  });
+});
+
+describe("syncadaptor loadTiddler", () => {
+  it("returns full tiddler fields from bridge", async () => {
+    const fields = { title: "MyNote", text: "body text", bag: "default" };
+    const bridge = makeBridge({ tw_get_tiddler: vi.fn().mockResolvedValue(fields) });
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    const result = await new Promise<unknown>((resolve, reject) => {
+      adaptor.loadTiddler("MyNote", (err, tiddler) => {
+        if (err) reject(err);
+        else resolve(tiddler);
+      });
+    });
+
+    expect(bridge.tw_get_tiddler).toHaveBeenCalledWith("MyNote");
+    expect((result as Record<string, string>).text).toBe("body text");
+  });
+});
+
+describe("syncadaptor saveTiddler", () => {
+  it("calls tw_put_tiddler with normalised fields and returns revision", async () => {
+    const bridge = makeBridge();
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    const tiddler = { fields: { title: "Test", text: "hello", tags: ["one", "two"] } };
+    const { adaptorInfo, revision } = await new Promise<{ adaptorInfo: unknown; revision?: string }>(
+      (resolve, reject) => {
+        adaptor.saveTiddler(tiddler, (err, adaptorInfo, revision) => {
+          if (err) reject(err);
+          else resolve({ adaptorInfo, revision });
+        });
+      },
+    );
+
+    expect(bridge.tw_put_tiddler).toHaveBeenCalledOnce();
+    const [calledTitle, calledFields] = bridge.tw_put_tiddler.mock.calls[0] as [string, Record<string, string>];
+    expect(calledTitle).toBe("Test");
+    expect(calledFields.text).toBe("hello");
+    // Arrays get stringified by $tw.utils.stringifyList
+    expect(calledFields.tags).toBe("one two");
+    expect((adaptorInfo as { bag: string }).bag).toBe("default");
+    expect(revision).toBe("1");
+  });
+
+  it("skips saving when isReadOnly", async () => {
+    const bridge = makeBridge({
+      tw_get_status: vi.fn().mockResolvedValue({
+        username: "local",
+        anonymous: false,
+        readOnly: true,
+        space: { recipe: "default" },
+      }),
+    });
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    await new Promise<void>((resolve, reject) => {
+      adaptor.getStatus((err) => { if (err) reject(err); else resolve(); });
+    });
+
+    const tiddler = { fields: { title: "Test", text: "x" } };
+    await new Promise<void>((resolve) => {
+      adaptor.saveTiddler(tiddler, (err) => {
+        expect(err).toBeNull();
+        resolve();
+      });
+    });
+
+    expect(bridge.tw_put_tiddler).not.toHaveBeenCalled();
+  });
+});
+
+describe("syncadaptor deleteTiddler", () => {
+  it("calls tw_delete_tiddler when adaptorInfo bag is present", async () => {
+    const bridge = makeBridge();
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    await new Promise<void>((resolve) => {
+      adaptor.deleteTiddler(
+        "ToDelete",
+        (err) => { expect(err).toBeNull(); resolve(); },
+        { tiddlerInfo: { adaptorInfo: { bag: "default" } } },
+      );
+    });
+
+    expect(bridge.tw_delete_tiddler).toHaveBeenCalledWith("ToDelete");
+  });
+
+  it("skips delete when tiddlerInfo exists but bag is absent (TiddlyWeb parity)", async () => {
+    const bridge = makeBridge();
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    await new Promise<void>((resolve) => {
+      adaptor.deleteTiddler(
+        "NeverOnServer",
+        (err) => { expect(err).toBeNull(); resolve(); },
+        { tiddlerInfo: { adaptorInfo: {} } },
+      );
+    });
+
+    expect(bridge.tw_delete_tiddler).not.toHaveBeenCalled();
+  });
+});
+
+describe("syncadaptor getUpdatedTiddlers", () => {
+  it("reports modifications when incoming revision differs from syncer state", async () => {
+    const skinny = [
+      { title: "Unchanged", revision: "5" },
+      { title: "Changed", revision: "9" },
+      { title: "New", revision: "1" },
+    ];
+    const bridge = makeBridge({ tw_get_skinny_tiddlers: vi.fn().mockResolvedValue(skinny) });
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    const syncer = {
+      tiddlerInfo: {
+        Unchanged: { revision: "5" },
+        Changed: { revision: "3" },
+        Deleted: { revision: "2" },
+      },
+    };
+
+    const updates = await new Promise<{ modifications: string[]; deletions: string[] }>(
+      (resolve, reject) => {
+        adaptor.getUpdatedTiddlers(syncer, (err, updates) => {
+          if (err) reject(err);
+          else resolve(updates!);
+        });
+      },
+    );
+
+    expect(updates.modifications).toContain("Changed");
+    expect(updates.modifications).toContain("New");
+    expect(updates.modifications).not.toContain("Unchanged");
+    expect(updates.deletions).toContain("Deleted");
+    expect(updates.deletions).not.toContain("Unchanged");
+  });
+});

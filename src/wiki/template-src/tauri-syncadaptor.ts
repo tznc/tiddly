@@ -8,6 +8,10 @@ declare const $tw: {
     isDate(value: unknown): value is Date;
     stringifyDate(value: Date): string;
     stringifyList(values: string[]): string;
+    Logger: new (name: string, options?: Record<string, unknown>) => {
+      setSaveBuffer(buffer: unknown): void;
+      log(message: string, ...args: unknown[]): void;
+    };
   };
 };
 
@@ -30,15 +34,17 @@ interface SyncAdaptorOptions {
 interface TwStatus {
   username: string;
   anonymous: boolean;
-  read_only: boolean;
+  readOnly: boolean;
   space: {
     recipe: string;
   };
+  wikiRootPath?: string | null;
 }
 
 interface TwPutTiddlerResult {
   bag: string;
   revision: string;
+  savedPath: string;
 }
 
 type TwFields = Record<string, string>;
@@ -46,6 +52,7 @@ type TwFields = Record<string, string>;
 interface TauriBridge {
   tw_get_status(): Promise<TwStatus>;
   tw_get_skinny_tiddlers(): Promise<TwFields[]>;
+  tw_reload_wiki_store(): Promise<void>;
   tw_get_tiddler(title: string): Promise<TwFields>;
   tw_put_tiddler(title: string, fields: TwFields): Promise<TwPutTiddlerResult>;
   tw_delete_tiddler(title: string): Promise<void>;
@@ -68,6 +75,31 @@ type SaveTiddlerCallback = (
 type LoadTiddlerCallback = (error: Error | null, tiddler?: TwFields) => void;
 type DeleteTiddlerCallback = (error: Error | null, ignored?: null) => void;
 
+type TiddlerInfoForSync = {
+  revision?: string | number | null;
+  changeCount?: number;
+  adaptorInfo?: { bag?: string };
+};
+
+/** Minimal syncer surface for `getUpdatedTiddlers` (see TiddlyWiki5 syncer.js). */
+type SyncerForUpdatedTiddlers = {
+  tiddlerInfo: Record<string, TiddlerInfoForSync>;
+};
+
+type GetUpdatedTiddlersCallback = (
+  error: Error | null,
+  updates?: { modifications: string[]; deletions: string[] },
+) => void;
+
+/** Optional third argument from SaveTiddlerTask / DeleteTiddlerTask. */
+interface SaveTiddlerOptions {
+  tiddlerInfo?: TiddlerInfoForSync;
+}
+
+interface DeleteTiddlerOptions {
+  tiddlerInfo?: TiddlerInfoForSync;
+}
+
 interface SyncAdaptor {
   name: string;
   supportsLazyLoading: boolean;
@@ -82,9 +114,16 @@ interface SyncAdaptor {
   getTiddlerRevision(title: string): string | null;
   getStatus(callback: StatusCallback): void;
   getSkinnyTiddlers(callback: SkinnyTiddlersCallback): void;
-  saveTiddler(tiddler: Tiddler, callback: SaveTiddlerCallback): void;
+  getUpdatedTiddlers?(
+    syncer: SyncerForUpdatedTiddlers,
+    callback: GetUpdatedTiddlersCallback,
+  ): void;
+  setLoggerSaveBuffer?(loggerForSaving: unknown): void;
+  login?(username: string, password: string, callback: (error: Error | null) => void): void;
+  logout?(callback: (error: Error | null) => void): void;
+  saveTiddler(tiddler: Tiddler, callback: SaveTiddlerCallback, options?: SaveTiddlerOptions): void;
   loadTiddler(title: string, callback: LoadTiddlerCallback): void;
-  deleteTiddler(title: string, callback: DeleteTiddlerCallback): void;
+  deleteTiddler(title: string, callback: DeleteTiddlerCallback, options?: DeleteTiddlerOptions): void;
 }
 
 interface SyncAdaptorConstructor {
@@ -96,8 +135,19 @@ interface Window {
   __TW_TAURI_BRIDGE__?: TauriBridge;
 }
 
+type TauriLogger = {
+  setSaveBuffer(buffer: unknown): void;
+  log(message: string, ...args: unknown[]): void;
+};
+
+type LocalAdaptorInstance = SyncAdaptor & {
+  logger: TauriLogger;
+};
+
 (() => {
   "use strict";
+
+  console.log("[tiddly:adaptor] module IIFE running", { browser: typeof $tw !== "undefined" && $tw.browser });
 
   const DEFAULT_BAG = "default";
 
@@ -136,19 +186,30 @@ interface Window {
     return result;
   }
 
-  const LocalTauriAdaptor = function (this: SyncAdaptor, options: SyncAdaptorOptions) {
+  const LocalTauriAdaptor = function (this: LocalAdaptorInstance, options: SyncAdaptorOptions) {
+    console.log("[tiddly:adaptor] LocalTauriAdaptor constructed");
     this.wiki = options.wiki;
     this.hasStatus = false;
     this.recipe = "default";
     this.isLoggedIn = true;
     this.isReadOnly = false;
     this.isAnonymous = false;
+    this.logger = new $tw.utils.Logger("TiddlyLocalTauriAdaptor", {
+      colour: "cyan",
+      enable: true,
+    }) as TauriLogger;
+    this.logger.log("constructed LocalTauriAdaptor");
   } as unknown as SyncAdaptorConstructor;
 
   LocalTauriAdaptor.prototype.name = "tauri";
   LocalTauriAdaptor.prototype.supportsLazyLoading = true;
 
-  LocalTauriAdaptor.prototype.isReady = function () {
+  LocalTauriAdaptor.prototype.setLoggerSaveBuffer = function (this: LocalAdaptorInstance, loggerForSaving: unknown) {
+    this.logger.setSaveBuffer(loggerForSaving);
+    this.logger.log("setLoggerSaveBuffer: attached to syncer log buffer");
+  };
+
+  LocalTauriAdaptor.prototype.isReady = function (this: SyncAdaptor) {
     return this.hasStatus;
   };
 
@@ -158,86 +219,239 @@ interface Window {
     };
   };
 
-  LocalTauriAdaptor.prototype.getTiddlerRevision = function (title: string) {
+  LocalTauriAdaptor.prototype.getTiddlerRevision = function (this: SyncAdaptor, title: string) {
     const tiddler = this.wiki.getTiddler(title);
     return tiddler ? String(tiddler.fields.revision ?? "") || null : null;
   };
 
-  LocalTauriAdaptor.prototype.getStatus = function (
-    callback: StatusCallback,
-  ) {
-    getBridge()
-      .tw_get_status()
+  LocalTauriAdaptor.prototype.getStatus = function (this: LocalAdaptorInstance, callback: StatusCallback) {
+    this.logger.log("getStatus: tw_get_status");
+    let b: TauriBridge | undefined;
+    try {
+      b = getBridge();
+    } catch (_e) {
+      // Bridge not yet installed — this happens when TW boots before the parent
+      // React shell's onLoad handler has had a chance to inject __TW_TAURI_BRIDGE__
+      // onto this window. Retry shortly; the bridge will be present once onLoad fires.
+      this.logger.log("getStatus: bridge not ready, retrying in 200ms");
+      console.warn("[tiddly:adaptor] getStatus: bridge not ready, will retry");
+      setTimeout(() => { this.getStatus(callback); }, 200);
+      return;
+    }
+    b.tw_get_status()
       .then((status) => {
         this.hasStatus = true;
         this.recipe = status.space.recipe;
         this.isLoggedIn = status.username !== "GUEST";
-        this.isReadOnly = Boolean(status.read_only);
+        this.isReadOnly = Boolean(status.readOnly);
         this.isAnonymous = Boolean(status.anonymous);
+        this.logger.log("getStatus: ok", {
+          recipe: this.recipe,
+          username: status.username,
+          isLoggedIn: this.isLoggedIn,
+          readOnly: this.isReadOnly,
+          anonymous: this.isAnonymous,
+          wikiRootPath: status.wikiRootPath,
+        });
         callback(null, this.isLoggedIn, status.username, this.isReadOnly, this.isAnonymous);
       })
       .catch((error) => {
-        callback(toError(error));
+        const err = toError(error);
+        this.logger.log("getStatus: error", err);
+        callback(err);
       });
   };
 
-  LocalTauriAdaptor.prototype.getSkinnyTiddlers = function (
-    callback: SkinnyTiddlersCallback,
-  ) {
+  LocalTauriAdaptor.prototype.getSkinnyTiddlers = function (this: LocalAdaptorInstance, callback: SkinnyTiddlersCallback) {
+    this.logger.log("getSkinnyTiddlers: tw_get_skinny_tiddlers");
     getBridge()
       .tw_get_skinny_tiddlers()
       .then((tiddlers) => {
+        this.logger.log("getSkinnyTiddlers: ok, count " + tiddlers.length);
         callback(null, tiddlers);
       })
       .catch((error) => {
-        callback(toError(error));
+        const err = toError(error);
+        this.logger.log("getSkinnyTiddlers: error", err);
+        callback(err);
       });
   };
 
+  /**
+   * Preferred path for SyncFromServerTask when present (syncer.js).
+   * `tw_get_skinny_tiddlers` rescans `tiddlers/` on disk before returning; we diff that list
+   * against the syncer's last-known state for modifications and deletions.
+   */
+  LocalTauriAdaptor.prototype.getUpdatedTiddlers = function (
+    this: LocalAdaptorInstance,
+    syncer: SyncerForUpdatedTiddlers,
+    callback: GetUpdatedTiddlersCallback,
+  ) {
+    const tracked = Object.keys(syncer.tiddlerInfo).length;
+    this.logger.log("getUpdatedTiddlers: start, syncer tiddlerInfo count", tracked);
+    getBridge()
+      .tw_get_skinny_tiddlers()
+      .then((tiddlers) => {
+        const incomingByTitle: Record<string, TwFields> = Object.create(null) as Record<string, TwFields>;
+        const modifications: string[] = [];
+        $tw.utils.each(tiddlers, (fields) => {
+          const title = fields.title;
+          if (!title) {
+            return;
+          }
+          incomingByTitle[title] = fields;
+          const incomingRevision = String(fields.revision ?? "");
+          const info = syncer.tiddlerInfo[title];
+          const currRevision =
+            info != null && info.revision != null && info.revision !== undefined
+              ? String(info.revision)
+              : null;
+          if (currRevision !== incomingRevision) {
+            modifications.push(title);
+          }
+        });
+        const deletions: string[] = [];
+        $tw.utils.each(Object.keys(syncer.tiddlerInfo), (title) => {
+          if (!incomingByTitle[title]) {
+            deletions.push(title);
+          }
+        });
+        this.logger.log("getUpdatedTiddlers: ok", {
+          onDiskSkinny: tiddlers.length,
+          modifications: modifications.length,
+          deletions: deletions.length,
+          modificationTitles: modifications,
+          deletionTitles: deletions,
+        });
+        callback(null, { modifications, deletions });
+      })
+      .catch((error) => {
+        const err = toError(error);
+        this.logger.log("getUpdatedTiddlers: error", err);
+        callback(err);
+      });
+  };
+
+  LocalTauriAdaptor.prototype.login = function (
+    this: LocalAdaptorInstance,
+    username: string,
+    _password: string,
+    callback: (error: Error | null) => void,
+  ) {
+    this.logger.log("login: no-op (local)", { username });
+    callback(null);
+  };
+
+  LocalTauriAdaptor.prototype.logout = function (this: LocalAdaptorInstance, callback: (error: Error | null) => void) {
+    this.logger.log("logout: no-op (local)");
+    callback(null);
+  };
+
   LocalTauriAdaptor.prototype.saveTiddler = function (
+    this: LocalAdaptorInstance,
     tiddler: Tiddler,
     callback: SaveTiddlerCallback,
+    _options?: SaveTiddlerOptions,
   ) {
+    const title = String(tiddler.fields.title ?? "");
+    if (this.isReadOnly) {
+      this.logger.log("saveTiddler: skipped (read-only)", title);
+      callback(null);
+      return;
+    }
+    this.logger.log("saveTiddler: tw_put_tiddler", title);
     const fields = normalizeFields(tiddler.fields);
     getBridge()
-      .tw_put_tiddler(String(tiddler.fields.title), fields)
+      .tw_put_tiddler(title, fields)
       .then((result) => {
+        this.logger.log("saveTiddler: ok", title, {
+          bag: result.bag,
+          revision: result.revision,
+          savedPath: result.savedPath,
+        });
         callback(null, { bag: result.bag }, result.revision);
       })
       .catch((error) => {
-        callback(toError(error));
+        const err = toError(error);
+        this.logger.log("saveTiddler: error", title, err);
+        callback(err);
       });
   };
 
   LocalTauriAdaptor.prototype.loadTiddler = function (
+    this: LocalAdaptorInstance,
     title: string,
     callback: LoadTiddlerCallback,
   ) {
+    this.logger.log("loadTiddler: tw_get_tiddler", title);
     getBridge()
       .tw_get_tiddler(title)
       .then((tiddler) => {
+        this.logger.log("loadTiddler: ok", title);
         callback(null, tiddler);
       })
       .catch((error) => {
-        callback(toError(error));
+        const err = toError(error);
+        this.logger.log("loadTiddler: error", title, err);
+        callback(err);
       });
   };
 
+  /**
+   * Matches TiddlyWeb adaptor semantics: if we never had a bag on the server, skip remote delete.
+   * For on-disk wiki, `tw_delete_tiddler` is still safe if the file is absent.
+   */
   LocalTauriAdaptor.prototype.deleteTiddler = function (
+    this: LocalAdaptorInstance,
     title: string,
     callback: DeleteTiddlerCallback,
+    options?: DeleteTiddlerOptions,
   ) {
+    if (this.isReadOnly) {
+      this.logger.log("deleteTiddler: skipped (read-only)", title);
+      callback(null, null);
+      return;
+    }
+    const bag = options?.tiddlerInfo?.adaptorInfo?.bag;
+    if (options?.tiddlerInfo != null && !bag) {
+      this.logger.log("deleteTiddler: skipped (no server bag)", title);
+      callback(null, null);
+      return;
+    }
+    this.logger.log("deleteTiddler: tw_delete_tiddler", title);
     getBridge()
       .tw_delete_tiddler(title)
       .then(() => {
+        this.logger.log("deleteTiddler: ok", title);
         callback(null, null);
       })
       .catch((error) => {
-        callback(toError(error));
+        const err = toError(error);
+        this.logger.log("deleteTiddler: error", title, err);
+        callback(err);
       });
   };
 
+  console.log("[tiddly:adaptor] registering adaptorClass, $tw.browser =", $tw.browser);
   if ($tw.browser) {
     exports.adaptorClass = LocalTauriAdaptor;
   }
+
+  // Diagnostic: after TW boot settles, dump syncer state to console.
+  setTimeout(function() {
+    const syncer = typeof $tw !== "undefined" ? ($tw as any).syncer : null;
+    let adaptorCount = 0;
+    if (typeof $tw !== "undefined" && $tw.modules) {
+      ($tw as any).modules.forEachModuleOfType("syncadaptor", function(title: string, mod: any) {
+        adaptorCount++;
+        console.log("[tiddly:adaptor] discovered syncadaptor:", title, "adaptorClass:", !!mod.adaptorClass);
+      });
+    }
+    console.log("[tiddly:adaptor] post-boot syncer state:", {
+      hasSyncer: !!syncer,
+      syncadaptorName: syncer?.syncadaptor?.name ?? "none",
+      syncadaptorReady: syncer?.syncadaptor?.isReady?.() ?? "no syncer",
+      totalAdaptorModules: adaptorCount,
+    });
+  }, 2000);
 })();

@@ -68,7 +68,15 @@ export function tiddlyWikiBuildPlugin(options: TiddlyWikiBuildPluginOptions): Pl
       format: "iife",
       legalComments: "none",
     });
-    const javascript = stripIifeWrapper(transformed.code).trim();
+    // stripIifeWrapper extracts the content of the outer (() => { ... })() so it runs
+    // directly in TW5's module sandbox — where `exports` is TW's exports object.
+    // esbuild still wraps the source in a __commonJS factory (because the TS source
+    // accesses `exports`) and calls require_tauri_syncadaptor() at the end without
+    // capturing the result. We append a second call with Object.assign so that
+    // adaptorClass (which lives on the factory's local exports / cached result) is
+    // copied onto TW's `exports` — the object TW's execute() actually returns.
+    const stripped = stripIifeWrapper(transformed.code).trim();
+    const javascript = stripped + "\nObject.assign(exports, require_tauri_syncadaptor());";
     await fs.mkdir(tiddlersDir, { recursive: true });
     await fs.writeFile(
       generatedAdaptorTid,
