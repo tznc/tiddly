@@ -1,0 +1,4 @@
+title: $:/plugins/tiddly-inbox/ui/JournalView
+type: text/vnd.tiddlywiki
+
+The journal river is driven by [[$:/state/tiddly-ui/journal-mode]] and the bar above the story; this tiddler is not shown in the story list.

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App";
 import type { StartupState } from "../src/app/bridge";
-import { emitEvent, resetTauriMocks, setCommandHandler } from "./setup";
+import { emitEvent, emitEventToWebview, resetTauriMocks, setCommandHandler } from "./setup";
 
 afterEach(() => {
   cleanup();
@@ -116,5 +116,33 @@ describe("desktop onboarding", () => {
     } satisfies StartupState);
 
     expect(await screen.findByText("Research Wiki")).toBeInTheDocument();
+  });
+
+  it("ignores app-state-changed targeted at another webview (new window / emit_to)", async () => {
+    setCommandHandler("get_startup_state", () =>
+      desktopState({
+        onboarding: false,
+        currentWiki: {
+          id: "desk-1",
+          displayName: "Client Wiki",
+          rootPath: "/Users/test/wiki",
+          platform: "desktop",
+        },
+      }),
+    );
+
+    render(<App />);
+    expect(await screen.findByText("Client Wiki")).toBeInTheDocument();
+
+    emitEventToWebview("n1730000000000000000", "app-state-changed", {
+      platform: "desktop",
+      onboarding: true,
+      currentWiki: null,
+      recentWikis: [],
+      mobileWikis: [],
+    } satisfies StartupState);
+
+    expect(screen.getByTitle("TiddlyWiki")).toBeInTheDocument();
+    expect(screen.queryByText("Open a wiki folder")).not.toBeInTheDocument();
   });
 });

@@ -58,6 +58,13 @@ type MockBridge = {
   tw_reload_wiki_store: ReturnType<typeof vi.fn>;
 };
 
+type WindowStub = {
+  __TW_TAURI_BRIDGE__: MockBridge | undefined;
+  parent: { __TW_TAURI_BRIDGE__: MockBridge | undefined };
+  addEventListener: (type: string, listener: () => void) => void;
+  __listeners: Record<string, Array<() => void>>;
+};
+
 function makeBridge(overrides: Partial<MockBridge> = {}): MockBridge {
   return {
     tw_get_status: vi.fn().mockResolvedValue({
@@ -108,6 +115,19 @@ function makeStubTw() {
   };
 }
 
+function makeWindowStub(bridge: MockBridge | undefined): WindowStub {
+  const listeners: Record<string, Array<() => void>> = {};
+  return {
+    __TW_TAURI_BRIDGE__: bridge,
+    parent: { __TW_TAURI_BRIDGE__: bridge },
+    addEventListener(type: string, listener: () => void) {
+      if (!listeners[type]) listeners[type] = [];
+      listeners[type].push(listener);
+    },
+    __listeners: listeners,
+  };
+}
+
 let adaptorSource = "";
 
 beforeAll(async () => {
@@ -115,9 +135,9 @@ beforeAll(async () => {
   adaptorSource = stripTidHeader(raw);
 });
 
-function evalAdaptor(bridge: MockBridge): AdaptorClass {
+function evalAdaptor(bridge: MockBridge, windowStub?: WindowStub): AdaptorClass {
   const exports: Record<string, unknown> = {};
-  const stubWindow = { __TW_TAURI_BRIDGE__: bridge, parent: { __TW_TAURI_BRIDGE__: bridge } };
+  const stubWindow = windowStub ?? makeWindowStub(bridge);
   const $tw = makeStubTw();
   // Use indirect eval so the code runs in function scope, not strict module scope.
   // We pass $tw, exports, window as locals the adaptor code uses.
@@ -169,7 +189,7 @@ describe("syncadaptor getStatus", () => {
     const bridge = makeBridge();
 
     // Window starts with no bridge; we install it after the adaptor is constructed.
-    const stubWindow = { __TW_TAURI_BRIDGE__: undefined as unknown, parent: { __TW_TAURI_BRIDGE__: undefined as unknown } };
+    const stubWindow = makeWindowStub(undefined);
     const exports: Record<string, unknown> = {};
     const $tw = makeStubTw();
     // eslint-disable-next-line no-new-func
@@ -239,20 +259,23 @@ describe("syncadaptor loadTiddler", () => {
 });
 
 describe("syncadaptor saveTiddler", () => {
-  it("calls tw_put_tiddler with normalised fields and returns revision", async () => {
+  it("queues normalised fields and resolves callback after debounced flush with revision", async () => {
+    vi.useFakeTimers();
     const bridge = makeBridge();
     const AdaptorClass = evalAdaptor(bridge);
     const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
 
     const tiddler = { fields: { title: "Test", text: "hello", tags: ["one", "two"] } };
-    const { adaptorInfo, revision } = await new Promise<{ adaptorInfo: unknown; revision?: string }>(
-      (resolve, reject) => {
-        adaptor.saveTiddler(tiddler, (err, adaptorInfo, revision) => {
-          if (err) reject(err);
-          else resolve({ adaptorInfo, revision });
-        });
-      },
-    );
+    let settle: { adaptorInfo: unknown; revision?: string } | null = null;
+    adaptor.saveTiddler(tiddler, (err, adaptorInfo, revision) => {
+      if (err) throw err;
+      settle = { adaptorInfo, revision };
+    });
+
+    expect(bridge.tw_put_tiddler).not.toHaveBeenCalled();
+    expect(settle).toBeNull();
+    await vi.advanceTimersByTimeAsync(800);
+    await Promise.resolve();
 
     expect(bridge.tw_put_tiddler).toHaveBeenCalledOnce();
     const [calledTitle, calledFields] = bridge.tw_put_tiddler.mock.calls[0] as [string, Record<string, string>];
@@ -260,8 +283,79 @@ describe("syncadaptor saveTiddler", () => {
     expect(calledFields.text).toBe("hello");
     // Arrays get stringified by $tw.utils.stringifyList
     expect(calledFields.tags).toBe("one two");
-    expect((adaptorInfo as { bag: string }).bag).toBe("default");
-    expect(revision).toBe("1");
+    expect(settle).not.toBeNull();
+    expect((settle!.adaptorInfo as { bag: string }).bag).toBe("default");
+    expect(settle!.revision).toBe("1");
+    vi.useRealTimers();
+  });
+
+  it("coalesces rapid saves per title and only flushes latest fields", async () => {
+    vi.useFakeTimers();
+    const bridge = makeBridge();
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    adaptor.saveTiddler({ fields: { title: "Test", text: "v1" } }, (_err) => {});
+    await vi.advanceTimersByTimeAsync(300);
+    adaptor.saveTiddler({ fields: { title: "Test", text: "v2" } }, (_err) => {});
+    await vi.advanceTimersByTimeAsync(799);
+    expect(bridge.tw_put_tiddler).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await Promise.resolve();
+
+    expect(bridge.tw_put_tiddler).toHaveBeenCalledTimes(1);
+    const [, calledFields] = bridge.tw_put_tiddler.mock.calls[0] as [string, Record<string, string>];
+    expect(calledFields.text).toBe("v2");
+    vi.useRealTimers();
+  });
+
+  it("flushes multiple edited titles together", async () => {
+    vi.useFakeTimers();
+    const bridge = makeBridge();
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    adaptor.saveTiddler({ fields: { title: "A", text: "1" } }, (_err) => {});
+    adaptor.saveTiddler({ fields: { title: "B", text: "2" } }, (_err) => {});
+    await vi.advanceTimersByTimeAsync(800);
+    await Promise.resolve();
+
+    expect(bridge.tw_put_tiddler).toHaveBeenCalledTimes(2);
+    const savedTitles = bridge.tw_put_tiddler.mock.calls.map((args) => args[0]).sort();
+    expect(savedTitles).toEqual(["A", "B"]);
+    vi.useRealTimers();
+  });
+
+  it("retains failed flush entries and retries on next save", async () => {
+    vi.useFakeTimers();
+    const tw_put_tiddler = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("disk failed"))
+      .mockResolvedValue({ bag: "default", revision: "1", savedPath: "/wiki/tiddlers/Test.tid" });
+    const bridge = makeBridge({ tw_put_tiddler });
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    let firstError: Error | null = null;
+    adaptor.saveTiddler({ fields: { title: "Test", text: "first" } }, (err) => {
+      firstError = err;
+    });
+    await vi.advanceTimersByTimeAsync(800);
+    await Promise.resolve();
+    expect(tw_put_tiddler).toHaveBeenCalledTimes(1);
+    expect(firstError).toBeInstanceOf(Error);
+
+    let secondError: Error | null = null;
+    adaptor.saveTiddler({ fields: { title: "Test", text: "second" } }, (err) => {
+      secondError = err;
+    });
+    await vi.advanceTimersByTimeAsync(800);
+    await Promise.resolve();
+    expect(tw_put_tiddler).toHaveBeenCalledTimes(2);
+    const [, fields] = tw_put_tiddler.mock.calls[1] as [string, Record<string, string>];
+    expect(fields.text).toBe("second");
+    expect(secondError).toBeNull();
+    vi.useRealTimers();
   });
 
   it("skips saving when isReadOnly", async () => {
@@ -294,9 +388,12 @@ describe("syncadaptor saveTiddler", () => {
 
 describe("syncadaptor deleteTiddler", () => {
   it("calls tw_delete_tiddler when adaptorInfo bag is present", async () => {
+    vi.useFakeTimers();
     const bridge = makeBridge();
     const AdaptorClass = evalAdaptor(bridge);
     const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    adaptor.saveTiddler({ fields: { title: "Pending", text: "x" } }, (_err) => {});
 
     await new Promise<void>((resolve) => {
       adaptor.deleteTiddler(
@@ -306,7 +403,9 @@ describe("syncadaptor deleteTiddler", () => {
       );
     });
 
+    expect(bridge.tw_put_tiddler).toHaveBeenCalledWith("Pending", expect.any(Object));
     expect(bridge.tw_delete_tiddler).toHaveBeenCalledWith("ToDelete");
+    vi.useRealTimers();
   });
 
   it("skips delete when tiddlerInfo exists but bag is absent (TiddlyWeb parity)", async () => {
@@ -323,6 +422,26 @@ describe("syncadaptor deleteTiddler", () => {
     });
 
     expect(bridge.tw_delete_tiddler).not.toHaveBeenCalled();
+  });
+});
+
+describe("syncadaptor unload flush", () => {
+  it("attempts immediate flush on unload when there are pending edits", async () => {
+    const bridge = makeBridge();
+    const win = makeWindowStub(bridge);
+    const AdaptorClass = evalAdaptor(bridge, win);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    adaptor.saveTiddler({ fields: { title: "U", text: "pending" } }, (_err) => {});
+    expect(bridge.tw_put_tiddler).not.toHaveBeenCalled();
+
+    const unloadHandlers = win.__listeners.unload ?? [];
+    for (const handler of unloadHandlers) {
+      handler();
+    }
+    await Promise.resolve();
+
+    expect(bridge.tw_put_tiddler).toHaveBeenCalledWith("U", expect.any(Object));
   });
 });
 

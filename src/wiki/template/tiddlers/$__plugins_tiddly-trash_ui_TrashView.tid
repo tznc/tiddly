@@ -1,0 +1,8 @@
+title: $:/plugins/tiddly-trash/ui/TrashView
+type: text/vnd.tiddlywiki
+
+! Trash
+
+Items below are removed from the wiki until you restore them. Multiselect rows to restore or delete forever.
+
+<$tiddly-trash-manager/>

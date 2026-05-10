@@ -1,6 +1,8 @@
 {
   "description": "Embedded TiddlyWiki shell for the React host",
-  "plugins": [],
+  "plugins": [
+    "tiddlywiki/markdown"
+  ],
   "themes": [
     "tiddlywiki/vanilla",
     "tiddlywiki/snowwhite"

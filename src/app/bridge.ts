@@ -1,4 +1,4 @@
-import { listen } from "@tauri-apps/api/event";
+import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 
 import { tauriInvoke } from "../tauri-invoke";
 
@@ -44,7 +44,16 @@ export function switchWiki(id: string) {
 export function listenToAppStateChanged(
   onState: (state: StartupState) => void,
 ) {
-  return listen<StartupState>("app-state-changed", (event) => {
+  return WebviewWindow.getCurrent().listen<StartupState>("app-state-changed", (event) => {
     onState(event.payload);
+  });
+}
+
+/** macOS: payload from Go → Recent… (native menu). */
+export function listenToOpenRecentWikisPicker(
+  onWikis: (wikis: WikiSummary[]) => void,
+) {
+  return WebviewWindow.getCurrent().listen<WikiSummary[]>("open-recent-wikis", (event) => {
+    onWikis(event.payload);
   });
 }

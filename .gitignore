@@ -25,3 +25,4 @@ src/wiki/.generated
 *.njsproj
 *.sln
 *.sw?
+design-system

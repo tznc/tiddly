@@ -1,0 +1,1587 @@
+// TW5 React-driven widgets: <$tiddly-header/> and <$tiddly-sidebar/>
+//
+// module-type: widget — TW executes this in a CJS sandbox with `require` and `exports` in scope.
+// React is bundled inline by esbuild; the TW Widget base class is resolved at runtime.
+
+import { useEffect, useRef, useState, type ReactElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+import { HOME_TITLE } from "./shell-home";
+import {
+  INBOX_ALL_VIEW_TITLE,
+  INBOX_LABEL,
+  INBOX_VIEW_TITLE,
+  JOURNAL_MODE_STATE_TITLE,
+  JOURNAL_VIEW_TITLE,
+  SNOOZE_UNTIL_FIELD,
+  parseStore,
+  TRASH_STORE_TITLE,
+  TRASH_VIEW_TITLE,
+} from "../plugins/tiddly-trash/trash-core";
+import { listJournalTitles } from "../plugins/tiddly-trash/journal-list";
+import { JournalManagerWidget } from "../plugins/tiddly-trash/journal-manager-widget";
+import { TiddlyEditorWidget, TiddlyTitleEditorWidget } from "../plugins/tiddly-editor/widgets";
+import { buildTagTree, parseTwList, type TagTreeNode } from "../plugins/shared-tags";
+import { Badge } from "../plugins/components/ui/badge";
+import { Button } from "../plugins/components/ui/button";
+import { Card, CardContent, CardHeader } from "../plugins/components/ui/card";
+import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
+import { cn } from "../plugins/lib/utils";
+
+const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
+const NAVIGATE_OPEN_SOLO_EVENT = "tiddly-shell:navigate-open-solo";
+
+declare const $tw: {
+  browser: boolean;
+  Tiddler: new (...parts: unknown[]) => { fields: Record<string, unknown> };
+  utils: {
+    formatDateString(date: Date, template: string): string;
+  };
+  wiki: {
+    addTiddler(tiddler: unknown): void;
+    filterTiddlers(filter: string): string[];
+    getTiddlerList(title: string, field?: string): string[];
+    getTiddlerBacklinks(targetTitle: string): string[];
+    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+    getTiddlersWithTag(tag: string): string[];
+    getTiddlerText(title: string, defaultText?: string): string;
+  };
+};
+
+declare const require: (path: string) => any;
+const BaseWidget: any = require("$:/core/modules/widgets/widget.js").widget;
+
+function trashedTitleSet(wiki: typeof $tw.wiki): Set<string> {
+  const raw = wiki.getTiddlerText(TRASH_STORE_TITLE, "");
+  const store = parseStore(raw);
+  return new Set(Object.keys(store.items));
+}
+
+declare const exports: Record<string, unknown>;
+
+// ─── Header ────────────────────────────────────────────────────────────────
+
+interface HeaderProps {
+  siteTitle: string;
+  currentTiddler: string;
+  navigate: (title: string) => void;
+  openCmdk: () => void;
+  switchToMainWiki: () => Promise<void>;
+  switchToSubwiki: (id: string) => Promise<void>;
+  renameActiveSubwiki: () => Promise<void>;
+  exportWikis: (options: {
+    subwikiIds: string[];
+    mode: "static" | "singleHtml";
+    theme: "tiddly-theme" | "vanilla";
+  }) => Promise<void>;
+}
+
+function slugifySubwikiName(value: string): string {
+  const slug = value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return slug || "subwiki";
+}
+
+function joinPath(base: string, segment: string): string {
+  if (!base) return segment;
+  const normalizedBase = base.replace(/[\\/]+$/, "");
+  const separator = normalizedBase.includes("\\") ? "\\" : "/";
+  const normalizedSegment = segment.replace(/^[\\/]+/, "");
+  return `${normalizedBase}${separator}${normalizedSegment}`;
+}
+
+function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  return String(error);
+}
+
+type HeaderSubwikiRecord = {
+  id: string;
+  name: string;
+  path: string;
+  createdAt: string;
+  lastOpenedAt: string;
+};
+
+interface RiverHeaderProps {
+  openCount: number;
+  workspaceCount: number;
+  createNewNote: () => void;
+  onFilterChange: (mode: RiverFilterMode) => void;
+  onSortChange: (mode: RiverSortMode) => void;
+  filterEnabled: boolean;
+  sortEnabled: boolean;
+  filterMode: RiverFilterMode;
+  sortMode: RiverSortMode;
+  statusValues: string[];
+  authorValues: string[];
+}
+
+type RiverFilterMode =
+  | { type: "all" }
+  | { type: "status"; value: string }
+  | { type: "author"; value: string };
+type RiverSortMode =
+  | { field: "updated"; direction: "desc" | "asc" }
+  | { field: "created"; direction: "desc" | "asc" };
+
+function Header({
+  siteTitle,
+  currentTiddler,
+  navigate,
+  openCmdk,
+  switchToMainWiki,
+  switchToSubwiki,
+  renameActiveSubwiki,
+  exportWikis,
+}: HeaderProps): ReactElement {
+  const [subwikis, setSubwikis] = useState<HeaderSubwikiRecord[]>([]);
+  const [activeSubwikiId, setActiveSubwikiId] = useState<string | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportMode, setExportMode] = useState<"static" | "singleHtml">("singleHtml");
+  const [exportTheme, setExportTheme] = useState<"tiddly-theme" | "vanilla">("tiddly-theme");
+  const [mainRootPath, setMainRootPath] = useState("");
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createName, setCreateName] = useState("");
+  const [createPath, setCreatePath] = useState("");
+  const [createPathDirty, setCreatePathDirty] = useState(false);
+  const [createBusy, setCreateBusy] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
+  const [selectedSubwikiIds, setSelectedSubwikiIds] = useState<Set<string>>(new Set());
+  const [exportBusy, setExportBusy] = useState(false);
+  const [toast, setToast] = useState<{ message: string; outputDir: string } | null>(null);
+  const menuRootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const bridge = (window as Window & {
+      __TW_TAURI_BRIDGE__?: {
+        subwiki_list?: () => Promise<{
+          mainRootPath: string;
+          activeSubwikiId?: string | null;
+          subwikis: HeaderSubwikiRecord[];
+        }>;
+      };
+    }).__TW_TAURI_BRIDGE__;
+    if (!bridge?.subwiki_list) return;
+    bridge
+      .subwiki_list()
+      .then((data: { mainRootPath?: string; subwikis: HeaderSubwikiRecord[]; activeSubwikiId?: string | null }) => {
+        if (cancelled) return;
+        setMainRootPath(data.mainRootPath ?? "");
+        setSubwikis(data.subwikis ?? []);
+        setActiveSubwikiId(data.activeSubwikiId ?? null);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setMainRootPath("");
+        setSubwikis([]);
+        setActiveSubwikiId(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [siteTitle]);
+
+  useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === "tiddly:open-export-modal") {
+        setSelectedSubwikiIds(new Set(subwikis.map((entry) => entry.id)));
+        setExportMode("singleHtml");
+        setExportTheme("tiddly-theme");
+        setExportOpen(true);
+        return;
+      }
+      if (event.data?.type === "tiddly:export-complete-toast") {
+        setToast({
+          message: String(event.data?.message ?? "Export complete"),
+          outputDir: String(event.data?.outputDir ?? ""),
+        });
+        return;
+      }
+      if (event.data?.type === NAVIGATE_OPEN_SOLO_MESSAGE) {
+        const title = typeof event.data?.title === "string" ? event.data.title : "";
+        if (!title) return;
+        window.dispatchEvent(new CustomEvent(NAVIGATE_OPEN_SOLO_EVENT, { detail: { title } }));
+      }
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, [subwikis]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (!menuRootRef.current?.contains(target)) {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", onDown, true);
+    return () => window.removeEventListener("mousedown", onDown, true);
+  }, [menuOpen]);
+
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 6000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    if (!createOpen || createPathDirty || !mainRootPath) return;
+    setCreatePath(joinPath(mainRootPath, slugifySubwikiName(createName)));
+  }, [createName, createOpen, createPathDirty, mainRootPath]);
+
+  const activeSubwiki = subwikis.find((entry) => entry.id === activeSubwikiId);
+  const heading = activeSubwiki ? `${siteTitle} / ${activeSubwiki.name}` : siteTitle;
+
+  return (
+    <header className="ui-shell-hd">
+      <div className="ui-shell-hd-brand" ref={menuRootRef}>
+        <div className="ui-shell-hd-mark">tw</div>
+        <div className="river-menu-wrap">
+          <button
+            className="ui-shell-hd-title"
+            type="button"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            {heading || "TiddlyWiki"} ▾
+          </button>
+          {menuOpen && (
+            <div className="river-menu river-menu--left" role="menu" aria-label="Wiki selector">
+              <button
+                className={cn("river-menu-item", !activeSubwikiId && "is-active")}
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void switchToMainWiki().then(() => window.location.reload());
+                }}
+              >
+                {siteTitle || "Main wiki"}
+              </button>
+              {subwikis.map((entry) => (
+                <button
+                  key={entry.id}
+                  className={cn("river-menu-item", activeSubwikiId === entry.id && "is-active")}
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void switchToSubwiki(entry.id).then(() => window.location.reload());
+                  }}
+                >
+                  {entry.name}
+                </button>
+              ))}
+              <button
+                className="river-menu-item"
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setCreateName("");
+                  setCreatePathDirty(false);
+                  setCreatePath(joinPath(mainRootPath, "subwiki"));
+                  setCreateError(null);
+                  setCreateOpen(true);
+                }}
+              >
+                Create sub wiki…
+              </button>
+              {activeSubwikiId && (
+                <button
+                  className="river-menu-item"
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void renameActiveSubwiki();
+                  }}
+                >
+                  Rename subwiki…
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="ui-shell-hd-divider" />
+      <nav className="ui-shell-hd-crumb" aria-label="Breadcrumb">
+        <span className="ui-shell-hd-crumb-seg" onClick={() => navigate(siteTitle || "GettingStarted")}>
+          {siteTitle || "Workspace"}
+        </span>
+        {currentTiddler && (
+          <>
+            <span className="ui-shell-hd-sep">/</span>
+            <strong className="ui-shell-hd-crumb-seg ui-shell-hd-crumb-seg--current">
+              {currentTiddler}
+            </strong>
+          </>
+        )}
+      </nav>
+      <div className="ui-shell-hd-spacer" />
+      <button className="ui-shell-search" onClick={openCmdk} type="button" aria-label="Open command menu">
+        <span>Search or jump…</span>
+        <span className="ui-kbd">⌘K</span>
+      </button>
+      {createOpen && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.28)", zIndex: 9999, display: "grid", placeItems: "center" }}>
+          <div style={{ width: "min(640px, 94vw)", background: "#fff", borderRadius: "14px", border: "1px solid #ddd", boxShadow: "0 12px 40px rgba(0,0,0,0.18)", padding: "16px" }}>
+            <h3 style={{ margin: "0 0 10px 0" }}>Create SubWiki</h3>
+            <div style={{ display: "grid", gap: "10px" }}>
+              <label style={{ display: "grid", gap: "6px" }}>
+                <span style={{ fontWeight: 600 }}>Name</span>
+                <input
+                  type="text"
+                  value={createName}
+                  disabled={createBusy}
+                  onChange={(event) => {
+                    setCreateName(event.currentTarget.value);
+                    setCreateError(null);
+                  }}
+                  placeholder="Subwiki name"
+                />
+              </label>
+              <label style={{ display: "grid", gap: "6px" }}>
+                <span style={{ fontWeight: 600 }}>Directory path</span>
+                <input type="text" readOnly value={createPath} disabled style={{ color: "#555" }} />
+              </label>
+              <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="tc-btn-invisible"
+                  disabled={createBusy}
+                  onClick={() => {
+                    const bridge =
+                      (window as typeof window & {
+                        __TW_TAURI_BRIDGE__?: { pick_folder?: () => Promise<string | null> };
+                      }).__TW_TAURI_BRIDGE__;
+                    if (!bridge?.pick_folder) return;
+                    void bridge.pick_folder().then((path) => {
+                      if (!path) return;
+                      setCreatePath(path);
+                      setCreatePathDirty(true);
+                      setCreateError(null);
+                    });
+                  }}
+                >
+                  Choose folder…
+                </button>
+              </div>
+              {createError && <div style={{ color: "#b42318", fontSize: "13px" }}>{createError}</div>}
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "14px" }}>
+              <button
+                type="button"
+                className="tc-btn-invisible"
+                disabled={createBusy}
+                onClick={() => setCreateOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="tc-btn-invisible"
+                disabled={createBusy || !createName.trim() || !createPath.trim()}
+                onClick={() => {
+                  const bridge =
+                    (window as typeof window & {
+                      __TW_TAURI_BRIDGE__?: { subwiki_add?: (name: string, path: string) => Promise<unknown> };
+                    }).__TW_TAURI_BRIDGE__;
+                  if (!bridge?.subwiki_add) return;
+                  setCreateBusy(true);
+                  setCreateError(null);
+                  void bridge
+                    .subwiki_add(createName.trim(), createPath.trim())
+                    .then(() => {
+                      setCreateOpen(false);
+                      window.location.reload();
+                    })
+                    .catch((error) => {
+                      setCreateError(errorMessage(error));
+                    })
+                    .finally(() => setCreateBusy(false));
+                }}
+              >
+                {createBusy ? "Creating..." : "Create"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {exportOpen && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.28)", zIndex: 9999, display: "grid", placeItems: "center" }}>
+          <div style={{ width: "min(700px, 94vw)", maxHeight: "84vh", overflow: "auto", background: "#fff", borderRadius: "14px", border: "1px solid #ddd", boxShadow: "0 12px 40px rgba(0,0,0,0.18)", padding: "16px" }}>
+            <h3 style={{ margin: "0 0 10px 0" }}>Export Wiki</h3>
+            <p style={{ margin: "0 0 14px 0", color: "#555" }}>Choose export mode, theme, and subwikis to include. Destination folder will be selected next.</p>
+            <div style={{ marginBottom: "12px" }}>
+              <div style={{ fontWeight: 600, marginBottom: "8px" }}>Mode</div>
+              <label style={{ display: "block" }}><input type="radio" checked={exportMode === "singleHtml"} onChange={() => setExportMode("singleHtml")} /> Interactive single HTML</label>
+              <label style={{ display: "block" }}><input type="radio" checked={exportMode === "static"} onChange={() => setExportMode("static")} /> Static site output</label>
+            </div>
+            <div style={{ marginBottom: "12px" }}>
+              <div style={{ fontWeight: 600, marginBottom: "8px" }}>Theme</div>
+              <label style={{ display: "block" }}><input type="radio" checked={exportTheme === "tiddly-theme"} onChange={() => setExportTheme("tiddly-theme")} /> tiddly-theme</label>
+              <label style={{ display: "block" }}><input type="radio" checked={exportTheme === "vanilla"} onChange={() => setExportTheme("vanilla")} /> vanilla</label>
+            </div>
+            <div style={{ marginBottom: "14px" }}>
+              <div style={{ fontWeight: 600, marginBottom: "8px" }}>Include subwikis</div>
+              {subwikis.length === 0 ? (
+                <div style={{ color: "#666" }}>No subwikis configured.</div>
+              ) : (
+                subwikis.map((entry) => {
+                  const checked = selectedSubwikiIds.has(entry.id);
+                  return (
+                    <label key={entry.id} style={{ display: "block" }}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(event) => {
+                          setSelectedSubwikiIds((prev) => {
+                            const next = new Set(prev);
+                            if (event.currentTarget.checked) next.add(entry.id);
+                            else next.delete(entry.id);
+                            return next;
+                          });
+                        }}
+                      />{" "}
+                      {entry.name}
+                    </label>
+                  );
+                })
+              )}
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+              <button
+                type="button"
+                className="tc-btn-invisible"
+                disabled={exportBusy}
+                onClick={() => setExportOpen(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="tc-btn-invisible"
+                disabled={exportBusy}
+                onClick={() => {
+                  setExportBusy(true);
+                  void exportWikis({
+                    subwikiIds: [...selectedSubwikiIds],
+                    mode: exportMode,
+                    theme: exportTheme,
+                  })
+                    .then(() => setExportOpen(false))
+                    .finally(() => setExportBusy(false));
+                }}
+              >
+                {exportBusy ? "Exporting..." : "Choose folder and export"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {toast && (
+        <div className="ui-toast" role="status" aria-live="polite">
+          <div className="ui-toast-title">{toast.message}</div>
+          <div className="ui-toast-copy">{toast.outputDir}</div>
+          <div className="ui-toast-actions">
+            <button
+              type="button"
+              className="ui-toast-btn"
+              onClick={() => {
+                const bridge =
+                  (window as typeof window & {
+                    __TW_TAURI_BRIDGE__?: { open_directory?: (path: string) => Promise<void> };
+                  }).__TW_TAURI_BRIDGE__;
+                if (!bridge?.open_directory) return;
+                void bridge.open_directory(toast.outputDir);
+              }}
+            >
+              {/Mac|iPhone|iPad/.test(navigator.userAgent) ? "Open in Finder" : "Open Folder"}
+            </button>
+            <button type="button" className="ui-toast-btn ui-toast-btn-muted" onClick={() => setToast(null)}>
+              Dismiss
+            </button>
+          </div>
+        </div>
+      )}
+    </header>
+  );
+}
+
+function RiverHeader({
+  openCount,
+  workspaceCount,
+  createNewNote,
+  onFilterChange,
+  onSortChange,
+  filterEnabled,
+  sortEnabled,
+  filterMode,
+  sortMode,
+  statusValues,
+  authorValues,
+}: RiverHeaderProps): ReactElement {
+  const [openMenu, setOpenMenu] = useState<null | "filter" | "sort">(null);
+  const [openSubmenu, setOpenSubmenu] = useState<null | "status" | "author">(null);
+  const menuRootRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openMenu) return;
+    const onDown = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (menuRootRef.current?.contains(target)) return;
+      setOpenMenu(null);
+      setOpenSubmenu(null);
+    };
+    window.addEventListener("mousedown", onDown, true);
+    return () => window.removeEventListener("mousedown", onDown, true);
+  }, [openMenu]);
+
+  const filterLabel = filterMode.type === "all" ? "All" : `${filterMode.type}: ${filterMode.value}`;
+
+  return (
+    <div className={cn(
+      "river-hd ui-shell-readable sticky top-0 z-[3] flex items-center gap-2.5 px-7 py-2.5",
+    )}>
+      <div className="river-tabs" role="tablist" aria-label="Story views">
+        <span className="river-tab active" role="tab" aria-selected="true">
+          <RiverIcon /> River
+        </span>
+        <span className="river-tab" role="tab" aria-selected="false">
+          <ListIcon /> List
+        </span>
+      </div>
+      <div className="river-hd-spacer" />
+      <div className="river-actions" ref={menuRootRef}>
+        <span className="river-meta">
+          {openCount} open · {workspaceCount} in workspace
+        </span>
+        <div className="river-menu-wrap">
+          <button
+            className={cn("river-act", filterMode.type !== "all" && "river-act-active")}
+            type="button"
+            title={`Filter: ${filterLabel}`}
+            aria-label="Filter"
+            aria-expanded={openMenu === "filter"}
+            disabled={!filterEnabled}
+            onClick={() => {
+              setOpenMenu((prev) => (prev === "filter" ? null : "filter"));
+              setOpenSubmenu(null);
+            }}
+          >
+            <FilterIcon />
+          </button>
+          {openMenu === "filter" && filterEnabled && (
+            <div className="river-menu" role="menu" aria-label="Filter options">
+              <button className={cn("river-menu-item", filterMode.type === "all" && "is-active")} type="button" onClick={() => { onFilterChange({ type: "all" }); setOpenMenu(null); setOpenSubmenu(null); }}>
+                All
+              </button>
+              <div className="river-submenu-wrap">
+                <button
+                  className={cn("river-menu-item river-menu-item-has-sub", filterMode.type === "status" && "is-active")}
+                  type="button"
+                  onClick={() => setOpenSubmenu((prev) => (prev === "status" ? null : "status"))}
+                >
+                  Status <span className="river-menu-arrow">›</span>
+                </button>
+                {openSubmenu === "status" && (
+                  <div className="river-submenu">
+                    {statusValues.length === 0 ? (
+                      <div className="river-menu-item river-menu-item-empty">No status values</div>
+                    ) : (
+                      statusValues.map((value) => (
+                        <button
+                          key={`status-${value}`}
+                          className={cn("river-menu-item", filterMode.type === "status" && filterMode.value === value && "is-active")}
+                          type="button"
+                          onClick={() => { onFilterChange({ type: "status", value }); setOpenMenu(null); setOpenSubmenu(null); }}
+                        >
+                          {value}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+              <div className="river-submenu-wrap">
+                <button
+                  className={cn("river-menu-item river-menu-item-has-sub", filterMode.type === "author" && "is-active")}
+                  type="button"
+                  onClick={() => setOpenSubmenu((prev) => (prev === "author" ? null : "author"))}
+                >
+                  Author <span className="river-menu-arrow">›</span>
+                </button>
+                {openSubmenu === "author" && (
+                  <div className="river-submenu">
+                    {authorValues.length === 0 ? (
+                      <div className="river-menu-item river-menu-item-empty">No author values</div>
+                    ) : (
+                      authorValues.map((value) => (
+                        <button
+                          key={`author-${value}`}
+                          className={cn("river-menu-item", filterMode.type === "author" && filterMode.value === value && "is-active")}
+                          type="button"
+                          onClick={() => { onFilterChange({ type: "author", value }); setOpenMenu(null); setOpenSubmenu(null); }}
+                        >
+                          {value}
+                        </button>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="river-menu-wrap">
+          <button
+            className="river-act"
+            type="button"
+            title={`Sort: ${sortMode.field} ${sortMode.direction === "desc" ? "newest to oldest" : "oldest to newest"}`}
+            aria-label="Sort"
+            aria-expanded={openMenu === "sort"}
+            disabled={!sortEnabled}
+            onClick={() => setOpenMenu((prev) => (prev === "sort" ? null : "sort"))}
+          >
+            <ListIcon />
+          </button>
+          {openMenu === "sort" && sortEnabled && (
+            <div className="river-menu" role="menu" aria-label="Sort options">
+              <button className={cn("river-menu-item", sortMode.field === "updated" && sortMode.direction === "desc" && "is-active")} type="button" onClick={() => { onSortChange({ field: "updated", direction: "desc" }); setOpenMenu(null); }}>
+                Updated: Newest → Oldest
+              </button>
+              <button className={cn("river-menu-item", sortMode.field === "updated" && sortMode.direction === "asc" && "is-active")} type="button" onClick={() => { onSortChange({ field: "updated", direction: "asc" }); setOpenMenu(null); }}>
+                Updated: Oldest → Newest
+              </button>
+              <button className={cn("river-menu-item", sortMode.field === "created" && sortMode.direction === "desc" && "is-active")} type="button" onClick={() => { onSortChange({ field: "created", direction: "desc" }); setOpenMenu(null); }}>
+                Created: Newest → Oldest
+              </button>
+              <button className={cn("river-menu-item", sortMode.field === "created" && sortMode.direction === "asc" && "is-active")} type="button" onClick={() => { onSortChange({ field: "created", direction: "asc" }); setOpenMenu(null); }}>
+                Created: Oldest → Newest
+              </button>
+            </div>
+          )}
+        </div>
+        <button className="river-act" type="button" title="More" aria-label="More actions">
+          <MoreIcon />
+        </button>
+        <button className="river-act river-act-new" type="button" title="New note" aria-label="New note" onClick={createNewNote}>
+          <PlusIcon />
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Sidebar ────────────────────────────────────────────────────────────────
+
+interface SidebarProps {
+  activeTiddler: string;
+  inboxCount: number;
+  journalMode: boolean;
+  navigate: (title: string) => void;
+  /** Replace the story river with this tiddler only (close all others). */
+  navigateOpenSolo: (title: string) => void;
+  navigateHome: () => void;
+  onOpenJournal: () => void;
+}
+
+interface InspectorProps {
+  focusedTitle: string;
+  navigate: (title: string) => void;
+}
+
+type InspectorTab = "info" | "links";
+
+interface TagsGroupProps {
+  userTiddlers: string[];
+  navigate: (title: string) => void;
+}
+
+function TagTreeItem({
+  node,
+  depth,
+  navigate,
+  openNodes,
+  setOpenNodes,
+}: {
+  node: TagTreeNode;
+  depth: number;
+  navigate: (title: string) => void;
+  openNodes: Set<string>;
+  setOpenNodes: (next: Set<string>) => void;
+}): ReactElement {
+  const hasChildren = node.children.length > 0;
+  const isOpen = openNodes.has(node.path);
+
+  return (
+    <>
+      <div
+        className="ui-shell-sb-row ui-shell-sb-row--tag-tree"
+        style={{ paddingLeft: `${0.75 + depth * 0.75}rem` }}
+        onClick={() => navigate(node.path)}
+      >
+        {hasChildren ? (
+          <button
+            type="button"
+            className={"ui-shell-sb-chev-btn" + (isOpen ? "" : " ui-shell-sb-chev-btn--closed")}
+            onClick={(event) => {
+              event.stopPropagation();
+              const next = new Set(openNodes);
+              if (isOpen) next.delete(node.path);
+              else next.add(node.path);
+              setOpenNodes(next);
+            }}
+          >
+            <ChevronIcon />
+          </button>
+        ) : (
+          <span className="ui-shell-sb-chev-pad" />
+        )}
+        <span className="ui-shell-sb-tag-dot" />
+        <span className="ui-shell-sb-lbl">{node.path}</span>
+        <span className="ui-shell-sb-ct">{node.totalCount}</span>
+      </div>
+      {hasChildren && isOpen && node.children.map((child) => (
+        <TagTreeItem
+          key={child.path}
+          node={child}
+          depth={depth + 1}
+          navigate={navigate}
+          openNodes={openNodes}
+          setOpenNodes={setOpenNodes}
+        />
+      ))}
+    </>
+  );
+}
+
+function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
+  const [open, setOpen] = useState(true);
+  const [openNodes, setOpenNodes] = useState<Set<string>>(new Set());
+  const wiki = $tw.wiki;
+
+  const tagToTitles = new Map<string, string[]>();
+  for (const title of userTiddlers) {
+    const fields = wiki.getTiddler(title)?.fields;
+    const tags = parseTwList(fields?.tags).filter((tag) => tag && !tag.startsWith("$:/") && tag !== INBOX_LABEL && tag !== HOME_TITLE);
+    for (const tag of tags) {
+      if (!tagToTitles.has(tag)) tagToTitles.set(tag, []);
+      tagToTitles.get(tag)!.push(title);
+    }
+  }
+  const tagTree = buildTagTree(tagToTitles);
+
+  if (tagTree.length === 0) return <></>;
+
+  return (
+    <div className="ui-shell-sb-grp">
+      <div
+        className="ui-shell-sb-grp-hd ui-shell-sb-grp-hd--clickable"
+        onClick={() => setOpen(!open)}
+      >
+        <span className={"ui-shell-sb-chev" + (open ? "" : " ui-shell-sb-chev--closed")}>
+          <ChevronIcon />
+        </span>
+        Tags
+      </div>
+      {open && tagTree.map((node) => (
+        <TagTreeItem
+          key={node.path}
+          node={node}
+          depth={0}
+          navigate={navigate}
+          openNodes={openNodes}
+          setOpenNodes={setOpenNodes}
+        />
+      ))}
+    </div>
+  );
+}
+
+function Sidebar({ activeTiddler, inboxCount, journalMode, navigate, navigateOpenSolo, navigateHome, onOpenJournal }: SidebarProps): ReactElement {
+  const wiki = $tw.wiki;
+  const trashed = trashedTitleSet(wiki);
+
+  const userTiddlers = wiki
+    .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
+    .filter((t) => !trashed.has(t));
+
+  return (
+    <aside className="ui-shell-sb">
+      <Button className={cn("ui-shell-sb-row", activeTiddler === HOME_TITLE && "active")} onClick={navigateHome}>
+        <DocIcon />
+        <span className="ui-shell-sb-lbl">Home</span>
+      </Button>
+      <Button className={cn("ui-shell-sb-row", activeTiddler === INBOX_VIEW_TITLE && "active")} onClick={() => navigateOpenSolo(INBOX_VIEW_TITLE)}>
+        <DocIcon />
+        <span className="ui-shell-sb-lbl">Inbox</span>
+        <span className="ui-shell-sb-ct">{inboxCount}</span>
+      </Button>
+      <Button className={cn("ui-shell-sb-row", journalMode && "active")} onClick={onOpenJournal}>
+        <DocIcon />
+        <span className="ui-shell-sb-lbl">Journal</span>
+      </Button>
+      <Button className={cn("ui-shell-sb-row", activeTiddler === INBOX_ALL_VIEW_TITLE && "active")} onClick={() => navigateOpenSolo(INBOX_ALL_VIEW_TITLE)}>
+        <DocIcon />
+        <span className="ui-shell-sb-lbl">All</span>
+      </Button>
+      <div className="ui-shell-sb-divider" />
+
+      <TagsGroup userTiddlers={userTiddlers} navigate={navigate} />
+
+      <div className="ui-shell-sb-spacer" />
+      <Button className={cn("ui-shell-sb-row", activeTiddler === TRASH_VIEW_TITLE && "active")} onClick={() => navigateOpenSolo(TRASH_VIEW_TITLE)}>
+        <TrashIcon />
+        <span className="ui-shell-sb-lbl">Trash</span>
+      </Button>
+      <div className="ui-shell-sb-divider" />
+      <Button className="ui-shell-sb-row" onClick={() => navigateOpenSolo("$:/ControlPanel")}>
+        <SettingsIcon />
+        <span className="ui-shell-sb-lbl">Settings</span>
+      </Button>
+    </aside>
+  );
+}
+
+function isEligibleFocusedTiddler(wiki: typeof $tw.wiki, title: string): boolean {
+  if (!title || title.startsWith("$:/")) return false;
+  const tiddler = wiki.getTiddler(title);
+  if (!tiddler) return false;
+  return !tiddler.fields["draft.of"];
+}
+
+function formatTwTimestamp(value: unknown): string {
+  const raw = String(value ?? "").trim();
+  if (raw.length < 12) return raw || "—";
+  const year = Number(raw.slice(0, 4));
+  const month = Number(raw.slice(4, 6)) - 1;
+  const day = Number(raw.slice(6, 8));
+  const hour = Number(raw.slice(8, 10));
+  const minute = Number(raw.slice(10, 12));
+  const second = raw.length >= 14 ? Number(raw.slice(12, 14)) : 0;
+  const date = new Date(year, month, day, hour, minute, second);
+  if (Number.isNaN(date.getTime())) return raw;
+  const diffMs = date.getTime() - Date.now();
+  const absMs = Math.abs(diffMs);
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+  if (absMs < 60_000) return rtf.format(Math.round(diffMs / 1_000), "second");
+  if (absMs < 3_600_000) return rtf.format(Math.round(diffMs / 60_000), "minute");
+  if (absMs < 86_400_000) return rtf.format(Math.round(diffMs / 3_600_000), "hour");
+  if (absMs < 2_592_000_000) return rtf.format(Math.round(diffMs / 86_400_000), "day");
+  if (absMs < 31_536_000_000) return rtf.format(Math.round(diffMs / 2_592_000_000), "month");
+  return rtf.format(Math.round(diffMs / 31_536_000_000), "year");
+}
+
+function getWordCount(text: string): number {
+  const words = text.trim().match(/\S+/g);
+  return words ? words.length : 0;
+}
+
+function formatReadTime(wordCount: number): string {
+  const wpm = 240;
+  if (wordCount <= 0) return "0m";
+  const minutes = Math.max(1, Math.ceil(wordCount / wpm));
+  return `${minutes}m`;
+}
+
+function escapeForRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function buildBacklinkSnippet(text: string, focusedTitle: string): string {
+  const compact = text.replace(/\s+/g, " ").trim();
+  if (!compact) return "No preview available.";
+  const pattern = new RegExp(`\\[\\[([^\\]]*${escapeForRegExp(focusedTitle)}[^\\]]*)\\]\\]|${escapeForRegExp(focusedTitle)}`, "i");
+  const match = pattern.exec(compact);
+  if (!match) return compact.length > 120 ? `${compact.slice(0, 117)}...` : compact;
+  const start = Math.max(0, match.index - 48);
+  const end = Math.min(compact.length, match.index + match[0].length + 48);
+  const excerpt = compact.slice(start, end).trim();
+  return `${start > 0 ? "... " : ""}${excerpt}${end < compact.length ? " ..." : ""}`;
+}
+
+function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
+  const [tab, setTab] = useState<InspectorTab>("info");
+  const wiki = $tw.wiki;
+  const hasFocus = isEligibleFocusedTiddler(wiki, focusedTitle);
+
+  if (!hasFocus) {
+    return <aside className="ui-shell-insp ui-shell-insp--collapsed" aria-hidden={true} />;
+  }
+
+  const focused = wiki.getTiddler(focusedTitle);
+  const fields = focused?.fields ?? {};
+  const rawText = String(fields.text ?? "");
+  const wordCount = getWordCount(rawText);
+
+  const tagsField = fields.tags;
+  const tags = parseTwList(tagsField).filter((tag) => tag && !tag.startsWith("$:/"));
+
+  const backlinkTitles = wiki
+    .getTiddlerBacklinks(focusedTitle)
+    .filter((title) => isEligibleFocusedTiddler(wiki, title))
+    .sort((a, b) => a.localeCompare(b));
+
+  return (
+    <aside className="ui-shell-insp">
+      <Tabs className="ui-insp-tabs">
+        <TabsTrigger active={tab === "info"} className="ui-insp-tab" onClick={() => setTab("info")}>
+          <InfoIcon /> Info
+        </TabsTrigger>
+        <TabsTrigger active={tab === "links"} className="ui-insp-tab" onClick={() => setTab("links")}>
+          <LinkIcon /> Backlinks <Badge className="ct">{backlinkTitles.length}</Badge>
+        </TabsTrigger>
+      </Tabs>
+
+      <div className="ui-insp-scroll">
+        {tab === "info" && (
+          <>
+            <Card className="ui-insp-sect">
+              <CardHeader className="ui-insp-sect-hd">Properties</CardHeader>
+              <CardContent>
+              <div className="ui-insp-row"><span className="k">Title</span><span className="v">{focusedTitle}</span></div>
+              <div className="ui-insp-row"><span className="k">Path</span><span className="v mono">{focusedTitle}</span></div>
+              <div className="ui-insp-row"><span className="k">Type</span><span className="v mono">{String(fields.type ?? "text/vnd.tiddlywiki")}</span></div>
+              <div className="ui-insp-row"><span className="k">Created</span><span className="v">{formatTwTimestamp(fields.created)}</span></div>
+              <div className="ui-insp-row"><span className="k">Modified</span><span className="v">{formatTwTimestamp(fields.modified)}</span></div>
+              <div className="ui-insp-row"><span className="k">Words</span><span className="v mono">{wordCount}</span></div>
+              <div className="ui-insp-row"><span className="k">Read time</span><span className="v mono">{formatReadTime(wordCount)}</span></div>
+              </CardContent>
+            </Card>
+            <Card className="ui-insp-sect">
+              <CardHeader className="ui-insp-sect-hd">Tags</CardHeader>
+              <CardContent>
+              {tags.length > 0 ? (
+                <div className="ui-insp-tags">
+                  {tags.map((tag) => (
+                    <Button variant="ghost" key={tag} className="ui-insp-tag" onClick={() => navigate(tag)}>{tag}</Button>
+                  ))}
+                </div>
+              ) : (
+                <div className="ui-insp-empty">No tags</div>
+              )}
+              </CardContent>
+            </Card>
+          </>
+        )}
+
+        {tab === "links" && (
+          <Card className="ui-insp-sect">
+            <CardHeader className="ui-insp-sect-hd">{backlinkTitles.length} references</CardHeader>
+            <CardContent>
+            {backlinkTitles.length === 0 ? (
+              <div className="ui-insp-empty">No backlinks yet.</div>
+            ) : (
+              backlinkTitles.map((title) => {
+                const sourceText = String(wiki.getTiddler(title)?.fields?.text ?? "");
+                return (
+                  <div key={title} className="ui-insp-bl-item" onClick={() => navigate(title)}>
+                    <div className="ui-insp-bl-item-title"><DocIcon /> {title}</div>
+                    <div className="ui-insp-bl-item-ctx">{buildBacklinkSnippet(sourceText, focusedTitle)}</div>
+                  </div>
+                );
+              })
+            )}
+            </CardContent>
+          </Card>
+        )}
+      </div>
+    </aside>
+  );
+}
+
+function DocIcon() {
+  return (
+    <span className="ui-shell-sb-icon">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5">
+        <rect x="2" y="1" width="10" height="12" rx="1" />
+        <line x1="4" y1="5" x2="10" y2="5" />
+        <line x1="4" y1="8" x2="10" y2="8" />
+        <line x1="4" y1="11" x2="7" y2="11" />
+      </svg>
+    </span>
+  );
+}
+
+function ChevronIcon() {
+  return (
+    <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2 3.5L5 6.5L8 3.5" />
+    </svg>
+  );
+}
+
+function TrashIcon() {
+  return (
+    <span className="ui-shell-sb-icon">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+        <path d="M3.5 4.5v8h7v-8M5.5 4.5V3a1 1 0 011-1h1a1 1 0 011 1v1.5M2 4.5h10" />
+        <path d="M5.5 7.5v3M8.5 7.5v3" />
+      </svg>
+    </span>
+  );
+}
+
+function SettingsIcon() {
+  return (
+    <span className="ui-shell-sb-icon">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+        <circle cx="7" cy="7" r="2" />
+        <path d="M7 1v1.5M7 11.5V13M1 7h1.5M11.5 7H13M2.6 2.6l1.1 1.1M10.3 10.3l1.1 1.1M2.6 11.4l1.1-1.1M10.3 3.7l1.1-1.1" />
+      </svg>
+    </span>
+  );
+}
+
+function InfoIcon() {
+  return (
+    <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+      <circle cx="7" cy="7" r="5.5" />
+      <path d="M7 6v3M7 4h.01" />
+    </svg>
+  );
+}
+
+function LinkIcon() {
+  return (
+    <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M5.5 8.5l3-3" />
+      <path d="M4.2 9.8l-1.1 1.1a2 2 0 102.8 2.8L7 12.6" />
+      <path d="M9.8 4.2l1.1-1.1a2 2 0 10-2.8-2.8L7 1.4" />
+    </svg>
+  );
+}
+
+function RiverIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="3" y="4" width="18" height="4" rx="1" />
+      <rect x="3" y="11" width="18" height="4" rx="1" />
+      <rect x="3" y="18" width="18" height="3" rx="1" />
+    </svg>
+  );
+}
+
+function ListIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+      <line x1="7" y1="6" x2="20" y2="6" />
+      <line x1="7" y1="12" x2="20" y2="12" />
+      <line x1="7" y1="18" x2="20" y2="18" />
+      <circle cx="4" cy="6" r="0.8" fill="currentColor" />
+      <circle cx="4" cy="12" r="0.8" fill="currentColor" />
+      <circle cx="4" cy="18" r="0.8" fill="currentColor" />
+    </svg>
+  );
+}
+
+function FilterIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M4 6h16l-6 7v5l-4-2v-3L4 6z" />
+    </svg>
+  );
+}
+
+function MoreIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="currentColor">
+      <circle cx="6" cy="12" r="1.6" />
+      <circle cx="12" cy="12" r="1.6" />
+      <circle cx="18" cy="12" r="1.6" />
+    </svg>
+  );
+}
+
+function PlusIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+      <line x1="12" y1="5" x2="12" y2="19" />
+      <line x1="5" y1="12" x2="19" y2="12" />
+    </svg>
+  );
+}
+
+const RIVER_FILTER_MODE_TITLE = "$:/state/tiddly-ui/river/filter";
+const RIVER_SORT_MODE_TITLE = "$:/state/tiddly-ui/river/sort";
+const RIVER_FILTER_BACKUP_TITLE = "$:/state/tiddly-ui/river/filter-backup";
+const RIVER_STORY_TITLE = "$:/StoryList";
+
+function parseTwListField(raw: unknown): string[] {
+  return parseTwList(raw).filter(Boolean);
+}
+
+function writeStringState(title: string, text: string): void {
+  const previous = $tw.wiki.getTiddler(title);
+  $tw.wiki.addTiddler(new $tw.Tiddler(previous, { title, text }));
+}
+
+function extractStatusCandidates(fields: Record<string, unknown>): string[] {
+  const values = new Set<string>();
+  const direct = String(fields.status ?? "").trim();
+  if (direct) values.add(direct);
+  const tags = parseTwList(fields.tags);
+  for (const tag of tags) {
+    if (tag.startsWith("status/")) values.add(tag.slice("status/".length).trim());
+    else if (tag.startsWith("status:")) values.add(tag.slice("status:".length).trim());
+  }
+  return [...values].filter(Boolean);
+}
+
+function extractAuthorCandidates(fields: Record<string, unknown>): string[] {
+  const values = new Set<string>();
+  const direct = String(fields.author ?? "").trim();
+  if (direct) values.add(direct);
+  const creator = String(fields.creator ?? "").trim();
+  if (creator) values.add(creator);
+  return [...values].filter(Boolean);
+}
+
+// ─── ReactWidget base ────────────────────────────────────────────────────────
+
+class ReactWidget extends BaseWidget {
+  protected _root: Root | null = null;
+
+  protected renderReact(): ReactElement {
+    return <></>;
+  }
+
+  render(parent: Element, nextSibling: Element | null): void {
+    this.parentDomNode = parent;
+    this.computeAttributes();
+    this.execute();
+    const container = document.createElement("div");
+    parent.insertBefore(container, nextSibling);
+    this.domNodes.push(container);
+    this._root = createRoot(container);
+    this._root.render(this.renderReact());
+  }
+
+  refresh(changedTiddlers: Record<string, boolean>): boolean {
+    const significant = Object.keys(changedTiddlers).some(
+      (t) => !t.startsWith("$:/temp/") && !t.startsWith("$:/state/popup/"),
+    );
+    if (significant) {
+      this._root?.render(this.renderReact());
+    }
+    return false;
+  }
+
+  destroy(): void {
+    this._root?.unmount();
+    this._root = null;
+  }
+
+  protected navigate = (title: string): void => {
+    if (title !== TRASH_VIEW_TITLE) {
+      this.dispatchEvent({
+        type: "tm-close-tiddler",
+        param: TRASH_VIEW_TITLE,
+        tiddlerTitle: TRASH_VIEW_TITLE,
+      });
+    }
+    if (title !== INBOX_VIEW_TITLE) {
+      this.dispatchEvent({
+        type: "tm-close-tiddler",
+        param: INBOX_VIEW_TITLE,
+        tiddlerTitle: INBOX_VIEW_TITLE,
+      });
+    }
+    if (title !== INBOX_ALL_VIEW_TITLE) {
+      this.dispatchEvent({
+        type: "tm-close-tiddler",
+        param: INBOX_ALL_VIEW_TITLE,
+        tiddlerTitle: INBOX_ALL_VIEW_TITLE,
+      });
+    }
+    if (title !== JOURNAL_VIEW_TITLE) {
+      this.dispatchEvent({
+        type: "tm-close-tiddler",
+        param: JOURNAL_VIEW_TITLE,
+        tiddlerTitle: JOURNAL_VIEW_TITLE,
+      });
+    }
+    this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+  };
+
+  /** Story shows only `title` — same as TW "close others" on that tiddler. */
+  protected navigateOpenSolo = (title: string): void => {
+    if (
+      title === INBOX_VIEW_TITLE ||
+      title === INBOX_ALL_VIEW_TITLE ||
+      title === TRASH_VIEW_TITLE
+    ) {
+      const prev = $tw.wiki.getTiddler(JOURNAL_MODE_STATE_TITLE);
+      $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: JOURNAL_MODE_STATE_TITLE, text: "" }));
+    }
+    // Ensure the target is opened before closing others; otherwise TW can end up
+    // with an empty story river when the target wasn't already open.
+    this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+    this.dispatchEvent({
+      type: "tm-close-other-tiddlers",
+      param: title,
+      tiddlerTitle: title,
+    });
+  };
+
+  protected navigateHome = (): void => {
+    const prevMode = $tw.wiki.getTiddler(JOURNAL_MODE_STATE_TITLE);
+    $tw.wiki.addTiddler(new $tw.Tiddler(prevMode, { title: JOURNAL_MODE_STATE_TITLE, text: "" }));
+    const wiki = $tw.wiki;
+    const homeTiddler = wiki.getTiddler(HOME_TITLE);
+    if (!homeTiddler) {
+      wiki.addTiddler(
+        new $tw.Tiddler({
+          title: HOME_TITLE,
+          text: "Welcome to your wiki.\n\nUse this page as your launchpad.",
+        }),
+      );
+    }
+
+    this.navigateOpenSolo(HOME_TITLE);
+  };
+}
+
+// ─── Header widget ──────────────────────────────────────────────────────────
+
+class HeaderWidget extends ReactWidget {
+  private hasNavigateOpenSoloListener = false;
+
+  private onNavigateOpenSolo = (event: Event): void => {
+    const detail = (event as CustomEvent<{ title?: unknown }>).detail;
+    const title = typeof detail?.title === "string" ? detail.title : "";
+    if (!title) return;
+    this.navigateOpenSolo(title);
+  };
+
+  private ensureNavigateOpenSoloListener = (): void => {
+    if (this.hasNavigateOpenSoloListener) return;
+    window.addEventListener(NAVIGATE_OPEN_SOLO_EVENT, this.onNavigateOpenSolo as EventListener);
+    this.hasNavigateOpenSoloListener = true;
+  };
+
+  execute(): void {
+    this.ensureNavigateOpenSoloListener();
+    super.execute();
+  }
+
+  destroy(): void {
+    if (this.hasNavigateOpenSoloListener) {
+      window.removeEventListener(NAVIGATE_OPEN_SOLO_EVENT, this.onNavigateOpenSolo as EventListener);
+      this.hasNavigateOpenSoloListener = false;
+    }
+    super.destroy();
+  }
+
+  private openCmdk = (): void => {
+    window.dispatchEvent(new CustomEvent("tiddly-ui-cmdk-open"));
+  };
+
+  private switchToMainWiki = async (): Promise<void> => {
+    const bridge = (window as typeof window & { __TW_TAURI_BRIDGE__?: { subwiki_switch?: (id?: string | null) => Promise<void> } })
+      .__TW_TAURI_BRIDGE__;
+    if (!bridge?.subwiki_switch) return;
+    await bridge.subwiki_switch(null);
+  };
+
+  private switchToSubwiki = async (id: string): Promise<void> => {
+    const bridge = (window as typeof window & { __TW_TAURI_BRIDGE__?: { subwiki_switch?: (id?: string | null) => Promise<void> } })
+      .__TW_TAURI_BRIDGE__;
+    if (!bridge?.subwiki_switch) return;
+    await bridge.subwiki_switch(id);
+  };
+
+  private renameActiveSubwiki = async (): Promise<void> => {
+    const bridge =
+      (window as typeof window & {
+        __TW_TAURI_BRIDGE__?: {
+          subwiki_list?: () => Promise<{ activeSubwikiId?: string | null }>;
+          subwiki_rename?: (id: string, name: string) => Promise<unknown>;
+        };
+      }).__TW_TAURI_BRIDGE__;
+    if (!bridge?.subwiki_list || !bridge.subwiki_rename) return;
+    const list = await bridge.subwiki_list();
+    const activeId = list.activeSubwikiId;
+    if (!activeId) return;
+    const name = window.prompt("Rename subwiki");
+    if (!name || !name.trim()) return;
+    await bridge.subwiki_rename(activeId, name.trim());
+    window.location.reload();
+  };
+
+  private exportWikis = async (options: {
+    subwikiIds: string[];
+    mode: "static" | "singleHtml";
+    theme: "tiddly-theme" | "vanilla";
+  }): Promise<void> => {
+    const bridge =
+      (window as typeof window & {
+        __TW_TAURI_BRIDGE__?: {
+          subwiki_export?: (request?: {
+            subwikiIds?: string[];
+            mode?: "static" | "singleHtml";
+            theme?: "tiddly-theme" | "vanilla";
+          }) => Promise<{ outputDir: string; exported: { name: string; path: string }[] }>;
+          open_directory?: (path: string) => Promise<void>;
+        };
+      })
+        .__TW_TAURI_BRIDGE__;
+    if (!bridge?.subwiki_export) return;
+    const result = await bridge.subwiki_export(options);
+    window.postMessage(
+      {
+        type: "tiddly:export-complete-toast",
+        message: `Exported ${result.exported.length} wiki(s)`,
+        outputDir: result.outputDir,
+      },
+      "*",
+    );
+  };
+
+  protected renderReact(): ReactElement {
+    const wiki = $tw.wiki;
+    const siteTitle = String(wiki.getTiddler("$:/SiteTitle")?.fields?.text ?? "");
+    const currentTiddler = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
+    return (
+      <Header
+        siteTitle={siteTitle}
+        currentTiddler={currentTiddler}
+        navigate={this.navigate}
+        openCmdk={this.openCmdk}
+        switchToMainWiki={this.switchToMainWiki}
+        switchToSubwiki={this.switchToSubwiki}
+        renameActiveSubwiki={this.renameActiveSubwiki}
+        exportWikis={this.exportWikis}
+      />
+    );
+  }
+}
+
+class RiverHeaderWidget extends ReactWidget {
+  private getFilterUniverse = (): string[] => {
+    const wiki = $tw.wiki;
+    let base = parseTwListField(wiki.getTiddlerText(RIVER_FILTER_BACKUP_TITLE, ""));
+    if (base.length === 0) {
+      base = this.readStoryList();
+    }
+    const existing = new Set(wiki.filterTiddlers("[all[tiddlers]]"));
+    return base.filter((title) => existing.has(title));
+  };
+
+  private listFieldValues = (fieldName: "status" | "author"): string[] => {
+    const wiki = $tw.wiki;
+    const values = new Set<string>();
+    const universe = this.getFilterUniverse();
+    const fallbackOpen = this.readStoryList();
+    const source = universe.length > 0 ? universe : fallbackOpen;
+    for (const title of source) {
+      if (title.startsWith("$:/")) continue;
+      const fields = wiki.getTiddler(title)?.fields ?? {};
+      const candidates = fieldName === "status"
+        ? extractStatusCandidates(fields)
+        : extractAuthorCandidates(fields);
+      for (const value of candidates) {
+        const clean = value.trim();
+        if (clean) values.add(clean);
+      }
+    }
+    return [...values].sort((a, b) => normalizeValue(a).localeCompare(normalizeValue(b)));
+  };
+
+  private createNewNote = (): void => {
+    window.dispatchEvent(new CustomEvent("tiddly-ui-new-note"));
+  };
+
+  private getFilterMode = (): RiverFilterMode => {
+    const mode = String($tw.wiki.getTiddlerText(RIVER_FILTER_MODE_TITLE, "all")).trim();
+    if (mode === "all") return { type: "all" };
+    if (mode.startsWith("status:")) {
+      const value = mode.slice("status:".length).trim();
+      if (value) return { type: "status", value };
+    }
+    if (mode.startsWith("author:")) {
+      const value = mode.slice("author:".length).trim();
+      if (value) return { type: "author", value };
+    }
+    return { type: "all" };
+  };
+
+  private getSortMode = (): RiverSortMode => {
+    const mode = String($tw.wiki.getTiddlerText(RIVER_SORT_MODE_TITLE, "updated:desc")).trim();
+    const [field, direction] = mode.split(":");
+    if ((field === "updated" || field === "created") && (direction === "desc" || direction === "asc")) {
+      return { field, direction };
+    }
+    return { field: "updated", direction: "desc" };
+  };
+
+  private setStoryList = (titles: string[]): void => {
+    const storyTiddler = $tw.wiki.getTiddler(RIVER_STORY_TITLE);
+    $tw.wiki.addTiddler(new $tw.Tiddler({ title: RIVER_STORY_TITLE }, storyTiddler, { list: titles }));
+  };
+
+  private readStoryList = (): string[] => {
+    return $tw.wiki.getTiddlerList(RIVER_STORY_TITLE);
+  };
+
+  private applyRiverView = (requestedFilterMode: RiverFilterMode, requestedSortMode: RiverSortMode): void => {
+    const wiki = $tw.wiki;
+    const current = this.readStoryList();
+    if (current.length === 0) return;
+
+    let base = parseTwListField(wiki.getTiddlerText(RIVER_FILTER_BACKUP_TITLE, ""));
+    if (base.length === 0) {
+      base = [...current];
+      writeStringState(RIVER_FILTER_BACKUP_TITLE, base.join(" "));
+    }
+
+    const existing = new Set(wiki.filterTiddlers("[all[tiddlers]]"));
+    const liveBase = base.filter((title) => existing.has(title));
+    const filtered = liveBase.filter((title) => {
+      if (requestedFilterMode.type === "all") return true;
+      if (title.startsWith("$:/")) return false;
+      const fields = wiki.getTiddler(title)?.fields ?? {};
+      const candidates = requestedFilterMode.type === "status"
+        ? extractStatusCandidates(fields)
+        : extractAuthorCandidates(fields);
+      return candidates.some((candidate) => normalizeValue(candidate) === normalizeValue(requestedFilterMode.value));
+    });
+    const sorted = [...filtered].sort((a, b) => {
+      const aFields = wiki.getTiddler(a)?.fields ?? {};
+      const bFields = wiki.getTiddler(b)?.fields ?? {};
+      if (requestedSortMode.field === "created") {
+        const aCreated = String(aFields.created ?? "");
+        const bCreated = String(bFields.created ?? "");
+        const byCreated = requestedSortMode.direction === "desc"
+          ? bCreated.localeCompare(aCreated)
+          : aCreated.localeCompare(bCreated);
+        return byCreated || a.localeCompare(b);
+      }
+      const aModified = String(aFields.modified ?? "");
+      const bModified = String(bFields.modified ?? "");
+      const byModified = requestedSortMode.direction === "desc"
+        ? bModified.localeCompare(aModified)
+        : aModified.localeCompare(bModified);
+      return byModified || a.localeCompare(b);
+    });
+    this.setStoryList(sorted);
+    const filterState = requestedFilterMode.type === "all"
+      ? "all"
+      : `${requestedFilterMode.type}:${requestedFilterMode.value}`;
+    writeStringState(RIVER_FILTER_MODE_TITLE, filterState);
+    writeStringState(RIVER_SORT_MODE_TITLE, `${requestedSortMode.field}:${requestedSortMode.direction}`);
+  };
+
+  private setFilterMode = (nextFilterMode: RiverFilterMode): void => {
+    this.applyRiverView(nextFilterMode, this.getSortMode());
+  };
+
+  private setSortMode = (nextSortMode: RiverSortMode): void => {
+    this.applyRiverView(this.getFilterMode(), nextSortMode);
+  };
+
+  protected renderReact(): ReactElement {
+    const wiki = $tw.wiki;
+    const trashed = trashedTitleSet(wiki);
+    const openCount = wiki.filterTiddlers("[list[$:/StoryList]]").length;
+    const workspaceCount = wiki
+      .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]]")
+      .filter((title) => !trashed.has(title)).length;
+    return (
+      <RiverHeader
+        openCount={openCount}
+        workspaceCount={workspaceCount}
+        createNewNote={this.createNewNote}
+        onFilterChange={this.setFilterMode}
+        onSortChange={this.setSortMode}
+        filterEnabled={openCount > 0}
+        sortEnabled={openCount > 0}
+        filterMode={this.getFilterMode()}
+        sortMode={this.getSortMode()}
+        statusValues={this.listFieldValues("status")}
+        authorValues={this.listFieldValues("author")}
+      />
+    );
+  }
+}
+
+// ─── Sidebar widget ─────────────────────────────────────────────────────────
+
+class SidebarWidget extends ReactWidget {
+  private openJournal = (): void => {
+    const wiki = $tw.wiki;
+    const prevMode = wiki.getTiddler(JOURNAL_MODE_STATE_TITLE);
+    wiki.addTiddler(new $tw.Tiddler(prevMode, { title: JOURNAL_MODE_STATE_TITLE, text: "yes" }));
+    const prevPage = wiki.getTiddler("$:/state/tiddly-ui/journal/page");
+    wiki.addTiddler(new $tw.Tiddler(prevPage, { title: "$:/state/tiddly-ui/journal/page", text: "1" }));
+    const titles = listJournalTitles(wiki, $tw.utils.formatDateString.bind($tw.utils));
+    const first = titles[0];
+    if (first) this.navigateOpenSolo(first);
+    else this.navigateOpenSolo(HOME_TITLE);
+  };
+
+  protected renderReact(): ReactElement {
+    const wiki = $tw.wiki;
+    const activeTiddler = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
+    const journalMode = wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "").trim() === "yes";
+    const nowIso = new Date().toISOString();
+    const inboxCount = wiki
+      .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
+      .filter((title) => {
+        const tiddler = wiki.getTiddler(title);
+        if (!tiddler) return false;
+        const fields = tiddler.fields ?? {};
+        const tagsField = fields.tags;
+        const tags = Array.isArray(tagsField)
+          ? tagsField.map((tag) => String(tag))
+          : typeof tagsField === "string" && tagsField.trim()
+            ? tagsField.trim().split(/\s+/)
+            : [];
+        const snoozeUntil = String(fields[SNOOZE_UNTIL_FIELD] ?? "").trim();
+        if (snoozeUntil && snoozeUntil > nowIso) return false;
+        if (tags.includes(INBOX_LABEL)) return true;
+        const userTags = tags.filter((tag) => tag && !tag.startsWith("$:/") && tag !== INBOX_LABEL);
+        return userTags.length === 0;
+      }).length;
+    return (
+      <Sidebar
+        activeTiddler={activeTiddler}
+        inboxCount={inboxCount}
+        journalMode={journalMode}
+        navigate={this.navigate}
+        navigateOpenSolo={this.navigateOpenSolo}
+        navigateHome={this.navigateHome}
+        onOpenJournal={this.openJournal}
+      />
+    );
+  }
+}
+
+class InspectorWidget extends ReactWidget {
+  protected renderReact(): ReactElement {
+    const wiki = $tw.wiki;
+    const focusedTitle = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
+    return <Inspector focusedTitle={focusedTitle} navigate={this.navigate} />;
+  }
+}
+
+// ─── Register ───────────────────────────────────────────────────────────────
+
+if ($tw.browser) {
+  exports["tiddly-header"] = HeaderWidget;
+  exports["tiddly-river-header"] = RiverHeaderWidget;
+  exports["tiddly-sidebar"] = SidebarWidget;
+  exports["tiddly-inspector"] = InspectorWidget;
+  exports["tiddly-journal-manager"] = JournalManagerWidget;
+  exports["tiddly-editor"] = TiddlyEditorWidget;
+  exports["tiddly-title-editor"] = TiddlyTitleEditorWidget;
+}
+function normalizeValue(value: string): string {
+  return value.trim().toLowerCase();
+}

@@ -1,0 +1,6 @@
+title: $:/plugins/tiddly-inbox/ui/InboxView
+type: text/vnd.tiddlywiki
+
+! Inbox
+
+<$tiddly-inbox-manager/>

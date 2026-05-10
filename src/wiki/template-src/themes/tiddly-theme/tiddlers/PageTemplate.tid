@@ -1,0 +1,28 @@
+title: $:/core/ui/PageTemplate
+
+\define tv-config-toolbar-icons() yes
+\define tv-config-toolbar-text() yes
+\define tv-config-toolbar-class() tc-btn-invisible tc-toolbar-action
+
+<div class="tc-page-container tc-page-view-default ui-shell-layout" data-lf-variant="stone">
+<$navigator story="$:/StoryList" history="$:/HistoryList" openLinkFromInsideRiver={{$:/config/Navigation/openLinkFromInsideRiver}} openLinkFromOutsideRiver={{$:/config/Navigation/openLinkFromOutsideRiver}}>
+<$tiddly-header/>
+<$tiddly-cmdk/>
+<div class="ui-shell-body">
+<$tiddly-sidebar/>
+<main class="ui-shell-main">
+<$list filter="[all[shadows+tiddlers]tag[$:/tags/PageTemplate]!has[draft.of]!is[system]]" variable="listItem">
+<$transclude tiddler=<<listItem>>/>
+</$list>
+<$reveal state="$:/state/tiddly-ui/journal-mode" type="match" text="yes">
+<div class="tiddly-journal-bar">
+<$tiddly-journal-manager/>
+</div>
+</$reveal>
+<$tiddly-river-header/>
+<$transclude tiddler="$:/core/ui/PageTemplate/story"/>
+</main>
+<$tiddly-inspector/>
+</div>
+</$navigator>
+</div>

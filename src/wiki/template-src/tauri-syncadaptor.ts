@@ -131,9 +131,12 @@ interface SyncAdaptorConstructor {
   prototype: SyncAdaptor;
 }
 
-interface Window {
+type TauriWindow = Window & {
   __TW_TAURI_BRIDGE__?: TauriBridge;
-}
+  parent: Window & {
+    __TW_TAURI_BRIDGE__?: TauriBridge;
+  };
+};
 
 type TauriLogger = {
   setSaveBuffer(buffer: unknown): void;
@@ -142,6 +145,16 @@ type TauriLogger = {
 
 type LocalAdaptorInstance = SyncAdaptor & {
   logger: TauriLogger;
+  pendingSaveQueue: Record<string, PendingSaveEntry>;
+  flushTimer: ReturnType<typeof setTimeout> | null;
+  flushInProgress: Promise<void> | null;
+  hasPendingEdits: boolean;
+};
+
+type PendingSaveEntry = {
+  fields: TwFields;
+  callbacks: SaveTiddlerCallback[];
+  bag: string;
 };
 
 (() => {
@@ -150,13 +163,15 @@ type LocalAdaptorInstance = SyncAdaptor & {
   console.log("[tiddly:adaptor] module IIFE running", { browser: typeof $tw !== "undefined" && $tw.browser });
 
   const DEFAULT_BAG = "default";
+  const SAVE_DEBOUNCE_MS = 800;
 
   function toError(error: unknown): Error {
     return error instanceof Error ? error : new Error(String(error));
   }
 
   function getBridge(): TauriBridge {
-    const bridge = window.__TW_TAURI_BRIDGE__ ?? window.parent.__TW_TAURI_BRIDGE__;
+    const tauriWindow = window as TauriWindow;
+    const bridge = tauriWindow.__TW_TAURI_BRIDGE__ ?? tauriWindow.parent.__TW_TAURI_BRIDGE__;
     if (!bridge) {
       throw new Error("Missing Tauri bridge in host application");
     }
@@ -186,6 +201,107 @@ type LocalAdaptorInstance = SyncAdaptor & {
     return result;
   }
 
+  function clearFlushTimer(instance: LocalAdaptorInstance): void {
+    if (instance.flushTimer) {
+      clearTimeout(instance.flushTimer);
+      instance.flushTimer = null;
+    }
+  }
+
+  function queuePendingSave(
+    instance: LocalAdaptorInstance,
+    title: string,
+    fields: TwFields,
+    bag: string,
+    callback: SaveTiddlerCallback,
+  ): void {
+    const existing = instance.pendingSaveQueue[title];
+    if (existing) {
+      existing.fields = fields;
+      existing.bag = bag;
+      existing.callbacks.push(callback);
+    } else {
+      instance.pendingSaveQueue[title] = {
+        fields,
+        callbacks: [callback],
+        bag,
+      };
+    }
+    instance.hasPendingEdits = true;
+  }
+
+  function flushPendingSaves(instance: LocalAdaptorInstance, reason: string): Promise<void> {
+    if (instance.flushInProgress) {
+      return instance.flushInProgress;
+    }
+    clearFlushTimer(instance);
+    const entries = Object.entries(instance.pendingSaveQueue);
+    if (entries.length === 0) {
+      instance.hasPendingEdits = false;
+      return Promise.resolve();
+    }
+    instance.logger.log("flushPendingSaves: start", { reason, pending: entries.length });
+    instance.pendingSaveQueue = Object.create(null) as Record<string, PendingSaveEntry>;
+    const bridge = getBridge();
+    const failed: Record<string, PendingSaveEntry> = Object.create(null) as Record<string, PendingSaveEntry>;
+    instance.flushInProgress = Promise.all(
+      entries.map(([title, entry]) =>
+        bridge
+          .tw_put_tiddler(title, entry.fields)
+          .then((result) => {
+            instance.logger.log("flushPendingSaves: saved", title, {
+              revision: result.revision,
+              savedPath: result.savedPath,
+            });
+            for (const cb of entry.callbacks) {
+              cb(null, { bag: result.bag || entry.bag }, result.revision);
+            }
+          })
+          .catch((error) => {
+            failed[title] = {
+              fields: entry.fields,
+              bag: entry.bag,
+              callbacks: [],
+            };
+            for (const cb of entry.callbacks) {
+              cb(toError(error));
+            }
+            throw { title, error };
+          }),
+      ),
+    )
+      .then(() => {
+        instance.hasPendingEdits = false;
+        instance.logger.log("flushPendingSaves: ok", { reason, count: entries.length });
+      })
+      .catch((payload: unknown) => {
+        const details = payload as { title?: string; error?: unknown };
+        const err = toError(details?.error ?? payload);
+        instance.logger.log("flushPendingSaves: error", {
+          reason,
+          failedTitle: details?.title ?? "unknown",
+          message: err.message,
+        });
+        instance.pendingSaveQueue = { ...failed, ...instance.pendingSaveQueue };
+        instance.hasPendingEdits = Object.keys(instance.pendingSaveQueue).length > 0;
+      })
+      .finally(() => {
+        instance.flushInProgress = null;
+      });
+    return instance.flushInProgress;
+  }
+
+  function scheduleDebouncedFlush(instance: LocalAdaptorInstance): void {
+    clearFlushTimer(instance);
+    instance.flushTimer = setTimeout(() => {
+      void flushPendingSaves(instance, "debounce");
+    }, SAVE_DEBOUNCE_MS);
+    instance.logger.log("saveTiddler: queued debounce flush", {
+      debounceMs: SAVE_DEBOUNCE_MS,
+      pending: Object.keys(instance.pendingSaveQueue).length,
+    });
+  }
+
   const LocalTauriAdaptor = function (this: LocalAdaptorInstance, options: SyncAdaptorOptions) {
     console.log("[tiddly:adaptor] LocalTauriAdaptor constructed");
     this.wiki = options.wiki;
@@ -198,7 +314,22 @@ type LocalAdaptorInstance = SyncAdaptor & {
       colour: "cyan",
       enable: true,
     }) as TauriLogger;
+    this.pendingSaveQueue = Object.create(null) as Record<string, PendingSaveEntry>;
+    this.flushTimer = null;
+    this.flushInProgress = null;
+    this.hasPendingEdits = false;
     this.logger.log("constructed LocalTauriAdaptor");
+    if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+      const flushOnUnload = () => {
+        if (!this.hasPendingEdits) {
+          return;
+        }
+        void flushPendingSaves(this, "unload");
+      };
+      window.addEventListener("beforeunload", flushOnUnload);
+      window.addEventListener("pagehide", flushOnUnload);
+      window.addEventListener("unload", flushOnUnload);
+    }
   } as unknown as SyncAdaptorConstructor;
 
   LocalTauriAdaptor.prototype.name = "tauri";
@@ -351,7 +482,7 @@ type LocalAdaptorInstance = SyncAdaptor & {
     this: LocalAdaptorInstance,
     tiddler: Tiddler,
     callback: SaveTiddlerCallback,
-    _options?: SaveTiddlerOptions,
+    options?: SaveTiddlerOptions,
   ) {
     const title = String(tiddler.fields.title ?? "");
     if (this.isReadOnly) {
@@ -359,23 +490,13 @@ type LocalAdaptorInstance = SyncAdaptor & {
       callback(null);
       return;
     }
-    this.logger.log("saveTiddler: tw_put_tiddler", title);
     const fields = normalizeFields(tiddler.fields);
-    getBridge()
-      .tw_put_tiddler(title, fields)
-      .then((result) => {
-        this.logger.log("saveTiddler: ok", title, {
-          bag: result.bag,
-          revision: result.revision,
-          savedPath: result.savedPath,
-        });
-        callback(null, { bag: result.bag }, result.revision);
-      })
-      .catch((error) => {
-        const err = toError(error);
-        this.logger.log("saveTiddler: error", title, err);
-        callback(err);
-      });
+    const bag = String(fields.bag ?? options?.tiddlerInfo?.adaptorInfo?.bag ?? DEFAULT_BAG);
+    queuePendingSave(this, title, fields, bag, callback);
+    scheduleDebouncedFlush(this);
+    this.logger.log("saveTiddler: queued", title, {
+      pending: Object.keys(this.pendingSaveQueue).length,
+    });
   };
 
   LocalTauriAdaptor.prototype.loadTiddler = function (
@@ -418,9 +539,9 @@ type LocalAdaptorInstance = SyncAdaptor & {
       callback(null, null);
       return;
     }
-    this.logger.log("deleteTiddler: tw_delete_tiddler", title);
-    getBridge()
-      .tw_delete_tiddler(title)
+    this.logger.log("deleteTiddler: flushing before delete", title);
+    flushPendingSaves(this, "before-delete")
+      .then(() => getBridge().tw_delete_tiddler(title))
       .then(() => {
         this.logger.log("deleteTiddler: ok", title);
         callback(null, null);

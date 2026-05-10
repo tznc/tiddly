@@ -50,6 +50,12 @@ This is a Tauri desktop application that embeds TiddlyWiki in an iframe and pers
 
 The syncadaptor resolves it via `window.__TW_TAURI_BRIDGE__ ?? window.parent.__TW_TAURI_BRIDGE__` (`tauri-syncadaptor.ts:157`). The parent fallback handles cases where the inner window replaces itself on navigation.
 
+### Command naming convention
+
+- Keep `tw_*` prefix for syncadaptor-facing tiddler sync commands.
+- RAG / semantic search commands are **not** syncadaptor commands and must **not** use the `tw_` prefix.
+- Use names like `semantic_search`, `rag_index_status`, and `rag_reindex`.
+
 ## Syncadaptor Lifecycle
 
 The compiled syncadaptor (`src/wiki/template-src/tauri-syncadaptor.ts`) is bundled into the wiki by the Vite plugin (see below). TW's syncer calls:
@@ -82,13 +88,47 @@ Syncadaptor logs (`TauriLocalAdaptor:` prefix) appear **only in the iframe DevTo
 
 ## Vite Plugin / Wiki Template Build
 
-`vite.config.ts` registers a plugin that runs before the dev server / build:
+`vite.config.ts` registers `tiddlyBuildPlugin()` from [`src/build/vite-plugin-tiddlywiki.ts`](src/build/vite-plugin-tiddlywiki.ts). On `buildStart` / dev watcher triggers:
 
-1. esbuild compiles `src/wiki/template-src/tauri-syncadaptor.ts` → `src/wiki/.generated/template/tiddlers/tauri-syncadaptor.tid` (a TiddlyWiki plugin tiddler with `type: application/javascript`).
-2. The TW CLI (`tiddlywiki`) is run against `src/wiki/.generated/template/` with `--build app`, emitting `public/wiki/index.html`.
-3. The built HTML (~125 KB) contains TW core, the syncadaptor, and minimal template tiddlers from `src/wiki/template/tiddlers/`. It does **not** contain user content.
+1. **Template snapshot** — `src/wiki/template/` is copied into `src/wiki/.generated/template/` (static tiddlers: core UI overrides, saver stub, theme pointer, etc.).
+2. **Generated tiddlers** — First-party (or vendored) sources are compiled into `.generated/template/tiddlers/`. Examples in this repo:
+   - **Sync adaptor** — app-specific; `module-type: syncadaptor`.
+   - **Shell widgets** — `module-type: widget` (React bundled; base widget external).
+   - **In-tree plugins** — any extra entry point can follow the same esbuild → `.tid` pattern (e.g. trash: `module-type: widget`).
+   - **Theme / plugin pack** — `plugin.info` + child files → one `type: application/json` pack tiddler.
+3. **TiddlyWiki CLI** — `node …/tiddlywiki.js <generatedTemplateDir> --output public/wiki --build app` produces `public/wiki/index.html`.
 
-The baked HTML includes a default `$:/StoryList` from TW's own defaults. This gets overwritten by the on-disk `$:/StoryList` on first successful sync.
+Watch targets must list every source tree the Vite plugin compiles (template, each TS entry, theme dir, etc.) so dev edits trigger rebuild + full reload of `/wiki/index.html`.
+
+The built HTML contains TW core, embedded plugin tiddlers, and template-only content — **not** the user’s wiki folder. The baked `$:/StoryList` is replaced by disk after first successful sync.
+
+## Portable TiddlyWiki 5 plugins (webview)
+
+In TiddlyWiki 5, a **portable plugin** is an installable unit made of ordinary **tiddlers**: titles under `$:/plugins/...`, packaged as a **`plugin.info` + tiddlers** tree (filesystem or wiki import), or as one **`application/json`** plugin tiddler whose body is `{ "tiddlers": { … } }`. Modules use standard **`module-type`** values (`widget`, `filter`, `syncadaptor`, `saver`, etc.), wikitext, styles, and core APIs (`$tw.wiki`, `$tw.hooks`, navigator `tm-*` messages). Anything that only relies on those is **webview-portable**: it runs entirely inside `/wiki/index.html` with no Node or custom host.
+
+**This app does not load arbitrary plugin folders at runtime.** All portable behavior you want in the **shipped** wiki must be **merged into the template** that `tiddlyBuildPlugin` copies and the TW CLI builds. User wikis on disk stay normal `tiddlers/*.tid`; the HTML shell is rebuilt from repo sources.
+
+### Embedding an existing portable plugin
+
+| Source you have | What to do in this repo |
+|-----------------|-------------------------|
+| **`.tid` files** (or export from TW) | Add them under [`src/wiki/template/tiddlers/`](src/wiki/template/tiddlers/) with correct `title:` / fields. Names like `$__plugins_…` map to `$:/plugins/…`. |
+| **JSON plugin tiddler** (`application/json` + `plugin-type`) | Either drop it in `template/tiddlers/` as-is, or **split** it in development (like the theme): `plugin.info` + one file per inner tiddler + optional `.meta`, then add a small generator that re-emits the JSON pack if you want to compile CSS/TS into that pack. |
+| **Upstream plugin folder** (`plugin.info` + files) | Copy the inner tiddlers (or the single JSON pack) into `template/tiddlers/`, or teach [`vite-plugin-tiddlywiki.ts`](src/build/vite-plugin-tiddlywiki.ts) to read that folder and emit one pack tiddler—same idea as the theme generator. |
+| **TypeScript / bundler** | Add an esbuild `entryPoints` target; emit one `application/javascript` tiddler per TW module contract (`module-type`, `title` matching `$:/plugins/…`). Keep `$:/core/modules/widgets/widget.js` **external** when subclassing TW’s `widget`. Register output paths in **`watchTargets`**. |
+
+There is **no automatic discovery** of `src/wiki/plugins/**` (or of arbitrary folders on disk). Each compiled artifact is **explicitly** listed in the Vite plugin so builds stay deterministic.
+
+### Conventions (any portable plugin)
+
+- **Modules** — TW runs CJS-style plugin bodies; `exports["export-name"]` becomes `<$export-name>` / filter operators / etc., per `module-type`.
+- **UI** — Extra buttons/toolbars use TW tag conventions (`$:/tags/ViewToolbar`, `$:/tags/PageControls`, …). Shadow overrides: ship a tiddler whose `title:` matches the core shadow you replace (repo template filenames encode `$:/` as `$__` in the basename).
+- **Data / IPC** — Plugins may call through the **syncadaptor** (saves go to disk via the bridge) like core does. New **Tauri commands** are only needed if you extend the host; pure TW logic does not require Rust changes.
+- **Hooks** — `$tw.hooks.addHook("th-navigating", …)` and friends run in the iframe only; use for cross-cutting story/UI behavior.
+
+### First-party layout + tests
+
+Logical “plugin projects” often live under `src/wiki/plugins/<name>/` (source + colocated unit tests for pure TS). The **built** artifacts are still the `.tid` files under `template/tiddlers/` or `.generated/template/tiddlers/`. For generated JS bundles, add expectations to [`tests/bundler.test.ts`](tests/bundler.test.ts) (`widgetBundleCases`); pure helpers can use `*.test.ts` beside the sources.
 
 ## Known Pitfalls
 

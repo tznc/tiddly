@@ -1,0 +1,14 @@
+title: $:/plugins/tiddly/theme-startup
+type: application/javascript
+module-type: startup
+
+exports.name = "theme-startup";
+exports.synchronous = true;
+exports.before = ["startup"];
+
+exports.startup = function() {
+  if (typeof localStorage === "undefined") return;
+  if (localStorage.getItem("tiddly-theme-enabled") === "false") {
+    $tw.wiki.addTiddler({title: "$:/theme", text: "$:/themes/tiddlywiki/vanilla"});
+  }
+};

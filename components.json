@@ -1,0 +1,21 @@
+{
+    "$schema": "https://ui.shadcn.com/schema.json",
+    "style": "radix-nova",
+    "rsc": false,
+    "tsx": true,
+    "tailwind": {
+      "config": "",
+      "css": "src/wiki/template-src/themes/tiddly-theme/tiddlers/shadcn.tw.css",
+      "baseColor": "neutral",
+      "cssVariables": true,
+      "prefix": ""
+    },
+    "aliases": {
+      "components": "@/wiki/plugins/components",
+      "utils": "@/lib/utils",
+      "ui": "@/wiki/plugins/components/ui",
+      "lib": "@/wiki/plugins/lib",
+      "hooks": "@/wiki/plugins/hooks"
+    },
+    "iconLibrary": "lucide"
+  }

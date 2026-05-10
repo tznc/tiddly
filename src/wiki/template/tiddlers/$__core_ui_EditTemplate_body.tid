@@ -1,0 +1,5 @@
+title: $:/core/ui/EditTemplate/body
+tags: $:/tags/EditTemplate
+
+<$tiddly-title-editor tiddler=<<currentTiddler>>/>
+<$tiddly-editor tiddler=<<currentTiddler>>/>

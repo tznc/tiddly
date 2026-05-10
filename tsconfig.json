@@ -18,9 +18,17 @@
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
-    "noFallthroughCasesInSwitch": true
+    "noFallthroughCasesInSwitch": true,
+
+  // aliases
+  "baseUrl": ".",
+  "paths": {
+    "@/*": ["./*"]
+  }
   },
   "include": ["src", "tests", "vitest.config.ts"],
-  "exclude": ["src/wiki/build"],
+  "exclude": ["src/wiki/build", "src/build"],
   "references": [{ "path": "./tsconfig.node.json" }]
+
+
 }

@@ -1,0 +1,10 @@
+title: $:/plugins/tiddly-trash/ui/ButtonMoveToTrash
+tags: $:/tags/ViewToolbar
+caption: Move to trash
+description: Move this note to trash (recoverable from Trash)
+
+\whitespace trim
+<$button tooltip="Move to trash" aria-label="Move to trash" class="tc-btn-invisible">
+<$action-movetotrash $tiddler=<<currentTiddler>>/>
+{{$:/core/images/delete-button}}
+</$button>
