@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
+import { configure, getConfig } from "@testing-library/dom";
 // import * as matchers from "@testing-library/jest-dom/matchers";
-import { vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 // type CommandHandler = (args?: Record<string, unknown>) => unknown | Promise<unknown>;
 // type EventHandler<T = unknown> = (event: { payload: T }) => void;
 
@@ -41,6 +42,32 @@ const listenMock = vi.fn().mockResolvedValue(() => null);
 vi.mock("@tauri-apps/api/event", () => ({
   listen: listenMock,
 }));
+
+let prevGetElementError: ReturnType<typeof getConfig>["getElementError"];
+let prevAsyncUtilTimeout: number;
+
+beforeEach(() => {
+  const cfg = getConfig();
+  prevGetElementError = cfg.getElementError;
+  prevAsyncUtilTimeout = cfg.asyncUtilTimeout;
+  // TW + shell boot in JSDOM often exceeds 1000ms; iframe DOM diagnostics can trip
+  // Chai/loupe on cross-realm nodes unless getElementError skips pretty-printing.
+  configure({
+    asyncUtilTimeout: 15_000,
+    getElementError(message) {
+      const err = new Error(message ?? "Testing library error");
+      err.name = "TestingLibraryElementError";
+      return err;
+    },
+  });
+});
+
+afterEach(() => {
+  configure({
+    getElementError: prevGetElementError,
+    asyncUtilTimeout: prevAsyncUtilTimeout,
+  });
+});
 
 export const emitEvent = (eventName: string, payload: unknown) => {
   listenMock.mock.calls.map((call) => {

@@ -7,6 +7,12 @@ window.__TW_WIKI_IFRAME_PRELOAD__ = true;
   window.scrollBy = noop;
 })();
 
+(function stubDialogApis() {
+  window.confirm = function () {
+    return true;
+  };
+})();
+
 (function installWebStorageShimForOpaqueOrigin() {
   try {
     window.localStorage.getItem("__tiddly_iframe_preload_probe__");
