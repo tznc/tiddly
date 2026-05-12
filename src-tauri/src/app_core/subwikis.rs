@@ -1,0 +1,294 @@
+//! Subwikis stored as `tiddly.subwikis` in the main wiki's `tiddlywiki.info`.
+
+use std::{
+    collections::{btree_map::Entry, HashSet},
+    fs,
+    path::{Path, PathBuf},
+};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::{
+    exports::{export_wiki_root, ExportMode, ExportSubwikiResponse, ExportTheme, ExportWikiSpec},
+    read_wiki_info_value,
+    write_wiki_info_value,
+    AppCore, AppResult, PlatformMode,
+    WikiStore, make_record_id, slugify, tw_timestamp_now,
+};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SubwikiRecord {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) path: String,
+    pub(crate) created_at: String,
+    pub(crate) last_opened_at: String,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct SubwikiListResponse {
+    pub(crate) main_root_path: String,
+    pub(crate) active_subwiki_id: Option<String>,
+    pub(crate) subwikis: Vec<SubwikiRecord>,
+}
+
+fn read_subwikis_for_main_root(main_root: &Path) -> AppResult<Vec<SubwikiRecord>> {
+    let info = read_wiki_info_value(main_root)?;
+    let arr = info
+        .get("tiddly")
+        .and_then(|v| v.get("subwikis"))
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for raw in arr {
+        if let Ok(record) = serde_json::from_value::<SubwikiRecord>(raw) {
+            out.push(record);
+        }
+    }
+    Ok(out)
+}
+
+fn write_subwikis_for_main_root(main_root: &Path, subwikis: &[SubwikiRecord]) -> AppResult<()> {
+    let mut info = read_wiki_info_value(main_root)?;
+    if !info.is_object() {
+        info = Value::Object(Default::default());
+    }
+    let obj = info
+        .as_object_mut()
+        .ok_or_else(|| "Invalid tiddlywiki.info JSON object".to_string())?;
+    let tiddly = obj
+        .entry("tiddly")
+        .or_insert_with(|| Value::Object(Default::default()));
+    if !tiddly.is_object() {
+        *tiddly = Value::Object(Default::default());
+    }
+    let tiddly_obj = tiddly
+        .as_object_mut()
+        .ok_or_else(|| "Invalid tiddly section in tiddlywiki.info".to_string())?;
+    tiddly_obj.insert(
+        "subwikis".to_string(),
+        serde_json::to_value(subwikis).map_err(|error| error.to_string())?,
+    );
+    write_wiki_info_value(main_root, &info)
+}
+
+impl AppCore {
+    fn current_main_root_for_window(&self, webview_label: &str) -> AppResult<PathBuf> {
+        let key = self.wiki_window_key(webview_label);
+        self.window_main_root
+            .get(key)
+            .cloned()
+            .ok_or_else(|| "No main wiki is currently open".to_string())
+    }
+
+    fn current_subwiki_id_for_window(&self, webview_label: &str) -> Option<String> {
+        let key = self.wiki_window_key(webview_label);
+        self.window_active_subwiki.get(key).cloned()
+    }
+
+    pub(crate) fn subwiki_list_for_window(&self, webview_label: &str) -> AppResult<SubwikiListResponse> {
+        let main_root = self.current_main_root_for_window(webview_label)?;
+        let subwikis = read_subwikis_for_main_root(&main_root)?;
+        Ok(SubwikiListResponse {
+            main_root_path: main_root.display().to_string(),
+            active_subwiki_id: self.current_subwiki_id_for_window(webview_label),
+            subwikis,
+        })
+    }
+
+    pub(crate) fn subwiki_add_for_window(&mut self, webview_label: &str, path: PathBuf, name: &str) -> AppResult<SubwikiRecord> {
+        let main_root = self.current_main_root_for_window(webview_label)?;
+        let canonical_main = fs::canonicalize(&main_root).map_err(|error| error.to_string())?;
+        fs::create_dir_all(&path).map_err(|error| error.to_string())?;
+        let canonical_sub = fs::canonicalize(&path).map_err(|error| error.to_string())?;
+        if !canonical_sub.starts_with(&canonical_main) {
+            return Err("Subwiki folder must be under the current main wiki root".to_string());
+        }
+        let rel = canonical_sub
+            .strip_prefix(&canonical_main)
+            .map_err(|error| error.to_string())?
+            .to_path_buf();
+        let rel_string = rel.display().to_string();
+        let trimmed_name = name.trim();
+        if trimmed_name.is_empty() {
+            return Err("Subwiki name cannot be empty".to_string());
+        }
+        let mut subwikis = read_subwikis_for_main_root(&main_root)?;
+        if subwikis.iter().any(|s| s.path == rel_string) {
+            return Err("This folder is already configured as a subwiki".to_string());
+        }
+        let now = tw_timestamp_now();
+        let created = SubwikiRecord {
+            id: make_record_id("subwiki"),
+            name: trimmed_name.to_string(),
+            path: rel_string,
+            created_at: now.clone(),
+            last_opened_at: now,
+        };
+        subwikis.push(created.clone());
+        write_subwikis_for_main_root(&main_root, &subwikis)?;
+        let _ = WikiStore::new(canonical_sub)?;
+        Ok(created)
+    }
+
+    pub(crate) fn subwiki_rename_for_window(&mut self, webview_label: &str, id: &str, name: &str) -> AppResult<SubwikiRecord> {
+        let main_root = self.current_main_root_for_window(webview_label)?;
+        let mut subwikis = read_subwikis_for_main_root(&main_root)?;
+        let trimmed = name.trim();
+        if trimmed.is_empty() {
+            return Err("Subwiki name cannot be empty".to_string());
+        }
+        let Some(index) = subwikis.iter().position(|entry| entry.id == id) else {
+            return Err(format!("Subwiki not found: {id}"));
+        };
+        subwikis[index].name = trimmed.to_string();
+        write_subwikis_for_main_root(&main_root, &subwikis)?;
+        Ok(subwikis[index].clone())
+    }
+
+    pub(crate) fn subwiki_switch_for_window(&mut self, webview_label: &str, id: Option<String>) -> AppResult<()> {
+        let window = self.wiki_window_key(webview_label).to_string();
+        let main_root = self.current_main_root_for_window(webview_label)?;
+        let canonical_main = fs::canonicalize(&main_root).map_err(|error| error.to_string())?;
+
+        if let Some(subwiki_id) = id {
+            let mut subwikis = read_subwikis_for_main_root(&main_root)?;
+            let Some(index) = subwikis.iter().position(|entry| entry.id == subwiki_id) else {
+                return Err("Subwiki not found".to_string());
+            };
+            let entry_id = subwikis[index].id.clone();
+            let entry_path = subwikis[index].path.clone();
+            let sub_root = canonical_main.join(&entry_path);
+            if !sub_root.exists() {
+                return Err("Subwiki folder does not exist".to_string());
+            }
+            let canonical_sub = fs::canonicalize(&sub_root).map_err(|error| error.to_string())?;
+            if !canonical_sub.starts_with(&canonical_main) {
+                return Err("Subwiki path escapes main wiki root".to_string());
+            }
+            let store_id = format!("subwiki:{}:{}", canonical_main.display(), entry_id);
+            match self.wiki_stores.entry(store_id.clone()) {
+                Entry::Occupied(mut occ) => {
+                    occ.get_mut().reload_from_disk()?;
+                }
+                Entry::Vacant(vac) => {
+                    vac.insert(WikiStore::new(canonical_sub)?);
+                }
+            }
+            subwikis[index].last_opened_at = tw_timestamp_now();
+            write_subwikis_for_main_root(&main_root, &subwikis)?;
+            self.window_wiki.insert(window.clone(), store_id);
+            self.window_active_subwiki.insert(window, entry_id);
+            return Ok(());
+        }
+
+        let record = self
+            .find_record_by_path(PlatformMode::Desktop, &canonical_main)?
+            .ok_or_else(|| "Main wiki record missing".to_string())?;
+        self.open_record_for_window(record, webview_label)?;
+        self.window_main_root.insert(window.clone(), canonical_main);
+        self.window_active_subwiki.remove(&window);
+        Ok(())
+    }
+
+    pub(crate) fn subwiki_move_tiddler_for_window(
+        &mut self,
+        webview_label: &str,
+        from_id: Option<String>,
+        to_id: Option<String>,
+        title: &str,
+        new_title: Option<String>,
+    ) -> AppResult<()> {
+        let main_root = self.current_main_root_for_window(webview_label)?;
+        let canonical_main = fs::canonicalize(&main_root).map_err(|error| error.to_string())?;
+        let subwikis = read_subwikis_for_main_root(&main_root)?;
+        let resolve_root = |id: Option<String>| -> AppResult<PathBuf> {
+            if let Some(id) = id {
+                let Some(entry) = subwikis.iter().find(|s| s.id == id) else {
+                    return Err("Subwiki id not found".to_string());
+                };
+                let root = fs::canonicalize(canonical_main.join(&entry.path)).map_err(|error| error.to_string())?;
+                if !root.starts_with(&canonical_main) {
+                    return Err("Subwiki path escapes main wiki root".to_string());
+                }
+                Ok(root)
+            } else {
+                Ok(canonical_main.clone())
+            }
+        };
+        let source_root = resolve_root(from_id)?;
+        let target_root = resolve_root(to_id)?;
+        let mut source_store = WikiStore::new(source_root)?;
+        source_store.reload_from_disk()?;
+        let mut target_store = WikiStore::new(target_root)?;
+        target_store.reload_from_disk()?;
+        let fields = source_store.get_tiddler(title)?;
+        let target_title = new_title.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(title);
+        if target_store.get_tiddler(target_title).is_ok() {
+            return Err(format!("Target tiddler already exists: {target_title}"));
+        }
+        let mut moved = fields;
+        moved.remove("title");
+        target_store.save_tiddler(target_title, moved)?;
+        source_store.delete_tiddler(title)?;
+        Ok(())
+    }
+
+    pub(crate) fn subwiki_export_for_window(
+        &mut self,
+        webview_label: &str,
+        output_dir: PathBuf,
+        subwiki_ids: Vec<String>,
+        mode: ExportMode,
+        theme: ExportTheme,
+    ) -> AppResult<ExportSubwikiResponse> {
+        let main_root = self.current_main_root_for_window(webview_label)?;
+        let canonical_main = fs::canonicalize(&main_root).map_err(|error| error.to_string())?;
+        fs::create_dir_all(&output_dir).map_err(|error| error.to_string())?;
+        let subwikis = read_subwikis_for_main_root(&main_root)?;
+        let mut exported = Vec::new();
+        let active_subwiki_id = self.current_subwiki_id_for_window(webview_label);
+        let selected: HashSet<String> = subwiki_ids.into_iter().collect();
+
+        let main_name = canonical_main
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("main")
+            .to_string();
+        let main_slug = slugify(&main_name);
+        let export_active_main = active_subwiki_id.is_none();
+        if export_active_main {
+            let export_path = export_wiki_root(&canonical_main, &output_dir, &main_slug, mode, theme)?;
+            exported.push(ExportWikiSpec {
+                id: "main".to_string(),
+                name: main_name.clone(),
+                path: export_path.display().to_string(),
+            });
+        }
+        for subwiki in subwikis {
+            let is_active = active_subwiki_id.as_deref() == Some(subwiki.id.as_str());
+            if !is_active && !selected.contains(&subwiki.id) {
+                continue;
+            }
+            let sub_root = fs::canonicalize(canonical_main.join(&subwiki.path)).map_err(|error| error.to_string())?;
+            if !sub_root.starts_with(&canonical_main) {
+                continue;
+            }
+            let wiki_slug = slugify(&subwiki.name);
+            let export_path = export_wiki_root(&sub_root, &output_dir, &wiki_slug, mode, theme)?;
+            exported.push(ExportWikiSpec {
+                id: subwiki.id,
+                name: subwiki.name,
+                path: export_path.display().to_string(),
+            });
+        }
+        Ok(ExportSubwikiResponse {
+            exported,
+            output_dir: output_dir.display().to_string(),
+        })
+    }
+}

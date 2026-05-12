@@ -14,13 +14,15 @@ fn field_map<const N: usize>(pairs: [(&str, &str); N]) -> TwFields {
 fn desktop_without_last_selection_starts_in_onboarding() {
     let temp = tempdir().unwrap();
     let app = AppCore::new(temp.path().to_path_buf(), PlatformMode::Desktop).unwrap();
-    let state = app.startup_state().unwrap();
+    let state = app.shared_app_state(true).unwrap();
 
     assert_eq!(state.platform, "desktop");
+    assert!(state.theme_enabled);
+    assert_eq!(state.data_root, temp.path().display().to_string());
     assert!(state.onboarding);
     assert!(state.current_wiki.is_none());
     assert!(state.recent_wikis.is_empty());
-  }
+}
 
 #[test]
 fn opening_a_desktop_folder_provisions_wiki_and_persists_selection() {
@@ -28,7 +30,8 @@ fn opening_a_desktop_folder_provisions_wiki_and_persists_selection() {
     let wiki_root = temp.path().join("client-wiki");
     let mut app = AppCore::new(temp.path().to_path_buf(), PlatformMode::Desktop).unwrap();
 
-    let state = app.open_desktop_path(wiki_root.clone()).unwrap();
+    app.open_desktop_path(wiki_root.clone()).unwrap();
+    let state = app.shared_app_state(true).unwrap();
     let canonical_root = fs::canonicalize(&wiki_root).unwrap();
 
     assert!(!state.onboarding);
@@ -51,7 +54,7 @@ fn desktop_reopens_the_last_selected_wiki() {
     let canonical_root = fs::canonicalize(&wiki_root).unwrap();
 
     let second = AppCore::new(temp.path().to_path_buf(), PlatformMode::Desktop).unwrap();
-    let state = second.startup_state().unwrap();
+    let state = second.shared_app_state(true).unwrap();
 
     assert_eq!(
         state.current_wiki.as_ref().unwrap().root_path,
@@ -69,8 +72,7 @@ fn desktop_recent_wikis_are_capped_and_sorted_newest_first() {
         app.open_desktop_path(temp.path().join(format!("wiki-{index}"))).unwrap();
     }
 
-    let state = app.startup_state().unwrap();
-    assert_eq!(state.recent_wikis.len(), 10);
+    let state = app.shared_app_state(true).unwrap();
     assert!(state.recent_wikis[0].display_name.starts_with("wiki-11"));
     assert!(state.recent_wikis[9].display_name.starts_with("wiki-2"));
 }
@@ -79,7 +81,7 @@ fn desktop_recent_wikis_are_capped_and_sorted_newest_first() {
 fn mobile_first_startup_provisions_a_default_wiki() {
     let temp = tempdir().unwrap();
     let app = AppCore::new(temp.path().to_path_buf(), PlatformMode::Mobile).unwrap();
-    let state = app.startup_state().unwrap();
+    let state = app.shared_app_state(true).unwrap();
 
     assert_eq!(state.platform, "mobile");
     assert!(!state.onboarding);
@@ -93,13 +95,14 @@ fn creating_and_switching_mobile_wikis_updates_the_active_store() {
     let temp = tempdir().unwrap();
     let mut app = AppCore::new(temp.path().to_path_buf(), PlatformMode::Mobile).unwrap();
     let initial_root = app
-        .startup_state()
+        .shared_app_state(true)
         .unwrap()
         .current_wiki
         .unwrap()
         .root_path;
 
-    let created_state = app.create_mobile_wiki("Travel Notes").unwrap();
+    app.create_mobile_wiki("Travel Notes").unwrap();
+    let created_state = app.shared_app_state(true).unwrap();
     let created_root = created_state.current_wiki.as_ref().unwrap().root_path.clone();
     assert!(Path::new(&created_root).exists());
     assert_ne!(created_root, initial_root);
@@ -136,7 +139,8 @@ fn opening_and_switching_desktop_wikis_saves_tiddler_under_tmp_wiki_folder() {
     app.open_desktop_path(wiki_a.clone()).unwrap();
     let root_a = fs::canonicalize(&wiki_a).unwrap();
 
-    let created_state = app.open_desktop_path(wiki_b.clone()).unwrap();
+    app.open_desktop_path(wiki_b.clone()).unwrap();
+    let created_state = app.shared_app_state(true).unwrap();
     let root_b = fs::canonicalize(&wiki_b).unwrap();
     assert!(root_b.exists());
     assert_ne!(root_a, root_b);

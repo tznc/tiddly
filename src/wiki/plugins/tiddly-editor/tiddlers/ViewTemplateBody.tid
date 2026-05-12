@@ -1,0 +1,3 @@
+title: $:/plugins/tiddly-editor/ViewTemplateBody
+
+<$tiddly-editor tiddler=<<currentTiddler>> readonly="yes"/>

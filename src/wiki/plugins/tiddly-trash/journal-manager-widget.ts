@@ -81,7 +81,7 @@ JournalManagerWidget.prototype.renderList = function (this: JournalManagerInstan
 
   const titleEl = document.createElement("p");
   titleEl.textContent = `Showing ${pageTitles.length} of ${titles.length} journal entries`;
-  titleEl.style.cssText = "margin:0 0 12px;color:var(--lf-ink-2);";
+  titleEl.style.cssText = "margin:0 0 12px;color:#38362f;";
   container.appendChild(titleEl);
 
   const pager = document.createElement("div");

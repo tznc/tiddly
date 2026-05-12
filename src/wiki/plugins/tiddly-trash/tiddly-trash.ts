@@ -226,7 +226,7 @@ function openTagPicker(wiki: Wiki, title: string, anchor: HTMLElement, onSaved: 
   const allTags = listSelectableTags(wiki, title);
   const pop = document.createElement("div");
   pop.className = "tiddly-inbox-tag-popover";
-  pop.style.cssText = "position:fixed;z-index:1000;min-width:220px;max-width:280px;max-height:260px;overflow:auto;background:var(--lf-bg-elev);border:1px solid var(--lf-hair-strong);border-radius:10px;box-shadow:var(--lf-shadow);padding:8px;";
+  pop.style.cssText = "position:fixed;z-index:1000;min-width:220px;max-width:280px;max-height:260px;overflow:auto;background:#ffffff;border:1px solid rgba(15,14,12,0.12);border-radius:10px;box-shadow:0 0 0 0.5px rgba(15,14,12,0.05), 0 1px 1px rgba(15,14,12,0.025), 0 4px 14px -8px rgba(15,14,12,0.08);padding:8px;";
   const rect = anchor.getBoundingClientRect();
   pop.style.left = `${Math.max(8, rect.left)}px`;
   pop.style.top = `${rect.bottom + 6}px`;
@@ -235,7 +235,7 @@ function openTagPicker(wiki: Wiki, title: string, anchor: HTMLElement, onSaved: 
   list.style.cssText = "display:flex;flex-direction:column;gap:6px;";
   for (const tag of allTags) {
     const row = document.createElement("label");
-    row.style.cssText = "display:flex;gap:8px;align-items:center;cursor:pointer;font-size:12.5px;color:var(--lf-ink-2);";
+    row.style.cssText = "display:flex;gap:8px;align-items:center;cursor:pointer;font-size:12.5px;color:#38362f;";
     const input = document.createElement("input");
     input.type = "checkbox";
     input.checked = selected.has(tag);
@@ -589,7 +589,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
   const storyTitle = "$:/StoryList";
   const titleEl = document.createElement("p");
   titleEl.textContent = `${titles.length} item${titles.length === 1 ? "" : "s"} in inbox`;
-  titleEl.style.cssText = "margin:0 0 12px;color:var(--lf-ink-2);";
+  titleEl.style.cssText = "margin:0 0 12px;color:#38362f;";
   container.appendChild(titleEl);
   if (!titles.length) return;
 
@@ -607,7 +607,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     if (!tiddler) continue;
     const fields = tiddler.fields ?? {};
     const item = document.createElement("div");
-    item.style.cssText = "border:1px solid var(--lf-hair-strong);border-radius:10px;padding:10px 12px;cursor:pointer;";
+    item.style.cssText = "border:1px solid rgba(15,14,12,0.12);border-radius:10px;padding:10px 12px;cursor:pointer;";
     item.onclick = () => {
       $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     };
@@ -681,7 +681,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
 
     const body = document.createElement("div");
     body.textContent = excerpt(fields.text) || "(No text)";
-    body.style.cssText = "margin-top:8px;color:var(--lf-ink-2);";
+    body.style.cssText = "margin-top:8px;color:#38362f;";
     item.appendChild(body);
 
     const currentTags = tagsToList(fields.tags).filter((tag) => !tag.startsWith("$:/"));
@@ -691,7 +691,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
       for (const tag of currentTags) {
         const chip = document.createElement("span");
         chip.textContent = tag;
-        chip.style.cssText = "display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:4px;background:var(--lf-bg-sunk);font-size:10.5px;color:var(--lf-ink-2);";
+        chip.style.cssText = "display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:4px;background:#f4f3ee;font-size:10.5px;color:#38362f;";
         chips.appendChild(chip);
       }
       item.appendChild(chips);
@@ -750,7 +750,7 @@ AllManagerWidget.prototype.renderList = function (this: AllManager, container: H
 
   const titleEl = document.createElement("p");
   titleEl.textContent = `Showing ${pageTitles.length} of ${titles.length} notes`;
-  titleEl.style.cssText = "margin:0 0 12px;color:var(--lf-ink-2);";
+  titleEl.style.cssText = "margin:0 0 12px;color:#38362f;";
   container.appendChild(titleEl);
 
   const pager = document.createElement("div");

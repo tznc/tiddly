@@ -1,0 +1,4 @@
+title: $:/plugins/tiddly-editor/ViewTemplateBodyFilter
+tags: $:/tags/ViewTemplateBodyFilter
+
+[all[current]type[text/x-markdown]then[$:/plugins/tiddly-editor/ViewTemplateBody]] [all[current]type[text/vnd.tiddlywiki]then[$:/plugins/tiddly-editor/ViewTemplateBody]] [all[current]!has[type]then[$:/plugins/tiddly-editor/ViewTemplateBody]]

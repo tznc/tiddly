@@ -1,0 +1,160 @@
+import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
+
+import { tauriInvoke } from "./tauri-invoke";
+
+import type {
+  ExportSubwikiRequest,
+  ExportSubwikiResponse,
+  RagIndexStatus,
+  RagReindexResponse,
+  SemanticSearchResponse,
+  SubwikiListResponse,
+  SubwikiRecord,
+  TwFields,
+  TwPutTiddlerResult,
+  TwStatus,
+} from "./types";
+
+export type * from "./types";
+
+function tauriWindowLabelForInvoke(): string | undefined {
+  try {
+    return WebviewWindow.getCurrent().label;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Resolves the desktop shell wiki window; NAPI / Vitest fall back to `main`. */
+function withWindowLabel(
+  args: Record<string, unknown> = {},
+): Record<string, unknown> {
+  return {
+    ...args,
+    windowLabel: tauriWindowLabelForInvoke() ?? "main",
+  };
+}
+
+/** --- Shell state (Rust `AppHost` / `SharedAppState`) ---------------------------- */
+
+export interface WikiSummary {
+  id: string;
+  displayName: string;
+  rootPath: string;
+  platform: "desktop" | "mobile";
+}
+
+export interface SharedAppState {
+  themeEnabled: boolean;
+  dataRoot: string;
+  platform: "desktop" | "mobile";
+  onboarding: boolean;
+  currentWiki: WikiSummary | null;
+  recentWikis: WikiSummary[];
+  mobileWikis: WikiSummary[];
+}
+
+export const getSharedAppState = () =>
+  tauriInvoke<SharedAppState>("get_shared_app_state", withWindowLabel());
+
+export const openDesktopWiki = (path: string) =>
+  tauriInvoke<SharedAppState>("open_desktop_wiki", withWindowLabel({path: path}));
+
+export const openDesktopPath = (path: string) =>
+  tauriInvoke<SharedAppState>("open_desktop_path", { path });
+
+export const openRecentWiki = (id: string) =>
+  tauriInvoke<SharedAppState>("open_recent_wiki", withWindowLabel({ id }));
+
+export const listMobileWikis = () =>
+  tauriInvoke<WikiSummary[]>("list_mobile_wikis");
+
+export const createMobileWiki = (name: string) =>
+  tauriInvoke<SharedAppState>("create_mobile_wiki", withWindowLabel({ name }));
+
+export const switchWiki = (id: string) =>
+  tauriInvoke<SharedAppState>("switch_wiki", withWindowLabel({ id }));
+
+/** --- TiddlyWiki sync / host bridge IPC -------------------------------- */
+
+export const twGetStatus = () =>
+  tauriInvoke<TwStatus>("tw_get_status", withWindowLabel());
+
+export const twGetSkinnyTiddlers = () =>
+  tauriInvoke<TwFields[]>("tw_get_skinny_tiddlers", withWindowLabel());
+
+export const twReloadWikiStore = () =>
+  tauriInvoke<void>("tw_reload_wiki_store", withWindowLabel());
+
+export const twGetTiddler = (title: string) =>
+  tauriInvoke<TwFields>("tw_get_tiddler", withWindowLabel({ title }));
+
+export const twPutTiddler = (title: string, fields: TwFields) =>
+  tauriInvoke<TwPutTiddlerResult>(
+    "tw_put_tiddler",
+    withWindowLabel({ title, fields }),
+  );
+
+export const twDeleteTiddler = (title: string) =>
+  tauriInvoke<void>("tw_delete_tiddler", withWindowLabel({ title }));
+
+export const twRenameTiddler = (oldTitle: string, newTitle: string) =>
+  tauriInvoke<TwPutTiddlerResult>(
+    "tw_rename_tiddler",
+    withWindowLabel({ oldTitle, newTitle }),
+  );
+
+export const semanticSearch = (query: string, limit = 25, debug = false) =>
+  tauriInvoke<SemanticSearchResponse>(
+    "semantic_search",
+    withWindowLabel({ query, limit, debug }),
+  );
+
+export const ragIndexStatus = () =>
+  tauriInvoke<RagIndexStatus>("rag_index_status", withWindowLabel());
+
+export const ragReindex = (full = true) =>
+  tauriInvoke<RagReindexResponse>("rag_reindex", withWindowLabel({ full }));
+
+export const subwikiList = () =>
+  tauriInvoke<SubwikiListResponse>("subwiki_list", withWindowLabel());
+
+export const subwikiAdd = (name: string, path: string) =>
+  tauriInvoke<SubwikiRecord>("subwiki_add", withWindowLabel({ name, path }));
+
+export const subwikiRename = (id: string, name: string) =>
+  tauriInvoke<SubwikiRecord>("subwiki_rename", withWindowLabel({ id, name }));
+
+export const subwikiSwitch = (id?: string | null) =>
+  tauriInvoke<void>("subwiki_switch", withWindowLabel({ id: id ?? null }));
+
+export const subwikiMoveTiddler = (
+  fromId: string | null | undefined,
+  toId: string | null | undefined,
+  title: string,
+  newTitle?: string,
+) =>
+  tauriInvoke<void>(
+    "subwiki_move_tiddler",
+    withWindowLabel({
+      fromId: fromId ?? null,
+      toId: toId ?? null,
+      title,
+      newTitle: newTitle ?? null,
+    }),
+  );
+
+export const subwikiExport = (request?: ExportSubwikiRequest) =>
+  tauriInvoke<ExportSubwikiResponse>(
+    "subwiki_export",
+    withWindowLabel({
+      subwikiIds: request?.subwikiIds ?? [],
+      mode: request?.mode ?? "singleHtml",
+      theme: request?.theme ?? "tiddly-theme",
+    }),
+  );
+
+export const pickFolder = () => tauriInvoke<string | null>("pick_folder");
+
+export const openDirectory = (path: string) =>
+  tauriInvoke<void>("open_directory", { path });

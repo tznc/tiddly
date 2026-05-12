@@ -1,84 +1,50 @@
-import { isTauriRuntime, tauriInvoke } from "../tauri-invoke";
+import { isTauriRuntime } from "../lib/tauri-invoke";
+import {
+  openDirectory as ipcOpenDirectory,
+  pickFolder as ipcPickFolder,
+  ragIndexStatus as ipcRagIndexStatus,
+  ragReindex as ipcRagReindex,
+  semanticSearch as ipcSemanticSearch,
+  subwikiAdd as ipcSubwikiAdd,
+  subwikiExport as ipcSubwikiExport,
+  subwikiList as ipcSubwikiList,
+  subwikiMoveTiddler as ipcSubwikiMoveTiddler,
+  subwikiRename as ipcSubwikiRename,
+  subwikiSwitch as ipcSubwikiSwitch,
+  twDeleteTiddler as ipcTwDeleteTiddler,
+  twGetSkinnyTiddlers as ipcTwGetSkinnyTiddlers,
+  twGetStatus as ipcTwGetStatus,
+  twGetTiddler as ipcTwGetTiddler,
+  twPutTiddler as ipcTwPutTiddler,
+  twReloadWikiStore as ipcTwReloadWikiStore,
+  twRenameTiddler as ipcTwRenameTiddler,
+  type ExportSubwikiRequest,
+  type ExportSubwikiResponse,
+  type RagIndexStatus,
+  type RagReindexResponse,
+  type SemanticSearchResponse,
+  type SubwikiListResponse,
+  type SubwikiRecord,
+  type TwFields,
+  type TwPutTiddlerResult,
+  type TwStatus,
+} from "../lib/api";
 
-export interface TwStatus {
-  username: string;
-  anonymous: boolean;
-  /** From Rust `read_only` (camelCase in JSON). */
-  readOnly: boolean;
-  space: {
-    recipe: string;
-  };
-  wikiRootPath?: string | null;
-}
-
-export type TwFields = Record<string, string>;
-
-export interface TwPutTiddlerResult {
-  bag: string;
-  revision: string;
-  /** Absolute path to the written `.tid` file. */
-  savedPath: string;
-}
-
-export interface SemanticSearchResult {
-  title: string;
-  score: number;
-  snippet: string;
-  matchKinds: string[];
-}
-
-export interface SemanticSearchResponse {
-  results: SemanticSearchResult[];
-  debug?: {
-    query: string;
-    queryTokenCount: number;
-    docsConsidered: number;
-    sparseCandidates: number;
-    denseCandidates: number;
-    fusedCandidates: number;
-    graphNodes: number;
-  } | null;
-}
-
-export interface RagIndexStatus {
-  ready: boolean;
-  docsIndexed: number;
-  chunksIndexed: number;
-  lastIndexedAt: string;
-  mode: string;
-}
-
-export interface RagReindexResponse {
-  status: "started" | "completed";
-}
-
-export interface SubwikiRecord {
-  id: string;
-  name: string;
-  path: string;
-  createdAt: string;
-  lastOpenedAt: string;
-}
-
-export interface SubwikiListResponse {
-  mainRootPath: string;
-  activeSubwikiId?: string | null;
-  subwikis: SubwikiRecord[];
-}
-
-export interface ExportSubwikiResponse {
-  outputDir: string;
-  exported: { id: string; name: string; path: string }[];
-}
-
-export type ExportMode = "static" | "singleHtml";
-export type ExportTheme = "tiddly-theme" | "vanilla";
-
-export interface ExportSubwikiRequest {
-  subwikiIds?: string[];
-  mode?: ExportMode;
-  theme?: ExportTheme;
-}
+export type {
+  ExportMode,
+  ExportSubwikiRequest,
+  ExportSubwikiResponse,
+  ExportTheme,
+  RagIndexStatus,
+  RagReindexResponse,
+  SemanticSearchResponse,
+  SemanticSearchResult,
+  SubwikiListResponse,
+  SubwikiRecord,
+  TwFields,
+  TwPutTiddlerResult,
+  TwStatus,
+} from "../lib/api";
 
 export interface TauriBridge {
   tw_get_status: () => Promise<TwStatus>;
@@ -111,7 +77,7 @@ export const bridge: TauriBridge = {
   tw_get_status: async () => {
     console.info("[tiddly] tw_get_status →");
     try {
-      const result = await tauriInvoke<TwStatus>("tw_get_status");
+      const result = await ipcTwGetStatus();
       console.info("[tiddly] tw_get_status ok", { username: result.username, wikiRootPath: result.wikiRootPath });
       return result;
     } catch (error) {
@@ -122,7 +88,7 @@ export const bridge: TauriBridge = {
   tw_get_skinny_tiddlers: async () => {
     console.info("[tiddly] tw_get_skinny_tiddlers →");
     try {
-      const result = await tauriInvoke<TwFields[]>("tw_get_skinny_tiddlers");
+      const result = await ipcTwGetSkinnyTiddlers();
       console.info("[tiddly] tw_get_skinny_tiddlers ok", { count: result.length });
       return result;
     } catch (error) {
@@ -130,11 +96,11 @@ export const bridge: TauriBridge = {
       throw error;
     }
   },
-  tw_reload_wiki_store: () => tauriInvoke<void>("tw_reload_wiki_store"),
+  tw_reload_wiki_store: () => ipcTwReloadWikiStore(),
   tw_get_tiddler: async (title) => {
     console.info("[tiddly] tw_get_tiddler →", title);
     try {
-      const result = await tauriInvoke<TwFields>("tw_get_tiddler", { title });
+      const result = await ipcTwGetTiddler(title);
       console.info("[tiddly] tw_get_tiddler ok", title);
       return result;
     } catch (error) {
@@ -145,7 +111,7 @@ export const bridge: TauriBridge = {
   tw_put_tiddler: async (title, fields) => {
     console.info("[tiddly] tw_put_tiddler →", title);
     try {
-      const result = await tauriInvoke<TwPutTiddlerResult>("tw_put_tiddler", { title, fields });
+      const result = await ipcTwPutTiddler(title, fields);
       console.info("[tiddly] tw_put_tiddler ok", { title, savedPath: result.savedPath, revision: result.revision });
       return result;
     } catch (error) {
@@ -156,7 +122,7 @@ export const bridge: TauriBridge = {
   tw_delete_tiddler: async (title) => {
     console.info("[tiddly] tw_delete_tiddler →", title);
     try {
-      await tauriInvoke<void>("tw_delete_tiddler", { title });
+      await ipcTwDeleteTiddler(title);
       console.info("[tiddly] tw_delete_tiddler ok", title);
     } catch (error) {
       console.error("[tiddly] tw_delete_tiddler err", title, error);
@@ -166,7 +132,7 @@ export const bridge: TauriBridge = {
   tw_rename_tiddler: async (oldTitle, newTitle) => {
     console.info("[tiddly] tw_rename_tiddler →", oldTitle, "→", newTitle);
     try {
-      const result = await tauriInvoke<TwPutTiddlerResult>("tw_rename_tiddler", { oldTitle, newTitle });
+      const result = await ipcTwRenameTiddler(oldTitle, newTitle);
       console.info("[tiddly] tw_rename_tiddler ok", { newTitle, savedPath: result.savedPath });
       return result;
     } catch (error) {
@@ -174,30 +140,18 @@ export const bridge: TauriBridge = {
       throw error;
     }
   },
-  semantic_search: async (query, limit = 25, debug = false) => {
-    return tauriInvoke<SemanticSearchResponse>("semantic_search", { query, limit, debug });
-  },
-  rag_index_status: () => tauriInvoke<RagIndexStatus>("rag_index_status"),
-  rag_reindex: (full = true) => tauriInvoke<RagReindexResponse>("rag_reindex", { full }),
-  subwiki_list: () => tauriInvoke<SubwikiListResponse>("subwiki_list"),
-  subwiki_add: (name, path) => tauriInvoke<SubwikiRecord>("subwiki_add", { name, path }),
-  subwiki_rename: (id, name) => tauriInvoke<SubwikiRecord>("subwiki_rename", { id, name }),
-  subwiki_switch: (id) => tauriInvoke<void>("subwiki_switch", { id: id ?? null }),
+  semantic_search: (query, limit = 25, debug = false) => ipcSemanticSearch(query, limit, debug),
+  rag_index_status: () => ipcRagIndexStatus(),
+  rag_reindex: (full = true) => ipcRagReindex(full),
+  subwiki_list: () => ipcSubwikiList(),
+  subwiki_add: (name, path) => ipcSubwikiAdd(name, path),
+  subwiki_rename: (id, name) => ipcSubwikiRename(id, name),
+  subwiki_switch: (id) => ipcSubwikiSwitch(id),
   subwiki_move_tiddler: (fromId, toId, title, newTitle) =>
-    tauriInvoke<void>("subwiki_move_tiddler", {
-      fromId: fromId ?? null,
-      toId: toId ?? null,
-      title,
-      newTitle: newTitle ?? null,
-    }),
-  subwiki_export: (request) =>
-    tauriInvoke<ExportSubwikiResponse>("subwiki_export", {
-      subwikiIds: request?.subwikiIds ?? [],
-      mode: request?.mode ?? "singleHtml",
-      theme: request?.theme ?? "tiddly-theme",
-    }),
-  pick_folder: () => tauriInvoke<string | null>("pick_folder"),
-  open_directory: (path) => tauriInvoke<void>("open_directory", { path }),
+    ipcSubwikiMoveTiddler(fromId, toId, title, newTitle),
+  subwiki_export: (request) => ipcSubwikiExport(request),
+  pick_folder: () => ipcPickFolder(),
+  open_directory: (path) => ipcOpenDirectory(path),
 };
 
 declare global {
@@ -207,8 +161,6 @@ declare global {
 }
 
 export function installTauriBridge() {
-  const hasTauri = isTauriRuntime();
-  console.info("[tiddly] installTauriBridge", { hasTauri });
   (window as Window & { __TW_TAURI_BRIDGE__?: unknown }).__TW_TAURI_BRIDGE__ = bridge;
 }
 

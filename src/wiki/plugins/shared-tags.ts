@@ -85,7 +85,7 @@ export function buildTagTree(tagToTitles: Map<string, string[]>): TagTreeNode[] 
     return Array.from(nodes.values())
       .sort((a, b) => a.path.localeCompare(b.path))
       .map((node) => ({
-        name: node.name,
+        name: node?.name ?? "",
         path: node.path,
         directCount: node.directTitles.size,
         totalCount: node.totalTitles.size,

@@ -1,0 +1,544 @@
+
+ RUN  v3.2.4 /Users/tzeyiing/projects/tiddly
+
+stdout | tests/tiddlers.test.tsx > crud > creates, reads, updates, and deletes tiddlers
+listenMock.mock.calls {
+  calls: [Getter],
+  contexts: [Getter],
+  instances: [Getter],
+  invocationCallOrder: [Getter],
+  results: [Getter],
+  settledResults: [Getter],
+  lastCall: [Getter],
+  _state: [Function: _state]
+} [
+  [ 'app-state-changed', [Function (anonymous)] ],
+  [ 'toggle-theme', [AsyncFunction (anonymous)] ],
+  [ 'open-export-wiki', [Function (anonymous)] ],
+  [ 'open-settings', [Function (anonymous)] ]
+] [ undefined, undefined, undefined, undefined ] [
+  { type: 'return', value: Promise { [Function (anonymous)] } },
+  { type: 'return', value: Promise { [Function (anonymous)] } },
+  { type: 'return', value: Promise { [Function (anonymous)] } },
+  { type: 'return', value: Promise { [Function (anonymous)] } }
+]
+app-state-changed {
+  currentWiki: {
+    displayName: 'tiddly-test-wiki-TTKP5P',
+    id: 'desktop-20260510231717821',
+    platform: 'desktop',
+    rootPath: '/private/var/folders/gq/2pmm0r1s2mq6w9bfqylc424r0000gn/T/tiddly-test-wiki-TTKP5P'
+  },
+  dataRoot: '/var/folders/gq/2pmm0r1s2mq6w9bfqylc424r0000gn/T/tiddly-tauri-test-24735-1778455037747169000',
+  mobileWikis: [],
+  onboarding: false,
+  platform: 'desktop',
+  recentWikis: [
+    {
+      displayName: 'tiddly-test-wiki-TTKP5P',
+      id: 'desktop-20260510231717821',
+      platform: 'desktop',
+      rootPath: '/private/var/folders/gq/2pmm0r1s2mq6w9bfqylc424r0000gn/T/tiddly-test-wiki-TTKP5P'
+    },
+    {
+      displayName: 'tiddly-tauri-test-24735-1778455037747169000',
+      id: 'desktop-20260510231717750',
+      platform: 'desktop',
+      rootPath: '/private/var/folders/gq/2pmm0r1s2mq6w9bfqylc424r0000gn/T/tiddly-tauri-test-24735-1778455037747169000'
+    }
+  ],
+  themeEnabled: true
+}
+
+stdout | tests/tiddlers.test.tsx > crud > creates, reads, updates, and deletes tiddlers
+[tiddly] removeTauriBridge
+
+stdout | tests/tiddlers.test.tsx > crud > creates, reads, updates, and deletes tiddlers
+performance: Execute $tw.perf.log(); to see filter execution timings
+
+stdout | tests/tiddlers.test.tsx > crud > creates, reads, updates, and deletes tiddlers
+[tiddly] iframe onLoad { hasWindow: true }
+
+ ❯ tests/tiddlers.test.tsx (1 test | 1 failed) 2769ms
+   × crud > creates, reads, updates, and deletes tiddlers 2767ms
+     → Unable to find an element with the text: Home. This could be because the text is broken up by multiple elements. In this case, you can provide a function for your text matcher to make your matcher more flexible.
+
+Ignored nodes: comments, script, style
+[36m<body[39m
+  [33mclass[39m=[32m"tc-body"[39m
+[36m>[39m
+  [36m<form[39m
+    [33mclass[39m=[32m"tc-error-form"[39m
+  [36m>[39m
+    [36m<h1>[39m
+      [0mInternal JavaScript Error[0m
+    [36m</h1>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [0mWell, this is embarrassing. It is recommended that you restart TiddlyWiki by refreshing your browser[0m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [36m<button>[39m
+        [0mdownload tiddlers[0m
+      [36m</button>[39m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-message"[39m
+    [36m>[39m
+      [0mwindow.matchMedia is not a function[0m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [36m<button>[39m
+        [0mclose[0m
+      [36m</button>[39m
+    [36m</div>[39m
+  [36m</form>[39m
+  [36m<form[39m
+    [33mclass[39m=[32m"tc-error-form"[39m
+  [36m>[39m
+    [36m<h1>[39m
+      [0mInternal JavaScript Error[0m
+    [36m</h1>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [0mWell, this is embarrassing. It is recommended that you restart TiddlyWiki by refreshing your browser[0m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [36m<button>[39m
+        [0mdownload tiddlers[0m
+      [36m</button>[39m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-message"[39m
+    [36m>[39m
+      [0mError executing boot module $:/plugins/tiddly-trash/trash.js: TypeError: Cannot read properties of undefined (reading 'measure')
+
+TypeError: Cannot read properties of undefined (reading 'measure')
+    at $tw.Wiki.exports.compileFilter ($:/core/modules/filters.js:378:28)
+    at $tw.Wiki.exports.filterTiddlers ($:/core/modules/filters.js:236:16)
+    at ensureInboxTagsOnStartup ($:/plugins/tiddly-trash/trash.js:245:23)
+    at eval ($:/plugins/tiddly-trash/trash.js:957:5)
+    at eval ($:/plugins/tiddly-trash/trash.js:1097:4)
+    at Object.$tw.utils.evalGlobal ($:/boot/boot.js:629:12)
+    at Object.$tw.modules.execute ($:/boot/boot.js:919:15)
+    at eval ($:/boot/boot.js:959:30)
+    at eval ($:/boot/boot.js:146:18)
+    at Array.every (&lt;anonymous&gt;)[0m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [36m<button>[39m
+        [0mclose[0m
+      [36m</button>[39m
+    [36m</div>[39m
+  [36m</form>[39m
+  [36m<form[39m
+    [33mclass[39m=[32m"tc-error-form"[39m
+  [36m>[39m
+    [36m<h1>[39m
+      [0mInternal JavaScript Error[0m
+    [36m</h1>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [0mWell, this is embarrassing. It is recommended that you restart TiddlyWiki by refreshing your browser[0m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [36m<button>[39m
+        [0mdownload tiddlers[0m
+      [36m</button>[39m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-message"[39m
+    [36m>[39m
+      [0mError executing boot module $:/core/modules/utils/escapecss.js: TypeError: Cannot read properties of undefined (reading 'escape')
+
+TypeError: Cannot read properties of undefined (reading 'escape')
+    at eval ($:/core/modules/utils/escapecss.js:15:20)
+    at eval ($:/core/modules/utils/escapecss.js:16:3)
+    at eval ($:/core/modules/utils/escapecss.js:18:4)
+    at Object.$tw.utils.evalGlobal ($:/boot/boot.js:629:12)
+    at Object.$tw.modules.execute ($:/boot/boot.js:919:15)
+    at eval ($:/boot/boot.js:959:30)
+    at eval ($:/boot/boot.js:146:18)
+    at Array.every (&lt;anonymous&gt;)
+    at Object.$tw.utils.each ($:/boot/boot.js:145:27)
+    at Object.$tw.modules.forEachModuleOfType ($:/boot/boot.js:958:12)[0m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [36m<button>[39m
+        [0mclose[0m
+      [36m</button>[39m
+    [36m</div>[39m
+  [36m</form>[39m
+  [0m
+[0m
+  [0m
+
+[0m
+  [0m
+[0m
+  [36m<div[39m
+    [33mid[39m=[32m"styleArea"[39m
+  [36m>[39m
+    [0m
+[0m
+    [0m
+[0m
+  [36m</div>[39m
+  [0m
+[0m
+  [0m
+[0m
+  [36m<noscript>[39m
+    [0m
+&lt;div id="splashArea"&gt;
+
+
+&lt;p&gt;This &lt;a class="tc-tiddlylink-external" href="https://tiddlywiki.com" rel="noopener noreferrer" target="_blank"&gt;TiddlyWiki&lt;/a&gt; contains the following tiddlers:&lt;/p&gt;&lt;p&gt;&lt;ul&gt;
+
+&lt;li&gt;$:/core/ui/Buttons/save-wiki&lt;/li&gt;
+
+&lt;li&gt;$:/core/ui/EditTemplate/fields&lt;/li&gt;
+
+&lt;li&gt;$:/core/ui/EditTemplate/title&lt;/li&gt;
+
+&lt;li&gt;$:/core/ui/EditTemplate/type&lt;/li&gt;
+
+&lt;li&gt;$:/isEncrypted&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tauri-shim/embedded-save-saver.js&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tauri-shim/tauri-syncadaptor.js&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-cmdk/cmdk.js&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-editor&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-inbox/ui/AllView&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-inbox/ui/ButtonMarkDone&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-inbox/ui/ButtonSnooze&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-inbox/ui/InboxView&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-inbox/ui/JournalView&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-shell/widgets&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-trash/trash.js&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-trash/ui/ButtonMoveToTrash&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-trash/ui/TrashView&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly/theme-startup&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddlywiki/markdown&lt;/li&gt;
+
+&lt;li&gt;$:/status/RequireReloadDueToPluginChange&lt;/li&gt;
+
+&lt;li&gt;$:/StoryList&lt;/li&gt;
+
+&lt;li&gt;$:/theme&lt;/li&gt;
+
+&lt;li&gt;$:/themes/tiddly-theme&lt;/li&gt;
+
+&lt;li&gt;$:/themes/tiddlywiki/snowwhite&lt;/li&gt;
+
+&lt;li&gt;$:/themes/tiddlywiki/vanilla&lt;/li&gt;
+
+&lt;/ul&gt;
+&lt;/p&gt;
+
+
+
+&lt;style&gt;
+.tc-remove-when-wiki-loaded {display: none;}
+&lt;/style&gt;
+
+&lt;/div&gt;
+[0m
+  [36m</noscript>[39m
+  [0m
+[0m
+  [0m
+[0m
+  [36m<div[39m
+    [33mid[39m=[32m"storeArea"[39m
+    [33mstyle[39m=[32m"display:none;"[39m
+  [36m/>[39m
+  [0m
+[0m
+  [0m
+
+[0m
+  [0m
+[0m
+  [0m
+
+
+
+[0m
+  [36m<div[39m
+    [33mclass[39m=[32m"tc-password-wrapper"[39m
+    [33mstyle[39m=[32m"display: none;"[39m
+  [36m/>[39m
+[36m</body>[39m...
+
+Ignored nodes: comments, script, style
+[36m<body[39m
+  [33mclass[39m=[32m"tc-body"[39m
+[36m>[39m
+  [36m<form[39m
+    [33mclass[39m=[32m"tc-error-form"[39m
+  [36m>[39m
+    [36m<h1>[39m
+      [0mInternal JavaScript Error[0m
+    [36m</h1>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [0mWell, this is embarrassing. It is recommended that you restart TiddlyWiki by refreshing your browser[0m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [36m<button>[39m
+        [0mdownload tiddlers[0m
+      [36m</button>[39m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-message"[39m
+    [36m>[39m
+      [0mwindow.matchMedia is not a function[0m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [36m<button>[39m
+        [0mclose[0m
+      [36m</button>[39m
+    [36m</div>[39m
+  [36m</form>[39m
+  [36m<form[39m
+    [33mclass[39m=[32m"tc-error-form"[39m
+  [36m>[39m
+    [36m<h1>[39m
+      [0mInternal JavaScript Error[0m
+    [36m</h1>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [0mWell, this is embarrassing. It is recommended that you restart TiddlyWiki by refreshing your browser[0m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [36m<button>[39m
+        [0mdownload tiddlers[0m
+      [36m</button>[39m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-message"[39m
+    [36m>[39m
+      [0mError executing boot module $:/plugins/tiddly-trash/trash.js: TypeError: Cannot read properties of undefined (reading 'measure')
+
+TypeError: Cannot read properties of undefined (reading 'measure')
+    at $tw.Wiki.exports.compileFilter ($:/core/modules/filters.js:378:28)
+    at $tw.Wiki.exports.filterTiddlers ($:/core/modules/filters.js:236:16)
+    at ensureInboxTagsOnStartup ($:/plugins/tiddly-trash/trash.js:245:23)
+    at eval ($:/plugins/tiddly-trash/trash.js:957:5)
+    at eval ($:/plugins/tiddly-trash/trash.js:1097:4)
+    at Object.$tw.utils.evalGlobal ($:/boot/boot.js:629:12)
+    at Object.$tw.modules.execute ($:/boot/boot.js:919:15)
+    at eval ($:/boot/boot.js:959:30)
+    at eval ($:/boot/boot.js:146:18)
+    at Array.every (&lt;anonymous&gt;)[0m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [36m<button>[39m
+        [0mclose[0m
+      [36m</button>[39m
+    [36m</div>[39m
+  [36m</form>[39m
+  [36m<form[39m
+    [33mclass[39m=[32m"tc-error-form"[39m
+  [36m>[39m
+    [36m<h1>[39m
+      [0mInternal JavaScript Error[0m
+    [36m</h1>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [0mWell, this is embarrassing. It is recommended that you restart TiddlyWiki by refreshing your browser[0m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [36m<button>[39m
+        [0mdownload tiddlers[0m
+      [36m</button>[39m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-message"[39m
+    [36m>[39m
+      [0mError executing boot module $:/core/modules/utils/escapecss.js: TypeError: Cannot read properties of undefined (reading 'escape')
+
+TypeError: Cannot read properties of undefined (reading 'escape')
+    at eval ($:/core/modules/utils/escapecss.js:15:20)
+    at eval ($:/core/modules/utils/escapecss.js:16:3)
+    at eval ($:/core/modules/utils/escapecss.js:18:4)
+    at Object.$tw.utils.evalGlobal ($:/boot/boot.js:629:12)
+    at Object.$tw.modules.execute ($:/boot/boot.js:919:15)
+    at eval ($:/boot/boot.js:959:30)
+    at eval ($:/boot/boot.js:146:18)
+    at Array.every (&lt;anonymous&gt;)
+    at Object.$tw.utils.each ($:/boot/boot.js:145:27)
+    at Object.$tw.modules.forEachModuleOfType ($:/boot/boot.js:958:12)[0m
+    [36m</div>[39m
+    [36m<div[39m
+      [33mclass[39m=[32m"tc-error-prompt"[39m
+    [36m>[39m
+      [36m<button>[39m
+        [0mclose[0m
+      [36m</button>[39m
+    [36m</div>[39m
+  [36m</form>[39m
+  [0m
+[0m
+  [0m
+
+[0m
+  [0m
+[0m
+  [36m<div[39m
+    [33mid[39m=[32m"styleArea"[39m
+  [36m>[39m
+    [0m
+[0m
+    [0m
+[0m
+  [36m</div>[39m
+  [0m
+[0m
+  [0m
+[0m
+  [36m<noscript>[39m
+    [0m
+&lt;div id="splashArea"&gt;
+
+
+&lt;p&gt;This &lt;a class="tc-tiddlylink-external" href="https://tiddlywiki.com" rel="noopener noreferrer" target="_blank"&gt;TiddlyWiki&lt;/a&gt; contains the following tiddlers:&lt;/p&gt;&lt;p&gt;&lt;ul&gt;
+
+&lt;li&gt;$:/core/ui/Buttons/save-wiki&lt;/li&gt;
+
+&lt;li&gt;$:/core/ui/EditTemplate/fields&lt;/li&gt;
+
+&lt;li&gt;$:/core/ui/EditTemplate/title&lt;/li&gt;
+
+&lt;li&gt;$:/core/ui/EditTemplate/type&lt;/li&gt;
+
+&lt;li&gt;$:/isEncrypted&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tauri-shim/embedded-save-saver.js&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tauri-shim/tauri-syncadaptor.js&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-cmdk/cmdk.js&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-editor&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-inbox/ui/AllView&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-inbox/ui/ButtonMarkDone&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-inbox/ui/ButtonSnooze&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-inbox/ui/InboxView&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-inbox/ui/JournalView&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-shell/widgets&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-trash/trash.js&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-trash/ui/ButtonMoveToTrash&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly-trash/ui/TrashView&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddly/theme-startup&lt;/li&gt;
+
+&lt;li&gt;$:/plugins/tiddlywiki/markdown&lt;/li&gt;
+
+&lt;li&gt;$:/status/RequireReloadDueToPluginChange&lt;/li&gt;
+
+&lt;li&gt;$:/StoryList&lt;/li&gt;
+
+&lt;li&gt;$:/theme&lt;/li&gt;
+
+&lt;li&gt;$:/themes/tiddly-theme&lt;/li&gt;
+
+&lt;li&gt;$:/themes/tiddlywiki/snowwhite&lt;/li&gt;
+
+&lt;li&gt;$:/themes/tiddlywiki/vanilla&lt;/li&gt;
+
+&lt;/ul&gt;
+&lt;/p&gt;
+
+
+
+&lt;style&gt;
+.tc-remove-when-wiki-loaded {display: none;}
+&lt;/style&gt;
+
+&lt;/div&gt;
+[0m
+  [36m</noscript>[39m
+  [0m
+[0m
+  [0m
+[0m
+  [36m<div[39m
+    [33mid[39m=[32m"storeArea"[39m
+    [33mstyle[39m=[32m"display:none;"[39m
+  [36m/>[39m
+  [0m
+[0m
+  [0m
+
+[0m
+  [0m
+[0m
+  [0m
+
+
+
+[0m
+  [36m<div[39m
+    [33mclass[39m=[32m"tc-password-wrapper"[39m
+    [33mstyle[39m=[32m"display: none;"[39m
+  [36m/>[39m
+[36m</body>[39m...
+
+ Test Files  1 failed (1)
+      Tests  1 failed (1)
+   Start at  07:17:14
+   Duration  6.36s (transform 303ms, setup 211ms, collect 543ms, tests 2.77s, environment 920ms, prepare 242ms)
+

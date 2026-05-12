@@ -166,34 +166,34 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
         if (!nextOpen) setQuery("");
       }}
       label="Command Menu"
-      className="ui-cmdk"
-      overlayClassName="ui-cmdk-overlay"
+      className="flex max-h-[72vh] w-full flex-col overflow-hidden rounded-xl border border-[color:rgba(15,14,12,0.07)] bg-white shadow-[0_0_0_0.5px_rgba(15,14,12,0.05),0_1px_1px_rgba(15,14,12,0.025),0_4px_14px_-8px_rgba(15,14,12,0.08)]"
+      overlayClassName="fixed inset-0 z-[999] bg-[rgba(15,14,12,0.25)] [backdrop-filter:blur(2px)]"
     >
       <Command.Input
-        className="ui-cmdk-input-text"
+        className="w-full border-0 border-b border-[color:rgba(15,14,12,0.07)] bg-transparent px-[18px] py-4 text-[15px] text-[#1a1916] outline-0"
         value={query}
         onValueChange={setQuery}
         placeholder="Search, jump, or run a command…"
       />
-      <Command.List className="ui-cmdk-list">
+      <Command.List className="overflow-y-auto p-2">
         <Command.Group heading="Actions">
           <Command.Item
-            className="ui-cmdk-item"
+            className="flex min-h-[42px] cursor-pointer flex-col items-stretch justify-center gap-1 rounded-md px-2.5 py-1.5 text-[12.5px] text-[#38362f] aria-selected:bg-[rgba(15,14,12,0.07)] aria-selected:text-[#1a1916]"
             onSelect={() => {
               createNewNote();
               closeAndReset();
             }}
           >
-            <span className="ui-cmdk-item-label">New note</span>
+            <span className="flex-1 truncate whitespace-nowrap">New note</span>
           </Command.Item>
           <Command.Item
-            className="ui-cmdk-item"
+            className="flex min-h-[42px] cursor-pointer flex-col items-stretch justify-center gap-1 rounded-md px-2.5 py-1.5 text-[12.5px] text-[#38362f] aria-selected:bg-[rgba(15,14,12,0.07)] aria-selected:text-[#1a1916]"
             onSelect={() => {
               createNewJournal();
               closeAndReset();
             }}
           >
-            <span className="ui-cmdk-item-label">New journal</span>
+            <span className="flex-1 truncate whitespace-nowrap">New journal</span>
           </Command.Item>
         </Command.Group>
         <Command.Group heading="Notes">
@@ -201,19 +201,19 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
             visibleSemantic.map((entry) => (
               <Command.Item
                 key={entry.title}
-                className="ui-cmdk-item"
+                className="flex min-h-[42px] cursor-pointer flex-col items-stretch justify-center gap-1 rounded-md px-2.5 py-1.5 text-[12.5px] text-[#38362f] aria-selected:bg-[rgba(15,14,12,0.07)] aria-selected:text-[#1a1916]"
                 value={`${entry.title} ${toPlainSnippet(entry.snippet)}`}
                 onSelect={() => {
                   navigate(entry.title);
                   closeAndReset();
                 }}
               >
-                <span className="ui-cmdk-item-main">
-                  <span className="ui-cmdk-item-label">{entry.title}</span>
+                <span className="flex min-w-0 items-center gap-2">
+                  <span className="flex-1 truncate whitespace-nowrap">{entry.title}</span>
                   {entry.matchKinds?.length ? (
-                    <span className="ui-cmdk-badges" aria-label="Match kinds">
+                    <span className="inline-flex shrink-0 items-center gap-1" aria-label="Match kinds">
                       {entry.matchKinds.slice(0, 3).map((kind) => (
-                        <span key={`${entry.title}-${kind}`} className="ui-cmdk-badge">
+                        <span key={`${entry.title}-${kind}`} className="rounded-full border border-[color:color-mix(in_srgb,#1f6f4f_32%,rgba(15,14,12,0.12))] bg-[rgba(31,111,79,0.12)] px-1.5 py-[1px] text-[10px] leading-[1.4] text-[#185a40]">
                           {kind}
                         </span>
                       ))}
@@ -221,7 +221,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
                   ) : null}
                 </span>
                 {entry.snippet ? (
-                  <span className="ui-cmdk-item-sub">{toPlainSnippet(entry.snippet)}</span>
+                  <span className="truncate whitespace-nowrap text-[11px] text-[#a09c92]">{toPlainSnippet(entry.snippet)}</span>
                 ) : null}
               </Command.Item>
             ))
@@ -229,27 +229,27 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
             visibleLexical.map((entry) => (
               <Command.Item
                 key={entry.title}
-                className="ui-cmdk-item"
+                className="flex min-h-[42px] cursor-pointer flex-col items-stretch justify-center gap-1 rounded-md px-2.5 py-1.5 text-[12.5px] text-[#38362f] aria-selected:bg-[rgba(15,14,12,0.07)] aria-selected:text-[#1a1916]"
                 value={`${entry.title} ${entry.text}`}
                 onSelect={() => {
                   navigate(entry.title);
                   closeAndReset();
                 }}
               >
-                <span className="ui-cmdk-item-label">{entry.title}</span>
+                <span className="flex-1 truncate whitespace-nowrap">{entry.title}</span>
               </Command.Item>
             ))
           )}
         </Command.Group>
-        {searching && <div className="ui-cmdk-empty">Searching related notes…</div>}
+        {searching && <div className="px-2.5 py-3 text-xs text-[#a09c92]">Searching related notes…</div>}
         {!searching && semanticFailed && query.trim() && (
-          <div className="ui-cmdk-empty">Semantic search unavailable, showing lexical matches.</div>
+          <div className="px-2.5 py-3 text-xs text-[#a09c92]">Semantic search unavailable, showing lexical matches.</div>
         )}
-        <Command.Empty className="ui-cmdk-empty">No results found.</Command.Empty>
+        <Command.Empty className="px-2.5 py-3 text-xs text-[#a09c92]">No results found.</Command.Empty>
       </Command.List>
-      <div className="ui-cmdk-foot">
-        <span className="seg"><span className="ui-kbd">↵</span> open</span>
-        <span className="seg"><span className="ui-kbd">esc</span> close</span>
+      <div className="flex items-center gap-3 border-t border-[color:rgba(15,14,12,0.07)] px-3.5 py-2 text-[10.5px] text-[#a09c92]">
+        <span className="flex items-center gap-1"><span className="text-[10px] font-medium text-[#a09c92]">↵</span> open</span>
+        <span className="flex items-center gap-1"><span className="text-[10px] font-medium text-[#a09c92]">esc</span> close</span>
       </div>
     </Command.Dialog>
   );

@@ -1,0 +1,81 @@
+/** --- TiddlyWiki sync / host bridge IPC -------------------------------- */
+
+export interface TwStatus {
+  username: string;
+  anonymous: boolean;
+  /** From Rust `read_only` (camelCase in JSON). */
+  readOnly: boolean;
+  space: {
+    recipe: string;
+  };
+  wikiRootPath?: string | null;
+}
+
+export type TwFields = Record<string, string>;
+
+export interface TwPutTiddlerResult {
+  bag: string;
+  revision: string;
+  /** Absolute path to the written `.tid` file. */
+  savedPath: string;
+}
+
+export interface SemanticSearchResult {
+  title: string;
+  score: number;
+  snippet: string;
+  matchKinds: string[];
+}
+
+export interface SemanticSearchResponse {
+  results: SemanticSearchResult[];
+  debug?: {
+    query: string;
+    queryTokenCount: number;
+    docsConsidered: number;
+    sparseCandidates: number;
+    denseCandidates: number;
+    fusedCandidates: number;
+    graphNodes: number;
+  } | null;
+}
+
+export interface RagIndexStatus {
+  ready: boolean;
+  docsIndexed: number;
+  chunksIndexed: number;
+  lastIndexedAt: string;
+  mode: string;
+}
+
+export interface RagReindexResponse {
+  status: "started" | "completed";
+}
+
+export interface SubwikiRecord {
+  id: string;
+  name: string;
+  path: string;
+  createdAt: string;
+  lastOpenedAt: string;
+}
+
+export interface SubwikiListResponse {
+  mainRootPath: string;
+  activeSubwikiId?: string | null;
+  subwikis: SubwikiRecord[];
+}
+
+export interface ExportSubwikiResponse {
+  outputDir: string;
+  exported: { id: string; name: string; path: string }[];
+}
+
+export type ExportMode = "static" | "singleHtml";
+export type ExportTheme = "tiddly-theme" | "vanilla";
+
+export interface ExportSubwikiRequest {
+  subwikiIds?: string[];
+  mode?: ExportMode;
+  theme?: ExportTheme;
+}

@@ -4,18 +4,18 @@ title: $:/core/ui/PageTemplate
 \define tv-config-toolbar-text() yes
 \define tv-config-toolbar-class() tc-btn-invisible tc-toolbar-action
 
-<div class="tc-page-container tc-page-view-default ui-shell-layout" data-lf-variant="stone">
+<div class="tc-page-container tc-page-view-default flex h-screen flex-col overflow-hidden bg-[color:#fafaf7]">
 <$navigator story="$:/StoryList" history="$:/HistoryList" openLinkFromInsideRiver={{$:/config/Navigation/openLinkFromInsideRiver}} openLinkFromOutsideRiver={{$:/config/Navigation/openLinkFromOutsideRiver}}>
 <$tiddly-header/>
 <$tiddly-cmdk/>
-<div class="ui-shell-body">
+<div class="flex min-h-0 flex-1 overflow-hidden">
 <$tiddly-sidebar/>
-<main class="ui-shell-main">
+<main class="min-w-0 flex-1 overflow-y-auto">
 <$list filter="[all[shadows+tiddlers]tag[$:/tags/PageTemplate]!has[draft.of]!is[system]]" variable="listItem">
 <$transclude tiddler=<<listItem>>/>
 </$list>
 <$reveal state="$:/state/tiddly-ui/journal-mode" type="match" text="yes">
-<div class="tiddly-journal-bar">
+<div class="mx-auto max-w-[800px] px-7 pt-3">
 <$tiddly-journal-manager/>
 </div>
 </$reveal>

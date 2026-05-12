@@ -1,0 +1,10 @@
+{
+  "title": "$:/plugins/tiddly-editor",
+  "name": "tiddly-editor",
+  "description": "Tiptap-based rich editor and title editor widgets",
+  "author": "you",
+  "version": "1.0.0",
+  "core-version": ">=5.3.0",
+  "plugin-type": "plugin",
+  "type": "application/json"
+}

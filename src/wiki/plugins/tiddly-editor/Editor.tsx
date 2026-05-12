@@ -1,178 +1,203 @@
-import { useEffect, useRef, useState, type DragEvent, type FC } from "react";
-import {
-  DragHandleButton,
-  SideMenu,
-  SideMenuController,
-  useCreateBlockNote,
-} from "@blocknote/react";
-import { BlockNoteView } from "@blocknote/shadcn";
+import { useEffect, useMemo } from "react";
+import { EditorContent, useEditor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import Placeholder from "@tiptap/extension-placeholder";
+import TaskList from "@tiptap/extension-task-list";
+import TaskItem from "@tiptap/extension-task-item";
+import Suggestion from "@tiptap/suggestion";
+import { Extension, type Editor as TiptapEditor } from "@tiptap/core";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
   wiki: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     addTiddler(tiddler: unknown): void;
-    filterTiddlers(filter: string): string[];
   };
 };
 
-
-/** Values stored in `fields` (TW serializes most as strings; runtime may surface `Date` / `string[]`). */
-type TiddlerFieldValue = string | string[] | Date | undefined;
-
-/** Canonical field bag on a TW5 tiddler (`$tw.wiki.getTiddler` / `new $tw.Tiddler`). */
-type TiddlerFields = Record<string, TiddlerFieldValue> & {
-  bag?: string;
-  title?: string;
-  text?: string;
-  type?: string;
-  tags?: string | string[];
-  created?: Date | string;
-  creator?: string;
-  modified?: Date | string;
-  modifier?: string;
-  revision?: string;
-  "draft.title"?: string;
-  "draft.of"?: string;
-};
-
-/** `$tw.Tiddler` instance at the widget/React boundary (inspectors also show getters like `.title` mirroring `fields`). */
 type Tiddler = {
-  cache?: Record<string, unknown>;
-  fields: TiddlerFields;
+  fields?: Record<string, unknown>;
 };
 
 interface EditorProps {
-  tiddler: Tiddler;
+  tiddlerTitle: string;
+  tiddler: Tiddler | undefined;
+  readonly?: boolean;
 }
 
-const DragOnlySideMenu: FC = () => (
-  <SideMenu>
-    <DragHandleButton />
-  </SideMenu>
-);
+type SlashItem = {
+  title: string;
+  run: (editor: TiptapEditor, range: { from: number; to: number }) => void;
+};
 
-function stopDragEventPropagation(event: DragEvent): void {
-  event.stopPropagation();
+const SLASH_ITEMS: SlashItem[] = [
+  { title: "Text", run: (editor, range) => editor.chain().focus().deleteRange(range).setParagraph().run() },
+  { title: "Heading 1", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleHeading({ level: 1 }).run() },
+  { title: "Heading 2", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleHeading({ level: 2 }).run() },
+  { title: "Bullet List", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleBulletList().run() },
+  { title: "Numbered List", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleOrderedList().run() },
+  { title: "Task List", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleTaskList().run() },
+  { title: "Quote", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleBlockquote().run() },
+  { title: "Code Block", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleCodeBlock().run() },
+];
+
+function saveText(title: string, text: string): void {
+  const existing = $tw.wiki.getTiddler(title);
+  if (!existing) return;
+  $tw.wiki.addTiddler(new $tw.Tiddler(existing, { text, type: "text/vnd.tiddlywiki" }));
 }
 
-function Editor({ tiddler }: EditorProps) {
-  console.log('tiddler',tiddler);
+function createDebouncedSaver(save: (text: string) => void, delayMs: number): { schedule: (text: string) => void; clear: () => void } {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let pendingText = "";
+  return {
+    schedule(text: string) {
+      pendingText = text;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        save(pendingText);
+      }, delayMs);
+    },
+    clear() {
+      if (!timer) return;
+      clearTimeout(timer);
+      timer = null;
+    },
+  };
+}
 
-  // return null
-  // const [selectedTags, setSelectedTags] = useState<string[]>(() =>
-  //   parseTwList(initialFields?.tags)
-  // );
-  // const [availableTags, setAvailableTags] = useState<string[]>(() =>
-  //   collectAvailableTags()
-  // );
-  // const selectedTagsRef = useRef<string[]>(selectedTags);
-  // const isReadonlyRef = useRef<boolean>(isReadonlyTiddler(initialFields));
-  // const isReadonly = isReadonlyRef.current;
-  // const isHydratingRef = useRef(false);
+function createSlashExtension() {
+  return Extension.create({
+    name: "slashCommands",
+    addProseMirrorPlugins() {
+      return [
+        Suggestion({
+          editor: this.editor,
+          char: "/",
+          items: ({ query }) =>
+            SLASH_ITEMS.filter((item) => item.title.toLowerCase().includes(query.toLowerCase())).slice(0, 8),
+          command: ({ editor, range, props }) => props.run(editor, range),
+          render: () => {
+            let root: HTMLDivElement | null = null;
+            let selectedIndex = 0;
+            let propsRef: any = null;
 
-  // useEffect(() => {
-  //   selectedTagsRef.current = selectedTags;
-  // }, [selectedTags]);
+            const setPosition = () => {
+              if (!root || !propsRef?.clientRect) return;
+              const rect = propsRef.clientRect();
+              if (!rect) return;
+              root.style.top = `${rect.bottom + window.scrollY + 6}px`;
+              root.style.left = `${rect.left + window.scrollX}px`;
+            };
 
-  // const initialText = readMarkdownFromFields(initialFields);
+            const renderItems = () => {
+              if (!root || !propsRef) return;
+              const items = propsRef.items as SlashItem[];
+              root.innerHTML = "";
+              const container = root;
+              items.forEach((item, index) => {
+                const button = document.createElement("button");
+                button.type = "button";
+                button.className =
+                  "w-full cursor-pointer rounded-[6px] bg-transparent px-[0.55rem] py-[0.45rem] text-left text-[#38362f]";
+                if (index === selectedIndex) {
+                  button.classList.add("bg-[rgba(15,14,12,0.04)]", "text-[#1a1916]");
+                }
+                button.textContent = item.title;
+                button.addEventListener("mousedown", (event) => {
+                  event.preventDefault();
+                  propsRef.command(item);
+                });
+                container.appendChild(button);
+              });
+            };
 
-  // const saveDraft = useRef(
-  //   createDebouncedSaver(() => {
-  //     const editorRef = editorRefHolder.current;
-  //     if (!editorRef || isReadonlyRef.current || isHydratingRef.current) return;
-  //     const markdown = editorRef.blocksToMarkdownLossy();
-  //     writeMarkdownToDraft(
-  //       draftTitleRef.current,
-  //       markdown,
-  //       stringifyTwList(selectedTagsRef.current)
-  //     );
-  //   }, 150)
-  // );
-  // const draftTitleRef = useRef(draftTitle);
-  // draftTitleRef.current = draftTitle;
-  // const editorRefHolder = useRef<ReturnType<typeof useCreateBlockNote> | null>(
-  //   null
-  // );
+            return {
+              onStart: (props) => {
+                propsRef = props;
+                selectedIndex = 0;
+                root = document.createElement("div");
+                root.className =
+                  "fixed z-[9999] max-h-[300px] min-w-[220px] max-w-[320px] overflow-auto rounded-[10px] border border-[color:rgba(15,14,12,0.07)] bg-white p-1 shadow-[0_0_0_0.5px_rgba(15,14,12,0.05),0_1px_1px_rgba(15,14,12,0.025),0_4px_14px_-8px_rgba(15,14,12,0.08)]";
+                document.body.appendChild(root);
+                renderItems();
+                setPosition();
+              },
+              onUpdate: (props) => {
+                propsRef = props;
+                selectedIndex = 0;
+                renderItems();
+                setPosition();
+              },
+              onKeyDown: (props) => {
+                const items = (propsRef?.items ?? []) as SlashItem[];
+                if (items.length === 0) return false;
+                if (props.event.key === "ArrowDown") {
+                  selectedIndex = (selectedIndex + 1) % items.length;
+                  renderItems();
+                  return true;
+                }
+                if (props.event.key === "ArrowUp") {
+                  selectedIndex = (selectedIndex + items.length - 1) % items.length;
+                  renderItems();
+                  return true;
+                }
+                if (props.event.key === "Enter") {
+                  propsRef.command(items[selectedIndex]);
+                  return true;
+                }
+                return false;
+              },
+              onExit: () => {
+                root?.remove();
+                root = null;
+                propsRef = null;
+                selectedIndex = 0;
+              },
+            };
+          },
+        }),
+      ];
+    },
+  });
+}
 
-  const editor = useCreateBlockNote({
-    // initialContent: [{ type: "paragraph", content: "" }],
-    // defaultStyles: true,
-    // dropCursor: {
-    //   color: "var(--lf-accent)",
-    //   width: 2,
-    // },
-    // domAttributes: {
-    //   editor: {
-    //     class:
-    //       "min-h-[220px] px-1 py-2 text-sm leading-7 text-foreground focus:outline-none",
-    //     spellcheck: "true",
-    //   },
-    // },
+export default function Editor({ tiddlerTitle, tiddler, readonly = false }: EditorProps) {
+  const initialText = String(tiddler?.fields?.text ?? "");
+  const saver = useMemo(() => createDebouncedSaver((text) => saveText(tiddlerTitle, text), 180), [tiddlerTitle]);
+
+  const editor = useEditor({
+    editable: !readonly,
+    extensions: [
+      StarterKit,
+      TaskList,
+      TaskItem.configure({ nested: true }),
+      Placeholder.configure({ placeholder: "Type '/' for commands" }),
+      createSlashExtension(),
+    ],
+    content: initialText,
+    onUpdate: ({ editor: nextEditor }) => {
+      if (readonly) return;
+      saver.schedule(nextEditor.getHTML());
+    },
   });
 
-  const hydrateFromMarkdown = (markdown: string) => {
-    const blocks = editor.tryParseMarkdownToBlocks(markdown);
-    console.log('blocks',blocks);
-    const currentIds = editor.document.map((block) => block.id);
-    if (currentIds.length === 0) return;
-    editor.replaceBlocks(currentIds, blocks);
-  };
-
   useEffect(() => {
-    hydrateFromMarkdown(tiddler.fields.text ?? "");
-  }, []);
+    return () => {
+      saver.clear();
+    };
+  }, [saver]);
 
-  // useEffect(() => {
-  //   setAvailableTags(uniqueTags([...collectAvailableTags(), ...selectedTags]));
-  // }, [selectedTags]);
-
-  // useEffect(() => {
-  //   if (isReadonly || isHydratingRef.current) return;
-  //   const md = editor.blocksToMarkdownLossy();
-  //   writeMarkdownToDraft(draftTitle, md, stringifyTwList(selectedTags));
-  // }, [draftTitle, isReadonly, selectedTags, editor]);
-
-  // useEffect(() => {
-  //   return () => {
-  //     saveDraft.current.clear();
-  //   };
-  // }, [saveDraft]);
+  if (!editor) return null;
 
   return (
-    <div className="w-full space-y-3">
-      {/* {!isReadonly && <TitleEditor draftTitle={draftTitle} readonly={isReadonly} />} */}
-      <BlockNoteView
-        // className="w-full [&_.bn-container]:w-full [&_.bn-editor]:w-full [&_.bn-editor]:max-w-none [&_.bn-editor]:break-words"
-        editor={editor}
-        // editable={!isReadonly}
-        theme="light"
-        onDragStart={stopDragEventPropagation}
-        onDragOver={stopDragEventPropagation}
-        onDrop={stopDragEventPropagation}
-        formattingToolbar
-        linkToolbar
-        slashMenu
-        filePanel={false}
-        tableHandles
-        sideMenu={false}
-        onChange={(...args) => {
-          console.log('onChange args', args)
-          // if (isReadonly || isHydratingRef.current) return;
-          // saveDraft.current.schedule();
-        }}
-      >
-        {/* {!isReadonly && <SideMenuController sideMenu={DragOnlySideMenu} />} */}
-      </BlockNoteView>
-      {/* {!isReadonly && (
-        <TagsEditor
-          value={selectedTags}
-          options={availableTags}
-          onChange={setSelectedTags}
+    <div className="flex w-full flex-col gap-3">
+      <div className="rounded-[10px] border border-[color:rgba(15,14,12,0.07)] bg-white px-4 py-3.5">
+        <EditorContent
+          editor={editor}
+          className="min-h-32 outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-[#1a1916] [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-[#a09c92] [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)]"
         />
-      )} */}
+      </div>
     </div>
   );
 }
-
-export default Editor

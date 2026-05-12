@@ -5,7 +5,16 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "allowSyntheticDefaultImports": true,
-    "types": ["node"]
+    "types": ["node"],
+
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./*"]
+    }
   },
-  "include": ["vite.config.ts", "src/wiki/build/**/*.ts", "src/build/vite-plugin-tiddlywiki.ts"]
+  "include": [
+    "vite.config.ts",
+    "src/wiki/build/**/*.ts",
+    "src/build/vite-plugin-tiddlywiki.ts"
+  ]
 }

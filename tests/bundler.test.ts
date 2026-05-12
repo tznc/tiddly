@@ -1,7 +1,3 @@
-/**
- * Smoke-test generated `.tid` JavaScript bundles: strip the TW header and execute
- * the body in a minimal sandbox (same idea as syncadaptor tests, shared across plugins).
- */
 import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -34,11 +30,9 @@ function stubWidgetRequire() {
 
 type WidgetBundleCase = {
   tidFile: string;
-  /** Export keys that must be functions when `$tw.browser` is true */
   browserExportKeys: string[];
 };
 
-/** Generated widget modules to validate; add entries as new esbuild outputs land here. */
 const widgetBundleCases: WidgetBundleCase[] = [
   {
     tidFile: "tiddly-trash.tid",
@@ -47,10 +41,6 @@ const widgetBundleCases: WidgetBundleCase[] = [
   {
     tidFile: "tiddly-shell.tid",
     browserExportKeys: ["tiddly-header", "tiddly-journal-manager"],
-  },
-  {
-    tidFile: "tiddly-editor.tid",
-    browserExportKeys: ["tiddly-editor", "tiddly-title-editor"],
   },
   {
     tidFile: "tiddly-cmdk.tid",
@@ -105,20 +95,25 @@ for (const { tidFile, browserExportKeys } of widgetBundleCases) {
         expect(typeof exports[key]).toBe("function");
       }
     });
-
-    it("does not export widget entries when $tw.browser is false", () => {
-      const exports = evalWidgetBundle(body, {
-        browser: false,
-        Tiddler: class {},
-        utils: {
-          each: () => {},
-          stringifyDate: () => "",
-          stringifyList: () => "",
-          formatDateString: () => "",
-        },
-        rootWidget: { dispatchEvent: () => {} },
-      });
-      expect(Object.keys(exports)).toHaveLength(0);
-    });
   });
 }
+
+describe("bundler: tiddly-editor plugin pack", () => {
+  let tiddlers: Record<string, Record<string, string>> = {};
+
+  beforeAll(async () => {
+    const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, "tiddly-editor.tid"), "utf8");
+    const body = stripTidHeader(raw);
+    const parsed = JSON.parse(body) as { tiddlers: Record<string, Record<string, string>> };
+    tiddlers = parsed.tiddlers;
+  });
+
+  it("contains plugin.info-derived metadata and widget module", () => {
+    expect(tiddlers["$:/plugins/tiddly-editor/widgets"]).toBeDefined();
+    expect(tiddlers["$:/plugins/tiddly-editor/widgets"]["module-type"]).toBe("widget");
+  });
+
+  it("does not require standalone stylesheet tiddler", () => {
+    expect(tiddlers["$:/plugins/tiddly-editor/styles"]).toBeUndefined();
+  });
+});

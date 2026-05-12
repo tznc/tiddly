@@ -56,6 +56,10 @@ The syncadaptor resolves it via `window.__TW_TAURI_BRIDGE__ ?? window.parent.__T
 - RAG / semantic search commands are **not** syncadaptor commands and must **not** use the `tw_` prefix.
 - Use names like `semantic_search`, `rag_index_status`, and `rag_reindex`.
 
+## React shell API (`src/lib/api.ts`)
+
+Typed Tauri invoke wrappers for the React shell live in [`src/lib/api.ts`](src/lib/api.ts). Use **arrow function exports only** (`export const name = (...) => ...`); do not use `export function` declarations.
+
 ## Syncadaptor Lifecycle
 
 The compiled syncadaptor (`src/wiki/template-src/tauri-syncadaptor.ts`) is bundled into the wiki by the Vite plugin (see below). TW's syncer calls:
@@ -137,6 +141,13 @@ Previously `installTauriBridge()` was called in a React `useEffect` and the brid
 
 ### State tiddler seeding (fixed)
 `ensure_required_system_tiddlers` was called on every `reload_from_disk`, which rewrote `$:/StoryList` to `[[GettingStarted]]` on every external reload trigger — hiding user tiddlers in the story river. Fixed: seeding now runs only when the folder is empty (`WikiStore::new` empty-folder branch).
+
+### Widget guard typo (`aif` vs `if`)
+TW widget sources must use a real `if` guard around browser-only setup (e.g. `$tw?.browser`). A stray `aif` breaks the emitted JS. Fix in place:
+
+```bash
+perl -0pi -e 's/\naif \(\$tw\?\.browser\) \{/\nif ($tw?.browser) {/' src/wiki/plugins/tiddly-editor/widgets.tsx
+```
 
 ### Console logs in iframe context
 Syncadaptor logs run inside the iframe. In Chrome DevTools, the top-frame console won't show them. Switch the frame dropdown to the wiki iframe context. Rust-side `eprintln!` goes to the `tauri dev` terminal (stdout).

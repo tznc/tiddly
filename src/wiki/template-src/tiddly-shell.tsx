@@ -20,7 +20,6 @@ import {
 } from "../plugins/tiddly-trash/trash-core";
 import { listJournalTitles } from "../plugins/tiddly-trash/journal-list";
 import { JournalManagerWidget } from "../plugins/tiddly-trash/journal-manager-widget";
-import { TiddlyEditorWidget, TiddlyTitleEditorWidget } from "../plugins/tiddly-editor/widgets";
 import { buildTagTree, parseTwList, type TagTreeNode } from "../plugins/shared-tags";
 import { Badge } from "../plugins/components/ui/badge";
 import { Button } from "../plugins/components/ui/button";
@@ -238,15 +237,15 @@ function Header({
   }, [createName, createOpen, createPathDirty, mainRootPath]);
 
   const activeSubwiki = subwikis.find((entry) => entry.id === activeSubwikiId);
-  const heading = activeSubwiki ? `${siteTitle} / ${activeSubwiki.name}` : siteTitle;
+  const heading = activeSubwiki ? `${siteTitle} / ${activeSubwiki?.name}` : siteTitle;
 
   return (
-    <header className="ui-shell-hd">
-      <div className="ui-shell-hd-brand" ref={menuRootRef}>
-        <div className="ui-shell-hd-mark">tw</div>
+    <header className="tb [-webkit-app-region:drag]">
+      <div className="tb-brand [-webkit-app-region:no-drag]" ref={menuRootRef}>
+        <div className="tb-mark">tw</div>
         <div className="river-menu-wrap">
           <button
-            className="ui-shell-hd-title"
+            className="tb-title"
             type="button"
             onClick={() => setMenuOpen((open) => !open)}
           >
@@ -274,7 +273,7 @@ function Header({
                     void switchToSubwiki(entry.id).then(() => window.location.reload());
                   }}
                 >
-                  {entry.name}
+                  {entry?.name}
                 </button>
               ))}
               <button
@@ -307,24 +306,24 @@ function Header({
           )}
         </div>
       </div>
-      <div className="ui-shell-hd-divider" />
-      <nav className="ui-shell-hd-crumb" aria-label="Breadcrumb">
-        <span className="ui-shell-hd-crumb-seg" onClick={() => navigate(siteTitle || "GettingStarted")}>
+      <div className="tb-divider" />
+      <nav className="tb-crumb [-webkit-app-region:no-drag]" aria-label="Breadcrumb">
+        <span className="cursor-pointer truncate whitespace-nowrap hover:text-[#1a1916]" onClick={() => navigate(siteTitle || "GettingStarted")}>
           {siteTitle || "Workspace"}
         </span>
         {currentTiddler && (
           <>
-            <span className="ui-shell-hd-sep">/</span>
-            <strong className="ui-shell-hd-crumb-seg ui-shell-hd-crumb-seg--current">
+            <span className="sep">/</span>
+            <strong className="cursor-default truncate whitespace-nowrap">
               {currentTiddler}
             </strong>
           </>
         )}
       </nav>
-      <div className="ui-shell-hd-spacer" />
-      <button className="ui-shell-search" onClick={openCmdk} type="button" aria-label="Open command menu">
+      <div className="tb-spacer" />
+      <button className="tb-search [-webkit-app-region:no-drag]" onClick={openCmdk} type="button" aria-label="Open command menu">
         <span>Search or jump…</span>
-        <span className="ui-kbd">⌘K</span>
+        <span className="kbd">⌘K</span>
       </button>
       {createOpen && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.28)", zIndex: 9999, display: "grid", placeItems: "center" }}>
@@ -447,7 +446,7 @@ function Header({
                           });
                         }}
                       />{" "}
-                      {entry.name}
+                      {entry?.name}
                     </label>
                   );
                 })
@@ -484,13 +483,13 @@ function Header({
         </div>
       )}
       {toast && (
-        <div className="ui-toast" role="status" aria-live="polite">
-          <div className="ui-toast-title">{toast.message}</div>
-          <div className="ui-toast-copy">{toast.outputDir}</div>
-          <div className="ui-toast-actions">
+        <div className="fixed right-4 bottom-4 z-[10000] w-[min(420px,92vw)] rounded-xl border border-[color:rgba(15,14,12,0.12)] bg-white p-3 shadow-[0_12px_30px_rgba(15,14,12,0.18)]" role="status" aria-live="polite">
+          <div className="text-sm font-semibold text-[#1a1916]">{toast.message}</div>
+          <div className="mt-1 break-all text-xs text-[#6a6760]">{toast.outputDir}</div>
+          <div className="mt-2 flex items-center gap-2">
             <button
               type="button"
-              className="ui-toast-btn"
+              className="rounded-md border border-[color:rgba(15,14,12,0.12)] bg-[#f4f3ee] px-2.5 py-1 text-xs text-[#1a1916]"
               onClick={() => {
                 const bridge =
                   (window as typeof window & {
@@ -502,7 +501,7 @@ function Header({
             >
               {/Mac|iPhone|iPad/.test(navigator.userAgent) ? "Open in Finder" : "Open Folder"}
             </button>
-            <button type="button" className="ui-toast-btn ui-toast-btn-muted" onClick={() => setToast(null)}>
+            <button type="button" className="rounded-md border border-[color:rgba(15,14,12,0.07)] bg-transparent px-2.5 py-1 text-xs text-[#6a6760]" onClick={() => setToast(null)}>
               Dismiss
             </button>
           </div>
@@ -545,9 +544,7 @@ function RiverHeader({
   const filterLabel = filterMode.type === "all" ? "All" : `${filterMode.type}: ${filterMode.value}`;
 
   return (
-    <div className={cn(
-      "river-hd ui-shell-readable sticky top-0 z-[3] flex items-center gap-2.5 px-7 py-2.5",
-    )}>
+    <div className={cn("river-hd sticky top-0 z-[3] mx-auto w-full max-w-[800px] border-b border-[color:rgba(15,14,12,0.07)] bg-[color:color-mix(in_srgb,#fafaf7_98%,#ffffff)] px-7 py-2.5")}>
       <div className="river-tabs" role="tablist" aria-label="Story views">
         <span className="river-tab active" role="tab" aria-selected="true">
           <RiverIcon /> River
@@ -558,7 +555,7 @@ function RiverHeader({
       </div>
       <div className="river-hd-spacer" />
       <div className="river-actions" ref={menuRootRef}>
-        <span className="river-meta">
+        <span className="river-meta mono">
           {openCount} open · {workspaceCount} in workspace
         </span>
         <div className="river-menu-wrap">
@@ -722,14 +719,14 @@ function TagTreeItem({
   return (
     <>
       <div
-        className="ui-shell-sb-row ui-shell-sb-row--tag-tree"
+        className="sb-row"
         style={{ paddingLeft: `${0.75 + depth * 0.75}rem` }}
         onClick={() => navigate(node.path)}
       >
         {hasChildren ? (
           <button
             type="button"
-            className={"ui-shell-sb-chev-btn" + (isOpen ? "" : " ui-shell-sb-chev-btn--closed")}
+            className={"chev mr-0.5 inline-grid size-[14px] place-items-center bg-transparent p-0 transition-transform duration-150" + (isOpen ? "" : " -rotate-90")}
             onClick={(event) => {
               event.stopPropagation();
               const next = new Set(openNodes);
@@ -741,11 +738,11 @@ function TagTreeItem({
             <ChevronIcon />
           </button>
         ) : (
-          <span className="ui-shell-sb-chev-pad" />
+          <span className="inline-block size-[14px]" />
         )}
-        <span className="ui-shell-sb-tag-dot" />
-        <span className="ui-shell-sb-lbl">{node.path}</span>
-        <span className="ui-shell-sb-ct">{node.totalCount}</span>
+        <span className="sb-tag-dot" />
+        <span className="lbl">{node.path}</span>
+        <span className="ct">{node.totalCount}</span>
       </div>
       {hasChildren && isOpen && node.children.map((child) => (
         <TagTreeItem
@@ -780,12 +777,12 @@ function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
   if (tagTree.length === 0) return <></>;
 
   return (
-    <div className="ui-shell-sb-grp">
+    <div className="sb-grp mb-1" data-open={open ? "1" : "0"}>
       <div
-        className="ui-shell-sb-grp-hd ui-shell-sb-grp-hd--clickable"
+        className="sb-grp-hd"
         onClick={() => setOpen(!open)}
       >
-        <span className={"ui-shell-sb-chev" + (open ? "" : " ui-shell-sb-chev--closed")}>
+        <span className={"chev grid size-3 shrink-0 place-items-center transition-transform duration-150" + (open ? "" : " -rotate-90")}>
           <ChevronIcon />
         </span>
         Tags
@@ -813,37 +810,37 @@ function Sidebar({ activeTiddler, inboxCount, journalMode, navigate, navigateOpe
     .filter((t) => !trashed.has(t));
 
   return (
-    <aside className="ui-shell-sb">
-      <Button className={cn("ui-shell-sb-row", activeTiddler === HOME_TITLE && "active")} onClick={navigateHome}>
-        <DocIcon />
-        <span className="ui-shell-sb-lbl">Home</span>
+    <aside className="sb flex w-[248px] shrink-0 flex-col">
+      <Button className={cn("sb-row", activeTiddler === HOME_TITLE && "active")} onClick={navigateHome}>
+        <span className="ico"><DocIcon /></span>
+        <span className="lbl">Home</span>
       </Button>
-      <Button className={cn("ui-shell-sb-row", activeTiddler === INBOX_VIEW_TITLE && "active")} onClick={() => navigateOpenSolo(INBOX_VIEW_TITLE)}>
-        <DocIcon />
-        <span className="ui-shell-sb-lbl">Inbox</span>
-        <span className="ui-shell-sb-ct">{inboxCount}</span>
+      <Button className={cn("sb-row", activeTiddler === INBOX_VIEW_TITLE && "active")} onClick={() => navigateOpenSolo(INBOX_VIEW_TITLE)}>
+        <span className="ico"><DocIcon /></span>
+        <span className="lbl">Inbox</span>
+        <span className="ct">{inboxCount}</span>
       </Button>
-      <Button className={cn("ui-shell-sb-row", journalMode && "active")} onClick={onOpenJournal}>
-        <DocIcon />
-        <span className="ui-shell-sb-lbl">Journal</span>
+      <Button className={cn("sb-row", journalMode && "active")} onClick={onOpenJournal}>
+        <span className="ico"><DocIcon /></span>
+        <span className="lbl">Journal</span>
       </Button>
-      <Button className={cn("ui-shell-sb-row", activeTiddler === INBOX_ALL_VIEW_TITLE && "active")} onClick={() => navigateOpenSolo(INBOX_ALL_VIEW_TITLE)}>
-        <DocIcon />
-        <span className="ui-shell-sb-lbl">All</span>
+      <Button className={cn("sb-row", activeTiddler === INBOX_ALL_VIEW_TITLE && "active")} onClick={() => navigateOpenSolo(INBOX_ALL_VIEW_TITLE)}>
+        <span className="ico"><DocIcon /></span>
+        <span className="lbl">All</span>
       </Button>
-      <div className="ui-shell-sb-divider" />
+      <div className="sb-divider" />
 
       <TagsGroup userTiddlers={userTiddlers} navigate={navigate} />
 
-      <div className="ui-shell-sb-spacer" />
-      <Button className={cn("ui-shell-sb-row", activeTiddler === TRASH_VIEW_TITLE && "active")} onClick={() => navigateOpenSolo(TRASH_VIEW_TITLE)}>
-        <TrashIcon />
-        <span className="ui-shell-sb-lbl">Trash</span>
+      <div className="flex-1" />
+      <Button className={cn("sb-row", activeTiddler === TRASH_VIEW_TITLE && "active")} onClick={() => navigateOpenSolo(TRASH_VIEW_TITLE)}>
+        <span className="ico"><TrashIcon /></span>
+        <span className="lbl">Trash</span>
       </Button>
-      <div className="ui-shell-sb-divider" />
-      <Button className="ui-shell-sb-row" onClick={() => navigateOpenSolo("$:/ControlPanel")}>
-        <SettingsIcon />
-        <span className="ui-shell-sb-lbl">Settings</span>
+      <div className="sb-divider" />
+      <Button className="sb-row" onClick={() => navigateOpenSolo("$:/ControlPanel")}>
+        <span className="ico"><SettingsIcon /></span>
+        <span className="lbl">Settings</span>
       </Button>
     </aside>
   );
@@ -912,7 +909,7 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
   const hasFocus = isEligibleFocusedTiddler(wiki, focusedTitle);
 
   if (!hasFocus) {
-    return <aside className="ui-shell-insp ui-shell-insp--collapsed" aria-hidden={true} />;
+    return <aside className="hidden w-[304px] shrink-0 md:flex" aria-hidden={true} />;
   }
 
   const focused = wiki.getTiddler(focusedTitle);
@@ -929,42 +926,42 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
     .sort((a, b) => a.localeCompare(b));
 
   return (
-    <aside className="ui-shell-insp">
-      <Tabs className="ui-insp-tabs">
-        <TabsTrigger active={tab === "info"} className="ui-insp-tab" onClick={() => setTab("info")}>
+    <aside className="flex w-[304px] shrink-0 flex-col overflow-hidden border-l border-[color:rgba(15,14,12,0.07)] bg-[#fafaf7]">
+      <Tabs className="insp-tabs">
+        <TabsTrigger active={tab === "info"} className="insp-tab" onClick={() => setTab("info")}>
           <InfoIcon /> Info
         </TabsTrigger>
-        <TabsTrigger active={tab === "links"} className="ui-insp-tab" onClick={() => setTab("links")}>
+        <TabsTrigger active={tab === "links"} className="insp-tab" onClick={() => setTab("links")}>
           <LinkIcon /> Backlinks <Badge className="ct">{backlinkTitles.length}</Badge>
         </TabsTrigger>
       </Tabs>
 
-      <div className="ui-insp-scroll">
+      <div className="min-h-0 flex-1 overflow-y-auto">
         {tab === "info" && (
           <>
-            <Card className="ui-insp-sect">
-              <CardHeader className="ui-insp-sect-hd">Properties</CardHeader>
+            <Card className="insp-sect">
+              <CardHeader className="insp-sect-hd">Properties</CardHeader>
               <CardContent>
-              <div className="ui-insp-row"><span className="k">Title</span><span className="v">{focusedTitle}</span></div>
-              <div className="ui-insp-row"><span className="k">Path</span><span className="v mono">{focusedTitle}</span></div>
-              <div className="ui-insp-row"><span className="k">Type</span><span className="v mono">{String(fields.type ?? "text/vnd.tiddlywiki")}</span></div>
-              <div className="ui-insp-row"><span className="k">Created</span><span className="v">{formatTwTimestamp(fields.created)}</span></div>
-              <div className="ui-insp-row"><span className="k">Modified</span><span className="v">{formatTwTimestamp(fields.modified)}</span></div>
-              <div className="ui-insp-row"><span className="k">Words</span><span className="v mono">{wordCount}</span></div>
-              <div className="ui-insp-row"><span className="k">Read time</span><span className="v mono">{formatReadTime(wordCount)}</span></div>
+              <div className="insp-row"><span className="k">Title</span><span className="v">{focusedTitle}</span></div>
+              <div className="insp-row"><span className="k">Path</span><span className="v mono">{focusedTitle}</span></div>
+              <div className="insp-row"><span className="k">Type</span><span className="v mono">{String(fields.type ?? "text/vnd.tiddlywiki")}</span></div>
+              <div className="insp-row"><span className="k">Created</span><span className="v">{formatTwTimestamp(fields.created)}</span></div>
+              <div className="insp-row"><span className="k">Modified</span><span className="v">{formatTwTimestamp(fields.modified)}</span></div>
+              <div className="insp-row"><span className="k">Words</span><span className="v mono">{wordCount}</span></div>
+              <div className="insp-row"><span className="k">Read time</span><span className="v mono">{formatReadTime(wordCount)}</span></div>
               </CardContent>
             </Card>
-            <Card className="ui-insp-sect">
-              <CardHeader className="ui-insp-sect-hd">Tags</CardHeader>
+            <Card className="insp-sect">
+              <CardHeader className="insp-sect-hd">Tags</CardHeader>
               <CardContent>
               {tags.length > 0 ? (
-                <div className="ui-insp-tags">
+                <div className="flex flex-wrap gap-1">
                   {tags.map((tag) => (
-                    <Button variant="ghost" key={tag} className="ui-insp-tag" onClick={() => navigate(tag)}>{tag}</Button>
+                    <Button variant="ghost" key={tag} className="tag" onClick={() => navigate(tag)}>{tag}</Button>
                   ))}
                 </div>
               ) : (
-                <div className="ui-insp-empty">No tags</div>
+                <div className="text-[11.5px] leading-[1.5] text-[#a09c92]">No tags</div>
               )}
               </CardContent>
             </Card>
@@ -972,18 +969,18 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
         )}
 
         {tab === "links" && (
-          <Card className="ui-insp-sect">
-            <CardHeader className="ui-insp-sect-hd">{backlinkTitles.length} references</CardHeader>
+          <Card className="insp-sect">
+            <CardHeader className="insp-sect-hd">{backlinkTitles.length} references</CardHeader>
             <CardContent>
             {backlinkTitles.length === 0 ? (
-              <div className="ui-insp-empty">No backlinks yet.</div>
+              <div className="text-[11.5px] leading-[1.5] text-[#a09c92]">No backlinks yet.</div>
             ) : (
               backlinkTitles.map((title) => {
                 const sourceText = String(wiki.getTiddler(title)?.fields?.text ?? "");
                 return (
-                  <div key={title} className="ui-insp-bl-item" onClick={() => navigate(title)}>
-                    <div className="ui-insp-bl-item-title"><DocIcon /> {title}</div>
-                    <div className="ui-insp-bl-item-ctx">{buildBacklinkSnippet(sourceText, focusedTitle)}</div>
+                  <div key={title} className="bl-item" onClick={() => navigate(title)}>
+                    <div className="bl-item-title"><span className="ico"><DocIcon /></span> {title}</div>
+                    <div className="bl-item-ctx">{buildBacklinkSnippet(sourceText, focusedTitle)}</div>
                   </div>
                 );
               })
@@ -998,7 +995,7 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
 
 function DocIcon() {
   return (
-    <span className="ui-shell-sb-icon">
+    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5">
         <rect x="2" y="1" width="10" height="12" rx="1" />
         <line x1="4" y1="5" x2="10" y2="5" />
@@ -1019,7 +1016,7 @@ function ChevronIcon() {
 
 function TrashIcon() {
   return (
-    <span className="ui-shell-sb-icon">
+    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
         <path d="M3.5 4.5v8h7v-8M5.5 4.5V3a1 1 0 011-1h1a1 1 0 011 1v1.5M2 4.5h10" />
         <path d="M5.5 7.5v3M8.5 7.5v3" />
@@ -1030,7 +1027,7 @@ function TrashIcon() {
 
 function SettingsIcon() {
   return (
-    <span className="ui-shell-sb-icon">
+    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
         <circle cx="7" cy="7" r="2" />
         <path d="M7 1v1.5M7 11.5V13M1 7h1.5M11.5 7H13M2.6 2.6l1.1 1.1M10.3 10.3l1.1 1.1M2.6 11.4l1.1-1.1M10.3 3.7l1.1-1.1" />
@@ -1579,8 +1576,6 @@ if ($tw.browser) {
   exports["tiddly-sidebar"] = SidebarWidget;
   exports["tiddly-inspector"] = InspectorWidget;
   exports["tiddly-journal-manager"] = JournalManagerWidget;
-  exports["tiddly-editor"] = TiddlyEditorWidget;
-  exports["tiddly-title-editor"] = TiddlyTitleEditorWidget;
 }
 function normalizeValue(value: string): string {
   return value.trim().toLowerCase();

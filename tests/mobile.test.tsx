@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App";
-import type { StartupState } from "../src/app/bridge";
+import type { SharedAppState } from "../src/lib/api";
 import { resetTauriMocks, setCommandHandler } from "./setup";
 
 afterEach(() => {
@@ -15,8 +15,10 @@ beforeEach(() => {
   vi.restoreAllMocks();
 });
 
-function mobileState(overrides: Partial<StartupState> = {}): StartupState {
-  return {
+function mobileState(overrides: Partial<SharedAppState> = {}): SharedAppState {
+  const base: SharedAppState = {
+    themeEnabled: true,
+    dataRoot: "/mock/app-support",
     platform: "mobile",
     onboarding: false,
     currentWiki: {
@@ -34,8 +36,8 @@ function mobileState(overrides: Partial<StartupState> = {}): StartupState {
         platform: "mobile",
       },
     ],
-    ...overrides,
   };
+  return { ...base, ...overrides };
 }
 
 describe("mobile drawer", () => {
@@ -85,7 +87,7 @@ describe("mobile drawer", () => {
       ],
     });
 
-    setCommandHandler("get_startup_state", () => initialState);
+    setCommandHandler("get_shared_app_state", () => initialState);
     setCommandHandler("switch_wiki", () => switchedState);
     setCommandHandler("create_mobile_wiki", () => createdState);
     vi.spyOn(window, "prompt").mockReturnValue("Travel Notes");
