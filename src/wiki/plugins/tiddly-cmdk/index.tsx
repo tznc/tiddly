@@ -1,8 +1,10 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Command } from "cmdk";
+import { Search } from "lucide-react";
 import { findExistingUntitledDraftTitle, getUntitledNoteTitle } from "./quick-capture";
 import { toPlainSnippet } from "./snippet";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 
 declare const $tw: {
   browser: boolean;
@@ -158,100 +160,110 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
   };
 
   return (
-    <Command.Dialog
+    <Dialog
       open={open}
-      shouldFilter={false}
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen);
         if (!nextOpen) setQuery("");
       }}
-      label="Command Menu"
-      className="flex max-h-[72vh] w-full flex-col overflow-hidden rounded-xl border border-[color:rgba(15,14,12,0.07)] bg-white shadow-[0_0_0_0.5px_rgba(15,14,12,0.05),0_1px_1px_rgba(15,14,12,0.025),0_4px_14px_-8px_rgba(15,14,12,0.08)]"
-      overlayClassName="fixed inset-0 z-[999] bg-[rgba(15,14,12,0.25)] [backdrop-filter:blur(2px)]"
     >
-      <Command.Input
-        className="w-full border-0 border-b border-[color:rgba(15,14,12,0.07)] bg-transparent px-[18px] py-4 text-[15px] text-[#1a1916] outline-0"
-        value={query}
-        onValueChange={setQuery}
-        placeholder="Search, jump, or run a command…"
-      />
-      <Command.List className="overflow-y-auto p-2">
-        <Command.Group heading="Actions">
-          <Command.Item
-            className="flex min-h-[42px] cursor-pointer flex-col items-stretch justify-center gap-1 rounded-md px-2.5 py-1.5 text-[12.5px] text-[#38362f] aria-selected:bg-[rgba(15,14,12,0.07)] aria-selected:text-[#1a1916]"
-            onSelect={() => {
-              createNewNote();
-              closeAndReset();
-            }}
-          >
-            <span className="flex-1 truncate whitespace-nowrap">New note</span>
-          </Command.Item>
-          <Command.Item
-            className="flex min-h-[42px] cursor-pointer flex-col items-stretch justify-center gap-1 rounded-md px-2.5 py-1.5 text-[12.5px] text-[#38362f] aria-selected:bg-[rgba(15,14,12,0.07)] aria-selected:text-[#1a1916]"
-            onSelect={() => {
-              createNewJournal();
-              closeAndReset();
-            }}
-          >
-            <span className="flex-1 truncate whitespace-nowrap">New journal</span>
-          </Command.Item>
-        </Command.Group>
-        <Command.Group heading="Notes">
-          {visibleSemantic.length > 0 ? (
-            visibleSemantic.map((entry) => (
-              <Command.Item
-                key={entry.title}
-                className="flex min-h-[42px] cursor-pointer flex-col items-stretch justify-center gap-1 rounded-md px-2.5 py-1.5 text-[12.5px] text-[#38362f] aria-selected:bg-[rgba(15,14,12,0.07)] aria-selected:text-[#1a1916]"
-                value={`${entry.title} ${toPlainSnippet(entry.snippet)}`}
-                onSelect={() => {
-                  navigate(entry.title);
-                  closeAndReset();
-                }}
-              >
-                <span className="flex min-w-0 items-center gap-2">
-                  <span className="flex-1 truncate whitespace-nowrap">{entry.title}</span>
-                  {entry.matchKinds?.length ? (
-                    <span className="inline-flex shrink-0 items-center gap-1" aria-label="Match kinds">
-                      {entry.matchKinds.slice(0, 3).map((kind) => (
-                        <span key={`${entry.title}-${kind}`} className="rounded-full border border-[color:color-mix(in_srgb,#1f6f4f_32%,rgba(15,14,12,0.12))] bg-[rgba(31,111,79,0.12)] px-1.5 py-[1px] text-[10px] leading-[1.4] text-[#185a40]">
-                          {kind}
-                        </span>
-                      ))}
-                    </span>
+      <DialogContent className="p-0 outline-none" onPointerDownOutside={closeAndReset}>
+        <DialogTitle className="sr-only">Command Menu</DialogTitle>
+        <DialogDescription className="sr-only">
+          Search notes and run quick actions.
+        </DialogDescription>
+        <Command
+          shouldFilter={false}
+          className="cmdk"
+        >
+          <div className="cmdk-input">
+            <Search className="shrink-0" />
+            <Command.Input
+              className="w-full"
+              value={query}
+              onValueChange={setQuery}
+              placeholder="Search, jump, or run a command…"
+            />
+          </div>
+        <Command.List className="cmdk-list">
+          <Command.Group heading="Actions">
+            <Command.Item
+              className="cmdk-item"
+              onSelect={() => {
+                createNewNote();
+                closeAndReset();
+              }}
+            >
+              <span className="lbl">New note</span>
+            </Command.Item>
+            <Command.Item
+              className="cmdk-item"
+              onSelect={() => {
+                createNewJournal();
+                closeAndReset();
+              }}
+            >
+              <span className="lbl">New journal</span>
+            </Command.Item>
+          </Command.Group>
+          <Command.Group heading="Notes">
+            {visibleSemantic.length > 0 ? (
+              visibleSemantic.map((entry) => (
+                <Command.Item
+                  key={entry.title}
+                  className="cmdk-item cmdk-item-note"
+                  value={`${entry.title} ${toPlainSnippet(entry.snippet)}`}
+                  onSelect={() => {
+                    navigate(entry.title);
+                    closeAndReset();
+                  }}
+                >
+                  <span className="cmdk-row">
+                    <span className="lbl">{entry.title}</span>
+                    {entry.matchKinds?.length ? (
+                      <span className="cmdk-chips" aria-label="Match kinds">
+                        {entry.matchKinds.slice(0, 3).map((kind) => (
+                          <span key={`${entry.title}-${kind}`} className="cmdk-chip">
+                            {kind}
+                          </span>
+                        ))}
+                      </span>
+                    ) : null}
+                  </span>
+                  {entry.snippet ? (
+                    <span className="hint">{toPlainSnippet(entry.snippet)}</span>
                   ) : null}
-                </span>
-                {entry.snippet ? (
-                  <span className="truncate whitespace-nowrap text-[11px] text-[#a09c92]">{toPlainSnippet(entry.snippet)}</span>
-                ) : null}
-              </Command.Item>
-            ))
-          ) : (
-            visibleLexical.map((entry) => (
-              <Command.Item
-                key={entry.title}
-                className="flex min-h-[42px] cursor-pointer flex-col items-stretch justify-center gap-1 rounded-md px-2.5 py-1.5 text-[12.5px] text-[#38362f] aria-selected:bg-[rgba(15,14,12,0.07)] aria-selected:text-[#1a1916]"
-                value={`${entry.title} ${entry.text}`}
-                onSelect={() => {
-                  navigate(entry.title);
-                  closeAndReset();
-                }}
-              >
-                <span className="flex-1 truncate whitespace-nowrap">{entry.title}</span>
-              </Command.Item>
-            ))
+                </Command.Item>
+              ))
+            ) : (
+              visibleLexical.map((entry) => (
+                <Command.Item
+                  key={entry.title}
+                  className="cmdk-item"
+                  value={`${entry.title} ${entry.text}`}
+                  onSelect={() => {
+                    navigate(entry.title);
+                    closeAndReset();
+                  }}
+                >
+                  <span className="lbl">{entry.title}</span>
+                </Command.Item>
+              ))
+            )}
+          </Command.Group>
+          {searching && <div className="cmdk-status">Searching related notes…</div>}
+          {!searching && semanticFailed && query.trim() && (
+            <div className="cmdk-status">Semantic search unavailable, showing lexical matches.</div>
           )}
-        </Command.Group>
-        {searching && <div className="px-2.5 py-3 text-xs text-[#a09c92]">Searching related notes…</div>}
-        {!searching && semanticFailed && query.trim() && (
-          <div className="px-2.5 py-3 text-xs text-[#a09c92]">Semantic search unavailable, showing lexical matches.</div>
-        )}
-        <Command.Empty className="px-2.5 py-3 text-xs text-[#a09c92]">No results found.</Command.Empty>
-      </Command.List>
-      <div className="flex items-center gap-3 border-t border-[color:rgba(15,14,12,0.07)] px-3.5 py-2 text-[10.5px] text-[#a09c92]">
-        <span className="flex items-center gap-1"><span className="text-[10px] font-medium text-[#a09c92]">↵</span> open</span>
-        <span className="flex items-center gap-1"><span className="text-[10px] font-medium text-[#a09c92]">esc</span> close</span>
-      </div>
-    </Command.Dialog>
+          <Command.Empty className="cmdk-status">No results found.</Command.Empty>
+        </Command.List>
+        <div className="cmdk-foot">
+          <span className="seg"><span className="kbd">↵</span> open</span>
+          <span className="seg"><span className="kbd">esc</span> close</span>
+        </div>
+        </Command>
+      </DialogContent>
+    </Dialog>
   );
 }
 

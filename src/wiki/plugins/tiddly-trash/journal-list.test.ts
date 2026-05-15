@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { shouldStayInJournalMode } from "./journal-list";
+import { shouldStayInJournalMode } from "../tiddly-inbox/journal-list";
 
 describe("journal-list", () => {
   it("shouldStayInJournalMode keeps drafts of journal entries", () => {

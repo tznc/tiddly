@@ -1,0 +1,117 @@
+import { render, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import App from "../../src/App";
+import { twGetTiddler, twPutTiddler } from "../../src/lib/api";
+import { TestWiki } from "../test-utils";
+
+const clickInboxItemAction = async (
+  iframeBody: HTMLElement,
+  title: string,
+  actionLabel: "Done" | "Trash" | "Snooze"
+) => {
+  const cards = Array.from(
+    iframeBody.querySelectorAll(".tiddly-inbox-manager div")
+  ) as HTMLElement[];
+  const card = cards.find((el) => {
+    const strong = el.querySelector("strong");
+    return strong?.textContent?.trim() === title;
+  });
+  if (!card) throw new Error(`Inbox card not found for ${title}`);
+  const btn = Array.from(card.querySelectorAll("button")).find(
+    (el) => el.textContent?.trim() === actionLabel
+  ) as HTMLButtonElement | undefined;
+  if (!btn) throw new Error(`${actionLabel} button not found for ${title}`);
+  btn.click();
+};
+
+describe("inbox integration", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  it("shows inbox items and triages one item as done", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+
+    const title = "Inbox Candidate";
+    const { iframeBody, iframeQueries, user } = await wiki.open();
+    await twPutTiddler(title, { text: "needs triage", tag: "inbox" });
+
+    await user.click(
+      await iframeQueries.findByText("Inbox", { selector: "button *" })
+    );
+    await iframeQueries.findByText(title);
+
+    await clickInboxItemAction(iframeBody, title, "Done");
+    await waitFor(() => expect(iframeQueries.queryByText(title)).toBeNull());
+
+    await waitFor(async () => {
+      const after = await twGetTiddler(title);
+      expect(String(after?.tag ?? "")).toContain("archive");
+      expect(String(after?.tag ?? "")).not.toContain("inbox");
+    });
+  });
+
+  it("shows archived items in All after triage", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+
+    const title = "Archived From Inbox";
+    const { iframeQueries, user } = await wiki.open();
+    await twPutTiddler(title, { text: "archive target", tag: "inbox" });
+
+    await user.click(
+      await iframeQueries.findByText("Inbox", { selector: "button *" })
+    );
+    await iframeQueries.findByText(title);
+    await user.click((await iframeQueries.findAllByRole("button", { name: "Done" }))[0]);
+
+    await user.click(
+      await iframeQueries.findByText("All", { selector: "button *" })
+    );
+    await (await iframeQueries.findAllByText(title))[0];
+  });
+
+  it("trashes an item from Inbox", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+
+    const title = "Inbox Trash Target";
+    const { iframeBody, iframeQueries, user } = await wiki.open();
+    await twPutTiddler(title, { text: "trash me", tag: "inbox" });
+
+    await user.click(
+      await iframeQueries.findByText("Inbox", { selector: "button *" })
+    );
+    await iframeQueries.findByText(title);
+    await clickInboxItemAction(iframeBody, title, "Trash");
+
+    await user.click(
+      await iframeQueries.findByText("Trash", { selector: "button *" })
+    );
+    await (await iframeQueries.findAllByText(title))[0];
+  });
+
+  it("snoozes an inbox item and shows it in Snoozed tab", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+
+    const title = "Inbox Snooze Target";
+    const { iframeBody, iframeQueries, user } = await wiki.open();
+    await twPutTiddler(title, { text: "snooze me", tag: "inbox" });
+
+    await user.click(
+      await iframeQueries.findByText("Inbox", { selector: "button *" })
+    );
+    await iframeQueries.findByText(title);
+    await clickInboxItemAction(iframeBody, title, "Snooze");
+
+    await user.click(
+      await iframeQueries.findByRole("tab", { name: "Snoozed" })
+    );
+    await iframeQueries.findByText("1 snoozed item");
+  });
+});

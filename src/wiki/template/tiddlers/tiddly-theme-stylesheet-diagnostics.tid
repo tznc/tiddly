@@ -1,0 +1,33 @@
+title: $:/plugins/tiddly/theme-stylesheet-diagnostics
+type: application/javascript
+module-type: startup
+
+exports.name = "theme-stylesheet-diagnostics";
+exports.synchronous = true;
+exports.after = ["startup"];
+
+exports.startup = function() {
+  if (typeof document === "undefined" || typeof console === "undefined") return;
+  if (!$tw || !$tw.wiki) return;
+
+  const stylesheetTitles = $tw.wiki.getTiddlersWithTag("$:/tags/Stylesheet");
+  const order = stylesheetTitles.map((title, index) => ({
+    index: index + 1,
+    title,
+  }));
+
+  const hasShadcnTheme = stylesheetTitles.includes("$:/themes/tiddly-theme/shadcn-tailwind");
+  const vanillaThemeStyles = stylesheetTitles.filter((title) => title.startsWith("$:/themes/tiddlywiki/vanilla/"));
+
+  const domStylesheets = Array.from(document.querySelectorAll("style[data-tiddler-title]")).map((node, index) => ({
+    index: index + 1,
+    title: node.getAttribute("data-tiddler-title") || "",
+  }));
+
+  console.groupCollapsed("Tiddly theme stylesheet diagnostics");
+  console.log("Tagged stylesheet order", order);
+  console.log("DOM stylesheet order", domStylesheets);
+  console.log("has $:/themes/tiddly-theme/shadcn-tailwind", hasShadcnTheme);
+  console.log("vanilla stylesheet titles", vanillaThemeStyles);
+  console.groupEnd();
+};

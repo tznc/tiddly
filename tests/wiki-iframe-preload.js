@@ -5,12 +5,29 @@ window.__TW_WIKI_IFRAME_PRELOAD__ = true;
   function noop() {}
   window.scrollTo = noop;
   window.scrollBy = noop;
+  if (
+    window.HTMLElement &&
+    window.HTMLElement.prototype &&
+    typeof window.HTMLElement.prototype.scrollIntoView !== "function"
+  ) {
+    window.HTMLElement.prototype.scrollIntoView = noop;
+  }
 })();
 
 (function stubDialogApis() {
   window.confirm = function () {
     return true;
   };
+})();
+
+(function stubResizeObserver() {
+  if (typeof window.ResizeObserver === "function") {
+    return;
+  }
+  window.ResizeObserver = function ResizeObserver() {};
+  window.ResizeObserver.prototype.observe = function () {};
+  window.ResizeObserver.prototype.unobserve = function () {};
+  window.ResizeObserver.prototype.disconnect = function () {};
 })();
 
 (function installWebStorageShimForOpaqueOrigin() {

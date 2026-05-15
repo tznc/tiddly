@@ -117,3 +117,21 @@ describe("bundler: tiddly-editor plugin pack", () => {
     expect(tiddlers["$:/plugins/tiddly-editor/styles"]).toBeUndefined();
   });
 });
+
+describe("bundler: tiddly-theme plugin pack", () => {
+  let tiddlers: Record<string, Record<string, string>> = {};
+
+  beforeAll(async () => {
+    const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, "tiddly-theme.tid"), "utf8");
+    const body = stripTidHeader(raw);
+    const parsed = JSON.parse(body) as { tiddlers: Record<string, Record<string, string>> };
+    tiddlers = parsed.tiddlers;
+  });
+
+  it("includes shadcn stylesheet with explicit css metadata", () => {
+    const shadcn = tiddlers["$:/themes/tiddly-theme/shadcn-tailwind"];
+    expect(shadcn).toBeDefined();
+    expect((shadcn.tags ?? "").split(/\s+/)).toContain("$:/tags/Stylesheet");
+    expect(shadcn.type).toBe("text/css");
+  });
+});

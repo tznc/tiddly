@@ -1,46 +1,9 @@
-:root {
-  --background: #fafaf7;
-  --foreground: #1a1916;
-  --card: #ffffff;
-  --card-foreground: #1a1916;
-  --popover: #ffffff;
-  --popover-foreground: #1a1916;
-  --primary: #1f6f4f;
-  --primary-foreground: #f7fff9;
-  --secondary: #f4f3ee;
-  --secondary-foreground: #38362f;
-  --muted: #f4f3ee;
-  --muted-foreground: #6a6760;
-  --accent: #edf4f0;
-  --accent-foreground: #185a40;
-  --destructive: #b42318;
-  --destructive-foreground: #ffffff;
-  --border: rgba(15, 14, 12, 0.1);
-  --input: rgba(15, 14, 12, 0.12);
-  --ring: rgba(31, 111, 79, 0.3);
-}
+@import "tailwindcss";
 
-.dark {
-  --background: #0b0b0d;
-  --foreground: #f4f3f0;
-  --card: #131316;
-  --card-foreground: #f4f3f0;
-  --popover: #131316;
-  --popover-foreground: #f4f3f0;
-  --primary: #5ec896;
-  --primary-foreground: #06150f;
-  --secondary: #08080a;
-  --secondary-foreground: #d6d4ce;
-  --muted: #08080a;
-  --muted-foreground: #8e8b84;
-  --accent: #112119;
-  --accent-foreground: #8fdcb4;
-  --destructive: #f97066;
-  --destructive-foreground: #1f0606;
-  --border: rgba(255, 255, 255, 0.12);
-  --input: rgba(255, 255, 255, 0.16);
-  --ring: rgba(94, 200, 150, 0.45);
-}
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+@import "../../../../../../src/theme.css";
 
 html,
 body.tc-body {

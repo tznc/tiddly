@@ -1,0 +1,30 @@
+import { render, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import App from "../../src/App";
+import { twPutTiddler } from "../../src/lib/api";
+import { TestWiki } from "../test-utils";
+
+describe("cmdk integration", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  it("opens command palette and navigates to selected note", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+
+    const title = "Cmdk Target Note";
+    const { iframeQueries, user } = await wiki.open();
+    await twPutTiddler(title, { text: "palette target" });
+
+    await user.keyboard("{Meta>}k{/Meta}");
+    const searchInput = await iframeQueries.findByPlaceholderText("Search, jump, or run a command…");
+    await user.type(searchInput, "Cmdk Target Note");
+    const targetItem = await iframeQueries.findByText(title);
+    await user.click(targetItem);
+    await iframeQueries.findByText(title, { selector: ".tc-title" });
+  });
+});

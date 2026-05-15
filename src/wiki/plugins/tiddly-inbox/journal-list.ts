@@ -1,15 +1,14 @@
 /**
- * Journal entry discovery (New Journal config). Shared by the trash widget bundle and shell.
+ * Journal entry discovery (New Journal config). Shared by inbox and shell bundles.
  * No `$tw` globals — pass `formatDateString` from the host.
  */
 
 import {
   collectNewJournalTagsFromConfig,
-  createdOrModifiedKey,
   isJournalByConfiguredTags,
-  isTrashableTitle,
   twTimestampToDate,
-} from "./trash-core";
+} from "../tiddly-trash/trash-core";
+import { createdOrModifiedKey, isProtectedTitle } from "../shared-utils";
 
 export type JournalListWiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -35,7 +34,7 @@ export function listJournalTitles(
   );
   const candidates = wiki
     .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
-    .filter((title) => isTrashableTitle(title));
+    .filter((title) => !isProtectedTitle(title));
 
   const matched = candidates.filter((title) => {
     const t = wiki.getTiddler(title);

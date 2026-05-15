@@ -1,12 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  TRASH_STORE_TITLE,
   collectNewJournalTagsFromConfig,
-  createdOrModifiedKey,
   emptyStore,
   isJournalByConfiguredTags,
-  isTrashableTitle,
   listTrashedTitles,
   parseStore,
   removeTitles,
@@ -31,13 +28,6 @@ describe("trash-core", () => {
 
   it("parseStore resets invalid JSON", () => {
     expect(parseStore("{not json")).toEqual(emptyStore());
-  });
-
-  it("isTrashableTitle rejects system and store", () => {
-    expect(isTrashableTitle("Hello")).toBe(true);
-    expect(isTrashableTitle("$:/foo")).toBe(false);
-    expect(isTrashableTitle(TRASH_STORE_TITLE)).toBe(false);
-    expect(isTrashableTitle("")).toBe(false);
   });
 
   it("upsertItem / removeTitles / listTrashedTitles", () => {
@@ -79,11 +69,5 @@ describe("trash-core", () => {
   it("tiddlerTagsFromListField", () => {
     expect(tiddlerTagsFromListField("x y")).toEqual(["x", "y"]);
     expect(tiddlerTagsFromListField(["p", "q"])).toEqual(["p", "q"]);
-  });
-
-  it("createdOrModifiedKey orders newest-first with localeCompare", () => {
-    const older = { created: "20250101000000000", modified: "20250102000000000" };
-    const newer = { created: "20250601000000000", modified: "20250602000000000" };
-    expect(createdOrModifiedKey(newer).localeCompare(createdOrModifiedKey(older))).toBeGreaterThan(0);
   });
 });

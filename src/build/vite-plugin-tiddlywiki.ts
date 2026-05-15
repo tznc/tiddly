@@ -46,6 +46,20 @@ const TRASH_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const INBOX_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-inbox/inbox.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const ALL_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-all/all.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const CMDK_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-cmdk/cmdk.js",
   type: ADAPTOR_TIDDLER.type,
@@ -59,10 +73,13 @@ const templateDir = path.join(buildDir, "..", "wiki", "template");
 const generatedTemplateDir = path.join(buildDir, "..", "wiki", ".generated", "template");
 const adaptorSourceFile = path.join(buildDir, "..", "wiki", "template-src", "tauri-syncadaptor.ts");
 const shellSourceFile = path.join(buildDir, "..", "wiki", "template-src", "tiddly-shell.tsx");
-const trashSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "tiddly-trash.ts");
+const trashSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "index.ts");
+const inboxSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "index.ts");
+const allSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-all", "index.ts");
 const trashCoreSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "trash-core.ts");
-const journalListSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "journal-list.ts");
-const journalManagerWidgetSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "journal-manager-widget.ts");
+const sharedUtilsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-utils.ts");
+const journalListSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "journal-list.ts");
+const journalManagerWidgetSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "journal-manager-widget.ts");
 const cmdkSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cmdk");
 const editorSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-editor");
 const uiComponentsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "components");
@@ -75,17 +92,23 @@ const tiddlersDir = path.join(generatedTemplateDir, "tiddlers");
 const generatedAdaptorTid = path.join(tiddlersDir, "tauri-syncadaptor.tid");
 const generatedShellTid = path.join(tiddlersDir, "tiddly-shell.tid");
 const generatedTrashTid = path.join(tiddlersDir, "tiddly-trash.tid");
+const generatedInboxTid = path.join(tiddlersDir, "tiddly-inbox.tid");
+const generatedAllTid = path.join(tiddlersDir, "tiddly-all.tid");
 const generatedCmdkTid = path.join(tiddlersDir, "tiddly-cmdk.tid");
 const generatedThemeTid = path.join(tiddlersDir, "tiddly-theme.tid");
 const generatedEditorTid = path.join(tiddlersDir, "tiddly-editor.tid");
 const tiddlyWikiCli = path.join(buildDir, "..", "..", "node_modules", "tiddlywiki", "tiddlywiki.js");
+const twSourceGlob = "**/*.{ts,tsx,js,jsx,css,tid}";
 
 const watchTargets = [
   templateDir,
   adaptorSourceFile,
   shellSourceFile,
   trashSourceFile,
+  inboxSourceFile,
+  allSourceFile,
   trashCoreSourceFile,
+  sharedUtilsSourceFile,
   journalListSourceFile,
   journalManagerWidgetSourceFile,
   cmdkSourceDir,
@@ -108,6 +131,21 @@ type PluginPackConfig = {
   tailwindSources: string[];
 };
 
+function assertThemeCssMeta(cssMetaPath: string, fields: Record<string, string>): void {
+  const missing: string[] = [];
+  if (!fields.title) missing.push("title");
+
+  const tags = fields.tags ?? "";
+  const hasStylesheetTag = tags.split(/\s+/).includes("$:/tags/Stylesheet");
+  if (!hasStylesheetTag) missing.push("tags includes $:/tags/Stylesheet");
+
+  if (fields.type !== "text/css") missing.push("type: text/css");
+
+  if (missing.length > 0) {
+    throw new Error(`[tiddlywiki-build] Invalid theme css meta at ${cssMetaPath}: missing ${missing.join(", ")}`);
+  }
+}
+
 function parseMetaLines(metaText: string, fields: Record<string, string>): void {
   for (const line of metaText.split("\n")) {
     const colon = line.indexOf(":");
@@ -118,7 +156,7 @@ function parseMetaLines(metaText: string, fields: Record<string, string>): void 
   }
 }
 
-async function compileCss(sourceCssPath: string, text: string): Promise<string> {
+async function compileCss(sourceCssPath: string, text: string, sourceGlobs: string[] = []): Promise<string> {
   const needsTailwindTransform =
     text.includes('@import "tailwindcss"') ||
     text.includes("@tailwind") ||
@@ -126,10 +164,22 @@ async function compileCss(sourceCssPath: string, text: string): Promise<string> 
     text.includes("@source") ||
     text.includes("@theme");
   if (!needsTailwindTransform) return text;
-  const result = await postcss([tailwindcss({ config: tailwindConfigPath }), autoprefixer()]).process(text, {
+
+  const sourceCssDir = path.dirname(sourceCssPath);
+  const sourceDirectives = sourceGlobs
+    .map((source) => path.relative(sourceCssDir, source))
+    .map((source) => source.replace(/\\/g, "/"))
+    .map((source) => (source.startsWith(".") ? source : `./${source}`))
+    .filter((source) => source.length > 0)
+    .map((source) => `@source "${source}";`)
+    .join("\n");
+  const cssInput = sourceDirectives ? `${sourceDirectives}\n${text}` : text;
+
+  const result = await postcss([tailwindcss({ config: tailwindConfigPath } as any), autoprefixer()]).process(cssInput, {
     from: sourceCssPath,
+    map: false,
   });
-  return result.css;
+  return result.css.replace(new RegExp(String.raw`/\*# sourceMappingURL=.*?\*/\s*$`), "");
 }
 
 async function generatePluginPack(config: PluginPackConfig): Promise<void> {
@@ -138,34 +188,37 @@ async function generatePluginPack(config: PluginPackConfig): Promise<void> {
     string | string[]
   >;
   const tiddlersSourceDir = path.join(config.sourceDir, "tiddlers");
-  const entries = await fs.readdir(tiddlersSourceDir);
-  const cssFiles = entries.filter((entry) => entry.endsWith(".css"));
-  const tidFiles = entries.filter((entry) => entry.endsWith(".tid"));
+  const entries = (await fs.readdir(tiddlersSourceDir)).sort((a, b) => a.localeCompare(b));
+  const cssFiles = entries.filter((entry) => entry.endsWith(".css")).sort((a, b) => a.localeCompare(b));
+  const tidFiles = entries.filter((entry) => entry.endsWith(".tid")).sort((a, b) => a.localeCompare(b));
 
   const tiddlers: Record<string, Record<string, string>> = {};
 
-  await Promise.all([
-    ...cssFiles.map(async (cssFile) => {
-      const sourceCssPath = path.join(tiddlersSourceDir, cssFile);
-      const [text, metaText] = await Promise.all([
-        fs.readFile(sourceCssPath, "utf8"),
-        fs.readFile(path.join(tiddlersSourceDir, `${cssFile}.meta`), "utf8"),
-      ]);
-      const compiled = await compileCss(sourceCssPath, text);
-      const fields: Record<string, string> = { text: compiled };
-      parseMetaLines(metaText.trim(), fields);
-      tiddlers[String(fields.title)] = fields;
-    }),
-    ...tidFiles.map(async (tidFile) => {
-      const raw = await fs.readFile(path.join(tiddlersSourceDir, tidFile), "utf8");
-      const sep = raw.indexOf("\n\n");
-      const headerText = sep === -1 ? raw : raw.slice(0, sep);
-      const body = sep === -1 ? "" : raw.slice(sep + 2);
-      const fields: Record<string, string> = { text: body };
-      parseMetaLines(headerText, fields);
-      tiddlers[String(fields.title)] = fields;
-    }),
-  ]);
+  for (const cssFile of cssFiles) {
+    const sourceCssPath = path.join(tiddlersSourceDir, cssFile);
+    const metaPath = path.join(tiddlersSourceDir, `${cssFile}.meta`);
+    const [text, metaText] = await Promise.all([
+      fs.readFile(sourceCssPath, "utf8"),
+      fs.readFile(metaPath, "utf8"),
+    ]);
+    const compiled = await compileCss(sourceCssPath, text, config.tailwindSources);
+    const fields: Record<string, string> = { text: compiled };
+    parseMetaLines(metaText.trim(), fields);
+    if (config.sourceDir === themeSourceDir) {
+      assertThemeCssMeta(metaPath, fields);
+    }
+    tiddlers[String(fields.title)] = fields;
+  }
+
+  for (const tidFile of tidFiles) {
+    const raw = await fs.readFile(path.join(tiddlersSourceDir, tidFile), "utf8");
+    const sep = raw.indexOf("\n\n");
+    const headerText = sep === -1 ? raw : raw.slice(0, sep);
+    const body = sep === -1 ? "" : raw.slice(sep + 2);
+    const fields: Record<string, string> = { text: body };
+    parseMetaLines(headerText, fields);
+    tiddlers[String(fields.title)] = fields;
+  }
 
   if (config.generatedJsTiddlers?.length) {
     for (const jsTid of config.generatedJsTiddlers) {
@@ -271,6 +324,40 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedTrashTid, `${TRASH_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateInboxTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [inboxSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedInboxTid, `${INBOX_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateAllTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [allSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedAllTid, `${ALL_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
   async function generateCmdkTiddler() {
     const result = await esbuildBuild({
       entryPoints: [cmdkSourceFile],
@@ -296,11 +383,17 @@ export function tiddlyBuildPlugin(): Plugin {
       generateAdaptorTiddler(),
       generateShellTiddler(),
       generateTrashTiddler(),
+      generateInboxTiddler(),
+      generateAllTiddler(),
       generateCmdkTiddler(),
       generatePluginPack({
         sourceDir: themeSourceDir,
         outputTidPath: generatedThemeTid,
-        tailwindSources: [themeSourceDir, path.join(buildDir, "..", "wiki", "template-src")],
+        tailwindSources: [
+          path.join(themeSourceDir, twSourceGlob),
+          path.join(buildDir, "..", "wiki", "template-src", twSourceGlob),
+          path.join(buildDir, "..", "wiki", "plugins", twSourceGlob),
+        ],
       }),
       generatePluginPack({
         sourceDir: editorSourceDir,

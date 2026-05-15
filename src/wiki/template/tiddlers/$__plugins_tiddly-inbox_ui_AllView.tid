@@ -1,8 +1,0 @@
-title: $:/plugins/tiddly-inbox/ui/AllView
-type: text/vnd.tiddlywiki
-
-! All
-
-Last-created notes are shown in the river in collapsed form, 25 per page.
-
-<$tiddly-inbox-all-manager/>

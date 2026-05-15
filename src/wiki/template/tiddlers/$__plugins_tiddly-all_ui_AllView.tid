@@ -1,0 +1,8 @@
+title: $:/plugins/tiddly-all/ui/AllView
+type: text/vnd.tiddlywiki
+
+! All
+
+Last-created notes are shown in the river, 25 per page.
+
+<$tiddly-all-manager/>

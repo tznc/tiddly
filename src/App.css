@@ -2,10 +2,3 @@
 
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
-
-@layer base {
-  * {
-    @border-transparent;
-    @border-0
-  }
-}

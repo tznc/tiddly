@@ -8,7 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 import { HOME_TITLE } from "./shell-home";
 import {
-  INBOX_ALL_VIEW_TITLE,
+  ARCHIVE_LABEL,
   INBOX_LABEL,
   INBOX_VIEW_TITLE,
   JOURNAL_MODE_STATE_TITLE,
@@ -18,8 +18,10 @@ import {
   TRASH_STORE_TITLE,
   TRASH_VIEW_TITLE,
 } from "../plugins/tiddly-trash/trash-core";
-import { listJournalTitles } from "../plugins/tiddly-trash/journal-list";
-import { JournalManagerWidget } from "../plugins/tiddly-trash/journal-manager-widget";
+import { ALL_VIEW_TITLE } from "../plugins/tiddly-all";
+import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
+import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
+import { JournalManagerWidget } from "../plugins/tiddly-inbox/journal-manager-widget";
 import { buildTagTree, parseTwList, type TagTreeNode } from "../plugins/shared-tags";
 import { Badge } from "../plugins/components/ui/badge";
 import { Button } from "../plugins/components/ui/button";
@@ -36,6 +38,9 @@ declare const $tw: {
   utils: {
     formatDateString(date: Date, template: string): string;
   };
+  syncer?: {
+    tiddlerInfo?: Record<string, unknown>;
+  };
   wiki: {
     addTiddler(tiddler: unknown): void;
     filterTiddlers(filter: string): string[];
@@ -44,6 +49,11 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlersWithTag(tag: string): string[];
     getTiddlerText(title: string, defaultText?: string): string;
+  };
+};
+declare const window: Window & typeof globalThis & {
+  __TW_TAURI_BRIDGE__?: {
+    tw_get_skinny_tiddlers?: () => Promise<Array<{ title?: string; fields?: Record<string, unknown> }>>;
   };
 };
 
@@ -322,7 +332,8 @@ function Header({
       </nav>
       <div className="tb-spacer" />
       <button className="tb-search [-webkit-app-region:no-drag]" onClick={openCmdk} type="button" aria-label="Open command menu">
-        <span>Search or jump…</span>
+        <span className="tb-search-ico" aria-hidden="true">⌕</span>
+        <span>Search, jump, or run a command…</span>
         <span className="kbd">⌘K</span>
       </button>
       {createOpen && (
@@ -686,6 +697,7 @@ interface SidebarProps {
   navigateOpenSolo: (title: string) => void;
   navigateHome: () => void;
   onOpenJournal: () => void;
+  onOpenArchive: () => void;
 }
 
 interface InspectorProps {
@@ -801,7 +813,7 @@ function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
   );
 }
 
-function Sidebar({ activeTiddler, inboxCount, journalMode, navigate, navigateOpenSolo, navigateHome, onOpenJournal }: SidebarProps): ReactElement {
+function Sidebar({ activeTiddler, inboxCount, journalMode, navigate, navigateOpenSolo, navigateHome, onOpenJournal, onOpenArchive }: SidebarProps): ReactElement {
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
 
@@ -824,16 +836,24 @@ function Sidebar({ activeTiddler, inboxCount, journalMode, navigate, navigateOpe
         <span className="ico"><DocIcon /></span>
         <span className="lbl">Journal</span>
       </Button>
-      <Button className={cn("sb-row", activeTiddler === INBOX_ALL_VIEW_TITLE && "active")} onClick={() => navigateOpenSolo(INBOX_ALL_VIEW_TITLE)}>
+      <Button className={cn("sb-row", activeTiddler === ALL_VIEW_TITLE && "active")} onClick={() => navigateOpenSolo(ALL_VIEW_TITLE)}>
         <span className="ico"><DocIcon /></span>
         <span className="lbl">All</span>
+      </Button>
+      <Button className={cn("sb-row", activeTiddler === ARCHIVE_LABEL && "active")} onClick={onOpenArchive}>
+        <span className="ico"><DocIcon /></span>
+        <span className="lbl">Archive</span>
       </Button>
       <div className="sb-divider" />
 
       <TagsGroup userTiddlers={userTiddlers} navigate={navigate} />
 
       <div className="flex-1" />
-      <Button className={cn("sb-row", activeTiddler === TRASH_VIEW_TITLE && "active")} onClick={() => navigateOpenSolo(TRASH_VIEW_TITLE)}>
+      <Button
+        aria-label="Trash view"
+        className={cn("sb-row", activeTiddler === TRASH_VIEW_TITLE && "active")}
+        onClick={() => navigateOpenSolo(TRASH_VIEW_TITLE)}
+      >
         <span className="ico"><TrashIcon /></span>
         <span className="lbl">Trash</span>
       </Button>
@@ -1114,6 +1134,10 @@ function parseTwListField(raw: unknown): string[] {
   return parseTwList(raw).filter(Boolean);
 }
 
+function dedupeTitles(titles: string[]): string[] {
+  return [...new Set(titles)];
+}
+
 function writeStringState(title: string, text: string): void {
   const previous = $tw.wiki.getTiddler(title);
   $tw.wiki.addTiddler(new $tw.Tiddler(previous, { title, text }));
@@ -1190,11 +1214,11 @@ class ReactWidget extends BaseWidget {
         tiddlerTitle: INBOX_VIEW_TITLE,
       });
     }
-    if (title !== INBOX_ALL_VIEW_TITLE) {
+    if (title !== ALL_VIEW_TITLE) {
       this.dispatchEvent({
         type: "tm-close-tiddler",
-        param: INBOX_ALL_VIEW_TITLE,
-        tiddlerTitle: INBOX_ALL_VIEW_TITLE,
+        param: ALL_VIEW_TITLE,
+        tiddlerTitle: ALL_VIEW_TITLE,
       });
     }
     if (title !== JOURNAL_VIEW_TITLE) {
@@ -1204,6 +1228,13 @@ class ReactWidget extends BaseWidget {
         tiddlerTitle: JOURNAL_VIEW_TITLE,
       });
     }
+    if (title !== ARCHIVE_LABEL) {
+      this.dispatchEvent({
+        type: "tm-close-tiddler",
+        param: ARCHIVE_LABEL,
+        tiddlerTitle: ARCHIVE_LABEL,
+      });
+    }
     this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
   };
 
@@ -1211,8 +1242,9 @@ class ReactWidget extends BaseWidget {
   protected navigateOpenSolo = (title: string): void => {
     if (
       title === INBOX_VIEW_TITLE ||
-      title === INBOX_ALL_VIEW_TITLE ||
-      title === TRASH_VIEW_TITLE
+      title === ALL_VIEW_TITLE ||
+      title === TRASH_VIEW_TITLE ||
+      title === ARCHIVE_LABEL
     ) {
       const prev = $tw.wiki.getTiddler(JOURNAL_MODE_STATE_TITLE);
       $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: JOURNAL_MODE_STATE_TITLE, text: "" }));
@@ -1420,11 +1452,11 @@ class RiverHeaderWidget extends ReactWidget {
 
   private setStoryList = (titles: string[]): void => {
     const storyTiddler = $tw.wiki.getTiddler(RIVER_STORY_TITLE);
-    $tw.wiki.addTiddler(new $tw.Tiddler({ title: RIVER_STORY_TITLE }, storyTiddler, { list: titles }));
+    $tw.wiki.addTiddler(new $tw.Tiddler({ title: RIVER_STORY_TITLE }, storyTiddler, { list: dedupeTitles(titles) }));
   };
 
   private readStoryList = (): string[] => {
-    return $tw.wiki.getTiddlerList(RIVER_STORY_TITLE);
+    return dedupeTitles($tw.wiki.getTiddlerList(RIVER_STORY_TITLE));
   };
 
   private applyRiverView = (requestedFilterMode: RiverFilterMode, requestedSortMode: RiverSortMode): void => {
@@ -1523,29 +1555,35 @@ class SidebarWidget extends ReactWidget {
     else this.navigateOpenSolo(HOME_TITLE);
   };
 
+  private openArchive = async (): Promise<void> => {
+    const wiki = $tw.wiki;
+    const archivedFromWiki = wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]tag[archive]sort[title]]");
+    const archivedFromSyncer = Object.keys($tw.syncer?.tiddlerInfo ?? {})
+      .filter((title) => !title.startsWith("$:/"))
+      .filter((title) => parseTwList(wiki.getTiddler(title)?.fields?.tags).includes(ARCHIVE_LABEL));
+    let archived = dedupeTitles([...archivedFromWiki, ...archivedFromSyncer]).sort((a, b) => a.localeCompare(b));
+    if (archived.length === 0) {
+      const skinny = await window.__TW_TAURI_BRIDGE__?.tw_get_skinny_tiddlers?.();
+      const archivedFromBridge = (skinny ?? [])
+        .filter((entry) => parseTwList(entry?.fields?.tags).includes(ARCHIVE_LABEL))
+        .map((entry) => String(entry?.title ?? ""))
+        .filter((title) => title && !title.startsWith("$:/"))
+        .sort((a, b) => a.localeCompare(b));
+      archived = dedupeTitles([...archivedFromBridge]).sort((a, b) => a.localeCompare(b));
+    }
+    const first = archived[0];
+    if (first) {
+      this.navigateOpenSolo(first);
+      return;
+    }
+    this.navigateOpenSolo(ARCHIVE_LABEL);
+  };
+
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
     const activeTiddler = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
     const journalMode = wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "").trim() === "yes";
-    const nowIso = new Date().toISOString();
-    const inboxCount = wiki
-      .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
-      .filter((title) => {
-        const tiddler = wiki.getTiddler(title);
-        if (!tiddler) return false;
-        const fields = tiddler.fields ?? {};
-        const tagsField = fields.tags;
-        const tags = Array.isArray(tagsField)
-          ? tagsField.map((tag) => String(tag))
-          : typeof tagsField === "string" && tagsField.trim()
-            ? tagsField.trim().split(/\s+/)
-            : [];
-        const snoozeUntil = String(fields[SNOOZE_UNTIL_FIELD] ?? "").trim();
-        if (snoozeUntil && snoozeUntil > nowIso) return false;
-        if (tags.includes(INBOX_LABEL)) return true;
-        const userTags = tags.filter((tag) => tag && !tag.startsWith("$:/") && tag !== INBOX_LABEL);
-        return userTags.length === 0;
-      }).length;
+    const inboxCount = listInboxTitles(wiki).length;
     return (
       <Sidebar
         activeTiddler={activeTiddler}
@@ -1555,6 +1593,7 @@ class SidebarWidget extends ReactWidget {
         navigateOpenSolo={this.navigateOpenSolo}
         navigateHome={this.navigateHome}
         onOpenJournal={this.openJournal}
+        onOpenArchive={this.openArchive}
       />
     );
   }

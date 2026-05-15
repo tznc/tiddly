@@ -7,7 +7,6 @@ export const TRASH_STORE_TITLE = "$:/TiddlyTrash" as const;
 
 export const TRASH_VIEW_TITLE = "$:/plugins/tiddly-trash/ui/TrashView" as const;
 export const INBOX_VIEW_TITLE = "$:/plugins/tiddly-inbox/ui/InboxView" as const;
-export const INBOX_ALL_VIEW_TITLE = "$:/plugins/tiddly-inbox/ui/AllView" as const;
 export const JOURNAL_VIEW_TITLE = "$:/plugins/tiddly-inbox/ui/JournalView" as const;
 /** When text is `yes`, the journal pager is shown and the story lists journal entries only. */
 export const JOURNAL_MODE_STATE_TITLE = "$:/state/tiddly-ui/journal-mode" as const;
@@ -83,13 +82,6 @@ export function listTrashedTitles(store: TrashStoreV1): string[] {
   );
 }
 
-export function isTrashableTitle(title: string | undefined | null): boolean {
-  if (!title || typeof title !== "string") return false;
-  if (title === TRASH_STORE_TITLE) return false;
-  if (title.startsWith("$:/")) return false;
-  return true;
-}
-
 /**
  * If `candidate` exists in `existingTitles`, try `candidate + suffix`, then numeric suffixes.
  */
@@ -137,11 +129,4 @@ export function isJournalByConfiguredTags(tiddlerTags: string[], journalTags: st
   if (!journalTags.length) return false;
   const set = new Set(tiddlerTags);
   return journalTags.some((t) => set.has(t));
-}
-
-/** Sort key for created/modified (TW compact string); use `localeCompare` for ordering. */
-export function createdOrModifiedKey(fields: { created?: unknown; modified?: unknown }): string {
-  const created = String(fields.created ?? "").trim();
-  const modified = String(fields.modified ?? "").trim();
-  return created || modified;
 }

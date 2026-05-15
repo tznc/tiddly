@@ -5,6 +5,16 @@ import { afterEach, beforeEach, vi } from "vitest";
 // type CommandHandler = (args?: Record<string, unknown>) => unknown | Promise<unknown>;
 // type EventHandler<T = unknown> = (event: { payload: T }) => void;
 
+class ResizeObserverMock implements ResizeObserver {
+  observe(): void {}
+  unobserve(): void {}
+  disconnect(): void {}
+}
+
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = ResizeObserverMock as unknown as typeof ResizeObserver;
+}
+
 // jsdom VirtualConsole forwards CSS parse failures as console.error(stack, fullSheetText).
 // rrweb-cssom cannot parse Tailwind v4; omit the sheet body from test output (same as
 // VirtualConsole.sendTo(..., { omitJSDOMErrors: true }), which we cannot put in vitest.config
@@ -47,6 +57,10 @@ let prevGetElementError: ReturnType<typeof getConfig>["getElementError"];
 let prevAsyncUtilTimeout: number;
 
 beforeEach(() => {
+  /** Skip jsdom fetching `/wiki/index.html` → `http://localhost:3000/...` (no dev server); {@link tests/test-utils.ts} swaps in real HTML in `open()`. */
+  (globalThis as unknown as Window & { __TIDDLY_WIKI_IFRAME_SRC__: string }).__TIDDLY_WIKI_IFRAME_SRC__ =
+    "about:blank";
+
   const cfg = getConfig();
   prevGetElementError = cfg.getElementError;
   prevAsyncUtilTimeout = cfg.asyncUtilTimeout;

@@ -10,5 +10,7 @@ exports.startup = function() {
   if (typeof localStorage === "undefined") return;
   if (localStorage.getItem("tiddly-theme-enabled") === "false") {
     $tw.wiki.addTiddler({title: "$:/theme", text: "$:/themes/tiddlywiki/vanilla"});
+  } else {
+    $tw.wiki.addTiddler({title: "$:/theme", text: "$:/themes/tiddly-theme"});
   }
 };
