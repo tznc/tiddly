@@ -52,6 +52,44 @@ export interface RagReindexResponse {
   status: "started" | "completed";
 }
 
+export interface GraphNode {
+  id: string;
+  title: string;
+  nodeType: string;
+  degree: number;
+}
+
+export interface GraphEdge {
+  source: string;
+  target: string;
+  relation: "wikilink" | "tag";
+}
+
+export interface GraphNetworkResponse {
+  nodes: GraphNode[];
+  edges: GraphEdge[];
+  stats: {
+    nodeCount: number;
+    edgeCount: number;
+  };
+}
+
+export interface GraphNodeDetailResponse {
+  title: string;
+  tags: string[];
+  outgoing: string[];
+  backlinks: Array<{ title: string; snippet: string }>;
+}
+
+export interface GraphIndexStatus {
+  ready: boolean;
+  nodeCount: number;
+  edgeCount: number;
+  lastIndexedAt: string;
+  mode: string;
+  version: number;
+}
+
 export interface SubwikiRecord {
   id: string;
   name: string;

@@ -12,7 +12,7 @@ afterEach(() => {
 
 beforeEach(() => {
   resetTauriMocks();
-  vi.restoreAllMocks();
+  vi.clearAllMocks();
 });
 
 function mobileState(overrides: Partial<SharedAppState> = {}): SharedAppState {

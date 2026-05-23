@@ -1,0 +1,25 @@
+id: tw-widget-no-export-class
+
+valid:
+  # Correct pattern: no export on class, register via exports["tag"]
+  - |
+    const BaseWidget: any = require("$:/core/modules/widgets/widget.js").widget;
+    class MyWidget extends BaseWidget {
+      render() {}
+    }
+    exports["my-widget"] = MyWidget;
+
+  # Non-widget export class is fine
+  - |
+    export class SomeReactComponent extends React.Component {
+      render() { return null; }
+    }
+
+invalid:
+  # export class on a BaseWidget subclass — breaks TW module.exports registration
+  - |
+    const BaseWidget: any = require("$:/core/modules/widgets/widget.js").widget;
+    export class TiddlyEditorWidget extends BaseWidget {
+      render() {}
+    }
+    exports["tiddly-editor"] = TiddlyEditorWidget;

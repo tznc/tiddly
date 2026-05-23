@@ -8,6 +8,15 @@ import { createRoot, type Root } from "react-dom/client";
 
 import { HOME_TITLE } from "./shell-home";
 import {
+  applyThemeModeClass,
+  readDarkModePreference,
+  storedThemeExplicit,
+  subscribeSystemDarkMode,
+  THEME_MODE_STORAGE_KEY,
+  THEME_TIDDLER_TITLE,
+  TIDDLY_THEME_TITLE,
+} from "../theme-mode";
+import {
   ARCHIVE_LABEL,
   INBOX_LABEL,
   INBOX_VIEW_TITLE,
@@ -19,6 +28,8 @@ import {
   TRASH_VIEW_TITLE,
 } from "../plugins/tiddly-trash/trash-core";
 import { ALL_VIEW_TITLE } from "../plugins/tiddly-all";
+import { GRAPH_VIEW_TITLE } from "../plugins/tiddly-graph/shared";
+import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
 import { JournalManagerWidget } from "../plugins/tiddly-inbox/journal-manager-widget";
@@ -74,10 +85,12 @@ interface HeaderProps {
   siteTitle: string;
   currentTiddler: string;
   navigate: (title: string) => void;
+  navigateOpenSolo: (title: string) => void;
   openCmdk: () => void;
   switchToMainWiki: () => Promise<void>;
   switchToSubwiki: (id: string) => Promise<void>;
-  renameActiveSubwiki: () => Promise<void>;
+  configureActiveSubwiki: () => Promise<void>;
+  deleteActiveSubwiki: () => Promise<void>;
   exportWikis: (options: {
     subwikiIds: string[];
     mode: "static" | "singleHtml";
@@ -105,6 +118,14 @@ function joinPath(base: string, segment: string): string {
 function errorMessage(error: unknown): string {
   if (error instanceof Error) return error.message;
   return String(error);
+}
+
+function reloadPage(): void {
+  try {
+    window.location.reload();
+  } catch {
+    // Ignore environments (like JSDOM) where navigation APIs are incomplete.
+  }
 }
 
 type HeaderSubwikiRecord = {
@@ -141,12 +162,15 @@ function Header({
   siteTitle,
   currentTiddler,
   navigate,
+  navigateOpenSolo,
   openCmdk,
   switchToMainWiki,
   switchToSubwiki,
-  renameActiveSubwiki,
+  configureActiveSubwiki,
+  deleteActiveSubwiki,
   exportWikis,
 }: HeaderProps): ReactElement {
+  const [isDarkMode, setIsDarkMode] = useState<boolean>(() => readDarkModePreference());
   const [subwikis, setSubwikis] = useState<HeaderSubwikiRecord[]>([]);
   const [activeSubwikiId, setActiveSubwikiId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -160,6 +184,12 @@ function Header({
   const [createPathDirty, setCreatePathDirty] = useState(false);
   const [createBusy, setCreateBusy] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
+  const [configureOpen, setConfigureOpen] = useState(false);
+  const [configureId, setConfigureId] = useState<string | null>(null);
+  const [configureName, setConfigureName] = useState("");
+  const [configurePath, setConfigurePath] = useState("");
+  const [configureBusy, setConfigureBusy] = useState(false);
+  const [configureError, setConfigureError] = useState<string | null>(null);
   const [selectedSubwikiIds, setSelectedSubwikiIds] = useState<Set<string>>(new Set());
   const [exportBusy, setExportBusy] = useState(false);
   const [toast, setToast] = useState<{ message: string; outputDir: string } | null>(null);
@@ -223,6 +253,21 @@ function Header({
   }, [subwikis]);
 
   useEffect(() => {
+    const onOpenConfigure = (event: Event) => {
+      const detail = (event as CustomEvent<{ id?: unknown; name?: unknown; path?: unknown }>).detail;
+      const id = typeof detail?.id === "string" ? detail.id : "";
+      if (!id) return;
+      setConfigureId(id);
+      setConfigureName(typeof detail?.name === "string" ? detail.name : "");
+      setConfigurePath(typeof detail?.path === "string" ? detail.path : "");
+      setConfigureError(null);
+      setConfigureOpen(true);
+    };
+    window.addEventListener("tiddly:open-configure-subwiki-modal", onOpenConfigure as EventListener);
+    return () => window.removeEventListener("tiddly:open-configure-subwiki-modal", onOpenConfigure as EventListener);
+  }, []);
+
+  useEffect(() => {
     if (!menuOpen) return;
     const onDown = (event: MouseEvent) => {
       const target = event.target as Node | null;
@@ -248,6 +293,23 @@ function Header({
 
   const activeSubwiki = subwikis.find((entry) => entry.id === activeSubwikiId);
   const heading = activeSubwiki ? `${siteTitle} / ${activeSubwiki?.name}` : siteTitle;
+  const nextIsDarkMode = !isDarkMode;
+
+  useEffect(() => {
+    applyThemeModeClass(isDarkMode);
+  }, [isDarkMode]);
+
+  useEffect(() => {
+    if (!$tw.browser) return;
+    let raw: string | null = null;
+    try {
+      raw = localStorage.getItem(THEME_MODE_STORAGE_KEY);
+    } catch {
+      raw = null;
+    }
+    if (storedThemeExplicit(raw) !== null) return;
+    return subscribeSystemDarkMode(setIsDarkMode);
+  }, []);
 
   return (
     <header className="tb [-webkit-app-region:drag]">
@@ -268,7 +330,7 @@ function Header({
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  void switchToMainWiki().then(() => window.location.reload());
+                  void switchToMainWiki().then(() => reloadPage());
                 }}
               >
                 {siteTitle || "Main wiki"}
@@ -276,11 +338,11 @@ function Header({
               {subwikis.map((entry) => (
                 <button
                   key={entry.id}
-                  className={cn("river-menu-item", activeSubwikiId === entry.id && "is-active")}
+                  className={cn("river-menu-item", "river-menu-item-subwiki", activeSubwikiId === entry.id && "is-active")}
                   type="button"
                   onClick={() => {
                     setMenuOpen(false);
-                    void switchToSubwiki(entry.id).then(() => window.location.reload());
+                    void switchToSubwiki(entry.id).then(() => reloadPage());
                   }}
                 >
                   {entry?.name}
@@ -306,10 +368,22 @@ function Header({
                   type="button"
                   onClick={() => {
                     setMenuOpen(false);
-                    void renameActiveSubwiki();
+                    void configureActiveSubwiki();
                   }}
                 >
-                  Rename subwiki…
+                  Configure subwiki…
+                </button>
+              )}
+              {activeSubwikiId && (
+                <button
+                  className="river-menu-item"
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void deleteActiveSubwiki();
+                  }}
+                >
+                  Delete subwiki…
                 </button>
               )}
             </div>
@@ -331,6 +405,51 @@ function Header({
         )}
       </nav>
       <div className="tb-spacer" />
+      <div className="tb-seg [-webkit-app-region:no-drag]" role="group" aria-label="Header controls">
+        <button
+          className="tb-icon"
+          type="button"
+          aria-label="Graph view"
+          title="Graph"
+          onClick={() => navigateOpenSolo(GRAPH_VIEW_TITLE)}
+        >
+          <DocIcon />
+          <span>Graph</span>
+        </button>
+        <button
+          className="tb-icon"
+          type="button"
+          aria-label={nextIsDarkMode ? "Switch to dark" : "Switch to light"}
+          title={nextIsDarkMode ? "Switch to dark" : "Switch to light"}
+          onClick={() => {
+            const bridge =
+              (window as typeof window & {
+                __TW_TAURI_BRIDGE__?: { tw_put_tiddler?: (title: string, fields: Record<string, unknown>) => Promise<unknown> };
+              }).__TW_TAURI_BRIDGE__;
+            localStorage.setItem(THEME_MODE_STORAGE_KEY, String(!nextIsDarkMode));
+            applyThemeModeClass(nextIsDarkMode);
+            const applyTheme = async () => {
+              if (bridge?.tw_put_tiddler) {
+                await bridge.tw_put_tiddler(THEME_TIDDLER_TITLE, { title: THEME_TIDDLER_TITLE, text: TIDDLY_THEME_TITLE });
+              } else {
+                $tw.wiki.addTiddler(new $tw.Tiddler({ title: THEME_TIDDLER_TITLE, text: TIDDLY_THEME_TITLE }));
+              }
+            };
+            void applyTheme()
+              .then(() => {
+                setIsDarkMode(nextIsDarkMode);
+              })
+              .catch(() => {
+                // Fall back to in-memory write if bridge save fails.
+                $tw.wiki.addTiddler(new $tw.Tiddler({ title: THEME_TIDDLER_TITLE, text: TIDDLY_THEME_TITLE }));
+                setIsDarkMode(nextIsDarkMode);
+              });
+          }}
+        >
+          <span aria-hidden="true">{nextIsDarkMode ? "☾" : "☀"}</span>
+          <span>{nextIsDarkMode ? "Dark" : "Light"}</span>
+        </button>
+      </div>
       <button className="tb-search [-webkit-app-region:no-drag]" onClick={openCmdk} type="button" aria-label="Open command menu">
         <span className="tb-search-ico" aria-hidden="true">⌕</span>
         <span>Search, jump, or run a command…</span>
@@ -407,7 +526,7 @@ function Header({
                     .subwiki_add(createName.trim(), createPath.trim())
                     .then(() => {
                       setCreateOpen(false);
-                      window.location.reload();
+                      reloadPage();
                     })
                     .catch((error) => {
                       setCreateError(errorMessage(error));
@@ -416,6 +535,93 @@ function Header({
                 }}
               >
                 {createBusy ? "Creating..." : "Create"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      {configureOpen && (
+        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.28)", zIndex: 9999, display: "grid", placeItems: "center" }}>
+          <div style={{ width: "min(640px, 94vw)", background: "#fff", borderRadius: "14px", border: "1px solid #ddd", boxShadow: "0 12px 40px rgba(0,0,0,0.18)", padding: "16px" }}>
+            <h3 style={{ margin: "0 0 10px 0" }}>Configure SubWiki</h3>
+            <div style={{ display: "grid", gap: "10px" }}>
+              <label style={{ display: "grid", gap: "6px" }}>
+                <span style={{ fontWeight: 600 }}>Name</span>
+                <input
+                  aria-label="Name"
+                  type="text"
+                  value={configureName}
+                  disabled={configureBusy}
+                  onChange={(event) => {
+                    setConfigureName(event.currentTarget.value);
+                    setConfigureError(null);
+                  }}
+                />
+              </label>
+              <label style={{ display: "grid", gap: "6px" }}>
+                <span style={{ fontWeight: 600 }}>Directory path</span>
+                <input
+                  aria-label="Directory path"
+                  type="text"
+                  value={configurePath}
+                  disabled={configureBusy}
+                  onChange={(event) => {
+                    setConfigurePath(event.currentTarget.value);
+                    setConfigureError(null);
+                  }}
+                />
+              </label>
+              <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                <button
+                  type="button"
+                  className="tc-btn-invisible"
+                  disabled={configureBusy}
+                  onClick={() => {
+                    const bridge =
+                      (window as typeof window & {
+                        __TW_TAURI_BRIDGE__?: { pick_folder?: () => Promise<string | null> };
+                      }).__TW_TAURI_BRIDGE__;
+                    if (!bridge?.pick_folder) return;
+                    void bridge.pick_folder().then((path) => {
+                      if (!path) return;
+                      setConfigurePath(path);
+                      setConfigureError(null);
+                    });
+                  }}
+                >
+                  Choose folder…
+                </button>
+              </div>
+              {configureError && <div style={{ color: "#b42318", fontSize: "13px" }}>{configureError}</div>}
+            </div>
+            <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "14px" }}>
+              <button type="button" className="tc-btn-invisible" disabled={configureBusy} onClick={() => setConfigureOpen(false)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="tc-btn-invisible"
+                disabled={configureBusy || !configureName.trim() || !configurePath.trim()}
+                onClick={() => {
+                  if (!configureId) return;
+                  const bridge =
+                    (window as typeof window & {
+                      __TW_TAURI_BRIDGE__?: { subwiki_configure?: (id: string, name: string, path: string) => Promise<unknown> };
+                    }).__TW_TAURI_BRIDGE__;
+                  if (!bridge?.subwiki_configure) return;
+                  setConfigureBusy(true);
+                  setConfigureError(null);
+                  void bridge
+                    .subwiki_configure(configureId, configureName.trim(), configurePath.trim())
+                    .then(() => {
+                      setConfigureOpen(false);
+                      reloadPage();
+                    })
+                    .catch((error) => setConfigureError(errorMessage(error)))
+                    .finally(() => setConfigureBusy(false));
+                }}
+              >
+                {configureBusy ? "Saving..." : "Save"}
               </button>
             </div>
           </div>
@@ -555,7 +761,7 @@ function RiverHeader({
   const filterLabel = filterMode.type === "all" ? "All" : `${filterMode.type}: ${filterMode.value}`;
 
   return (
-    <div className={cn("river-hd sticky top-0 z-[3] mx-auto w-full max-w-[800px] border-b border-[color:rgba(15,14,12,0.07)] bg-[color:color-mix(in_srgb,#fafaf7_98%,#ffffff)] px-7 py-2.5")}>
+    <div className={cn("river-hd sticky top-0 z-[3] mx-auto w-full max-w-[800px] border-b border-[color:rgba(15,14,12,0.07)] bg-background px-7 py-2.5")}>
       <div className="river-tabs" role="tablist" aria-label="Story views">
         <span className="river-tab active" role="tab" aria-selected="true">
           <RiverIcon /> River
@@ -697,7 +903,6 @@ interface SidebarProps {
   navigateOpenSolo: (title: string) => void;
   navigateHome: () => void;
   onOpenJournal: () => void;
-  onOpenArchive: () => void;
 }
 
 interface InspectorProps {
@@ -813,7 +1018,7 @@ function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
   );
 }
 
-function Sidebar({ activeTiddler, inboxCount, journalMode, navigate, navigateOpenSolo, navigateHome, onOpenJournal, onOpenArchive }: SidebarProps): ReactElement {
+function Sidebar({ activeTiddler, inboxCount, journalMode, navigate, navigateOpenSolo, navigateHome, onOpenJournal }: SidebarProps): ReactElement {
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
 
@@ -839,10 +1044,6 @@ function Sidebar({ activeTiddler, inboxCount, journalMode, navigate, navigateOpe
       <Button className={cn("sb-row", activeTiddler === ALL_VIEW_TITLE && "active")} onClick={() => navigateOpenSolo(ALL_VIEW_TITLE)}>
         <span className="ico"><DocIcon /></span>
         <span className="lbl">All</span>
-      </Button>
-      <Button className={cn("sb-row", activeTiddler === ARCHIVE_LABEL && "active")} onClick={onOpenArchive}>
-        <span className="ico"><DocIcon /></span>
-        <span className="lbl">Archive</span>
       </Button>
       <div className="sb-divider" />
 
@@ -924,6 +1125,9 @@ function buildBacklinkSnippet(text: string, focusedTitle: string): string {
 }
 
 function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
+  if (focusedTitle === GRAPH_VIEW_TITLE) {
+    return <GraphInspector navigate={navigate} />;
+  }
   const [tab, setTab] = useState<InspectorTab>("info");
   const wiki = $tw.wiki;
   const hasFocus = isEligibleFocusedTiddler(wiki, focusedTitle);
@@ -946,7 +1150,7 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
     .sort((a, b) => a.localeCompare(b));
 
   return (
-    <aside className="flex w-[304px] shrink-0 flex-col overflow-hidden border-l border-[color:rgba(15,14,12,0.07)] bg-[#fafaf7]">
+    <aside className="flex w-[304px] shrink-0 flex-col overflow-hidden border-l border-[color:rgba(15,14,12,0.07)] bg-background">
       <Tabs className="insp-tabs">
         <TabsTrigger active={tab === "info"} className="insp-tab" onClick={() => setTab("info")}>
           <InfoIcon /> Info
@@ -1129,6 +1333,8 @@ const RIVER_FILTER_MODE_TITLE = "$:/state/tiddly-ui/river/filter";
 const RIVER_SORT_MODE_TITLE = "$:/state/tiddly-ui/river/sort";
 const RIVER_FILTER_BACKUP_TITLE = "$:/state/tiddly-ui/river/filter-backup";
 const RIVER_STORY_TITLE = "$:/StoryList";
+const GRAPH_LOCKED_BODY_CLASS = "tiddly-graph-locked";
+const GRAPH_LOCK_STATE_TITLE = "$:/state/tiddly-ui/graph/locked";
 
 function parseTwListField(raw: unknown): string[] {
   return parseTwList(raw).filter(Boolean);
@@ -1138,9 +1344,50 @@ function dedupeTitles(titles: string[]): string[] {
   return [...new Set(titles)];
 }
 
+function getStoryTitles(wiki: typeof $tw.wiki): string[] {
+  return dedupeTitles(wiki.getTiddlerList(RIVER_STORY_TITLE));
+}
+
+function isGraphLocked(storyTitles: readonly string[]): boolean {
+  return storyTitles.length === 1 && storyTitles[0] === GRAPH_VIEW_TITLE;
+}
+
+function storyContainsGraph(storyTitles: readonly string[]): boolean {
+  return storyTitles.includes(GRAPH_VIEW_TITLE);
+}
+
+function applyGraphLockedUi(locked: boolean): void {
+  const controls = document.querySelectorAll<HTMLElement>(".tc-tiddler-controls");
+  controls.forEach((element) => {
+    if (locked) element.setAttribute("hidden", "true");
+    else element.removeAttribute("hidden");
+  });
+  const buttonSelectors = [
+    'button[aria-label="New note"]',
+    'button[aria-label="Filter"]',
+    'button[aria-label="Sort"]',
+    'button[aria-label="More actions"]',
+    'button[aria-label="Mark done"]',
+    'button[aria-label="Move to trash"]',
+    'button[title="Mark done"]',
+    'button[title="Move to trash"]',
+  ];
+  buttonSelectors.forEach((selector) => {
+    const buttons = document.querySelectorAll<HTMLElement>(selector);
+    buttons.forEach((button) => {
+      if (locked) button.setAttribute("hidden", "true");
+      else button.removeAttribute("hidden");
+    });
+  });
+}
+
 function writeStringState(title: string, text: string): void {
   const previous = $tw.wiki.getTiddler(title);
   $tw.wiki.addTiddler(new $tw.Tiddler(previous, { title, text }));
+}
+
+function isGraphLockStateEnabled(wiki: typeof $tw.wiki): boolean {
+  return wiki.getTiddlerText(GRAPH_LOCK_STATE_TITLE, "").trim() === "yes";
 }
 
 function extractStatusCandidates(fields: Record<string, unknown>): string[] {
@@ -1200,6 +1447,11 @@ class ReactWidget extends BaseWidget {
   }
 
   protected navigate = (title: string): void => {
+    if (title !== GRAPH_VIEW_TITLE && isGraphLocked(getStoryTitles($tw.wiki))) {
+      writeStringState(GRAPH_LOCK_STATE_TITLE, "yes");
+      this.navigateOpenSolo(GRAPH_VIEW_TITLE);
+      return;
+    }
     if (title !== TRASH_VIEW_TITLE) {
       this.dispatchEvent({
         type: "tm-close-tiddler",
@@ -1221,6 +1473,13 @@ class ReactWidget extends BaseWidget {
         tiddlerTitle: ALL_VIEW_TITLE,
       });
     }
+    if (title !== GRAPH_VIEW_TITLE) {
+      this.dispatchEvent({
+        type: "tm-close-tiddler",
+        param: GRAPH_VIEW_TITLE,
+        tiddlerTitle: GRAPH_VIEW_TITLE,
+      });
+    }
     if (title !== JOURNAL_VIEW_TITLE) {
       this.dispatchEvent({
         type: "tm-close-tiddler",
@@ -1240,9 +1499,11 @@ class ReactWidget extends BaseWidget {
 
   /** Story shows only `title` — same as TW "close others" on that tiddler. */
   protected navigateOpenSolo = (title: string): void => {
+    writeStringState(GRAPH_LOCK_STATE_TITLE, title === GRAPH_VIEW_TITLE ? "yes" : "");
     if (
       title === INBOX_VIEW_TITLE ||
       title === ALL_VIEW_TITLE ||
+      title === GRAPH_VIEW_TITLE ||
       title === TRASH_VIEW_TITLE ||
       title === ARCHIVE_LABEL
     ) {
@@ -1326,22 +1587,51 @@ class HeaderWidget extends ReactWidget {
     await bridge.subwiki_switch(id);
   };
 
-  private renameActiveSubwiki = async (): Promise<void> => {
+  private configureActiveSubwiki = async (): Promise<void> => {
+    const bridge =
+      (window as typeof window & {
+        __TW_TAURI_BRIDGE__?: {
+          subwiki_list?: () => Promise<{ mainRootPath?: string; activeSubwikiId?: string | null; subwikis?: HeaderSubwikiRecord[] }>;
+          subwiki_configure?: (id: string, name: string, path: string) => Promise<unknown>;
+        };
+      }).__TW_TAURI_BRIDGE__;
+    if (!bridge?.subwiki_list || !bridge.subwiki_configure) return;
+    const list = await bridge.subwiki_list();
+    const activeId = list.activeSubwikiId;
+    if (!activeId) return;
+    const activeSubwiki = (list.subwikis ?? []).find((entry) => entry.id === activeId);
+    if (!activeSubwiki) return;
+    const rootPath = String(list.mainRootPath ?? "");
+    const separator = rootPath.includes("\\") ? "\\" : "/";
+    const relPath = activeSubwiki.path.replace(/[\\/]/g, separator);
+    const fullPath = rootPath ? `${rootPath.replace(/[\\/]+$/, "")}${separator}${relPath}` : activeSubwiki.path;
+    window.dispatchEvent(
+      new CustomEvent("tiddly:open-configure-subwiki-modal", {
+        detail: {
+          id: activeSubwiki.id,
+          name: activeSubwiki.name,
+          path: fullPath,
+        },
+      }),
+    );
+  };
+
+  private deleteActiveSubwiki = async (): Promise<void> => {
     const bridge =
       (window as typeof window & {
         __TW_TAURI_BRIDGE__?: {
           subwiki_list?: () => Promise<{ activeSubwikiId?: string | null }>;
-          subwiki_rename?: (id: string, name: string) => Promise<unknown>;
+          subwiki_delete?: (id: string) => Promise<void>;
         };
       }).__TW_TAURI_BRIDGE__;
-    if (!bridge?.subwiki_list || !bridge.subwiki_rename) return;
+    if (!bridge?.subwiki_list || !bridge.subwiki_delete) return;
     const list = await bridge.subwiki_list();
     const activeId = list.activeSubwikiId;
     if (!activeId) return;
-    const name = window.prompt("Rename subwiki");
-    if (!name || !name.trim()) return;
-    await bridge.subwiki_rename(activeId, name.trim());
-    window.location.reload();
+    const proceed = window.confirm("Delete active subwiki? This removes the subwiki folder from disk.");
+    if (!proceed) return;
+    await bridge.subwiki_delete(activeId);
+    reloadPage();
   };
 
   private exportWikis = async (options: {
@@ -1382,10 +1672,12 @@ class HeaderWidget extends ReactWidget {
         siteTitle={siteTitle}
         currentTiddler={currentTiddler}
         navigate={this.navigate}
+        navigateOpenSolo={this.navigateOpenSolo}
         openCmdk={this.openCmdk}
         switchToMainWiki={this.switchToMainWiki}
         switchToSubwiki={this.switchToSubwiki}
-        renameActiveSubwiki={this.renameActiveSubwiki}
+        configureActiveSubwiki={this.configureActiveSubwiki}
+        deleteActiveSubwiki={this.deleteActiveSubwiki}
         exportWikis={this.exportWikis}
       />
     );
@@ -1456,7 +1748,7 @@ class RiverHeaderWidget extends ReactWidget {
   };
 
   private readStoryList = (): string[] => {
-    return dedupeTitles($tw.wiki.getTiddlerList(RIVER_STORY_TITLE));
+    return getStoryTitles($tw.wiki);
   };
 
   private applyRiverView = (requestedFilterMode: RiverFilterMode, requestedSortMode: RiverSortMode): void => {
@@ -1517,6 +1809,17 @@ class RiverHeaderWidget extends ReactWidget {
 
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
+    const storyTitles = this.readStoryList();
+    const graphLockActive = isGraphLockStateEnabled(wiki);
+    if ((graphLockActive || storyContainsGraph(storyTitles)) && !isGraphLocked(storyTitles)) {
+      this.setStoryList([GRAPH_VIEW_TITLE]);
+    }
+    const locked = graphLockActive || isGraphLocked(this.readStoryList());
+    document.body.classList.toggle(GRAPH_LOCKED_BODY_CLASS, locked);
+    applyGraphLockedUi(locked);
+    if (locked) {
+      return <></>;
+    }
     const trashed = trashedTitleSet(wiki);
     const openCount = wiki.filterTiddlers("[list[$:/StoryList]]").length;
     const workspaceCount = wiki
@@ -1555,30 +1858,6 @@ class SidebarWidget extends ReactWidget {
     else this.navigateOpenSolo(HOME_TITLE);
   };
 
-  private openArchive = async (): Promise<void> => {
-    const wiki = $tw.wiki;
-    const archivedFromWiki = wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]tag[archive]sort[title]]");
-    const archivedFromSyncer = Object.keys($tw.syncer?.tiddlerInfo ?? {})
-      .filter((title) => !title.startsWith("$:/"))
-      .filter((title) => parseTwList(wiki.getTiddler(title)?.fields?.tags).includes(ARCHIVE_LABEL));
-    let archived = dedupeTitles([...archivedFromWiki, ...archivedFromSyncer]).sort((a, b) => a.localeCompare(b));
-    if (archived.length === 0) {
-      const skinny = await window.__TW_TAURI_BRIDGE__?.tw_get_skinny_tiddlers?.();
-      const archivedFromBridge = (skinny ?? [])
-        .filter((entry) => parseTwList(entry?.fields?.tags).includes(ARCHIVE_LABEL))
-        .map((entry) => String(entry?.title ?? ""))
-        .filter((title) => title && !title.startsWith("$:/"))
-        .sort((a, b) => a.localeCompare(b));
-      archived = dedupeTitles([...archivedFromBridge]).sort((a, b) => a.localeCompare(b));
-    }
-    const first = archived[0];
-    if (first) {
-      this.navigateOpenSolo(first);
-      return;
-    }
-    this.navigateOpenSolo(ARCHIVE_LABEL);
-  };
-
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
     const activeTiddler = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
@@ -1593,7 +1872,6 @@ class SidebarWidget extends ReactWidget {
         navigateOpenSolo={this.navigateOpenSolo}
         navigateHome={this.navigateHome}
         onOpenJournal={this.openJournal}
-        onOpenArchive={this.openArchive}
       />
     );
   }

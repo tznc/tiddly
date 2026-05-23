@@ -5,6 +5,9 @@ import { tauriInvoke } from "./tauri-invoke";
 import type {
   ExportSubwikiRequest,
   ExportSubwikiResponse,
+  GraphIndexStatus,
+  GraphNetworkResponse,
+  GraphNodeDetailResponse,
   RagIndexStatus,
   RagReindexResponse,
   SemanticSearchResponse,
@@ -116,6 +119,18 @@ export const ragIndexStatus = () =>
 export const ragReindex = (full = true) =>
   tauriInvoke<RagReindexResponse>("rag_reindex", withWindowLabel({ full }));
 
+export const graphIndexStatus = () =>
+  tauriInvoke<GraphIndexStatus>("graph_index_status", withWindowLabel());
+
+export const graphReindex = () =>
+  tauriInvoke<GraphIndexStatus>("graph_reindex", withWindowLabel());
+
+export const graphNetwork = () =>
+  tauriInvoke<GraphNetworkResponse>("graph_network", withWindowLabel());
+
+export const graphNodeDetail = (title: string) =>
+  tauriInvoke<GraphNodeDetailResponse>("graph_node_detail", withWindowLabel({ title }));
+
 export const subwikiList = () =>
   tauriInvoke<SubwikiListResponse>("subwiki_list", withWindowLabel());
 
@@ -125,8 +140,14 @@ export const subwikiAdd = (name: string, path: string) =>
 export const subwikiRename = (id: string, name: string) =>
   tauriInvoke<SubwikiRecord>("subwiki_rename", withWindowLabel({ id, name }));
 
+export const subwikiConfigure = (id: string, name: string, path: string) =>
+  tauriInvoke<SubwikiRecord>("subwiki_configure", withWindowLabel({ id, name, path }));
+
 export const subwikiSwitch = (id?: string | null) =>
   tauriInvoke<void>("subwiki_switch", withWindowLabel({ id: id ?? null }));
+
+export const subwikiDelete = (id: string) =>
+  tauriInvoke<void>("subwiki_delete", withWindowLabel({ id }));
 
 export const subwikiMoveTiddler = (
   fromId: string | null | undefined,

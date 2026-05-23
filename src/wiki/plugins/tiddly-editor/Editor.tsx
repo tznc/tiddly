@@ -5,7 +5,7 @@ import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import Suggestion from "@tiptap/suggestion";
-import { Extension, type Editor as TiptapEditor } from "@tiptap/core";
+import { Extension, type Editor as TiptapEditor, type JSONContent } from "@tiptap/core";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -25,26 +25,162 @@ interface EditorProps {
   readonly?: boolean;
 }
 
+const WIKI_BLOCK_SNIPPETS = [
+  {
+    title: "Custom Block",
+    text: "<$macrocall $name=\"my-macro\" />",
+  },
+  {
+    title: "Data Block",
+    text: "<$data $tiddler=\"\" $filter=\"\">\n\n</$data>",
+  },
+  {
+    title: "List Block",
+    text: "<$list filter=\"[tag[]]\">\n\n</$list>",
+  },
+] as const;
+
+export type SlashCommandId =
+  | "paragraph"
+  | "heading1"
+  | "heading2"
+  | "heading3"
+  | "bullet"
+  | "numbered"
+  | "task"
+  | "quote"
+  | "code"
+  | "divider"
+  | "custom"
+  | "snippet:data"
+  | "snippet:list";
+
 type SlashItem = {
+  id: SlashCommandId;
   title: string;
   run: (editor: TiptapEditor, range: { from: number; to: number }) => void;
 };
 
-const SLASH_ITEMS: SlashItem[] = [
-  { title: "Text", run: (editor, range) => editor.chain().focus().deleteRange(range).setParagraph().run() },
-  { title: "Heading 1", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleHeading({ level: 1 }).run() },
-  { title: "Heading 2", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleHeading({ level: 2 }).run() },
-  { title: "Bullet List", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleBulletList().run() },
-  { title: "Numbered List", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleOrderedList().run() },
-  { title: "Task List", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleTaskList().run() },
-  { title: "Quote", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleBlockquote().run() },
-  { title: "Code Block", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleCodeBlock().run() },
+function insertPlainBlock(editor: TiptapEditor, range: { from: number; to: number }, text: string): void {
+  editor.chain().focus().deleteRange(range).insertContent(text).run();
+}
+
+export const SLASH_ITEMS: SlashItem[] = [
+  { id: "paragraph", title: "Paragraph", run: (editor, range) => editor.chain().focus().deleteRange(range).setParagraph().run() },
+  { id: "heading1", title: "Heading 1", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleHeading({ level: 1 }).run() },
+  { id: "heading2", title: "Heading 2", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleHeading({ level: 2 }).run() },
+  { id: "heading3", title: "Heading 3", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleHeading({ level: 3 }).run() },
+  { id: "bullet", title: "Bullet List", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleBulletList().run() },
+  { id: "numbered", title: "Numbered List", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleOrderedList().run() },
+  { id: "task", title: "Task List", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleTaskList().run() },
+  { id: "quote", title: "Quote", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleBlockquote().run() },
+  { id: "code", title: "Code Block", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleCodeBlock().run() },
+  { id: "divider", title: "Divider", run: (editor, range) => editor.chain().focus().deleteRange(range).setHorizontalRule().run() },
+  { id: "custom", title: WIKI_BLOCK_SNIPPETS[0].title, run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[0].text) },
+  { id: "snippet:data", title: WIKI_BLOCK_SNIPPETS[1].title, run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[1].text) },
+  { id: "snippet:list", title: WIKI_BLOCK_SNIPPETS[2].title, run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[2].text) },
 ];
+
+export function filterSlashItems(query: string, items: SlashItem[] = SLASH_ITEMS): SlashItem[] {
+  const lowered = query.trim().toLowerCase();
+  if (!lowered) return items;
+  return items.filter((item) => item.title.toLowerCase().includes(lowered));
+}
+
+export function nextSlashIndex(current: number, key: string, size: number): number {
+  if (size <= 0) return 0;
+  if (key === "ArrowDown") return (current + 1) % size;
+  if (key === "ArrowUp") return (current + size - 1) % size;
+  return current;
+}
+
+export function canOpenSlashCommand(editor: TiptapEditor): boolean {
+  const { from } = editor.state.selection;
+  const parent = editor.state.selection.$from.parent;
+  if (parent.type.name !== "paragraph") return false;
+  const before = parent.textBetween(0, editor.state.selection.$from.parentOffset, "", "");
+  return before.trim() === "" && from > 0;
+}
+
+export function isReadonlyEditor(fields: Record<string, unknown> | undefined): boolean {
+  return String(fields?.["editor.readonly"] ?? "").toLowerCase() === "yes";
+}
+
+function isLikelyHtml(text: string): boolean {
+  return /<[a-z][^>]*>[\s\S]*<\/[a-z]/i.test(text);
+}
+
+function flattenInline(node: JSONContent | undefined): string {
+  if (!node) return "";
+  if (node.type === "text") return node.text ?? "";
+  if (!node.content?.length) return "";
+  return node.content.map(flattenInline).join("");
+}
+
+function stringifyNode(node: JSONContent, listDepth = 0): string[] {
+  const children = node.content ?? [];
+  const text = children.map(flattenInline).join("");
+
+  if (node.type === "paragraph") return [text];
+  if (node.type === "heading") {
+    const level = Math.max(1, Math.min(6, Number(node.attrs?.level ?? 1)));
+    return [`${"#".repeat(level)} ${text}`.trimEnd()];
+  }
+  if (node.type === "horizontalRule") return ["---"];
+  if (node.type === "codeBlock") return ["```", text, "```"];
+  if (node.type === "blockquote") {
+    return children.flatMap((child) => stringifyNode(child, listDepth)).map((line) => `> ${line}`.trimEnd());
+  }
+  if (node.type === "bulletList") {
+    return children.flatMap((item) => stringifyNode(item, listDepth + 1));
+  }
+  if (node.type === "orderedList") {
+    return children.flatMap((item, index) => stringifyNode({ ...item, attrs: { ...(item.attrs ?? {}), __index: index } }, listDepth + 1));
+  }
+  if (node.type === "listItem") {
+    const nested = children.flatMap((child) => stringifyNode(child, listDepth));
+    if (!nested.length) return [];
+    const marker = node.attrs?.checked != null ? `- [${node.attrs.checked ? "x" : " "}]` : node.attrs?.__index != null ? `${Number(node.attrs.__index) + 1}.` : "-";
+    const indent = "  ".repeat(Math.max(0, listDepth - 1));
+    const [first, ...rest] = nested;
+    return [`${indent}${marker} ${first}`.trimEnd(), ...rest.map((line) => `${indent}  ${line}`.trimEnd())];
+  }
+  return text ? [text] : [];
+}
+
+function serializeDocToMarkdown(doc: JSONContent): string {
+  const lines = (doc.content ?? []).flatMap((node) => stringifyNode(node));
+  return lines.join("\n\n").replace(/\n{3,}/g, "\n\n").trimEnd();
+}
+
+export function serializeEditorContent(doc: JSONContent): string {
+  return serializeDocToMarkdown(doc);
+}
+
+function parseMarkdownLine(line: string): JSONContent {
+  const headingMatch = /^(#{1,6})\s+(.*)$/.exec(line);
+  if (headingMatch) {
+    return { type: "heading", attrs: { level: headingMatch[1].length }, content: headingMatch[2] ? [{ type: "text", text: headingMatch[2] }] : [] };
+  }
+  if (line === "---") return { type: "horizontalRule" };
+  return { type: "paragraph", content: line ? [{ type: "text", text: line }] : [] };
+}
+
+export function parseStoredTextToDoc(text: string): JSONContent {
+  const normalized = isLikelyHtml(text)
+    ? text.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")
+    : text;
+  const blocks = normalized.split(/\n{2,}/).map((line) => line.trim()).filter((line) => line.length > 0);
+  return {
+    type: "doc",
+    content: blocks.length ? blocks.map(parseMarkdownLine) : [{ type: "paragraph" }],
+  };
+}
 
 function saveText(title: string, text: string): void {
   const existing = $tw.wiki.getTiddler(title);
   if (!existing) return;
-  $tw.wiki.addTiddler(new $tw.Tiddler(existing, { text, type: "text/vnd.tiddlywiki" }));
+  $tw.wiki.addTiddler(new $tw.Tiddler(existing, { text, type: "text/x-markdown" }));
 }
 
 function createDebouncedSaver(save: (text: string) => void, delayMs: number): { schedule: (text: string) => void; clear: () => void } {
@@ -74,8 +210,8 @@ function createSlashExtension() {
         Suggestion({
           editor: this.editor,
           char: "/",
-          items: ({ query }) =>
-            SLASH_ITEMS.filter((item) => item.title.toLowerCase().includes(query.toLowerCase())).slice(0, 8),
+          allow: () => canOpenSlashCommand(this.editor),
+          items: ({ query }) => filterSlashItems(query).slice(0, 12),
           command: ({ editor, range, props }) => props.run(editor, range),
           render: () => {
             let root: HTMLDivElement | null = null;
@@ -131,14 +267,12 @@ function createSlashExtension() {
               },
               onKeyDown: (props) => {
                 const items = (propsRef?.items ?? []) as SlashItem[];
-                if (items.length === 0) return false;
-                if (props.event.key === "ArrowDown") {
-                  selectedIndex = (selectedIndex + 1) % items.length;
-                  renderItems();
-                  return true;
+                if (props.event.key === "Escape") {
+                  return false;
                 }
-                if (props.event.key === "ArrowUp") {
-                  selectedIndex = (selectedIndex + items.length - 1) % items.length;
+                if (items.length === 0) return false;
+                if (props.event.key === "ArrowDown" || props.event.key === "ArrowUp") {
+                  selectedIndex = nextSlashIndex(selectedIndex, props.event.key, items.length);
                   renderItems();
                   return true;
                 }
@@ -175,10 +309,10 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false }: Edit
       Placeholder.configure({ placeholder: "Type '/' for commands" }),
       createSlashExtension(),
     ],
-    content: initialText,
+    content: parseStoredTextToDoc(initialText),
     onUpdate: ({ editor: nextEditor }) => {
       if (readonly) return;
-      saver.schedule(nextEditor.getHTML());
+      saver.schedule(serializeEditorContent(nextEditor.getJSON()));
     },
   });
 

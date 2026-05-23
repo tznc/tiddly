@@ -1,4 +1,3 @@
 title: $:/plugins/tiddly-editor/EditTemplateBody
 
-<$tiddly-title-editor tiddler=<<currentTiddler>>/>
 <$tiddly-editor tiddler=<<currentTiddler>>/>

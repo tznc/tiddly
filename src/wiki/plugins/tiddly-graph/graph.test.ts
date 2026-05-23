@@ -1,0 +1,247 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import React from "react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import {
+  GraphInspector,
+  GraphPage,
+  deriveGraphAnalysis,
+  parseGraphSelectionTitle,
+  loadGraphNetwork,
+  loadGraphNodeDetail,
+  requireGraphBridge,
+  resetGraphStoreForTests,
+  selectGraphNode,
+  type GraphDetailLite,
+  type GraphNetworkLite,
+} from "./graph";
+
+vi.mock("echarts", () => ({
+  init: vi.fn(() => ({
+    on: vi.fn(),
+    setOption: vi.fn(),
+    resize: vi.fn(),
+    dispose: vi.fn(),
+  })),
+}));
+
+type BridgeHost = Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Record<string, unknown> };
+
+const setBridge = (bridge?: Record<string, unknown>): void => {
+  (window as BridgeHost).__TW_TAURI_BRIDGE__ = bridge;
+};
+
+const exampleNetwork: GraphNetworkLite = {
+  nodes: [
+    { id: "Node A", title: "Node A", degree: 3, nodeType: "note" },
+    { id: "Node B", title: "Node B", degree: 2, nodeType: "project" },
+    { id: "Node C", title: "Node C", degree: 1, nodeType: "note" },
+  ],
+  edges: [
+    { source: "Node A", target: "Node B", relation: "wikilink" },
+    { source: "Node B", target: "Node C", relation: "tag" },
+  ],
+  stats: { nodeCount: 3, edgeCount: 2 },
+};
+
+const exampleDetail: GraphDetailLite = {
+  title: "Node A",
+  tags: ["project", "research"],
+  outgoing: ["Node B"],
+  backlinks: [{ title: "Node C", snippet: "Links to Node A for context." }],
+};
+
+describe("tiddly-graph bridge runtime", () => {
+  afterEach(() => {
+    cleanup();
+    setBridge(undefined);
+    resetGraphStoreForTests();
+    vi.restoreAllMocks();
+  });
+
+  it("bridge resolver throws when graph_network is missing", () => {
+    setBridge({ graph_node_detail: vi.fn().mockResolvedValue(exampleDetail) });
+    expect(() => requireGraphBridge()).toThrow(/graph_network API is missing/i);
+  });
+
+  it("bridge resolver throws when graph_node_detail is missing", () => {
+    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork) });
+    expect(() => requireGraphBridge()).toThrow(/graph_node_detail API is missing/i);
+  });
+
+  it("network/detail loaders call bridge", async () => {
+    const graphNetwork = vi.fn().mockResolvedValue(exampleNetwork);
+    const graphNodeDetail = vi.fn().mockResolvedValue(exampleDetail);
+    setBridge({ graph_network: graphNetwork, graph_node_detail: graphNodeDetail });
+    await expect(loadGraphNetwork()).resolves.toEqual(exampleNetwork);
+    await expect(loadGraphNodeDetail("Node A")).resolves.toEqual(exampleDetail);
+    expect(graphNetwork).toHaveBeenCalledTimes(1);
+    expect(graphNodeDetail).toHaveBeenCalledWith("Node A");
+  });
+});
+
+describe("GraphPage + GraphInspector", () => {
+  afterEach(() => {
+    cleanup();
+    setBridge(undefined);
+    resetGraphStoreForTests();
+    vi.restoreAllMocks();
+  });
+
+  it("renders graph page content and network stats", async () => {
+    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: vi.fn().mockResolvedValue(exampleDetail) });
+    render(React.createElement(GraphPage, { navigate: vi.fn() }));
+    await screen.findByText("Graph · all tiddlers", {}, { timeout: 1000 });
+    await screen.findByText(/3 visible \/ 3 total nodes/i, {}, { timeout: 1000 });
+    expect(screen.queryByRole("button", { name: "Node A" })).toBeNull();
+  });
+
+  it("inspector tabs switch and filters change visible counts", async () => {
+    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: vi.fn().mockResolvedValue(exampleDetail) });
+    render(
+      React.createElement(React.Fragment, undefined,
+        React.createElement(GraphPage, { navigate: vi.fn() }),
+        React.createElement(GraphInspector, { navigate: vi.fn() }),
+      ),
+    );
+
+    await screen.findByText("Node", {}, { timeout: 1000 });
+    fireEvent.click(screen.getByText("Filter"));
+    fireEvent.change(screen.getByLabelText("Relation"), { target: { value: "tag" } });
+    await screen.findByText(/2 visible nodes · 1 visible edges/i, {}, { timeout: 1000 });
+    fireEvent.change(screen.getByLabelText("Node type"), { target: { value: "project" } });
+    await screen.findByText(/1 visible nodes · 0 visible edges/i, {}, { timeout: 1000 });
+  });
+
+  it("node selection fetches detail and analysis shows selected rank", async () => {
+    const graphNodeDetail = vi.fn().mockResolvedValue(exampleDetail);
+    const navigate = vi.fn();
+    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: graphNodeDetail });
+    render(
+      React.createElement(React.Fragment, undefined,
+        React.createElement(GraphPage, { navigate }),
+        React.createElement(GraphInspector, { navigate }),
+      ),
+    );
+
+    await screen.findByText("Graph · all tiddlers", {}, { timeout: 1000 });
+    selectGraphNode("Node A");
+    await waitFor(() => expect(graphNodeDetail).toHaveBeenCalledWith("Node A"), { timeout: 1000 });
+    await screen.findByText("project", {}, { timeout: 1000 });
+    fireEvent.click(screen.getByText("Analysis"));
+    await screen.findByText(/Node A · degree/i, {}, { timeout: 1000 });
+  });
+
+  it("selection payload parser supports alternate graph click shapes", () => {
+    expect(parseGraphSelectionTitle({ data: { name: "Node B" } })).toBe("Node B");
+    expect(parseGraphSelectionTitle({ data: { id: "Node C" } })).toBe("Node C");
+    expect(parseGraphSelectionTitle({ name: "Node A" })).toBe("Node A");
+  });
+
+  it("latest selection wins when previous detail request resolves late", async () => {
+    let resolveA: ((value: GraphDetailLite) => void) | undefined;
+    let resolveB: ((value: GraphDetailLite) => void) | undefined;
+    const graphNodeDetail = vi.fn((title: string) => new Promise<GraphDetailLite>((resolve) => {
+      if (title === "Node A") resolveA = resolve;
+      if (title === "Node B") resolveB = resolve;
+    }));
+
+    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: graphNodeDetail });
+    render(
+      React.createElement(React.Fragment, undefined,
+        React.createElement(GraphPage, { navigate: vi.fn() }),
+        React.createElement(GraphInspector, { navigate: vi.fn() }),
+      ),
+    );
+
+    await screen.findByText("Graph · all tiddlers", {}, { timeout: 1000 });
+    selectGraphNode("Node A");
+    selectGraphNode("Node B");
+
+    resolveB?.({ title: "Node B", tags: ["note"], outgoing: ["Node C"], backlinks: [{ title: "Node A", snippet: "B <- A" }] });
+    await screen.findByText("Inspected", {}, { timeout: 1000 });
+
+    resolveA?.(exampleDetail);
+    await waitFor(() => {
+      expect(screen.getAllByText("Node B").length).toBeGreaterThan(0);
+      expect(screen.getByText("$:/tiddlers/node-b")).toBeTruthy();
+    }, { timeout: 1000 });
+  });
+
+  it("shows node detail loading state immediately after selection", async () => {
+    const graphNodeDetail = vi.fn(() => new Promise<GraphDetailLite>(() => undefined));
+    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: graphNodeDetail });
+    render(
+      React.createElement(React.Fragment, undefined,
+        React.createElement(GraphPage, { navigate: vi.fn() }),
+        React.createElement(GraphInspector, { navigate: vi.fn() }),
+      ),
+    );
+
+    await screen.findByText("Graph · all tiddlers", {}, { timeout: 1000 });
+    selectGraphNode("Node A");
+    await screen.findByText(/Loading node details/i, {}, { timeout: 1000 });
+  });
+
+  it("node tab renders inspected, tags, neighborhood and top connections sections", async () => {
+    const graphNodeDetail = vi.fn().mockResolvedValue(exampleDetail);
+    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: graphNodeDetail });
+    render(
+      React.createElement(React.Fragment, undefined,
+        React.createElement(GraphPage, { navigate: vi.fn() }),
+        React.createElement(GraphInspector, { navigate: vi.fn() }),
+      ),
+    );
+
+    await screen.findByText("Graph · all tiddlers", {}, { timeout: 1000 });
+    selectGraphNode("Node A");
+    await screen.findByText("Inspected", {}, { timeout: 1000 });
+    await screen.findByText("Tags", {}, { timeout: 1000 });
+    await screen.findByText(/Neighborhood/i, {}, { timeout: 1000 });
+    await screen.findByText("Top connections", {}, { timeout: 1000 });
+    await screen.findByText("Incoming", {}, { timeout: 1000 });
+    await screen.findByText("Outgoing", {}, { timeout: 1000 });
+  });
+
+  it("uses tokenized surface classes for graph cards and inspector", async () => {
+    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: vi.fn().mockResolvedValue(exampleDetail) });
+    const { container } = render(
+      React.createElement(React.Fragment, undefined,
+        React.createElement(GraphPage, { navigate: vi.fn() }),
+        React.createElement(GraphInspector, { navigate: vi.fn() }),
+      ),
+    );
+
+    await screen.findByText("Graph · all tiddlers", {}, { timeout: 1000 });
+    const graphRoot = container.querySelector("section");
+    const inspectorRoot = container.querySelector("aside");
+    expect(graphRoot).toBeTruthy();
+    expect(inspectorRoot).toBeTruthy();
+    expect(graphRoot?.querySelector(".bg-card")).toBeTruthy();
+    expect(graphRoot?.querySelector(".bg-white")).toBeNull();
+    selectGraphNode("Node A");
+    await screen.findByText("Inspected", {}, { timeout: 1000 });
+    expect(inspectorRoot?.className.includes("border-[color:rgba(15,14,12,0.07)]")).toBe(true);
+    expect(inspectorRoot?.querySelector(".bg-card")).toBeTruthy();
+    expect(inspectorRoot?.querySelector(".bg-white")).toBeNull();
+  });
+
+  it("shows explicit bridge failure without fallback", async () => {
+    setBridge({ graph_network: vi.fn().mockRejectedValue(new Error("forced network failure")), graph_node_detail: vi.fn().mockResolvedValue(exampleDetail) });
+    render(React.createElement(GraphPage, { navigate: vi.fn() }));
+    await screen.findByText(/Failed to load graph network: forced network failure/i, {}, { timeout: 1000 });
+  });
+});
+
+describe("deriveGraphAnalysis", () => {
+  it("computes top-degree, distribution and selected summary", () => {
+    const analysis = deriveGraphAnalysis(exampleNetwork.nodes, exampleNetwork.edges, "Node B");
+    expect(analysis.topDegree[0].title).toBe("Node B");
+    expect(analysis.nodeTypeDistribution).toEqual([
+      ["note", 2],
+      ["project", 1],
+    ]);
+    expect(analysis.selected?.title).toBe("Node B");
+    expect(analysis.selected?.rank).toBe(1);
+  });
+});

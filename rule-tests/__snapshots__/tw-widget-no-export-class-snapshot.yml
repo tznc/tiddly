@@ -1,0 +1,35 @@
+id: tw-widget-no-export-class
+snapshots:
+  ? |
+    const BaseWidget: any = require("$:/core/modules/widgets/widget.js").widget;
+    export class TiddlyEditorWidget extends BaseWidget {
+      render() {}
+    }
+    exports["tiddly-editor"] = TiddlyEditorWidget;
+  : labels:
+    - source: |-
+        export class TiddlyEditorWidget extends BaseWidget {
+          render() {}
+        }
+      style: primary
+      start: 77
+      end: 145
+    - source: BaseWidget
+      style: secondary
+      start: 117
+      end: 127
+    - source: extends BaseWidget
+      style: secondary
+      start: 109
+      end: 127
+    - source: extends BaseWidget
+      style: secondary
+      start: 109
+      end: 127
+    - source: |-
+        class TiddlyEditorWidget extends BaseWidget {
+          render() {}
+        }
+      style: secondary
+      start: 84
+      end: 145

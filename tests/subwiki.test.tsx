@@ -1,0 +1,147 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+
+import App from "../src/App";
+import {
+  openDesktopPath,
+  subwikiAdd,
+  subwikiDelete,
+  subwikiList,
+  subwikiSwitch,
+  twPutTiddler,
+} from "../src/lib/api";
+import { TestWiki } from "./test-utils";
+
+describe("subwiki", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  it("switches between main and subwiki from the wiki selector", async () => {
+    render(<App />);
+    await screen.findByText("Recent wikis");
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+
+    await twPutTiddler("$:/DefaultTiddlers", { list: "[[MainLanding]]" });
+    await twPutTiddler("MainLanding", { text: "MAIN_VISIBLE_UNIQUE" });
+
+    const added = await subwikiAdd("Alpha", path.join(wiki.rootPath, "subwiki-alpha"));
+    await subwikiSwitch(added.id);
+    await twPutTiddler("$:/DefaultTiddlers", { list: "[[SubLanding]]" });
+    await twPutTiddler("SubLanding", { text: "SUB_VISIBLE_UNIQUE" });
+    await subwikiSwitch(null);
+
+    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+    await waitFor(async () => {
+      const fields = await iframeWin.__TW_TAURI_BRIDGE__!.tw_get_tiddler("MainLanding");
+      expect(fields.text).toContain("MAIN_VISIBLE_UNIQUE");
+    });
+
+    const menuButton = iframeBody.querySelector(".tb-title") as HTMLButtonElement;
+    expect(menuButton).toBeTruthy();
+    await user.click(menuButton);
+    const menuItems = Array.from(iframeBody.querySelectorAll(".river-menu-item")) as HTMLButtonElement[];
+    expect(menuItems[0]?.classList.contains("river-menu-item-subwiki")).toBe(false);
+    const alphaItem = menuItems.find((entry) => entry.textContent?.includes("Alpha"));
+    expect(alphaItem?.classList.contains("river-menu-item-subwiki")).toBe(true);
+    await user.click(await iframeQueries.findByRole("button", { name: "Alpha" }));
+
+    await waitFor(async () => {
+      const list = await subwikiList();
+      expect(list.activeSubwikiId).toBe(added.id);
+      const sub = await iframeWin.__TW_TAURI_BRIDGE__!.tw_get_tiddler("SubLanding");
+      expect(sub.text).toContain("SUB_VISIBLE_UNIQUE");
+    });
+
+    await user.click(menuButton);
+    const mainButton = (iframeBody.querySelectorAll(".river-menu-item")[0] as HTMLButtonElement) ?? null;
+    expect(mainButton).toBeTruthy();
+    await user.click(mainButton!);
+
+    await waitFor(async () => {
+      const list = await subwikiList();
+      expect(list.activeSubwikiId ?? null).toBe(null);
+      const main = await iframeWin.__TW_TAURI_BRIDGE__!.tw_get_tiddler("MainLanding");
+      expect(main.text).toContain("MAIN_VISIBLE_UNIQUE");
+    });
+  });
+
+  it("creates subwiki from UI and updates configure/delete lifecycle on disk", async () => {
+    render(<App />);
+    await screen.findByText("Recent wikis");
+    wiki = new TestWiki();
+    const { iframeBody, iframeQueries, user } = await wiki.open();
+
+    const menuButton = iframeBody.querySelector(".tb-title") as HTMLButtonElement;
+    expect(menuButton).toBeTruthy();
+    await user.click(menuButton);
+    await user.click(await iframeQueries.findByRole("button", { name: "Create sub wiki…" }));
+
+    const nameInput = await iframeQueries.findByPlaceholderText("Subwiki name");
+    await user.type(nameInput, "Focus");
+    await user.click(await iframeQueries.findByRole("button", { name: "Create" }));
+
+    await waitFor(async () => {
+      const list = await subwikiList();
+      expect(list.subwikis.some((entry) => entry.name === "Focus")).toBe(true);
+    });
+
+    const created = (await subwikiList()).subwikis.find((entry) => entry.name === "Focus");
+    expect(created).toBeTruthy();
+    const beforeRenameDir = path.join(wiki.rootPath, created!.path);
+    expect(existsSync(beforeRenameDir)).toBe(true);
+
+    await subwikiSwitch(created!.id);
+    await waitFor(async () => {
+      const list = await subwikiList();
+      expect(list.activeSubwikiId).toBe(created!.id);
+    });
+
+    wiki.disposeWikiShellIframe();
+    const reopened = await wiki.open();
+    const reopenedMenuButton = reopened.iframeBody.querySelector(".tb-title") as HTMLButtonElement;
+    await reopened.user.click(reopenedMenuButton);
+    await reopened.user.click(await reopened.iframeQueries.findByRole("button", { name: "Focus" }));
+    await waitFor(async () => {
+      const list = await subwikiList();
+      expect(list.activeSubwikiId).toBe(created!.id);
+    });
+
+    await reopened.user.click(reopenedMenuButton);
+    await reopened.user.click(await reopened.iframeQueries.findByRole("button", { name: "Configure subwiki…" }));
+
+    const dialogNameInput = await reopened.iframeQueries.findByLabelText("Name");
+    const dialogPathInput = await reopened.iframeQueries.findByLabelText("Directory path");
+    await reopened.user.clear(dialogNameInput);
+    await reopened.user.type(dialogNameInput, "Deep Focus");
+    await reopened.user.clear(dialogPathInput);
+    await reopened.user.type(dialogPathInput, path.join(wiki.rootPath, "areas", "deep-focus"));
+    await reopened.user.click(await reopened.iframeQueries.findByRole("button", { name: "Save" }));
+
+    await waitFor(async () => {
+      const list = await subwikiList();
+      expect(list.subwikis.some((entry) => entry.name === "Deep Focus")).toBe(true);
+    });
+
+    const renamed = (await subwikiList()).subwikis.find((entry) => entry.name === "Deep Focus");
+    expect(renamed).toBeTruthy();
+    expect(existsSync(beforeRenameDir)).toBe(false);
+    expect(existsSync(path.join(wiki.rootPath, renamed!.path))).toBe(true);
+    const deletedDir = path.join(wiki.rootPath, renamed!.path);
+
+    await subwikiDelete(renamed!.id);
+
+    await waitFor(async () => {
+      const list = await subwikiList();
+      expect(list.subwikis.some((entry) => entry.id === renamed!.id)).toBe(false);
+      expect(list.activeSubwikiId ?? null).toBe(null);
+    });
+    expect(existsSync(deletedDir)).toBe(false);
+  });
+});

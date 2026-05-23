@@ -43,9 +43,17 @@ if (typeof globalThis.ResizeObserver === "undefined") {
 const require = createRequire(import.meta.url);
 const tauriTest = require("../src-tauri/target/index.cjs");
 
+type CommandHandler = (args?: Record<string, unknown>) => unknown | Promise<unknown>;
+const commandHandlers = new Map<string, CommandHandler>();
+
+function tauriDispatch(command: string, args?: Record<string, unknown>): Promise<unknown> {
+  const handler = commandHandlers.get(command);
+  if (handler) return Promise.resolve(handler(args));
+  return Promise.resolve(tauriTest.invoke(command, args));
+}
 
 vi.mock("@tauri-apps/api/core", () => ({
-  invoke: tauriTest.invoke,
+  invoke: tauriDispatch,
 }));
 
 const listenMock = vi.fn().mockResolvedValue(() => null);
@@ -90,6 +98,14 @@ export const emitEvent = (eventName: string, payload: unknown) => {
     }
   });
 };
+
+export function setCommandHandler(command: string, handler: CommandHandler) {
+  commandHandlers.set(command, handler);
+}
+
+export function resetTauriMocks() {
+  commandHandlers.clear();
+}
 
 // const commandHandlers = new Map<string, CommandHandler>();
 // const passthroughCommands = new Set<string>();

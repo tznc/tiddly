@@ -2,46 +2,54 @@ import { useRef, useEffect, type KeyboardEvent } from "react";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
+  rootWidget?: {
+    dispatchEvent?: (event: Record<string, unknown>) => void;
+  };
   wiki: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     addTiddler(tiddler: unknown): void;
+    deleteTiddler(title: string): void;
   };
 };
 
 interface TitleEditorProps {
-  /** The draft tiddler title. draft.title field holds the displayed title. */
-  draftTitle: string;
+  tiddlerTitle: string;
 }
 
-export function TitleEditor({ draftTitle }: TitleEditorProps) {
+export function TitleEditor({ tiddlerTitle }: TitleEditorProps) {
   const ref = useRef<HTMLDivElement>(null);
 
-  const getDraftTitle = (): string => {
+  const getTitle = (): string => {
     try {
-      const fields = $tw.wiki.getTiddler(draftTitle)?.fields;
-      return (fields?.["draft.title"] as string) ?? draftTitle;
+      const fields = $tw.wiki.getTiddler(tiddlerTitle)?.fields;
+      return (fields?.title as string) ?? tiddlerTitle;
     } catch {
-      return draftTitle;
+      return tiddlerTitle;
     }
   };
 
   useEffect(() => {
-    const current = getDraftTitle();
+    const current = getTitle();
     if (ref.current && ref.current.textContent !== current) {
       ref.current.textContent = current;
     }
-  }, [draftTitle]);
+  }, [tiddlerTitle]);
 
   const commit = () => {
     const newTitle = ref.current?.textContent?.trim() ?? "";
-    const originalTitle = getDraftTitle();
+    const originalTitle = getTitle();
     if (!newTitle) {
       if (ref.current) ref.current.textContent = originalTitle;
       return;
     }
-    const existing = $tw.wiki.getTiddler(draftTitle);
+    const existing = $tw.wiki.getTiddler(tiddlerTitle);
     if (!existing) return;
-    $tw.wiki.addTiddler(new $tw.Tiddler(existing, { "draft.title": newTitle }));
+    if (newTitle === originalTitle) return;
+    $tw.wiki.addTiddler(new $tw.Tiddler(existing, { title: newTitle }));
+    if (tiddlerTitle !== newTitle) {
+      $tw.wiki.deleteTiddler(tiddlerTitle);
+    }
+    $tw.rootWidget?.dispatchEvent?.({ type: "tm-navigate", navigateTo: newTitle });
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -50,7 +58,7 @@ export function TitleEditor({ draftTitle }: TitleEditorProps) {
       ref.current?.blur();
     }
     if (e.key === "Escape") {
-      if (ref.current) ref.current.textContent = getDraftTitle();
+      if (ref.current) ref.current.textContent = getTitle();
       ref.current?.blur();
     }
   };
@@ -66,7 +74,7 @@ export function TitleEditor({ draftTitle }: TitleEditorProps) {
       data-placeholder="Untitled"
       spellCheck
     >
-      {getDraftTitle()}
+      {getTitle()}
     </div>
   );
 }

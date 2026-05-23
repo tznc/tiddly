@@ -29,6 +29,7 @@ class Widget extends BaseWidget {
     const name = this.getAttribute("tiddler") ?? this.getVariable?.("currentTiddler");
     const tiddler = ($tw.wiki as any).getTiddler(name);
 
+    console.log("Editor plugin is rendering")
     return this.root.render(
       <Editor tiddler={tiddler}/>
     )

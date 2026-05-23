@@ -1,24 +1,56 @@
 import { describe, expect, it } from "vitest";
 
-import { parseTwList, stringifyTwList } from "../shared-tags";
+import { filterSlashItems, isReadonlyEditor, nextSlashIndex, parseStoredTextToDoc, serializeEditorContent } from "./Editor";
 
-describe("tiddly-editor tag helpers", () => {
-  it("parses undefined and non-string values as empty", () => {
-    expect(parseTwList(undefined)).toEqual([]);
-    expect(parseTwList(null)).toEqual([]);
-    expect(parseTwList({})).toEqual([]);
+describe("tiddly-editor slash helpers", () => {
+  it("filters slash items by case-insensitive contains", () => {
+    const items = filterSlashItems("HEAd");
+    expect(items.some((item) => item.title === "Heading 1")).toBe(true);
   });
 
-  it("parses array tags", () => {
-    expect(parseTwList(["foo", " bar baz ", ""])).toEqual(["foo", "bar baz"]);
+  it("wraps slash keyboard selection", () => {
+    expect(nextSlashIndex(0, "ArrowUp", 3)).toBe(2);
+    expect(nextSlashIndex(2, "ArrowDown", 3)).toBe(0);
+  });
+});
+
+describe("tiddly-editor mode predicates", () => {
+  it("detects editor readonly field", () => {
+    expect(isReadonlyEditor({ "editor.readonly": "yes" })).toBe(true);
+    expect(isReadonlyEditor({ "editor.readonly": "no" })).toBe(false);
+    expect(isReadonlyEditor(undefined)).toBe(false);
+  });
+});
+
+describe("tiddly-editor serialization", () => {
+  it("serializes markdown headings and paragraphs", () => {
+    const markdown = serializeEditorContent({
+      type: "doc",
+      content: [
+        { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Title" }] },
+        { type: "paragraph", content: [{ type: "text", text: "Body" }] },
+      ],
+    });
+
+    expect(markdown).toContain("## Title");
+    expect(markdown).toContain("Body");
   });
 
-  it("parses string tags with TW bracket syntax", () => {
-    expect(parseTwList("foo [[bar baz]] qux")).toEqual(["foo", "bar baz", "qux"]);
+  it("preserves wiki block-like paragraph islands", () => {
+    const markdown = serializeEditorContent({
+      type: "doc",
+      content: [
+        { type: "paragraph", content: [{ type: "text", text: "<$data $tiddler=\"A\" />" }] },
+      ],
+    });
+
+    expect(markdown).toContain("<$data $tiddler=\"A\" />");
   });
 
-  it("stringifies spaces with brackets", () => {
-    expect(stringifyTwList(["foo", "bar baz", "road/map"]))
-      .toBe("foo [[bar baz]] road/map");
+  it("parses markdown-ish text into editor doc", () => {
+    const doc = parseStoredTextToDoc("# Head\n\nBody");
+    expect(doc.type).toBe("doc");
+    expect(doc.content?.[0]?.type).toBe("heading");
+    expect(doc.content?.[1]?.type).toBe("paragraph");
   });
 });

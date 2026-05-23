@@ -1,4 +1,5 @@
 title: $:/plugins/tiddly-editor/EditTemplateBodyFilter
 tags: $:/tags/EditTemplateBodyFilter
+list-before: $:/core/ui/EditTemplate/body
 
-[all[current]type[text/x-markdown]then[$:/plugins/tiddly-editor/EditTemplateBody]] [all[current]type[text/vnd.tiddlywiki]then[$:/plugins/tiddly-editor/EditTemplateBody]] [all[current]!has[type]then[$:/plugins/tiddly-editor/EditTemplateBody]]
+[all[current]!field:editor.readonly[yes]type[text/x-markdown]then[$:/plugins/tiddly-editor/EditTemplateBody]] [all[current]!field:editor.readonly[yes]type[text/vnd.tiddlywiki]then[$:/plugins/tiddly-editor/EditTemplateBody]] [all[current]!field:editor.readonly[yes]!has[type]then[$:/plugins/tiddly-editor/EditTemplateBody]]

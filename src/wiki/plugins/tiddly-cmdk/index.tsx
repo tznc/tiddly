@@ -2,16 +2,18 @@ import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Command } from "cmdk";
 import { Search } from "lucide-react";
-import { findExistingUntitledDraftTitle, getUntitledNoteTitle } from "./quick-capture";
+import { findExistingUntitledTitle, getUntitledNoteTitle } from "./quick-capture";
 import { toPlainSnippet } from "./snippet";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 
 declare const $tw: {
   browser: boolean;
+  Tiddler: new (...parts: unknown[]) => unknown;
   wiki: {
     filterTiddlers(filter: string): string[];
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
+    addTiddler(tiddler: unknown): void;
   };
   utils: {
     formatDateString(date: Date, template: string): string;
@@ -159,6 +161,16 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
     setSemanticFailed(false);
   };
 
+  const groupCls =
+    "[&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:h-6 [&_[cmdk-group-heading]]:items-center" +
+    " [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:text-[10.5px] [&_[cmdk-group-heading]]:font-semibold" +
+    " [&_[cmdk-group-heading]]:tracking-[0.06em] [&_[cmdk-group-heading]]:uppercase" +
+    " [&_[cmdk-group-heading]]:text-muted-foreground/75 [&_[cmdk-group-heading]]:select-none";
+
+  const itemCls =
+    "flex items-center gap-2 h-8 px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
+    " select-none outline-none data-[selected=true]:bg-foreground/[0.06] data-[selected=true]:text-foreground";
+
   return (
     <Dialog
       open={open}
@@ -172,95 +184,111 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
         <DialogDescription className="sr-only">
           Search notes and run quick actions.
         </DialogDescription>
-        <Command
-          shouldFilter={false}
-          className="cmdk"
-        >
-          <div className="cmdk-input">
-            <Search className="shrink-0" />
+        <Command shouldFilter={false} className="flex flex-col overflow-hidden">
+          <div className="flex items-center gap-[9px] px-3.5 h-[46px] border-b border-border shrink-0">
+            <Search className="size-[15px] text-muted-foreground shrink-0" />
             <Command.Input
-              className="w-full"
+              className="flex-1 bg-transparent border-0 outline-none text-[13.5px] text-foreground placeholder:text-muted-foreground p-0 font-[inherit]"
               value={query}
               onValueChange={setQuery}
               placeholder="Search, jump, or run a command…"
             />
           </div>
-        <Command.List className="cmdk-list">
-          <Command.Group heading="Actions">
-            <Command.Item
-              className="cmdk-item"
-              onSelect={() => {
-                createNewNote();
-                closeAndReset();
-              }}
-            >
-              <span className="lbl">New note</span>
-            </Command.Item>
-            <Command.Item
-              className="cmdk-item"
-              onSelect={() => {
-                createNewJournal();
-                closeAndReset();
-              }}
-            >
-              <span className="lbl">New journal</span>
-            </Command.Item>
-          </Command.Group>
-          <Command.Group heading="Notes">
-            {visibleSemantic.length > 0 ? (
-              visibleSemantic.map((entry) => (
-                <Command.Item
-                  key={entry.title}
-                  className="cmdk-item cmdk-item-note"
-                  value={`${entry.title} ${toPlainSnippet(entry.snippet)}`}
-                  onSelect={() => {
-                    navigate(entry.title);
-                    closeAndReset();
-                  }}
-                >
-                  <span className="cmdk-row">
-                    <span className="lbl">{entry.title}</span>
-                    {entry.matchKinds?.length ? (
-                      <span className="cmdk-chips" aria-label="Match kinds">
-                        {entry.matchKinds.slice(0, 3).map((kind) => (
-                          <span key={`${entry.title}-${kind}`} className="cmdk-chip">
-                            {kind}
-                          </span>
-                        ))}
+          <Command.List className="flex-1 overflow-y-auto p-1.5 [scrollbar-width:thin]">
+            <Command.Group heading="Actions" className={groupCls}>
+              <Command.Item
+                className={itemCls}
+                onSelect={() => {
+                  createNewNote();
+                  closeAndReset();
+                }}
+              >
+                <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New note</span>
+              </Command.Item>
+              <Command.Item
+                className={itemCls}
+                onSelect={() => {
+                  createNewJournal();
+                  closeAndReset();
+                }}
+              >
+                <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New journal</span>
+              </Command.Item>
+            </Command.Group>
+            <Command.Group heading="Notes" className={groupCls}>
+              {visibleSemantic.length > 0 ? (
+                visibleSemantic.map((entry) => (
+                  <Command.Item
+                    key={entry.title}
+                    className={itemCls}
+                    value={`${entry.title} ${toPlainSnippet(entry.snippet)}`}
+                    onSelect={() => {
+                      navigate(entry.title);
+                      closeAndReset();
+                    }}
+                  >
+                    <span className="flex items-center gap-2 flex-1 min-w-0">
+                      <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{entry.title}</span>
+                      {entry.matchKinds?.length ? (
+                        <span className="flex gap-1 shrink-0" aria-label="Match kinds">
+                          {entry.matchKinds.slice(0, 3).map((kind) => (
+                            <span
+                              key={`${entry.title}-${kind}`}
+                              className="inline-flex items-center h-4 px-[5px] rounded-[3px] text-[10px] font-medium bg-primary/[0.14] text-primary"
+                            >
+                              {kind}
+                            </span>
+                          ))}
+                        </span>
+                      ) : null}
+                    </span>
+                    {entry.snippet ? (
+                      <span className="text-[11.5px] text-muted-foreground overflow-hidden text-ellipsis whitespace-nowrap max-w-[200px]">
+                        {toPlainSnippet(entry.snippet)}
                       </span>
                     ) : null}
-                  </span>
-                  {entry.snippet ? (
-                    <span className="hint">{toPlainSnippet(entry.snippet)}</span>
-                  ) : null}
-                </Command.Item>
-              ))
-            ) : (
-              visibleLexical.map((entry) => (
-                <Command.Item
-                  key={entry.title}
-                  className="cmdk-item"
-                  value={`${entry.title} ${entry.text}`}
-                  onSelect={() => {
-                    navigate(entry.title);
-                    closeAndReset();
-                  }}
-                >
-                  <span className="lbl">{entry.title}</span>
-                </Command.Item>
-              ))
+                  </Command.Item>
+                ))
+              ) : (
+                visibleLexical.map((entry) => (
+                  <Command.Item
+                    key={entry.title}
+                    className={itemCls}
+                    value={`${entry.title} ${entry.text}`}
+                    onSelect={() => {
+                      navigate(entry.title);
+                      closeAndReset();
+                    }}
+                  >
+                    <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{entry.title}</span>
+                  </Command.Item>
+                ))
+              )}
+            </Command.Group>
+            {searching && (
+              <div className="py-2.5 px-2 text-[12.5px] text-muted-foreground text-center">
+                Searching related notes…
+              </div>
             )}
-          </Command.Group>
-          {searching && <div className="cmdk-status">Searching related notes…</div>}
-          {!searching && semanticFailed && query.trim() && (
-            <div className="cmdk-status">Semantic search unavailable, showing lexical matches.</div>
-          )}
-          <Command.Empty className="cmdk-status">No results found.</Command.Empty>
-        </Command.List>
-        <div className="cmdk-foot">
-          <span className="seg"><span className="kbd">↵</span> open</span>
-          <span className="seg"><span className="kbd">esc</span> close</span>
-        </div>
+            {!searching && semanticFailed && query.trim() && (
+              <div className="py-2.5 px-2 text-[12.5px] text-muted-foreground text-center">
+                Semantic search unavailable, showing lexical matches.
+              </div>
+            )}
+            <Command.Empty className="py-2.5 px-2 text-[12.5px] text-muted-foreground text-center">
+              No results found.
+            </Command.Empty>
+          </Command.List>
+          <div className="flex items-center gap-3 px-3.5 h-9 border-t border-border shrink-0">
+            <span className="inline-flex items-center gap-[5px] text-[11px] text-muted-foreground/80">
+              <span className="inline-flex items-center h-[18px] px-[5px] rounded bg-secondary border border-border text-[10.5px] text-muted-foreground/90 font-medium">↵</span>
+              open
+            </span>
+            <span className="inline-flex items-center gap-[5px] text-[11px] text-muted-foreground/80">
+              <span className="inline-flex items-center h-[18px] px-[5px] rounded bg-secondary border border-border text-[10.5px] text-muted-foreground/90 font-medium">esc</span>
+              close
+            </span>
+          </div>
         </Command>
       </DialogContent>
     </Dialog>
@@ -300,19 +328,30 @@ class CmdkWidget extends BaseWidget {
     this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
   };
 
-  private createNewNote = (): void => {
-    const untitledTitle = getUntitledNoteTitle();
-    const existingDraftTitle = findExistingUntitledDraftTitle($tw.wiki, untitledTitle);
-    if (existingDraftTitle) {
-      this.navigate(existingDraftTitle);
-      return;
-    }
+  private shouldOpenReadonly = (title: string): boolean => {
+    const fields = $tw.wiki.getTiddler(title)?.fields;
+    return String(fields?.["editor.readonly"] ?? "").toLowerCase() === "yes";
+  };
 
+  private openInEditMode = (title: string): void => {
+    if (this.shouldOpenReadonly(title)) return;
     this.dispatchEvent({
       type: "tm-new-tiddler",
-      title: untitledTitle,
-      text: "",
+      title,
     });
+  };
+
+  private createNewNote = (): void => {
+    const untitledTitle = getUntitledNoteTitle();
+    const existingTitle = findExistingUntitledTitle($tw.wiki, untitledTitle);
+    if (existingTitle) {
+      this.navigate(existingTitle);
+      this.openInEditMode(existingTitle);
+      return;
+    }
+    $tw.wiki.addTiddler(new $tw.Tiddler({ title: untitledTitle, text: "", type: "text/x-markdown" }));
+    this.navigate(untitledTitle);
+    this.openInEditMode(untitledTitle);
   };
 
   private createNewJournal = (): void => {

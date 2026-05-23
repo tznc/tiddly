@@ -3,6 +3,12 @@ import { useEffect, useRef } from "react";
 import { listen } from "@tauri-apps/api/event";
 
 import { twPutTiddler } from "./lib/api";
+import {
+  applyThemeModeClass,
+  THEME_MODE_STORAGE_KEY,
+  THEME_TIDDLER_TITLE,
+  TIDDLY_THEME_TITLE,
+} from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
 
 // Install the bridge on the parent window eagerly so window.parent.__TW_TAURI_BRIDGE__
@@ -38,15 +44,17 @@ function Wiki({ wikiId }: WikiProps) {
 
   useEffect(() => {
     const unlisten = listen<boolean>("toggle-theme", async (event) => {
-      const theme = event.payload ? "$:/themes/tiddly-theme" : "$:/themes/tiddlywiki/vanilla";
-      localStorage.setItem("tiddly-theme-enabled", String(event.payload));
+      const isDark = !event.payload;
+      localStorage.setItem(THEME_MODE_STORAGE_KEY, String(!isDark));
+      applyThemeModeClass(isDark);
+      if (iframeRef.current?.contentDocument) {
+        applyThemeModeClass(isDark, iframeRef.current.contentDocument);
+      }
       try {
-        await twPutTiddler("$:/theme", { title: "$:/theme", text: theme });
+        await twPutTiddler(THEME_TIDDLER_TITLE, { title: THEME_TIDDLER_TITLE, text: TIDDLY_THEME_TITLE });
       } catch (err) {
         console.error("[tiddly] failed to save theme preference", err);
-        return;
       }
-      iframeRef.current?.contentWindow?.location.reload();
     });
     return () => { unlisten.then((fn) => fn()); };
   }, []);
@@ -75,7 +83,7 @@ function Wiki({ wikiId }: WikiProps) {
   return (
     <section className="relative min-h-0">
       <iframe
-        className="block min-h-screen w-full border-0 bg-[color:#fafaf7]"
+        className="block min-h-screen w-full border-0 bg-background"
         key={wikiId}
         ref={iframeRef}
         onLoad={(event) => {

@@ -3,6 +3,7 @@ import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
 
 const GENERATED_TIDDLERS = path.join(process.cwd(), "src/wiki/.generated/template/tiddlers");
+const PUBLIC_WIKI_INDEX = path.join(process.cwd(), "public/wiki/index.html");
 
 function stripTidHeader(source: string): string {
   const blank = source.indexOf("\n\n");
@@ -45,6 +46,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
   {
     tidFile: "tiddly-cmdk.tid",
     browserExportKeys: ["tiddly-cmdk"],
+  },
+  {
+    tidFile: "tiddly-graph.tid",
+    browserExportKeys: ["tiddly-graph-manager", "tiddly-graph-page"],
   },
 ];
 
@@ -116,6 +121,38 @@ describe("bundler: tiddly-editor plugin pack", () => {
   it("does not require standalone stylesheet tiddler", () => {
     expect(tiddlers["$:/plugins/tiddly-editor/styles"]).toBeUndefined();
   });
+
+  it("prioritizes editor template filters before core defaults", () => {
+    const editFilter = tiddlers["$:/plugins/tiddly-editor/EditTemplateBodyFilter"];
+    const viewFilter = tiddlers["$:/plugins/tiddly-editor/ViewTemplateBodyFilter"];
+    expect(editFilter).toBeDefined();
+    expect(viewFilter).toBeDefined();
+    expect(editFilter["list-before"]).toBe("$:/core/ui/EditTemplate/body");
+    expect(viewFilter["list-before"]).toBe("$:/core/ui/ViewTemplate/body");
+  });
+
+  it("keeps editor template filters routed to editor body tiddlers", () => {
+    const editFilter = tiddlers["$:/plugins/tiddly-editor/EditTemplateBodyFilter"];
+    const viewFilter = tiddlers["$:/plugins/tiddly-editor/ViewTemplateBodyFilter"];
+    expect(editFilter.text).toContain("$:/plugins/tiddly-editor/EditTemplateBody");
+    expect(viewFilter.text).toContain("$:/plugins/tiddly-editor/ViewTemplateBody");
+  });
+});
+
+describe("bundler: built wiki html includes tiddly-editor runtime assets", () => {
+  let html = "";
+
+  beforeAll(async () => {
+    html = await fs.readFile(PUBLIC_WIKI_INDEX, "utf8");
+  });
+
+  it("contains the editor plugin tiddler, widget module, and edit template override", () => {
+    expect(html).toContain('"title":"$:/plugins/tiddly-editor"');
+    expect(html).toContain('"title":"$:/plugins/tiddly-editor/widgets"');
+    expect(html).toContain('"module-type":"widget"');
+    expect(html).toContain('"title":"$:/core/ui/EditTemplate/body"');
+    expect(html).toContain('\\u003C$tiddly-editor tiddler=\\u003C\\u003CcurrentTiddler>>/>');
+  });
 });
 
 describe("bundler: tiddly-theme plugin pack", () => {
@@ -128,10 +165,10 @@ describe("bundler: tiddly-theme plugin pack", () => {
     tiddlers = parsed.tiddlers;
   });
 
-  it("includes shadcn stylesheet with explicit css metadata", () => {
-    const shadcn = tiddlers["$:/themes/tiddly-theme/shadcn-tailwind"];
-    expect(shadcn).toBeDefined();
-    expect((shadcn.tags ?? "").split(/\s+/)).toContain("$:/tags/Stylesheet");
-    expect(shadcn.type).toBe("text/css");
+  it("includes base stylesheet with explicit css metadata", () => {
+    const base = tiddlers["$:/themes/tiddly-theme/base"];
+    expect(base).toBeDefined();
+    expect((base.tags ?? "").split(/\s+/)).toContain("$:/tags/Stylesheet");
+    expect(base.type).toBe("text/css");
   });
 });

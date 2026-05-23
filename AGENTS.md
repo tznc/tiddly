@@ -128,6 +128,7 @@ There is **no automatic discovery** of `src/wiki/plugins/**` (or of arbitrary fo
 - **Modules** — TW runs CJS-style plugin bodies; `exports["export-name"]` becomes `<$export-name>` / filter operators / etc., per `module-type`.
 - **UI** — Extra buttons/toolbars use TW tag conventions (`$:/tags/ViewToolbar`, `$:/tags/PageControls`, …). Shadow overrides: ship a tiddler whose `title:` matches the core shadow you replace (repo template filenames encode `$:/` as `$__` in the basename).
 - **Data / IPC** — Plugins may call through the **syncadaptor** (saves go to disk via the bridge) like core does. New **Tauri commands** are only needed if you extend the host; pure TW logic does not require Rust changes.
+- **Bridge-first graph behavior** — The graph UI/runtime must call `graph_network` and `graph_node_detail` through `window.__TW_TAURI_BRIDGE__` and **must not** use `$tw.wiki` as a fallback snapshot/detail source. Missing bridge APIs should surface explicit errors.
 - **Hooks** — `$tw.hooks.addHook("th-navigating", …)` and friends run in the iframe only; use for cross-cutting story/UI behavior.
 
 ### First-party layout + tests

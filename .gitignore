@@ -26,3 +26,6 @@ src/wiki/.generated
 *.sln
 *.sw?
 design-system
+.jj/
+.jj*/
+.treq/

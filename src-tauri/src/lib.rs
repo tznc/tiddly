@@ -5,6 +5,7 @@ use std::{
     sync::Mutex,
 };
 
+#[cfg(feature = "vitest")]
 use chrono::Utc;
 use log::LevelFilter;
 use serde::Serialize;
@@ -17,6 +18,7 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 mod app_core;
+pub mod graph;
 mod rag;
 
 pub type TwFields = BTreeMap<String, String>;
@@ -159,6 +161,65 @@ struct RagIndexStatus {
 #[serde(rename_all = "camelCase")]
 struct RagReindexResponse {
     status: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphNode {
+    id: String,
+    title: String,
+    node_type: String,
+    degree: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphEdge {
+    source: String,
+    target: String,
+    relation: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphStats {
+    node_count: usize,
+    edge_count: usize,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphNetworkResponse {
+    nodes: Vec<GraphNode>,
+    edges: Vec<GraphEdge>,
+    stats: GraphStats,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphBacklink {
+    title: String,
+    snippet: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphNodeDetailResponse {
+    title: String,
+    tags: Vec<String>,
+    outgoing: Vec<String>,
+    backlinks: Vec<GraphBacklink>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct GraphIndexStatus {
+    ready: bool,
+    node_count: usize,
+    edge_count: usize,
+    last_indexed_at: String,
+    mode: String,
+    version: i64,
 }
 
 
@@ -309,6 +370,20 @@ fn subwiki_rename(
 }
 
 #[tauri::command]
+fn subwiki_configure(
+    id: String,
+    name: String,
+    path: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<SubwikiRecord> {
+    let path = PathBuf::from(path);
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    core.subwiki_configure_for_window(label.as_str(), &id, &name, path)
+}
+
+#[tauri::command]
 fn subwiki_switch(
     id: Option<String>,
     state: State<'_, AppHost>,
@@ -317,6 +392,17 @@ fn subwiki_switch(
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
     core.subwiki_switch_for_window(label.as_str(), id)
+}
+
+#[tauri::command]
+fn subwiki_delete(
+    id: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    core.subwiki_delete_for_window(label.as_str(), &id)
 }
 
 #[tauri::command]
@@ -456,10 +542,18 @@ fn tw_put_tiddler(
 ) -> AppResult<TwPutTiddlerResult> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-    let result = store.save_tiddler(&title, fields)?;
-    if let Ok(saved_fields) = store.get_tiddler(&title) {
-        let _ = rag::incremental_upsert(store.wiki_root(), &title, &saved_fields, &tw_timestamp_now());
+    let (result, saved_fields, wiki_root) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let result = store.save_tiddler(&title, fields)?;
+        let saved_fields = store.get_tiddler(&title).ok();
+        let wiki_root = store.wiki_root().display().to_string();
+        (result, saved_fields, wiki_root)
+    };
+    if let Some(saved_fields) = saved_fields {
+        let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), &title, &saved_fields, &tw_timestamp_now());
+        if let Ok(connection) = core.connection() {
+            let _ = graph::incremental_upsert(&connection, &wiki_root, &title, &saved_fields, &tw_timestamp_now());
+        }
     }
     Ok(result)
 }
@@ -472,9 +566,16 @@ fn tw_delete_tiddler(
 ) -> AppResult<()> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-    store.delete_tiddler(&title)?;
-    let _ = rag::incremental_delete(store.wiki_root(), &title, &tw_timestamp_now());
+    let wiki_root = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        store.delete_tiddler(&title)?;
+        let wiki_root = store.wiki_root().display().to_string();
+        let _ = rag::incremental_delete(store.wiki_root(), &title, &tw_timestamp_now());
+        wiki_root
+    };
+    if let Ok(connection) = core.connection() {
+        let _ = graph::incremental_delete(&connection, &wiki_root, &title, &tw_timestamp_now());
+    }
     Ok(())
 }
 
@@ -575,16 +676,143 @@ fn tw_rename_tiddler(
 ) -> AppResult<TwPutTiddlerResult> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-    let mut fields = store.get_tiddler(&old_title)?;
-    store.delete_tiddler(&old_title)?;
-    fields.remove("title");
-    let result = store.save_tiddler(&new_title, fields)?;
-    if let Ok(saved_fields) = store.get_tiddler(&new_title) {
+    let (result, saved_fields, wiki_root_path) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let mut fields = store.get_tiddler(&old_title)?;
+        store.delete_tiddler(&old_title)?;
+        fields.remove("title");
+        let result = store.save_tiddler(&new_title, fields)?;
+        let saved_fields = store.get_tiddler(&new_title).ok();
         let _ = rag::incremental_delete(store.wiki_root(), &old_title, &tw_timestamp_now());
-        let _ = rag::incremental_upsert(store.wiki_root(), &new_title, &saved_fields, &tw_timestamp_now());
+        if let Some(ref current_fields) = saved_fields {
+            let _ = rag::incremental_upsert(store.wiki_root(), &new_title, current_fields, &tw_timestamp_now());
+        }
+        (result, saved_fields, store.wiki_root().display().to_string())
+    };
+    if let Some(saved_fields) = saved_fields {
+        if let Ok(connection) = core.connection() {
+            let _ = graph::incremental_delete(&connection, &wiki_root_path, &old_title, &tw_timestamp_now());
+            let _ = graph::incremental_upsert(&connection, &wiki_root_path, &new_title, &saved_fields, &tw_timestamp_now());
+        }
     }
     Ok(result)
+}
+
+#[tauri::command]
+fn graph_index_status(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<GraphIndexStatus> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let wiki_root = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        store.wiki_root().display().to_string()
+    };
+    let connection = core.connection()?;
+    let status = graph::status(&connection, &wiki_root)?;
+    Ok(GraphIndexStatus {
+        ready: status.ready,
+        node_count: status.node_count,
+        edge_count: status.edge_count,
+        last_indexed_at: status.last_indexed_at,
+        mode: status.mode,
+        version: status.version,
+    })
+}
+
+#[tauri::command]
+fn graph_reindex(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<GraphIndexStatus> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let (wiki_root, notes) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        store.reload_from_disk()?;
+        (store.wiki_root().display().to_string(), store.note_snapshot())
+    };
+    let connection = core.connection()?;
+    graph::full_reindex(&connection, &wiki_root, &notes, &tw_timestamp_now(), "manual_full")?;
+    let status = graph::status(&connection, &wiki_root)?;
+    Ok(GraphIndexStatus {
+        ready: status.ready,
+        node_count: status.node_count,
+        edge_count: status.edge_count,
+        last_indexed_at: status.last_indexed_at,
+        mode: status.mode,
+        version: status.version,
+    })
+}
+
+#[tauri::command]
+fn graph_network(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<GraphNetworkResponse> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let wiki_root = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        store.wiki_root().display().to_string()
+    };
+    let connection = core.connection()?;
+    let graph = graph::network(&connection, &wiki_root)?;
+    Ok(GraphNetworkResponse {
+        nodes: graph
+            .nodes
+            .into_iter()
+            .map(|node| GraphNode {
+                id: node.id,
+                title: node.title,
+                node_type: node.node_type,
+                degree: node.degree,
+            })
+            .collect(),
+        edges: graph
+            .edges
+            .into_iter()
+            .map(|edge| GraphEdge {
+                source: edge.source,
+                target: edge.target,
+                relation: edge.relation,
+            })
+            .collect(),
+        stats: GraphStats {
+            node_count: graph.stats.node_count,
+            edge_count: graph.stats.edge_count,
+        },
+    })
+}
+
+#[tauri::command]
+fn graph_node_detail(
+    title: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<GraphNodeDetailResponse> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let (wiki_root, notes) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        (store.wiki_root().display().to_string(), store.note_snapshot())
+    };
+    let connection = core.connection()?;
+    let detail = graph::node_detail(&connection, &wiki_root, &title, &notes)?;
+    Ok(GraphNodeDetailResponse {
+        title: detail.title,
+        tags: detail.tags,
+        outgoing: detail.outgoing,
+        backlinks: detail
+            .backlinks
+            .into_iter()
+            .map(|item| GraphBacklink {
+                title: item.title,
+                snippet: item.snippet,
+            })
+            .collect(),
+    })
 }
 
 fn current_platform() -> PlatformMode {
@@ -812,7 +1040,9 @@ pub fn run() {
             subwiki_list,
             subwiki_add,
             subwiki_rename,
+            subwiki_configure,
             subwiki_switch,
+            subwiki_delete,
             subwiki_move_tiddler,
             subwiki_export,
             tw_get_status,
@@ -824,7 +1054,11 @@ pub fn run() {
             tw_rename_tiddler,
             semantic_search,
             rag_index_status,
-            rag_reindex
+            rag_reindex,
+            graph_index_status,
+            graph_reindex,
+            graph_network,
+            graph_node_detail
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

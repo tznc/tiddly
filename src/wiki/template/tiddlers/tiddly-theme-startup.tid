@@ -7,10 +7,21 @@ exports.synchronous = true;
 exports.before = ["startup"];
 
 exports.startup = function() {
+  // Keep dark/light rules aligned with src/wiki/theme-mode.ts (resolveDarkModeFromStorage).
+  var isDark = false;
   if (typeof localStorage === "undefined") return;
-  if (localStorage.getItem("tiddly-theme-enabled") === "false") {
-    $tw.wiki.addTiddler({title: "$:/theme", text: "$:/themes/tiddlywiki/vanilla"});
-  } else {
-    $tw.wiki.addTiddler({title: "$:/theme", text: "$:/themes/tiddly-theme"});
+  var stored = localStorage.getItem("tiddly-theme-enabled");
+  if (stored === "false") {
+    isDark = true;
+  } else if (stored !== "true") {
+    try {
+      isDark = typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    } catch (_err) {
+      isDark = false;
+    }
   }
+  if (typeof document !== "undefined" && document.documentElement) {
+    document.documentElement.classList.toggle("dark", isDark);
+  }
+  $tw.wiki.addTiddler({title: "$:/theme", text: "$:/themes/tiddly-theme"});
 };

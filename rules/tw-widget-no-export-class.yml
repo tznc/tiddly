@@ -1,0 +1,28 @@
+id: tw-widget-no-export-class
+language: TypeScript
+severity: error
+message: >
+  TW widget classes must not use `export class`. esbuild responds to ES module
+  exports by emitting `module.exports = __toCommonJS(...)`, which replaces the
+  `exports` object that TW passes to the module body. Any subsequent
+  `exports["tag"] = Widget` assignments land on the orphaned original reference,
+  so TW never sees the widget registration and renders "Undefined widget".
+  Use `class $NAME` (no export) and register at the bottom with
+  `exports["tag"] = $NAME`.
+note: >
+  This bit tiddly-editor: widgets.tsx used `export class TiddlyEditorWidget
+  extends BaseWidget`, causing esbuild to emit __toCommonJS, orphaning the
+  exports["tiddly-editor"] assignment. TW returned undefined for the tag.
+rule:
+  kind: export_statement
+  has:
+    kind: class_declaration
+    has:
+      kind: class_heritage
+      has:
+        kind: extends_clause
+        has:
+          any:
+            - pattern: BaseWidget
+            - pattern: $BaseWidget
+              regex: "BaseWidget"

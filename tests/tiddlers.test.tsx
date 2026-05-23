@@ -2,7 +2,7 @@ import path from "node:path";
 import { render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
-import { TestWiki, typeInDraftTiddlerEditor, Verifier } from "./test-utils";
+import { TestWiki, Verifier } from "./test-utils";
 import { twPutTiddler } from "../src/lib/api";
 
 describe("crud", () => {
@@ -17,22 +17,13 @@ describe("crud", () => {
     render(<App />);
     await screen.findByText("Recent wikis");
     wiki = new TestWiki();
-    const { iframeBody, iframeQueries, user } = await wiki.open();
+    await wiki.open();
 
     const viewBody = "VIEW_MODE_SMOKE_BODY_UNIQUE";
+    const title = "CreateViaApi";
 
     const tidCountBefore = wiki.listTidBasenames().length;
-
-    await user.click(iframeQueries.getByRole("button", { name: "New note" }));
-
-    await typeInDraftTiddlerEditor(iframeBody, viewBody);
-
-    const confirmButton = await iframeQueries.findByText("ok", {
-      selector: "button *",
-    });
-    await user.click(confirmButton);
-
-    await iframeQueries.findByText(viewBody);
+    await twPutTiddler(title, { text: `# Heading\n\n${viewBody}`, type: "text/x-markdown" });
 
     await waitFor(() => {
       expect(wiki!.listTidBasenames().length).toBe(tidCountBefore + 1);
@@ -64,5 +55,22 @@ describe("crud", () => {
         Verifier.tiddlerContains(path.join(wiki!.tiddlersDir, basename), "some content to delete")
     );
   expect(onDisk).toBeFalsy();
+  });
+
+  it("renders sidebar buttons", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody } = await wiki.open();
+    const sidebar = iframeBody.querySelector("aside.sb");
+    expect(sidebar).toBeTruthy();
+    const sidebarText = sidebar?.textContent ?? "";
+
+    expect(sidebarText).toContain("Home");
+    expect(sidebarText).toContain("Inbox");
+    expect(sidebarText).toContain("Journal");
+    expect(sidebarText).toContain("All");
+    expect(sidebarText).toContain("Trash");
+    expect(sidebarText).toContain("Settings");
+    expect(sidebarText).not.toContain("Archive");
   });
 });

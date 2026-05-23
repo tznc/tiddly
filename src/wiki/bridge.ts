@@ -2,12 +2,18 @@ import { isTauriRuntime } from "../lib/tauri-invoke";
 import {
   openDirectory as ipcOpenDirectory,
   pickFolder as ipcPickFolder,
+  graphIndexStatus as ipcGraphIndexStatus,
+  graphNetwork as ipcGraphNetwork,
+  graphNodeDetail as ipcGraphNodeDetail,
+  graphReindex as ipcGraphReindex,
   ragIndexStatus as ipcRagIndexStatus,
   ragReindex as ipcRagReindex,
   semanticSearch as ipcSemanticSearch,
   subwikiAdd as ipcSubwikiAdd,
   subwikiExport as ipcSubwikiExport,
   subwikiList as ipcSubwikiList,
+  subwikiDelete as ipcSubwikiDelete,
+  subwikiConfigure as ipcSubwikiConfigure,
   subwikiMoveTiddler as ipcSubwikiMoveTiddler,
   subwikiRename as ipcSubwikiRename,
   subwikiSwitch as ipcSubwikiSwitch,
@@ -20,6 +26,9 @@ import {
   twRenameTiddler as ipcTwRenameTiddler,
   type ExportSubwikiRequest,
   type ExportSubwikiResponse,
+  type GraphIndexStatus,
+  type GraphNetworkResponse,
+  type GraphNodeDetailResponse,
   type RagIndexStatus,
   type RagReindexResponse,
   type SemanticSearchResponse,
@@ -35,6 +44,9 @@ export type {
   ExportSubwikiRequest,
   ExportSubwikiResponse,
   ExportTheme,
+  GraphIndexStatus,
+  GraphNetworkResponse,
+  GraphNodeDetailResponse,
   RagIndexStatus,
   RagReindexResponse,
   SemanticSearchResponse,
@@ -58,10 +70,16 @@ export interface TauriBridge {
   semantic_search: (query: string, limit?: number, debug?: boolean) => Promise<SemanticSearchResponse>;
   rag_index_status: () => Promise<RagIndexStatus>;
   rag_reindex: (full?: boolean) => Promise<RagReindexResponse>;
+  graph_index_status: () => Promise<GraphIndexStatus>;
+  graph_reindex: () => Promise<GraphIndexStatus>;
+  graph_network: () => Promise<GraphNetworkResponse>;
+  graph_node_detail: (title: string) => Promise<GraphNodeDetailResponse>;
   subwiki_list: () => Promise<SubwikiListResponse>;
   subwiki_add: (name: string, path: string) => Promise<SubwikiRecord>;
   subwiki_rename: (id: string, name: string) => Promise<SubwikiRecord>;
+  subwiki_configure: (id: string, name: string, path: string) => Promise<SubwikiRecord>;
   subwiki_switch: (id?: string | null) => Promise<void>;
+  subwiki_delete: (id: string) => Promise<void>;
   subwiki_move_tiddler: (
     fromId: string | null | undefined,
     toId: string | null | undefined,
@@ -143,10 +161,16 @@ export const bridge: TauriBridge = {
   semantic_search: (query, limit = 25, debug = false) => ipcSemanticSearch(query, limit, debug),
   rag_index_status: () => ipcRagIndexStatus(),
   rag_reindex: (full = true) => ipcRagReindex(full),
+  graph_index_status: () => ipcGraphIndexStatus(),
+  graph_reindex: () => ipcGraphReindex(),
+  graph_network: () => ipcGraphNetwork(),
+  graph_node_detail: (title) => ipcGraphNodeDetail(title),
   subwiki_list: () => ipcSubwikiList(),
   subwiki_add: (name, path) => ipcSubwikiAdd(name, path),
   subwiki_rename: (id, name) => ipcSubwikiRename(id, name),
+  subwiki_configure: (id, name, path) => ipcSubwikiConfigure(id, name, path),
   subwiki_switch: (id) => ipcSubwikiSwitch(id),
+  subwiki_delete: (id) => ipcSubwikiDelete(id),
   subwiki_move_tiddler: (fromId, toId, title, newTitle) =>
     ipcSubwikiMoveTiddler(fromId, toId, title, newTitle),
   subwiki_export: (request) => ipcSubwikiExport(request),

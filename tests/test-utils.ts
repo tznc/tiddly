@@ -44,56 +44,18 @@ const tauriTest = require("../src-tauri/target/index.cjs");
 
 export const getAppState = () => tauriTest.getAppState();
 
-/** Draft titles look like `Draft of 'New Tiddler 16' by local` (classic TW chrome). */
-export const resolveDraftEditFrame = (
-  wikiIframeBody: HTMLElement
-): HTMLElement => {
-  const frames = [
-    ...wikiIframeBody.querySelectorAll(".tc-tiddler-edit-frame"),
-  ] as HTMLElement[];
-  const draft =
-    frames.find((el) =>
-      String(el.getAttribute("data-tiddler-title") ?? "").includes("Draft of")
-    ) ?? frames[frames.length - 1];
-  if (!draft) {
-    throw new Error("no edit frame");
-  }
-  return draft;
-};
-
-/** Focuses the draft body textarea in the nested Codemirror iframe and types `text`. */
-export const typeInDraftTiddlerEditor = async (
+export const typeInTiddlyEditor = async (
   wikiIframeBody: HTMLElement,
   text: string
 ): Promise<void> => {
-  const draftEditorIframe = await waitFor(() => {
-    const draft = resolveDraftEditFrame(wikiIframeBody);
-    const frameEl = draft.querySelector(
-      "iframe.tc-edit-texteditor"
-    ) as HTMLIFrameElement | null;
-    const ta = frameEl?.contentDocument?.querySelector("textarea");
-    expect(frameEl && ta).toBeTruthy();
-    return frameEl!;
+  const proseMirror = await waitFor(() => {
+    const editor = wikiIframeBody.querySelector(".ProseMirror") as HTMLElement | null;
+    expect(editor).toBeTruthy();
+    return editor as HTMLElement;
   });
-
-  await waitFor(() => {
-    const doc =
-      draftEditorIframe.contentDocument ??
-      draftEditorIframe.contentWindow?.document;
-    expect(doc?.body).toBeTruthy();
-  });
-
-  const editorBody =
-    draftEditorIframe.contentDocument?.body ??
-    draftEditorIframe.contentWindow?.document?.body;
-  const editor = (await within(editorBody!).findByPlaceholderText(
-    "Type the text for this tiddler"
-  )) as HTMLTextAreaElement;
-  const editorUser = userEvent.setup({
-    document: draftEditorIframe.contentDocument!,
-  });
-  await editorUser.click(editor);
-  await editorUser.keyboard(text);
+  const user = userEvent.setup();
+  await user.click(proseMirror);
+  await user.keyboard(text);
 };
 
 export class TestWiki {
@@ -127,13 +89,14 @@ export class TestWiki {
       emitEvent("app-state-changed", getAppState());
     });
 
-    const iframeCandidates = screen.getAllByTitle(
-      "TiddlyWiki"
-    ) as HTMLIFrameElement[];
-    const iframe = iframeCandidates[iframeCandidates.length - 1];
-    if (!iframe) {
-      throw new Error("TiddlyWiki iframe missing");
-    }
+    const iframe = await waitFor(() => {
+      const iframeCandidates = screen.getAllByTitle(
+        "TiddlyWiki"
+      ) as HTMLIFrameElement[];
+      const candidate = iframeCandidates[iframeCandidates.length - 1];
+      expect(candidate).toBeTruthy();
+      return candidate;
+    });
     const wikiDir = join(process.cwd(), "public", "wiki");
     const wikiDirNormalized = wikiDir.endsWith(sep) ? wikiDir : `${wikiDir}${sep}`;
     const baseHref = pathToFileURL(wikiDirNormalized).href;
@@ -143,7 +106,6 @@ export class TestWiki {
       `<head><base href="${baseHref}"><script>${wikiIframeHeadPreload}</script>`
     );
     const tmpDir = mkdtempSync(join(tmpdir(), "tiddly-iframe-html-"));
-    this.wikiIframeTmpDir = tmpDir;
     const tmpHtmlPath = join(tmpDir, "index.html");
     writeFileSync(tmpHtmlPath, wikiHtml, "utf8");
     const tmpWikiHref = pathToFileURL(tmpHtmlPath).href;

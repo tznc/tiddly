@@ -60,6 +60,13 @@ const ALL_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const GRAPH_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-graph/graph.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const CMDK_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-cmdk/cmdk.js",
   type: ADAPTOR_TIDDLER.type,
@@ -76,6 +83,7 @@ const shellSourceFile = path.join(buildDir, "..", "wiki", "template-src", "tiddl
 const trashSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "index.ts");
 const inboxSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "index.ts");
 const allSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-all", "index.ts");
+const graphSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-graph", "index.ts");
 const trashCoreSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "trash-core.ts");
 const sharedUtilsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-utils.ts");
 const journalListSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "journal-list.ts");
@@ -94,9 +102,11 @@ const generatedShellTid = path.join(tiddlersDir, "tiddly-shell.tid");
 const generatedTrashTid = path.join(tiddlersDir, "tiddly-trash.tid");
 const generatedInboxTid = path.join(tiddlersDir, "tiddly-inbox.tid");
 const generatedAllTid = path.join(tiddlersDir, "tiddly-all.tid");
+const generatedGraphTid = path.join(tiddlersDir, "tiddly-graph.tid");
 const generatedCmdkTid = path.join(tiddlersDir, "tiddly-cmdk.tid");
 const generatedThemeTid = path.join(tiddlersDir, "tiddly-theme.tid");
 const generatedEditorTid = path.join(tiddlersDir, "tiddly-editor.tid");
+const generatedEditorWidgetsTid = path.join(tiddlersDir, "tiddly-editor-widgets.tid");
 const tiddlyWikiCli = path.join(buildDir, "..", "..", "node_modules", "tiddlywiki", "tiddlywiki.js");
 const twSourceGlob = "**/*.{ts,tsx,js,jsx,css,tid}";
 
@@ -107,6 +117,7 @@ const watchTargets = [
   trashSourceFile,
   inboxSourceFile,
   allSourceFile,
+  graphSourceFile,
   trashCoreSourceFile,
   sharedUtilsSourceFile,
   journalListSourceFile,
@@ -232,6 +243,7 @@ async function generatePluginPack(config: PluginPackConfig): Promise<void> {
         write: false,
         jsx: "automatic",
         external: ["$:/core/modules/widgets/widget.js"],
+        define: { "process.env.NODE_ENV": '"production"' },
       });
       tiddlers[jsTid.title] = {
         title: jsTid.title,
@@ -358,6 +370,23 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedAllTid, `${ALL_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateGraphTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [graphSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedGraphTid, `${GRAPH_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
   async function generateCmdkTiddler() {
     const result = await esbuildBuild({
       entryPoints: [cmdkSourceFile],
@@ -369,11 +398,36 @@ export function tiddlyBuildPlugin(): Plugin {
       write: false,
       external: ["$:/core/modules/widgets/widget.js"],
       jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
     });
 
     const code = result.outputFiles[0].text;
     await fs.mkdir(tiddlersDir, { recursive: true });
     await fs.writeFile(generatedCmdkTid, `${CMDK_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateEditorWidgetsTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [path.join(editorSourceDir, "widgets.tsx")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    const header = [
+      "title: $:/plugins/tiddly-editor/widgets",
+      "type: application/javascript",
+      "module-type: widget",
+    ].join("\n");
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedEditorWidgetsTid, `${header}\n\n${code}\n`, "utf8");
   }
 
   async function buildWiki() {
@@ -385,7 +439,9 @@ export function tiddlyBuildPlugin(): Plugin {
       generateTrashTiddler(),
       generateInboxTiddler(),
       generateAllTiddler(),
+      generateGraphTiddler(),
       generateCmdkTiddler(),
+      generateEditorWidgetsTiddler(),
       generatePluginPack({
         sourceDir: themeSourceDir,
         outputTidPath: generatedThemeTid,

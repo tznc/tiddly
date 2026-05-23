@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use walkdir::WalkDir;
 
-use crate::rag;
+use crate::{graph, rag};
 use crate::TwFields;
 
 mod exports;
@@ -305,6 +305,30 @@ impl AppCore {
         self.store_for_window_label_mut(&window)?.reload_from_disk()
     }
 
+    pub fn subwiki_list(&self) -> AppResult<SubwikiListResponse> {
+        self.subwiki_list_for_window(self.default_session_window())
+    }
+
+    pub fn subwiki_add(&mut self, path: PathBuf, name: &str) -> AppResult<SubwikiRecord> {
+        self.subwiki_add_for_window(self.default_session_window(), path, name)
+    }
+
+    pub fn subwiki_rename(&mut self, id: &str, name: &str) -> AppResult<SubwikiRecord> {
+        self.subwiki_rename_for_window(self.default_session_window(), id, name)
+    }
+
+    pub fn subwiki_configure(&mut self, id: &str, name: &str, path: PathBuf) -> AppResult<SubwikiRecord> {
+        self.subwiki_configure_for_window(self.default_session_window(), id, name, path)
+    }
+
+    pub fn subwiki_switch(&mut self, id: Option<String>) -> AppResult<()> {
+        self.subwiki_switch_for_window(self.default_session_window(), id)
+    }
+
+    pub fn subwiki_delete(&mut self, id: &str) -> AppResult<()> {
+        self.subwiki_delete_for_window(self.default_session_window(), id)
+    }
+
     fn initialize(&mut self) -> AppResult<()> {
         self.init_schema()?;
         match self.platform {
@@ -349,10 +373,12 @@ impl AppCore {
                 );
                 ",
             )
-            .map_err(|error| error.to_string())
+            .map_err(|error| error.to_string())?;
+        graph::init_schema(&connection)?;
+        Ok(())
     }
 
-    fn connection(&self) -> AppResult<Connection> {
+    pub(crate) fn connection(&self) -> AppResult<Connection> {
         Connection::open(&self.db_path).map_err(|error| error.to_string())
     }
 
@@ -367,18 +393,23 @@ impl AppCore {
         self.persist_record(&record)?;
         self.set_setting(record.platform.last_wiki_key(), &record.id)?;
 
-        match self.wiki_stores.entry(record.id.clone()) {
+        let (wiki_root_for_graph, notes_for_graph) = match self.wiki_stores.entry(record.id.clone()) {
             Entry::Occupied(mut occ) => {
                 occ.get_mut().reload_from_disk()?;
                 let store = occ.get();
                 let notes = store.note_snapshot();
                 let _ = rag::ensure_index(store.wiki_root(), &notes, &tw_timestamp_now());
+                (store.wiki_root().display().to_string(), notes)
             }
             Entry::Vacant(vac) => {
                 let store = vac.insert(WikiStore::new(record.root_path.clone())?);
                 let notes = store.note_snapshot();
                 let _ = rag::ensure_index(store.wiki_root(), &notes, &tw_timestamp_now());
+                (store.wiki_root().display().to_string(), notes)
             }
+        };
+        if let Ok(connection) = self.connection() {
+            let _ = graph::full_reindex(&connection, &wiki_root_for_graph, &notes_for_graph, &tw_timestamp_now(), "startup");
         }
         self.window_wiki.insert(window, record.id);
         self.window_main_root

@@ -1,0 +1,4 @@
+title: $:/plugins/tiddly-graph/ui/GraphView
+type: text/vnd.tiddlywiki
+
+<$tiddly-graph-page/>

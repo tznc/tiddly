@@ -1,4 +1,4 @@
-import { render, within } from "@testing-library/react";
+import { render } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler } from "../../src/lib/api";
@@ -26,5 +26,21 @@ describe("cmdk integration", () => {
     const targetItem = await iframeQueries.findByText(title);
     await user.click(targetItem);
     await iframeQueries.findByText(title, { selector: ".tc-title" });
+  });
+
+  it("respects editor.readonly on existing untitled note", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, user } = await wiki.open();
+
+    await twPutTiddler("Untitled", {
+      text: "Read-only note",
+      type: "text/x-markdown",
+      "editor.readonly": "yes",
+    });
+
+    const newNoteButton = await iframeQueries.findByRole("button", { name: "New note" });
+    await user.click(newNoteButton);
+    expect(await iframeQueries.findByRole("button", { name: "Edit this tiddler" })).toBeTruthy();
   });
 });

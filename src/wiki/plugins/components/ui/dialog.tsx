@@ -16,7 +16,7 @@ const DialogOverlay = forwardRef<
   <DialogPrimitive.Overlay
     ref={ref}
     className={cn(
-      // "fixed inset-0 z-[999] bg-[rgba(15,14,12,0.25)] [backdrop-filter:blur(2px)] transition-opacity duration-150 data-[state=closed]:opacity-0 data-[state=open]:opacity-100",
+      "fixed inset-0 z-[999] bg-[rgba(15,14,12,0.25)] [backdrop-filter:blur(2px)] transition-opacity duration-150 data-[state=closed]:opacity-0 data-[state=open]:opacity-100",
       className,
     )}
     {...props}
@@ -33,8 +33,7 @@ const DialogContent = forwardRef<
     <DialogPrimitive.Content
       ref={ref}
       className={cn(
-        
-        // "fixed inset-x-0 top-[12vh] z-[1000] mx-auto flex w-full max-w-[calc(100%-2rem)] max-h-[76vh] flex-col overflow-hidden rounded-lg border bg-background p-6 shadow-lg duration-200 sm:max-w-lg data-[state=closed]:-mt-[6px] data-[state=closed]:opacity-0 data-[state=open]:mt-0 data-[state=open]:opacity-100",
+        "fixed inset-x-0 top-[12vh] z-[1000] mx-auto flex w-full max-w-[calc(100%-2rem)] max-h-[76vh] flex-col overflow-hidden rounded-lg border bg-background p-6 shadow-lg duration-200 sm:max-w-3xl data-[state=closed]:-mt-[6px] data-[state=closed]:opacity-0 data-[state=open]:mt-0 data-[state=open]:opacity-100",
         className,
       )}
       {...props}

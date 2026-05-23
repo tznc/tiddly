@@ -201,6 +201,11 @@ type PendingSaveEntry = {
     return result;
   }
 
+  function isDraftTiddler(fields: TwFields): boolean {
+    const title = String(fields.title ?? "");
+    return title.startsWith("Draft of ") || Boolean(fields["draft.of"]);
+  }
+
   function clearFlushTimer(instance: LocalAdaptorInstance): void {
     if (instance.flushTimer) {
       clearTimeout(instance.flushTimer);
@@ -491,6 +496,11 @@ type PendingSaveEntry = {
       return;
     }
     const fields = normalizeFields(tiddler.fields);
+    if (isDraftTiddler(fields)) {
+      this.logger.log("saveTiddler: skipped (draft)", title);
+      callback(null, { bag: String(options?.tiddlerInfo?.adaptorInfo?.bag ?? DEFAULT_BAG) }, null);
+      return;
+    }
     const bag = String(fields.bag ?? options?.tiddlerInfo?.adaptorInfo?.bag ?? DEFAULT_BAG);
     queuePendingSave(this, title, fields, bag, callback);
     scheduleDebouncedFlush(this);
