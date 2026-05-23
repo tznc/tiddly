@@ -12,10 +12,10 @@
     },
     "aliases": {
       "components": "@/src/components",
-      "utils": "@/lib/utils",
+      "utils": "@/src/lib/utils",
       "ui": "@/src/components",
-      "lib": "@/wiki/plugins/lib",
-      "hooks": "@/wiki/plugins/hooks"
+      "lib": "@/src/wiki/plugins/lib",
+      "hooks": "@/src/wiki/plugins/hooks"
     },
     "iconLibrary": "lucide"
   }

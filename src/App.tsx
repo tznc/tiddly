@@ -5,8 +5,9 @@ import { Button } from "./wiki/plugins/components/ui/button";
 import Wiki from "./Wiki";
 import {
   getSharedAppState,
-  openDesktopWiki,
+  openDesktopPath,
   openRecentWiki,
+  pickFolder,
   type SharedAppState,
   WikiSummary,
 } from "./lib/api";
@@ -15,6 +16,7 @@ function App() {
   const [sharedAppState, setSharedAppState] = useState<SharedAppState | null>(
     null,
   );
+  const [wikiRebuildVersion, setWikiRebuildVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [isMutating, setIsMutating] = useState(false);
   const [unlistens, setUnlistens] = useState<(() => void)[]>([]);
@@ -35,6 +37,17 @@ function App() {
     startup();
     return () => {
       unlistens.forEach((unlisten) => unlisten?.());
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!import.meta.hot) return;
+    const onRebuilt = () => {
+      setWikiRebuildVersion((version) => version + 1);
+    };
+    import.meta.hot.on("tiddlywiki:rebuilt", onRebuilt);
+    return () => {
+      import.meta.hot?.off("tiddlywiki:rebuilt", onRebuilt);
     };
   }, []);
 
@@ -124,8 +137,10 @@ function App() {
               <Button
                 className="mt-6 rounded-full border-0 bg-[color:#1f6f4f] px-6 py-3 text-sm text-white shadow-[0_14px_28px_rgb(24_90_64_/_0.22)] transition-all duration-150 hover:-translate-y-0.5 disabled:translate-y-0 disabled:opacity-60"
                 disabled={isMutating}
-                onClick={() => {
-                  void runTransition(() => openDesktopWiki());
+                onClick={async () => {
+                  const path = await pickFolder();
+                  if (!path) return;
+                  void runTransition(() => openDesktopPath(path));
                 }}
                 type="button"
               >
@@ -180,7 +195,7 @@ function App() {
   return (
     <>
       <main className="grid min-h-screen">
-        <Wiki wikiId={currentWiki.id} />
+        <Wiki key={`${currentWiki.id}:${wikiRebuildVersion}`} wikiId={currentWiki.id} />
       </main>
     </>
   );
