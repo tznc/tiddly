@@ -60,6 +60,15 @@ The syncadaptor resolves it via `window.__TW_TAURI_BRIDGE__ ?? window.parent.__T
 
 Typed Tauri invoke wrappers for the React shell live in [`src/lib/api.ts`](src/lib/api.ts). Use **arrow function exports only** (`export const name = (...) => ...`); do not use `export function` declarations.
 
+### UI components (shadcn)
+
+For **React UI**, default to **[shadcn/ui](https://ui.shadcn.com/)** (this repo’s config is [`components.json`](components.json)): compose existing primitives rather than bespoke markup and one-off Tailwind layouts.
+
+- **Tauri shell** (`src/App.tsx`, `src/` tree) — add or reuse pieces under [`src/components/`](src/components/) (installed via `npx shadcn@latest add …` unless the project already has the primitive).
+- **Wiki iframe bundles** (plugins under [`src/wiki/plugins/`](src/wiki/plugins/)) — prefer [`src/wiki/plugins/components/`](src/wiki/plugins/components/) (mirror shadcn patterns; keep iframe styling consistent with the theme pipeline).
+
+**Only depart from shadcn** (custom components, ad-hoc styling, non–shadcn libraries) when the **user explicitly asks** for custom styling or a non–shadcn approach. TiddlyWiki-native UI (wikitext, core tags, TW templates) is unchanged by this rule—it applies to **React** surfaces.
+
 ## Syncadaptor Lifecycle
 
 The compiled syncadaptor (`src/wiki/template-src/tauri-syncadaptor.ts`) is bundled into the wiki by the Vite plugin (see below). TW's syncer calls:
@@ -123,6 +132,65 @@ In TiddlyWiki 5, a **portable plugin** is an installable unit made of ordinary *
 
 There is **no automatic discovery** of `src/wiki/plugins/**` (or of arbitrary folders on disk). Each compiled artifact is **explicitly** listed in the Vite plugin so builds stay deterministic.
 
+### Recommended layout: first-party plugin (this repo)
+
+First-party plugins are TypeScript/CSS/wikitext you maintain under [`src/wiki/plugins/`](src/wiki/plugins/). They compile into artifacts under **`src/wiki/.generated/template/tiddlers/`** (and then ship inside `public/wiki/index.html` via the TiddlyWiki CLI). Your **opened wiki folder’s** `tiddlers/` on disk is unchanged by this pipeline until the iframe sync adaptor runs—it is **not** the plugin source tree.
+
+```mermaid
+flowchart LR
+  PluginSrc[src/wiki/plugins]
+  WikiTemplate[src/wiki/template]
+  VitePlug[vite_plugin_tiddlywiki]
+  Generated[src/wiki/generated_template/tiddlers]
+  TwCli[TW_CLI_build]
+  HtmlOut[public/wiki/index_html]
+
+  PluginSrc --> VitePlug
+  WikiTemplate --> VitePlug
+  VitePlug --> Generated
+  Generated --> TwCli
+  TwCli --> HtmlOut
+```
+
+In the diagram, `generated_template/tiddlers` means [`src/wiki/.generated/template/tiddlers/`](src/wiki/.generated/template/tiddlers/) (slashes omitted in labels for readability).
+
+#### Directory layout (`src/wiki/plugins/<slug>/`)
+
+| Path | Purpose |
+|------------------|---------|
+| `index.ts` or `index.tsx` | Typical **standalone** bundled widget entry (examples: [`tiddly-trash`](src/wiki/plugins/tiddly-trash), [`tiddly-graph`](src/wiki/plugins/tiddly-graph), [`tiddly-cmdk`](src/wiki/plugins/tiddly-cmdk)). |
+| Supporting `*.ts` | Helpers imported by the entry (for example [`trash-core.ts`](src/wiki/plugins/tiddly-trash/trash-core.ts), [`shared.ts`](src/wiki/plugins/tiddly-graph/shared.ts)). |
+| `plugin.info` | Required **only** when emitting a **`generatePluginPack`** JSON plugin (see [`generatePluginPack`](src/build/vite-plugin-tiddlywiki.ts)); metadata becomes the outer tiddler’s header lines; body is `{"tiddlers":{…}}`. |
+| `tiddlers/*.tid` | Static inner tiddlers folded into that pack—filters, list titles, bodies of view/edit templates; repo filenames encode `$:/` as `$__` in the basename. |
+| `tiddlers/*.css` + sibling `*.meta` | Stylesheet inner tiddlers; CSS can be PostCSS/Tailwind-processed when the pack’s **`tailwindSources`** globs cover those files (see [`tiddly-theme`](src/wiki/template-src/themes/tiddly-theme) and [`tiddly-editor`](src/wiki/plugins/tiddly-editor)). |
+| Colocated `*.test.ts` | Unit tests for pure TS next to plugin code. |
+
+Large widget-only plugins may bundle **multiple** entry files from one folder via separate **`generate*Tiddler()`** registrations (same pattern as inbox wiring multiple entries in [`vite-plugin-tiddlywiki.ts`](src/build/vite-plugin-tiddlywiki.ts)).
+
+#### Shared code across plugins
+
+These paths are typical import sources and appear in **`watchTargets`** today: [`src/wiki/plugins/components/`](src/wiki/plugins/components) (**shadcn-style** UI primitives; see **[UI components (shadcn)](#ui-components-shadcn)**), [`src/wiki/plugins/lib/`](src/wiki/plugins/lib), [`shared-utils.ts`](src/wiki/plugins/shared-utils.ts), [`shared-tags.ts`](src/wiki/plugins/shared-tags.ts). Prefer importing (`../shared-utils`, …) over duplicating.
+
+#### Choosing a build pattern
+
+- **Standalone bundled `.tid`** — One esbuild entry → one `[name].tid` under `.generated/template/tiddlers/` with a YAML header naming the canonical JS module title (`$:/plugins/<slug>/<file>.js`) and **`module-type`**. Fits **widgets-heavy** bundles that do not need a multi-tiddler installable plugin shape. Implemented with dedicated **`generate*Tiddler()`** functions (mirror **trash / graph / cmdk / shell** in [`vite-plugin-tiddlywiki.ts`](src/build/vite-plugin-tiddlywiki.ts)). Use **`jsx: "automatic"`** and **`define: { "process.env.NODE_ENV": "\"production\"" }`** when the entry uses React (aligned with cmdk/editor). Non-React widgets can omit JSX options.
+- **JSON plugin pack (`generatePluginPack`)** — Reads **`plugin.info`** plus **`tiddlers/`**, optionally merges **`generatedJsTiddlers`** (esbuild bundles) into the **`tiddlers`** map before emitting one **`application/json`** plugin (see **`tiddly-editor`** / theme pack generation in [`vite-plugin-tiddlywiki.ts`](src/build/vite-plugin-tiddlywiki.ts)). Use when you ship **several inner tiddlers** (wikitext, styles, **`$:/tags/*`** registrations) under one TW-native plugin umbrella.
+- **Static template `.tid` only** — No bundler entry: drop files under [`src/wiki/template/tiddlers/`](src/wiki/template/tiddlers/). They copy into `.generated/template/` verbatim; suitable for portability without TS.
+
+**Titles and exports** — Outer and inner **`title:`** fields and the **`plugin.info`** **`title`** must match **`$:/plugins/...`** namespacing consistently. On **`module-type: widget`** bundles, **`exports["tag-name"]`** must match **`<$tag-name>`** in wikitext (see **Modules** below).
+
+#### Wiring checklist (every new compiled plugin)
+
+In [`vite-plugin-tiddlywiki.ts`](src/build/vite-plugin-tiddlywiki.ts):
+
+1. **Header / title** — For standalone `.tid` output, add a header descriptor like **`GRAPH_TIDDLER`** / **`CMDK_TIDDLER`** (`title`, **`type`**, **`module-type`**, **`toHeader()`**) so the written header matches **`$:/plugins/...`**; packs take header lines from **`plugin.info`**.
+2. **Source path constants** — Point at entry file(s) and any ancillary sources (mirror **`graphSourceFile`**, **`editorSourceDir`**, **`cmdkSourceDir`**).
+3. **`watchTargets`** — Add **every directory or glob root** whose edits should invalidate the wiki build (dev rebuild + reload of `/wiki/index.html`).
+4. **`buildWiki` `Promise.all`** — Invoke a new **`generateSomething()`** and/or **`generatePluginPack({…})`** with correct **`outputTidPath`**, **`generatedJsTiddlers`**, **`tailwindSources`** as needed.
+5. **esbuild** — Default first-party **`format: "cjs"`**, **`platform: "browser"`**; **`external: ["$:/core/modules/widgets/widget.js"]`** whenever you subclass **`require("$:/core/modules/widgets/widget.js").widget`** .
+
+New iframe → Tauri IPC is **optional**—only extend [`src/wiki/bridge.ts`](src/wiki/bridge.ts), [`src/lib/api.ts`](src/lib/api.ts), and Rust **`invoke`** handlers when behavior cannot live in TW; follow **Command naming** for **`tw_*`** vs shell-only APIs.
+
 ### Conventions (any portable plugin)
 
 - **Modules** — TW runs CJS-style plugin bodies; `exports["export-name"]` becomes `<$export-name>` / filter operators / etc., per `module-type`.
@@ -133,7 +201,10 @@ There is **no automatic discovery** of `src/wiki/plugins/**` (or of arbitrary fo
 
 ### First-party layout + tests
 
-Logical “plugin projects” often live under `src/wiki/plugins/<name>/` (source + colocated unit tests for pure TS). The **built** artifacts are still the `.tid` files under `template/tiddlers/` or `.generated/template/tiddlers/`. For generated JS bundles, add expectations to [`tests/bundler.test.ts`](tests/bundler.test.ts) (`widgetBundleCases`); pure helpers can use `*.test.ts` beside the sources.
+Use **Recommended layout: first-party plugin (this repo)** for where files live (`src/wiki/plugins/<slug>/`), standalone vs **`generatePluginPack`**, and the Vite plugin wiring checklist. After that:
+
+- **[`tests/bundler.test.ts`](tests/bundler.test.ts)** — For standalone widget **`.tid`** outputs under `.generated/template/tiddlers/`, extend **`widgetBundleCases`** so the stripped bundle **`exports`** the expected **`module-type: widget`** keys under the stub **`$tw`**. For **`application/json` plugin packs**, add expectations like **`tiddly-editor`**: parsed **`tiddlers`** entries, **`module-type`**, and critical inner **`title`** fields.
+- **Colocated `*.test.ts`** — Prefer for pure helpers and algorithms that should not depend on evaluating the emitted widget bundle.
 
 ## Known Pitfalls
 

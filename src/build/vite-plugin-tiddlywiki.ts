@@ -80,6 +80,7 @@ const templateDir = path.join(buildDir, "..", "wiki", "template");
 const generatedTemplateDir = path.join(buildDir, "..", "wiki", ".generated", "template");
 const adaptorSourceFile = path.join(buildDir, "..", "wiki", "template-src", "tauri-syncadaptor.ts");
 const shellSourceFile = path.join(buildDir, "..", "wiki", "template-src", "tiddly-shell.tsx");
+const siteTitleMarkSourceFile = path.join(buildDir, "..", "wiki", "site-title-mark.ts");
 const trashSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "index.ts");
 const inboxSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "index.ts");
 const allSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-all", "index.ts");
@@ -114,6 +115,7 @@ const watchTargets = [
   templateDir,
   adaptorSourceFile,
   shellSourceFile,
+  siteTitleMarkSourceFile,
   trashSourceFile,
   inboxSourceFile,
   allSourceFile,
@@ -130,6 +132,16 @@ const watchTargets = [
   themeSourceDir,
   tailwindConfigPath,
 ];
+
+const normalizePath = (value: string): string => path.resolve(value).replace(/\\/g, "/");
+const normalizedWatchTargets = watchTargets.map(normalizePath);
+
+const isWatchedPath = (filePath: string): boolean => {
+  const normalizedFilePath = normalizePath(filePath);
+  return normalizedWatchTargets.some((target) => (
+    normalizedFilePath === target || normalizedFilePath.startsWith(`${target}/`)
+  ));
+};
 
 type PluginPackConfig = {
   sourceDir: string;
@@ -312,6 +324,7 @@ export function tiddlyBuildPlugin(): Plugin {
       write: false,
       external: ["$:/core/modules/widgets/widget.js"],
       jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
     });
 
     const code = result.outputFiles[0].text;
@@ -492,6 +505,18 @@ export function tiddlyBuildPlugin(): Plugin {
         this.addWatchFile(target);
       });
       await queueBuild();
+    },
+    async handleHotUpdate(context) {
+      if (!isWatchedPath(context.file)) {
+        return;
+      }
+      await queueBuild();
+      context.server.ws.send({
+        type: "custom",
+        event: "tiddlywiki:rebuilt",
+        data: { at: Date.now(), file: context.file },
+      });
+      return [];
     },
   };
 }

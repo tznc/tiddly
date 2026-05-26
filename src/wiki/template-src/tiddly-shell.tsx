@@ -16,13 +16,13 @@ import {
   THEME_TIDDLER_TITLE,
   TIDDLY_THEME_TITLE,
 } from "../theme-mode";
+import { siteTitleBrandMark } from "../site-title-mark";
 import {
   ARCHIVE_LABEL,
   INBOX_LABEL,
   INBOX_VIEW_TITLE,
   JOURNAL_MODE_STATE_TITLE,
   JOURNAL_VIEW_TITLE,
-  SNOOZE_UNTIL_FIELD,
   parseStore,
   TRASH_STORE_TITLE,
   TRASH_VIEW_TITLE,
@@ -37,8 +37,21 @@ import { buildTagTree, parseTwList, type TagTreeNode } from "../plugins/shared-t
 import { Badge } from "../plugins/components/ui/badge";
 import { Button } from "../plugins/components/ui/button";
 import { Card, CardContent, CardHeader } from "../plugins/components/ui/card";
+import { Popover, PopoverContent, PopoverTrigger } from "../plugins/components/ui/popover";
 import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
 import { cn } from "../plugins/lib/utils";
+import {
+  Sidebar as ShadcnSidebar,
+  SidebarContent,
+  SidebarFooter,
+  SidebarMenu,
+  SidebarMenuBadge,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarProvider,
+  SidebarSeparator,
+} from "../../components/sidebar";
+import { formatInspectorTimestamp } from "./inspector-timestamp";
 
 const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
 const NAVIGATE_OPEN_SOLO_EVENT = "tiddly-shell:navigate-open-solo";
@@ -161,7 +174,7 @@ type RiverSortMode =
 function Header({
   siteTitle,
   currentTiddler,
-  navigate,
+  navigate: _navigate,
   navigateOpenSolo,
   openCmdk,
   switchToMainWiki,
@@ -292,7 +305,8 @@ function Header({
   }, [createName, createOpen, createPathDirty, mainRootPath]);
 
   const activeSubwiki = subwikis.find((entry) => entry.id === activeSubwikiId);
-  const heading = activeSubwiki ? `${siteTitle} / ${activeSubwiki?.name}` : siteTitle;
+  const heading = activeSubwiki ? activeSubwiki?.name : siteTitle;
+  const brandMark = siteTitleBrandMark(siteTitle);
   const nextIsDarkMode = !isDarkMode;
 
   useEffect(() => {
@@ -314,7 +328,7 @@ function Header({
   return (
     <header className="tb [-webkit-app-region:drag]">
       <div className="tb-brand [-webkit-app-region:no-drag]" ref={menuRootRef}>
-        <div className="tb-mark">tw</div>
+        <div className="tb-mark">{brandMark}</div>
         <div className="river-menu-wrap">
           <button
             className="tb-title"
@@ -392,12 +406,8 @@ function Header({
       </div>
       <div className="tb-divider" />
       <nav className="tb-crumb [-webkit-app-region:no-drag]" aria-label="Breadcrumb">
-        <span className="cursor-pointer truncate whitespace-nowrap hover:text-[#1a1916]" onClick={() => navigate(siteTitle || "GettingStarted")}>
-          {siteTitle || "Workspace"}
-        </span>
         {currentTiddler && (
           <>
-            <span className="sep">/</span>
             <strong className="cursor-default truncate whitespace-nowrap">
               {currentTiddler}
             </strong>
@@ -416,8 +426,9 @@ function Header({
           <DocIcon />
           <span>Graph</span>
         </button>
-        <button
-          className="tb-icon"
+        <Button
+          variant="ghost"
+          className="tb-icon tb-icon-only"
           type="button"
           aria-label={nextIsDarkMode ? "Switch to dark" : "Switch to light"}
           title={nextIsDarkMode ? "Switch to dark" : "Switch to light"}
@@ -447,8 +458,7 @@ function Header({
           }}
         >
           <span aria-hidden="true">{nextIsDarkMode ? "☾" : "☀"}</span>
-          <span>{nextIsDarkMode ? "Dark" : "Light"}</span>
-        </button>
+        </Button>
       </div>
       <button className="tb-search [-webkit-app-region:no-drag]" onClick={openCmdk} type="button" aria-label="Open command menu">
         <span className="tb-search-ico" aria-hidden="true">⌕</span>
@@ -936,14 +946,14 @@ function TagTreeItem({
   return (
     <>
       <div
-        className="sb-row"
-        style={{ paddingLeft: `${0.75 + depth * 0.75}rem` }}
+        className="relative flex items-center h-[26px] gap-1.5 pr-2.5 text-[12.5px] text-foreground/75 cursor-pointer select-none hover:bg-foreground/[0.04]"
+        style={{ paddingLeft: `${0.5 + depth * 0.75}rem` }}
         onClick={() => navigate(node.path)}
       >
         {hasChildren ? (
           <button
             type="button"
-            className={"chev mr-0.5 inline-grid size-[14px] place-items-center bg-transparent p-0 transition-transform duration-150" + (isOpen ? "" : " -rotate-90")}
+            className={cn("mr-0.5 inline-grid size-[14px] shrink-0 place-items-center bg-transparent border-0 p-0 transition-transform duration-150 text-muted-foreground", !isOpen && "-rotate-90")}
             onClick={(event) => {
               event.stopPropagation();
               const next = new Set(openNodes);
@@ -955,11 +965,11 @@ function TagTreeItem({
             <ChevronIcon />
           </button>
         ) : (
-          <span className="inline-block size-[14px]" />
+          <span className="inline-block size-[14px] shrink-0" />
         )}
-        <span className="sb-tag-dot" />
-        <span className="lbl">{node.path}</span>
-        <span className="ct">{node.totalCount}</span>
+        <span className="size-[7px] shrink-0 rounded-[2px] bg-muted-foreground/70" />
+        <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{node.path}</span>
+        <span className="text-[10.5px] text-muted-foreground/75 tabular-nums">{node.totalCount}</span>
       </div>
       {hasChildren && isOpen && node.children.map((child) => (
         <TagTreeItem
@@ -994,16 +1004,17 @@ function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
   if (tagTree.length === 0) return <></>;
 
   return (
-    <div className="sb-grp mb-1" data-open={open ? "1" : "0"}>
-      <div
-        className="sb-grp-hd"
+    <div className="flex flex-col mb-1">
+      <button
+        type="button"
+        className="flex items-center h-6 w-full gap-1.5 pl-2 pr-2.5 text-[10.5px] font-semibold tracking-[0.06em] uppercase text-muted-foreground/75 select-none cursor-pointer bg-transparent border-0 text-left"
         onClick={() => setOpen(!open)}
       >
-        <span className={"chev grid size-3 shrink-0 place-items-center transition-transform duration-150" + (open ? "" : " -rotate-90")}>
+        <span className={cn("grid size-3 shrink-0 place-items-center transition-transform duration-150", !open && "-rotate-90")}>
           <ChevronIcon />
         </span>
         Tags
-      </div>
+      </button>
       {open && tagTree.map((node) => (
         <TagTreeItem
           key={node.path}
@@ -1027,43 +1038,52 @@ function Sidebar({ activeTiddler, inboxCount, journalMode, navigate, navigateOpe
     .filter((t) => !trashed.has(t));
 
   return (
-    <aside className="sb flex w-[248px] shrink-0 flex-col">
-      <Button className={cn("sb-row", activeTiddler === HOME_TITLE && "active")} onClick={navigateHome}>
-        <span className="ico"><DocIcon /></span>
-        <span className="lbl">Home</span>
-      </Button>
-      <Button className={cn("sb-row", activeTiddler === INBOX_VIEW_TITLE && "active")} onClick={() => navigateOpenSolo(INBOX_VIEW_TITLE)}>
-        <span className="ico"><DocIcon /></span>
-        <span className="lbl">Inbox</span>
-        <span className="ct">{inboxCount}</span>
-      </Button>
-      <Button className={cn("sb-row", journalMode && "active")} onClick={onOpenJournal}>
-        <span className="ico"><DocIcon /></span>
-        <span className="lbl">Journal</span>
-      </Button>
-      <Button className={cn("sb-row", activeTiddler === ALL_VIEW_TITLE && "active")} onClick={() => navigateOpenSolo(ALL_VIEW_TITLE)}>
-        <span className="ico"><DocIcon /></span>
-        <span className="lbl">All</span>
-      </Button>
-      <div className="sb-divider" />
-
-      <TagsGroup userTiddlers={userTiddlers} navigate={navigate} />
-
-      <div className="flex-1" />
-      <Button
-        aria-label="Trash view"
-        className={cn("sb-row", activeTiddler === TRASH_VIEW_TITLE && "active")}
-        onClick={() => navigateOpenSolo(TRASH_VIEW_TITLE)}
-      >
-        <span className="ico"><TrashIcon /></span>
-        <span className="lbl">Trash</span>
-      </Button>
-      <div className="sb-divider" />
-      <Button className="sb-row" onClick={() => navigateOpenSolo("$:/ControlPanel")}>
-        <span className="ico"><SettingsIcon /></span>
-        <span className="lbl">Settings</span>
-      </Button>
-    </aside>
+    <SidebarProvider className="w-[248px] shrink-0">
+      <ShadcnSidebar collapsible="none" className="border-r border-sidebar-border">
+        <SidebarContent className="pt-1">
+          <SidebarMenu>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === HOME_TITLE} onClick={navigateHome}>
+                <DocIcon /><span>Home</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === INBOX_VIEW_TITLE} onClick={() => navigateOpenSolo(INBOX_VIEW_TITLE)}>
+                <DocIcon /><span>Inbox</span>
+              </SidebarMenuButton>
+              {inboxCount > 0 && <SidebarMenuBadge>{inboxCount}</SidebarMenuBadge>}
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={journalMode} onClick={onOpenJournal}>
+                <DocIcon /><span>Journal</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === ALL_VIEW_TITLE} onClick={() => navigateOpenSolo(ALL_VIEW_TITLE)}>
+                <DocIcon /><span>All</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+          <SidebarSeparator />
+          <TagsGroup userTiddlers={userTiddlers} navigate={navigate} />
+        </SidebarContent>
+        <SidebarFooter className="p-0">
+          <SidebarSeparator className="mx-0 w-full" />
+          <SidebarMenu className="p-1">
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === TRASH_VIEW_TITLE} aria-label="Trash view" onClick={() => navigateOpenSolo(TRASH_VIEW_TITLE)}>
+                <TrashIcon /><span>Trash</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton onClick={() => navigateOpenSolo("$:/ControlPanel")}>
+                <SettingsIcon /><span>Settings</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+          </SidebarMenu>
+        </SidebarFooter>
+      </ShadcnSidebar>
+    </SidebarProvider>
   );
 }
 
@@ -1072,28 +1092,6 @@ function isEligibleFocusedTiddler(wiki: typeof $tw.wiki, title: string): boolean
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) return false;
   return !tiddler.fields["draft.of"];
-}
-
-function formatTwTimestamp(value: unknown): string {
-  const raw = String(value ?? "").trim();
-  if (raw.length < 12) return raw || "—";
-  const year = Number(raw.slice(0, 4));
-  const month = Number(raw.slice(4, 6)) - 1;
-  const day = Number(raw.slice(6, 8));
-  const hour = Number(raw.slice(8, 10));
-  const minute = Number(raw.slice(10, 12));
-  const second = raw.length >= 14 ? Number(raw.slice(12, 14)) : 0;
-  const date = new Date(year, month, day, hour, minute, second);
-  if (Number.isNaN(date.getTime())) return raw;
-  const diffMs = date.getTime() - Date.now();
-  const absMs = Math.abs(diffMs);
-  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
-  if (absMs < 60_000) return rtf.format(Math.round(diffMs / 1_000), "second");
-  if (absMs < 3_600_000) return rtf.format(Math.round(diffMs / 60_000), "minute");
-  if (absMs < 86_400_000) return rtf.format(Math.round(diffMs / 3_600_000), "hour");
-  if (absMs < 2_592_000_000) return rtf.format(Math.round(diffMs / 86_400_000), "day");
-  if (absMs < 31_536_000_000) return rtf.format(Math.round(diffMs / 2_592_000_000), "month");
-  return rtf.format(Math.round(diffMs / 31_536_000_000), "year");
 }
 
 function getWordCount(text: string): number {
@@ -1124,6 +1122,30 @@ function buildBacklinkSnippet(text: string, focusedTitle: string): string {
   return `${start > 0 ? "... " : ""}${excerpt}${end < compact.length ? " ..." : ""}`;
 }
 
+function InspectorTimestampValue({ label, timestamp }: { label: string; timestamp: { display: string; full: string } }): ReactElement {
+  if (!timestamp.full || timestamp.full === "—") {
+    return <span className="v">{timestamp.display}</span>;
+  }
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          type="button"
+          variant="ghost"
+          className="v h-auto cursor-pointer justify-start px-1.5 py-0.5 text-left text-[11.5px] leading-[1.5]"
+          aria-label={`${label} timestamp details`}
+          title="Click to view full timestamp"
+        >
+          {timestamp.display}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-auto max-w-[280px] px-2 py-1.5 text-[11px] leading-[1.35] break-all">
+        {timestamp.full}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
 function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
   if (focusedTitle === GRAPH_VIEW_TITLE) {
     return <GraphInspector navigate={navigate} />;
@@ -1143,6 +1165,8 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
 
   const tagsField = fields.tags;
   const tags = parseTwList(tagsField).filter((tag) => tag && !tag.startsWith("$:/"));
+  const createdTimestamp = formatInspectorTimestamp(fields.created);
+  const modifiedTimestamp = formatInspectorTimestamp(fields.modified);
 
   const backlinkTitles = wiki
     .getTiddlerBacklinks(focusedTitle)
@@ -1169,8 +1193,8 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
               <div className="insp-row"><span className="k">Title</span><span className="v">{focusedTitle}</span></div>
               <div className="insp-row"><span className="k">Path</span><span className="v mono">{focusedTitle}</span></div>
               <div className="insp-row"><span className="k">Type</span><span className="v mono">{String(fields.type ?? "text/vnd.tiddlywiki")}</span></div>
-              <div className="insp-row"><span className="k">Created</span><span className="v">{formatTwTimestamp(fields.created)}</span></div>
-              <div className="insp-row"><span className="k">Modified</span><span className="v">{formatTwTimestamp(fields.modified)}</span></div>
+              <div className="insp-row"><span className="k">Created</span><InspectorTimestampValue label="Created" timestamp={createdTimestamp} /></div>
+              <div className="insp-row"><span className="k">Modified</span><InspectorTimestampValue label="Modified" timestamp={modifiedTimestamp} /></div>
               <div className="insp-row"><span className="k">Words</span><span className="v mono">{wordCount}</span></div>
               <div className="insp-row"><span className="k">Read time</span><span className="v mono">{formatReadTime(wordCount)}</span></div>
               </CardContent>
