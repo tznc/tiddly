@@ -37,7 +37,7 @@ serde_json = "1"
 walkdir = "2"
 napi = { version = "2", default-features = false, optional = true, features = ["napi8", "async", "serde-json"] }
 napi-derive = { version = "2", optional = true }
-tauri-test = { version = "0.1.0", path = "../../tauri-test/crates/tauri-test", optional = true }
+tauri-test = { version = "0.2.1", path = "../../tauri-test/crates/tauri-test", optional = true }
 
 [dev-dependencies]
 tempfile = "3"
