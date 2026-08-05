@@ -10,6 +10,8 @@
     "tauri": "tauri",
     "pretest": "(cd src-tauri && unset CARGO_BUILD_TARGET && cargo build --lib --features vitest && cargo test --lib --no-run)",
     "test": "vitest run",
+    "screenshot:css": "node scripts/screenshot/build-css.mjs",
+    "screenshot": "npm run screenshot:css && vitest run --config vitest.screenshot.config.ts",
     "shutdown": "xcrun simctl shutdown all && killall Simulator",
     "start:ios": "npm run shutdown && open -a Simulator",
     "lint": "ast-grep scan src/wiki/plugins/"
@@ -56,6 +58,7 @@
     "@vitejs/plugin-react": "^4.3.4",
     "autoprefixer": "^10.4.21",
     "jsdom": "^26.1.0",
+    "playwright-core": "^1.62.1",
     "postcss": "^8.5.14",
     "tailwindcss": "^4.3.0",
     "tailwindcss-animate": "^1.0.7",
