@@ -7,7 +7,12 @@ import { captureDocument } from "../capture";
 it("captures the wiki home page on a freshly opened wiki", async () => {
   render(<App />);
   const wiki = new TestWiki();
-  const { iframeDoc } = await wiki.open();
+  const { iframeDoc, iframeQueries } = await wiki.open();
+
+  // wiki.open() only waits for the static sidebar (Home/Settings) -- wait for the
+  // real disk-backed GettingStarted body to sync in before capturing, not the
+  // template's baked-in shadow content.
+  await iframeQueries.findByText("Changes are persisted in the selected wiki folder.");
 
   await captureDocument(iframeDoc, {
     name: "wiki-home-01-default",
