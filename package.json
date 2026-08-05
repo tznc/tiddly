@@ -8,7 +8,7 @@
     "build": "tsc && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "pretest": "(cd src-tauri && unset CARGO_BUILD_TARGET && cargo build --lib --features vitest && cargo test --lib --no-run)",
+    "pretest": "(cd src-tauri && unset CARGO_BUILD_TARGET && cargo build --lib --features vitest && cargo test --lib --no-run) && cp src-tauri/target/index.js src-tauri/target/index.cjs",
     "test": "vitest run",
     "screenshot:css": "node scripts/screenshot/build-css.mjs",
     "screenshot": "npm run screenshot:css && vitest run --config vitest.screenshot.config.ts",

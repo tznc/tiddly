@@ -4299,6 +4299,8 @@ dependencies = [
 [[package]]
 name = "tauri-test"
 version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "583321ea4ea9f3d41adc69fca9792f6914517ef444f97ecea35e8dac8e8d5a85"
 dependencies = [
  "serde",
  "serde_json",
@@ -4308,7 +4310,9 @@ dependencies = [
 
 [[package]]
 name = "tauri-test-macros"
-version = "0.1.0"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ffbfd70b7f78539a7f6a1ef52bf82027a702e3c34e77ff22a4554eb32a9b2319"
 dependencies = [
  "proc-macro2",
  "quote",
