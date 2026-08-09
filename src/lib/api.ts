@@ -179,3 +179,38 @@ export const pickFolder = () => tauriInvoke<string | null>("pick_folder");
 
 export const openDirectory = (path: string) =>
   tauriInvoke<void>("open_directory", { path });
+
+/** --- Embedded AI agent terminals (portable-pty backed) ------------------------- */
+
+export type AgentProvider = "cursor" | "claude" | "codex";
+
+export interface TerminalSessionInfo {
+  sessionId: string;
+  provider: AgentProvider;
+  cwd: string;
+}
+
+export const terminalSpawn = (
+  provider: AgentProvider,
+  cwd: string,
+  cols: number,
+  rows: number,
+) =>
+  tauriInvoke<TerminalSessionInfo>("terminal_spawn", {
+    provider,
+    cwd,
+    cols,
+    rows,
+  });
+
+export const terminalWrite = (sessionId: string, data: string) =>
+  tauriInvoke<void>("terminal_write", { sessionId, data });
+
+export const terminalResize = (sessionId: string, cols: number, rows: number) =>
+  tauriInvoke<void>("terminal_resize", { sessionId, cols, rows });
+
+export const terminalKill = (sessionId: string) =>
+  tauriInvoke<void>("terminal_kill", { sessionId });
+
+export const terminalList = () =>
+  tauriInvoke<TerminalSessionInfo[]>("terminal_list");
