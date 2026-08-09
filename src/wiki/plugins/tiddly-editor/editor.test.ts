@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { filterSlashItems, isReadonlyEditor, nextSlashIndex, parseStoredTextToDoc, serializeEditorContent } from "./Editor";
+import { filterSlashItems, isReadonlyEditor, nextSlashIndex, SLASH_ITEMS } from "./Editor";
 
 describe("tiddly-editor slash helpers", () => {
   it("filters slash items by case-insensitive contains", () => {
@@ -12,6 +12,14 @@ describe("tiddly-editor slash helpers", () => {
     expect(nextSlashIndex(0, "ArrowUp", 3)).toBe(2);
     expect(nextSlashIndex(2, "ArrowDown", 3)).toBe(0);
   });
+
+  it("exposes slash commands for link, image, table, and asset embeds", () => {
+    const ids = SLASH_ITEMS.map((item) => item.id);
+    expect(ids).toContain("link");
+    expect(ids).toContain("image");
+    expect(ids).toContain("table");
+    expect(ids).toContain("asset");
+  });
 });
 
 describe("tiddly-editor mode predicates", () => {
@@ -19,38 +27,5 @@ describe("tiddly-editor mode predicates", () => {
     expect(isReadonlyEditor({ "editor.readonly": "yes" })).toBe(true);
     expect(isReadonlyEditor({ "editor.readonly": "no" })).toBe(false);
     expect(isReadonlyEditor(undefined)).toBe(false);
-  });
-});
-
-describe("tiddly-editor serialization", () => {
-  it("serializes markdown headings and paragraphs", () => {
-    const markdown = serializeEditorContent({
-      type: "doc",
-      content: [
-        { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Title" }] },
-        { type: "paragraph", content: [{ type: "text", text: "Body" }] },
-      ],
-    });
-
-    expect(markdown).toContain("## Title");
-    expect(markdown).toContain("Body");
-  });
-
-  it("preserves wiki block-like paragraph islands", () => {
-    const markdown = serializeEditorContent({
-      type: "doc",
-      content: [
-        { type: "paragraph", content: [{ type: "text", text: "<$data $tiddler=\"A\" />" }] },
-      ],
-    });
-
-    expect(markdown).toContain("<$data $tiddler=\"A\" />");
-  });
-
-  it("parses markdown-ish text into editor doc", () => {
-    const doc = parseStoredTextToDoc("# Head\n\nBody");
-    expect(doc.type).toBe("doc");
-    expect(doc.content?.[0]?.type).toBe("heading");
-    expect(doc.content?.[1]?.type).toBe("paragraph");
   });
 });

@@ -1,11 +1,16 @@
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
+import Image from "@tiptap/extension-image";
+import { TableKit } from "@tiptap/extension-table";
 import Suggestion from "@tiptap/suggestion";
-import { Extension, type Editor as TiptapEditor, type JSONContent } from "@tiptap/core";
+import { Extension, type Editor as TiptapEditor } from "@tiptap/core";
+import { Markdown } from "tiptap-markdown";
+
+import { Toolbar } from "./Toolbar";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -51,6 +56,10 @@ export type SlashCommandId =
   | "quote"
   | "code"
   | "divider"
+  | "link"
+  | "image"
+  | "table"
+  | "asset"
   | "custom"
   | "snippet:data"
   | "snippet:list";
@@ -61,21 +70,80 @@ type SlashItem = {
   run: (editor: TiptapEditor, range: { from: number; to: number }) => void;
 };
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyChain = Record<string, (...args: any[]) => AnyChain> & { run: () => boolean };
+
+// Works around a known Tiptap/TypeScript limitation where chained commands stop resolving
+// once an editor combines enough extensions (StarterKit + Table + Image here) to exceed TS's
+// union-widening limit for `ChainedCommands`.
+export function chain(editor: TiptapEditor): AnyChain {
+  return editor.chain() as unknown as AnyChain;
+}
+
 function insertPlainBlock(editor: TiptapEditor, range: { from: number; to: number }, text: string): void {
-  editor.chain().focus().deleteRange(range).insertContent(text).run();
+  chain(editor).focus().deleteRange(range).insertContent(text).run();
+}
+
+function insertLinkBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
+  const url = typeof window !== "undefined" ? window.prompt("Link URL") : null;
+  if (!url) {
+    chain(editor).focus().deleteRange(range).run();
+    return;
+  }
+  const label = typeof window !== "undefined" ? window.prompt("Link text", url) : url;
+  chain(editor)
+    .focus()
+    .deleteRange(range)
+    .insertContent({
+      type: "text",
+      text: label || url,
+      marks: [{ type: "link", attrs: { href: url } }],
+    })
+    .run();
+}
+
+function insertImageBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
+  const src = typeof window !== "undefined" ? window.prompt("Image URL") : null;
+  if (!src) {
+    chain(editor).focus().deleteRange(range).run();
+    return;
+  }
+  const alt = typeof window !== "undefined" ? window.prompt("Alt text", "") ?? "" : "";
+  chain(editor).focus().deleteRange(range).setImage({ src, alt }).run();
+}
+
+function insertAssetBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
+  const title = typeof window !== "undefined" ? window.prompt("Tiddler title to embed") : null;
+  if (!title) {
+    chain(editor).focus().deleteRange(range).run();
+    return;
+  }
+  insertPlainBlock(editor, range, `{{${title}}}`);
+}
+
+function insertTableBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
+  chain(editor)
+    .focus()
+    .deleteRange(range)
+    .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+    .run();
 }
 
 export const SLASH_ITEMS: SlashItem[] = [
-  { id: "paragraph", title: "Paragraph", run: (editor, range) => editor.chain().focus().deleteRange(range).setParagraph().run() },
-  { id: "heading1", title: "Heading 1", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleHeading({ level: 1 }).run() },
-  { id: "heading2", title: "Heading 2", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleHeading({ level: 2 }).run() },
-  { id: "heading3", title: "Heading 3", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleHeading({ level: 3 }).run() },
-  { id: "bullet", title: "Bullet List", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleBulletList().run() },
-  { id: "numbered", title: "Numbered List", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleOrderedList().run() },
-  { id: "task", title: "Task List", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleTaskList().run() },
-  { id: "quote", title: "Quote", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleBlockquote().run() },
-  { id: "code", title: "Code Block", run: (editor, range) => editor.chain().focus().deleteRange(range).toggleCodeBlock().run() },
-  { id: "divider", title: "Divider", run: (editor, range) => editor.chain().focus().deleteRange(range).setHorizontalRule().run() },
+  { id: "paragraph", title: "Paragraph", run: (editor, range) => chain(editor).focus().deleteRange(range).setParagraph().run() },
+  { id: "heading1", title: "Heading 1", run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 1 }).run() },
+  { id: "heading2", title: "Heading 2", run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 2 }).run() },
+  { id: "heading3", title: "Heading 3", run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 3 }).run() },
+  { id: "bullet", title: "Bullet List", run: (editor, range) => chain(editor).focus().deleteRange(range).toggleBulletList().run() },
+  { id: "numbered", title: "Numbered List", run: (editor, range) => chain(editor).focus().deleteRange(range).toggleOrderedList().run() },
+  { id: "task", title: "Task List", run: (editor, range) => chain(editor).focus().deleteRange(range).toggleTaskList().run() },
+  { id: "quote", title: "Quote", run: (editor, range) => chain(editor).focus().deleteRange(range).toggleBlockquote().run() },
+  { id: "code", title: "Code Block", run: (editor, range) => chain(editor).focus().deleteRange(range).toggleCodeBlock().run() },
+  { id: "divider", title: "Divider", run: (editor, range) => chain(editor).focus().deleteRange(range).setHorizontalRule().run() },
+  { id: "link", title: "Link", run: insertLinkBlock },
+  { id: "image", title: "Image", run: insertImageBlock },
+  { id: "table", title: "Table", run: insertTableBlock },
+  { id: "asset", title: "Asset / Tiddler Embed", run: insertAssetBlock },
   { id: "custom", title: WIKI_BLOCK_SNIPPETS[0].title, run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[0].text) },
   { id: "snippet:data", title: WIKI_BLOCK_SNIPPETS[1].title, run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[1].text) },
   { id: "snippet:list", title: WIKI_BLOCK_SNIPPETS[2].title, run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[2].text) },
@@ -106,75 +174,8 @@ export function isReadonlyEditor(fields: Record<string, unknown> | undefined): b
   return String(fields?.["editor.readonly"] ?? "").toLowerCase() === "yes";
 }
 
-function isLikelyHtml(text: string): boolean {
-  return /<[a-z][^>]*>[\s\S]*<\/[a-z]/i.test(text);
-}
-
-function flattenInline(node: JSONContent | undefined): string {
-  if (!node) return "";
-  if (node.type === "text") return node.text ?? "";
-  if (!node.content?.length) return "";
-  return node.content.map(flattenInline).join("");
-}
-
-function stringifyNode(node: JSONContent, listDepth = 0): string[] {
-  const children = node.content ?? [];
-  const text = children.map(flattenInline).join("");
-
-  if (node.type === "paragraph") return [text];
-  if (node.type === "heading") {
-    const level = Math.max(1, Math.min(6, Number(node.attrs?.level ?? 1)));
-    return [`${"#".repeat(level)} ${text}`.trimEnd()];
-  }
-  if (node.type === "horizontalRule") return ["---"];
-  if (node.type === "codeBlock") return ["```", text, "```"];
-  if (node.type === "blockquote") {
-    return children.flatMap((child) => stringifyNode(child, listDepth)).map((line) => `> ${line}`.trimEnd());
-  }
-  if (node.type === "bulletList") {
-    return children.flatMap((item) => stringifyNode(item, listDepth + 1));
-  }
-  if (node.type === "orderedList") {
-    return children.flatMap((item, index) => stringifyNode({ ...item, attrs: { ...(item.attrs ?? {}), __index: index } }, listDepth + 1));
-  }
-  if (node.type === "listItem") {
-    const nested = children.flatMap((child) => stringifyNode(child, listDepth));
-    if (!nested.length) return [];
-    const marker = node.attrs?.checked != null ? `- [${node.attrs.checked ? "x" : " "}]` : node.attrs?.__index != null ? `${Number(node.attrs.__index) + 1}.` : "-";
-    const indent = "  ".repeat(Math.max(0, listDepth - 1));
-    const [first, ...rest] = nested;
-    return [`${indent}${marker} ${first}`.trimEnd(), ...rest.map((line) => `${indent}  ${line}`.trimEnd())];
-  }
-  return text ? [text] : [];
-}
-
-function serializeDocToMarkdown(doc: JSONContent): string {
-  const lines = (doc.content ?? []).flatMap((node) => stringifyNode(node));
-  return lines.join("\n\n").replace(/\n{3,}/g, "\n\n").trimEnd();
-}
-
-export function serializeEditorContent(doc: JSONContent): string {
-  return serializeDocToMarkdown(doc);
-}
-
-function parseMarkdownLine(line: string): JSONContent {
-  const headingMatch = /^(#{1,6})\s+(.*)$/.exec(line);
-  if (headingMatch) {
-    return { type: "heading", attrs: { level: headingMatch[1].length }, content: headingMatch[2] ? [{ type: "text", text: headingMatch[2] }] : [] };
-  }
-  if (line === "---") return { type: "horizontalRule" };
-  return { type: "paragraph", content: line ? [{ type: "text", text: line }] : [] };
-}
-
-export function parseStoredTextToDoc(text: string): JSONContent {
-  const normalized = isLikelyHtml(text)
-    ? text.replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "")
-    : text;
-  const blocks = normalized.split(/\n{2,}/).map((line) => line.trim()).filter((line) => line.length > 0);
-  return {
-    type: "doc",
-    content: blocks.length ? blocks.map(parseMarkdownLine) : [{ type: "paragraph" }],
-  };
+export function serializeEditorContent(editor: TiptapEditor): string {
+  return (editor.storage as unknown as { markdown: { getMarkdown(): string } }).markdown.getMarkdown();
 }
 
 function saveText(title: string, text: string): void {
@@ -299,21 +300,27 @@ function createSlashExtension() {
 export default function Editor({ tiddlerTitle, tiddler, readonly = false }: EditorProps) {
   const initialText = String(tiddler?.fields?.text ?? "");
   const saver = useMemo(() => createDebouncedSaver((text) => saveText(tiddlerTitle, text), 180), [tiddlerTitle]);
+  const [, forceToolbarUpdate] = useState(0);
 
   const editor = useEditor({
     editable: !readonly,
     extensions: [
-      StarterKit,
+      StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
       TaskList,
       TaskItem.configure({ nested: true }),
+      Image,
+      TableKit.configure({ table: { resizable: false } }),
       Placeholder.configure({ placeholder: "Type '/' for commands" }),
+      Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
       createSlashExtension(),
     ],
-    content: parseStoredTextToDoc(initialText),
+    content: initialText,
     onUpdate: ({ editor: nextEditor }) => {
+      forceToolbarUpdate((n) => n + 1);
       if (readonly) return;
-      saver.schedule(serializeEditorContent(nextEditor.getJSON()));
+      saver.schedule(serializeEditorContent(nextEditor));
     },
+    onSelectionUpdate: () => forceToolbarUpdate((n) => n + 1),
   });
 
   useEffect(() => {
@@ -326,10 +333,11 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false }: Edit
 
   return (
     <div className="flex w-full flex-col gap-3">
+      {!readonly ? <Toolbar editor={editor} /> : null}
       <div className="rounded-[10px] border border-[color:rgba(15,14,12,0.07)] bg-white px-4 py-3.5">
         <EditorContent
           editor={editor}
-          className="min-h-32 outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-[#1a1916] [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-[#a09c92] [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)]"
+          className="min-h-32 outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-[#1a1916] [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-[#a09c92] [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-[color:rgba(15,14,12,0.12)] [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-[color:rgba(15,14,12,0.12)] [&_th]:bg-[rgba(15,14,12,0.03)] [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-[#2662d9] [&_a]:underline"
         />
       </div>
     </div>
