@@ -194,7 +194,7 @@ function App() {
 
   return (
     <>
-      <main className="grid min-h-screen">
+      <main className="relative grid min-h-screen">
         <Wiki key={`${currentWiki.id}:${wikiRebuildVersion}`} wikiId={currentWiki.id} />
       </main>
     </>

@@ -12,7 +12,7 @@ use serde::Serialize;
 use tauri::{
     async_runtime::channel,
     menu::{AboutMetadata, CheckMenuItem, MenuBuilder, MenuItem, MenuItemKind, SubmenuBuilder},
-    Emitter, Manager, State,
+    AppHandle, Emitter, Manager, State,
 };
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
@@ -20,6 +20,9 @@ use tauri_plugin_opener::OpenerExt;
 mod app_core;
 pub mod graph;
 mod rag;
+mod terminal;
+
+pub use terminal::{AgentProvider, TerminalSessionInfo, TerminalState};
 
 pub type TwFields = BTreeMap<String, String>;
 
@@ -844,6 +847,7 @@ pub fn run() {
                 core: Mutex::new(AppCore::new(data_root, platform).map_err(std::io::Error::other)?),
                 theme_enabled: Mutex::new(true),
             });
+            app.manage(TerminalState::default());
             if platform == PlatformMode::Desktop {
                 let menu = build_desktop_menu(app)?;
                 app.set_menu(menu)?;
@@ -1058,7 +1062,12 @@ pub fn run() {
             graph_index_status,
             graph_reindex,
             graph_network,
-            graph_node_detail
+            graph_node_detail,
+            terminal::terminal_spawn,
+            terminal::terminal_write,
+            terminal::terminal_resize,
+            terminal::terminal_kill,
+            terminal::terminal_list
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
