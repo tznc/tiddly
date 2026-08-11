@@ -30,6 +30,7 @@ import {
 import { ALL_VIEW_TITLE } from "../plugins/tiddly-all";
 import { GRAPH_VIEW_TITLE } from "../plugins/tiddly-graph/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
+import { AgentSidebarPanel } from "../plugins/tiddly-agents/panel";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
 import { JournalManagerWidget } from "../plugins/tiddly-inbox/journal-manager-widget";
@@ -920,7 +921,7 @@ interface InspectorProps {
   navigate: (title: string) => void;
 }
 
-type InspectorTab = "info" | "links";
+type InspectorTab = "info" | "links" | "agents";
 
 interface TagsGroupProps {
   userTiddlers: string[];
@@ -1154,11 +1155,12 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
   const wiki = $tw.wiki;
   const hasFocus = isEligibleFocusedTiddler(wiki, focusedTitle);
 
-  if (!hasFocus) {
-    return <aside className="hidden w-[304px] shrink-0 md:flex" aria-hidden={true} />;
-  }
+  // Info/Backlinks need a focused tiddler; Agents doesn't, so fall back to it when
+  // nothing is focused instead of hiding the whole inspector (agents should stay
+  // reachable regardless of what's open in the story river).
+  const effectiveTab = hasFocus ? tab : "agents";
 
-  const focused = wiki.getTiddler(focusedTitle);
+  const focused = hasFocus ? wiki.getTiddler(focusedTitle) : undefined;
   const fields = focused?.fields ?? {};
   const rawText = String(fields.text ?? "");
   const wordCount = getWordCount(rawText);
@@ -1168,24 +1170,39 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
   const createdTimestamp = formatInspectorTimestamp(fields.created);
   const modifiedTimestamp = formatInspectorTimestamp(fields.modified);
 
-  const backlinkTitles = wiki
-    .getTiddlerBacklinks(focusedTitle)
-    .filter((title) => isEligibleFocusedTiddler(wiki, title))
-    .sort((a, b) => a.localeCompare(b));
+  const backlinkTitles = hasFocus
+    ? wiki
+        .getTiddlerBacklinks(focusedTitle)
+        .filter((title) => isEligibleFocusedTiddler(wiki, title))
+        .sort((a, b) => a.localeCompare(b))
+    : [];
 
   return (
     <aside className="flex w-[304px] shrink-0 flex-col overflow-hidden border-l border-[color:rgba(15,14,12,0.07)] bg-background">
       <Tabs className="insp-tabs">
-        <TabsTrigger active={tab === "info"} className="insp-tab" onClick={() => setTab("info")}>
+        <TabsTrigger
+          active={effectiveTab === "info"}
+          className="insp-tab"
+          disabled={!hasFocus}
+          onClick={() => setTab("info")}
+        >
           <InfoIcon /> Info
         </TabsTrigger>
-        <TabsTrigger active={tab === "links"} className="insp-tab" onClick={() => setTab("links")}>
+        <TabsTrigger
+          active={effectiveTab === "links"}
+          className="insp-tab"
+          disabled={!hasFocus}
+          onClick={() => setTab("links")}
+        >
           <LinkIcon /> Backlinks <Badge className="ct">{backlinkTitles.length}</Badge>
+        </TabsTrigger>
+        <TabsTrigger active={effectiveTab === "agents"} className="insp-tab" onClick={() => setTab("agents")}>
+          <AgentsIcon /> Agents
         </TabsTrigger>
       </Tabs>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {tab === "info" && (
+        {effectiveTab === "info" && (
           <>
             <Card className="insp-sect">
               <CardHeader className="insp-sect-hd">Properties</CardHeader>
@@ -1216,7 +1233,7 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
           </>
         )}
 
-        {tab === "links" && (
+        {effectiveTab === "links" && (
           <Card className="insp-sect">
             <CardHeader className="insp-sect-hd">{backlinkTitles.length} references</CardHeader>
             <CardContent>
@@ -1236,8 +1253,20 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
             </CardContent>
           </Card>
         )}
+
+        {effectiveTab === "agents" && <AgentSidebarPanel />}
       </div>
     </aside>
+  );
+}
+
+function AgentsIcon() {
+  return (
+    <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="1.5" y="3" width="11" height="8" rx="1.5" />
+      <path d="M4 6.2l1.6 1.3L4 8.8" />
+      <path d="M7.2 8.8h2.6" />
+    </svg>
   );
 }
 

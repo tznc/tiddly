@@ -1,3 +1,5 @@
+import { listen } from "@tauri-apps/api/event";
+
 import { isTauriRuntime } from "../lib/tauri-invoke";
 import {
   openDirectory as ipcOpenDirectory,
@@ -17,6 +19,10 @@ import {
   subwikiMoveTiddler as ipcSubwikiMoveTiddler,
   subwikiRename as ipcSubwikiRename,
   subwikiSwitch as ipcSubwikiSwitch,
+  terminalKill as ipcTerminalKill,
+  terminalResize as ipcTerminalResize,
+  terminalSpawn as ipcTerminalSpawn,
+  terminalWrite as ipcTerminalWrite,
   twDeleteTiddler as ipcTwDeleteTiddler,
   twGetSkinnyTiddlers as ipcTwGetSkinnyTiddlers,
   twGetStatus as ipcTwGetStatus,
@@ -24,6 +30,7 @@ import {
   twPutTiddler as ipcTwPutTiddler,
   twReloadWikiStore as ipcTwReloadWikiStore,
   twRenameTiddler as ipcTwRenameTiddler,
+  type AgentProvider,
   type ExportSubwikiRequest,
   type ExportSubwikiResponse,
   type GraphIndexStatus,
@@ -34,12 +41,14 @@ import {
   type SemanticSearchResponse,
   type SubwikiListResponse,
   type SubwikiRecord,
+  type TerminalSessionInfo,
   type TwFields,
   type TwPutTiddlerResult,
   type TwStatus,
 } from "../lib/api";
 
 export type {
+  AgentProvider,
   ExportMode,
   ExportSubwikiRequest,
   ExportSubwikiResponse,
@@ -53,10 +62,20 @@ export type {
   SemanticSearchResult,
   SubwikiListResponse,
   SubwikiRecord,
+  TerminalSessionInfo,
   TwFields,
   TwPutTiddlerResult,
   TwStatus,
 } from "../lib/api";
+
+export interface TerminalOutputPayload {
+  sessionId: string;
+  data: string;
+}
+
+export interface TerminalExitPayload {
+  sessionId: string;
+}
 
 export interface TauriBridge {
   tw_get_status: () => Promise<TwStatus>;
@@ -89,6 +108,42 @@ export interface TauriBridge {
   subwiki_export: (request?: ExportSubwikiRequest) => Promise<ExportSubwikiResponse>;
   pick_folder: () => Promise<string | null>;
   open_directory: (path: string) => Promise<void>;
+  terminal_spawn: (
+    provider: AgentProvider,
+    cwd: string,
+    cols: number,
+    rows: number,
+  ) => Promise<TerminalSessionInfo>;
+  terminal_write: (sessionId: string, data: string) => Promise<void>;
+  terminal_resize: (sessionId: string, cols: number, rows: number) => Promise<void>;
+  terminal_kill: (sessionId: string) => Promise<void>;
+  /**
+   * Registers output/exit callbacks against the outer shell's own `terminal-output` /
+   * `terminal-exit` Tauri event listeners -- the wiki iframe has no Tauri IPC of its
+   * own, so it can't call `listen()` directly (see AGENTS.md's "Bridge Surface"). The
+   * listeners are set up once, lazily, on first subscription. Returns an unsubscribe
+   * function.
+   */
+  terminal_subscribe: (
+    onOutput: (payload: TerminalOutputPayload) => void,
+    onExit: (payload: TerminalExitPayload) => void,
+  ) => () => void;
+}
+
+const terminalOutputHandlers = new Set<(payload: TerminalOutputPayload) => void>();
+const terminalExitHandlers = new Set<(payload: TerminalExitPayload) => void>();
+let terminalListenersReady: Promise<void> | null = null;
+
+function ensureTerminalListeners(): void {
+  if (terminalListenersReady) return;
+  terminalListenersReady = Promise.all([
+    listen<TerminalOutputPayload>("terminal-output", (event) => {
+      terminalOutputHandlers.forEach((handler) => handler(event.payload));
+    }),
+    listen<TerminalExitPayload>("terminal-exit", (event) => {
+      terminalExitHandlers.forEach((handler) => handler(event.payload));
+    }),
+  ]).then(() => undefined);
 }
 
 export const bridge: TauriBridge = {
@@ -176,6 +231,19 @@ export const bridge: TauriBridge = {
   subwiki_export: (request) => ipcSubwikiExport(request),
   pick_folder: () => ipcPickFolder(),
   open_directory: (path) => ipcOpenDirectory(path),
+  terminal_spawn: (provider, cwd, cols, rows) => ipcTerminalSpawn(provider, cwd, cols, rows),
+  terminal_write: (sessionId, data) => ipcTerminalWrite(sessionId, data),
+  terminal_resize: (sessionId, cols, rows) => ipcTerminalResize(sessionId, cols, rows),
+  terminal_kill: (sessionId) => ipcTerminalKill(sessionId),
+  terminal_subscribe: (onOutput, onExit) => {
+    ensureTerminalListeners();
+    terminalOutputHandlers.add(onOutput);
+    terminalExitHandlers.add(onExit);
+    return () => {
+      terminalOutputHandlers.delete(onOutput);
+      terminalExitHandlers.delete(onExit);
+    };
+  },
 };
 
 declare global {

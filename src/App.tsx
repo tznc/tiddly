@@ -2,7 +2,6 @@ import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { cn } from "./lib/utils";
 import { Button } from "./wiki/plugins/components/ui/button";
-import { AgentTerminalPanel } from "./components/agent-terminal-panel";
 import Wiki from "./Wiki";
 import {
   getSharedAppState,
@@ -197,7 +196,6 @@ function App() {
     <>
       <main className="relative grid min-h-screen">
         <Wiki key={`${currentWiki.id}:${wikiRebuildVersion}`} wikiId={currentWiki.id} />
-        <AgentTerminalPanel cwd={currentWiki.rootPath} />
       </main>
     </>
   );
