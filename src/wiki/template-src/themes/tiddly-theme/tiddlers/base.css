@@ -38,6 +38,46 @@ body.tc-body {
   background: var(--card);
   color: var(--card-foreground);
   border: 1px solid var(--border);
+  padding: 1rem 1.25rem;
+}
+
+.tc-titlebar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.tc-tiddler-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.125rem;
+  margin-left: auto;
+  order: 2;
+}
+
+.tc-tiddler-controls .tc-btn-text {
+  display: none;
+}
+
+.tc-tiddler-controls .tc-btn-invisible,
+.tc-tiddler-controls .tc-btn-invisible.tc-toolbar-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+}
+
+.tc-tiddler-controls svg,
+.tc-tiddler-controls img {
+  width: 1rem;
+  height: 1rem;
+}
+
+/* Pull the "more actions" disclosure to the far right of the icon row. */
+.tc-tiddler-controls [class*="tc-btn-%24%3A%2Fcore%2Fui%2FButtons%2Fmore-tiddler-actions"] {
+  order: 99;
 }
 
 .tc-tiddlylink,

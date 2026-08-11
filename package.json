@@ -23,13 +23,16 @@
     "@tailwindcss/postcss": "^4.3.0",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-opener": "^2",
-    "@tiptap/extension-placeholder": "^3.22.5",
-    "@tiptap/extension-task-item": "^3.22.5",
-    "@tiptap/extension-task-list": "^3.22.5",
-    "@tiptap/pm": "^3.22.5",
-    "@tiptap/react": "^3.22.5",
-    "@tiptap/starter-kit": "^3.22.5",
-    "@tiptap/suggestion": "^3.22.5",
+    "@tiptap/core": "3.22.5",
+    "@tiptap/extension-image": "3.22.5",
+    "@tiptap/extension-placeholder": "3.22.5",
+    "@tiptap/extension-table": "3.22.5",
+    "@tiptap/extension-task-item": "3.22.5",
+    "@tiptap/extension-task-list": "3.22.5",
+    "@tiptap/pm": "3.22.5",
+    "@tiptap/react": "3.22.5",
+    "@tiptap/starter-kit": "3.22.5",
+    "@tiptap/suggestion": "3.22.5",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -65,5 +68,9 @@
     "typescript": "~5.6.2",
     "vite": "^6.0.3",
     "vitest": "^3.2.4"
+  },
+  "overrides": {
+    "@tiptap/core": "3.22.5",
+    "@tiptap/pm": "3.22.5"
   }
 }

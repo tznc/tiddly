@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler } from "../../src/lib/api";
@@ -31,7 +31,8 @@ describe("cmdk integration", () => {
   it("respects editor.readonly on existing untitled note", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeQueries, user } = await wiki.open();
+
+    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
 
     await twPutTiddler("Untitled", {
       text: "Read-only note",
@@ -39,8 +40,19 @@ describe("cmdk integration", () => {
       "editor.readonly": "yes",
     });
 
+    await waitFor(() => {
+      const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } } }).$tw;
+      expect(tw.wiki.getTiddler("Untitled")?.fields?.["editor.readonly"]).toBe("yes");
+    });
+
     const newNoteButton = await iframeQueries.findByRole("button", { name: "New note" });
     await user.click(newNoteButton);
-    expect(await iframeQueries.findByRole("button", { name: "Edit this tiddler" })).toBeTruthy();
+
+    await waitFor(() => {
+      const frame = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Untitled"]');
+      const editor = frame?.querySelector(".ProseMirror");
+      expect(editor).toBeTruthy();
+      expect(editor?.getAttribute("contenteditable")).toBe("false");
+    });
   });
 });

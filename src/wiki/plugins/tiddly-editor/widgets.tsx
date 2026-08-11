@@ -20,6 +20,12 @@ class TiddlyEditorWidget extends BaseWidget {
   root: Root | undefined;
 
   render(parent: Element, nextSibling: Element | null): void {
+    // The base widget's render() calls execute(), whose default implementation never
+    // populates this.attributes — computeAttributes() must be called explicitly, or
+    // getAttribute() silently returns the default for every attribute (e.g. `readonly`
+    // always reads as unset, even when the markup sets readonly="yes").
+    this.computeAttributes();
+
     const container = document.createElement("div");
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
@@ -33,6 +39,11 @@ class TiddlyEditorWidget extends BaseWidget {
   }
 
   refresh(_changedTiddlers: Record<string, boolean>) {
+    const changedAttributes = this.computeAttributes();
+    if (Object.keys(changedAttributes).length > 0) {
+      this.refreshSelf();
+      return true;
+    }
     return false;
   }
 
@@ -45,6 +56,8 @@ class TiddlyTitleEditorWidget extends BaseWidget {
   root: Root | undefined;
 
   render(parent: Element, nextSibling: Element | null): void {
+    this.computeAttributes();
+
     const container = document.createElement("div");
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
@@ -56,6 +69,11 @@ class TiddlyTitleEditorWidget extends BaseWidget {
   }
 
   refresh(_changedTiddlers: Record<string, boolean>) {
+    const changedAttributes = this.computeAttributes();
+    if (Object.keys(changedAttributes).length > 0) {
+      this.refreshSelf();
+      return true;
+    }
     return false;
   }
 

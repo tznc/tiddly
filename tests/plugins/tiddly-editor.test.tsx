@@ -23,6 +23,8 @@ const assertNoDraftFiles = (wiki: TestWiki): void => {
   expect(draftBasenames).toEqual([]);
 };
 
+// Tiddlers are edited directly in view mode (Notion/Keep-style, no draft/edit-mode split),
+// so writing to one is just: find its card, click into the already-editable body, type.
 const typeBodyAndWait = async (
   wiki: TestWiki,
   iframeBody: HTMLElement,
@@ -30,26 +32,13 @@ const typeBodyAndWait = async (
   title: string,
   text: string,
 ): Promise<void> => {
-  const findTargetFrame = (): HTMLElement | null =>
-    iframeBody.querySelector(`.tc-tiddler-frame[data-tiddler-title="${title}"]`) as HTMLElement | null;
   const frame = await waitFor(() => {
-    const element = findTargetFrame();
-    expect(element).toBeTruthy();
+    const element = iframeBody.querySelector(`.tc-tiddler-frame[data-tiddler-title="${title}"]`) as HTMLElement | null;
+    expect(element?.querySelector(".ProseMirror")).toBeTruthy();
     return element as HTMLElement;
-  });
+  }, { timeout: 15000 });
 
-  const editButtons = Array.from(
-    frame.querySelectorAll("button[aria-label='Edit this tiddler'],button[title='Edit this tiddler']"),
-  ) as HTMLElement[];
-  expect(editButtons.length).toBeGreaterThan(0);
-  await user.click(editButtons[editButtons.length - 1]!);
-
-  const editor = await waitFor(() => {
-    const element = frame.querySelector(".ProseMirror");
-    expect(element).toBeTruthy();
-    return element as HTMLElement;
-  }, { timeout: 8000 });
-
+  const editor = frame.querySelector(".ProseMirror") as HTMLElement;
   await user.click(editor);
   await user.keyboard(text);
   await user.tab();
@@ -137,7 +126,7 @@ describe("tiddly-editor integration", () => {
   it("keeps readonly untitled as live tiddler without creating draft files", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeQueries, iframeBody, user } = await wiki.open();
+    const { iframeQueries, iframeBody, iframeWin, user } = await wiki.open();
 
     await twPutTiddler("Untitled", {
       text: "Read-only untitled",
@@ -145,14 +134,28 @@ describe("tiddly-editor integration", () => {
       "editor.readonly": "yes",
     });
 
+    // Wait for the field write to sync into the live wiki before triggering "New note",
+    // so its existing-tiddler check sees the readonly field rather than racing it.
+    await waitFor(() => {
+      const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } } }).$tw;
+      expect(tw.wiki.getTiddler("Untitled")?.fields?.["editor.readonly"]).toBe("yes");
+    });
+
     await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
-    await iframeQueries.findAllByRole("button", { name: "Edit this tiddler" });
+
+    const frame = await waitFor(() => {
+      const element = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Untitled"]') as HTMLElement | null;
+      expect(element?.querySelector(".ProseMirror")).toBeTruthy();
+      return element as HTMLElement;
+    }, { timeout: 15000 });
+    const editor = frame.querySelector(".ProseMirror") as HTMLElement;
+    expect(editor.getAttribute("contenteditable")).toBe("false");
 
     const untitledPath = findTidFileByTitle(wiki, "Untitled");
     expect(untitledPath).toBeTruthy();
     const before = readTid(untitledPath!);
-    expect(iframeBody.querySelector(".ProseMirror")).toBeNull();
 
+    await user.click(editor);
     await user.keyboard("attempted-edit-on-readonly");
     await user.tab();
 
