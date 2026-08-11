@@ -3,6 +3,8 @@ import {
   Bold,
   Italic,
   Strikethrough,
+  Underline as UnderlineIcon,
+  Highlighter,
   Code,
   Link as LinkIcon,
   Image as ImageIcon,
@@ -73,6 +75,20 @@ const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
     { id: "italic", label: "Italic", icon: Italic, isActive: (e) => e.isActive("italic"), run: (e) => chain(e).focus().toggleItalic().run() },
     { id: "strike", label: "Strikethrough", icon: Strikethrough, isActive: (e) => e.isActive("strike"), run: (e) => chain(e).focus().toggleStrike().run() },
     { id: "code", label: "Inline Code", icon: Code, isActive: (e) => e.isActive("code"), run: (e) => chain(e).focus().toggleCode().run() },
+    {
+      id: "underline",
+      label: "Underline",
+      icon: UnderlineIcon,
+      isActive: (e) => e.isActive("underline"),
+      run: (e) => chain(e).focus().toggleUnderline().run(),
+    },
+    {
+      id: "highlight",
+      label: "Highlight",
+      icon: Highlighter,
+      isActive: (e) => e.isActive("highlight"),
+      run: (e) => chain(e).focus().toggleHighlight().run(),
+    },
   ],
   [
     { id: "bullet", label: "Bullet List", icon: List, isActive: (e) => e.isActive("bulletList"), run: (e) => chain(e).focus().toggleBulletList().run() },
@@ -94,25 +110,28 @@ export function Toolbar({ editor }: ToolbarProps) {
     <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-[color:rgba(15,14,12,0.07)] bg-white px-2 py-1.5">
       {TOOLBAR_GROUPS.map((group, groupIndex) => (
         <div key={groupIndex} className="flex items-center gap-0.5 border-r border-[color:rgba(15,14,12,0.06)] pr-2 last:border-r-0 last:pr-0">
-          {group.map(({ id, label, icon: Icon, isActive, run }) => {
-            const active = isActive?.(editor) ?? false;
-            return (
-              <button
-                key={id}
-                type="button"
-                title={label}
-                aria-label={label}
-                aria-pressed={active}
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => run(editor)}
-                className={`flex h-7 w-7 items-center justify-center rounded-[6px] text-[#38362f] transition-colors hover:bg-[rgba(15,14,12,0.06)] ${
-                  active ? "bg-[rgba(15,14,12,0.08)] text-[#1a1916]" : ""
-                }`}
-              >
-                <Icon className="h-4 w-4" />
-              </button>
-            );
-          })}
+          {group
+            // Underline/highlight only exist in the wikitext extension set, not the Markdown one.
+            .filter(({ id }) => (id === "underline" || id === "highlight" ? Boolean(editor.schema.marks[id]) : true))
+            .map(({ id, label, icon: Icon, isActive, run }) => {
+              const active = isActive?.(editor) ?? false;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  title={label}
+                  aria-label={label}
+                  aria-pressed={active}
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => run(editor)}
+                  className={`flex h-7 w-7 items-center justify-center rounded-[6px] text-[#38362f] transition-colors hover:bg-[rgba(15,14,12,0.06)] ${
+                    active ? "bg-[rgba(15,14,12,0.08)] text-[#1a1916]" : ""
+                  }`}
+                >
+                  <Icon className="h-4 w-4" />
+                </button>
+              );
+            })}
         </div>
       ))}
     </div>
