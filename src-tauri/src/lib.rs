@@ -12,7 +12,7 @@ use serde::Serialize;
 use tauri::{
     async_runtime::channel,
     menu::{AboutMetadata, CheckMenuItem, MenuBuilder, MenuItem, MenuItemKind, SubmenuBuilder},
-    Emitter, Manager, State,
+    AppHandle, Emitter, Manager, State,
 };
 use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
