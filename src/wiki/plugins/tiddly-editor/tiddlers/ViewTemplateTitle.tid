@@ -1,0 +1,3 @@
+title: $:/plugins/tiddly-editor/ViewTemplateTitle
+
+<$tiddly-title-editor tiddler=<<currentTiddler>>/>

@@ -9,6 +9,6 @@ export function getUntitledNoteTitle(): string {
 }
 
 export function findExistingUntitledTitle(wiki: WikiLike, untitledTitle: string = UNTITLED_NOTE_TITLE): string | null {
-  const titles = wiki.filterTiddlers("[all[tiddlers]!is[system]title[]]");
+  const titles = wiki.filterTiddlers("[all[tiddlers]!is[system]]");
   return titles.find((title) => title === untitledTitle) ?? null;
 }

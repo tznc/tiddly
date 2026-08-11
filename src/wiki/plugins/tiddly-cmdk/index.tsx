@@ -328,35 +328,26 @@ class CmdkWidget extends BaseWidget {
     this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
   };
 
-  private shouldOpenReadonly = (title: string): boolean => {
-    const fields = $tw.wiki.getTiddler(title)?.fields;
-    return String(fields?.["editor.readonly"] ?? "").toLowerCase() === "yes";
-  };
-
-  private openInEditMode = (title: string): void => {
-    if (this.shouldOpenReadonly(title)) return;
-    this.dispatchEvent({
-      type: "tm-new-tiddler",
-      title,
-    });
-  };
-
+  // Tiddlers are edited directly in view mode (no draft/edit-mode split), so creating a
+  // note is just: ensure the tiddler exists, then navigate to it.
   private createNewNote = (): void => {
     const untitledTitle = getUntitledNoteTitle();
     const existingTitle = findExistingUntitledTitle($tw.wiki, untitledTitle);
     if (existingTitle) {
       this.navigate(existingTitle);
-      this.openInEditMode(existingTitle);
       return;
     }
     $tw.wiki.addTiddler(new $tw.Tiddler({ title: untitledTitle, text: "", type: "text/x-markdown" }));
     this.navigate(untitledTitle);
-    this.openInEditMode(untitledTitle);
   };
 
   private createNewJournal = (): void => {
     const titleTemplate = $tw.wiki.getTiddlerText("$:/config/NewJournal/Title", "YYYY-0MM-0DD");
     const title = $tw.utils.formatDateString(new Date(), titleTemplate);
+    if ($tw.wiki.getTiddler(title)) {
+      this.navigate(title);
+      return;
+    }
     const configuredText = $tw.wiki.getTiddlerText("$:/config/NewJournal/Text", "");
     const text = configuredText || title;
     const configTagsTiddler = $tw.wiki.getTiddler("$:/config/NewJournal/Tags");
@@ -365,12 +356,10 @@ class CmdkWidget extends BaseWidget {
       ...parseTags(configTagsTiddler?.fields?.tags),
     ].join(" ");
 
-    this.dispatchEvent({
-      type: "tm-new-tiddler",
-      title,
-      text,
-      tags: tagList.trim(),
-    });
+    $tw.wiki.addTiddler(
+      new $tw.Tiddler({ title, text, tags: tagList.trim(), type: "text/x-markdown" }),
+    );
+    this.navigate(title);
   };
 }
 
