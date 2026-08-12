@@ -168,7 +168,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
     " [&_[cmdk-group-heading]]:text-muted-foreground/75 [&_[cmdk-group-heading]]:select-none";
 
   const itemCls =
-    "flex items-center gap-2 h-8 px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
+    "cmdk-item flex items-center gap-2 h-8 px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
     " select-none outline-none data-[selected=true]:bg-foreground/[0.06] data-[selected=true]:text-foreground";
 
   return (
@@ -203,7 +203,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
                   closeAndReset();
                 }}
               >
-                <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New note</span>
+                <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New note</span>
               </Command.Item>
               <Command.Item
                 className={itemCls}
@@ -212,7 +212,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
                   closeAndReset();
                 }}
               >
-                <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New journal</span>
+                <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New journal</span>
               </Command.Item>
             </Command.Group>
             <Command.Group heading="Notes" className={groupCls}>
@@ -228,7 +228,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
                     }}
                   >
                     <span className="flex items-center gap-2 flex-1 min-w-0">
-                      <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{entry.title}</span>
+                      <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{entry.title}</span>
                       {entry.matchKinds?.length ? (
                         <span className="flex gap-1 shrink-0" aria-label="Match kinds">
                           {entry.matchKinds.slice(0, 3).map((kind) => (
@@ -260,7 +260,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
                       closeAndReset();
                     }}
                   >
-                    <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{entry.title}</span>
+                    <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{entry.title}</span>
                   </Command.Item>
                 ))
               )}
