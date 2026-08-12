@@ -1,0 +1,391 @@
+import { parseInline } from "./inline";
+import { paragraph, type WikiDocJSON, type WikiNodeJSON } from "./types";
+
+const PRAGMA_START_RE = /^\\(rules|import|define|function|procedure|widget)(\s|$)/;
+const LIST_ITEM_RE = /^([*#;:>]+)\s?(.*)$/;
+const HEADING_RE = /^(!{1,6})\s?(.*)$/;
+const HR_RE = /^-{3,}$/;
+const TABLE_ROW_RE = /^\|.*\|([fhck]?)$/;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function extractLeadingPragma(lines: string[]): { source: string | null; rest: string[] } {
+  let i = 0;
+  let inBody = false;
+  while (i < lines.length) {
+    const line = lines[i];
+    if (inBody) {
+      i++;
+      if (/^\\end(\s|$)/.test(line.trim())) {
+        inBody = false;
+      }
+      continue;
+    }
+    if (PRAGMA_START_RE.test(line)) {
+      // `\define name(params)` alone on its line means a multiline body follows,
+      // terminated by `\end`; trailing text after the closing paren is a single-line body.
+      const definesBody = /^\\(define|function|procedure|widget)\s+\S+\([^)]*\)\s*$/.test(line);
+      i++;
+      if (definesBody) inBody = true;
+      continue;
+    }
+    if (line.trim() === "" && i > 0) {
+      i++;
+      continue;
+    }
+    break;
+  }
+  if (i === 0) return { source: null, rest: lines };
+  const source = lines.slice(0, i).join("\n").replace(/\n+$/, "");
+  return { source, rest: lines.slice(i) };
+}
+
+function findTagBlockEnd(lines: string[], startIdx: number, tagName: string): number {
+  const openLine = lines[startIdx];
+  const openTrimmed = openLine.trim();
+  if (/\/>\s*$/.test(openTrimmed) || new RegExp(`</${escapeRegExp(tagName)}>\\s*$`).test(openTrimmed)) {
+    return startIdx;
+  }
+  const openRe = new RegExp(`<${escapeRegExp(tagName)}(?=[\\s>/])`, "g");
+  const closeRe = new RegExp(`</${escapeRegExp(tagName)}>`, "g");
+  let depth = 1;
+  for (let k = startIdx + 1; k < lines.length; k++) {
+    const opens = (lines[k].match(openRe) || []).length;
+    const closes = (lines[k].match(closeRe) || []).length;
+    depth += opens - closes;
+    if (depth <= 0) return k;
+  }
+  return lines.length - 1;
+}
+
+function sliceTagAttrs(line: string, tagName: string): { attrsSource: string; innerSameLine: string | null } {
+  const openMarker = `<${tagName}`;
+  const start = line.indexOf(openMarker) + openMarker.length;
+  let quote: string | null = null;
+  let i = start;
+  for (; i < line.length; i++) {
+    const ch = line[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === ">") break;
+  }
+  const attrsSource = line.slice(start, i).replace(/\/$/, "").trim();
+  const closeTag = `</${tagName}>`;
+  const closeIdx = line.indexOf(closeTag, i + 1);
+  const innerSameLine = closeIdx !== -1 && i + 1 < line.length ? line.slice(i + 1, closeIdx) : null;
+  return { attrsSource, innerSameLine };
+}
+
+function parseHtmlOrWidgetBlock(lines: string[], startIdx: number): { node: WikiNodeJSON; nextIdx: number } {
+  const line = lines[startIdx];
+  const match = line.trim().match(/^<(\$?[A-Za-z][\w.-]*)/);
+  const rawTag = match![1];
+  const isWidget = rawTag.startsWith("$");
+  const tagName = isWidget ? rawTag.slice(1) : rawTag;
+  const endIdx = findTagBlockEnd(lines, startIdx, rawTag);
+
+  if (!isWidget) {
+    const source = lines.slice(startIdx, endIdx + 1).join("\n");
+    return { node: { type: "htmlBlock", attrs: { source } }, nextIdx: endIdx };
+  }
+
+  const { attrsSource, innerSameLine } = sliceTagAttrs(line, rawTag);
+  let content: WikiNodeJSON[];
+  if (endIdx === startIdx) {
+    content = innerSameLine ? parseBlocks(innerSameLine.split(/\r?\n/)) : [];
+  } else {
+    content = parseBlocks(lines.slice(startIdx + 1, endIdx));
+  }
+  return {
+    node: { type: "widgetBlock", attrs: { tag: tagName, attrsSource }, content },
+    nextIdx: endIdx,
+  };
+}
+
+function parseQuoteblock(lines: string[], startIdx: number): { node: WikiNodeJSON; nextIdx: number } {
+  let endIdx = lines.length - 1;
+  for (let k = startIdx + 1; k < lines.length; k++) {
+    if (/^<<<+/.test(lines[k].trim())) {
+      endIdx = k;
+      break;
+    }
+  }
+  const inner = lines.slice(startIdx + 1, endIdx);
+  const content = parseBlocks(inner);
+  return { node: { type: "quoteblock", content }, nextIdx: endIdx };
+}
+
+function parseCodeBlock(lines: string[], startIdx: number): { node: WikiNodeJSON; nextIdx: number } {
+  const language = lines[startIdx].trim().slice(3).trim();
+  let endIdx = lines.length - 1;
+  for (let k = startIdx + 1; k < lines.length; k++) {
+    if (lines[k].trim() === "```") {
+      endIdx = k;
+      break;
+    }
+  }
+  const code = lines.slice(startIdx + 1, endIdx).join("\n");
+  const node: WikiNodeJSON = { type: "codeBlock", attrs: { language: language || null } };
+  if (code.length > 0) node.content = [{ type: "text", text: code }];
+  return { node, nextIdx: endIdx };
+}
+
+function parseTable(lines: string[], startIdx: number): { node: WikiNodeJSON; nextIdx: number } {
+  let endIdx = startIdx;
+  while (endIdx + 1 < lines.length && TABLE_ROW_RE.test(lines[endIdx + 1].trim())) endIdx++;
+  const rows: WikiNodeJSON[] = [];
+  for (let k = startIdx; k <= endIdx; k++) {
+    const trimmed = lines[k].trim();
+    const rowMatch = trimmed.match(TABLE_ROW_RE)!;
+    const rowType = rowMatch[1] || null;
+    const inner = trimmed.slice(1, rowType ? -2 : -1);
+    const cells = inner.split("|").map((cell) => {
+      const isHeader = cell.startsWith("!");
+      const cellText = isHeader ? cell.slice(1) : cell;
+      return {
+        type: isHeader ? "tableHeader" : "tableCell",
+        content: [paragraph(parseInline(cellText.trim()))],
+      };
+    });
+    rows.push({ type: "tableRow", attrs: { rowType }, content: cells });
+  }
+  return { node: { type: "table", content: rows }, nextIdx: endIdx };
+}
+
+type ListLine = { markers: string; text: string };
+
+function containerTypeFor(char: string): string {
+  switch (char) {
+    case "*":
+      return "bulletList";
+    case "#":
+      return "orderedList";
+    case ";":
+    case ":":
+      return "definitionList";
+    case ">":
+      return "blockquote";
+    default:
+      return "bulletList";
+  }
+}
+
+function itemTypeFor(char: string): string | null {
+  switch (char) {
+    case "*":
+    case "#":
+      return "listItem";
+    case ";":
+      return "definitionTerm";
+    case ":":
+      return "definitionItem";
+    default:
+      return null;
+  }
+}
+
+function buildSiblingsAtDepth(items: ListLine[], depth: number): WikiNodeJSON[] {
+  const result: WikiNodeJSON[] = [];
+  let idx = 0;
+  while (idx < items.length) {
+    // Group by container type, not raw marker char: ';' (term) and ':' (item) both
+    // belong to the same definitionList and must land in one container.
+    const containerType = containerTypeFor(items[idx].markers[depth]);
+    let j = idx;
+    while (j < items.length && containerTypeFor(items[j].markers[depth]) === containerType) j++;
+    result.push(buildGroup(items.slice(idx, j), depth, containerType));
+    idx = j;
+  }
+  return result;
+}
+
+function buildGroup(items: ListLine[], depth: number, containerType: string): WikiNodeJSON {
+  const container: WikiNodeJSON = { type: containerType, content: [] };
+  const isDefinitionList = containerType === "definitionList";
+  let idx = 0;
+  while (idx < items.length) {
+    const item = items[idx];
+    const char = item.markers[depth];
+    idx++;
+
+    // Definition terms/items hold inline content directly (dt/dd have no block
+    // wrapper); they also don't nest further sub-lists in practice.
+    if (isDefinitionList) {
+      container.content!.push({ type: itemTypeFor(char)!, content: parseInline(item.text) });
+      continue;
+    }
+
+    const leafChildren: WikiNodeJSON[] = [paragraph(parseInline(item.text))];
+    const nestedRun: ListLine[] = [];
+    while (
+      idx < items.length &&
+      items[idx].markers.length > depth + 1 &&
+      containerTypeFor(items[idx].markers[depth]) === containerType
+    ) {
+      nestedRun.push(items[idx]);
+      idx++;
+    }
+    if (nestedRun.length > 0) leafChildren.push(...buildSiblingsAtDepth(nestedRun, depth + 1));
+
+    const itemType = itemTypeFor(char);
+    if (itemType) {
+      container.content!.push({ type: itemType, content: leafChildren });
+    } else {
+      container.content!.push(...leafChildren);
+    }
+  }
+  return container;
+}
+
+function parseListBlock(lines: string[], startIdx: number): { node: WikiNodeJSON; nextIdx: number } {
+  const items: ListLine[] = [];
+  let j = startIdx;
+  while (j < lines.length) {
+    const line = lines[j];
+    if (line.trim() === "") {
+      j++;
+      continue;
+    }
+    const m = line.match(LIST_ITEM_RE);
+    if (!m) break;
+    items.push({ markers: m[1], text: m[2].trim() });
+    j++;
+  }
+  const [node] = buildSiblingsAtDepth(items, 0);
+  return { node, nextIdx: j - 1 };
+}
+
+function macroCallCandidate(trimmed: string): WikiNodeJSON | null {
+  if (!trimmed.startsWith("<<") || trimmed.startsWith("<<<") || !trimmed.endsWith(">>")) return null;
+  const inner = trimmed.slice(2, -2).trim();
+  if (!inner) return null;
+  const spaceIdx = inner.indexOf(" ");
+  const name = spaceIdx === -1 ? inner : inner.slice(0, spaceIdx);
+  const argsSource = spaceIdx === -1 ? "" : inner.slice(spaceIdx + 1).trim();
+  return { type: "macroCallBlock", attrs: { name, argsSource } };
+}
+
+function transcludeCandidate(trimmed: string): WikiNodeJSON | null {
+  if (!trimmed.startsWith("{{") || !trimmed.endsWith("}}")) return null;
+  const inner = trimmed.slice(2, -2);
+  if (!inner) return null;
+  const parts = inner.split("||");
+  return { type: "transcludeBlock", attrs: { title: parts[0] ?? "", template: parts[1] ?? null } };
+}
+
+export function parseBlocks(lines: string[]): WikiNodeJSON[] {
+  const nodes: WikiNodeJSON[] = [];
+  let i = 0;
+  while (i < lines.length) {
+    const line = lines[i];
+    const trimmed = line.trim();
+
+    if (trimmed === "") {
+      i++;
+      continue;
+    }
+
+    if (/^<<<+/.test(trimmed)) {
+      const { node, nextIdx } = parseQuoteblock(lines, i);
+      nodes.push(node);
+      i = nextIdx + 1;
+      continue;
+    }
+
+    if (/^<(\$?[A-Za-z][\w.-]*)/.test(trimmed)) {
+      const { node, nextIdx } = parseHtmlOrWidgetBlock(lines, i);
+      nodes.push(node);
+      i = nextIdx + 1;
+      continue;
+    }
+
+    if (trimmed.startsWith("```")) {
+      const { node, nextIdx } = parseCodeBlock(lines, i);
+      nodes.push(node);
+      i = nextIdx + 1;
+      continue;
+    }
+
+    if (TABLE_ROW_RE.test(trimmed)) {
+      const { node, nextIdx } = parseTable(lines, i);
+      nodes.push(node);
+      i = nextIdx + 1;
+      continue;
+    }
+
+    if (HR_RE.test(trimmed)) {
+      nodes.push({ type: "horizontalRule" });
+      i++;
+      continue;
+    }
+
+    const headingMatch = trimmed.match(HEADING_RE);
+    if (headingMatch) {
+      nodes.push({ type: "heading", attrs: { level: headingMatch[1].length }, content: parseInline(headingMatch[2]) });
+      i++;
+      continue;
+    }
+
+    if (LIST_ITEM_RE.test(trimmed)) {
+      const { node, nextIdx } = parseListBlock(lines, i);
+      nodes.push(node);
+      i = nextIdx + 1;
+      continue;
+    }
+
+    const macroCall = macroCallCandidate(trimmed);
+    if (macroCall) {
+      nodes.push(macroCall);
+      i++;
+      continue;
+    }
+
+    const transclude = transcludeCandidate(trimmed);
+    if (transclude) {
+      nodes.push(transclude);
+      i++;
+      continue;
+    }
+
+    // Plain paragraph: consume consecutive non-blank, non-block-start lines as one block.
+    const paragraphLines: string[] = [];
+    while (i < lines.length && lines[i].trim() !== "" && !isBlockStart(lines[i])) {
+      paragraphLines.push(lines[i]);
+      i++;
+    }
+    nodes.push(paragraph(parseInline(paragraphLines.join(" ").trim())));
+  }
+  return nodes;
+}
+
+function isBlockStart(line: string): boolean {
+  const trimmed = line.trim();
+  return (
+    /^<<<+/.test(trimmed) ||
+    /^<(\$?[A-Za-z][\w.-]*)/.test(trimmed) ||
+    trimmed.startsWith("```") ||
+    TABLE_ROW_RE.test(trimmed) ||
+    HR_RE.test(trimmed) ||
+    HEADING_RE.test(trimmed) ||
+    LIST_ITEM_RE.test(trimmed) ||
+    macroCallCandidate(trimmed) !== null ||
+    transcludeCandidate(trimmed) !== null
+  );
+}
+
+export function parseWikitextToDoc(text: string): WikiDocJSON {
+  const lines = (text ?? "").split(/\r?\n/);
+  const { source: pragmaSource, rest } = extractLeadingPragma(lines);
+  const content: WikiNodeJSON[] = [];
+  if (pragmaSource) content.push({ type: "pragmaBlock", attrs: { source: pragmaSource } });
+  content.push(...parseBlocks(rest));
+  return { type: "doc", content: content.length > 0 ? content : [paragraph()] };
+}

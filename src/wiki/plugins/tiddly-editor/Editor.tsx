@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { EditorContent, useEditor } from "@tiptap/react";
+import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
@@ -11,6 +11,9 @@ import { Extension, type Editor as TiptapEditor } from "@tiptap/core";
 import { Markdown } from "tiptap-markdown";
 
 import { Toolbar } from "./Toolbar";
+import { wikitextExtensions } from "./wikitext/extensions";
+import { parseWikitextToDoc } from "./wikitext/parseWikitext";
+import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -62,7 +65,12 @@ export type SlashCommandId =
   | "asset"
   | "custom"
   | "snippet:data"
-  | "snippet:list";
+  | "snippet:list"
+  | "quoteblock"
+  | "htmlBlock"
+  | "widgetBlock"
+  | "macroCallBlock"
+  | "transcludeBlock";
 
 type SlashItem = {
   id: SlashCommandId;
@@ -149,6 +157,47 @@ export const SLASH_ITEMS: SlashItem[] = [
   { id: "snippet:list", title: WIKI_BLOCK_SNIPPETS[2].title, run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[2].text) },
 ];
 
+// The wikitext pipeline has real structured node types for constructs the Markdown
+// pipeline only ever inserted as literal text snippets, so it gets its own slash menu
+// built on top of the shared paragraph/heading/list/table/link/image commands.
+export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
+  ...SLASH_ITEMS.filter((item) => !["custom", "snippet:data", "snippet:list"].includes(item.id)),
+  {
+    id: "quoteblock",
+    title: "Quoteblock",
+    run: (editor, range) =>
+      chain(editor).focus().deleteRange(range).insertContent({ type: "quoteblock", content: [{ type: "paragraph" }] }).run(),
+  },
+  {
+    id: "htmlBlock",
+    title: "HTML Block",
+    run: (editor, range) =>
+      chain(editor).focus().deleteRange(range).insertContent({ type: "htmlBlock", attrs: { source: "<div>\n\n</div>" } }).run(),
+  },
+  {
+    id: "widgetBlock",
+    title: "Widget Block",
+    run: (editor, range) =>
+      chain(editor)
+        .focus()
+        .deleteRange(range)
+        .insertContent({ type: "widgetBlock", attrs: { tag: "list", attrsSource: 'filter="[tag[]]"' }, content: [{ type: "paragraph" }] })
+        .run(),
+  },
+  {
+    id: "macroCallBlock",
+    title: "Macro Call",
+    run: (editor, range) =>
+      chain(editor).focus().deleteRange(range).insertContent({ type: "macroCallBlock", attrs: { name: "", argsSource: "" } }).run(),
+  },
+  {
+    id: "transcludeBlock",
+    title: "Transclusion",
+    run: (editor, range) =>
+      chain(editor).focus().deleteRange(range).insertContent({ type: "transcludeBlock", attrs: { title: "", template: null } }).run(),
+  },
+];
+
 export function filterSlashItems(query: string, items: SlashItem[] = SLASH_ITEMS): SlashItem[] {
   const lowered = query.trim().toLowerCase();
   if (!lowered) return items;
@@ -178,10 +227,19 @@ export function serializeEditorContent(editor: TiptapEditor): string {
   return (editor.storage as unknown as { markdown: { getMarkdown(): string } }).markdown.getMarkdown();
 }
 
-function saveText(title: string, text: string): void {
+// Tiddlers already typed text/x-markdown keep the legacy Markdown pipeline untouched
+// (including retyping on save, matching prior behavior); anything else (real wikitext,
+// or untyped — TW's own default) goes through the wikitext block pipeline and keeps
+// whatever type it already had instead of being silently converted.
+export function isMarkdownTiddler(fields: Record<string, unknown> | undefined): boolean {
+  return fields?.type === "text/x-markdown";
+}
+
+function saveText(title: string, text: string, markdown: boolean): void {
   const existing = $tw.wiki.getTiddler(title);
   if (!existing) return;
-  $tw.wiki.addTiddler(new $tw.Tiddler(existing, { text, type: "text/x-markdown" }));
+  const fields = markdown ? { text, type: "text/x-markdown" } : { text };
+  $tw.wiki.addTiddler(new $tw.Tiddler(existing, fields));
 }
 
 function createDebouncedSaver(save: (text: string) => void, delayMs: number): { schedule: (text: string) => void; clear: () => void } {
@@ -203,7 +261,7 @@ function createDebouncedSaver(save: (text: string) => void, delayMs: number): { 
   };
 }
 
-function createSlashExtension() {
+function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
   return Extension.create({
     name: "slashCommands",
     addProseMirrorPlugins() {
@@ -212,7 +270,7 @@ function createSlashExtension() {
           editor: this.editor,
           char: "/",
           allow: () => canOpenSlashCommand(this.editor),
-          items: ({ query }) => filterSlashItems(query).slice(0, 12),
+          items: ({ query }) => filterSlashItems(query, items).slice(0, 12),
           command: ({ editor, range, props }) => props.run(editor, range),
           render: () => {
             let root: HTMLDivElement | null = null;
@@ -299,26 +357,42 @@ function createSlashExtension() {
 
 export default function Editor({ tiddlerTitle, tiddler, readonly = false }: EditorProps) {
   const initialText = String(tiddler?.fields?.text ?? "");
-  const saver = useMemo(() => createDebouncedSaver((text) => saveText(tiddlerTitle, text), 180), [tiddlerTitle]);
+  const markdown = isMarkdownTiddler(tiddler?.fields);
+  const saver = useMemo(
+    () => createDebouncedSaver((text) => saveText(tiddlerTitle, text, markdown), 180),
+    [tiddlerTitle, markdown],
+  );
   const [, forceToolbarUpdate] = useState(0);
 
   const editor = useEditor({
     editable: !readonly,
-    extensions: [
-      StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
-      TaskList,
-      TaskItem.configure({ nested: true }),
-      Image,
-      TableKit.configure({ table: { resizable: false } }),
-      Placeholder.configure({ placeholder: "Type '/' for commands" }),
-      Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
-      createSlashExtension(),
-    ],
-    content: initialText,
+    extensions: markdown
+      ? [
+          StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
+          TaskList,
+          TaskItem.configure({ nested: true }),
+          Image,
+          TableKit.configure({ table: { resizable: false } }),
+          Placeholder.configure({ placeholder: "Type '/' for commands" }),
+          Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
+          createSlashExtension(SLASH_ITEMS),
+        ]
+      : [
+          StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
+          TaskList,
+          TaskItem.configure({ nested: true }),
+          Image,
+          TableKit.configure({ table: { resizable: false } }),
+          Placeholder.configure({ placeholder: "Type '/' for commands" }),
+          ...wikitextExtensions,
+          createSlashExtension(WIKITEXT_SLASH_ITEMS),
+        ],
+    content: markdown ? initialText : (parseWikitextToDoc(initialText) as JSONContent),
     onUpdate: ({ editor: nextEditor }) => {
       forceToolbarUpdate((n) => n + 1);
       if (readonly) return;
-      saver.schedule(serializeEditorContent(nextEditor));
+      const text = markdown ? serializeEditorContent(nextEditor) : serializeDocToWikitext(nextEditor.getJSON());
+      saver.schedule(text);
     },
     onSelectionUpdate: () => forceToolbarUpdate((n) => n + 1),
   });

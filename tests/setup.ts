@@ -15,6 +15,35 @@ if (typeof globalThis.ResizeObserver === "undefined") {
   globalThis.ResizeObserver = ResizeObserverMock as unknown as typeof ResizeObserver;
 }
 
+// jsdom has no layout engine, so it never implements the coordinate/rect APIs that
+// depend on one (Range.getClientRects/getBoundingClientRect, document.elementFromPoint).
+// ProseMirror (inside the wiki iframe — see tests/wiki-iframe-preload.js for its own
+// copy of this) and Radix UI positioning (in this outer shell document) call these
+// unconditionally, so a missing method throws a real TypeError instead of degrading
+// gracefully. These stubs return the "no layout info available" answer so call sites
+// take their existing null/empty-safe fallback instead of crashing.
+(function stubLayoutlessGeometryApis() {
+  const rangeProto = globalThis.Range?.prototype as
+    | (Range & { getClientRects?: () => DOMRectList; getBoundingClientRect?: () => DOMRect })
+    | undefined;
+  if (rangeProto && typeof rangeProto.getClientRects !== "function") {
+    rangeProto.getClientRects = () => [] as unknown as DOMRectList;
+  }
+  if (rangeProto && typeof rangeProto.getBoundingClientRect !== "function") {
+    rangeProto.getBoundingClientRect = () =>
+      ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 }) as DOMRect;
+  }
+  const doc = globalThis.document as
+    | (Document & { elementFromPoint?: () => Element | null; caretPositionFromPoint?: () => unknown })
+    | undefined;
+  if (doc && typeof doc.elementFromPoint !== "function") {
+    doc.elementFromPoint = () => null;
+  }
+  if (doc && typeof doc.caretPositionFromPoint !== "function") {
+    doc.caretPositionFromPoint = () => null;
+  }
+})();
+
 // jsdom VirtualConsole forwards CSS parse failures as console.error(stack, fullSheetText).
 // rrweb-cssom cannot parse Tailwind v4; omit the sheet body from test output (same as
 // VirtualConsole.sendTo(..., { omitJSDOMErrors: true }), which we cannot put in vitest.config

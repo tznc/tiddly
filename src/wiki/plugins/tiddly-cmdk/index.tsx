@@ -337,7 +337,7 @@ class CmdkWidget extends BaseWidget {
       this.navigate(existingTitle);
       return;
     }
-    $tw.wiki.addTiddler(new $tw.Tiddler({ title: untitledTitle, text: "", type: "text/x-markdown" }));
+    $tw.wiki.addTiddler(new $tw.Tiddler({ title: untitledTitle, text: "", type: "text/vnd.tiddlywiki" }));
     this.navigate(untitledTitle);
   };
 
@@ -357,7 +357,7 @@ class CmdkWidget extends BaseWidget {
     ].join(" ");
 
     $tw.wiki.addTiddler(
-      new $tw.Tiddler({ title, text, tags: tagList.trim(), type: "text/x-markdown" }),
+      new $tw.Tiddler({ title, text, tags: tagList.trim(), type: "text/vnd.tiddlywiki" }),
     );
     this.navigate(title);
   };
