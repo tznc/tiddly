@@ -77,8 +77,12 @@ const TABLE_TOOLBAR_GROUPS: TableButtonDef[][] = [
   ],
 ];
 
+// `editor.isActive("table")` alone isn't enough: ProseMirror always has *some* valid
+// selection even when the editor was never focused, and if a tiddler's content happens to
+// start with a table, that default selection sits inside it — showing the toolbar on mount
+// before the user ever clicked in. Require actual focus, matching real editing intent.
 export function isTableToolbarActive(editor: TiptapEditor): boolean {
-  return editor.isEditable && editor.isActive("table");
+  return editor.isEditable && editor.isFocused && editor.isActive("table");
 }
 
 // Anchors the toolbar to the whole table's bounding box rather than the caret position, so

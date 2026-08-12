@@ -287,6 +287,11 @@ describe("tiddly-editor integration", () => {
     // No toolbar until the caret is actually inside the table.
     expect(iframeBody.querySelector('button[aria-label="Insert row below"]')).toBeNull();
 
+    // A single click both focuses the editor and places the caret in one native gesture in
+    // real browsers, but jsdom's synthetic focus() resets the DOM selection right after
+    // ProseMirror places it on the first click; the second click (now already focused) is
+    // what actually lands the caret in the cell.
+    await user.click(cell);
     await user.click(cell);
 
     const addRowBelow = await waitFor(() => {
