@@ -78,6 +78,9 @@ function TiddlerImportDropzone({ onImported }: TiddlerImportDropzoneProps) {
           return;
         }
         unlisten = fn;
+      })
+      .catch((error) => {
+        console.error("[tiddly] TiddlerImportDropzone: failed to attach drag-drop listener", error);
       });
 
     return () => {

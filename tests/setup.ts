@@ -15,6 +15,22 @@ if (typeof globalThis.ResizeObserver === "undefined") {
   globalThis.ResizeObserver = ResizeObserverMock as unknown as typeof ResizeObserver;
 }
 
+// jsdom has no `matchMedia`. `sonner`'s `<Toaster/>` (mounted in `src/App.tsx`) reads it
+// unconditionally on mount to watch the OS dark-mode preference, so a missing stub crashes
+// any test that renders the app's "wiki open" branch.
+if (typeof globalThis.matchMedia === "undefined") {
+  globalThis.matchMedia = ((query: string) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addListener: () => {},
+    removeListener: () => {},
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    dispatchEvent: () => false,
+  })) as unknown as typeof globalThis.matchMedia;
+}
+
 // jsdom has no layout engine, so it never implements the coordinate/rect APIs that
 // depend on one (Range.getClientRects/getBoundingClientRect, document.elementFromPoint).
 // ProseMirror (inside the wiki iframe — see tests/wiki-iframe-preload.js for its own
