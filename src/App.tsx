@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { cn } from "./lib/utils";
+import { Toaster } from "./components/sonner";
 import { Button } from "./wiki/plugins/components/ui/button";
 import Wiki from "./Wiki";
 import {
@@ -197,6 +198,7 @@ function App() {
       <main className="relative grid min-h-screen">
         <Wiki key={`${currentWiki.id}:${wikiRebuildVersion}`} wikiId={currentWiki.id} />
       </main>
+      <Toaster />
     </>
   );
 }

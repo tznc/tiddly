@@ -69,6 +69,10 @@ For **React UI**, default to **[shadcn/ui](https://ui.shadcn.com/)** (this repo�
 
 **Only depart from shadcn** (custom components, ad-hoc styling, non–shadcn libraries) when the **user explicitly asks** for custom styling or a non–shadcn approach. TiddlyWiki-native UI (wikitext, core tags, TW templates) is unchanged by this rule—it applies to **React** surfaces.
 
+### Drag-and-drop tiddler import
+
+`src/TiddlerImportDropzone.tsx` (mounted in `Wiki.tsx`, only while a wiki is open) listens for Tauri's native window drag-drop event (`getCurrentWebview().onDragDropEvent`, `@tauri-apps/api/webview`). This is a whole-window OS-level file drop, not an HTML5 `dataTransfer` listener, so it also catches a tiddler dragged out of a TiddlyWiki open in a real browser tab — browsers hand off a dragged tiddler to the OS as a real (temporary) file, the same mechanism that lets you drag a tiddler onto the desktop to save it. Dropped `.tid` / `.json` paths are filtered by `src/wiki-import.ts` and sent to the shell-level `import_tiddler_files` command (`src/lib/api.ts` → `lib.rs:import_tiddler_files` → `WikiStore::import_file`, `app_core/mod.rs`), which parses each file and writes tiddlers via the same `save_tiddler` path as `tw_put_tiddler`. `import_tiddler_files` is a **shell** command, not a syncadaptor command, so it does not carry the `tw_` prefix. After a successful import, the shell posts `{ type: "tiddly:tiddlers-imported" }` into the iframe so `tiddly-shell.tsx` can call `$tw.syncer.syncFromServer()` and pick up the new tiddlers immediately instead of waiting for the next poll.
+
 ## Syncadaptor Lifecycle
 
 The compiled syncadaptor (`src/wiki/template-src/tauri-syncadaptor.ts`) is bundled into the wiki by the Vite plugin (see below). TW's syncer calls:
