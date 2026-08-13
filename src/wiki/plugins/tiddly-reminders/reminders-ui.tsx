@@ -59,6 +59,14 @@ export function createReminder(text: string, schedule: ReminderSchedule, linkedT
   writeStore(upsertReminder(store, reminder));
 }
 
+/** Non-empty, trimmed lines from quick-add input text. */
+function splitLines(value: string): string[] {
+  return value
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
 const BUCKET_LABELS: Record<ReminderBucket, string> = {
   overdue: "Overdue",
   today: "Today",
@@ -276,6 +284,45 @@ function ScheduleEditorDialog({ open, initial, title, onCancel, onSave }: Schedu
   );
 }
 
+interface MultiCreateConfirmDialogProps {
+  lines: string[];
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+function MultiCreateConfirmDialog({ lines, onCancel, onConfirm }: MultiCreateConfirmDialogProps): ReactElement {
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onCancel();
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Create {lines.length} reminders?</DialogTitle>
+          <DialogDescription>Each line will become its own reminder.</DialogDescription>
+        </DialogHeader>
+        <ul className="flex flex-col gap-1 text-sm text-foreground">
+          {lines.map((line, index) => (
+            <li key={index} className="truncate rounded-md border border-border/70 px-2.5 py-1.5">
+              {line}
+            </li>
+          ))}
+        </ul>
+        <DialogFooter>
+          <Button variant="ghost" type="button" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button type="button" onClick={onConfirm}>
+            Create {lines.length} reminders
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 interface ReminderRowProps {
   reminder: ReminderV1;
   bucket: ReminderBucket;
@@ -338,22 +385,44 @@ export interface RemindersPageProps {
   navigate: (title: string) => void;
 }
 
+type PendingMulti = { lines: string[]; scheduleBuilder: (now: Date) => ReminderSchedule };
+
 export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const [version, setVersion] = useState(0);
   const [quickText, setQuickText] = useState("");
-  const [editorTarget, setEditorTarget] = useState<{ reminder?: ReminderV1 } | null>(null);
+  const [editingReminder, setEditingReminder] = useState<ReminderV1 | null>(null);
+  const [pendingMulti, setPendingMulti] = useState<PendingMulti | null>(null);
   const [showCompleted, setShowCompleted] = useState(false);
 
   const store = useMemo(() => readStore(), [version]);
   const now = useMemo(() => new Date(), [version]);
   const groups = useMemo(() => groupReminders(Object.values(store.items), now), [store, now]);
 
+  // Grows with the number of lines (Shift+Enter adds one) instead of measuring scrollHeight,
+  // which stays reliable across environments that don't run a real layout engine.
+  const quickAddRows = Math.min(8, Math.max(1, quickText.split("\n").length));
+
   const refresh = () => setVersion((v) => v + 1);
 
-  const addWithSchedule = (schedule: ReminderSchedule) => {
-    const text = quickText.trim();
-    if (!text) return;
-    createReminder(text, schedule);
+  /** Enter, or the Save button, or a preset chip: creates immediately for a single line, else confirms a bulk create. */
+  const trySubmit = (scheduleBuilder: (now: Date) => ReminderSchedule) => {
+    const lines = splitLines(quickText);
+    if (lines.length === 0) return;
+    if (lines.length === 1) {
+      createReminder(lines[0], scheduleBuilder(new Date()));
+      setQuickText("");
+      refresh();
+      return;
+    }
+    setPendingMulti({ lines, scheduleBuilder });
+  };
+
+  const confirmMultiCreate = () => {
+    if (!pendingMulti) return;
+    for (const line of pendingMulti.lines) {
+      createReminder(line, pendingMulti.scheduleBuilder(new Date()));
+    }
+    setPendingMulti(null);
     setQuickText("");
     refresh();
   };
@@ -372,12 +441,9 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   };
 
   const handleSaveEdit = (text: string, schedule: ReminderSchedule) => {
-    const existing = editorTarget?.reminder;
-    const reminder: ReminderV1 = existing
-      ? { ...existing, text, schedule }
-      : { id: generateReminderId(), text, schedule, createdAt: new Date().toISOString(), done: false };
-    writeStore(upsertReminder(readStore(), reminder));
-    setEditorTarget(null);
+    if (!editingReminder) return;
+    writeStore(upsertReminder(readStore(), { ...editingReminder, text, schedule }));
+    setEditingReminder(null);
     refresh();
   };
 
@@ -389,22 +455,21 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
       {activeCount > 0 && <div className="text-sm text-muted-foreground">{activeCount} due</div>}
 
       <div className="flex gap-2">
-        <Input
-          placeholder="Remind me to…"
+        <textarea
+          rows={quickAddRows}
+          placeholder="Remind me to… (Enter to save, Shift+Enter for a new line)"
           value={quickText}
           onChange={(e) => setQuickText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && quickText.trim()) {
-              addWithSchedule(QUICK_PRESETS[0].build(new Date()));
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              trySubmit(QUICK_PRESETS[0].build);
             }
           }}
+          className="flex w-full resize-none overflow-hidden rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm transition placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         />
-        <Button
-          type="button"
-          disabled={!quickText.trim()}
-          onClick={() => setEditorTarget({})}
-        >
-          Schedule…
+        <Button type="button" disabled={!quickText.trim()} onClick={() => trySubmit(QUICK_PRESETS[0].build)}>
+          Save
         </Button>
       </div>
       <div className="flex flex-wrap gap-1.5">
@@ -414,7 +479,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
             type="button"
             disabled={!quickText.trim()}
             className="cursor-pointer rounded-full border border-input bg-background px-2.5 py-1 text-xs text-foreground/80 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
-            onClick={() => addWithSchedule(preset.build(new Date()))}
+            onClick={() => trySubmit(preset.build)}
           >
             {preset.label}
           </button>
@@ -436,7 +501,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
                   reminder={reminder}
                   bucket={bucket}
                   navigate={navigate}
-                  onEdit={(r) => setEditorTarget({ reminder: r })}
+                  onEdit={(r) => setEditingReminder(r)}
                   onToggleDone={handleToggleDone}
                   onDelete={handleDelete}
                 />
@@ -467,7 +532,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
                   reminder={reminder}
                   bucket="completed"
                   navigate={navigate}
-                  onEdit={(r) => setEditorTarget({ reminder: r })}
+                  onEdit={(r) => setEditingReminder(r)}
                   onToggleDone={handleToggleDone}
                   onDelete={handleDelete}
                 />
@@ -477,13 +542,21 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
         </div>
       )}
 
-      {editorTarget && (
+      {editingReminder && (
         <ScheduleEditorDialog
           open
-          title={editorTarget.reminder ? "Edit reminder" : "New reminder"}
-          initial={defaultEditorState(editorTarget.reminder?.text ?? quickText, editorTarget.reminder?.schedule)}
-          onCancel={() => setEditorTarget(null)}
+          title="Edit reminder"
+          initial={defaultEditorState(editingReminder.text, editingReminder.schedule)}
+          onCancel={() => setEditingReminder(null)}
           onSave={handleSaveEdit}
+        />
+      )}
+
+      {pendingMulti && (
+        <MultiCreateConfirmDialog
+          lines={pendingMulti.lines}
+          onCancel={() => setPendingMulti(null)}
+          onConfirm={confirmMultiCreate}
         />
       )}
     </div>
