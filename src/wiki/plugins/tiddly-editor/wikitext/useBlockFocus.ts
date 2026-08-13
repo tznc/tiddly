@@ -47,5 +47,16 @@ export function useBlockFocus(editor: TiptapEditor, getPos: () => number | undef
 export function focusBlock(editor: TiptapEditor, getPos: () => number | undefined): void {
   const pos = getPos();
   if (pos === undefined) return;
-  editor.chain().focus().setTextSelection(pos + 1).run();
+  const node = editor.state.doc.nodeAt(pos);
+  // Atom blocks (htmlBlock, macroCallBlock, transcludeBlock, ...) have no addressable
+  // interior — there's nothing at pos + 1 with inline content for a TextSelection to
+  // land in, so ProseMirror throws ("TextSelection endpoint not pointing into a node
+  // with inline content"). Only a NodeSelection over the block itself is valid there.
+  // Non-atomic blocks (e.g. widgetBlock's "block+" content) do have real content to
+  // place a cursor into, so a TextSelection just inside them still makes sense.
+  if (node?.isAtom) {
+    editor.chain().focus().setNodeSelection(pos).run();
+  } else {
+    editor.chain().focus().setTextSelection(pos + 1).run();
+  }
 }
