@@ -1,4 +1,10 @@
 export const HOME_TITLE = "Home" as const;
+export const HOME_VIEW_TITLE = "$:/plugins/tiddly-home/ui/HomeView" as const;
+export const HOME_WIDGET_TAG = "$:/tags/HomeWidget" as const;
+export const HOME_WIDGET_HIDDEN_TAG = "$:/tags/HomeWidgetHidden" as const;
+export const HOME_WIDGET_PRIORITY_FIELD = "home-widget-priority" as const;
+export const HOME_PINNED_FIELD = "pinned" as const;
+export const HOME_PINNED_VALUE = "yes" as const;
 export const MAX_HOME_RECENTS = 10 as const;
 
 export interface HomeCandidate {
@@ -6,6 +12,12 @@ export interface HomeCandidate {
   modified?: unknown;
   created?: unknown;
   draftOf?: unknown;
+  pinned?: unknown;
+}
+
+export interface HomeSections {
+  pinned: string[];
+  recent: string[];
 }
 
 function asTimestamp(value: unknown): string {
@@ -33,13 +45,26 @@ function isExcludedHomeTitle(title: string, trashed: ReadonlySet<string>): boole
   return trashed.has(title);
 }
 
-export function computeHomeRiver(candidates: HomeCandidate[], trashed: ReadonlySet<string>): string[] {
-  const recent = candidates
+/** True when a note has been pinned to the top of Home (Google-Keep style). */
+export function isHomePinned(candidate: Pick<HomeCandidate, "pinned">): boolean {
+  return asTimestamp(candidate.pinned) === HOME_PINNED_VALUE;
+}
+
+/**
+ * Splits eligible notes into a pinned section (unbounded, most-recent first) and a
+ * recent section (unpinned, capped to {@link MAX_HOME_RECENTS}, most-recent first).
+ */
+export function computeHomeSections(candidates: HomeCandidate[], trashed: ReadonlySet<string>): HomeSections {
+  const eligible = candidates
     .filter((candidate) => !candidate.draftOf)
     .filter((candidate) => !isExcludedHomeTitle(candidate.title, trashed))
-    .sort(byRecentDesc)
+    .sort(byRecentDesc);
+
+  const pinned = eligible.filter(isHomePinned).map((candidate) => candidate.title);
+  const recent = eligible
+    .filter((candidate) => !isHomePinned(candidate))
     .slice(0, MAX_HOME_RECENTS)
     .map((candidate) => candidate.title);
 
-  return [HOME_TITLE, ...recent];
+  return { pinned, recent };
 }

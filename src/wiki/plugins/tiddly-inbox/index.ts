@@ -548,10 +548,84 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
   }
 };
 
+// ─── Home widget: small Inbox summary tile for the Home grid ─────────────────
+
+interface InboxHomeInstance extends WidgetInstance {}
+
+function InboxHomeWidget(this: InboxHomeInstance, parseTreeNode: unknown, options: unknown) {
+  this.initialise(parseTreeNode, options);
+}
+InboxHomeWidget.prototype = new Widget(undefined, undefined);
+
+InboxHomeWidget.prototype.render = function (this: InboxHomeInstance, parent, nextSibling) {
+  this.parentDomNode = parent;
+  this.computeAttributes();
+  this.execute();
+  const container = document.createElement("div");
+  container.className = "home-inbox-widget";
+  parent.insertBefore(container, nextSibling);
+  this.domNodes.push(container);
+  this.renderSummary(container);
+};
+
+InboxHomeWidget.prototype.execute = function () {};
+
+InboxHomeWidget.prototype.refresh = function (this: InboxHomeInstance, changedTiddlers: Record<string, boolean>) {
+  const significant = Object.keys(changedTiddlers).some((title) => !title.startsWith("$:/temp/"));
+  if (significant) {
+    const container = this.domNodes[0] as HTMLElement | undefined;
+    if (container) {
+      container.replaceChildren();
+      this.renderSummary(container);
+    }
+  }
+  return false;
+};
+
+InboxHomeWidget.prototype.renderSummary = function (this: InboxHomeInstance, container: HTMLElement) {
+  const wiki = this.wiki;
+  const titles = listInboxTitles(wiki);
+
+  const heading = document.createElement("h2");
+  heading.textContent = "Inbox";
+  heading.style.cssText = "margin:0 0 8px;font-size:14px;";
+  container.appendChild(heading);
+
+  const count = document.createElement("p");
+  count.textContent = titles.length === 0 ? "Inbox is empty." : `${titles.length} item${titles.length === 1 ? "" : "s"} waiting`;
+  count.style.cssText = "margin:0 0 10px;color:#38362f;font-size:12.5px;";
+  container.appendChild(count);
+
+  if (titles.length > 0) {
+    const preview = document.createElement("div");
+    preview.style.cssText = "display:flex;flex-direction:column;gap:6px;margin-bottom:10px;";
+    for (const title of titles.slice(0, 3)) {
+      const row = document.createElement("div");
+      row.textContent = title;
+      row.style.cssText = "cursor:pointer;font-size:12.5px;";
+      row.onclick = () => {
+        $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+      };
+      preview.appendChild(row);
+    }
+    container.appendChild(preview);
+  }
+
+  const openBtn = document.createElement("button");
+  openBtn.type = "button";
+  openBtn.className = "tc-btn";
+  openBtn.textContent = "Open Inbox";
+  openBtn.onclick = () => {
+    $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: INBOX_VIEW_TITLE });
+  };
+  container.appendChild(openBtn);
+};
+
 if (typeof $tw !== "undefined" && $tw.browser) {
   exports["action-markdone"] = MarkDoneWidget;
   exports["action-snoozeinbox"] = SnoozeInboxWidget;
   exports["tiddly-inbox-manager"] = InboxManagerWidget;
+  exports["tiddly-inbox-home-widget"] = InboxHomeWidget;
   if ($tw.hooks) {
     $tw.hooks.addHook("th-navigating", function (event) {
       if (!event || !event.navigateTo) {
