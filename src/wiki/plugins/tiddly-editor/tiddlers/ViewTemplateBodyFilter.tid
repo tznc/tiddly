@@ -2,4 +2,4 @@ title: $:/plugins/tiddly-editor/ViewTemplateBodyFilter
 tags: $:/tags/ViewTemplateBodyFilter
 list-before: $:/config/ViewTemplateBodyFilters/default
 
-[all[current]type[text/x-markdown]then[$:/plugins/tiddly-editor/ViewTemplateBody]] [all[current]type[text/vnd.tiddlywiki]then[$:/plugins/tiddly-editor/ViewTemplateBody]] [all[current]!has[type]then[$:/plugins/tiddly-editor/ViewTemplateBody]]
+[all[current]!field:tiddly-editor-skip[yes]type[text/x-markdown]then[$:/plugins/tiddly-editor/ViewTemplateBody]] [all[current]!field:tiddly-editor-skip[yes]type[text/vnd.tiddlywiki]then[$:/plugins/tiddly-editor/ViewTemplateBody]] [all[current]!field:tiddly-editor-skip[yes]!has[type]then[$:/plugins/tiddly-editor/ViewTemplateBody]]

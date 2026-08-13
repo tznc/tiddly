@@ -1,5 +1,6 @@
 title: $:/plugins/tiddly-reminders/ui/RemindersView
 type: text/vnd.tiddlywiki
+tiddly-editor-skip: yes
 
 ! Reminders
 
