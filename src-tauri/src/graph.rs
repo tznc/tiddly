@@ -438,7 +438,13 @@ fn extract_bracket_links(text: &str) -> HashSet<String> {
         let Some(end) = after.find("]]") else {
             break;
         };
-        let target = after[..end].trim();
+        let raw = after[..end].trim();
+        // Obsidian aliases (`[[Target|Alias]]`) and heading anchors
+        // (`[[Target#Heading]]`) put the resolvable tiddler title first;
+        // truncate at whichever of `|`/`#` appears first so the link
+        // resolves against the base title instead of the literal string.
+        let cut = raw.find(['|', '#']).unwrap_or(raw.len());
+        let target = raw[..cut].trim();
         if !target.is_empty() {
             links.insert(target.to_string());
         }
@@ -482,6 +488,26 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         init_schema(&conn).unwrap();
         conn
+    }
+
+    #[test]
+    fn extract_bracket_links_strips_alias_and_heading_suffixes() {
+        assert_eq!(extract_bracket_links("[[Target]]"), HashSet::from(["Target".to_string()]));
+        assert_eq!(
+            extract_bracket_links("[[Target|Alias]]"),
+            HashSet::from(["Target".to_string()]),
+            "Obsidian alias syntax puts the resolvable title first"
+        );
+        assert_eq!(
+            extract_bracket_links("[[Target#Heading]]"),
+            HashSet::from(["Target".to_string()]),
+            "heading anchors aren't part of the tiddler title"
+        );
+        assert_eq!(
+            extract_bracket_links("[[Target#Heading|Alias]]"),
+            HashSet::from(["Target".to_string()]),
+            "target, then heading anchor, then alias"
+        );
     }
 
     #[test]

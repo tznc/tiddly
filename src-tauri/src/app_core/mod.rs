@@ -17,12 +17,14 @@ use crate::{graph, rag};
 use crate::TwFields;
 
 mod exports;
+mod obsidian;
 mod subwikis;
 
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;
 pub(crate) use subwikis::{SubwikiListResponse, SubwikiRecord};
+use obsidian::WikiFormat;
 
 pub(crate) const TIDDLERS_DIR: &str = "tiddlers";
 pub(crate) const DEFAULT_BAG: &str = "default";
@@ -98,8 +100,13 @@ struct StoredTiddler {
 #[derive(Default)]
 pub(crate) struct WikiStore {
     root_dir: PathBuf,
+    /// `Native`: `root_dir/tiddlers`, holds every `.tid` file.
+    /// `ObsidianVault`: the hidden `.obsidian/tiddly` state dir, holds only
+    /// `$:/`-prefixed TW-internal `.tid` tiddlers; notes/attachments live
+    /// directly under `root_dir` as `.md`/binary files instead.
     tiddlers_dir: PathBuf,
     tiddlers: BTreeMap<String, StoredTiddler>,
+    format: WikiFormat,
 }
 
 pub struct AppCore {
@@ -661,14 +668,26 @@ impl WikiStore {
     }
 
     fn new(root_dir: PathBuf) -> AppResult<Self> {
-        let tiddlers_dir = root_dir.join(TIDDLERS_DIR);
-        fs::create_dir_all(&tiddlers_dir).map_err(|error| error.to_string())?;
-        ensure_wiki_info(&root_dir)?;
+        let format = obsidian::detect_format(&root_dir);
+        let tiddlers_dir = match format {
+            WikiFormat::Native => {
+                let dir = root_dir.join(TIDDLERS_DIR);
+                fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+                ensure_wiki_info(&root_dir)?;
+                dir
+            }
+            WikiFormat::ObsidianVault => {
+                let dir = obsidian::hidden_state_dir(&root_dir);
+                fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+                dir
+            }
+        };
 
         let mut store = Self {
             root_dir,
             tiddlers_dir,
             tiddlers: BTreeMap::new(),
+            format,
         };
         store.reload()?;
         if store.tiddlers.is_empty() {
@@ -680,6 +699,13 @@ impl WikiStore {
     }
 
     fn reload(&mut self) -> AppResult<()> {
+        match self.format {
+            WikiFormat::Native => self.reload_native(),
+            WikiFormat::ObsidianVault => self.reload_vault(),
+        }
+    }
+
+    fn reload_native(&mut self) -> AppResult<()> {
         let mut loaded = BTreeMap::new();
         for entry in WalkDir::new(&self.tiddlers_dir)
             .into_iter()
@@ -700,23 +726,100 @@ impl WikiStore {
         Ok(())
     }
 
+    /// Vault-mode reload: `$:/`-prefixed TW state lives under the hidden
+    /// `.obsidian/tiddly` dir as `.tid` files (read the same way as Native);
+    /// everything else the user sees is read directly from the vault's own
+    /// `.md` notes and image/PDF attachments. Any dotfile/dot-directory
+    /// (`.obsidian/`, `.git/`, `.trash/`, …) and any other file type is
+    /// skipped entirely — never read, never modified.
+    fn reload_vault(&mut self) -> AppResult<()> {
+        let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
+        let mut titles: HashSet<String> = HashSet::new();
+
+        for entry in WalkDir::new(&self.tiddlers_dir)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_file())
+        {
+            let path = entry.into_path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
+                continue;
+            }
+            let fields = read_tid_file(&path)?;
+            let Some(title) = fields.get("title").cloned() else {
+                continue;
+            };
+            titles.insert(title.clone());
+            loaded.insert(title, StoredTiddler { fields, path });
+        }
+
+        for entry in WalkDir::new(&self.root_dir)
+            .into_iter()
+            .filter_entry(|entry| {
+                entry.depth() == 0
+                    || entry
+                        .file_name()
+                        .to_str()
+                        .map(|name| !name.starts_with('.'))
+                        .unwrap_or(false)
+            })
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_file())
+        {
+            let path = entry.into_path();
+            let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+                continue;
+            };
+            if ext.eq_ignore_ascii_case("md") {
+                let Ok(mut fields) = obsidian::read_md_file(&path) else {
+                    continue;
+                };
+                let title = obsidian::title_from_path(&self.root_dir, &path, &titles);
+                // `read_md_file` never sets `title` (it isn't round-tripped
+                // from frontmatter); TW's wiki store indexes every tiddler
+                // by this field, so it must always be present, same as the
+                // header-parsed `title` in `read_tid_file`. Likewise, a note
+                // authored purely in Obsidian has no `type:` frontmatter key,
+                // so default it here (mirrors `save_tiddler`'s default for
+                // notes that *do* go through the app first).
+                fields.insert("title".to_string(), title.clone());
+                fields.entry("type".to_string()).or_insert_with(|| "text/x-markdown".to_string());
+                titles.insert(title.clone());
+                loaded.insert(title, StoredTiddler { fields, path });
+            } else if let Some(mime) = obsidian::is_attachment_extension(ext) {
+                let Ok(mut fields) = obsidian::read_attachment_file(&path, mime) else {
+                    continue;
+                };
+                let title = obsidian::title_from_path(&self.root_dir, &path, &titles);
+                fields.insert("title".to_string(), title.clone());
+                titles.insert(title.clone());
+                loaded.insert(title, StoredTiddler { fields, path });
+            }
+        }
+
+        self.tiddlers = loaded;
+        Ok(())
+    }
+
     /// Rescan `tiddlers/` from disk so sync-from-server sees external edits.
     pub(crate) fn reload_from_disk(&mut self) -> AppResult<()> {
         self.reload()
     }
 
     fn seed_defaults(&mut self) -> AppResult<()> {
+        let (text, type_) = match self.format {
+            WikiFormat::ObsidianVault => (
+                "Welcome to your vault.\n\nTiddly reads and writes this vault's notes directly, so it stays fully compatible with Obsidian.",
+                "text/x-markdown",
+            ),
+            WikiFormat::Native => (
+                "Welcome to your local TiddlyWiki.\n\nChanges are persisted in the selected wiki folder.",
+                "text/vnd.tiddlywiki",
+            ),
+        };
         self.save_tiddler(
             "GettingStarted",
-            btree_map([
-                ("title", "GettingStarted"),
-                (
-                    "text",
-                    "Welcome to your local TiddlyWiki.\n\nChanges are persisted in the selected wiki folder.",
-                ),
-                ("tags", ""),
-                ("type", "text/vnd.tiddlywiki"),
-            ]),
+            btree_map([("title", "GettingStarted"), ("text", text), ("tags", ""), ("type", type_)]),
         )?;
         self.ensure_required_system_tiddlers()
     }
@@ -792,9 +895,14 @@ impl WikiStore {
         incoming_fields.insert("title".to_string(), title.to_string());
         incoming_fields.remove("bag");
         incoming_fields.insert("revision".to_string(), next_revision.to_string());
+        let default_type = if self.format == WikiFormat::ObsidianVault && !obsidian::is_state_title(title) {
+            "text/x-markdown"
+        } else {
+            "text/vnd.tiddlywiki"
+        };
         incoming_fields
             .entry("type".to_string())
-            .or_insert_with(|| "text/vnd.tiddlywiki".to_string());
+            .or_insert_with(|| default_type.to_string());
         incoming_fields.insert("modified".to_string(), now.clone());
         incoming_fields
             .entry("created".to_string())
@@ -808,12 +916,12 @@ impl WikiStore {
         let path = existing
             .as_ref()
             .map(|stored| stored.path.clone())
-            .unwrap_or_else(|| self.allocate_tid_path(title));
+            .unwrap_or_else(|| self.allocate_path_for_new_tiddler(title));
         let saved_path = path
             .canonicalize()
             .map(|canonical| canonical.display().to_string())
             .unwrap_or_else(|_| path.display().to_string());
-        write_tid_file(&path, &incoming_fields)?;
+        self.write_tiddler_file(title, &path, &incoming_fields)?;
 
         // Always visible in `tauri dev` / terminal stderr (independent of log plugin filters).
         eprintln!("[tiddly] saved tiddler {:?} -> {}", title, saved_path);
@@ -880,6 +988,43 @@ impl WikiStore {
         Ok(titles)
     }
 
+    /// Resolves the on-disk path for a brand-new tiddler (title not already
+    /// in `self.tiddlers`), per format: `$:/`-prefixed state always goes to
+    /// the `.tid` state dir; vault-mode notes/attachments get a fresh `.md`
+    /// path at the vault root.
+    fn allocate_path_for_new_tiddler(&self, title: &str) -> PathBuf {
+        match self.format {
+            WikiFormat::Native => self.allocate_tid_path(title),
+            WikiFormat::ObsidianVault => {
+                if obsidian::is_state_title(title) {
+                    self.allocate_tid_path(title)
+                } else {
+                    let in_use: HashSet<PathBuf> =
+                        self.tiddlers.values().map(|stored| stored.path.clone()).collect();
+                    obsidian::allocate_md_path(&self.root_dir, title, &in_use)
+                }
+            }
+        }
+    }
+
+    /// Serializes `fields` to `path`, per format: `.tid` for Native and for
+    /// `$:/`-prefixed vault-mode state, `.md` frontmatter for vault notes,
+    /// base64 for vault image/PDF attachments.
+    fn write_tiddler_file(&self, title: &str, path: &Path, fields: &TwFields) -> AppResult<()> {
+        match self.format {
+            WikiFormat::Native => write_tid_file(path, fields),
+            WikiFormat::ObsidianVault => {
+                if obsidian::is_state_title(title) {
+                    write_tid_file(path, fields)
+                } else if fields.get("type").map(|type_| obsidian::is_binary_type(type_)).unwrap_or(false) {
+                    obsidian::write_attachment_file(path, fields)
+                } else {
+                    obsidian::write_md_file(path, fields)
+                }
+            }
+        }
+    }
+
     pub(crate) fn delete_tiddler(&mut self, title: &str) -> AppResult<()> {
         let Some(stored) = self.tiddlers.remove(title) else {
             return Ok(());
@@ -887,7 +1032,12 @@ impl WikiStore {
         if stored.path.exists() {
             fs::remove_file(&stored.path).map_err(|error| error.to_string())?;
         }
-        remove_empty_dirs_up_to(stored.path.parent(), &self.tiddlers_dir)?;
+        // Never prune folders inside a user-curated Obsidian vault; only
+        // prune inside the app-owned `.tid` state dir (Native tiddlers/, or
+        // the vault's hidden .obsidian/tiddly state dir).
+        if self.format == WikiFormat::Native || obsidian::is_state_title(title) {
+            remove_empty_dirs_up_to(stored.path.parent(), &self.tiddlers_dir)?;
+        }
         Ok(())
     }
 
@@ -914,9 +1064,18 @@ impl WikiStore {
         }
     }
 
+    /// Notes for RAG/graph indexing. Binary attachments (base64 `text`) are
+    /// excluded — there's no prose to embed and no `[[links]]` to scan.
     pub(crate) fn note_snapshot(&self) -> Vec<(String, TwFields)> {
         self.tiddlers
             .iter()
+            .filter(|(_, stored)| {
+                !stored
+                    .fields
+                    .get("type")
+                    .map(|type_| obsidian::is_binary_type(type_))
+                    .unwrap_or(false)
+            })
             .map(|(title, stored)| (title.clone(), stored.fields.clone()))
             .collect()
     }
@@ -1045,7 +1204,7 @@ fn remove_empty_dirs_up_to(start: Option<&Path>, stop_at: &Path) -> AppResult<()
     Ok(())
 }
 
-fn sanitize_title_for_path(title: &str) -> String {
+pub(crate) fn sanitize_title_for_path(title: &str) -> String {
     let mut sanitized = title.replace(['/', '\\'], "_");
     sanitized = sanitized
         .chars()
