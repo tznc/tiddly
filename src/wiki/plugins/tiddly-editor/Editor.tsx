@@ -11,6 +11,7 @@ import { Extension, type Editor as TiptapEditor } from "@tiptap/core";
 import { Markdown } from "tiptap-markdown";
 
 import { Toolbar } from "./Toolbar";
+import { TableToolbar } from "./TableToolbar";
 import { wikitextExtensions } from "./wikitext/extensions";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
@@ -409,6 +410,7 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false }: Edit
     <div className="flex w-full flex-col gap-3">
       {!readonly ? <Toolbar editor={editor} /> : null}
       <div className="rounded-[10px] border border-[color:rgba(15,14,12,0.07)] bg-white px-4 py-3.5">
+        {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent
           editor={editor}
           className="min-h-32 outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-[#1a1916] [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-[#a09c92] [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-[color:rgba(15,14,12,0.12)] [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-[color:rgba(15,14,12,0.12)] [&_th]:bg-[rgba(15,14,12,0.03)] [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-[#2662d9] [&_a]:underline"

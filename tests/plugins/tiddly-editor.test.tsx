@@ -267,6 +267,50 @@ describe("tiddly-editor integration", () => {
     expect(textarea.value).toBe(htmlSource);
   });
 
+  it("shows a floating table toolbar when editing a table, and inserts a row below via it", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, user } = await wiki.open();
+
+    const tableText = "|!Name|!Age|\n|Alice|30|\n";
+    await twPutTiddler("Table Note", { text: tableText, type: "text/vnd.tiddlywiki" });
+    await waitForSyncedText(iframeWin, "Table Note", tableText);
+    openTiddler(iframeWin, "Table Note");
+
+    const cell = await waitFor(() => {
+      const frame = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Table Note"]') as HTMLElement | null;
+      const td = frame?.querySelector<HTMLElement>(".ProseMirror td");
+      expect(td).toBeTruthy();
+      return td as HTMLElement;
+    }, { timeout: 15000 });
+
+    // No toolbar until the caret is actually inside the table.
+    expect(iframeBody.querySelector('button[aria-label="Insert row below"]')).toBeNull();
+
+    // A single click both focuses the editor and places the caret in one native gesture in
+    // real browsers, but jsdom's synthetic focus() resets the DOM selection right after
+    // ProseMirror places it on the first click; the second click (now already focused) is
+    // what actually lands the caret in the cell.
+    await user.click(cell);
+    await user.click(cell);
+
+    const addRowBelow = await waitFor(() => {
+      const button = iframeBody.querySelector('button[aria-label="Insert row below"]') as HTMLButtonElement | null;
+      expect(button).toBeTruthy();
+      return button as HTMLButtonElement;
+    });
+    await user.click(addRowBelow);
+
+    await waitFor(() => {
+      const tidPath = findTidFileByTitle(wiki!, "Table Note");
+      expect(tidPath).toBeTruthy();
+      const tid = readTid(tidPath!);
+      const rowLines = tid.split("\n").filter((line) => line.trim().startsWith("|"));
+      expect(rowLines).toHaveLength(3);
+      expect(tid).toContain("|Alice|30|");
+    });
+  });
+
   it("can write custom wikitext macros in the block editor that will get rendered correctly", async () => {
     render(<App />);
     wiki = new TestWiki();
