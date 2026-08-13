@@ -1,7 +1,7 @@
 use std::{
     collections::BTreeMap,
     fs,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::Mutex,
 };
 
@@ -582,6 +582,69 @@ fn tw_delete_tiddler(
     Ok(())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportedTiddlerFileError {
+    path: String,
+    message: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ImportTiddlerFilesResult {
+    imported: Vec<String>,
+    errors: Vec<ImportedTiddlerFileError>,
+}
+
+/// Imports dropped `.tid` / `.json` files into the active wiki. The frontend feeds this the
+/// `paths` from a native window drag-drop event — including tiddlers dragged in from a
+/// browser-hosted TiddlyWiki, since browsers materialize a dragged tiddler as a real file for
+/// the OS to hand off to other applications.
+#[tauri::command]
+fn import_tiddler_files(
+    paths: Vec<String>,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<ImportTiddlerFilesResult> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let mut imported: Vec<String> = Vec::new();
+    let mut errors: Vec<ImportedTiddlerFileError> = Vec::new();
+    let mut to_index: Vec<(String, TwFields)> = Vec::new();
+    let wiki_root = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        for path in &paths {
+            match store.import_file(Path::new(path)) {
+                Ok(titles) => {
+                    for title in titles {
+                        if let Ok(fields) = store.get_tiddler(&title) {
+                            to_index.push((title.clone(), fields));
+                        }
+                        imported.push(title);
+                    }
+                }
+                Err(message) => errors.push(ImportedTiddlerFileError {
+                    path: path.clone(),
+                    message,
+                }),
+            }
+        }
+        store.wiki_root().display().to_string()
+    };
+    for (title, fields) in &to_index {
+        let _ = rag::incremental_upsert(
+            PathBuf::from(&wiki_root).as_path(),
+            title,
+            fields,
+            &tw_timestamp_now(),
+        );
+        if let Ok(connection) = core.connection() {
+            let _ = graph::incremental_upsert(&connection, &wiki_root, title, fields, &tw_timestamp_now());
+        }
+    }
+    Ok(ImportTiddlerFilesResult { imported, errors })
+}
+
 #[tauri::command]
 fn semantic_search(
     query: String,
@@ -1056,6 +1119,7 @@ pub fn run() {
             tw_put_tiddler,
             tw_delete_tiddler,
             tw_rename_tiddler,
+            import_tiddler_files,
             semantic_search,
             rag_index_status,
             rag_reindex,

@@ -834,6 +834,52 @@ impl WikiStore {
         })
     }
 
+    /// Imports a dropped `.tid` or `.json` (TiddlyWiki export) file, saving each parsed
+    /// tiddler to disk via `save_tiddler`. Returns the titles that were imported. A tiddler
+    /// missing a `title` field falls back to the file's stem (suffixed for later entries in a
+    /// multi-tiddler JSON file).
+    pub(crate) fn import_file(&mut self, path: &Path) -> AppResult<Vec<String>> {
+        let extension = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(|ext| ext.to_ascii_lowercase());
+        let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
+        let fallback_title = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("Imported Tiddler")
+            .to_string();
+
+        let tiddlers: Vec<TwFields> = match extension.as_deref() {
+            Some("tid") => vec![parse_tid_content(&contents)],
+            Some("json") => parse_json_tiddlers(&contents)?,
+            _ => {
+                return Err(format!(
+                    "Unsupported file type for import (expected .tid or .json): {}",
+                    path.display()
+                ))
+            }
+        };
+
+        let mut titles = Vec::with_capacity(tiddlers.len());
+        for (index, fields) in tiddlers.into_iter().enumerate() {
+            let title = fields
+                .get("title")
+                .cloned()
+                .filter(|title| !title.is_empty())
+                .unwrap_or_else(|| {
+                    if index == 0 {
+                        fallback_title.clone()
+                    } else {
+                        format!("{fallback_title} ({})", index + 1)
+                    }
+                });
+            self.save_tiddler(&title, fields)?;
+            titles.push(title);
+        }
+        Ok(titles)
+    }
+
     pub(crate) fn delete_tiddler(&mut self, title: &str) -> AppResult<()> {
         let Some(stored) = self.tiddlers.remove(title) else {
             return Ok(());
@@ -905,6 +951,10 @@ fn write_wiki_info_value(root_dir: &Path, value: &Value) -> AppResult<()> {
 
 fn read_tid_file(path: &Path) -> AppResult<TwFields> {
     let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
+    Ok(parse_tid_content(&contents))
+}
+
+fn parse_tid_content(contents: &str) -> TwFields {
     let normalized = contents.replace("\r\n", "\n");
     let (header_text, body) = match normalized.split_once("\n\n") {
         Some((headers, text)) => (headers, text),
@@ -922,7 +972,35 @@ fn read_tid_file(path: &Path) -> AppResult<TwFields> {
         }
     }
     fields.insert("text".to_string(), body.to_string());
-    Ok(fields)
+    fields
+}
+
+/// Parses a dropped `.json` export into one or more tiddler field maps. TiddlyWiki's JSON
+/// export format is either a single tiddler object or an array of tiddler objects; non-string
+/// field values (arrays, numbers) are dropped since `.tid` fields are always plain strings.
+fn parse_json_tiddlers(contents: &str) -> AppResult<Vec<TwFields>> {
+    let value: Value = serde_json::from_str(contents).map_err(|error| error.to_string())?;
+    let objects: Vec<Value> = match value {
+        Value::Array(items) => items,
+        object @ Value::Object(_) => vec![object],
+        _ => return Err("Expected a JSON tiddler object or an array of tiddlers".to_string()),
+    };
+
+    objects
+        .into_iter()
+        .map(|object| {
+            let Value::Object(map) = object else {
+                return Err("Expected a JSON tiddler object".to_string());
+            };
+            Ok(map
+                .into_iter()
+                .filter_map(|(key, value)| match value {
+                    Value::String(text) => Some((key, text)),
+                    _ => None,
+                })
+                .collect())
+        })
+        .collect()
 }
 
 fn write_tid_file(path: &Path, fields: &TwFields) -> AppResult<()> {
@@ -1107,4 +1185,119 @@ pub(crate) fn btree_map<const N: usize>(pairs: [(&str, &str); N]) -> TwFields {
         .into_iter()
         .map(|(name, value)| (name.to_string(), value.to_string()))
         .collect()
+}
+
+#[cfg(test)]
+mod import_file_tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn store_in(temp: &tempfile::TempDir) -> WikiStore {
+        WikiStore::new(temp.path().join("wiki")).expect("create wiki store")
+    }
+
+    #[test]
+    fn imports_a_dropped_tid_file() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let dropped = temp.path().join("Dropped Note.tid");
+        fs::write(&dropped, "title: Dropped Note\ntags: alpha beta\n\nHello from a browser tab.")
+            .expect("write dropped .tid");
+
+        let titles = store.import_file(&dropped).expect("import succeeds");
+
+        assert_eq!(titles, vec!["Dropped Note".to_string()]);
+        let fields = store.get_tiddler("Dropped Note").expect("tiddler saved");
+        assert_eq!(fields.get("text").map(String::as_str), Some("Hello from a browser tab."));
+        assert_eq!(fields.get("tags").map(String::as_str), Some("alpha beta"));
+    }
+
+    #[test]
+    fn tid_without_a_title_field_falls_back_to_the_file_stem() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let dropped = temp.path().join("Untitled Export.tid");
+        fs::write(&dropped, "type: text/vnd.tiddlywiki\n\nNo title header.").expect("write dropped .tid");
+
+        let titles = store.import_file(&dropped).expect("import succeeds");
+
+        assert_eq!(titles, vec!["Untitled Export".to_string()]);
+        assert!(store.get_tiddler("Untitled Export").is_ok());
+    }
+
+    #[test]
+    fn imports_every_tiddler_from_a_json_array_export() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let dropped = temp.path().join("export.json");
+        fs::write(
+            &dropped,
+            r#"[{"title":"One","text":"first"},{"title":"Two","text":"second","tags":"x"}]"#,
+        )
+        .expect("write dropped .json");
+
+        let mut titles = store.import_file(&dropped).expect("import succeeds");
+        titles.sort();
+
+        assert_eq!(titles, vec!["One".to_string(), "Two".to_string()]);
+        assert_eq!(
+            store.get_tiddler("One").unwrap().get("text").map(String::as_str),
+            Some("first")
+        );
+        assert_eq!(
+            store.get_tiddler("Two").unwrap().get("tags").map(String::as_str),
+            Some("x")
+        );
+    }
+
+    #[test]
+    fn imports_a_single_json_tiddler_object() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let dropped = temp.path().join("single.json");
+        fs::write(&dropped, r#"{"title":"Solo","text":"only one"}"#).expect("write dropped .json");
+
+        let titles = store.import_file(&dropped).expect("import succeeds");
+
+        assert_eq!(titles, vec!["Solo".to_string()]);
+    }
+
+    #[test]
+    fn json_tiddlers_missing_a_title_are_numbered_from_the_file_stem() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let dropped = temp.path().join("Batch.json");
+        fs::write(&dropped, r#"[{"text":"a"},{"text":"b"}]"#).expect("write dropped .json");
+
+        let titles = store.import_file(&dropped).expect("import succeeds");
+
+        assert_eq!(titles, vec!["Batch".to_string(), "Batch (2)".to_string()]);
+    }
+
+    #[test]
+    fn unsupported_extensions_are_rejected() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let dropped = temp.path().join("notes.txt");
+        fs::write(&dropped, "plain text").expect("write dropped .txt");
+
+        let error = store.import_file(&dropped).expect_err("unsupported extension rejected");
+        assert!(error.contains("Unsupported file type"));
+    }
+
+    #[test]
+    fn importing_a_tiddler_with_an_existing_title_overwrites_it() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        store
+            .save_tiddler("Existing", btree_map([("text", "old body")]))
+            .expect("seed existing tiddler");
+        let dropped = temp.path().join("Existing.tid");
+        fs::write(&dropped, "title: Existing\n\nnew body from drop").expect("write dropped .tid");
+
+        store.import_file(&dropped).expect("import succeeds");
+
+        let fields = store.get_tiddler("Existing").expect("tiddler still present");
+        assert_eq!(fields.get("text").map(String::as_str), Some("new body from drop"));
+    }
 }

@@ -8,6 +8,7 @@ import type {
   GraphIndexStatus,
   GraphNetworkResponse,
   GraphNodeDetailResponse,
+  ImportTiddlerFilesResult,
   RagIndexStatus,
   RagReindexResponse,
   SemanticSearchResponse,
@@ -105,6 +106,13 @@ export const twRenameTiddler = (oldTitle: string, newTitle: string) =>
   tauriInvoke<TwPutTiddlerResult>(
     "tw_rename_tiddler",
     withWindowLabel({ oldTitle, newTitle }),
+  );
+
+/** Imports dropped `.tid` / `.json` tiddler files (e.g. from a drag-and-drop) into the active wiki. */
+export const importTiddlerFiles = (paths: string[]) =>
+  tauriInvoke<ImportTiddlerFilesResult>(
+    "import_tiddler_files",
+    withWindowLabel({ paths }),
   );
 
 export const semanticSearch = (query: string, limit = 25, debug = false) =>

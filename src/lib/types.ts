@@ -20,6 +20,17 @@ export interface TwPutTiddlerResult {
   savedPath: string;
 }
 
+export interface ImportedTiddlerFileError {
+  path: string;
+  message: string;
+}
+
+export interface ImportTiddlerFilesResult {
+  /** Titles of the tiddlers that were saved. */
+  imported: string[];
+  errors: ImportedTiddlerFileError[];
+}
+
 export interface SemanticSearchResult {
   title: string;
   score: number;

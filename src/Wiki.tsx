@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { listen } from "@tauri-apps/api/event";
 
 import { twPutTiddler } from "./lib/api";
+import TiddlerImportDropzone from "./TiddlerImportDropzone";
 import {
   applyThemeModeClass,
   THEME_MODE_STORAGE_KEY,
@@ -97,6 +98,11 @@ function Wiki({ wikiId }: WikiProps) {
         sandbox="allow-scripts allow-same-origin allow-modals"
         src={wikiIframeSrc()}
         title="TiddlyWiki"
+      />
+      <TiddlerImportDropzone
+        onImported={() => {
+          iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:tiddlers-imported" }, "*");
+        }}
       />
     </section>
   );

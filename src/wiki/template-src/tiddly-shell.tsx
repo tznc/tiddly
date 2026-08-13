@@ -65,6 +65,7 @@ declare const $tw: {
   };
   syncer?: {
     tiddlerInfo?: Record<string, unknown>;
+    syncFromServer?(): void;
   };
   wiki: {
     addTiddler(tiddler: unknown): void;
@@ -260,6 +261,12 @@ function Header({
         const title = typeof event.data?.title === "string" ? event.data.title : "";
         if (!title) return;
         window.dispatchEvent(new CustomEvent(NAVIGATE_OPEN_SOLO_EVENT, { detail: { title } }));
+        return;
+      }
+      if (event.data?.type === "tiddly:tiddlers-imported") {
+        // Nudge the syncer to pick up drag-and-drop imported tiddlers immediately
+        // instead of waiting for its next poll interval.
+        $tw.syncer?.syncFromServer?.();
       }
     };
     window.addEventListener("message", onMessage);
