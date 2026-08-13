@@ -6,5 +6,5 @@ description: Schedule a reminder linked to this note (find it under Reminders)
 \whitespace trim
 <$button tooltip="Remind me about this" aria-label="Remind me about this" class="tc-btn-invisible">
 <$action-createreminder $tiddler=<<currentTiddler>>/>
-👆
+{{$:/plugins/tiddly-reminders/images/point}}
 </$button>
