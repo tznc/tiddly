@@ -398,13 +398,15 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
 
   const body = document.createElement("div");
   body.className = "home-grid-body";
-  body.style.cssText = "display:flex;flex-direction:column;gap:20px;";
+  body.style.cssText = "display:grid;grid-template-columns:repeat(auto-fill, minmax(280px, 1fr));gap:16px;align-items:start;";
   container.appendChild(body);
 
   for (const widget of widgets) {
     if (widget.hidden) continue;
     const card = document.createElement("div");
     card.className = "home-widget-card";
+    card.style.cssText =
+      "border:1px solid rgba(15,14,12,0.12);border-radius:10px;padding:14px 16px;background:var(--tc-tiddler-background,#fff);";
     body.appendChild(card);
     const childWidget = wiki.makeTranscludeWidget(widget.title, {
       parentWidget: this,
