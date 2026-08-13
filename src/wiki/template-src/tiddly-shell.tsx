@@ -29,6 +29,12 @@ import {
 } from "../plugins/tiddly-trash/trash-core";
 import { ALL_VIEW_TITLE } from "../plugins/tiddly-all/all-core";
 import { GRAPH_VIEW_TITLE } from "../plugins/tiddly-graph/shared";
+import {
+  countActiveReminders,
+  parseStore as parseReminderStore,
+  REMINDERS_STORE_TITLE,
+  REMINDERS_VIEW_TITLE,
+} from "../plugins/tiddly-reminders/reminders-core";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AgentSidebarPanel } from "../plugins/tiddly-agents/panel";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
@@ -929,6 +935,7 @@ function RiverHeader({
 interface SidebarProps {
   activeTiddler: string;
   inboxCount: number;
+  remindersCount: number;
   journalMode: boolean;
   navigate: (title: string) => void;
   /** Replace the story river with this tiddler only (close all others). */
@@ -1051,7 +1058,7 @@ function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
   );
 }
 
-function Sidebar({ activeTiddler, inboxCount, journalMode, navigate, navigateOpenSolo, navigateHome, onOpenJournal }: SidebarProps): ReactElement {
+function Sidebar({ activeTiddler, inboxCount, remindersCount, journalMode, navigate, navigateOpenSolo, navigateHome, onOpenJournal }: SidebarProps): ReactElement {
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
 
@@ -1074,6 +1081,12 @@ function Sidebar({ activeTiddler, inboxCount, journalMode, navigate, navigateOpe
                 <DocIcon /><span>Inbox</span>
               </SidebarMenuButton>
               {inboxCount > 0 && <SidebarMenuBadge>{inboxCount}</SidebarMenuBadge>}
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === REMINDERS_VIEW_TITLE} onClick={() => navigateOpenSolo(REMINDERS_VIEW_TITLE)}>
+                <DocIcon /><span>Reminders</span>
+              </SidebarMenuButton>
+              {remindersCount > 0 && <SidebarMenuBadge>{remindersCount}</SidebarMenuBadge>}
             </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarMenuButton isActive={journalMode} onClick={onOpenJournal}>
@@ -1932,10 +1945,13 @@ class SidebarWidget extends ReactWidget {
     const activeTiddler = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
     const journalMode = wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "").trim() === "yes";
     const inboxCount = listInboxTitles(wiki).length;
+    const remindersStore = parseReminderStore(wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
+    const remindersCount = countActiveReminders(Object.values(remindersStore.items), new Date());
     return (
       <Sidebar
         activeTiddler={activeTiddler}
         inboxCount={inboxCount}
+        remindersCount={remindersCount}
         journalMode={journalMode}
         navigate={this.navigate}
         navigateOpenSolo={this.navigateOpenSolo}

@@ -88,6 +88,13 @@ const TAG_EDITOR_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const REMINDERS_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-reminders/reminders.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const buildDir = path.dirname(fileURLToPath(import.meta.url));
 const outputDir = path.join(buildDir, "..", "..", "public", "wiki");
 const templateDir = path.join(buildDir, "..", "wiki", "template");
@@ -107,6 +114,7 @@ const sharedUtilsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shar
 const journalListSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "journal-list.ts");
 const journalManagerWidgetSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "journal-manager-widget.ts");
 const cmdkSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cmdk");
+const remindersSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-reminders");
 const editorSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-editor");
 const agentsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-agents");
 const uiComponentsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "components");
@@ -114,6 +122,7 @@ const uiLibSourceDir = path.join(buildDir, "..", "wiki", "plugins", "lib");
 const cmdkSourceFile = path.join(cmdkSourceDir, "index.tsx");
 const tagEditorSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-tag-editor");
 const tagEditorSourceFile = path.join(tagEditorSourceDir, "index.tsx");
+const remindersSourceFile = path.join(remindersSourceDir, "index.tsx");
 const sharedPluginSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-tags.ts");
 const themeSourceDir = path.join(buildDir, "..", "wiki", "template-src", "themes", "tiddly-theme");
 const tailwindConfigPath = path.join(buildDir, "..", "..", "tailwind.config.cjs");
@@ -127,6 +136,7 @@ const generatedGraphTid = path.join(tiddlersDir, "tiddly-graph.tid");
 const generatedHomeTid = path.join(tiddlersDir, "tiddly-home.tid");
 const generatedCmdkTid = path.join(tiddlersDir, "tiddly-cmdk.tid");
 const generatedTagEditorTid = path.join(tiddlersDir, "tiddly-tag-editor.tid");
+const generatedRemindersTid = path.join(tiddlersDir, "tiddly-reminders.tid");
 const generatedThemeTid = path.join(tiddlersDir, "tiddly-theme.tid");
 const generatedEditorTid = path.join(tiddlersDir, "tiddly-editor.tid");
 const generatedEditorWidgetsTid = path.join(tiddlersDir, "tiddly-editor-widgets.tid");
@@ -150,6 +160,7 @@ const watchTargets = [
   journalManagerWidgetSourceFile,
   cmdkSourceDir,
   tagEditorSourceDir,
+  remindersSourceDir,
   editorSourceDir,
   agentsSourceDir,
   uiComponentsSourceDir,
@@ -485,6 +496,25 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedTagEditorTid, `${TAG_EDITOR_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateRemindersTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [remindersSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedRemindersTid, `${REMINDERS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
   async function generateEditorWidgetsTiddler() {
     const result = await esbuildBuild({
       entryPoints: [path.join(editorSourceDir, "widgets.tsx")],
@@ -522,6 +552,7 @@ export function tiddlyBuildPlugin(): Plugin {
       generateHomeTiddler(),
       generateCmdkTiddler(),
       generateTagEditorTiddler(),
+      generateRemindersTiddler(),
       generateEditorWidgetsTiddler(),
       generatePluginPack({
         sourceDir: themeSourceDir,
