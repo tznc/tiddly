@@ -145,7 +145,7 @@ it("captures the table floating toolbar appearing when the caret is inside a tab
     name: "table-floating-toolbar-02-after",
     expectations: [
       "A small pill-shaped floating toolbar with grouped icon buttons is visible somewhere in the page (its exact position is not meaningful in this capture -- see comment above).",
-      "The toolbar's icon buttons include row insert/delete, column insert/delete, merge/split, and a red trash (delete table) icon.",
+      "The toolbar's icon buttons include row insert/delete, column insert/delete, and a red trash (delete table) icon.",
     ],
   });
 
@@ -271,47 +271,6 @@ it("column toolbar buttons insert a column left, a column right, then delete the
     name: "table-toolbar-columns-03-after-delete",
     expectations: [
       "The table now has 3 columns (Name, empty, empty) -- the Age column (where the caret was, containing '30') is gone, proving 'Delete column' removed the column containing the caret.",
-    ],
-  });
-
-  wiki.disposeWikiShellIframe();
-}, 60000);
-
-it("merge cells and split cell buttons are disabled until a real multi-cell selection exists", async () => {
-  render(<App />);
-  const wiki = new TestWiki();
-  const tableText = "|!Name|!Age|\n|Alice|30|\n";
-
-  const { iframeDoc, iframeBody, iframeWin, user } = await wiki.open();
-  await twPutTiddler("Merge Ops Note", { text: tableText, type: "text/vnd.tiddlywiki" });
-  const frame = await openAndWaitForTable(wiki, iframeBody, iframeWin, "Merge Ops Note", tableText);
-  const aliceCell = getCellByText(frame, "Alice");
-  await focusCell(user, iframeBody, aliceCell);
-
-  // With just a caret (not a multi-cell selection), neither operation is valid yet.
-  // Merging/splitting requires a real prosemirror-tables CellSelection, which in a real
-  // browser comes from dragging the mouse across two or more cells. Reproducing that drag
-  // through userEvent's synthetic pointer sequence was tried here and repeatedly collapsed
-  // back to a GapCursor at the very start of the document mid-gesture (the same jsdom
-  // focus/selection-reset quirk documented on focusCell above, but retriggered by the
-  // pointerdown/pointermove/pointerup sequence instead of a plain click) -- so this capture
-  // only proves the buttons correctly start disabled, not the full merge flow. The
-  // corresponding round-trip behavior (does a merged cell survive being saved as wikitext)
-  // is instead proven directly against the serializer in wikitext/serializeWikitext.test.ts,
-  // which doesn't depend on driving a mouse gesture at all.
-  const mergeButton = iframeBody.querySelector('button[aria-label="Merge cells"]') as HTMLButtonElement;
-  const splitButton = iframeBody.querySelector('button[aria-label="Split cell"]') as HTMLButtonElement;
-  expect(mergeButton.disabled).toBe(true);
-  expect(splitButton.disabled).toBe(true);
-
-  // The disabled state above is proven by the DOM assertions, not by this picture: per the
-  // jsdom-has-no-layout-engine note on the first `it` in this file, the toolbar's frozen
-  // position varies with the exact DOM/doc shape and can land fully off the visible canvas
-  // (as it does for this table), so this capture only shows the table itself.
-  await captureDocument(iframeDoc, {
-    name: "table-toolbar-merge-01-buttons-disabled",
-    expectations: [
-      "A Name/Age table with one Alice/30 row is visible in the tiddler body (the toolbar's disabled-button state is verified via DOM assertions in this spec, not visible in this particular capture -- see comment above).",
     ],
   });
 

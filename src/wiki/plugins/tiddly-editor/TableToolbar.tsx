@@ -1,16 +1,6 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { BubbleMenu } from "@tiptap/react/menus";
-import {
-  ArrowUpToLine,
-  ArrowDownToLine,
-  ArrowLeftToLine,
-  ArrowRightToLine,
-  Rows3,
-  Columns3,
-  TableCellsMerge,
-  TableCellsSplit,
-  Trash2,
-} from "lucide-react";
+import { ArrowUpToLine, ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, Rows3, Columns3, Trash2 } from "lucide-react";
 
 import { chain } from "./Editor";
 
@@ -48,22 +38,6 @@ const TABLE_TOOLBAR_GROUPS: TableButtonDef[][] = [
       icon: Columns3,
       isDisabled: (e) => !e.can().deleteColumn(),
       run: (e) => chain(e).focus().deleteColumn().run(),
-    },
-  ],
-  [
-    {
-      id: "merge-cells",
-      label: "Merge cells",
-      icon: TableCellsMerge,
-      isDisabled: (e) => !e.can().mergeCells(),
-      run: (e) => chain(e).focus().mergeCells().run(),
-    },
-    {
-      id: "split-cell",
-      label: "Split cell",
-      icon: TableCellsSplit,
-      isDisabled: (e) => !e.can().splitCell(),
-      run: (e) => chain(e).focus().splitCell().run(),
     },
   ],
   [
