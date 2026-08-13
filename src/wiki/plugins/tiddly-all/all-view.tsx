@@ -57,7 +57,7 @@ function AllListRow({ note, navigate }: AllListRowProps): ReactElement {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!open || body || loading) return;
+    if (!open || body) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
@@ -74,7 +74,7 @@ function AllListRow({ note, navigate }: AllListRowProps): ReactElement {
     return () => {
       cancelled = true;
     };
-  }, [open, body, loading, note.title]);
+  }, [open, body, note.title]);
 
   return (
     <Collapsible.Root open={open} onOpenChange={setOpen} className="rounded-md border border-border bg-card">
@@ -138,10 +138,7 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
 
   return (
     <section className="mx-auto w-full max-w-[900px] bg-transparent p-4">
-      <div className="mb-1 text-lg font-semibold text-foreground">All</div>
-      <div className="mb-3 text-sm text-muted-foreground">
-        Showing {filtered.length} of {notes.length} notes
-      </div>
+      <div className="mb-3 text-lg font-semibold text-foreground">All</div>
 
       <div className="mb-3 flex flex-col gap-2">
         <Input
@@ -165,6 +162,10 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
             ))}
           </div>
         ) : null}
+      </div>
+
+      <div className="mb-3 text-sm text-muted-foreground">
+        Showing {filtered.length} of {notes.length} notes
       </div>
 
       <div className="flex flex-col gap-2">

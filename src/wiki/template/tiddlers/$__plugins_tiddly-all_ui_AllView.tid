@@ -1,4 +1,5 @@
 title: $:/plugins/tiddly-all/ui/AllView
 type: text/vnd.tiddlywiki
+editor.readonly: yes
 
 <$tiddly-all-manager/>
