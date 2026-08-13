@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { filterImportableTiddlerPaths, isImportableTiddlerPath } from "../src/wiki-import";
+import { basenameForDisplay, filterImportableTiddlerPaths, isImportableTiddlerPath } from "../src/wiki-import";
 
 describe("isImportableTiddlerPath", () => {
   it("accepts .tid and .json files case-insensitively", () => {
@@ -30,5 +30,16 @@ describe("filterImportableTiddlerPaths", () => {
 
   it("returns an empty array when nothing is importable", () => {
     expect(filterImportableTiddlerPaths(["/tmp/a.png", "/tmp/b.exe"])).toEqual([]);
+  });
+});
+
+describe("basenameForDisplay", () => {
+  it("returns the last segment for POSIX and Windows paths", () => {
+    expect(basenameForDisplay("/Users/ty/Downloads/MyNote.tid")).toBe("MyNote.tid");
+    expect(basenameForDisplay("C:\\Users\\ty\\Desktop\\Note.tid")).toBe("Note.tid");
+  });
+
+  it("returns the input unchanged when there is no separator", () => {
+    expect(basenameForDisplay("MyNote.tid")).toBe("MyNote.tid");
   });
 });

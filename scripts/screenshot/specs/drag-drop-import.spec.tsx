@@ -52,12 +52,15 @@ it("captures the tiddler drag-and-drop import flow", async () => {
   );
 
   // Drive the real flow first, verifying against the live wiki iframe: drag-enter shows the
-  // overlay, the drop imports the file via the real Rust backend, and the shell nudges the
-  // iframe to sync so the tiddler shows up without a reload.
+  // overlay, the drop opens a confirmation dialog (dropped content is untrusted), confirming
+  // imports the file via the real Rust backend, and the shell nudges the iframe to sync so
+  // the tiddler shows up without a reload.
   emitDragDropEvent({ type: "enter", paths: [droppedPath], position: { x: 100, y: 100 } });
   await screen.findByText("Drop to import");
 
   emitDragDropEvent({ type: "drop", paths: [droppedPath], position: { x: 100, y: 100 } });
+  await screen.findByText("Import 1 tiddler?");
+  await user.click(await screen.findByRole("button", { name: "Import" }));
   await screen.findByText('Imported "Dropped From Browser"');
 
   // The toast confirms the Rust-side save; the wiki still needs its own postMessage-triggered
@@ -73,7 +76,7 @@ it("captures the tiddler drag-and-drop import flow", async () => {
   await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
   await iframeQueries.findAllByText("Dropped From Browser");
   await captureDocument(iframeDoc, {
-    name: "drag-drop-import-03-tiddler-in-list",
+    name: "drag-drop-import-04-tiddler-in-list",
     expectations: [
       "A tiddler titled 'Dropped From Browser' is open in the story river.",
       "Its body reads 'Hello from a browser tab, imported via drag-and-drop.'",
@@ -90,13 +93,33 @@ it("captures the tiddler drag-and-drop import flow", async () => {
     );
   expect(onDisk).toBe(true);
 
-  // The overlay and toast both render in the OUTER shell document, as siblings of the wiki
-  // iframe -- but capturing the outer document with a live iframe still attached makes
-  // Chromium re-boot a fresh, bridge-less TiddlyWiki instance inside it while rasterizing
-  // (it re-fetches the iframe's `src` with none of jsdom's live JS context), which paints
-  // TW's own "Internal JavaScript Error" screen over everything. Detach the iframe first --
-  // harmless here since the real assertions above already ran against the live wiki -- then
-  // re-trigger the same two states purely for these two illustrative screenshots.
+  // Cancelling the confirmation must actually block the import -- this dialog exists
+  // specifically to stop untrusted content from reaching disk without explicit consent.
+  const shouldNotImportPath = join(dropDir, "Should Not Import.tid");
+  writeFileSync(
+    shouldNotImportPath,
+    "title: Should Not Import\n\nThis must never be written to the wiki folder.",
+    "utf8",
+  );
+  emitDragDropEvent({ type: "drop", paths: [shouldNotImportPath], position: { x: 100, y: 100 } });
+  await screen.findByText("Import 1 tiddler?");
+  await user.click(await screen.findByRole("button", { name: "Cancel" }));
+  await waitFor(() => {
+    expect(screen.queryByText("Import 1 tiddler?")).toBeNull();
+  });
+  expect(
+    wiki
+      .listTidBasenames()
+      .some((basename) => Verifier.tiddlerContains(join(wiki.tiddlersDir, basename), "must never be written")),
+  ).toBe(false);
+
+  // The overlay, confirmation dialog, and toast all render in the OUTER shell document, as
+  // siblings of the wiki iframe -- but capturing the outer document with a live iframe still
+  // attached makes Chromium re-boot a fresh, bridge-less TiddlyWiki instance inside it while
+  // rasterizing (it re-fetches the iframe's `src` with none of jsdom's live JS context), which
+  // paints TW's own "Internal JavaScript Error" screen over everything. Detach the iframe
+  // first -- harmless here since the real assertions above already ran against the live wiki
+  // -- then re-trigger the same states purely for these illustrative screenshots.
   iframe.remove();
 
   // Clear the toast from the real import above so it doesn't bleed into the "dragging" shot.
@@ -116,12 +139,22 @@ it("captures the tiddler drag-and-drop import flow", async () => {
   });
 
   emitDragDropEvent({ type: "drop", paths: [droppedPath], position: { x: 100, y: 100 } });
+  await screen.findByText("Import 1 tiddler?");
+  await captureDocument(document, {
+    name: "drag-drop-import-02-confirm",
+    expectations: [
+      "A confirmation dialog titled 'Import 1 tiddler?' is visible, warning that the content is untrusted and may run scripts/macros inside the wiki.",
+      "The dialog lists 'Dropped From Browser.tid' and has Cancel and Import buttons.",
+    ],
+  });
+
+  await user.click(await screen.findByRole("button", { name: "Import" }));
   await screen.findByText('Imported "Dropped From Browser"');
   await captureDocument(document, {
-    name: "drag-drop-import-02-toast",
+    name: "drag-drop-import-03-toast",
     expectations: [
       "A success toast reading 'Imported \"Dropped From Browser\"' is visible.",
-      "The drag overlay from the previous screenshot is gone.",
+      "The confirmation dialog and drag overlay from the previous screenshots are gone.",
     ],
   });
 
