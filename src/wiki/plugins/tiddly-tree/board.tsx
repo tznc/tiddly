@@ -123,10 +123,18 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     setSelectedPath(pathFor(nodes, rootTitle, title));
   };
 
-  const beginEdit = (title: string, overrideText?: string): void => {
-    select(title);
+  // Opens the editor without touching selection — the caller already knows
+  // the right selectedPath (e.g. a card just created via createCard(), which
+  // the closed-over `nodes` snapshot predates and so can't recompute a path
+  // for).
+  const openEditor = (title: string, overrideText?: string): void => {
     setEditingTitle(title);
     setDraftText(overrideText ?? $tw.wiki.getTiddlerText(title, ""));
+  };
+
+  const beginEdit = (title: string, overrideText?: string): void => {
+    select(title);
+    openEditor(title, overrideText);
   };
 
   const commitEdit = (): void => {
@@ -146,7 +154,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     if (!placement) return;
     const created = createCard(rootTitle, placement);
     setSelectedPath(pathFor(nodes, rootTitle, title).slice(0, -1).concat(created));
-    beginEdit(created, "");
+    openEditor(created, "");
   };
 
   const addChild = (parentTitle: string): void => {
@@ -154,7 +162,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     const created = createCard(rootTitle, placement);
     const parentPath = parentTitle === rootTitle ? [] : pathFor(nodes, rootTitle, parentTitle);
     setSelectedPath([...parentPath, created]);
-    beginEdit(created, "");
+    openEditor(created, "");
   };
 
   const addFirstCard = (): void => {
@@ -467,6 +475,7 @@ function Card({
       {editing ? (
         <textarea
           autoFocus
+          aria-label="Card text"
           value={draftText}
           onChange={(event) => onDraftChange(event.target.value)}
           onClick={(event) => event.stopPropagation()}
