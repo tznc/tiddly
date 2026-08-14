@@ -1,0 +1,521 @@
+import { useRef, useState, type ReactElement, type KeyboardEvent as ReactKeyboardEvent } from "react";
+
+import { Button } from "../components/ui/button";
+import {
+  TREE_ORDER_FIELD,
+  TREE_PARENT_FIELD,
+  TREE_ROOT_FIELD,
+  buildNodeMap,
+  childrenOf,
+  computeAddChild,
+  computeAddSiblingAfter,
+  computeIndent,
+  computeMoveDown,
+  computeMoveUp,
+  computeOutdent,
+  descendantsOf,
+  nextCardTitle,
+  nextSelectionAfterDelete,
+  pathToRoot,
+  type Placement,
+  type TreeNodeMap,
+} from "./tree-core";
+
+declare const $tw: {
+  wiki: {
+    filterTiddlers(filter: string): string[];
+    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+    getTiddlerText(title: string, defaultText?: string): string;
+    addTiddler(tiddler: unknown): void;
+    deleteTiddler(title: string): void;
+  };
+  Tiddler: new (...parts: unknown[]) => unknown;
+};
+
+function loadNodes(rootTitle: string): TreeNodeMap {
+  const titles = $tw.wiki.filterTiddlers("[all[tiddlers]]");
+  const tiddlers = titles
+    .map((title) => ({ title, fields: $tw.wiki.getTiddler(title)?.fields ?? {} }))
+    .filter((t) => String(t.fields[TREE_ROOT_FIELD] ?? "") === rootTitle);
+  return buildNodeMap(tiddlers);
+}
+
+function writeNodeFields(
+  title: string,
+  changes: Partial<{ text: string; parent: string; order: number }>,
+): void {
+  const prev = $tw.wiki.getTiddler(title);
+  const fields: Record<string, unknown> = {};
+  if (changes.text !== undefined) fields.text = changes.text;
+  if (changes.parent !== undefined) fields[TREE_PARENT_FIELD] = changes.parent;
+  if (changes.order !== undefined) fields[TREE_ORDER_FIELD] = String(changes.order);
+  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title, type: "text/vnd.tiddlywiki", ...fields }));
+}
+
+function createCard(rootTitle: string, placement: Placement, text = ""): string {
+  const existing = new Set($tw.wiki.filterTiddlers("[all[tiddlers]]"));
+  const title = nextCardTitle(rootTitle, existing);
+  $tw.wiki.addTiddler(
+    new $tw.Tiddler({
+      title,
+      type: "text/vnd.tiddlywiki",
+      text,
+      [TREE_ROOT_FIELD]: rootTitle,
+      [TREE_PARENT_FIELD]: placement.parent,
+      [TREE_ORDER_FIELD]: String(placement.order),
+    }),
+  );
+  return title;
+}
+
+function deleteCardCascade(nodes: TreeNodeMap, title: string): void {
+  for (const t of [title, ...descendantsOf(nodes, title)]) $tw.wiki.deleteTiddler(t);
+}
+
+function pathFor(nodes: TreeNodeMap, rootTitle: string, title: string): string[] {
+  return [...pathToRoot(nodes, rootTitle, title), title];
+}
+
+interface BoardProps {
+  rootTitle: string;
+  onBack: () => void;
+}
+
+export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
+  const [selectedPath, setSelectedPath] = useState<string[]>([]);
+  const [editingTitle, setEditingTitle] = useState<string | null>(null);
+  const [draftText, setDraftText] = useState("");
+  const containerRef = useRef<HTMLDivElement | null>(null);
+
+  const nodes = loadNodes(rootTitle);
+  const topLevel = childrenOf(nodes, rootTitle);
+
+  // Clamp the remembered selection against the tree as it exists right now,
+  // so a card deleted elsewhere (or by another window) can't leave a dangling
+  // selection.
+  const activePath: string[] = [];
+  let parent = rootTitle;
+  for (const candidate of selectedPath) {
+    const kids = childrenOf(nodes, parent);
+    if (!kids.includes(candidate)) break;
+    activePath.push(candidate);
+    parent = candidate;
+  }
+  const columns: string[][] = [];
+  {
+    let colParent = rootTitle;
+    for (let depth = 0; ; depth += 1) {
+      const kids = childrenOf(nodes, colParent);
+      if (kids.length === 0) break;
+      columns.push(kids);
+      const next = activePath[depth];
+      if (!next) break;
+      colParent = next;
+    }
+  }
+  const selected = activePath[activePath.length - 1] ?? "";
+
+  const focusBoard = (): void => {
+    containerRef.current?.focus();
+  };
+
+  const select = (title: string): void => {
+    setSelectedPath(pathFor(nodes, rootTitle, title));
+  };
+
+  const beginEdit = (title: string, overrideText?: string): void => {
+    select(title);
+    setEditingTitle(title);
+    setDraftText(overrideText ?? $tw.wiki.getTiddlerText(title, ""));
+  };
+
+  const commitEdit = (): void => {
+    if (!editingTitle) return;
+    writeNodeFields(editingTitle, { text: draftText });
+    setEditingTitle(null);
+    focusBoard();
+  };
+
+  const cancelEdit = (): void => {
+    setEditingTitle(null);
+    focusBoard();
+  };
+
+  const addSiblingAfter = (title: string): void => {
+    const placement = computeAddSiblingAfter(nodes, title);
+    if (!placement) return;
+    const created = createCard(rootTitle, placement);
+    setSelectedPath(pathFor(nodes, rootTitle, title).slice(0, -1).concat(created));
+    beginEdit(created, "");
+  };
+
+  const addChild = (parentTitle: string): void => {
+    const placement = computeAddChild(nodes, parentTitle);
+    const created = createCard(rootTitle, placement);
+    const parentPath = parentTitle === rootTitle ? [] : pathFor(nodes, rootTitle, parentTitle);
+    setSelectedPath([...parentPath, created]);
+    beginEdit(created, "");
+  };
+
+  const addFirstCard = (): void => {
+    addChild(rootTitle);
+  };
+
+  const indentSelected = (): void => {
+    if (!selected) return;
+    const placement = computeIndent(nodes, selected);
+    if (!placement) return;
+    writeNodeFields(selected, placement);
+    setSelectedPath(pathFor(loadNodes(rootTitle), rootTitle, selected));
+  };
+
+  const outdentSelected = (): void => {
+    if (!selected) return;
+    const placement = computeOutdent(nodes, selected);
+    if (!placement) return;
+    writeNodeFields(selected, placement);
+    setSelectedPath(pathFor(loadNodes(rootTitle), rootTitle, selected));
+  };
+
+  const moveSelected = (direction: "up" | "down"): void => {
+    if (!selected) return;
+    const placement = direction === "up" ? computeMoveUp(nodes, selected) : computeMoveDown(nodes, selected);
+    if (!placement) return;
+    writeNodeFields(selected, placement);
+  };
+
+  const deleteSelected = (): void => {
+    if (!selected) return;
+    const descendantCount = descendantsOf(nodes, selected).length;
+    if (descendantCount > 0) {
+      const ok = window.confirm(
+        `Delete this card and its ${descendantCount} nested card${descendantCount === 1 ? "" : "s"}? This cannot be undone.`,
+      );
+      if (!ok) return;
+    }
+    const fallback = nextSelectionAfterDelete(nodes, selected);
+    deleteCardCascade(nodes, selected);
+    if (fallback) {
+      setSelectedPath(pathFor(loadNodes(rootTitle), rootTitle, fallback));
+    } else {
+      setSelectedPath(activePath.slice(0, -1));
+    }
+    focusBoard();
+  };
+
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
+    if (editingTitle) return;
+    switch (event.key) {
+      case "ArrowUp":
+      case "ArrowDown": {
+        event.preventDefault();
+        if (!selected) {
+          if (topLevel.length) setSelectedPath([topLevel[0]]);
+          break;
+        }
+        const depth = activePath.length - 1;
+        const sibs = childrenOf(nodes, depth === 0 ? rootTitle : activePath[depth - 1]);
+        const idx = sibs.indexOf(selected);
+        const nextIdx = event.key === "ArrowUp" ? idx - 1 : idx + 1;
+        if (nextIdx >= 0 && nextIdx < sibs.length) {
+          setSelectedPath([...activePath.slice(0, depth), sibs[nextIdx]]);
+        }
+        break;
+      }
+      case "ArrowLeft": {
+        event.preventDefault();
+        if (activePath.length <= 1) setSelectedPath([]);
+        else setSelectedPath(activePath.slice(0, -1));
+        break;
+      }
+      case "ArrowRight": {
+        event.preventDefault();
+        if (!selected) {
+          if (topLevel.length) setSelectedPath([topLevel[0]]);
+          break;
+        }
+        const kids = childrenOf(nodes, selected);
+        if (kids.length) setSelectedPath([...activePath, kids[0]]);
+        break;
+      }
+      case "Enter": {
+        event.preventDefault();
+        if (event.metaKey || event.ctrlKey) {
+          if (selected) addSiblingAfter(selected);
+          else addFirstCard();
+        } else if (selected) {
+          beginEdit(selected);
+        } else {
+          addFirstCard();
+        }
+        break;
+      }
+      case "Tab": {
+        event.preventDefault();
+        if (event.shiftKey) outdentSelected();
+        else indentSelected();
+        break;
+      }
+      case "Backspace":
+      case "Delete": {
+        event.preventDefault();
+        deleteSelected();
+        break;
+      }
+      default:
+        break;
+    }
+  };
+
+  return (
+    <div className="flex h-full flex-col overflow-hidden">
+      <div className="flex shrink-0 items-center gap-3 border-b border-border px-5 py-2.5">
+        <Button type="button" variant="ghost" className="h-7 px-2 text-[12.5px]" onClick={onBack}>
+          ← Trees
+        </Button>
+        <span className="truncate text-[13.5px] font-semibold text-foreground">{rootTitle}</span>
+        <span className="ml-auto text-[11px] text-muted-foreground">
+          ↑↓ move · →/Enter open/edit · ⌘Enter new card · Tab indent · ⇧Tab outdent
+        </span>
+      </div>
+      <div
+        ref={containerRef}
+        tabIndex={0}
+        onKeyDown={handleKeyDown}
+        className="flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden px-5 py-4 outline-none"
+      >
+        {columns.length === 0 ? (
+          <div className="flex w-full items-center justify-center">
+            <Button type="button" onClick={addFirstCard}>
+              + Add first card
+            </Button>
+          </div>
+        ) : (
+          columns.map((columnTitles, depth) => (
+            <Column
+              key={depth}
+              titles={columnTitles}
+              selectedTitle={activePath[depth]}
+              editingTitle={editingTitle}
+              draftText={draftText}
+              onSelect={select}
+              onBeginEdit={beginEdit}
+              onCommitEdit={commitEdit}
+              onCancelEdit={cancelEdit}
+              onDraftChange={setDraftText}
+              onAddSiblingAfter={addSiblingAfter}
+              onAddChild={addChild}
+              onIndent={(title) => {
+                select(title);
+                indentSelected();
+              }}
+              onOutdent={(title) => {
+                select(title);
+                outdentSelected();
+              }}
+              onMoveUp={(title) => {
+                select(title);
+                moveSelected("up");
+              }}
+              onMoveDown={(title) => {
+                select(title);
+                moveSelected("down");
+              }}
+              onDelete={(title) => {
+                select(title);
+                deleteSelected();
+              }}
+              hasChildren={(title) => childrenOf(nodes, title).length > 0}
+            />
+          ))
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface ColumnProps {
+  titles: string[];
+  selectedTitle: string | undefined;
+  editingTitle: string | null;
+  draftText: string;
+  onSelect: (title: string) => void;
+  onBeginEdit: (title: string) => void;
+  onCommitEdit: () => void;
+  onCancelEdit: () => void;
+  onDraftChange: (text: string) => void;
+  onAddSiblingAfter: (title: string) => void;
+  onAddChild: (title: string) => void;
+  onIndent: (title: string) => void;
+  onOutdent: (title: string) => void;
+  onMoveUp: (title: string) => void;
+  onMoveDown: (title: string) => void;
+  onDelete: (title: string) => void;
+  hasChildren: (title: string) => boolean;
+}
+
+function Column({
+  titles,
+  selectedTitle,
+  editingTitle,
+  draftText,
+  onSelect,
+  onBeginEdit,
+  onCommitEdit,
+  onCancelEdit,
+  onDraftChange,
+  onAddSiblingAfter,
+  onAddChild,
+  onIndent,
+  onOutdent,
+  onMoveUp,
+  onMoveDown,
+  onDelete,
+  hasChildren,
+}: ColumnProps): ReactElement {
+  return (
+    <div className="flex w-[260px] shrink-0 flex-col gap-1.5 overflow-y-auto pb-2">
+      {titles.map((title) => (
+        <Card
+          key={title}
+          title={title}
+          selected={title === selectedTitle}
+          editing={title === editingTitle}
+          draftText={draftText}
+          hasChildren={hasChildren(title)}
+          onSelect={() => onSelect(title)}
+          onBeginEdit={() => onBeginEdit(title)}
+          onCommitEdit={onCommitEdit}
+          onCancelEdit={onCancelEdit}
+          onDraftChange={onDraftChange}
+          onAddSiblingAfter={() => onAddSiblingAfter(title)}
+          onAddChild={() => onAddChild(title)}
+          onIndent={() => onIndent(title)}
+          onOutdent={() => onOutdent(title)}
+          onMoveUp={() => onMoveUp(title)}
+          onMoveDown={() => onMoveDown(title)}
+          onDelete={() => onDelete(title)}
+        />
+      ))}
+      <button
+        type="button"
+        className="rounded-md border border-dashed border-border px-3 py-2 text-left text-[12px] text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+        onClick={() => onAddSiblingAfter(titles[titles.length - 1])}
+      >
+        + Add card
+      </button>
+    </div>
+  );
+}
+
+interface CardProps {
+  title: string;
+  selected: boolean;
+  editing: boolean;
+  draftText: string;
+  hasChildren: boolean;
+  onSelect: () => void;
+  onBeginEdit: () => void;
+  onCommitEdit: () => void;
+  onCancelEdit: () => void;
+  onDraftChange: (text: string) => void;
+  onAddSiblingAfter: () => void;
+  onAddChild: () => void;
+  onIndent: () => void;
+  onOutdent: () => void;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onDelete: () => void;
+}
+
+function Card({
+  title,
+  selected,
+  editing,
+  draftText,
+  hasChildren,
+  onSelect,
+  onBeginEdit,
+  onCommitEdit,
+  onCancelEdit,
+  onDraftChange,
+  onAddSiblingAfter,
+  onAddChild,
+  onIndent,
+  onOutdent,
+  onMoveUp,
+  onMoveDown,
+  onDelete,
+}: CardProps): ReactElement {
+  const text = editing ? draftText : $tw.wiki.getTiddlerText(title, "");
+
+  return (
+    <div
+      className={
+        "group rounded-lg border bg-background px-3 py-2.5 text-[13px] leading-[1.45] text-foreground shadow-sm " +
+        (selected ? "border-primary ring-1 ring-primary/40" : "border-border")
+      }
+      onClick={(event) => {
+        event.stopPropagation();
+        onSelect();
+      }}
+      onDoubleClick={(event) => {
+        event.stopPropagation();
+        onBeginEdit();
+      }}
+    >
+      {editing ? (
+        <textarea
+          autoFocus
+          value={draftText}
+          onChange={(event) => onDraftChange(event.target.value)}
+          onClick={(event) => event.stopPropagation()}
+          onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+              event.preventDefault();
+              onCommitEdit();
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              onCancelEdit();
+            }
+          }}
+          onBlur={onCommitEdit}
+          rows={4}
+          className="w-full resize-none border-0 bg-transparent p-0 text-[13px] leading-[1.45] text-foreground outline-none"
+        />
+      ) : text ? (
+        <div className="whitespace-pre-wrap break-words">{text}</div>
+      ) : (
+        <div className="italic text-muted-foreground">Empty card</div>
+      )}
+      {hasChildren && !editing && <div className="mt-1 text-[10.5px] text-muted-foreground">has nested cards →</div>}
+      {selected && !editing && (
+        <div className="mt-1.5 flex flex-wrap gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+          <CardActionButton label="Edit" onClick={onBeginEdit} />
+          <CardActionButton label="+ Child" onClick={onAddChild} />
+          <CardActionButton label="+ Sibling" onClick={onAddSiblingAfter} />
+          <CardActionButton label="Indent" onClick={onIndent} />
+          <CardActionButton label="Outdent" onClick={onOutdent} />
+          <CardActionButton label="↑" onClick={onMoveUp} />
+          <CardActionButton label="↓" onClick={onMoveDown} />
+          <CardActionButton label="Delete" onClick={onDelete} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CardActionButton({ label, onClick }: { label: string; onClick: () => void }): ReactElement {
+  return (
+    <button
+      type="button"
+      className="rounded border border-border bg-secondary px-1.5 py-0.5 text-[10.5px] text-muted-foreground hover:text-foreground"
+      onClick={(event) => {
+        event.stopPropagation();
+        onClick();
+      }}
+    >
+      {label}
+    </button>
+  );
+}
