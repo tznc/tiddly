@@ -55,6 +55,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
     tidFile: "tiddly-home.tid",
     browserExportKeys: ["tiddly-notes-home-widget", "tiddly-home-grid"],
   },
+  {
+    tidFile: "tiddly-all.tid",
+    browserExportKeys: ["tiddly-all-manager"],
+  },
 ];
 
 function evalWidgetBundle(

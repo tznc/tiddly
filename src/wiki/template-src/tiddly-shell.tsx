@@ -27,7 +27,7 @@ import {
   TRASH_STORE_TITLE,
   TRASH_VIEW_TITLE,
 } from "../plugins/tiddly-trash/trash-core";
-import { ALL_VIEW_TITLE } from "../plugins/tiddly-all";
+import { ALL_VIEW_TITLE } from "../plugins/tiddly-all/all-core";
 import { GRAPH_VIEW_TITLE } from "../plugins/tiddly-graph/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AgentSidebarPanel } from "../plugins/tiddly-agents/panel";

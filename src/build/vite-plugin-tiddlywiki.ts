@@ -90,7 +90,8 @@ const shellSourceFile = path.join(buildDir, "..", "wiki", "template-src", "tiddl
 const siteTitleMarkSourceFile = path.join(buildDir, "..", "wiki", "site-title-mark.ts");
 const trashSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "index.ts");
 const inboxSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "index.ts");
-const allSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-all", "index.ts");
+const allSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-all");
+const allSourceFile = path.join(allSourceDir, "index.ts");
 const graphSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-graph", "index.ts");
 const homeSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-home", "index.ts");
 const shellHomeSourceFile = path.join(buildDir, "..", "wiki", "template-src", "shell-home.ts");
@@ -129,7 +130,7 @@ const watchTargets = [
   siteTitleMarkSourceFile,
   trashSourceFile,
   inboxSourceFile,
-  allSourceFile,
+  allSourceDir,
   graphSourceFile,
   homeSourceFile,
   shellHomeSourceFile,
