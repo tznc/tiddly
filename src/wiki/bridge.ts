@@ -2,8 +2,12 @@ import { listen } from "@tauri-apps/api/event";
 
 import { isTauriRuntime } from "../lib/tauri-invoke";
 import {
+  calendarExportIcsFile as ipcCalendarExportIcsFile,
+  calendarOpenUrl as ipcCalendarOpenUrl,
+  importTiddlerFiles as ipcImportTiddlerFiles,
   openDirectory as ipcOpenDirectory,
   pickFolder as ipcPickFolder,
+  pickIcsFiles as ipcPickIcsFiles,
   graphIndexStatus as ipcGraphIndexStatus,
   graphNetwork as ipcGraphNetwork,
   graphNodeDetail as ipcGraphNodeDetail,
@@ -40,6 +44,7 @@ import {
   type GraphNetworkResponse,
   type GraphNodeDetailResponse,
   type HistoryVersionSummary,
+  type ImportTiddlerFilesResult,
   type RagIndexStatus,
   type RagReindexResponse,
   type SemanticSearchResponse,
@@ -61,6 +66,7 @@ export type {
   GraphNetworkResponse,
   GraphNodeDetailResponse,
   HistoryVersionSummary,
+  ImportTiddlerFilesResult,
   RagIndexStatus,
   RagReindexResponse,
   SemanticSearchResponse,
@@ -116,6 +122,14 @@ export interface TauriBridge {
   subwiki_export: (request?: ExportSubwikiRequest) => Promise<ExportSubwikiResponse>;
   pick_folder: () => Promise<string | null>;
   open_directory: (path: string) => Promise<void>;
+  /** Imports `.tid` / `.json` / `.ics` files (e.g. from the calendar's "Import" button). */
+  import_tiddler_files: (paths: string[]) => Promise<ImportTiddlerFilesResult>;
+  /** Native multi-file picker filtered to `.ics`. Empty array if cancelled. */
+  pick_ics_files: () => Promise<string[]>;
+  /** Opens an `https://` URL in the system browser. */
+  calendar_open_url: (url: string) => Promise<void>;
+  /** Writes a single-event `.ics` to a temp file and opens it with the OS default handler. */
+  calendar_export_ics_file: (fileName: string, contents: string) => Promise<string>;
   terminal_spawn: (
     provider: AgentProvider,
     cwd: string,
@@ -252,6 +266,10 @@ export const bridge: TauriBridge = {
   subwiki_export: (request) => ipcSubwikiExport(request),
   pick_folder: () => ipcPickFolder(),
   open_directory: (path) => ipcOpenDirectory(path),
+  import_tiddler_files: (paths) => ipcImportTiddlerFiles(paths),
+  pick_ics_files: () => ipcPickIcsFiles(),
+  calendar_open_url: (url) => ipcCalendarOpenUrl(url),
+  calendar_export_ics_file: (fileName, contents) => ipcCalendarExportIcsFile(fileName, contents),
   terminal_spawn: (provider, cwd, cols, rows) => ipcTerminalSpawn(provider, cwd, cols, rows),
   terminal_write: (sessionId, data) => ipcTerminalWrite(sessionId, data),
   terminal_resize: (sessionId, cols, rows) => ipcTerminalResize(sessionId, cols, rows),

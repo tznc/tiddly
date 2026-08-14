@@ -75,6 +75,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
     tidFile: "tiddly-bullets.tid",
     browserExportKeys: ["tiddly-bullets-outline"],
   },
+  {
+    tidFile: "tiddly-calendar.tid",
+    browserExportKeys: ["tiddly-calendar-page"],
+  },
 ];
 
 function evalWidgetBundle(

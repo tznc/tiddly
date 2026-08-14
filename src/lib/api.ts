@@ -203,6 +203,19 @@ export const pickFolder = () => tauriInvoke<string | null>("pick_folder");
 export const openDirectory = (path: string) =>
   tauriInvoke<void>("open_directory", { path });
 
+/** --- Calendar (tiddly-calendar) --------------------------------------- */
+
+/** Native multi-file picker filtered to `.ics`. Empty array if cancelled. */
+export const pickIcsFiles = () => tauriInvoke<string[]>("pick_ics_files");
+
+/** Opens an `https://` URL in the system browser (e.g. Google Calendar "quick add"). */
+export const calendarOpenUrl = (url: string) =>
+  tauriInvoke<void>("calendar_open_url", { url });
+
+/** Writes a single-event `.ics` to a temp file and opens it with the OS default handler. */
+export const calendarExportIcsFile = (fileName: string, contents: string) =>
+  tauriInvoke<string>("calendar_export_ics_file", { fileName, contents });
+
 /** --- Embedded AI agent terminals (portable-pty backed) ------------------------- */
 
 export type AgentProvider = "cursor" | "claude" | "codex";

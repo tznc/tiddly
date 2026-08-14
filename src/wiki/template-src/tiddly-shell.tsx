@@ -28,6 +28,7 @@ import {
   TRASH_VIEW_TITLE,
 } from "../plugins/tiddly-trash/trash-core";
 import { ALL_VIEW_TITLE } from "../plugins/tiddly-all/all-core";
+import { CALENDAR_VIEW_TITLE } from "../plugins/tiddly-calendar/calendar-core";
 import { GRAPH_VIEW_TITLE } from "../plugins/tiddly-graph/shared";
 import {
   countActiveReminders,
@@ -98,6 +99,7 @@ const VIEW_CRUMB_LABELS: Record<string, string> = {
   [INBOX_VIEW_TITLE]: "Inbox",
   [TRASH_VIEW_TITLE]: "Trash",
   [GRAPH_VIEW_TITLE]: "Graph",
+  [CALENDAR_VIEW_TITLE]: "Calendar",
   [JOURNAL_VIEW_TITLE]: "Journal",
   [ARCHIVE_LABEL]: "Archive",
 };
@@ -1098,6 +1100,11 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, journalMode, navig
                 <DocIcon /><span>All</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === CALENDAR_VIEW_TITLE} aria-label="Calendar view" onClick={() => navigateOpenSolo(CALENDAR_VIEW_TITLE)}>
+                <CalendarIcon /><span>Calendar</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
           </SidebarMenu>
           <SidebarSeparator />
           <TagsGroup userTiddlers={userTiddlers} navigate={navigate} />
@@ -1322,6 +1329,19 @@ function ChevronIcon() {
     <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M2 3.5L5 6.5L8 3.5" />
     </svg>
+  );
+}
+
+function CalendarIcon() {
+  return (
+    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+        <rect x="1.5" y="2.5" width="11" height="10" rx="1" />
+        <line x1="1.5" y1="5.5" x2="12.5" y2="5.5" />
+        <line x1="4" y1="1.2" x2="4" y2="3.5" />
+        <line x1="10" y1="1.2" x2="10" y2="3.5" />
+      </svg>
+    </span>
   );
 }
 
@@ -1599,6 +1619,7 @@ class ReactWidget extends BaseWidget {
       title === INBOX_VIEW_TITLE ||
       title === ALL_VIEW_TITLE ||
       title === GRAPH_VIEW_TITLE ||
+      title === CALENDAR_VIEW_TITLE ||
       title === TRASH_VIEW_TITLE ||
       title === ARCHIVE_LABEL
     ) {

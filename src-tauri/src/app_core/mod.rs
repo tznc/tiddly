@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use walkdir::WalkDir;
 
-use crate::{graph, history, rag};
+use crate::{graph, history, ics, rag};
 use crate::TwFields;
 
 mod exports;
@@ -1093,9 +1093,10 @@ impl WikiStore {
         let tiddlers: Vec<TwFields> = match extension.as_deref() {
             Some("tid") => vec![parse_tid_content(&contents)],
             Some("json") => parse_json_tiddlers(&contents)?,
+            Some("ics") => self.import_ics_events(&contents)?,
             _ => {
                 return Err(format!(
-                    "Unsupported file type for import (expected .tid or .json): {}",
+                    "Unsupported file type for import (expected .tid, .json, or .ics): {}",
                     path.display()
                 ))
             }
@@ -1118,6 +1119,50 @@ impl WikiStore {
             titles.push(title);
         }
         Ok(titles)
+    }
+
+    /// Parses every `VEVENT` in an `.ics` file into tiddler field maps, each with
+    /// a `title` already assigned: an event whose `calendar-uid` matches an
+    /// existing `CalendarEvent` tiddler reuses that tiddler's title (so
+    /// re-importing the same calendar updates events in place instead of
+    /// duplicating them); otherwise a fresh title is allocated from the event's
+    /// summary, deduped against both existing tiddlers and the rest of this batch.
+    fn import_ics_events(&mut self, contents: &str) -> AppResult<Vec<TwFields>> {
+        let events = ics::parse_events(contents);
+        if events.is_empty() {
+            return Err("No calendar events found in .ics file".to_string());
+        }
+        let mut used_titles: HashSet<String> = HashSet::new();
+        let mut result = Vec::with_capacity(events.len());
+        for event in events {
+            let title = self.title_for_calendar_event(&event, &mut used_titles);
+            let mut fields = event.to_fields();
+            fields.insert("title".to_string(), title);
+            result.push(fields);
+        }
+        Ok(result)
+    }
+
+    fn title_for_calendar_event(&self, event: &ics::IcsEvent, used_titles: &mut HashSet<String>) -> String {
+        if let Some(uid) = &event.uid {
+            let existing_title = self.tiddlers.iter().find_map(|(title, stored)| {
+                (stored.fields.get("calendar-uid") == Some(uid)).then(|| title.clone())
+            });
+            if let Some(title) = existing_title {
+                used_titles.insert(title.clone());
+                return title;
+            }
+        }
+
+        let base = event.display_title();
+        let mut candidate = base.clone();
+        let mut counter = 2;
+        while self.tiddlers.contains_key(&candidate) || used_titles.contains(&candidate) {
+            candidate = format!("{base} ({counter})");
+            counter += 1;
+        }
+        used_titles.insert(candidate.clone());
+        candidate
     }
 
     /// Resolves the on-disk path for a brand-new tiddler (title not already
