@@ -17,6 +17,7 @@ use crate::{graph, rag};
 use crate::TwFields;
 
 mod exports;
+mod logseq;
 mod obsidian;
 mod subwikis;
 
@@ -24,7 +25,27 @@ pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;
 pub(crate) use subwikis::{SubwikiListResponse, SubwikiRecord};
-use obsidian::WikiFormat;
+
+/// Which foreign-app-compatible on-disk layout (if any) a wiki root uses.
+/// Detection is structural (a marker directory), never content-sniffed, so
+/// it's deterministic and can't misfire on an arbitrary markdown folder.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum WikiFormat {
+    #[default]
+    Native,
+    ObsidianVault,
+    LogseqGraph,
+}
+
+fn detect_format(root_dir: &Path) -> WikiFormat {
+    if obsidian::is_vault(root_dir) {
+        WikiFormat::ObsidianVault
+    } else if logseq::is_graph(root_dir) {
+        WikiFormat::LogseqGraph
+    } else {
+        WikiFormat::Native
+    }
+}
 
 pub(crate) const TIDDLERS_DIR: &str = "tiddlers";
 pub(crate) const DEFAULT_BAG: &str = "default";
@@ -104,6 +125,8 @@ pub(crate) struct WikiStore {
     /// `ObsidianVault`: the hidden `.obsidian/tiddly` state dir, holds only
     /// `$:/`-prefixed TW-internal `.tid` tiddlers; notes/attachments live
     /// directly under `root_dir` as `.md`/binary files instead.
+    /// `LogseqGraph`: the hidden `logseq/tiddly` state dir; pages live in
+    /// `pages/`, journal entries in `journals/`, attachments in `assets/`.
     tiddlers_dir: PathBuf,
     tiddlers: BTreeMap<String, StoredTiddler>,
     format: WikiFormat,
@@ -668,7 +691,7 @@ impl WikiStore {
     }
 
     fn new(root_dir: PathBuf) -> AppResult<Self> {
-        let format = obsidian::detect_format(&root_dir);
+        let format = detect_format(&root_dir);
         let tiddlers_dir = match format {
             WikiFormat::Native => {
                 let dir = root_dir.join(TIDDLERS_DIR);
@@ -678,6 +701,11 @@ impl WikiStore {
             }
             WikiFormat::ObsidianVault => {
                 let dir = obsidian::hidden_state_dir(&root_dir);
+                fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+                dir
+            }
+            WikiFormat::LogseqGraph => {
+                let dir = logseq::hidden_state_dir(&root_dir);
                 fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
                 dir
             }
@@ -702,6 +730,7 @@ impl WikiStore {
         match self.format {
             WikiFormat::Native => self.reload_native(),
             WikiFormat::ObsidianVault => self.reload_vault(),
+            WikiFormat::LogseqGraph => self.reload_graph(),
         }
     }
 
@@ -801,6 +830,104 @@ impl WikiStore {
         Ok(())
     }
 
+    /// Graph-mode reload: `$:/`-prefixed TW state lives under the hidden
+    /// `logseq/tiddly` dir as `.tid` files (read the same way as Native);
+    /// pages come from `pages/*.md`, journal entries from `journals/*.md`
+    /// (title derived from the filename via the graph's configured journal
+    /// date formats, falling back to basename handling for anything that
+    /// doesn't parse as a date), and attachments from `assets/*`. Nothing
+    /// else in the graph — `logseq/` itself, `.git/`, stray root files — is
+    /// ever read or modified.
+    fn reload_graph(&mut self) -> AppResult<()> {
+        let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
+        let mut titles: HashSet<String> = HashSet::new();
+
+        for entry in WalkDir::new(&self.tiddlers_dir)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_file())
+        {
+            let path = entry.into_path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
+                continue;
+            }
+            let fields = read_tid_file(&path)?;
+            let Some(title) = fields.get("title").cloned() else {
+                continue;
+            };
+            titles.insert(title.clone());
+            loaded.insert(title, StoredTiddler { fields, path });
+        }
+
+        let pages_dir = self.root_dir.join(logseq::PAGES_DIR);
+        for entry in WalkDir::new(&pages_dir)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_file())
+        {
+            let path = entry.into_path();
+            if path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.eq_ignore_ascii_case("md")) != Some(true) {
+                continue;
+            }
+            let Ok(mut fields) = logseq::read_page_file(&path) else {
+                continue;
+            };
+            let title = logseq::title_from_page_path(&pages_dir, &path, &titles);
+            fields.insert("title".to_string(), title.clone());
+            fields.entry("type".to_string()).or_insert_with(|| "text/x-markdown".to_string());
+            titles.insert(title.clone());
+            loaded.insert(title, StoredTiddler { fields, path });
+        }
+
+        let journals_dir = self.root_dir.join(logseq::JOURNALS_DIR);
+        let journal_formats = logseq::read_journal_formats(&self.root_dir);
+        for entry in WalkDir::new(&journals_dir)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_file())
+        {
+            let path = entry.into_path();
+            if path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.eq_ignore_ascii_case("md")) != Some(true) {
+                continue;
+            }
+            let Ok(mut fields) = logseq::read_page_file(&path) else {
+                continue;
+            };
+            let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+            let title = logseq::journal_title_from_stem(stem, &journal_formats)
+                .unwrap_or_else(|| logseq::title_from_page_path(&journals_dir, &path, &titles));
+            fields.insert("title".to_string(), title.clone());
+            fields.entry("type".to_string()).or_insert_with(|| "text/x-markdown".to_string());
+            titles.insert(title.clone());
+            loaded.insert(title, StoredTiddler { fields, path });
+        }
+
+        let assets_dir = self.root_dir.join(logseq::ASSETS_DIR);
+        for entry in WalkDir::new(&assets_dir)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_file())
+        {
+            let path = entry.into_path();
+            let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+                continue;
+            };
+            let Some(mime) = logseq::is_attachment_extension(ext) else {
+                continue;
+            };
+            let Ok(mut fields) = logseq::read_attachment_file(&path, mime) else {
+                continue;
+            };
+            let title = logseq::title_from_asset_path(&assets_dir, &path, &titles);
+            fields.insert("title".to_string(), title.clone());
+            titles.insert(title.clone());
+            loaded.insert(title, StoredTiddler { fields, path });
+        }
+
+        self.tiddlers = loaded;
+        Ok(())
+    }
+
     /// Rescan `tiddlers/` from disk so sync-from-server sees external edits.
     pub(crate) fn reload_from_disk(&mut self) -> AppResult<()> {
         self.reload()
@@ -810,6 +937,10 @@ impl WikiStore {
         let (text, type_) = match self.format {
             WikiFormat::ObsidianVault => (
                 "Welcome to your vault.\n\nTiddly reads and writes this vault's notes directly, so it stays fully compatible with Obsidian.",
+                "text/x-markdown",
+            ),
+            WikiFormat::LogseqGraph => (
+                "Welcome to your graph.\n\nTiddly reads and writes this graph's pages directly, so it stays fully compatible with Logseq.",
                 "text/x-markdown",
             ),
             WikiFormat::Native => (
@@ -895,10 +1026,10 @@ impl WikiStore {
         incoming_fields.insert("title".to_string(), title.to_string());
         incoming_fields.remove("bag");
         incoming_fields.insert("revision".to_string(), next_revision.to_string());
-        let default_type = if self.format == WikiFormat::ObsidianVault && !obsidian::is_state_title(title) {
-            "text/x-markdown"
-        } else {
-            "text/vnd.tiddlywiki"
+        let default_type = match self.format {
+            WikiFormat::ObsidianVault if !obsidian::is_state_title(title) => "text/x-markdown",
+            WikiFormat::LogseqGraph if !logseq::is_state_title(title) => "text/x-markdown",
+            _ => "text/vnd.tiddlywiki",
         };
         incoming_fields
             .entry("type".to_string())
@@ -991,7 +1122,8 @@ impl WikiStore {
     /// Resolves the on-disk path for a brand-new tiddler (title not already
     /// in `self.tiddlers`), per format: `$:/`-prefixed state always goes to
     /// the `.tid` state dir; vault-mode notes/attachments get a fresh `.md`
-    /// path at the vault root.
+    /// path at the vault root; graph-mode pages/attachments get a fresh
+    /// `.md` path under `pages/`.
     fn allocate_path_for_new_tiddler(&self, title: &str) -> PathBuf {
         match self.format {
             WikiFormat::Native => self.allocate_tid_path(title),
@@ -1004,12 +1136,22 @@ impl WikiStore {
                     obsidian::allocate_md_path(&self.root_dir, title, &in_use)
                 }
             }
+            WikiFormat::LogseqGraph => {
+                if logseq::is_state_title(title) {
+                    self.allocate_tid_path(title)
+                } else {
+                    let in_use: HashSet<PathBuf> =
+                        self.tiddlers.values().map(|stored| stored.path.clone()).collect();
+                    logseq::allocate_page_path(&self.root_dir, title, &in_use)
+                }
+            }
         }
     }
 
     /// Serializes `fields` to `path`, per format: `.tid` for Native and for
-    /// `$:/`-prefixed vault-mode state, `.md` frontmatter for vault notes,
-    /// base64 for vault image/PDF attachments.
+    /// `$:/`-prefixed vault/graph-mode state, `.md` frontmatter/properties
+    /// for vault notes and graph pages, base64 for vault/graph image/PDF
+    /// attachments.
     fn write_tiddler_file(&self, title: &str, path: &Path, fields: &TwFields) -> AppResult<()> {
         match self.format {
             WikiFormat::Native => write_tid_file(path, fields),
@@ -1022,6 +1164,15 @@ impl WikiStore {
                     obsidian::write_md_file(path, fields)
                 }
             }
+            WikiFormat::LogseqGraph => {
+                if logseq::is_state_title(title) {
+                    write_tid_file(path, fields)
+                } else if fields.get("type").map(|type_| logseq::is_binary_type(type_)).unwrap_or(false) {
+                    logseq::write_attachment_file(path, fields)
+                } else {
+                    logseq::write_page_file(path, fields)
+                }
+            }
         }
     }
 
@@ -1032,9 +1183,9 @@ impl WikiStore {
         if stored.path.exists() {
             fs::remove_file(&stored.path).map_err(|error| error.to_string())?;
         }
-        // Never prune folders inside a user-curated Obsidian vault; only
-        // prune inside the app-owned `.tid` state dir (Native tiddlers/, or
-        // the vault's hidden .obsidian/tiddly state dir).
+        // Never prune folders inside a user-curated Obsidian vault or Logseq
+        // graph; only prune inside the app-owned `.tid` state dir (Native
+        // tiddlers/, or the hidden .obsidian/tiddly / logseq/tiddly state dir).
         if self.format == WikiFormat::Native || obsidian::is_state_title(title) {
             remove_empty_dirs_up_to(stored.path.parent(), &self.tiddlers_dir)?;
         }

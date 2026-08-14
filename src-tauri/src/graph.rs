@@ -450,6 +450,49 @@ fn extract_bracket_links(text: &str) -> HashSet<String> {
         }
         rest = &after[end + 2..];
     }
+    links.extend(extract_hashtag_links(text));
+    links
+}
+
+/// Logseq/Obsidian inline tags (`#tag`, `#[[multi word tag]]`) resolve as
+/// page references, same as `[[links]]`. Only triggers when `#` isn't
+/// preceded by a word character (so `example.com#section` URL fragments are
+/// left alone) and is immediately followed by a word character or `[[` (so
+/// Markdown ATX headings like `# Heading` are never mistaken for tags).
+fn extract_hashtag_links(text: &str) -> HashSet<String> {
+    let mut links = HashSet::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] != '#' {
+            i += 1;
+            continue;
+        }
+        let preceded_by_word_char = i > 0 && (chars[i - 1].is_alphanumeric() || chars[i - 1] == '_');
+        if preceded_by_word_char {
+            i += 1;
+            continue;
+        }
+        if chars.get(i + 1..i + 3) == Some(&['[', '[']) {
+            if let Some(end_offset) = chars[i + 3..].windows(2).position(|window| window == [']', ']']) {
+                let tag: String = chars[i + 3..i + 3 + end_offset].iter().collect();
+                let tag = tag.trim();
+                if !tag.is_empty() {
+                    links.insert(tag.to_string());
+                }
+                i += 3 + end_offset + 2;
+                continue;
+            }
+        }
+        let mut j = i + 1;
+        while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_' || chars[j] == '-' || chars[j] == '/') {
+            j += 1;
+        }
+        if j > i + 1 {
+            links.insert(chars[i + 1..j].iter().collect());
+        }
+        i = j.max(i + 1);
+    }
     links
 }
 
@@ -507,6 +550,29 @@ mod tests {
             extract_bracket_links("[[Target#Heading|Alias]]"),
             HashSet::from(["Target".to_string()]),
             "target, then heading anchor, then alias"
+        );
+    }
+
+    #[test]
+    fn extract_bracket_links_picks_up_inline_hashtags() {
+        assert_eq!(
+            extract_bracket_links("Discuss #project and #[[multi word tag]]."),
+            HashSet::from(["project".to_string(), "multi word tag".to_string()])
+        );
+        assert_eq!(
+            extract_bracket_links("# Heading\n\nBody text."),
+            HashSet::new(),
+            "a Markdown ATX heading (# followed by a space) is never a tag"
+        );
+        assert_eq!(
+            extract_bracket_links("See http://example.com#section for details."),
+            HashSet::new(),
+            "a URL fragment (# preceded by a word character) is never a tag"
+        );
+        assert_eq!(
+            extract_bracket_links("Namespaced #Project/Tasks tag."),
+            HashSet::from(["Project/Tasks".to_string()]),
+            "Logseq namespace tags keep their `/` separator"
         );
     }
 

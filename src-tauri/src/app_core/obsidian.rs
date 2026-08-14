@@ -28,22 +28,11 @@ const HIDDEN_STATE_SUBDIR: &str = "tiddly";
 /// a note's visible YAML frontmatter block.
 const BOOKKEEPING_FIELDS: [&str; 7] = ["title", "text", "bag", "revision", "type", "created", "modified"];
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum WikiFormat {
-    #[default]
-    Native,
-    ObsidianVault,
-}
-
 /// A folder is treated as an Obsidian vault iff it has a `.obsidian/`
 /// config directory — deterministic, no content sniffing, no false
 /// positives on arbitrary markdown folders.
-pub(crate) fn detect_format(root_dir: &Path) -> WikiFormat {
-    if root_dir.join(OBSIDIAN_MARKER_DIR).is_dir() {
-        WikiFormat::ObsidianVault
-    } else {
-        WikiFormat::Native
-    }
+pub(crate) fn is_vault(root_dir: &Path) -> bool {
+    root_dir.join(OBSIDIAN_MARKER_DIR).is_dir()
 }
 
 /// Where TW-internal `$:/`-prefixed state tiddlers live for a vault-backed
@@ -344,11 +333,11 @@ mod tests {
     }
 
     #[test]
-    fn detect_format_requires_obsidian_dir() {
+    fn is_vault_requires_obsidian_dir() {
         let dir = tempfile::tempdir().unwrap();
-        assert_eq!(detect_format(dir.path()), WikiFormat::Native);
+        assert!(!is_vault(dir.path()));
         fs::create_dir_all(dir.path().join(".obsidian")).unwrap();
-        assert_eq!(detect_format(dir.path()), WikiFormat::ObsidianVault);
+        assert!(is_vault(dir.path()));
     }
 
     #[test]
