@@ -1,24 +1,64 @@
-import { render } from "@testing-library/react";
-import { it } from "vitest";
+import { render, within } from "@testing-library/react";
+import { it, expect } from "vitest";
 import App from "../../../src/App";
-import { TestWiki } from "../../../tests/test-utils";
+import { TestWiki, waitForTiddlerSynced } from "../../../tests/test-utils";
+import { twPutTiddler, twReloadWikiStore } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
-it("captures the wiki home page on a freshly opened wiki", async () => {
+it("captures the Home grid on a freshly opened wiki", async () => {
   render(<App />);
   const wiki = new TestWiki();
-  const { iframeDoc, iframeQueries } = await wiki.open();
+  const { iframeDoc, iframeQueries, user } = await wiki.open();
 
-  // wiki.open() only waits for the static sidebar (Home/Settings) -- wait for the
-  // real disk-backed GettingStarted body to sync in before capturing, not the
-  // template's baked-in shadow content.
-  await iframeQueries.findByText("Changes are persisted in the selected wiki folder.");
+  await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+  await iframeQueries.findByText("Notes", { selector: "h2" });
 
   await captureDocument(iframeDoc, {
     name: "wiki-home-01-default",
     expectations: [
       "The sidebar lists Home, Inbox, Journal, All, Trash, and Settings buttons, with no Archive button.",
-      "The main content area shows the GettingStarted tiddler's welcome text on the freshly seeded wiki.",
+      "The main content area shows a 'Home' heading, a Customize button, and a Notes widget card listing the seeded GettingStarted note.",
+    ],
+  });
+
+  wiki.disposeWikiShellIframe();
+}, 60000);
+
+it("pins a note to the top of Home, Google-Keep style", async () => {
+  render(<App />);
+  const wiki = new TestWiki();
+  const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+  await twPutTiddler("Older Note", { text: "older note body" });
+  await twPutTiddler("Newest Note", { text: "newest note body" });
+  await twReloadWikiStore();
+  await waitForTiddlerSynced(iframeWin, "Older Note");
+  await waitForTiddlerSynced(iframeWin, "Newest Note");
+
+  await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+  const notesWidget = () => within(iframeDoc.querySelector(".home-notes-widget") as HTMLElement);
+  await notesWidget().findByText("Older Note");
+  await notesWidget().findByText("Newest Note");
+  expect(notesWidget().queryByText("Pinned")).toBeNull();
+
+  await captureDocument(iframeDoc, {
+    name: "wiki-home-02-before-pin",
+    expectations: [
+      "The Home page's Notes widget shows a 'Recent' section listing 'Newest Note' above 'Older Note' (and the seeded GettingStarted note), with no 'Pinned' section.",
+    ],
+  });
+
+  const olderCard = Array.from(iframeDoc.querySelectorAll(".home-note-card")).find((el) =>
+    el.textContent?.includes("Older Note"),
+  ) as HTMLElement;
+  const pinBtn = olderCard.querySelector(".home-note-pin-btn") as HTMLElement;
+  await user.click(pinBtn);
+  await notesWidget().findByText("Pinned");
+
+  await captureDocument(iframeDoc, {
+    name: "wiki-home-03-after-pin",
+    expectations: [
+      "The Home page now shows a 'Pinned' section above 'Recent', and 'Older Note' appears under Pinned (with a filled pin icon) rather than under Recent.",
+      "'Newest Note' still appears under the 'Recent' section.",
     ],
   });
 

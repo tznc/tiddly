@@ -44,6 +44,20 @@ const tauriTest = require("../src-tauri/target/index.cjs");
 
 export const getAppState = () => tauriTest.getAppState();
 
+/**
+ * Waits until `title` has synced from disk into the wiki iframe's own `$tw.wiki` --
+ * i.e. the syncer's async getUpdatedTiddlers/loadTiddler sequence has caught up.
+ * A tiddler written via `twPutTiddler` after `wiki.open()` is not immediately visible
+ * to $tw.wiki; UI assertions that race ahead of this will flake. Use before navigating
+ * to a view that reads the new tiddler.
+ */
+export const waitForTiddlerSynced = async (iframeWin: Window, title: string): Promise<void> => {
+  await waitFor(() => {
+    const tw = (iframeWin as Window & { $tw?: { wiki?: { getTiddler(t: string): unknown } } }).$tw;
+    expect(tw?.wiki?.getTiddler(title)).toBeTruthy();
+  });
+};
+
 export const typeInTiddlyEditor = async (
   wikiIframeBody: HTMLElement,
   text: string
@@ -138,6 +152,17 @@ export class TestWiki {
     if (!iframeWin) {
       throw new Error("iframe window missing");
     }
+
+    // The static sidebar (checked above) renders instantly from the bundled JS/HTML,
+    // well before the syncer's initial getUpdatedTiddlers/loadTiddler sequence has
+    // pulled disk-backed tiddlers (GettingStarted, user notes, etc.) into $tw.wiki.
+    // Wait for that seed tiddler's real body so callers can rely on $tw.wiki content
+    // -- not just chrome -- being present once open() resolves.
+    await waitFor(() => {
+      const tw = (iframeWin as Window & { $tw?: { wiki?: { getTiddler(title: string): { fields?: Record<string, unknown> } | undefined } } }).$tw;
+      const text = tw?.wiki?.getTiddler("GettingStarted")?.fields?.text;
+      expect(typeof text === "string" && text.length > 0).toBe(true);
+    });
 
     const iframeDoc = iframe.contentDocument;
     if (!iframeDoc) {

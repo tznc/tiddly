@@ -67,6 +67,13 @@ const GRAPH_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const HOME_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-home/home.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const CMDK_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-cmdk/cmdk.js",
   type: ADAPTOR_TIDDLER.type,
@@ -85,6 +92,8 @@ const trashSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-tra
 const inboxSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "index.ts");
 const allSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-all", "index.ts");
 const graphSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-graph", "index.ts");
+const homeSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-home", "index.ts");
+const shellHomeSourceFile = path.join(buildDir, "..", "wiki", "template-src", "shell-home.ts");
 const trashCoreSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "trash-core.ts");
 const sharedUtilsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-utils.ts");
 const journalListSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "journal-list.ts");
@@ -105,6 +114,7 @@ const generatedTrashTid = path.join(tiddlersDir, "tiddly-trash.tid");
 const generatedInboxTid = path.join(tiddlersDir, "tiddly-inbox.tid");
 const generatedAllTid = path.join(tiddlersDir, "tiddly-all.tid");
 const generatedGraphTid = path.join(tiddlersDir, "tiddly-graph.tid");
+const generatedHomeTid = path.join(tiddlersDir, "tiddly-home.tid");
 const generatedCmdkTid = path.join(tiddlersDir, "tiddly-cmdk.tid");
 const generatedThemeTid = path.join(tiddlersDir, "tiddly-theme.tid");
 const generatedEditorTid = path.join(tiddlersDir, "tiddly-editor.tid");
@@ -121,6 +131,8 @@ const watchTargets = [
   inboxSourceFile,
   allSourceFile,
   graphSourceFile,
+  homeSourceFile,
+  shellHomeSourceFile,
   trashCoreSourceFile,
   sharedUtilsSourceFile,
   journalListSourceFile,
@@ -406,6 +418,23 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedGraphTid, `${GRAPH_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateHomeTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [homeSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedHomeTid, `${HOME_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
   async function generateCmdkTiddler() {
     const result = await esbuildBuild({
       entryPoints: [cmdkSourceFile],
@@ -459,6 +488,7 @@ export function tiddlyBuildPlugin(): Plugin {
       generateInboxTiddler(),
       generateAllTiddler(),
       generateGraphTiddler(),
+      generateHomeTiddler(),
       generateCmdkTiddler(),
       generateEditorWidgetsTiddler(),
       generatePluginPack({

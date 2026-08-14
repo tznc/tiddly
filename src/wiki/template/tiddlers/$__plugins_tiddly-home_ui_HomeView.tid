@@ -1,0 +1,5 @@
+title: $:/plugins/tiddly-home/ui/HomeView
+type: text/vnd.tiddlywiki
+editor.readonly: yes
+
+<$tiddly-home-grid/>

@@ -1,3 +1,5 @@
 title: $:/core/ui/EditTemplate/title
 
+<$list filter="[all[current]!field:editor.readonly[yes]]">
 <$tiddly-title-editor tiddler=<<currentTiddler>>/>
+</$list>

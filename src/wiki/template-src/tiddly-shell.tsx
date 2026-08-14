@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-import { HOME_TITLE } from "./shell-home";
+import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
 import {
   applyThemeModeClass,
   readDarkModePreference,
@@ -85,6 +85,20 @@ declare const window: Window & typeof globalThis & {
 
 declare const require: (path: string) => any;
 const BaseWidget: any = require("$:/core/modules/widgets/widget.js").widget;
+
+const VIEW_CRUMB_LABELS: Record<string, string> = {
+  [HOME_VIEW_TITLE]: HOME_TITLE,
+  [ALL_VIEW_TITLE]: "All",
+  [INBOX_VIEW_TITLE]: "Inbox",
+  [TRASH_VIEW_TITLE]: "Trash",
+  [GRAPH_VIEW_TITLE]: "Graph",
+  [JOURNAL_VIEW_TITLE]: "Journal",
+  [ARCHIVE_LABEL]: "Archive",
+};
+
+function crumbLabel(title: string): string {
+  return VIEW_CRUMB_LABELS[title] ?? title;
+}
 
 function trashedTitleSet(wiki: typeof $tw.wiki): Set<string> {
   const raw = wiki.getTiddlerText(TRASH_STORE_TITLE, "");
@@ -417,7 +431,7 @@ function Header({
         {currentTiddler && (
           <>
             <strong className="cursor-default truncate whitespace-nowrap">
-              {currentTiddler}
+              {crumbLabel(currentTiddler)}
             </strong>
           </>
         )}
@@ -1051,7 +1065,7 @@ function Sidebar({ activeTiddler, inboxCount, journalMode, navigate, navigateOpe
         <SidebarContent className="pt-1">
           <SidebarMenu>
             <SidebarMenuItem>
-              <SidebarMenuButton isActive={activeTiddler === HOME_TITLE} onClick={navigateHome}>
+              <SidebarMenuButton isActive={activeTiddler === HOME_VIEW_TITLE} onClick={navigateHome}>
                 <DocIcon /><span>Home</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -1512,6 +1526,13 @@ class ReactWidget extends BaseWidget {
       this.navigateOpenSolo(GRAPH_VIEW_TITLE);
       return;
     }
+    if (title !== HOME_VIEW_TITLE) {
+      this.dispatchEvent({
+        type: "tm-close-tiddler",
+        param: HOME_VIEW_TITLE,
+        tiddlerTitle: HOME_VIEW_TITLE,
+      });
+    }
     if (title !== TRASH_VIEW_TITLE) {
       this.dispatchEvent({
         type: "tm-close-tiddler",
@@ -1561,6 +1582,7 @@ class ReactWidget extends BaseWidget {
   protected navigateOpenSolo = (title: string): void => {
     writeStringState(GRAPH_LOCK_STATE_TITLE, title === GRAPH_VIEW_TITLE ? "yes" : "");
     if (
+      title === HOME_VIEW_TITLE ||
       title === INBOX_VIEW_TITLE ||
       title === ALL_VIEW_TITLE ||
       title === GRAPH_VIEW_TITLE ||
@@ -1581,20 +1603,7 @@ class ReactWidget extends BaseWidget {
   };
 
   protected navigateHome = (): void => {
-    const prevMode = $tw.wiki.getTiddler(JOURNAL_MODE_STATE_TITLE);
-    $tw.wiki.addTiddler(new $tw.Tiddler(prevMode, { title: JOURNAL_MODE_STATE_TITLE, text: "" }));
-    const wiki = $tw.wiki;
-    const homeTiddler = wiki.getTiddler(HOME_TITLE);
-    if (!homeTiddler) {
-      wiki.addTiddler(
-        new $tw.Tiddler({
-          title: HOME_TITLE,
-          text: "Welcome to your wiki.\n\nUse this page as your launchpad.",
-        }),
-      );
-    }
-
-    this.navigateOpenSolo(HOME_TITLE);
+    this.navigateOpenSolo(HOME_VIEW_TITLE);
   };
 }
 
@@ -1915,7 +1924,7 @@ class SidebarWidget extends ReactWidget {
     const titles = listJournalTitles(wiki, $tw.utils.formatDateString.bind($tw.utils));
     const first = titles[0];
     if (first) this.navigateOpenSolo(first);
-    else this.navigateOpenSolo(HOME_TITLE);
+    else this.navigateOpenSolo(HOME_VIEW_TITLE);
   };
 
   protected renderReact(): ReactElement {
