@@ -38,6 +38,7 @@ import {
   REMINDERS_VIEW_TITLE,
 } from "../plugins/tiddly-reminders/reminders-core";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
+import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AgentSidebarPanel } from "../plugins/tiddly-agents/panel";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
@@ -104,6 +105,7 @@ const VIEW_CRUMB_LABELS: Record<string, string> = {
   [GRAPH_VIEW_TITLE]: "Graph",
   [CALENDAR_VIEW_TITLE]: "Calendar",
   [TREE_VIEW_TITLE]: "Trees",
+  [WORKFLOWS_VIEW_TITLE]: "Workflows",
   [JOURNAL_VIEW_TITLE]: "Journal",
   [ARCHIVE_LABEL]: "Archive",
 };
@@ -1119,6 +1121,11 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, journalMode, navig
                 <TreeIcon /><span>Trees</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === WORKFLOWS_VIEW_TITLE} aria-label="Workflows view" onClick={() => navigateOpenSolo(WORKFLOWS_VIEW_TITLE)}>
+                <WorkflowIcon /><span>Workflows</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
           </SidebarMenu>
           <SidebarSeparator />
           <TagsGroup userTiddlers={userTiddlers} navigate={navigate} />
@@ -1378,6 +1385,16 @@ function TrashIcon() {
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
         <path d="M3.5 4.5v8h7v-8M5.5 4.5V3a1 1 0 011-1h1a1 1 0 011 1v1.5M2 4.5h10" />
         <path d="M5.5 7.5v3M8.5 7.5v3" />
+      </svg>
+    </span>
+  );
+}
+
+function WorkflowIcon() {
+  return (
+    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M8 1L3 7.5h3.5L6 13l5-6.5H7.5L8 1z" />
       </svg>
     </span>
   );

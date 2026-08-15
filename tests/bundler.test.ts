@@ -94,6 +94,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
     tidFile: "tiddly-tree.tid",
     browserExportKeys: ["tiddly-tree-page"],
   },
+  {
+    tidFile: "tiddly-workflows.tid",
+    browserExportKeys: ["tiddly-workflows-page"],
+  },
 ];
 
 function evalWidgetBundle(

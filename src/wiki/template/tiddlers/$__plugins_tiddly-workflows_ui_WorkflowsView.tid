@@ -1,0 +1,4 @@
+title: $:/plugins/tiddly-workflows/ui/WorkflowsView
+type: text/vnd.tiddlywiki
+
+<$tiddly-workflows-page/>

@@ -3,9 +3,10 @@ use std::{
     fs,
     path::{Path, PathBuf},
     sync::Mutex,
+    thread,
+    time::Duration as StdDuration,
 };
 
-#[cfg(feature = "vitest")]
 use chrono::Utc;
 use log::LevelFilter;
 use serde::Serialize;
@@ -23,6 +24,7 @@ pub mod history;
 mod ics;
 mod rag;
 mod terminal;
+mod workflows;
 
 pub use terminal::{AgentProvider, TerminalSessionInfo, TerminalState};
 
@@ -46,6 +48,8 @@ const FILE_EXPORT_WIKIS_MENU_ID: &str = "file-export-wikis";
 const OPEN_EXPORT_WIKI_EVENT: &str = "open-export-wiki";
 const FILE_SETTINGS_MENU_ID: &str = "file-settings";
 const OPEN_SETTINGS_EVENT: &str = "open-settings";
+const WORKFLOW_RUN_EVENT: &str = "workflow-run-completed";
+const WORKFLOW_TICK_INTERVAL_SECS: u64 = 30;
 /// macOS: Go → Recent… — emits recent desktop wikis to the focused window for in-app picker.
 #[cfg(target_os = "macos")]
 const GO_RECENT_WIKIS_MENU_ID: &str = "go-recent-wikis";
@@ -625,15 +629,182 @@ fn tw_put_tiddler(
         let wiki_root = store.wiki_root().display().to_string();
         (result, saved_fields, wiki_root)
     };
-    if let Some(saved_fields) = saved_fields {
+    if let Some(saved_fields) = &saved_fields {
         let now = tw_timestamp_now();
-        let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), &title, &saved_fields, &now);
+        let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), &title, saved_fields, &now);
         if let Ok(connection) = core.connection() {
-            let _ = graph::incremental_upsert(&connection, &wiki_root, &title, &saved_fields, &now);
-            let _ = history::record_snapshot(&connection, &wiki_root, &title, &saved_fields, history::CHANGE_TYPE_SAVE, &now);
+            let _ = graph::incremental_upsert(&connection, &wiki_root, &title, saved_fields, &now);
+            let _ = history::record_snapshot(&connection, &wiki_root, &title, saved_fields, history::CHANGE_TYPE_SAVE, &now);
         }
+        run_due_onsave_workflows(&mut core, label.as_str(), &title, saved_fields, &wiki_root);
     }
     Ok(result)
+}
+
+/// Runs every enabled `onSave`-triggered workflow whose filter matches the tiddler that was
+/// just saved (see `workflows::matches_onsave`). Best-effort: a workflow that errors during
+/// execution is still recorded to history (see `workflows::run_workflow`), and a workflow
+/// that can't be looked up or run at all is silently skipped rather than failing the save.
+fn run_due_onsave_workflows(core: &mut AppCore, label: &str, saved_title: &str, saved_fields: &TwFields, wiki_root: &str) {
+    let due_titles = {
+        let Ok(store) = core.wiki_store_for_invocation(label) else { return };
+        workflows::matches_onsave(store, saved_title, saved_fields)
+    };
+    for workflow_title in due_titles {
+        let started_at = tw_timestamp_now();
+        let outcome = {
+            let Ok(store) = core.wiki_store_for_invocation_mut(label) else { continue };
+            workflows::run_workflow(store, &workflow_title, &started_at)
+        };
+        let Ok(outcome) = outcome else { continue };
+        let finished_at = tw_timestamp_now();
+        for (touched_title, touched_fields) in &outcome.touched {
+            let _ = rag::incremental_upsert(PathBuf::from(wiki_root).as_path(), touched_title, touched_fields, &finished_at);
+            if let Ok(connection) = core.connection() {
+                let _ = graph::incremental_upsert(&connection, wiki_root, touched_title, touched_fields, &finished_at);
+            }
+        }
+        if let Ok(connection) = core.connection() {
+            let _ = workflows::record_run(
+                &connection,
+                wiki_root,
+                &workflow_title,
+                &started_at,
+                &finished_at,
+                &outcome.status,
+                &outcome.message,
+                outcome.actions_run,
+            );
+        }
+    }
+}
+
+#[tauri::command]
+fn workflow_run_now(
+    title: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<workflows::WorkflowRunRecord> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let started_at = tw_timestamp_now();
+    let (outcome, wiki_root) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let outcome = workflows::run_workflow(store, &title, &started_at)?;
+        (outcome, store.wiki_root().display().to_string())
+    };
+    let finished_at = tw_timestamp_now();
+    for (touched_title, touched_fields) in &outcome.touched {
+        let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), touched_title, touched_fields, &finished_at);
+        if let Ok(connection) = core.connection() {
+            let _ = graph::incremental_upsert(&connection, &wiki_root, touched_title, touched_fields, &finished_at);
+        }
+    }
+    let connection = core.connection()?;
+    let id = workflows::record_run(
+        &connection,
+        &wiki_root,
+        &title,
+        &started_at,
+        &finished_at,
+        &outcome.status,
+        &outcome.message,
+        outcome.actions_run,
+    )?;
+    Ok(workflows::WorkflowRunRecord {
+        id,
+        workflow_title: title,
+        started_at,
+        finished_at,
+        status: outcome.status,
+        message: outcome.message,
+        actions_run: outcome.actions_run as i64,
+    })
+}
+
+#[tauri::command]
+fn workflow_history(
+    title: Option<String>,
+    limit: Option<usize>,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<workflows::WorkflowRunRecord>> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let wiki_root = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        store.wiki_root().display().to_string()
+    };
+    let connection = core.connection()?;
+    workflows::history(&connection, &wiki_root, title.as_deref(), limit.unwrap_or(50))
+}
+
+/// Background scheduler: ticks every [`WORKFLOW_TICK_INTERVAL_SECS`], runs any due
+/// interval/daily-triggered workflows on every currently-open wiki, and emits
+/// [`WORKFLOW_RUN_EVENT`] so an open window can refresh its history view. A dedicated OS
+/// thread (rather than an async task) keeps this independent of any particular async
+/// runtime setup; each tick briefly locks `AppHost::core`, matching every other command.
+fn spawn_workflow_scheduler(app: AppHandle) {
+    thread::spawn(move || loop {
+        thread::sleep(StdDuration::from_secs(WORKFLOW_TICK_INTERVAL_SECS));
+        run_workflow_tick(&app);
+    });
+}
+
+fn run_workflow_tick(app: &AppHandle) {
+    let host = app.state::<AppHost>();
+    let Ok(mut core) = host.core.lock() else { return };
+    let now = Utc::now().naive_utc();
+
+    for wiki_id in core.active_wiki_ids() {
+        let due_titles = match core.wiki_store_by_id(&wiki_id) {
+            Ok(store) => workflows::due_workflows(store, now),
+            Err(_) => continue,
+        };
+        if due_titles.is_empty() {
+            continue;
+        }
+        let wiki_root = match core.wiki_store_by_id(&wiki_id) {
+            Ok(store) => store.wiki_root().display().to_string(),
+            Err(_) => continue,
+        };
+
+        for workflow_title in due_titles {
+            let started_at = tw_timestamp_now();
+            let outcome = match core.wiki_store_by_id_mut(&wiki_id) {
+                Ok(store) => workflows::run_workflow(store, &workflow_title, &started_at),
+                Err(_) => continue,
+            };
+            let Ok(outcome) = outcome else { continue };
+            let finished_at = tw_timestamp_now();
+            for (touched_title, touched_fields) in &outcome.touched {
+                let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), touched_title, touched_fields, &finished_at);
+                if let Ok(connection) = core.connection() {
+                    let _ = graph::incremental_upsert(&connection, &wiki_root, touched_title, touched_fields, &finished_at);
+                }
+            }
+            if let Ok(connection) = core.connection() {
+                let _ = workflows::record_run(
+                    &connection,
+                    &wiki_root,
+                    &workflow_title,
+                    &started_at,
+                    &finished_at,
+                    &outcome.status,
+                    &outcome.message,
+                    outcome.actions_run,
+                );
+            }
+            let _ = app.emit(
+                WORKFLOW_RUN_EVENT,
+                serde_json::json!({
+                    "wikiId": wiki_id,
+                    "workflowTitle": workflow_title,
+                    "status": outcome.status,
+                }),
+            );
+        }
+    }
 }
 
 #[tauri::command]
@@ -1080,6 +1251,7 @@ pub fn run() {
                 let menu = build_desktop_menu(app)?;
                 app.set_menu(menu)?;
             }
+            spawn_workflow_scheduler(app.handle().clone());
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())
@@ -1298,6 +1470,8 @@ pub fn run() {
             history_list_versions,
             history_get_version,
             history_restore_version,
+            workflow_run_now,
+            workflow_history,
             terminal::terminal_spawn,
             terminal::terminal_write,
             terminal::terminal_resize,

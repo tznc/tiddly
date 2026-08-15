@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use walkdir::WalkDir;
 
-use crate::{graph, history, ics, rag};
+use crate::{graph, history, ics, rag, workflows};
 use crate::TwFields;
 
 mod exports;
@@ -406,6 +406,7 @@ impl AppCore {
             .map_err(|error| error.to_string())?;
         graph::init_schema(&connection)?;
         history::init_schema(&connection)?;
+        workflows::init_schema(&connection)?;
         Ok(())
     }
 
@@ -496,6 +497,24 @@ impl AppCore {
     pub fn reload_wiki_from_disk_for_window(&mut self, webview_label: &str) -> AppResult<()> {
         let window = self.wiki_window_key(webview_label).to_string();
         self.store_for_window_label_mut(&window)?.reload_from_disk()
+    }
+
+    /// Distinct wiki ids currently bound to at least one open window — used by the
+    /// background workflow scheduler to tick only wikis actually open, not every
+    /// store ever cached in `wiki_stores`.
+    pub(crate) fn active_wiki_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self.window_wiki.values().cloned().collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
+    pub(crate) fn wiki_store_by_id(&self, id: &str) -> AppResult<&WikiStore> {
+        self.wiki_stores.get(id).ok_or_else(|| "Wiki store missing".to_string())
+    }
+
+    pub(crate) fn wiki_store_by_id_mut(&mut self, id: &str) -> AppResult<&mut WikiStore> {
+        self.wiki_stores.get_mut(id).ok_or_else(|| "Wiki store missing".to_string())
     }
     fn create_mobile_wiki_record(&mut self, name: &str) -> AppResult<WikiRecord> {
         let trimmed = name.trim();
@@ -691,7 +710,7 @@ impl WikiStore {
         self.root_dir.as_path()
     }
 
-    fn new(root_dir: PathBuf) -> AppResult<Self> {
+    pub(crate) fn new(root_dir: PathBuf) -> AppResult<Self> {
         let format = detect_format(&root_dir);
         let tiddlers_dir = match format {
             WikiFormat::Native => {

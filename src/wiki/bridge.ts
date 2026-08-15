@@ -37,6 +37,8 @@ import {
   twPutTiddler as ipcTwPutTiddler,
   twReloadWikiStore as ipcTwReloadWikiStore,
   twRenameTiddler as ipcTwRenameTiddler,
+  workflowHistory as ipcWorkflowHistory,
+  workflowRunNow as ipcWorkflowRunNow,
   type AgentProvider,
   type ExportSubwikiRequest,
   type ExportSubwikiResponse,
@@ -54,6 +56,7 @@ import {
   type TwFields,
   type TwPutTiddlerResult,
   type TwStatus,
+  type WorkflowRunRecord,
 } from "../lib/api";
 
 export type {
@@ -77,6 +80,7 @@ export type {
   TwFields,
   TwPutTiddlerResult,
   TwStatus,
+  WorkflowRunRecord,
 } from "../lib/api";
 
 export interface TerminalOutputPayload {
@@ -86,6 +90,12 @@ export interface TerminalOutputPayload {
 
 export interface TerminalExitPayload {
   sessionId: string;
+}
+
+export interface WorkflowRunEventPayload {
+  wikiId: string;
+  workflowTitle: string;
+  status: "success" | "error";
 }
 
 export interface TauriBridge {
@@ -107,6 +117,17 @@ export interface TauriBridge {
   history_list_versions: (title: string) => Promise<HistoryVersionSummary[]>;
   history_get_version: (title: string, versionId: number) => Promise<TwFields>;
   history_restore_version: (title: string, versionId: number) => Promise<TwPutTiddlerResult>;
+  /** Runs a workflow tiddler's action list immediately and records the result to history. */
+  workflow_run_now: (title: string) => Promise<WorkflowRunRecord>;
+  /** Rust/SQLite-owned run history; omit `title` for every workflow's recent runs. */
+  workflow_history: (title?: string, limit?: number) => Promise<WorkflowRunRecord[]>;
+  /**
+   * Subscribes to the background scheduler's `workflow-run-completed` event (fired after
+   * every auto-triggered run, on interval/daily/onSave), same pattern as {@link terminal_subscribe}:
+   * the iframe has no Tauri IPC of its own, so this proxies the outer shell's own listener.
+   * Returns an unsubscribe function.
+   */
+  workflow_subscribe: (onRunCompleted: (payload: WorkflowRunEventPayload) => void) => () => void;
   subwiki_list: () => Promise<SubwikiListResponse>;
   subwiki_add: (name: string, path: string) => Promise<SubwikiRecord>;
   subwiki_rename: (id: string, name: string) => Promise<SubwikiRecord>;
@@ -166,6 +187,16 @@ function ensureTerminalListeners(): void {
       terminalExitHandlers.forEach((handler) => handler(event.payload));
     }),
   ]).then(() => undefined);
+}
+
+const workflowRunHandlers = new Set<(payload: WorkflowRunEventPayload) => void>();
+let workflowListenerReady: Promise<void> | null = null;
+
+function ensureWorkflowListener(): void {
+  if (workflowListenerReady) return;
+  workflowListenerReady = listen<WorkflowRunEventPayload>("workflow-run-completed", (event) => {
+    workflowRunHandlers.forEach((handler) => handler(event.payload));
+  }).then(() => undefined);
 }
 
 export const bridge: TauriBridge = {
@@ -254,6 +285,15 @@ export const bridge: TauriBridge = {
       console.error("[tiddly] history_restore_version err", { title, versionId, error });
       throw error;
     }
+  },
+  workflow_run_now: (title) => ipcWorkflowRunNow(title),
+  workflow_history: (title, limit) => ipcWorkflowHistory(title, limit),
+  workflow_subscribe: (onRunCompleted) => {
+    ensureWorkflowListener();
+    workflowRunHandlers.add(onRunCompleted);
+    return () => {
+      workflowRunHandlers.delete(onRunCompleted);
+    };
   },
   subwiki_list: () => ipcSubwikiList(),
   subwiki_add: (name, path) => ipcSubwikiAdd(name, path),

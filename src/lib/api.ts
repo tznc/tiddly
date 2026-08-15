@@ -18,6 +18,7 @@ import type {
   TwFields,
   TwPutTiddlerResult,
   TwStatus,
+  WorkflowRunRecord,
 } from "./types";
 
 export type * from "./types";
@@ -152,6 +153,17 @@ export const historyRestoreVersion = (title: string, versionId: number) =>
   tauriInvoke<TwPutTiddlerResult>(
     "history_restore_version",
     withWindowLabel({ title, versionId }),
+  );
+
+/** --- Workflow engine (run history is Rust/SQLite-owned; definitions are ordinary tiddlers) --- */
+
+export const workflowRunNow = (title: string) =>
+  tauriInvoke<WorkflowRunRecord>("workflow_run_now", withWindowLabel({ title }));
+
+export const workflowHistory = (title?: string, limit = 50) =>
+  tauriInvoke<WorkflowRunRecord[]>(
+    "workflow_history",
+    withWindowLabel({ title: title ?? null, limit }),
   );
 
 export const subwikiList = () =>
