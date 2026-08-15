@@ -28,6 +28,7 @@ import {
   TRASH_VIEW_TITLE,
 } from "../plugins/tiddly-trash/trash-core";
 import { ALL_VIEW_TITLE } from "../plugins/tiddly-all/all-core";
+import { BULLETS_VIEW_TITLE } from "../plugins/tiddly-bullets/shared";
 import { GRAPH_VIEW_TITLE } from "../plugins/tiddly-graph/shared";
 import {
   countActiveReminders,
@@ -95,6 +96,7 @@ const BaseWidget: any = require("$:/core/modules/widgets/widget.js").widget;
 const VIEW_CRUMB_LABELS: Record<string, string> = {
   [HOME_VIEW_TITLE]: HOME_TITLE,
   [ALL_VIEW_TITLE]: "All",
+  [BULLETS_VIEW_TITLE]: "Outline",
   [INBOX_VIEW_TITLE]: "Inbox",
   [TRASH_VIEW_TITLE]: "Trash",
   [GRAPH_VIEW_TITLE]: "Graph",
@@ -1098,6 +1100,11 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, journalMode, navig
                 <DocIcon /><span>All</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === BULLETS_VIEW_TITLE} onClick={() => navigateOpenSolo(BULLETS_VIEW_TITLE)}>
+                <BulletsIcon /><span>Outline</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
           </SidebarMenu>
           <SidebarSeparator />
           <TagsGroup userTiddlers={userTiddlers} navigate={navigate} />
@@ -1312,6 +1319,21 @@ function DocIcon() {
         <line x1="4" y1="5" x2="10" y2="5" />
         <line x1="4" y1="8" x2="10" y2="8" />
         <line x1="4" y1="11" x2="7" y2="11" />
+      </svg>
+    </span>
+  );
+}
+
+function BulletsIcon() {
+  return (
+    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+        <circle cx="2.4" cy="3.5" r="1" fill="currentColor" stroke="none" />
+        <line x1="5.5" y1="3.5" x2="12" y2="3.5" />
+        <circle cx="4.4" cy="7" r="1" fill="currentColor" stroke="none" />
+        <line x1="7.5" y1="7" x2="12" y2="7" />
+        <circle cx="4.4" cy="10.5" r="1" fill="currentColor" stroke="none" />
+        <line x1="7.5" y1="10.5" x2="12" y2="10.5" />
       </svg>
     </span>
   );
