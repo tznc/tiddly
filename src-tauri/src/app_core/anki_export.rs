@@ -35,10 +35,10 @@ pub(crate) fn sanitize_export_filename(name: &str) -> String {
         }
     }
     let trimmed = out.trim().to_string();
-    if trimmed.is_empty() {
-        "export".to_string()
-    } else {
+    if trimmed.chars().any(|ch| ch.is_ascii_alphanumeric()) {
         trimmed
+    } else {
+        "export".to_string()
     }
 }
 
