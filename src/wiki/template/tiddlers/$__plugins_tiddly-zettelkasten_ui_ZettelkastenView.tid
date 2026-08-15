@@ -1,0 +1,8 @@
+title: $:/plugins/tiddly-zettelkasten/ui/ZettelkastenView
+type: text/vnd.tiddlywiki
+
+! Zettelkasten
+
+Fleeting notes are quick captures; literature notes summarize a source in your own words; permanent notes are the polished, atomic ideas worth keeping and linking. Use Random Zettel to rediscover old notes and connect them to new ones.
+
+<$tiddly-zettelkasten-manager/>

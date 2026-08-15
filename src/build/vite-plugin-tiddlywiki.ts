@@ -116,6 +116,13 @@ const BULLETS_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const ZETTELKASTEN_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-zettelkasten/zettelkasten.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const buildDir = path.dirname(fileURLToPath(import.meta.url));
 const outputDir = path.join(buildDir, "..", "..", "public", "wiki");
 const templateDir = path.join(buildDir, "..", "wiki", "template");
@@ -131,6 +138,7 @@ const graphSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-gra
 const homeSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-home", "index.ts");
 const calendarSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-calendar");
 const calendarSourceFile = path.join(calendarSourceDir, "index.tsx");
+const zettelkastenSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-zettelkasten", "index.ts");
 const shellHomeSourceFile = path.join(buildDir, "..", "wiki", "template-src", "shell-home.ts");
 const trashCoreSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "trash-core.ts");
 const sharedUtilsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-utils.ts");
@@ -166,6 +174,7 @@ const generatedTagEditorTid = path.join(tiddlersDir, "tiddly-tag-editor.tid");
 const generatedRemindersTid = path.join(tiddlersDir, "tiddly-reminders.tid");
 const generatedHistoryTid = path.join(tiddlersDir, "tiddly-history.tid");
 const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
+const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
 const generatedThemeTid = path.join(tiddlersDir, "tiddly-theme.tid");
 const generatedEditorTid = path.join(tiddlersDir, "tiddly-editor.tid");
 const generatedEditorWidgetsTid = path.join(tiddlersDir, "tiddly-editor-widgets.tid");
@@ -183,6 +192,7 @@ const watchTargets = [
   graphSourceFile,
   homeSourceFile,
   calendarSourceDir,
+  zettelkastenSourceFile,
   shellHomeSourceFile,
   trashCoreSourceFile,
   sharedUtilsSourceFile,
@@ -604,6 +614,23 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedBulletsTid, `${BULLETS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateZettelkastenTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [zettelkastenSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedZettelkastenTid, `${ZETTELKASTEN_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
   async function generateEditorWidgetsTiddler() {
     const result = await esbuildBuild({
       entryPoints: [path.join(editorSourceDir, "widgets.tsx")],
@@ -640,6 +667,7 @@ export function tiddlyBuildPlugin(): Plugin {
       generateGraphTiddler(),
       generateHomeTiddler(),
       generateCalendarTiddler(),
+      generateZettelkastenTiddler(),
       generateCmdkTiddler(),
       generateTagEditorTiddler(),
       generateRemindersTiddler(),
