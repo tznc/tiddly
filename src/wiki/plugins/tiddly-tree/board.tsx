@@ -1,4 +1,11 @@
-import { useRef, useState, type ReactElement, type KeyboardEvent as ReactKeyboardEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type ReactElement,
+  type Ref,
+} from "react";
 
 import { Button } from "../components/ui/button";
 import {
@@ -290,7 +297,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
         ref={containerRef}
         tabIndex={0}
         onKeyDown={handleKeyDown}
-        className="flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden px-5 py-4 outline-none"
+        className="flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden bg-muted/25 px-5 py-4 outline-none"
       >
         {columns.length === 0 ? (
           <div className="flex w-full items-center justify-center">
@@ -381,11 +388,23 @@ function Column({
   onDelete,
   hasChildren,
 }: ColumnProps): ReactElement {
+  const selectedCardRef = useRef<HTMLDivElement | null>(null);
+
+  // Gingko-style focus: whichever card is the spine of this column scrolls
+  // to the vertical middle of the screen, same as every other selected card
+  // down the row — so the active branch reads as one horizontal line. The
+  // generous top/bottom padding below gives even the first/last card room
+  // to reach true center instead of clamping at the scroll edge.
+  useEffect(() => {
+    selectedCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [selectedTitle]);
+
   return (
-    <div className="flex w-[260px] shrink-0 flex-col gap-1.5 overflow-y-auto pb-2">
+    <div className="flex w-[260px] shrink-0 flex-col gap-1.5 overflow-y-auto py-[35vh]">
       {titles.map((title) => (
         <Card
           key={title}
+          cardRef={title === selectedTitle ? selectedCardRef : undefined}
           title={title}
           selected={title === selectedTitle}
           editing={title === editingTitle}
@@ -422,6 +441,7 @@ interface CardProps {
   editing: boolean;
   draftText: string;
   hasChildren: boolean;
+  cardRef?: Ref<HTMLDivElement>;
   onSelect: () => void;
   onBeginEdit: () => void;
   onCommitEdit: () => void;
@@ -442,6 +462,7 @@ function Card({
   editing,
   draftText,
   hasChildren,
+  cardRef,
   onSelect,
   onBeginEdit,
   onCommitEdit,
@@ -459,9 +480,13 @@ function Card({
 
   return (
     <div
+      ref={cardRef}
       className={
-        "group rounded-lg border bg-background px-3 py-2.5 text-[13px] leading-[1.45] text-foreground shadow-sm " +
-        (selected ? "border-primary ring-1 ring-primary/40" : "border-border")
+        "group rounded-lg border border-l-4 border-border bg-background px-3 py-2.5 text-[13px] leading-[1.45] text-foreground" +
+        " transition-[opacity,box-shadow,border-color] duration-150 " +
+        (selected || editing
+          ? "border-l-primary opacity-100 shadow-md"
+          : "border-l-transparent opacity-55 shadow-sm hover:opacity-90")
       }
       onClick={(event) => {
         event.stopPropagation();
