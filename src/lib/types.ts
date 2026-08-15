@@ -145,3 +145,13 @@ export interface ExportSubwikiRequest {
   mode?: ExportMode;
   theme?: ExportTheme;
 }
+
+export interface AnkiExportFile {
+  fileName: string;
+  csvContent: string;
+}
+
+export interface AnkiExportResponse {
+  outputDir: string;
+  files: string[];
+}

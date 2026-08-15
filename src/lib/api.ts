@@ -3,6 +3,8 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { tauriInvoke } from "./tauri-invoke";
 
 import type {
+  AnkiExportFile,
+  AnkiExportResponse,
   ExportSubwikiRequest,
   ExportSubwikiResponse,
   GraphIndexStatus,
@@ -209,6 +211,10 @@ export const subwikiExport = (request?: ExportSubwikiRequest) =>
       theme: request?.theme ?? "tiddly-theme",
     }),
   );
+
+/** Picks an export folder via native dialog and writes the given CSV files there. */
+export const ankiExport = (files: AnkiExportFile[]) =>
+  tauriInvoke<AnkiExportResponse>("anki_export", { files });
 
 export const pickFolder = () => tauriInvoke<string | null>("pick_folder");
 

@@ -98,6 +98,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
     tidFile: "tiddly-workflows.tid",
     browserExportKeys: ["tiddly-workflows-page"],
   },
+  {
+    tidFile: "tiddly-anki.tid",
+    browserExportKeys: ["tiddly-anki-manager"],
+  },
 ];
 
 function evalWidgetBundle(

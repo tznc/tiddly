@@ -2,6 +2,7 @@ import { listen } from "@tauri-apps/api/event";
 
 import { isTauriRuntime } from "../lib/tauri-invoke";
 import {
+  ankiExport as ipcAnkiExport,
   calendarExportIcsFile as ipcCalendarExportIcsFile,
   calendarOpenUrl as ipcCalendarOpenUrl,
   importTiddlerFiles as ipcImportTiddlerFiles,
@@ -40,6 +41,8 @@ import {
   workflowHistory as ipcWorkflowHistory,
   workflowRunNow as ipcWorkflowRunNow,
   type AgentProvider,
+  type AnkiExportFile,
+  type AnkiExportResponse,
   type ExportSubwikiRequest,
   type ExportSubwikiResponse,
   type GraphIndexStatus,
@@ -61,6 +64,8 @@ import {
 
 export type {
   AgentProvider,
+  AnkiExportFile,
+  AnkiExportResponse,
   ExportMode,
   ExportSubwikiRequest,
   ExportSubwikiResponse,
@@ -141,6 +146,8 @@ export interface TauriBridge {
     newTitle?: string,
   ) => Promise<void>;
   subwiki_export: (request?: ExportSubwikiRequest) => Promise<ExportSubwikiResponse>;
+  /** Picks an export folder via native dialog and writes the given CSV files there. */
+  anki_export: (files: AnkiExportFile[]) => Promise<AnkiExportResponse>;
   pick_folder: () => Promise<string | null>;
   open_directory: (path: string) => Promise<void>;
   /** Imports `.tid` / `.json` / `.ics` files (e.g. from the calendar's "Import" button). */
@@ -304,6 +311,7 @@ export const bridge: TauriBridge = {
   subwiki_move_tiddler: (fromId, toId, title, newTitle) =>
     ipcSubwikiMoveTiddler(fromId, toId, title, newTitle),
   subwiki_export: (request) => ipcSubwikiExport(request),
+  anki_export: (files) => ipcAnkiExport(files),
   pick_folder: () => ipcPickFolder(),
   open_directory: (path) => ipcOpenDirectory(path),
   import_tiddler_files: (paths) => ipcImportTiddlerFiles(paths),

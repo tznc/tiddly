@@ -137,6 +137,13 @@ const WORKFLOWS_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const ANKI_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-anki/anki.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const buildDir = path.dirname(fileURLToPath(import.meta.url));
 const outputDir = path.join(buildDir, "..", "..", "public", "wiki");
 const templateDir = path.join(buildDir, "..", "wiki", "template");
@@ -164,6 +171,8 @@ const remindersSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-
 const bulletsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-bullets", "index.tsx");
 const treeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-tree");
 const editorSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-editor");
+const ankiSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-anki");
+const ankiSourceFile = path.join(ankiSourceDir, "index.ts");
 const agentsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-agents");
 const uiComponentsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "components");
 const uiLibSourceDir = path.join(buildDir, "..", "wiki", "plugins", "lib");
@@ -194,6 +203,7 @@ const generatedHistoryTid = path.join(tiddlersDir, "tiddly-history.tid");
 const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
 const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
+const generatedAnkiTid = path.join(tiddlersDir, "tiddly-anki.tid");
 const generatedThemeTid = path.join(tiddlersDir, "tiddly-theme.tid");
 const generatedEditorTid = path.join(tiddlersDir, "tiddly-editor.tid");
 const generatedEditorWidgetsTid = path.join(tiddlersDir, "tiddly-editor-widgets.tid");
@@ -225,6 +235,7 @@ const watchTargets = [
   bulletsSourceFile,
   treeSourceDir,
   editorSourceDir,
+  ankiSourceDir,
   agentsSourceDir,
   uiComponentsSourceDir,
   uiLibSourceDir,
@@ -688,6 +699,25 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedTreeTid, `${TREE_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateAnkiTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [ankiSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedAnkiTid, `${ANKI_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
   async function generateEditorWidgetsTiddler() {
     const result = await esbuildBuild({
       entryPoints: [path.join(editorSourceDir, "widgets.tsx")],
@@ -732,6 +762,7 @@ export function tiddlyBuildPlugin(): Plugin {
       generateHistoryTiddler(),
       generateBulletsTiddler(),
       generateTreeTiddler(),
+      generateAnkiTiddler(),
       generateEditorWidgetsTiddler(),
       generatePluginPack({
         sourceDir: themeSourceDir,

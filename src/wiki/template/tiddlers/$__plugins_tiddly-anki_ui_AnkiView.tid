@@ -1,0 +1,4 @@
+title: $:/plugins/tiddly-anki/ui/AnkiView
+type: text/vnd.tiddlywiki
+
+<$tiddly-anki-manager/>

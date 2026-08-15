@@ -30,6 +30,7 @@ import {
 import { ALL_VIEW_TITLE } from "../plugins/tiddly-all/all-core";
 import { CALENDAR_VIEW_TITLE } from "../plugins/tiddly-calendar/calendar-core";
 import { ZETTELKASTEN_VIEW_TITLE } from "../plugins/tiddly-zettelkasten/zettel-core";
+import { ANKI_VIEW_TITLE } from "../plugins/tiddly-anki/anki-core";
 import { GRAPH_VIEW_TITLE } from "../plugins/tiddly-graph/shared";
 import {
   countActiveReminders,
@@ -106,6 +107,7 @@ const VIEW_CRUMB_LABELS: Record<string, string> = {
   [CALENDAR_VIEW_TITLE]: "Calendar",
   [TREE_VIEW_TITLE]: "Trees",
   [WORKFLOWS_VIEW_TITLE]: "Workflows",
+  [ANKI_VIEW_TITLE]: "Anki",
   [JOURNAL_VIEW_TITLE]: "Journal",
   [ARCHIVE_LABEL]: "Archive",
 };
@@ -1134,6 +1136,11 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, journalMode, navig
           <SidebarSeparator className="mx-0 w-full" />
           <SidebarMenu className="p-1">
             <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === ANKI_VIEW_TITLE} aria-label="Anki export" onClick={() => navigateOpenSolo(ANKI_VIEW_TITLE)}>
+                <AnkiIcon /><span>Anki</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
               <SidebarMenuButton isActive={activeTiddler === TRASH_VIEW_TITLE} aria-label="Trash view" onClick={() => navigateOpenSolo(TRASH_VIEW_TITLE)}>
                 <TrashIcon /><span>Trash</span>
               </SidebarMenuButton>
@@ -1411,6 +1418,17 @@ function SettingsIcon() {
   );
 }
 
+function AnkiIcon() {
+  return (
+    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+        <rect x="1.5" y="3" width="8" height="8" rx="1" />
+        <path d="M4.5 6h5.5a1 1 0 011 1v3a1 1 0 01-1 1H6l-1.5-1.5" />
+      </svg>
+    </span>
+  );
+}
+
 function InfoIcon() {
   return (
     <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
@@ -1645,6 +1663,13 @@ class ReactWidget extends BaseWidget {
         tiddlerTitle: TREE_VIEW_TITLE,
       });
     }
+    if (title !== ANKI_VIEW_TITLE) {
+      this.dispatchEvent({
+        type: "tm-close-tiddler",
+        param: ANKI_VIEW_TITLE,
+        tiddlerTitle: ANKI_VIEW_TITLE,
+      });
+    }
     if (title !== JOURNAL_VIEW_TITLE) {
       this.dispatchEvent({
         type: "tm-close-tiddler",
@@ -1672,6 +1697,7 @@ class ReactWidget extends BaseWidget {
       title === GRAPH_VIEW_TITLE ||
       title === CALENDAR_VIEW_TITLE ||
       title === TREE_VIEW_TITLE ||
+      title === ANKI_VIEW_TITLE ||
       title === TRASH_VIEW_TITLE ||
       title === ARCHIVE_LABEL
     ) {

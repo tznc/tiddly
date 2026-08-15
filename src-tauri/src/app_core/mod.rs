@@ -16,11 +16,13 @@ use walkdir::WalkDir;
 use crate::{graph, history, ics, rag, workflows};
 use crate::TwFields;
 
+mod anki_export;
 mod exports;
 mod logseq;
 mod obsidian;
 mod subwikis;
 
+pub(crate) use anki_export::{write_anki_export_files, AnkiExportFile, AnkiExportResponse};
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;

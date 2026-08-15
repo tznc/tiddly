@@ -32,7 +32,8 @@ pub type TwFields = BTreeMap<String, String>;
 
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 pub(crate) use app_core::{
-    tw_timestamp_now, AppResult, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, ExportMode,
+    tw_timestamp_now, write_anki_export_files, AnkiExportFile, AnkiExportResponse, AppResult,
+    DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, ExportMode,
     ExportSubwikiResponse, ExportTheme, SubwikiListResponse, SubwikiRecord,
     TwPutTiddlerResult, WikiSummary,
 };
@@ -469,6 +470,24 @@ async fn subwiki_export(
         mode.unwrap_or(ExportMode::SingleHtml),
         theme.unwrap_or(ExportTheme::TiddlyTheme),
     )
+}
+
+/// Picks an export folder via the native dialog, then writes the CSV files the wiki iframe
+/// already built from the matched tiddlers (this command does no wiki/tiddler access itself).
+#[tauri::command]
+async fn anki_export(app: tauri::AppHandle, files: Vec<AnkiExportFile>) -> AppResult<AnkiExportResponse> {
+    if files.is_empty() {
+        return Err("No CSV files to export".to_string());
+    }
+    let (sender, mut receiver) = channel(1);
+    app.dialog().file().pick_folder(move |folder| {
+        let _ = sender.try_send(folder);
+    });
+    let Some(folder) = receiver.recv().await.flatten() else {
+        return Err("Export folder selection was cancelled".to_string());
+    };
+    let output_dir = folder.into_path().map_err(|error| error.to_string())?;
+    write_anki_export_files(&output_dir, &files)
 }
 
 #[tauri::command]
@@ -1452,6 +1471,7 @@ pub fn run() {
             subwiki_delete,
             subwiki_move_tiddler,
             subwiki_export,
+            anki_export,
             tw_get_status,
             tw_get_skinny_tiddlers,
             tw_reload_wiki_store,
