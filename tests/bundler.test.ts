@@ -48,6 +48,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
     browserExportKeys: ["tiddly-cmdk"],
   },
   {
+    tidFile: "tiddly-tag-editor.tid",
+    browserExportKeys: ["tiddly-tag-editor"],
+  },
+  {
     tidFile: "tiddly-graph.tid",
     browserExportKeys: ["tiddly-graph-manager", "tiddly-graph-page"],
   },
