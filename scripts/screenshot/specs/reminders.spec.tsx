@@ -160,8 +160,13 @@ it("captures the Reminders page (Google Inbox style) through the real UI", async
     ],
   });
 
-  // "Remind me" ViewToolbar button on a normal note.
-  await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
+  // "Remind me" ViewToolbar button on a normal note. Open it via the command palette
+  // (proven flow, see tests/plugins/tiddly-cmdk.test.tsx) rather than the All view.
+  await user.keyboard("{Meta>}k{/Meta}");
+  const searchInput = await iframeQueries.findByPlaceholderText("Search, jump, or run a command…");
+  await user.type(searchInput, "MeetingNotes");
+  await user.click(await iframeQueries.findByText("MeetingNotes"));
+  await iframeQueries.findByText("MeetingNotes", { selector: ".tc-title" });
   const meetingNotesFrame = await waitFor(() => {
     const frame = iframeBody.querySelector(
       '.tc-tiddler-frame[data-tiddler-title="MeetingNotes"]',
