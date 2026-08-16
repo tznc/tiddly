@@ -1,4 +1,5 @@
 title: $:/plugins/tiddly-bullets/ui/BulletsView
 type: text/vnd.tiddlywiki
+editor.readonly: yes
 
 <$tiddly-bullets-outline/>

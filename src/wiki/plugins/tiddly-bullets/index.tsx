@@ -299,6 +299,20 @@ function BulletsOutline(): ReactElement {
       const node = currentTree[id];
       if (!node) return;
 
+      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+        event.preventDefault();
+        applyMutation((t) => toggleDone(t, id));
+        return;
+      }
+
+      if ((event.metaKey || event.ctrlKey) && event.key === "Backspace" && node.text === "" && node.children.length === 0) {
+        event.preventDefault();
+        const fallbackId = rows[index - 1]?.id ?? rows[index + 1]?.id;
+        applyMutation((t) => removeSubtree(t, id));
+        if (fallbackId) focusRequestRef.current = { id: fallbackId, caret: "end" };
+        return;
+      }
+
       if (event.key === "Enter") {
         event.preventDefault();
         const caret = input.selectionStart ?? node.text.length;
@@ -365,20 +379,6 @@ function BulletsOutline(): ReactElement {
         event.preventDefault();
         applyMutation((t) => moveNodeDown(t, id));
         focusRequestRef.current = { id, caret: input.selectionStart ?? 0 };
-        return;
-      }
-
-      if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-        event.preventDefault();
-        applyMutation((t) => toggleDone(t, id));
-        return;
-      }
-
-      if ((event.metaKey || event.ctrlKey) && event.key === "Backspace" && node.text === "" && node.children.length === 0) {
-        event.preventDefault();
-        const fallbackId = rows[index - 1]?.id ?? rows[index + 1]?.id;
-        applyMutation((t) => removeSubtree(t, id));
-        if (fallbackId) focusRequestRef.current = { id: fallbackId, caret: "end" };
         return;
       }
     },

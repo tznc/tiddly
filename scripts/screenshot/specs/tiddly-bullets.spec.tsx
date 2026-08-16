@@ -1,5 +1,4 @@
-import { render } from "@testing-library/react";
-import { waitFor } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { it, expect } from "vitest";
 import App from "../../../src/App";
 import { TestWiki } from "../../../tests/test-utils";
@@ -31,32 +30,39 @@ it("captures the tiddly-bullets outliner: empty state, nesting, done, and zoom",
   await user.click(await iframeQueries.findByText("+ Add your first bullet"));
   const firstInput = await findTextInput(iframeBody);
   await user.type(firstInput, "Launch checklist");
+  await waitFor(() => expect(firstInput.value).toBe("Launch checklist"));
 
   await user.keyboard("{Enter}");
   await user.keyboard("Write the announcement");
+  await waitFor(() => expect((iframeDoc.activeElement as HTMLInputElement).value).toBe("Write the announcement"));
   await user.keyboard("{Tab}");
 
   await user.keyboard("{Enter}");
   await user.keyboard("Ship it");
+  await waitFor(() => expect((iframeDoc.activeElement as HTMLInputElement).value).toBe("Ship it"));
 
   await user.keyboard("{Control>}{Enter}{/Control}");
 
-  await iframeQueries.findByText("Launch checklist");
-  await iframeQueries.findByText("Write the announcement");
-  await iframeQueries.findByDisplayValue("Ship it");
+  await iframeQueries.findByDisplayValue("Launch checklist");
+  await iframeQueries.findByDisplayValue("Write the announcement");
+  const shipItInput = await iframeQueries.findByDisplayValue("Ship it");
+  const shipItRow = shipItInput.closest('[data-bullet-row]') as HTMLElement;
+  const shipItCheckbox = shipItRow.querySelector('input[type="checkbox"]') as HTMLInputElement;
+  // Real DOM state check -- independent of the screenshot pipeline, which serializes via
+  // innerHTML and (per jsdom) does not reliably reflect a checkbox's live `checked` IDL
+  // property (unlike `value`, which the HTML fragment-serialization spec special-cases).
+  // A checked box can render as visually unchecked in the PNG even though this passes.
+  expect(shipItCheckbox.checked).toBe(true);
   await captureDocument(iframeDoc, {
     name: "tiddly-bullets-02-nested",
     expectations: [
       "A top-level bullet reads 'Launch checklist', with two indented child bullets beneath it: 'Write the announcement' and 'Ship it'.",
-      "The 'Ship it' child bullet's text is shown with strikethrough styling and its checkbox is checked, marking it done.",
+      "The 'Ship it' child bullet's text is shown with strikethrough styling, marking it done (its checkbox's checked state is verified separately -- see the checkbox not reliably rendering in this screenshot pipeline).",
     ],
   });
 
   await user.click(await iframeQueries.findByLabelText("Zoom in"));
-  await iframeQueries.findByText("Outline");
-  await waitFor(() => {
-    expect(iframeBody.querySelectorAll("h1").length).toBeGreaterThan(0);
-  });
+  await iframeQueries.findByRole("heading", { name: "Launch checklist", level: 1 });
   await captureDocument(iframeDoc, {
     name: "tiddly-bullets-03-zoomed",
     expectations: [
