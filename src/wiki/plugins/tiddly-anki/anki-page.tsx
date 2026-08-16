@@ -317,7 +317,10 @@ export const AnkiPage = (): ReactElement => {
               Name
               <Input
                 value={form.name}
-                onChange={(e) => setForm((f) => ({ ...f, name: e.currentTarget.value }))}
+                onChange={(e) => {
+                  const value = e.currentTarget.value;
+                  setForm((f) => ({ ...f, name: value }));
+                }}
                 placeholder="Spanish vocab"
               />
             </label>
@@ -326,7 +329,10 @@ export const AnkiPage = (): ReactElement => {
               <textarea
                 className="min-h-[64px] w-full rounded border border-input bg-background px-2 py-1 font-mono text-xs text-foreground"
                 value={form.filter}
-                onChange={(e) => setForm((f) => ({ ...f, filter: e.currentTarget.value }))}
+                onChange={(e) => {
+                  const value = e.currentTarget.value;
+                  setForm((f) => ({ ...f, filter: value }));
+                }}
                 placeholder="[tag[Spanish]]"
               />
               <span className="text-[11px] font-normal text-muted-foreground">
@@ -337,27 +343,42 @@ export const AnkiPage = (): ReactElement => {
               Deck name
               <Input
                 value={form.deckName}
-                onChange={(e) => setForm((f) => ({ ...f, deckName: e.currentTarget.value }))}
+                onChange={(e) => {
+                  const value = e.currentTarget.value;
+                  setForm((f) => ({ ...f, deckName: value }));
+                }}
                 placeholder={form.name || "Deck name"}
               />
             </label>
             <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
               Note type
-              <Input value={form.noteType} onChange={(e) => setForm((f) => ({ ...f, noteType: e.currentTarget.value }))} />
+              <Input
+                value={form.noteType}
+                onChange={(e) => {
+                  const value = e.currentTarget.value;
+                  setForm((f) => ({ ...f, noteType: value }));
+                }}
+              />
             </label>
             <div className="flex gap-3">
               <label className="flex flex-1 flex-col gap-1 text-xs font-semibold text-muted-foreground">
                 Front field
                 <Input
                   value={form.frontField}
-                  onChange={(e) => setForm((f) => ({ ...f, frontField: e.currentTarget.value }))}
+                  onChange={(e) => {
+                    const value = e.currentTarget.value;
+                    setForm((f) => ({ ...f, frontField: value }));
+                  }}
                 />
               </label>
               <label className="flex flex-1 flex-col gap-1 text-xs font-semibold text-muted-foreground">
                 Back field
                 <Input
                   value={form.backField}
-                  onChange={(e) => setForm((f) => ({ ...f, backField: e.currentTarget.value }))}
+                  onChange={(e) => {
+                    const value = e.currentTarget.value;
+                    setForm((f) => ({ ...f, backField: value }));
+                  }}
                 />
               </label>
             </div>
@@ -365,7 +386,10 @@ export const AnkiPage = (): ReactElement => {
               <input
                 type="checkbox"
                 checked={form.includeTags}
-                onChange={(e) => setForm((f) => ({ ...f, includeTags: e.currentTarget.checked }))}
+                onChange={(e) => {
+                  const checked = e.currentTarget.checked;
+                  setForm((f) => ({ ...f, includeTags: checked }));
+                }}
               />
               Include TW tags as Anki tags
             </label>
