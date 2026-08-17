@@ -1,0 +1,191 @@
+//! Version history: every save/delete of a tiddler is snapshotted into
+//! `tiddler_history` (SQLite), keyed by `(wiki_root, title)`. Restoring a
+//! version re-saves its fields through the normal save path, so a restore
+//! itself becomes a new history entry rather than mutating past rows.
+
+use rusqlite::{params, Connection};
+
+use crate::TwFields;
+
+/// Oldest snapshots beyond this count (per wiki/title) are pruned on insert,
+/// so a frequently-edited tiddler can't grow the registry db unbounded.
+const MAX_VERSIONS_PER_TITLE: i64 = 200;
+
+pub const CHANGE_TYPE_SAVE: &str = "save";
+pub const CHANGE_TYPE_DELETE: &str = "delete";
+
+#[derive(Clone, Debug)]
+pub struct HistoryVersionSummary {
+    pub id: i64,
+    pub change_type: String,
+    pub snapshot_at: String,
+    pub revision: Option<String>,
+}
+
+pub fn init_schema(connection: &Connection) -> Result<(), String> {
+    connection
+        .execute_batch(
+            "
+            CREATE TABLE IF NOT EXISTS tiddler_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                wiki_root TEXT NOT NULL,
+                title TEXT NOT NULL,
+                revision TEXT,
+                change_type TEXT NOT NULL,
+                snapshot_at TEXT NOT NULL,
+                fields_json TEXT NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_tiddler_history_lookup
+                ON tiddler_history (wiki_root, title, id DESC);
+            ",
+        )
+        .map_err(|error| error.to_string())
+}
+
+/// Snapshots `fields` as the state of `title` at `timestamp`. For a delete,
+/// `fields` should be the tiddler's fields as they were immediately before
+/// removal, so restoring that row resurrects it.
+pub fn record_snapshot(
+    connection: &Connection,
+    wiki_root: &str,
+    title: &str,
+    fields: &TwFields,
+    change_type: &str,
+    timestamp: &str,
+) -> Result<(), String> {
+    let revision = fields.get("revision").cloned();
+    let fields_json = serde_json::to_string(fields).map_err(|error| error.to_string())?;
+    connection
+        .execute(
+            "
+            INSERT INTO tiddler_history (wiki_root, title, revision, change_type, snapshot_at, fields_json)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            ",
+            params![wiki_root, title, revision, change_type, timestamp, fields_json],
+        )
+        .map_err(|error| error.to_string())?;
+    prune_old_versions(connection, wiki_root, title)
+}
+
+fn prune_old_versions(connection: &Connection, wiki_root: &str, title: &str) -> Result<(), String> {
+    connection
+        .execute(
+            "
+            DELETE FROM tiddler_history
+            WHERE wiki_root = ?1 AND title = ?2 AND id NOT IN (
+                SELECT id FROM tiddler_history
+                WHERE wiki_root = ?1 AND title = ?2
+                ORDER BY id DESC
+                LIMIT ?3
+            )
+            ",
+            params![wiki_root, title, MAX_VERSIONS_PER_TITLE],
+        )
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+pub fn list_versions(
+    connection: &Connection,
+    wiki_root: &str,
+    title: &str,
+) -> Result<Vec<HistoryVersionSummary>, String> {
+    let mut statement = connection
+        .prepare(
+            "
+            SELECT id, change_type, snapshot_at, revision
+            FROM tiddler_history
+            WHERE wiki_root = ?1 AND title = ?2
+            ORDER BY id DESC
+            ",
+        )
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map(params![wiki_root, title], |row| {
+            Ok(HistoryVersionSummary {
+                id: row.get(0)?,
+                change_type: row.get(1)?,
+                snapshot_at: row.get(2)?,
+                revision: row.get(3)?,
+            })
+        })
+        .map_err(|error| error.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())
+}
+
+pub fn get_version(
+    connection: &Connection,
+    wiki_root: &str,
+    title: &str,
+    version_id: i64,
+) -> Result<TwFields, String> {
+    let fields_json: String = connection
+        .query_row(
+            "
+            SELECT fields_json FROM tiddler_history
+            WHERE wiki_root = ?1 AND title = ?2 AND id = ?3
+            ",
+            params![wiki_root, title, version_id],
+            |row| row.get(0),
+        )
+        .map_err(|error| error.to_string())?;
+    serde_json::from_str::<TwFields>(&fields_json).map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app_core::btree_map;
+
+    fn memory_connection() -> Connection {
+        let connection = Connection::open_in_memory().expect("open in-memory sqlite");
+        init_schema(&connection).expect("init schema");
+        connection
+    }
+
+    #[test]
+    fn records_and_lists_versions_newest_first() {
+        let connection = memory_connection();
+        let fields_v1 = btree_map([("title", "Note"), ("text", "one"), ("revision", "1")]);
+        let fields_v2 = btree_map([("title", "Note"), ("text", "two"), ("revision", "2")]);
+        record_snapshot(&connection, "/wiki", "Note", &fields_v1, CHANGE_TYPE_SAVE, "2026-01-01").unwrap();
+        record_snapshot(&connection, "/wiki", "Note", &fields_v2, CHANGE_TYPE_SAVE, "2026-01-02").unwrap();
+
+        let versions = list_versions(&connection, "/wiki", "Note").unwrap();
+        assert_eq!(versions.len(), 2);
+        assert_eq!(versions[0].revision.as_deref(), Some("2"));
+        assert_eq!(versions[1].revision.as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn get_version_returns_snapshotted_fields() {
+        let connection = memory_connection();
+        let fields = btree_map([("title", "Note"), ("text", "hello"), ("revision", "1")]);
+        record_snapshot(&connection, "/wiki", "Note", &fields, CHANGE_TYPE_SAVE, "2026-01-01").unwrap();
+        let id = list_versions(&connection, "/wiki", "Note").unwrap()[0].id;
+
+        let restored = get_version(&connection, "/wiki", "Note", id).unwrap();
+        assert_eq!(restored.get("text").map(String::as_str), Some("hello"));
+    }
+
+    #[test]
+    fn different_wiki_roots_do_not_share_history() {
+        let connection = memory_connection();
+        let fields = btree_map([("title", "Note"), ("text", "a"), ("revision", "1")]);
+        record_snapshot(&connection, "/wiki-a", "Note", &fields, CHANGE_TYPE_SAVE, "2026-01-01").unwrap();
+        assert!(list_versions(&connection, "/wiki-b", "Note").unwrap().is_empty());
+    }
+
+    #[test]
+    fn prunes_oldest_versions_beyond_cap() {
+        let connection = memory_connection();
+        for revision in 0..(MAX_VERSIONS_PER_TITLE + 5) {
+            let fields = btree_map([("title", "Note"), ("revision", &revision.to_string())]);
+            record_snapshot(&connection, "/wiki", "Note", &fields, CHANGE_TYPE_SAVE, "2026-01-01").unwrap();
+        }
+        let versions = list_versions(&connection, "/wiki", "Note").unwrap();
+        assert_eq!(versions.len() as i64, MAX_VERSIONS_PER_TITLE);
+        let expected_revision = (MAX_VERSIONS_PER_TITLE + 4).to_string();
+        assert_eq!(versions[0].revision.as_deref(), Some(expected_revision.as_str()));
+    }
+}

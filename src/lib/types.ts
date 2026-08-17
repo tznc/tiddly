@@ -101,6 +101,13 @@ export interface GraphIndexStatus {
   version: number;
 }
 
+export interface HistoryVersionSummary {
+  id: number;
+  changeType: "save" | "delete";
+  snapshotAt: string;
+  revision: string | null;
+}
+
 export interface SubwikiRecord {
   id: string;
   name: string;

@@ -19,6 +19,7 @@ use tauri_plugin_opener::OpenerExt;
 
 mod app_core;
 pub mod graph;
+pub mod history;
 mod rag;
 mod terminal;
 
@@ -223,6 +224,15 @@ struct GraphIndexStatus {
     last_indexed_at: String,
     mode: String,
     version: i64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryVersionSummary {
+    id: i64,
+    change_type: String,
+    snapshot_at: String,
+    revision: Option<String>,
 }
 
 
@@ -553,9 +563,11 @@ fn tw_put_tiddler(
         (result, saved_fields, wiki_root)
     };
     if let Some(saved_fields) = saved_fields {
-        let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), &title, &saved_fields, &tw_timestamp_now());
+        let now = tw_timestamp_now();
+        let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), &title, &saved_fields, &now);
         if let Ok(connection) = core.connection() {
-            let _ = graph::incremental_upsert(&connection, &wiki_root, &title, &saved_fields, &tw_timestamp_now());
+            let _ = graph::incremental_upsert(&connection, &wiki_root, &title, &saved_fields, &now);
+            let _ = history::record_snapshot(&connection, &wiki_root, &title, &saved_fields, history::CHANGE_TYPE_SAVE, &now);
         }
     }
     Ok(result)
@@ -569,15 +581,20 @@ fn tw_delete_tiddler(
 ) -> AppResult<()> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let wiki_root = {
+    let (wiki_root, fields_before_delete) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let fields_before_delete = store.get_tiddler(&title).ok();
         store.delete_tiddler(&title)?;
         let wiki_root = store.wiki_root().display().to_string();
         let _ = rag::incremental_delete(store.wiki_root(), &title, &tw_timestamp_now());
-        wiki_root
+        (wiki_root, fields_before_delete)
     };
     if let Ok(connection) = core.connection() {
-        let _ = graph::incremental_delete(&connection, &wiki_root, &title, &tw_timestamp_now());
+        let now = tw_timestamp_now();
+        let _ = graph::incremental_delete(&connection, &wiki_root, &title, &now);
+        if let Some(fields_before_delete) = fields_before_delete {
+            let _ = history::record_snapshot(&connection, &wiki_root, &title, &fields_before_delete, history::CHANGE_TYPE_DELETE, &now);
+        }
     }
     Ok(())
 }
@@ -632,14 +649,16 @@ fn import_tiddler_files(
         store.wiki_root().display().to_string()
     };
     for (title, fields) in &to_index {
+        let now = tw_timestamp_now();
         let _ = rag::incremental_upsert(
             PathBuf::from(&wiki_root).as_path(),
             title,
             fields,
-            &tw_timestamp_now(),
+            &now,
         );
         if let Ok(connection) = core.connection() {
-            let _ = graph::incremental_upsert(&connection, &wiki_root, title, fields, &tw_timestamp_now());
+            let _ = graph::incremental_upsert(&connection, &wiki_root, title, fields, &now);
+            let _ = history::record_snapshot(&connection, &wiki_root, title, fields, history::CHANGE_TYPE_SAVE, &now);
         }
     }
     Ok(ImportTiddlerFilesResult { imported, errors })
@@ -742,9 +761,10 @@ fn tw_rename_tiddler(
 ) -> AppResult<TwPutTiddlerResult> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let (result, saved_fields, wiki_root_path) = {
+    let (result, fields_before_delete, saved_fields, wiki_root_path) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         let mut fields = store.get_tiddler(&old_title)?;
+        let fields_before_delete = fields.clone();
         store.delete_tiddler(&old_title)?;
         fields.remove("title");
         let result = store.save_tiddler(&new_title, fields)?;
@@ -753,12 +773,15 @@ fn tw_rename_tiddler(
         if let Some(ref current_fields) = saved_fields {
             let _ = rag::incremental_upsert(store.wiki_root(), &new_title, current_fields, &tw_timestamp_now());
         }
-        (result, saved_fields, store.wiki_root().display().to_string())
+        (result, fields_before_delete, saved_fields, store.wiki_root().display().to_string())
     };
-    if let Some(saved_fields) = saved_fields {
-        if let Ok(connection) = core.connection() {
-            let _ = graph::incremental_delete(&connection, &wiki_root_path, &old_title, &tw_timestamp_now());
-            let _ = graph::incremental_upsert(&connection, &wiki_root_path, &new_title, &saved_fields, &tw_timestamp_now());
+    if let Ok(connection) = core.connection() {
+        let now = tw_timestamp_now();
+        let _ = graph::incremental_delete(&connection, &wiki_root_path, &old_title, &now);
+        let _ = history::record_snapshot(&connection, &wiki_root_path, &old_title, &fields_before_delete, history::CHANGE_TYPE_DELETE, &now);
+        if let Some(saved_fields) = saved_fields {
+            let _ = graph::incremental_upsert(&connection, &wiki_root_path, &new_title, &saved_fields, &now);
+            let _ = history::record_snapshot(&connection, &wiki_root_path, &new_title, &saved_fields, history::CHANGE_TYPE_SAVE, &now);
         }
     }
     Ok(result)
@@ -879,6 +902,85 @@ fn graph_node_detail(
             })
             .collect(),
     })
+}
+
+#[tauri::command]
+fn history_list_versions(
+    title: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<HistoryVersionSummary>> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let wiki_root = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        store.wiki_root().display().to_string()
+    };
+    let connection = core.connection()?;
+    let versions = history::list_versions(&connection, &wiki_root, &title)?;
+    Ok(versions
+        .into_iter()
+        .map(|version| HistoryVersionSummary {
+            id: version.id,
+            change_type: version.change_type,
+            snapshot_at: version.snapshot_at,
+            revision: version.revision,
+        })
+        .collect())
+}
+
+#[tauri::command]
+fn history_get_version(
+    title: String,
+    version_id: i64,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<TwFields> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let wiki_root = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        store.wiki_root().display().to_string()
+    };
+    let connection = core.connection()?;
+    history::get_version(&connection, &wiki_root, &title, version_id)
+}
+
+/// Restores tiddler `title` to the fields captured in history row `version_id`. The restore
+/// itself is written through the normal save path, so it becomes a new `save` history entry
+/// rather than mutating or removing the row it restored from -- a restore is always undoable.
+#[tauri::command]
+fn history_restore_version(
+    title: String,
+    version_id: i64,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<TwPutTiddlerResult> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let wiki_root = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        store.wiki_root().display().to_string()
+    };
+    let version_fields = {
+        let connection = core.connection()?;
+        history::get_version(&connection, &wiki_root, &title, version_id)?
+    };
+    let (result, saved_fields) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let result = store.save_tiddler(&title, version_fields)?;
+        let saved_fields = store.get_tiddler(&title).ok();
+        (result, saved_fields)
+    };
+    if let Some(saved_fields) = saved_fields {
+        let now = tw_timestamp_now();
+        let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), &title, &saved_fields, &now);
+        if let Ok(connection) = core.connection() {
+            let _ = graph::incremental_upsert(&connection, &wiki_root, &title, &saved_fields, &now);
+            let _ = history::record_snapshot(&connection, &wiki_root, &title, &saved_fields, history::CHANGE_TYPE_SAVE, &now);
+        }
+    }
+    Ok(result)
 }
 
 fn current_platform() -> PlatformMode {
@@ -1127,6 +1229,9 @@ pub fn run() {
             graph_reindex,
             graph_network,
             graph_node_detail,
+            history_list_versions,
+            history_get_version,
+            history_restore_version,
             terminal::terminal_spawn,
             terminal::terminal_write,
             terminal::terminal_resize,

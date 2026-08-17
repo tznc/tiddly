@@ -1,0 +1,222 @@
+import { useCallback, useEffect, useState, type ReactElement } from "react";
+import { History as HistoryIcon, RotateCcw } from "lucide-react";
+
+import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
+
+export type HistoryChangeType = "save" | "delete";
+
+export interface HistoryVersionLite {
+  id: number;
+  changeType: HistoryChangeType;
+  snapshotAt: string;
+  revision: string | null;
+}
+
+type HistoryTiddlerFields = Record<string, string>;
+
+type HistoryBridge = {
+  history_list_versions: (title: string) => Promise<HistoryVersionLite[]>;
+  history_get_version: (title: string, versionId: number) => Promise<HistoryTiddlerFields>;
+  history_restore_version: (title: string, versionId: number) => Promise<{ revision: string }>;
+  tw_get_tiddler: (title: string) => Promise<HistoryTiddlerFields>;
+};
+
+declare const $tw: {
+  Tiddler: new (...args: unknown[]) => unknown;
+  wiki: {
+    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+    addTiddler(tiddler: unknown): void;
+  };
+};
+
+declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<HistoryBridge> };
+
+const BRIDGE_MISSING_ERROR = "History bridge is unavailable: window.__TW_TAURI_BRIDGE__ is missing.";
+const LIST_MISSING_ERROR = "History bridge is unavailable: history_list_versions API is missing.";
+const GET_MISSING_ERROR = "History bridge is unavailable: history_get_version API is missing.";
+const RESTORE_MISSING_ERROR = "History bridge is unavailable: history_restore_version API is missing.";
+const TW_GET_TIDDLER_MISSING_ERROR = "History bridge is unavailable: tw_get_tiddler API is missing.";
+
+export function requireHistoryBridge(): HistoryBridge {
+  const bridge = window.__TW_TAURI_BRIDGE__;
+  if (!bridge) throw new Error(BRIDGE_MISSING_ERROR);
+  if (typeof bridge.history_list_versions !== "function") throw new Error(LIST_MISSING_ERROR);
+  if (typeof bridge.history_get_version !== "function") throw new Error(GET_MISSING_ERROR);
+  if (typeof bridge.history_restore_version !== "function") throw new Error(RESTORE_MISSING_ERROR);
+  if (typeof bridge.tw_get_tiddler !== "function") throw new Error(TW_GET_TIDDLER_MISSING_ERROR);
+  return bridge as HistoryBridge;
+}
+
+export const loadHistoryVersions = async (title: string): Promise<HistoryVersionLite[]> => {
+  const bridge = requireHistoryBridge();
+  return bridge.history_list_versions(title);
+};
+
+export const loadHistoryVersionFields = async (
+  title: string,
+  versionId: number,
+): Promise<HistoryTiddlerFields> => {
+  const bridge = requireHistoryBridge();
+  return bridge.history_get_version(title, versionId);
+};
+
+/**
+ * Restores `title` to `versionId` through the bridge (which re-saves through the normal
+ * save path server-side, so the restore itself becomes a new history entry) and then pulls
+ * the resulting fields back into the in-memory `$tw.wiki` so the wiki reflects it immediately
+ * instead of waiting on the syncer's next poll.
+ */
+export const restoreHistoryVersion = async (title: string, versionId: number): Promise<void> => {
+  const bridge = requireHistoryBridge();
+  await bridge.history_restore_version(title, versionId);
+  const fetched = await bridge.tw_get_tiddler(title);
+  const existing = $tw.wiki.getTiddler(title);
+  $tw.wiki.addTiddler(new $tw.Tiddler({ title }, existing, fetched));
+};
+
+const historyErrorMessage = (prefix: string, error: unknown): string => {
+  if (error instanceof Error && error.message) return `${prefix}: ${error.message}`;
+  return `${prefix}: ${String(error)}`;
+};
+
+/** TW timestamps are UTC `YYYYMMDDHHmmssmmm`; parse to a real `Date` for display. */
+export function parseTwTimestamp(value: string): Date | null {
+  const match = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{3})$/.exec(value);
+  if (!match) return null;
+  const [, year, month, day, hour, minute, second, ms] = match;
+  return new Date(
+    Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second), Number(ms)),
+  );
+}
+
+export function formatSnapshotTimestamp(snapshotAt: string): string {
+  const parsed = parseTwTimestamp(snapshotAt);
+  if (!parsed) return snapshotAt;
+  return parsed.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+interface HistoryPanelProps {
+  title: string;
+  onRestored?: () => void;
+}
+
+export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactElement {
+  const [open, setOpen] = useState(false);
+  const [versions, setVersions] = useState<HistoryVersionLite[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [restoringId, setRestoringId] = useState<number | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoredId, setRestoredId] = useState<number | null>(null);
+
+  const refresh = useCallback(async () => {
+    setLoadError(null);
+    try {
+      const loaded = await loadHistoryVersions(title);
+      setVersions(loaded);
+    } catch (error) {
+      setLoadError(historyErrorMessage("Failed to load history", error));
+    }
+  }, [title]);
+
+  useEffect(() => {
+    if (!open) return;
+    setVersions(null);
+    setRestoredId(null);
+    setRestoreError(null);
+    void refresh();
+  }, [open, refresh]);
+
+  const handleRestore = async (versionId: number) => {
+    setRestoringId(versionId);
+    setRestoreError(null);
+    try {
+      await restoreHistoryVersion(title, versionId);
+      setRestoredId(versionId);
+      onRestored?.();
+      await refresh();
+    } catch (error) {
+      setRestoreError(historyErrorMessage("Failed to restore version", error));
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <Button
+        type="button"
+        variant="ghost"
+        aria-label="Version history"
+        title="Version history"
+        className="tc-btn-invisible !border-0 !bg-transparent !shadow-none"
+        onClick={() => setOpen(true)}
+      >
+        <HistoryIcon className="size-4" aria-hidden="true" />
+      </Button>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Version history · {title}</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          {loadError && <p className="text-sm text-destructive">{loadError}</p>}
+          {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}
+          {!loadError && versions === null && <p className="text-sm text-muted-foreground">Loading versions…</p>}
+          {versions !== null && versions.length === 0 && (
+            <p className="text-sm text-muted-foreground">No saved versions yet.</p>
+          )}
+          {versions !== null && versions.length > 0 && (
+            <ul className="flex flex-col gap-2">
+              {versions.map((version) => (
+                <li
+                  key={version.id}
+                  className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2"
+                >
+                  <div className="flex min-w-0 flex-col">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium">{formatSnapshotTimestamp(version.snapshotAt)}</span>
+                      <Badge className={version.changeType === "delete" ? "bg-destructive/10 text-destructive" : undefined}>
+                        {version.changeType === "delete" ? "Deleted" : "Saved"}
+                      </Badge>
+                    </div>
+                    {version.revision !== null && (
+                      <span className="text-xs text-muted-foreground">Revision {version.revision}</span>
+                    )}
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    disabled={restoringId === version.id}
+                    onClick={() => handleRestore(version.id)}
+                  >
+                    <RotateCcw className="size-4" aria-hidden="true" />
+                    {restoredId === version.id ? "Restored" : restoringId === version.id ? "Restoring…" : "Restore"}
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+            Close
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

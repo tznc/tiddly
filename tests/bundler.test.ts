@@ -67,6 +67,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
     tidFile: "tiddly-reminders.tid",
     browserExportKeys: ["tiddly-reminders-manager", "action-createreminder"],
   },
+  {
+    tidFile: "tiddly-history.tid",
+    browserExportKeys: ["tiddly-history-button"],
+  },
 ];
 
 function evalWidgetBundle(

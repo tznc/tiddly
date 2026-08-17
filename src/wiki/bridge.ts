@@ -8,6 +8,9 @@ import {
   graphNetwork as ipcGraphNetwork,
   graphNodeDetail as ipcGraphNodeDetail,
   graphReindex as ipcGraphReindex,
+  historyGetVersion as ipcHistoryGetVersion,
+  historyListVersions as ipcHistoryListVersions,
+  historyRestoreVersion as ipcHistoryRestoreVersion,
   ragIndexStatus as ipcRagIndexStatus,
   ragReindex as ipcRagReindex,
   semanticSearch as ipcSemanticSearch,
@@ -36,6 +39,7 @@ import {
   type GraphIndexStatus,
   type GraphNetworkResponse,
   type GraphNodeDetailResponse,
+  type HistoryVersionSummary,
   type RagIndexStatus,
   type RagReindexResponse,
   type SemanticSearchResponse,
@@ -56,6 +60,7 @@ export type {
   GraphIndexStatus,
   GraphNetworkResponse,
   GraphNodeDetailResponse,
+  HistoryVersionSummary,
   RagIndexStatus,
   RagReindexResponse,
   SemanticSearchResponse,
@@ -93,6 +98,9 @@ export interface TauriBridge {
   graph_reindex: () => Promise<GraphIndexStatus>;
   graph_network: () => Promise<GraphNetworkResponse>;
   graph_node_detail: (title: string) => Promise<GraphNodeDetailResponse>;
+  history_list_versions: (title: string) => Promise<HistoryVersionSummary[]>;
+  history_get_version: (title: string, versionId: number) => Promise<TwFields>;
+  history_restore_version: (title: string, versionId: number) => Promise<TwPutTiddlerResult>;
   subwiki_list: () => Promise<SubwikiListResponse>;
   subwiki_add: (name: string, path: string) => Promise<SubwikiRecord>;
   subwiki_rename: (id: string, name: string) => Promise<SubwikiRecord>;
@@ -220,6 +228,19 @@ export const bridge: TauriBridge = {
   graph_reindex: () => ipcGraphReindex(),
   graph_network: () => ipcGraphNetwork(),
   graph_node_detail: (title) => ipcGraphNodeDetail(title),
+  history_list_versions: (title) => ipcHistoryListVersions(title),
+  history_get_version: (title, versionId) => ipcHistoryGetVersion(title, versionId),
+  history_restore_version: async (title, versionId) => {
+    console.info("[tiddly] history_restore_version →", { title, versionId });
+    try {
+      const result = await ipcHistoryRestoreVersion(title, versionId);
+      console.info("[tiddly] history_restore_version ok", { title, versionId, revision: result.revision });
+      return result;
+    } catch (error) {
+      console.error("[tiddly] history_restore_version err", { title, versionId, error });
+      throw error;
+    }
+  },
   subwiki_list: () => ipcSubwikiList(),
   subwiki_add: (name, path) => ipcSubwikiAdd(name, path),
   subwiki_rename: (id, name) => ipcSubwikiRename(id, name),
