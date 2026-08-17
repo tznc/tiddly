@@ -151,4 +151,70 @@ describe("HistoryPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Version history" }));
     await screen.findByText(/Failed to load history/i);
   });
+
+  it("previews a version's content in a modal before restoring it", async () => {
+    const historyListVersions = vi.fn().mockResolvedValue(exampleVersions);
+    const historyGetVersion = vi.fn().mockResolvedValue({
+      title: "Note",
+      text: "Second draft body",
+      type: "text/vnd.tiddlywiki",
+      tags: "draft",
+    });
+    const historyRestoreVersion = vi.fn().mockResolvedValue({ revision: "4" });
+    const twGetTiddler = vi.fn().mockResolvedValue({ title: "Note", text: "Second draft body" });
+    setBridge({
+      history_list_versions: historyListVersions,
+      history_get_version: historyGetVersion,
+      history_restore_version: historyRestoreVersion,
+      tw_get_tiddler: twGetTiddler,
+    });
+    setTw({
+      Tiddler: function (this: unknown, ...parts: unknown[]) {
+        Object.assign(this as object, ...parts);
+      },
+      wiki: { getTiddler: vi.fn(), addTiddler: vi.fn() },
+    });
+
+    render(React.createElement(HistoryPanel, { title: "Note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    await waitFor(() => expect(historyListVersions).toHaveBeenCalledWith("Note"));
+    await screen.findByText("Revision 2");
+
+    const previewButtons = screen.getAllByRole("button", { name: /Preview/i });
+    fireEvent.click(previewButtons[1]);
+
+    await waitFor(() => expect(historyGetVersion).toHaveBeenCalledWith("Note", 2));
+    await screen.findByText(/Preview · Note/i);
+    await screen.findByText("Second draft body");
+    await screen.findByText("draft");
+
+    fireEvent.click(screen.getByRole("button", { name: /Restore this version/i }));
+    await waitFor(() => expect(historyRestoreVersion).toHaveBeenCalledWith("Note", 2));
+
+    // Restoring returns to the list view, which reflects the new "Restored" state.
+    await screen.findByText(/Version history · Note/i);
+    await screen.findByText("Restored");
+  });
+
+  it("navigates back from the preview to the version list without restoring", async () => {
+    const historyListVersions = vi.fn().mockResolvedValue(exampleVersions);
+    const historyGetVersion = vi.fn().mockResolvedValue({ title: "Note", text: "Second draft body" });
+    setBridge({
+      history_list_versions: historyListVersions,
+      history_get_version: historyGetVersion,
+      history_restore_version: vi.fn(),
+      tw_get_tiddler: vi.fn(),
+    });
+
+    render(React.createElement(HistoryPanel, { title: "Note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Version history" }));
+    await screen.findByText("Revision 2");
+
+    fireEvent.click(screen.getAllByRole("button", { name: /Preview/i })[1]);
+    await screen.findByText(/Preview · Note/i);
+
+    fireEvent.click(screen.getByRole("button", { name: "Back to versions" }));
+    await screen.findByText(/Version history · Note/i);
+    expect(screen.queryByText(/Preview · Note/i)).toBeNull();
+  });
 });

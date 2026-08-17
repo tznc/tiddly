@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactElement } from "react";
-import { History as HistoryIcon, RotateCcw } from "lucide-react";
+import { ArrowLeft, Eye, History as HistoryIcon, RotateCcw } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -115,13 +115,20 @@ interface HistoryPanelProps {
   onRestored?: () => void;
 }
 
+type HistoryView = "list" | "preview";
+
 export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactElement {
   const [open, setOpen] = useState(false);
+  const [view, setView] = useState<HistoryView>("list");
   const [versions, setVersions] = useState<HistoryVersionLite[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [restoringId, setRestoringId] = useState<number | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [restoredId, setRestoredId] = useState<number | null>(null);
+
+  const [previewVersion, setPreviewVersion] = useState<HistoryVersionLite | null>(null);
+  const [previewFields, setPreviewFields] = useState<HistoryTiddlerFields | null>(null);
+  const [previewError, setPreviewError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoadError(null);
@@ -135,11 +142,35 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
 
   useEffect(() => {
     if (!open) return;
+    setView("list");
     setVersions(null);
     setRestoredId(null);
     setRestoreError(null);
+    setPreviewVersion(null);
+    setPreviewFields(null);
+    setPreviewError(null);
     void refresh();
   }, [open, refresh]);
+
+  const openPreview = async (version: HistoryVersionLite) => {
+    setView("preview");
+    setPreviewVersion(version);
+    setPreviewFields(null);
+    setPreviewError(null);
+    try {
+      const fields = await loadHistoryVersionFields(title, version.id);
+      setPreviewFields(fields);
+    } catch (error) {
+      setPreviewError(historyErrorMessage("Failed to load version", error));
+    }
+  };
+
+  const backToList = () => {
+    setView("list");
+    setPreviewVersion(null);
+    setPreviewFields(null);
+    setPreviewError(null);
+  };
 
   const handleRestore = async (versionId: number) => {
     setRestoringId(versionId);
@@ -149,6 +180,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
       setRestoredId(versionId);
       onRestored?.();
       await refresh();
+      setView("list");
     } catch (error) {
       setRestoreError(historyErrorMessage("Failed to restore version", error));
     } finally {
@@ -170,48 +202,107 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
       </Button>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Version history · {title}</DialogTitle>
+          {view === "preview" ? (
+            <div className="flex items-center gap-2">
+              <Button type="button" variant="ghost" aria-label="Back to versions" onClick={backToList}>
+                <ArrowLeft className="size-4" aria-hidden="true" />
+              </Button>
+              <DialogTitle>
+                Preview · {title}
+                {previewVersion && ` · ${formatSnapshotTimestamp(previewVersion.snapshotAt)}`}
+              </DialogTitle>
+            </div>
+          ) : (
+            <DialogTitle>Version history · {title}</DialogTitle>
+          )}
         </DialogHeader>
         <DialogBody>
-          {loadError && <p className="text-sm text-destructive">{loadError}</p>}
-          {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}
-          {!loadError && versions === null && <p className="text-sm text-muted-foreground">Loading versions…</p>}
-          {versions !== null && versions.length === 0 && (
-            <p className="text-sm text-muted-foreground">No saved versions yet.</p>
+          {view === "list" && (
+            <>
+              {loadError && <p className="text-sm text-destructive">{loadError}</p>}
+              {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}
+              {!loadError && versions === null && <p className="text-sm text-muted-foreground">Loading versions…</p>}
+              {versions !== null && versions.length === 0 && (
+                <p className="text-sm text-muted-foreground">No saved versions yet.</p>
+              )}
+              {versions !== null && versions.length > 0 && (
+                <ul className="flex flex-col gap-2">
+                  {versions.map((version) => (
+                    <li
+                      key={version.id}
+                      className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2"
+                    >
+                      <div className="flex min-w-0 flex-col">
+                        <div className="flex items-center gap-2">
+                          <span className="text-sm font-medium">{formatSnapshotTimestamp(version.snapshotAt)}</span>
+                          <Badge className={version.changeType === "delete" ? "bg-destructive/10 text-destructive" : undefined}>
+                            {version.changeType === "delete" ? "Deleted" : "Saved"}
+                          </Badge>
+                        </div>
+                        {version.revision !== null && (
+                          <span className="text-xs text-muted-foreground">Revision {version.revision}</span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <Button type="button" variant="ghost" onClick={() => openPreview(version)}>
+                          <Eye className="size-4" aria-hidden="true" />
+                          Preview
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          disabled={restoringId === version.id}
+                          onClick={() => handleRestore(version.id)}
+                        >
+                          <RotateCcw className="size-4" aria-hidden="true" />
+                          {restoredId === version.id ? "Restored" : restoringId === version.id ? "Restoring…" : "Restore"}
+                        </Button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </>
           )}
-          {versions !== null && versions.length > 0 && (
-            <ul className="flex flex-col gap-2">
-              {versions.map((version) => (
-                <li
-                  key={version.id}
-                  className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2"
-                >
-                  <div className="flex min-w-0 flex-col">
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm font-medium">{formatSnapshotTimestamp(version.snapshotAt)}</span>
-                      <Badge className={version.changeType === "delete" ? "bg-destructive/10 text-destructive" : undefined}>
-                        {version.changeType === "delete" ? "Deleted" : "Saved"}
-                      </Badge>
-                    </div>
-                    {version.revision !== null && (
-                      <span className="text-xs text-muted-foreground">Revision {version.revision}</span>
-                    )}
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    disabled={restoringId === version.id}
-                    onClick={() => handleRestore(version.id)}
-                  >
-                    <RotateCcw className="size-4" aria-hidden="true" />
-                    {restoredId === version.id ? "Restored" : restoringId === version.id ? "Restoring…" : "Restore"}
-                  </Button>
-                </li>
-              ))}
-            </ul>
+          {view === "preview" && (
+            <div className="flex flex-col gap-3">
+              {previewError && <p className="text-sm text-destructive">{previewError}</p>}
+              {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}
+              {!previewError && previewFields === null && (
+                <p className="text-sm text-muted-foreground">Loading version…</p>
+              )}
+              {previewFields !== null && (
+                <>
+                  <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                    <dt>Type</dt>
+                    <dd>{previewFields.type ?? "—"}</dd>
+                    <dt>Tags</dt>
+                    <dd>{previewFields.tags || "—"}</dd>
+                  </dl>
+                  <pre className="max-h-[40vh] overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 text-sm">
+                    {previewFields.text || "(empty)"}
+                  </pre>
+                </>
+              )}
+            </div>
           )}
         </DialogBody>
         <DialogFooter>
+          {view === "preview" && previewVersion && (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={restoringId === previewVersion.id}
+              onClick={() => handleRestore(previewVersion.id)}
+            >
+              <RotateCcw className="size-4" aria-hidden="true" />
+              {restoredId === previewVersion.id
+                ? "Restored"
+                : restoringId === previewVersion.id
+                  ? "Restoring…"
+                  : "Restore this version"}
+            </Button>
+          )}
           <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
             Close
           </Button>

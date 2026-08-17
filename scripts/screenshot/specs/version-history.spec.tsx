@@ -5,7 +5,7 @@ import { TestWiki } from "../../../tests/test-utils";
 import { twGetTiddler, twPutTiddler } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
-it("captures the version history dialog and a restore through the real UI", async () => {
+it("captures the version history list, a version preview, and a restore through the real UI", async () => {
   render(<App />);
   const wiki = new TestWiki();
   const { iframeDoc, iframeBody, iframeQueries, user } = await wiki.open();
@@ -33,21 +33,32 @@ it("captures the version history dialog and a restore through the real UI", asyn
 
   await iframeQueries.findByText(/Version history · Untitled/i);
   await captureDocument(iframeDoc, {
-    name: "version-history-01-dialog",
+    name: "version-history-01-list",
     expectations: [
-      "A dialog titled 'Version history · Untitled' is open, listing several saved versions stacked vertically, each row showing a timestamp, a 'Saved' badge, and a 'Restore' button.",
+      "A dialog titled 'Version history · Untitled' is open, listing several saved versions stacked vertically, each row showing a timestamp, a 'Saved' badge, and both a 'Preview' and a 'Restore' button.",
     ],
   });
 
-  const restoreButtons = await iframeQueries.findAllByRole("button", { name: /Restore/i });
-  // Restore the oldest ("First draft") version, i.e. the last row in the newest-first list.
-  await user.click(restoreButtons[restoreButtons.length - 1]);
+  const previewButtons = await iframeQueries.findAllByRole("button", { name: /Preview/i });
+  // Preview the oldest ("First draft") version, i.e. the last row in the newest-first list.
+  await user.click(previewButtons[previewButtons.length - 1]);
+  await iframeQueries.findByText(/Preview · Untitled/i);
+  await iframeQueries.findByText("First draft");
+  await captureDocument(iframeDoc, {
+    name: "version-history-02-preview",
+    expectations: [
+      "A preview view is open showing the selected version's Type and Tags, and its full body text 'First draft' in a bordered content block, with a 'Restore this version' button and a back arrow next to the title.",
+    ],
+  });
+
+  await user.click(await iframeQueries.findByRole("button", { name: /Restore this version/i }));
+  await iframeQueries.findByText(/Version history · Untitled/i);
   await iframeQueries.findByText("Restored");
 
   await captureDocument(iframeDoc, {
-    name: "version-history-02-restored",
+    name: "version-history-03-restored",
     expectations: [
-      "The version row that was just restored now shows a 'Restored' label in place of its 'Restore' button, and a new, newest 'Saved' row has appeared at the top of the list for that restore.",
+      "The dialog is back on the version list, and the version row that was just restored now shows a 'Restored' label in place of its 'Restore' button, with a new, newest 'Saved' row at the top of the list.",
     ],
   });
 

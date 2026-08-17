@@ -9,7 +9,7 @@ use crate::TwFields;
 
 /// Oldest snapshots beyond this count (per wiki/title) are pruned on insert,
 /// so a frequently-edited tiddler can't grow the registry db unbounded.
-const MAX_VERSIONS_PER_TITLE: i64 = 200;
+const MAX_VERSIONS_PER_TITLE: i64 = 10;
 
 pub const CHANGE_TYPE_SAVE: &str = "save";
 pub const CHANGE_TYPE_DELETE: &str = "delete";
