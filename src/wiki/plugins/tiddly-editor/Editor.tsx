@@ -72,7 +72,8 @@ export type SlashCommandId =
   | "htmlBlock"
   | "widgetBlock"
   | "macroCallBlock"
-  | "transcludeBlock";
+  | "transcludeBlock"
+  | "outlineBlock";
 
 type SlashItem = {
   id: SlashCommandId;
@@ -197,6 +198,11 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
     title: "Transclusion",
     run: (editor, range) =>
       chain(editor).focus().deleteRange(range).insertContent({ type: "transcludeBlock", attrs: { title: "", template: null } }).run(),
+  },
+  {
+    id: "outlineBlock",
+    title: "Outline",
+    run: (editor, range) => chain(editor).focus().deleteRange(range).insertContent({ type: "outlineBlock" }).run(),
   },
 ];
 
@@ -384,7 +390,7 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false }: Edit
           Image,
           TableKit.configure({ table: { resizable: false } }),
           Placeholder.configure({ placeholder: "Type '/' for commands" }),
-          ...wikitextExtensions,
+          ...wikitextExtensions(tiddlerTitle),
           createSlashExtension(WIKITEXT_SLASH_ITEMS),
         ],
     content: markdown ? initialText : (parseWikitextToDoc(initialText) as JSONContent),

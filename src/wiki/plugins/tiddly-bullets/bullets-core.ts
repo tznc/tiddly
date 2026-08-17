@@ -1,27 +1,26 @@
 /**
- * Pure tree logic for the tiddly-bullets outliner (Workflowy-style nested bullets).
- * No $tw / DOM dependency so this stays unit-testable in isolation; index.tsx adapts
- * this model to real tiddlers via buildTreeFromTiddlers / treeToTiddlerPatches.
+ * Pure tree logic for outline-mode blocks (Workflowy-style nested bullets where every
+ * bullet is a first-class tiddler/page). No $tw / DOM dependency so this stays
+ * unit-testable in isolation; OutlineView.tsx adapts this model to real tiddlers via
+ * buildTreeFromTiddlers / treeToTiddlerPatches.
+ *
+ * A node's `id` *is* its tiddler title -- unlike a plain-text outliner, there is no
+ * separate "text" field: renaming a bullet renames the page (see `renameNode`).
  */
 
 import { parseTwList, stringifyTwList } from "../shared-tags";
 
-export const BULLETS_ROOT_TITLE = "$:/plugins/tiddly-bullets/root" as const;
-export const BULLETS_VIEW_TITLE = "$:/plugins/tiddly-bullets/ui/BulletsView" as const;
-export const BULLETS_ZOOM_STATE_TITLE = "$:/state/tiddly-bullets/zoom" as const;
-export const BULLET_TITLE_PREFIX = "$:/bullets/" as const;
-export const BULLET_PARENT_FIELD = "bullet-parent" as const;
-export const BULLET_DONE_FIELD = "bullet-done" as const;
-export const BULLET_DONE_VALUE = "yes" as const;
-export const BULLET_COLLAPSED_FIELD = "bullet-collapsed" as const;
-export const BULLET_COLLAPSED_VALUE = "yes" as const;
-
-/** Sentinel id for the implicit container node; its `children` are the top-level bullets. */
+/** Sentinel id for the implicit container: its `children` are the outline's top-level bullets. */
 export const ROOT_ID = "" as const;
+
+export const OUTLINE_PARENT_FIELD = "outline-parent" as const;
+export const OUTLINE_DONE_FIELD = "outline-done" as const;
+export const OUTLINE_DONE_VALUE = "yes" as const;
+export const OUTLINE_COLLAPSED_FIELD = "outline-collapsed" as const;
+export const OUTLINE_COLLAPSED_VALUE = "yes" as const;
 
 export interface BulletNode {
   id: string;
-  text: string;
   children: string[];
   parent: string;
   collapsed: boolean;
@@ -30,13 +29,17 @@ export interface BulletNode {
 
 export type BulletTree = Record<string, BulletNode>;
 
-export function makeBulletId(): string {
-  return `${BULLET_TITLE_PREFIX}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+/** First unused "Untitled" / "Untitled 2" / ... title, given every title already in use. */
+export function nextUntitledPageTitle(existingTitles: ReadonlySet<string>): string {
+  if (!existingTitles.has("Untitled")) return "Untitled";
+  let n = 2;
+  while (existingTitles.has(`Untitled ${n}`)) n++;
+  return `Untitled ${n}`;
 }
 
 export function createTree(rootChildren: string[] = []): BulletTree {
   return {
-    [ROOT_ID]: { id: ROOT_ID, text: "", children: [...rootChildren], parent: ROOT_ID, collapsed: false, done: false },
+    [ROOT_ID]: { id: ROOT_ID, children: [...rootChildren], parent: ROOT_ID, collapsed: false, done: false },
   };
 }
 
@@ -72,20 +75,36 @@ function attachToParent(tree: BulletTree, id: string, parentId: string, index: n
   return next;
 }
 
-export function insertChild(tree: BulletTree, parentId: string, newId: string, text = "", index?: number): BulletTree {
-  const newNode: BulletNode = { id: newId, text, children: [], parent: parentId, collapsed: false, done: false };
+export function insertChild(tree: BulletTree, parentId: string, newId: string, index?: number): BulletTree {
+  const newNode: BulletNode = { id: newId, children: [], parent: parentId, collapsed: false, done: false };
   let next: BulletTree = { ...tree, [newId]: newNode };
   const at = index ?? getChildren(next, parentId).length;
   next = attachToParent(next, newId, parentId, at);
   return next;
 }
 
-export function insertSiblingAfter(tree: BulletTree, afterId: string, newId: string, text = ""): BulletTree {
+export function insertSiblingAfter(tree: BulletTree, afterId: string, newId: string): BulletTree {
   const after = tree[afterId];
   if (!after) throw new Error(`tiddly-bullets: unknown bullet ${afterId}`);
   const siblings = getChildren(tree, after.parent);
   const index = siblings.indexOf(afterId);
-  return insertChild(tree, after.parent, newId, text, index + 1);
+  return insertChild(tree, after.parent, newId, index + 1);
+}
+
+/** Renames a bullet's underlying page title in place, preserving its position and children. */
+export function renameNode(tree: BulletTree, oldId: string, newId: string): BulletTree {
+  if (oldId === newId) return tree;
+  const node = tree[oldId];
+  if (!node || tree[newId]) return tree;
+  const renamed: BulletNode = { ...node, id: newId };
+  const next: BulletTree = { ...tree };
+  delete next[oldId];
+  next[newId] = renamed;
+  for (const childId of renamed.children) {
+    const child = next[childId];
+    if (child) next[childId] = { ...child, parent: newId };
+  }
+  return setChildren(next, node.parent, getChildren(next, node.parent).map((id) => (id === oldId ? newId : id)));
 }
 
 /** Moves a node to become the last child of its immediately preceding sibling. No-op if it is already the first child. */
@@ -140,12 +159,6 @@ export function moveNodeDown(tree: BulletTree, id: string): BulletTree {
   return setChildren(tree, node.parent, siblings);
 }
 
-export function setNodeText(tree: BulletTree, id: string, text: string): BulletTree {
-  const node = tree[id];
-  if (!node) return tree;
-  return { ...tree, [id]: { ...node, text } };
-}
-
 export function setCollapsed(tree: BulletTree, id: string, collapsed: boolean): BulletTree {
   const node = tree[id];
   if (!node) return tree;
@@ -181,29 +194,17 @@ export function getSubtreeIds(tree: BulletTree, id: string): string[] {
   return result;
 }
 
-/** Deletes a node and its whole subtree, detaching it from its parent. */
-export function removeSubtree(tree: BulletTree, id: string): BulletTree {
-  if (!tree[id]) return tree;
-  const toRemove = new Set(getSubtreeIds(tree, id));
+/** Detaches a node and its whole subtree from the tree, returning the removed ids too (the caller owns deleting/trashing those pages). */
+export function removeSubtree(tree: BulletTree, id: string): { tree: BulletTree; removedIds: string[] } {
+  if (!tree[id]) return { tree, removedIds: [] };
+  const removedIds = getSubtreeIds(tree, id);
+  const toRemove = new Set(removedIds);
   const next = removeFromParent(tree, id);
   const result: BulletTree = {};
   for (const [key, value] of Object.entries(next)) {
     if (!toRemove.has(key)) result[key] = value;
   }
-  return result;
-}
-
-/**
- * Backspace-at-start behavior: folds a childless, empty-of-descendants node into the
- * preceding node's text, then removes it. No-op when the node has children (reparenting
- * grandchildren on merge is ambiguous, so we leave the structure alone instead).
- */
-export function mergeIntoPrevious(tree: BulletTree, id: string, previousId: string): BulletTree {
-  const node = tree[id];
-  const previous = tree[previousId];
-  if (!node || !previous || node.children.length > 0) return tree;
-  const merged = setNodeText(tree, previousId, previous.text + node.text);
-  return removeSubtree(merged, id);
+  return { tree: result, removedIds };
 }
 
 export interface FlatBulletRow {
@@ -226,28 +227,37 @@ export function getVisibleFlatList(tree: BulletTree, scopeId: string = ROOT_ID):
   return rows;
 }
 
-/** Ancestors of `id`, root-most first, excluding ROOT_ID and `id` itself. Used for the zoom breadcrumb. */
-export function getAncestorPath(tree: BulletTree, id: string): string[] {
-  const path: string[] = [];
-  let current = tree[id];
-  while (current && current.parent !== ROOT_ID) {
-    path.unshift(current.parent);
-    current = tree[current.parent];
+/**
+ * BFS over `list` fields starting from `rootChildren`, returning every title transitively
+ * reachable (each title visited once, cycle-safe). `getListField` is injected so this stays
+ * pure/testable; callers pass `(title) => $tw.wiki.getTiddlerList(title, "list")`.
+ */
+export function collectReachableTitles(rootChildren: string[], getListField: (title: string) => string[]): string[] {
+  const visited = new Set<string>();
+  const order: string[] = [];
+  const queue = [...rootChildren];
+  while (queue.length > 0) {
+    const title = queue.shift()!;
+    if (visited.has(title)) continue;
+    visited.add(title);
+    order.push(title);
+    for (const child of getListField(title)) {
+      if (!visited.has(child)) queue.push(child);
+    }
   }
-  return path;
+  return order;
 }
 
 export interface TiddlerSnapshot {
   title: string;
-  text?: unknown;
   list?: unknown;
   [field: string]: unknown;
 }
 
 /**
  * Rebuilds the tree by walking from the root's `list` field through each node's own `list`
- * field (the field values, not `bullet-parent`, are the source of truth for structure — this
- * keeps the tree consistent even if a node's `.tid` file was hand-edited on disk). Any bullet
+ * field (the field values, not `outline-parent`, are the source of truth for structure — this
+ * keeps the tree consistent even if a page's fields were hand-edited on disk). Any bullet
  * tiddler not reachable from the root (orphaned, or part of a cycle) is adopted as a top-level
  * bullet instead of being silently dropped.
  */
@@ -262,11 +272,10 @@ export function buildTreeFromTiddlers(rootChildren: string[], nodeTiddlers: Tidd
     const fields = byTitle.get(title)!;
     tree[title] = {
       id: title,
-      text: typeof fields.text === "string" ? fields.text : "",
       children: [],
       parent: parentId,
-      collapsed: fields[BULLET_COLLAPSED_FIELD] === BULLET_COLLAPSED_VALUE,
-      done: fields[BULLET_DONE_FIELD] === BULLET_DONE_VALUE,
+      collapsed: fields[OUTLINE_COLLAPSED_FIELD] === OUTLINE_COLLAPSED_VALUE,
+      done: fields[OUTLINE_DONE_FIELD] === OUTLINE_DONE_VALUE,
     };
     const declaredChildren = parseTwList(fields.list);
     const attached: string[] = [];
@@ -298,6 +307,7 @@ export function buildTreeFromTiddlers(rootChildren: string[], nodeTiddlers: Tidd
 
 export interface BulletTiddlerPatch {
   title: string;
+  /** Structural fields only -- never `text`/`type`, so a page's own block content is never clobbered. */
   fields: Record<string, string>;
 }
 
@@ -313,13 +323,10 @@ export function treeToTiddlerPatches(tree: BulletTree): TiddlerPatchSet {
     nodes.push({
       title: id,
       fields: {
-        title: id,
-        text: node.text,
-        type: "text/vnd.tiddlywiki",
         list: stringifyTwList(node.children),
-        [BULLET_PARENT_FIELD]: node.parent === ROOT_ID ? "" : node.parent,
-        [BULLET_COLLAPSED_FIELD]: node.collapsed ? BULLET_COLLAPSED_VALUE : "",
-        [BULLET_DONE_FIELD]: node.done ? BULLET_DONE_VALUE : "",
+        [OUTLINE_PARENT_FIELD]: node.parent === ROOT_ID ? "" : node.parent,
+        [OUTLINE_COLLAPSED_FIELD]: node.collapsed ? OUTLINE_COLLAPSED_VALUE : "",
+        [OUTLINE_DONE_FIELD]: node.done ? OUTLINE_DONE_VALUE : "",
       },
     });
   }
@@ -327,11 +334,16 @@ export function treeToTiddlerPatches(tree: BulletTree): TiddlerPatchSet {
 }
 
 export interface TreeDiff {
-  /** Node ids (never ROOT_ID) whose fields changed and need `wiki.addTiddler`. */
+  /** Node ids (never ROOT_ID) whose structural fields changed and need `wiki.addTiddler`. */
   changed: string[];
-  /** Node ids removed from `next`; need `wiki.deleteTiddler`. */
+  /**
+   * Ids present in `prev` but gone from `next` -- a rename (renameNode drops the old id) or a
+   * detach that didn't route through removeSubtree's own caller-owned deletion. The persistence
+   * layer hard-deletes these directly (never trashes: a rename's old title isn't "deleted", its
+   * content just moved to a new title).
+   */
   removed: string[];
-  /** Whether the root's own child order changed and BULLETS_ROOT_TITLE needs saving. */
+  /** Whether the root's own child order changed and its host tiddler's `list` field needs saving. */
   rootChanged: boolean;
 }
 
@@ -352,7 +364,6 @@ export function diffTrees(prev: BulletTree, next: BulletTree): TreeDiff {
     const prevNode = prev[id];
     if (
       !prevNode ||
-      prevNode.text !== node.text ||
       prevNode.collapsed !== node.collapsed ||
       prevNode.done !== node.done ||
       prevNode.parent !== node.parent ||

@@ -1,64 +1,65 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  BULLET_COLLAPSED_FIELD,
-  BULLET_COLLAPSED_VALUE,
-  BULLET_DONE_FIELD,
-  BULLET_DONE_VALUE,
-  BULLET_PARENT_FIELD,
+  OUTLINE_COLLAPSED_FIELD,
+  OUTLINE_COLLAPSED_VALUE,
+  OUTLINE_DONE_FIELD,
+  OUTLINE_DONE_VALUE,
+  OUTLINE_PARENT_FIELD,
   ROOT_ID,
   buildTreeFromTiddlers,
+  collectReachableTitles,
   createTree,
   diffTrees,
-  getAncestorPath,
   getChildren,
   getSubtreeIds,
   getVisibleFlatList,
   indentNode,
   insertChild,
   insertSiblingAfter,
-  makeBulletId,
-  mergeIntoPrevious,
   moveNodeDown,
   moveNodeUp,
+  nextUntitledPageTitle,
   outdentNode,
   removeSubtree,
-  setNodeText,
+  renameNode,
   toggleCollapsed,
   toggleDone,
   treeToTiddlerPatches,
 } from "./bullets-core";
 
-describe("makeBulletId", () => {
-  it("returns unique ids under the bullet title prefix", () => {
-    const a = makeBulletId();
-    const b = makeBulletId();
-    expect(a).toMatch(/^\$:\/bullets\//);
-    expect(a).not.toBe(b);
+describe("nextUntitledPageTitle", () => {
+  it("returns 'Untitled' when free", () => {
+    expect(nextUntitledPageTitle(new Set())).toBe("Untitled");
+  });
+
+  it("finds the first free numbered variant", () => {
+    expect(nextUntitledPageTitle(new Set(["Untitled"]))).toBe("Untitled 2");
+    expect(nextUntitledPageTitle(new Set(["Untitled", "Untitled 2", "Untitled 3"]))).toBe("Untitled 4");
   });
 });
 
 describe("insertChild / insertSiblingAfter", () => {
   it("inserts a first child under the root", () => {
-    const tree = insertChild(createTree(), ROOT_ID, "a", "Alpha");
-    expect(getChildren(tree, ROOT_ID)).toEqual(["a"]);
-    expect(tree.a).toMatchObject({ id: "a", text: "Alpha", parent: ROOT_ID, children: [] });
+    const tree = insertChild(createTree(), ROOT_ID, "Alpha");
+    expect(getChildren(tree, ROOT_ID)).toEqual(["Alpha"]);
+    expect(tree.Alpha).toMatchObject({ id: "Alpha", parent: ROOT_ID, children: [] });
   });
 
   it("inserts a sibling right after the given node", () => {
-    let tree = insertChild(createTree(), ROOT_ID, "a", "Alpha");
-    tree = insertChild(tree, ROOT_ID, "c", "Gamma");
-    tree = insertSiblingAfter(tree, "a", "b", "Beta");
-    expect(getChildren(tree, ROOT_ID)).toEqual(["a", "b", "c"]);
-    expect(tree.b.parent).toBe(ROOT_ID);
+    let tree = insertChild(createTree(), ROOT_ID, "Alpha");
+    tree = insertChild(tree, ROOT_ID, "Gamma");
+    tree = insertSiblingAfter(tree, "Alpha", "Beta");
+    expect(getChildren(tree, ROOT_ID)).toEqual(["Alpha", "Beta", "Gamma"]);
+    expect(tree.Beta.parent).toBe(ROOT_ID);
   });
 
   it("inserts nested children under a non-root parent", () => {
-    let tree = insertChild(createTree(), ROOT_ID, "a", "Alpha");
-    tree = insertChild(tree, "a", "a1", "Child one");
-    tree = insertChild(tree, "a", "a2", "Child two");
-    expect(getChildren(tree, "a")).toEqual(["a1", "a2"]);
-    expect(tree.a1.parent).toBe("a");
+    let tree = insertChild(createTree(), ROOT_ID, "Alpha");
+    tree = insertChild(tree, "Alpha", "Child one");
+    tree = insertChild(tree, "Alpha", "Child two");
+    expect(getChildren(tree, "Alpha")).toEqual(["Child one", "Child two"]);
+    expect(tree["Child one"].parent).toBe("Alpha");
   });
 
   it("throws when inserting a sibling after an unknown node", () => {
@@ -66,241 +67,241 @@ describe("insertChild / insertSiblingAfter", () => {
   });
 });
 
+describe("renameNode", () => {
+  it("changes a node's id while preserving position and children", () => {
+    let tree = insertChild(createTree(), ROOT_ID, "Alpha");
+    tree = insertChild(tree, "Alpha", "Child");
+    tree = renameNode(tree, "Alpha", "Launch checklist");
+    expect(tree.Alpha).toBeUndefined();
+    expect(tree["Launch checklist"]).toBeDefined();
+    expect(getChildren(tree, ROOT_ID)).toEqual(["Launch checklist"]);
+    expect(getChildren(tree, "Launch checklist")).toEqual(["Child"]);
+    expect(tree.Child.parent).toBe("Launch checklist");
+  });
+
+  it("is a no-op when the new title is already taken", () => {
+    let tree = insertChild(createTree(), ROOT_ID, "Alpha");
+    tree = insertChild(tree, ROOT_ID, "Beta");
+    const result = renameNode(tree, "Alpha", "Beta");
+    expect(result).toBe(tree);
+  });
+
+  it("is a no-op when renaming to the same title", () => {
+    const tree = insertChild(createTree(), ROOT_ID, "Alpha");
+    expect(renameNode(tree, "Alpha", "Alpha")).toBe(tree);
+  });
+});
+
 describe("indentNode", () => {
   it("nests a node under its preceding sibling", () => {
-    let tree = insertChild(createTree(), ROOT_ID, "a", "Alpha");
-    tree = insertChild(tree, ROOT_ID, "b", "Beta");
-    tree = indentNode(tree, "b");
-    expect(getChildren(tree, ROOT_ID)).toEqual(["a"]);
-    expect(getChildren(tree, "a")).toEqual(["b"]);
-    expect(tree.b.parent).toBe("a");
+    let tree = insertChild(createTree(), ROOT_ID, "Alpha");
+    tree = insertChild(tree, ROOT_ID, "Beta");
+    tree = indentNode(tree, "Beta");
+    expect(getChildren(tree, ROOT_ID)).toEqual(["Alpha"]);
+    expect(getChildren(tree, "Alpha")).toEqual(["Beta"]);
+    expect(tree.Beta.parent).toBe("Alpha");
   });
 
   it("is a no-op for the first child (no preceding sibling)", () => {
-    const base = insertChild(createTree(), ROOT_ID, "a", "Alpha");
-    const tree = indentNode(base, "a");
+    const base = insertChild(createTree(), ROOT_ID, "Alpha");
+    const tree = indentNode(base, "Alpha");
     expect(tree).toBe(base);
   });
 
   it("expands a collapsed target parent so the indented node stays visible", () => {
-    let tree = insertChild(createTree(), ROOT_ID, "a", "Alpha");
-    tree = insertChild(tree, ROOT_ID, "b", "Beta");
-    tree = { ...tree, a: { ...tree.a, collapsed: true } };
-    tree = indentNode(tree, "b");
-    expect(tree.a.collapsed).toBe(false);
+    let tree = insertChild(createTree(), ROOT_ID, "Alpha");
+    tree = insertChild(tree, ROOT_ID, "Beta");
+    tree = { ...tree, Alpha: { ...tree.Alpha, collapsed: true } };
+    tree = indentNode(tree, "Beta");
+    expect(tree.Alpha.collapsed).toBe(false);
   });
 
   it("appends as the last child when the preceding sibling already has children", () => {
-    let tree = insertChild(createTree(), ROOT_ID, "a", "Alpha");
-    tree = insertChild(tree, "a", "a1", "Child");
-    tree = insertChild(tree, ROOT_ID, "b", "Beta");
-    tree = indentNode(tree, "b");
-    expect(getChildren(tree, "a")).toEqual(["a1", "b"]);
+    let tree = insertChild(createTree(), ROOT_ID, "Alpha");
+    tree = insertChild(tree, "Alpha", "Child");
+    tree = insertChild(tree, ROOT_ID, "Beta");
+    tree = indentNode(tree, "Beta");
+    expect(getChildren(tree, "Alpha")).toEqual(["Child", "Beta"]);
   });
 });
 
 describe("outdentNode", () => {
   it("moves a node to be the next sibling of its former parent", () => {
-    let tree = insertChild(createTree(), ROOT_ID, "a", "Alpha");
-    tree = insertChild(tree, "a", "a1", "Child one");
-    tree = insertChild(tree, "a", "a2", "Child two");
-    tree = insertChild(tree, ROOT_ID, "b", "Beta");
-    tree = outdentNode(tree, "a1");
-    expect(getChildren(tree, ROOT_ID)).toEqual(["a", "a1", "b"]);
-    expect(getChildren(tree, "a")).toEqual(["a2"]);
-    expect(tree.a1.parent).toBe(ROOT_ID);
+    let tree = insertChild(createTree(), ROOT_ID, "Alpha");
+    tree = insertChild(tree, "Alpha", "Child one");
+    tree = insertChild(tree, "Alpha", "Child two");
+    tree = insertChild(tree, ROOT_ID, "Beta");
+    tree = outdentNode(tree, "Child one");
+    expect(getChildren(tree, ROOT_ID)).toEqual(["Alpha", "Child one", "Beta"]);
+    expect(getChildren(tree, "Alpha")).toEqual(["Child two"]);
+    expect(tree["Child one"].parent).toBe(ROOT_ID);
   });
 
   it("is a no-op for a node already at the top level", () => {
-    const base = insertChild(createTree(), ROOT_ID, "a", "Alpha");
-    const tree = outdentNode(base, "a");
+    const base = insertChild(createTree(), ROOT_ID, "Alpha");
+    const tree = outdentNode(base, "Alpha");
     expect(tree).toBe(base);
   });
 
   it("supports outdenting from a depth of three or more", () => {
-    let tree = insertChild(createTree(), ROOT_ID, "a", "A");
-    tree = insertChild(tree, "a", "b", "B");
-    tree = insertChild(tree, "b", "c", "C");
-    tree = outdentNode(tree, "c");
-    expect(tree.c.parent).toBe("a");
-    expect(getChildren(tree, "a")).toEqual(["b", "c"]);
+    let tree = insertChild(createTree(), ROOT_ID, "A");
+    tree = insertChild(tree, "A", "B");
+    tree = insertChild(tree, "B", "C");
+    tree = outdentNode(tree, "C");
+    expect(tree.C.parent).toBe("A");
+    expect(getChildren(tree, "A")).toEqual(["B", "C"]);
   });
 });
 
 describe("moveNodeUp / moveNodeDown", () => {
   function threeSiblings() {
-    let tree = insertChild(createTree(), ROOT_ID, "a", "A");
-    tree = insertChild(tree, ROOT_ID, "b", "B");
-    tree = insertChild(tree, ROOT_ID, "c", "C");
+    let tree = insertChild(createTree(), ROOT_ID, "A");
+    tree = insertChild(tree, ROOT_ID, "B");
+    tree = insertChild(tree, ROOT_ID, "C");
     return tree;
   }
 
   it("swaps a node with its previous sibling", () => {
-    const tree = moveNodeUp(threeSiblings(), "b");
-    expect(getChildren(tree, ROOT_ID)).toEqual(["b", "a", "c"]);
+    const tree = moveNodeUp(threeSiblings(), "B");
+    expect(getChildren(tree, ROOT_ID)).toEqual(["B", "A", "C"]);
   });
 
   it("swaps a node with its next sibling", () => {
-    const tree = moveNodeDown(threeSiblings(), "b");
-    expect(getChildren(tree, ROOT_ID)).toEqual(["a", "c", "b"]);
+    const tree = moveNodeDown(threeSiblings(), "B");
+    expect(getChildren(tree, ROOT_ID)).toEqual(["A", "C", "B"]);
   });
 
   it("moveNodeUp is a no-op for the first sibling", () => {
     const base = threeSiblings();
-    expect(moveNodeUp(base, "a")).toBe(base);
+    expect(moveNodeUp(base, "A")).toBe(base);
   });
 
   it("moveNodeDown is a no-op for the last sibling", () => {
     const base = threeSiblings();
-    expect(moveNodeDown(base, "c")).toBe(base);
+    expect(moveNodeDown(base, "C")).toBe(base);
   });
 });
 
-describe("text / collapsed / done toggles", () => {
-  it("setNodeText replaces the text field only", () => {
-    const base = insertChild(createTree(), ROOT_ID, "a", "Alpha");
-    const tree = setNodeText(base, "a", "Renamed");
-    expect(tree.a.text).toBe("Renamed");
-    expect(tree.a.children).toEqual(base.a.children);
-  });
-
+describe("collapsed / done toggles", () => {
   it("toggleCollapsed flips collapsed state", () => {
-    const base = insertChild(createTree(), ROOT_ID, "a", "Alpha");
-    const collapsed = toggleCollapsed(base, "a");
-    expect(collapsed.a.collapsed).toBe(true);
-    expect(toggleCollapsed(collapsed, "a").a.collapsed).toBe(false);
+    const base = insertChild(createTree(), ROOT_ID, "Alpha");
+    const collapsed = toggleCollapsed(base, "Alpha");
+    expect(collapsed.Alpha.collapsed).toBe(true);
+    expect(toggleCollapsed(collapsed, "Alpha").Alpha.collapsed).toBe(false);
   });
 
   it("toggleDone flips done state", () => {
-    const base = insertChild(createTree(), ROOT_ID, "a", "Alpha");
-    const done = toggleDone(base, "a");
-    expect(done.a.done).toBe(true);
-    expect(toggleDone(done, "a").a.done).toBe(false);
+    const base = insertChild(createTree(), ROOT_ID, "Alpha");
+    const done = toggleDone(base, "Alpha");
+    expect(done.Alpha.done).toBe(true);
+    expect(toggleDone(done, "Alpha").Alpha.done).toBe(false);
   });
 });
 
 describe("getSubtreeIds / removeSubtree", () => {
   function nestedTree() {
-    let tree = insertChild(createTree(), ROOT_ID, "a", "A");
-    tree = insertChild(tree, "a", "b", "B");
-    tree = insertChild(tree, "b", "c", "C");
-    tree = insertChild(tree, ROOT_ID, "d", "D");
+    let tree = insertChild(createTree(), ROOT_ID, "A");
+    tree = insertChild(tree, "A", "B");
+    tree = insertChild(tree, "B", "C");
+    tree = insertChild(tree, ROOT_ID, "D");
     return tree;
   }
 
   it("collects a node and all descendants depth-first", () => {
-    expect(getSubtreeIds(nestedTree(), "a")).toEqual(["a", "b", "c"]);
+    expect(getSubtreeIds(nestedTree(), "A")).toEqual(["A", "B", "C"]);
   });
 
-  it("removes a node and its whole subtree, detaching it from its parent", () => {
-    const tree = removeSubtree(nestedTree(), "a");
-    expect(tree.a).toBeUndefined();
-    expect(tree.b).toBeUndefined();
-    expect(tree.c).toBeUndefined();
-    expect(getChildren(tree, ROOT_ID)).toEqual(["d"]);
+  it("removes a node and its whole subtree, detaching it from its parent, and reports removed ids", () => {
+    const { tree, removedIds } = removeSubtree(nestedTree(), "A");
+    expect(tree.A).toBeUndefined();
+    expect(tree.B).toBeUndefined();
+    expect(tree.C).toBeUndefined();
+    expect(getChildren(tree, ROOT_ID)).toEqual(["D"]);
+    expect(removedIds).toEqual(["A", "B", "C"]);
   });
 
   it("is a no-op when the node does not exist", () => {
     const base = nestedTree();
-    expect(removeSubtree(base, "missing")).toBe(base);
-  });
-});
-
-describe("mergeIntoPrevious", () => {
-  it("appends a childless node's text onto the previous node, then deletes it", () => {
-    let tree = insertChild(createTree(), ROOT_ID, "a", "Hello ");
-    tree = insertSiblingAfter(tree, "a", "b", "World");
-    tree = mergeIntoPrevious(tree, "b", "a");
-    expect(tree.a.text).toBe("Hello World");
-    expect(tree.b).toBeUndefined();
-    expect(getChildren(tree, ROOT_ID)).toEqual(["a"]);
-  });
-
-  it("does nothing when the node being merged has children", () => {
-    let tree = insertChild(createTree(), ROOT_ID, "a", "A");
-    tree = insertSiblingAfter(tree, "a", "b", "B");
-    tree = insertChild(tree, "b", "b1", "Child");
-    const result = mergeIntoPrevious(tree, "b", "a");
-    expect(result).toBe(tree);
-    expect(result.b).toBeDefined();
+    const result = removeSubtree(base, "missing");
+    expect(result.tree).toBe(base);
+    expect(result.removedIds).toEqual([]);
   });
 });
 
 describe("getVisibleFlatList", () => {
   it("flattens the tree in document order with depth", () => {
-    let tree = insertChild(createTree(), ROOT_ID, "a", "A");
-    tree = insertChild(tree, "a", "a1", "A1");
-    tree = insertChild(tree, ROOT_ID, "b", "B");
+    let tree = insertChild(createTree(), ROOT_ID, "A");
+    tree = insertChild(tree, "A", "A1");
+    tree = insertChild(tree, ROOT_ID, "B");
     expect(getVisibleFlatList(tree)).toEqual([
-      { id: "a", depth: 0 },
-      { id: "a1", depth: 1 },
-      { id: "b", depth: 0 },
+      { id: "A", depth: 0 },
+      { id: "A1", depth: 1 },
+      { id: "B", depth: 0 },
     ]);
   });
 
   it("hides descendants of a collapsed node", () => {
-    let tree = insertChild(createTree(), ROOT_ID, "a", "A");
-    tree = insertChild(tree, "a", "a1", "A1");
-    tree = toggleCollapsed(tree, "a");
-    expect(getVisibleFlatList(tree)).toEqual([{ id: "a", depth: 0 }]);
-  });
-
-  it("supports flattening from a zoomed-in scope", () => {
-    let tree = insertChild(createTree(), ROOT_ID, "a", "A");
-    tree = insertChild(tree, "a", "a1", "A1");
-    tree = insertChild(tree, "a1", "a1a", "A1a");
-    expect(getVisibleFlatList(tree, "a")).toEqual([
-      { id: "a1", depth: 0 },
-      { id: "a1a", depth: 1 },
-    ]);
+    let tree = insertChild(createTree(), ROOT_ID, "A");
+    tree = insertChild(tree, "A", "A1");
+    tree = toggleCollapsed(tree, "A");
+    expect(getVisibleFlatList(tree)).toEqual([{ id: "A", depth: 0 }]);
   });
 });
 
-describe("getAncestorPath", () => {
-  it("returns ancestors root-most first, excluding the node itself", () => {
-    let tree = insertChild(createTree(), ROOT_ID, "a", "A");
-    tree = insertChild(tree, "a", "b", "B");
-    tree = insertChild(tree, "b", "c", "C");
-    expect(getAncestorPath(tree, "c")).toEqual(["a", "b"]);
+describe("collectReachableTitles", () => {
+  it("walks list fields breadth-first from the given roots", () => {
+    const listFields: Record<string, string[]> = {
+      Alpha: ["A1", "A2"],
+      A1: ["A1a"],
+      A2: [],
+      A1a: [],
+      Beta: [],
+    };
+    const result = collectReachableTitles(["Alpha", "Beta"], (title) => listFields[title] ?? []);
+    expect(result).toEqual(["Alpha", "Beta", "A1", "A2", "A1a"]);
   });
 
-  it("returns an empty path for a top-level node", () => {
-    const tree = insertChild(createTree(), ROOT_ID, "a", "A");
-    expect(getAncestorPath(tree, "a")).toEqual([]);
+  it("is resilient to a cycle", () => {
+    const listFields: Record<string, string[]> = { A: ["B"], B: ["A"] };
+    const result = collectReachableTitles(["A"], (title) => listFields[title] ?? []);
+    expect(result).toEqual(["A", "B"]);
+  });
+
+  it("returns an empty list for no roots", () => {
+    expect(collectReachableTitles([], () => [])).toEqual([]);
   });
 });
 
 describe("buildTreeFromTiddlers", () => {
   it("reconstructs structure from root and per-node list fields", () => {
-    const tree = buildTreeFromTiddlers(["a", "b"], [
-      { title: "a", text: "Alpha", list: "a1" },
-      { title: "a1", text: "Child" },
-      { title: "b", text: "Beta" },
+    const tree = buildTreeFromTiddlers(["Alpha", "Beta"], [
+      { title: "Alpha", list: "Child" },
+      { title: "Child" },
+      { title: "Beta" },
     ]);
-    expect(getChildren(tree, ROOT_ID)).toEqual(["a", "b"]);
-    expect(getChildren(tree, "a")).toEqual(["a1"]);
-    expect(tree.a1.parent).toBe("a");
+    expect(getChildren(tree, ROOT_ID)).toEqual(["Alpha", "Beta"]);
+    expect(getChildren(tree, "Alpha")).toEqual(["Child"]);
+    expect(tree.Child.parent).toBe("Alpha");
   });
 
   it("reads collapsed and done fields", () => {
-    const tree = buildTreeFromTiddlers(["a"], [
+    const tree = buildTreeFromTiddlers(["Alpha"], [
       {
-        title: "a",
-        text: "Alpha",
-        [BULLET_COLLAPSED_FIELD]: BULLET_COLLAPSED_VALUE,
-        [BULLET_DONE_FIELD]: BULLET_DONE_VALUE,
+        title: "Alpha",
+        [OUTLINE_COLLAPSED_FIELD]: OUTLINE_COLLAPSED_VALUE,
+        [OUTLINE_DONE_FIELD]: OUTLINE_DONE_VALUE,
       },
     ]);
-    expect(tree.a.collapsed).toBe(true);
-    expect(tree.a.done).toBe(true);
+    expect(tree.Alpha.collapsed).toBe(true);
+    expect(tree.Alpha.done).toBe(true);
   });
 
   it("adopts orphaned node tiddlers as top-level bullets instead of dropping them", () => {
-    const tree = buildTreeFromTiddlers(["a"], [
-      { title: "a", text: "Alpha" },
-      { title: "orphan", text: "Not reachable from root" },
+    const tree = buildTreeFromTiddlers(["Alpha"], [
+      { title: "Alpha" },
+      { title: "Orphan" },
     ]);
-    expect(getChildren(tree, ROOT_ID)).toEqual(["a", "orphan"]);
+    expect(getChildren(tree, ROOT_ID)).toEqual(["Alpha", "Orphan"]);
   });
 
   it("ignores root-list entries that reference titles with no matching tiddler", () => {
@@ -309,54 +310,67 @@ describe("buildTreeFromTiddlers", () => {
   });
 
   it("is resilient to a cycle in list fields (does not recurse infinitely)", () => {
-    const tree = buildTreeFromTiddlers(["a"], [
-      { title: "a", text: "A", list: "b" },
-      { title: "b", text: "B", list: "a" },
+    const tree = buildTreeFromTiddlers(["A"], [
+      { title: "A", list: "B" },
+      { title: "B", list: "A" },
     ]);
-    expect(getSubtreeIds(tree, "a")).toContain("b");
-    expect(tree.b.children).toEqual([]);
+    expect(getSubtreeIds(tree, "A")).toContain("B");
+    expect(tree.B.children).toEqual([]);
   });
 });
 
 describe("treeToTiddlerPatches", () => {
-  it("round-trips through buildTreeFromTiddlers", () => {
-    let tree = insertChild(createTree(), ROOT_ID, "a", "Alpha");
-    tree = insertChild(tree, "a", "a1", "Child");
-    tree = toggleDone(tree, "a1");
+  it("round-trips through buildTreeFromTiddlers and never emits text/type fields", () => {
+    let tree = insertChild(createTree(), ROOT_ID, "Alpha");
+    tree = insertChild(tree, "Alpha", "Child");
+    tree = toggleDone(tree, "Child");
 
     const { rootList, nodes } = treeToTiddlerPatches(tree);
-    expect(rootList).toEqual(["a"]);
+    expect(rootList).toEqual(["Alpha"]);
+    for (const node of nodes) {
+      expect(node.fields.text).toBeUndefined();
+      expect(node.fields.type).toBeUndefined();
+    }
 
     const rebuilt = buildTreeFromTiddlers(rootList, nodes.map((n) => ({ ...n.fields, title: n.title })));
-    expect(getChildren(rebuilt, ROOT_ID)).toEqual(["a"]);
-    expect(getChildren(rebuilt, "a")).toEqual(["a1"]);
-    expect(rebuilt.a1.done).toBe(true);
+    expect(getChildren(rebuilt, ROOT_ID)).toEqual(["Alpha"]);
+    expect(getChildren(rebuilt, "Alpha")).toEqual(["Child"]);
+    expect(rebuilt.Child.done).toBe(true);
   });
 
-  it("writes bullet-parent as empty string for top-level nodes", () => {
-    const tree = insertChild(createTree(), ROOT_ID, "a", "Alpha");
+  it("writes outline-parent as empty string for top-level nodes", () => {
+    const tree = insertChild(createTree(), ROOT_ID, "Alpha");
     const { nodes } = treeToTiddlerPatches(tree);
-    expect(nodes[0].fields[BULLET_PARENT_FIELD]).toBe("");
+    expect(nodes[0].fields[OUTLINE_PARENT_FIELD]).toBe("");
   });
 });
 
 describe("diffTrees", () => {
-  it("reports changed text, new nodes, removed nodes, and root reorders", () => {
-    let prev = insertChild(createTree(), ROOT_ID, "a", "A");
-    prev = insertChild(prev, ROOT_ID, "b", "B");
+  it("reports changed structure, removed ids, and root reorders", () => {
+    let prev = insertChild(createTree(), ROOT_ID, "A");
+    prev = insertChild(prev, ROOT_ID, "B");
 
-    let next = setNodeText(prev, "a", "A renamed");
-    next = removeSubtree(next, "b");
-    next = insertChild(next, ROOT_ID, "c", "C");
+    let next = toggleDone(prev, "A");
+    next = { ...removeSubtree(next, "B").tree };
+    next = insertChild(next, ROOT_ID, "C");
 
     const diff = diffTrees(prev, next);
-    expect(diff.changed.sort()).toEqual(["a", "c"]);
-    expect(diff.removed).toEqual(["b"]);
+    expect(diff.changed.sort()).toEqual(["A", "C"]);
+    expect(diff.removed).toEqual(["B"]);
+    expect(diff.rootChanged).toBe(true);
+  });
+
+  it("reports a renamed node's old id as removed (its content moved, it isn't deleted)", () => {
+    const prev = insertChild(createTree(), ROOT_ID, "Alpha");
+    const next = renameNode(prev, "Alpha", "Launch checklist");
+    const diff = diffTrees(prev, next);
+    expect(diff.removed).toEqual(["Alpha"]);
+    expect(diff.changed).toEqual(["Launch checklist"]);
     expect(diff.rootChanged).toBe(true);
   });
 
   it("reports no changes for an identical tree", () => {
-    const tree = insertChild(createTree(), ROOT_ID, "a", "A");
+    const tree = insertChild(createTree(), ROOT_ID, "A");
     const diff = diffTrees(tree, tree);
     expect(diff).toEqual({ changed: [], removed: [], rootChanged: false });
   });
