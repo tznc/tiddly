@@ -14,7 +14,7 @@ import {
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
 import { isMarkdownTiddlerType } from "../shared-utils";
-import { diffLines, groupDiffLines, type DiffHunk } from "./diff";
+import { buildChangeBlocks, type ChangeBlock, type CharDiffToken } from "./diff";
 
 export type HistoryChangeType = "save" | "delete";
 
@@ -132,42 +132,98 @@ function VersionContent({ fields }: { fields: HistoryTiddlerFields }): ReactElem
   );
 }
 
-const HUNK_STYLES: Record<DiffHunk["op"], string> = {
-  insert: "border-emerald-600/30 bg-emerald-600/10",
-  delete: "border-destructive/30 bg-destructive/10",
-  equal: "border-transparent",
+/** Inline character-level highlight for a single changed line: unchanged characters plain,
+ * removed characters struck through in red, added characters underlined in green -- pinpoints
+ * exactly what changed within a modified line, as opposed to the whole-block coloring below. */
+function CharDiffSpans({ tokens }: { tokens: CharDiffToken[] }): ReactElement {
+  return (
+    <>
+      {tokens.map((token, index) => {
+        if (token.op === "equal") return <span key={index}>{token.text}</span>;
+        if (token.op === "delete") {
+          return (
+            <del key={index} className="bg-destructive/20 text-destructive no-underline line-through decoration-2">
+              {token.text}
+            </del>
+          );
+        }
+        return (
+          <ins key={index} className="bg-emerald-600/20 text-emerald-800 no-underline dark:text-emerald-300">
+            {token.text}
+          </ins>
+        );
+      })}
+    </>
+  );
+}
+
+const BLOCK_STYLES: Record<ChangeBlock["kind"], string> = {
+  context: "border-transparent",
+  added: "border-emerald-600/30 bg-emerald-600/10",
+  removed: "border-destructive/30 bg-destructive/10",
+  modified: "border-border bg-muted/30",
 };
 
-/** Block-level diff for markdown: each changed hunk is rendered as rich text (not raw
- * markdown syntax), tinted green (added) or red (removed) so the change is still legible. */
-function MarkdownDiff({ hunks }: { hunks: DiffHunk[] }): ReactElement {
+/** Full-document, block-level diff for markdown: every line is shown (nothing omitted).
+ * Untouched and wholly added/removed blocks render as rich text (not raw markdown syntax),
+ * tinted green/red; a line that was edited in place renders once with inline character-level
+ * highlighting so only the actual changed characters stand out. */
+function MarkdownChangeBlocks({ blocks }: { blocks: ChangeBlock[] }): ReactElement {
   return (
     <div className="flex flex-col gap-1.5">
-      {hunks.map((hunk, index) => (
-        <div key={index} className={`rounded-md border px-2 py-1 ${HUNK_STYLES[hunk.op]}`}>
-          <WikitextPreview type="text/x-markdown" text={hunk.text} className="tiddly-history-markdown max-w-none text-sm" />
+      {blocks.map((block, index) => (
+        <div key={index} className={`rounded-md border px-2 py-1 ${BLOCK_STYLES[block.kind]}`}>
+          {block.kind === "modified" ? (
+            <p className="text-sm leading-relaxed">
+              <CharDiffSpans tokens={block.chars} />
+            </p>
+          ) : (
+            <WikitextPreview type="text/x-markdown" text={block.text} className="tiddly-history-markdown max-w-none text-sm" />
+          )}
         </div>
       ))}
     </div>
   );
 }
 
-const LINE_STYLES: Record<"insert" | "delete" | "equal", string> = {
-  insert: "bg-emerald-600/10 text-foreground",
-  delete: "bg-destructive/10 text-foreground",
-  equal: "text-muted-foreground",
+const RAW_LINE_BG: Record<"added" | "removed", string> = {
+  added: "bg-emerald-600/10",
+  removed: "bg-destructive/10",
 };
-const LINE_PREFIX: Record<"insert" | "delete" | "equal", string> = { insert: "+", delete: "-", equal: " " };
+const RAW_LINE_PREFIX: Record<"added" | "removed", string> = { added: "+", removed: "-" };
 
-/** Line-by-line raw diff for anything not detected as markdown (code, HTML, wikitext, snippets). */
-function RawDiff({ lines }: { lines: ReturnType<typeof diffLines> }): ReactElement {
+/** Full-document, line-by-line raw diff for anything not detected as markdown (code, HTML,
+ * wikitext, snippets): every line shown, with a per-line +/- highlight for whole added/removed
+ * lines and inline character-level highlighting for a line that was edited in place. */
+function RawChangeBlocks({ blocks }: { blocks: ChangeBlock[] }): ReactElement {
   return (
     <pre className="whitespace-pre-wrap font-mono text-xs leading-5">
-      {lines.map((line, index) => (
-        <div key={index} className={LINE_STYLES[line.op]}>
-          {LINE_PREFIX[line.op]} {line.text}
-        </div>
-      ))}
+      {blocks.map((block, index) => {
+        if (block.kind === "modified") {
+          return (
+            <div key={index}>
+              <CharDiffSpans tokens={block.chars} />
+            </div>
+          );
+        }
+        if (block.kind === "context") {
+          return (
+            <div key={index} className="text-muted-foreground">
+              {block.text}
+            </div>
+          );
+        }
+        const prefix = RAW_LINE_PREFIX[block.kind];
+        return (
+          <div key={index} className={RAW_LINE_BG[block.kind]}>
+            {block.text.split("\n").map((line, lineIndex) => (
+              <div key={lineIndex}>
+                {prefix} {line}
+              </div>
+            ))}
+          </div>
+        );
+      })}
     </pre>
   );
 }
@@ -253,15 +309,9 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
     // eslint-disable-next-line react-hooks/exhaustive-deps -- previousVersion is derived from `versions` + `selectedId`, already deps here
   }, [open, selectedId, title]);
 
-  const diffHunks = useMemo(() => {
+  const changeBlocks = useMemo(() => {
     if (!selectedFields) return null;
-    const lines = diffLines(previousFields?.text ?? "", selectedFields.text ?? "");
-    return isMarkdownTiddlerType(selectedFields) ? groupDiffLines(lines) : null;
-  }, [previousFields, selectedFields]);
-
-  const diffRawLines = useMemo(() => {
-    if (!selectedFields || isMarkdownTiddlerType(selectedFields)) return null;
-    return diffLines(previousFields?.text ?? "", selectedFields.text ?? "");
+    return buildChangeBlocks(previousFields?.text ?? "", selectedFields.text ?? "");
   }, [previousFields, selectedFields]);
 
   const handleRestore = async (versionId: number) => {
@@ -374,15 +424,18 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
                       {detailError && <p className="text-sm text-destructive">{detailError}</p>}
                       {!detailError && !selectedFields && <p className="text-sm text-muted-foreground">Loading version…</p>}
                       {selectedFields && tab === "preview" && <VersionContent fields={selectedFields} />}
-                      {selectedFields && tab === "diff" && (
+                      {selectedFields && tab === "diff" && changeBlocks && (
                         <>
                           {!previousVersion && (
                             <p className="mb-2 text-xs text-muted-foreground">
                               Earliest saved version — showing full content as added.
                             </p>
                           )}
-                          {diffHunks && <MarkdownDiff hunks={diffHunks} />}
-                          {diffRawLines && <RawDiff lines={diffRawLines} />}
+                          {isMarkdownTiddlerType(selectedFields) ? (
+                            <MarkdownChangeBlocks blocks={changeBlocks} />
+                          ) : (
+                            <RawChangeBlocks blocks={changeBlocks} />
+                          )}
                         </>
                       )}
                     </div>

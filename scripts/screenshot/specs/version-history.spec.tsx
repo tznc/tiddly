@@ -5,7 +5,7 @@ import { TestWiki } from "../../../tests/test-utils";
 import { twGetTiddler, twPutTiddler } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
-it("captures the dual-pane version history: rich-text markdown preview/diff, and a raw code diff", async () => {
+it("captures the dual-pane version history: full-document diffs with character-level highlights", async () => {
   render(<App />);
   const wiki = new TestWiki();
   const { iframeDoc, iframeBody, iframeQueries, user } = await wiki.open();
@@ -19,10 +19,13 @@ it("captures the dual-pane version history: rich-text markdown preview/diff, and
   }, { timeout: 15000 });
 
   // Three real markdown saves through the normal save path = three real history rows,
-  // snapshotted to SQLite server-side (see src-tauri/src/history.rs).
-  await twPutTiddler("Untitled", { text: "# Draft one\n\nFirst pass at the plan.", type: "text/x-markdown" });
-  await twPutTiddler("Untitled", { text: "# Draft two\n\nSecond pass at the plan.", type: "text/x-markdown" });
-  await twPutTiddler("Untitled", { text: "# Draft three\n\nFinal version of the plan.", type: "text/x-markdown" });
+  // snapshotted to SQLite server-side (see src-tauri/src/history.rs). The heading stays
+  // identical across drafts, and "Drafting"/"Drafted" share a prefix -- on purpose, so the
+  // diff view has a real unchanged block (rendered rich) alongside one line edited in place
+  // with only its actually-changed characters highlighted, not the whole word/line.
+  await twPutTiddler("Untitled", { text: "# Project Plan\n\nDrafting the plan.", type: "text/x-markdown" });
+  await twPutTiddler("Untitled", { text: "# Project Plan\n\nDrafted the plan.", type: "text/x-markdown" });
+  await twPutTiddler("Untitled", { text: "# Project Plan\n\nFinal version of the plan.", type: "text/x-markdown" });
 
   const historyButton = await waitFor(() => {
     const button = frame.querySelector('button[title="Version history"]') as HTMLButtonElement | null;
@@ -43,23 +46,23 @@ it("captures the dual-pane version history: rich-text markdown preview/diff, and
 
   const versionList = iframeQueries.getByRole("list", { name: "Versions" });
   const rows = within(versionList).getAllByRole("button");
-  // Select the middle version ("Draft two") so the diff has a real predecessor to compare against.
+  // Select the middle version ("Drafted the plan.") so the diff has a real predecessor.
   await user.click(rows[1]);
-  await iframeQueries.findByText("Second pass at the plan.");
+  await iframeQueries.findByText("Drafted the plan.");
 
   await user.click(await iframeQueries.findByRole("button", { name: "Changes" }));
-  await iframeQueries.findByText("First pass at the plan.");
+  await iframeQueries.findByText("Project Plan");
   await captureDocument(iframeDoc, {
     name: "version-history-02-diff-rendered",
     expectations: [
-      "The 'Changes' tab is active, showing the diff between the selected version and the one before it as rendered rich-text blocks (real headings/paragraphs) tinted green for additions and red for removals -- not raw markdown '#'/'**' syntax and not a raw +/- line diff.",
+      "The 'Changes' tab shows the FULL document, not just the diff: the unchanged 'Project Plan' heading renders as real rich text with no visible tint, while the one edited sentence appears once with only its actually-changed characters highlighted inline -- 'ing' struck through in red and 'ed' underlined in green -- leaving the shared 'Draft' and 'the plan.' plain, not the entire word or line recolored.",
     ],
   });
 
   await user.click(await iframeQueries.findByRole("button", { name: /Restore this version/i }));
   await waitFor(async () => {
     const restored = await twGetTiddler("Untitled");
-    expect(restored.text).toBe("# Draft two\n\nSecond pass at the plan.");
+    expect(restored.text).toBe("# Project Plan\n\nDrafted the plan.");
   });
   await captureDocument(iframeDoc, {
     name: "version-history-03-restored",
@@ -71,18 +74,19 @@ it("captures the dual-pane version history: rich-text markdown preview/diff, and
   await user.click(await iframeQueries.findByRole("button", { name: "Close" }));
 
   // Repurpose the same tiddler as a raw HTML snippet -- its later history rows are typed
-  // text/html, not markdown, so the previewer should now show raw diffs for them.
-  await twPutTiddler("Untitled", { text: '<div class="card">\n  <p>old</p>\n</div>', type: "text/html" });
-  await twPutTiddler("Untitled", { text: '<div class="card">\n  <p>new</p>\n</div>', type: "text/html" });
+  // text/html, not markdown, so the previewer should show a raw (not rendered) diff for
+  // them, still with character-level highlighting and unchanged lines kept as context.
+  await twPutTiddler("Untitled", { text: '<div class="card">\n  <p>Loading...</p>\n</div>', type: "text/html" });
+  await twPutTiddler("Untitled", { text: '<div class="card">\n  <p>Loaded!</p>\n</div>', type: "text/html" });
 
   await user.click(historyButton);
   await iframeQueries.findByText(/Version history · Untitled/i);
   await user.click(await iframeQueries.findByRole("button", { name: "Changes" }));
-  await iframeQueries.findByText(/<p>new<\/p>/);
+  await iframeQueries.findByText(/<div class="card">/);
   await captureDocument(iframeDoc, {
     name: "version-history-04-raw-diff",
     expectations: [
-      "This version is a raw HTML snippet, so the 'Changes' tab shows a monospaced, line-by-line +/- diff of the literal HTML markup -- not rendered rich text and not colored content blocks.",
+      "This version is a raw HTML snippet, so the 'Changes' tab shows the full monospaced document: the unchanged '<div class=\"card\">' and '</div>' lines plain, and the one edited line showing only its changed characters highlighted inline ('ing...' removed in red, 'ed!' added in green, with the shared '<p>Load' and '</p>' left plain) -- not rendered rich text and not the whole line recolored.",
     ],
   });
 

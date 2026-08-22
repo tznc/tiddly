@@ -234,7 +234,7 @@ describe("HistoryPanel", () => {
     expect(document.querySelector("[data-rendered-markdown]")).toBeNull();
   });
 
-  it("shows the diff for markdown content as rendered rich-text hunks", async () => {
+  it("shows the full document for a markdown diff, with unchanged lines rendered rich and only the changed words highlighted", async () => {
     const historyListVersions = vi.fn().mockResolvedValue(exampleVersions.slice(0, 2));
     const historyGetVersion = vi.fn((_title: string, versionId: number) =>
       Promise.resolve({
@@ -258,18 +258,22 @@ describe("HistoryPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Changes" }));
     await waitFor(() => expect(historyGetVersion).toHaveBeenCalledWith("Note", 2));
-    // Rendered as rich-text hunks (data-rendered-markdown), not raw diff +/- lines.
-    await waitFor(() => expect(document.querySelectorAll("[data-rendered-markdown]").length).toBeGreaterThan(1));
+    // The unchanged "line one" is still shown, rendered rich (full document, not just the diff).
+    await waitFor(() => expect(document.querySelector("[data-rendered-markdown]")?.textContent).toBe("line one"));
+    // The edited line is shown once with only the added word highlighted inline, not as raw
+    // +/- lines and not as two separate whole-line rich-text blocks.
+    expect(screen.getByText("changed").tagName).toBe("INS");
+    expect(document.querySelector("del")).toBeNull();
     expect(screen.queryByText(/^\+ /)).toBeNull();
   });
 
-  it("shows the diff for non-markdown content as a raw +/- line diff", async () => {
+  it("shows the full document for a raw (non-markdown) diff, with inline +/- highlights", async () => {
     const historyListVersions = vi.fn().mockResolvedValue(exampleVersions.slice(0, 2));
     const historyGetVersion = vi.fn((_title: string, versionId: number) =>
       Promise.resolve({
         title: "Note",
         type: "text/vnd.tiddlywiki",
-        text: versionId === 3 ? "one\ntwo\nthree" : "one\nthree",
+        text: versionId === 3 ? "one\ntwo changed\nthree" : "one\ntwo\nthree",
       }),
     );
     setBridge({
@@ -282,11 +286,15 @@ describe("HistoryPanel", () => {
 
     render(React.createElement(HistoryPanel, { title: "Note" }));
     fireEvent.click(screen.getByRole("button", { name: "Version history" }));
-    await waitFor(() => expect(document.querySelector("pre")?.textContent).toBe("one\ntwo\nthree"));
+    await waitFor(() => expect(document.querySelector("pre")?.textContent).toBe("one\ntwo changed\nthree"));
 
     fireEvent.click(screen.getByRole("button", { name: "Changes" }));
     await waitFor(() => expect(historyGetVersion).toHaveBeenCalledWith("Note", 2));
-    await screen.findByText("+ two");
+    // Unchanged lines still shown (full document)...
+    await screen.findByText("one");
+    await screen.findByText("three");
+    // ...and the edited line highlights only the added word inline, monospaced, not rendered rich.
+    expect(screen.getByText("changed").tagName).toBe("INS");
     expect(document.querySelector("[data-rendered-markdown]")).toBeNull();
   });
 
