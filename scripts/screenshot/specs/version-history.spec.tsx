@@ -1,11 +1,11 @@
-import { render, waitFor } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { it, expect } from "vitest";
 import App from "../../../src/App";
 import { TestWiki } from "../../../tests/test-utils";
 import { twGetTiddler, twPutTiddler } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
-it("captures the version history list, a version preview, and a restore through the real UI", async () => {
+it("captures the dual-pane version history: rich-text markdown preview/diff, and a raw code diff", async () => {
   render(<App />);
   const wiki = new TestWiki();
   const { iframeDoc, iframeBody, iframeQueries, user } = await wiki.open();
@@ -18,11 +18,11 @@ it("captures the version history list, a version preview, and a restore through 
     return element as HTMLElement;
   }, { timeout: 15000 });
 
-  // Each save is snapshotted to SQLite server-side (see src-tauri/src/history.rs), so three
-  // real saves through the normal save path gives this tiddler three real history rows.
-  await twPutTiddler("Untitled", { text: "First draft", type: "text/x-markdown" });
-  await twPutTiddler("Untitled", { text: "Second draft", type: "text/x-markdown" });
-  await twPutTiddler("Untitled", { text: "Third and final draft", type: "text/x-markdown" });
+  // Three real markdown saves through the normal save path = three real history rows,
+  // snapshotted to SQLite server-side (see src-tauri/src/history.rs).
+  await twPutTiddler("Untitled", { text: "# Draft one\n\nFirst pass at the plan.", type: "text/x-markdown" });
+  await twPutTiddler("Untitled", { text: "# Draft two\n\nSecond pass at the plan.", type: "text/x-markdown" });
+  await twPutTiddler("Untitled", { text: "# Draft three\n\nFinal version of the plan.", type: "text/x-markdown" });
 
   const historyButton = await waitFor(() => {
     const button = frame.querySelector('button[title="Version history"]') as HTMLButtonElement | null;
@@ -32,40 +32,58 @@ it("captures the version history list, a version preview, and a restore through 
   await user.click(historyButton);
 
   await iframeQueries.findByText(/Version history · Untitled/i);
+  await iframeQueries.findByText("Final version of the plan.");
   await captureDocument(iframeDoc, {
-    name: "version-history-01-list",
+    name: "version-history-01-dual-pane-preview",
     expectations: [
-      "A dialog titled 'Version history · Untitled' is open, listing several saved versions stacked vertically, each row showing a timestamp, a 'Saved' badge, and both a 'Preview' and a 'Restore' button.",
+      "A wide dialog shows a versions list on the left (three rows with timestamps and a 'Saved' badge) and, on the right, the newest version's content rendered as rich text -- a real heading and paragraph, not raw '#' markdown syntax.",
+      "The right pane has 'Preview' and 'Changes' tabs above the content, and a 'Restore this version' button.",
     ],
   });
 
-  const previewButtons = await iframeQueries.findAllByRole("button", { name: /Preview/i });
-  // Preview the oldest ("First draft") version, i.e. the last row in the newest-first list.
-  await user.click(previewButtons[previewButtons.length - 1]);
-  await iframeQueries.findByText(/Preview · Untitled/i);
-  await iframeQueries.findByText("First draft");
+  const versionList = iframeQueries.getByRole("list", { name: "Versions" });
+  const rows = within(versionList).getAllByRole("button");
+  // Select the middle version ("Draft two") so the diff has a real predecessor to compare against.
+  await user.click(rows[1]);
+  await iframeQueries.findByText("Second pass at the plan.");
+
+  await user.click(await iframeQueries.findByRole("button", { name: "Changes" }));
+  await iframeQueries.findByText("First pass at the plan.");
   await captureDocument(iframeDoc, {
-    name: "version-history-02-preview",
+    name: "version-history-02-diff-rendered",
     expectations: [
-      "A preview view is open showing the selected version's Type and Tags, and its full body text 'First draft' in a bordered content block, with a 'Restore this version' button and a back arrow next to the title.",
+      "The 'Changes' tab is active, showing the diff between the selected version and the one before it as rendered rich-text blocks (real headings/paragraphs) tinted green for additions and red for removals -- not raw markdown '#'/'**' syntax and not a raw +/- line diff.",
     ],
   });
 
   await user.click(await iframeQueries.findByRole("button", { name: /Restore this version/i }));
-  await iframeQueries.findByText(/Version history · Untitled/i);
-  await iframeQueries.findByText("Restored");
-
+  await waitFor(async () => {
+    const restored = await twGetTiddler("Untitled");
+    expect(restored.text).toBe("# Draft two\n\nSecond pass at the plan.");
+  });
   await captureDocument(iframeDoc, {
     name: "version-history-03-restored",
     expectations: [
-      "The dialog is back on the version list, and the version row that was just restored now shows a 'Restored' label in place of its 'Restore' button, with a new, newest 'Saved' row at the top of the list.",
+      "The restored version's row now reads 'Restored', and a new, newest version row has appeared at the top of the list for the restore itself.",
     ],
   });
 
   await user.click(await iframeQueries.findByRole("button", { name: "Close" }));
-  await waitFor(async () => {
-    const restored = await twGetTiddler("Untitled");
-    expect(restored.text).toBe("First draft");
+
+  // Repurpose the same tiddler as a raw HTML snippet -- its later history rows are typed
+  // text/html, not markdown, so the previewer should now show raw diffs for them.
+  await twPutTiddler("Untitled", { text: '<div class="card">\n  <p>old</p>\n</div>', type: "text/html" });
+  await twPutTiddler("Untitled", { text: '<div class="card">\n  <p>new</p>\n</div>', type: "text/html" });
+
+  await user.click(historyButton);
+  await iframeQueries.findByText(/Version history · Untitled/i);
+  await user.click(await iframeQueries.findByRole("button", { name: "Changes" }));
+  await iframeQueries.findByText(/<p>new<\/p>/);
+  await captureDocument(iframeDoc, {
+    name: "version-history-04-raw-diff",
+    expectations: [
+      "This version is a raw HTML snippet, so the 'Changes' tab shows a monospaced, line-by-line +/- diff of the literal HTML markup -- not rendered rich text and not colored content blocks.",
+    ],
   });
 
   wiki.disposeWikiShellIframe();

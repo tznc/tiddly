@@ -17,11 +17,14 @@ declare const $tw: {
 
 interface WikitextPreviewProps {
   text: string;
+  /** TW parser type to render `text` with. Defaults to wikitext; pass `"text/x-markdown"`
+   * to render through TW's bundled Markdown parser instead (rich-text markdown preview). */
+  type?: string;
   inline?: boolean;
   className?: string;
 }
 
-export function WikitextPreview({ text, inline = false, className }: WikitextPreviewProps) {
+export function WikitextPreview({ text, type = "text/vnd.tiddlywiki", inline = false, className }: WikitextPreviewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetRef = useRef<{ render(parent: Element, nextSibling: Element | null): void; destroy(): void } | null>(null);
 
@@ -33,7 +36,7 @@ export function WikitextPreview({ text, inline = false, className }: WikitextPre
     container.innerHTML = "";
 
     try {
-      const parser = $tw.wiki.parseText("text/vnd.tiddlywiki", text, { parseAsInline: inline });
+      const parser = $tw.wiki.parseText(type, text, { parseAsInline: inline });
       const widgetNode = $tw.wiki.makeWidget(parser, {
         document,
         parentWidget: $tw.rootWidget,
@@ -50,7 +53,7 @@ export function WikitextPreview({ text, inline = false, className }: WikitextPre
       widgetRef.current?.destroy();
       widgetRef.current = null;
     };
-  }, [text, inline]);
+  }, [text, type, inline]);
 
   return <div ref={containerRef} className={className} data-testid="wikitext-preview" />;
 }

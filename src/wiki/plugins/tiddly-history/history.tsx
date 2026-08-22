@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState, type ReactElement } from "react";
-import { ArrowLeft, Eye, History as HistoryIcon, RotateCcw } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { History as HistoryIcon, RotateCcw } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -11,6 +11,10 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../components/ui/dialog";
+import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
+import { isMarkdownTiddlerType } from "../shared-utils";
+import { diffLines, groupDiffLines, type DiffHunk } from "./diff";
 
 export type HistoryChangeType = "save" | "delete";
 
@@ -115,62 +119,150 @@ interface HistoryPanelProps {
   onRestored?: () => void;
 }
 
-type HistoryView = "list" | "preview";
+type DetailTab = "preview" | "diff";
+
+/** Renders `text` rich (rendered markdown) only when the version is genuinely markdown-typed;
+ * code/HTML/wikitext/untyped content always shows as raw text, per `isMarkdownTiddlerType`. */
+function VersionContent({ fields }: { fields: HistoryTiddlerFields }): ReactElement {
+  if (isMarkdownTiddlerType(fields)) {
+    return <WikitextPreview type="text/x-markdown" text={fields.text ?? ""} className="tiddly-history-markdown max-w-none text-sm" />;
+  }
+  return (
+    <pre className="whitespace-pre-wrap font-mono text-sm">{fields.text || "(empty)"}</pre>
+  );
+}
+
+const HUNK_STYLES: Record<DiffHunk["op"], string> = {
+  insert: "border-emerald-600/30 bg-emerald-600/10",
+  delete: "border-destructive/30 bg-destructive/10",
+  equal: "border-transparent",
+};
+
+/** Block-level diff for markdown: each changed hunk is rendered as rich text (not raw
+ * markdown syntax), tinted green (added) or red (removed) so the change is still legible. */
+function MarkdownDiff({ hunks }: { hunks: DiffHunk[] }): ReactElement {
+  return (
+    <div className="flex flex-col gap-1.5">
+      {hunks.map((hunk, index) => (
+        <div key={index} className={`rounded-md border px-2 py-1 ${HUNK_STYLES[hunk.op]}`}>
+          <WikitextPreview type="text/x-markdown" text={hunk.text} className="tiddly-history-markdown max-w-none text-sm" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const LINE_STYLES: Record<"insert" | "delete" | "equal", string> = {
+  insert: "bg-emerald-600/10 text-foreground",
+  delete: "bg-destructive/10 text-foreground",
+  equal: "text-muted-foreground",
+};
+const LINE_PREFIX: Record<"insert" | "delete" | "equal", string> = { insert: "+", delete: "-", equal: " " };
+
+/** Line-by-line raw diff for anything not detected as markdown (code, HTML, wikitext, snippets). */
+function RawDiff({ lines }: { lines: ReturnType<typeof diffLines> }): ReactElement {
+  return (
+    <pre className="whitespace-pre-wrap font-mono text-xs leading-5">
+      {lines.map((line, index) => (
+        <div key={index} className={LINE_STYLES[line.op]}>
+          {LINE_PREFIX[line.op]} {line.text}
+        </div>
+      ))}
+    </pre>
+  );
+}
 
 export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactElement {
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState<HistoryView>("list");
   const [versions, setVersions] = useState<HistoryVersionLite[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [restoringId, setRestoringId] = useState<number | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [restoredId, setRestoredId] = useState<number | null>(null);
 
-  const [previewVersion, setPreviewVersion] = useState<HistoryVersionLite | null>(null);
-  const [previewFields, setPreviewFields] = useState<HistoryTiddlerFields | null>(null);
-  const [previewError, setPreviewError] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [tab, setTab] = useState<DetailTab>("preview");
+  const [selectedFields, setSelectedFields] = useState<HistoryTiddlerFields | null>(null);
+  const [previousFields, setPreviousFields] = useState<HistoryTiddlerFields | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     setLoadError(null);
     try {
       const loaded = await loadHistoryVersions(title);
       setVersions(loaded);
+      return loaded;
     } catch (error) {
       setLoadError(historyErrorMessage("Failed to load history", error));
+      return null;
     }
   }, [title]);
 
   useEffect(() => {
     if (!open) return;
-    setView("list");
     setVersions(null);
     setRestoredId(null);
     setRestoreError(null);
-    setPreviewVersion(null);
-    setPreviewFields(null);
-    setPreviewError(null);
-    void refresh();
+    setSelectedId(null);
+    setSelectedFields(null);
+    setPreviousFields(null);
+    setDetailError(null);
+    setTab("preview");
+    void refresh().then((loaded) => {
+      if (loaded && loaded.length > 0) setSelectedId(loaded[0].id);
+    });
   }, [open, refresh]);
 
-  const openPreview = async (version: HistoryVersionLite) => {
-    setView("preview");
-    setPreviewVersion(version);
-    setPreviewFields(null);
-    setPreviewError(null);
-    try {
-      const fields = await loadHistoryVersionFields(title, version.id);
-      setPreviewFields(fields);
-    } catch (error) {
-      setPreviewError(historyErrorMessage("Failed to load version", error));
-    }
-  };
+  const selectedIndex = versions?.findIndex((version) => version.id === selectedId) ?? -1;
+  const selectedVersion = selectedIndex >= 0 ? (versions as HistoryVersionLite[])[selectedIndex] : null;
+  const previousVersion = versions && selectedIndex >= 0 ? (versions[selectedIndex + 1] ?? null) : null;
 
-  const backToList = () => {
-    setView("list");
-    setPreviewVersion(null);
-    setPreviewFields(null);
-    setPreviewError(null);
-  };
+  useEffect(() => {
+    if (!open || selectedId === null) return;
+    let cancelled = false;
+    setSelectedFields(null);
+    setPreviousFields(null);
+    setDetailError(null);
+
+    const load = async () => {
+      try {
+        const fields = await loadHistoryVersionFields(title, selectedId);
+        if (cancelled) return;
+        setSelectedFields(fields);
+      } catch (error) {
+        if (!cancelled) setDetailError(historyErrorMessage("Failed to load version", error));
+        return;
+      }
+      if (!previousVersion) {
+        if (!cancelled) setPreviousFields(null);
+        return;
+      }
+      try {
+        const fields = await loadHistoryVersionFields(title, previousVersion.id);
+        if (!cancelled) setPreviousFields(fields);
+      } catch {
+        // The diff tab degrades to "everything added" if the earlier snapshot can't load;
+        // the preview tab (already loaded above) still works, so this isn't fatal.
+        if (!cancelled) setPreviousFields(null);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- previousVersion is derived from `versions` + `selectedId`, already deps here
+  }, [open, selectedId, title]);
+
+  const diffHunks = useMemo(() => {
+    if (!selectedFields) return null;
+    const lines = diffLines(previousFields?.text ?? "", selectedFields.text ?? "");
+    return isMarkdownTiddlerType(selectedFields) ? groupDiffLines(lines) : null;
+  }, [previousFields, selectedFields]);
+
+  const diffRawLines = useMemo(() => {
+    if (!selectedFields || isMarkdownTiddlerType(selectedFields)) return null;
+    return diffLines(previousFields?.text ?? "", selectedFields.text ?? "");
+  }, [previousFields, selectedFields]);
 
   const handleRestore = async (versionId: number) => {
     setRestoringId(versionId);
@@ -180,7 +272,6 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
       setRestoredId(versionId);
       onRestored?.();
       await refresh();
-      setView("list");
     } catch (error) {
       setRestoreError(historyErrorMessage("Failed to restore version", error));
     } finally {
@@ -200,109 +291,108 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
       >
         <HistoryIcon className="size-4" aria-hidden="true" />
       </Button>
-      <DialogContent>
+      <DialogContent className="sm:max-w-4xl">
         <DialogHeader>
-          {view === "preview" ? (
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="ghost" aria-label="Back to versions" onClick={backToList}>
-                <ArrowLeft className="size-4" aria-hidden="true" />
-              </Button>
-              <DialogTitle>
-                Preview · {title}
-                {previewVersion && ` · ${formatSnapshotTimestamp(previewVersion.snapshotAt)}`}
-              </DialogTitle>
-            </div>
-          ) : (
-            <DialogTitle>Version history · {title}</DialogTitle>
-          )}
+          <DialogTitle>Version history · {title}</DialogTitle>
         </DialogHeader>
         <DialogBody>
-          {view === "list" && (
-            <>
-              {loadError && <p className="text-sm text-destructive">{loadError}</p>}
-              {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}
-              {!loadError && versions === null && <p className="text-sm text-muted-foreground">Loading versions…</p>}
-              {versions !== null && versions.length === 0 && (
-                <p className="text-sm text-muted-foreground">No saved versions yet.</p>
-              )}
-              {versions !== null && versions.length > 0 && (
-                <ul className="flex flex-col gap-2">
-                  {versions.map((version) => (
-                    <li
-                      key={version.id}
-                      className="flex items-center justify-between gap-3 rounded-md border border-border px-3 py-2"
-                    >
-                      <div className="flex min-w-0 flex-col">
-                        <div className="flex items-center gap-2">
-                          <span className="text-sm font-medium">{formatSnapshotTimestamp(version.snapshotAt)}</span>
-                          <Badge className={version.changeType === "delete" ? "bg-destructive/10 text-destructive" : undefined}>
-                            {version.changeType === "delete" ? "Deleted" : "Saved"}
-                          </Badge>
-                        </div>
-                        {version.revision !== null && (
-                          <span className="text-xs text-muted-foreground">Revision {version.revision}</span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <Button type="button" variant="ghost" onClick={() => openPreview(version)}>
-                          <Eye className="size-4" aria-hidden="true" />
-                          Preview
-                        </Button>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          disabled={restoringId === version.id}
-                          onClick={() => handleRestore(version.id)}
-                        >
-                          <RotateCcw className="size-4" aria-hidden="true" />
-                          {restoredId === version.id ? "Restored" : restoringId === version.id ? "Restoring…" : "Restore"}
-                        </Button>
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </>
+          {loadError && <p className="text-sm text-destructive">{loadError}</p>}
+          {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}
+          {!loadError && versions === null && <p className="text-sm text-muted-foreground">Loading versions…</p>}
+          {versions !== null && versions.length === 0 && (
+            <p className="text-sm text-muted-foreground">No saved versions yet.</p>
           )}
-          {view === "preview" && (
-            <div className="flex flex-col gap-3">
-              {previewError && <p className="text-sm text-destructive">{previewError}</p>}
-              {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}
-              {!previewError && previewFields === null && (
-                <p className="text-sm text-muted-foreground">Loading version…</p>
-              )}
-              {previewFields !== null && (
-                <>
-                  <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                    <dt>Type</dt>
-                    <dd>{previewFields.type ?? "—"}</dd>
-                    <dt>Tags</dt>
-                    <dd>{previewFields.tags || "—"}</dd>
-                  </dl>
-                  <pre className="max-h-[40vh] overflow-auto whitespace-pre-wrap rounded-md border border-border bg-muted/40 p-3 text-sm">
-                    {previewFields.text || "(empty)"}
-                  </pre>
-                </>
-              )}
+          {versions !== null && versions.length > 0 && (
+            <div className="flex h-[55vh] min-h-0 gap-4">
+              <ul className="flex w-56 shrink-0 flex-col gap-1.5 overflow-y-auto pr-1" aria-label="Versions">
+                {versions.map((version) => (
+                  <li key={version.id}>
+                    <button
+                      type="button"
+                      aria-current={version.id === selectedId}
+                      onClick={() => setSelectedId(version.id)}
+                      className={`w-full rounded-md border px-3 py-2 text-left ${
+                        version.id === selectedId ? "border-primary bg-accent" : "border-border hover:bg-accent/50"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium">{formatSnapshotTimestamp(version.snapshotAt)}</span>
+                        <Badge className={version.changeType === "delete" ? "bg-destructive/10 text-destructive" : undefined}>
+                          {version.changeType === "delete" ? "Deleted" : "Saved"}
+                        </Badge>
+                      </div>
+                      {version.revision !== null && (
+                        <span className="text-xs text-muted-foreground">Revision {version.revision}</span>
+                      )}
+                      {restoredId === version.id && (
+                        <span className="block text-xs font-medium text-emerald-700 dark:text-emerald-400">Restored</span>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex min-w-0 flex-1 flex-col gap-2 border-l border-border pl-4">
+                {!selectedVersion && <p className="text-sm text-muted-foreground">Select a version to preview it.</p>}
+                {selectedVersion && (
+                  <>
+                    <div className="flex shrink-0 items-center justify-between gap-2">
+                      <Tabs>
+                        <TabsTrigger type="button" active={tab === "preview"} onClick={() => setTab("preview")}>
+                          Preview
+                        </TabsTrigger>
+                        <TabsTrigger type="button" active={tab === "diff"} onClick={() => setTab("diff")}>
+                          Changes
+                        </TabsTrigger>
+                      </Tabs>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={restoringId === selectedVersion.id}
+                        onClick={() => handleRestore(selectedVersion.id)}
+                      >
+                        <RotateCcw className="size-4" aria-hidden="true" />
+                        {restoredId === selectedVersion.id
+                          ? "Restored"
+                          : restoringId === selectedVersion.id
+                            ? "Restoring…"
+                            : "Restore this version"}
+                      </Button>
+                    </div>
+                    {selectedFields && (
+                      <dl className="flex shrink-0 gap-x-4 text-xs text-muted-foreground">
+                        <div className="flex gap-1">
+                          <dt>Type</dt>
+                          <dd>{selectedFields.type || "—"}</dd>
+                        </div>
+                        <div className="flex gap-1">
+                          <dt>Tags</dt>
+                          <dd>{selectedFields.tags || "—"}</dd>
+                        </div>
+                      </dl>
+                    )}
+                    <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border bg-muted/20 p-3">
+                      {detailError && <p className="text-sm text-destructive">{detailError}</p>}
+                      {!detailError && !selectedFields && <p className="text-sm text-muted-foreground">Loading version…</p>}
+                      {selectedFields && tab === "preview" && <VersionContent fields={selectedFields} />}
+                      {selectedFields && tab === "diff" && (
+                        <>
+                          {!previousVersion && (
+                            <p className="mb-2 text-xs text-muted-foreground">
+                              Earliest saved version — showing full content as added.
+                            </p>
+                          )}
+                          {diffHunks && <MarkdownDiff hunks={diffHunks} />}
+                          {diffRawLines && <RawDiff lines={diffRawLines} />}
+                        </>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           )}
         </DialogBody>
         <DialogFooter>
-          {view === "preview" && previewVersion && (
-            <Button
-              type="button"
-              variant="ghost"
-              disabled={restoringId === previewVersion.id}
-              onClick={() => handleRestore(previewVersion.id)}
-            >
-              <RotateCcw className="size-4" aria-hidden="true" />
-              {restoredId === previewVersion.id
-                ? "Restored"
-                : restoringId === previewVersion.id
-                  ? "Restoring…"
-                  : "Restore this version"}
-            </Button>
-          )}
           <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
             Close
           </Button>
