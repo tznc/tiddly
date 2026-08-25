@@ -1,0 +1,130 @@
+/**
+ * Reminders manager widget + "Remind me" toolbar action for TiddlyWiki 5.
+ * Built to `$:/plugins/tiddly-reminders/reminders.js` (module-type: widget).
+ */
+// @ts-nocheck — TW widget prototype inheritance does not satisfy strict TypeScript.
+declare const require: (path: string) => { widget: new (a?: unknown, b?: unknown) => unknown };
+declare const exports: Record<string, unknown>;
+declare const $tw: {
+  browser?: boolean;
+  hooks?: {
+    addHook: (name: string, fn: (event: Record<string, unknown>) => Record<string, unknown>) => void;
+  };
+  wiki?: {
+    addTiddler(tiddler: unknown): void;
+    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+    getTiddlerList(title: string, field?: string): string[];
+  };
+  Tiddler: new (...args: unknown[]) => unknown;
+};
+
+import React from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+import { QUICK_PRESETS, REMINDERS_VIEW_TITLE } from "./reminders-core";
+import { createReminder, RemindersPage } from "./reminders-ui";
+
+const Widget = require("$:/core/modules/widgets/widget.js").widget;
+
+interface WidgetInstance {
+  initialise(parseTreeNode: unknown, options: unknown): void;
+  computeAttributes(): Record<string, boolean>;
+  getAttribute(name: string, defaultText?: string): string | undefined;
+  refreshChildren(changedTiddlers: Record<string, boolean>): boolean;
+  refreshSelf(): void;
+  refresh?(changedTiddlers: Record<string, boolean>): boolean;
+  render(parent: Element, nextSibling: Element | null): void;
+  execute(): void;
+  domNodes: Element[];
+  parentDomNode?: Element | null;
+  invokeAction(triggeringWidget: unknown, event: unknown): boolean;
+  dispatchEvent(event: Record<string, unknown>): void;
+  __remindersRoot?: Root | null;
+}
+
+function RemindersManagerWidget(this: WidgetInstance, parseTreeNode: unknown, options: unknown) {
+  this.initialise(parseTreeNode, options);
+}
+RemindersManagerWidget.prototype = new Widget(undefined, undefined);
+
+RemindersManagerWidget.prototype.render = function (this: WidgetInstance, parent: Element, nextSibling: Element | null) {
+  this.parentDomNode = parent;
+  this.computeAttributes();
+  this.execute();
+  const container = document.createElement("div");
+  container.className = "tiddly-reminders-manager";
+  parent.insertBefore(container, nextSibling);
+  this.domNodes.push(container);
+  const root = createRoot(container);
+  this.__remindersRoot = root;
+  const navigate = (title: string) => this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+  root.render(React.createElement(RemindersPage, { navigate }));
+};
+
+RemindersManagerWidget.prototype.execute = function () {};
+RemindersManagerWidget.prototype.refresh = function () {
+  return false;
+};
+RemindersManagerWidget.prototype.destroy = function (this: WidgetInstance) {
+  this.__remindersRoot?.unmount?.();
+  this.__remindersRoot = null;
+};
+
+interface CreateReminderAttrs {
+  actionTiddler?: string;
+}
+
+function CreateReminderWidget(this: WidgetInstance, parseTreeNode: unknown, options: unknown) {
+  this.initialise(parseTreeNode, options);
+}
+CreateReminderWidget.prototype = new Widget(undefined, undefined);
+
+CreateReminderWidget.prototype.render = function (this: WidgetInstance, parent: Element, _nextSibling: Element | null) {
+  this.parentDomNode = parent;
+  this.computeAttributes();
+  this.execute();
+};
+
+CreateReminderWidget.prototype.execute = function (this: WidgetInstance & CreateReminderAttrs) {
+  this.actionTiddler = this.getAttribute("$tiddler");
+};
+
+CreateReminderWidget.prototype.refresh = function (this: WidgetInstance, changedTiddlers: Record<string, boolean>) {
+  const changedAttributes = this.computeAttributes();
+  if (changedAttributes.$tiddler) {
+    this.refreshSelf();
+    return true;
+  }
+  return this.refreshChildren(changedTiddlers);
+};
+
+CreateReminderWidget.prototype.invokeAction = function (this: WidgetInstance & CreateReminderAttrs) {
+  const title = this.actionTiddler;
+  if (!title) return true;
+  const tomorrowMorning = QUICK_PRESETS.find((preset) => preset.id === "tomorrow")!;
+  createReminder(`Follow up: ${title}`, tomorrowMorning.build(new Date()), title);
+  return true;
+};
+
+function removeTitleFromStoryList(storyTitle: string, title: string): void {
+  const wiki = $tw.wiki!;
+  const storyList = wiki.getTiddlerList(storyTitle);
+  const next = storyList.filter((t) => t !== title);
+  if (next.length === storyList.length) return;
+  const storyTiddler = wiki.getTiddler(storyTitle);
+  wiki.addTiddler(new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next }));
+}
+
+if (typeof $tw !== "undefined" && $tw.browser) {
+  exports["tiddly-reminders-manager"] = RemindersManagerWidget;
+  exports["action-createreminder"] = CreateReminderWidget;
+  if ($tw.hooks) {
+    $tw.hooks.addHook("th-navigating", function (event) {
+      if (!event || !event.navigateTo || event.navigateTo === REMINDERS_VIEW_TITLE) {
+        return event;
+      }
+      removeTitleFromStoryList("$:/StoryList", REMINDERS_VIEW_TITLE);
+      return event;
+    });
+  }
+}

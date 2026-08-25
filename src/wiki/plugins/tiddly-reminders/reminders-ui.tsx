@@ -1,0 +1,564 @@
+import { useMemo, useState, type ReactElement } from "react";
+
+import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
+import { Card } from "../components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { Input } from "../components/ui/input";
+import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { cn } from "../lib/utils";
+import {
+  formatScheduleSummary,
+  generateReminderId,
+  groupReminders,
+  markReminderDone,
+  parseStore,
+  QUICK_PRESETS,
+  REMINDERS_STORE_TITLE,
+  removeReminder,
+  restoreReminder,
+  serializeStore,
+  upsertReminder,
+  type ReminderBucket,
+  type ReminderSchedule,
+  type ReminderV1,
+} from "./reminders-core";
+
+declare const $tw: {
+  Tiddler: new (...parts: unknown[]) => unknown;
+  wiki: {
+    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+    getTiddlerText(title: string, defaultText?: string): string;
+    addTiddler(tiddler: unknown): void;
+  };
+  rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
+};
+
+function readStore() {
+  return parseStore($tw.wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
+}
+
+function writeStore(store: ReturnType<typeof readStore>): void {
+  const prev = $tw.wiki.getTiddler(REMINDERS_STORE_TITLE);
+  const text = serializeStore(store);
+  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: REMINDERS_STORE_TITLE, type: "application/json", text }));
+  $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
+}
+
+/** Creates a reminder in the store (used both by the page and the "Remind me" toolbar button). */
+export function createReminder(text: string, schedule: ReminderSchedule, linkedTiddler?: string): void {
+  const store = readStore();
+  const reminder: ReminderV1 = {
+    id: generateReminderId(),
+    text,
+    linkedTiddler,
+    schedule,
+    createdAt: new Date().toISOString(),
+    done: false,
+  };
+  writeStore(upsertReminder(store, reminder));
+}
+
+/** Non-empty, trimmed lines from quick-add input text. */
+function splitLines(value: string): string[] {
+  return value
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+const BUCKET_LABELS: Record<ReminderBucket, string> = {
+  overdue: "Overdue",
+  today: "Today",
+  upcoming: "Upcoming",
+  completed: "Completed",
+};
+
+type ScheduleMode = "once" | "interval" | "weekly";
+
+type EditorState = {
+  text: string;
+  mode: ScheduleMode;
+  onceAt: string;
+  intervalAt: string;
+  everyDays: number;
+  weeklyTime: string;
+  weeklyDays: Set<number>;
+};
+
+function toDatetimeLocalValue(iso: string): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function fromDatetimeLocalValue(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
+}
+
+function defaultEditorState(text = "", schedule?: ReminderSchedule): EditorState {
+  const inOneHour = new Date(Date.now() + 60 * 60 * 1000).toISOString();
+  const base: EditorState = {
+    text,
+    mode: "once",
+    onceAt: toDatetimeLocalValue(inOneHour),
+    intervalAt: toDatetimeLocalValue(inOneHour),
+    everyDays: 1,
+    weeklyTime: "09:00",
+    weeklyDays: new Set([new Date().getDay()]),
+  };
+  if (!schedule) return base;
+  if (schedule.type === "once") return { ...base, mode: "once", onceAt: toDatetimeLocalValue(schedule.at) };
+  if (schedule.type === "interval") {
+    return { ...base, mode: "interval", intervalAt: toDatetimeLocalValue(schedule.anchorAt), everyDays: schedule.everyDays };
+  }
+  return { ...base, mode: "weekly", weeklyTime: schedule.time, weeklyDays: new Set(schedule.daysOfWeek) };
+}
+
+function editorStateToSchedule(state: EditorState): ReminderSchedule {
+  if (state.mode === "once") return { type: "once", at: fromDatetimeLocalValue(state.onceAt) };
+  if (state.mode === "interval") {
+    return { type: "interval", anchorAt: fromDatetimeLocalValue(state.intervalAt), everyDays: Math.max(1, state.everyDays) };
+  }
+  const days = [...state.weeklyDays].sort((a, b) => a - b);
+  return { type: "weekly", time: state.weeklyTime || "09:00", daysOfWeek: days.length ? days : [new Date().getDay()] };
+}
+
+const WEEKDAY_TOGGLES = [
+  { day: 0, label: "S" },
+  { day: 1, label: "M" },
+  { day: 2, label: "T" },
+  { day: 3, label: "W" },
+  { day: 4, label: "T" },
+  { day: 5, label: "F" },
+  { day: 6, label: "S" },
+] as const;
+
+interface ScheduleEditorDialogProps {
+  open: boolean;
+  initial: EditorState;
+  title: string;
+  onCancel: () => void;
+  onSave: (text: string, schedule: ReminderSchedule) => void;
+}
+
+function ScheduleEditorDialog({ open, initial, title, onCancel, onSave }: ScheduleEditorDialogProps): ReactElement {
+  const [state, setState] = useState<EditorState>(initial);
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onCancel();
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>Schedule a one-off reminder, or make it repeat.</DialogDescription>
+        </DialogHeader>
+        <div className="flex flex-col gap-3">
+          <Input
+            autoFocus
+            placeholder="Remind me to…"
+            value={state.text}
+            onChange={(e) => setState((s) => ({ ...s, text: e.target.value }))}
+          />
+
+          <Tabs className="gap-1 border-b border-border">
+            <TabsTrigger active={state.mode === "once"} onClick={() => setState((s) => ({ ...s, mode: "once" }))}>
+              Once
+            </TabsTrigger>
+            <TabsTrigger active={state.mode === "interval"} onClick={() => setState((s) => ({ ...s, mode: "interval" }))}>
+              Recurring
+            </TabsTrigger>
+            <TabsTrigger active={state.mode === "weekly"} onClick={() => setState((s) => ({ ...s, mode: "weekly" }))}>
+              Days of week
+            </TabsTrigger>
+          </Tabs>
+
+          <div className="flex flex-wrap gap-1.5">
+            {QUICK_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="cursor-pointer rounded-full border border-input bg-background px-2.5 py-1 text-xs text-foreground/80 hover:bg-accent"
+                onClick={() => setState((s) => ({ ...s, ...defaultEditorState(s.text, preset.build(new Date())) }))}
+              >
+                {preset.label}
+              </button>
+            ))}
+          </div>
+
+          {state.mode === "once" && (
+            <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+              Date &amp; time
+              <Input
+                type="datetime-local"
+                value={state.onceAt}
+                onChange={(e) => setState((s) => ({ ...s, onceAt: e.target.value }))}
+              />
+            </label>
+          )}
+
+          {state.mode === "interval" && (
+            <div className="flex flex-col gap-3">
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                Starting
+                <Input
+                  type="datetime-local"
+                  value={state.intervalAt}
+                  onChange={(e) => setState((s) => ({ ...s, intervalAt: e.target.value }))}
+                />
+              </label>
+              <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                Every
+                <Input
+                  type="number"
+                  min={1}
+                  className="w-16"
+                  value={state.everyDays}
+                  onChange={(e) => setState((s) => ({ ...s, everyDays: Math.max(1, Number(e.target.value) || 1) }))}
+                />
+                day(s)
+              </label>
+            </div>
+          )}
+
+          {state.mode === "weekly" && (
+            <div className="flex flex-col gap-3">
+              <div className="flex gap-1.5">
+                {WEEKDAY_TOGGLES.map(({ day, label }) => {
+                  const active = state.weeklyDays.has(day);
+                  return (
+                    <button
+                      key={day}
+                      type="button"
+                      aria-pressed={active}
+                      aria-label={`Toggle day ${day}`}
+                      className={cn(
+                        "grid size-8 cursor-pointer place-items-center rounded-full border border-input text-xs font-medium",
+                        active ? "border-primary bg-primary text-primary-foreground" : "bg-background text-foreground/70 hover:bg-accent",
+                      )}
+                      onClick={() =>
+                        setState((s) => {
+                          const next = new Set(s.weeklyDays);
+                          if (next.has(day)) next.delete(day);
+                          else next.add(day);
+                          return { ...s, weeklyDays: next };
+                        })
+                      }
+                    >
+                      {label}
+                    </button>
+                  );
+                })}
+              </div>
+              <label className="flex flex-col gap-1 text-xs text-muted-foreground">
+                Time
+                <Input
+                  type="time"
+                  value={state.weeklyTime}
+                  onChange={(e) => setState((s) => ({ ...s, weeklyTime: e.target.value }))}
+                />
+              </label>
+            </div>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="ghost" type="button" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={!state.text.trim()}
+            onClick={() => onSave(state.text.trim(), editorStateToSchedule(state))}
+          >
+            Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface MultiCreateConfirmDialogProps {
+  lines: string[];
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+function MultiCreateConfirmDialog({ lines, onCancel, onConfirm }: MultiCreateConfirmDialogProps): ReactElement {
+  return (
+    <Dialog
+      open
+      onOpenChange={(next) => {
+        if (!next) onCancel();
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Create {lines.length} reminders?</DialogTitle>
+          <DialogDescription>Each line will become its own reminder.</DialogDescription>
+        </DialogHeader>
+        <ul className="flex flex-col gap-1 text-sm text-foreground">
+          {lines.map((line, index) => (
+            <li key={index} className="truncate rounded-md border border-border/70 px-2.5 py-1.5">
+              {line}
+            </li>
+          ))}
+        </ul>
+        <DialogFooter>
+          <Button variant="ghost" type="button" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button type="button" onClick={onConfirm}>
+            Create {lines.length} reminders
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface ReminderRowProps {
+  reminder: ReminderV1;
+  bucket: ReminderBucket;
+  navigate: (title: string) => void;
+  onEdit: (reminder: ReminderV1) => void;
+  onToggleDone: (reminder: ReminderV1) => void;
+  onDelete: (reminder: ReminderV1) => void;
+}
+
+function ReminderRow({ reminder, bucket, navigate, onEdit, onToggleDone, onDelete }: ReminderRowProps): ReactElement {
+  const isCompleted = bucket === "completed";
+  return (
+    <div className="flex items-start gap-2.5 border-b border-border/70 px-3 py-2.5 last:border-b-0">
+      <input
+        type="checkbox"
+        className="mt-0.5 size-4 shrink-0 cursor-pointer accent-primary"
+        checked={isCompleted}
+        aria-label={isCompleted ? "Restore reminder" : "Mark reminder done"}
+        onChange={() => onToggleDone(reminder)}
+      />
+      <div className="min-w-0 flex-1">
+        <div
+          className={cn(
+            "truncate text-[13px] text-foreground",
+            isCompleted && "text-muted-foreground line-through",
+          )}
+        >
+          {reminder.text}
+        </div>
+        <div className="mt-0.5 flex flex-wrap items-center gap-1.5">
+          <Badge className={cn(bucket === "overdue" && "bg-destructive/15 text-destructive")}>
+            {formatScheduleSummary(reminder.schedule)}
+          </Badge>
+          {reminder.linkedTiddler && (
+            <button
+              type="button"
+              className="cursor-pointer text-[11px] text-muted-foreground underline-offset-2 hover:underline"
+              onClick={() => navigate(reminder.linkedTiddler!)}
+            >
+              {reminder.linkedTiddler}
+            </button>
+          )}
+        </div>
+      </div>
+      <div className="flex shrink-0 gap-1">
+        {!isCompleted && (
+          <Button variant="ghost" className="h-7 px-2 text-xs" type="button" onClick={() => onEdit(reminder)}>
+            Edit
+          </Button>
+        )}
+        <Button variant="ghost" className="h-7 px-2 text-xs" type="button" onClick={() => onDelete(reminder)}>
+          Delete
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+export interface RemindersPageProps {
+  navigate: (title: string) => void;
+}
+
+type PendingMulti = { lines: string[]; scheduleBuilder: (now: Date) => ReminderSchedule };
+
+export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
+  const [version, setVersion] = useState(0);
+  const [quickText, setQuickText] = useState("");
+  const [editingReminder, setEditingReminder] = useState<ReminderV1 | null>(null);
+  const [pendingMulti, setPendingMulti] = useState<PendingMulti | null>(null);
+  const [showCompleted, setShowCompleted] = useState(false);
+
+  const store = useMemo(() => readStore(), [version]);
+  const now = useMemo(() => new Date(), [version]);
+  const groups = useMemo(() => groupReminders(Object.values(store.items), now), [store, now]);
+
+  // Grows with the number of lines (Shift+Enter adds one) instead of measuring scrollHeight,
+  // which stays reliable across environments that don't run a real layout engine.
+  const quickAddRows = Math.min(8, Math.max(1, quickText.split("\n").length));
+
+  const refresh = () => setVersion((v) => v + 1);
+
+  /** Enter, or the Save button, or a preset chip: creates immediately for a single line, else confirms a bulk create. */
+  const trySubmit = (scheduleBuilder: (now: Date) => ReminderSchedule) => {
+    const lines = splitLines(quickText);
+    if (lines.length === 0) return;
+    if (lines.length === 1) {
+      createReminder(lines[0], scheduleBuilder(new Date()));
+      setQuickText("");
+      refresh();
+      return;
+    }
+    setPendingMulti({ lines, scheduleBuilder });
+  };
+
+  const confirmMultiCreate = () => {
+    if (!pendingMulti) return;
+    for (const line of pendingMulti.lines) {
+      createReminder(line, pendingMulti.scheduleBuilder(new Date()));
+    }
+    setPendingMulti(null);
+    setQuickText("");
+    refresh();
+  };
+
+  const handleToggleDone = (reminder: ReminderV1) => {
+    const store = readStore();
+    const isDoneAlready = reminder.done;
+    const next = isDoneAlready ? restoreReminder(reminder) : markReminderDone(reminder, new Date());
+    writeStore(upsertReminder(store, next));
+    refresh();
+  };
+
+  const handleDelete = (reminder: ReminderV1) => {
+    writeStore(removeReminder(readStore(), reminder.id));
+    refresh();
+  };
+
+  const handleSaveEdit = (text: string, schedule: ReminderSchedule) => {
+    if (!editingReminder) return;
+    writeStore(upsertReminder(readStore(), { ...editingReminder, text, schedule }));
+    setEditingReminder(null);
+    refresh();
+  };
+
+  const activeCount = groups.overdue.length + groups.today.length;
+  const orderedBuckets: ReminderBucket[] = ["overdue", "today", "upcoming"];
+
+  return (
+    <div className="mx-auto flex max-w-2xl flex-col gap-4">
+      {activeCount > 0 && <div className="text-sm text-muted-foreground">{activeCount} due</div>}
+
+      <div className="flex gap-2">
+        <textarea
+          rows={quickAddRows}
+          placeholder="Remind me to… (Enter to save, Shift+Enter for a new line)"
+          value={quickText}
+          onChange={(e) => setQuickText(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              trySubmit(QUICK_PRESETS[0].build);
+            }
+          }}
+          className="flex w-full resize-none overflow-hidden rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm transition placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        />
+        <Button type="button" disabled={!quickText.trim()} onClick={() => trySubmit(QUICK_PRESETS[0].build)}>
+          Save
+        </Button>
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {QUICK_PRESETS.map((preset) => (
+          <button
+            key={preset.id}
+            type="button"
+            disabled={!quickText.trim()}
+            className="cursor-pointer rounded-full border border-input bg-background px-2.5 py-1 text-xs text-foreground/80 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-40"
+            onClick={() => trySubmit(preset.build)}
+          >
+            {preset.label}
+          </button>
+        ))}
+      </div>
+
+      {orderedBuckets.map((bucket) => {
+        const items = groups[bucket];
+        if (!items.length) return null;
+        return (
+          <div key={bucket} className="flex flex-col gap-1.5">
+            <div className="text-[10.5px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">
+              {BUCKET_LABELS[bucket]}
+            </div>
+            <Card className="overflow-hidden py-0">
+              {items.map((reminder) => (
+                <ReminderRow
+                  key={reminder.id}
+                  reminder={reminder}
+                  bucket={bucket}
+                  navigate={navigate}
+                  onEdit={(r) => setEditingReminder(r)}
+                  onToggleDone={handleToggleDone}
+                  onDelete={handleDelete}
+                />
+              ))}
+            </Card>
+          </div>
+        );
+      })}
+
+      {activeCount === 0 && groups.upcoming.length === 0 && (
+        <p className="text-sm text-muted-foreground">No reminders. Add one above.</p>
+      )}
+
+      {groups.completed.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <button
+            type="button"
+            className="w-fit cursor-pointer text-[10.5px] font-semibold tracking-[0.06em] text-muted-foreground uppercase hover:text-foreground"
+            onClick={() => setShowCompleted((s) => !s)}
+          >
+            {showCompleted ? "Hide" : "Show"} completed ({groups.completed.length})
+          </button>
+          {showCompleted && (
+            <Card className="overflow-hidden py-0">
+              {groups.completed.map((reminder) => (
+                <ReminderRow
+                  key={reminder.id}
+                  reminder={reminder}
+                  bucket="completed"
+                  navigate={navigate}
+                  onEdit={(r) => setEditingReminder(r)}
+                  onToggleDone={handleToggleDone}
+                  onDelete={handleDelete}
+                />
+              ))}
+            </Card>
+          )}
+        </div>
+      )}
+
+      {editingReminder && (
+        <ScheduleEditorDialog
+          open
+          title="Edit reminder"
+          initial={defaultEditorState(editingReminder.text, editingReminder.schedule)}
+          onCancel={() => setEditingReminder(null)}
+          onSave={handleSaveEdit}
+        />
+      )}
+
+      {pendingMulti && (
+        <MultiCreateConfirmDialog
+          lines={pendingMulti.lines}
+          onCancel={() => setPendingMulti(null)}
+          onConfirm={confirmMultiCreate}
+        />
+      )}
+    </div>
+  );
+}
