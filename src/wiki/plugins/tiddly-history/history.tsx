@@ -1,0 +1,456 @@
+import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { History as HistoryIcon, RotateCcw } from "lucide-react";
+
+import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
+import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
+import { isMarkdownTiddlerType } from "../shared-utils";
+import { buildChangeBlocks, type ChangeBlock, type CharDiffToken } from "./diff";
+
+export type HistoryChangeType = "save" | "delete";
+
+export interface HistoryVersionLite {
+  id: number;
+  changeType: HistoryChangeType;
+  snapshotAt: string;
+  revision: string | null;
+}
+
+type HistoryTiddlerFields = Record<string, string>;
+
+type HistoryBridge = {
+  history_list_versions: (title: string) => Promise<HistoryVersionLite[]>;
+  history_get_version: (title: string, versionId: number) => Promise<HistoryTiddlerFields>;
+  history_restore_version: (title: string, versionId: number) => Promise<{ revision: string }>;
+  tw_get_tiddler: (title: string) => Promise<HistoryTiddlerFields>;
+};
+
+declare const $tw: {
+  Tiddler: new (...args: unknown[]) => unknown;
+  wiki: {
+    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+    addTiddler(tiddler: unknown): void;
+  };
+};
+
+declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<HistoryBridge> };
+
+const BRIDGE_MISSING_ERROR = "History bridge is unavailable: window.__TW_TAURI_BRIDGE__ is missing.";
+const LIST_MISSING_ERROR = "History bridge is unavailable: history_list_versions API is missing.";
+const GET_MISSING_ERROR = "History bridge is unavailable: history_get_version API is missing.";
+const RESTORE_MISSING_ERROR = "History bridge is unavailable: history_restore_version API is missing.";
+const TW_GET_TIDDLER_MISSING_ERROR = "History bridge is unavailable: tw_get_tiddler API is missing.";
+
+export function requireHistoryBridge(): HistoryBridge {
+  const bridge = window.__TW_TAURI_BRIDGE__;
+  if (!bridge) throw new Error(BRIDGE_MISSING_ERROR);
+  if (typeof bridge.history_list_versions !== "function") throw new Error(LIST_MISSING_ERROR);
+  if (typeof bridge.history_get_version !== "function") throw new Error(GET_MISSING_ERROR);
+  if (typeof bridge.history_restore_version !== "function") throw new Error(RESTORE_MISSING_ERROR);
+  if (typeof bridge.tw_get_tiddler !== "function") throw new Error(TW_GET_TIDDLER_MISSING_ERROR);
+  return bridge as HistoryBridge;
+}
+
+export const loadHistoryVersions = async (title: string): Promise<HistoryVersionLite[]> => {
+  const bridge = requireHistoryBridge();
+  return bridge.history_list_versions(title);
+};
+
+export const loadHistoryVersionFields = async (
+  title: string,
+  versionId: number,
+): Promise<HistoryTiddlerFields> => {
+  const bridge = requireHistoryBridge();
+  return bridge.history_get_version(title, versionId);
+};
+
+/**
+ * Restores `title` to `versionId` through the bridge (which re-saves through the normal
+ * save path server-side, so the restore itself becomes a new history entry) and then pulls
+ * the resulting fields back into the in-memory `$tw.wiki` so the wiki reflects it immediately
+ * instead of waiting on the syncer's next poll.
+ */
+export const restoreHistoryVersion = async (title: string, versionId: number): Promise<void> => {
+  const bridge = requireHistoryBridge();
+  await bridge.history_restore_version(title, versionId);
+  const fetched = await bridge.tw_get_tiddler(title);
+  const existing = $tw.wiki.getTiddler(title);
+  $tw.wiki.addTiddler(new $tw.Tiddler({ title }, existing, fetched));
+};
+
+const historyErrorMessage = (prefix: string, error: unknown): string => {
+  if (error instanceof Error && error.message) return `${prefix}: ${error.message}`;
+  return `${prefix}: ${String(error)}`;
+};
+
+/** TW timestamps are UTC `YYYYMMDDHHmmssmmm`; parse to a real `Date` for display. */
+export function parseTwTimestamp(value: string): Date | null {
+  const match = /^(\d{4})(\d{2})(\d{2})(\d{2})(\d{2})(\d{2})(\d{3})$/.exec(value);
+  if (!match) return null;
+  const [, year, month, day, hour, minute, second, ms] = match;
+  return new Date(
+    Date.UTC(Number(year), Number(month) - 1, Number(day), Number(hour), Number(minute), Number(second), Number(ms)),
+  );
+}
+
+export function formatSnapshotTimestamp(snapshotAt: string): string {
+  const parsed = parseTwTimestamp(snapshotAt);
+  if (!parsed) return snapshotAt;
+  return parsed.toLocaleString(undefined, {
+    year: "numeric",
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+interface HistoryPanelProps {
+  title: string;
+  onRestored?: () => void;
+}
+
+type DetailTab = "preview" | "diff";
+
+/** Renders `text` rich (rendered markdown) only when the version is genuinely markdown-typed;
+ * code/HTML/wikitext/untyped content always shows as raw text, per `isMarkdownTiddlerType`. */
+function VersionContent({ fields }: { fields: HistoryTiddlerFields }): ReactElement {
+  if (isMarkdownTiddlerType(fields)) {
+    return <WikitextPreview type="text/x-markdown" text={fields.text ?? ""} className="tiddly-history-markdown max-w-none text-sm" />;
+  }
+  return (
+    <pre className="whitespace-pre-wrap font-mono text-sm">{fields.text || "(empty)"}</pre>
+  );
+}
+
+/** Inline character-level highlight for a single changed line: unchanged characters plain,
+ * removed characters struck through in red, added characters underlined in green -- pinpoints
+ * exactly what changed within a modified line, as opposed to the whole-block coloring below. */
+function CharDiffSpans({ tokens }: { tokens: CharDiffToken[] }): ReactElement {
+  return (
+    <>
+      {tokens.map((token, index) => {
+        if (token.op === "equal") return <span key={index}>{token.text}</span>;
+        if (token.op === "delete") {
+          return (
+            <del key={index} className="bg-destructive/20 text-destructive no-underline line-through decoration-2">
+              {token.text}
+            </del>
+          );
+        }
+        return (
+          <ins key={index} className="bg-emerald-600/20 text-emerald-800 no-underline dark:text-emerald-300">
+            {token.text}
+          </ins>
+        );
+      })}
+    </>
+  );
+}
+
+const BLOCK_STYLES: Record<ChangeBlock["kind"], string> = {
+  context: "border-transparent",
+  added: "border-emerald-600/30 bg-emerald-600/10",
+  removed: "border-destructive/30 bg-destructive/10",
+  modified: "border-border bg-muted/30",
+};
+
+/** Full-document, block-level diff for markdown: every line is shown (nothing omitted).
+ * Untouched and wholly added/removed blocks render as rich text (not raw markdown syntax),
+ * tinted green/red; a line that was edited in place renders once with inline character-level
+ * highlighting so only the actual changed characters stand out. */
+function MarkdownChangeBlocks({ blocks }: { blocks: ChangeBlock[] }): ReactElement {
+  return (
+    <div className="flex flex-col gap-1.5">
+      {blocks.map((block, index) => (
+        <div key={index} className={`rounded-md border px-2 py-1 ${BLOCK_STYLES[block.kind]}`}>
+          {block.kind === "modified" ? (
+            <p className="text-sm leading-relaxed">
+              <CharDiffSpans tokens={block.chars} />
+            </p>
+          ) : (
+            <WikitextPreview type="text/x-markdown" text={block.text} className="tiddly-history-markdown max-w-none text-sm" />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const RAW_LINE_BG: Record<"added" | "removed", string> = {
+  added: "bg-emerald-600/10",
+  removed: "bg-destructive/10",
+};
+const RAW_LINE_PREFIX: Record<"added" | "removed", string> = { added: "+", removed: "-" };
+
+/** Full-document, line-by-line raw diff for anything not detected as markdown (code, HTML,
+ * wikitext, snippets): every line shown, with a per-line +/- highlight for whole added/removed
+ * lines and inline character-level highlighting for a line that was edited in place. */
+function RawChangeBlocks({ blocks }: { blocks: ChangeBlock[] }): ReactElement {
+  return (
+    <pre className="whitespace-pre-wrap font-mono text-xs leading-5">
+      {blocks.map((block, index) => {
+        if (block.kind === "modified") {
+          return (
+            <div key={index}>
+              <CharDiffSpans tokens={block.chars} />
+            </div>
+          );
+        }
+        if (block.kind === "context") {
+          return (
+            <div key={index} className="text-muted-foreground">
+              {block.text}
+            </div>
+          );
+        }
+        const prefix = RAW_LINE_PREFIX[block.kind];
+        return (
+          <div key={index} className={RAW_LINE_BG[block.kind]}>
+            {block.text.split("\n").map((line, lineIndex) => (
+              <div key={lineIndex}>
+                {prefix} {line}
+              </div>
+            ))}
+          </div>
+        );
+      })}
+    </pre>
+  );
+}
+
+export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactElement {
+  const [open, setOpen] = useState(false);
+  const [versions, setVersions] = useState<HistoryVersionLite[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [restoringId, setRestoringId] = useState<number | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoredId, setRestoredId] = useState<number | null>(null);
+
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [tab, setTab] = useState<DetailTab>("preview");
+  const [selectedFields, setSelectedFields] = useState<HistoryTiddlerFields | null>(null);
+  const [previousFields, setPreviousFields] = useState<HistoryTiddlerFields | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    setLoadError(null);
+    try {
+      const loaded = await loadHistoryVersions(title);
+      setVersions(loaded);
+      return loaded;
+    } catch (error) {
+      setLoadError(historyErrorMessage("Failed to load history", error));
+      return null;
+    }
+  }, [title]);
+
+  useEffect(() => {
+    if (!open) return;
+    setVersions(null);
+    setRestoredId(null);
+    setRestoreError(null);
+    setSelectedId(null);
+    setSelectedFields(null);
+    setPreviousFields(null);
+    setDetailError(null);
+    setTab("preview");
+    void refresh().then((loaded) => {
+      if (loaded && loaded.length > 0) setSelectedId(loaded[0].id);
+    });
+  }, [open, refresh]);
+
+  const selectedIndex = versions?.findIndex((version) => version.id === selectedId) ?? -1;
+  const selectedVersion = selectedIndex >= 0 ? (versions as HistoryVersionLite[])[selectedIndex] : null;
+  const previousVersion = versions && selectedIndex >= 0 ? (versions[selectedIndex + 1] ?? null) : null;
+
+  useEffect(() => {
+    if (!open || selectedId === null) return;
+    let cancelled = false;
+    setSelectedFields(null);
+    setPreviousFields(null);
+    setDetailError(null);
+
+    const load = async () => {
+      try {
+        const fields = await loadHistoryVersionFields(title, selectedId);
+        if (cancelled) return;
+        setSelectedFields(fields);
+      } catch (error) {
+        if (!cancelled) setDetailError(historyErrorMessage("Failed to load version", error));
+        return;
+      }
+      if (!previousVersion) {
+        if (!cancelled) setPreviousFields(null);
+        return;
+      }
+      try {
+        const fields = await loadHistoryVersionFields(title, previousVersion.id);
+        if (!cancelled) setPreviousFields(fields);
+      } catch {
+        // The diff tab degrades to "everything added" if the earlier snapshot can't load;
+        // the preview tab (already loaded above) still works, so this isn't fatal.
+        if (!cancelled) setPreviousFields(null);
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- previousVersion is derived from `versions` + `selectedId`, already deps here
+  }, [open, selectedId, title]);
+
+  const changeBlocks = useMemo(() => {
+    if (!selectedFields) return null;
+    return buildChangeBlocks(previousFields?.text ?? "", selectedFields.text ?? "");
+  }, [previousFields, selectedFields]);
+
+  const handleRestore = async (versionId: number) => {
+    setRestoringId(versionId);
+    setRestoreError(null);
+    try {
+      await restoreHistoryVersion(title, versionId);
+      setRestoredId(versionId);
+      onRestored?.();
+      await refresh();
+    } catch (error) {
+      setRestoreError(historyErrorMessage("Failed to restore version", error));
+    } finally {
+      setRestoringId(null);
+    }
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <Button
+        type="button"
+        variant="ghost"
+        aria-label="Version history"
+        title="Version history"
+        className="tc-btn-invisible !border-0 !bg-transparent !shadow-none"
+        onClick={() => setOpen(true)}
+      >
+        <HistoryIcon className="size-4" aria-hidden="true" />
+      </Button>
+      <DialogContent className="sm:max-w-4xl">
+        <DialogHeader>
+          <DialogTitle>Version history · {title}</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          {loadError && <p className="text-sm text-destructive">{loadError}</p>}
+          {restoreError && <p className="text-sm text-destructive">{restoreError}</p>}
+          {!loadError && versions === null && <p className="text-sm text-muted-foreground">Loading versions…</p>}
+          {versions !== null && versions.length === 0 && (
+            <p className="text-sm text-muted-foreground">No saved versions yet.</p>
+          )}
+          {versions !== null && versions.length > 0 && (
+            <div className="flex h-[55vh] min-h-0 gap-4">
+              <ul className="flex w-56 shrink-0 flex-col gap-1.5 overflow-y-auto pr-1" aria-label="Versions">
+                {versions.map((version) => (
+                  <li key={version.id}>
+                    <button
+                      type="button"
+                      aria-current={version.id === selectedId}
+                      onClick={() => setSelectedId(version.id)}
+                      className={`w-full rounded-md border px-3 py-2 text-left ${
+                        version.id === selectedId ? "border-primary bg-accent" : "border-border hover:bg-accent/50"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <span className="text-sm font-medium">{formatSnapshotTimestamp(version.snapshotAt)}</span>
+                        <Badge className={version.changeType === "delete" ? "bg-destructive/10 text-destructive" : undefined}>
+                          {version.changeType === "delete" ? "Deleted" : "Saved"}
+                        </Badge>
+                      </div>
+                      {version.revision !== null && (
+                        <span className="text-xs text-muted-foreground">Revision {version.revision}</span>
+                      )}
+                      {restoredId === version.id && (
+                        <span className="block text-xs font-medium text-emerald-700 dark:text-emerald-400">Restored</span>
+                      )}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <div className="flex min-w-0 flex-1 flex-col gap-2 border-l border-border pl-4">
+                {!selectedVersion && <p className="text-sm text-muted-foreground">Select a version to preview it.</p>}
+                {selectedVersion && (
+                  <>
+                    <div className="flex shrink-0 items-center justify-between gap-2">
+                      <Tabs>
+                        <TabsTrigger type="button" active={tab === "preview"} onClick={() => setTab("preview")}>
+                          Preview
+                        </TabsTrigger>
+                        <TabsTrigger type="button" active={tab === "diff"} onClick={() => setTab("diff")}>
+                          Changes
+                        </TabsTrigger>
+                      </Tabs>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        disabled={restoringId === selectedVersion.id}
+                        onClick={() => handleRestore(selectedVersion.id)}
+                      >
+                        <RotateCcw className="size-4" aria-hidden="true" />
+                        {restoredId === selectedVersion.id
+                          ? "Restored"
+                          : restoringId === selectedVersion.id
+                            ? "Restoring…"
+                            : "Restore this version"}
+                      </Button>
+                    </div>
+                    {selectedFields && (
+                      <dl className="flex shrink-0 gap-x-4 text-xs text-muted-foreground">
+                        <div className="flex gap-1">
+                          <dt>Type</dt>
+                          <dd>{selectedFields.type || "—"}</dd>
+                        </div>
+                        <div className="flex gap-1">
+                          <dt>Tags</dt>
+                          <dd>{selectedFields.tags || "—"}</dd>
+                        </div>
+                      </dl>
+                    )}
+                    <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border bg-muted/20 p-3">
+                      {detailError && <p className="text-sm text-destructive">{detailError}</p>}
+                      {!detailError && !selectedFields && <p className="text-sm text-muted-foreground">Loading version…</p>}
+                      {selectedFields && tab === "preview" && <VersionContent fields={selectedFields} />}
+                      {selectedFields && tab === "diff" && changeBlocks && (
+                        <>
+                          {!previousVersion && (
+                            <p className="mb-2 text-xs text-muted-foreground">
+                              Earliest saved version — showing full content as added.
+                            </p>
+                          )}
+                          {isMarkdownTiddlerType(selectedFields) ? (
+                            <MarkdownChangeBlocks blocks={changeBlocks} />
+                          ) : (
+                            <RawChangeBlocks blocks={changeBlocks} />
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={() => setOpen(false)}>
+            Close
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}

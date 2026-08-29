@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use walkdir::WalkDir;
 
-use crate::{graph, rag};
+use crate::{graph, history, rag};
 use crate::TwFields;
 
 mod exports;
@@ -405,6 +405,7 @@ impl AppCore {
             )
             .map_err(|error| error.to_string())?;
         graph::init_schema(&connection)?;
+        history::init_schema(&connection)?;
         Ok(())
     }
 

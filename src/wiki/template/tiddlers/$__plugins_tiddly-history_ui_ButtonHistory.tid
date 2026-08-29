@@ -1,0 +1,7 @@
+title: $:/plugins/tiddly-history/ui/ButtonHistory
+tags: $:/tags/ViewToolbar
+caption: History
+description: View and restore previous versions of this tiddler
+
+\whitespace trim
+<$tiddly-history-button tiddler=<<currentTiddler>>/>

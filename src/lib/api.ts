@@ -8,6 +8,7 @@ import type {
   GraphIndexStatus,
   GraphNetworkResponse,
   GraphNodeDetailResponse,
+  HistoryVersionSummary,
   ImportTiddlerFilesResult,
   RagIndexStatus,
   RagReindexResponse,
@@ -138,6 +139,20 @@ export const graphNetwork = () =>
 
 export const graphNodeDetail = (title: string) =>
   tauriInvoke<GraphNodeDetailResponse>("graph_node_detail", withWindowLabel({ title }));
+
+/** --- Version history (SQLite tiddler snapshots) ----------------------- */
+
+export const historyListVersions = (title: string) =>
+  tauriInvoke<HistoryVersionSummary[]>("history_list_versions", withWindowLabel({ title }));
+
+export const historyGetVersion = (title: string, versionId: number) =>
+  tauriInvoke<TwFields>("history_get_version", withWindowLabel({ title, versionId }));
+
+export const historyRestoreVersion = (title: string, versionId: number) =>
+  tauriInvoke<TwPutTiddlerResult>(
+    "history_restore_version",
+    withWindowLabel({ title, versionId }),
+  );
 
 export const subwikiList = () =>
   tauriInvoke<SubwikiListResponse>("subwiki_list", withWindowLabel());

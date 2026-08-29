@@ -15,6 +15,7 @@ import { TableToolbar } from "./TableToolbar";
 import { wikitextExtensions } from "./wikitext/extensions";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
+import { isMarkdownTiddlerType } from "../shared-utils";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -232,9 +233,7 @@ export function serializeEditorContent(editor: TiptapEditor): string {
 // (including retyping on save, matching prior behavior); anything else (real wikitext,
 // or untyped — TW's own default) goes through the wikitext block pipeline and keeps
 // whatever type it already had instead of being silently converted.
-export function isMarkdownTiddler(fields: Record<string, unknown> | undefined): boolean {
-  return fields?.type === "text/x-markdown";
-}
+const isMarkdownTiddler = isMarkdownTiddlerType;
 
 function saveText(title: string, text: string, markdown: boolean): void {
   const existing = $tw.wiki.getTiddler(title);
