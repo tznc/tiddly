@@ -97,6 +97,12 @@ function parseHtmlOrWidgetBlock(lines: string[], startIdx: number): { node: Wiki
     return { node: { type: "htmlBlock", attrs: { source } }, nextIdx: endIdx };
   }
 
+  // Outline-mode blocks get their own node type (not the generic widgetBlock) so the editor
+  // always renders the live, interactive bullet tree instead of a raw tag/attrs editing form.
+  if (tagName === "tiddly-bullets-outline") {
+    return { node: { type: "outlineBlock" }, nextIdx: endIdx };
+  }
+
   const { attrsSource, innerSameLine } = sliceTagAttrs(line, rawTag);
   let content: WikiNodeJSON[];
   if (endIdx === startIdx) {

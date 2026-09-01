@@ -112,6 +112,9 @@ function blocksToLines(nodes: WikiNodeJSON[]): string[] {
         lines.push(template ? `{{${title}||${template}}}` : `{{${title}}}`, "");
         break;
       }
+      case "outlineBlock":
+        lines.push("<$tiddly-bullets-outline/>", "");
+        break;
       case "quoteblock":
         lines.push("<<<", ...trimTrailingBlank(blocksToLines(node.content ?? [])), "<<<", "");
         break;

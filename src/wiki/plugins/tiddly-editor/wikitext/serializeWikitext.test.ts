@@ -70,6 +70,10 @@ describe("serializeDocToWikitext", () => {
     expect(roundTrip("{{MyTiddler||MyTemplate}}")).toBe("{{MyTiddler||MyTemplate}}");
   });
 
+  it("round-trips an outline block as its own node type, not a generic widget block", () => {
+    expect(roundTrip("<$tiddly-bullets-outline/>")).toBe("<$tiddly-bullets-outline/>");
+  });
+
   it("round-trips a leading pragma prefix", () => {
     const wikitext = "\\define my-macro(a)\n$a$\n\\end\n\n! Body";
     expect(roundTrip(wikitext)).toBe(wikitext);

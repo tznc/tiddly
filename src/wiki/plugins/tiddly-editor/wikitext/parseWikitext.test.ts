@@ -146,6 +146,11 @@ describe("parseWikitextToDoc", () => {
     });
   });
 
+  it("parses an outline block as its own node type, not a generic widget block", () => {
+    const doc = parseWikitextToDoc("<$tiddly-bullets-outline/>");
+    expect(doc.content[0]).toEqual({ type: "outlineBlock" });
+  });
+
   it("parses a macro call block", () => {
     const doc = parseWikitextToDoc('<<now "YYYY">>');
     expect(doc.content[0]).toEqual({

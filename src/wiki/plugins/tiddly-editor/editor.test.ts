@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { Editor as TiptapEditor } from "@tiptap/core";
+import { Editor as TiptapEditor } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
 
-import { filterSlashItems, isReadonlyEditor, nextSlashIndex, SLASH_ITEMS } from "./Editor";
+import { filterSlashItems, isReadonlyEditor, nextSlashIndex, SLASH_ITEMS, WIKITEXT_SLASH_ITEMS } from "./Editor";
+import { wikitextExtensions } from "./wikitext/extensions";
 import { isTableToolbarActive } from "./TableToolbar";
 
 describe("tiddly-editor slash helpers", () => {
@@ -21,6 +23,24 @@ describe("tiddly-editor slash helpers", () => {
     expect(ids).toContain("image");
     expect(ids).toContain("table");
     expect(ids).toContain("asset");
+  });
+
+  it("exposes an Outline slash command in the wikitext menu only", () => {
+    expect(SLASH_ITEMS.some((item) => item.id === "outlineBlock")).toBe(false);
+    const outline = WIKITEXT_SLASH_ITEMS.find((item) => item.id === "outlineBlock");
+    expect(outline?.title).toBe("Outline");
+  });
+
+  it("Outline command inserts a real outlineBlock node into the document", () => {
+    const editor = new TiptapEditor({
+      extensions: [StarterKit, ...wikitextExtensions("My Page")],
+      content: { type: "doc", content: [{ type: "paragraph" }] },
+    });
+    const outline = WIKITEXT_SLASH_ITEMS.find((item) => item.id === "outlineBlock")!;
+    outline.run(editor, { from: 1, to: 1 });
+    const json = editor.getJSON();
+    expect(json.content?.some((node) => node.type === "outlineBlock")).toBe(true);
+    editor.destroy();
   });
 });
 
