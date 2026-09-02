@@ -5,6 +5,15 @@
 //! (which flow back to the wiki via the normal save/sync path). Run history
 //! is Rust-owned (SQLite `workflow_runs`), since it isn't reflected in any
 //! tiddler.
+//!
+//! Interval/daily triggers are scheduled through a persistent job queue
+//! (SQLite `workflow_jobs`) rather than recomputed from scratch on every
+//! tick: a `populate_jobs` pass runs periodically and tops the queue up with
+//! each enabled workflow's next occurrence (self-correcting if trigger
+//! config changes before that job is dispatched), and a separate
+//! `dispatch_due_jobs` pass drains whatever has become due. `onSave`
+//! triggers stay event-driven (run inline from `tw_put_tiddler`, see
+//! [`matches_onsave`]) since they aren't schedule-based.
 
 use std::collections::BTreeMap;
 
@@ -101,6 +110,19 @@ pub(crate) fn init_schema(connection: &Connection) -> AppResult<()> {
             );
             CREATE INDEX IF NOT EXISTS idx_workflow_runs_lookup
                 ON workflow_runs (wiki_root, workflow_title, id DESC);
+
+            CREATE TABLE IF NOT EXISTS workflow_jobs (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                wiki_root TEXT NOT NULL,
+                workflow_title TEXT NOT NULL,
+                trigger TEXT NOT NULL,
+                scheduled_at TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS idx_workflow_jobs_unique
+                ON workflow_jobs (wiki_root, workflow_title);
+            CREATE INDEX IF NOT EXISTS idx_workflow_jobs_dispatch
+                ON workflow_jobs (wiki_root, scheduled_at);
             ",
         )
         .map_err(|error| error.to_string())
@@ -142,12 +164,12 @@ fn format_tag(tag: &str) -> String {
     }
 }
 
-/// True when `fields` (a workflow tiddler's fields) is enabled, its trigger
-/// is `interval` or `daily`, and it is due to run at `now`. Manual and
-/// onSave triggers are never tick-driven, so they're always `false` here.
-pub(crate) fn is_due(fields: &TwFields, now: NaiveDateTime) -> bool {
+/// Computes the next occurrence for an enabled `interval`/`daily`-triggered workflow — possibly
+/// in the future, unlike the old due-now check this replaces. `None` for a disabled workflow,
+/// a `manual`/`onSave` trigger (never queue-populated), or an unparseable daily time.
+fn next_occurrence(fields: &TwFields, now: NaiveDateTime) -> Option<NaiveDateTime> {
     if fields.get(FIELD_ENABLED).map(String::as_str) != Some("yes") {
-        return false;
+        return None;
     }
     let trigger = fields.get(FIELD_TRIGGER).map(String::as_str).unwrap_or("manual");
     let last_run = fields.get(FIELD_LAST_RUN).and_then(|value| parse_tw_ts(value));
@@ -159,41 +181,99 @@ pub(crate) fn is_due(fields: &TwFields, now: NaiveDateTime) -> bool {
                 .and_then(|value| value.parse::<i64>().ok())
                 .unwrap_or(60)
                 .max(1);
-            match last_run {
-                None => true,
-                Some(last) => now.signed_duration_since(last) >= Duration::minutes(minutes),
-            }
+            Some(last_run.map(|last| last + Duration::minutes(minutes)).unwrap_or(now))
         }
         "daily" => {
             let time_str = fields.get(FIELD_DAILY_TIME).map(String::as_str).unwrap_or("09:00");
-            let Some((hour, minute)) = parse_hh_mm(time_str) else {
-                return false;
-            };
-            let Some(trigger_today) = now.date().and_hms_opt(hour, minute, 0) else {
-                return false;
-            };
-            if now < trigger_today {
-                return false;
-            }
-            match last_run {
-                None => true,
-                Some(last) => last.date() < now.date(),
-            }
+            let (hour, minute) = parse_hh_mm(time_str)?;
+            let today_trigger = now.date().and_hms_opt(hour, minute, 0)?;
+            let has_run_today = last_run.map(|last| last.date() >= today_trigger.date()).unwrap_or(false);
+            Some(if has_run_today { today_trigger + Duration::days(1) } else { today_trigger })
         }
-        _ => false,
+        _ => None,
     }
 }
 
-/// Titles of workflow tiddlers tagged [`WORKFLOW_TAG`] that are due to run
-/// (interval/daily triggers only) as of `now`.
-pub(crate) fn due_workflows(store: &WikiStore, now: NaiveDateTime) -> Vec<String> {
-    store
-        .get_skinny_tiddlers()
-        .into_iter()
-        .filter(|fields| has_tag(fields, WORKFLOW_TAG))
-        .filter(|fields| is_due(fields, now))
-        .filter_map(|fields| fields.get("title").cloned())
-        .collect()
+/// Tops the job queue up with each enabled interval/daily workflow's next occurrence.
+/// Idempotent and self-correcting: `workflow_jobs` has a unique index on
+/// `(wiki_root, workflow_title)`, so this upserts — a workflow that already has a queued job
+/// gets its `scheduled_at`/`trigger` refreshed in place (reflecting a config edit made before
+/// that job was dispatched) rather than a second row; a workflow with no queued job gets one
+/// inserted. Called on every scheduler tick (see `run_workflow_tick` in `lib.rs`), which is the
+/// "regular interval" at which the queue is populated in advance of jobs actually becoming due.
+pub(crate) fn populate_jobs(connection: &Connection, store: &WikiStore, wiki_root: &str, now: NaiveDateTime) -> AppResult<()> {
+    for fields in store.get_skinny_tiddlers() {
+        if !has_tag(&fields, WORKFLOW_TAG) {
+            continue;
+        }
+        let Some(title) = fields.get("title") else { continue };
+        let Some(next) = next_occurrence(&fields, now) else { continue };
+        let trigger = fields.get(FIELD_TRIGGER).cloned().unwrap_or_default();
+        let scheduled_at = next.format("%Y%m%d%H%M%S%3f").to_string();
+        connection
+            .execute(
+                "INSERT INTO workflow_jobs (wiki_root, workflow_title, trigger, scheduled_at, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(wiki_root, workflow_title) DO UPDATE SET
+                    trigger = excluded.trigger,
+                    scheduled_at = excluded.scheduled_at",
+                params![wiki_root, title, trigger, scheduled_at, tw_timestamp_now()],
+            )
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// One job popped off the queue and executed by [`dispatch_due_jobs`].
+pub(crate) struct DispatchedJob {
+    pub workflow_title: String,
+    pub outcome: WorkflowRunOutcome,
+    pub started_at: String,
+    pub finished_at: String,
+}
+
+/// Drains every queued job for `wiki_root` whose `scheduled_at` has arrived, running each
+/// against `store`. A job is deleted from the queue as soon as it's picked up — durable history
+/// lives in `workflow_runs` (via [`record_run`], called by the caller for each returned
+/// [`DispatchedJob`]), and the next [`populate_jobs`] pass re-queues the workflow's following
+/// occurrence from its freshly-updated `workflow-last-run`. A job whose workflow was disabled or
+/// deleted since it was queued is dropped without running.
+pub(crate) fn dispatch_due_jobs(connection: &Connection, store: &mut WikiStore, wiki_root: &str, now: NaiveDateTime) -> AppResult<Vec<DispatchedJob>> {
+    let now_ts = now.format("%Y%m%d%H%M%S%3f").to_string();
+    let due: Vec<(i64, String)> = {
+        let mut statement = connection
+            .prepare("SELECT id, workflow_title FROM workflow_jobs WHERE wiki_root = ?1 AND scheduled_at <= ?2 ORDER BY scheduled_at")
+            .map_err(|error| error.to_string())?;
+        let rows = statement
+            .query_map(params![wiki_root, now_ts], |row| Ok((row.get(0)?, row.get(1)?)))
+            .map_err(|error| error.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| error.to_string())?;
+        rows
+    };
+
+    let mut dispatched = Vec::new();
+    for (job_id, workflow_title) in due {
+        connection
+            .execute("DELETE FROM workflow_jobs WHERE id = ?1", params![job_id])
+            .map_err(|error| error.to_string())?;
+
+        let still_enabled = store
+            .get_tiddler(&workflow_title)
+            .map(|fields| fields.get(FIELD_ENABLED).map(String::as_str) == Some("yes"))
+            .unwrap_or(false);
+        if !still_enabled {
+            continue;
+        }
+
+        let started_at = tw_timestamp_now();
+        let Ok(outcome) = run_workflow(store, &workflow_title, &started_at) else {
+            continue;
+        };
+        let finished_at = tw_timestamp_now();
+        dispatched.push(DispatchedJob { workflow_title, outcome, started_at, finished_at });
+    }
+    Ok(dispatched)
 }
 
 fn onsave_filter_matches(filter: &str, saved_title: &str, saved_tags: Option<&str>) -> bool {
@@ -428,6 +508,7 @@ pub(crate) fn history(
 mod tests {
     use super::*;
     use crate::app_core::btree_map;
+    use rusqlite::OptionalExtension;
     use tempfile::tempdir;
 
     fn ts(text: &str) -> String {
@@ -441,48 +522,49 @@ mod tests {
     }
 
     #[test]
-    fn disabled_workflow_is_never_due() {
+    fn disabled_workflow_has_no_next_occurrence() {
         let fields = btree_map([
             (FIELD_ENABLED, "no"),
             (FIELD_TRIGGER, "interval"),
             (FIELD_INTERVAL_MINUTES, "5"),
         ]);
-        assert!(!is_due(&fields, now("2026-08-15 09:00:00")));
+        assert_eq!(next_occurrence(&fields, now("2026-08-15 09:00:00")), None);
     }
 
     #[test]
-    fn interval_workflow_is_due_after_elapsed_minutes() {
+    fn interval_workflow_next_occurrence_is_last_run_plus_interval() {
         let mut fields = btree_map([(FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "interval"), (FIELD_INTERVAL_MINUTES, "30")]);
         fields.insert(FIELD_LAST_RUN.to_string(), ts("2026-08-15 09:00:00"));
 
-        assert!(!is_due(&fields, now("2026-08-15 09:20:00")));
-        assert!(is_due(&fields, now("2026-08-15 09:30:00")));
+        assert_eq!(next_occurrence(&fields, now("2026-08-15 09:05:00")), Some(now("2026-08-15 09:30:00")));
     }
 
     #[test]
     fn interval_workflow_with_no_last_run_is_due_immediately() {
         let fields = btree_map([(FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "interval"), (FIELD_INTERVAL_MINUTES, "60")]);
-        assert!(is_due(&fields, now("2026-08-15 09:00:00")));
+        assert_eq!(next_occurrence(&fields, now("2026-08-15 09:00:00")), Some(now("2026-08-15 09:00:00")));
     }
 
     #[test]
-    fn daily_workflow_is_due_once_past_its_time_and_not_yet_run_today() {
+    fn daily_workflow_next_occurrence_is_todays_time_unless_already_run_today() {
         let mut fields = btree_map([(FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "daily"), (FIELD_DAILY_TIME, "09:00")]);
 
-        assert!(!is_due(&fields, now("2026-08-15 08:59:00")));
-        assert!(is_due(&fields, now("2026-08-15 09:00:00")));
+        // Not yet run today: next occurrence is today's slot, whether that's still ahead...
+        assert_eq!(next_occurrence(&fields, now("2026-08-15 08:00:00")), Some(now("2026-08-15 09:00:00")));
+        // ...or already in the past (due now).
+        assert_eq!(next_occurrence(&fields, now("2026-08-15 10:00:00")), Some(now("2026-08-15 09:00:00")));
 
+        // Already run today: next occurrence rolls to tomorrow's slot.
         fields.insert(FIELD_LAST_RUN.to_string(), ts("2026-08-15 09:00:05"));
-        assert!(!is_due(&fields, now("2026-08-15 12:00:00")));
-        assert!(is_due(&fields, now("2026-08-16 09:00:00")));
+        assert_eq!(next_occurrence(&fields, now("2026-08-15 12:00:00")), Some(now("2026-08-16 09:00:00")));
     }
 
     #[test]
-    fn manual_and_onsave_triggers_are_never_tick_due() {
+    fn manual_and_onsave_triggers_have_no_next_occurrence() {
         let manual = btree_map([(FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "manual")]);
         let onsave = btree_map([(FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "onSave"), (FIELD_ONSAVE_FILTER, "Foo")]);
-        assert!(!is_due(&manual, now("2026-08-15 09:00:00")));
-        assert!(!is_due(&onsave, now("2026-08-15 09:00:00")));
+        assert_eq!(next_occurrence(&manual, now("2026-08-15 09:00:00")), None);
+        assert_eq!(next_occurrence(&onsave, now("2026-08-15 09:00:00")), None);
     }
 
     #[test]
@@ -562,20 +644,9 @@ mod tests {
     }
 
     #[test]
-    fn due_workflows_and_matches_onsave_scan_by_tag() {
+    fn matches_onsave_scans_by_tag_and_excludes_self_trigger() {
         let temp = tempdir().expect("temp dir");
         let mut store = store_in(&temp);
-        store
-            .save_tiddler(
-                "Interval WF",
-                btree_map([
-                    ("tags", WORKFLOW_TAG),
-                    (FIELD_ENABLED, "yes"),
-                    (FIELD_TRIGGER, "interval"),
-                    (FIELD_INTERVAL_MINUTES, "5"),
-                ]),
-            )
-            .unwrap();
         store
             .save_tiddler(
                 "OnSave WF",
@@ -589,9 +660,6 @@ mod tests {
             .unwrap();
         store.save_tiddler("Not A Workflow", btree_map([("text", "hi")])).unwrap();
 
-        let due = due_workflows(&store, now("2026-08-15 09:00:00"));
-        assert_eq!(due, vec!["Interval WF".to_string()]);
-
         let saved_fields = btree_map([("title", "Journal Entry"), ("tags", "Journal")]);
         let matched = matches_onsave(&store, "Journal Entry", &saved_fields);
         assert_eq!(matched, vec!["OnSave WF".to_string()]);
@@ -600,6 +668,118 @@ mod tests {
         let self_fields = store.get_tiddler("OnSave WF").unwrap();
         let matched_self = matches_onsave(&store, "OnSave WF", &self_fields);
         assert!(matched_self.is_empty());
+    }
+
+    fn queued_job(connection: &Connection, wiki_root: &str, title: &str) -> Option<(String, String)> {
+        connection
+            .query_row(
+                "SELECT trigger, scheduled_at FROM workflow_jobs WHERE wiki_root = ?1 AND workflow_title = ?2",
+                params![wiki_root, title],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()
+            .unwrap()
+    }
+
+    #[test]
+    fn populate_jobs_queues_enabled_interval_and_daily_workflows_only() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let connection = Connection::open_in_memory().unwrap();
+        init_schema(&connection).unwrap();
+
+        store
+            .save_tiddler("Interval WF", btree_map([("tags", WORKFLOW_TAG), (FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "interval"), (FIELD_INTERVAL_MINUTES, "5")]))
+            .unwrap();
+        store
+            .save_tiddler("Disabled WF", btree_map([("tags", WORKFLOW_TAG), (FIELD_ENABLED, "no"), (FIELD_TRIGGER, "interval"), (FIELD_INTERVAL_MINUTES, "5")]))
+            .unwrap();
+        store
+            .save_tiddler("Manual WF", btree_map([("tags", WORKFLOW_TAG), (FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "manual")]))
+            .unwrap();
+        store.save_tiddler("Not A Workflow", btree_map([("text", "hi")])).unwrap();
+
+        populate_jobs(&connection, &store, "/wiki", now("2026-08-15 09:00:00")).unwrap();
+
+        assert_eq!(queued_job(&connection, "/wiki", "Interval WF"), Some(("interval".to_string(), ts("2026-08-15 09:00:00"))));
+        assert_eq!(queued_job(&connection, "/wiki", "Disabled WF"), None);
+        assert_eq!(queued_job(&connection, "/wiki", "Manual WF"), None);
+        assert_eq!(queued_job(&connection, "/wiki", "Not A Workflow"), None);
+    }
+
+    #[test]
+    fn populate_jobs_refreshes_the_queued_time_instead_of_duplicating() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let connection = Connection::open_in_memory().unwrap();
+        init_schema(&connection).unwrap();
+        store
+            .save_tiddler("WF", btree_map([("tags", WORKFLOW_TAG), (FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "interval"), (FIELD_INTERVAL_MINUTES, "60")]))
+            .unwrap();
+
+        populate_jobs(&connection, &store, "/wiki", now("2026-08-15 09:00:00")).unwrap();
+        assert_eq!(queued_job(&connection, "/wiki", "WF"), Some(("interval".to_string(), ts("2026-08-15 09:00:00"))));
+
+        // Editing the interval before the job is dispatched reschedules it in place on the next populate pass.
+        let mut fields = store.get_tiddler("WF").unwrap();
+        fields.insert(FIELD_INTERVAL_MINUTES.to_string(), "5".to_string());
+        store.save_tiddler("WF", fields).unwrap();
+        populate_jobs(&connection, &store, "/wiki", now("2026-08-15 09:00:00")).unwrap();
+
+        let count: i64 = connection
+            .query_row("SELECT COUNT(*) FROM workflow_jobs WHERE wiki_root = '/wiki' AND workflow_title = 'WF'", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1, "editing config before dispatch must update the existing row, not add a second one");
+    }
+
+    #[test]
+    fn dispatch_due_jobs_runs_only_whats_due_and_drains_the_queue() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let connection = Connection::open_in_memory().unwrap();
+        init_schema(&connection).unwrap();
+        store
+            .save_tiddler("WF", btree_map([("tags", WORKFLOW_TAG), (FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "interval"), (FIELD_INTERVAL_MINUTES, "60")]))
+            .unwrap();
+
+        populate_jobs(&connection, &store, "/wiki", now("2026-08-15 09:00:00")).unwrap();
+
+        // Not due yet: dispatching before the scheduled time runs nothing and leaves the job queued.
+        let none_due = dispatch_due_jobs(&connection, &mut store, "/wiki", now("2026-08-15 08:00:00")).unwrap();
+        assert!(none_due.is_empty());
+        assert!(queued_job(&connection, "/wiki", "WF").is_some());
+
+        // Due: dispatching at/after the scheduled time runs it and removes it from the queue.
+        let due = dispatch_due_jobs(&connection, &mut store, "/wiki", now("2026-08-15 09:00:00")).unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].workflow_title, "WF");
+        assert_eq!(due[0].outcome.status, "success");
+        assert_eq!(queued_job(&connection, "/wiki", "WF"), None);
+    }
+
+    #[test]
+    fn dispatch_due_jobs_drops_a_job_whose_workflow_was_disabled_or_deleted_since_queuing() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let connection = Connection::open_in_memory().unwrap();
+        init_schema(&connection).unwrap();
+        store
+            .save_tiddler("Disable Me", btree_map([("tags", WORKFLOW_TAG), (FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "interval"), (FIELD_INTERVAL_MINUTES, "60")]))
+            .unwrap();
+        store
+            .save_tiddler("Delete Me", btree_map([("tags", WORKFLOW_TAG), (FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "interval"), (FIELD_INTERVAL_MINUTES, "60")]))
+            .unwrap();
+        populate_jobs(&connection, &store, "/wiki", now("2026-08-15 09:00:00")).unwrap();
+
+        let mut fields = store.get_tiddler("Disable Me").unwrap();
+        fields.insert(FIELD_ENABLED.to_string(), "no".to_string());
+        store.save_tiddler("Disable Me", fields).unwrap();
+        store.delete_tiddler("Delete Me").unwrap();
+
+        let dispatched = dispatch_due_jobs(&connection, &mut store, "/wiki", now("2026-08-15 09:00:00")).unwrap();
+        assert!(dispatched.is_empty());
+        assert_eq!(queued_job(&connection, "/wiki", "Disable Me"), None);
+        assert_eq!(queued_job(&connection, "/wiki", "Delete Me"), None);
     }
 
     #[test]

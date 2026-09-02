@@ -739,11 +739,14 @@ fn workflow_history(
     workflows::history(&connection, &wiki_root, title.as_deref(), limit.unwrap_or(50))
 }
 
-/// Background scheduler: ticks every [`WORKFLOW_TICK_INTERVAL_SECS`], runs any due
-/// interval/daily-triggered workflows on every currently-open wiki, and emits
-/// [`WORKFLOW_RUN_EVENT`] so an open window can refresh its history view. A dedicated OS
-/// thread (rather than an async task) keeps this independent of any particular async
-/// runtime setup; each tick briefly locks `AppHost::core`, matching every other command.
+/// Background scheduler: ticks every [`WORKFLOW_TICK_INTERVAL_SECS`]. Each tick first tops up
+/// the job queue with every enabled interval/daily workflow's next occurrence
+/// (`workflows::populate_jobs` — this is the "regular interval" the queue is populated in
+/// advance at), then dispatches whatever in that queue has actually become due
+/// (`workflows::dispatch_due_jobs`), running it on the matching wiki and emitting
+/// [`WORKFLOW_RUN_EVENT`] so an open window can refresh its history view. A dedicated OS thread
+/// (rather than an async task) keeps this independent of any particular async runtime setup;
+/// each tick briefly locks `AppHost::core`, matching every other command.
 fn spawn_workflow_scheduler(app: AppHandle) {
     thread::spawn(move || loop {
         thread::sleep(StdDuration::from_secs(WORKFLOW_TICK_INTERVAL_SECS));
@@ -757,44 +760,41 @@ fn run_workflow_tick(app: &AppHandle) {
     let now = Utc::now().naive_utc();
 
     for wiki_id in core.active_wiki_ids() {
-        let due_titles = match core.wiki_store_by_id(&wiki_id) {
-            Ok(store) => workflows::due_workflows(store, now),
-            Err(_) => continue,
-        };
-        if due_titles.is_empty() {
-            continue;
-        }
+        let Ok(connection) = core.connection() else { continue };
         let wiki_root = match core.wiki_store_by_id(&wiki_id) {
             Ok(store) => store.wiki_root().display().to_string(),
             Err(_) => continue,
         };
 
-        for workflow_title in due_titles {
-            let started_at = tw_timestamp_now();
-            let outcome = match core.wiki_store_by_id_mut(&wiki_id) {
-                Ok(store) => workflows::run_workflow(store, &workflow_title, &started_at),
+        if let Ok(store) = core.wiki_store_by_id(&wiki_id) {
+            let _ = workflows::populate_jobs(&connection, store, &wiki_root, now);
+        }
+
+        let dispatched = {
+            let Ok(store) = core.wiki_store_by_id_mut(&wiki_id) else { continue };
+            match workflows::dispatch_due_jobs(&connection, store, &wiki_root, now) {
+                Ok(dispatched) => dispatched,
                 Err(_) => continue,
-            };
-            let Ok(outcome) = outcome else { continue };
-            let finished_at = tw_timestamp_now();
+            }
+        };
+
+        for workflows::DispatchedJob { workflow_title, outcome, started_at, finished_at } in dispatched {
             for (touched_title, touched_fields) in &outcome.touched {
                 let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), touched_title, touched_fields, &finished_at);
-                if let Ok(connection) = core.connection() {
-                    let _ = graph::incremental_upsert(&connection, &wiki_root, touched_title, touched_fields, &finished_at);
+                if let Ok(graph_connection) = core.connection() {
+                    let _ = graph::incremental_upsert(&graph_connection, &wiki_root, touched_title, touched_fields, &finished_at);
                 }
             }
-            if let Ok(connection) = core.connection() {
-                let _ = workflows::record_run(
-                    &connection,
-                    &wiki_root,
-                    &workflow_title,
-                    &started_at,
-                    &finished_at,
-                    &outcome.status,
-                    &outcome.message,
-                    outcome.actions_run,
-                );
-            }
+            let _ = workflows::record_run(
+                &connection,
+                &wiki_root,
+                &workflow_title,
+                &started_at,
+                &finished_at,
+                &outcome.status,
+                &outcome.message,
+                outcome.actions_run,
+            );
             let _ = app.emit(
                 WORKFLOW_RUN_EVENT,
                 serde_json::json!({
