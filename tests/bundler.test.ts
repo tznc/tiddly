@@ -79,6 +79,17 @@ const widgetBundleCases: WidgetBundleCase[] = [
     tidFile: "tiddly-calendar.tid",
     browserExportKeys: ["tiddly-calendar-page"],
   },
+  {
+    tidFile: "tiddly-zettelkasten.tid",
+    browserExportKeys: [
+      "action-newzettel",
+      "action-addtozettelkasten",
+      "action-cyclezetteltype",
+      "action-randomzettel",
+      "tiddly-zettelkasten-manager",
+      "tiddly-zettelkasten-home-widget",
+    ],
+  },
 ];
 
 function evalWidgetBundle(

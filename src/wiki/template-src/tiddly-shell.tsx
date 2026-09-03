@@ -29,6 +29,7 @@ import {
 } from "../plugins/tiddly-trash/trash-core";
 import { ALL_VIEW_TITLE } from "../plugins/tiddly-all/all-core";
 import { CALENDAR_VIEW_TITLE } from "../plugins/tiddly-calendar/calendar-core";
+import { ZETTELKASTEN_VIEW_TITLE } from "../plugins/tiddly-zettelkasten/zettel-core";
 import { GRAPH_VIEW_TITLE } from "../plugins/tiddly-graph/shared";
 import {
   countActiveReminders,
@@ -96,6 +97,7 @@ const BaseWidget: any = require("$:/core/modules/widgets/widget.js").widget;
 const VIEW_CRUMB_LABELS: Record<string, string> = {
   [HOME_VIEW_TITLE]: HOME_TITLE,
   [ALL_VIEW_TITLE]: "All",
+  [ZETTELKASTEN_VIEW_TITLE]: "Zettelkasten",
   [INBOX_VIEW_TITLE]: "Inbox",
   [TRASH_VIEW_TITLE]: "Trash",
   [GRAPH_VIEW_TITLE]: "Graph",
@@ -1103,6 +1105,11 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, journalMode, navig
             <SidebarMenuItem>
               <SidebarMenuButton isActive={activeTiddler === CALENDAR_VIEW_TITLE} aria-label="Calendar view" onClick={() => navigateOpenSolo(CALENDAR_VIEW_TITLE)}>
                 <CalendarIcon /><span>Calendar</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === ZETTELKASTEN_VIEW_TITLE} onClick={() => navigateOpenSolo(ZETTELKASTEN_VIEW_TITLE)}>
+                <DocIcon /><span>Zettelkasten</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>

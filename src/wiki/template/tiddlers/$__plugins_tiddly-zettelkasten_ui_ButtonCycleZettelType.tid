@@ -1,0 +1,12 @@
+title: $:/plugins/tiddly-zettelkasten/ui/ButtonCycleZettelType
+tags: $:/tags/ViewToolbar
+caption: Note stage
+description: Cycle this note's Zettelkasten stage (fleeting / literature / permanent)
+
+\whitespace trim
+<%if [<currentTiddler>has[zettel-id]] %>
+<$button tooltip="Change note stage" aria-label="Change note stage" class="tc-btn-invisible">
+<$action-cyclezetteltype $tiddler=<<currentTiddler>>/>
+{{$:/core/images/chevron-right}} <$text text={{{ [<currentTiddler>get[note-stage]] }}}/>
+</$button>
+<%endif%>
