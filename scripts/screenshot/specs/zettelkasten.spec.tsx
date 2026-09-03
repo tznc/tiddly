@@ -1,4 +1,4 @@
-import { render, within } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { it, expect } from "vitest";
 import App from "../../../src/App";
 import { TestWiki, waitForTiddlerSynced } from "../../../tests/test-utils";
@@ -86,10 +86,26 @@ it("captures Convert to Zettel and note-stage cycling from the ViewToolbar", asy
   await twReloadWikiStore();
   await waitForTiddlerSynced(iframeWin, "Plain Note");
 
-  await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
-  await iframeQueries.findAllByText("Plain Note");
-  const plainNoteFrame = () =>
-    within(iframeDoc.querySelector('.tc-tiddler-frame[data-tiddler-title="Plain Note"]') as HTMLElement);
+  // The "All" view is now a custom collapsible-row list (see tests/plugins/tiddly-all.test.tsx)
+  // with no TW story-river frame or ViewToolbar chrome, so it can't be used to reach a
+  // real ViewToolbar button. Open the note directly in the story river instead, the same
+  // way tests/plugins/tiddly-editor.test.tsx's openTiddler helper does, to get a real
+  // .tc-tiddler-frame with its ViewToolbar rendered.
+  const tw = (iframeWin as unknown as {
+    $tw: {
+      wiki: { getTiddler(t: string): { fields: Record<string, unknown> } | undefined; addTiddler(t: unknown): void };
+      Tiddler: new (...parts: unknown[]) => unknown;
+    };
+  }).$tw;
+  const existingStory = tw.wiki.getTiddler("$:/StoryList");
+  tw.wiki.addTiddler(new tw.Tiddler(existingStory, { list: "[[Plain Note]]" }));
+
+  const plainNoteFrame = () => {
+    const el = iframeDoc.querySelector('.tc-tiddler-frame[data-tiddler-title="Plain Note"]') as HTMLElement | null;
+    if (!el) throw new Error("Plain Note tiddler frame not mounted yet");
+    return within(el);
+  };
+  await waitFor(() => plainNoteFrame());
   await user.click(await plainNoteFrame().findByTitle("More actions", { selector: "button" }));
   const addBtn = await plainNoteFrame().findByTitle("Convert to Zettel", { selector: "button" });
 
