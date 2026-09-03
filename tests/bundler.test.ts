@@ -90,6 +90,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
       "tiddly-zettelkasten-home-widget",
     ],
   },
+  {
+    tidFile: "tiddly-tree.tid",
+    browserExportKeys: ["tiddly-tree-page"],
+  },
 ];
 
 function evalWidgetBundle(

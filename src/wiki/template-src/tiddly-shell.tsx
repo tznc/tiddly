@@ -37,6 +37,7 @@ import {
   REMINDERS_STORE_TITLE,
   REMINDERS_VIEW_TITLE,
 } from "../plugins/tiddly-reminders/reminders-core";
+import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AgentSidebarPanel } from "../plugins/tiddly-agents/panel";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
@@ -102,6 +103,7 @@ const VIEW_CRUMB_LABELS: Record<string, string> = {
   [TRASH_VIEW_TITLE]: "Trash",
   [GRAPH_VIEW_TITLE]: "Graph",
   [CALENDAR_VIEW_TITLE]: "Calendar",
+  [TREE_VIEW_TITLE]: "Trees",
   [JOURNAL_VIEW_TITLE]: "Journal",
   [ARCHIVE_LABEL]: "Archive",
 };
@@ -1112,6 +1114,11 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, journalMode, navig
                 <DocIcon /><span>Zettelkasten</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === TREE_VIEW_TITLE} onClick={() => navigateOpenSolo(TREE_VIEW_TITLE)}>
+                <TreeIcon /><span>Trees</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
           </SidebarMenu>
           <SidebarSeparator />
           <TagsGroup userTiddlers={userTiddlers} navigate={navigate} />
@@ -1326,6 +1333,19 @@ function DocIcon() {
         <line x1="4" y1="5" x2="10" y2="5" />
         <line x1="4" y1="8" x2="10" y2="8" />
         <line x1="4" y1="11" x2="7" y2="11" />
+      </svg>
+    </span>
+  );
+}
+
+function TreeIcon() {
+  return (
+    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+        <rect x="1.5" y="1.5" width="4" height="3" rx="0.6" />
+        <rect x="8.5" y="1.5" width="4" height="3" rx="0.6" />
+        <rect x="5" y="9.5" width="4" height="3" rx="0.6" />
+        <path d="M3.5 4.5v2a1 1 0 001 1h1M10.5 4.5v2a1 1 0 01-1 1h-1M7 7.5v2" />
       </svg>
     </span>
   );
@@ -1601,6 +1621,13 @@ class ReactWidget extends BaseWidget {
         tiddlerTitle: GRAPH_VIEW_TITLE,
       });
     }
+    if (title !== TREE_VIEW_TITLE) {
+      this.dispatchEvent({
+        type: "tm-close-tiddler",
+        param: TREE_VIEW_TITLE,
+        tiddlerTitle: TREE_VIEW_TITLE,
+      });
+    }
     if (title !== JOURNAL_VIEW_TITLE) {
       this.dispatchEvent({
         type: "tm-close-tiddler",
@@ -1627,6 +1654,7 @@ class ReactWidget extends BaseWidget {
       title === ALL_VIEW_TITLE ||
       title === GRAPH_VIEW_TITLE ||
       title === CALENDAR_VIEW_TITLE ||
+      title === TREE_VIEW_TITLE ||
       title === TRASH_VIEW_TITLE ||
       title === ARCHIVE_LABEL
     ) {
