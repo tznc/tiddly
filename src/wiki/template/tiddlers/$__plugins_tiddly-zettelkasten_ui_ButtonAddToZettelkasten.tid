@@ -1,11 +1,11 @@
 title: $:/plugins/tiddly-zettelkasten/ui/ButtonAddToZettelkasten
 tags: $:/tags/ViewToolbar
-caption: Add to Zettelkasten
-description: Fold this note into the Zettelkasten as a fleeting note
+caption: Convert to Zettel
+description: Convert this note into a Zettel (assigns an ID and starts it at the fleeting stage)
 
 \whitespace trim
 <%if [<currentTiddler>!has[zettel-id]] %>
-<$button tooltip="Add to Zettelkasten" aria-label="Add to Zettelkasten" class="tc-btn-invisible">
+<$button tooltip="Convert to Zettel" aria-label="Convert to Zettel" class="tc-btn-invisible">
 <$action-addtozettelkasten $tiddler=<<currentTiddler>>/>
 {{$:/core/images/star-filled}}
 </$button>

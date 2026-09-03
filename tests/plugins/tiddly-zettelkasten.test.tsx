@@ -28,7 +28,7 @@ describe("zettelkasten integration", () => {
 
     const tiddler = await twGetTiddler("New Zettel");
     expect(String(tiddler?.tags ?? "")).toContain("Zettel");
-    expect(tiddler?.["zettel-type"]).toBe("fleeting");
+    expect(tiddler?.["note-stage"]).toBe("fleeting");
     expect(String(tiddler?.["zettel-id"] ?? "").length).toBeGreaterThan(0);
   }, 15000);
 });

@@ -359,7 +359,7 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
     );
   }
   capture.appendChild(
-    mkBtn("Random Zettel", () => {
+    mkBtn("Rediscover a note", () => {
       RandomZettelWidget.prototype.invokeAction.call({
         wiki,
         actionTiddler: undefined,
@@ -495,7 +495,7 @@ ZettelkastenHomeWidget.prototype.renderSummary = function (this: ZettelkastenHom
     const randomBtn = document.createElement("button");
     randomBtn.type = "button";
     randomBtn.className = "tc-btn";
-    randomBtn.textContent = "Random Zettel";
+    randomBtn.textContent = "Rediscover a note";
     randomBtn.onclick = () => {
       RandomZettelWidget.prototype.invokeAction.call({
         wiki,

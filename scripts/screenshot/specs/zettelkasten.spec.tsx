@@ -14,13 +14,13 @@ it("captures navigating to the Zettelkasten view and its manager UI", async () =
   await iframeQueries.findByText("New Fleeting", { selector: "button" });
   await iframeQueries.findByText("New Literature", { selector: "button" });
   await iframeQueries.findByText("New Permanent", { selector: "button" });
-  await iframeQueries.findByText("Random Zettel", { selector: "button" });
+  await iframeQueries.findByText("Rediscover a note", { selector: "button" });
 
   await captureDocument(iframeDoc, {
     name: "zettelkasten-01-view",
     expectations: [
       "The sidebar's Zettelkasten entry is highlighted/active.",
-      "The main content area shows a 'Zettelkasten' heading, four quick-capture buttons (New Fleeting, New Literature, New Permanent, Random Zettel), and a tab row (All, Fleeting, Literature, Permanent, Untyped) each with a count.",
+      "The main content area shows a 'Zettelkasten' heading, four quick-capture buttons (New Fleeting, New Literature, New Permanent, Rediscover a note), and a tab row (All, Fleeting, Literature, Permanent, Untyped) each with a count.",
     ],
   });
 
@@ -57,8 +57,8 @@ it("captures the Zettelkasten summary tile on Home", async () => {
   render(<App />);
   const wiki = new TestWiki();
   const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
-  await twPutTiddler("Fleeting Seed", { text: "a fleeting thought", tags: "Zettel", "zettel-type": "fleeting", "zettel-id": "20260101000000000" } as never);
-  await twPutTiddler("Permanent Seed", { text: "a polished idea", tags: "Zettel", "zettel-type": "permanent", "zettel-id": "20260101000000001" } as never);
+  await twPutTiddler("Fleeting Seed", { text: "a fleeting thought", tags: "Zettel", "note-stage": "fleeting", "zettel-id": "20260101000000000" } as never);
+  await twPutTiddler("Permanent Seed", { text: "a polished idea", tags: "Zettel", "note-stage": "permanent", "zettel-id": "20260101000000001" } as never);
   await twReloadWikiStore();
   await waitForTiddlerSynced(iframeWin, "Fleeting Seed");
   await waitForTiddlerSynced(iframeWin, "Permanent Seed");
@@ -71,14 +71,14 @@ it("captures the Zettelkasten summary tile on Home", async () => {
   await captureDocument(iframeDoc, {
     name: "zettelkasten-04-home-tile",
     expectations: [
-      "The Home grid includes a 'Zettelkasten' card summarizing note counts (2 notes, split by fleeting/literature/permanent), with New Zettel, Random Zettel, and Open Zettelkasten buttons.",
+      "The Home grid includes a 'Zettelkasten' card summarizing note counts (2 notes, split by fleeting/literature/permanent), with New Zettel, Rediscover a note, and Open Zettelkasten buttons.",
     ],
   });
 
   wiki.disposeWikiShellIframe();
 }, 60000);
 
-it("captures Add to Zettelkasten and Zettel-type cycling from the ViewToolbar", async () => {
+it("captures Convert to Zettel and note-stage cycling from the ViewToolbar", async () => {
   render(<App />);
   const wiki = new TestWiki();
   const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
@@ -91,24 +91,24 @@ it("captures Add to Zettelkasten and Zettel-type cycling from the ViewToolbar", 
   const plainNoteFrame = () =>
     within(iframeDoc.querySelector('.tc-tiddler-frame[data-tiddler-title="Plain Note"]') as HTMLElement);
   await user.click(await plainNoteFrame().findByTitle("More actions", { selector: "button" }));
-  const addBtn = await plainNoteFrame().findByTitle("Add to Zettelkasten", { selector: "button" });
+  const addBtn = await plainNoteFrame().findByTitle("Convert to Zettel", { selector: "button" });
 
   await captureDocument(iframeDoc, {
     name: "zettelkasten-05-before-add",
     expectations: [
-      "The 'Plain Note' tiddler's title-bar icon row shows a filled star ('Add to Zettelkasten') button alongside the close/save/trash icons.",
-      "No 'Zettel type' text control is visible yet anywhere in the 'Plain Note' frame.",
+      "The 'Plain Note' tiddler's title-bar icon row shows a filled star ('Convert to Zettel') button alongside the close/save/trash icons.",
+      "No 'note stage' text control is visible yet anywhere in the 'Plain Note' frame.",
     ],
   });
 
   await user.click(addBtn);
-  const cycleBtn = await plainNoteFrame().findByTitle("Change Zettel type", { selector: "button" });
+  const cycleBtn = await plainNoteFrame().findByTitle("Change note stage", { selector: "button" });
   expect(cycleBtn.textContent ?? "").toContain("fleeting");
-  expect(plainNoteFrame().queryByTitle("Add to Zettelkasten")).toBeNull();
+  expect(plainNoteFrame().queryByTitle("Convert to Zettel")).toBeNull();
 
   await captureDocument(iframeDoc, {
     name: "zettelkasten-06-after-add",
-    // Note for reviewers: the "Zettel type" control only ever renders inside the
+    // Note for reviewers: the "note stage" control only ever renders inside the
     // "more actions" overflow dropdown (see $:/config/ViewToolbarButtons/Visibility/...
     // for it), never the compact icon row -- so the star button from 05 is gone here.
     // Its exact on-screen position in this capture is a known jsdom-vs-real-browser
@@ -117,18 +117,18 @@ it("captures Add to Zettelkasten and Zettel-type cycling from the ViewToolbar", 
     // reports as all-zero, so it renders collapsed near the tiddler's title bar
     // instead of below the "more actions" button, unlike in the real running app.
     expectations: [
-      "The filled star ('Add to Zettelkasten') button is gone from the icon row; the text 'fleeting' appears somewhere in the 'Plain Note' frame (the more-actions dropdown's on-screen position is a known test-harness limitation, not a real layout bug).",
+      "The filled star ('Convert to Zettel') button is gone from the icon row; the text 'fleeting' appears somewhere in the 'Plain Note' frame (the more-actions dropdown's on-screen position is a known test-harness limitation, not a real layout bug).",
     ],
   });
 
   await user.click(cycleBtn);
-  const cycledBtn = await plainNoteFrame().findByTitle("Change Zettel type", { selector: "button" });
+  const cycledBtn = await plainNoteFrame().findByTitle("Change note stage", { selector: "button" });
   expect(cycledBtn.textContent ?? "").toContain("literature");
 
   await captureDocument(iframeDoc, {
     name: "zettelkasten-07-after-cycle",
     expectations: [
-      "The text 'literature' appears where 'fleeting' did in the previous capture, showing the Zettel type cycled forward.",
+      "The text 'literature' appears where 'fleeting' did in the previous capture, showing the note stage cycled forward.",
     ],
   });
 

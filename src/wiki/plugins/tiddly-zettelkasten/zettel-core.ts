@@ -8,7 +8,7 @@ import { parseTwList, stringifyTwList } from "../shared-tags";
 import { createdOrModifiedKey } from "../shared-utils";
 
 export const ZETTEL_TAG = "Zettel" as const;
-export const ZETTEL_TYPE_FIELD = "zettel-type" as const;
+export const ZETTEL_TYPE_FIELD = "note-stage" as const;
 export const ZETTEL_ID_FIELD = "zettel-id" as const;
 export const ZETTEL_SOURCE_FIELD = "zettel-source" as const;
 
@@ -20,7 +20,7 @@ export const ZETTELKASTEN_VIEW_TITLE = "$:/plugins/tiddly-zettelkasten/ui/Zettel
 
 const ZETTEL_TYPE_SET: ReadonlySet<string> = new Set(ZETTEL_TYPES);
 
-/** Normalizes an arbitrary field value into a known Zettel type, or `undefined`. */
+/** Normalizes an arbitrary field value into a known note stage, or `undefined`. */
 export function normalizeZettelType(raw: unknown): ZettelType | undefined {
   const value = String(raw ?? "").trim().toLowerCase();
   return ZETTEL_TYPE_SET.has(value) ? (value as ZettelType) : undefined;
@@ -107,7 +107,7 @@ export function listZettelTitles(wiki: ZettelWiki): string[] {
 
 export type ZettelGroups = Record<ZettelType | "untyped", string[]>;
 
-/** Buckets titles by their `zettel-type` field (fleeting/literature/permanent/untyped). */
+/** Buckets titles by their `note-stage` field (fleeting/literature/permanent/untyped). */
 export function groupZettelsByType(
   titles: string[],
   getFields: (title: string) => Record<string, unknown> | undefined,

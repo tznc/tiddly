@@ -80,11 +80,11 @@ describe("zettel-core", () => {
     expect(listZettelTitles(wiki)).toEqual(["B", "A", "C"]);
   });
 
-  it("groupZettelsByType buckets by normalized zettel-type", () => {
+  it("groupZettelsByType buckets by normalized note-stage", () => {
     const fields: Record<string, Record<string, unknown>> = {
-      F1: { "zettel-type": "fleeting" },
-      L1: { "zettel-type": "literature" },
-      P1: { "zettel-type": "permanent" },
+      F1: { "note-stage": "fleeting" },
+      L1: { "note-stage": "literature" },
+      P1: { "note-stage": "permanent" },
       U1: {},
     };
     const groups = groupZettelsByType(["F1", "L1", "P1", "U1"], (title) => fields[title]);
