@@ -59,7 +59,7 @@ it("captures the tiddler drag-and-drop import flow", async () => {
   await screen.findByText("Drop to import");
 
   emitDragDropEvent({ type: "drop", paths: [droppedPath], position: { x: 100, y: 100 } });
-  await screen.findByText("Import 1 tiddler?");
+  await screen.findByText("Import 1 file?");
   await user.click(await screen.findByRole("button", { name: "Import" }));
   await screen.findByText('Imported "Dropped From Browser"');
 
@@ -102,10 +102,10 @@ it("captures the tiddler drag-and-drop import flow", async () => {
     "utf8",
   );
   emitDragDropEvent({ type: "drop", paths: [shouldNotImportPath], position: { x: 100, y: 100 } });
-  await screen.findByText("Import 1 tiddler?");
+  await screen.findByText("Import 1 file?");
   await user.click(await screen.findByRole("button", { name: "Cancel" }));
   await waitFor(() => {
-    expect(screen.queryByText("Import 1 tiddler?")).toBeNull();
+    expect(screen.queryByText("Import 1 file?")).toBeNull();
   });
   expect(
     wiki
@@ -134,16 +134,16 @@ it("captures the tiddler drag-and-drop import flow", async () => {
     name: "drag-drop-import-01-dragging",
     expectations: [
       "A dashed green border overlays the app window with a centered 'Drop to import' card.",
-      "The card also reads '.tid or .json tiddler files'.",
+      "The card also reads '.tid, .json, or .ics'.",
     ],
   });
 
   emitDragDropEvent({ type: "drop", paths: [droppedPath], position: { x: 100, y: 100 } });
-  await screen.findByText("Import 1 tiddler?");
+  await screen.findByText("Import 1 file?");
   await captureDocument(document, {
     name: "drag-drop-import-02-confirm",
     expectations: [
-      "A confirmation dialog titled 'Import 1 tiddler?' is visible, warning that the content is untrusted and may run scripts/macros inside the wiki.",
+      "A confirmation dialog titled 'Import 1 file?' is visible, warning that the content is untrusted and may run scripts/macros inside the wiki.",
       "The dialog lists 'Dropped From Browser.tid' and has Cancel and Import buttons.",
     ],
   });

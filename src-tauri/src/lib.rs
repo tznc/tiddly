@@ -20,6 +20,7 @@ use tauri_plugin_opener::OpenerExt;
 mod app_core;
 pub mod graph;
 pub mod history;
+mod ics;
 mod rag;
 mod terminal;
 
@@ -475,6 +476,68 @@ fn open_directory(path: String, app: tauri::AppHandle) -> AppResult<()> {
     app.opener()
         .open_path(canonical.display().to_string(), None::<&str>)
         .map_err(|error| error.to_string())
+}
+
+/// Native multi-file picker filtered to `.ics`, for the calendar plugin's "Import
+/// calendar" button. Returns an empty list if the user cancels.
+#[tauri::command]
+async fn pick_ics_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
+    let (sender, mut receiver) = channel(1);
+    app.dialog()
+        .file()
+        .add_filter("iCalendar", &["ics"])
+        .pick_files(move |files| {
+            let _ = sender.try_send(files);
+        });
+    let Some(files) = receiver.recv().await.flatten() else {
+        return Ok(Vec::new());
+    };
+    files
+        .into_iter()
+        .map(|file| file.into_path().map(|path| path.display().to_string()).map_err(|error| error.to_string()))
+        .collect()
+}
+
+/// Opens an `https://` URL in the system browser (used to hand a calendar event
+/// off to Google Calendar's "quick add" page). Restricted to `https` since this
+/// command is reachable from the wiki iframe.
+#[tauri::command]
+fn calendar_open_url(url: String, app: tauri::AppHandle) -> AppResult<()> {
+    if !url.starts_with("https://") {
+        return Err("Only https URLs may be opened".to_string());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|error| error.to_string())
+}
+
+/// Writes a single-event `.ics` file to a temp dir and opens it with the OS's
+/// default handler (Calendar.app, Outlook, etc. depending on platform) so the
+/// user can accept it into an external calendar. `file_name` is sanitized to a
+/// bare filename to prevent writing outside the temp dir.
+#[tauri::command]
+fn calendar_export_ics_file(file_name: String, contents: String, app: tauri::AppHandle) -> AppResult<String> {
+    let path = std::env::temp_dir().join(sanitize_ics_file_name(&file_name));
+    fs::write(&path, contents).map_err(|error| error.to_string())?;
+    app.opener()
+        .open_path(path.display().to_string(), None::<&str>)
+        .map_err(|error| error.to_string())?;
+    Ok(path.display().to_string())
+}
+
+fn sanitize_ics_file_name(file_name: &str) -> String {
+    let base = Path::new(file_name)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("event.ics");
+    let sanitized: String = base
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        .collect();
+    let sanitized = sanitized.trim_start_matches('.').to_string();
+    if !sanitized.is_empty() && sanitized.to_ascii_lowercase().ends_with(".ics") {
+        return sanitized;
+    }
+    let stem = if sanitized.is_empty() { "event".to_string() } else { sanitized };
+    format!("{stem}.ics")
 }
 
 /// Fails when no wiki folder is open so the sync adaptor does not report `isReady` and queue saves
@@ -1206,6 +1269,9 @@ pub fn run() {
             switch_wiki,
             open_directory,
             pick_folder,
+            pick_ics_files,
+            calendar_open_url,
+            calendar_export_ics_file,
             subwiki_list,
             subwiki_add,
             subwiki_rename,

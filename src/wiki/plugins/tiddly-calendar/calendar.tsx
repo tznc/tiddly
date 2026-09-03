@@ -1,0 +1,578 @@
+import { useEffect, useMemo, useState, type FormEvent, type ReactElement } from "react";
+
+import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
+import { Card } from "../components/ui/card";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
+import { Input } from "../components/ui/input";
+import {
+  buildGoogleCalendarUrl,
+  buildIcsForEvent,
+  type CalendarEvent,
+  type CalendarEventDraft,
+  colorForSource,
+  formatEventTimeRange,
+  groupEventsByDay,
+  icsFileNameForEvent,
+  parseCalendarEvent,
+  relativeDayLabel,
+  toTiddlerFields,
+  uniqueEventTitle,
+} from "./calendar-core";
+
+/** Read/write access to `CalendarEvent` tiddlers, supplied by the TW widget wrapper. */
+export interface CalendarWikiAdapter {
+  listEventTitles(): string[];
+  getFields(title: string): Record<string, unknown> | undefined;
+  tiddlerExists(title: string): boolean;
+  saveTiddler(title: string, fields: Record<string, string>): void;
+  deleteTiddler(title: string): void;
+  navigate(title: string): void;
+}
+
+type CalendarBridge = {
+  pick_ics_files?: () => Promise<string[]>;
+  import_tiddler_files?: (paths: string[]) => Promise<{ imported: string[]; errors: Array<{ path: string; message: string }> }>;
+  calendar_open_url?: (url: string) => Promise<void>;
+  calendar_export_ics_file?: (fileName: string, contents: string) => Promise<string>;
+};
+
+declare const window: Window &
+  typeof globalThis & {
+    __TW_TAURI_BRIDGE__?: CalendarBridge;
+  };
+
+function getBridge(): CalendarBridge | undefined {
+  return window.__TW_TAURI_BRIDGE__;
+}
+
+function basenameForDisplay(path: string): string {
+  const segments = path.split(/[/\\]/);
+  return segments[segments.length - 1] || path;
+}
+
+function loadEvents(wiki: CalendarWikiAdapter): CalendarEvent[] {
+  return wiki
+    .listEventTitles()
+    .map((title) => parseCalendarEvent(title, wiki.getFields(title) ?? {}))
+    .filter((event): event is CalendarEvent => event !== null);
+}
+
+interface EventFormState {
+  title: string;
+  date: string;
+  startTime: string;
+  endTime: string;
+  allDay: boolean;
+  location: string;
+  description: string;
+  source: string;
+}
+
+function blankForm(dayKey?: string): EventFormState {
+  return {
+    title: "",
+    date: dayKey ?? new Date().toISOString().slice(0, 10),
+    startTime: "09:00",
+    endTime: "10:00",
+    allDay: false,
+    location: "",
+    description: "",
+    source: "",
+  };
+}
+
+function formFromEvent(event: CalendarEvent): EventFormState {
+  return {
+    title: event.title,
+    date: event.start.slice(0, 10),
+    startTime: event.allDay ? "09:00" : event.start.slice(11, 16) || "09:00",
+    endTime: event.allDay ? "10:00" : event.end.slice(11, 16) || "10:00",
+    allDay: event.allDay,
+    location: event.location,
+    description: event.description,
+    source: event.source,
+  };
+}
+
+function formToDraft(form: EventFormState): CalendarEventDraft {
+  const title = form.title.trim() || "Untitled event";
+  if (form.allDay) {
+    const start = form.date;
+    const end = new Date(`${form.date}T00:00:00`);
+    end.setDate(end.getDate() + 1);
+    return {
+      title,
+      start,
+      end: end.toISOString().slice(0, 10),
+      allDay: true,
+      location: form.location.trim(),
+      description: form.description,
+      source: form.source.trim(),
+    };
+  }
+  return {
+    title,
+    start: `${form.date}T${form.startTime || "09:00"}:00`,
+    end: `${form.date}T${form.endTime || form.startTime || "10:00"}:00`,
+    allDay: false,
+    location: form.location.trim(),
+    description: form.description,
+    source: form.source.trim(),
+  };
+}
+
+interface EventDialogProps {
+  open: boolean;
+  form: EventFormState;
+  isEditing: boolean;
+  onChange: (form: EventFormState) => void;
+  onCancel: () => void;
+  onSubmit: (event: FormEvent) => void;
+  onDelete?: () => void;
+}
+
+function EventDialog({ open, form, isEditing, onChange, onCancel, onSubmit, onDelete }: EventDialogProps): ReactElement {
+  return (
+    <Dialog open={open} onOpenChange={(next) => !next && onCancel()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{isEditing ? "Edit event" : "New event"}</DialogTitle>
+        </DialogHeader>
+        <form onSubmit={onSubmit}>
+          <DialogBody className="space-y-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-title">
+                Title
+              </label>
+              <Input
+                id="cal-title"
+                autoFocus
+                required
+                value={form.title}
+                onChange={(e) => onChange({ ...form, title: e.currentTarget.value })}
+                placeholder="Team sync"
+              />
+            </div>
+
+            <label className="flex items-center gap-2 text-sm text-foreground">
+              <input
+                type="checkbox"
+                checked={form.allDay}
+                onChange={(e) => onChange({ ...form, allDay: e.currentTarget.checked })}
+              />
+              All day
+            </label>
+
+            <div className="flex gap-2">
+              <div className="flex-1">
+                <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-date">
+                  Date
+                </label>
+                <Input
+                  id="cal-date"
+                  type="date"
+                  required
+                  value={form.date}
+                  onChange={(e) => onChange({ ...form, date: e.currentTarget.value })}
+                />
+              </div>
+              {!form.allDay && (
+                <>
+                  <div className="flex-1">
+                    <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-start">
+                      Start
+                    </label>
+                    <Input
+                      id="cal-start"
+                      type="time"
+                      value={form.startTime}
+                      onChange={(e) => onChange({ ...form, startTime: e.currentTarget.value })}
+                    />
+                  </div>
+                  <div className="flex-1">
+                    <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-end">
+                      End
+                    </label>
+                    <Input
+                      id="cal-end"
+                      type="time"
+                      value={form.endTime}
+                      onChange={(e) => onChange({ ...form, endTime: e.currentTarget.value })}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-location">
+                Location
+              </label>
+              <Input
+                id="cal-location"
+                value={form.location}
+                onChange={(e) => onChange({ ...form, location: e.currentTarget.value })}
+                placeholder="Optional"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-description">
+                Description
+              </label>
+              <textarea
+                id="cal-description"
+                className="min-h-[72px] w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm text-foreground shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                value={form.description}
+                onChange={(e) => onChange({ ...form, description: e.currentTarget.value })}
+                placeholder="Optional"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="cal-source">
+                Calendar
+              </label>
+              <Input
+                id="cal-source"
+                value={form.source}
+                onChange={(e) => onChange({ ...form, source: e.currentTarget.value })}
+                placeholder="e.g. Work, Personal"
+              />
+            </div>
+          </DialogBody>
+          <DialogFooter>
+            {isEditing && onDelete ? (
+              <Button type="button" variant="ghost" className="mr-auto text-destructive" onClick={onDelete}>
+                Delete
+              </Button>
+            ) : null}
+            <Button type="button" variant="ghost" onClick={onCancel}>
+              Cancel
+            </Button>
+            <Button type="submit">{isEditing ? "Save" : "Create"}</Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface ImportConfirmProps {
+  paths: string[] | null;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+function ImportConfirmDialog({ paths, onCancel, onConfirm }: ImportConfirmProps): ReactElement {
+  return (
+    <Dialog open={paths !== null} onOpenChange={(open) => !open && onCancel()}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>Import {paths?.length === 1 ? "1 calendar" : `${paths?.length ?? 0} calendars`}?</DialogTitle>
+        </DialogHeader>
+        <DialogBody>
+          <p className="mb-2 text-sm text-muted-foreground">
+            Each event becomes a tiddler. An event's description can contain wikitext macros that
+            run once imported — only import calendars you trust.
+          </p>
+          {paths ? (
+            <ul className="m-0 max-h-40 list-none space-y-1 overflow-y-auto rounded-md border border-border bg-muted/50 p-3 text-sm">
+              {paths.map((path) => (
+                <li className="truncate" key={path} title={path}>
+                  {basenameForDisplay(path)}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+        </DialogBody>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button type="button" onClick={onConfirm}>
+            Import
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function EventCard({
+  event,
+  onEdit,
+}: {
+  event: CalendarEvent;
+  onEdit: (event: CalendarEvent) => void;
+}): ReactElement {
+  const color = colorForSource(event.source);
+  const [status, setStatus] = useState<string | null>(null);
+
+  const pushToGoogle = async () => {
+    const bridge = getBridge();
+    if (!bridge?.calendar_open_url) {
+      setStatus("Google Calendar isn't available here.");
+      return;
+    }
+    try {
+      await bridge.calendar_open_url(buildGoogleCalendarUrl(event));
+    } catch (error) {
+      setStatus(`Couldn't open Google Calendar: ${String(error)}`);
+    }
+  };
+
+  const exportIcs = async () => {
+    const bridge = getBridge();
+    if (!bridge?.calendar_export_ics_file) {
+      setStatus("Exporting .ics isn't available here.");
+      return;
+    }
+    try {
+      await bridge.calendar_export_ics_file(icsFileNameForEvent(event), buildIcsForEvent(event));
+      setStatus(null);
+    } catch (error) {
+      setStatus(`Couldn't export .ics: ${String(error)}`);
+    }
+  };
+
+  return (
+    <Card className="flex items-stretch gap-3 overflow-hidden p-0" style={{ borderLeft: `4px solid ${color.bar}` }}>
+      <div className="flex-1 py-2.5 pr-3">
+        <div className="flex items-start justify-between gap-2">
+          <button
+            type="button"
+            className="cursor-pointer truncate text-left text-sm font-semibold text-foreground hover:underline"
+            onClick={() => onEdit(event)}
+          >
+            {event.title}
+          </button>
+          {event.source ? (
+            <Badge style={{ background: color.bg, color: color.fg }} className="shrink-0 border-transparent">
+              {event.source}
+            </Badge>
+          ) : null}
+        </div>
+        <div className="mt-0.5 text-xs text-muted-foreground">{formatEventTimeRange(event)}</div>
+        {event.location ? <div className="mt-0.5 text-xs text-muted-foreground">📍 {event.location}</div> : null}
+        {event.description ? (
+          <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">{event.description}</div>
+        ) : null}
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          <Button type="button" variant="ghost" className="h-7 px-2 py-0 text-xs" onClick={() => void pushToGoogle()}>
+            Google Calendar
+          </Button>
+          <Button type="button" variant="ghost" className="h-7 px-2 py-0 text-xs" onClick={() => void exportIcs()}>
+            Export .ics
+          </Button>
+        </div>
+        {status ? <div className="mt-1 text-xs text-destructive">{status}</div> : null}
+      </div>
+    </Card>
+  );
+}
+
+export interface CalendarPageProps {
+  wiki: CalendarWikiAdapter;
+}
+
+export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
+  const [refreshToken, setRefreshToken] = useState(0);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [editingTitle, setEditingTitle] = useState<string | null>(null);
+  const [form, setForm] = useState<EventFormState>(blankForm());
+  const [pendingImportPaths, setPendingImportPaths] = useState<string[] | null>(null);
+  const [importMessage, setImportMessage] = useState<string | null>(null);
+  const [activeSource, setActiveSource] = useState<string | "all">("all");
+
+  useEffect(() => {
+    const handler = () => setRefreshToken((token) => token + 1);
+    window.addEventListener("tiddly-calendar:changed", handler);
+    return () => window.removeEventListener("tiddly-calendar:changed", handler);
+  }, []);
+
+  const events = useMemo(() => loadEvents(wiki), [wiki, refreshToken]);
+  const sources = useMemo(
+    () => [...new Set(events.map((e) => e.source).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [events],
+  );
+  const visibleEvents = useMemo(
+    () => (activeSource === "all" ? events : events.filter((e) => e.source === activeSource)),
+    [events, activeSource],
+  );
+  const groups = useMemo(() => groupEventsByDay(visibleEvents), [visibleEvents]);
+  const today = new Date();
+
+  const openCreateDialog = () => {
+    setEditingTitle(null);
+    setForm(blankForm());
+    setDialogOpen(true);
+  };
+
+  const openEditDialog = (event: CalendarEvent) => {
+    setEditingTitle(event.title);
+    setForm(formFromEvent(event));
+    setDialogOpen(true);
+  };
+
+  const closeDialog = () => setDialogOpen(false);
+
+  const handleSubmit = (formEvent: FormEvent) => {
+    formEvent.preventDefault();
+    const draft = formToDraft(form);
+    const existingTitles = new Set(wiki.listEventTitles());
+    const previousUid =
+      editingTitle && editingTitle !== draft.title
+        ? parseCalendarEvent(editingTitle, wiki.getFields(editingTitle) ?? {})?.uid
+        : undefined;
+    const previousFields = editingTitle ? wiki.getFields(editingTitle) : undefined;
+    const uid = typeof previousFields?.["calendar-uid"] === "string" ? previousFields["calendar-uid"] : previousUid;
+    const title = uniqueEventTitle(draft.title, existingTitles, editingTitle);
+    wiki.saveTiddler(title, toTiddlerFields({ ...draft, title, uid }));
+    if (editingTitle && editingTitle !== title) wiki.deleteTiddler(editingTitle);
+    setDialogOpen(false);
+    setRefreshToken((token) => token + 1);
+  };
+
+  const handleDelete = () => {
+    if (!editingTitle) return;
+    wiki.deleteTiddler(editingTitle);
+    setDialogOpen(false);
+    setRefreshToken((token) => token + 1);
+  };
+
+  const startImport = async () => {
+    const bridge = getBridge();
+    if (!bridge?.pick_ics_files) {
+      setImportMessage("Importing calendars isn't available here.");
+      return;
+    }
+    try {
+      const paths = await bridge.pick_ics_files();
+      if (paths.length > 0) setPendingImportPaths(paths);
+    } catch (error) {
+      setImportMessage(`Couldn't open the file picker: ${String(error)}`);
+    }
+  };
+
+  const confirmImport = async () => {
+    const paths = pendingImportPaths;
+    setPendingImportPaths(null);
+    if (!paths) return;
+    const bridge = getBridge();
+    if (!bridge?.import_tiddler_files) {
+      setImportMessage("Importing calendars isn't available here.");
+      return;
+    }
+    try {
+      const result = await bridge.import_tiddler_files(paths);
+      if (result.imported.length > 0) {
+        setImportMessage(`Imported ${result.imported.length} event${result.imported.length === 1 ? "" : "s"}.`);
+        setRefreshToken((token) => token + 1);
+      }
+      if (result.errors.length > 0) {
+        setImportMessage(`${result.errors.length} file(s) failed: ${result.errors.map((e) => e.message).join("; ")}`);
+      }
+    } catch (error) {
+      setImportMessage(`Import failed: ${String(error)}`);
+    }
+  };
+
+  return (
+    <section className="mx-auto w-full max-w-[720px] bg-transparent p-4">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="text-lg font-semibold text-foreground">Calendar</div>
+          <div className="text-sm text-muted-foreground">
+            {visibleEvents.length} event{visibleEvents.length === 1 ? "" : "s"}
+          </div>
+        </div>
+        <div className="flex gap-2">
+          <Button type="button" variant="ghost" onClick={() => void startImport()}>
+            Import .ics
+          </Button>
+          <Button type="button" onClick={openCreateDialog}>
+            New event
+          </Button>
+        </div>
+      </div>
+
+      {sources.length > 0 ? (
+        <div className="mb-3 flex flex-wrap gap-1.5">
+          <button
+            type="button"
+            className={`rounded-full border px-2.5 py-1 text-xs ${activeSource === "all" ? "border-foreground text-foreground" : "border-border text-muted-foreground"}`}
+            onClick={() => setActiveSource("all")}
+          >
+            All
+          </button>
+          {sources.map((source) => {
+            const color = colorForSource(source);
+            const active = activeSource === source;
+            return (
+              <button
+                key={source}
+                type="button"
+                className="flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs"
+                style={{
+                  borderColor: active ? color.dot : "var(--border)",
+                  color: active ? color.fg : undefined,
+                }}
+                onClick={() => setActiveSource(source)}
+              >
+                <span className="inline-block size-2 rounded-full" style={{ background: color.dot }} />
+                {source}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
+      {importMessage ? (
+        <div className="mb-3 rounded border border-border bg-muted/50 p-2 text-xs text-muted-foreground">
+          {importMessage}
+        </div>
+      ) : null}
+
+      {groups.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
+          No events yet. Create one, or import an .ics calendar.
+        </div>
+      ) : (
+        <div className="space-y-5">
+          {groups.map((group) => (
+            <div key={group.dayKey}>
+              <div className="sticky top-0 z-10 -mx-1 mb-2 bg-background/95 px-1 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase backdrop-blur">
+                {relativeDayLabel(group.dayKey, today)}
+              </div>
+              <div className="space-y-2">
+                {group.events.map((event) => (
+                  <EventCard key={event.title} event={event} onEdit={openEditDialog} />
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      <EventDialog
+        open={dialogOpen}
+        form={form}
+        isEditing={editingTitle !== null}
+        onChange={setForm}
+        onCancel={closeDialog}
+        onSubmit={handleSubmit}
+        onDelete={editingTitle ? handleDelete : undefined}
+      />
+      <ImportConfirmDialog paths={pendingImportPaths} onCancel={() => setPendingImportPaths(null)} onConfirm={() => void confirmImport()} />
+    </section>
+  );
+}

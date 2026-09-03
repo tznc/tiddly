@@ -42,12 +42,13 @@ async function runImport(paths: string[], onImported: () => void) {
 }
 
 /**
- * Full-window overlay that imports `.tid` / `.json` files dropped onto the app —
+ * Full-window overlay that imports `.tid` / `.json` / `.ics` files dropped onto the app —
  * including a tiddler dragged in from a TiddlyWiki open in a real browser tab, which
  * browsers hand off to the OS as a real file drop. Dropped content isn't trusted: a `.tid`
  * can carry wikitext macros, embedded HTML/scripts, or (via a JSON plugin-shaped export) a
  * `$:/plugins/...` tiddler that runs arbitrary JS the next time the wiki loads — so importing
- * always goes through a confirmation dialog naming what's about to be written to disk.
+ * always goes through a confirmation dialog naming what's about to be written to disk. `.ics`
+ * calendar files are imported the same way (one tiddler per event, see tiddly-calendar).
  */
 function TiddlerImportDropzone({ onImported }: TiddlerImportDropzoneProps) {
   const [isDragging, setIsDragging] = useState(false);
@@ -83,7 +84,7 @@ function TiddlerImportDropzone({ onImported }: TiddlerImportDropzoneProps) {
         const paths = filterImportableTiddlerPaths(payload.paths);
         if (paths.length === 0) {
           toast.error("Nothing to import", {
-            description: "Drop a .tid or .json tiddler file.",
+            description: "Drop a .tid, .json, or .ics file.",
           });
           return;
         }
@@ -131,13 +132,13 @@ function TiddlerImportDropzone({ onImported }: TiddlerImportDropzoneProps) {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Import {pendingPaths?.length === 1 ? "1 tiddler" : `${pendingPaths?.length ?? 0} tiddlers`}?
+              Import {pendingPaths?.length === 1 ? "1 file" : `${pendingPaths?.length ?? 0} files`}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              This content comes from outside the app and hasn't been checked. A tiddler can
-              contain wikitext macros or embedded scripts that run inside your wiki once
-              imported, with the same access as anything else you've written — only import
-              files you trust.
+              This content comes from outside the app and hasn't been checked. A tiddler (or a
+              calendar event's description) can contain wikitext macros or embedded scripts that
+              run inside your wiki once imported, with the same access as anything else you've
+              written — only import files you trust.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {pendingPaths ? (
