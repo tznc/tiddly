@@ -108,6 +108,16 @@ export interface HistoryVersionSummary {
   revision: string | null;
 }
 
+export interface WorkflowRunRecord {
+  id: number;
+  workflowTitle: string;
+  startedAt: string;
+  finishedAt: string;
+  status: "success" | "error";
+  message: string;
+  actionsRun: number;
+}
+
 export interface SubwikiRecord {
   id: string;
   name: string;

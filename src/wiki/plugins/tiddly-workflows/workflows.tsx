@@ -1,0 +1,598 @@
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
+
+import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
+import { Card, CardContent, CardHeader } from "../components/ui/card";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
+import { Input } from "../components/ui/input";
+
+import {
+  ACTION_TYPES,
+  ACTION_TYPE_LABELS,
+  defaultActionFor,
+  emptyWorkflow,
+  parseWorkflowTiddler,
+  PLACEHOLDER_HINT,
+  TRIGGER_LABELS,
+  TRIGGER_TYPES,
+  triggerSummary,
+  WORKFLOW_TAG,
+  workflowToFields,
+  type WorkflowAction,
+  type WorkflowActionType,
+  type WorkflowDefinition,
+} from "./shared";
+
+export interface WikiTiddler {
+  fields: Record<string, unknown>;
+}
+
+export interface WorkflowWiki {
+  filterTiddlers(filter: string): string[];
+  getTiddler(title: string): WikiTiddler | undefined;
+  addTiddler(tiddler: unknown): void;
+  deleteTiddler(title: string): void;
+}
+
+export interface WorkflowRunRecord {
+  id: number;
+  workflowTitle: string;
+  startedAt: string;
+  finishedAt: string;
+  status: "success" | "error";
+  message: string;
+  actionsRun: number;
+}
+
+type WorkflowBridge = {
+  workflow_run_now: (title: string) => Promise<WorkflowRunRecord>;
+  workflow_history: (title?: string, limit?: number) => Promise<WorkflowRunRecord[]>;
+  workflow_subscribe: (onRunCompleted: (payload: { wikiId: string; workflowTitle: string; status: string }) => void) => () => void;
+};
+
+declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<WorkflowBridge> };
+
+// ─── Live-refresh store ────────────────────────────────────────────────────
+// The wrapping TW widget (index.ts) bumps this on every relevant `refresh()`
+// call from TiddlyWiki's own change-tracking, so the page re-reads `$tw.wiki`
+// whenever a workflow tiddler changes -- including the background scheduler's
+// auto-triggered runs, once they sync back down from disk.
+
+let version = 0;
+const listeners = new Set<() => void>();
+
+export function notifyWorkflowsChanged(): void {
+  version += 1;
+  listeners.forEach((listener) => listener());
+}
+
+function subscribeVersion(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function getVersionSnapshot(): number {
+  return version;
+}
+
+function useWorkflowsVersion(): number {
+  return useSyncExternalStore(subscribeVersion, getVersionSnapshot, getVersionSnapshot);
+}
+
+// ─── Data access ───────────────────────────────────────────────────────────
+
+interface WorkflowRow {
+  title: string;
+  fields: Record<string, string>;
+  definition: WorkflowDefinition;
+}
+
+function stringField(fields: Record<string, unknown>, key: string): string {
+  const value = fields[key];
+  return typeof value === "string" ? value : "";
+}
+
+function listWorkflows(wiki: WorkflowWiki): WorkflowRow[] {
+  const titles = wiki.filterTiddlers(`[tag[${WORKFLOW_TAG}]!has[draft.of]sort[title]]`);
+  return titles.map((title) => {
+    const raw = wiki.getTiddler(title)?.fields ?? { title };
+    const fields: Record<string, string> = {};
+    for (const key of Object.keys(raw)) fields[key] = stringField(raw, key);
+    fields.title = title;
+    return { title, fields, definition: parseWorkflowTiddler(fields) };
+  });
+}
+
+function requireBridge(): WorkflowBridge {
+  const bridge = window.__TW_TAURI_BRIDGE__;
+  if (!bridge?.workflow_run_now || !bridge.workflow_history || !bridge.workflow_subscribe) {
+    throw new Error("Workflow bridge is unavailable: window.__TW_TAURI_BRIDGE__ is missing workflow APIs.");
+  }
+  return bridge as WorkflowBridge;
+}
+
+function errorMessage(prefix: string, error: unknown): string {
+  const detail = error instanceof Error ? error.message : String(error);
+  return `${prefix}: ${detail}`;
+}
+
+// ─── Presentational bits ───────────────────────────────────────────────────
+
+function StatusBadge({ definition }: { definition: WorkflowDefinition }): ReactElement {
+  if (!definition.lastStatus) {
+    return <Badge className="bg-muted text-muted-foreground">never run</Badge>;
+  }
+  return definition.lastStatus === "success" ? (
+    <Badge className="bg-emerald-100 text-emerald-800">success</Badge>
+  ) : (
+    <Badge className="bg-red-100 text-red-800">error</Badge>
+  );
+}
+
+interface ActionRowProps {
+  action: WorkflowAction;
+  onChange: (next: WorkflowAction) => void;
+  onRemove: () => void;
+  onMove: (direction: -1 | 1) => void;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+}
+
+function ActionRow({ action, onChange, onRemove, onMove, canMoveUp, canMoveDown }: ActionRowProps): ReactElement {
+  const setType = (type: WorkflowActionType) => onChange(defaultActionFor(type));
+  const setTitle = (title: string) => onChange({ ...action, title });
+
+  return (
+    <div className="rounded-md border border-border p-2">
+      <div className="mb-2 flex items-center gap-2">
+        <select
+          className="rounded border border-input bg-background px-2 py-1 text-xs"
+          value={action.type}
+          onChange={(event) => setType(event.currentTarget.value as WorkflowActionType)}
+        >
+          {ACTION_TYPES.map((type) => (
+            <option key={type} value={type}>
+              {ACTION_TYPE_LABELS[type]}
+            </option>
+          ))}
+        </select>
+        <div className="flex-1" />
+        <Button type="button" variant="ghost" className="h-6 px-2 text-xs" disabled={!canMoveUp} onClick={() => onMove(-1)}>
+          ↑
+        </Button>
+        <Button type="button" variant="ghost" className="h-6 px-2 text-xs" disabled={!canMoveDown} onClick={() => onMove(1)}>
+          ↓
+        </Button>
+        <Button type="button" variant="ghost" className="h-6 px-2 text-xs text-red-700" onClick={onRemove}>
+          Remove
+        </Button>
+      </div>
+      <div className="grid gap-1.5">
+        <Input
+          placeholder="Tiddler title"
+          value={action.title}
+          onChange={(event) => setTitle(event.currentTarget.value)}
+        />
+        {action.type === "createTiddler" && (
+          <>
+            <textarea
+              className="min-h-16 rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm"
+              placeholder="Text"
+              value={action.text ?? ""}
+              onChange={(event) => onChange({ ...action, text: event.currentTarget.value })}
+            />
+            <Input
+              placeholder="Tags (space-separated, optional)"
+              value={action.tags ?? ""}
+              onChange={(event) => onChange({ ...action, tags: event.currentTarget.value })}
+            />
+          </>
+        )}
+        {action.type === "appendText" && (
+          <>
+            <textarea
+              className="min-h-16 rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm"
+              placeholder="Text to append"
+              value={action.text}
+              onChange={(event) => onChange({ ...action, text: event.currentTarget.value })}
+            />
+            <Input
+              placeholder="Separator (default: newline)"
+              value={action.separator ?? ""}
+              onChange={(event) => onChange({ ...action, separator: event.currentTarget.value })}
+            />
+          </>
+        )}
+        {action.type === "setField" && (
+          <div className="flex gap-1.5">
+            <Input
+              placeholder="Field name"
+              value={action.field}
+              onChange={(event) => onChange({ ...action, field: event.currentTarget.value })}
+            />
+            <Input
+              placeholder="Value"
+              value={action.value}
+              onChange={(event) => onChange({ ...action, value: event.currentTarget.value })}
+            />
+          </div>
+        )}
+        {action.type === "addTag" && (
+          <Input
+            placeholder="Tag to add"
+            value={action.tag}
+            onChange={(event) => onChange({ ...action, tag: event.currentTarget.value })}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+interface EditorDialogProps {
+  wiki: WorkflowWiki;
+  Tiddler: new (...args: unknown[]) => unknown;
+  editing: WorkflowRow | null;
+  onClose: () => void;
+}
+
+function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogProps): ReactElement {
+  const [draft, setDraft] = useState<WorkflowDefinition>(() => (editing ? editing.definition : emptyWorkflow()));
+  const [titleError, setTitleError] = useState<string | null>(null);
+  const isNew = !editing;
+
+  useEffect(() => {
+    setDraft(editing ? editing.definition : emptyWorkflow());
+    setTitleError(null);
+  }, [editing]);
+
+  const save = () => {
+    const trimmedTitle = draft.title.trim();
+    if (!trimmedTitle) {
+      setTitleError("Title is required.");
+      return;
+    }
+    if (isNew && wiki.getTiddler(trimmedTitle)) {
+      setTitleError("A tiddler with this title already exists.");
+      return;
+    }
+    const existingFields = editing?.fields ?? {};
+    const fields = workflowToFields({ ...draft, title: trimmedTitle }, existingFields);
+    wiki.addTiddler(new Tiddler(fields));
+    onClose();
+  };
+
+  const addAction = () => setDraft((prev) => ({ ...prev, actions: [...prev.actions, defaultActionFor("createTiddler")] }));
+  const updateAction = (index: number, next: WorkflowAction) =>
+    setDraft((prev) => ({ ...prev, actions: prev.actions.map((action, i) => (i === index ? next : action)) }));
+  const removeAction = (index: number) =>
+    setDraft((prev) => ({ ...prev, actions: prev.actions.filter((_, i) => i !== index) }));
+  const moveAction = (index: number, direction: -1 | 1) =>
+    setDraft((prev) => {
+      const next = [...prev.actions];
+      const target = index + direction;
+      if (target < 0 || target >= next.length) return prev;
+      [next[index], next[target]] = [next[target], next[index]];
+      return { ...prev, actions: next };
+    });
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{isNew ? "New workflow" : `Edit: ${editing.title}`}</DialogTitle>
+        </DialogHeader>
+        <DialogBody className="grid gap-3">
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-muted-foreground">Title</label>
+            <Input
+              value={draft.title}
+              disabled={!isNew}
+              onChange={(event) => setDraft((prev) => ({ ...prev, title: event.currentTarget.value }))}
+              placeholder="Daily Standup Reminder"
+            />
+            {titleError && <p className="mt-1 text-xs text-red-700">{titleError}</p>}
+          </div>
+
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={draft.enabled}
+              onChange={(event) => setDraft((prev) => ({ ...prev, enabled: event.currentTarget.checked }))}
+            />
+            Enabled
+          </label>
+
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-muted-foreground">Trigger</label>
+            <select
+              className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm"
+              value={draft.trigger}
+              onChange={(event) => setDraft((prev) => ({ ...prev, trigger: event.currentTarget.value as WorkflowDefinition["trigger"] }))}
+            >
+              {TRIGGER_TYPES.map((trigger) => (
+                <option key={trigger} value={trigger}>
+                  {TRIGGER_LABELS[trigger]}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {draft.trigger === "interval" && (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-muted-foreground">Interval (minutes)</label>
+              <Input
+                type="number"
+                min={1}
+                value={draft.intervalMinutes}
+                onChange={(event) => setDraft((prev) => ({ ...prev, intervalMinutes: Number(event.currentTarget.value) || 1 }))}
+              />
+            </div>
+          )}
+          {draft.trigger === "daily" && (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-muted-foreground">Time of day</label>
+              <Input
+                type="time"
+                value={draft.dailyTime}
+                onChange={(event) => setDraft((prev) => ({ ...prev, dailyTime: event.currentTarget.value }))}
+              />
+            </div>
+          )}
+          {draft.trigger === "onSave" && (
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-muted-foreground">Filter</label>
+              <Input
+                value={draft.onSaveFilter}
+                placeholder="Exact tiddler title, or tag:SomeTag"
+                onChange={(event) => setDraft((prev) => ({ ...prev, onSaveFilter: event.currentTarget.value }))}
+              />
+            </div>
+          )}
+
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="block text-xs font-semibold text-muted-foreground">Actions</label>
+              <Button type="button" variant="ghost" className="h-6 px-2 text-xs" onClick={addAction}>
+                + Add action
+              </Button>
+            </div>
+            <p className="mb-2 text-[11px] text-muted-foreground">{PLACEHOLDER_HINT}</p>
+            <div className="grid gap-2">
+              {draft.actions.length === 0 && <p className="text-xs text-muted-foreground">No actions yet.</p>}
+              {draft.actions.map((action, index) => (
+                <ActionRow
+                  key={index}
+                  action={action}
+                  onChange={(next) => updateAction(index, next)}
+                  onRemove={() => removeAction(index)}
+                  onMove={(direction) => moveAction(index, direction)}
+                  canMoveUp={index > 0}
+                  canMoveDown={index < draft.actions.length - 1}
+                />
+              ))}
+            </div>
+          </div>
+        </DialogBody>
+        <DialogFooter>
+          <Button type="button" variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="button" onClick={save}>
+            Save
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+interface HistoryPanelProps {
+  title: string;
+}
+
+function HistoryPanel({ title }: HistoryPanelProps): ReactElement {
+  const [records, setRecords] = useState<WorkflowRunRecord[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    try {
+      requireBridge()
+        .workflow_history(title, 20)
+        .then((result) => {
+          if (!cancelled) setRecords(result);
+        })
+        .catch((err) => {
+          if (!cancelled) setError(errorMessage("Failed to load run history", err));
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+    } catch (err) {
+      setError(errorMessage("Failed to load run history", err));
+      setLoading(false);
+    }
+    return () => {
+      cancelled = true;
+    };
+  }, [title]);
+
+  return (
+    <Card className="mt-2">
+      <CardHeader className="text-sm font-semibold">Run history · {title}</CardHeader>
+      <CardContent>
+        {loading && <p className="text-xs text-muted-foreground">Loading…</p>}
+        {error && <p className="text-xs text-red-700">{error}</p>}
+        {!loading && !error && records.length === 0 && <p className="text-xs text-muted-foreground">No runs recorded yet.</p>}
+        <div className="grid gap-1.5">
+          {records.map((record) => (
+            <div key={record.id} className="flex items-start justify-between gap-2 border-b border-border py-1 text-xs last:border-0">
+              <div>
+                <div className="font-medium">{record.startedAt}</div>
+                <div className="text-muted-foreground">{record.message}</div>
+              </div>
+              <Badge className={record.status === "success" ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}>
+                {record.status}
+              </Badge>
+            </div>
+          ))}
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export interface WorkflowsPageProps {
+  wiki: WorkflowWiki;
+  Tiddler: new (...args: unknown[]) => unknown;
+}
+
+export function WorkflowsPage({ wiki, Tiddler }: WorkflowsPageProps): ReactElement {
+  const version = useWorkflowsVersion();
+  const rows = useMemo(() => listWorkflows(wiki), [wiki, version]);
+  const [editing, setEditing] = useState<WorkflowRow | null | "new">(null);
+  const [selectedTitle, setSelectedTitle] = useState<string | null>(null);
+  const [runningTitle, setRunningTitle] = useState<string | null>(null);
+  const [runError, setRunError] = useState<string | null>(null);
+  const [confirmingDelete, setConfirmingDelete] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const unsubscribe = requireBridge().workflow_subscribe(() => notifyWorkflowsChanged());
+      return unsubscribe;
+    } catch {
+      return undefined;
+    }
+  }, []);
+
+  const runNow = async (title: string) => {
+    setRunError(null);
+    setRunningTitle(title);
+    try {
+      await requireBridge().workflow_run_now(title);
+      notifyWorkflowsChanged();
+    } catch (error) {
+      setRunError(errorMessage(`Failed to run "${title}"`, error));
+    } finally {
+      setRunningTitle(null);
+    }
+  };
+
+  const toggleEnabled = (row: WorkflowRow) => {
+    const fields = workflowToFields({ ...row.definition, enabled: !row.definition.enabled }, row.fields);
+    wiki.addTiddler(new Tiddler(fields));
+  };
+
+  const remove = (title: string) => {
+    if (confirmingDelete !== title) {
+      setConfirmingDelete(title);
+      return;
+    }
+    wiki.deleteTiddler(title);
+    setConfirmingDelete(null);
+    if (selectedTitle === title) setSelectedTitle(null);
+  };
+
+  return (
+    <section className="mx-auto w-full max-w-[900px] bg-transparent p-4">
+      <div className="mb-3 flex items-center justify-between">
+        <div>
+          <div className="text-lg font-semibold text-foreground">Workflows</div>
+          <div className="text-sm text-muted-foreground">
+            Automations run on schedule in the background, even while you're elsewhere in the wiki.
+          </div>
+        </div>
+        <Button type="button" onClick={() => setEditing("new")}>
+          + New workflow
+        </Button>
+      </div>
+
+      {runError && <div className="mb-3 rounded border border-red-200 bg-red-50 p-2 text-xs text-red-800">{runError}</div>}
+
+      {rows.length === 0 && (
+        <Card>
+          <CardContent className="py-6 text-center text-sm text-muted-foreground">
+            No workflows yet. Create one to automate a recurring or event-driven task.
+          </CardContent>
+        </Card>
+      )}
+
+      <div className="grid gap-2">
+        {rows.map((row) => (
+          <Card key={row.title}>
+            <CardContent className="flex flex-col gap-2 py-3">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <button
+                    type="button"
+                    className="text-left text-sm font-semibold text-foreground hover:underline"
+                    onClick={() => setSelectedTitle(selectedTitle === row.title ? null : row.title)}
+                  >
+                    {row.title}
+                  </button>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                    <Badge className={row.definition.enabled ? "bg-emerald-100 text-emerald-800" : "bg-muted text-muted-foreground"}>
+                      {row.definition.enabled ? "enabled" : "disabled"}
+                    </Badge>
+                    <span>{triggerSummary(row.definition)}</span>
+                    <span>· {row.definition.actions.length} action(s)</span>
+                    <StatusBadge definition={row.definition} />
+                  </div>
+                  {row.definition.lastMessage && (
+                    <div className="mt-1 text-[11px] text-muted-foreground">{row.definition.lastMessage}</div>
+                  )}
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button type="button" variant="ghost" className="h-7 px-2 text-xs" onClick={() => toggleEnabled(row)}>
+                    {row.definition.enabled ? "Disable" : "Enable"}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className="h-7 px-2 text-xs"
+                    disabled={runningTitle === row.title}
+                    onClick={() => void runNow(row.title)}
+                  >
+                    {runningTitle === row.title ? "Running…" : "Run now"}
+                  </Button>
+                  <Button type="button" variant="ghost" className="h-7 px-2 text-xs" onClick={() => setEditing(row)}>
+                    Edit
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    className={confirmingDelete === row.title ? "h-7 px-2 text-xs text-red-700" : "h-7 px-2 text-xs"}
+                    onClick={() => remove(row.title)}
+                  >
+                    {confirmingDelete === row.title ? "Confirm?" : "Delete"}
+                  </Button>
+                </div>
+              </div>
+              {selectedTitle === row.title && <HistoryPanel title={row.title} />}
+            </CardContent>
+          </Card>
+        ))}
+      </div>
+
+      {editing && (
+        <WorkflowEditorDialog
+          wiki={wiki}
+          Tiddler={Tiddler}
+          editing={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
+        />
+      )}
+    </section>
+  );
+}
