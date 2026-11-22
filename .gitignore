@@ -28,4 +28,5 @@ src/wiki/.generated
 design-system
 .jj/
 .jj*/
-.treq/
+.treq/*
+!.treq/workflows/

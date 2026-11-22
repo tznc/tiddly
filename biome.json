@@ -1,0 +1,35 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "files": {
+    "includes": [
+      "**",
+      "!!**/.treq",
+      "!!**/dist",
+      "!!**/dist-ssr",
+      "!!public/wiki",
+      "!!src/wiki/.generated",
+      "!!src-tauri/target",
+      "!!src-tauri/gen",
+      "!package-lock.json"
+    ]
+  },
+  "formatter": {
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "includes": [
+      "README.md",
+      "**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,css,json,jsonc}"
+    ]
+  },
+  "css": {
+    "parser": {
+      "tailwindDirectives": true
+    }
+  },
+  "linter": {
+    "enabled": false
+  },
+  "assist": {
+    "enabled": false
+  }
+}

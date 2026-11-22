@@ -1,0 +1,15 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "categories": {
+    "correctness": "warn"
+  },
+  "ignorePatterns": [
+    ".treq/",
+    "dist/",
+    "dist-ssr/",
+    "public/wiki/",
+    "src/wiki/.generated/",
+    "src-tauri/target/",
+    "src-tauri/gen/"
+  ]
+}
