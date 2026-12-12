@@ -5,7 +5,7 @@ description: "How Tiddly stores a wiki on disk: one .tid file per tiddler in a p
 
 # Wiki folders
 
-A Tiddly wiki is a folder on your disk. Tiddly writes each tiddler to its own `.tid` file.
+Each wiki in Tiddly is a folder. Tiddly writes each tiddler to its own `.tid` file. On a computer, you choose the folder. On a phone, the folder is inside the app's storage.
 
 ## Layout
 
@@ -34,8 +34,8 @@ Started //The Dispossessed//. Notes go in [[Le Guin]].
 
 ## Changes from outside Tiddly
 
-You can edit a `.tid` file in another editor. The wiki shows the change after its next sync with the disk.
+On a computer, you can edit a `.tid` file in another editor. The wiki shows the change after its next sync with the disk.
 
 ## Other formats
 
-Tiddly also opens Obsidian vaults and Logseq graphs. To import single tiddlers, drag `.tid` or `.json` files onto the window. Tiddly names the files and asks you to confirm before it writes them.
+On a computer, Tiddly also opens Obsidian vaults and Logseq graphs. To import single tiddlers on a computer, drag `.tid` or `.json` files onto the window. Tiddly names the files and asks you to confirm before it writes them.

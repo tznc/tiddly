@@ -8,7 +8,7 @@ const config: Config = {
   title: 'Tiddly',
   // The homepage meta description.
   tagline:
-    'Tiddly is a desktop app for folder-based TiddlyWikis. It saves every note as its own .tid file in a folder you own.',
+    'Tiddly is a TiddlyWiki app for macOS, Windows, Linux, iOS and Android. It saves each note as its own .tid file.',
   favicon: 'favicon.png',
 
   future: {
