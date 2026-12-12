@@ -4,7 +4,9 @@
   "compilerOptions": {
     "baseUrl": ".",
     "strict": true,
-    "noUncheckedIndexedAccess": true
+    "noUncheckedIndexedAccess": true,
+    // node --test runs qa/*.test.ts directly, so imports keep their .ts extension.
+    "allowImportingTsExtensions": true
   },
   "exclude": [".docusaurus", "build"]
 }
