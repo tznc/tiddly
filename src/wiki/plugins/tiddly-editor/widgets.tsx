@@ -65,7 +65,14 @@ class TiddlyTitleEditorWidget extends BaseWidget {
 
     const title = String(this.getAttribute("tiddler") ?? this.getVariable?.("currentTiddler") ?? "").trim();
 
-    this.root.render(<TitleEditor tiddlerTitle={title} />);
+    this.root.render(<TitleEditor tiddlerTitle={title} onRenamed={(from, to) => this.renamed(from, to)} />);
+  }
+
+  // The story river's navigator is an ancestor of this widget, not of
+  // $tw.rootWidget: open the new title where the old one was, then close it.
+  renamed(oldTitle: string, newTitle: string): void {
+    this.dispatchEvent({ type: "tm-navigate", navigateTo: newTitle, navigateFromTitle: oldTitle });
+    this.dispatchEvent({ type: "tm-close-tiddler", tiddlerTitle: oldTitle });
   }
 
   refresh(_changedTiddlers: Record<string, boolean>) {

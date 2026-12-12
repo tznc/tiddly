@@ -46,3 +46,38 @@ test("Move to trash removes the file from disk", async () => {
     .toContain("Buy oat milk");
   await capture(app.page, "tiddlers-03-trashed", ["No 'Untitled' tiddler is left in the story river."]);
 });
+
+test("renaming a note moves its file and keeps it open", async () => {
+  const ui = wiki(app.page);
+  await ui.click(button("New note"));
+  await expect.poll(() => ui.count({ css: frame("Untitled") })).toBe(1);
+  await ui.fill({ css: `${frame("Untitled")} .tc-title` }, "Shopping list");
+  await ui.press("Enter");
+  await expect.poll(() => ui.count({ css: frame("Shopping list") }), { message: "the renamed note is open" }).toBe(1);
+  await expect.poll(onDisk("Shopping list"), { message: "Shopping list.tid is written" }).toBeTruthy();
+  await expect.poll(onDisk("Untitled"), { message: "Untitled.tid is removed" }).toBeUndefined();
+  expect(await ui.count({ css: frame("Untitled") })).toBe(0);
+  await capture(app.page, "tiddlers-04-renamed", [
+    "The open note's title reads 'Shopping list'.",
+    "No 'Untitled' or missing-tiddler frame is left in the story river.",
+  ]);
+});
+
+test("a renamed note can be renamed again", async () => {
+  const ui = wiki(app.page);
+  await ui.fill({ css: `${frame("Shopping list")} .tc-title` }, "Groceries");
+  await ui.press("Enter");
+  await expect.poll(() => ui.count({ css: frame("Groceries") }), { message: "the renamed note is open" }).toBe(1);
+  await expect.poll(onDisk("Groceries"), { message: "Groceries.tid is written" }).toBeTruthy();
+  await expect.poll(onDisk("Shopping list"), { message: "Shopping list.tid is removed" }).toBeUndefined();
+});
+
+test("renaming onto an existing title changes nothing", async () => {
+  const ui = wiki(app.page);
+  const gettingStarted = onDisk("GettingStarted")()?.text;
+  await ui.fill({ css: `${frame("Groceries")} .tc-title` }, "GettingStarted");
+  await ui.press("Enter");
+  await expect.poll(() => ui.text({ css: `${frame("Groceries")} .tc-title` })).toBe("Groceries");
+  expect(onDisk("GettingStarted")()?.text, "GettingStarted.tid keeps its text").toBe(gettingStarted);
+  expect(onDisk("Groceries")(), "Groceries.tid stays").toBeTruthy();
+});
