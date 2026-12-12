@@ -3,10 +3,10 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { capture } from "../capture.ts";
 import { tidFiles } from "../disk.ts";
-import { wiki } from "../dom.ts";
+import { button, shell, wiki } from "../dom.ts";
 import { wikiReady } from "../flows.ts";
 import { useApp } from "../harness.ts";
-import { openWikiFromMenu } from "../native.ts";
+import { chooseFolder } from "../native.ts";
 
 const app = useApp("onboarding");
 
@@ -15,15 +15,18 @@ test("a first launch shows the onboarding screen", async () => {
   await expect.poll(() => app.page.allInnerTexts("[aria-label='Recent wikis']")).toEqual([
     expect.stringContaining("No recent folders yet."),
   ]);
+  expect(await shell(app.page).count({ role: "dialog" }), "no dialog covers the onboarding screen").toBe(0);
   await capture(app.page, "onboarding-01-first-launch", [
     "The onboarding card reads 'Open a wiki folder' with an 'Open Wiki…' button.",
     "The Recent Wikis column says there are no recent folders.",
+    "No dialog or dimmed overlay covers the card.",
   ]);
 });
 
-test("File > Open... provisions an empty folder as a wiki", async () => {
+test("Open Wiki… provisions an empty folder as a wiki", async () => {
   const dir = app.folder("first-wiki");
-  await openWikiFromMenu(app.pid, dir);
+  await shell(app.page).click(button("Open Wiki…"));
+  await chooseFolder(app.pid, dir);
   await wikiReady(app, dir);
 
   expect(existsSync(join(dir, "tiddlywiki.info"))).toBe(true);
