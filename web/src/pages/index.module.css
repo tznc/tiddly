@@ -13,32 +13,20 @@
   --gut: 80px;
 }
 
-.pill {
-  margin: 0;
-  padding: 7px 14px;
-  border: 1px solid var(--color-line);
-  border-radius: var(--r-pill);
-  color: var(--color-muted);
-  font: 500 var(--t-small) / 1 var(--font-text);
+.logo {
+  width: 112px;
+  height: 112px;
+  border-radius: 26px;
+  box-shadow: var(--shadow-2);
 }
 
 .title {
   max-width: 13.5em;
-  margin: 16px 0 0;
+  margin: 28px 0 0;
   font-size: var(--t-h1);
   line-height: 1.04;
   letter-spacing: -0.035em;
   text-wrap: balance;
-}
-
-/* The icon sits in the first line of the h1 and scales with it. */
-.mark {
-  display: inline-block;
-  width: 0.92em;
-  height: 0.92em;
-  margin-right: 0.22em;
-  border-radius: 0.22em;
-  vertical-align: -0.14em;
 }
 
 .lead {
@@ -66,6 +54,22 @@
   font: 500 16px / 1 var(--font-text);
 }
 
+.platforms {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 18px 0 0;
+  padding: 0;
+  color: var(--color-muted);
+  font-size: var(--t-small);
+  list-style: none;
+}
+
+.platforms li + li::before {
+  content: '·';
+  margin: 0 10px;
+}
+
 /* The one secondary style: a hairline on the surface, ink text. */
 .secondary {
   border: 0;
@@ -79,12 +83,20 @@
   color: var(--color-ink);
 }
 
-/* The window is taller than the space left, so the frame clips it and fades the cut. */
-.frame {
+/* The desktop window is taller than the space left, so the frame clips it. The phone overlaps
+   the frame's top right corner. The stage fades both out at its foot. */
+.stage {
+  position: relative;
   flex: 1 1 0;
   width: 100%;
   min-height: 0;
-  margin-top: 40px;
+  margin-top: 16px;
+  mask-image: linear-gradient(to bottom, #000 82%, transparent);
+}
+
+.frame {
+  position: absolute;
+  inset: 48px 0 0;
   padding: 28px 28px 0;
   overflow: hidden;
   border: 1px solid var(--color-line);
@@ -94,11 +106,16 @@
     color-mix(in srgb, var(--color-ink) 7%, var(--color-surface)),
     var(--color-surface) 46%
   );
-  mask-image: linear-gradient(to bottom, #000 82%, transparent);
 }
 
 .frame > * {
   height: 640px;
+}
+
+.phone {
+  position: absolute;
+  top: 0;
+  right: 64px;
 }
 
 /* Entrance, once on load. The tokens set --dur-enter to 0 under reduced motion. */
@@ -116,10 +133,13 @@
 .hero > :nth-child(2) { animation-delay: 70ms; }
 .hero > :nth-child(3) { animation-delay: 140ms; }
 .hero > :nth-child(4) { animation-delay: 210ms; }
-.hero > :nth-child(5) { animation-delay: 300ms; }
+.hero > :nth-child(5) { animation-delay: 260ms; }
+.hero > :nth-child(6) { animation-delay: 300ms; }
+.phone { animation: enter var(--dur-enter) var(--ease-out) 420ms both; }
 
 @media (max-width: 1023px) {
   .hero { --gut: 48px; }
+  .phone { right: 32px; }
 }
 
 @media (max-width: 639px) {
@@ -128,7 +148,8 @@
     padding-top: 40px;
   }
 
-  .title { line-height: 1.06; }
+  .logo { width: 80px; height: 80px; border-radius: 19px; }
+  .title { margin-top: 20px; line-height: 1.06; }
   .lead { margin-top: 14px; }
 
   .actions {
@@ -139,9 +160,8 @@
 
   .btn { justify-content: center; }
 
-  .frame {
-    margin-top: 24px;
-    padding: 12px 12px 0;
-    border-radius: var(--r-lg);
-  }
+  /* On a phone, show the phone app alone. */
+  .frame { display: none; }
+  .stage { margin-top: 24px; }
+  .phone { position: static; display: flex; justify-content: center; }
 }

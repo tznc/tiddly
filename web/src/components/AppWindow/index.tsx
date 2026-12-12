@@ -88,3 +88,35 @@ export default function AppWindow(): ReactNode {
     </div>
   );
 }
+
+// The same wiki in the phone app: one note, full width, with a tab bar.
+export function PhoneWindow(): ReactNode {
+  return (
+    <div
+      className="tw-app tw-phone"
+      role="img"
+      aria-label="The Tiddly phone app: the note Reading list from the same Field notes wiki">
+      <div className="tw-status"><span>9:41</span><span className="tw-notch" /><span>100%</span></div>
+      <div className="tw-phone-bar"><span className="tw-back" aria-hidden="true">‹</span>Field notes</div>
+      <div className="tw-river">
+        <article className="tw-card">
+          <h4>Reading list</h4>
+          <div className="tw-meta"><span className="tw-chip">books</span><span className="tw-chip">inbox</span></div>
+          <p>Started <em>The Dispossessed</em>. Notes go in <a>Le Guin</a> and the <a>Anarres glossary</a>.</p>
+          <h5>Next up</h5>
+          <div className="tw-check is-done"><i /><span>The Left Hand of Darkness</span></div>
+          <div className="tw-check"><i /><span>Piranesi, borrowed from <a>Ana</a></span></div>
+          <div className="tw-check"><i /><span>A Psalm for the Wild-Built</span></div>
+        </article>
+      </div>
+      <div className="tw-tabbar">
+        {NAV.filter(({label}) => ['Home', 'Inbox', 'All notes', 'Graph'].includes(label)).map(({label, d, on}) => (
+          <span key={label} className={on ? 'is-on' : undefined}>
+            <svg viewBox="0 0 16 16"><path d={d} /></svg>
+            {label}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
