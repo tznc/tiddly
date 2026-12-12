@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -9,6 +10,7 @@ import postcss from "postcss";
 import tailwindcss from "@tailwindcss/postcss";
 import autoprefixer from "autoprefixer";
 import { type Plugin, transformWithEsbuild } from "vite";
+import { inlineFontsourceCss } from "./font-faces";
 
 const execFileAsync = promisify(execFile);
 
@@ -252,7 +254,27 @@ type PluginPackConfig = {
     moduleType: string;
   }>;
   tailwindSources: string[];
+  /** Ready-made tiddlers added to the pack as they are. */
+  extraTiddlers?: Array<Record<string, string>>;
 };
+
+// The design system fonts (design/tokens.css), inlined so the offline app needs no font files.
+const requireFromBuild = createRequire(import.meta.url);
+const themeFontStylesheets = [
+  "@fontsource-variable/figtree/index.css",
+  "@fontsource-variable/gabarito/index.css",
+  "@fontsource/dm-mono/400.css",
+  "@fontsource/dm-mono/500.css",
+];
+
+function themeFontsTiddler(): Record<string, string> {
+  return {
+    title: "$:/themes/tiddly-theme/fonts",
+    type: "text/css",
+    tags: "$:/tags/Stylesheet",
+    text: themeFontStylesheets.map((sheet) => inlineFontsourceCss(requireFromBuild.resolve(sheet))).join("\n"),
+  };
+}
 
 function assertThemeCssMeta(cssMetaPath: string, fields: Record<string, string>): void {
   const missing: string[] = [];
@@ -341,6 +363,10 @@ async function generatePluginPack(config: PluginPackConfig): Promise<void> {
     const fields: Record<string, string> = { text: body };
     parseMetaLines(headerText, fields);
     tiddlers[String(fields.title)] = fields;
+  }
+
+  for (const extra of config.extraTiddlers ?? []) {
+    tiddlers[extra.title] = extra;
   }
 
   if (config.generatedJsTiddlers?.length) {
@@ -736,6 +762,7 @@ export function tiddlyBuildPlugin(): Plugin {
       generatePluginPack({
         sourceDir: themeSourceDir,
         outputTidPath: generatedThemeTid,
+        extraTiddlers: [themeFontsTiddler()],
         tailwindSources: [
           path.join(themeSourceDir, twSourceGlob),
           path.join(buildDir, "..", "wiki", "template-src", twSourceGlob),

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  applyThemeModeClass,
   resolveDarkModeFromStorage,
   storedThemeExplicit,
   subscribeSystemDarkMode,
@@ -86,6 +87,18 @@ describe("theme-mode", () => {
 
       unsub();
       expect(mql.removeEventListener).toHaveBeenCalled();
+    });
+  });
+
+  describe("applyThemeModeClass", () => {
+    it("sets the dark class and data-theme together, so the design tokens follow the app's choice", () => {
+      const doc = document.implementation.createHTMLDocument("t");
+      applyThemeModeClass(true, doc);
+      expect(doc.documentElement.classList.contains("dark")).toBe(true);
+      expect(doc.documentElement.dataset.theme).toBe("dark");
+      applyThemeModeClass(false, doc);
+      expect(doc.documentElement.classList.contains("dark")).toBe(false);
+      expect(doc.documentElement.dataset.theme).toBe("light");
     });
   });
 });
