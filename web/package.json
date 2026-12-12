@@ -11,7 +11,7 @@
     "typecheck": "tsc",
     "qa": "playwright test",
     "qa:gallery": "node ../scripts/qa-gallery/build.mjs qa/.shots",
-    "test": "node --test \"qa/*.test.ts\""
+    "test": "node --test \"qa/*.test.ts\" \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@docusaurus/core": "3.10.1",
