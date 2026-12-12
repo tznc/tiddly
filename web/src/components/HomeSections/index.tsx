@@ -139,7 +139,7 @@ const QUESTIONS = [
   ['Which devices does Tiddly run on?', 'macOS, Windows and Linux on desktop, and iOS and Android on phones and tablets. The wiki format is the same on all of them.'],
   ['Is my wiki still a normal TiddlyWiki?', 'Yes. Tiddly writes tiddlers/ and tiddlywiki.info, the folder layout that TiddlyWiki on Node.js reads.'],
   ['Do I need an account?', 'No. There is no account and no cloud. Notes are files on your device.'],
-  ['How do I keep my devices in step?', 'Tiddly has no sync service. A wiki is a plain folder of .tid files, so any tool that syncs folders can carry it between devices.'],
+  ['Does Tiddly sync between devices?', 'Not yet. On a computer, a wiki is a plain folder of .tid files, so any tool that syncs folders can carry it. On a phone, Tiddly keeps each wiki inside the app.'],
   ['Can I import tiddlers from another wiki?', 'On desktop, drop .tid or .json files on the window. Tiddly lists them and imports them after you confirm.'],
 ];
 
