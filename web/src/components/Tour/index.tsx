@@ -68,8 +68,8 @@ const CHAPTERS = [
     figure: <FileFigure />,
   },
   {
-    title: 'Finds any note with ⌘K',
-    text: 'The palette searches titles and text, ranks the hits and shows a snippet of each. ⌘N makes a new note from the same box.',
+    title: 'Finds any note from one search box',
+    text: 'Press ⌘K, or Ctrl+K on Windows and Linux. The palette searches titles and text, ranks the hits and shows a snippet of each.',
     figure: <PaletteFigure />,
   },
   {

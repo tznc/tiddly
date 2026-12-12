@@ -41,7 +41,7 @@ test("home: the tour", async ({ page }, info) => {
   await expect(tour.getByRole("heading", { level: 2 })).toHaveText("How Tiddly keeps your notes");
   await expect(tour.getByRole("heading", { level: 3 })).toHaveText([
     "Saves every note as a file",
-    "Finds any note with ⌘K",
+    "Finds any note from one search box",
     "Compares and restores versions",
   ]);
   await expect(tour.getByRole("img", { name: /^The wiki folder/ })).toBeVisible();
