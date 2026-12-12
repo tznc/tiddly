@@ -15,6 +15,7 @@ export default function Home(): ReactNode {
   const {siteConfig} = useDocusaurusContext();
   return (
     <Layout title="TiddlyWiki for desktop and mobile" description={siteConfig.tagline}>
+<<<<<<< HEAD
       <main>
         <div className={styles.hero}>
           <ThemedImage
@@ -36,6 +37,37 @@ export default function Home(): ReactNode {
             <Link className={`button ${styles.btn} ${styles.secondary}`} to="/docs/">
               Read the docs
             </Link>
+=======
+      <main className={styles.hero}>
+        <ThemedImage
+          className={styles.logo}
+          alt="Tiddly"
+          width={112}
+          height={112}
+          sources={{light: useBaseUrl('/logo-light.png'), dark: useBaseUrl('/logo-dark.png')}}
+        />
+        <h1 className={styles.title}>Your TiddlyWiki on every device</h1>
+        <p className={styles.lead}>
+          Tiddly is a TiddlyWiki app for desktop and mobile. It saves every note as its own .tid
+          file, so your wiki stays plain files.
+        </p>
+        <div className={styles.actions}>
+          <Link className={`button button--primary ${styles.btn}`} to="/download/">
+            Download Tiddly
+          </Link>
+          <Link className={`button ${styles.btn} ${styles.secondary}`} to="/docs/">
+            Read the docs
+          </Link>
+        </div>
+        <ul className={styles.platforms} aria-label="Platforms">
+          {PLATFORMS.map((name) => (
+            <li key={name}>{name}</li>
+          ))}
+        </ul>
+        <div className={styles.stage}>
+          <div className={styles.frame}>
+            <AppWindow />
+>>>>>>> claude/festive-goodall-94b287-web-night
           </div>
           <ul className={styles.platforms} aria-label="Platforms">
             {PLATFORMS.map((name) => (
