@@ -30,3 +30,5 @@ design-system
 .jj/
 .jj*/
 .treq/
+e2e/.shots
+e2e/test-results

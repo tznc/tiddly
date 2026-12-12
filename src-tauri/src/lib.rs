@@ -19,6 +19,8 @@ use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_opener::OpenerExt;
 
 mod app_core;
+#[cfg(feature = "e2e")]
+mod e2e;
 pub mod graph;
 pub mod history;
 mod ics;
@@ -1239,7 +1241,7 @@ pub fn run() {
     }
 
     let platform = current_platform();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .setup(move |app| {
             let data_root = resolve_app_data_root(app)?;
             app.manage(AppHost {
@@ -1477,7 +1479,10 @@ pub fn run() {
             terminal::terminal_resize,
             terminal::terminal_kill,
             terminal::terminal_list
-        ])
+        ]);
+    #[cfg(feature = "e2e")]
+    let builder = e2e::register(builder);
+    builder
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }
