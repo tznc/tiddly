@@ -27,6 +27,15 @@ const config: Config = {
   // The icons live with the design tokens, shared with the app.
   staticDirectories: ['../design/brand'],
 
+  // PostCSS searches for a config from each CSS file's folder upward. For ../design/tokens.css it
+  // finds the app's Tailwind config at the repo root, which fails without the root dependencies.
+  plugins: [
+    () => ({
+      name: 'web-postcss-config',
+      configurePostCss: (options) => ({...options, config: require.resolve('./postcss.config.cjs')}),
+    }),
+  ],
+
   presets: [
     [
       'classic',
