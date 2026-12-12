@@ -4,8 +4,9 @@
 export const RELEASES_HREF = 'https://github.com/tznc/tiddly/releases/latest';
 
 // The repo has no release workflow yet, so these are the file names Tauri's bundler gives each
-// target in src-tauri/tauri.conf.json: productName "tiddly", bundle targets "all". The release
-// must upload them under these names. Change this list if a release workflow renames them.
+// target in src-tauri/tauri.conf.json: productName "tiddly", bundle targets "all". Tauri names the
+// Android build app-universal-release.apk. tauri-action uploads it as <productName>_<version>_universal.apk
+// and keeps the desktop names. Change this list if a release workflow renames them.
 export const TAURI_BUNDLE_ASSET_NAMES = [
   'tiddly_{version}_aarch64.dmg',
   'tiddly_{version}_x64.dmg',
@@ -14,7 +15,17 @@ export const TAURI_BUNDLE_ASSET_NAMES = [
   'tiddly_{version}_amd64.AppImage',
   'tiddly_{version}_amd64.deb',
   'tiddly-{version}-1.x86_64.rpm',
+  'tiddly_{version}_universal.apk',
 ];
+
+// No store listing exists yet. Apple assigns the App Store ID when the listing is made, so that
+// link is a placeholder. The Google Play link uses the applicationId in
+// src-tauri/gen/android/app/build.gradle.kts and works once the listing is published.
+export const APP_STORE_ID_PLACEHOLDER = 'APP_STORE_ID_PLACEHOLDER';
+export const STORE_LINKS = {
+  appStore: `https://apps.apple.com/app/id${APP_STORE_ID_PLACEHOLDER}`,
+  googlePlay: 'https://play.google.com/store/apps/details?id=com.tiddly.app',
+};
 
 export type ReleaseAsset = {name: string; url: string};
 
@@ -25,15 +36,16 @@ export const releaseAssets = (version: string): ReleaseAsset[] =>
     return {name, url: `${RELEASES_HREF}/download/${name}`};
   });
 
-export type PlatformId = 'macos' | 'windows' | 'linux';
+export type PlatformId = 'macos' | 'windows' | 'linux' | 'ios' | 'android';
 
 export type InstallerLink = {href: string; label: string; format: string};
 
 export type PlatformDownloads = {id: PlatformId; name: string; installers: InstallerLink[]};
 
-// iOS user agents also contain "Mac OS X", and Android's contain "Linux". Tiddly has no phone app.
+// iOS user agents also contain "Mac OS X", and Android's contain "Linux", so phones go first.
 export const detectPlatform = (userAgent: string): PlatformId | null => {
-  if (/Android|iPhone|iPad|iPod/.test(userAgent)) return null;
+  if (/Android/.test(userAgent)) return 'android';
+  if (/iPhone|iPad|iPod/.test(userAgent)) return 'ios';
   if (/Mac OS X/.test(userAgent)) return 'macos';
   if (/Windows/.test(userAgent)) return 'windows';
   if (/Linux/.test(userAgent)) return 'linux';
@@ -42,11 +54,10 @@ export const detectPlatform = (userAgent: string): PlatformId | null => {
 
 const ARM = /aarch64|arm64/i;
 
-const PLATFORMS: {
-  id: PlatformId;
-  name: string;
-  installers: {ext: RegExp; format: string; label: string; arm?: boolean}[];
-}[] = [
+// A release file matched by extension, or a fixed store link.
+type InstallerSpec = {label: string} & ({ext: RegExp; format: string; arm?: boolean} | {href: string});
+
+const PLATFORMS: {id: PlatformId; name: string; installers: InstallerSpec[]}[] = [
   {id: 'macos', name: 'macOS', installers: [
     {ext: /\.dmg$/i, format: '.dmg', label: 'Apple silicon', arm: true},
     {ext: /\.dmg$/i, format: '.dmg', label: 'Intel', arm: false},
@@ -60,10 +71,15 @@ const PLATFORMS: {
     {ext: /\.deb$/i, format: '.deb', label: 'Debian and Ubuntu'},
     {ext: /\.rpm$/i, format: '.rpm', label: 'Fedora and Red Hat'},
   ]},
+  {id: 'ios', name: 'iOS', installers: [{href: STORE_LINKS.appStore, label: 'App Store'}]},
+  {id: 'android', name: 'Android', installers: [
+    {href: STORE_LINKS.googlePlay, label: 'Google Play'},
+    {ext: /\.apk$/i, format: '.apk', label: 'APK file'},
+  ]},
 ];
 
-// Groups the installers by platform, the visitor's platform first.
-// A platform with no installer in the assets is left out.
+// Groups the installers by platform, the visitor's platform first. A platform with no store
+// link and no file in the assets is left out.
 export const listPlatforms = (
   assets: ReleaseAsset[],
   current: PlatformId | null,
@@ -71,7 +87,9 @@ export const listPlatforms = (
   const platforms = PLATFORMS.map(({id, name, installers}) => ({
     id,
     name,
-    installers: installers.flatMap(({ext, format, label, arm}) => {
+    installers: installers.flatMap((spec) => {
+      if ('href' in spec) return [{href: spec.href, label: spec.label, format: ''}];
+      const {ext, format, label, arm} = spec;
       const match = assets.find(
         (a) => ext.test(a.name) && (arm === undefined || ARM.test(a.name) === arm),
       );

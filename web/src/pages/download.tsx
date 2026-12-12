@@ -24,7 +24,7 @@ const Installer = ({installer, className}: {installer: InstallerLink; className?
   <a className={className} href={installer.href}>
     <DownloadGlyph />
     <span>{installer.label}</span>
-    <span className={styles.format}>{installer.format}</span>
+    {installer.format ? <span className={styles.format}>{installer.format}</span> : null}
   </a>
 );
 
@@ -75,14 +75,14 @@ export default function DownloadPage(): ReactNode {
   return (
     <Layout
       title="Download"
-      description="Download Tiddly for macOS, Windows and Linux. Tiddly opens a folder as a TiddlyWiki and saves each note as its own .tid file.">
+      description="Download Tiddly for macOS, Windows, Linux, iOS and Android. Tiddly is a TiddlyWiki app that saves each note as its own .tid file.">
       <main className={styles.page}>
         <header className={styles.intro}>
           <p className={styles.label}>Version {version}</p>
           <h1 className={styles.title}>Download Tiddly</h1>
           <p className={styles.lead}>
-            Tiddly opens a folder as a TiddlyWiki. It saves each note as its own .tid file in that
-            folder.
+            Tiddly runs on macOS, Windows, Linux, iOS and Android. It saves each note as its own .tid
+            file.
           </p>
           <p className={styles.links}>
             <Link to="/docs/getting-started/installation/">Build it from source</Link>
