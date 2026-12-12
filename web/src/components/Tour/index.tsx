@@ -64,7 +64,7 @@ const DiffFigure = () => (
 const CHAPTERS = [
   {
     title: 'Saves every note as a file',
-    text: 'Each note, which TiddlyWiki calls a tiddler, is one .tid file in tiddlers/. Edit it in any editor and the wiki shows the change on its next sync.',
+    text: 'Each note, which TiddlyWiki calls a tiddler, is one .tid file in tiddlers/. On a computer, edit it in any editor and the wiki shows the change on its next sync.',
     figure: <FileFigure />,
   },
   {
