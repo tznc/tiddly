@@ -17,7 +17,7 @@ export default function Home(): ReactNode {
           file, so your notes stay in a folder you own.
         </p>
         <div className={styles.actions}>
-          <Link className="button button--primary button--lg" to="/docs/getting-started/installation/">
+          <Link className="button button--primary button--lg" to="/download/">
             Install Tiddly
           </Link>
           <Link className={`button button--lg ${styles.secondary}`} to="/docs/">

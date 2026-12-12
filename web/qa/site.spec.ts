@@ -4,7 +4,7 @@ import { capture } from "./capture";
 test("home: the holding page", async ({ page }, info) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("A TiddlyWiki app for your notes folder");
-  await expect(page.getByRole("link", { name: "Install Tiddly" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Install Tiddly" })).toHaveAttribute("href", "/download/");
   await capture(page, {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
@@ -24,5 +24,52 @@ test("docs: the overview page", async ({ page }, info) => {
       "Headings are in Gabarito and body text in Figtree.",
       "The active sidebar item sits on the soft lavender row.",
     ],
+  });
+});
+
+const UA = {
+  mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+  linux: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+};
+
+test.describe("download: a macOS visitor", () => {
+  test.use({ userAgent: UA.mac });
+
+  test("download: macOS first", async ({ page }, info) => {
+    await page.goto("/download/");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Download Tiddly");
+    await expect(page.getByRole("heading", { level: 2, name: "Download for macOS" })).toBeVisible();
+    await expect(page.getByText("Your system")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Apple silicon .dmg" })).toHaveAttribute(
+      "href",
+      "https://github.com/tznc/tiddly/releases/latest/download/tiddly_0.1.0_aarch64.dmg",
+    );
+    await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Windows", "Linux"]);
+    await capture(page, {
+      name: `download-01-macos-${info.project.name}`,
+      fullPage: true,
+      expectations: [
+        "The macOS frame is tagged Your system and has one plum button, Apple silicon; Intel is outlined.",
+        "Windows and Linux sit below in two outlined cards, each file type in DM Mono on the right.",
+        "The intro shows Version 0.1.0, the h1 in Gabarito and two underlined links.",
+      ],
+    });
+  });
+});
+
+test.describe("download: a Linux visitor", () => {
+  test.use({ userAgent: UA.linux });
+
+  test("download: Linux first", async ({ page }, info) => {
+    await page.goto("/download/");
+    await expect(page.getByRole("heading", { level: 2, name: "Download for Linux" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 3 })).toHaveText(["macOS", "Windows"]);
+    await capture(page, {
+      name: `download-02-linux-${info.project.name}`,
+      expectations: [
+        "The raised frame is Linux, with AppImage as the one plum button and the .deb and .rpm rows outlined.",
+        "No text is clipped and nothing overflows the viewport sideways.",
+      ],
+    });
   });
 });
