@@ -79,12 +79,12 @@ export function TableToolbar({ editor }: TableToolbarProps) {
       shouldShow={({ editor: bubbleEditor }) => isTableToolbarActive(bubbleEditor)}
       getReferencedVirtualElement={() => resolveTableVirtualElement(editor)}
       options={{ placement: "top", offset: 10 }}
-      className="flex items-center gap-0.5 rounded-[10px] border border-[color:rgba(15,14,12,0.07)] bg-white px-1.5 py-1 shadow-[0_0_0_0.5px_rgba(15,14,12,0.05),0_1px_1px_rgba(15,14,12,0.025),0_8px_20px_-8px_rgba(15,14,12,0.18)]"
+      className="flex items-center gap-0.5 rounded-[10px] border border-border bg-popover px-1.5 py-1 shadow-lg"
     >
       {TABLE_TOOLBAR_GROUPS.map((group, groupIndex) => (
         <div
           key={groupIndex}
-          className="flex items-center gap-0.5 border-r border-[color:rgba(15,14,12,0.06)] pr-1 last:border-r-0 last:pr-0"
+          className="flex items-center gap-0.5 border-r border-border pr-1 last:border-r-0 last:pr-0"
         >
           {group.map(({ id, label, icon: Icon, isDisabled, danger, run }) => {
             const disabled = isDisabled?.(editor) ?? false;
@@ -98,7 +98,7 @@ export function TableToolbar({ editor }: TableToolbarProps) {
                 onMouseDown={(event) => event.preventDefault()}
                 onClick={() => run(editor)}
                 className={`flex h-7 w-7 items-center justify-center rounded-[6px] transition-colors disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent ${
-                  danger ? "text-[#b3261e] hover:bg-[rgba(179,38,30,0.08)]" : "text-[#38362f] hover:bg-[rgba(15,14,12,0.06)]"
+                  danger ? "text-destructive hover:bg-destructive/8" : "text-foreground hover:bg-foreground/6"
                 }`}
               >
                 <Icon className="h-4 w-4" />

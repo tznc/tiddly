@@ -14,7 +14,7 @@ function OutlineBlockNodeView({ extension }: NodeViewProps) {
   return (
     <NodeViewWrapper
       data-block="outlineBlock"
-      className="rounded-[8px] border border-[color:rgba(15,14,12,0.08)] bg-[rgba(15,14,12,0.015)] px-1.5 py-1"
+      className="rounded-[8px] border border-border bg-foreground/[0.015] px-1.5 py-1"
     >
       <OutlineView rootTitle={tiddlerTitle} />
     </NodeViewWrapper>

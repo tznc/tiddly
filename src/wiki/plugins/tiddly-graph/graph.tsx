@@ -384,7 +384,7 @@ export const GraphInspector = ({ navigate }: GraphInspectorProps): ReactElement 
   const maxNeighborhood = Math.max(nodeConnections.incoming, nodeConnections.outgoing, 1);
 
   return (
-    <aside className="flex w-[304px] shrink-0 flex-col overflow-hidden border-l border-[color:rgba(15,14,12,0.07)] bg-background p-3">
+    <aside className="flex w-[304px] shrink-0 flex-col overflow-hidden border-l border-border bg-background p-3">
       <Tabs className="insp-tabs">
         <TabsTrigger active={tab === "node"} className="insp-tab" onClick={() => setTab("node")}>Node</TabsTrigger>
         <TabsTrigger active={tab === "filter"} className="insp-tab" onClick={() => setTab("filter")}>Filter</TabsTrigger>

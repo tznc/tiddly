@@ -18,7 +18,7 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
       <NodeViewWrapper
         data-block="transcludeBlock"
         onClick={() => focusBlock(editor, getPos)}
-        className="cursor-text rounded-[8px] outline-none [&:hover]:bg-[rgba(15,14,12,0.02)]"
+        className="cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
       >
         <WikitextPreview text={transclusionSource(title, template)} />
       </NodeViewWrapper>
@@ -28,24 +28,24 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
   return (
     <NodeViewWrapper
       data-block="transcludeBlock"
-      className="flex flex-col gap-1.5 rounded-[8px] border border-[color:rgba(15,14,12,0.1)] bg-[rgba(15,14,12,0.02)] p-2 text-sm"
+      className="flex flex-col gap-1.5 rounded-[8px] border border-border bg-foreground/2 p-2 text-sm"
     >
       <label className="flex items-center gap-2">
-        <span className="w-16 shrink-0 text-[#a09c92]">Tiddler</span>
+        <span className="w-16 shrink-0 text-muted-foreground">Tiddler</span>
         <input
           value={title}
           onChange={(event) => updateAttributes({ title: event.target.value })}
           placeholder="Tiddler title"
-          className="flex-1 bg-transparent text-[#1a1916] outline-none"
+          className="flex-1 bg-transparent text-foreground outline-none"
         />
       </label>
       <label className="flex items-center gap-2">
-        <span className="w-16 shrink-0 text-[#a09c92]">Template</span>
+        <span className="w-16 shrink-0 text-muted-foreground">Template</span>
         <input
           value={template}
           onChange={(event) => updateAttributes({ template: event.target.value })}
           placeholder="optional"
-          className="flex-1 bg-transparent text-[#1a1916] outline-none"
+          className="flex-1 bg-transparent text-foreground outline-none"
         />
       </label>
     </NodeViewWrapper>

@@ -235,3 +235,40 @@ describe("bundler: tiddly-theme plugin pack", () => {
     expect(fonts.text).not.toContain("./files/");
   });
 });
+
+describe("bundler: Tiddly palette", () => {
+  const dictionary = (text: string) =>
+    new Map(text.split("\n").filter((line) => line.includes(":")).map((line) => {
+      const i = line.indexOf(":");
+      return [line.slice(0, i).trim(), line.slice(i + 1).trim()] as const;
+    }));
+  let tiddlers = new Map<string, Record<string, string>>();
+  let vanillaKeys: string[] = [];
+
+  beforeAll(async () => {
+    const html = await fs.readFile(PUBLIC_WIKI_INDEX, "utf8");
+    for (const [, json] of html.matchAll(/<script class="tiddlywiki-tiddler-store" type="application\/json">([\s\S]*?)<\/script>/g)) {
+      for (const tiddler of JSON.parse(json) as Record<string, string>[]) tiddlers.set(tiddler.title, tiddler);
+    }
+    const vanilla = await fs.readFile(path.join(process.cwd(), "node_modules/tiddlywiki/core/palettes/Vanilla.tid"), "utf8");
+    vanillaKeys = [...dictionary(stripTidHeader(vanilla)).keys()];
+  });
+
+  it("selects the Tiddly palette", () => {
+    expect(tiddlers.get("$:/palette")?.text).toBe("$:/palettes/Tiddly");
+  });
+
+  it("maps every Vanilla colour onto the theme variables, so TiddlyWiki follows light and dark mode", () => {
+    const palette = tiddlers.get("$:/palettes/Tiddly");
+    expect(palette?.tags).toBe("$:/tags/Palette");
+    expect(palette?.type).toBe("application/x-tiddler-dictionary");
+    const colours = dictionary(palette?.text ?? "");
+    expect(vanillaKeys.filter((key) => !colours.has(key))).toEqual([]);
+    expect([...colours.values()].filter((value) => /#[0-9a-f]{3,8}\b/i.test(value))).toEqual([]);
+    expect(colours.get("background")).toBe("var(--card)");
+    expect(colours.get("page-background")).toBe("var(--background)");
+    expect(colours.get("foreground")).toBe("var(--foreground)");
+    expect(colours.get("tiddler-title-foreground")).toBe("var(--foreground)");
+    expect(colours.get("primary")).toBe("var(--primary)");
+  });
+});

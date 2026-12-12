@@ -1,0 +1,149 @@
+title: $:/palettes/Tiddly
+name: Tiddly
+description: The app theme's colours, in light and dark mode
+tags: $:/tags/Palette
+type: application/x-tiddler-dictionary
+
+alert-background: var(--popover)
+alert-border: var(--color-attention)
+alert-highlight: var(--destructive)
+alert-muted-foreground: var(--muted-foreground)
+background: var(--card)
+blockquote-bar: <<colour muted-foreground>>
+button-background:
+button-foreground:
+button-border:
+code-background: var(--muted)
+code-border: var(--border)
+code-foreground: var(--accent-foreground)
+diff-delete-background: rgba(179, 65, 46, 0.22)
+diff-delete-foreground: <<colour foreground>>
+diff-equal-background:
+diff-equal-foreground: <<colour foreground>>
+diff-insert-background: rgba(47, 125, 91, 0.22)
+diff-insert-foreground: <<colour foreground>>
+diff-invisible-background:
+diff-invisible-foreground: <<colour muted-foreground>>
+dirty-indicator: var(--destructive)
+download-background: var(--color-success)
+download-foreground: <<colour background>>
+dragger-background: <<colour foreground>>
+dragger-foreground: <<colour background>>
+dropdown-background: var(--popover)
+dropdown-border: var(--border)
+dropdown-tab-background-selected: var(--popover)
+dropdown-tab-background: var(--muted)
+dropzone-background: rgba(128, 108, 180, 0.5)
+external-link-background-hover: inherit
+external-link-background-visited: inherit
+external-link-background: inherit
+external-link-foreground-hover: inherit
+external-link-foreground-visited: var(--primary)
+external-link-foreground: var(--primary)
+footnote-target-background: var(--accent)
+foreground: var(--foreground)
+highlight-background: rgba(212, 149, 42, 0.35)
+highlight-foreground: <<colour foreground>>
+message-background: var(--accent)
+message-border: var(--border)
+message-foreground: var(--accent-foreground)
+modal-backdrop: rgba(0, 0, 0, 0.6)
+modal-background: var(--popover)
+modal-border: var(--border)
+modal-footer-background: var(--muted)
+modal-footer-border: var(--border)
+modal-header-border: var(--border)
+muted-foreground: var(--muted-foreground)
+network-activity-foreground: var(--color-success)
+notification-background: var(--popover)
+notification-border: var(--border)
+page-background: var(--background)
+pre-background: var(--muted)
+pre-border: var(--border)
+primary: var(--primary)
+selection-background:
+selection-foreground:
+select-tag-background:
+select-tag-foreground:
+sidebar-button-foreground: <<colour foreground>>
+sidebar-controls-foreground-hover: var(--sidebar-foreground)
+sidebar-controls-foreground: var(--muted-foreground)
+sidebar-foreground-shadow: var(--sidebar)
+sidebar-foreground: var(--muted-foreground)
+sidebar-muted-foreground-hover: var(--sidebar-foreground)
+sidebar-muted-foreground: var(--muted-foreground)
+sidebar-tab-background-selected: var(--sidebar)
+sidebar-tab-background: var(--muted)
+sidebar-tab-border-selected: <<colour tab-border-selected>>
+sidebar-tab-border: <<colour tab-border>>
+sidebar-tab-divider: var(--sidebar-border)
+sidebar-tab-foreground-selected:
+sidebar-tab-foreground: <<colour tab-foreground>>
+sidebar-tiddler-link-foreground-hover: var(--sidebar-foreground)
+sidebar-tiddler-link-foreground: var(--muted-foreground)
+site-title-foreground: <<colour tiddler-title-foreground>>
+stability-stable: var(--color-success)
+stability-experimental: var(--color-attention)
+stability-deprecated: var(--destructive)
+stability-legacy: var(--primary)
+static-alert-foreground: var(--muted-foreground)
+tab-background-selected: var(--card)
+tab-background: var(--muted)
+tab-border-selected: var(--border)
+tab-border: var(--border)
+tab-divider: var(--border)
+tab-foreground-selected: <<colour tab-foreground>>
+tab-foreground: var(--foreground)
+table-border: var(--border)
+table-footer-background: var(--muted)
+table-header-background: var(--muted)
+tag-background: var(--accent)
+tag-foreground: var(--accent-foreground)
+testcase-accent-level-1: var(--accent)
+testcase-accent-level-2: var(--color-attention)
+testcase-accent-level-3: var(--color-success)
+tiddler-background: <<colour background>>
+tiddler-border: <<colour background>>
+tiddler-controls-foreground-hover: var(--foreground)
+tiddler-controls-foreground-selected: var(--foreground)
+tiddler-controls-foreground: var(--muted-foreground)
+tiddler-editor-background: var(--muted)
+tiddler-editor-border-image: var(--card)
+tiddler-editor-border: var(--border)
+tiddler-editor-fields-even: var(--muted)
+tiddler-editor-fields-odd: var(--card)
+tiddler-info-background: var(--muted)
+tiddler-info-border: var(--border)
+tiddler-info-tab-background: var(--muted)
+tiddler-link-background: <<colour background>>
+tiddler-link-foreground: <<colour primary>>
+tiddler-subtitle-foreground: var(--muted-foreground)
+tiddler-title-foreground: var(--foreground)
+toolbar-new-button:
+toolbar-options-button:
+toolbar-save-button:
+toolbar-info-button:
+toolbar-edit-button:
+toolbar-close-button:
+toolbar-delete-button:
+toolbar-cancel-button:
+toolbar-done-button:
+untagged-background: var(--muted-foreground)
+very-muted-foreground: var(--muted-foreground)
+wikilist-background: var(--muted)
+wikilist-item: var(--card)
+wikilist-info: var(--foreground)
+wikilist-title: var(--muted-foreground)
+wikilist-title-svg: <<colour wikilist-title>>
+wikilist-url: var(--muted-foreground)
+wikilist-button-open: var(--color-success)
+wikilist-button-open-hover: var(--color-success)
+wikilist-button-reveal: var(--primary)
+wikilist-button-reveal-hover: var(--primary)
+wikilist-button-remove: var(--destructive)
+wikilist-button-remove-hover: var(--destructive)
+wikilist-toolbar-background: var(--muted)
+wikilist-toolbar-foreground: var(--muted-foreground)
+wikilist-droplink-dragover: var(--accent)
+wikilist-button-background: var(--muted)
+wikilist-button-foreground: var(--foreground)
