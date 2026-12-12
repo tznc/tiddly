@@ -18,8 +18,13 @@ const BaseWidget: any = require("$:/core/modules/widgets/widget.js").widget;
 
 class TiddlyEditorWidget extends BaseWidget {
   root: Root | undefined;
+  title = "";
+  // The text the editor holds: set at render and on each of its own saves.
+  editorText = "";
 
   render(parent: Element, nextSibling: Element | null): void {
+    // refreshSelf() renders again into parentDomNode.
+    this.parentDomNode = parent;
     // The base widget's render() calls execute(), whose default implementation never
     // populates this.attributes — computeAttributes() must be called explicitly, or
     // getAttribute() silently returns the default for every attribute (e.g. `readonly`
@@ -34,20 +39,31 @@ class TiddlyEditorWidget extends BaseWidget {
     const title = String(this.getAttribute("tiddler") ?? this.getVariable?.("currentTiddler") ?? "").trim();
     const readonly = this.getAttribute("readonly") === "yes";
     const tiddler = title ? $tw.wiki.getTiddler(title) : undefined;
+    this.title = title;
+    this.editorText = String(tiddler?.fields.text ?? "");
 
-    this.root.render(<Editor tiddlerTitle={title} tiddler={tiddler} readonly={readonly} />);
+    this.root.render(<Editor tiddlerTitle={title} tiddler={tiddler} readonly={readonly} onSave={this.onSave} />);
   }
 
-  refresh(_changedTiddlers: Record<string, boolean>) {
+  onSave = (text: string) => {
+    this.editorText = text;
+  };
+
+  refresh(changedTiddlers: Record<string, boolean>) {
     const changedAttributes = this.computeAttributes();
-    if (Object.keys(changedAttributes).length > 0) {
+    // Re-render when the text changes from outside the editor: a sync from
+    // disk, or the shadow tiddler that the file on disk replaces.
+    const changedOutside =
+      changedTiddlers[this.title] && String($tw.wiki.getTiddler(this.title)?.fields.text ?? "") !== this.editorText;
+    if (Object.keys(changedAttributes).length > 0 || changedOutside) {
       this.refreshSelf();
       return true;
     }
     return false;
   }
 
-  destroy(): void {
+  // The base destroy() calls this, then removes the container.
+  onDestroy(): void {
     this.root?.unmount();
   }
 }
