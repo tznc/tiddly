@@ -8,6 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
 import {
+  applyThemeMode,
   applyThemeModeClass,
   readDarkModePreference,
   storedThemeExplicit,
@@ -346,7 +347,7 @@ function Header({
   const nextIsDarkMode = !isDarkMode;
 
   useEffect(() => {
-    applyThemeModeClass(isDarkMode);
+    applyThemeMode(isDarkMode);
   }, [isDarkMode]);
 
   useEffect(() => {

@@ -104,7 +104,7 @@ function AllListRow({ note, navigate }: AllListRowProps): ReactElement {
           </Button>
         </div>
         {loading ? <div className="text-xs text-muted-foreground">Loading…</div> : null}
-        {error ? <div className="rounded border border-red-200 bg-red-50 p-2 text-xs text-red-800">{error}</div> : null}
+        {error ? <div className="rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">{error}</div> : null}
         {body ? <WikitextPreview text={body.text} className="tiddly-all-body max-w-none text-sm" /> : null}
       </Collapsible.Content>
     </Collapsible.Root>

@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
+  applyThemeMode,
   applyThemeModeClass,
+  followThemePreference,
   resolveDarkModeFromStorage,
   storedThemeExplicit,
   subscribeSystemDarkMode,
@@ -99,6 +101,51 @@ describe("theme-mode", () => {
       applyThemeModeClass(false, doc);
       expect(doc.documentElement.classList.contains("dark")).toBe(false);
       expect(doc.documentElement.dataset.theme).toBe("light");
+    });
+  });
+
+  describe("applyThemeMode", () => {
+    it("themes the parent window's document too, so the shell around the wiki never stays light", () => {
+      const iframe = document.createElement("iframe");
+      document.body.appendChild(iframe);
+      const inner = iframe.contentWindow as Window;
+      applyThemeMode(true, inner);
+      expect(inner.document.documentElement.dataset.theme).toBe("dark");
+      expect(document.documentElement.classList.contains("dark")).toBe(true);
+      expect(document.documentElement.dataset.theme).toBe("dark");
+      applyThemeMode(false, inner);
+      expect(document.documentElement.dataset.theme).toBe("light");
+      iframe.remove();
+    });
+
+    it("themes only its own document when it has no parent", () => {
+      applyThemeMode(true, window);
+      expect(document.documentElement.dataset.theme).toBe("dark");
+      applyThemeMode(false, window);
+    });
+  });
+
+  describe("followThemePreference", () => {
+    afterEach(() => localStorage.clear());
+
+    it("applies the saved choice to the document", () => {
+      mockMatchMedia(false);
+      localStorage.setItem("tiddly-theme-enabled", "false");
+      const doc = document.implementation.createHTMLDocument("t");
+      followThemePreference(doc)();
+      expect(doc.documentElement.dataset.theme).toBe("dark");
+    });
+
+    it("follows system changes while no choice is saved", () => {
+      const mql = mockMatchMedia(false);
+      const doc = document.implementation.createHTMLDocument("t");
+      const stop = followThemePreference(doc);
+      expect(doc.documentElement.dataset.theme).toBe("light");
+      const handler = mql.addEventListener.mock.calls[0][1] as () => void;
+      mql.matches = true;
+      handler();
+      expect(doc.documentElement.dataset.theme).toBe("dark");
+      stop();
     });
   });
 });

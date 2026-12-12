@@ -130,9 +130,9 @@ function StatusBadge({ definition }: { definition: WorkflowDefinition }): ReactE
     return <Badge className="bg-muted text-muted-foreground">never run</Badge>;
   }
   return definition.lastStatus === "success" ? (
-    <Badge className="bg-emerald-100 text-emerald-800">success</Badge>
+    <Badge className="bg-success/15 text-success">success</Badge>
   ) : (
-    <Badge className="bg-red-100 text-red-800">error</Badge>
+    <Badge className="bg-destructive/15 text-destructive">error</Badge>
   );
 }
 
@@ -170,7 +170,7 @@ function ActionRow({ action, onChange, onRemove, onMove, canMoveUp, canMoveDown 
         <Button type="button" variant="ghost" className="h-6 px-2 text-xs" disabled={!canMoveDown} onClick={() => onMove(1)}>
           ↓
         </Button>
-        <Button type="button" variant="ghost" className="h-6 px-2 text-xs text-red-700" onClick={onRemove}>
+        <Button type="button" variant="ghost" className="h-6 px-2 text-xs text-destructive" onClick={onRemove}>
           Remove
         </Button>
       </div>
@@ -298,7 +298,7 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
               onChange={(event) => setDraft((prev) => ({ ...prev, title: event.currentTarget.value }))}
               placeholder="Daily Standup Reminder"
             />
-            {titleError && <p className="mt-1 text-xs text-red-700">{titleError}</p>}
+            {titleError && <p className="mt-1 text-xs text-destructive">{titleError}</p>}
           </div>
 
           <label className="flex items-center gap-2 text-sm">
@@ -433,7 +433,7 @@ function HistoryPanel({ title }: HistoryPanelProps): ReactElement {
       <CardHeader className="text-sm font-semibold">Run history · {title}</CardHeader>
       <CardContent>
         {loading && <p className="text-xs text-muted-foreground">Loading…</p>}
-        {error && <p className="text-xs text-red-700">{error}</p>}
+        {error && <p className="text-xs text-destructive">{error}</p>}
         {!loading && !error && records.length === 0 && <p className="text-xs text-muted-foreground">No runs recorded yet.</p>}
         <div className="grid gap-1.5">
           {records.map((record) => (
@@ -442,7 +442,7 @@ function HistoryPanel({ title }: HistoryPanelProps): ReactElement {
                 <div className="font-medium">{record.startedAt}</div>
                 <div className="text-muted-foreground">{record.message}</div>
               </div>
-              <Badge className={record.status === "success" ? "bg-emerald-100 text-emerald-800" : "bg-red-100 text-red-800"}>
+              <Badge className={record.status === "success" ? "bg-success/15 text-success" : "bg-destructive/15 text-destructive"}>
                 {record.status}
               </Badge>
             </div>
@@ -518,7 +518,7 @@ export function WorkflowsPage({ wiki, Tiddler }: WorkflowsPageProps): ReactEleme
         </Button>
       </div>
 
-      {runError && <div className="mb-3 rounded border border-red-200 bg-red-50 p-2 text-xs text-red-800">{runError}</div>}
+      {runError && <div className="mb-3 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">{runError}</div>}
 
       {rows.length === 0 && (
         <Card>
@@ -542,7 +542,7 @@ export function WorkflowsPage({ wiki, Tiddler }: WorkflowsPageProps): ReactEleme
                     {row.title}
                   </button>
                   <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                    <Badge className={row.definition.enabled ? "bg-emerald-100 text-emerald-800" : "bg-muted text-muted-foreground"}>
+                    <Badge className={row.definition.enabled ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"}>
                       {row.definition.enabled ? "enabled" : "disabled"}
                     </Badge>
                     <span>{triggerSummary(row.definition)}</span>
@@ -572,7 +572,7 @@ export function WorkflowsPage({ wiki, Tiddler }: WorkflowsPageProps): ReactEleme
                   <Button
                     type="button"
                     variant="ghost"
-                    className={confirmingDelete === row.title ? "h-7 px-2 text-xs text-red-700" : "h-7 px-2 text-xs"}
+                    className={confirmingDelete === row.title ? "h-7 px-2 text-xs text-destructive" : "h-7 px-2 text-xs"}
                     onClick={() => remove(row.title)}
                   >
                     {confirmingDelete === row.title ? "Confirm?" : "Delete"}
