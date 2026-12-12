@@ -18,7 +18,8 @@ test("home: the hero", async ({ page }, info) => {
   const [l, h] = [await logo.boundingBox(), await h1.boundingBox()];
   expect(l!.y + l!.height).toBeLessThanOrEqual(h!.y);
   expect(Math.abs(l!.x + l!.width / 2 - (h!.x + h!.width / 2))).toBeLessThan(2);
-  await expect(page.getByRole("link", { name: "Download Tiddly" })).toHaveAttribute("href", "/download/");
+  // The first of two: the close repeats it.
+  await expect(page.getByRole("link", { name: "Download Tiddly" }).first()).toHaveAttribute("href", "/download/");
   await expect(page.getByRole("img", { name: /^The Tiddly phone app/ })).toBeVisible();
   // A phone shows the phone app alone. Wider screens show it over the desktop window.
   const desktop = page.getByRole("img", { name: /^The Tiddly window/ });
@@ -67,6 +68,61 @@ test("home: the tour", async ({ page }, info) => {
     expectations: [
       "The pinned block has not moved. The third chapter now has the plum rule.",
       "The diff shows one red and two green rows, and a Restore 8 Dec action.",
+    ],
+  });
+});
+
+test("home: workflows, agents, questions and the close", async ({ page }, info) => {
+  const show = (id: string) => page.evaluate((i) => document.getElementById(i)!.scrollIntoView(), id);
+  await page.goto("/");
+
+  await show("workflows");
+  const wf = page.locator("#workflows");
+  await expect(wf.getByRole("heading", { level: 2 })).toHaveText("Workflows saved as notes");
+  await expect(wf.getByRole("img", { name: /^A workflow/ })).toBeVisible();
+  await wf.getByRole("button", { name: "Pause animation" }).click();
+  await expect(wf.getByRole("button", { name: "Play animation" })).toHaveAttribute("aria-pressed", "true");
+  await capture(page, {
+    name: `home-04-workflows-${info.project.name}`,
+    expectations: [
+      "A trigger feeds the plum-ringed workflow tiddler, which fans out to three actions.",
+      "The button reads Play animation, and the pulses hold still on the lines.",
+    ],
+  });
+
+  await show("agents");
+  const ag = page.locator("#agents");
+  await expect(ag.getByRole("heading", { level: 2 })).toHaveText("Your coding agent, inside the wiki");
+  await expect(ag.getByRole("list", { name: /^Agent command-line tools/ }).locator("code")).toHaveText([
+    "claude",
+    "codex",
+    "cursor-agent",
+  ]);
+  await capture(page, {
+    name: `home-05-agents-${info.project.name}`,
+    expectations: [
+      "The copy says the agents panel is a desktop feature.",
+      "The terminal stays dark in both themes and shows Claude Code writing Week 50.tid.",
+    ],
+  });
+
+  await show("faq");
+  await expect(page.locator("#faq dt")).toHaveCount(5);
+  await expect(page.locator("#faq dt").first()).toHaveText("Which devices does Tiddly run on?");
+  await capture(page, {
+    name: `home-06-faq-${info.project.name}`,
+    expectations: ["Five questions, the first naming desktop and mobile, each split by a hairline."],
+  });
+
+  await show("get");
+  const close = page.locator("#get");
+  await expect(close.getByRole("heading", { level: 2 })).toHaveText("Get Tiddly on every device");
+  await expect(close.getByRole("link", { name: "Download Tiddly" })).toHaveAttribute("href", "/download/");
+  await capture(page, {
+    name: `home-07-close-${info.project.name}`,
+    expectations: [
+      "The heading and the plum button sit at the top, over the big tiddly wordmark.",
+      "The wordmark spans the content width without clipping.",
     ],
   });
 });
