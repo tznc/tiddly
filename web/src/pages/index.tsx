@@ -24,8 +24,8 @@ export default function Home(): ReactNode {
         />
         <h1 className={styles.title}>Your TiddlyWiki on every device</h1>
         <p className={styles.lead}>
-          Tiddly is a TiddlyWiki app for desktop and mobile. Every note is saved as its own .tid
-          file, in a folder you own.
+          Tiddly is a TiddlyWiki app for desktop and mobile. It saves every note as its own .tid
+          file, so your wiki stays plain files.
         </p>
         <div className={styles.actions}>
           <Link className={`button button--primary ${styles.btn}`} to="/download/">
