@@ -1,16 +1,17 @@
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture";
 
-test("home: the holding page", async ({ page }, info) => {
+test("home: the hero", async ({ page }, info) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("A TiddlyWiki app for your notes folder");
-  await expect(page.getByRole("link", { name: "Install Tiddly" })).toHaveAttribute("href", "/download/");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Desktop TiddlyWiki, one file per note");
+  await expect(page.getByRole("link", { name: "Download Tiddly" })).toHaveAttribute("href", "/download/");
+  await expect(page.getByRole("img", { name: /^The Tiddly window/ })).toBeVisible();
   await capture(page, {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
-      "The navbar shows the kitten icon and the lowercase tiddly wordmark.",
-      "The h1, the sub-line and two buttons start on one left line; the primary button is plum.",
-      "The ground is paper in light and night navy in dark, with no lavender ground.",
+      "The kitten icon sits inline before the centred h1, over the sub-line and two buttons.",
+      "The app window sits in a framed panel below and fades out at the bottom edge.",
+      "Paper ground and a light window in light. Night ground and a dark window in dark.",
     ],
   });
 });
