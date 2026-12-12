@@ -1,5 +1,6 @@
 title: $:/plugins/tiddly-zettelkasten/ui/ZettelkastenView
 type: text/vnd.tiddlywiki
+editor.readonly: yes
 
 ! Zettelkasten
 

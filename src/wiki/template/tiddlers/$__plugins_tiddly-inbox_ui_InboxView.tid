@@ -1,5 +1,6 @@
 title: $:/plugins/tiddly-inbox/ui/InboxView
 type: text/vnd.tiddlywiki
+editor.readonly: yes
 
 ! Inbox
 

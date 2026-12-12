@@ -1,4 +1,5 @@
 title: $:/plugins/tiddly-workflows/ui/WorkflowsView
 type: text/vnd.tiddlywiki
+editor.readonly: yes
 
 <$tiddly-workflows-page/>
