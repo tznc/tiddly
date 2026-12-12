@@ -1,4 +1,4 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
@@ -12,5 +12,7 @@ export default defineConfig({
       },
     },
     setupFiles: "./tests/setup.ts",
+    // *.test.mjs files use node:test; `npm run test:scripts` runs them.
+    exclude: [...configDefaults.exclude, "**/*.test.mjs"],
   },
 });
