@@ -86,3 +86,17 @@
   .tw-side, .tw-seg, .tw-search { display: none; }
   .tw-river { padding: 12px; }
 }
+
+/* The phone app: a 9:19.5 frame with a status bar, one note and a tab bar. */
+.tw-phone { grid-template-rows: 34px 44px 1fr 58px; width: 264px; height: 560px; border: 7px solid var(--night-950); border-radius: 40px; outline: 1px solid var(--line); box-shadow: var(--shadow-2); font-size: 12.5px; }
+.tw-status { display: flex; align-items: center; justify-content: space-between; padding: 0 22px; font-weight: 600; font-size: 11.5px; }
+.tw-notch { width: 72px; height: 20px; border-radius: 999px; background: var(--night-950); }
+.tw-phone-bar { display: flex; align-items: center; gap: 8px; padding: 0 14px; border-bottom: 1px solid var(--line); font-weight: 500; }
+.tw-back { color: var(--primary); font-size: 22px; line-height: 1; }
+.tw-phone .tw-river { padding: 12px; }
+.tw-phone .tw-card { padding: 14px 16px; }
+.tw-phone .tw-card h4 { font-size: 19px; }
+.tw-tabbar { display: grid; grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--line); background: var(--muted); }
+.tw-tabbar span { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; color: var(--muted-fg); font-size: 10.5px; }
+.tw-tabbar svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+.tw-tabbar .is-on { color: var(--primary); font-weight: 500; }

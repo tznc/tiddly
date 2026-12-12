@@ -4,28 +4,27 @@ import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
 import Layout from '@theme/Layout';
 import ThemedImage from '@theme/ThemedImage';
 import type {ReactNode} from 'react';
-import AppWindow from '../components/AppWindow';
+import AppWindow, {PhoneWindow} from '../components/AppWindow';
 import styles from './index.module.css';
+
+const PLATFORMS = ['macOS', 'Windows', 'Linux', 'iOS', 'Android'];
 
 // Layout F: the centred night layout on the light paper theme.
 export default function Home(): ReactNode {
   const {siteConfig} = useDocusaurusContext();
   return (
-    <Layout title="A desktop app for TiddlyWiki folders" description={siteConfig.tagline}>
+    <Layout title="TiddlyWiki for desktop and mobile" description={siteConfig.tagline}>
       <main className={styles.hero}>
-        <p className={styles.pill}>Version 0.1</p>
-        <h1 className={styles.title}>
-          <ThemedImage
-            className={styles.mark}
-            alt=""
-            width={72}
-            height={72}
-            sources={{light: useBaseUrl('/logo-light.png'), dark: useBaseUrl('/logo-dark.png')}}
-          />
-          Desktop TiddlyWiki, one file per note
-        </h1>
+        <ThemedImage
+          className={styles.logo}
+          alt="Tiddly"
+          width={112}
+          height={112}
+          sources={{light: useBaseUrl('/logo-light.png'), dark: useBaseUrl('/logo-dark.png')}}
+        />
+        <h1 className={styles.title}>Your TiddlyWiki on every device</h1>
         <p className={styles.lead}>
-          Point Tiddly at a folder and it opens as a wiki. Every note is saved as its own .tid
+          Tiddly is a TiddlyWiki app for desktop and mobile. Every note is saved as its own .tid
           file, in a folder you own.
         </p>
         <div className={styles.actions}>
@@ -36,8 +35,18 @@ export default function Home(): ReactNode {
             Read the docs
           </Link>
         </div>
-        <div className={styles.frame}>
-          <AppWindow />
+        <ul className={styles.platforms} aria-label="Platforms">
+          {PLATFORMS.map((name) => (
+            <li key={name}>{name}</li>
+          ))}
+        </ul>
+        <div className={styles.stage}>
+          <div className={styles.frame}>
+            <AppWindow />
+          </div>
+          <div className={styles.phone}>
+            <PhoneWindow />
+          </div>
         </div>
       </main>
     </Layout>
