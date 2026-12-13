@@ -1,0 +1,84 @@
+import {themes as prismThemes} from 'prism-react-renderer';
+import type {Config} from '@docusaurus/types';
+import type * as Preset from '@docusaurus/preset-classic';
+
+// Runs in Node.js: no browser APIs or JSX here.
+
+const config: Config = {
+  title: 'Tiddly',
+  // The homepage meta description.
+  tagline:
+    'Tiddly is a desktop app for folder-based TiddlyWikis. It saves every note as its own .tid file in a folder you own.',
+  favicon: 'favicon.png',
+
+  future: {
+    v4: true,
+    faster: true,
+  },
+
+  url: 'https://tiddly.app',
+  baseUrl: '/',
+  // One canonical form per URL: /page 301s to /page/.
+  trailingSlash: true,
+  onBrokenLinks: 'throw',
+
+  i18n: {defaultLocale: 'en', locales: ['en']},
+
+  // The icons live with the design tokens, shared with the app.
+  staticDirectories: ['../design/brand'],
+
+  presets: [
+    [
+      'classic',
+      {
+        docs: {
+          sidebarPath: './sidebars.ts',
+          editUrl: 'https://github.com/Ziinc/tiddly/tree/main/web/',
+        },
+        blog: false,
+        theme: {
+          customCss: [
+            require.resolve('@fontsource-variable/figtree'),
+            require.resolve('@fontsource-variable/gabarito'),
+            require.resolve('@fontsource/dm-mono/400.css'),
+            '../design/tokens.css',
+            './src/css/custom.css',
+          ],
+        },
+      } satisfies Preset.Options,
+    ],
+  ],
+
+  themeConfig: {
+    colorMode: {respectPrefersColorScheme: true},
+    navbar: {
+      title: 'tiddly',
+      logo: {alt: 'Tiddly icon', src: 'logo-light.png', srcDark: 'logo-dark.png'},
+      items: [
+        {type: 'docSidebar', sidebarId: 'docsSidebar', label: 'Docs', position: 'left'},
+        {href: 'https://github.com/Ziinc/tiddly', label: 'GitHub', position: 'right'},
+      ],
+    },
+    footer: {
+      style: 'light',
+      links: [
+        {
+          title: 'Docs',
+          items: [
+            {label: 'Overview', to: '/docs/'},
+            {label: 'Install', to: '/docs/getting-started/installation/'},
+            {label: 'Wiki folders', to: '/docs/concepts/wiki-folders/'},
+          ],
+        },
+        {
+          title: 'Project',
+          items: [{label: 'GitHub', href: 'https://github.com/Ziinc/tiddly'}],
+        },
+      ],
+      copyright: `© ${new Date().getFullYear()} Tiddly`,
+    },
+    prism: {theme: prismThemes.github, darkTheme: prismThemes.dracula},
+  } satisfies Preset.ThemeConfig,
+};
+
+export default config;

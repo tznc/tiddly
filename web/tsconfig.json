@@ -1,0 +1,10 @@
+{
+  // Editor support only; Docusaurus compiles the site itself.
+  "extends": "@docusaurus/tsconfig",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "strict": true,
+    "noUncheckedIndexedAccess": true
+  },
+  "exclude": [".docusaurus", "build"]
+}

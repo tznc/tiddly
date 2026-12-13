@@ -13,6 +13,7 @@ export default defineConfig({
     },
     setupFiles: "./tests/setup.ts",
     // *.test.mjs files use node:test; `npm run test:scripts` runs them.
-    exclude: [...configDefaults.exclude, "**/*.test.mjs"],
+    // web/ is the website, with its own tests (`npm test` in web/).
+    exclude: [...configDefaults.exclude, "**/*.test.mjs", "web/**"],
   },
 });
