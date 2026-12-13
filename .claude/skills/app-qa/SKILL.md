@@ -220,9 +220,16 @@ fix it as a side effect of an unrelated app-qa run.
    can still render a visibly broken layout or missing state — that's a
    real bug to fix, not a false alarm.
 
-6. **Show the result.** Use SendUserFile to deliver the before/after PNGs
-   together, with a short caption naming what changed and what to look at,
-   and call out any expectation that didn't hold.
+6. **Show the result as an Artifact.** Build a gallery page from the run's
+   PNGs and manifests, then publish it:
+   `npm run qa:gallery -- scripts/screenshot/.generated --title "<flow>: before and after"`
+   writes `index.html` and a copy of each PNG to `.generated/gallery/` and
+   prints the file list. Publish that folder with the artifacts server's
+   `publish_files` (each file at its own name; on a rerun pass the artifact's
+   `slug` and `base_version` to update the same page). Before publishing, add
+   an `issue` to the `.json` of any capture whose expectation didn't hold, so
+   the gallery flags it. Give the user the link and name each failed
+   expectation in the reply.
 
 ## Keep specs around
 
