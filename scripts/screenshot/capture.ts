@@ -92,6 +92,25 @@ export type CaptureOptions = {
  * headless Chromium, and writes `<name>.png` plus a `<name>.json` manifest recording
  * `expectations` next to it under `scripts/screenshot/.generated/`.
  */
+const escapeAttribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+const attributesOf = (element: Element | null) =>
+  Array.from(element?.attributes ?? [], (attr) => ` ${attr.name}="${escapeAttribute(attr.value)}"`).join("");
+
+/** A standalone HTML page for `doc`: its head and body, with the html and body attributes kept
+ *  (the theme's .dark class, data-theme, TiddlyWiki's body.tc-body), plus the compiled app CSS. */
+export function serializeDocument(doc: Document, options: { css: string; baseHref: string }): string {
+  return `<!doctype html>
+<html${attributesOf(doc.documentElement)}>
+<head>
+<meta charset="utf-8">
+<base href="${options.baseHref}">
+<style>${options.css}</style>
+${doc.head?.innerHTML ?? ""}
+</head>
+<body${attributesOf(doc.body)}>${doc.body?.innerHTML ?? ""}</body>
+</html>`;
+}
+
 export async function captureDocument(doc: Document, options: CaptureOptions): Promise<void> {
   const { name, expectations, baseHref, viewport = { width: 1280, height: 800 } } = options;
   if (expectations.length === 0) {
@@ -106,19 +125,7 @@ export async function captureDocument(doc: Document, options: CaptureOptions): P
   mkdirSync(outputDir, { recursive: true });
 
   const resolvedBase = baseHref ?? pathToFileURL(`${join(repoRoot, "public")}/`).href;
-  const headHtml = doc.head?.innerHTML ?? "";
-  const bodyHtml = doc.body?.innerHTML ?? "";
-
-  const html = `<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<base href="${resolvedBase}">
-<style>${loadCompiledCss()}</style>
-${headHtml}
-</head>
-<body>${bodyHtml}</body>
-</html>`;
+  const html = serializeDocument(doc, { css: loadCompiledCss(), baseHref: resolvedBase });
 
   const tmpDir = mkdtempSync(join(tmpdir(), "tiddly-screenshot-"));
   const tmpHtmlPath = join(tmpDir, "capture.html");
