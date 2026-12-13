@@ -10,12 +10,10 @@ use std::{
 use chrono::Utc;
 use log::LevelFilter;
 use serde::Serialize;
-use tauri::{
-    async_runtime::channel,
-    menu::{AboutMetadata, CheckMenuItem, MenuBuilder, MenuItem, MenuItemKind, SubmenuBuilder},
-    AppHandle, Emitter, Manager, State,
-};
-use tauri_plugin_dialog::DialogExt;
+#[cfg(desktop)]
+use tauri::menu::{AboutMetadata, CheckMenuItem, MenuBuilder, MenuItem, MenuItemKind, SubmenuBuilder};
+use tauri::{async_runtime::channel, AppHandle, Emitter, Manager, State};
+use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_opener::OpenerExt;
 
 mod app_core;
@@ -37,16 +35,27 @@ pub(crate) use app_core::{
     TwPutTiddlerResult, WikiSummary,
 };
 
+#[cfg(desktop)]
 const APP_STATE_CHANGED_EVENT: &str = "app-state-changed";
+#[cfg(desktop)]
 const OPEN_WIKI_MENU_ID: &str = "file-open-wiki";
+#[cfg(desktop)]
 const OPEN_WIKI_NEW_WINDOW_MENU_ID: &str = "file-open-wiki-new-window";
+#[cfg(desktop)]
 const VIEW_TOGGLE_THEME_MENU_ID: &str = "view-toggle-theme";
+#[cfg(desktop)]
 const TOGGLE_THEME_EVENT: &str = "toggle-theme";
+#[cfg(desktop)]
 const WINDOW_RELOAD_MENU_ID: &str = "window-reload";
+#[cfg(desktop)]
 const FILE_REINDEX_SEARCH_MENU_ID: &str = "file-reindex-search";
+#[cfg(desktop)]
 const FILE_EXPORT_WIKIS_MENU_ID: &str = "file-export-wikis";
+#[cfg(desktop)]
 const OPEN_EXPORT_WIKI_EVENT: &str = "open-export-wiki";
+#[cfg(desktop)]
 const FILE_SETTINGS_MENU_ID: &str = "file-settings";
+#[cfg(desktop)]
 const OPEN_SETTINGS_EVENT: &str = "open-settings";
 const WORKFLOW_RUN_EVENT: &str = "workflow-run-completed";
 const WORKFLOW_TICK_INTERVAL_SECS: u64 = 30;
@@ -250,18 +259,29 @@ fn get_shared_app_state(
     host.snapshot_for_window(&label)
 }
 
+/// Shows the folder picker. `Ok(None)` means the user closed it.
+#[cfg(desktop)]
+async fn ask_for_folder(app: &AppHandle) -> AppResult<Option<FilePath>> {
+    let (sender, mut receiver) = channel(1);
+    app.dialog().file().pick_folder(move |folder| {
+        let _ = sender.try_send(folder);
+    });
+    Ok(receiver.recv().await.flatten())
+}
+
+/// The dialog plugin has no folder picker on iOS or Android.
+#[cfg(mobile)]
+async fn ask_for_folder(_app: &AppHandle) -> AppResult<Option<FilePath>> {
+    Err("Choosing a folder needs a computer".to_string())
+}
+
 #[tauri::command]
 async fn open_desktop_wiki(
     app: tauri::AppHandle,
     window_label: Option<String>,
 ) -> AppResult<SharedAppState> {
-    let (sender, mut receiver) = channel(1);
-    app.dialog().file().pick_folder(move |folder| {
-        let _ = sender.try_send(folder);
-    });
-
     let label = window_label_from_invoke(window_label);
-    let Some(folder) = receiver.recv().await.flatten() else {
+    let Some(folder) = ask_for_folder(&app).await? else {
         return app.state::<AppHost>().snapshot_for_window(&label);
     };
     let path = folder
@@ -361,14 +381,7 @@ fn subwiki_add(
 
 #[tauri::command]
 async fn pick_folder(app: tauri::AppHandle) -> AppResult<Option<String>> {
-    let (sender, mut receiver) = channel(1);
-    app.dialog().file().pick_folder(move |folder| {
-        let _ = sender.try_send(folder);
-    });
-    let Some(folder) = receiver.recv().await else {
-        return Ok(None);
-    };
-    let Some(folder) = folder else {
+    let Some(folder) = ask_for_folder(&app).await? else {
         return Ok(None);
     };
     let path = folder.into_path().map_err(|error| error.to_string())?;
@@ -446,11 +459,7 @@ async fn subwiki_export(
     theme: Option<ExportTheme>,
     window_label: Option<String>,
 ) -> AppResult<ExportSubwikiResponse> {
-    let (sender, mut receiver) = channel(1);
-    app.dialog().file().pick_folder(move |folder| {
-        let _ = sender.try_send(folder);
-    });
-    let Some(folder) = receiver.recv().await.flatten() else {
+    let Some(folder) = ask_for_folder(&app).await? else {
         return Err("Export folder selection was cancelled".to_string());
     };
     let output_dir = folder.into_path().map_err(|error| error.to_string())?;
@@ -1239,7 +1248,7 @@ pub fn run() {
     }
 
     let platform = current_platform();
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .setup(move |app| {
             let data_root = resolve_app_data_root(app)?;
             app.manage(AppHost {
@@ -1247,6 +1256,7 @@ pub fn run() {
                 theme_enabled: Mutex::new(true),
             });
             app.manage(TerminalState::default());
+            #[cfg(desktop)]
             if platform == PlatformMode::Desktop {
                 let menu = build_desktop_menu(app)?;
                 app.set_menu(menu)?;
@@ -1271,7 +1281,10 @@ pub fn run() {
                     core.detach_window_binding(window.label());
                 }
             }
-        })
+        });
+    // Menus exist on desktop only.
+    #[cfg(desktop)]
+    let builder = builder
         .on_menu_event(|app, event| {
             match event.id().as_ref() {
                 VIEW_TOGGLE_THEME_MENU_ID => {
@@ -1430,7 +1443,8 @@ pub fn run() {
                 }
                 _ => {}
             }
-        })
+        });
+    builder
         .invoke_handler(tauri::generate_handler![
             get_shared_app_state,
             open_desktop_wiki,
@@ -1482,6 +1496,7 @@ pub fn run() {
         .expect("error while running tauri application");
 }
 
+#[cfg(desktop)]
 fn open_desktop_path_from_menu<R: tauri::Runtime>(
     app: &tauri::AppHandle<R>,
     path: PathBuf,
@@ -1495,6 +1510,7 @@ fn open_desktop_path_from_menu<R: tauri::Runtime>(
     host.snapshot_for_window(target_window_label)
 }
 
+#[cfg(desktop)]
 fn focused_webview_window_label<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
     app.webview_windows()
         .values()
@@ -1503,6 +1519,7 @@ fn focused_webview_window_label<R: tauri::Runtime>(app: &tauri::AppHandle<R>) ->
         .unwrap_or_else(|| DEFAULT_DESKTOP_WINDOW_LABEL.to_string())
 }
 
+#[cfg(desktop)]
 fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(manager: &M) -> tauri::Result<tauri::menu::Menu<R>> {
     let selection_expand = MenuItem::with_id(
         manager,

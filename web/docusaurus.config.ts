@@ -30,6 +30,15 @@ const config: Config = {
   // The app version names the release files on the download page.
   customFields: {appVersion: require('../src-tauri/tauri.conf.json').version},
 
+  // PostCSS searches for a config from each CSS file's folder upward. For ../design/tokens.css it
+  // finds the app's Tailwind config at the repo root, which fails without the root dependencies.
+  plugins: [
+    () => ({
+      name: 'web-postcss-config',
+      configurePostCss: (options) => ({...options, config: require.resolve('./postcss.config.cjs')}),
+    }),
+  ],
+
   presets: [
     [
       'classic',
