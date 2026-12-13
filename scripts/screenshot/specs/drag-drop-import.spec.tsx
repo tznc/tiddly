@@ -15,13 +15,6 @@ type DragDropPayload =
   | { type: "leave" };
 type DragDropHandler = (event: { payload: DragDropPayload }) => void;
 
-// `TiddlerImportDropzone` drives its UI purely off `getCurrentWebview().onDragDropEvent`
-// (`@tauri-apps/api/webview`). That, in turn, needs real Tauri IPC plumbing
-// (`window.__TAURI_INTERNALS__.transformCallback`, `plugin:event|listen`, ...) this test
-// harness doesn't provide -- so mock the module at the same boundary the component calls,
-// the same way `tests/setup.ts` mocks `@tauri-apps/api/core`'s `invoke` and
-// `@tauri-apps/api/event`'s `listen` for every other spec. This drives the exact handler
-// logic the real app runs; only the OS/webview transport is faked.
 const dragDropHandlers = vi.hoisted(() => new Set<DragDropHandler>());
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: () => ({
@@ -51,10 +44,6 @@ it("captures the tiddler drag-and-drop import flow", async () => {
     "utf8",
   );
 
-  // Drive the real flow first, verifying against the live wiki iframe: drag-enter shows the
-  // overlay, the drop opens a confirmation dialog (dropped content is untrusted), confirming
-  // imports the file via the real Rust backend, and the shell nudges the iframe to sync so
-  // the tiddler shows up without a reload.
   emitDragDropEvent({ type: "enter", paths: [droppedPath], position: { x: 100, y: 100 } });
   await screen.findByText("Drop to import");
 
@@ -63,11 +52,6 @@ it("captures the tiddler drag-and-drop import flow", async () => {
   await user.click(await screen.findByRole("button", { name: "Import" }));
   await screen.findByText('Imported "Dropped From Browser"');
 
-  // The toast confirms the Rust-side save; the wiki still needs its own postMessage-triggered
-  // `$tw.syncer.syncFromServer()` round trip (getUpdatedTiddlers -> loadTiddler ->
-  // wiki.addTiddler) to load the tiddler into $tw.wiki. Wait for that directly, rather than
-  // navigating to "All" first -- the All-list view was observed to not pick up a tiddler that
-  // lands after it's already on screen.
   const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddler: (title: string) => unknown } } }).$tw;
   await waitFor(() => {
     expect(tw.wiki.getTiddler("Dropped From Browser")).toBeTruthy();
@@ -93,8 +77,6 @@ it("captures the tiddler drag-and-drop import flow", async () => {
     );
   expect(onDisk).toBe(true);
 
-  // Cancelling the confirmation must actually block the import -- this dialog exists
-  // specifically to stop untrusted content from reaching disk without explicit consent.
   const shouldNotImportPath = join(dropDir, "Should Not Import.tid");
   writeFileSync(
     shouldNotImportPath,
@@ -113,16 +95,8 @@ it("captures the tiddler drag-and-drop import flow", async () => {
       .some((basename) => Verifier.tiddlerContains(join(wiki.tiddlersDir, basename), "must never be written")),
   ).toBe(false);
 
-  // The overlay, confirmation dialog, and toast all render in the OUTER shell document, as
-  // siblings of the wiki iframe -- but capturing the outer document with a live iframe still
-  // attached makes Chromium re-boot a fresh, bridge-less TiddlyWiki instance inside it while
-  // rasterizing (it re-fetches the iframe's `src` with none of jsdom's live JS context), which
-  // paints TW's own "Internal JavaScript Error" screen over everything. Detach the iframe
-  // first -- harmless here since the real assertions above already ran against the live wiki
-  // -- then re-trigger the same states purely for these illustrative screenshots.
   iframe.remove();
 
-  // Clear the toast from the real import above so it doesn't bleed into the "dragging" shot.
   toast.dismiss();
   await waitFor(() => {
     expect(screen.queryByText('Imported "Dropped From Browser"')).toBeNull();

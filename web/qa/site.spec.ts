@@ -13,15 +13,12 @@ test("home: the hero", async ({ page }, info) => {
     "Android",
   ]);
   await expect(page.getByText("Version 0.1")).toHaveCount(0);
-  // The logo sits centred above the h1.
   const logo = page.getByRole("img", { name: "Tiddly", exact: true });
   const [l, h] = [await logo.boundingBox(), await h1.boundingBox()];
   expect(l!.y + l!.height).toBeLessThanOrEqual(h!.y);
   expect(Math.abs(l!.x + l!.width / 2 - (h!.x + h!.width / 2))).toBeLessThan(2);
-  // The first of two: the close repeats it.
   await expect(page.getByRole("link", { name: "Download Tiddly" }).first()).toHaveAttribute("href", "/download/");
   await expect(page.getByRole("img", { name: /^The Tiddly phone app/ })).toBeVisible();
-  // A phone shows the phone app alone. Wider screens show it over the desktop window.
   const desktop = page.getByRole("img", { name: /^The Tiddly window/ });
   await (info.project.name === "phone" ? expect(desktop).toBeHidden() : expect(desktop).toBeVisible());
   await capture(page, {
@@ -37,7 +34,6 @@ test("home: the hero", async ({ page }, info) => {
 test("home: the tour", async ({ page }, info) => {
   await page.goto("/");
   const tour = page.locator("#tour");
-  // Lands where the #tour link lands, at the start of the pinned run.
   await page.evaluate(() => document.getElementById("tour")!.scrollIntoView());
   await expect(tour.getByRole("heading", { level: 2 })).toHaveText("How Tiddly keeps your notes");
   await expect(tour.getByRole("heading", { level: 3 })).toHaveText([
@@ -56,7 +52,6 @@ test("home: the tour", async ({ page }, info) => {
     ],
   });
   if (info.project.name !== "desktop") return;
-  // Scroll to the end of the pinned run: the last chapter replaces the first.
   await page.evaluate(() => {
     const t = document.getElementById("tour")!;
     window.scrollTo(0, t.offsetTop + t.offsetHeight - window.innerHeight);

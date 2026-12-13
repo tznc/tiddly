@@ -10,8 +10,6 @@ const isDark = () => wiki(app.page).eval<boolean>("return doc.documentElement.cl
 const background = () =>
   wiki(app.page).eval<string>("return win.getComputedStyle(doc.querySelector('.tc-page-container')).backgroundColor;");
 
-// The WCAG contrast ratio between an element's text color and the first
-// opaque background behind it.
 const contrast = (css: string) =>
   wiki(app.page).eval<number>(`
     function rgb(c) { return (c.match(/[\\d.]+/g) || []).map(Number); }

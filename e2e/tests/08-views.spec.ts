@@ -8,7 +8,6 @@ import { useApp } from "../harness.ts";
 const app = useApp("views");
 let dir = "";
 
-// Built-in views: the button that opens each one and the tiddler it shows.
 const views: [string | RegExp, string][] = [
   [/^Inbox/, "$:/plugins/tiddly-inbox/ui/InboxView"],
   ["Calendar view", "$:/plugins/tiddly-calendar/ui/CalendarView"],
@@ -28,8 +27,6 @@ for (const [name, title] of views) {
     await ui.click(button(name));
     const frame = `.tc-tiddler-frame[data-tiddler-title="${title}"]`;
     await expect.poll(() => ui.count({ css: `${frame} .ProseMirror` }), { message: "the view renders" }).toBeGreaterThan(0);
-    // Typing in the view's own editor would save a copy of the view to disk.
-    // Editors that the view embeds sit inside it and do not count.
     const editable = await ui.eval<number>(
       `return Array.prototype.filter.call(doc.querySelectorAll(${JSON.stringify(`${frame} .ProseMirror[contenteditable="true"]`)}),
          function (el) { return !el.parentElement.closest('.ProseMirror'); }).length;`,

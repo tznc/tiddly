@@ -5,8 +5,6 @@ import { TestWiki, waitForTiddlerSynced } from "../../../tests/test-utils";
 import { twPutTiddler, twReloadWikiStore } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
-// A tour of the main screens on a wiki with believable notes. The captures are the
-// feature walkthrough for tiddly.app and the before/after set for theme changes.
 const viewport = { width: 1440, height: 900 };
 const md = "text/x-markdown";
 const placeholder = "Search, jump, or run a command…";
@@ -16,7 +14,6 @@ it("captures the app tour in light and dark", async () => {
   const wiki = new TestWiki();
   const { iframeDoc, iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
 
-  // The wiki selector shows $:/SiteTitle; without it, it shows the temp folder's name.
   await twPutTiddler("$:/SiteTitle", { text: "Field notes" });
   await twPutTiddler("Reading list", {
     type: md,
@@ -25,7 +22,6 @@ it("captures the app tour in light and dark", async () => {
   });
   await twPutTiddler("Le Guin", { type: md, tags: "books people", text: "Ursula K. Le Guin. See [[Reading list]]." });
   await twPutTiddler("Garden plan", { type: md, tags: "home", text: "Tomatoes along the south fence.\n\n- [ ] Order seeds\n- [ ] Fix the gate" });
-  // Three saves give the history panel real versions to compare.
   await twPutTiddler("Trip notes", { type: md, text: "# Lisbon\n\nBook the tram tour." });
   await twPutTiddler("Trip notes", { type: md, text: "# Lisbon\n\nBooked the tram tour." });
   await twPutTiddler("Trip notes", { type: md, text: "# Lisbon\n\nBooked the tram tour for Friday." });
@@ -95,7 +91,6 @@ it("captures the app tour in light and dark", async () => {
     ],
   });
 
-  // The middle version against its predecessor: only the changed characters are marked.
   const versions = within(iframeQueries.getByRole("list", { name: "Versions" })).getAllByRole("button");
   await user.click(versions[1]);
   await user.click(await iframeQueries.findByRole("button", { name: "Changes" }));
@@ -125,7 +120,6 @@ it("captures the app tour in light and dark", async () => {
     text: JSON.stringify({ actions: [{ type: "createTiddler", title: "Journal {{date}}", tags: "journal" }] }),
   });
   await twReloadWikiStore();
-  // The shell's own nudge (also sent after a drag-and-drop import) syncs without waiting for the next poll.
   iframeWin.postMessage({ type: "tiddly:tiddlers-imported" }, "*");
   await waitFor(() => expect((iframeWin as Window & { $tw?: { wiki?: { getTiddler(t: string): unknown } } }).$tw?.wiki?.getTiddler("Daily journal page")).toBeTruthy(), { timeout: 15000 });
   await user.click(await iframeQueries.findByRole("button", { name: "Workflows view" }));

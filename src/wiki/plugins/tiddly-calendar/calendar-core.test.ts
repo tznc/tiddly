@@ -134,7 +134,7 @@ describe("groupEventsByDay", () => {
 });
 
 describe("relativeDayLabel", () => {
-  const today = new Date(2026, 7, 14); // 2026-08-14 (local)
+  const today = new Date(2026, 7, 14);
 
   it("labels today, tomorrow, yesterday", () => {
     expect(relativeDayLabel("2026-08-14", today)).toBe("Today");
@@ -143,7 +143,6 @@ describe("relativeDayLabel", () => {
   });
 
   it("labels within-a-week days by weekday name", () => {
-    // 2026-08-14 is a Friday; +3 days is Monday 2026-08-17.
     expect(relativeDayLabel("2026-08-17", today)).toBe("Monday");
   });
 

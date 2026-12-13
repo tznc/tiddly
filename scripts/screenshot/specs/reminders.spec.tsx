@@ -18,12 +18,8 @@ it("captures the Reminders page (Google Inbox style) through the real UI", async
   const wiki = new TestWiki();
   const { iframeDoc, iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
 
-  // A normal note, used later to exercise the "Remind me" ViewToolbar button.
   await twPutTiddler("MeetingNotes", { text: "Discuss Q3 roadmap" });
 
-  // Seed one overdue one-off reminder directly into the reminders store tiddler, the same
-  // way the app itself persists it, so the Overdue bucket is exercised without needing to
-  // type into a native <input type="datetime-local"> (unreliable under jsdom).
   const seededStore = upsertReminder(emptyStore(), {
     id: "seed-overdue",
     text: "Pay rent",
@@ -54,7 +50,6 @@ it("captures the Reminders page (Google Inbox style) through the real UI", async
     ],
   });
 
-  // Quick-add bar + one-click preset chip (unaffected by the custom-scheduling-only modal change).
   await user.type(await iframeQueries.findByPlaceholderText(QUICK_ADD_PLACEHOLDER), "Grab groceries");
   await user.click(await iframeQueries.findByText("Tomorrow morning"));
   await iframeQueries.findByText("Grab groceries");
@@ -66,7 +61,6 @@ it("captures the Reminders page (Google Inbox style) through the real UI", async
     ],
   });
 
-  // Shift+Enter should insert a newline and grow the textarea instead of submitting.
   const quickAddTextarea = (await iframeQueries.findByPlaceholderText(
     QUICK_ADD_PLACEHOLDER,
   )) as HTMLTextAreaElement;
@@ -87,7 +81,6 @@ it("captures the Reminders page (Google Inbox style) through the real UI", async
     ],
   });
 
-  // Plain Enter with multiple non-empty lines asks for confirmation instead of saving directly.
   await user.keyboard("{Enter}");
   await iframeQueries.findByText("Create 3 reminders?");
   await captureDocument(iframeDoc, {
@@ -109,7 +102,6 @@ it("captures the Reminders page (Google Inbox style) through the real UI", async
     ],
   });
 
-  // The schedule dialog is reachable only for custom (re)scheduling, via "Edit" on an existing reminder.
   const renewPassportRow = (await iframeQueries.findByText("Renew passport")).closest(
     "div.flex.items-start",
   ) as HTMLElement;
@@ -140,9 +132,8 @@ it("captures the Reminders page (Google Inbox style) through the real UI", async
   });
 
   await user.click(await iframeQueries.findByText("Cancel", { selector: "button" }));
-  await iframeQueries.findByText("Buy stamps"); // dialog closed, page visible again
+  await iframeQueries.findByText("Buy stamps");
 
-  // Mark the overdue reminder done -> it should hide, then reappear under "Show completed".
   const payRentRow = (await iframeQueries.findByText("Pay rent")).closest(
     "div.flex.items-start",
   ) as HTMLElement;
@@ -160,8 +151,6 @@ it("captures the Reminders page (Google Inbox style) through the real UI", async
     ],
   });
 
-  // "Remind me" ViewToolbar button on a normal note. Open it via the command palette
-  // (proven flow, see tests/plugins/tiddly-cmdk.test.tsx) rather than the All view.
   await user.keyboard("{Meta>}k{/Meta}");
   const searchInput = await iframeQueries.findByPlaceholderText("Search, jump, or run a command…");
   await user.type(searchInput, "MeetingNotes");

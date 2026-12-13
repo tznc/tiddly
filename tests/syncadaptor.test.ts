@@ -1,12 +1,3 @@
-/**
- * Tests for the compiled syncadaptor tiddler.
- *
- * Reads the generated `.tid` file, strips the TW header, and executes the JS
- * body in a lightweight sandbox that provides stub $tw, exports, and a mock
- * __TW_TAURI_BRIDGE__. This lets us verify the adaptor contracts without
- * booting TiddlyWiki.
- */
-
 import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
@@ -16,7 +7,6 @@ const ADAPTOR_TID = path.join(
   "src/wiki/.generated/template/tiddlers/tauri-syncadaptor.tid",
 );
 
-// TW header ends at the first blank line.
 function stripTidHeader(source: string): string {
   const blank = source.indexOf("\n\n");
   return blank === -1 ? source : source.slice(blank + 2);
@@ -139,9 +129,6 @@ function evalAdaptor(bridge: MockBridge, windowStub?: WindowStub): AdaptorClass 
   const exports: Record<string, unknown> = {};
   const stubWindow = windowStub ?? makeWindowStub(bridge);
   const $tw = makeStubTw();
-  // Use indirect eval so the code runs in function scope, not strict module scope.
-  // We pass $tw, exports, window as locals the adaptor code uses.
-  // eslint-disable-next-line no-new-func
   const runner = new Function("exports", "$tw", "window", "src", "eval(src);");
   runner(exports, $tw, stubWindow, adaptorSource);
   return exports.adaptorClass as AdaptorClass;
@@ -149,6 +136,8 @@ function evalAdaptor(bridge: MockBridge, windowStub?: WindowStub): AdaptorClass 
 
 const stubWiki = { getTiddler: (_title: string) => undefined };
 
+/* Runs the compiled syncadaptor .tid in a sandbox with stub $tw, exports and bridge.
+   This checks the adaptor contracts without booting TiddlyWiki. */
 describe("compiled syncadaptor module shape", () => {
   it("exports adaptorClass as a constructor — regression for esbuild CommonJS wrapping fix", () => {
     const AdaptorClass = evalAdaptor(makeBridge());
@@ -188,11 +177,9 @@ describe("syncadaptor getStatus", () => {
     vi.useFakeTimers();
     const bridge = makeBridge();
 
-    // Window starts with no bridge; we install it after the adaptor is constructed.
     const stubWindow = makeWindowStub(undefined);
     const exports: Record<string, unknown> = {};
     const $tw = makeStubTw();
-    // eslint-disable-next-line no-new-func
     const runner = new Function("exports", "$tw", "window", "src", "eval(src);");
     runner(exports, $tw, stubWindow, adaptorSource);
     const AdaptorClass = exports.adaptorClass as AdaptorClass;
@@ -203,15 +190,13 @@ describe("syncadaptor getStatus", () => {
       if (!err) resolved = true;
     });
 
-    // Bridge still absent — callback not called yet.
     expect(resolved).toBe(false);
 
-    // Install the bridge into the window stub.
     stubWindow.__TW_TAURI_BRIDGE__ = bridge;
     stubWindow.parent.__TW_TAURI_BRIDGE__ = bridge;
 
     await vi.advanceTimersByTimeAsync(200);
-    await Promise.resolve(); // flush microtasks after the promise resolves
+    await Promise.resolve();
 
     expect(resolved).toBe(true);
     expect(adaptor.hasStatus).toBe(true);
@@ -281,7 +266,6 @@ describe("syncadaptor saveTiddler", () => {
     const [calledTitle, calledFields] = bridge.tw_put_tiddler.mock.calls[0] as [string, Record<string, string>];
     expect(calledTitle).toBe("Test");
     expect(calledFields.text).toBe("hello");
-    // Arrays get stringified by $tw.utils.stringifyList
     expect(calledFields.tags).toBe("one two");
     expect(settle).not.toBeNull();
     expect((settle!.adaptorInfo as { bag: string }).bag).toBe("default");

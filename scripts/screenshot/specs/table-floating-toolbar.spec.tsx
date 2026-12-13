@@ -7,9 +7,6 @@ import { TestWiki } from "../../../tests/test-utils";
 import { twPutTiddler } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
-// Puts `title` alone into the story river so its `.tc-tiddler-frame` renders,
-// mutating the live in-iframe wiki directly (not via the disk-backed bridge) so it
-// takes effect immediately instead of waiting on the sync adaptor's poll cycle.
 const openTiddler = (iframeWin: Window, title: string): void => {
   const tw = (
     iframeWin as unknown as {
@@ -33,8 +30,6 @@ const findTidFileByTitle = (wiki: TestWiki, title: string): string | null => {
 };
 const readTid = (tidPath: string): string => readFileSync(tidPath, "utf8");
 
-// Opens `title` (a table tiddler already written to disk) and waits for its ProseMirror
-// table to actually render, returning the frame element for further querying.
 const openAndWaitForTable = async (
   wiki: TestWiki,
   iframeBody: HTMLElement,
@@ -67,11 +62,6 @@ const getCellByText = (frame: HTMLElement, text: string): HTMLElement => {
   return found;
 };
 
-// A single click both focuses the editor and places the caret in one native gesture in real
-// browsers, but jsdom's synthetic focus() resets the DOM selection right after ProseMirror
-// places it on the first click, and how many clicks it takes to settle is not perfectly
-// consistent run to run (see tests/plugins/tiddly-editor.test.tsx for the same note). Retry
-// clicking until the toolbar actually shows up rather than assuming a fixed click count.
 const focusCell = async (
   user: ReturnType<typeof import("@testing-library/user-event").default.setup>,
   iframeBody: HTMLElement,
@@ -88,7 +78,6 @@ const focusCell = async (
       );
       return;
     } catch {
-      // Not focused/positioned in the table yet -- click again.
     }
   }
   throw new Error("table floating toolbar never appeared after repeated clicks into the cell");
@@ -121,7 +110,6 @@ it("captures the table floating toolbar appearing when the caret is inside a tab
   const frame = await openAndWaitForTable(wiki, iframeBody, iframeWin, "Table Note", tableText);
   const cell = getCellByText(frame, "Alice");
 
-  // No toolbar yet -- the caret hasn't entered the table.
   expect(iframeBody.querySelector('button[aria-label="Insert row below"]')).toBeNull();
 
   await captureDocument(iframeDoc, {
@@ -134,13 +122,6 @@ it("captures the table floating toolbar appearing when the caret is inside a tab
 
   await focusCell(user, iframeBody, cell);
 
-  // jsdom has no layout engine, so getBoundingClientRect() on the table is a zero rect;
-  // floating-ui computes the toolbar's position from that (wrongly) inside jsdom and bakes
-  // it into the serialized HTML this capture rasterizes, so the toolbar lands wherever a
-  // zero-based calculation puts it rather than above the table. The real app runs in a
-  // webview with real layout, so floating-ui positions it correctly there -- this capture
-  // can only verify the toolbar exists with the right grouped buttons, not its on-screen
-  // position relative to the table.
   await captureDocument(iframeDoc, {
     name: "table-floating-toolbar-02-after",
     expectations: [
@@ -290,8 +271,6 @@ it("delete table button removes the entire table", async () => {
 
   await captureDocument(iframeDoc, {
     name: "table-toolbar-delete-table-01-before",
-    // The toolbar's own position is not meaningful in this capture -- see the jsdom
-    // layout-engine note on the first `it` in this file.
     expectations: ["A Name/Age table with one Alice/30 row is visible in the tiddler body."],
   });
 

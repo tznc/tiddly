@@ -174,10 +174,6 @@ describe("bundler: tiddly-editor plugin pack", () => {
     const viewFilter = tiddlers["$:/plugins/tiddly-editor/ViewTemplateBodyFilter"];
     expect(editFilter).toBeDefined();
     expect(viewFilter).toBeDefined();
-    // Must reference a member of the respective $:/tags/{Edit,View}TemplateBodyFilter cascade
-    // (the .../default catch-all) — list-before only takes effect against titles that share
-    // the tag being sorted; pointing at $:/core/ui/{Edit,View}Template/body (a different tag
-    // entirely) is silently ignored, letting the catch-all win the cascade before our filter.
     expect(editFilter["list-before"]).toBe("$:/config/EditTemplateBodyFilters/default");
     expect(viewFilter["list-before"]).toBe("$:/config/ViewTemplateBodyFilters/default");
   });

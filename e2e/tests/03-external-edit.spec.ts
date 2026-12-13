@@ -9,7 +9,6 @@ import { useApp } from "../harness.ts";
 const app = useApp("external");
 let dir = "";
 
-// The syncer asks the backend for changes every 60 s (TiddlyWiki's default).
 const POLL = { timeout: 75_000, intervals: [1_000] };
 const body = (title: string) => `.tc-tiddler-frame[data-tiddler-title="${title}"] .ProseMirror`;
 const SEEDED = "Welcome to your local TiddlyWiki.";

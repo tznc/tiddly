@@ -72,8 +72,6 @@ describe("table floating toolbar", () => {
   });
 
   it("stays hidden when the selection defaults inside a table without real focus", () => {
-    // A tiddler whose content starts with a table gives ProseMirror a default selection
-    // inside it even before the user ever clicks in — the toolbar must not show for that.
     expect(isTableToolbarActive(fakeEditor({ isFocused: false, activeNode: "table" }))).toBe(false);
   });
 });

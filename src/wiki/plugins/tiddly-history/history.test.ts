@@ -106,9 +106,6 @@ describe("timestamp formatting", () => {
   });
 });
 
-/** A $tw double whose `parseText`/`makeWidget` pair actually renders `text` into the DOM
- * (tagged `data-rendered-markdown`), so tests can assert rich-text rendering happened
- * without depending on TW's real Markdown parser. */
 function makeTw() {
   return {
     Tiddler: function (this: unknown, ...parts: unknown[]) {
@@ -160,11 +157,9 @@ describe("HistoryPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Version history" }));
     await waitFor(() => expect(historyListVersions).toHaveBeenCalledWith("Note"));
 
-    // Both panes are visible together (dual-pane): the version list on the left...
     await screen.findByText("Revision 3");
     await screen.findByText("Revision 2");
     await screen.findByText("Deleted");
-    // ...and, without any extra click, the newest version's content already previewed on the right.
     await waitFor(() => expect(historyGetVersion).toHaveBeenCalledWith("Note", 3));
     await screen.findByText("Third draft body");
     await screen.findByText("draft");
@@ -187,8 +182,6 @@ describe("HistoryPanel", () => {
     fireEvent.click(screen.getByRole("button", { name: "Version history" }));
     await screen.findByText("body for version 3");
 
-    // exampleVersions is newest-first [id 3, id 2, id 1]; id 1 (a delete entry) has no
-    // revision number to click by text, so select rows by position instead.
     const versionList = screen.getByRole("list", { name: "Versions" });
     fireEvent.click(within(versionList).getAllByRole("button")[2]);
     await waitFor(() => expect(historyGetVersion).toHaveBeenCalledWith("Note", 1));
@@ -253,15 +246,11 @@ describe("HistoryPanel", () => {
 
     render(React.createElement(HistoryPanel, { title: "Note" }));
     fireEvent.click(screen.getByRole("button", { name: "Version history" }));
-    // Preview tab: full rich-text render of the selected (newest) version's content.
     await waitFor(() => expect(document.querySelector("[data-rendered-markdown]")?.textContent).toBe("line one\nline two changed"));
 
     fireEvent.click(screen.getByRole("button", { name: "Changes" }));
     await waitFor(() => expect(historyGetVersion).toHaveBeenCalledWith("Note", 2));
-    // The unchanged "line one" is still shown, rendered rich (full document, not just the diff).
     await waitFor(() => expect(document.querySelector("[data-rendered-markdown]")?.textContent).toBe("line one"));
-    // The edited line is shown once with only the added word highlighted inline, not as raw
-    // +/- lines and not as two separate whole-line rich-text blocks.
     expect(screen.getByText("changed").tagName).toBe("INS");
     expect(document.querySelector("del")).toBeNull();
     expect(screen.queryByText(/^\+ /)).toBeNull();
@@ -290,10 +279,8 @@ describe("HistoryPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Changes" }));
     await waitFor(() => expect(historyGetVersion).toHaveBeenCalledWith("Note", 2));
-    // Unchanged lines still shown (full document)...
     await screen.findByText("one");
     await screen.findByText("three");
-    // ...and the edited line highlights only the added word inline, monospaced, not rendered rich.
     expect(screen.getByText("changed").tagName).toBe("INS");
     expect(document.querySelector("[data-rendered-markdown]")).toBeNull();
   });
@@ -339,7 +326,6 @@ describe("HistoryPanel", () => {
 
     fireEvent.click(screen.getByRole("button", { name: /Restore this version/i }));
     await waitFor(() => expect(historyRestoreVersion).toHaveBeenCalledWith("Note", 2));
-    // Both the restored row's inline badge and the (now-relabeled) restore button read "Restored".
     await waitFor(() => expect(screen.getAllByText("Restored").length).toBeGreaterThanOrEqual(2));
   });
 

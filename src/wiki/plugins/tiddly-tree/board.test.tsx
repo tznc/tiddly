@@ -9,11 +9,6 @@ import {
 } from "./tree-core";
 import { Board } from "./board";
 
-/**
- * Minimal in-memory stand-in for `$tw` (board.tsx reads it as an ambient
- * global, the same way the real TiddlyWiki boot environment provides it).
- * Mirrors just enough of `$tw.wiki`/`$tw.Tiddler` for Board's own calls.
- */
 class FakeTiddler {
   fields: Record<string, unknown>;
   constructor(...parts: Array<{ fields?: Record<string, unknown> } | Record<string, unknown> | undefined>) {

@@ -12,14 +12,6 @@ type LiveWiki = {
   };
 };
 
-// Seeds the disk-backed tiddler (real Rust WikiStore, via twPutTiddler) so the row's
-// lazy body fetch (bridge tw_get_tiddler) has real content to return, then mirrors the
-// same fields directly into the live in-iframe wiki so the row appears in the All list
-// immediately -- the syncadaptor's own external-change poll defaults to 60s (see
-// tiddly-editor.test.tsx's waitForSyncedText for the same race), too slow for a capture.
-// The live-wiki mirror must include `text` too: $tw.wiki.addTiddler marks the tiddler
-// dirty, so the syncer will re-save it from the live copy on its own debounced timer --
-// a textless mirror would clobber the real disk content with an empty body.
 async function seedNote(
   iframeWin: Window,
   title: string,
@@ -51,8 +43,6 @@ it("captures the All view: collapsible rows, lazy-loaded body, and title filteri
   });
 
   await user.click(await iframeQueries.findByText("Coffee Brewing Notes"));
-  // The row's body is fetched lazily over the bridge on first expand, which is slower
-  // than testing-library's default 1s findBy timeout.
   await iframeQueries.findByText("Pour-over ratio is 1:16, water at 96C.", {}, { timeout: 5000 });
   await captureDocument(iframeDoc, {
     name: "all-view-02-expanded",

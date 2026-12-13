@@ -12,7 +12,6 @@ test.beforeAll(async () => {
 
 test("a new window shows the tiddler toolbar without scrolling", async () => {
   const button = `.tc-tiddler-frame[data-tiddler-title="GettingStarted"] button[aria-label="Move to trash"]`;
-  // Where the button sits as the window opens: no scrollIntoView first.
   const hit = await wiki(app.page).eval<string>(
     `var b = doc.querySelector(${JSON.stringify(button)}), r = b.getBoundingClientRect();
      var t = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
