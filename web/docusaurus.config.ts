@@ -27,6 +27,9 @@ const config: Config = {
   // The icons live with the design tokens, shared with the app.
   staticDirectories: ['../design/brand'],
 
+  // The app version names the release files on the download page.
+  customFields: {appVersion: require('../src-tauri/tauri.conf.json').version},
+
   // PostCSS searches for a config from each CSS file's folder upward. For ../design/tokens.css it
   // finds the app's Tailwind config at the repo root, which fails without the root dependencies.
   plugins: [
@@ -65,6 +68,7 @@ const config: Config = {
       logo: {alt: 'Tiddly icon', src: 'logo-light.png', srcDark: 'logo-dark.png'},
       items: [
         {type: 'docSidebar', sidebarId: 'docsSidebar', label: 'Docs', position: 'left'},
+        {to: '/download/', label: 'Download', position: 'right'},
         {href: 'https://github.com/Ziinc/tiddly', label: 'GitHub', position: 'right'},
       ],
     },

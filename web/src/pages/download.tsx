@@ -1,0 +1,99 @@
+import Link from '@docusaurus/Link';
+import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
+import useIsBrowser from '@docusaurus/useIsBrowser';
+import Layout from '@theme/Layout';
+import clsx from 'clsx';
+import type {ReactNode} from 'react';
+import {
+  RELEASES_HREF,
+  detectPlatform,
+  listPlatforms,
+  releaseAssets,
+  type InstallerLink,
+  type PlatformDownloads,
+} from '@site/src/lib/downloads';
+import styles from './download.module.css';
+
+const DownloadGlyph = (): ReactNode => (
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M12 3v12m-5-5 5 5 5-5M4 20h16" />
+  </svg>
+);
+
+const Installer = ({installer, className}: {installer: InstallerLink; className?: string}): ReactNode => (
+  <a className={className} href={installer.href}>
+    <DownloadGlyph />
+    <span>{installer.label}</span>
+    <span className={styles.format}>{installer.format}</span>
+  </a>
+);
+
+const Focus = ({platform, detected}: {platform: PlatformDownloads; detected: boolean}): ReactNode => (
+  <section className={styles.focus} aria-labelledby="focus-name">
+    <div className={styles.focusHead}>
+      <h2 id="focus-name">Download for {platform.name}</h2>
+      {detected ? <span className={styles.tag}>Your system</span> : null}
+    </div>
+    <div className={styles.focusRows}>
+      {platform.installers.map((installer, i) => (
+        <Installer
+          key={installer.href}
+          installer={installer}
+          className={clsx('button button--lg', styles.row, i === 0 ? 'button--primary' : styles.secondary)}
+        />
+      ))}
+    </div>
+  </section>
+);
+
+const Others = ({platforms}: {platforms: PlatformDownloads[]}): ReactNode => (
+  <section className={styles.others} aria-labelledby="others">
+    <h2 id="others">Other platforms</h2>
+    <ul className={styles.cards}>
+      {platforms.map((platform) => (
+        <li key={platform.id} className={styles.card}>
+          <h3>{platform.name}</h3>
+          {platform.installers.map((installer) => (
+            <Installer key={installer.href} installer={installer} className={styles.link} />
+          ))}
+        </li>
+      ))}
+    </ul>
+  </section>
+);
+
+// Ported from treq's download page: the visitor's platform in front, the others below.
+export default function DownloadPage(): ReactNode {
+  const {siteConfig} = useDocusaurusContext();
+  const version = String(siteConfig.customFields?.appVersion);
+  const isBrowser = useIsBrowser();
+  // The server render has no user agent, so it shows macOS first. The visitor's platform moves
+  // to the front after hydration.
+  const current = isBrowser ? detectPlatform(navigator.userAgent) : null;
+  const [focus, ...others] = listPlatforms(releaseAssets(version), current);
+
+  return (
+    <Layout
+      title="Download"
+      description="Download Tiddly for macOS, Windows and Linux. Tiddly opens a folder as a TiddlyWiki and saves each note as its own .tid file.">
+      <main className={styles.page}>
+        <header className={styles.intro}>
+          <p className={styles.label}>Version {version}</p>
+          <h1 className={styles.title}>Download Tiddly</h1>
+          <p className={styles.lead}>
+            Tiddly opens a folder as a TiddlyWiki. It saves each note as its own .tid file in that
+            folder.
+          </p>
+          <p className={styles.links}>
+            <Link to="/docs/getting-started/installation/">Build it from source</Link>
+            <a href={RELEASES_HREF} target="_blank" rel="noopener noreferrer">
+              See every file on GitHub
+            </a>
+          </p>
+        </header>
+        {focus ? <Focus platform={focus} detected={focus.id === current} /> : null}
+        {others.length > 0 ? <Others platforms={others} /> : null}
+      </main>
+    </Layout>
+  );
+}
