@@ -33,6 +33,8 @@ interface EditorProps {
   tiddlerTitle: string;
   tiddler: Tiddler | undefined;
   readonly?: boolean;
+  /** Called with the text just before the editor saves it. */
+  onSave?: (text: string) => void;
 }
 
 const WIKI_BLOCK_SNIPPETS = [
@@ -361,12 +363,16 @@ function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
   });
 }
 
-export default function Editor({ tiddlerTitle, tiddler, readonly = false }: EditorProps) {
+export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave }: EditorProps) {
   const initialText = String(tiddler?.fields?.text ?? "");
   const markdown = isMarkdownTiddler(tiddler?.fields);
   const saver = useMemo(
-    () => createDebouncedSaver((text) => saveText(tiddlerTitle, text, markdown), 180),
-    [tiddlerTitle, markdown],
+    () =>
+      createDebouncedSaver((text) => {
+        onSave?.(text);
+        saveText(tiddlerTitle, text, markdown);
+      }, 180),
+    [tiddlerTitle, markdown, onSave],
   );
   const [, forceToolbarUpdate] = useState(0);
 
