@@ -55,7 +55,7 @@ function App() {
     };
     import.meta.hot.on("tiddlywiki:rebuilt", onRebuilt);
     return () => {
-      import.meta.hot?.off("tiddlywiki:rebuilt", onRebuilt);
+      import.meta.hot?.off?.("tiddlywiki:rebuilt", onRebuilt);
     };
   }, []);
 
