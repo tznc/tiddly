@@ -29,6 +29,7 @@ scripts/screenshot/.generated
 design-system
 .jj/
 .jj*/
-.treq/
+.treq/*
+!.treq/workflows/
 e2e/.shots
 e2e/test-results
