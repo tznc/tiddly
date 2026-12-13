@@ -13,6 +13,10 @@ test("home: the hero", async ({ page }, info) => {
     "Android",
   ]);
   await expect(page.getByText("Version 0.1")).toHaveCount(0);
+  await expect(page.getByText(/fully Markdown compatible/).first()).toBeVisible();
+  await expect(page.getByText(/Obsidian vault/).first()).toBeVisible();
+  await expect(page.locator("main")).not.toContainText(".tid");
+  await expect(page.locator('meta[name="description"]')).not.toHaveAttribute("content", /\.tid/);
   const logo = page.getByRole("img", { name: "Tiddly", exact: true });
   const [l, h] = [await logo.boundingBox(), await h1.boundingBox()];
   expect(l!.y + l!.height).toBeLessThanOrEqual(h!.y);
@@ -25,7 +29,7 @@ test("home: the hero", async ({ page }, info) => {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
       "The kitten logo sits centred above the h1, with no version label.",
-      "Under the sub-line: two buttons, then the five platforms in one muted row.",
+      "The sub-line says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: two buttons, then the five platforms.",
       "The phone app overlaps the desktop window on wide screens and stands alone on a phone. Both fade out below.",
     ],
   });
@@ -37,15 +41,15 @@ test("home: the tour", async ({ page }, info) => {
   await page.evaluate(() => document.getElementById("tour")!.scrollIntoView());
   await expect(tour.getByRole("heading", { level: 2 })).toHaveText("How Tiddly keeps your notes");
   await expect(tour.getByRole("heading", { level: 3 })).toHaveText([
-    "Saves every note as a file",
+    "Works with Markdown and Obsidian",
     "Finds any note from one search box",
     "Compares and restores versions",
   ]);
-  await expect(tour.getByRole("img", { name: /^The wiki folder/ })).toBeVisible();
+  await expect(tour.getByRole("img", { name: /^An Obsidian vault/ })).toBeVisible();
   await capture(page, {
     name: `home-02-tour-start-${info.project.name}`,
     expectations: [
-      "The first chapter's figure shows the folder tree beside the source of Reading list.tid.",
+      "The first chapter's figure shows an Obsidian vault tree beside the Markdown source of Reading list, with no line clipped.",
       info.project.name === "desktop"
         ? "The first chapter is marked by a plum rule. The other two are faded."
         : "The chapters stack, each text above its figure.",
@@ -57,7 +61,7 @@ test("home: the tour", async ({ page }, info) => {
     window.scrollTo(0, t.offsetTop + t.offsetHeight - window.innerHeight);
   });
   await expect(tour.getByRole("img", { name: /^A diff of the note/ })).toBeVisible();
-  await expect(tour.getByRole("img", { name: /^The wiki folder/ })).toBeHidden();
+  await expect(tour.getByRole("img", { name: /^An Obsidian vault/ })).toBeHidden();
   await capture(page, {
     name: "home-03-tour-end-desktop",
     expectations: [
@@ -97,16 +101,17 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
     name: `home-05-agents-${info.project.name}`,
     expectations: [
       "The copy says the agents panel is a desktop feature.",
-      "The terminal stays dark in both themes and shows Claude Code writing Week 50.tid.",
+      "The terminal stays dark in both themes and shows Claude Code writing Week 50.md.",
     ],
   });
 
   await show("faq");
-  await expect(page.locator("#faq dt")).toHaveCount(5);
+  await expect(page.locator("#faq dt")).toHaveCount(6);
+  await expect(page.locator("#faq dt").nth(2)).toHaveText("Does Tiddly work with Markdown and Obsidian?");
   await expect(page.locator("#faq dt").first()).toHaveText("Which devices does Tiddly run on?");
   await capture(page, {
     name: `home-06-faq-${info.project.name}`,
-    expectations: ["Five questions, the first naming desktop and mobile, each split by a hairline."],
+    expectations: ["Six questions, the first naming desktop and mobile and the third Markdown and Obsidian, each split by a hairline."],
   });
 
   await show("get");
