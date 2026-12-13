@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { detectPlatform, listPlatforms, releaseAssets } from "./downloads.ts";
+import { STORE_LINKS, detectPlatform, listPlatforms, releaseAssets } from "./downloads.ts";
 
 const UA = {
   mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
@@ -8,6 +8,7 @@ const UA = {
   linux: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
   android: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
   iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+  ipad: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
 };
 
 const latest = (name: string) => `https://github.com/tznc/tiddly/releases/latest/download/${name}`;
@@ -18,9 +19,13 @@ test("detects the desktop platform from the user agent", () => {
   assert.equal(detectPlatform(UA.linux), "linux");
 });
 
-test("phones and an empty user agent have no platform", () => {
-  assert.equal(detectPlatform(UA.android), null);
-  assert.equal(detectPlatform(UA.iphone), null);
+test("detects the phone platform before the desktop one it names", () => {
+  assert.equal(detectPlatform(UA.android), "android");
+  assert.equal(detectPlatform(UA.iphone), "ios");
+  assert.equal(detectPlatform(UA.ipad), "ios");
+});
+
+test("an empty user agent has no platform", () => {
   assert.equal(detectPlatform(""), null);
 });
 
@@ -33,6 +38,7 @@ test("names each asset as Tauri's bundler does and links it from the latest rele
     { name: "tiddly_0.1.0_amd64.AppImage", url: latest("tiddly_0.1.0_amd64.AppImage") },
     { name: "tiddly_0.1.0_amd64.deb", url: latest("tiddly_0.1.0_amd64.deb") },
     { name: "tiddly-0.1.0-1.x86_64.rpm", url: latest("tiddly-0.1.0-1.x86_64.rpm") },
+    { name: "tiddly_0.1.0_universal.apk", url: latest("tiddly_0.1.0_universal.apk") },
   ]);
 });
 
@@ -56,16 +62,30 @@ test("groups installers by platform in a fixed order", () => {
       ["Debian and Ubuntu", ".deb", "tiddly_0.1.0_amd64.deb"],
       ["Fedora and Red Hat", ".rpm", "tiddly-0.1.0-1.x86_64.rpm"],
     ]],
+    ["ios", "iOS", [["App Store", "", STORE_LINKS.appStore]]],
+    ["android", "Android", [
+      ["Google Play", "", STORE_LINKS.googlePlay],
+      ["APK file", ".apk", "tiddly_0.1.0_universal.apk"],
+    ]],
   ]);
 });
 
 test("puts the visitor's platform first", () => {
-  const ids = listPlatforms(releaseAssets("0.1.0"), "linux").map((p) => p.id);
-  assert.deepEqual(ids, ["linux", "macos", "windows"]);
+  const ids = listPlatforms(releaseAssets("0.1.0"), "android").map((p) => p.id);
+  assert.deepEqual(ids, ["android", "macos", "windows", "linux", "ios"]);
 });
 
-test("leaves out a platform with no installer", () => {
+test("leaves out a platform with no installer, and keeps the store links", () => {
   const macOnly = releaseAssets("0.1.0").filter((a) => a.name.endsWith(".dmg"));
-  assert.deepEqual(listPlatforms(macOnly, "windows").map((p) => p.id), ["macos"]);
-  assert.deepEqual(listPlatforms([], "macos"), []);
+  assert.deepEqual(listPlatforms(macOnly, "windows").map((p) => p.id), ["macos", "ios", "android"]);
+  const phones = listPlatforms([], null);
+  assert.deepEqual(phones.map((p) => [p.id, p.installers.map((i) => i.label)]), [
+    ["ios", ["App Store"]],
+    ["android", ["Google Play"]],
+  ]);
+});
+
+test("links each store listing", () => {
+  assert.match(STORE_LINKS.appStore, /^https:\/\/apps\.apple\.com\/app\//);
+  assert.equal(STORE_LINKS.googlePlay, "https://play.google.com/store/apps/details?id=com.tiddly.app");
 });
