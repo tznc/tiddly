@@ -16,6 +16,7 @@ use tauri::{async_runtime::channel, AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_opener::OpenerExt;
 
+pub mod ai;
 mod app_core;
 #[cfg(feature = "e2e")]
 mod e2e;
@@ -27,6 +28,7 @@ mod terminal;
 mod workflows;
 
 pub use terminal::{AgentProvider, TerminalSessionInfo, TerminalState};
+pub use ai::{AiProvider, AiProviderStatus, AiRunInfo, AiRunRequest, AiState};
 
 pub type TwFields = BTreeMap<String, String>;
 
@@ -1258,6 +1260,7 @@ pub fn run() {
                 theme_enabled: Mutex::new(true),
             });
             app.manage(TerminalState::default());
+            app.manage(ai::AiState::default());
             #[cfg(desktop)]
             if platform == PlatformMode::Desktop {
                 let menu = build_desktop_menu(app)?;
@@ -1491,7 +1494,10 @@ pub fn run() {
             terminal::terminal_write,
             terminal::terminal_resize,
             terminal::terminal_kill,
-            terminal::terminal_list
+            terminal::terminal_list,
+            ai::ai_run,
+            ai::ai_cancel,
+            ai::ai_provider_status
         ]);
     #[cfg(feature = "e2e")]
     let builder = e2e::register(builder);
