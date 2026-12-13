@@ -21,6 +21,10 @@ function App() {
   const [error, setError] = useState<string | null>(null);
   const [isMutating, setIsMutating] = useState(false);
   const [unlistens, setUnlistens] = useState<(() => void)[]>([]);
+  // Set by the native "Recent Wikis" menu item. Null keeps the picker closed.
+  const [recentPickerWikis, setRecentPickerWikis] = useState<
+    WikiSummary[] | null
+  >(null);
   const startup = async () => {
     // fetch app initial state
     const state = await getSharedAppState();
@@ -29,6 +33,9 @@ function App() {
     const toUnlisten = await Promise.all([
       listen("app-state-changed", (event) => {
         setSharedAppState(event.payload as SharedAppState);
+      }),
+      listen<WikiSummary[]>("open-recent-wikis", (event) => {
+        setRecentPickerWikis(event.payload);
       }),
     ]);
     setUnlistens(toUnlisten);
@@ -68,14 +75,15 @@ function App() {
 
   const recentPickerModal = (
     <RecentWikisPickerModal
-      onClose={() => {}}
+      onClose={() => setRecentPickerWikis(null)}
       isMutating={isMutating}
       onPick={(id) => {
         void runTransition(async () => {
+          setRecentPickerWikis(null);
           return openRecentWiki(id);
         });
       }}
-      wikis={sharedAppState?.recentWikis ?? []}
+      wikis={recentPickerWikis}
     />
   );
 

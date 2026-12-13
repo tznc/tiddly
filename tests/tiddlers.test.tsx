@@ -1,5 +1,5 @@
 import path from "node:path";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { TestWiki, Verifier } from "./test-utils";
@@ -15,7 +15,6 @@ describe("crud", () => {
 
   it("create tiddler", async () => {
     render(<App />);
-    await screen.findByText("Recent wikis");
     wiki = new TestWiki();
     await wiki.open();
 
