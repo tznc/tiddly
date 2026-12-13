@@ -1,4 +1,5 @@
 title: $:/plugins/tiddly-calendar/ui/CalendarView
 type: text/vnd.tiddlywiki
+editor.readonly: yes
 
 <$tiddly-calendar-page/>
