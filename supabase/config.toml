@@ -1,0 +1,21 @@
+# Local Supabase stack for tiddly cross-device sync.
+# Run with `npx supabase start`; schema tests with `npx supabase test db`.
+project_id = "tiddly"
+
+[api]
+schemas = ["public"]
+
+[db]
+major_version = 17
+
+[studio]
+enabled = false
+
+[analytics]
+enabled = false
+
+[local_smtp]
+enabled = false
+
+[edge_runtime]
+enabled = false
