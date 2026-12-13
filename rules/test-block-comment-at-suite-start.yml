@@ -1,0 +1,25 @@
+id: test-block-comment-at-suite-start
+language: Tsx
+severity: error
+message: The only comment allowed in a test file is one block comment directly before a top-level describe.
+files:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/*.spec.tsx"
+  - "**/*.test.mjs"
+rule:
+  kind: comment
+  regex: ^/\*
+  not:
+    all:
+      - inside:
+          kind: program
+          field: null
+      - precedes:
+          kind: expression_statement
+          has:
+            kind: call_expression
+            has:
+              field: function
+              regex: ^(describe|test\.describe)$

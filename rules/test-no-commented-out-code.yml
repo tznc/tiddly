@@ -1,0 +1,13 @@
+id: test-no-commented-out-code
+language: Tsx
+severity: error
+message: Tests must not keep commented-out code. Delete it.
+files:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/*.spec.tsx"
+  - "**/*.test.mjs"
+rule:
+  kind: comment
+  regex: (\b(it|test|describe|expect|beforeEach|afterEach|beforeAll|afterAll)(\.\w+)*\s*\(|\bawait\s+\w)

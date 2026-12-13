@@ -1,0 +1,16 @@
+id: test-no-commented-out-code
+valid:
+  - |
+    /* Covers the inbox triage flow. */
+    describe("inbox", () => {});
+invalid:
+  - |
+    // it("old case", () => {});
+    describe("a", () => {});
+  - |
+    /* expect(result).toBe(1); */
+    describe("a", () => {});
+  - |
+    describe("a", () => {
+      // await user.click(button);
+    });

@@ -1,0 +1,13 @@
+id: test-no-inline-comments
+language: Tsx
+severity: error
+message: Tests must not use // comments. Name the test or helper so it explains itself.
+files:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/*.spec.tsx"
+  - "**/*.test.mjs"
+rule:
+  kind: comment
+  regex: ^//
