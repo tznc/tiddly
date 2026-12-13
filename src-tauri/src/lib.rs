@@ -23,6 +23,7 @@ pub mod graph;
 pub mod history;
 mod ics;
 mod rag;
+pub mod sync;
 mod terminal;
 mod workflows;
 
