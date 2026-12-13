@@ -1,6 +1,4 @@
-declare const require: (path: string) => {
-  widget: new (a?: unknown, b?: unknown) => unknown;
-};
+declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
 declare const $tw: {
   browser?: boolean;
@@ -11,6 +9,7 @@ import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import { CalendarPage, type CalendarWikiAdapter } from "./calendar";
+import type { TwRequire } from "../lib/tw-widget";
 
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -64,7 +63,7 @@ interface CalendarPageInstance extends WidgetInstance {
 function CalendarPageWidget(this: CalendarPageInstance, parseTreeNode: unknown, options: unknown) {
   this.initialise(parseTreeNode, options);
 }
-(CalendarPageWidget as any).prototype = new Widget(undefined, undefined);
+CalendarPageWidget.prototype = new Widget(undefined, undefined);
 
 CalendarPageWidget.prototype.render = function (this: CalendarPageInstance, parent: Element, nextSibling: Element | null) {
   this.parentDomNode = parent;

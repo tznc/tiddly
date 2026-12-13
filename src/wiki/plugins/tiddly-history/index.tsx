@@ -1,14 +1,15 @@
 import { createRoot, type Root } from "react-dom/client";
 
 import { HistoryPanel } from "./history";
+import type { TwRequire } from "../lib/tw-widget";
 
 declare const $tw: {
   browser: boolean;
 };
 
-declare const require: (path: string) => any;
+declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
-const BaseWidget: any = require("$:/core/modules/widgets/widget.js").widget;
+const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 class HistoryButtonWidget extends BaseWidget {
   private root: Root | null = null;

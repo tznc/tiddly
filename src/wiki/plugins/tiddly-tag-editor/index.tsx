@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 import { buildTagTree, parseTwList, stringifyTwList } from "../shared-tags";
 import { MultiSelect, type MultiSelectOption } from "../components/multi-select";
+import type { TwRequire } from "../lib/tw-widget";
 
 declare const $tw: {
   browser: boolean;
@@ -14,9 +15,9 @@ declare const $tw: {
   };
 };
 
-declare const require: (path: string) => any;
+declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
-const BaseWidget: any = require("$:/core/modules/widgets/widget.js").widget;
+const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 function buildTagOptions(): MultiSelectOption[] {
   const allTags = $tw.wiki.filterTiddlers("[tags[]]");

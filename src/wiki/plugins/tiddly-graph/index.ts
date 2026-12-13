@@ -1,6 +1,4 @@
-declare const require: (path: string) => {
-  widget: new (a?: unknown, b?: unknown) => unknown;
-};
+declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
 declare const $tw: {
   browser?: boolean;
@@ -9,14 +7,17 @@ declare const $tw: {
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { GraphPage, GraphInspector } from "./graph";
+import type { TwRequire, TwWidget } from "../lib/tw-widget";
+
+type GraphWidgetInstance = TwWidget & { __graphPageRoot?: Root | null };
 
 const Widget = require("$:/core/modules/widgets/widget.js").widget;
 
-const GraphPageWidget = function (this: any, parseTreeNode: unknown, options: unknown) {
+const GraphPageWidget = function (this: GraphWidgetInstance, parseTreeNode: unknown, options: unknown) {
   this.initialise(parseTreeNode, options);
 };
-(GraphPageWidget as any).prototype = new Widget(undefined, undefined);
-GraphPageWidget.prototype.render = function (parent: Element, nextSibling: Element | null) {
+GraphPageWidget.prototype = new Widget(undefined, undefined);
+GraphPageWidget.prototype.render = function (this: GraphWidgetInstance, parent: Element, nextSibling: Element | null) {
   this.parentDomNode = parent;
   this.computeAttributes();
   this.execute();
@@ -31,16 +32,16 @@ GraphPageWidget.prototype.execute = function () {};
 GraphPageWidget.prototype.refresh = function () {
   return false;
 };
-GraphPageWidget.prototype.destroy = function () {
+GraphPageWidget.prototype.destroy = function (this: GraphWidgetInstance) {
   this.__graphPageRoot?.unmount?.();
   this.__graphPageRoot = null;
 };
 
-const GraphManagerWidget = function (this: any, parseTreeNode: unknown, options: unknown) {
+const GraphManagerWidget = function (this: GraphWidgetInstance, parseTreeNode: unknown, options: unknown) {
   this.initialise(parseTreeNode, options);
 };
-(GraphManagerWidget as any).prototype = new Widget(undefined, undefined);
-GraphManagerWidget.prototype.render = function (parent: Element, nextSibling: Element | null) {
+GraphManagerWidget.prototype = new Widget(undefined, undefined);
+GraphManagerWidget.prototype.render = function (this: GraphWidgetInstance, parent: Element, nextSibling: Element | null) {
   this.parentDomNode = parent;
   this.computeAttributes();
   this.execute();

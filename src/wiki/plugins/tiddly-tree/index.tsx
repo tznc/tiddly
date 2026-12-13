@@ -1,14 +1,15 @@
 declare const $tw: {
   browser?: boolean;
 };
-declare const require: (path: string) => any;
+declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
 
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { TreePage } from "./tree-page";
+import type { TwRequire } from "../lib/tw-widget";
 
-const BaseWidget: any = require("$:/core/modules/widgets/widget.js").widget;
+const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 class TreePageWidget extends BaseWidget {
   private root: Root | null = null;
