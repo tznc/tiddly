@@ -6,7 +6,7 @@ import { emitEvent, setCommandHandler } from "../../../tests/setup";
 import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
-it("captures a streamed Claude Code reply in the AI inspector tab", async () => {
+it("captures a streamed Claude Code reply in the Agent inspector tab", async () => {
   const runRequests: unknown[] = [];
   setCommandHandler("ai_provider_status", () => ({ available: true, version: "2.1.346 (Claude Code)", error: null }));
   setCommandHandler("ai_run", (args) => {
@@ -18,14 +18,16 @@ it("captures a streamed Claude Code reply in the AI inspector tab", async () => 
   const { iframeDoc, iframeQueries, user } = await wiki.open();
   await iframeQueries.findByText("Changes are persisted in the selected wiki folder.");
 
-  const aiTab = await iframeQueries.findByText((_, element) => element?.tagName === "BUTTON" && element.textContent?.trim() === "AI");
-  await user.click(aiTab);
+  const tabLabels = Array.from(iframeDoc.querySelectorAll(".insp-tab"), (tab) => tab.textContent?.trim());
+  expect(tabLabels.map((label) => label?.replace(/\d+$/, "").trim())).toEqual(["Info", "Backlinks", "Agent"]);
+  const agentTab = await iframeQueries.findByText((_, element) => element?.tagName === "BUTTON" && element.textContent?.trim() === "Agent");
+  await user.click(agentTab);
   await iframeQueries.findByText("2.1.346 (Claude Code)");
   await user.type(iframeQueries.getByPlaceholderText(/ask claude/i), "Add a tiddler listing my open questions");
   await captureDocument(iframeDoc, {
     name: "ai-chat-01-ready",
     expectations: [
-      "The inspector tab row shows Info, Backlinks, AI and Agents, with AI active.",
+      "The inspector tab row shows Info, Backlinks and Agent, with Agent active.",
       "The header shows the detected Claude Code version and a 'New chat' button.",
       "The prompt input at the bottom holds the typed question next to a Send button.",
     ],
