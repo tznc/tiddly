@@ -24,6 +24,10 @@ npm run build:app
 xvfb-run -a -s "-screen 0 1280x800x24" npm test
 ```
 
+The specs open wikis through the native File menu and the GTK folder dialog.
+The webview cannot reach those, so `native.ts` sends real X key events with
+`xdotool` (`apt-get install -y xdotool`).
+
 `TIDDLY_E2E_BIN` points at another binary (default:
 `$CARGO_TARGET_DIR/debug/tiddly`, else `src-tauri/target/debug/tiddly`).
 
@@ -35,6 +39,10 @@ load the built `dist/`, so you do not need a Vite dev server.
 
 - Drive the app as a user does. Do not call Tauri commands or TiddlyWiki
   APIs to make a change. Read state from disk or from the page to assert.
+- `dom.ts` finds elements in the shell (`shell(page)`) or in the wiki iframe
+  (`wiki(page)`). The plugin's own `click` reaches through overlays, so
+  `click` here waits until the element is on top and then sends the pointer
+  events a real click sends.
 - `capture(page, name, expectations)` (`capture.ts`) saves a native
   screenshot of the window to `e2e/.shots/<name>.png` (or `QA_OUT`). It also
   writes `<name>.json` with up to three claims about what the picture shows.
