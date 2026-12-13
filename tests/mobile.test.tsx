@@ -94,12 +94,12 @@ describe("mobile drawer", () => {
 
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "Field Notes" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Field Notes" })).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Toggle wiki drawer" }));
     await userEvent.click(screen.getByRole("button", { name: /Recipes/i }));
-    expect(await screen.findByRole("heading", { name: "Recipes" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Recipes" })).toBeTruthy();
 
     await userEvent.click(screen.getByRole("button", { name: "New Wiki" }));
-    expect(await screen.findByRole("heading", { name: "Travel Notes" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Travel Notes" })).toBeTruthy();
   });
 });
