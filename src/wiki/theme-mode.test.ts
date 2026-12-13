@@ -68,7 +68,7 @@ describe("theme-mode", () => {
         addEventListener: vi.fn((_event: string, cb: () => void) => {
           listeners.push(cb);
         }),
-        removeEventListener: vi.fn((event: string, cb: () => void) => {
+        removeEventListener: vi.fn((_event: string, cb: () => void) => {
           const i = listeners.indexOf(cb as () => void);
           if (i !== -1) listeners.splice(i, 1);
         }),

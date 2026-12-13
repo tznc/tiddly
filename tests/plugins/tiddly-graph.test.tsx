@@ -122,7 +122,9 @@ describe("graph integration", () => {
     });
     await twPutTiddler("Fallback target", { text: "Target note" });
     await twReloadWikiStore();
-    const iframeBridgeHost = iframeWin as Window & { __TW_TAURI_BRIDGE__?: Record<string, unknown> };
+    const iframeBridgeHost = iframeWin as Omit<Window, "__TW_TAURI_BRIDGE__"> & {
+      __TW_TAURI_BRIDGE__?: Record<string, unknown>;
+    };
     if (iframeBridgeHost.__TW_TAURI_BRIDGE__) {
       delete iframeBridgeHost.__TW_TAURI_BRIDGE__.graph_network;
       delete iframeBridgeHost.__TW_TAURI_BRIDGE__.graph_node_detail;
