@@ -27,10 +27,6 @@ declare const $tw: {
   };
 };
 
-declare const exports: {
-  adaptorClass?: SyncAdaptorConstructor;
-};
-
 interface Tiddler {
   fields: Record<string, unknown>;
 }
@@ -577,7 +573,10 @@ type PendingSaveEntry = {
 
   console.log("[tiddly:adaptor] registering adaptorClass, $tw.browser =", $tw.browser);
   if ($tw.browser) {
-    exports.adaptorClass = LocalTauriAdaptor;
+    // TiddlyWiki runs this file as a CommonJS module. @types/node already declares the
+    // global `exports`, so narrow it here instead of redeclaring it.
+    const moduleExports: { adaptorClass?: SyncAdaptorConstructor } = exports;
+    moduleExports.adaptorClass = LocalTauriAdaptor;
   }
 
   // Diagnostic: after TW boot settles, dump syncer state to console.
