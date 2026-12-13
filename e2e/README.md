@@ -47,3 +47,28 @@ load the built `dist/`, so you do not need a Vite dev server.
   screenshot of the window to `e2e/.shots/<name>.png` (or `QA_OUT`). It also
   writes `<name>.json` with up to three claims about what the picture shows.
   Open each picture and check the claims.
+
+## Real Anki (local only)
+
+The Playwright suite uses a fake AnkiConnect. `anki/real-anki.sh` runs a real
+Anki with AnkiConnect instead, so an agent can check Anki work against the
+real thing. CI does not run it.
+
+```sh
+./e2e/anki/real-anki.sh          # smoke: start, run anki/smoke.py, stop
+./e2e/anki/real-anki.sh start    # leave Anki running on the port
+./e2e/anki/real-anki.sh stop
+```
+
+- The script installs pinned Anki (`aqt`) into a venv and clones a pinned
+  AnkiConnect into `e2e/.anki/` (`TIDDLY_ANKI_DIR` overrides). The first run
+  installs about 600 MB.
+- Each start builds a new collection with `anki/seed.py`: a `tiddly-e2e`
+  profile and the `tiddly-e2e::Basic` and `tiddly-e2e::Cloze` decks. Your own
+  Anki profiles are never opened.
+- Anki runs with the Qt `offscreen` platform, so it needs no display.
+- AnkiConnect listens on `127.0.0.1:8765` (`TIDDLY_ANKI_PORT` overrides).
+  The script stops if something already answers on that port, so it does
+  not touch an Anki you have open.
+- `anki/smoke.py` checks the AnkiConnect v1 calls tiddly uses. Add a check
+  there when tiddly starts to use another call.
