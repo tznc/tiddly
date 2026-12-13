@@ -33,6 +33,44 @@ test("home: the hero", async ({ page }, info) => {
   });
 });
 
+test("home: the tour", async ({ page }, info) => {
+  await page.goto("/");
+  const tour = page.locator("#tour");
+  // Lands where the #tour link lands, at the start of the pinned run.
+  await page.evaluate(() => document.getElementById("tour")!.scrollIntoView());
+  await expect(tour.getByRole("heading", { level: 2 })).toHaveText("How Tiddly keeps your notes");
+  await expect(tour.getByRole("heading", { level: 3 })).toHaveText([
+    "Saves every note as a file",
+    "Finds any note from one search box",
+    "Compares and restores versions",
+  ]);
+  await expect(tour.getByRole("img", { name: /^The wiki folder/ })).toBeVisible();
+  await capture(page, {
+    name: `home-02-tour-start-${info.project.name}`,
+    expectations: [
+      "The first chapter's figure shows the folder tree beside the source of Reading list.tid.",
+      info.project.name === "desktop"
+        ? "The first chapter is marked by a plum rule. The other two are faded."
+        : "The chapters stack, each text above its figure.",
+    ],
+  });
+  if (info.project.name !== "desktop") return;
+  // Scroll to the end of the pinned run: the last chapter replaces the first.
+  await page.evaluate(() => {
+    const t = document.getElementById("tour")!;
+    window.scrollTo(0, t.offsetTop + t.offsetHeight - window.innerHeight);
+  });
+  await expect(tour.getByRole("img", { name: /^A diff of the note/ })).toBeVisible();
+  await expect(tour.getByRole("img", { name: /^The wiki folder/ })).toBeHidden();
+  await capture(page, {
+    name: "home-03-tour-end-desktop",
+    expectations: [
+      "The pinned block has not moved. The third chapter now has the plum rule.",
+      "The diff shows one red and two green rows, and a Restore 8 Dec action.",
+    ],
+  });
+});
+
 test("docs: the overview page", async ({ page }, info) => {
   await page.goto("/docs/");
   await expect(page.getByRole("heading", { level: 1, name: "Tiddly" })).toBeVisible();
