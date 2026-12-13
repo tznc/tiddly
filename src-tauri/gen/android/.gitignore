@@ -14,6 +14,8 @@ build
 .cxx
 local.properties
 key.properties
+keystore.properties
+upload.jks
 
 /.tauri
 /tauri.settings.gradle
