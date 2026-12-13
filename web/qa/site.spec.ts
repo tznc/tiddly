@@ -1,16 +1,34 @@
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture";
 
-test("home: the holding page", async ({ page }, info) => {
+test("home: the hero", async ({ page }, info) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("A TiddlyWiki app for your notes folder");
-  await expect(page.getByRole("link", { name: "Install Tiddly" })).toHaveAttribute("href", "/download/");
+  const h1 = page.getByRole("heading", { level: 1 });
+  await expect(h1).toHaveText("Your TiddlyWiki on every device");
+  await expect(page.getByRole("list", { name: "Platforms" }).getByRole("listitem")).toHaveText([
+    "macOS",
+    "Windows",
+    "Linux",
+    "iOS",
+    "Android",
+  ]);
+  await expect(page.getByText("Version 0.1")).toHaveCount(0);
+  // The logo sits centred above the h1.
+  const logo = page.getByRole("img", { name: "Tiddly", exact: true });
+  const [l, h] = [await logo.boundingBox(), await h1.boundingBox()];
+  expect(l!.y + l!.height).toBeLessThanOrEqual(h!.y);
+  expect(Math.abs(l!.x + l!.width / 2 - (h!.x + h!.width / 2))).toBeLessThan(2);
+  await expect(page.getByRole("link", { name: "Download Tiddly" })).toHaveAttribute("href", "/download/");
+  await expect(page.getByRole("img", { name: /^The Tiddly phone app/ })).toBeVisible();
+  // A phone shows the phone app alone. Wider screens show it over the desktop window.
+  const desktop = page.getByRole("img", { name: /^The Tiddly window/ });
+  await (info.project.name === "phone" ? expect(desktop).toBeHidden() : expect(desktop).toBeVisible());
   await capture(page, {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
-      "The navbar shows the kitten icon and the lowercase tiddly wordmark.",
-      "The h1, the sub-line and two buttons start on one left line; the primary button is plum.",
-      "The ground is paper in light and night navy in dark, with no lavender ground.",
+      "The kitten logo sits centred above the h1, with no version label.",
+      "Under the sub-line: two buttons, then the five platforms in one muted row.",
+      "The phone app overlaps the desktop window on wide screens and stands alone on a phone. Both fade out below.",
     ],
   });
 });

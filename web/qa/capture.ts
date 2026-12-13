@@ -45,6 +45,15 @@ export const capture = async (page: Page, shot: Capture): Promise<string> => {
   mkdirSync(outDir, { recursive: true });
   // Move the pointer off every control, so no hover state shows.
   await page.mouse.move(0, 0);
+  // Wait for entrance animations, so no shot catches one half-way. Looping ones never finish.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
   await page.screenshot({ path: join(outDir, file), fullPage: shot.fullPage ?? false });
   writeFileSync(join(outDir, `${name}.json`), `${JSON.stringify(record, null, 2)}\n`);
   return file;

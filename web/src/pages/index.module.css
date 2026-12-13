@@ -1,42 +1,167 @@
+/* Layout F: a centred hero on the paper ground, with the app window fading out below it. */
 .hero {
-  width: min(100% - 2 * var(--s-5), 1280px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(100% - 2 * var(--gut), 1280px);
+  height: calc(100svh - var(--ifm-navbar-height));
+  min-height: 640px;
   margin: 0 auto;
-  padding: var(--s-9) 0;
+  padding-top: 48px;
+  overflow: clip;
+  text-align: center;
+  --gut: 80px;
 }
 
-.notice {
-  color: var(--color-muted);
-  font-size: var(--t-small);
-  margin-bottom: var(--s-4);
+.logo {
+  width: 112px;
+  height: 112px;
+  border-radius: 26px;
+  box-shadow: var(--shadow-2);
 }
 
 .title {
+  max-width: 13.5em;
+  margin: 28px 0 0;
   font-size: var(--t-h1);
-  line-height: 1.05;
-  max-width: 14ch;
-  margin-bottom: var(--s-5);
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+  text-wrap: balance;
 }
 
 .lead {
+  max-width: 36em;
+  margin: 20px 0 0;
+  color: var(--color-muted);
   font-size: var(--t-lead);
-  max-width: 62ch;
-  margin-bottom: var(--s-6);
+  line-height: 1.5;
 }
 
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--s-3);
+  justify-content: center;
+  gap: 12px;
+  margin-top: 28px;
 }
 
-/* The one secondary style: a hairline on the ground, ink text. */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 24px;
+  border-radius: var(--r-md);
+  font: 500 16px / 1 var(--font-text);
+}
+
+.platforms {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  margin: 18px 0 0;
+  padding: 0;
+  color: var(--color-muted);
+  font-size: var(--t-small);
+  list-style: none;
+}
+
+.platforms li + li::before {
+  content: '·';
+  margin: 0 10px;
+}
+
+/* The one secondary style: a hairline on the surface, ink text. */
 .secondary {
-  background: transparent;
-  border: 1px solid var(--color-line);
+  border: 0;
+  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--color-ink) 22%, transparent);
   color: var(--color-ink);
 }
 
 .secondary:hover {
-  background: var(--color-surface);
+  box-shadow: inset 0 0 0 1px var(--color-ink);
   color: var(--color-ink);
+}
+
+/* The desktop window is taller than the space left, so the frame clips it. The phone overlaps
+   the frame's top right corner. The stage fades both out at its foot. */
+.stage {
+  position: relative;
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+  margin-top: 16px;
+  mask-image: linear-gradient(to bottom, #000 82%, transparent);
+}
+
+.frame {
+  position: absolute;
+  inset: 48px 0 0;
+  padding: 28px 28px 0;
+  overflow: hidden;
+  border: 1px solid var(--color-line);
+  border-radius: var(--r-xl);
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--color-ink) 7%, var(--color-surface)),
+    var(--color-surface) 46%
+  );
+}
+
+.frame > * {
+  height: 640px;
+}
+
+.phone {
+  position: absolute;
+  top: 0;
+  right: 64px;
+}
+
+/* Entrance, once on load. The tokens set --dur-enter to 0 under reduced motion. */
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+}
+
+.hero > * {
+  animation: enter var(--dur-enter) var(--ease-out) both;
+}
+
+.hero > :nth-child(2) { animation-delay: 70ms; }
+.hero > :nth-child(3) { animation-delay: 140ms; }
+.hero > :nth-child(4) { animation-delay: 210ms; }
+.hero > :nth-child(5) { animation-delay: 260ms; }
+.hero > :nth-child(6) { animation-delay: 300ms; }
+.phone { animation: enter var(--dur-enter) var(--ease-out) 420ms both; }
+
+@media (max-width: 1023px) {
+  .hero { --gut: 48px; }
+  .phone { right: 32px; }
+}
+
+@media (max-width: 639px) {
+  .hero {
+    --gut: 24px;
+    padding-top: 40px;
+  }
+
+  .logo { width: 80px; height: 80px; border-radius: 19px; }
+  .title { margin-top: 20px; line-height: 1.06; }
+  .lead { margin-top: 14px; }
+
+  .actions {
+    flex-direction: column;
+    width: 100%;
+    margin-top: 20px;
+  }
+
+  .btn { justify-content: center; }
+
+  /* On a phone, show the phone app alone. */
+  .frame { display: none; }
+  .stage { margin-top: 24px; }
+  .phone { position: static; display: flex; justify-content: center; }
 }
