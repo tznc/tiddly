@@ -166,7 +166,6 @@ const remindersSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-
 const bulletsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-bullets", "index.tsx");
 const treeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-tree");
 const editorSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-editor");
-const agentsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-agents");
 const uiComponentsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "components");
 const uiLibSourceDir = path.join(buildDir, "..", "wiki", "plugins", "lib");
 const cmdkSourceFile = path.join(cmdkSourceDir, "index.tsx");
@@ -227,7 +226,6 @@ const watchTargets = [
   bulletsSourceFile,
   treeSourceDir,
   editorSourceDir,
-  agentsSourceDir,
   uiComponentsSourceDir,
   uiLibSourceDir,
   sharedPluginSourceFile,
@@ -451,10 +449,6 @@ export function tiddlyBuildPlugin(): Plugin {
       external: ["$:/core/modules/widgets/widget.js"],
       jsx: "automatic",
       define: { "process.env.NODE_ENV": '"production"' },
-      // xterm.js (tiddly-agents) imports its own CSS for side effects; esbuild's "text"
-      // loader turns that into a plain string import so AgentTerminal can inject it via a
-      // <style> tag into the wiki iframe's own document at runtime.
-      loader: { ".css": "text" },
     });
 
     const code = result.outputFiles[0].text;
