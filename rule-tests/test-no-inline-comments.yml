@@ -1,0 +1,10 @@
+id: test-no-inline-comments
+valid:
+  - |
+    /* Covers saving a tiddler to disk. */
+    describe("save", () => {});
+invalid:
+  - |
+    // set up the wiki
+    const wiki = 1;
+  - const wiki = 1; // trailing note

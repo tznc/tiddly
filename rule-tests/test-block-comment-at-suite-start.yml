@@ -1,0 +1,23 @@
+id: test-block-comment-at-suite-start
+valid:
+  - |
+    /* Covers saving a tiddler to disk.
+       Uses the real Rust store. */
+    describe("save", () => {});
+  - |
+    /* Drives the real app. */
+    test.describe("onboarding", () => {});
+invalid:
+  - |
+    /* Opens the wiki. */
+    const open = () => {};
+  - |
+    describe("save", () => {
+      /* inner note */
+      it("writes", () => {});
+    });
+  - |
+    /**
+     * Helper docs.
+     */
+    function helper() {}

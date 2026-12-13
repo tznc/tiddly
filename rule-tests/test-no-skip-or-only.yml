@@ -1,0 +1,16 @@
+id: test-no-skip-or-only
+valid:
+  - it("runs", () => {});
+  - test.describe("suite", () => {});
+  - describe.each([1])("case %s", () => {});
+invalid:
+  - it.skip("skipped", () => {});
+  - it.only("focused", () => {});
+  - test.todo("later");
+  - describe.skip("suite", () => {});
+  - it.skipIf(process.env.CI)("skipped on CI", () => {});
+  - test.fixme("broken", async () => {});
+  - test.describe.only("suite", () => {});
+  - describe.only.each([1])("case %s", () => {});
+  - xit("skipped", () => {});
+  - fdescribe("focused", () => {});

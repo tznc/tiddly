@@ -2,3 +2,6 @@ ruleDirs:
   - rules
 testConfigs:
   - testDir: rule-tests
+# Test files parse as TSX so one set of test rules covers .ts, .tsx and .mjs tests.
+languageGlobs:
+  tsx: ["*.test.ts", "*.spec.ts", "*.test.mjs"]

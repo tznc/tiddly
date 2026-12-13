@@ -1,0 +1,24 @@
+id: test-no-skip-or-only
+language: Tsx
+severity: error
+message: Tests must not be skipped, focused or left as todo. Fix the test or delete it.
+files:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/*.spec.tsx"
+  - "**/*.test.mjs"
+rule:
+  any:
+    - kind: member_expression
+      all:
+        - has:
+            field: object
+            regex: ^(it|test|describe|suite)(\.describe)?$
+        - has:
+            field: property
+            regex: ^(skip|only|todo|fixme|skipIf|runIf)$
+    - kind: call_expression
+      has:
+        field: function
+        regex: ^(xit|xtest|xdescribe|fit|fdescribe)$

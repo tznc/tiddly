@@ -16,7 +16,7 @@
     "test:scripts": "node --test \"scripts/**/*.test.mjs\" \"design/*.test.mjs\"",
     "shutdown": "xcrun simctl shutdown all && killall Simulator",
     "start:ios": "npm run shutdown && open -a Simulator",
-    "lint": "ast-grep scan src/wiki/plugins/",
+    "lint": "ast-grep scan",
     "lint:oxlint": "oxlint .",
     "lint:eslint": "eslint .",
     "format": "biome format --write",

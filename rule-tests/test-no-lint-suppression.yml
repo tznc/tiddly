@@ -1,0 +1,18 @@
+id: test-no-lint-suppression
+valid:
+  - |
+    /* Checks lint output for the editor. */
+    describe("lint", () => {});
+invalid:
+  - |
+    /* eslint-disable no-console */
+    describe("a", () => {});
+  - |
+    // @ts-expect-error wrong type on purpose
+    run(1);
+  - |
+    // biome-ignore lint: reason
+    run(1);
+  - |
+    /* @ts-nocheck */
+    describe("a", () => {});
