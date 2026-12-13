@@ -6,7 +6,7 @@ import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
 import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
-import Suggestion from "@tiptap/suggestion";
+import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 import { Extension, type Editor as TiptapEditor } from "@tiptap/core";
 import { Markdown } from "tiptap-markdown";
 
@@ -283,7 +283,7 @@ function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
           render: () => {
             let root: HTMLDivElement | null = null;
             let selectedIndex = 0;
-            let propsRef: any = null;
+            let propsRef: SuggestionProps<SlashItem, SlashItem> | null = null;
 
             const setPosition = () => {
               if (!root || !propsRef?.clientRect) return;
@@ -309,7 +309,7 @@ function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
                 button.textContent = item.title;
                 button.addEventListener("mousedown", (event) => {
                   event.preventDefault();
-                  propsRef.command(item);
+                  propsRef?.command(item);
                 });
                 container.appendChild(button);
               });
@@ -344,7 +344,7 @@ function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
                   return true;
                 }
                 if (props.event.key === "Enter") {
-                  propsRef.command(items[selectedIndex]);
+                  propsRef?.command(items[selectedIndex]);
                   return true;
                 }
                 return false;

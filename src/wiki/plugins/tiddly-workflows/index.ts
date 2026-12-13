@@ -1,6 +1,4 @@
-declare const require: (path: string) => {
-  widget: new (a?: unknown, b?: unknown) => unknown;
-};
+declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
 declare const $tw: {
   browser?: boolean;
@@ -10,6 +8,7 @@ declare const $tw: {
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { notifyWorkflowsChanged, WorkflowsPage, type WorkflowWiki } from "./workflows";
+import type { TwRequire } from "../lib/tw-widget";
 
 const Widget = require("$:/core/modules/widgets/widget.js").widget;
 
@@ -29,7 +28,7 @@ interface WorkflowsPageWidgetInstance {
 const WorkflowsPageWidget = function (this: WorkflowsPageWidgetInstance, parseTreeNode: unknown, options: unknown) {
   this.initialise(parseTreeNode, options);
 };
-(WorkflowsPageWidget as any).prototype = new Widget(undefined, undefined);
+WorkflowsPageWidget.prototype = new Widget(undefined, undefined);
 
 WorkflowsPageWidget.prototype.render = function (this: WorkflowsPageWidgetInstance, parent: Element, nextSibling: Element | null) {
   this.parentDomNode = parent;

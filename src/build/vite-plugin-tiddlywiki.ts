@@ -320,7 +320,7 @@ async function compileCss(sourceCssPath: string, text: string, sourceGlobs: stri
     .join("\n");
   const cssInput = sourceDirectives ? `${sourceDirectives}\n${text}` : text;
 
-  const result = await postcss([tailwindcss({ config: tailwindConfigPath } as any), autoprefixer()]).process(cssInput, {
+  const result = await postcss([tailwindcss(), autoprefixer()]).process(cssInput, {
     from: sourceCssPath,
     map: false,
   });

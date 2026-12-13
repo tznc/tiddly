@@ -2,8 +2,9 @@ import { createRoot, type Root } from "react-dom/client";
 
 import Editor from "./Editor";
 import { TitleEditor } from "./title-editor";
+import type { TwRequire } from "../lib/tw-widget";
 
-declare const require: (path: string) => any;
+declare const require: TwRequire;
 
 declare const $tw: {
   browser: boolean | Record<string, unknown>;
@@ -14,7 +15,7 @@ declare const $tw: {
   };
 };
 
-const BaseWidget: any = require("$:/core/modules/widgets/widget.js").widget;
+const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 class TiddlyEditorWidget extends BaseWidget {
   root: Root | undefined;

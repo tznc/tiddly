@@ -5,6 +5,7 @@ import { Search } from "lucide-react";
 import { findExistingUntitledTitle, getUntitledNoteTitle } from "./quick-capture";
 import { toPlainSnippet } from "./snippet";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
+import type { TwRequire } from "../lib/tw-widget";
 
 declare const $tw: {
   browser: boolean;
@@ -20,9 +21,9 @@ declare const $tw: {
   };
 };
 
-declare const require: (path: string) => any;
+declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
-const BaseWidget: any = require("$:/core/modules/widgets/widget.js").widget;
+const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 type SearchEntry = {
   title: string;

@@ -64,6 +64,7 @@ import {
   SidebarSeparator,
 } from "../../components/sidebar";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
+import type { TwRequire } from "../plugins/lib/tw-widget";
 
 const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
 const NAVIGATE_OPEN_SOLO_EVENT = "tiddly-shell:navigate-open-solo";
@@ -94,8 +95,8 @@ declare const window: Window & typeof globalThis & {
   };
 };
 
-declare const require: (path: string) => any;
-const BaseWidget: any = require("$:/core/modules/widgets/widget.js").widget;
+declare const require: TwRequire;
+const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 const VIEW_CRUMB_LABELS: Record<string, string> = {
   [HOME_VIEW_TITLE]: HOME_TITLE,
