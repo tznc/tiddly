@@ -116,8 +116,8 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
   await capture(page, {
     name: `home-07-close-${info.project.name}`,
     expectations: [
-      "The heading and the plum button sit at the top, over the big tiddly wordmark.",
-      "The wordmark spans the content width without clipping.",
+      "The heading and the plum button sit above the tiddly wordmark, with no empty band between them.",
+      "The wordmark is at most 208px, about a third of the content width, and is not clipped.",
     ],
   });
 });
