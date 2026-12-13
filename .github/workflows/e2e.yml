@@ -1,0 +1,93 @@
+name: e2e
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+# A new push to the same PR cancels its run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  desktop:
+    name: e2e / playwright / ubuntu-24.04
+    runs-on: ubuntu-24.04
+    # A cold debug build takes up to 20 minutes, the suite about 5.
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+
+      # Tauri's build dependencies, plus Xvfb for a display and xdotool,
+      # which drives the native File menu and folder dialog.
+      # A stale runner apt index resolves versions the mirror no longer has.
+      - name: Refresh the apt index
+        run: sudo apt-get update
+      - name: Install system packages
+        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+        with:
+          packages: libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf xvfb xdotool
+          version: tauri-e2e-1
+          execute_install_scripts: true
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            src-tauri -> target
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            e2e/package-lock.json
+
+      - name: Install the app's packages
+        run: npm ci
+
+      - name: Install the suite
+        working-directory: e2e
+        run: npm ci
+
+      - name: Type-check the suite
+        working-directory: e2e
+        run: npm run -s typecheck
+
+      - name: Build the app with the e2e feature
+        working-directory: e2e
+        run: npm run build:app
+
+      - name: Run the e2e suite under Xvfb
+        working-directory: e2e
+        run: xvfb-run --auto-servernum --server-args="-screen 0 1280x800x24" npm test
+
+      # Each spec's app writes app.log to its own temp folder.
+      - name: Upload the report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-report
+          path: |
+            e2e/test-results
+            e2e/.shots
+            /tmp/tiddly-e2e-*/app.log
+          # .shots is a hidden folder, which the upload skips by default.
+          include-hidden-files: true
+          retention-days: 7

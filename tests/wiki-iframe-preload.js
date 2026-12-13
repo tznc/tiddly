@@ -20,6 +20,45 @@ window.__TW_WIKI_IFRAME_PRELOAD__ = true;
   };
 })();
 
+/* jsdom has no layout engine, so it never implements the coordinate/rect APIs that
+ * depend on one. Tiptap/ProseMirror call these unconditionally on selection changes
+ * and clicks (coordsAtPos -> singleRect -> Range.getClientRects, and posAtCoords ->
+ * elementFromPoint), so a missing method throws a real, uncaught TypeError inside
+ * ProseMirror's own transaction/DOM-observer dispatch -- not a jsdom console warning.
+ * These stubs return the "no layout info available" answer (empty rects, no element)
+ * so those call sites take their existing null/empty-safe fallback path instead of
+ * crashing. */
+(function stubLayoutlessGeometryApis() {
+  if (
+    window.Range &&
+    window.Range.prototype &&
+    typeof window.Range.prototype.getClientRects !== "function"
+  ) {
+    window.Range.prototype.getClientRects = function () {
+      return [];
+    };
+  }
+  if (
+    window.Range &&
+    window.Range.prototype &&
+    typeof window.Range.prototype.getBoundingClientRect !== "function"
+  ) {
+    window.Range.prototype.getBoundingClientRect = function () {
+      return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 };
+    };
+  }
+  if (typeof window.document.elementFromPoint !== "function") {
+    window.document.elementFromPoint = function () {
+      return null;
+    };
+  }
+  if (typeof window.document.caretPositionFromPoint !== "function") {
+    window.document.caretPositionFromPoint = function () {
+      return null;
+    };
+  }
+})();
+
 (function stubResizeObserver() {
   if (typeof window.ResizeObserver === "function") {
     return;

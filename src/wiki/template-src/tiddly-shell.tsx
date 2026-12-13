@@ -6,8 +6,9 @@
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-import { HOME_TITLE } from "./shell-home";
+import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
 import {
+  applyThemeMode,
   applyThemeModeClass,
   readDarkModePreference,
   storedThemeExplicit,
@@ -27,9 +28,20 @@ import {
   TRASH_STORE_TITLE,
   TRASH_VIEW_TITLE,
 } from "../plugins/tiddly-trash/trash-core";
-import { ALL_VIEW_TITLE } from "../plugins/tiddly-all";
+import { ALL_VIEW_TITLE } from "../plugins/tiddly-all/all-core";
+import { CALENDAR_VIEW_TITLE } from "../plugins/tiddly-calendar/calendar-core";
+import { ZETTELKASTEN_VIEW_TITLE } from "../plugins/tiddly-zettelkasten/zettel-core";
 import { GRAPH_VIEW_TITLE } from "../plugins/tiddly-graph/shared";
+import {
+  countActiveReminders,
+  parseStore as parseReminderStore,
+  REMINDERS_STORE_TITLE,
+  REMINDERS_VIEW_TITLE,
+} from "../plugins/tiddly-reminders/reminders-core";
+import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
+import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
+import { AgentSidebarPanel } from "../plugins/tiddly-agents/panel";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
 import { JournalManagerWidget } from "../plugins/tiddly-inbox/journal-manager-widget";
@@ -64,6 +76,7 @@ declare const $tw: {
   };
   syncer?: {
     tiddlerInfo?: Record<string, unknown>;
+    syncFromServer?(): void;
   };
   wiki: {
     addTiddler(tiddler: unknown): void;
@@ -83,6 +96,24 @@ declare const window: Window & typeof globalThis & {
 
 declare const require: (path: string) => any;
 const BaseWidget: any = require("$:/core/modules/widgets/widget.js").widget;
+
+const VIEW_CRUMB_LABELS: Record<string, string> = {
+  [HOME_VIEW_TITLE]: HOME_TITLE,
+  [ALL_VIEW_TITLE]: "All",
+  [ZETTELKASTEN_VIEW_TITLE]: "Zettelkasten",
+  [INBOX_VIEW_TITLE]: "Inbox",
+  [TRASH_VIEW_TITLE]: "Trash",
+  [GRAPH_VIEW_TITLE]: "Graph",
+  [CALENDAR_VIEW_TITLE]: "Calendar",
+  [TREE_VIEW_TITLE]: "Trees",
+  [WORKFLOWS_VIEW_TITLE]: "Workflows",
+  [JOURNAL_VIEW_TITLE]: "Journal",
+  [ARCHIVE_LABEL]: "Archive",
+};
+
+function crumbLabel(title: string): string {
+  return VIEW_CRUMB_LABELS[title] ?? title;
+}
 
 function trashedTitleSet(wiki: typeof $tw.wiki): Set<string> {
   const raw = wiki.getTiddlerText(TRASH_STORE_TITLE, "");
@@ -259,6 +290,13 @@ function Header({
         const title = typeof event.data?.title === "string" ? event.data.title : "";
         if (!title) return;
         window.dispatchEvent(new CustomEvent(NAVIGATE_OPEN_SOLO_EVENT, { detail: { title } }));
+        return;
+      }
+      if (event.data?.type === "tiddly:tiddlers-imported" || event.data?.type === "tiddly:window-focused") {
+        // Nudge the syncer to pick up drag-and-drop imported tiddlers, or files
+        // changed while the window was in the background, immediately instead
+        // of waiting for its next poll interval.
+        $tw.syncer?.syncFromServer?.();
       }
     };
     window.addEventListener("message", onMessage);
@@ -310,7 +348,7 @@ function Header({
   const nextIsDarkMode = !isDarkMode;
 
   useEffect(() => {
-    applyThemeModeClass(isDarkMode);
+    applyThemeMode(isDarkMode);
   }, [isDarkMode]);
 
   useEffect(() => {
@@ -409,7 +447,7 @@ function Header({
         {currentTiddler && (
           <>
             <strong className="cursor-default truncate whitespace-nowrap">
-              {currentTiddler}
+              {crumbLabel(currentTiddler)}
             </strong>
           </>
         )}
@@ -467,7 +505,7 @@ function Header({
       </button>
       {createOpen && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.28)", zIndex: 9999, display: "grid", placeItems: "center" }}>
-          <div style={{ width: "min(640px, 94vw)", background: "#fff", borderRadius: "14px", border: "1px solid #ddd", boxShadow: "0 12px 40px rgba(0,0,0,0.18)", padding: "16px" }}>
+          <div style={{ width: "min(640px, 94vw)", background: "var(--card)", borderRadius: "14px", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)", padding: "16px" }}>
             <h3 style={{ margin: "0 0 10px 0" }}>Create SubWiki</h3>
             <div style={{ display: "grid", gap: "10px" }}>
               <label style={{ display: "grid", gap: "6px" }}>
@@ -485,7 +523,7 @@ function Header({
               </label>
               <label style={{ display: "grid", gap: "6px" }}>
                 <span style={{ fontWeight: 600 }}>Directory path</span>
-                <input type="text" readOnly value={createPath} disabled style={{ color: "#555" }} />
+                <input type="text" readOnly value={createPath} disabled style={{ color: "var(--muted-foreground)" }} />
               </label>
               <div style={{ display: "flex", justifyContent: "flex-end" }}>
                 <button
@@ -509,7 +547,7 @@ function Header({
                   Choose folder…
                 </button>
               </div>
-              {createError && <div style={{ color: "#b42318", fontSize: "13px" }}>{createError}</div>}
+              {createError && <div style={{ color: "var(--destructive)", fontSize: "13px" }}>{createError}</div>}
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "14px" }}>
               <button
@@ -552,7 +590,7 @@ function Header({
       )}
       {configureOpen && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.28)", zIndex: 9999, display: "grid", placeItems: "center" }}>
-          <div style={{ width: "min(640px, 94vw)", background: "#fff", borderRadius: "14px", border: "1px solid #ddd", boxShadow: "0 12px 40px rgba(0,0,0,0.18)", padding: "16px" }}>
+          <div style={{ width: "min(640px, 94vw)", background: "var(--card)", borderRadius: "14px", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)", padding: "16px" }}>
             <h3 style={{ margin: "0 0 10px 0" }}>Configure SubWiki</h3>
             <div style={{ display: "grid", gap: "10px" }}>
               <label style={{ display: "grid", gap: "6px" }}>
@@ -602,7 +640,7 @@ function Header({
                   Choose folder…
                 </button>
               </div>
-              {configureError && <div style={{ color: "#b42318", fontSize: "13px" }}>{configureError}</div>}
+              {configureError && <div style={{ color: "var(--destructive)", fontSize: "13px" }}>{configureError}</div>}
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "14px" }}>
               <button type="button" className="tc-btn-invisible" disabled={configureBusy} onClick={() => setConfigureOpen(false)}>
@@ -639,9 +677,9 @@ function Header({
       )}
       {exportOpen && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.28)", zIndex: 9999, display: "grid", placeItems: "center" }}>
-          <div style={{ width: "min(700px, 94vw)", maxHeight: "84vh", overflow: "auto", background: "#fff", borderRadius: "14px", border: "1px solid #ddd", boxShadow: "0 12px 40px rgba(0,0,0,0.18)", padding: "16px" }}>
+          <div style={{ width: "min(700px, 94vw)", maxHeight: "84vh", overflow: "auto", background: "var(--card)", borderRadius: "14px", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)", padding: "16px" }}>
             <h3 style={{ margin: "0 0 10px 0" }}>Export Wiki</h3>
-            <p style={{ margin: "0 0 14px 0", color: "#555" }}>Choose export mode, theme, and subwikis to include. Destination folder will be selected next.</p>
+            <p style={{ margin: "0 0 14px 0", color: "var(--muted-foreground)" }}>Choose export mode, theme, and subwikis to include. Destination folder will be selected next.</p>
             <div style={{ marginBottom: "12px" }}>
               <div style={{ fontWeight: 600, marginBottom: "8px" }}>Mode</div>
               <label style={{ display: "block" }}><input type="radio" checked={exportMode === "singleHtml"} onChange={() => setExportMode("singleHtml")} /> Interactive single HTML</label>
@@ -655,7 +693,7 @@ function Header({
             <div style={{ marginBottom: "14px" }}>
               <div style={{ fontWeight: 600, marginBottom: "8px" }}>Include subwikis</div>
               {subwikis.length === 0 ? (
-                <div style={{ color: "#666" }}>No subwikis configured.</div>
+                <div style={{ color: "var(--muted-foreground)" }}>No subwikis configured.</div>
               ) : (
                 subwikis.map((entry) => {
                   const checked = selectedSubwikiIds.has(entry.id);
@@ -710,13 +748,13 @@ function Header({
         </div>
       )}
       {toast && (
-        <div className="fixed right-4 bottom-4 z-[10000] w-[min(420px,92vw)] rounded-xl border border-[color:rgba(15,14,12,0.12)] bg-white p-3 shadow-[0_12px_30px_rgba(15,14,12,0.18)]" role="status" aria-live="polite">
-          <div className="text-sm font-semibold text-[#1a1916]">{toast.message}</div>
-          <div className="mt-1 break-all text-xs text-[#6a6760]">{toast.outputDir}</div>
+        <div className="fixed right-4 bottom-4 z-[10000] w-[min(420px,92vw)] rounded-xl border border-border bg-popover p-3 shadow-lg" role="status" aria-live="polite">
+          <div className="text-sm font-semibold text-foreground">{toast.message}</div>
+          <div className="mt-1 break-all text-xs text-muted-foreground">{toast.outputDir}</div>
           <div className="mt-2 flex items-center gap-2">
             <button
               type="button"
-              className="rounded-md border border-[color:rgba(15,14,12,0.12)] bg-[#f4f3ee] px-2.5 py-1 text-xs text-[#1a1916]"
+              className="rounded-md border border-border bg-muted px-2.5 py-1 text-xs text-foreground"
               onClick={() => {
                 const bridge =
                   (window as typeof window & {
@@ -728,7 +766,7 @@ function Header({
             >
               {/Mac|iPhone|iPad/.test(navigator.userAgent) ? "Open in Finder" : "Open Folder"}
             </button>
-            <button type="button" className="rounded-md border border-[color:rgba(15,14,12,0.07)] bg-transparent px-2.5 py-1 text-xs text-[#6a6760]" onClick={() => setToast(null)}>
+            <button type="button" className="rounded-md border border-border bg-transparent px-2.5 py-1 text-xs text-muted-foreground" onClick={() => setToast(null)}>
               Dismiss
             </button>
           </div>
@@ -771,7 +809,7 @@ function RiverHeader({
   const filterLabel = filterMode.type === "all" ? "All" : `${filterMode.type}: ${filterMode.value}`;
 
   return (
-    <div className={cn("river-hd sticky top-0 z-[3] mx-auto w-full max-w-[800px] border-b border-[color:rgba(15,14,12,0.07)] bg-background px-7 py-2.5")}>
+    <div className={cn("river-hd sticky top-0 z-[3] mx-auto w-full max-w-[800px] border-b border-border bg-background px-7 py-2.5")}>
       <div className="river-tabs" role="tablist" aria-label="Story views">
         <span className="river-tab active" role="tab" aria-selected="true">
           <RiverIcon /> River
@@ -907,6 +945,7 @@ function RiverHeader({
 interface SidebarProps {
   activeTiddler: string;
   inboxCount: number;
+  remindersCount: number;
   journalMode: boolean;
   navigate: (title: string) => void;
   /** Replace the story river with this tiddler only (close all others). */
@@ -920,7 +959,7 @@ interface InspectorProps {
   navigate: (title: string) => void;
 }
 
-type InspectorTab = "info" | "links";
+type InspectorTab = "info" | "links" | "agents";
 
 interface TagsGroupProps {
   userTiddlers: string[];
@@ -1029,7 +1068,7 @@ function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
   );
 }
 
-function Sidebar({ activeTiddler, inboxCount, journalMode, navigate, navigateOpenSolo, navigateHome, onOpenJournal }: SidebarProps): ReactElement {
+function Sidebar({ activeTiddler, inboxCount, remindersCount, journalMode, navigate, navigateOpenSolo, navigateHome, onOpenJournal }: SidebarProps): ReactElement {
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
 
@@ -1043,7 +1082,7 @@ function Sidebar({ activeTiddler, inboxCount, journalMode, navigate, navigateOpe
         <SidebarContent className="pt-1">
           <SidebarMenu>
             <SidebarMenuItem>
-              <SidebarMenuButton isActive={activeTiddler === HOME_TITLE} onClick={navigateHome}>
+              <SidebarMenuButton isActive={activeTiddler === HOME_VIEW_TITLE} onClick={navigateHome}>
                 <DocIcon /><span>Home</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
@@ -1054,6 +1093,12 @@ function Sidebar({ activeTiddler, inboxCount, journalMode, navigate, navigateOpe
               {inboxCount > 0 && <SidebarMenuBadge>{inboxCount}</SidebarMenuBadge>}
             </SidebarMenuItem>
             <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === REMINDERS_VIEW_TITLE} onClick={() => navigateOpenSolo(REMINDERS_VIEW_TITLE)}>
+                <DocIcon /><span>Reminders</span>
+              </SidebarMenuButton>
+              {remindersCount > 0 && <SidebarMenuBadge>{remindersCount}</SidebarMenuBadge>}
+            </SidebarMenuItem>
+            <SidebarMenuItem>
               <SidebarMenuButton isActive={journalMode} onClick={onOpenJournal}>
                 <DocIcon /><span>Journal</span>
               </SidebarMenuButton>
@@ -1061,6 +1106,26 @@ function Sidebar({ activeTiddler, inboxCount, journalMode, navigate, navigateOpe
             <SidebarMenuItem>
               <SidebarMenuButton isActive={activeTiddler === ALL_VIEW_TITLE} onClick={() => navigateOpenSolo(ALL_VIEW_TITLE)}>
                 <DocIcon /><span>All</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === CALENDAR_VIEW_TITLE} aria-label="Calendar view" onClick={() => navigateOpenSolo(CALENDAR_VIEW_TITLE)}>
+                <CalendarIcon /><span>Calendar</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === ZETTELKASTEN_VIEW_TITLE} onClick={() => navigateOpenSolo(ZETTELKASTEN_VIEW_TITLE)}>
+                <DocIcon /><span>Zettelkasten</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === TREE_VIEW_TITLE} onClick={() => navigateOpenSolo(TREE_VIEW_TITLE)}>
+                <TreeIcon /><span>Trees</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === WORKFLOWS_VIEW_TITLE} aria-label="Workflows view" onClick={() => navigateOpenSolo(WORKFLOWS_VIEW_TITLE)}>
+                <WorkflowIcon /><span>Workflows</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
@@ -1154,11 +1219,12 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
   const wiki = $tw.wiki;
   const hasFocus = isEligibleFocusedTiddler(wiki, focusedTitle);
 
-  if (!hasFocus) {
-    return <aside className="hidden w-[304px] shrink-0 md:flex" aria-hidden={true} />;
-  }
+  // Info/Backlinks need a focused tiddler; Agents doesn't, so fall back to it when
+  // nothing is focused instead of hiding the whole inspector (agents should stay
+  // reachable regardless of what's open in the story river).
+  const effectiveTab = hasFocus ? tab : "agents";
 
-  const focused = wiki.getTiddler(focusedTitle);
+  const focused = hasFocus ? wiki.getTiddler(focusedTitle) : undefined;
   const fields = focused?.fields ?? {};
   const rawText = String(fields.text ?? "");
   const wordCount = getWordCount(rawText);
@@ -1168,24 +1234,39 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
   const createdTimestamp = formatInspectorTimestamp(fields.created);
   const modifiedTimestamp = formatInspectorTimestamp(fields.modified);
 
-  const backlinkTitles = wiki
-    .getTiddlerBacklinks(focusedTitle)
-    .filter((title) => isEligibleFocusedTiddler(wiki, title))
-    .sort((a, b) => a.localeCompare(b));
+  const backlinkTitles = hasFocus
+    ? wiki
+        .getTiddlerBacklinks(focusedTitle)
+        .filter((title) => isEligibleFocusedTiddler(wiki, title))
+        .sort((a, b) => a.localeCompare(b))
+    : [];
 
   return (
-    <aside className="flex w-[304px] shrink-0 flex-col overflow-hidden border-l border-[color:rgba(15,14,12,0.07)] bg-background">
+    <aside className="flex w-[304px] shrink-0 flex-col overflow-hidden border-l border-border bg-background">
       <Tabs className="insp-tabs">
-        <TabsTrigger active={tab === "info"} className="insp-tab" onClick={() => setTab("info")}>
+        <TabsTrigger
+          active={effectiveTab === "info"}
+          className="insp-tab"
+          disabled={!hasFocus}
+          onClick={() => setTab("info")}
+        >
           <InfoIcon /> Info
         </TabsTrigger>
-        <TabsTrigger active={tab === "links"} className="insp-tab" onClick={() => setTab("links")}>
+        <TabsTrigger
+          active={effectiveTab === "links"}
+          className="insp-tab"
+          disabled={!hasFocus}
+          onClick={() => setTab("links")}
+        >
           <LinkIcon /> Backlinks <Badge className="ct">{backlinkTitles.length}</Badge>
+        </TabsTrigger>
+        <TabsTrigger active={effectiveTab === "agents"} className="insp-tab" onClick={() => setTab("agents")}>
+          <AgentsIcon /> Agents
         </TabsTrigger>
       </Tabs>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {tab === "info" && (
+        {effectiveTab === "info" && (
           <>
             <Card className="insp-sect">
               <CardHeader className="insp-sect-hd">Properties</CardHeader>
@@ -1209,19 +1290,19 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
                   ))}
                 </div>
               ) : (
-                <div className="text-[11.5px] leading-[1.5] text-[#a09c92]">No tags</div>
+                <div className="text-[11.5px] leading-[1.5] text-muted-foreground">No tags</div>
               )}
               </CardContent>
             </Card>
           </>
         )}
 
-        {tab === "links" && (
+        {effectiveTab === "links" && (
           <Card className="insp-sect">
             <CardHeader className="insp-sect-hd">{backlinkTitles.length} references</CardHeader>
             <CardContent>
             {backlinkTitles.length === 0 ? (
-              <div className="text-[11.5px] leading-[1.5] text-[#a09c92]">No backlinks yet.</div>
+              <div className="text-[11.5px] leading-[1.5] text-muted-foreground">No backlinks yet.</div>
             ) : (
               backlinkTitles.map((title) => {
                 const sourceText = String(wiki.getTiddler(title)?.fields?.text ?? "");
@@ -1236,19 +1317,44 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
             </CardContent>
           </Card>
         )}
+
+        {effectiveTab === "agents" && <AgentSidebarPanel />}
       </div>
     </aside>
   );
 }
 
+function AgentsIcon() {
+  return (
+    <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <rect x="1.5" y="3" width="11" height="8" rx="1.5" />
+      <path d="M4 6.2l1.6 1.3L4 8.8" />
+      <path d="M7.2 8.8h2.6" />
+    </svg>
+  );
+}
+
 function DocIcon() {
   return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5">
         <rect x="2" y="1" width="10" height="12" rx="1" />
         <line x1="4" y1="5" x2="10" y2="5" />
         <line x1="4" y1="8" x2="10" y2="8" />
         <line x1="4" y1="11" x2="7" y2="11" />
+      </svg>
+    </span>
+  );
+}
+
+function TreeIcon() {
+  return (
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+        <rect x="1.5" y="1.5" width="4" height="3" rx="0.6" />
+        <rect x="8.5" y="1.5" width="4" height="3" rx="0.6" />
+        <rect x="5" y="9.5" width="4" height="3" rx="0.6" />
+        <path d="M3.5 4.5v2a1 1 0 001 1h1M10.5 4.5v2a1 1 0 01-1 1h-1M7 7.5v2" />
       </svg>
     </span>
   );
@@ -1262,9 +1368,22 @@ function ChevronIcon() {
   );
 }
 
+function CalendarIcon() {
+  return (
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+        <rect x="1.5" y="2.5" width="11" height="10" rx="1" />
+        <line x1="1.5" y1="5.5" x2="12.5" y2="5.5" />
+        <line x1="4" y1="1.2" x2="4" y2="3.5" />
+        <line x1="10" y1="1.2" x2="10" y2="3.5" />
+      </svg>
+    </span>
+  );
+}
+
 function TrashIcon() {
   return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
         <path d="M3.5 4.5v8h7v-8M5.5 4.5V3a1 1 0 011-1h1a1 1 0 011 1v1.5M2 4.5h10" />
         <path d="M5.5 7.5v3M8.5 7.5v3" />
@@ -1273,9 +1392,19 @@ function TrashIcon() {
   );
 }
 
+function WorkflowIcon() {
+  return (
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M8 1L3 7.5h3.5L6 13l5-6.5H7.5L8 1z" />
+      </svg>
+    </span>
+  );
+}
+
 function SettingsIcon() {
   return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
         <circle cx="7" cy="7" r="2" />
         <path d="M7 1v1.5M7 11.5V13M1 7h1.5M11.5 7H13M2.6 2.6l1.1 1.1M10.3 10.3l1.1 1.1M2.6 11.4l1.1-1.1M10.3 3.7l1.1-1.1" />
@@ -1476,6 +1605,13 @@ class ReactWidget extends BaseWidget {
       this.navigateOpenSolo(GRAPH_VIEW_TITLE);
       return;
     }
+    if (title !== HOME_VIEW_TITLE) {
+      this.dispatchEvent({
+        type: "tm-close-tiddler",
+        param: HOME_VIEW_TITLE,
+        tiddlerTitle: HOME_VIEW_TITLE,
+      });
+    }
     if (title !== TRASH_VIEW_TITLE) {
       this.dispatchEvent({
         type: "tm-close-tiddler",
@@ -1504,6 +1640,13 @@ class ReactWidget extends BaseWidget {
         tiddlerTitle: GRAPH_VIEW_TITLE,
       });
     }
+    if (title !== TREE_VIEW_TITLE) {
+      this.dispatchEvent({
+        type: "tm-close-tiddler",
+        param: TREE_VIEW_TITLE,
+        tiddlerTitle: TREE_VIEW_TITLE,
+      });
+    }
     if (title !== JOURNAL_VIEW_TITLE) {
       this.dispatchEvent({
         type: "tm-close-tiddler",
@@ -1525,9 +1668,12 @@ class ReactWidget extends BaseWidget {
   protected navigateOpenSolo = (title: string): void => {
     writeStringState(GRAPH_LOCK_STATE_TITLE, title === GRAPH_VIEW_TITLE ? "yes" : "");
     if (
+      title === HOME_VIEW_TITLE ||
       title === INBOX_VIEW_TITLE ||
       title === ALL_VIEW_TITLE ||
       title === GRAPH_VIEW_TITLE ||
+      title === CALENDAR_VIEW_TITLE ||
+      title === TREE_VIEW_TITLE ||
       title === TRASH_VIEW_TITLE ||
       title === ARCHIVE_LABEL
     ) {
@@ -1545,20 +1691,7 @@ class ReactWidget extends BaseWidget {
   };
 
   protected navigateHome = (): void => {
-    const prevMode = $tw.wiki.getTiddler(JOURNAL_MODE_STATE_TITLE);
-    $tw.wiki.addTiddler(new $tw.Tiddler(prevMode, { title: JOURNAL_MODE_STATE_TITLE, text: "" }));
-    const wiki = $tw.wiki;
-    const homeTiddler = wiki.getTiddler(HOME_TITLE);
-    if (!homeTiddler) {
-      wiki.addTiddler(
-        new $tw.Tiddler({
-          title: HOME_TITLE,
-          text: "Welcome to your wiki.\n\nUse this page as your launchpad.",
-        }),
-      );
-    }
-
-    this.navigateOpenSolo(HOME_TITLE);
+    this.navigateOpenSolo(HOME_VIEW_TITLE);
   };
 }
 
@@ -1879,7 +2012,7 @@ class SidebarWidget extends ReactWidget {
     const titles = listJournalTitles(wiki, $tw.utils.formatDateString.bind($tw.utils));
     const first = titles[0];
     if (first) this.navigateOpenSolo(first);
-    else this.navigateOpenSolo(HOME_TITLE);
+    else this.navigateOpenSolo(HOME_VIEW_TITLE);
   };
 
   protected renderReact(): ReactElement {
@@ -1887,10 +2020,13 @@ class SidebarWidget extends ReactWidget {
     const activeTiddler = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
     const journalMode = wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "").trim() === "yes";
     const inboxCount = listInboxTitles(wiki).length;
+    const remindersStore = parseReminderStore(wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
+    const remindersCount = countActiveReminders(Object.values(remindersStore.items), new Date());
     return (
       <Sidebar
         activeTiddler={activeTiddler}
         inboxCount={inboxCount}
+        remindersCount={remindersCount}
         journalMode={journalMode}
         navigate={this.navigate}
         navigateOpenSolo={this.navigateOpenSolo}

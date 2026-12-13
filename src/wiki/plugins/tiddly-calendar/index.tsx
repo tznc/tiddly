@@ -1,0 +1,100 @@
+declare const require: (path: string) => {
+  widget: new (a?: unknown, b?: unknown) => unknown;
+};
+declare const exports: Record<string, unknown>;
+declare const $tw: {
+  browser?: boolean;
+  Tiddler: new (...args: unknown[]) => unknown;
+};
+
+import React from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+import { CalendarPage, type CalendarWikiAdapter } from "./calendar";
+
+type Wiki = {
+  getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+  addTiddler(tiddler: unknown): void;
+  deleteTiddler(title: string): void;
+  tiddlerExists(title: string): boolean;
+  filterTiddlers(filter: string, widgetCtx?: unknown): string[];
+};
+
+interface WidgetInstance {
+  initialise(parseTreeNode: unknown, options: unknown): void;
+  computeAttributes(): Record<string, boolean>;
+  render(parent: Element, nextSibling: Element | null): void;
+  execute(): void;
+  refresh?(changedTiddlers: Record<string, boolean>): boolean;
+  destroy?(): void;
+  domNodes: Element[];
+  parentDomNode?: Element | null;
+  dispatchEvent(event: Record<string, unknown>): boolean;
+  wiki: Wiki;
+}
+
+const Widget = require("$:/core/modules/widgets/widget.js").widget;
+
+/** Only recognized custom event this widget's React tree listens for. */
+const CALENDAR_CHANGED_EVENT = "tiddly-calendar:changed";
+
+function buildAdapter(self: WidgetInstance): CalendarWikiAdapter {
+  const wiki = self.wiki;
+  return {
+    listEventTitles: () => wiki.filterTiddlers("[tag[CalendarEvent]!has[draft.of]sort[title]]", self),
+    getFields: (title) => wiki.getTiddler(title)?.fields,
+    tiddlerExists: (title) => wiki.tiddlerExists(title),
+    saveTiddler: (title, fields) => {
+      const previous = wiki.getTiddler(title);
+      wiki.addTiddler(new $tw.Tiddler(previous, { title }, fields));
+    },
+    deleteTiddler: (title) => {
+      if (wiki.tiddlerExists(title)) wiki.deleteTiddler(title);
+    },
+    navigate: (title) => {
+      self.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+    },
+  };
+}
+
+interface CalendarPageInstance extends WidgetInstance {
+  __calendarRoot?: Root | null;
+}
+
+function CalendarPageWidget(this: CalendarPageInstance, parseTreeNode: unknown, options: unknown) {
+  this.initialise(parseTreeNode, options);
+}
+(CalendarPageWidget as any).prototype = new Widget(undefined, undefined);
+
+CalendarPageWidget.prototype.render = function (this: CalendarPageInstance, parent: Element, nextSibling: Element | null) {
+  this.parentDomNode = parent;
+  this.computeAttributes();
+  this.execute();
+  const container = document.createElement("div");
+  parent.insertBefore(container, nextSibling);
+  this.domNodes.push(container);
+  const root: Root = createRoot(container);
+  this.__calendarRoot = root;
+  root.render(React.createElement(CalendarPage, { wiki: buildAdapter(this) }));
+};
+
+CalendarPageWidget.prototype.execute = function () {};
+
+CalendarPageWidget.prototype.refresh = function (this: CalendarPageInstance, changedTiddlers: Record<string, boolean>) {
+  const significant = Object.keys(changedTiddlers).some(
+    (title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/"),
+  );
+  if (significant && typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent(CALENDAR_CHANGED_EVENT));
+  }
+  return false;
+};
+
+CalendarPageWidget.prototype.destroy = function (this: CalendarPageInstance) {
+  this.__calendarRoot?.unmount?.();
+  this.__calendarRoot = null;
+};
+
+if (typeof $tw !== "undefined" && $tw.browser) {
+  exports["tiddly-calendar-page"] = CalendarPageWidget;
+}

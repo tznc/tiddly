@@ -20,6 +20,17 @@ export interface TwPutTiddlerResult {
   savedPath: string;
 }
 
+export interface ImportedTiddlerFileError {
+  path: string;
+  message: string;
+}
+
+export interface ImportTiddlerFilesResult {
+  /** Titles of the tiddlers that were saved. */
+  imported: string[];
+  errors: ImportedTiddlerFileError[];
+}
+
 export interface SemanticSearchResult {
   title: string;
   score: number;
@@ -88,6 +99,23 @@ export interface GraphIndexStatus {
   lastIndexedAt: string;
   mode: string;
   version: number;
+}
+
+export interface HistoryVersionSummary {
+  id: number;
+  changeType: "save" | "delete";
+  snapshotAt: string;
+  revision: string | null;
+}
+
+export interface WorkflowRunRecord {
+  id: number;
+  workflowTitle: string;
+  startedAt: string;
+  finishedAt: string;
+  status: "success" | "error";
+  message: string;
+  actionsRun: number;
 }
 
 export interface SubwikiRecord {

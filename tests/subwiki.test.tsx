@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../src/App";
@@ -24,7 +24,6 @@ describe("subwiki", () => {
 
   it("switches between main and subwiki from the wiki selector", async () => {
     render(<App />);
-    await screen.findByText("Recent wikis");
     wiki = new TestWiki();
     await openDesktopPath(wiki.rootPath);
 
@@ -74,7 +73,6 @@ describe("subwiki", () => {
 
   it("creates subwiki from UI and updates configure/delete lifecycle on disk", async () => {
     render(<App />);
-    await screen.findByText("Recent wikis");
     wiki = new TestWiki();
     const { iframeBody, iframeQueries, user } = await wiki.open();
 

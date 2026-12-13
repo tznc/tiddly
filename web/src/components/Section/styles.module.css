@@ -1,0 +1,36 @@
+.section {
+  --gut: 80px;
+  position: relative;
+  height: calc(var(--h, 1) * (100svh - var(--ifm-navbar-height)));
+  padding: 72px 0;
+  overflow: clip;
+  /* Anchor links land below the sticky navbar, not under it. */
+  scroll-margin-top: var(--ifm-navbar-height);
+}
+
+.surface { background: var(--color-surface); }
+
+.wrap {
+  width: min(100% - 2 * var(--gut), 1280px);
+  height: 100%;
+  margin-inline: auto;
+}
+
+.section h2 {
+  margin: 0;
+  font-size: var(--t-h2);
+  line-height: 1.08;
+  text-wrap: balance;
+}
+
+@media (max-width: 1023px) {
+  .section { --gut: 48px; }
+}
+
+@media (max-width: 639px) {
+  .section {
+    --gut: 24px;
+    height: calc(var(--hm, var(--h, 1)) * (100lvh - var(--ifm-navbar-height)));
+    padding: 56px 0 48px;
+  }
+}

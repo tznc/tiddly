@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { listen } from "@tauri-apps/api/event";
 
 import { twPutTiddler } from "./lib/api";
+import TiddlerImportDropzone from "./TiddlerImportDropzone";
 import {
   applyThemeModeClass,
   THEME_MODE_STORAGE_KEY,
@@ -60,6 +61,16 @@ function Wiki({ wikiId }: WikiProps) {
   }, []);
 
   useEffect(() => {
+    // Files may have changed on disk while the window was in the background.
+    const unlisten = listen("tauri://focus", () => {
+      iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:window-focused" }, "*");
+    });
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, []);
+
+  useEffect(() => {
     const unlisten = listen("open-export-wiki", () => {
       iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:open-export-modal" }, "*");
     });
@@ -97,6 +108,11 @@ function Wiki({ wikiId }: WikiProps) {
         sandbox="allow-scripts allow-same-origin allow-modals"
         src={wikiIframeSrc()}
         title="TiddlyWiki"
+      />
+      <TiddlerImportDropzone
+        onImported={() => {
+          iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:tiddlers-imported" }, "*");
+        }}
       />
     </section>
   );

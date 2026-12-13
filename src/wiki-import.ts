@@ -1,0 +1,16 @@
+const IMPORTABLE_EXTENSIONS = [".tid", ".json", ".ics"];
+
+export function isImportableTiddlerPath(path: string): boolean {
+  const lower = path.toLowerCase();
+  return IMPORTABLE_EXTENSIONS.some((extension) => lower.endsWith(extension));
+}
+
+export function filterImportableTiddlerPaths(paths: string[]): string[] {
+  return paths.filter(isImportableTiddlerPath);
+}
+
+/** Last path segment, for display only — accepts both `/` and `\` separators. */
+export function basenameForDisplay(path: string): string {
+  const segments = path.split(/[/\\]/);
+  return segments[segments.length - 1] || path;
+}

@@ -1,18 +1,18 @@
 import { describe, expect, it } from "vitest";
 
-import { computeHomeRiver, HOME_TITLE } from "../src/wiki/template-src/shell-home";
+import { computeHomeSections, HOME_TITLE, MAX_HOME_RECENTS } from "../src/wiki/template-src/shell-home";
 
-describe("computeHomeRiver", () => {
-  it("returns Home first and up to 10 most recently modified user tiddlers", () => {
+describe("computeHomeSections", () => {
+  it("returns up to 10 most recently modified user tiddlers in the recent section", () => {
     const candidates = Array.from({ length: 12 }, (_, index) => ({
       title: `Note${index + 1}`,
       modified: `2026010100000${String(index).padStart(2, "0")}`,
     }));
-    const river = computeHomeRiver(candidates, new Set());
-    expect(river[0]).toBe(HOME_TITLE);
-    expect(river).toHaveLength(11);
-    expect(river[1]).toBe("Note12");
-    expect(river[10]).toBe("Note3");
+    const { pinned, recent } = computeHomeSections(candidates, new Set());
+    expect(pinned).toEqual([]);
+    expect(recent).toHaveLength(MAX_HOME_RECENTS);
+    expect(recent[0]).toBe("Note12");
+    expect(recent[9]).toBe("Note3");
   });
 
   it("excludes system, drafts, trash artifacts, trashed titles, and Home itself", () => {
@@ -26,8 +26,9 @@ describe("computeHomeRiver", () => {
       { title: "Keep Me", modified: "20260103000000000" },
     ];
 
-    const river = computeHomeRiver(candidates, new Set(["Trashed Note"]));
-    expect(river).toEqual([HOME_TITLE, "Keep Me"]);
+    const { pinned, recent } = computeHomeSections(candidates, new Set(["Trashed Note"]));
+    expect(pinned).toEqual([]);
+    expect(recent).toEqual(["Keep Me"]);
   });
 
   it("falls back to created timestamp and then title for stable ordering", () => {
@@ -37,7 +38,36 @@ describe("computeHomeRiver", () => {
       { title: "Beta", modified: "", created: "20260103000000000" },
     ];
 
-    const river = computeHomeRiver(candidates, new Set());
-    expect(river).toEqual([HOME_TITLE, "Beta", "Alpha", "Zulu"]);
+    const { recent } = computeHomeSections(candidates, new Set());
+    expect(recent).toEqual(["Beta", "Alpha", "Zulu"]);
+  });
+
+  it("puts pinned notes in the pinned section, most-recent first, separate from recent", () => {
+    const candidates = [
+      { title: "Unpinned New", modified: "20260105000000000" },
+      { title: "Pinned Old", modified: "20260101000000000", pinned: "yes" },
+      { title: "Pinned New", modified: "20260104000000000", pinned: "yes" },
+      { title: "Unpinned Old", modified: "20260102000000000" },
+    ];
+
+    const { pinned, recent } = computeHomeSections(candidates, new Set());
+    expect(pinned).toEqual(["Pinned New", "Pinned Old"]);
+    expect(recent).toEqual(["Unpinned New", "Unpinned Old"]);
+  });
+
+  it("does not count pinned notes against the recent section's cap", () => {
+    const pinnedCandidates = Array.from({ length: 3 }, (_, index) => ({
+      title: `Pinned${index + 1}`,
+      modified: `2026010100000${index}`,
+      pinned: "yes",
+    }));
+    const recentCandidates = Array.from({ length: 12 }, (_, index) => ({
+      title: `Note${index + 1}`,
+      modified: `2026020100000${String(index).padStart(2, "0")}`,
+    }));
+
+    const { pinned, recent } = computeHomeSections([...pinnedCandidates, ...recentCandidates], new Set());
+    expect(pinned).toHaveLength(3);
+    expect(recent).toHaveLength(MAX_HOME_RECENTS);
   });
 });

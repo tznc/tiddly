@@ -1,0 +1,7 @@
+title: $:/plugins/tiddly-home/widgets/notes
+tags: $:/tags/HomeWidget
+caption: Notes
+home-widget-priority: 10
+type: text/vnd.tiddlywiki
+
+<$tiddly-notes-home-widget/>

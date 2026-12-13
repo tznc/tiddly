@@ -12,6 +12,9 @@ default = []
 ## Built by `npm run pretest`: produces `libtiddly_lib.dylib` with Node N-API (`invoke`) for Vitest.
 ## Pass `--features vitest` for `cargo test` when exercising `tauri-test` / `invoke` from Rust.
 vitest = ["dep:napi", "dep:napi-derive", "dep:tauri-test"]
+## Debug builds only: embeds tauri-plugin-playwright, a control channel the
+## e2e suite (`e2e/`) drives the app through. See `src/e2e.rs`.
+e2e = ["dep:tauri-plugin-playwright"]
 
 [lib]
 # The `_lib` suffix may seem redundant but it is necessary
@@ -35,9 +38,14 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 walkdir = "2"
+portable-pty = "0.9"
+uuid = { version = "1", features = ["v4"] }
+serde_yaml = "0.9"
+base64 = "0.22"
 napi = { version = "2", default-features = false, optional = true, features = ["napi8", "async", "serde-json"] }
 napi-derive = { version = "2", optional = true }
-tauri-test = { version = "0.1.0", path = "../../tauri-test/crates/tauri-test", optional = true }
+tauri-test = { version = "0.2.1", optional = true }
+tauri-plugin-playwright = { version = "0.4.1", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

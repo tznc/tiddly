@@ -1,0 +1,143 @@
+import { serializeInline } from "./inline";
+import type { WikiDocJSON, WikiNodeJSON } from "./types";
+
+function trimTrailingBlank(lines: string[]): string[] {
+  const out = [...lines];
+  while (out.length > 0 && out[out.length - 1] === "") out.pop();
+  return out;
+}
+
+function serializeListItems(items: WikiNodeJSON[], prefix: string): string[] {
+  const lines: string[] = [];
+  for (const item of items) {
+    const children = item.content ?? [];
+    const paragraphNode = children.find((c) => c.type === "paragraph");
+    const nested = children.filter((c) => c !== paragraphNode);
+    lines.push(`${prefix} ${serializeInline(paragraphNode?.content)}`.trimEnd());
+    for (const container of nested) lines.push(...serializeContainerAtPrefix(container, prefix));
+  }
+  return lines;
+}
+
+function serializeDefinitionItems(items: WikiNodeJSON[], prefix: string): string[] {
+  return items.map((item) => {
+    const char = item.type === "definitionTerm" ? ";" : ":";
+    return `${prefix}${char} ${serializeInline(item.content)}`.trimEnd();
+  });
+}
+
+function serializeBlockquoteList(content: WikiNodeJSON[], prefix: string): string[] {
+  const lines: string[] = [];
+  for (const node of content) {
+    if (node.type === "paragraph") {
+      lines.push(`${prefix} ${serializeInline(node.content)}`.trimEnd());
+    } else {
+      lines.push(...serializeContainerAtPrefix(node, prefix));
+    }
+  }
+  return lines;
+}
+
+function serializeContainerAtPrefix(node: WikiNodeJSON, parentPrefix: string): string[] {
+  switch (node.type) {
+    case "bulletList":
+      return serializeListItems(node.content ?? [], `${parentPrefix}*`);
+    case "orderedList":
+      return serializeListItems(node.content ?? [], `${parentPrefix}#`);
+    case "definitionList":
+      return serializeDefinitionItems(node.content ?? [], parentPrefix);
+    case "blockquote":
+      return serializeBlockquoteList(node.content ?? [], `${parentPrefix}>`);
+    default:
+      return [];
+  }
+}
+
+function serializeTable(node: WikiNodeJSON): string[] {
+  return (node.content ?? []).map((row) => {
+    const rowType = (row.attrs?.rowType as string | null) ?? "";
+    const cells = (row.content ?? []).map((cell) => {
+      const text = serializeInline(cell.content?.[0]?.content);
+      return cell.type === "tableHeader" ? `!${text}` : text;
+    });
+    return `|${cells.join("|")}|${rowType}`;
+  });
+}
+
+function nodeText(node: WikiNodeJSON): string {
+  return (node.content ?? []).map((child) => child.text ?? "").join("");
+}
+
+function blocksToLines(nodes: WikiNodeJSON[]): string[] {
+  const lines: string[] = [];
+  for (const node of nodes) {
+    switch (node.type) {
+      case "paragraph":
+        lines.push(serializeInline(node.content), "");
+        break;
+      case "heading":
+        lines.push(`${"!".repeat(Number(node.attrs?.level) || 1)} ${serializeInline(node.content)}`, "");
+        break;
+      case "horizontalRule":
+        lines.push("---", "");
+        break;
+      case "codeBlock": {
+        const language = (node.attrs?.language as string | null) ?? "";
+        lines.push(`\`\`\`${language}`, ...nodeText(node).split("\n"), "```", "");
+        break;
+      }
+      case "table":
+        lines.push(...serializeTable(node), "");
+        break;
+      case "pragmaBlock":
+      case "htmlBlock":
+        lines.push(String(node.attrs?.source ?? ""), "");
+        break;
+      case "widgetBlock": {
+        const tag = String(node.attrs?.tag ?? "");
+        const attrsSource = String(node.attrs?.attrsSource ?? "");
+        const open = attrsSource ? `<$${tag} ${attrsSource}>` : `<$${tag}>`;
+        lines.push(open, ...trimTrailingBlank(blocksToLines(node.content ?? [])), `</$${tag}>`, "");
+        break;
+      }
+      case "macroCallBlock": {
+        const name = String(node.attrs?.name ?? "");
+        const argsSource = String(node.attrs?.argsSource ?? "");
+        lines.push(argsSource ? `<<${name} ${argsSource}>>` : `<<${name}>>`, "");
+        break;
+      }
+      case "transcludeBlock": {
+        const title = String(node.attrs?.title ?? "");
+        const template = node.attrs?.template as string | null;
+        lines.push(template ? `{{${title}||${template}}}` : `{{${title}}}`, "");
+        break;
+      }
+      case "outlineBlock":
+        lines.push("<$tiddly-bullets-outline/>", "");
+        break;
+      case "quoteblock":
+        lines.push("<<<", ...trimTrailingBlank(blocksToLines(node.content ?? [])), "<<<", "");
+        break;
+      case "bulletList":
+        lines.push(...serializeListItems(node.content ?? [], "*"), "");
+        break;
+      case "orderedList":
+        lines.push(...serializeListItems(node.content ?? [], "#"), "");
+        break;
+      case "definitionList":
+        lines.push(...serializeDefinitionItems(node.content ?? [], ""), "");
+        break;
+      case "blockquote":
+        lines.push(...serializeBlockquoteList(node.content ?? [], ">"), "");
+        break;
+      default:
+        break;
+    }
+  }
+  return lines;
+}
+
+export function serializeDocToWikitext(doc: WikiDocJSON | { content?: WikiNodeJSON[] }): string {
+  const lines = trimTrailingBlank(blocksToLines(doc.content ?? []));
+  return lines.join("\n");
+}

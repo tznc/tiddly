@@ -13,16 +13,39 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use walkdir::WalkDir;
 
-use crate::{graph, rag};
+use crate::{graph, history, ics, rag, workflows};
 use crate::TwFields;
 
 mod exports;
+mod logseq;
+mod obsidian;
 mod subwikis;
 
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;
 pub(crate) use subwikis::{SubwikiListResponse, SubwikiRecord};
+
+/// Which foreign-app-compatible on-disk layout (if any) a wiki root uses.
+/// Detection is structural (a marker directory), never content-sniffed, so
+/// it's deterministic and can't misfire on an arbitrary markdown folder.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum WikiFormat {
+    #[default]
+    Native,
+    ObsidianVault,
+    LogseqGraph,
+}
+
+fn detect_format(root_dir: &Path) -> WikiFormat {
+    if obsidian::is_vault(root_dir) {
+        WikiFormat::ObsidianVault
+    } else if logseq::is_graph(root_dir) {
+        WikiFormat::LogseqGraph
+    } else {
+        WikiFormat::Native
+    }
+}
 
 pub(crate) const TIDDLERS_DIR: &str = "tiddlers";
 pub(crate) const DEFAULT_BAG: &str = "default";
@@ -98,8 +121,15 @@ struct StoredTiddler {
 #[derive(Default)]
 pub(crate) struct WikiStore {
     root_dir: PathBuf,
+    /// `Native`: `root_dir/tiddlers`, holds every `.tid` file.
+    /// `ObsidianVault`: the hidden `.obsidian/tiddly` state dir, holds only
+    /// `$:/`-prefixed TW-internal `.tid` tiddlers; notes/attachments live
+    /// directly under `root_dir` as `.md`/binary files instead.
+    /// `LogseqGraph`: the hidden `logseq/tiddly` state dir; pages live in
+    /// `pages/`, journal entries in `journals/`, attachments in `assets/`.
     tiddlers_dir: PathBuf,
     tiddlers: BTreeMap<String, StoredTiddler>,
+    format: WikiFormat,
 }
 
 pub struct AppCore {
@@ -375,6 +405,8 @@ impl AppCore {
             )
             .map_err(|error| error.to_string())?;
         graph::init_schema(&connection)?;
+        history::init_schema(&connection)?;
+        workflows::init_schema(&connection)?;
         Ok(())
     }
 
@@ -465,6 +497,24 @@ impl AppCore {
     pub fn reload_wiki_from_disk_for_window(&mut self, webview_label: &str) -> AppResult<()> {
         let window = self.wiki_window_key(webview_label).to_string();
         self.store_for_window_label_mut(&window)?.reload_from_disk()
+    }
+
+    /// Distinct wiki ids currently bound to at least one open window — used by the
+    /// background workflow scheduler to tick only wikis actually open, not every
+    /// store ever cached in `wiki_stores`.
+    pub(crate) fn active_wiki_ids(&self) -> Vec<String> {
+        let mut ids: Vec<String> = self.window_wiki.values().cloned().collect();
+        ids.sort();
+        ids.dedup();
+        ids
+    }
+
+    pub(crate) fn wiki_store_by_id(&self, id: &str) -> AppResult<&WikiStore> {
+        self.wiki_stores.get(id).ok_or_else(|| "Wiki store missing".to_string())
+    }
+
+    pub(crate) fn wiki_store_by_id_mut(&mut self, id: &str) -> AppResult<&mut WikiStore> {
+        self.wiki_stores.get_mut(id).ok_or_else(|| "Wiki store missing".to_string())
     }
     fn create_mobile_wiki_record(&mut self, name: &str) -> AppResult<WikiRecord> {
         let trimmed = name.trim();
@@ -660,15 +710,32 @@ impl WikiStore {
         self.root_dir.as_path()
     }
 
-    fn new(root_dir: PathBuf) -> AppResult<Self> {
-        let tiddlers_dir = root_dir.join(TIDDLERS_DIR);
-        fs::create_dir_all(&tiddlers_dir).map_err(|error| error.to_string())?;
-        ensure_wiki_info(&root_dir)?;
+    pub(crate) fn new(root_dir: PathBuf) -> AppResult<Self> {
+        let format = detect_format(&root_dir);
+        let tiddlers_dir = match format {
+            WikiFormat::Native => {
+                let dir = root_dir.join(TIDDLERS_DIR);
+                fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+                ensure_wiki_info(&root_dir)?;
+                dir
+            }
+            WikiFormat::ObsidianVault => {
+                let dir = obsidian::hidden_state_dir(&root_dir);
+                fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+                dir
+            }
+            WikiFormat::LogseqGraph => {
+                let dir = logseq::hidden_state_dir(&root_dir);
+                fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+                dir
+            }
+        };
 
         let mut store = Self {
             root_dir,
             tiddlers_dir,
             tiddlers: BTreeMap::new(),
+            format,
         };
         store.reload()?;
         if store.tiddlers.is_empty() {
@@ -680,6 +747,14 @@ impl WikiStore {
     }
 
     fn reload(&mut self) -> AppResult<()> {
+        match self.format {
+            WikiFormat::Native => self.reload_native(),
+            WikiFormat::ObsidianVault => self.reload_vault(),
+            WikiFormat::LogseqGraph => self.reload_graph(),
+        }
+    }
+
+    fn reload_native(&mut self) -> AppResult<()> {
         let mut loaded = BTreeMap::new();
         for entry in WalkDir::new(&self.tiddlers_dir)
             .into_iter()
@@ -700,23 +775,202 @@ impl WikiStore {
         Ok(())
     }
 
+    /// Vault-mode reload: `$:/`-prefixed TW state lives under the hidden
+    /// `.obsidian/tiddly` dir as `.tid` files (read the same way as Native);
+    /// everything else the user sees is read directly from the vault's own
+    /// `.md` notes and image/PDF attachments. Any dotfile/dot-directory
+    /// (`.obsidian/`, `.git/`, `.trash/`, …) and any other file type is
+    /// skipped entirely — never read, never modified.
+    fn reload_vault(&mut self) -> AppResult<()> {
+        let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
+        let mut titles: HashSet<String> = HashSet::new();
+
+        for entry in WalkDir::new(&self.tiddlers_dir)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_file())
+        {
+            let path = entry.into_path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
+                continue;
+            }
+            let fields = read_tid_file(&path)?;
+            let Some(title) = fields.get("title").cloned() else {
+                continue;
+            };
+            titles.insert(title.clone());
+            loaded.insert(title, StoredTiddler { fields, path });
+        }
+
+        for entry in WalkDir::new(&self.root_dir)
+            .into_iter()
+            .filter_entry(|entry| {
+                entry.depth() == 0
+                    || entry
+                        .file_name()
+                        .to_str()
+                        .map(|name| !name.starts_with('.'))
+                        .unwrap_or(false)
+            })
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_file())
+        {
+            let path = entry.into_path();
+            let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+                continue;
+            };
+            if ext.eq_ignore_ascii_case("md") {
+                let Ok(mut fields) = obsidian::read_md_file(&path) else {
+                    continue;
+                };
+                let title = obsidian::title_from_path(&self.root_dir, &path, &titles);
+                // `read_md_file` never sets `title` (it isn't round-tripped
+                // from frontmatter); TW's wiki store indexes every tiddler
+                // by this field, so it must always be present, same as the
+                // header-parsed `title` in `read_tid_file`. Likewise, a note
+                // authored purely in Obsidian has no `type:` frontmatter key,
+                // so default it here (mirrors `save_tiddler`'s default for
+                // notes that *do* go through the app first).
+                fields.insert("title".to_string(), title.clone());
+                fields.entry("type".to_string()).or_insert_with(|| "text/x-markdown".to_string());
+                titles.insert(title.clone());
+                loaded.insert(title, StoredTiddler { fields, path });
+            } else if let Some(mime) = obsidian::is_attachment_extension(ext) {
+                let Ok(mut fields) = obsidian::read_attachment_file(&path, mime) else {
+                    continue;
+                };
+                let title = obsidian::title_from_path(&self.root_dir, &path, &titles);
+                fields.insert("title".to_string(), title.clone());
+                titles.insert(title.clone());
+                loaded.insert(title, StoredTiddler { fields, path });
+            }
+        }
+
+        self.tiddlers = loaded;
+        Ok(())
+    }
+
+    /// Graph-mode reload: `$:/`-prefixed TW state lives under the hidden
+    /// `logseq/tiddly` dir as `.tid` files (read the same way as Native);
+    /// pages come from `pages/*.md`, journal entries from `journals/*.md`
+    /// (title derived from the filename via the graph's configured journal
+    /// date formats, falling back to basename handling for anything that
+    /// doesn't parse as a date), and attachments from `assets/*`. Nothing
+    /// else in the graph — `logseq/` itself, `.git/`, stray root files — is
+    /// ever read or modified.
+    fn reload_graph(&mut self) -> AppResult<()> {
+        let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
+        let mut titles: HashSet<String> = HashSet::new();
+
+        for entry in WalkDir::new(&self.tiddlers_dir)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_file())
+        {
+            let path = entry.into_path();
+            if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
+                continue;
+            }
+            let fields = read_tid_file(&path)?;
+            let Some(title) = fields.get("title").cloned() else {
+                continue;
+            };
+            titles.insert(title.clone());
+            loaded.insert(title, StoredTiddler { fields, path });
+        }
+
+        let pages_dir = self.root_dir.join(logseq::PAGES_DIR);
+        for entry in WalkDir::new(&pages_dir)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_file())
+        {
+            let path = entry.into_path();
+            if path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.eq_ignore_ascii_case("md")) != Some(true) {
+                continue;
+            }
+            let Ok(mut fields) = logseq::read_page_file(&path) else {
+                continue;
+            };
+            let title = logseq::title_from_page_path(&pages_dir, &path, &titles);
+            fields.insert("title".to_string(), title.clone());
+            fields.entry("type".to_string()).or_insert_with(|| "text/x-markdown".to_string());
+            titles.insert(title.clone());
+            loaded.insert(title, StoredTiddler { fields, path });
+        }
+
+        let journals_dir = self.root_dir.join(logseq::JOURNALS_DIR);
+        let journal_formats = logseq::read_journal_formats(&self.root_dir);
+        for entry in WalkDir::new(&journals_dir)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_file())
+        {
+            let path = entry.into_path();
+            if path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.eq_ignore_ascii_case("md")) != Some(true) {
+                continue;
+            }
+            let Ok(mut fields) = logseq::read_page_file(&path) else {
+                continue;
+            };
+            let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+            let title = logseq::journal_title_from_stem(stem, &journal_formats)
+                .unwrap_or_else(|| logseq::title_from_page_path(&journals_dir, &path, &titles));
+            fields.insert("title".to_string(), title.clone());
+            fields.entry("type".to_string()).or_insert_with(|| "text/x-markdown".to_string());
+            titles.insert(title.clone());
+            loaded.insert(title, StoredTiddler { fields, path });
+        }
+
+        let assets_dir = self.root_dir.join(logseq::ASSETS_DIR);
+        for entry in WalkDir::new(&assets_dir)
+            .into_iter()
+            .filter_map(Result::ok)
+            .filter(|entry| entry.file_type().is_file())
+        {
+            let path = entry.into_path();
+            let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
+                continue;
+            };
+            let Some(mime) = logseq::is_attachment_extension(ext) else {
+                continue;
+            };
+            let Ok(mut fields) = logseq::read_attachment_file(&path, mime) else {
+                continue;
+            };
+            let title = logseq::title_from_asset_path(&assets_dir, &path, &titles);
+            fields.insert("title".to_string(), title.clone());
+            titles.insert(title.clone());
+            loaded.insert(title, StoredTiddler { fields, path });
+        }
+
+        self.tiddlers = loaded;
+        Ok(())
+    }
+
     /// Rescan `tiddlers/` from disk so sync-from-server sees external edits.
     pub(crate) fn reload_from_disk(&mut self) -> AppResult<()> {
         self.reload()
     }
 
     fn seed_defaults(&mut self) -> AppResult<()> {
+        let (text, type_) = match self.format {
+            WikiFormat::ObsidianVault => (
+                "Welcome to your vault.\n\nTiddly reads and writes this vault's notes directly, so it stays fully compatible with Obsidian.",
+                "text/x-markdown",
+            ),
+            WikiFormat::LogseqGraph => (
+                "Welcome to your graph.\n\nTiddly reads and writes this graph's pages directly, so it stays fully compatible with Logseq.",
+                "text/x-markdown",
+            ),
+            WikiFormat::Native => (
+                "Welcome to your local TiddlyWiki.\n\nChanges are persisted in the selected wiki folder.",
+                "text/vnd.tiddlywiki",
+            ),
+        };
         self.save_tiddler(
             "GettingStarted",
-            btree_map([
-                ("title", "GettingStarted"),
-                (
-                    "text",
-                    "Welcome to your local TiddlyWiki.\n\nChanges are persisted in the selected wiki folder.",
-                ),
-                ("tags", ""),
-                ("type", "text/vnd.tiddlywiki"),
-            ]),
+            btree_map([("title", "GettingStarted"), ("text", text), ("tags", ""), ("type", type_)]),
         )?;
         self.ensure_required_system_tiddlers()
     }
@@ -792,9 +1046,14 @@ impl WikiStore {
         incoming_fields.insert("title".to_string(), title.to_string());
         incoming_fields.remove("bag");
         incoming_fields.insert("revision".to_string(), next_revision.to_string());
+        let default_type = match self.format {
+            WikiFormat::ObsidianVault if !obsidian::is_state_title(title) => "text/x-markdown",
+            WikiFormat::LogseqGraph if !logseq::is_state_title(title) => "text/x-markdown",
+            _ => "text/vnd.tiddlywiki",
+        };
         incoming_fields
             .entry("type".to_string())
-            .or_insert_with(|| "text/vnd.tiddlywiki".to_string());
+            .or_insert_with(|| default_type.to_string());
         incoming_fields.insert("modified".to_string(), now.clone());
         incoming_fields
             .entry("created".to_string())
@@ -808,12 +1067,12 @@ impl WikiStore {
         let path = existing
             .as_ref()
             .map(|stored| stored.path.clone())
-            .unwrap_or_else(|| self.allocate_tid_path(title));
+            .unwrap_or_else(|| self.allocate_path_for_new_tiddler(title));
         let saved_path = path
             .canonicalize()
             .map(|canonical| canonical.display().to_string())
             .unwrap_or_else(|_| path.display().to_string());
-        write_tid_file(&path, &incoming_fields)?;
+        self.write_tiddler_file(title, &path, &incoming_fields)?;
 
         // Always visible in `tauri dev` / terminal stderr (independent of log plugin filters).
         eprintln!("[tiddly] saved tiddler {:?} -> {}", title, saved_path);
@@ -834,6 +1093,154 @@ impl WikiStore {
         })
     }
 
+    /// Imports a dropped `.tid` or `.json` (TiddlyWiki export) file, saving each parsed
+    /// tiddler to disk via `save_tiddler`. Returns the titles that were imported. A tiddler
+    /// missing a `title` field falls back to the file's stem (suffixed for later entries in a
+    /// multi-tiddler JSON file).
+    pub(crate) fn import_file(&mut self, path: &Path) -> AppResult<Vec<String>> {
+        let extension = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .map(|ext| ext.to_ascii_lowercase());
+        let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
+        let fallback_title = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("Imported Tiddler")
+            .to_string();
+
+        let tiddlers: Vec<TwFields> = match extension.as_deref() {
+            Some("tid") => vec![parse_tid_content(&contents)],
+            Some("json") => parse_json_tiddlers(&contents)?,
+            Some("ics") => self.import_ics_events(&contents)?,
+            _ => {
+                return Err(format!(
+                    "Unsupported file type for import (expected .tid, .json, or .ics): {}",
+                    path.display()
+                ))
+            }
+        };
+
+        let mut titles = Vec::with_capacity(tiddlers.len());
+        for (index, fields) in tiddlers.into_iter().enumerate() {
+            let title = fields
+                .get("title")
+                .cloned()
+                .filter(|title| !title.is_empty())
+                .unwrap_or_else(|| {
+                    if index == 0 {
+                        fallback_title.clone()
+                    } else {
+                        format!("{fallback_title} ({})", index + 1)
+                    }
+                });
+            self.save_tiddler(&title, fields)?;
+            titles.push(title);
+        }
+        Ok(titles)
+    }
+
+    /// Parses every `VEVENT` in an `.ics` file into tiddler field maps, each with
+    /// a `title` already assigned: an event whose `calendar-uid` matches an
+    /// existing `CalendarEvent` tiddler reuses that tiddler's title (so
+    /// re-importing the same calendar updates events in place instead of
+    /// duplicating them); otherwise a fresh title is allocated from the event's
+    /// summary, deduped against both existing tiddlers and the rest of this batch.
+    fn import_ics_events(&mut self, contents: &str) -> AppResult<Vec<TwFields>> {
+        let events = ics::parse_events(contents);
+        if events.is_empty() {
+            return Err("No calendar events found in .ics file".to_string());
+        }
+        let mut used_titles: HashSet<String> = HashSet::new();
+        let mut result = Vec::with_capacity(events.len());
+        for event in events {
+            let title = self.title_for_calendar_event(&event, &mut used_titles);
+            let mut fields = event.to_fields();
+            fields.insert("title".to_string(), title);
+            result.push(fields);
+        }
+        Ok(result)
+    }
+
+    fn title_for_calendar_event(&self, event: &ics::IcsEvent, used_titles: &mut HashSet<String>) -> String {
+        if let Some(uid) = &event.uid {
+            let existing_title = self.tiddlers.iter().find_map(|(title, stored)| {
+                (stored.fields.get("calendar-uid") == Some(uid)).then(|| title.clone())
+            });
+            if let Some(title) = existing_title {
+                used_titles.insert(title.clone());
+                return title;
+            }
+        }
+
+        let base = event.display_title();
+        let mut candidate = base.clone();
+        let mut counter = 2;
+        while self.tiddlers.contains_key(&candidate) || used_titles.contains(&candidate) {
+            candidate = format!("{base} ({counter})");
+            counter += 1;
+        }
+        used_titles.insert(candidate.clone());
+        candidate
+    }
+
+    /// Resolves the on-disk path for a brand-new tiddler (title not already
+    /// in `self.tiddlers`), per format: `$:/`-prefixed state always goes to
+    /// the `.tid` state dir; vault-mode notes/attachments get a fresh `.md`
+    /// path at the vault root; graph-mode pages/attachments get a fresh
+    /// `.md` path under `pages/`.
+    fn allocate_path_for_new_tiddler(&self, title: &str) -> PathBuf {
+        match self.format {
+            WikiFormat::Native => self.allocate_tid_path(title),
+            WikiFormat::ObsidianVault => {
+                if obsidian::is_state_title(title) {
+                    self.allocate_tid_path(title)
+                } else {
+                    let in_use: HashSet<PathBuf> =
+                        self.tiddlers.values().map(|stored| stored.path.clone()).collect();
+                    obsidian::allocate_md_path(&self.root_dir, title, &in_use)
+                }
+            }
+            WikiFormat::LogseqGraph => {
+                if logseq::is_state_title(title) {
+                    self.allocate_tid_path(title)
+                } else {
+                    let in_use: HashSet<PathBuf> =
+                        self.tiddlers.values().map(|stored| stored.path.clone()).collect();
+                    logseq::allocate_page_path(&self.root_dir, title, &in_use)
+                }
+            }
+        }
+    }
+
+    /// Serializes `fields` to `path`, per format: `.tid` for Native and for
+    /// `$:/`-prefixed vault/graph-mode state, `.md` frontmatter/properties
+    /// for vault notes and graph pages, base64 for vault/graph image/PDF
+    /// attachments.
+    fn write_tiddler_file(&self, title: &str, path: &Path, fields: &TwFields) -> AppResult<()> {
+        match self.format {
+            WikiFormat::Native => write_tid_file(path, fields),
+            WikiFormat::ObsidianVault => {
+                if obsidian::is_state_title(title) {
+                    write_tid_file(path, fields)
+                } else if fields.get("type").map(|type_| obsidian::is_binary_type(type_)).unwrap_or(false) {
+                    obsidian::write_attachment_file(path, fields)
+                } else {
+                    obsidian::write_md_file(path, fields)
+                }
+            }
+            WikiFormat::LogseqGraph => {
+                if logseq::is_state_title(title) {
+                    write_tid_file(path, fields)
+                } else if fields.get("type").map(|type_| logseq::is_binary_type(type_)).unwrap_or(false) {
+                    logseq::write_attachment_file(path, fields)
+                } else {
+                    logseq::write_page_file(path, fields)
+                }
+            }
+        }
+    }
+
     pub(crate) fn delete_tiddler(&mut self, title: &str) -> AppResult<()> {
         let Some(stored) = self.tiddlers.remove(title) else {
             return Ok(());
@@ -841,7 +1248,12 @@ impl WikiStore {
         if stored.path.exists() {
             fs::remove_file(&stored.path).map_err(|error| error.to_string())?;
         }
-        remove_empty_dirs_up_to(stored.path.parent(), &self.tiddlers_dir)?;
+        // Never prune folders inside a user-curated Obsidian vault or Logseq
+        // graph; only prune inside the app-owned `.tid` state dir (Native
+        // tiddlers/, or the hidden .obsidian/tiddly / logseq/tiddly state dir).
+        if self.format == WikiFormat::Native || obsidian::is_state_title(title) {
+            remove_empty_dirs_up_to(stored.path.parent(), &self.tiddlers_dir)?;
+        }
         Ok(())
     }
 
@@ -868,9 +1280,18 @@ impl WikiStore {
         }
     }
 
+    /// Notes for RAG/graph indexing. Binary attachments (base64 `text`) are
+    /// excluded — there's no prose to embed and no `[[links]]` to scan.
     pub(crate) fn note_snapshot(&self) -> Vec<(String, TwFields)> {
         self.tiddlers
             .iter()
+            .filter(|(_, stored)| {
+                !stored
+                    .fields
+                    .get("type")
+                    .map(|type_| obsidian::is_binary_type(type_))
+                    .unwrap_or(false)
+            })
             .map(|(title, stored)| (title.clone(), stored.fields.clone()))
             .collect()
     }
@@ -905,6 +1326,10 @@ fn write_wiki_info_value(root_dir: &Path, value: &Value) -> AppResult<()> {
 
 fn read_tid_file(path: &Path) -> AppResult<TwFields> {
     let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
+    Ok(parse_tid_content(&contents))
+}
+
+fn parse_tid_content(contents: &str) -> TwFields {
     let normalized = contents.replace("\r\n", "\n");
     let (header_text, body) = match normalized.split_once("\n\n") {
         Some((headers, text)) => (headers, text),
@@ -922,7 +1347,35 @@ fn read_tid_file(path: &Path) -> AppResult<TwFields> {
         }
     }
     fields.insert("text".to_string(), body.to_string());
-    Ok(fields)
+    fields
+}
+
+/// Parses a dropped `.json` export into one or more tiddler field maps. TiddlyWiki's JSON
+/// export format is either a single tiddler object or an array of tiddler objects; non-string
+/// field values (arrays, numbers) are dropped since `.tid` fields are always plain strings.
+fn parse_json_tiddlers(contents: &str) -> AppResult<Vec<TwFields>> {
+    let value: Value = serde_json::from_str(contents).map_err(|error| error.to_string())?;
+    let objects: Vec<Value> = match value {
+        Value::Array(items) => items,
+        object @ Value::Object(_) => vec![object],
+        _ => return Err("Expected a JSON tiddler object or an array of tiddlers".to_string()),
+    };
+
+    objects
+        .into_iter()
+        .map(|object| {
+            let Value::Object(map) = object else {
+                return Err("Expected a JSON tiddler object".to_string());
+            };
+            Ok(map
+                .into_iter()
+                .filter_map(|(key, value)| match value {
+                    Value::String(text) => Some((key, text)),
+                    _ => None,
+                })
+                .collect())
+        })
+        .collect()
 }
 
 fn write_tid_file(path: &Path, fields: &TwFields) -> AppResult<()> {
@@ -967,7 +1420,7 @@ fn remove_empty_dirs_up_to(start: Option<&Path>, stop_at: &Path) -> AppResult<()
     Ok(())
 }
 
-fn sanitize_title_for_path(title: &str) -> String {
+pub(crate) fn sanitize_title_for_path(title: &str) -> String {
     let mut sanitized = title.replace(['/', '\\'], "_");
     sanitized = sanitized
         .chars()
@@ -1107,4 +1560,119 @@ pub(crate) fn btree_map<const N: usize>(pairs: [(&str, &str); N]) -> TwFields {
         .into_iter()
         .map(|(name, value)| (name.to_string(), value.to_string()))
         .collect()
+}
+
+#[cfg(test)]
+mod import_file_tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn store_in(temp: &tempfile::TempDir) -> WikiStore {
+        WikiStore::new(temp.path().join("wiki")).expect("create wiki store")
+    }
+
+    #[test]
+    fn imports_a_dropped_tid_file() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let dropped = temp.path().join("Dropped Note.tid");
+        fs::write(&dropped, "title: Dropped Note\ntags: alpha beta\n\nHello from a browser tab.")
+            .expect("write dropped .tid");
+
+        let titles = store.import_file(&dropped).expect("import succeeds");
+
+        assert_eq!(titles, vec!["Dropped Note".to_string()]);
+        let fields = store.get_tiddler("Dropped Note").expect("tiddler saved");
+        assert_eq!(fields.get("text").map(String::as_str), Some("Hello from a browser tab."));
+        assert_eq!(fields.get("tags").map(String::as_str), Some("alpha beta"));
+    }
+
+    #[test]
+    fn tid_without_a_title_field_falls_back_to_the_file_stem() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let dropped = temp.path().join("Untitled Export.tid");
+        fs::write(&dropped, "type: text/vnd.tiddlywiki\n\nNo title header.").expect("write dropped .tid");
+
+        let titles = store.import_file(&dropped).expect("import succeeds");
+
+        assert_eq!(titles, vec!["Untitled Export".to_string()]);
+        assert!(store.get_tiddler("Untitled Export").is_ok());
+    }
+
+    #[test]
+    fn imports_every_tiddler_from_a_json_array_export() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let dropped = temp.path().join("export.json");
+        fs::write(
+            &dropped,
+            r#"[{"title":"One","text":"first"},{"title":"Two","text":"second","tags":"x"}]"#,
+        )
+        .expect("write dropped .json");
+
+        let mut titles = store.import_file(&dropped).expect("import succeeds");
+        titles.sort();
+
+        assert_eq!(titles, vec!["One".to_string(), "Two".to_string()]);
+        assert_eq!(
+            store.get_tiddler("One").unwrap().get("text").map(String::as_str),
+            Some("first")
+        );
+        assert_eq!(
+            store.get_tiddler("Two").unwrap().get("tags").map(String::as_str),
+            Some("x")
+        );
+    }
+
+    #[test]
+    fn imports_a_single_json_tiddler_object() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let dropped = temp.path().join("single.json");
+        fs::write(&dropped, r#"{"title":"Solo","text":"only one"}"#).expect("write dropped .json");
+
+        let titles = store.import_file(&dropped).expect("import succeeds");
+
+        assert_eq!(titles, vec!["Solo".to_string()]);
+    }
+
+    #[test]
+    fn json_tiddlers_missing_a_title_are_numbered_from_the_file_stem() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let dropped = temp.path().join("Batch.json");
+        fs::write(&dropped, r#"[{"text":"a"},{"text":"b"}]"#).expect("write dropped .json");
+
+        let titles = store.import_file(&dropped).expect("import succeeds");
+
+        assert_eq!(titles, vec!["Batch".to_string(), "Batch (2)".to_string()]);
+    }
+
+    #[test]
+    fn unsupported_extensions_are_rejected() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let dropped = temp.path().join("notes.txt");
+        fs::write(&dropped, "plain text").expect("write dropped .txt");
+
+        let error = store.import_file(&dropped).expect_err("unsupported extension rejected");
+        assert!(error.contains("Unsupported file type"));
+    }
+
+    #[test]
+    fn importing_a_tiddler_with_an_existing_title_overwrites_it() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        store
+            .save_tiddler("Existing", btree_map([("text", "old body")]))
+            .expect("seed existing tiddler");
+        let dropped = temp.path().join("Existing.tid");
+        fs::write(&dropped, "title: Existing\n\nnew body from drop").expect("write dropped .tid");
+
+        store.import_file(&dropped).expect("import succeeds");
+
+        let fields = store.get_tiddler("Existing").expect("tiddler still present");
+        assert_eq!(fields.get("text").map(String::as_str), Some("new body from drop"));
+    }
 }

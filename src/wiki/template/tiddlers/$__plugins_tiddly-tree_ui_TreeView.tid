@@ -1,0 +1,5 @@
+title: $:/plugins/tiddly-tree/ui/TreeView
+type: text/vnd.tiddlywiki
+editor.readonly: yes
+
+<$tiddly-tree-page/>

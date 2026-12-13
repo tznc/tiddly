@@ -25,7 +25,7 @@ vi.mock("echarts", () => ({
   })),
 }));
 
-type BridgeHost = Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Record<string, unknown> };
+type BridgeHost = Omit<Window, "__TW_TAURI_BRIDGE__"> & { __TW_TAURI_BRIDGE__?: Record<string, unknown> };
 
 const setBridge = (bridge?: Record<string, unknown>): void => {
   (window as BridgeHost).__TW_TAURI_BRIDGE__ = bridge;
@@ -221,7 +221,7 @@ describe("GraphPage + GraphInspector", () => {
     expect(graphRoot?.querySelector(".bg-white")).toBeNull();
     selectGraphNode("Node A");
     await screen.findByText("Inspected", {}, { timeout: 1000 });
-    expect(inspectorRoot?.className.includes("border-[color:rgba(15,14,12,0.07)]")).toBe(true);
+    expect(inspectorRoot?.classList.contains("border-border")).toBe(true);
     expect(inspectorRoot?.querySelector(".bg-card")).toBeTruthy();
     expect(inspectorRoot?.querySelector(".bg-white")).toBeNull();
   });

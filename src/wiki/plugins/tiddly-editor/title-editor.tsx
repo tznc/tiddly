@@ -2,11 +2,10 @@ import { useRef, useEffect, type KeyboardEvent } from "react";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
-  rootWidget?: {
-    dispatchEvent?: (event: Record<string, unknown>) => void;
-  };
   wiki: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+    tiddlerExists(title: string): boolean;
+    isShadowTiddler(title: string): boolean;
     addTiddler(tiddler: unknown): void;
     deleteTiddler(title: string): void;
   };
@@ -14,9 +13,11 @@ declare const $tw: {
 
 interface TitleEditorProps {
   tiddlerTitle: string;
+  /** Called after the tiddler is saved under its new title. */
+  onRenamed: (oldTitle: string, newTitle: string) => void;
 }
 
-export function TitleEditor({ tiddlerTitle }: TitleEditorProps) {
+export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
   const ref = useRef<HTMLDivElement>(null);
 
   const getTitle = (): string => {
@@ -45,11 +46,16 @@ export function TitleEditor({ tiddlerTitle }: TitleEditorProps) {
     const existing = $tw.wiki.getTiddler(tiddlerTitle);
     if (!existing) return;
     if (newTitle === originalTitle) return;
+    // Saving under a title that is taken would overwrite that tiddler.
+    if ($tw.wiki.tiddlerExists(newTitle) || $tw.wiki.isShadowTiddler(newTitle)) {
+      if (ref.current) ref.current.textContent = originalTitle;
+      return;
+    }
     $tw.wiki.addTiddler(new $tw.Tiddler(existing, { title: newTitle }));
     if (tiddlerTitle !== newTitle) {
       $tw.wiki.deleteTiddler(tiddlerTitle);
     }
-    $tw.rootWidget?.dispatchEvent?.({ type: "tm-navigate", navigateTo: newTitle });
+    onRenamed(tiddlerTitle, newTitle);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -66,7 +72,7 @@ export function TitleEditor({ tiddlerTitle }: TitleEditorProps) {
   return (
     <div
       ref={ref}
-      className="w-full cursor-text whitespace-pre-wrap break-words border-none bg-transparent pb-1 text-[2.25rem] leading-[1.2] font-bold text-[#1a1916] outline-none empty:before:pointer-events-none empty:before:text-[#a09c92] empty:before:content-[attr(data-placeholder)]"
+      className="tc-title w-full cursor-text whitespace-pre-wrap break-words border-none bg-transparent pb-1 text-[2.25rem] leading-[1.2] font-bold text-foreground outline-none empty:before:pointer-events-none empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]"
       contentEditable
       suppressContentEditableWarning
       onBlur={commit}
