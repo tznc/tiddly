@@ -18,7 +18,7 @@ function MacroCallBlockView({ node, updateAttributes, editor, getPos }: NodeView
       <NodeViewWrapper
         data-block="macroCallBlock"
         onClick={() => focusBlock(editor, getPos)}
-        className="cursor-text rounded-[8px] outline-none [&:hover]:bg-[rgba(15,14,12,0.02)]"
+        className="cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
       >
         <WikitextPreview text={macroCallSource(name, argsSource)} inline />
       </NodeViewWrapper>
@@ -28,22 +28,22 @@ function MacroCallBlockView({ node, updateAttributes, editor, getPos }: NodeView
   return (
     <NodeViewWrapper
       data-block="macroCallBlock"
-      className="flex items-center gap-2 rounded-[8px] border border-[color:rgba(15,14,12,0.1)] bg-[rgba(15,14,12,0.02)] p-2 font-mono text-sm"
+      className="flex items-center gap-2 rounded-[8px] border border-border bg-foreground/2 p-2 font-mono text-sm"
     >
-      <span className="text-[#a09c92]">{"<<"}</span>
+      <span className="text-muted-foreground">{"<<"}</span>
       <input
         value={name}
         onChange={(event) => updateAttributes({ name: event.target.value })}
         placeholder="macro name"
-        className="w-28 bg-transparent text-[#1a1916] outline-none"
+        className="w-28 bg-transparent text-foreground outline-none"
       />
       <input
         value={argsSource}
         onChange={(event) => updateAttributes({ argsSource: event.target.value })}
         placeholder="args"
-        className="flex-1 bg-transparent text-[#1a1916] outline-none"
+        className="flex-1 bg-transparent text-foreground outline-none"
       />
-      <span className="text-[#a09c92]">{">>"}</span>
+      <span className="text-muted-foreground">{">>"}</span>
     </NodeViewWrapper>
   );
 }

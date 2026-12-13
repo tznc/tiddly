@@ -107,9 +107,9 @@ const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
 
 export function Toolbar({ editor }: ToolbarProps) {
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-[color:rgba(15,14,12,0.07)] bg-white px-2 py-1.5">
+    <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-border bg-card px-2 py-1.5">
       {TOOLBAR_GROUPS.map((group, groupIndex) => (
-        <div key={groupIndex} className="flex items-center gap-0.5 border-r border-[color:rgba(15,14,12,0.06)] pr-2 last:border-r-0 last:pr-0">
+        <div key={groupIndex} className="flex items-center gap-0.5 border-r border-border pr-2 last:border-r-0 last:pr-0">
           {group
             // Underline/highlight only exist in the wikitext extension set, not the Markdown one.
             .filter(({ id }) => (id === "underline" || id === "highlight" ? Boolean(editor.schema.marks[id]) : true))
@@ -124,8 +124,8 @@ export function Toolbar({ editor }: ToolbarProps) {
                   aria-pressed={active}
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => run(editor)}
-                  className={`flex h-7 w-7 items-center justify-center rounded-[6px] text-[#38362f] transition-colors hover:bg-[rgba(15,14,12,0.06)] ${
-                    active ? "bg-[rgba(15,14,12,0.08)] text-[#1a1916]" : ""
+                  className={`flex h-7 w-7 items-center justify-center rounded-[6px] text-foreground transition-colors hover:bg-foreground/6 ${
+                    active ? "bg-foreground/8 text-foreground" : ""
                   }`}
                 >
                   <Icon className="h-4 w-4" />

@@ -9,14 +9,14 @@ function PragmaBlockView({ node, updateAttributes }: NodeViewProps) {
   return (
     <NodeViewWrapper
       data-block="pragmaBlock"
-      className="rounded-[8px] border border-dashed border-[color:rgba(15,14,12,0.15)] bg-[rgba(15,14,12,0.02)] p-2"
+      className="rounded-[8px] border border-dashed border-border bg-foreground/2 p-2"
     >
-      <div className="mb-1 text-xs uppercase tracking-wide text-[#a09c92]">Pragma</div>
+      <div className="mb-1 text-xs uppercase tracking-wide text-muted-foreground">Pragma</div>
       <textarea
         value={source}
         onChange={(event) => updateAttributes({ source: event.target.value })}
         rows={Math.max(2, source.split("\n").length)}
-        className="w-full resize-y bg-transparent font-mono text-sm text-[#1a1916] outline-none"
+        className="w-full resize-y bg-transparent font-mono text-sm text-foreground outline-none"
         spellCheck={false}
       />
     </NodeViewWrapper>

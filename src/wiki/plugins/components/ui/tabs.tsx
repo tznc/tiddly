@@ -10,8 +10,8 @@ export function TabsTrigger({ active, className, ...props }: ButtonHTMLAttribute
   return (
     <button
       className={cn(
-        "relative flex cursor-pointer items-center gap-1.5 px-2 py-[9px] text-[11.5px] font-medium text-[#6a6760]",
-        active && "text-[#1a1916] after:absolute after:right-1 after:bottom-0 after:left-1 after:h-[1.5px] after:rounded-t-[2px] after:bg-[#1f6f4f] after:content-['']",
+        "relative flex cursor-pointer items-center gap-1.5 px-2 py-[9px] text-[11.5px] font-medium text-muted-foreground",
+        active && "text-foreground after:absolute after:right-1 after:bottom-0 after:left-1 after:h-[1.5px] after:rounded-t-[2px] after:bg-primary after:content-['']",
         className,
       )}
       {...props}

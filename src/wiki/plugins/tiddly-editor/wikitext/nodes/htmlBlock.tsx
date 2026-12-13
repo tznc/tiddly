@@ -13,7 +13,7 @@ function HtmlBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps
       <NodeViewWrapper
         data-block="htmlBlock"
         onClick={() => focusBlock(editor, getPos)}
-        className="cursor-text rounded-[8px] outline-none [&:hover]:bg-[rgba(15,14,12,0.02)]"
+        className="cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
       >
         <WikitextPreview text={source} />
       </NodeViewWrapper>
@@ -21,12 +21,12 @@ function HtmlBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps
   }
 
   return (
-    <NodeViewWrapper data-block="htmlBlock" className="rounded-[8px] border border-[color:rgba(15,14,12,0.1)] bg-[rgba(15,14,12,0.02)] p-2">
+    <NodeViewWrapper data-block="htmlBlock" className="rounded-[8px] border border-border bg-foreground/2 p-2">
       <textarea
         value={source}
         onChange={(event) => updateAttributes({ source: event.target.value })}
         rows={Math.max(3, source.split("\n").length)}
-        className="w-full resize-y bg-transparent font-mono text-sm text-[#1a1916] outline-none"
+        className="w-full resize-y bg-transparent font-mono text-sm text-foreground outline-none"
         spellCheck={false}
       />
     </NodeViewWrapper>

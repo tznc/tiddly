@@ -82,6 +82,11 @@ h3,
   height: 1rem;
 }
 
+/* Core icons have no fill of their own, so they would stay black in dark mode. */
+.tc-tiddler-controls svg:not([fill]) {
+  fill: currentColor;
+}
+
 /* Pull the "more actions" disclosure to the far right of the icon row. */
 .tc-tiddler-controls [class*="tc-btn-%24%3A%2Fcore%2Fui%2FButtons%2Fmore-tiddler-actions"] {
   order: 99;
@@ -335,7 +340,7 @@ a {
   color: var(--popover-foreground);
   border: 0.5px solid var(--input);
   border-radius: 10px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 24px 48px -16px rgba(15, 14, 12, 0.18);
+  box-shadow: var(--shadow-lg);
 }
 
 .river-menu--left {
@@ -393,7 +398,7 @@ a {
   background: var(--popover);
   border: 0.5px solid var(--input);
   border-radius: 10px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 24px 48px -16px rgba(15, 14, 12, 0.18);
+  box-shadow: var(--shadow-lg);
 }
 
 .insp {

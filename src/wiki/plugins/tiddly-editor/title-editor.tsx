@@ -66,7 +66,7 @@ export function TitleEditor({ tiddlerTitle }: TitleEditorProps) {
   return (
     <div
       ref={ref}
-      className="tc-title w-full cursor-text whitespace-pre-wrap break-words border-none bg-transparent pb-1 text-[2.25rem] leading-[1.2] font-bold text-[#1a1916] outline-none empty:before:pointer-events-none empty:before:text-[#a09c92] empty:before:content-[attr(data-placeholder)]"
+      className="tc-title w-full cursor-text whitespace-pre-wrap break-words border-none bg-transparent pb-1 text-[2.25rem] leading-[1.2] font-bold text-foreground outline-none empty:before:pointer-events-none empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]"
       contentEditable
       suppressContentEditableWarning
       onBlur={commit}

@@ -503,7 +503,7 @@ function Header({
       </button>
       {createOpen && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.28)", zIndex: 9999, display: "grid", placeItems: "center" }}>
-          <div style={{ width: "min(640px, 94vw)", background: "#fff", borderRadius: "14px", border: "1px solid #ddd", boxShadow: "0 12px 40px rgba(0,0,0,0.18)", padding: "16px" }}>
+          <div style={{ width: "min(640px, 94vw)", background: "var(--card)", borderRadius: "14px", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)", padding: "16px" }}>
             <h3 style={{ margin: "0 0 10px 0" }}>Create SubWiki</h3>
             <div style={{ display: "grid", gap: "10px" }}>
               <label style={{ display: "grid", gap: "6px" }}>
@@ -521,7 +521,7 @@ function Header({
               </label>
               <label style={{ display: "grid", gap: "6px" }}>
                 <span style={{ fontWeight: 600 }}>Directory path</span>
-                <input type="text" readOnly value={createPath} disabled style={{ color: "#555" }} />
+                <input type="text" readOnly value={createPath} disabled style={{ color: "var(--muted-foreground)" }} />
               </label>
               <div style={{ display: "flex", justifyContent: "flex-end" }}>
                 <button
@@ -545,7 +545,7 @@ function Header({
                   Choose folder…
                 </button>
               </div>
-              {createError && <div style={{ color: "#b42318", fontSize: "13px" }}>{createError}</div>}
+              {createError && <div style={{ color: "var(--destructive)", fontSize: "13px" }}>{createError}</div>}
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "14px" }}>
               <button
@@ -588,7 +588,7 @@ function Header({
       )}
       {configureOpen && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.28)", zIndex: 9999, display: "grid", placeItems: "center" }}>
-          <div style={{ width: "min(640px, 94vw)", background: "#fff", borderRadius: "14px", border: "1px solid #ddd", boxShadow: "0 12px 40px rgba(0,0,0,0.18)", padding: "16px" }}>
+          <div style={{ width: "min(640px, 94vw)", background: "var(--card)", borderRadius: "14px", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)", padding: "16px" }}>
             <h3 style={{ margin: "0 0 10px 0" }}>Configure SubWiki</h3>
             <div style={{ display: "grid", gap: "10px" }}>
               <label style={{ display: "grid", gap: "6px" }}>
@@ -638,7 +638,7 @@ function Header({
                   Choose folder…
                 </button>
               </div>
-              {configureError && <div style={{ color: "#b42318", fontSize: "13px" }}>{configureError}</div>}
+              {configureError && <div style={{ color: "var(--destructive)", fontSize: "13px" }}>{configureError}</div>}
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "14px" }}>
               <button type="button" className="tc-btn-invisible" disabled={configureBusy} onClick={() => setConfigureOpen(false)}>
@@ -675,9 +675,9 @@ function Header({
       )}
       {exportOpen && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.28)", zIndex: 9999, display: "grid", placeItems: "center" }}>
-          <div style={{ width: "min(700px, 94vw)", maxHeight: "84vh", overflow: "auto", background: "#fff", borderRadius: "14px", border: "1px solid #ddd", boxShadow: "0 12px 40px rgba(0,0,0,0.18)", padding: "16px" }}>
+          <div style={{ width: "min(700px, 94vw)", maxHeight: "84vh", overflow: "auto", background: "var(--card)", borderRadius: "14px", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)", padding: "16px" }}>
             <h3 style={{ margin: "0 0 10px 0" }}>Export Wiki</h3>
-            <p style={{ margin: "0 0 14px 0", color: "#555" }}>Choose export mode, theme, and subwikis to include. Destination folder will be selected next.</p>
+            <p style={{ margin: "0 0 14px 0", color: "var(--muted-foreground)" }}>Choose export mode, theme, and subwikis to include. Destination folder will be selected next.</p>
             <div style={{ marginBottom: "12px" }}>
               <div style={{ fontWeight: 600, marginBottom: "8px" }}>Mode</div>
               <label style={{ display: "block" }}><input type="radio" checked={exportMode === "singleHtml"} onChange={() => setExportMode("singleHtml")} /> Interactive single HTML</label>
@@ -691,7 +691,7 @@ function Header({
             <div style={{ marginBottom: "14px" }}>
               <div style={{ fontWeight: 600, marginBottom: "8px" }}>Include subwikis</div>
               {subwikis.length === 0 ? (
-                <div style={{ color: "#666" }}>No subwikis configured.</div>
+                <div style={{ color: "var(--muted-foreground)" }}>No subwikis configured.</div>
               ) : (
                 subwikis.map((entry) => {
                   const checked = selectedSubwikiIds.has(entry.id);
@@ -746,13 +746,13 @@ function Header({
         </div>
       )}
       {toast && (
-        <div className="fixed right-4 bottom-4 z-[10000] w-[min(420px,92vw)] rounded-xl border border-[color:rgba(15,14,12,0.12)] bg-white p-3 shadow-[0_12px_30px_rgba(15,14,12,0.18)]" role="status" aria-live="polite">
-          <div className="text-sm font-semibold text-[#1a1916]">{toast.message}</div>
-          <div className="mt-1 break-all text-xs text-[#6a6760]">{toast.outputDir}</div>
+        <div className="fixed right-4 bottom-4 z-[10000] w-[min(420px,92vw)] rounded-xl border border-border bg-popover p-3 shadow-lg" role="status" aria-live="polite">
+          <div className="text-sm font-semibold text-foreground">{toast.message}</div>
+          <div className="mt-1 break-all text-xs text-muted-foreground">{toast.outputDir}</div>
           <div className="mt-2 flex items-center gap-2">
             <button
               type="button"
-              className="rounded-md border border-[color:rgba(15,14,12,0.12)] bg-[#f4f3ee] px-2.5 py-1 text-xs text-[#1a1916]"
+              className="rounded-md border border-border bg-muted px-2.5 py-1 text-xs text-foreground"
               onClick={() => {
                 const bridge =
                   (window as typeof window & {
@@ -764,7 +764,7 @@ function Header({
             >
               {/Mac|iPhone|iPad/.test(navigator.userAgent) ? "Open in Finder" : "Open Folder"}
             </button>
-            <button type="button" className="rounded-md border border-[color:rgba(15,14,12,0.07)] bg-transparent px-2.5 py-1 text-xs text-[#6a6760]" onClick={() => setToast(null)}>
+            <button type="button" className="rounded-md border border-border bg-transparent px-2.5 py-1 text-xs text-muted-foreground" onClick={() => setToast(null)}>
               Dismiss
             </button>
           </div>
@@ -807,7 +807,7 @@ function RiverHeader({
   const filterLabel = filterMode.type === "all" ? "All" : `${filterMode.type}: ${filterMode.value}`;
 
   return (
-    <div className={cn("river-hd sticky top-0 z-[3] mx-auto w-full max-w-[800px] border-b border-[color:rgba(15,14,12,0.07)] bg-background px-7 py-2.5")}>
+    <div className={cn("river-hd sticky top-0 z-[3] mx-auto w-full max-w-[800px] border-b border-border bg-background px-7 py-2.5")}>
       <div className="river-tabs" role="tablist" aria-label="Story views">
         <span className="river-tab active" role="tab" aria-selected="true">
           <RiverIcon /> River
@@ -1240,7 +1240,7 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
     : [];
 
   return (
-    <aside className="flex w-[304px] shrink-0 flex-col overflow-hidden border-l border-[color:rgba(15,14,12,0.07)] bg-background">
+    <aside className="flex w-[304px] shrink-0 flex-col overflow-hidden border-l border-border bg-background">
       <Tabs className="insp-tabs">
         <TabsTrigger
           active={effectiveTab === "info"}
@@ -1288,7 +1288,7 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
                   ))}
                 </div>
               ) : (
-                <div className="text-[11.5px] leading-[1.5] text-[#a09c92]">No tags</div>
+                <div className="text-[11.5px] leading-[1.5] text-muted-foreground">No tags</div>
               )}
               </CardContent>
             </Card>
@@ -1300,7 +1300,7 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
             <CardHeader className="insp-sect-hd">{backlinkTitles.length} references</CardHeader>
             <CardContent>
             {backlinkTitles.length === 0 ? (
-              <div className="text-[11.5px] leading-[1.5] text-[#a09c92]">No backlinks yet.</div>
+              <div className="text-[11.5px] leading-[1.5] text-muted-foreground">No backlinks yet.</div>
             ) : (
               backlinkTitles.map((title) => {
                 const sourceText = String(wiki.getTiddler(title)?.fields?.text ?? "");
@@ -1334,7 +1334,7 @@ function AgentsIcon() {
 
 function DocIcon() {
   return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5">
         <rect x="2" y="1" width="10" height="12" rx="1" />
         <line x1="4" y1="5" x2="10" y2="5" />
@@ -1347,7 +1347,7 @@ function DocIcon() {
 
 function TreeIcon() {
   return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
         <rect x="1.5" y="1.5" width="4" height="3" rx="0.6" />
         <rect x="8.5" y="1.5" width="4" height="3" rx="0.6" />
@@ -1368,7 +1368,7 @@ function ChevronIcon() {
 
 function CalendarIcon() {
   return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
         <rect x="1.5" y="2.5" width="11" height="10" rx="1" />
         <line x1="1.5" y1="5.5" x2="12.5" y2="5.5" />
@@ -1381,7 +1381,7 @@ function CalendarIcon() {
 
 function TrashIcon() {
   return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
         <path d="M3.5 4.5v8h7v-8M5.5 4.5V3a1 1 0 011-1h1a1 1 0 011 1v1.5M2 4.5h10" />
         <path d="M5.5 7.5v3M8.5 7.5v3" />
@@ -1392,7 +1392,7 @@ function TrashIcon() {
 
 function WorkflowIcon() {
   return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
         <path d="M8 1L3 7.5h3.5L6 13l5-6.5H7.5L8 1z" />
       </svg>
@@ -1402,7 +1402,7 @@ function WorkflowIcon() {
 
 function SettingsIcon() {
   return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-[#a09c92] [&_svg]:size-[13px]">
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
         <circle cx="7" cy="7" r="2" />
         <path d="M7 1v1.5M7 11.5V13M1 7h1.5M11.5 7H13M2.6 2.6l1.1 1.1M10.3 10.3l1.1 1.1M2.6 11.4l1.1-1.1M10.3 3.7l1.1-1.1" />

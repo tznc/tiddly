@@ -20,7 +20,7 @@ function WidgetBlockView({ node, updateAttributes, editor, getPos }: NodeViewPro
       <NodeViewWrapper
         data-block="widgetBlock"
         onClick={() => focusBlock(editor, getPos)}
-        className="cursor-text rounded-[8px] outline-none [&:hover]:bg-[rgba(15,14,12,0.02)]"
+        className="cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
       >
         <WikitextPreview text={wikitext} />
       </NodeViewWrapper>
@@ -28,24 +28,24 @@ function WidgetBlockView({ node, updateAttributes, editor, getPos }: NodeViewPro
   }
 
   return (
-    <NodeViewWrapper data-block="widgetBlock" className="rounded-[8px] border border-[color:rgba(15,14,12,0.1)] bg-[rgba(15,14,12,0.02)] p-2">
+    <NodeViewWrapper data-block="widgetBlock" className="rounded-[8px] border border-border bg-foreground/2 p-2">
       <div className="mb-1.5 flex items-center gap-2 font-mono text-sm">
-        <span className="text-[#a09c92]">{"<$"}</span>
+        <span className="text-muted-foreground">{"<$"}</span>
         <input
           value={tag}
           onChange={(event) => updateAttributes({ tag: event.target.value })}
           placeholder="widget"
-          className="w-24 bg-transparent text-[#1a1916] outline-none"
+          className="w-24 bg-transparent text-foreground outline-none"
         />
         <input
           value={attrsSource}
           onChange={(event) => updateAttributes({ attrsSource: event.target.value })}
           placeholder="attributes"
-          className="flex-1 bg-transparent text-[#1a1916] outline-none"
+          className="flex-1 bg-transparent text-foreground outline-none"
         />
-        <span className="text-[#a09c92]">{">"}</span>
+        <span className="text-muted-foreground">{">"}</span>
       </div>
-      <NodeViewContent className="rounded-[6px] border border-dashed border-[color:rgba(15,14,12,0.12)] p-2" />
+      <NodeViewContent className="rounded-[6px] border border-dashed border-border p-2" />
     </NodeViewWrapper>
   );
 }

@@ -391,7 +391,7 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
 
   const titleEl = document.createElement("p");
   titleEl.textContent = `${titles.length} note${titles.length === 1 ? "" : "s"}`;
-  titleEl.style.cssText = "margin:0 0 12px;color:#38362f;";
+  titleEl.style.cssText = "margin:0 0 12px;color:var(--foreground);";
   container.appendChild(titleEl);
 
   if (!titles.length) {
@@ -407,7 +407,7 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
   for (const title of titles) {
     const fields = wiki.getTiddler(title)?.fields ?? {};
     const row = document.createElement("div");
-    row.style.cssText = "display:flex;justify-content:space-between;gap:10px;align-items:center;border:1px solid rgba(15,14,12,0.12);border-radius:10px;padding:8px 12px;cursor:pointer;";
+    row.style.cssText = "display:flex;justify-content:space-between;gap:10px;align-items:center;border:1px solid var(--border);border-radius:10px;padding:8px 12px;cursor:pointer;";
     row.onclick = () => {
       $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     };
@@ -415,7 +415,7 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
     label.textContent = title;
     const badge = document.createElement("span");
     badge.textContent = normalizeZettelType(fields[ZETTEL_TYPE_FIELD]) ?? "untyped";
-    badge.style.cssText = "font-size:10.5px;color:#8a8578;text-transform:uppercase;letter-spacing:0.04em;";
+    badge.style.cssText = "font-size:10.5px;color:var(--muted-foreground);text-transform:uppercase;letter-spacing:0.04em;";
     row.appendChild(label);
     row.appendChild(badge);
     list.appendChild(row);
@@ -472,7 +472,7 @@ ZettelkastenHomeWidget.prototype.renderSummary = function (this: ZettelkastenHom
     titles.length === 0
       ? "No notes yet."
       : `${titles.length} note${titles.length === 1 ? "" : "s"} · ${groups.fleeting.length} fleeting · ${groups.literature.length} literature · ${groups.permanent.length} permanent`;
-  count.style.cssText = "margin:0 0 10px;color:#38362f;font-size:12.5px;";
+  count.style.cssText = "margin:0 0 10px;color:var(--foreground);font-size:12.5px;";
   container.appendChild(count);
 
   const actions = document.createElement("div");

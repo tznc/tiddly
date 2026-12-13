@@ -170,7 +170,7 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
     const card = document.createElement("div");
     card.className = "home-note-card" + (isPinned ? " home-note-card-pinned" : "");
     card.style.cssText =
-      "border:1px solid rgba(15,14,12,0.12);border-radius:10px;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:6px;background:var(--tc-tiddler-background,#fff);";
+      "border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:6px;background:var(--card);";
     card.onclick = () => {
       $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     };
@@ -198,7 +198,7 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
 
     const body = document.createElement("div");
     body.textContent = excerpt(fields.text) || "(No text)";
-    body.style.cssText = "color:#38362f;font-size:12.5px;";
+    body.style.cssText = "color:var(--foreground);font-size:12.5px;";
     card.appendChild(body);
 
     return card;
@@ -212,7 +212,7 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
   if (pinned.length > 0) {
     const pinnedHeading = document.createElement("p");
     pinnedHeading.textContent = "Pinned";
-    pinnedHeading.style.cssText = "margin:0 0 6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:#8a8578;";
+    pinnedHeading.style.cssText = "margin:0 0 6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted-foreground);";
     container.appendChild(pinnedHeading);
 
     const pinnedGrid = document.createElement("div");
@@ -224,13 +224,13 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
 
   const recentHeading = document.createElement("p");
   recentHeading.textContent = "Recent";
-  recentHeading.style.cssText = "margin:0 0 6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:#8a8578;";
+  recentHeading.style.cssText = "margin:0 0 6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted-foreground);";
   container.appendChild(recentHeading);
 
   if (recent.length === 0 && pinned.length === 0) {
     const empty = document.createElement("p");
     empty.textContent = "No notes yet.";
-    empty.style.cssText = "color:#8a8578;font-size:12.5px;";
+    empty.style.cssText = "color:var(--muted-foreground);font-size:12.5px;";
     container.appendChild(empty);
     return;
   }
@@ -357,10 +357,10 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   const panel = document.createElement("div");
   panel.className = "home-customize-panel";
   panel.style.cssText =
-    "display:none;position:absolute;right:0;top:calc(100% + 6px);z-index:20;min-width:220px;background:#fff;border:1px solid rgba(15,14,12,0.12);border-radius:10px;box-shadow:0 4px 14px -8px rgba(15,14,12,0.2);padding:10px;";
+    "display:none;position:absolute;right:0;top:calc(100% + 6px);z-index:20;min-width:220px;background:var(--popover);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-lg);padding:10px;";
   const panelHeading = document.createElement("p");
   panelHeading.textContent = "Show on Home";
-  panelHeading.style.cssText = "margin:0 0 8px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:#8a8578;";
+  panelHeading.style.cssText = "margin:0 0 8px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted-foreground);";
   panel.appendChild(panelHeading);
 
   for (const widget of widgets) {
@@ -406,7 +406,7 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
     const card = document.createElement("div");
     card.className = "home-widget-card";
     card.style.cssText =
-      "border:1px solid rgba(15,14,12,0.12);border-radius:10px;padding:14px 16px;background:var(--tc-tiddler-background,#fff);";
+      "border:1px solid var(--border);border-radius:10px;padding:14px 16px;background:var(--card);";
     body.appendChild(card);
     const childWidget = wiki.makeTranscludeWidget(widget.title, {
       parentWidget: this,
@@ -420,7 +420,7 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   if (widgets.every((widget) => widget.hidden)) {
     const empty = document.createElement("p");
     empty.textContent = "All Home widgets are hidden. Use Customize to show one.";
-    empty.style.cssText = "color:#8a8578;font-size:12.5px;";
+    empty.style.cssText = "color:var(--muted-foreground);font-size:12.5px;";
     body.appendChild(empty);
   }
 };
