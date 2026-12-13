@@ -5,14 +5,8 @@ import { TestWiki } from "../../../tests/test-utils";
 import { twPutTiddler } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
-// TW encodes a tiddler's title into its on-disk filename by replacing "/" with "_",
-// so a plain first-class page like "Launch checklist" lands at "Launch checklist.tid" --
-// nothing under the hidden "$__" ($:/...) prefix the old $:/bullets/<id> tiddlers used.
 const isPlainPageFile = (basename: string): boolean => basename === "Launch checklist.tid";
 
-// Puts `title` alone into the story river so its `.tc-tiddler-frame` renders,
-// mutating the live in-iframe wiki directly (not via the disk-backed bridge) so it
-// takes effect immediately instead of waiting on the sync adaptor's poll cycle.
 const openTiddler = (iframeWin: Window, title: string): void => {
   const tw = (
     iframeWin as unknown as {
@@ -26,12 +20,6 @@ const openTiddler = (iframeWin: Window, title: string): void => {
   tw.wiki.addTiddler(new tw.Tiddler(existing, { list: `[[${title}]]` }));
 };
 
-// Driving tiptap's "/" suggestion popup via simulated typing is unreliable in jsdom's
-// contentEditable emulation (a harness limitation, not something this spec should chase --
-// see editor.test.ts's "Outline command inserts a real outlineBlock node" for direct
-// coverage of the slash-command wiring itself, against a live tiptap editor instance).
-// This spec instead seeds the tiddler with the same wikitext the slash command produces,
-// so it still exercises the real parse -> NodeView -> OutlineView rendering/interaction path.
 it("captures an outline block with nested first-class pages, marking one done and opening one", async () => {
   render(<App />);
   const wiki = new TestWiki();

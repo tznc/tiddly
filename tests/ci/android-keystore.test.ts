@@ -6,8 +6,6 @@ import { describe, expect, it } from "vitest";
 
 const SCRIPT = join(import.meta.dirname, "../../scripts/release/android-keystore.sh");
 
-// Copies the script into a scratch repo layout, so it writes into a scratch
-// src-tauri/gen/android rather than the real one.
 const scratchRepo = () => {
   const root = mkdtempSync(join(tmpdir(), "android-keystore-"));
   mkdirSync(join(root, "scripts/release"), { recursive: true });

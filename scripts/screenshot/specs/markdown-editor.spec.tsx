@@ -5,9 +5,6 @@ import { TestWiki } from "../../../tests/test-utils";
 import { twPutTiddler } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
-// Note: jsdom does not support real contenteditable text insertion (no execCommand/input
-// event pipeline ProseMirror relies on), so this spec verifies mounting and static toolbar
-// rendering rather than typed-text or slash-menu interaction — those need a real browser.
 it("captures the always-editable markdown card (no draft/edit-mode split)", async () => {
   render(<App />);
   const wiki = new TestWiki();
@@ -21,8 +18,6 @@ it("captures the always-editable markdown card (no draft/edit-mode split)", asyn
     return element as HTMLElement;
   }, { timeout: 15000 });
 
-  // A freshly created note is directly editable in its card view — no draft, no separate
-  // edit mode, no "Edit this tiddler" affordance.
   expect(frame.querySelector(".ProseMirror")?.getAttribute("contenteditable")).toBe("true");
   expect(frame.querySelector('button[title="Bold"]')).toBeTruthy();
   expect(frame.querySelector("button[aria-label='Edit this tiddler']")).toBeNull();

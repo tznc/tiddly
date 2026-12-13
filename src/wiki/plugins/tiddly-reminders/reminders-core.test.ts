@@ -84,28 +84,25 @@ describe("reminders-core: computeDueDate", () => {
       lastCompletedAt: "2026-08-13T10:00:00.000Z",
     });
     const due = computeDueDate(reminder, new Date("2026-08-13T10:00:00.000Z"));
-    // anchor + N*3days must be the first occurrence after Aug 13 10:00 -> Aug 16 09:00
     expect(due.toISOString()).toBe("2026-08-16T09:00:00.000Z");
   });
 
   it("weekly: finds the next matching weekday/time after creation when never completed", () => {
-    // 2026-08-13 is a Thursday (day 4). Schedule fires Mon/Wed at 09:00.
     const reminder = makeReminder({
       schedule: { type: "weekly", time: "09:00", daysOfWeek: [1, 3] },
       createdAt: "2026-08-13T00:00:00.000Z",
     });
     const due = computeDueDate(reminder, new Date("2026-08-13T00:00:00.000Z"));
-    expect(due.getDay()).toBe(1); // next Monday
+    expect(due.getDay()).toBe(1);
     expect(due.getHours()).toBe(9);
     expect(due.getTime()).toBeGreaterThan(new Date("2026-08-13T00:00:00.000Z").getTime());
   });
 
   it("weekly: advances to next matching day strictly after lastCompletedAt, wrapping the week", () => {
-    // Completed on a Monday; only fires Mondays -> next occurrence is 7 days later.
     const reminder = makeReminder({
       schedule: { type: "weekly", time: "09:00", daysOfWeek: [1] },
       createdAt: "2026-08-01T00:00:00.000Z",
-      lastCompletedAt: "2026-08-10T09:00:00.000Z", // a Monday at exactly the fire time
+      lastCompletedAt: "2026-08-10T09:00:00.000Z",
     });
     const due = computeDueDate(reminder, new Date("2026-08-10T09:00:00.000Z"));
     expect(due.toISOString()).toBe("2026-08-17T09:00:00.000Z");
@@ -200,7 +197,7 @@ describe("reminders-core: formatScheduleSummary", () => {
 });
 
 describe("reminders-core: QUICK_PRESETS", () => {
-  const now = new Date("2026-08-13T10:00:00.000Z"); // Thursday, 10:00
+  const now = new Date("2026-08-13T10:00:00.000Z");
 
   it("every preset builds a schedule usable by computeDueDate", () => {
     for (const preset of QUICK_PRESETS) {

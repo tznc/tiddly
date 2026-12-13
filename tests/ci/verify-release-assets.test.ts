@@ -10,7 +10,6 @@ const verify = (version: string, assets: string[]) =>
     encoding: "utf8",
   });
 
-// The file names the download page links to (web/src/lib/downloads.ts).
 const complete = (v: string) => [
   `tiddly_${v}_aarch64.dmg`,
   `tiddly_${v}_x64.dmg`,

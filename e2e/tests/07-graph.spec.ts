@@ -10,7 +10,6 @@ const app = useApp("graph");
 
 test.beforeAll(async () => {
   const dir = app.folder("graph");
-  // Linked notes on disk before the wiki opens, so the graph has edges.
   const tid = (title: string, text: string) =>
     writeFileSync(join(dir, "tiddlers", `${title}.tid`), `title: ${title}\ntype: text/vnd.tiddlywiki\n\n${text}\n`);
   app.folder("graph/tiddlers");

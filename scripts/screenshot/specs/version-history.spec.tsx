@@ -18,11 +18,6 @@ it("captures the dual-pane version history: full-document diffs with character-l
     return element as HTMLElement;
   }, { timeout: 15000 });
 
-  // Three real markdown saves through the normal save path = three real history rows,
-  // snapshotted to SQLite server-side (see src-tauri/src/history.rs). The heading stays
-  // identical across drafts, and "Drafting"/"Drafted" share a prefix -- on purpose, so the
-  // diff view has a real unchanged block (rendered rich) alongside one line edited in place
-  // with only its actually-changed characters highlighted, not the whole word/line.
   await twPutTiddler("Untitled", { text: "# Project Plan\n\nDrafting the plan.", type: "text/x-markdown" });
   await twPutTiddler("Untitled", { text: "# Project Plan\n\nDrafted the plan.", type: "text/x-markdown" });
   await twPutTiddler("Untitled", { text: "# Project Plan\n\nFinal version of the plan.", type: "text/x-markdown" });
@@ -46,7 +41,6 @@ it("captures the dual-pane version history: full-document diffs with character-l
 
   const versionList = iframeQueries.getByRole("list", { name: "Versions" });
   const rows = within(versionList).getAllByRole("button");
-  // Select the middle version ("Drafted the plan.") so the diff has a real predecessor.
   await user.click(rows[1]);
   await iframeQueries.findByText("Drafted the plan.");
 
@@ -73,9 +67,6 @@ it("captures the dual-pane version history: full-document diffs with character-l
 
   await user.click(await iframeQueries.findByRole("button", { name: "Close" }));
 
-  // Repurpose the same tiddler as a raw HTML snippet -- its later history rows are typed
-  // text/html, not markdown, so the previewer should show a raw (not rendered) diff for
-  // them, still with character-level highlighting and unchanged lines kept as context.
   await twPutTiddler("Untitled", { text: '<div class="card">\n  <p>Loading...</p>\n</div>', type: "text/html" });
   await twPutTiddler("Untitled", { text: '<div class="card">\n  <p>Loaded!</p>\n</div>', type: "text/html" });
 

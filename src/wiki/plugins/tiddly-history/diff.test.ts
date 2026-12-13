@@ -59,10 +59,8 @@ describe("diffChars", () => {
   });
 
   it("pinpoints a single-character typo fix instead of highlighting the whole word", () => {
-    // "teh" -> "the": only the transposed middle characters actually change.
     const result = diffChars("I saw teh cat", "I saw the cat");
     const changed = result.filter((token) => token.op !== "equal");
-    // A tight character-level diff should never need to touch more than the "eh"/"he" swap.
     expect(changed.reduce((sum, token) => sum + token.text.length, 0)).toBeLessThan("teh".length + "the".length);
   });
 

@@ -86,11 +86,6 @@ it("captures Convert to Zettel and note-stage cycling from the ViewToolbar", asy
   await twReloadWikiStore();
   await waitForTiddlerSynced(iframeWin, "Plain Note");
 
-  // The "All" view is now a custom collapsible-row list (see tests/plugins/tiddly-all.test.tsx)
-  // with no TW story-river frame or ViewToolbar chrome, so it can't be used to reach a
-  // real ViewToolbar button. Open the note directly in the story river instead, the same
-  // way tests/plugins/tiddly-editor.test.tsx's openTiddler helper does, to get a real
-  // .tc-tiddler-frame with its ViewToolbar rendered.
   const tw = (iframeWin as unknown as {
     $tw: {
       wiki: { getTiddler(t: string): { fields: Record<string, unknown> } | undefined; addTiddler(t: unknown): void };
@@ -124,14 +119,6 @@ it("captures Convert to Zettel and note-stage cycling from the ViewToolbar", asy
 
   await captureDocument(iframeDoc, {
     name: "zettelkasten-06-after-add",
-    // Note for reviewers: the "note stage" control only ever renders inside the
-    // "more actions" overflow dropdown (see $:/config/ViewToolbarButtons/Visibility/...
-    // for it), never the compact icon row -- so the star button from 05 is gone here.
-    // Its exact on-screen position in this capture is a known jsdom-vs-real-browser
-    // layout artifact (see the harness's geometry-API stubs in tests/setup.ts): the
-    // dropdown is JS-positioned from a getBoundingClientRect() that jsdom always
-    // reports as all-zero, so it renders collapsed near the tiddler's title bar
-    // instead of below the "more actions" button, unlike in the real running app.
     expectations: [
       "The filled star ('Convert to Zettel') button is gone from the icon row; the text 'fleeting' appears somewhere in the 'Plain Note' frame (the more-actions dropdown's on-screen position is a known test-harness limitation, not a real layout bug).",
     ],

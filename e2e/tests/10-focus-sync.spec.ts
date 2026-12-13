@@ -20,7 +20,6 @@ test("focusing the window loads a disk edit right away", async () => {
     "title: GettingStarted\ntype: text/vnd.tiddlywiki\n\nEdited in another program.\n",
   );
   await refocus(app.pid);
-  // Well under the syncer's 60 s poll.
   const body = `.tc-tiddler-frame[data-tiddler-title="GettingStarted"] .ProseMirror`;
   await expect
     .poll(() => wiki(app.page).text({ css: body }), { message: "the edit shows after focus", timeout: 5_000 })

@@ -66,8 +66,6 @@ it("captures a 4-level-deep tree with 3 cards per level fanned out", async () =>
   const rootTitle = "Deep Tree";
   await twPutTiddler(rootTitle, { text: "", tags: "$:/tags/TreeRoot" });
 
-  // One card per level (A) is the "spine" that gets expanded; its two
-  // siblings (B, C) exist purely to prove 3-per-level fan-out at every depth.
   const cards: Array<{ title: string; text: string; parent: string; order: number }> = [
     { title: `${rootTitle}/L1 A`, text: "L1 Card A", parent: rootTitle, order: 1000 },
     { title: `${rootTitle}/L1 B`, text: "L1 Card B", parent: rootTitle, order: 2000 },
@@ -91,9 +89,6 @@ it("captures a 4-level-deep tree with 3 cards per level fanned out", async () =>
       "tree-order": String(c.order),
     });
   }
-  // Writes land on disk immediately but reach the iframe's $tw.wiki only after
-  // the syncer's next poll; wait for the last-written card before relying on
-  // any of them being visible to the React board.
   await waitForTiddlerSynced(iframeWin, `${rootTitle}/L4 C`);
 
   await user.click(await iframeQueries.findByText("Trees", { selector: "button *" }));
@@ -109,11 +104,6 @@ it("captures a 4-level-deep tree with 3 cards per level fanned out", async () =>
 
   await captureDocument(iframeDoc, {
     name: "tiddly-tree-05-four-levels-deep",
-    // The board's column strip scrolls horizontally inside a fixed-width reading
-    // pane (sidebar + inspector both eat into the default 1280px viewport), and
-    // captureDocument's fullPage screenshot only follows document-level scroll,
-    // not a nested overflow-x-auto div — so a 4-column capture needs a viewport
-    // wide enough that no column sits past the fold.
     viewport: { width: 1800, height: 900 },
     expectations: [
       "Four side-by-side columns fanning out left to right (L1, L2, L3, L4), each column showing exactly 3 cards.",

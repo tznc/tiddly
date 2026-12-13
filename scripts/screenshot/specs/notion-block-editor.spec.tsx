@@ -5,9 +5,6 @@ import { TestWiki } from "../../../tests/test-utils";
 import { twPutTiddler } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
-// Puts `title` alone into the story river so its `.tc-tiddler-frame` renders,
-// mutating the live in-iframe wiki directly (not via the disk-backed bridge) so it
-// takes effect immediately instead of waiting on the sync adaptor's poll cycle.
 const openTiddler = (iframeWin: Window, title: string): void => {
   const tw = (
     iframeWin as unknown as {
@@ -26,17 +23,9 @@ it("captures the wikitext block editor rendering a raw HTML block and swapping t
   const wiki = new TestWiki();
   const htmlSource = '<div class="callout">Hello from raw HTML</div>';
 
-  // wiki.open() must run before any twPutTiddler call: it's what calls
-  // openDesktopPath(this.rootPath), making this test's fresh temp folder the active
-  // wiki. Writing first would target whatever wiki was previously active instead.
   const { iframeDoc, iframeBody, iframeWin } = await wiki.open();
   await twPutTiddler("Html Block Note", { text: htmlSource, type: "text/vnd.tiddlywiki" });
 
-  // The wiki's own tiddler content loads asynchronously over the sync-adaptor bridge
-  // after boot (this desktop build has no synchronous folder read at boot time), so
-  // the disk write above isn't guaranteed to be in $tw.wiki yet — wait for it before
-  // opening the tiddler, or the editor widget mounts with stale/empty content (its
-  // own refresh() only reacts to its attribute bindings, not the tiddler's content).
   await waitFor(
     () => {
       const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } } }).$tw;

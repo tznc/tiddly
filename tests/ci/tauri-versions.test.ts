@@ -2,8 +2,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-// `tauri build` refuses to run when a Rust crate and its npm package differ in
-// major or minor version, so a mismatch here breaks every release build.
 const root = join(import.meta.dirname, "../..");
 
 const npmVersion = (name: string): string => {

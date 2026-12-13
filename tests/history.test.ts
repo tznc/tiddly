@@ -30,7 +30,6 @@ describe("version history", () => {
     const versions = await historyListVersions("Note");
     expect(versions.length).toBeGreaterThanOrEqual(3);
     expect(versions.every((version) => version.changeType === "save")).toBe(true);
-    // newest first
     for (let i = 1; i < versions.length; i += 1) {
       expect(versions[i - 1].id).toBeGreaterThan(versions[i].id);
     }
@@ -43,7 +42,6 @@ describe("version history", () => {
     const restored = await twGetTiddler("Note");
     expect(restored.text).toBe("two");
 
-    // Restoring itself is a new save entry, so the list grows rather than mutating history.
     const versionsAfterRestore = await historyListVersions("Note");
     expect(versionsAfterRestore.length).toBe(versions.length + 1);
   });
