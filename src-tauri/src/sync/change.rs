@@ -1,0 +1,130 @@
+//! The unit of sync: a [`Change`] to one tiddler, stamped with a hybrid
+//! logical clock ([`Hlc`]). Changes carry only the fields that changed, and
+//! each field is merged last-writer-wins by HLC (see `sync::store`).
+//!
+//! A change is serialized to bytes here and encrypted by `sync::crypto`
+//! before it leaves the device.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::TwFields;
+
+/// Hybrid logical clock timestamp. Field order gives the total order:
+/// wall time, then counter, then device id as the tie-break.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub struct Hlc {
+    pub wall_ms: u64,
+    pub counter: u32,
+    pub device: Uuid,
+}
+
+pub struct HlcClock {
+    last: Hlc,
+}
+
+impl HlcClock {
+    pub fn new(device: Uuid) -> Self {
+        Self {
+            last: Hlc {
+                wall_ms: 0,
+                counter: 0,
+                device,
+            },
+        }
+    }
+
+    /// Next timestamp for a local change. Never goes backwards, even if the
+    /// wall clock does.
+    pub fn now(&mut self, wall_ms: u64) -> Hlc {
+        if wall_ms > self.last.wall_ms {
+            self.last.wall_ms = wall_ms;
+            self.last.counter = 0;
+        } else {
+            self.last.counter += 1;
+        }
+        self.last
+    }
+
+    /// Moves the clock past a remote timestamp, so later local changes order
+    /// after it.
+    pub fn observe(&mut self, remote: Hlc, wall_ms: u64) {
+        let wall = wall_ms.max(self.last.wall_ms).max(remote.wall_ms);
+        let counter = match (wall == self.last.wall_ms, wall == remote.wall_ms) {
+            (true, true) => self.last.counter.max(remote.counter) + 1,
+            (true, false) => self.last.counter + 1,
+            (false, true) => remote.counter + 1,
+            (false, false) => 0,
+        };
+        self.last.wall_ms = wall;
+        self.last.counter = counter;
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Change {
+    pub title: String,
+    pub hlc: Hlc,
+    pub op: Op,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Op {
+    /// Field name to new value; `None` removes the field.
+    Put {
+        fields: BTreeMap<String, Option<String>>,
+    },
+    Delete,
+}
+
+impl Change {
+    pub fn to_bytes(&self) -> Vec<u8> {
+        serde_json::to_vec(self).expect("Change always serializes")
+    }
+
+    pub fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
+        serde_json::from_slice(bytes).map_err(|e| format!("invalid sync change: {e}"))
+    }
+}
+
+/// Fields kept on this device only: `title` is the identity, `revision` and
+/// `bag` are syncadaptor bookkeeping.
+const LOCAL_FIELDS: [&str; 3] = ["title", "revision", "bag"];
+
+fn is_synced_field(name: &str) -> bool {
+    !LOCAL_FIELDS.contains(&name)
+}
+
+/// Fields that differ between `old` and `new`, with removed fields as `None`.
+pub fn diff_fields(old: Option<&TwFields>, new: &TwFields) -> BTreeMap<String, Option<String>> {
+    let mut diff: BTreeMap<String, Option<String>> = new
+        .iter()
+        .filter(|(name, value)| {
+            is_synced_field(name) && old.and_then(|o| o.get(*name)) != Some(*value)
+        })
+        .map(|(name, value)| (name.clone(), Some(value.clone())))
+        .collect();
+    if let Some(old) = old {
+        for name in old
+            .keys()
+            .filter(|name| is_synced_field(name) && !new.contains_key(*name))
+        {
+            diff.insert(name.clone(), None);
+        }
+    }
+    diff
+}
+
+/// Per-device UI state and in-progress drafts stay local.
+pub fn is_synced(title: &str, fields: &TwFields) -> bool {
+    const LOCAL_TITLES: [&str; 2] = ["$:/StoryList", "$:/HistoryList"];
+    const LOCAL_PREFIXES: [&str; 4] = ["$:/state/", "$:/temp/", "$:/status/", "Draft of '"];
+    !LOCAL_TITLES.contains(&title)
+        && !LOCAL_PREFIXES
+            .iter()
+            .any(|prefix| title.starts_with(prefix))
+        && !fields.contains_key("draft.of")
+}
