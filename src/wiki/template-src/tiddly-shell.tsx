@@ -1212,10 +1212,10 @@ function InspectorTimestampValue({ label, timestamp }: { label: string; timestam
 }
 
 function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
+  const [tab, setTab] = useState<InspectorTab>("info");
   if (focusedTitle === GRAPH_VIEW_TITLE) {
     return <GraphInspector navigate={navigate} />;
   }
-  const [tab, setTab] = useState<InspectorTab>("info");
   const wiki = $tw.wiki;
   const hasFocus = isEligibleFocusedTiddler(wiki, focusedTitle);
 
