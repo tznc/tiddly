@@ -181,12 +181,153 @@ jobs:
           prerelease: false
           args: --target ${{ matrix.target }}
 
+  # Signed when the Android secrets exist: the draft release gets a signed
+  # universal APK, and the run keeps the signed AAB as an artifact for Google
+  # Play. Without them the APK is the unsigned debug build.
+  android:
+    needs: prepare
+    if: needs.prepare.outputs.should_run == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # The signing secrets live in the production environment.
+    environment: production
+    env:
+      NDK_VERSION: 29.0.13846066
+      SIGNED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost "$AGENT_TOOLSDIRECTORY"
+          df -h /
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.94.1"
+          targets: aarch64-linux-android
+
+      # Registry only: a cold target build fits the timeout, and a target
+      # cache this size would crowd out the other caches.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+          cache-targets: false
+          key: release-android-registry
+          workspaces: "src-tauri -> target"
+
+      - name: Setup Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
+        with:
+          packages: platform-tools
+
+      - name: Install NDK
+        run: |
+          sdkmanager --install "ndk;$NDK_VERSION"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/$NDK_VERSION" >> "$GITHUB_ENV"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24.3"
+          cache: "npm"
+
+      # The Gradle project calls back into the Tauri CLI, so it is a local
+      # npm install.
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
+
+      - name: Add release signing
+        if: env.SIGNED == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: scripts/release/android-keystore.sh
+
+      # arm64 only: phones.
+      - name: Build APK
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          config='{"bundle":{"android":{"versionCode":${{ needs.prepare.outputs.build_number }}}}}'
+          if [ "$SIGNED" = true ]; then
+            # `--apk --aab` runs Gradle's Rust build once per output. Build
+            # the AAB only and derive a signed universal APK from it.
+            npm run tauri -- android build --aab --target aarch64 --ci --config "$config"
+            aab=$(find src-tauri/gen/android/app/build/outputs/bundle -name '*-release.aab' | head -n1)
+            test -n "$aab"
+            cp "$aab" "$GITHUB_WORKSPACE/tiddly_${VERSION}.aab"
+            curl -fsSL -o "$RUNNER_TEMP/bundletool.jar" \
+              https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar
+            # bundletool takes only `pass:` or `file:` passwords. A file keeps
+            # the secret out of the process arguments.
+            ks_pass=$RUNNER_TEMP/ks-pass
+            (umask 077; printf '%s' "$ANDROID_KEYSTORE_PASSWORD" > "$ks_pass")
+            trap 'rm -f "$ks_pass"' EXIT
+            java -jar "$RUNNER_TEMP/bundletool.jar" build-apks --mode=universal \
+              --bundle="$aab" --output="$RUNNER_TEMP/tiddly.apks" \
+              --ks=src-tauri/gen/android/upload.jks --ks-key-alias="$ANDROID_KEY_ALIAS" \
+              --ks-pass="file:$ks_pass" --key-pass="file:$ks_pass"
+            rm -f "$ks_pass"
+            unzip -o -q "$RUNNER_TEMP/tiddly.apks" universal.apk -d "$RUNNER_TEMP"
+            apk=$RUNNER_TEMP/universal.apk
+          else
+            npm run tauri -- android build --debug --apk --target aarch64 --ci --config "$config"
+            apk=$(find src-tauri/gen/android/app/build/outputs/apk -name '*.apk' | head -n1)
+          fi
+          test -n "$apk"
+          ls -la "$apk"
+          # The download page links to this name.
+          cp "$apk" "$GITHUB_WORKSPACE/tiddly_${VERSION}_universal.apk"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: android
+          path: |
+            tiddly_${{ env.VERSION }}_universal.apk
+            tiddly_${{ env.VERSION }}.aab
+          if-no-files-found: error
+          retention-days: 7
+
+  # Attaches the APK to the draft release, which the release job recreates.
+  # Still runs if a desktop target fails: the draft exists either way.
+  mobile-assets:
+    name: attach mobile builds
+    needs: [prepare, release, android]
+    if: ${{ !cancelled() && needs.prepare.outputs.should_run == 'true' }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: android
+      - name: Attach to the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "v${VERSION}" "tiddly_${VERSION}_universal.apk" \
+            --clobber --repo "${{ github.repository }}"
+
   # Fails the run and deletes the draft when any asset is missing, so an
   # incomplete draft is never mistaken for one ready to publish. Runs even
   # when an earlier job failed or the run was cancelled.
   verify-assets:
     name: verify release assets
-    needs: [prepare, release]
+    needs: [prepare, release, mobile-assets]
     if: ${{ always() && needs.prepare.outputs.should_run == 'true' }}
     permissions:
       contents: write

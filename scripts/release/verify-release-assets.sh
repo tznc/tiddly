@@ -17,6 +17,7 @@ required=(
   "tiddly_${v}_amd64.AppImage"
   "tiddly_${v}_amd64.deb"
   "tiddly-${v}-1.x86_64.rpm"
+  "tiddly_${v}_universal.apk"
 )
 
 attached=$(cat)
