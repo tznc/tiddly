@@ -7,6 +7,9 @@ insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-00000000000b', 'editor@test.local'),
   ('00000000-0000-0000-0000-00000000000c', 'viewer@test.local'),
   ('00000000-0000-0000-0000-00000000000d', 'outsider@test.local');
+insert into public.entitlements (user_id, status, current_period_end)
+  select id, 'active', now() + interval '30 days' from auth.users
+  where email like '%@test.local';
 
 create function pg_temp.act_as(p_user uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
