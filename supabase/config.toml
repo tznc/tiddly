@@ -19,3 +19,7 @@ enabled = false
 
 [edge_runtime]
 enabled = false
+
+# Stripe signs its requests; it does not send a Supabase JWT.
+[functions.stripe-webhook]
+verify_jwt = false
