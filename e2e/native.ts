@@ -67,3 +67,11 @@ export async function openWikiFromMenu(pid: number, dir: string): Promise<void> 
   await menu(pid, 1, 0);
   await chooseFolder(pid, dir);
 }
+
+/** Moves X input focus off the app's window and back, as switching apps does. */
+export async function refocus(pid: number): Promise<void> {
+  const app = await windowNamed(pid, "tiddly");
+  // No window manager runs under Xvfb, so the root window takes the focus.
+  xdo("windowfocus", "--sync", xdo("search", "--maxdepth", "0", ""));
+  xdo("windowfocus", "--sync", app);
+}

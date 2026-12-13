@@ -61,6 +61,16 @@ function Wiki({ wikiId }: WikiProps) {
   }, []);
 
   useEffect(() => {
+    // Files may have changed on disk while the window was in the background.
+    const unlisten = listen("tauri://focus", () => {
+      iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:window-focused" }, "*");
+    });
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, []);
+
+  useEffect(() => {
     const unlisten = listen("open-export-wiki", () => {
       iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:open-export-modal" }, "*");
     });
