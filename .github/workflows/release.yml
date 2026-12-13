@@ -1,0 +1,219 @@
+name: Release
+
+defaults:
+  run:
+    shell: bash
+
+# Daily, this rebuilds the draft release for the version in tauri.conf.json
+# until that version is published, so a version bump always has a fresh
+# draft to publish from the releases page. Once published, runs skip until
+# the next bump.
+on:
+  schedule:
+    - cron: "17 3 * * *" # 03:17 UTC daily, off the hour to avoid schedule delays
+  workflow_dispatch:
+
+# Two runs at once would race to delete and recreate the same draft.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      should_run: ${{ steps.gate.outputs.should_run }}
+      version: ${{ steps.gate.outputs.version }}
+      build_number: ${{ steps.gate.outputs.build_number }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # Skips a released version, and a scheduled run when the draft is
+      # already built from this commit. A manual run always rebuilds.
+      - name: Check the version is unreleased
+        id: gate
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          VERSION=$(jq -r '.version' src-tauri/tauri.conf.json)
+          TAG="v${VERSION}"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          # The Android versionCode and iOS build number. A re-run needs a
+          # new one, since the stores reject a repeated build number.
+          echo "build_number=$((GITHUB_RUN_NUMBER * 100 + GITHUB_RUN_ATTEMPT))" >> "$GITHUB_OUTPUT"
+
+          # A failed API call fails the job rather than reading as "unreleased".
+          PUBLISHED=$(gh api "repos/${{ github.repository }}/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"${TAG}\" and .draft == false) | .id")
+          DRAFT_SHA=$(gh api "repos/${{ github.repository }}/releases" --paginate \
+            --jq ".[] | select(.tag_name == \"${TAG}\" and .draft == true) | .target_commitish")
+
+          if [ -n "$PUBLISHED" ]; then
+            echo "${TAG} is already released; skipping until the next version bump."
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          elif [ "$EVENT" = schedule ] && [ "$DRAFT_SHA" = "$GITHUB_SHA" ]; then
+            echo "The ${TAG} draft is already built from ${GITHUB_SHA}; skipping."
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Delete the old draft release for this version
+        if: steps.gate.outputs.should_run == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ steps.gate.outputs.version }}
+        run: |
+          RELEASE_ID=$(gh api "repos/${{ github.repository }}/releases" \
+            --jq ".[] | select(.tag_name == \"${TAG}\" and .draft == true) | .id")
+          if [ -n "$RELEASE_ID" ]; then
+            echo "Deleting existing draft release for ${TAG}"
+            gh api -X DELETE "repos/${{ github.repository }}/releases/${RELEASE_ID}"
+          fi
+          if gh api "repos/${{ github.repository }}/git/refs/tags/${TAG}" > /dev/null 2>&1; then
+            echo "Deleting existing tag ${TAG}"
+            gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/${TAG}"
+          fi
+
+      # tauri-action reuses this draft and leaves its body alone.
+      - name: Create the draft release
+        if: steps.gate.outputs.should_run == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ steps.gate.outputs.version }}
+        run: |
+          gh release create "$TAG" --draft --title "$TAG" --target "$GITHUB_SHA" \
+            --generate-notes --repo "${{ github.repository }}"
+
+  release:
+    needs: prepare
+    if: needs.prepare.outputs.should_run == 'true'
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: "macos-latest" # Apple silicon
+            target: "aarch64-apple-darwin"
+          - platform: "macos-latest" # Intel
+            target: "x86_64-apple-darwin"
+          - platform: "ubuntu-22.04"
+            target: "x86_64-unknown-linux-gnu"
+          - platform: "windows-latest"
+            target: "x86_64-pc-windows-msvc"
+    runs-on: ${{ matrix.platform }}
+    timeout-minutes: 45
+    # The signing secrets live in the production environment.
+    environment: production
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24.3"
+          cache: "npm"
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.94.1"
+          targets: ${{ matrix.target }}
+
+      # The AppImage bundles xdg-open for the opener plugin, so it fails
+      # without xdg-utils.
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
+            librsvg2-dev libxdo-dev libssl-dev patchelf xdg-utils
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+          workspaces: "src-tauri -> target"
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Desktop links only the `tiddly` binary. The staticlib and cdylib crate
+      # types exist for iOS, Android and the vitest N-API build, and each one
+      # is a separate link.
+      - name: Build only the rlib for desktop
+        run: |
+          sed -i.bak 's/^crate-type = .*/crate-type = ["rlib"]/' src-tauri/Cargo.toml
+          grep -qx 'crate-type = \["rlib"\]' src-tauri/Cargo.toml
+          rm src-tauri/Cargo.toml.bak
+
+      # The bundler reads an empty APPLE_CERTIFICATE as set and fails to
+      # import it, so pass each secret on only when it exists. Without them
+      # the macOS builds are unsigned.
+      - name: Use the Apple signing secrets that exist
+        if: runner.os == 'macOS'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for name in APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_SIGNING_IDENTITY \
+            APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID; do
+            [ -n "${!name}" ] || continue
+            delim="END_${name}_$RANDOM$RANDOM"
+            printf '%s<<%s\n%s\n%s\n' "$name" "$delim" "${!name}" "$delim" >> "$GITHUB_ENV"
+          done
+
+      # Keeps the bundler's file names, which the download page links to.
+      - uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f # v1.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          tagName: v__VERSION__
+          releaseName: "v__VERSION__"
+          releaseDraft: true
+          prerelease: false
+          args: --target ${{ matrix.target }}
+
+  # Fails the run and deletes the draft when any asset is missing, so an
+  # incomplete draft is never mistaken for one ready to publish. Runs even
+  # when an earlier job failed or the run was cancelled.
+  verify-assets:
+    name: verify release assets
+    needs: [prepare, release]
+    if: ${{ always() && needs.prepare.outputs.should_run == 'true' }}
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      TAG: v${{ needs.prepare.outputs.version }}
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check every asset is attached
+        run: |
+          gh release view "$TAG" --json assets --jq '.assets[].name' --repo "${{ github.repository }}" \
+            | bash scripts/release/verify-release-assets.sh "$VERSION" \
+            | sed 's/^/::error::Missing release asset: /'
+
+      - name: Delete the incomplete draft
+        if: failure()
+        run: |
+          RELEASE_ID=$(gh api "repos/${{ github.repository }}/releases" \
+            --jq ".[] | select(.tag_name == \"${TAG}\" and .draft == true) | .id")
+          # Only a draft: a release published mid-run keeps its tag.
+          [ -n "$RELEASE_ID" ] || exit 0
+          echo "Deleting incomplete draft release for ${TAG}"
+          gh api -X DELETE "repos/${{ github.repository }}/releases/${RELEASE_ID}"
+          if gh api "repos/${{ github.repository }}/git/refs/tags/${TAG}" > /dev/null 2>&1; then
+            echo "Deleting tag ${TAG}"
+            gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/${TAG}"
+          fi
