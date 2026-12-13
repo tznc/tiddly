@@ -5,6 +5,7 @@ import Layout from '@theme/Layout';
 import ThemedImage from '@theme/ThemedImage';
 import type {ReactNode} from 'react';
 import AppWindow, {PhoneWindow} from '../components/AppWindow';
+import {Agents, Close, Questions, Workflows} from '../components/HomeSections';
 import Tour from '../components/Tour';
 import styles from './index.module.css';
 
@@ -52,6 +53,10 @@ export default function Home(): ReactNode {
           </div>
         </div>
         <Tour />
+        <Workflows />
+        <Agents />
+        <Questions />
+        <Close />
       </main>
     </Layout>
   );
