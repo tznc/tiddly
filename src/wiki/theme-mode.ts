@@ -61,4 +61,6 @@ export const subscribeSystemDarkMode = (listener: (isDark: boolean) => void): ((
 export const applyThemeModeClass = (isDark: boolean, targetDocument?: Document): void => {
   const doc = targetDocument ?? document;
   doc.documentElement.classList.toggle("dark", isDark);
+  // design/tokens.css switches on data-theme, the same attribute the website uses.
+  doc.documentElement.dataset.theme = isDark ? "dark" : "light";
 };

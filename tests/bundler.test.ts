@@ -222,4 +222,16 @@ describe("bundler: tiddly-theme plugin pack", () => {
     expect((base.tags ?? "").split(/\s+/)).toContain("$:/tags/Stylesheet");
     expect(base.type).toBe("text/css");
   });
+
+  it("embeds the design system fonts, so the offline app renders Figtree, Gabarito and DM Mono", () => {
+    const fonts = tiddlers["$:/themes/tiddly-theme/fonts"];
+    expect(fonts).toBeDefined();
+    expect((fonts.tags ?? "").split(/\s+/)).toContain("$:/tags/Stylesheet");
+    expect(fonts.type).toBe("text/css");
+    for (const family of ["Figtree Variable", "Gabarito Variable", "DM Mono"]) {
+      expect(fonts.text).toContain(`font-family: '${family}'`);
+    }
+    expect(fonts.text).toContain("url(data:font/woff2;base64,");
+    expect(fonts.text).not.toContain("./files/");
+  });
 });

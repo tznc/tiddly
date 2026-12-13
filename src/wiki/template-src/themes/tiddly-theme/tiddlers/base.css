@@ -9,12 +9,19 @@ html,
 body.tc-body {
   background: var(--background);
   color: var(--foreground);
-  font-family: "Inter", system-ui, sans-serif;
+  font-family: var(--font-text);
   font-size: 13.5px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   height: 100%;
   overflow: hidden;
+}
+
+h1,
+h2,
+h3,
+.tc-title {
+  font-family: var(--font-display);
 }
 
 ::selection {
