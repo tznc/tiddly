@@ -1,4 +1,6 @@
+import tsPlugin from "@typescript-eslint/eslint-plugin";
 import tsParser from "@typescript-eslint/parser";
+import reactHooks from "eslint-plugin-react-hooks";
 
 export default [
   {
@@ -21,6 +23,8 @@ export default [
     languageOptions: {
       parserOptions: { ecmaFeatures: { jsx: true } },
     },
+    // Loaded so that eslint-disable comments for their rules resolve. Their rules stay off.
+    plugins: { "@typescript-eslint": tsPlugin, "react-hooks": reactHooks },
     rules: {
       "no-constant-binary-expression": "error",
       "no-duplicate-case": "error",
