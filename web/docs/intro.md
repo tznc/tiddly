@@ -23,7 +23,7 @@ Tiddly runs TiddlyWiki 5 inside the app window. Each wiki is a standard TiddlyWi
 - **Reminders.** Set a reminder on a note from its toolbar.
 - **Workflows.** A workflow is a tiddler with a trigger and a list of actions. Tiddly runs it on save, on a timer or at a set time each day.
 - **Agents panel.** On a computer only. A terminal in the wiki folder that starts Claude Code, Codex or Cursor's agent. You install these tools yourself.
-- **Export.** Export the wiki as one interactive HTML file or as a static site.
+- **Export.** On a computer only. Export the wiki as one interactive HTML file or as a static site.
 
 ## Where your data lives
 
