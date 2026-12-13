@@ -112,13 +112,13 @@ function TiddlerImportDropzone({ onImported }: TiddlerImportDropzoneProps) {
       {isDragging ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-50 grid place-items-center border-4 border-dashed border-[color:#1f6f4f] bg-[color:color-mix(in_srgb,#1f6f4f_12%,transparent)]"
+          className="pointer-events-none absolute inset-0 z-50 grid place-items-center border-4 border-dashed border-primary bg-primary/10"
         >
-          <div className="rounded-2xl bg-[color:color-mix(in_srgb,#ffffff_92%,transparent)] px-6 py-4 text-center shadow-2xl">
-            <p className="m-0 text-xs font-bold uppercase tracking-[0.16em] text-[color:#185a40]">
+          <div className="rounded-2xl bg-card px-6 py-4 text-center shadow-2xl">
+            <p className="m-0 text-xs font-bold uppercase tracking-[0.16em] text-primary">
               Drop to import
             </p>
-            <p className="mt-1 text-sm text-[color:#6a6760]">.tid or .json tiddler files</p>
+            <p className="mt-1 text-sm text-muted-foreground">.tid or .json tiddler files</p>
           </div>
         </div>
       ) : null}

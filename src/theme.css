@@ -21,6 +21,7 @@
   --accent: var(--color-accent-soft);
   --accent-foreground: var(--color-accent-soft-ink);
   --destructive: var(--color-danger);
+  --success: var(--color-success);
   --destructive-foreground: var(--color-surface);
   --border: var(--color-line);
   --input: var(--color-line);
@@ -70,6 +71,7 @@
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
+  --color-success: var(--success);
   --color-destructive-foreground: var(--destructive-foreground);
   --color-border: var(--border);
   --color-input: var(--input);

@@ -64,3 +64,27 @@ export const applyThemeModeClass = (isDark: boolean, targetDocument?: Document):
   // design/tokens.css switches on data-theme, the same attribute the website uses.
   doc.documentElement.dataset.theme = isDark ? "dark" : "light";
 };
+
+/** Theme this window and, when it runs inside the app shell, the shell's document too. */
+export const applyThemeMode = (isDark: boolean, win: Window = window): void => {
+  applyThemeModeClass(isDark, win.document);
+  if (win.parent === win) return;
+  try {
+    applyThemeModeClass(isDark, win.parent.document);
+  } catch {
+    // A cross-origin parent is not the app shell.
+  }
+};
+
+/** Apply the saved light/dark choice to a document, and follow the OS while none is saved. */
+export const followThemePreference = (doc: Document = document): (() => void) => {
+  applyThemeModeClass(readDarkModePreference(), doc);
+  let raw: string | null = null;
+  try {
+    raw = localStorage.getItem(THEME_MODE_STORAGE_KEY);
+  } catch {
+    raw = null;
+  }
+  if (storedThemeExplicit(raw) !== null) return () => {};
+  return subscribeSystemDarkMode((isDark) => applyThemeModeClass(isDark, doc));
+};

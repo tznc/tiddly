@@ -349,7 +349,7 @@ export const GraphPage = ({ navigate: _navigate }: GraphPageProps): ReactElement
       <div className="mb-3 text-sm text-muted-foreground">
         {derived.totals.visibleNodes} visible / {derived.totals.totalNodes} total nodes · {derived.totals.visibleEdges} visible / {derived.totals.totalEdges} total edges
       </div>
-      {snapshot.networkError ? <div className="mb-3 rounded border border-red-200 bg-red-50 p-2 text-xs text-red-800">{snapshot.networkError}</div> : null}
+      {snapshot.networkError ? <div className="mb-3 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">{snapshot.networkError}</div> : null}
       <div className="rounded bg-card p-2">
         {canRenderChart ? (
           <div ref={chartContainerRef} style={{ height: "360px" }} />
@@ -392,12 +392,12 @@ export const GraphInspector = ({ navigate }: GraphInspectorProps): ReactElement 
       </Tabs>
 
       <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
-        {snapshot.networkError ? <div className="mb-3 rounded border border-red-200 bg-red-50 p-2 text-xs text-red-800">{snapshot.networkError}</div> : null}
+        {snapshot.networkError ? <div className="mb-3 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">{snapshot.networkError}</div> : null}
         {tab === "node" && (
           <div>
             {!snapshot.selectedTitle ? <div className="text-xs text-muted-foreground">Select a node from the graph to inspect details.</div> : null}
             {snapshot.detailLoading ? <div className="mb-2 text-xs text-muted-foreground">Loading node details…</div> : null}
-            {snapshot.detailError ? <div className="mb-2 rounded border border-red-200 bg-red-50 p-2 text-xs text-red-800">{snapshot.detailError}</div> : null}
+            {snapshot.detailError ? <div className="mb-2 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">{snapshot.detailError}</div> : null}
             {snapshot.detail ? (
               <>
                 <Card className="insp-sect">
