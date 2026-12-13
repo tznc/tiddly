@@ -1446,8 +1446,7 @@ pub fn run() {
                 _ => {}
             }
         });
-    builder
-        .invoke_handler(tauri::generate_handler![
+    let builder = builder.invoke_handler(tauri::generate_handler![
             get_shared_app_state,
             open_desktop_wiki,
             open_desktop_path,
