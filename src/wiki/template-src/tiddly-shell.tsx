@@ -42,7 +42,8 @@ import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AgentSidebarPanel } from "../plugins/tiddly-agents/panel";
-import { installTiddlyAi } from "../plugins/tiddly-ai/client";
+import { AiChatPanel } from "../plugins/tiddly-ai/chat-panel";
+import { installTiddlyAi, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
 import { JournalManagerWidget } from "../plugins/tiddly-inbox/journal-manager-widget";
@@ -72,6 +73,7 @@ const NAVIGATE_OPEN_SOLO_EVENT = "tiddly-shell:navigate-open-solo";
 
 declare const $tw: {
   browser: boolean;
+  tiddlyAi?: TiddlyAiApi;
   Tiddler: new (...parts: unknown[]) => { fields: Record<string, unknown> };
   utils: {
     formatDateString(date: Date, template: string): string;
@@ -961,7 +963,7 @@ interface InspectorProps {
   navigate: (title: string) => void;
 }
 
-type InspectorTab = "info" | "links" | "agents";
+type InspectorTab = "info" | "links" | "ai" | "agents";
 
 interface TagsGroupProps {
   userTiddlers: string[];
@@ -1221,10 +1223,10 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
   const wiki = $tw.wiki;
   const hasFocus = isEligibleFocusedTiddler(wiki, focusedTitle);
 
-  // Info/Backlinks need a focused tiddler; Agents doesn't, so fall back to it when
+  // Info/Backlinks need a focused tiddler; AI and Agents don't, so keep AI or fall back to Agents when
   // nothing is focused instead of hiding the whole inspector (agents should stay
   // reachable regardless of what's open in the story river).
-  const effectiveTab = hasFocus ? tab : "agents";
+  const effectiveTab = hasFocus || tab === "ai" ? tab : "agents";
 
   const focused = hasFocus ? wiki.getTiddler(focusedTitle) : undefined;
   const fields = focused?.fields ?? {};
@@ -1261,6 +1263,9 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
           onClick={() => setTab("links")}
         >
           <LinkIcon /> Backlinks <Badge className="ct">{backlinkTitles.length}</Badge>
+        </TabsTrigger>
+        <TabsTrigger active={effectiveTab === "ai"} className="insp-tab" onClick={() => setTab("ai")}>
+          <AgentsIcon /> AI
         </TabsTrigger>
         <TabsTrigger active={effectiveTab === "agents"} className="insp-tab" onClick={() => setTab("agents")}>
           <AgentsIcon /> Agents
@@ -1320,6 +1325,9 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
           </Card>
         )}
 
+        {effectiveTab === "ai" && $tw.tiddlyAi && (
+          <AiChatPanel api={$tw.tiddlyAi} focusedTitle={hasFocus ? focusedTitle : null} />
+        )}
         {effectiveTab === "agents" && <AgentSidebarPanel />}
       </div>
     </aside>
