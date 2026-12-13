@@ -41,7 +41,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     tidFile: "tiddly-shell.tid",
-    browserExportKeys: ["tiddly-header", "tiddly-journal-manager"],
+    browserExportKeys: ["tiddly-header", "tiddly-journal-manager", "tiddly-ai-actions"],
   },
   {
     tidFile: "tiddly-cmdk.tid",
