@@ -42,6 +42,7 @@ import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AgentSidebarPanel } from "../plugins/tiddly-agents/panel";
+import { installTiddlyAi } from "../plugins/tiddly-ai/client";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
 import { JournalManagerWidget } from "../plugins/tiddly-inbox/journal-manager-widget";
@@ -2054,6 +2055,7 @@ if ($tw.browser) {
   exports["tiddly-sidebar"] = SidebarWidget;
   exports["tiddly-inspector"] = InspectorWidget;
   exports["tiddly-journal-manager"] = JournalManagerWidget;
+  installTiddlyAi($tw);
 }
 function normalizeValue(value: string): string {
   return value.trim().toLowerCase();

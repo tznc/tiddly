@@ -1,6 +1,10 @@
 import { listen } from "@tauri-apps/api/event";
 
+import type { AiEventPayload, AiExitPayload } from "./plugins/tiddly-ai/client";
 import {
+  aiCancel as ipcAiCancel,
+  aiProviderStatus as ipcAiProviderStatus,
+  aiRun as ipcAiRun,
   calendarExportIcsFile as ipcCalendarExportIcsFile,
   calendarOpenUrl as ipcCalendarOpenUrl,
   importTiddlerFiles as ipcImportTiddlerFiles,
@@ -39,6 +43,9 @@ import {
   workflowHistory as ipcWorkflowHistory,
   workflowRunNow as ipcWorkflowRunNow,
   type AgentProvider,
+  type AiProvider,
+  type AiProviderStatus,
+  type AiRunRequest,
   type ExportSubwikiRequest,
   type ExportSubwikiResponse,
   type GraphIndexStatus,
@@ -170,6 +177,12 @@ export interface TauriBridge {
     onOutput: (payload: TerminalOutputPayload) => void,
     onExit: (payload: TerminalExitPayload) => void,
   ) => () => void;
+  /** Headless run of the user's coding-agent CLI (e.g. `claude -p`) in `request.cwd`. */
+  ai_run: (request: AiRunRequest) => Promise<{ runId: string }>;
+  ai_cancel: (runId: string) => Promise<void>;
+  ai_provider_status: (provider: AiProvider) => Promise<AiProviderStatus>;
+  /** Proxies the outer shell's `ai-event` / `ai-exit` listeners, like {@link terminal_subscribe}. */
+  ai_subscribe: (onEvent: (payload: AiEventPayload) => void, onExit: (payload: AiExitPayload) => void) => () => void;
 }
 
 const terminalOutputHandlers = new Set<(payload: TerminalOutputPayload) => void>();
@@ -184,6 +197,22 @@ function ensureTerminalListeners(): void {
     }),
     listen<TerminalExitPayload>("terminal-exit", (event) => {
       terminalExitHandlers.forEach((handler) => handler(event.payload));
+    }),
+  ]).then(() => undefined);
+}
+
+const aiEventHandlers = new Set<(payload: AiEventPayload) => void>();
+const aiExitHandlers = new Set<(payload: AiExitPayload) => void>();
+let aiListenersReady: Promise<void> | null = null;
+
+function ensureAiListeners(): void {
+  if (aiListenersReady) return;
+  aiListenersReady = Promise.all([
+    listen<AiEventPayload>("ai-event", (event) => {
+      aiEventHandlers.forEach((handler) => handler(event.payload));
+    }),
+    listen<AiExitPayload>("ai-exit", (event) => {
+      aiExitHandlers.forEach((handler) => handler(event.payload));
     }),
   ]).then(() => undefined);
 }
@@ -320,6 +349,18 @@ export const bridge: TauriBridge = {
     return () => {
       terminalOutputHandlers.delete(onOutput);
       terminalExitHandlers.delete(onExit);
+    };
+  },
+  ai_run: (request) => ipcAiRun(request),
+  ai_cancel: (runId) => ipcAiCancel(runId),
+  ai_provider_status: (provider) => ipcAiProviderStatus(provider),
+  ai_subscribe: (onEvent, onExit) => {
+    ensureAiListeners();
+    aiEventHandlers.add(onEvent);
+    aiExitHandlers.add(onExit);
+    return () => {
+      aiEventHandlers.delete(onEvent);
+      aiExitHandlers.delete(onExit);
     };
   },
 };
