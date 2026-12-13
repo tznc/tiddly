@@ -1,0 +1,462 @@
+//! Obsidian vault compatibility: markdown + YAML frontmatter I/O, vault
+//! detection, attachment (image/PDF) handling, and title<->path mapping for
+//! vault-backed `WikiStore`s.
+//!
+//! `serde_yaml` is archived upstream (no new releases), but the frontmatter
+//! handled here is always a shallow map of scalars/lists, so the risk is
+//! low; `serde_norway` is a maintained drop-in fork if this ever needs to
+//! move off it.
+
+use std::{
+    collections::HashSet,
+    fs,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
+
+use base64::{engine::general_purpose::STANDARD, Engine as _};
+use chrono::{DateTime, Utc};
+use serde_yaml::Value;
+
+use super::AppResult;
+use crate::TwFields;
+
+const OBSIDIAN_MARKER_DIR: &str = ".obsidian";
+const HIDDEN_STATE_SUBDIR: &str = "tiddly";
+
+/// Tiddler fields that are TW-internal bookkeeping and must never leak into
+/// a note's visible YAML frontmatter block.
+const BOOKKEEPING_FIELDS: [&str; 7] = ["title", "text", "bag", "revision", "type", "created", "modified"];
+
+/// A folder is treated as an Obsidian vault iff it has a `.obsidian/`
+/// config directory — deterministic, no content sniffing, no false
+/// positives on arbitrary markdown folders.
+pub(crate) fn is_vault(root_dir: &Path) -> bool {
+    root_dir.join(OBSIDIAN_MARKER_DIR).is_dir()
+}
+
+/// Where TW-internal `$:/`-prefixed state tiddlers live for a vault-backed
+/// wiki, kept out of the vault's visible note tree by reusing Obsidian's own
+/// hidden-config convention.
+pub(crate) fn hidden_state_dir(vault_root: &Path) -> PathBuf {
+    vault_root.join(OBSIDIAN_MARKER_DIR).join(HIDDEN_STATE_SUBDIR)
+}
+
+pub(crate) fn is_state_title(title: &str) -> bool {
+    title.starts_with("$:/")
+}
+
+pub(crate) fn is_binary_type(type_: &str) -> bool {
+    type_.starts_with("image/") || type_ == "application/pdf"
+}
+
+pub(crate) fn is_attachment_extension(ext: &str) -> Option<&'static str> {
+    match ext.to_ascii_lowercase().as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "gif" => Some("image/gif"),
+        "svg" => Some("image/svg+xml"),
+        "webp" => Some("image/webp"),
+        "pdf" => Some("application/pdf"),
+        _ => None,
+    }
+}
+
+fn format_tw_timestamp(time: SystemTime) -> String {
+    let datetime: DateTime<Utc> = time.into();
+    datetime.format("%Y%m%d%H%M%S%3f").to_string()
+}
+
+// ---------- Title <-> path mapping ----------
+
+/// Filename-safe form of a title for a brand-new note (adapts the existing
+/// `.tid` sanitizer — same illegal-char/reserved-name/truncation rules).
+pub(crate) fn sanitize_note_filename(title: &str) -> String {
+    super::sanitize_title_for_path(title)
+}
+
+/// Title for a note/attachment already on disk: basename by default (so
+/// `[[Note Name]]` links in bodies resolve directly against tiddler
+/// titles), folder-qualified as `"<parent>/<basename>"` on collision with an
+/// already-claimed title.
+pub(crate) fn title_from_path(vault_root: &Path, path: &Path, existing_titles: &HashSet<String>) -> String {
+    let basename = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("Untitled")
+        .to_string();
+    if !existing_titles.contains(&basename) {
+        return basename;
+    }
+
+    let parent_name = path
+        .parent()
+        .and_then(|parent| parent.strip_prefix(vault_root).ok())
+        .and_then(|rel| rel.file_name())
+        .and_then(|name| name.to_str());
+    if let Some(parent_name) = parent_name {
+        let qualified = format!("{parent_name}/{basename}");
+        if !existing_titles.contains(&qualified) {
+            return qualified;
+        }
+    }
+
+    // Extremely rare: even the folder-qualified title collides. Fall back
+    // to the full vault-relative path (still extension-stripped).
+    path.strip_prefix(vault_root)
+        .ok()
+        .map(|rel| rel.with_extension(""))
+        .and_then(|rel| rel.to_str().map(str::to_string))
+        .unwrap_or(basename)
+}
+
+/// Path for a brand-new note created in-app: lands at the vault root
+/// (mirrors Obsidian's own "new note" default location), with numeric
+/// suffix collision handling identical to the native `.tid` allocator.
+pub(crate) fn allocate_md_path(vault_root: &Path, title: &str, in_use: &HashSet<PathBuf>) -> PathBuf {
+    let base_name = sanitize_note_filename(title);
+    let mut counter = 0_u32;
+    loop {
+        let suffix = if counter == 0 { String::new() } else { format!("_{counter}") };
+        let candidate = vault_root.join(format!("{base_name}{suffix}.md"));
+        if !candidate.exists() && !in_use.contains(&candidate) {
+            return candidate;
+        }
+        counter += 1;
+    }
+}
+
+// ---------- Frontmatter (.md notes) ----------
+
+pub(crate) fn read_md_file(path: &Path) -> AppResult<TwFields> {
+    let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
+    let normalized = contents.replace("\r\n", "\n");
+    let (frontmatter, body) = split_frontmatter(&normalized);
+
+    let mut fields: TwFields = TwFields::new();
+    if let Some(raw_yaml) = frontmatter {
+        if let Ok(Value::Mapping(map)) = serde_yaml::from_str::<Value>(raw_yaml) {
+            for (key, value) in map {
+                let Value::String(key) = key else { continue };
+                if key == "title" {
+                    // Cosmetic in Obsidian; TW's `title` is load-bearing
+                    // (map key + filename source), so it isn't round-tripped.
+                    continue;
+                }
+                if key == "tags" {
+                    if let Some(tags_field) = yaml_tags_to_tw_tags(&value) {
+                        fields.insert("tags".to_string(), tags_field);
+                    }
+                    continue;
+                }
+                fields.insert(key, yaml_scalar_to_string(&value));
+            }
+        }
+    }
+
+    let metadata = fs::metadata(path).ok();
+    if let Some(created) = metadata.as_ref().and_then(|meta| meta.created().ok()) {
+        fields.entry("created".to_string()).or_insert_with(|| format_tw_timestamp(created));
+    }
+    if let Some(modified) = metadata.as_ref().and_then(|meta| meta.modified().ok()) {
+        fields.entry("modified".to_string()).or_insert_with(|| format_tw_timestamp(modified));
+    }
+
+    fields.insert("text".to_string(), body.to_string());
+    Ok(fields)
+}
+
+pub(crate) fn write_md_file(path: &Path, fields: &TwFields) -> AppResult<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+
+    let mut mapping = serde_yaml::Mapping::new();
+    for (name, value) in fields {
+        if BOOKKEEPING_FIELDS.contains(&name.as_str()) {
+            continue;
+        }
+        if value.is_empty() {
+            continue;
+        }
+        if name == "tags" {
+            if let Some(tags_value) = tw_tags_field_to_yaml(value) {
+                mapping.insert(Value::String("tags".to_string()), tags_value);
+            }
+            continue;
+        }
+        mapping.insert(Value::String(name.clone()), Value::String(value.clone()));
+    }
+
+    let body = fields.get("text").cloned().unwrap_or_default();
+    let output = if mapping.is_empty() {
+        body
+    } else {
+        let mut yaml = serde_yaml::to_string(&Value::Mapping(mapping)).map_err(|error| error.to_string())?;
+        if let Some(stripped) = yaml.strip_prefix("---\n") {
+            yaml = stripped.to_string();
+        }
+        if !yaml.ends_with('\n') {
+            yaml.push('\n');
+        }
+        format!("---\n{yaml}---\n{body}")
+    };
+
+    fs::write(path, output).map_err(|error| error.to_string())
+}
+
+fn split_frontmatter(normalized: &str) -> (Option<&str>, &str) {
+    let Some(after_marker) = normalized.strip_prefix("---\n") else {
+        return (None, normalized);
+    };
+    if let Some(end) = after_marker.find("\n---\n") {
+        return (Some(&after_marker[..end]), &after_marker[end + 5..]);
+    }
+    if let Some(stripped) = after_marker.strip_suffix("\n---") {
+        return (Some(stripped), "");
+    }
+    (None, normalized)
+}
+
+fn yaml_scalar_to_string(value: &Value) -> String {
+    match value {
+        Value::String(s) => s.clone(),
+        Value::Number(n) => n.to_string(),
+        Value::Bool(b) => b.to_string(),
+        Value::Null => String::new(),
+        other => serde_yaml::to_string(other).unwrap_or_default().trim().to_string(),
+    }
+}
+
+fn yaml_tags_to_tw_tags(value: &Value) -> Option<String> {
+    let raw_tags: Vec<String> = match value {
+        Value::Sequence(items) => items.iter().map(yaml_scalar_to_string).filter(|s| !s.is_empty()).collect(),
+        Value::String(s) => s
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+            .collect(),
+        _ => return None,
+    };
+    if raw_tags.is_empty() {
+        return None;
+    }
+    Some(tw_tags_field_from_list(&raw_tags))
+}
+
+fn tw_tags_field_from_list(tags: &[String]) -> String {
+    tags.iter()
+        .map(|tag| {
+            if tag.chars().any(char::is_whitespace) {
+                format!("[[{tag}]]")
+            } else {
+                tag.clone()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn tw_tags_field_to_yaml(field: &str) -> Option<Value> {
+    let tags = parse_tw_tags_field(field);
+    if tags.is_empty() {
+        return None;
+    }
+    Some(Value::Sequence(tags.into_iter().map(Value::String).collect()))
+}
+
+/// Parses TW's space-separated tags field, honoring `[[tag with spaces]]`
+/// bracket groups (unlike `graph.rs`'s simpler `parse_tag_list`, which only
+/// needs a best-effort scan for link indexing).
+fn parse_tw_tags_field(field: &str) -> Vec<String> {
+    let mut tags = Vec::new();
+    let mut rest = field;
+    loop {
+        rest = rest.trim_start();
+        if rest.is_empty() {
+            break;
+        }
+        if let Some(after_open) = rest.strip_prefix("[[") {
+            if let Some(end) = after_open.find("]]") {
+                let tag = after_open[..end].trim();
+                if !tag.is_empty() {
+                    tags.push(tag.to_string());
+                }
+                rest = &after_open[end + 2..];
+                continue;
+            }
+        }
+        let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+        let (tag, remainder) = rest.split_at(end);
+        if !tag.is_empty() {
+            tags.push(tag.to_string());
+        }
+        rest = remainder;
+    }
+    tags
+}
+
+// ---------- Attachments (images, PDFs) ----------
+
+pub(crate) fn read_attachment_file(path: &Path, mime: &str) -> AppResult<TwFields> {
+    let bytes = fs::read(path).map_err(|error| error.to_string())?;
+    let mut fields = TwFields::new();
+    fields.insert("type".to_string(), mime.to_string());
+    fields.insert("text".to_string(), STANDARD.encode(bytes));
+
+    let metadata = fs::metadata(path).ok();
+    if let Some(created) = metadata.as_ref().and_then(|meta| meta.created().ok()) {
+        fields.insert("created".to_string(), format_tw_timestamp(created));
+    }
+    if let Some(modified) = metadata.as_ref().and_then(|meta| meta.modified().ok()) {
+        fields.insert("modified".to_string(), format_tw_timestamp(modified));
+    }
+    Ok(fields)
+}
+
+pub(crate) fn write_attachment_file(path: &Path, fields: &TwFields) -> AppResult<()> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let encoded = fields.get("text").cloned().unwrap_or_default();
+    let bytes = STANDARD.decode(encoded.as_bytes()).map_err(|error| error.to_string())?;
+    fs::write(path, bytes).map_err(|error| error.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fields<const N: usize>(pairs: [(&str, &str); N]) -> TwFields {
+        pairs.into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    #[test]
+    fn is_vault_requires_obsidian_dir() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!is_vault(dir.path()));
+        fs::create_dir_all(dir.path().join(".obsidian")).unwrap();
+        assert!(is_vault(dir.path()));
+    }
+
+    #[test]
+    fn frontmatter_round_trip_preserves_custom_fields_and_drops_title() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Note.md");
+        fs::write(
+            &path,
+            "---\ntitle: Ignored Cosmetic Title\ntags: [alpha, beta gamma]\nstatus: draft\n---\nHello [[World]].",
+        )
+        .unwrap();
+
+        let read = read_md_file(&path).unwrap();
+        assert_eq!(read.get("status").map(String::as_str), Some("draft"));
+        assert_eq!(read.get("title"), None, "frontmatter title must not become a field");
+        assert_eq!(read.get("text").map(String::as_str), Some("Hello [[World]]."));
+        assert_eq!(read.get("tags").map(String::as_str), Some("alpha [[beta gamma]]"));
+
+        // Now simulate save_tiddler stamping title/type/etc. before write-back.
+        let mut to_write = read.clone();
+        to_write.insert("title".to_string(), "Note".to_string());
+        to_write.insert("type".to_string(), "text/x-markdown".to_string());
+        to_write.insert("revision".to_string(), "2".to_string());
+        write_md_file(&path, &to_write).unwrap();
+
+        let rewritten = fs::read_to_string(&path).unwrap();
+        assert!(!rewritten.contains("title:"), "bookkeeping title must never be re-emitted");
+        assert!(!rewritten.contains("revision:"));
+        assert!(rewritten.contains("status: draft"));
+        assert!(rewritten.ends_with("Hello [[World]]."));
+
+        let reread = read_md_file(&path).unwrap();
+        assert_eq!(reread.get("status").map(String::as_str), Some("draft"));
+        assert_eq!(reread.get("tags").map(String::as_str), Some("alpha [[beta gamma]]"));
+    }
+
+    #[test]
+    fn frontmatter_tags_string_form_is_supported() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Note.md");
+        fs::write(&path, "---\ntags: alpha, beta\n---\nBody text.").unwrap();
+        let read = read_md_file(&path).unwrap();
+        assert_eq!(read.get("tags").map(String::as_str), Some("alpha beta"));
+    }
+
+    #[test]
+    fn note_without_frontmatter_stays_frontmatter_free() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("Plain.md");
+        fs::write(&path, "Just a plain note.").unwrap();
+
+        let read = read_md_file(&path).unwrap();
+        assert_eq!(read.get("text").map(String::as_str), Some("Just a plain note."));
+
+        let mut to_write = fields([("title", "Plain"), ("text", "Just a plain note."), ("type", "text/x-markdown")]);
+        to_write.remove("title");
+        to_write.insert("title".to_string(), "Plain".to_string());
+        write_md_file(&path, &to_write).unwrap();
+
+        let rewritten = fs::read_to_string(&path).unwrap();
+        assert_eq!(rewritten, "Just a plain note.");
+    }
+
+    #[test]
+    fn title_from_path_disambiguates_on_collision() {
+        let dir = tempfile::tempdir().unwrap();
+        let work = dir.path().join("Work").join("Ideas.md");
+        let personal = dir.path().join("Personal").join("Ideas.md");
+
+        let mut existing = HashSet::new();
+        let first = title_from_path(dir.path(), &work, &existing);
+        assert_eq!(first, "Ideas");
+        existing.insert(first);
+
+        let second = title_from_path(dir.path(), &personal, &existing);
+        assert_eq!(second, "Personal/Ideas");
+    }
+
+    #[test]
+    fn allocate_md_path_lands_at_vault_root_with_suffix_on_collision() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = allocate_md_path(dir.path(), "My Note", &HashSet::new());
+        assert_eq!(first, dir.path().join("My Note.md"));
+        fs::write(&first, "x").unwrap();
+
+        let second = allocate_md_path(dir.path(), "My Note", &HashSet::new());
+        assert_eq!(second, dir.path().join("My Note_1.md"));
+    }
+
+    #[test]
+    fn attachment_round_trips_bytes_identically() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("pixel.png");
+        let original_bytes = vec![0u8, 1, 2, 3, 255, 254, 253];
+        fs::write(&path, &original_bytes).unwrap();
+
+        let read = read_attachment_file(&path, "image/png").unwrap();
+        assert_eq!(read.get("type").map(String::as_str), Some("image/png"));
+
+        let out_path = dir.path().join("pixel_out.png");
+        write_attachment_file(&out_path, &read).unwrap();
+        let round_tripped = fs::read(&out_path).unwrap();
+        assert_eq!(round_tripped, original_bytes);
+    }
+
+    #[test]
+    fn mime_table_and_binary_type_checks() {
+        assert_eq!(is_attachment_extension("PNG"), Some("image/png"));
+        assert_eq!(is_attachment_extension("jpeg"), Some("image/jpeg"));
+        assert_eq!(is_attachment_extension("pdf"), Some("application/pdf"));
+        assert_eq!(is_attachment_extension("canvas"), None);
+        assert!(is_binary_type("image/png"));
+        assert!(is_binary_type("application/pdf"));
+        assert!(!is_binary_type("text/x-markdown"));
+    }
+
+    #[test]
+    fn is_state_title_matches_dollar_colon_prefix() {
+        assert!(is_state_title("$:/StoryList"));
+        assert!(!is_state_title("GettingStarted"));
+    }
+}

@@ -1,0 +1,56 @@
+/* Maps Infima (the Docusaurus theme) onto the design tokens in design/tokens.css, so the docs,
+   the marketing pages and the app share one system. Docusaurus sets data-theme on <html>,
+   which switches the tokens. The selectors match Infima's own, html[data-theme='dark'], so these
+   win in both themes. */
+:root,
+html[data-theme='dark'] {
+  --ifm-color-primary: var(--color-action);
+  --ifm-color-primary-dark: color-mix(in srgb, var(--color-action) 90%, var(--color-ink));
+  --ifm-color-primary-darker: color-mix(in srgb, var(--color-action) 84%, var(--color-ink));
+  --ifm-color-primary-darkest: color-mix(in srgb, var(--color-action) 72%, var(--color-ink));
+  --ifm-color-primary-light: color-mix(in srgb, var(--color-action) 90%, var(--color-bg));
+  --ifm-color-primary-lighter: color-mix(in srgb, var(--color-action) 84%, var(--color-bg));
+  --ifm-color-primary-lightest: color-mix(in srgb, var(--color-action) 72%, var(--color-bg));
+  --ifm-background-color: var(--color-bg);
+  --ifm-background-surface-color: var(--color-surface);
+  --ifm-font-color-base: var(--color-ink);
+  --ifm-color-content-secondary: var(--color-muted);
+  --ifm-link-color: var(--color-action);
+  --ifm-font-family-base: var(--font-text);
+  --ifm-heading-font-family: var(--font-display);
+  --ifm-font-family-monospace: var(--font-mono);
+  --ifm-heading-font-weight: var(--weight-display);
+  --ifm-font-weight-bold: var(--weight-strong);
+  --ifm-global-radius: var(--r-sm);
+  --ifm-toc-border-color: var(--color-line);
+  --ifm-hr-border-color: var(--color-line);
+  --ifm-table-border-color: var(--color-line);
+  --ifm-navbar-background-color: var(--color-bg);
+  --ifm-navbar-shadow: 0 1px 0 var(--color-line);
+  --ifm-footer-background-color: var(--color-surface-2);
+  --ifm-menu-color-background-active: var(--color-accent-soft);
+  --ifm-menu-color-active: var(--color-accent-soft-ink);
+  --ifm-code-background: var(--color-surface-2);
+  --docusaurus-highlighted-code-line-bg: var(--color-accent-soft);
+}
+
+h1,
+h2,
+h3 {
+  letter-spacing: var(--tracking-display);
+}
+
+.navbar__logo img {
+  border-radius: var(--r-sm);
+}
+
+.navbar__title {
+  font-family: var(--font-display);
+  font-weight: var(--weight-display);
+  font-size: 20px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}

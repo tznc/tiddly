@@ -1,0 +1,76 @@
+name: Deploy Web
+
+on:
+  # A manual run on main redeploys production, for example after the secrets change.
+  workflow_dispatch:
+  # Only the Docusaurus site and the design tokens and icons it reads.
+  push:
+    branches:
+      - main
+    paths:
+      - "web/**"
+      - "design/**"
+      - ".github/workflows/deploy-web.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "web/**"
+      - "design/**"
+      - ".github/workflows/deploy-web.yml"
+
+# Production deploys queue behind each other. PR previews get a group per PR,
+# so one PR's preview never cancels another's pending run.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('deploy-web-pr-{0}', github.event.pull_request.number) || 'deploy-web' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    timeout-minutes: 15
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash
+        working-directory: web
+    # A pull_request run has ref refs/pull/<n>/merge, so only push and manual runs on main reach production.
+    environment:
+      name: ${{ github.ref == 'refs/heads/main' && 'production' || 'preview' }}
+      url: ${{ github.ref == 'refs/heads/main' && 'https://tiddly.app' || steps.preview.outputs.pages-deployment-alias-url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Setup Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24.3"
+          cache: npm
+          cache-dependency-path: "web/package-lock.json"
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        if: github.event_name == 'pull_request'
+        run: npm run typecheck
+      - name: Build docs
+        run: npm run build
+      - name: Publish to Production
+        if: github.ref == 'refs/heads/main'
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy build --project-name=tiddly --branch=main
+          workingDirectory: web
+      # A fork PR gets no secrets, so it builds and typechecks but skips the preview.
+      - name: Publish Preview
+        id: preview
+        if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+        uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy build --project-name=tiddly --branch=preview-${{ github.event.pull_request.number }}
+          workingDirectory: web

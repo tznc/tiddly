@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { Editor as TiptapEditor } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
 
-import { filterSlashItems, isReadonlyEditor, nextSlashIndex, parseStoredTextToDoc, serializeEditorContent } from "./Editor";
+import { filterSlashItems, isReadonlyEditor, nextSlashIndex, SLASH_ITEMS, WIKITEXT_SLASH_ITEMS } from "./Editor";
+import { wikitextExtensions } from "./wikitext/extensions";
+import { isTableToolbarActive } from "./TableToolbar";
 
 describe("tiddly-editor slash helpers", () => {
   it("filters slash items by case-insensitive contains", () => {
@@ -12,6 +16,32 @@ describe("tiddly-editor slash helpers", () => {
     expect(nextSlashIndex(0, "ArrowUp", 3)).toBe(2);
     expect(nextSlashIndex(2, "ArrowDown", 3)).toBe(0);
   });
+
+  it("exposes slash commands for link, image, table, and asset embeds", () => {
+    const ids = SLASH_ITEMS.map((item) => item.id);
+    expect(ids).toContain("link");
+    expect(ids).toContain("image");
+    expect(ids).toContain("table");
+    expect(ids).toContain("asset");
+  });
+
+  it("exposes an Outline slash command in the wikitext menu only", () => {
+    expect(SLASH_ITEMS.some((item) => item.id === "outlineBlock")).toBe(false);
+    const outline = WIKITEXT_SLASH_ITEMS.find((item) => item.id === "outlineBlock");
+    expect(outline?.title).toBe("Outline");
+  });
+
+  it("Outline command inserts a real outlineBlock node into the document", () => {
+    const editor = new TiptapEditor({
+      extensions: [StarterKit, ...wikitextExtensions("My Page")],
+      content: { type: "doc", content: [{ type: "paragraph" }] },
+    });
+    const outline = WIKITEXT_SLASH_ITEMS.find((item) => item.id === "outlineBlock")!;
+    outline.run(editor, { from: 1, to: 1 });
+    const json = editor.getJSON();
+    expect(json.content?.some((node) => node.type === "outlineBlock")).toBe(true);
+    editor.destroy();
+  });
 });
 
 describe("tiddly-editor mode predicates", () => {
@@ -22,35 +52,28 @@ describe("tiddly-editor mode predicates", () => {
   });
 });
 
-describe("tiddly-editor serialization", () => {
-  it("serializes markdown headings and paragraphs", () => {
-    const markdown = serializeEditorContent({
-      type: "doc",
-      content: [
-        { type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Title" }] },
-        { type: "paragraph", content: [{ type: "text", text: "Body" }] },
-      ],
-    });
+function fakeEditor(overrides: Partial<{ isEditable: boolean; isFocused: boolean; activeNode: string }>): TiptapEditor {
+  const { isEditable = true, isFocused = true, activeNode = "table" } = overrides;
+  return {
+    isEditable,
+    isFocused,
+    isActive: (name: string) => name === activeNode,
+  } as unknown as TiptapEditor;
+}
 
-    expect(markdown).toContain("## Title");
-    expect(markdown).toContain("Body");
+describe("table floating toolbar", () => {
+  it("shows only when the caret is focused inside a table", () => {
+    expect(isTableToolbarActive(fakeEditor({ activeNode: "table" }))).toBe(true);
+    expect(isTableToolbarActive(fakeEditor({ activeNode: "paragraph" }))).toBe(false);
   });
 
-  it("preserves wiki block-like paragraph islands", () => {
-    const markdown = serializeEditorContent({
-      type: "doc",
-      content: [
-        { type: "paragraph", content: [{ type: "text", text: "<$data $tiddler=\"A\" />" }] },
-      ],
-    });
-
-    expect(markdown).toContain("<$data $tiddler=\"A\" />");
+  it("stays hidden on a readonly editor even inside a table", () => {
+    expect(isTableToolbarActive(fakeEditor({ isEditable: false, activeNode: "table" }))).toBe(false);
   });
 
-  it("parses markdown-ish text into editor doc", () => {
-    const doc = parseStoredTextToDoc("# Head\n\nBody");
-    expect(doc.type).toBe("doc");
-    expect(doc.content?.[0]?.type).toBe("heading");
-    expect(doc.content?.[1]?.type).toBe("paragraph");
+  it("stays hidden when the selection defaults inside a table without real focus", () => {
+    // A tiddler whose content starts with a table gives ProseMirror a default selection
+    // inside it even before the user ever clicks in — the toolbar must not show for that.
+    expect(isTableToolbarActive(fakeEditor({ isFocused: false, activeNode: "table" }))).toBe(false);
   });
 });

@@ -1,11 +1,19 @@
-import { isTauriRuntime } from "../lib/tauri-invoke";
+import { listen } from "@tauri-apps/api/event";
+
 import {
+  calendarExportIcsFile as ipcCalendarExportIcsFile,
+  calendarOpenUrl as ipcCalendarOpenUrl,
+  importTiddlerFiles as ipcImportTiddlerFiles,
   openDirectory as ipcOpenDirectory,
   pickFolder as ipcPickFolder,
+  pickIcsFiles as ipcPickIcsFiles,
   graphIndexStatus as ipcGraphIndexStatus,
   graphNetwork as ipcGraphNetwork,
   graphNodeDetail as ipcGraphNodeDetail,
   graphReindex as ipcGraphReindex,
+  historyGetVersion as ipcHistoryGetVersion,
+  historyListVersions as ipcHistoryListVersions,
+  historyRestoreVersion as ipcHistoryRestoreVersion,
   ragIndexStatus as ipcRagIndexStatus,
   ragReindex as ipcRagReindex,
   semanticSearch as ipcSemanticSearch,
@@ -17,6 +25,10 @@ import {
   subwikiMoveTiddler as ipcSubwikiMoveTiddler,
   subwikiRename as ipcSubwikiRename,
   subwikiSwitch as ipcSubwikiSwitch,
+  terminalKill as ipcTerminalKill,
+  terminalResize as ipcTerminalResize,
+  terminalSpawn as ipcTerminalSpawn,
+  terminalWrite as ipcTerminalWrite,
   twDeleteTiddler as ipcTwDeleteTiddler,
   twGetSkinnyTiddlers as ipcTwGetSkinnyTiddlers,
   twGetStatus as ipcTwGetStatus,
@@ -24,22 +36,30 @@ import {
   twPutTiddler as ipcTwPutTiddler,
   twReloadWikiStore as ipcTwReloadWikiStore,
   twRenameTiddler as ipcTwRenameTiddler,
+  workflowHistory as ipcWorkflowHistory,
+  workflowRunNow as ipcWorkflowRunNow,
+  type AgentProvider,
   type ExportSubwikiRequest,
   type ExportSubwikiResponse,
   type GraphIndexStatus,
   type GraphNetworkResponse,
   type GraphNodeDetailResponse,
+  type HistoryVersionSummary,
+  type ImportTiddlerFilesResult,
   type RagIndexStatus,
   type RagReindexResponse,
   type SemanticSearchResponse,
   type SubwikiListResponse,
   type SubwikiRecord,
+  type TerminalSessionInfo,
   type TwFields,
   type TwPutTiddlerResult,
   type TwStatus,
+  type WorkflowRunRecord,
 } from "../lib/api";
 
 export type {
+  AgentProvider,
   ExportMode,
   ExportSubwikiRequest,
   ExportSubwikiResponse,
@@ -47,16 +67,35 @@ export type {
   GraphIndexStatus,
   GraphNetworkResponse,
   GraphNodeDetailResponse,
+  HistoryVersionSummary,
+  ImportTiddlerFilesResult,
   RagIndexStatus,
   RagReindexResponse,
   SemanticSearchResponse,
   SemanticSearchResult,
   SubwikiListResponse,
   SubwikiRecord,
+  TerminalSessionInfo,
   TwFields,
   TwPutTiddlerResult,
   TwStatus,
+  WorkflowRunRecord,
 } from "../lib/api";
+
+export interface TerminalOutputPayload {
+  sessionId: string;
+  data: string;
+}
+
+export interface TerminalExitPayload {
+  sessionId: string;
+}
+
+export interface WorkflowRunEventPayload {
+  wikiId: string;
+  workflowTitle: string;
+  status: "success" | "error";
+}
 
 export interface TauriBridge {
   tw_get_status: () => Promise<TwStatus>;
@@ -74,6 +113,20 @@ export interface TauriBridge {
   graph_reindex: () => Promise<GraphIndexStatus>;
   graph_network: () => Promise<GraphNetworkResponse>;
   graph_node_detail: (title: string) => Promise<GraphNodeDetailResponse>;
+  history_list_versions: (title: string) => Promise<HistoryVersionSummary[]>;
+  history_get_version: (title: string, versionId: number) => Promise<TwFields>;
+  history_restore_version: (title: string, versionId: number) => Promise<TwPutTiddlerResult>;
+  /** Runs a workflow tiddler's action list immediately and records the result to history. */
+  workflow_run_now: (title: string) => Promise<WorkflowRunRecord>;
+  /** Rust/SQLite-owned run history; omit `title` for every workflow's recent runs. */
+  workflow_history: (title?: string, limit?: number) => Promise<WorkflowRunRecord[]>;
+  /**
+   * Subscribes to the background scheduler's `workflow-run-completed` event (fired after
+   * every auto-triggered run, on interval/daily/onSave), same pattern as {@link terminal_subscribe}:
+   * the iframe has no Tauri IPC of its own, so this proxies the outer shell's own listener.
+   * Returns an unsubscribe function.
+   */
+  workflow_subscribe: (onRunCompleted: (payload: WorkflowRunEventPayload) => void) => () => void;
   subwiki_list: () => Promise<SubwikiListResponse>;
   subwiki_add: (name: string, path: string) => Promise<SubwikiRecord>;
   subwiki_rename: (id: string, name: string) => Promise<SubwikiRecord>;
@@ -89,6 +142,60 @@ export interface TauriBridge {
   subwiki_export: (request?: ExportSubwikiRequest) => Promise<ExportSubwikiResponse>;
   pick_folder: () => Promise<string | null>;
   open_directory: (path: string) => Promise<void>;
+  /** Imports `.tid` / `.json` / `.ics` files (e.g. from the calendar's "Import" button). */
+  import_tiddler_files: (paths: string[]) => Promise<ImportTiddlerFilesResult>;
+  /** Native multi-file picker filtered to `.ics`. Empty array if cancelled. */
+  pick_ics_files: () => Promise<string[]>;
+  /** Opens an `https://` URL in the system browser. */
+  calendar_open_url: (url: string) => Promise<void>;
+  /** Writes a single-event `.ics` to a temp file and opens it with the OS default handler. */
+  calendar_export_ics_file: (fileName: string, contents: string) => Promise<string>;
+  terminal_spawn: (
+    provider: AgentProvider,
+    cwd: string,
+    cols: number,
+    rows: number,
+  ) => Promise<TerminalSessionInfo>;
+  terminal_write: (sessionId: string, data: string) => Promise<void>;
+  terminal_resize: (sessionId: string, cols: number, rows: number) => Promise<void>;
+  terminal_kill: (sessionId: string) => Promise<void>;
+  /**
+   * Registers output/exit callbacks against the outer shell's own `terminal-output` /
+   * `terminal-exit` Tauri event listeners -- the wiki iframe has no Tauri IPC of its
+   * own, so it can't call `listen()` directly (see AGENTS.md's "Bridge Surface"). The
+   * listeners are set up once, lazily, on first subscription. Returns an unsubscribe
+   * function.
+   */
+  terminal_subscribe: (
+    onOutput: (payload: TerminalOutputPayload) => void,
+    onExit: (payload: TerminalExitPayload) => void,
+  ) => () => void;
+}
+
+const terminalOutputHandlers = new Set<(payload: TerminalOutputPayload) => void>();
+const terminalExitHandlers = new Set<(payload: TerminalExitPayload) => void>();
+let terminalListenersReady: Promise<void> | null = null;
+
+function ensureTerminalListeners(): void {
+  if (terminalListenersReady) return;
+  terminalListenersReady = Promise.all([
+    listen<TerminalOutputPayload>("terminal-output", (event) => {
+      terminalOutputHandlers.forEach((handler) => handler(event.payload));
+    }),
+    listen<TerminalExitPayload>("terminal-exit", (event) => {
+      terminalExitHandlers.forEach((handler) => handler(event.payload));
+    }),
+  ]).then(() => undefined);
+}
+
+const workflowRunHandlers = new Set<(payload: WorkflowRunEventPayload) => void>();
+let workflowListenerReady: Promise<void> | null = null;
+
+function ensureWorkflowListener(): void {
+  if (workflowListenerReady) return;
+  workflowListenerReady = listen<WorkflowRunEventPayload>("workflow-run-completed", (event) => {
+    workflowRunHandlers.forEach((handler) => handler(event.payload));
+  }).then(() => undefined);
 }
 
 export const bridge: TauriBridge = {
@@ -165,6 +272,28 @@ export const bridge: TauriBridge = {
   graph_reindex: () => ipcGraphReindex(),
   graph_network: () => ipcGraphNetwork(),
   graph_node_detail: (title) => ipcGraphNodeDetail(title),
+  history_list_versions: (title) => ipcHistoryListVersions(title),
+  history_get_version: (title, versionId) => ipcHistoryGetVersion(title, versionId),
+  history_restore_version: async (title, versionId) => {
+    console.info("[tiddly] history_restore_version →", { title, versionId });
+    try {
+      const result = await ipcHistoryRestoreVersion(title, versionId);
+      console.info("[tiddly] history_restore_version ok", { title, versionId, revision: result.revision });
+      return result;
+    } catch (error) {
+      console.error("[tiddly] history_restore_version err", { title, versionId, error });
+      throw error;
+    }
+  },
+  workflow_run_now: (title) => ipcWorkflowRunNow(title),
+  workflow_history: (title, limit) => ipcWorkflowHistory(title, limit),
+  workflow_subscribe: (onRunCompleted) => {
+    ensureWorkflowListener();
+    workflowRunHandlers.add(onRunCompleted);
+    return () => {
+      workflowRunHandlers.delete(onRunCompleted);
+    };
+  },
   subwiki_list: () => ipcSubwikiList(),
   subwiki_add: (name, path) => ipcSubwikiAdd(name, path),
   subwiki_rename: (id, name) => ipcSubwikiRename(id, name),
@@ -176,6 +305,23 @@ export const bridge: TauriBridge = {
   subwiki_export: (request) => ipcSubwikiExport(request),
   pick_folder: () => ipcPickFolder(),
   open_directory: (path) => ipcOpenDirectory(path),
+  import_tiddler_files: (paths) => ipcImportTiddlerFiles(paths),
+  pick_ics_files: () => ipcPickIcsFiles(),
+  calendar_open_url: (url) => ipcCalendarOpenUrl(url),
+  calendar_export_ics_file: (fileName, contents) => ipcCalendarExportIcsFile(fileName, contents),
+  terminal_spawn: (provider, cwd, cols, rows) => ipcTerminalSpawn(provider, cwd, cols, rows),
+  terminal_write: (sessionId, data) => ipcTerminalWrite(sessionId, data),
+  terminal_resize: (sessionId, cols, rows) => ipcTerminalResize(sessionId, cols, rows),
+  terminal_kill: (sessionId) => ipcTerminalKill(sessionId),
+  terminal_subscribe: (onOutput, onExit) => {
+    ensureTerminalListeners();
+    terminalOutputHandlers.add(onOutput);
+    terminalExitHandlers.add(onExit);
+    return () => {
+      terminalOutputHandlers.delete(onOutput);
+      terminalExitHandlers.delete(onExit);
+    };
+  },
 };
 
 declare global {

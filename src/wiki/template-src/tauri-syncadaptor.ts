@@ -13,10 +13,18 @@ declare const $tw: {
       log(message: string, ...args: unknown[]): void;
     };
   };
-};
-
-declare const exports: {
-  adaptorClass?: SyncAdaptorConstructor;
+  modules?: {
+    forEachModuleOfType(
+      moduleType: string,
+      callback: (title: string, module: { adaptorClass?: unknown }) => void,
+    ): void;
+  };
+  syncer?: {
+    syncadaptor?: {
+      name?: string;
+      isReady?(): boolean;
+    };
+  };
 };
 
 interface Tiddler {
@@ -70,7 +78,7 @@ type SkinnyTiddlersCallback = (error: Error | null, tiddlers?: TwFields[]) => vo
 type SaveTiddlerCallback = (
   error: Error | null,
   adaptorInfo?: { bag: string },
-  revision?: string,
+  revision?: string | null,
 ) => void;
 type LoadTiddlerCallback = (error: Error | null, tiddler?: TwFields) => void;
 type DeleteTiddlerCallback = (error: Error | null, ignored?: null) => void;
@@ -565,15 +573,18 @@ type PendingSaveEntry = {
 
   console.log("[tiddly:adaptor] registering adaptorClass, $tw.browser =", $tw.browser);
   if ($tw.browser) {
-    exports.adaptorClass = LocalTauriAdaptor;
+    // TiddlyWiki runs this file as a CommonJS module. @types/node already declares the
+    // global `exports`, so narrow it here instead of redeclaring it.
+    const moduleExports: { adaptorClass?: SyncAdaptorConstructor } = exports;
+    moduleExports.adaptorClass = LocalTauriAdaptor;
   }
 
   // Diagnostic: after TW boot settles, dump syncer state to console.
   setTimeout(function() {
-    const syncer = typeof $tw !== "undefined" ? ($tw as any).syncer : null;
+    const syncer = typeof $tw !== "undefined" ? $tw.syncer : null;
     let adaptorCount = 0;
     if (typeof $tw !== "undefined" && $tw.modules) {
-      ($tw as any).modules.forEachModuleOfType("syncadaptor", function(title: string, mod: any) {
+      $tw.modules.forEachModuleOfType("syncadaptor", function(title, mod) {
         adaptorCount++;
         console.log("[tiddly:adaptor] discovered syncadaptor:", title, "adaptorClass:", !!mod.adaptorClass);
       });

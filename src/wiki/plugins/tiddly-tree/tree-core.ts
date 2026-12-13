@@ -1,0 +1,213 @@
+/**
+ * Pure data-model helpers for tiddly-tree, a Gingko Writer-style fan-out card
+ * tree (https://gingkowriter.com/). Kept free of `$tw` so it can be unit
+ * tested in Node; the widget layer (index.tsx / board.tsx) adapts real
+ * $tw.wiki reads/writes onto this shape.
+ *
+ * A "tree" is any tiddler tagged TREE_ROOT_TAG. Its cards are ordinary
+ * tiddlers carrying three fields: TREE_ROOT_FIELD (the root's title, for
+ * cheap `[field:tree-root[...]]` lookups), TREE_PARENT_FIELD (the parent
+ * card's title, or the root's title for top-level cards), and
+ * TREE_ORDER_FIELD (a fractional sibling index, Gingko/Figma style, so
+ * reordering a card never requires rewriting its siblings).
+ */
+
+export const TREE_ROOT_TAG = "$:/tags/TreeRoot" as const;
+export const TREE_VIEW_TITLE = "$:/plugins/tiddly-tree/ui/TreeView" as const;
+export const TREE_ACTIVE_ROOT_STATE_TITLE = "$:/state/tiddly-tree/active-root" as const;
+
+export const TREE_PARENT_FIELD = "tree-parent" as const;
+export const TREE_ROOT_FIELD = "tree-root" as const;
+export const TREE_ORDER_FIELD = "tree-order" as const;
+
+export type TreeNodeFields = {
+  parent: string;
+  root: string;
+  order: number;
+};
+
+export type TreeNodeMap = Record<string, TreeNodeFields>;
+
+export type Placement = { parent: string; order: number };
+
+const ORDER_STEP = 1000;
+
+export function parseOrder(raw: unknown): number {
+  const n = typeof raw === "number" ? raw : parseFloat(String(raw ?? ""));
+  return Number.isFinite(n) ? n : 0;
+}
+
+export type NodeTiddlerLike = { title: string; fields: Record<string, unknown> };
+
+/** Build a TreeNodeMap from tiddlers that carry the tree-* fields; others are ignored. */
+export function buildNodeMap(tiddlers: readonly NodeTiddlerLike[]): TreeNodeMap {
+  const nodes: TreeNodeMap = {};
+  for (const t of tiddlers) {
+    const parent = String(t.fields[TREE_PARENT_FIELD] ?? "");
+    const root = String(t.fields[TREE_ROOT_FIELD] ?? "");
+    if (!parent || !root) continue;
+    nodes[t.title] = { parent, root, order: parseOrder(t.fields[TREE_ORDER_FIELD]) };
+  }
+  return nodes;
+}
+
+export function childrenOf(nodes: TreeNodeMap, parentTitle: string): string[] {
+  return Object.keys(nodes)
+    .filter((title) => nodes[title].parent === parentTitle)
+    .sort((a, b) => nodes[a].order - nodes[b].order || a.localeCompare(b));
+}
+
+export function siblingsOf(nodes: TreeNodeMap, title: string): string[] {
+  const node = nodes[title];
+  if (!node) return [];
+  return childrenOf(nodes, node.parent);
+}
+
+/** A fractional index strictly between `before` and `after` (either bound may be absent). */
+export function orderBetween(before: number | null, after: number | null): number {
+  if (before === null && after === null) return ORDER_STEP;
+  if (before === null) return (after as number) - ORDER_STEP;
+  if (after === null) return before + ORDER_STEP;
+  return (before + after) / 2;
+}
+
+export function nextOrderAtEnd(nodes: TreeNodeMap, parentTitle: string): number {
+  const kids = childrenOf(nodes, parentTitle);
+  if (kids.length === 0) return ORDER_STEP;
+  return nodes[kids[kids.length - 1]].order + ORDER_STEP;
+}
+
+/** Where a new sibling placed directly after `title` should land. */
+export function computeAddSiblingAfter(nodes: TreeNodeMap, title: string): Placement | null {
+  const node = nodes[title];
+  if (!node) return null;
+  const sibs = siblingsOf(nodes, title);
+  const index = sibs.indexOf(title);
+  const nextTitle = sibs[index + 1];
+  const after = nextTitle ? nodes[nextTitle].order : null;
+  return { parent: node.parent, order: orderBetween(node.order, after) };
+}
+
+/** Where a new last child of `parentTitle` should land. */
+export function computeAddChild(nodes: TreeNodeMap, parentTitle: string): Placement {
+  return { parent: parentTitle, order: nextOrderAtEnd(nodes, parentTitle) };
+}
+
+/**
+ * Gingko-style indent (Tab): `title` becomes the last child of its
+ * immediately preceding sibling. Null when there is no preceding sibling.
+ */
+export function computeIndent(nodes: TreeNodeMap, title: string): Placement | null {
+  const sibs = siblingsOf(nodes, title);
+  const index = sibs.indexOf(title);
+  const newParentTitle = sibs[index - 1];
+  if (!newParentTitle) return null;
+  return computeAddChild(nodes, newParentTitle);
+}
+
+/**
+ * Gingko-style outdent (Shift+Tab): `title` becomes a sibling of its
+ * parent, placed immediately after it. Null once `title` is top-level.
+ */
+export function computeOutdent(nodes: TreeNodeMap, title: string): Placement | null {
+  const node = nodes[title];
+  if (!node) return null;
+  return computeAddSiblingAfter(nodes, node.parent);
+}
+
+/** Swap `title` with its previous sibling; null if it's already first. */
+export function computeMoveUp(nodes: TreeNodeMap, title: string): Placement | null {
+  const node = nodes[title];
+  if (!node) return null;
+  const sibs = siblingsOf(nodes, title);
+  const index = sibs.indexOf(title);
+  if (index <= 0) return null;
+  const prevTitle = sibs[index - 1];
+  const beforePrevTitle = sibs[index - 2];
+  const before = beforePrevTitle ? nodes[beforePrevTitle].order : null;
+  return { parent: node.parent, order: orderBetween(before, nodes[prevTitle].order) };
+}
+
+/** Swap `title` with its next sibling; null if it's already last. */
+export function computeMoveDown(nodes: TreeNodeMap, title: string): Placement | null {
+  const node = nodes[title];
+  if (!node) return null;
+  const sibs = siblingsOf(nodes, title);
+  const index = sibs.indexOf(title);
+  if (index === -1 || index >= sibs.length - 1) return null;
+  const nextTitle = sibs[index + 1];
+  const afterNextTitle = sibs[index + 2];
+  const after = afterNextTitle ? nodes[afterNextTitle].order : null;
+  return { parent: node.parent, order: orderBetween(nodes[nextTitle].order, after) };
+}
+
+/** All descendants of `title`, breadth-first. */
+export function descendantsOf(nodes: TreeNodeMap, title: string): string[] {
+  const out: string[] = [];
+  const queue = [...childrenOf(nodes, title)];
+  while (queue.length) {
+    const next = queue.shift() as string;
+    out.push(next);
+    queue.push(...childrenOf(nodes, next));
+  }
+  return out;
+}
+
+/** Selection to fall back to once `title` is removed. */
+export function nextSelectionAfterDelete(nodes: TreeNodeMap, title: string): string | null {
+  const node = nodes[title];
+  if (!node) return null;
+  const sibs = siblingsOf(nodes, title);
+  const index = sibs.indexOf(title);
+  const prev = sibs[index - 1];
+  if (prev) return prev;
+  const next = sibs[index + 1];
+  if (next) return next;
+  return null;
+}
+
+/** Ancestor chain from the outermost card down to (excluding) `title`. */
+export function pathToRoot(nodes: TreeNodeMap, rootTitle: string, title: string): string[] {
+  const path: string[] = [];
+  let current = nodes[title]?.parent ?? "";
+  while (current && current !== rootTitle) {
+    path.unshift(current);
+    current = nodes[current]?.parent ?? "";
+  }
+  return path;
+}
+
+/**
+ * Columns to render for the fan-out board: column 0 is the top-level cards
+ * of `rootTitle`, each later column is the children of the card selected in
+ * the column before it. Stops at the first column with no children, or once
+ * `selectedPath` runs out.
+ */
+export function columnsForSelection(
+  nodes: TreeNodeMap,
+  rootTitle: string,
+  selectedPath: readonly string[],
+): string[][] {
+  const columns: string[][] = [];
+  let parent = rootTitle;
+  for (let depth = 0; ; depth += 1) {
+    const kids = childrenOf(nodes, parent);
+    if (kids.length === 0) break;
+    columns.push(kids);
+    const selected = selectedPath[depth];
+    if (!selected || !kids.includes(selected)) break;
+    parent = selected;
+  }
+  return columns;
+}
+
+/** First unused `${rootTitle}/Card N` title. */
+export function nextCardTitle(rootTitle: string, existingTitles: ReadonlySet<string>): string {
+  let n = 1;
+  let candidate = `${rootTitle}/Card ${n}`;
+  while (existingTitles.has(candidate)) {
+    n += 1;
+    candidate = `${rootTitle}/Card ${n}`;
+  }
+  return candidate;
+}

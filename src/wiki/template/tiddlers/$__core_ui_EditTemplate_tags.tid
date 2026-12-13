@@ -1,0 +1,7 @@
+title: $:/core/ui/EditTemplate/tags
+tags: $:/tags/EditTemplate
+list-after: $:/core/ui/EditTemplate/body
+
+<$list filter="[all[current]!field:editor.readonly[yes]]">
+<$tiddly-tag-editor tiddler=<<currentTiddler>>/>
+</$list>

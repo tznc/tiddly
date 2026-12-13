@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
@@ -9,6 +10,7 @@ import postcss from "postcss";
 import tailwindcss from "@tailwindcss/postcss";
 import autoprefixer from "autoprefixer";
 import { type Plugin, transformWithEsbuild } from "vite";
+import { inlineFontsourceCss } from "./font-faces";
 
 const execFileAsync = promisify(execFile);
 
@@ -67,8 +69,71 @@ const GRAPH_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const HOME_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-home/home.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const CALENDAR_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-calendar/calendar.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const CMDK_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-cmdk/cmdk.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const TAG_EDITOR_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-tag-editor/tag-editor.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const REMINDERS_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-reminders/reminders.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const HISTORY_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-history/history.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const BULLETS_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-bullets/bullets.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const ZETTELKASTEN_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-zettelkasten/zettelkasten.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const TREE_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-tree/tree.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const WORKFLOWS_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-workflows/workflows.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
@@ -83,17 +148,34 @@ const shellSourceFile = path.join(buildDir, "..", "wiki", "template-src", "tiddl
 const siteTitleMarkSourceFile = path.join(buildDir, "..", "wiki", "site-title-mark.ts");
 const trashSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "index.ts");
 const inboxSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "index.ts");
-const allSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-all", "index.ts");
+const allSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-all");
+const allSourceFile = path.join(allSourceDir, "index.ts");
 const graphSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-graph", "index.ts");
+const homeSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-home", "index.ts");
+const calendarSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-calendar");
+const calendarSourceFile = path.join(calendarSourceDir, "index.tsx");
+const zettelkastenSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-zettelkasten", "index.ts");
+const workflowsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-workflows", "index.ts");
+const shellHomeSourceFile = path.join(buildDir, "..", "wiki", "template-src", "shell-home.ts");
 const trashCoreSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "trash-core.ts");
 const sharedUtilsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-utils.ts");
 const journalListSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "journal-list.ts");
 const journalManagerWidgetSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "journal-manager-widget.ts");
 const cmdkSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cmdk");
+const remindersSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-reminders");
+const bulletsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-bullets", "index.tsx");
+const treeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-tree");
 const editorSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-editor");
+const agentsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-agents");
 const uiComponentsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "components");
 const uiLibSourceDir = path.join(buildDir, "..", "wiki", "plugins", "lib");
 const cmdkSourceFile = path.join(cmdkSourceDir, "index.tsx");
+const tagEditorSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-tag-editor");
+const tagEditorSourceFile = path.join(tagEditorSourceDir, "index.tsx");
+const remindersSourceFile = path.join(remindersSourceDir, "index.tsx");
+const historySourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-history");
+const historySourceFile = path.join(historySourceDir, "index.tsx");
+const treeSourceFile = path.join(treeSourceDir, "index.tsx");
 const sharedPluginSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-tags.ts");
 const themeSourceDir = path.join(buildDir, "..", "wiki", "template-src", "themes", "tiddly-theme");
 const tailwindConfigPath = path.join(buildDir, "..", "..", "tailwind.config.cjs");
@@ -104,7 +186,16 @@ const generatedTrashTid = path.join(tiddlersDir, "tiddly-trash.tid");
 const generatedInboxTid = path.join(tiddlersDir, "tiddly-inbox.tid");
 const generatedAllTid = path.join(tiddlersDir, "tiddly-all.tid");
 const generatedGraphTid = path.join(tiddlersDir, "tiddly-graph.tid");
+const generatedHomeTid = path.join(tiddlersDir, "tiddly-home.tid");
+const generatedCalendarTid = path.join(tiddlersDir, "tiddly-calendar.tid");
+const generatedWorkflowsTid = path.join(tiddlersDir, "tiddly-workflows.tid");
 const generatedCmdkTid = path.join(tiddlersDir, "tiddly-cmdk.tid");
+const generatedTagEditorTid = path.join(tiddlersDir, "tiddly-tag-editor.tid");
+const generatedRemindersTid = path.join(tiddlersDir, "tiddly-reminders.tid");
+const generatedHistoryTid = path.join(tiddlersDir, "tiddly-history.tid");
+const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
+const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
+const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
 const generatedThemeTid = path.join(tiddlersDir, "tiddly-theme.tid");
 const generatedEditorTid = path.join(tiddlersDir, "tiddly-editor.tid");
 const generatedEditorWidgetsTid = path.join(tiddlersDir, "tiddly-editor-widgets.tid");
@@ -118,14 +209,25 @@ const watchTargets = [
   siteTitleMarkSourceFile,
   trashSourceFile,
   inboxSourceFile,
-  allSourceFile,
+  allSourceDir,
   graphSourceFile,
+  homeSourceFile,
+  calendarSourceDir,
+  zettelkastenSourceFile,
+  workflowsSourceFile,
+  shellHomeSourceFile,
   trashCoreSourceFile,
   sharedUtilsSourceFile,
   journalListSourceFile,
   journalManagerWidgetSourceFile,
   cmdkSourceDir,
+  tagEditorSourceDir,
+  remindersSourceDir,
+  historySourceDir,
+  bulletsSourceFile,
+  treeSourceDir,
   editorSourceDir,
+  agentsSourceDir,
   uiComponentsSourceDir,
   uiLibSourceDir,
   sharedPluginSourceFile,
@@ -152,7 +254,27 @@ type PluginPackConfig = {
     moduleType: string;
   }>;
   tailwindSources: string[];
+  /** Ready-made tiddlers added to the pack as they are. */
+  extraTiddlers?: Array<Record<string, string>>;
 };
+
+// The design system fonts (design/tokens.css), inlined so the offline app needs no font files.
+const requireFromBuild = createRequire(import.meta.url);
+const themeFontStylesheets = [
+  "@fontsource-variable/figtree/index.css",
+  "@fontsource-variable/gabarito/index.css",
+  "@fontsource/dm-mono/400.css",
+  "@fontsource/dm-mono/500.css",
+];
+
+function themeFontsTiddler(): Record<string, string> {
+  return {
+    title: "$:/themes/tiddly-theme/fonts",
+    type: "text/css",
+    tags: "$:/tags/Stylesheet",
+    text: themeFontStylesheets.map((sheet) => inlineFontsourceCss(requireFromBuild.resolve(sheet))).join("\n"),
+  };
+}
 
 function assertThemeCssMeta(cssMetaPath: string, fields: Record<string, string>): void {
   const missing: string[] = [];
@@ -243,6 +365,10 @@ async function generatePluginPack(config: PluginPackConfig): Promise<void> {
     tiddlers[String(fields.title)] = fields;
   }
 
+  for (const extra of config.extraTiddlers ?? []) {
+    tiddlers[extra.title] = extra;
+  }
+
   if (config.generatedJsTiddlers?.length) {
     for (const jsTid of config.generatedJsTiddlers) {
       const result = await esbuildBuild({
@@ -325,6 +451,10 @@ export function tiddlyBuildPlugin(): Plugin {
       external: ["$:/core/modules/widgets/widget.js"],
       jsx: "automatic",
       define: { "process.env.NODE_ENV": '"production"' },
+      // xterm.js (tiddly-agents) imports its own CSS for side effects; esbuild's "text"
+      // loader turns that into a plain string import so AgentTerminal can inject it via a
+      // <style> tag into the wiki iframe's own document at runtime.
+      loader: { ".css": "text" },
     });
 
     const code = result.outputFiles[0].text;
@@ -400,6 +530,59 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedGraphTid, `${GRAPH_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateHomeTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [homeSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedHomeTid, `${HOME_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateCalendarTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [calendarSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedCalendarTid, `${CALENDAR_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateWorkflowsTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [workflowsSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedWorkflowsTid, `${WORKFLOWS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
   async function generateCmdkTiddler() {
     const result = await esbuildBuild({
       entryPoints: [cmdkSourceFile],
@@ -417,6 +600,118 @@ export function tiddlyBuildPlugin(): Plugin {
     const code = result.outputFiles[0].text;
     await fs.mkdir(tiddlersDir, { recursive: true });
     await fs.writeFile(generatedCmdkTid, `${CMDK_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateTagEditorTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [tagEditorSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedTagEditorTid, `${TAG_EDITOR_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateRemindersTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [remindersSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedRemindersTid, `${REMINDERS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateHistoryTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [historySourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedHistoryTid, `${HISTORY_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateBulletsTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [bulletsSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedBulletsTid, `${BULLETS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateZettelkastenTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [zettelkastenSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedZettelkastenTid, `${ZETTELKASTEN_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateTreeTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [treeSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedTreeTid, `${TREE_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
   async function generateEditorWidgetsTiddler() {
@@ -453,11 +748,21 @@ export function tiddlyBuildPlugin(): Plugin {
       generateInboxTiddler(),
       generateAllTiddler(),
       generateGraphTiddler(),
+      generateHomeTiddler(),
+      generateCalendarTiddler(),
+      generateZettelkastenTiddler(),
+      generateWorkflowsTiddler(),
       generateCmdkTiddler(),
+      generateTagEditorTiddler(),
+      generateRemindersTiddler(),
+      generateHistoryTiddler(),
+      generateBulletsTiddler(),
+      generateTreeTiddler(),
       generateEditorWidgetsTiddler(),
       generatePluginPack({
         sourceDir: themeSourceDir,
         outputTidPath: generatedThemeTid,
+        extraTiddlers: [themeFontsTiddler()],
         tailwindSources: [
           path.join(themeSourceDir, twSourceGlob),
           path.join(buildDir, "..", "wiki", "template-src", twSourceGlob),

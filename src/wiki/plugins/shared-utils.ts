@@ -14,3 +14,12 @@ export function createdOrModifiedKey(fields: { created?: unknown; modified?: unk
   const modified = String(fields.modified ?? "").trim();
   return created || modified;
 }
+
+/**
+ * True only for tiddlers explicitly typed `text/x-markdown` -- real wikitext, code/HTML
+ * snippets, and untyped tiddlers all return false. Callers use this to decide between
+ * rendering content as rich text (markdown) and showing it raw (everything else).
+ */
+export function isMarkdownTiddlerType(fields: Record<string, unknown> | undefined): boolean {
+  return fields?.type === "text/x-markdown";
+}

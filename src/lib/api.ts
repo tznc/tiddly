@@ -8,6 +8,8 @@ import type {
   GraphIndexStatus,
   GraphNetworkResponse,
   GraphNodeDetailResponse,
+  HistoryVersionSummary,
+  ImportTiddlerFilesResult,
   RagIndexStatus,
   RagReindexResponse,
   SemanticSearchResponse,
@@ -16,6 +18,7 @@ import type {
   TwFields,
   TwPutTiddlerResult,
   TwStatus,
+  WorkflowRunRecord,
 } from "./types";
 
 export type * from "./types";
@@ -107,6 +110,13 @@ export const twRenameTiddler = (oldTitle: string, newTitle: string) =>
     withWindowLabel({ oldTitle, newTitle }),
   );
 
+/** Imports dropped `.tid` / `.json` tiddler files (e.g. from a drag-and-drop) into the active wiki. */
+export const importTiddlerFiles = (paths: string[]) =>
+  tauriInvoke<ImportTiddlerFilesResult>(
+    "import_tiddler_files",
+    withWindowLabel({ paths }),
+  );
+
 export const semanticSearch = (query: string, limit = 25, debug = false) =>
   tauriInvoke<SemanticSearchResponse>(
     "semantic_search",
@@ -130,6 +140,31 @@ export const graphNetwork = () =>
 
 export const graphNodeDetail = (title: string) =>
   tauriInvoke<GraphNodeDetailResponse>("graph_node_detail", withWindowLabel({ title }));
+
+/** --- Version history (SQLite tiddler snapshots) ----------------------- */
+
+export const historyListVersions = (title: string) =>
+  tauriInvoke<HistoryVersionSummary[]>("history_list_versions", withWindowLabel({ title }));
+
+export const historyGetVersion = (title: string, versionId: number) =>
+  tauriInvoke<TwFields>("history_get_version", withWindowLabel({ title, versionId }));
+
+export const historyRestoreVersion = (title: string, versionId: number) =>
+  tauriInvoke<TwPutTiddlerResult>(
+    "history_restore_version",
+    withWindowLabel({ title, versionId }),
+  );
+
+/** --- Workflow engine (run history is Rust/SQLite-owned; definitions are ordinary tiddlers) --- */
+
+export const workflowRunNow = (title: string) =>
+  tauriInvoke<WorkflowRunRecord>("workflow_run_now", withWindowLabel({ title }));
+
+export const workflowHistory = (title?: string, limit = 50) =>
+  tauriInvoke<WorkflowRunRecord[]>(
+    "workflow_history",
+    withWindowLabel({ title: title ?? null, limit }),
+  );
 
 export const subwikiList = () =>
   tauriInvoke<SubwikiListResponse>("subwiki_list", withWindowLabel());
@@ -179,3 +214,51 @@ export const pickFolder = () => tauriInvoke<string | null>("pick_folder");
 
 export const openDirectory = (path: string) =>
   tauriInvoke<void>("open_directory", { path });
+
+/** --- Calendar (tiddly-calendar) --------------------------------------- */
+
+/** Native multi-file picker filtered to `.ics`. Empty array if cancelled. */
+export const pickIcsFiles = () => tauriInvoke<string[]>("pick_ics_files");
+
+/** Opens an `https://` URL in the system browser (e.g. Google Calendar "quick add"). */
+export const calendarOpenUrl = (url: string) =>
+  tauriInvoke<void>("calendar_open_url", { url });
+
+/** Writes a single-event `.ics` to a temp file and opens it with the OS default handler. */
+export const calendarExportIcsFile = (fileName: string, contents: string) =>
+  tauriInvoke<string>("calendar_export_ics_file", { fileName, contents });
+
+/** --- Embedded AI agent terminals (portable-pty backed) ------------------------- */
+
+export type AgentProvider = "cursor" | "claude" | "codex";
+
+export interface TerminalSessionInfo {
+  sessionId: string;
+  provider: AgentProvider;
+  cwd: string;
+}
+
+export const terminalSpawn = (
+  provider: AgentProvider,
+  cwd: string,
+  cols: number,
+  rows: number,
+) =>
+  tauriInvoke<TerminalSessionInfo>("terminal_spawn", {
+    provider,
+    cwd,
+    cols,
+    rows,
+  });
+
+export const terminalWrite = (sessionId: string, data: string) =>
+  tauriInvoke<void>("terminal_write", { sessionId, data });
+
+export const terminalResize = (sessionId: string, cols: number, rows: number) =>
+  tauriInvoke<void>("terminal_resize", { sessionId, cols, rows });
+
+export const terminalKill = (sessionId: string) =>
+  tauriInvoke<void>("terminal_kill", { sessionId });
+
+export const terminalList = () =>
+  tauriInvoke<TerminalSessionInfo[]>("terminal_list");

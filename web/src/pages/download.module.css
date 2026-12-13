@@ -1,0 +1,184 @@
+/* The download page: the visitor's platform in a raised frame, the others below. */
+
+.page {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--s-8) var(--s-5);
+  align-items: start;
+  width: min(100% - 2 * var(--s-5), 1280px);
+  margin: 0 auto;
+  padding: var(--s-9) 0;
+}
+
+.intro {
+  grid-column: 1 / span 5;
+}
+
+.label {
+  margin-bottom: var(--s-4);
+  color: var(--color-muted);
+  font-size: var(--t-small);
+}
+
+.title {
+  margin: 0;
+  font-size: var(--t-h1);
+  line-height: 1.05;
+}
+
+.lead {
+  margin: var(--s-5) 0 var(--s-4);
+  max-width: 36ch;
+  font-size: var(--t-lead);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--s-5);
+  margin: 0;
+}
+
+.links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.focus,
+.card {
+  padding: var(--s-5);
+  border: 1px solid var(--color-line);
+  border-radius: var(--r-lg);
+}
+
+.focus {
+  grid-column: 7 / span 6;
+  padding: var(--s-6);
+  background: var(--color-surface);
+  box-shadow: var(--shadow-1);
+}
+
+.focusHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-3) var(--s-4);
+  margin-bottom: var(--s-6);
+}
+
+.focusHead h2,
+.others h2 {
+  margin: 0;
+  font-size: var(--t-h3);
+}
+
+.tag {
+  margin-left: auto;
+  padding: var(--s-1) var(--s-3);
+  border-radius: var(--r-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent-soft-ink);
+  font-size: var(--t-label);
+}
+
+.focusRows {
+  display: grid;
+  gap: var(--s-3);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 56px;
+  padding: 0 var(--s-5);
+  white-space: normal;
+}
+
+/* The one secondary style: a hairline, ink text. */
+.secondary {
+  background: transparent;
+  border: 1px solid var(--color-line);
+  color: var(--color-ink);
+}
+
+.secondary:hover {
+  background: var(--color-bg);
+  color: var(--color-ink);
+}
+
+.format {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--t-label);
+}
+
+.others {
+  grid-column: 1 / -1;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s-5);
+  margin: var(--s-5) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.card h3 {
+  margin: 0 0 var(--s-3);
+  font-size: var(--t-lead);
+}
+
+.link {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 44px;
+  margin: 0 calc(-1 * var(--s-3));
+  padding: 0 var(--s-3);
+  border-radius: var(--r-sm);
+  color: var(--color-ink);
+}
+
+.link svg,
+.link .format {
+  color: var(--color-muted);
+}
+
+.link:hover {
+  background: var(--color-surface-2);
+  color: var(--color-ink);
+  text-decoration: none;
+}
+
+@media (max-width: 996px) {
+  .page {
+    row-gap: var(--s-7);
+    padding: var(--s-7) 0 var(--s-8);
+  }
+
+  .intro,
+  .focus {
+    grid-column: 1 / -1;
+  }
+
+  .cards {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* The tag wraps under the heading here, so it starts on the heading's line. */
+@media (max-width: 599px) {
+  .focus {
+    padding: var(--s-5);
+  }
+
+  .tag {
+    margin-left: 0;
+  }
+}

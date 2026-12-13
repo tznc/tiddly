@@ -438,11 +438,60 @@ fn extract_bracket_links(text: &str) -> HashSet<String> {
         let Some(end) = after.find("]]") else {
             break;
         };
-        let target = after[..end].trim();
+        let raw = after[..end].trim();
+        // Obsidian aliases (`[[Target|Alias]]`) and heading anchors
+        // (`[[Target#Heading]]`) put the resolvable tiddler title first;
+        // truncate at whichever of `|`/`#` appears first so the link
+        // resolves against the base title instead of the literal string.
+        let cut = raw.find(['|', '#']).unwrap_or(raw.len());
+        let target = raw[..cut].trim();
         if !target.is_empty() {
             links.insert(target.to_string());
         }
         rest = &after[end + 2..];
+    }
+    links.extend(extract_hashtag_links(text));
+    links
+}
+
+/// Logseq/Obsidian inline tags (`#tag`, `#[[multi word tag]]`) resolve as
+/// page references, same as `[[links]]`. Only triggers when `#` isn't
+/// preceded by a word character (so `example.com#section` URL fragments are
+/// left alone) and is immediately followed by a word character or `[[` (so
+/// Markdown ATX headings like `# Heading` are never mistaken for tags).
+fn extract_hashtag_links(text: &str) -> HashSet<String> {
+    let mut links = HashSet::new();
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if chars[i] != '#' {
+            i += 1;
+            continue;
+        }
+        let preceded_by_word_char = i > 0 && (chars[i - 1].is_alphanumeric() || chars[i - 1] == '_');
+        if preceded_by_word_char {
+            i += 1;
+            continue;
+        }
+        if chars.get(i + 1..i + 3) == Some(&['[', '[']) {
+            if let Some(end_offset) = chars[i + 3..].windows(2).position(|window| window == [']', ']']) {
+                let tag: String = chars[i + 3..i + 3 + end_offset].iter().collect();
+                let tag = tag.trim();
+                if !tag.is_empty() {
+                    links.insert(tag.to_string());
+                }
+                i += 3 + end_offset + 2;
+                continue;
+            }
+        }
+        let mut j = i + 1;
+        while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_' || chars[j] == '-' || chars[j] == '/') {
+            j += 1;
+        }
+        if j > i + 1 {
+            links.insert(chars[i + 1..j].iter().collect());
+        }
+        i = j.max(i + 1);
     }
     links
 }
@@ -482,6 +531,49 @@ mod tests {
         let conn = Connection::open_in_memory().unwrap();
         init_schema(&conn).unwrap();
         conn
+    }
+
+    #[test]
+    fn extract_bracket_links_strips_alias_and_heading_suffixes() {
+        assert_eq!(extract_bracket_links("[[Target]]"), HashSet::from(["Target".to_string()]));
+        assert_eq!(
+            extract_bracket_links("[[Target|Alias]]"),
+            HashSet::from(["Target".to_string()]),
+            "Obsidian alias syntax puts the resolvable title first"
+        );
+        assert_eq!(
+            extract_bracket_links("[[Target#Heading]]"),
+            HashSet::from(["Target".to_string()]),
+            "heading anchors aren't part of the tiddler title"
+        );
+        assert_eq!(
+            extract_bracket_links("[[Target#Heading|Alias]]"),
+            HashSet::from(["Target".to_string()]),
+            "target, then heading anchor, then alias"
+        );
+    }
+
+    #[test]
+    fn extract_bracket_links_picks_up_inline_hashtags() {
+        assert_eq!(
+            extract_bracket_links("Discuss #project and #[[multi word tag]]."),
+            HashSet::from(["project".to_string(), "multi word tag".to_string()])
+        );
+        assert_eq!(
+            extract_bracket_links("# Heading\n\nBody text."),
+            HashSet::new(),
+            "a Markdown ATX heading (# followed by a space) is never a tag"
+        );
+        assert_eq!(
+            extract_bracket_links("See http://example.com#section for details."),
+            HashSet::new(),
+            "a URL fragment (# preceded by a word character) is never a tag"
+        );
+        assert_eq!(
+            extract_bracket_links("Namespaced #Project/Tasks tag."),
+            HashSet::from(["Project/Tasks".to_string()]),
+            "Logseq namespace tags keep their `/` separator"
+        );
     }
 
     #[test]
