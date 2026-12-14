@@ -4,6 +4,7 @@ import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twGetTiddler, twPutTiddler } from "../../src/lib/api";
+import { startFakeAnki } from "../fake-anki";
 import { TestWiki } from "../test-utils";
 
 /* Reviewing a flashcard from the Review view writes its schedule and a log line to disk. */
@@ -114,4 +115,32 @@ describe("flashcard review", () => {
       expect(deck).toContain("filter: [tag[Language]]");
     });
   }, 40000);
+
+  it("reviews an Anki deck through AnkiConnect in a sandboxed frame", async () => {
+    const anki = await startFakeAnki([
+      { id: "10", deck: "Spanish", question: "perro<script>parent.pwned = true</script>", answer: "dog", queue: "review" },
+      { id: "11", deck: "Spanish", question: "gato", answer: "cat", queue: "new" },
+    ]);
+    process.env.TIDDLY_ANKICONNECT_URL = anki.url;
+    try {
+      render(<App />);
+      wiki = new TestWiki();
+      const { iframeQueries, user } = await wiki.open();
+      await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
+      await user.click(await iframeQueries.findByRole("button", { name: /Anki · Spanish/ }));
+
+      const question = await iframeQueries.findByTitle("Anki card question");
+      expect(question.getAttribute("sandbox")).toBe("");
+      expect(question.getAttribute("srcdoc")).toContain("perro");
+      await user.click(await iframeQueries.findByRole("button", { name: /Show answer/ }));
+      expect((await iframeQueries.findByTitle("Anki card answer")).getAttribute("srcdoc")).toContain("dog");
+      await user.click(await iframeQueries.findByRole("button", { name: /^Good/ }));
+
+      await waitFor(() => expect(iframeQueries.getByTitle("Anki card question").getAttribute("srcdoc")).toContain("gato"));
+      expect(anki.answers).toEqual([{ cardId: "10", rating: "good" }]);
+    } finally {
+      delete process.env.TIDDLY_ANKICONNECT_URL;
+      await anki.close();
+    }
+  });
 });

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState, type ReactElement } from "re
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
+import { ANKI_DECK_PREFIX, AnkiReviewSession, useAnkiDecks } from "./anki-review";
 import { formatInterval, type QueueItem } from "./deck";
 import { gradeCard, type SrsGrade } from "./srs-core";
 import { DeckBar } from "./deck-bar";
@@ -30,6 +31,8 @@ const isTyping = (target: EventTarget | null) =>
 export function ReviewPage({ navigate }: { navigate: (title: string) => void }): ReactElement {
   const [decks, setDecks] = useState(() => listDecks());
   const [deckTitle, setDeckTitle] = useState(() => selectedDeckTitle());
+  const ankiDecks = useAnkiDecks();
+  const ankiDeck = deckTitle.startsWith(ANKI_DECK_PREFIX) ? deckTitle.slice(ANKI_DECK_PREFIX.length) : null;
   const deck = decks.find((d) => d.title === deckTitle);
   const choose = (title: string) => {
     selectDeck(title);
@@ -37,11 +40,15 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
   };
   return (
     <div className="flex flex-col gap-3">
-      <DeckBar decks={decks} selected={deck?.title ?? ""} onSelect={choose} onCreated={(created) => {
+      <DeckBar decks={decks} ankiDecks={ankiDecks} selected={ankiDeck ? deckTitle : (deck?.title ?? "")} onSelect={choose} onCreated={(created) => {
         setDecks(listDecks());
         choose(created.title);
       }} />
-      <ReviewSession key={deck?.title ?? ""} filter={deck?.filter} navigate={navigate} />
+      {ankiDeck ? (
+        <AnkiReviewSession key={deckTitle} deck={ankiDeck} />
+      ) : (
+        <ReviewSession key={deck?.title ?? ""} filter={deck?.filter} navigate={navigate} />
+      )}
     </div>
   );
 }
