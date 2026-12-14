@@ -198,6 +198,11 @@ function ensureWorkflowListener(): void {
   }).then(() => undefined);
 }
 
+/** Lets the sync driver schedule a round soon after a local write (see `src/sync/SyncProvider.tsx`). */
+const notifyLocalChange = () => {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("tiddly:local-change"));
+};
+
 export const bridge: TauriBridge = {
   tw_get_status: async () => {
     console.info("[tiddly] tw_get_status →");
@@ -238,6 +243,7 @@ export const bridge: TauriBridge = {
     try {
       const result = await ipcTwPutTiddler(title, fields);
       console.info("[tiddly] tw_put_tiddler ok", { title, savedPath: result.savedPath, revision: result.revision });
+      notifyLocalChange();
       return result;
     } catch (error) {
       console.error("[tiddly] tw_put_tiddler err", { title, error });
@@ -249,6 +255,7 @@ export const bridge: TauriBridge = {
     try {
       await ipcTwDeleteTiddler(title);
       console.info("[tiddly] tw_delete_tiddler ok", title);
+      notifyLocalChange();
     } catch (error) {
       console.error("[tiddly] tw_delete_tiddler err", title, error);
       throw error;
@@ -259,6 +266,7 @@ export const bridge: TauriBridge = {
     try {
       const result = await ipcTwRenameTiddler(oldTitle, newTitle);
       console.info("[tiddly] tw_rename_tiddler ok", { newTitle, savedPath: result.savedPath });
+      notifyLocalChange();
       return result;
     } catch (error) {
       console.error("[tiddly] tw_rename_tiddler err", { oldTitle, newTitle, error });
