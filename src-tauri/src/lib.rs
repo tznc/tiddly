@@ -1284,8 +1284,23 @@ pub fn run() {
     }
 
     let platform = current_platform();
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // On Linux and Windows the OS opens a deep link (the Google sign-in
+    // redirect) by starting the app again; this hands the link to the running
+    // app instead. Left out of e2e builds, which run two apps as two devices.
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "e2e")))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|_app, _argv, _cwd| {}));
+    let builder = builder
+        .plugin(tauri_plugin_deep_link::init())
         .setup(move |app| {
+            // Installers register the tiddly:// scheme; dev builds do it here.
+            #[cfg(all(debug_assertions, any(target_os = "linux", target_os = "windows")))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(error) = app.deep_link().register_all() {
+                    eprintln!("[tiddly] could not register the tiddly:// scheme: {error}");
+                }
+            }
             let data_root = resolve_app_data_root(app)?;
             let secrets = sync::session::FileSecretStore::new(data_root.join("secrets"));
             app.manage(AppHost {
