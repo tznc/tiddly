@@ -80,6 +80,20 @@ impl AppCore {
         Ok(queued)
     }
 
+    /// Links the wiki open in `webview_label` to a remote wiki that already
+    /// has content, without uploading local tiddlers: a second device usually
+    /// starts from a new folder, and its seeded defaults must not overwrite
+    /// the remote ones. Local tiddlers upload once they are edited.
+    pub(crate) fn join_wiki_for_window(&mut self, webview_label: &str, wiki_id: Uuid) -> AppResult<()> {
+        let conn = self.connection()?;
+        let wiki_root = self
+            .wiki_store_for_invocation(webview_label)?
+            .wiki_root()
+            .display()
+            .to_string();
+        local::link_wiki(&conn, &wiki_root, wiki_id, &[], 0).map(|_| ())
+    }
+
     /// Links the wiki open in `webview_label` to a remote wiki and queues
     /// every synced tiddler for upload. Returns the number queued.
     pub(crate) fn link_wiki_for_window(
@@ -619,4 +633,21 @@ mod round_tests {
             ]
         );
     }
+    #[test]
+    fn joining_takes_the_remote_wiki_without_uploading_local_defaults() {
+        let (_temp, mut core, root, crypto) = setup();
+        let remote = MemoryRemote::default();
+        let phone = other_device(crypto.wiki_id);
+        other_device_saves(&phone, &remote, &crypto, "GettingStarted", "edited on the phone");
+
+        core.join_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        let conn = core.connection().unwrap();
+        assert_eq!(store::outbox_len(&conn, &root).unwrap(), 0);
+
+        let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert_eq!(report.pushed, 0);
+        let store = core.wiki_store_for_invocation(LABEL).unwrap();
+        assert_eq!(store.get_tiddler("GettingStarted").unwrap()["text"], "edited on the phone");
+    }
+
 }

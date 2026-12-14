@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
-import { syncEnable, syncErrorCode, syncRestoreKeys, syncSetupKeys } from "../lib/api";
+import { syncEnable, syncErrorCode, syncJoin, syncRestoreKeys, syncSetupKeys } from "../lib/api";
 import { supabase } from "./auth";
 import { completeSignIn, startGoogleSignIn } from "./oauth";
 import { SyncPanel, type SyncPanelActions } from "./SyncPanel";
@@ -70,6 +70,12 @@ export const SyncPanelHost = () => {
     setupKeys: (passphrase) => command(() => syncSetupKeys(passphrase)),
     restoreKeys: (passphrase) => command(() => syncRestoreKeys(passphrase)),
     enable: () => command(syncEnable),
+    listWikis: async () => {
+      const { data, error } = await client.from("wikis").select("id, created_at").order("created_at");
+      if (error) throw error;
+      return data.map((row) => ({ id: row.id as string, createdAt: row.created_at as string }));
+    },
+    join: (wikiId) => command(() => syncJoin(wikiId)),
     syncNow: driver.requestNow,
     openBilling: async (action) => {
       const { data, error } = await client.functions.invoke<{ url: string }>("billing", { body: { action } });

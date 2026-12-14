@@ -18,6 +18,8 @@ const actions = (): SyncPanelActions => ({
   setupKeys: vi.fn(async () => {}),
   restoreKeys: vi.fn(async () => {}),
   enable: vi.fn(async () => {}),
+  listWikis: vi.fn(async () => []),
+  join: vi.fn(async () => {}),
   syncNow: vi.fn(),
   openBilling: vi.fn(async () => {}),
   signOut: vi.fn(async () => {}),
@@ -77,7 +79,25 @@ describe("SyncPanel", () => {
 
   it("turns sync on for the open wiki", async () => {
     const { a, user } = renderPanel(withStatus({}));
-    await user.click(screen.getByRole("button", { name: "Turn on sync for this wiki" }));
+    await user.click(await screen.findByRole("button", { name: "Turn on sync for this wiki" }));
+    expect(a.enable).toHaveBeenCalled();
+  });
+
+  it("joins a wiki this account already syncs, or uploads this one as new", async () => {
+    const a = actions();
+    a.listWikis = vi.fn(async () => [
+      { id: "w1", createdAt: "2026-12-14T12:00:00Z" },
+      { id: "w2", createdAt: "2026-11-02T12:00:00Z" },
+    ]);
+    const { user } = renderPanel(withStatus({}), a);
+
+    expect(await screen.findByText(/already sync/)).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Synced wiki created 2 Nov 2026/ })).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /Synced wiki created 14 Dec 2026/ }));
+    expect(a.join).toHaveBeenCalledWith("w1");
+    expect(a.enable).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Upload as a new synced wiki" }));
     expect(a.enable).toHaveBeenCalled();
   });
 
@@ -103,7 +123,7 @@ describe("SyncPanel", () => {
       throw new Error("network: offline");
     });
     const { user } = renderPanel(withStatus({}), a);
-    await user.click(screen.getByRole("button", { name: "Turn on sync for this wiki" }));
+    await user.click(await screen.findByRole("button", { name: "Turn on sync for this wiki" }));
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", "network: offline");
   });
 });

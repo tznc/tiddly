@@ -24,6 +24,8 @@ const actions: SyncPanelActions = {
   setupKeys: noop,
   restoreKeys: noop,
   enable: noop,
+  listWikis: async () => [],
+  join: noop,
   syncNow: () => {},
   openBilling: noop,
   signOut: noop,
@@ -74,6 +76,7 @@ it("captures key setup and restore", async () => {
 
 it("captures enabling, subscribing and the linked status", async () => {
   show(state({}));
+  await screen.findByRole("button", { name: "Turn on sync for this wiki" });
   await captureDocument(document, {
     name: "sync-panel-05-turn-on",
     expectations: [
