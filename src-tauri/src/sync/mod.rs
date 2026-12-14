@@ -4,8 +4,10 @@ pub mod change;
 pub mod crypto;
 pub mod engine;
 pub mod local;
+pub mod session;
 pub mod store;
 pub mod supabase;
+pub mod text;
 
 #[cfg(test)]
 mod change_tests;
@@ -16,4 +18,8 @@ mod engine_tests;
 #[cfg(test)]
 mod local_tests;
 #[cfg(test)]
+mod session_tests;
+#[cfg(test)]
 mod store_tests;
+#[cfg(test)]
+mod text_tests;
