@@ -1,9 +1,8 @@
 title: $:/plugins/tiddly-srs/ui/ReviewView
+caption: Review
 type: text/vnd.tiddlywiki
 tiddly-editor-skip: yes
 
-! Review
-
-Cards come from any note: write `question :: answer` on one line, or set the note's `flashcard` field to `yes`. Press Space to show the answer, then 1–4 to grade it.
+Cards come from any note: a `question :: answer` line, a `; question` line followed by `: answer` lines, or a note whose `flashcard` field is `yes`. Press Space to show the answer, then 1–4 to grade it.
 
 <$tiddly-srs-review/>

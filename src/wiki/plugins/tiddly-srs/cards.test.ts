@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { cardId, FLASHCARD_FIELD, parseCards } from "./cards";
+import { FLASHCARD_FIELD, ID_FIELD, newCardId, parseCards, withCardId } from "./cards";
 
 describe("cards: parsing flashcards out of tiddlers", () => {
   it("reads one card per `question :: answer` line", () => {
@@ -12,11 +12,15 @@ describe("cards: parsing flashcards out of tiddlers", () => {
     expect(cards.every((card) => card.source === "Geography")).toBe(true);
   });
 
-  it("reads a multi-line card: question, a lone ?, then answer lines up to a blank line", () => {
-    const cards = parseCards("Bio", { text: "What does ATP do?\n?\nStores energy\nfor the cell\n\nUnrelated" });
+  it("reads a definition-list card: `; question` then one or more `: answer` lines", () => {
+    const cards = parseCards("Bio", { text: "Intro\n\n; What does ATP do?\n: Stores energy\n: for the cell\n\nUnrelated" });
     expect(cards).toHaveLength(1);
     expect(cards[0]?.question).toBe("What does ATP do?");
     expect(cards[0]?.answer).toBe("Stores energy\nfor the cell");
+  });
+
+  it("skips a definition term with no answer lines", () => {
+    expect(parseCards("Bio", { text: "; Lonely term\n\nText" })).toEqual([]);
   });
 
   it("ignores lines inside code fences and lines with an empty side", () => {
@@ -29,26 +33,59 @@ describe("cards: parsing flashcards out of tiddlers", () => {
   });
 
   it(`turns a whole tiddler into one card when ${FLASHCARD_FIELD} is yes`, () => {
-    const cards = parseCards("Mitochondria", { text: "Powerhouse of the cell", [FLASHCARD_FIELD]: "yes" });
-    expect(cards).toEqual([
-      { id: cardId("Mitochondria", "Mitochondria"), source: "Mitochondria", kind: "note", question: "Mitochondria", answer: "Powerhouse of the cell" },
-    ]);
-  });
-
-  it("keeps a card's id when its answer changes and changes it when the question changes", () => {
-    const before = parseCards("Geo", { text: "Capital of France :: Paris" })[0];
-    const answerEdited = parseCards("Geo", { text: "Capital of France :: Paris, on the Seine" })[0];
-    const questionEdited = parseCards("Geo", { text: "Capital city of France :: Paris" })[0];
-    expect(answerEdited?.id).toBe(before?.id);
-    expect(questionEdited?.id).not.toBe(before?.id);
-  });
-
-  it("gives the same question in two tiddlers different ids", () => {
-    expect(cardId("A", "Q")).not.toBe(cardId("B", "Q"));
-    expect(cardId("A", "Q")).toMatch(/^[0-9a-z]+$/);
+    const [card] = parseCards("Mitochondria", { text: "Powerhouse of the cell", [FLASHCARD_FIELD]: "yes" });
+    expect(card).toMatchObject({ source: "Mitochondria", kind: "note", question: "Mitochondria", answer: "Powerhouse of the cell" });
   });
 
   it("finds no cards in an empty tiddler", () => {
     expect(parseCards("Empty", {})).toEqual([]);
+  });
+});
+
+describe("cards: durable ids", () => {
+  it("gives a card without a marker a provisional id", () => {
+    const [card] = parseCards("Geo", { text: "Capital of France :: Paris" });
+    expect(card?.durable).toBe(false);
+    expect(card?.id).toMatch(/^p[0-9a-z]+$/);
+  });
+
+  it("reads the id from a hidden marker and leaves the marker out of the card", () => {
+    const [card] = parseCards("Geo", { text: "Capital of France :: Paris <!--srs:k3x9a2-->" });
+    expect(card).toMatchObject({ id: "k3x9a2", durable: true, question: "Capital of France", answer: "Paris" });
+  });
+
+  it("keeps the id when the question and answer are both rewritten", () => {
+    const [card] = parseCards("Geo", { text: "What is France's capital? :: Paris, on the Seine <!--srs:k3x9a2-->" });
+    expect(card?.id).toBe("k3x9a2");
+  });
+
+  it("keeps a definition card's id on its term line", () => {
+    const [card] = parseCards("Bio", { text: "; What does ATP do? <!--srs:atp1-->\n: Stores energy" });
+    expect(card).toMatchObject({ id: "atp1", question: "What does ATP do?" });
+  });
+
+  it(`reads a whole-tiddler card's id from the ${ID_FIELD} field`, () => {
+    const [card] = parseCards("Cell", { text: "Body", [FLASHCARD_FIELD]: "yes", [ID_FIELD]: "cell9" });
+    expect(card).toMatchObject({ id: "cell9", durable: true });
+  });
+
+  it("writes a marker onto the card's own line and nowhere else", () => {
+    const fields = { text: "Intro\nCapital of France :: Paris\nCapital of Japan :: Tokyo" };
+    const [, japan] = parseCards("Geo", fields);
+    const updated = withCardId(fields, japan!, "jp1");
+    expect(updated.text).toBe("Intro\nCapital of France :: Paris\nCapital of Japan :: Tokyo <!--srs:jp1-->");
+    expect(parseCards("Geo", updated).map((card) => card.durable)).toEqual([false, true]);
+  });
+
+  it("writes a whole-tiddler card's id into its field", () => {
+    const fields = { text: "Body", [FLASHCARD_FIELD]: "yes" };
+    const [card] = parseCards("Cell", fields);
+    expect(withCardId(fields, card!, "cell9")).toEqual({ ...fields, [ID_FIELD]: "cell9" });
+  });
+
+  it("makes new ids that are short, lowercase and distinct", () => {
+    const ids = new Set(Array.from({ length: 200 }, () => newCardId()));
+    expect(ids.size).toBe(200);
+    expect([...ids].every((id) => /^[0-9a-z]{8,}$/.test(id))).toBe(true);
   });
 });

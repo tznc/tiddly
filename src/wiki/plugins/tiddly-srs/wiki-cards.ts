@@ -1,4 +1,5 @@
 /** Reads cards and saves reviews through `$tw.wiki`. Shared by the review page and the sidebar badge. */
+import { newCardId, withCardId } from "./cards";
 import { buildQueue, type QueueItem } from "./deck";
 import {
   appendLogEntry,
@@ -39,11 +40,20 @@ export function loadDueCards(now = new Date()): QueueItem[] {
   return buildQueue(sources, states, now, { newLimit: newCardsLeftToday(now) });
 }
 
+/** Stores a new durable id in the card's source tiddler and returns it. */
+function assignDurableId(item: QueueItem): string {
+  const id = newCardId();
+  const source = $tw.wiki.getTiddler(item.source);
+  $tw.wiki.addTiddler(new $tw.Tiddler(source, withCardId(source?.fields ?? {}, item.card, id)));
+  return id;
+}
+
 export function saveReview(item: QueueItem, grade: SrsGrade, now: Date): void {
+  const cardId = item.card.durable ? item.cardId : assignDurableId(item);
   const { state, entry } = gradeCard(item.state, grade, now);
-  $tw.wiki.addTiddler(new $tw.Tiddler(toStateFields(item.cardId, item.source, state)));
+  $tw.wiki.addTiddler(new $tw.Tiddler(toStateFields(cardId, item.source, state)));
   const title = logTitle(now);
-  const text = appendLogEntry($tw.wiki.getTiddlerText(title, ""), { ...entry, cardId: item.cardId });
+  const text = appendLogEntry($tw.wiki.getTiddlerText(title, ""), { ...entry, cardId });
   $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(title), { title, type: "text/plain", text }));
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
 }
