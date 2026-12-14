@@ -1261,7 +1261,8 @@ const getAgentStore = (api: TiddlyAiApi): AgentStore => {
 
 /** Starts todo cards as they appear, and restores the orchestrator once its history loads. */
 const watchAgentBoard = (api: TiddlyAiApi) => {
-  $tw.wiki.addEventListener("change", (changes) => {
+  // No wiki when the bundle is evaluated outside a booted TiddlyWiki (e.g. the bundler test).
+  $tw.wiki?.addEventListener("change", (changes) => {
     if (agentStore && changes[ORCHESTRATOR_HISTORY_TITLE]) {
       const current = agentStore.getSnapshot().find((chat) => chat.kind === "orchestrator");
       if (current && !current.running && current.messages.length === 0) restoreOrchestrator(agentStore);
