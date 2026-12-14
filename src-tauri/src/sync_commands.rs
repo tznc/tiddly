@@ -171,7 +171,7 @@ pub fn sync_join(
     lock(&state.sync)?
         .wiki_crypto(&state.secrets, wiki_id)
         .map_err(SyncCommandError::from)?;
-    lock(&state.core)?.link_wiki_for_window(&label, wiki_id)?;
+    lock(&state.core)?.join_wiki_for_window(&label, wiki_id)?;
     Ok(())
 }
 
