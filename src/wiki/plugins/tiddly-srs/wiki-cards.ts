@@ -1,5 +1,5 @@
 /** Reads cards and saves reviews through `$tw.wiki`. Shared by the review page and the sidebar badge. */
-import { newCardId, withCardId } from "./cards";
+import { durableIdFor, newCardId, withCardId } from "./cards";
 import { buildQueue, type QueueItem } from "./deck";
 import {
   appendLogEntry,
@@ -45,7 +45,7 @@ function assignDurableId(item: QueueItem): string {
   const id = newCardId();
   const source = $tw.wiki.getTiddler(item.source);
   $tw.wiki.addTiddler(new $tw.Tiddler(source, withCardId(source?.fields ?? {}, item.card, id)));
-  return id;
+  return durableIdFor(item.card, id);
 }
 
 export function saveReview(item: QueueItem, grade: SrsGrade, now: Date): void {

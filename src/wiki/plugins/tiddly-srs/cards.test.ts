@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { FLASHCARD_FIELD, ID_FIELD, newCardId, parseCards, withCardId } from "./cards";
+import { durableIdFor, FLASHCARD_FIELD, ID_FIELD, newCardId, parseCards, withCardId } from "./cards";
 
 describe("cards: parsing flashcards out of tiddlers", () => {
   it("reads one card per `question :: answer` line", () => {
@@ -16,7 +16,7 @@ describe("cards: parsing flashcards out of tiddlers", () => {
     const cards = parseCards("Bio", { text: "Intro\n\n; What does ATP do?\n: Stores energy\n: for the cell\n\nUnrelated" });
     expect(cards).toHaveLength(1);
     expect(cards[0]?.question).toBe("What does ATP do?");
-    expect(cards[0]?.answer).toBe("Stores energy\nfor the cell");
+    expect(cards[0]?.answer).toBe("Stores energy\n\nfor the cell");
   });
 
   it("skips a definition term with no answer lines", () => {
@@ -87,5 +87,41 @@ describe("cards: durable ids", () => {
     const ids = new Set(Array.from({ length: 200 }, () => newCardId()));
     expect(ids.size).toBe(200);
     expect([...ids].every((id) => /^[0-9a-z]{8,}$/.test(id))).toBe(true);
+  });
+});
+
+describe("cards: cloze deletions", () => {
+  const text = "The {{c1::mitochondria}} makes {{c2::ATP}} for the cell.";
+
+  it("makes one card per cloze number on a line", () => {
+    const cards = parseCards("Cell", { text });
+    expect(cards.map((card) => [card.kind, card.clozeNumber])).toEqual([
+      ["cloze", 1],
+      ["cloze", 2],
+    ]);
+    expect(cards[0]?.question).toBe("The @@.tiddly-cloze-blank [...]@@ makes ATP for the cell.");
+    expect(cards[0]?.answer).toBe("The @@.tiddly-cloze-answer mitochondria@@ makes ATP for the cell.");
+  });
+
+  it("gives each cloze card on a marked line its own durable id", () => {
+    const cards = parseCards("Cell", { text: `${text} <!--srs:cell7-->` });
+    expect(cards.map((card) => card.id)).toEqual(["cell7-c1", "cell7-c2"]);
+    expect(cards.every((card) => card.durable)).toBe(true);
+  });
+
+  it("gives unmarked cloze cards on one line different provisional ids", () => {
+    const [first, second] = parseCards("Cell", { text });
+    expect(first?.id).not.toBe(second?.id);
+  });
+
+  it("marks the line once and returns the card's own id", () => {
+    const [, second] = parseCards("Cell", { text });
+    const updated = withCardId({ text }, second!, "cell7");
+    expect(updated.text).toBe(`${text} <!--srs:cell7-->`);
+    expect(durableIdFor(second!, "cell7")).toBe("cell7-c2");
+  });
+
+  it("does not also read a cloze line as a question :: answer card", () => {
+    expect(parseCards("Note", { text: "{{c1::A}} :: B" }).map((card) => card.kind)).toEqual(["cloze"]);
   });
 });
