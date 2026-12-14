@@ -20,6 +20,7 @@ mod exports;
 mod logseq;
 mod obsidian;
 mod subwikis;
+mod sync;
 
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 #[cfg(test)]
@@ -406,6 +407,7 @@ impl AppCore {
             .map_err(|error| error.to_string())?;
         graph::init_schema(&connection)?;
         history::init_schema(&connection)?;
+        crate::sync::local::init_schema(&connection)?;
         workflows::init_schema(&connection)?;
         Ok(())
     }

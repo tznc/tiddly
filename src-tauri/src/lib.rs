@@ -625,6 +625,24 @@ fn tw_get_tiddler(
     }
 }
 
+/// Queues a local save for upload when the wiki is linked to a sync server.
+/// Best-effort like history: a failure is logged and never fails the save.
+fn record_sync_save(connection: &rusqlite::Connection, wiki_root: &str, title: &str, old: Option<&TwFields>, new: &TwFields) {
+    if let Err(error) = sync::local::record_save(connection, wiki_root, title, old, new, sync_wall_ms()) {
+        eprintln!("[tiddly] sync: could not queue save of {title:?}: {error}");
+    }
+}
+
+fn record_sync_delete(connection: &rusqlite::Connection, wiki_root: &str, title: &str) {
+    if let Err(error) = sync::local::record_delete(connection, wiki_root, title, sync_wall_ms()) {
+        eprintln!("[tiddly] sync: could not queue delete of {title:?}: {error}");
+    }
+}
+
+fn sync_wall_ms() -> u64 {
+    chrono::Utc::now().timestamp_millis().max(0) as u64
+}
+
 #[tauri::command]
 fn tw_put_tiddler(
     title: String,
@@ -634,12 +652,13 @@ fn tw_put_tiddler(
 ) -> AppResult<TwPutTiddlerResult> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let (result, saved_fields, wiki_root) = {
+    let (result, saved_fields, wiki_root, fields_before_save) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let fields_before_save = store.get_tiddler(&title).ok();
         let result = store.save_tiddler(&title, fields)?;
         let saved_fields = store.get_tiddler(&title).ok();
         let wiki_root = store.wiki_root().display().to_string();
-        (result, saved_fields, wiki_root)
+        (result, saved_fields, wiki_root, fields_before_save)
     };
     if let Some(saved_fields) = &saved_fields {
         let now = tw_timestamp_now();
@@ -647,6 +666,7 @@ fn tw_put_tiddler(
         if let Ok(connection) = core.connection() {
             let _ = graph::incremental_upsert(&connection, &wiki_root, &title, saved_fields, &now);
             let _ = history::record_snapshot(&connection, &wiki_root, &title, saved_fields, history::CHANGE_TYPE_SAVE, &now);
+            record_sync_save(&connection, &wiki_root, &title, fields_before_save.as_ref(), saved_fields);
         }
         run_due_onsave_workflows(&mut core, label.as_str(), &title, saved_fields, &wiki_root);
     }
@@ -840,6 +860,7 @@ fn tw_delete_tiddler(
         let _ = graph::incremental_delete(&connection, &wiki_root, &title, &now);
         if let Some(fields_before_delete) = fields_before_delete {
             let _ = history::record_snapshot(&connection, &wiki_root, &title, &fields_before_delete, history::CHANGE_TYPE_DELETE, &now);
+            record_sync_delete(&connection, &wiki_root, &title);
         }
     }
     Ok(())
@@ -905,6 +926,7 @@ fn import_tiddler_files(
         if let Ok(connection) = core.connection() {
             let _ = graph::incremental_upsert(&connection, &wiki_root, title, fields, &now);
             let _ = history::record_snapshot(&connection, &wiki_root, title, fields, history::CHANGE_TYPE_SAVE, &now);
+            record_sync_save(&connection, &wiki_root, title, None, fields);
         }
     }
     Ok(ImportTiddlerFilesResult { imported, errors })
@@ -1025,9 +1047,11 @@ fn tw_rename_tiddler(
         let now = tw_timestamp_now();
         let _ = graph::incremental_delete(&connection, &wiki_root_path, &old_title, &now);
         let _ = history::record_snapshot(&connection, &wiki_root_path, &old_title, &fields_before_delete, history::CHANGE_TYPE_DELETE, &now);
+        record_sync_delete(&connection, &wiki_root_path, &old_title);
         if let Some(saved_fields) = saved_fields {
             let _ = graph::incremental_upsert(&connection, &wiki_root_path, &new_title, &saved_fields, &now);
             let _ = history::record_snapshot(&connection, &wiki_root_path, &new_title, &saved_fields, history::CHANGE_TYPE_SAVE, &now);
+            record_sync_save(&connection, &wiki_root_path, &new_title, None, &saved_fields);
         }
     }
     Ok(result)
@@ -1212,11 +1236,12 @@ fn history_restore_version(
         let connection = core.connection()?;
         history::get_version(&connection, &wiki_root, &title, version_id)?
     };
-    let (result, saved_fields) = {
+    let (result, saved_fields, fields_before_save) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let fields_before_save = store.get_tiddler(&title).ok();
         let result = store.save_tiddler(&title, version_fields)?;
         let saved_fields = store.get_tiddler(&title).ok();
-        (result, saved_fields)
+        (result, saved_fields, fields_before_save)
     };
     if let Some(saved_fields) = saved_fields {
         let now = tw_timestamp_now();
@@ -1224,6 +1249,7 @@ fn history_restore_version(
         if let Ok(connection) = core.connection() {
             let _ = graph::incremental_upsert(&connection, &wiki_root, &title, &saved_fields, &now);
             let _ = history::record_snapshot(&connection, &wiki_root, &title, &saved_fields, history::CHANGE_TYPE_SAVE, &now);
+            record_sync_save(&connection, &wiki_root, &title, fields_before_save.as_ref(), &saved_fields);
         }
     }
     Ok(result)
