@@ -16,6 +16,7 @@ use walkdir::WalkDir;
 use crate::{graph, history, ics, rag, workflows};
 use crate::TwFields;
 
+mod apkg;
 mod exports;
 mod logseq;
 mod obsidian;
@@ -1102,6 +1103,9 @@ impl WikiStore {
             .extension()
             .and_then(|ext| ext.to_str())
             .map(|ext| ext.to_ascii_lowercase());
+        if extension.as_deref() == Some("apkg") {
+            return self.import_apkg(path);
+        }
         let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
         let fallback_title = path
             .file_stem()
@@ -1115,7 +1119,7 @@ impl WikiStore {
             Some("ics") => self.import_ics_events(&contents)?,
             _ => {
                 return Err(format!(
-                    "Unsupported file type for import (expected .tid, .json, or .ics): {}",
+                    "Unsupported file type for import (expected .tid, .json, .ics, or .apkg): {}",
                     path.display()
                 ))
             }
@@ -1134,6 +1138,47 @@ impl WikiStore {
                         format!("{fallback_title} ({})", index + 1)
                     }
                 });
+            self.save_tiddler(&title, fields)?;
+            titles.push(title);
+        }
+        Ok(titles)
+    }
+
+    /// Imports every note in an Anki package as a tiddler. A note imported before (same
+    /// `anki-note-id`) updates its tiddler in place; a new note gets a title from its first
+    /// field, deduped against the wiki.
+    fn import_apkg(&mut self, path: &Path) -> AppResult<Vec<String>> {
+        let notes = apkg::read_notes(path)?;
+        let mut existing: std::collections::HashMap<String, String> = self
+            .tiddlers
+            .iter()
+            .filter_map(|(title, stored)| Some((stored.fields.get(apkg::NOTE_ID_FIELD)?.clone(), title.clone())))
+            .collect();
+        let mut titles = Vec::with_capacity(notes.len());
+        for note in &notes {
+            let mut fields = apkg::note_fields(note);
+            let title = match existing.get(&note.id.to_string()) {
+                Some(title) => {
+                    if let Some(stored) = self.tiddlers.get(title) {
+                        for (name, value) in &stored.fields {
+                            fields.entry(name.clone()).or_insert_with(|| value.clone());
+                        }
+                    }
+                    title.clone()
+                }
+                None => {
+                    let base = apkg::note_title(note);
+                    let mut title = base.clone();
+                    let mut n = 2;
+                    while self.tiddlers.contains_key(&title) {
+                        title = format!("{base} ({n})");
+                        n += 1;
+                    }
+                    existing.insert(note.id.to_string(), title.clone());
+                    title
+                }
+            };
+            fields.insert("title".to_string(), title.clone());
             self.save_tiddler(&title, fields)?;
             titles.push(title);
         }
@@ -1569,6 +1614,25 @@ mod import_file_tests {
 
     fn store_in(temp: &tempfile::TempDir) -> WikiStore {
         WikiStore::new(temp.path().join("wiki")).expect("create wiki store")
+    }
+
+    #[test]
+    fn imports_an_anki_package_and_updates_it_on_reimport() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let pkg = temp.path().join("Spanish.apkg");
+        apkg::tests::write_apkg(&pkg, true, &[(10, 2, &["perro", "dog"], ""), (11, 2, &["{{c1::gato}} means cat"], "")]);
+
+        let titles = store.import_file(&pkg).expect("import succeeds");
+        assert_eq!(titles, vec!["perro".to_string(), "gato means cat".to_string()]);
+        let fields = store.get_tiddler("perro").expect("tiddler saved");
+        assert_eq!(fields.get("text").map(String::as_str), Some("perro :: dog <!--srs:aa-->"));
+        assert_eq!(fields.get("tags").map(String::as_str), Some("Anki Anki/Lang/Spanish"));
+
+        apkg::tests::write_apkg(&pkg, false, &[(10, 2, &["perro", "dog (animal)"], "")]);
+        assert_eq!(store.import_file(&pkg).expect("reimport"), vec!["perro".to_string()]);
+        let fields = store.get_tiddler("perro").expect("tiddler updated");
+        assert_eq!(fields.get("text").map(String::as_str), Some("perro :: dog (animal) <!--srs:aa-->"));
     }
 
     #[test]
