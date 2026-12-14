@@ -4,21 +4,44 @@ use rusqlite::Connection;
 
 use super::{tw_timestamp_now, AppCore, AppResult, StoredTiddler, WikiStore};
 use crate::sync::change::Change;
-use crate::sync::engine::{
-    encrypt_outbox, run_round, LocalSide, PushBatch, Remote, SyncError, SyncReport, WikiCrypto,
-};
+use crate::sync::engine::{encrypt_outbox, LocalSide, PushBatch, SyncError, WikiCrypto};
+#[cfg(test)]
+use crate::sync::engine::{run_round, Remote, SyncReport};
 use crate::sync::local::{self, Merge};
 use crate::sync::store;
 use crate::{graph, history, rag, TwFields};
 use uuid::Uuid;
 
 /// Rows per push or pull request.
-const BATCH_SIZE: usize = 200;
+pub(crate) const SYNC_BATCH_SIZE: usize = 200;
 
 impl AppCore {
+    /// Links the wiki open in `webview_label` to a remote wiki and queues
+    /// every synced tiddler for upload. Returns the number queued.
+    pub(crate) fn link_wiki_for_window(
+        &mut self,
+        webview_label: &str,
+        wiki_id: Uuid,
+    ) -> AppResult<usize> {
+        let conn = self.connection()?;
+        let store = self.wiki_store_for_invocation(webview_label)?;
+        let tiddlers: Vec<(String, TwFields)> = store
+            .get_skinny_tiddlers()
+            .into_iter()
+            .filter_map(|skinny| {
+                let title = skinny.get("title")?.clone();
+                store.get_tiddler(&title).ok().map(|fields| (title, fields))
+            })
+            .collect();
+        let wiki_root = store.wiki_root().display().to_string();
+        let wall_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        local::link_wiki(&conn, &wiki_root, wiki_id, &tiddlers, wall_ms)
+    }
+
     /// Runs one sync round for the wiki open in `webview_label`, holding
     /// `&mut self` throughout. The app instead drives [`run_round`] through a
     /// lock-per-step wrapper around [`CoreLocal`].
+    #[cfg(test)]
     pub(crate) fn sync_wiki_for_window(
         &mut self,
         webview_label: &str,
@@ -30,7 +53,7 @@ impl AppCore {
             webview_label,
             wiki_id: crypto.wiki_id,
         };
-        run_round(&mut local_side, remote, crypto, BATCH_SIZE)
+        run_round(&mut local_side, remote, crypto, SYNC_BATCH_SIZE)
     }
 }
 
@@ -343,15 +366,7 @@ mod round_tests {
         let (_temp, mut core, root, crypto) = setup();
         let remote = MemoryRemote::default();
         let conn = core.connection().unwrap();
-        let tiddlers: Vec<(String, TwFields)> = {
-            let store = core.wiki_store_for_invocation(LABEL).unwrap();
-            store
-                .get_skinny_tiddlers()
-                .into_iter()
-                .map(|f| (f["title"].clone(), store.get_tiddler(&f["title"]).unwrap()))
-                .collect()
-        };
-        let seeded = local::link_wiki(&conn, &root, crypto.wiki_id, &tiddlers, 1).unwrap();
+        let seeded = core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
         assert!(seeded > 0, "the seeded GettingStarted tiddler is queued");
 
         let phone = other_device(crypto.wiki_id);

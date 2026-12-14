@@ -135,6 +135,16 @@ pub fn outbox(conn: &Connection, wiki_root: &str, limit: usize) -> StoreResult<V
     .collect()
 }
 
+pub fn outbox_len(conn: &Connection, wiki_root: &str) -> StoreResult<usize> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM sync_outbox WHERE wiki_root = ?1",
+        params![wiki_root],
+        |row| row.get::<_, i64>(0),
+    )
+    .map(|n| n as usize)
+    .map_err(|e| e.to_string())
+}
+
 /// Drops queued changes up to and including `up_to_id` once the server has them.
 pub fn ack(conn: &Connection, wiki_root: &str, up_to_id: i64) -> StoreResult<()> {
     conn.execute(

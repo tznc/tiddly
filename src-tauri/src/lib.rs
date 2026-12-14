@@ -24,6 +24,12 @@ pub mod history;
 mod ics;
 mod rag;
 pub mod sync;
+mod sync_commands;
+// Named unqualified by the `tauri_test::setup` expansion of the sync commands.
+#[cfg(feature = "vitest")]
+use sync::engine::SyncReport;
+#[cfg(feature = "vitest")]
+use sync_commands::{SyncAuthArgs, SyncStatus};
 mod terminal;
 mod workflows;
 
@@ -77,6 +83,8 @@ pub struct App;
 struct AppHost {
     core: Mutex<AppCore>,
     theme_enabled: Mutex<bool>,
+    sync: Mutex<sync::session::SyncSession>,
+    secrets: sync::session::FileSecretStore,
 }
 
 impl AppHost {
@@ -107,6 +115,7 @@ fn init_test_state() -> AppHost {
     ));
     fs::create_dir_all(&data_root).expect("failed to create tauri-test data root");
 
+    let data_root_secrets = data_root.join("secrets");
     let mut core = AppCore::new(data_root.clone(), PlatformMode::Desktop)
         .expect("failed to initialize tauri-test app state");
     core
@@ -116,6 +125,8 @@ fn init_test_state() -> AppHost {
     AppHost {
         core: Mutex::new(core),
         theme_enabled: Mutex::new(true),
+        sync: Mutex::default(),
+        secrets: sync::session::FileSecretStore::new(data_root_secrets),
     }
 }
 
@@ -1280,9 +1291,12 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .setup(move |app| {
             let data_root = resolve_app_data_root(app)?;
+            let secrets = sync::session::FileSecretStore::new(data_root.join("secrets"));
             app.manage(AppHost {
                 core: Mutex::new(AppCore::new(data_root, platform).map_err(std::io::Error::other)?),
                 theme_enabled: Mutex::new(true),
+                sync: Mutex::default(),
+                secrets,
             });
             app.manage(TerminalState::default());
             #[cfg(desktop)]
@@ -1474,6 +1488,13 @@ pub fn run() {
             }
         });
     let builder = builder.invoke_handler(tauri::generate_handler![
+            sync_commands::sync_set_auth,
+            sync_commands::sync_status,
+            sync_commands::sync_setup_keys,
+            sync_commands::sync_restore_keys,
+            sync_commands::sync_enable,
+            sync_commands::sync_join,
+            sync_commands::sync_now,
             get_shared_app_state,
             open_desktop_wiki,
             open_desktop_path,

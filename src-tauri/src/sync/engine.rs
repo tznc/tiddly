@@ -61,7 +61,7 @@ pub trait Remote {
     fn pull(&self, wiki_id: Uuid, after: i64, limit: usize) -> Result<Vec<RemoteRow>, SyncError>;
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct SyncReport {
     pub pushed: usize,
     pub pulled: usize,
