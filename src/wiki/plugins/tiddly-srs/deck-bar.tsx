@@ -4,12 +4,16 @@ import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { cn } from "../lib/utils";
+import type { AnkiDeck } from "../../bridge";
+import { ANKI_DECK_PREFIX } from "./anki-review";
 import type { Deck } from "./deck";
 import { countDeckCards, loadDueCards, saveDeck } from "./wiki-cards";
 
 interface DeckBarProps {
   decks: Deck[];
-  /** Selected deck title; "" for all cards. */
+  /** Decks in Anki, reviewed through AnkiConnect. */
+  ankiDecks: AnkiDeck[];
+  /** Selected deck title, or `anki:` + an Anki deck name; "" for all cards. */
   selected: string;
   onSelect: (title: string) => void;
   onCreated: (deck: Deck) => void;
@@ -86,7 +90,7 @@ function NewDeckDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpe
   );
 }
 
-export function DeckBar({ decks, selected, onSelect, onCreated }: DeckBarProps): ReactElement {
+export function DeckBar({ decks, ankiDecks, selected, onSelect, onCreated }: DeckBarProps): ReactElement {
   const [creating, setCreating] = useState(false);
   const now = new Date();
   return (
@@ -99,6 +103,15 @@ export function DeckBar({ decks, selected, onSelect, onCreated }: DeckBarProps):
           due={loadDueCards(now, deck.filter).length}
           active={selected === deck.title}
           onClick={() => onSelect(deck.title)}
+        />
+      ))}
+      {ankiDecks.map((deck) => (
+        <DeckChip
+          key={deck.id}
+          label={`Anki · ${deck.name}`}
+          due={deck.new + deck.learning + deck.review}
+          active={selected === ANKI_DECK_PREFIX + deck.name}
+          onClick={() => onSelect(ANKI_DECK_PREFIX + deck.name)}
         />
       ))}
       <Button variant="ghost" className="h-8 px-2 text-xs" onClick={() => setCreating(true)}>
