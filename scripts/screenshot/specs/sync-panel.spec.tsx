@@ -20,8 +20,7 @@ const state = (status: Partial<SyncStatus>, extra: Partial<SyncDriverState> = {}
 
 const noop = async () => {};
 const actions: SyncPanelActions = {
-  sendCode: noop,
-  verifyCode: noop,
+  signInWithGoogle: noop,
   setupKeys: noop,
   restoreKeys: noop,
   enable: noop,
@@ -41,18 +40,14 @@ it("captures sign-in", async () => {
     name: "sync-panel-01-signed-out",
     expectations: [
       "A panel titled 'Sync' slides in from the right over a dimmed page.",
-      "It shows a 'Sign in' step with an Email field and an 'Email me a code' button.",
+      "It shows a 'Sign in' step reading 'Sign in with your Google account to sync.' and a 'Continue with Google' button.",
     ],
   });
-  await user.type(screen.getByLabelText("Email"), "me@example.com");
-  await user.click(screen.getByRole("button", { name: "Email me a code" }));
-  await screen.findByLabelText("Code");
+  await user.click(screen.getByRole("button", { name: "Continue with Google" }));
+  await screen.findByText("Finish signing in in your browser, then come back here.");
   await captureDocument(document, {
-    name: "sync-panel-02-enter-code",
-    expectations: [
-      "The text reads 'Enter the code we sent to me@example.com.'",
-      "A Code field appears below the disabled Email field, and the button now reads 'Sign in'.",
-    ],
+    name: "sync-panel-02-finish-in-browser",
+    expectations: ["The text now reads 'Finish signing in in your browser, then come back here.'"],
   });
 }, 60000);
 

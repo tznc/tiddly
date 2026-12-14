@@ -14,8 +14,7 @@ const withStatus = (status: Partial<SyncStatus>, extra: Partial<SyncDriverState>
 });
 
 const actions = (): SyncPanelActions => ({
-  sendCode: vi.fn(async () => {}),
-  verifyCode: vi.fn(async () => {}),
+  signInWithGoogle: vi.fn(async () => {}),
   setupKeys: vi.fn(async () => {}),
   restoreKeys: vi.fn(async () => {}),
   enable: vi.fn(async () => {}),
@@ -32,15 +31,24 @@ const renderPanel = (state: SyncDriverState, a = actions()) => {
 describe("SyncPanel", () => {
   afterEach(cleanup);
 
-  it("signs in with an emailed code", async () => {
+  it("signs in with Google in the browser", async () => {
     const { a, user } = renderPanel(withStatus({ signedIn: false, keysReady: false }));
-    await user.type(screen.getByLabelText("Email"), "me@example.com");
-    await user.click(screen.getByRole("button", { name: "Email me a code" }));
-    expect(a.sendCode).toHaveBeenCalledWith("me@example.com");
+    expect(screen.getByText("Sign in with your Google account to sync.")).toBeTruthy();
 
-    await user.type(await screen.findByLabelText("Code"), "123456");
-    await user.click(screen.getByRole("button", { name: "Sign in" }));
-    expect(a.verifyCode).toHaveBeenCalledWith("me@example.com", "123456");
+    await user.click(screen.getByRole("button", { name: "Continue with Google" }));
+    expect(a.signInWithGoogle).toHaveBeenCalledOnce();
+    expect(await screen.findByText("Finish signing in in your browser, then come back here.")).toBeTruthy();
+  });
+
+  it("shows why Google sign-in could not start", async () => {
+    const a = actions();
+    a.signInWithGoogle = vi.fn(async () => {
+      throw new Error("Google sign-in is not set up.");
+    });
+    const { user } = renderPanel(withStatus({ signedIn: false, keysReady: false }), a);
+    await user.click(screen.getByRole("button", { name: "Continue with Google" }));
+    expect((await screen.findByRole("alert")).textContent).toBe("Google sign-in is not set up.");
+    expect(screen.getByText("Sign in with your Google account to sync.")).toBeTruthy();
   });
 
   it("sets up keys only when both passphrases match and are long enough", async () => {
