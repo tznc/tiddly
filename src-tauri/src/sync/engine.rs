@@ -139,3 +139,56 @@ fn open_row(
     }
     Ok(change)
 }
+
+/// In-memory stand-in for the server, for tests: assigns sync ids in push
+/// order, and can reject the next push with a chosen error.
+#[cfg(test)]
+pub(crate) mod memory {
+    use std::cell::RefCell;
+
+    use uuid::Uuid;
+
+    use super::{Remote, RemoteRow, SyncError};
+
+    #[derive(Default)]
+    pub(crate) struct MemoryRemote {
+        pub(crate) rows: RefCell<Vec<RemoteRow>>,
+        pub(crate) reject: RefCell<Option<SyncError>>,
+    }
+
+    impl Remote for MemoryRemote {
+        fn push(
+            &self,
+            _wiki: Uuid,
+            _device: Uuid,
+            key_version: i32,
+            batch: &[(Vec<u8>, Vec<u8>)],
+        ) -> Result<(), SyncError> {
+            if let Some(error) = self.reject.borrow_mut().take() {
+                return Err(error);
+            }
+            let mut rows = self.rows.borrow_mut();
+            for (tiddler_key, payload) in batch {
+                let sync_id = rows.len() as i64 + 1;
+                rows.push(RemoteRow {
+                    sync_id,
+                    tiddler_key: tiddler_key.clone(),
+                    key_version,
+                    payload: payload.clone(),
+                });
+            }
+            Ok(())
+        }
+
+        fn pull(&self, _wiki: Uuid, after: i64, limit: usize) -> Result<Vec<RemoteRow>, SyncError> {
+            Ok(self
+                .rows
+                .borrow()
+                .iter()
+                .filter(|r| r.sync_id > after)
+                .take(limit)
+                .cloned()
+                .collect())
+        }
+    }
+}

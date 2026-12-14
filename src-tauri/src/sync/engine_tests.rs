@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use rusqlite::Connection;
@@ -6,6 +5,7 @@ use uuid::Uuid;
 
 use super::change::Change;
 use super::crypto::WikiKey;
+use super::engine::memory::MemoryRemote as FakeRemote;
 use super::engine::*;
 use super::local::{self, Merge};
 use super::store;
@@ -13,49 +13,6 @@ use crate::TwFields;
 
 const ROOT: &str = "/wiki";
 const WIKI: Uuid = Uuid::from_u128(42);
-
-/// In-memory stand-in for the server: assigns sync ids in push order.
-#[derive(Default)]
-struct FakeRemote {
-    rows: RefCell<Vec<RemoteRow>>,
-    reject: RefCell<Option<SyncError>>,
-}
-
-impl Remote for FakeRemote {
-    fn push(
-        &self,
-        _wiki: Uuid,
-        _device: Uuid,
-        key_version: i32,
-        batch: &[(Vec<u8>, Vec<u8>)],
-    ) -> Result<(), SyncError> {
-        if let Some(error) = self.reject.borrow_mut().take() {
-            return Err(error);
-        }
-        let mut rows = self.rows.borrow_mut();
-        for (tiddler_key, payload) in batch {
-            let sync_id = rows.len() as i64 + 1;
-            rows.push(RemoteRow {
-                sync_id,
-                tiddler_key: tiddler_key.clone(),
-                key_version,
-                payload: payload.clone(),
-            });
-        }
-        Ok(())
-    }
-
-    fn pull(&self, _wiki: Uuid, after: i64, limit: usize) -> Result<Vec<RemoteRow>, SyncError> {
-        Ok(self
-            .rows
-            .borrow()
-            .iter()
-            .filter(|r| r.sync_id > after)
-            .take(limit)
-            .cloned()
-            .collect())
-    }
-}
 
 struct Device {
     conn: Connection,

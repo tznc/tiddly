@@ -2,17 +2,101 @@
 
 use rusqlite::Connection;
 
-use super::{AppResult, StoredTiddler, WikiStore};
+use super::{tw_timestamp_now, AppCore, AppResult, StoredTiddler, WikiStore};
 use crate::sync::change::Change;
+use crate::sync::engine::{sync_wiki, Remote, SyncError, SyncReport, WikiCrypto};
 use crate::sync::local::{self, Merge};
-use crate::TwFields;
+use crate::{graph, history, rag, TwFields};
+
+/// Rows per push or pull request.
+const BATCH_SIZE: usize = 200;
+
+impl AppCore {
+    /// Runs one sync round for the wiki open in `webview_label`. Remote
+    /// writes update the search, graph and history indexes like local saves.
+    pub(crate) fn sync_wiki_for_window(
+        &mut self,
+        webview_label: &str,
+        remote: &dyn Remote,
+        crypto: &WikiCrypto,
+    ) -> Result<SyncReport, SyncError> {
+        let conn = self.connection()?;
+        let store = self.wiki_store_for_invocation_mut(webview_label)?;
+        let wiki_root = store.wiki_root().display().to_string();
+        if local::linked_wiki(&conn, &wiki_root)? != Some(crypto.wiki_id) {
+            return Err(SyncError::Local(
+                "this wiki is not linked to that remote wiki".into(),
+            ));
+        }
+        sync_wiki(
+            &conn,
+            &wiki_root,
+            remote,
+            crypto,
+            BATCH_SIZE,
+            &mut |change| {
+                let before = store.get_tiddler(&change.title).ok();
+                let merge = store.apply_remote_change(&conn, change)?;
+                reindex(
+                    &conn,
+                    store,
+                    &wiki_root,
+                    &change.title,
+                    &merge,
+                    before.as_ref(),
+                );
+                Ok(())
+            },
+        )
+    }
+}
+
+/// Best-effort, as for local saves: an index failure never fails the sync.
+fn reindex(
+    conn: &Connection,
+    store: &WikiStore,
+    wiki_root: &str,
+    title: &str,
+    merge: &Merge,
+    before: Option<&TwFields>,
+) {
+    let now = tw_timestamp_now();
+    match merge {
+        Merge::Unchanged => {}
+        Merge::Write(fields) => {
+            let _ = rag::incremental_upsert(store.wiki_root(), title, fields, &now);
+            let _ = graph::incremental_upsert(conn, wiki_root, title, fields, &now);
+            let _ = history::record_snapshot(
+                conn,
+                wiki_root,
+                title,
+                fields,
+                history::CHANGE_TYPE_SAVE,
+                &now,
+            );
+        }
+        Merge::Delete => {
+            let _ = rag::incremental_delete(store.wiki_root(), title, &now);
+            let _ = graph::incremental_delete(conn, wiki_root, title, &now);
+            if let Some(before) = before {
+                let _ = history::record_snapshot(
+                    conn,
+                    wiki_root,
+                    title,
+                    before,
+                    history::CHANGE_TYPE_DELETE,
+                    &now,
+                );
+            }
+        }
+    }
+}
 
 impl WikiStore {
     /// Merges a pulled change and writes the result to disk. Unlike
     /// `save_tiddler`, keeps the remote `modified` stamp, and the caller must
     /// not record the write for upload. `revision` still increases, so the
     /// iframe syncer picks the tiddler up on its next poll.
-    #[allow(dead_code)] // Called by the sync loop (next PR in the stack).
     pub(crate) fn apply_remote_change(
         &mut self,
         conn: &Connection,
@@ -131,5 +215,107 @@ mod tests {
             .unwrap();
         assert_eq!(merge, Merge::Unchanged);
         assert!(!path.exists());
+    }
+}
+
+#[cfg(test)]
+mod round_tests {
+    use super::*;
+    use crate::sync::crypto::WikiKey;
+    use crate::sync::engine::memory::MemoryRemote;
+    use crate::sync::engine::{sync_wiki, WikiCrypto};
+    use crate::sync::store;
+    use crate::{AppCore, PlatformMode};
+    use tempfile::tempdir;
+    use uuid::Uuid;
+
+    const LABEL: &str = super::super::DEFAULT_DESKTOP_WINDOW_LABEL;
+
+    /// A second device that shares the remote, with no wiki folder.
+    fn other_device(wiki_id: Uuid) -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        local::init_schema(&conn).unwrap();
+        local::link_wiki(&conn, "/phone", wiki_id, &[], 1).unwrap();
+        conn
+    }
+
+    fn other_device_saves(
+        conn: &Connection,
+        remote: &MemoryRemote,
+        crypto: &WikiCrypto,
+        title: &str,
+        text: &str,
+    ) {
+        let fields: TwFields = [
+            ("title".to_string(), title.to_string()),
+            ("text".to_string(), text.to_string()),
+        ]
+        .into();
+        local::record_save(conn, "/phone", title, None, &fields, 4_000_000_000_000).unwrap();
+        sync_wiki(conn, "/phone", remote, crypto, 50, &mut |_| Ok(())).unwrap();
+    }
+
+    fn setup() -> (tempfile::TempDir, AppCore, String, WikiCrypto) {
+        let temp = tempdir().unwrap();
+        let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
+        core.open_desktop_path(temp.path().join("wiki")).unwrap();
+        let root = core
+            .wiki_store_for_invocation(LABEL)
+            .unwrap()
+            .wiki_root()
+            .display()
+            .to_string();
+        let crypto = WikiCrypto {
+            wiki_id: Uuid::from_u128(5),
+            key: WikiKey::generate(),
+            key_version: 1,
+        };
+        (temp, core, root, crypto)
+    }
+
+    #[test]
+    fn round_refuses_a_wiki_that_is_not_linked() {
+        let (_temp, mut core, _root, crypto) = setup();
+        let result = core.sync_wiki_for_window(LABEL, &MemoryRemote::default(), &crypto);
+        assert!(matches!(result, Err(SyncError::Local(_))));
+    }
+
+    #[test]
+    fn round_uploads_the_wiki_and_writes_remote_changes_with_history() {
+        let (_temp, mut core, root, crypto) = setup();
+        let remote = MemoryRemote::default();
+        let conn = core.connection().unwrap();
+        let tiddlers: Vec<(String, TwFields)> = {
+            let store = core.wiki_store_for_invocation(LABEL).unwrap();
+            store
+                .get_skinny_tiddlers()
+                .into_iter()
+                .map(|f| (f["title"].clone(), store.get_tiddler(&f["title"]).unwrap()))
+                .collect()
+        };
+        let seeded = local::link_wiki(&conn, &root, crypto.wiki_id, &tiddlers, 1).unwrap();
+        assert!(seeded > 0, "the seeded GettingStarted tiddler is queued");
+
+        let phone = other_device(crypto.wiki_id);
+        other_device_saves(&phone, &remote, &crypto, "From Phone", "hello desktop");
+
+        let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert_eq!(report.pushed, seeded);
+        assert!(store::outbox(&conn, &root, 10).unwrap().is_empty());
+
+        let store = core.wiki_store_for_invocation(LABEL).unwrap();
+        assert_eq!(
+            store.get_tiddler("From Phone").unwrap()["text"],
+            "hello desktop"
+        );
+        assert!(std::path::Path::new(&root)
+            .join("tiddlers/From Phone.tid")
+            .exists());
+        let versions = crate::history::list_versions(&conn, &root, "From Phone").unwrap();
+        assert_eq!(
+            versions.len(),
+            1,
+            "remote writes are kept in version history"
+        );
     }
 }
