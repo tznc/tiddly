@@ -1,6 +1,15 @@
 /** Reads cards and saves reviews through `$tw.wiki`. Shared by the review page and the sidebar badge. */
-import { durableIdFor, newCardId, withCardId } from "./cards";
-import { buildQueue, type QueueItem } from "./deck";
+import { durableIdFor, newCardId, parseCards, withCardId } from "./cards";
+import {
+  buildQueue,
+  DECK_TAG,
+  deckSourceTitles,
+  deckTitleForName,
+  parseDeck,
+  SELECTED_DECK_STATE,
+  type Deck,
+  type QueueItem,
+} from "./deck";
 import {
   appendLogEntry,
   gradeCard,
@@ -31,13 +40,49 @@ function newCardsLeftToday(now: Date): number {
   return Math.max(0, NEW_CARDS_PER_DAY - seen);
 }
 
-/** The cards due now, read from the wiki. Also used for the sidebar badge. */
-export function loadDueCards(now = new Date()): QueueItem[] {
-  const sources = $tw.wiki
-    .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]]")
-    .map((title) => ({ title, fields: fieldsOf(title) }));
+function sourceTitles(filter?: string): string[] {
+  if (!filter) return $tw.wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]]");
+  try {
+    return deckSourceTitles($tw.wiki.filterTiddlers(filter)).filter((title) => !fieldsOf(title)["draft.of"]);
+  } catch {
+    return [];
+  }
+}
+
+/** The cards due now, from every note or from a deck's filter. Also used for the sidebar badge. */
+export function loadDueCards(now = new Date(), filter?: string): QueueItem[] {
+  const sources = sourceTitles(filter).map((title) => ({ title, fields: fieldsOf(title) }));
   const states = $tw.wiki.filterTiddlers(`[prefix[${SRS_STATE_PREFIX}]]`).map(fieldsOf);
   return buildQueue(sources, states, now, { newLimit: newCardsLeftToday(now) });
+}
+
+/** How many cards and notes a filter would put in a deck (for the new-deck form). */
+export function countDeckCards(filter: string): { cards: number; notes: number } {
+  const titles = sourceTitles(filter);
+  const withCards = titles.map((title) => parseCards(title, fieldsOf(title)).length).filter(Boolean);
+  return { cards: withCards.reduce((a, b) => a + b, 0), notes: withCards.length };
+}
+
+export function listDecks(): Deck[] {
+  return $tw.wiki
+    .filterTiddlers(`[all[shadows+tiddlers]tag[${DECK_TAG}]sort[caption]]`)
+    .map((title) => parseDeck(title, fieldsOf(title)))
+    .filter((deck): deck is Deck => deck !== null);
+}
+
+export function saveDeck(name: string, filter: string): Deck {
+  const title = deckTitleForName(name, $tw.wiki.filterTiddlers(`[tag[${DECK_TAG}]]`));
+  $tw.wiki.addTiddler(new $tw.Tiddler({ title, tags: DECK_TAG, caption: name.trim(), filter: filter.trim(), text: "" }));
+  return { title, name: name.trim(), filter: filter.trim() };
+}
+
+/** The selected deck's title, or "" for all cards. Kept in a $:/state tiddler. */
+export function selectedDeckTitle(): string {
+  return $tw.wiki.getTiddlerText(SELECTED_DECK_STATE, "").trim();
+}
+
+export function selectDeck(title: string): void {
+  $tw.wiki.addTiddler(new $tw.Tiddler({ title: SELECTED_DECK_STATE, text: title }));
 }
 
 /** Stores a new durable id in the card's source tiddler and returns it. */

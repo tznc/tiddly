@@ -5,7 +5,8 @@ import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { formatInterval, type QueueItem } from "./deck";
 import { gradeCard, type SrsGrade } from "./srs-core";
-import { fieldsOf, loadDueCards, saveReview } from "./wiki-cards";
+import { DeckBar } from "./deck-bar";
+import { fieldsOf, listDecks, loadDueCards, saveReview, selectDeck, selectedDeckTitle } from "./wiki-cards";
 
 declare const $tw: {
   wiki: { renderText(outputType: string, textType: string, text: string): string };
@@ -27,7 +28,26 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
 export function ReviewPage({ navigate }: { navigate: (title: string) => void }): ReactElement {
-  const [queue, setQueue] = useState<QueueItem[]>(() => loadDueCards());
+  const [decks, setDecks] = useState(() => listDecks());
+  const [deckTitle, setDeckTitle] = useState(() => selectedDeckTitle());
+  const deck = decks.find((d) => d.title === deckTitle);
+  const choose = (title: string) => {
+    selectDeck(title);
+    setDeckTitle(title);
+  };
+  return (
+    <div className="flex flex-col gap-3">
+      <DeckBar decks={decks} selected={deck?.title ?? ""} onSelect={choose} onCreated={(created) => {
+        setDecks(listDecks());
+        choose(created.title);
+      }} />
+      <ReviewSession key={deck?.title ?? ""} filter={deck?.filter} navigate={navigate} />
+    </div>
+  );
+}
+
+function ReviewSession({ navigate, filter }: { navigate: (title: string) => void; filter?: string }): ReactElement {
+  const [queue, setQueue] = useState<QueueItem[]>(() => loadDueCards(new Date(), filter));
   const [revealed, setRevealed] = useState(false);
   const [reviewed, setReviewed] = useState(0);
   const current = queue[0];
@@ -46,9 +66,9 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
       saveReview(current, value, new Date());
       setReviewed((n) => n + 1);
       setRevealed(false);
-      setQueue(loadDueCards());
+      setQueue(loadDueCards(new Date(), filter));
     },
-    [current, revealed],
+    [current, revealed, filter],
   );
 
   useEffect(() => {
@@ -77,7 +97,7 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
             {reviewed > 0 ? `You reviewed ${reviewed} card${reviewed === 1 ? "" : "s"}. ` : ""}
             Add cards to any note with a <code>question :: answer</code> line.
           </p>
-          <Button onClick={() => setQueue(loadDueCards())}>
+          <Button onClick={() => setQueue(loadDueCards(new Date(), filter))}>
             Check again
           </Button>
         </CardContent>

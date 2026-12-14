@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { render, waitFor } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twGetTiddler, twPutTiddler } from "../../src/lib/api";
@@ -80,4 +80,38 @@ describe("flashcard review", () => {
       expect(String((await twGetTiddler("Cell"))?.text ?? "")).toMatch(/<!--srs:[0-9a-z]+-->$/);
     });
   }, 30000);
+
+  it("reviews one filter deck at a time and shows due cards on Home", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+    const tw = (iframeWin as unknown as { $tw: { wiki: { tiddlerExists(title: string): boolean } } }).$tw;
+    await twPutTiddler("Spanish", { text: "perro :: dog\ngato :: cat", tags: "Language" } as never);
+    await twPutTiddler("Geography", { text: "Capital of France :: Paris" });
+    await waitFor(() => expect(tw.wiki.tiddlerExists("Spanish") && tw.wiki.tiddlerExists("Geography")).toBe(true));
+
+    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+    const tile = await waitFor(() => {
+      const element = iframeBody.querySelector(".tiddly-srs-home");
+      expect(element?.textContent).toContain("3 due");
+      return element as HTMLElement;
+    });
+    await user.click(within(tile).getByRole("button", { name: "Start review" }));
+
+    await iframeQueries.findByRole("button", { name: /All cards/ });
+    await user.click(await iframeQueries.findByRole("button", { name: "New deck" }));
+    await user.type(await iframeQueries.findByLabelText("Deck name", { selector: "input" }), "Languages");
+    await user.type(await iframeQueries.findByLabelText("Filter", { selector: "input" }), "[[tag[[Language]]");
+    await iframeQueries.findByText("Matches 2 cards in 1 note");
+    await user.click(await iframeQueries.findByRole("button", { name: "Save deck" }));
+
+    await user.click(await iframeQueries.findByRole("button", { name: /Languages/ }));
+    await waitFor(() => expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent).toBe("perro"));
+    expect(iframeBody.querySelector(".tiddly-srs-review")?.textContent).toContain("2 due");
+
+    await waitFor(() => {
+      const deck = readFileSync(join(wiki!.tiddlersDir, "$__plugins_tiddly-srs_decks_languages.tid"), "utf8");
+      expect(deck).toContain("filter: [tag[Language]]");
+    });
+  }, 40000);
 });
