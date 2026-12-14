@@ -47,3 +47,26 @@ load the built `dist/`, so you do not need a Vite dev server.
   screenshot of the window to `e2e/.shots/<name>.png` (or `QA_OUT`). It also
   writes `<name>.json` with up to three claims about what the picture shows.
   Open each picture and check the claims.
+
+## Sync specs
+
+`11-two-device-sync.spec.ts` runs two apps side by side as two devices
+signed in to one account. Each has its own home and app data. It needs the
+local Supabase stack (`npx supabase start` on the server branch) and an app
+built against it, with the e2e sign-in hook:
+
+```sh
+export VITE_E2E=1 VITE_SUPABASE_URL=http://127.0.0.1:54321 \
+  VITE_SUPABASE_ANON_KEY=<ANON_KEY from `npx supabase status`>
+npm run build:app
+TIDDLY_SUPABASE_URL=http://127.0.0.1:54321 \
+  xvfb-run -a -s "-screen 0 2600x880x24" npx playwright test tests/11-two-device-sync.spec.ts
+```
+
+Google sign-in cannot run in a test. The spec checks that "Continue with
+Google" opens the right authorize URL (a stand-in `xdg-open` records it), then
+signs each app in by handing supabase-js a session for a test account
+(`window.__tiddlySupabase`, set only when `VITE_E2E=1`). Everything after
+that goes through the UI. `screen.ts` captures the whole X screen, so the
+shots show both native windows, and records the run to
+`two-device-sync.mp4`.
