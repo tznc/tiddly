@@ -10,7 +10,9 @@ declare const $tw: { browser?: boolean };
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 
+import { SrsHomeTile } from "./home-tile";
 import { ReviewPage } from "./review-ui";
+import { SRS_REVIEW_VIEW_TITLE } from "./srs-core";
 
 const Widget = require("$:/core/modules/widgets/widget.js").widget;
 
@@ -52,6 +54,39 @@ SrsReviewWidget.prototype.destroy = function (this: WidgetInstance) {
   this.__srsRoot = null;
 };
 
+function SrsHomeWidget(this: WidgetInstance, parseTreeNode: unknown, options: unknown) {
+  this.initialise(parseTreeNode, options);
+}
+SrsHomeWidget.prototype = new Widget(undefined, undefined);
+
+SrsHomeWidget.prototype.render = function (this: WidgetInstance, parent: Element, nextSibling: Element | null) {
+  this.parentDomNode = parent;
+  this.computeAttributes();
+  this.execute();
+  const container = document.createElement("div");
+  container.className = "tiddly-srs-home";
+  parent.insertBefore(container, nextSibling);
+  this.domNodes.push(container);
+  this.__srsRoot = createRoot(container);
+  this.renderTile();
+};
+
+SrsHomeWidget.prototype.renderTile = function (this: WidgetInstance) {
+  const startReview = () =>
+    window.dispatchEvent(new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title: SRS_REVIEW_VIEW_TITLE } }));
+  this.__srsRoot?.render(React.createElement(SrsHomeTile, { startReview }));
+};
+
+SrsHomeWidget.prototype.execute = function () {};
+SrsHomeWidget.prototype.refresh = function (this: WidgetInstance, changedTiddlers: Record<string, boolean>) {
+  if (Object.keys(changedTiddlers).some((title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/"))) {
+    this.renderTile();
+  }
+  return false;
+};
+SrsHomeWidget.prototype.destroy = SrsReviewWidget.prototype.destroy;
+
 if (typeof $tw !== "undefined" && $tw.browser) {
   exports["tiddly-srs-review"] = SrsReviewWidget;
+  exports["tiddly-srs-home"] = SrsHomeWidget;
 }

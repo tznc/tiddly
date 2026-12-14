@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildQueue, formatInterval } from "./deck";
+import { buildQueue, DECK_PREFIX, deckSourceTitles, deckTitleForName, formatInterval, parseDeck } from "./deck";
 import { gradeCard, newCardState, toStateFields } from "./srs-core";
 
 const NOW = new Date("2026-12-01T10:00:00.000Z");
@@ -43,5 +43,30 @@ describe("deck: interval labels", () => {
     expect(formatInterval(NOW, at(4 * 86_400_000))).toBe("4d");
     expect(formatInterval(NOW, at(62 * 86_400_000))).toBe("2mo");
     expect(formatInterval(NOW, at(800 * 86_400_000))).toBe("2.2y");
+  });
+});
+
+describe("deck: saved filter decks", () => {
+  it("reads a deck tiddler's name and filter", () => {
+    expect(parseDeck("$:/plugins/tiddly-srs/decks/spanish", { caption: "Spanish", filter: "[tag[Spanish]]" })).toEqual({
+      title: "$:/plugins/tiddly-srs/decks/spanish",
+      name: "Spanish",
+      filter: "[tag[Spanish]]",
+    });
+  });
+
+  it("rejects a deck without a name or filter", () => {
+    expect(parseDeck("$:/plugins/tiddly-srs/decks/x", { caption: "X" })).toBeNull();
+    expect(parseDeck("$:/plugins/tiddly-srs/decks/x", { filter: "[tag[X]]" })).toBeNull();
+  });
+
+  it("titles a new deck from its name and avoids collisions", () => {
+    expect(deckTitleForName("Spanish Verbs!", [])).toBe(`${DECK_PREFIX}spanish-verbs`);
+    expect(deckTitleForName("Spanish Verbs", [`${DECK_PREFIX}spanish-verbs`])).toBe(`${DECK_PREFIX}spanish-verbs-2`);
+    expect(deckTitleForName("!!!", [])).toBe(`${DECK_PREFIX}deck`);
+  });
+
+  it("keeps only non-system titles from a deck's filter result", () => {
+    expect(deckSourceTitles(["Note", "$:/config/x", "Other"])).toEqual(["Note", "Other"]);
   });
 });

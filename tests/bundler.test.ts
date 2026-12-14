@@ -73,7 +73,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     tidFile: "tiddly-srs.tid",
-    browserExportKeys: ["tiddly-srs-review"],
+    browserExportKeys: ["tiddly-srs-review", "tiddly-srs-home"],
   },
   {
     tidFile: "tiddly-bullets.tid",

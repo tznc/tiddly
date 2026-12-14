@@ -46,3 +46,33 @@ export function formatInterval(from: Date, to: Date): string {
   if (days < 365) return `${Math.round(days / 30)}mo`;
   return `${(days / 365).toFixed(1)}y`;
 }
+
+export const DECK_TAG = "$:/tags/tiddly-srs/Deck" as const;
+export const DECK_PREFIX = "$:/plugins/tiddly-srs/decks/" as const;
+export const SELECTED_DECK_STATE = "$:/state/tiddly-srs/deck" as const;
+
+export interface Deck {
+  title: string;
+  name: string;
+  /** TiddlyWiki filter selecting the notes whose cards belong to the deck. */
+  filter: string;
+}
+
+export function parseDeck(title: string, fields: Record<string, unknown>): Deck | null {
+  const name = typeof fields.caption === "string" ? fields.caption.trim() : "";
+  const filter = typeof fields.filter === "string" ? fields.filter.trim() : "";
+  return name && filter ? { title, name, filter } : null;
+}
+
+export function deckTitleForName(name: string, existing: Iterable<string>): string {
+  const taken = new Set(existing);
+  const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "deck";
+  let title = `${DECK_PREFIX}${slug}`;
+  for (let n = 2; taken.has(title); n += 1) title = `${DECK_PREFIX}${slug}-${n}`;
+  return title;
+}
+
+/** Cards only come from user notes, so system tiddlers a filter returns are dropped. */
+export function deckSourceTitles(titles: string[]): string[] {
+  return titles.filter((title) => !title.startsWith("$:/"));
+}
