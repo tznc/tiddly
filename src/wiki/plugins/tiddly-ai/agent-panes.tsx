@@ -82,9 +82,11 @@ function ChatPane({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
             </TabsTrigger>
           ))}
         </Tabs>
-        <Button aria-label="Close chat" className="size-6 p-0" onClick={() => store.closeChat(chat.id)} type="button" variant="ghost">
-          <X className="size-3.5" />
-        </Button>
+        {chat.kind !== "orchestrator" && (
+          <Button aria-label="Close chat" className="size-6 p-0" onClick={() => store.closeChat(chat.id)} type="button" variant="ghost">
+            <X className="size-3.5" />
+          </Button>
+        )}
       </header>
       {!chat.minimized && (
         <>

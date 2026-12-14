@@ -97,6 +97,17 @@ describe("AgentPanes", () => {
     expect(pane.getAllByRole("radio").every((radio) => radio.matches(":disabled"))).toBe(true);
   });
 
+  it("pins the orchestrator: it has no close button and stays first", async () => {
+    const { api } = fakeApi();
+    const store = createAgentStore(api);
+    store.addChat({ title: "Notes" });
+    store.addChat({ kind: "orchestrator", title: "Orchestrator" });
+    render(<AgentPanes api={api} store={store} />);
+    expect(panes().map((pane) => pane.getAttribute("aria-label"))).toEqual(["Orchestrator", "Notes"]);
+    expect(within(panes()[0]).queryByRole("button", { name: "Close chat" })).toBeNull();
+    expect(within(panes()[1]).getByRole("button", { name: "Close chat" })).toBeTruthy();
+  });
+
   it("explains how to install a missing provider CLI", async () => {
     const { user } = setup(false);
     const pane = within(panes()[0]);
