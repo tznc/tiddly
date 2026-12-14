@@ -17,6 +17,7 @@ use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_opener::OpenerExt;
 
 pub mod ai;
+mod ai_codex;
 mod app_core;
 #[cfg(feature = "e2e")]
 mod e2e;
