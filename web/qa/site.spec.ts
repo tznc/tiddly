@@ -4,7 +4,7 @@ import { capture } from "./capture";
 test("home: the hero", async ({ page }, info) => {
   await page.goto("/");
   const h1 = page.getByRole("heading", { level: 1 });
-  await expect(h1).toHaveText("Your TiddlyWiki on every device");
+  await expect(h1).toHaveText("Your knowledge base in every app and on every device");
   await expect(page.getByRole("list", { name: "Platforms" }).getByRole("listitem")).toHaveText([
     "macOS",
     "Windows",
@@ -13,6 +13,8 @@ test("home: the hero", async ({ page }, info) => {
     "Android",
   ]);
   await expect(page.getByText("Version 0.1")).toHaveCount(0);
+  await expect(h1).not.toContainText("TiddlyWiki");
+  await expect(page.getByText(/built on TiddlyWiki, so it is fully programmable and fully customizable/)).toBeVisible();
   await expect(page.getByText(/fully Markdown compatible/).first()).toBeVisible();
   await expect(page.getByText(/Obsidian vault/).first()).toBeVisible();
   await expect(page.locator("main")).not.toContainText(".tid");
@@ -29,7 +31,7 @@ test("home: the hero", async ({ page }, info) => {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
       "The kitten logo sits centred above the h1, with no version label.",
-      "The sub-line says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: two buttons, then the five platforms.",
+      "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: two buttons, then the five platforms.",
       "The phone app overlaps the desktop window on wide screens and stands alone on a phone. Both fade out below.",
     ],
   });
