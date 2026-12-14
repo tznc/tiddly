@@ -5,6 +5,7 @@ pub mod crypto;
 pub mod engine;
 pub mod local;
 pub mod store;
+pub mod supabase;
 
 #[cfg(test)]
 mod change_tests;
