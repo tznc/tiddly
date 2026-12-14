@@ -81,7 +81,18 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
     },
     addChat: ({ title, provider = "claude", kind = "chat", messages = [], providerSessionId }: NewChat): string => {
       const id = kind === "orchestrator" ? "orchestrator" : `chat-${nextId++}`;
-      const chat: AgentChat = { id, kind, title: title ?? `Chat ${nextId}`, provider, messages, providerSessionId, running: false, open: kind === "chat", minimized: false };
+      const previous = find(id);
+      const chat: AgentChat = {
+        id,
+        kind,
+        title: title ?? `Chat ${nextId}`,
+        provider,
+        messages,
+        providerSessionId,
+        running: false,
+        open: previous?.open ?? kind === "chat",
+        minimized: previous?.minimized ?? false,
+      };
       chats = kind === "orchestrator" ? [chat, ...chats.filter((entry) => entry.id !== id)] : [...chats, chat];
       listeners.forEach((listener) => listener());
       return id;
