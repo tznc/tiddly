@@ -16,6 +16,7 @@ use tauri::{async_runtime::channel, AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_opener::OpenerExt;
 
+mod anki;
 mod app_core;
 #[cfg(feature = "e2e")]
 mod e2e;
@@ -909,6 +910,43 @@ fn import_tiddler_files(
     Ok(ImportTiddlerFilesResult { imported, errors })
 }
 
+/// Runs a blocking AnkiConnect call off the async runtime's worker threads.
+async fn anki_blocking<T: Send + 'static>(work: impl FnOnce(&str) -> AppResult<T> + Send + 'static) -> AppResult<T> {
+    tauri::async_runtime::spawn_blocking(move || work(&anki::base_url()))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn anki_status() -> AppResult<anki::AnkiStatus> {
+    anki_blocking(|base| Ok(anki::status(base))).await
+}
+
+#[tauri::command]
+async fn anki_decks() -> AppResult<Vec<anki::AnkiDeck>> {
+    anki_blocking(anki::decks).await
+}
+
+#[tauri::command]
+async fn anki_due_cards(deck: String) -> AppResult<Vec<String>> {
+    anki_blocking(move |base| anki::due_card_ids(base, &deck)).await
+}
+
+#[tauri::command]
+async fn anki_card(card_id: String) -> AppResult<anki::AnkiCard> {
+    anki_blocking(move |base| anki::card(base, &card_id)).await
+}
+
+#[tauri::command]
+async fn anki_answer(card_id: String, rating: String, state_token: String, elapsed_ms: Option<u64>) -> AppResult<()> {
+    anki_blocking(move |base| anki::answer(base, &card_id, &rating, &state_token, elapsed_ms.unwrap_or(0))).await
+}
+
+#[tauri::command]
+async fn anki_media(filename: String) -> AppResult<String> {
+    anki_blocking(move |base| anki::media_data_url(base, &filename)).await
+}
+
 #[tauri::command]
 fn semantic_search(
     query: String,
@@ -1475,6 +1513,12 @@ pub fn run() {
             tw_delete_tiddler,
             tw_rename_tiddler,
             import_tiddler_files,
+            anki_status,
+            anki_decks,
+            anki_due_cards,
+            anki_card,
+            anki_answer,
+            anki_media,
             semantic_search,
             rag_index_status,
             rag_reindex,
