@@ -42,7 +42,7 @@ async function runImport(paths: string[], onImported: () => void) {
 }
 
 /**
- * Full-window overlay that imports `.tid` / `.json` / `.ics` files dropped onto the app —
+ * Full-window overlay that imports `.tid` / `.json` / `.ics` / `.apkg` files dropped onto the app —
  * including a tiddler dragged in from a TiddlyWiki open in a real browser tab, which
  * browsers hand off to the OS as a real file drop. Dropped content isn't trusted: a `.tid`
  * can carry wikitext macros, embedded HTML/scripts, or (via a JSON plugin-shaped export) a
@@ -84,7 +84,7 @@ function TiddlerImportDropzone({ onImported }: TiddlerImportDropzoneProps) {
         const paths = filterImportableTiddlerPaths(payload.paths);
         if (paths.length === 0) {
           toast.error("Nothing to import", {
-            description: "Drop a .tid, .json, or .ics file.",
+            description: "Drop a .tid, .json, .ics, or .apkg file.",
           });
           return;
         }
@@ -118,7 +118,7 @@ function TiddlerImportDropzone({ onImported }: TiddlerImportDropzoneProps) {
             <p className="m-0 text-xs font-bold uppercase tracking-[0.16em] text-primary">
               Drop to import
             </p>
-            <p className="mt-1 text-sm text-muted-foreground">.tid or .json tiddler files</p>
+            <p className="mt-1 text-sm text-muted-foreground">.tid, .json, .ics, or Anki .apkg files</p>
           </div>
         </div>
       ) : null}
