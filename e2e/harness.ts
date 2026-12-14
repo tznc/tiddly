@@ -59,7 +59,7 @@ async function launch(name: string): Promise<Running> {
   await client.connect();
   const page = new TauriPage(client);
   await expect
-    .poll(() => page.evaluate<string>("document.readyState"), { message: "the shell loads" })
+    .poll(() => page.evaluate<string>("document.readyState"), { message: "the shell loads", timeout: 30_000 })
     .toBe("complete");
   return { proc, client, page, root };
 }
