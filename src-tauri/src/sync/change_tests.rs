@@ -140,6 +140,7 @@ fn change_round_trips_through_bytes() {
                 ("caption".to_string(), None),
             ]
             .into(),
+            text: None,
         },
     };
     assert_eq!(Change::from_bytes(&change.to_bytes()).unwrap(), change);
@@ -149,4 +150,29 @@ fn change_round_trips_through_bytes() {
     };
     assert_eq!(Change::from_bytes(&delete.to_bytes()).unwrap(), delete);
     assert!(Change::from_bytes(b"not json").is_err());
+}
+
+#[test]
+fn text_updates_round_trip_and_payloads_without_one_still_parse() {
+    let change = Change {
+        title: "A".into(),
+        hlc: Hlc {
+            wall_ms: 1,
+            counter: 0,
+            device: device(1),
+        },
+        op: Op::Put {
+            fields: BTreeMap::new(),
+            text: Some(vec![0, 1, 2, 255]),
+        },
+    };
+    let bytes = change.to_bytes();
+    assert!(String::from_utf8_lossy(&bytes).contains("\"text\":\"AAEC/w==\""));
+    assert_eq!(Change::from_bytes(&bytes).unwrap(), change);
+
+    let without = br#"{"title":"A","hlc":{"wall_ms":1,"counter":0,"device":"00000000-0000-0000-0000-000000000001"},"op":{"kind":"put","fields":{}}}"#;
+    let Op::Put { text, .. } = Change::from_bytes(without).unwrap().op else {
+        panic!("expected a put");
+    };
+    assert_eq!(text, None);
 }

@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::change::{diff_fields, is_synced, Change, Hlc, HlcClock, Op};
 use super::store::{self, Applied, StoreResult};
+use super::text;
 use crate::TwFields;
 
 pub fn init_schema(conn: &Connection) -> StoreResult<()> {
@@ -80,14 +81,25 @@ pub fn record_save(
     if !is_synced(title, new) || linked_wiki(conn, wiki_root)?.is_none() {
         return Ok(false);
     }
-    let fields = diff_fields(old, new);
-    if fields.is_empty() {
+    let mut fields = diff_fields(old, new);
+    let new_text = fields.remove("text");
+    if fields.is_empty() && new_text.is_none() {
+        return Ok(false);
+    }
+    let hlc = next_hlc(conn, wall_ms)?;
+    let text = match new_text {
+        Some(value) => {
+            text::local_edit(conn, wiki_root, title, value.as_deref().unwrap_or(""), hlc)?
+        }
+        None => None,
+    };
+    if fields.is_empty() && text.is_none() {
         return Ok(false);
     }
     let change = Change {
         title: title.into(),
-        hlc: next_hlc(conn, wall_ms)?,
-        op: Op::Put { fields },
+        hlc,
+        op: Op::Put { fields, text },
     };
     store::record_local(conn, wiki_root, &change)?;
     Ok(true)
