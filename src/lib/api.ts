@@ -3,6 +3,10 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { tauriInvoke } from "./tauri-invoke";
 
 import type {
+  AnkiCard,
+  AnkiDeck,
+  AnkiRating,
+  AnkiStatus,
   ExportSubwikiRequest,
   ExportSubwikiResponse,
   GraphIndexStatus,
@@ -122,6 +126,19 @@ export const semanticSearch = (query: string, limit = 25, debug = false) =>
     "semantic_search",
     withWindowLabel({ query, limit, debug }),
   );
+
+export const ankiStatus = () => tauriInvoke<AnkiStatus>("anki_status");
+
+export const ankiDecks = () => tauriInvoke<AnkiDeck[]>("anki_decks");
+
+export const ankiDueCards = (deck: string) => tauriInvoke<string[]>("anki_due_cards", { deck });
+
+export const ankiCard = (cardId: string) => tauriInvoke<AnkiCard>("anki_card", { cardId });
+
+export const ankiAnswer = (cardId: string, rating: AnkiRating, stateToken: string, elapsedMs: number) =>
+  tauriInvoke<void>("anki_answer", { cardId, rating, stateToken, elapsedMs });
+
+export const ankiMedia = (filename: string) => tauriInvoke<string>("anki_media", { filename });
 
 export const ragIndexStatus = () =>
   tauriInvoke<RagIndexStatus>("rag_index_status", withWindowLabel());
