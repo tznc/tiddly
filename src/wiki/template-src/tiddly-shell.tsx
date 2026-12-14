@@ -112,8 +112,10 @@ const VIEW_CRUMB_LABELS: Record<string, string> = {
   [ARCHIVE_LABEL]: "Archive",
 };
 
+/** First-party views (`$:/plugins/tiddly-*`) show their `caption`, never the raw system title. */
 function crumbLabel(title: string): string {
-  return VIEW_CRUMB_LABELS[title] ?? title;
+  const caption = title.startsWith("$:/plugins/tiddly-") ? $tw.wiki.getTiddler(title)?.fields?.caption : undefined;
+  return VIEW_CRUMB_LABELS[title] ?? (typeof caption === "string" && caption ? caption : title);
 }
 
 function trashedTitleSet(wiki: typeof $tw.wiki): Set<string> {

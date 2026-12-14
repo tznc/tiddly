@@ -1,8 +1,7 @@
 title: $:/plugins/tiddly-reminders/ui/RemindersView
+caption: Reminders
 type: text/vnd.tiddlywiki
 tiddly-editor-skip: yes
-
-! Reminders
 
 Schedule a one-off reminder, something recurring, or a reminder for specific days of the week. Mark a reminder done to hide it — recurring reminders reappear at their next occurrence.
 
