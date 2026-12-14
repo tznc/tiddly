@@ -32,6 +32,12 @@ export const supabase: SupabaseClient | null = supabaseConfig
     })
   : null;
 
+// e2e builds only (VITE_E2E=1): the two-device spec signs in by handing a
+// test session to this client, because Google cannot be driven in a test.
+if (env.VITE_E2E === "1" && supabase) {
+  (window as unknown as { __tiddlySupabase?: SupabaseClient }).__tiddlySupabase = supabase;
+}
+
 /** The part of the Supabase client that `connectAuth` uses. */
 export interface AuthClient {
   auth: {

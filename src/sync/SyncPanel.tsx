@@ -1,4 +1,4 @@
-import { useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import { Button } from "../components/button";
 import { Input } from "../components/input";
@@ -10,9 +10,18 @@ export interface SyncPanelActions {
   setupKeys: (passphrase: string) => Promise<void>;
   restoreKeys: (passphrase: string) => Promise<void>;
   enable: () => Promise<void>;
+  /** Wikis this account already syncs, oldest first. */
+  listWikis: () => Promise<RemoteWiki[]>;
+  /** Links the open wiki to an existing synced wiki. */
+  join: (wikiId: string) => Promise<void>;
   syncNow: () => void;
   openBilling: (action: "checkout" | "portal") => Promise<void>;
   signOut: () => Promise<void>;
+}
+
+export interface RemoteWiki {
+  id: string;
+  createdAt: string;
 }
 
 const MIN_PASSPHRASE_LENGTH = 12;
@@ -60,13 +69,7 @@ export const SyncPanel = ({
       </Step>
     );
   } else if (!status.linkedWikiId) {
-    body = (
-      <Step title="Sync this wiki" text="Uploads this wiki, encrypted on this device. Only you and people you share it with can read it.">
-        <Button disabled={busy} onClick={() => run(actions.enable)}>
-          Turn on sync for this wiki
-        </Button>
-      </Step>
-    );
+    body = <Link busy={busy} run={run} actions={actions} />;
   } else {
     body = (
       <Step title={statusTitle(state)} text={statusText(state)}>
@@ -124,6 +127,52 @@ const SignIn = ({ busy, run, actions }: StepProps) => {
       <Button disabled={busy} onClick={start}>
         Continue with Google
       </Button>
+    </Step>
+  );
+};
+
+const created = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium", timeStyle: "short" });
+
+/** Links the open wiki: follow a wiki this account already syncs, or upload this one. */
+const Link = ({ busy, run, actions }: StepProps) => {
+  const [wikis, setWikis] = useState<RemoteWiki[] | null>(null);
+  useEffect(() => {
+    let live = true;
+    actions.listWikis().then(
+      (found) => live && setWikis(found),
+      () => live && setWikis([]),
+    );
+    return () => {
+      live = false;
+    };
+    // Load once per visit to this step; the host rebuilds `actions` on every render.
+  }, []);
+
+  if (wikis === null) return <Step title="Sync this wiki" text="Looking for wikis you already sync…" />;
+  if (wikis.length === 0) {
+    return (
+      <Step title="Sync this wiki" text="Uploads this wiki, encrypted on this device. Only you and people you share it with can read it.">
+        <Button disabled={busy} onClick={() => run(actions.enable)}>
+          Turn on sync for this wiki
+        </Button>
+      </Step>
+    );
+  }
+  return (
+    <Step
+      title="Sync this wiki"
+      text="You already sync these wikis. Pick one to bring it to this folder, or upload this wiki as a new one."
+    >
+      <div className="flex w-full flex-col gap-2">
+        {wikis.map((wiki) => (
+          <Button key={wiki.id} variant="outline" disabled={busy} onClick={() => run(() => actions.join(wiki.id))}>
+            Synced wiki created {created.format(new Date(wiki.createdAt))}
+          </Button>
+        ))}
+        <Button variant="ghost" disabled={busy} onClick={() => run(actions.enable)}>
+          Upload as a new synced wiki
+        </Button>
+      </div>
     </Step>
   );
 };
