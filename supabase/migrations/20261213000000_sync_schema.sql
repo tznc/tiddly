@@ -7,6 +7,53 @@
 -- bumps it while holding the wiki row lock, so sync ids become visible in
 -- commit order and a client reading `sync_id > cursor` never skips a change.
 
+-- Sync is a paid feature. Stripe webhooks (service role) write this table;
+-- users can read only their own row. `current_period_end` also guards
+-- against a missed cancellation webhook.
+create table public.entitlements (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  stripe_customer_id text unique,
+  stripe_subscription_id text,
+  status text not null,
+  current_period_end timestamptz not null,
+  updated_at timestamptz not null default now()
+);
+
+alter table public.entitlements enable row level security;
+create policy "users read their own entitlement" on public.entitlements
+  for select to authenticated using (user_id = auth.uid());
+revoke insert, update, delete on public.entitlements from anon, authenticated;
+
+create function public.has_sync_entitlement()
+returns boolean
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1 from public.entitlements
+    where user_id = auth.uid()
+      and status in ('active', 'trialing')
+      and current_period_end > now()
+  )
+$$;
+
+-- PostgREST maps errcode PT402 to HTTP 402 Payment Required.
+create function public.require_sync_entitlement()
+returns void
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+begin
+  if not public.has_sync_entitlement() then
+    raise exception 'sync requires a paid subscription' using errcode = 'PT402';
+  end if;
+end;
+$$;
+
 -- X25519 public key per user. Readable by any signed-in user so that wiki
 -- owners can wrap a wiki key for a new member. Insert-only: replacing a key
 -- would orphan every wrapped wiki key.
@@ -90,13 +137,13 @@ create policy "users manage their own key backup" on public.user_key_backups
   using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 create policy "members read their wikis" on public.wikis
-  for select to authenticated using (public.wiki_role(id) is not null);
+  for select to authenticated using (public.has_sync_entitlement() and public.wiki_role(id) is not null);
 
 create policy "members read wiki membership" on public.wiki_members
-  for select to authenticated using (public.wiki_role(wiki_id) is not null);
+  for select to authenticated using (public.has_sync_entitlement() and public.wiki_role(wiki_id) is not null);
 
 create policy "members read changes" on public.changes
-  for select to authenticated using (public.wiki_role(wiki_id) is not null);
+  for select to authenticated using (public.has_sync_entitlement() and public.wiki_role(wiki_id) is not null);
 
 -- Writes to wikis, wiki_members and changes go through the functions below.
 revoke insert, update, delete on public.wikis, public.wiki_members, public.changes
@@ -111,6 +158,7 @@ as $$
 declare
   v_wiki_id uuid;
 begin
+  perform public.require_sync_entitlement();
   if auth.uid() is null then
     raise exception 'not authenticated' using errcode = '42501';
   end if;
@@ -134,6 +182,7 @@ security definer
 set search_path = ''
 as $$
 begin
+  perform public.require_sync_entitlement();
   if public.wiki_role(p_wiki_id) is distinct from 'owner' then
     raise exception 'only owners can add members' using errcode = '42501';
   end if;
@@ -162,6 +211,7 @@ declare
   v_current_version int;
   v_last bigint;
 begin
+  perform public.require_sync_entitlement();
   if coalesce(public.wiki_role(p_wiki_id), '') not in ('owner', 'editor') then
     raise exception 'not allowed to write to this wiki' using errcode = '42501';
   end if;
@@ -194,6 +244,8 @@ end;
 $$;
 
 revoke execute on function public.wiki_role, public.create_wiki,
-  public.add_wiki_member, public.push_changes from public, anon;
+  public.add_wiki_member, public.push_changes, public.has_sync_entitlement,
+  public.require_sync_entitlement from public, anon;
 grant execute on function public.wiki_role, public.create_wiki,
-  public.add_wiki_member, public.push_changes to authenticated;
+  public.add_wiki_member, public.push_changes, public.has_sync_entitlement,
+  public.require_sync_entitlement to authenticated;
