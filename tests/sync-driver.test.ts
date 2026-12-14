@@ -30,6 +30,17 @@ describe("SyncDriver", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
+  it("shows the pending count after the round, not from before it", async () => {
+    const { driver, syncStatus } = setup(linked, [{ pushed: 3, pulled: 0 }]);
+    syncStatus
+      .mockResolvedValueOnce({ ...linked, pending: 3 })
+      .mockResolvedValue({ ...linked, pending: 0 });
+    driver.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(driver.state.status?.pending).toBe(0);
+    driver.stop();
+  });
+
   it("syncs on start, on an interval and refreshes the wiki after pulling", async () => {
     const { driver, syncNow, onPulled } = setup(linked, [
       { pushed: 0, pulled: 2 },
