@@ -605,9 +605,9 @@ fn tw_get_skinny_tiddlers(
 ) -> AppResult<Vec<TwFields>> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-    store.reload_from_disk()?;
-    Ok(store.get_skinny_tiddlers())
+    // The syncer polls this, so it is where edits made outside the app show up.
+    core.reload_and_record_external_edits(label.as_str())?;
+    Ok(core.wiki_store_for_invocation(label.as_str())?.get_skinny_tiddlers())
 }
 
 #[tauri::command]
