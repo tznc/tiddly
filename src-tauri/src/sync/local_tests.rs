@@ -47,6 +47,7 @@ fn put_op(pairs: &[(&str, Option<&str>)]) -> Op {
             .iter()
             .map(|(k, v)| (k.to_string(), v.map(str::to_string)))
             .collect(),
+        text: None,
     }
 }
 
@@ -64,22 +65,25 @@ fn linking_queues_every_synced_tiddler() {
     let conn = conn();
     let remote_id = Uuid::from_u128(7);
     let tiddlers = vec![
-        ("A".to_string(), fields(&[("title", "A"), ("text", "hi")])),
+        (
+            "A".to_string(),
+            fields(&[("title", "A"), ("caption", "hi")]),
+        ),
         ("$:/StoryList".to_string(), fields(&[("list", "A")])),
     ];
     assert_eq!(link_wiki(&conn, ROOT, remote_id, &tiddlers, 10).unwrap(), 1);
     assert_eq!(linked_wiki(&conn, ROOT).unwrap(), Some(remote_id));
     let changes = queued(&conn);
     assert_eq!(changes.len(), 1);
-    assert_eq!(changes[0].op, put_op(&[("text", Some("hi"))]));
+    assert_eq!(changes[0].op, put_op(&[("caption", Some("hi"))]));
 }
 
 #[test]
 fn saves_queue_only_changed_fields_with_increasing_clocks() {
     let conn = conn();
     link_wiki(&conn, ROOT, Uuid::from_u128(7), &[], 10).unwrap();
-    let v1 = fields(&[("text", "one"), ("tags", "x")]);
-    let v2 = fields(&[("text", "two"), ("tags", "x")]);
+    let v1 = fields(&[("caption", "one"), ("tags", "x")]);
+    let v2 = fields(&[("caption", "two"), ("tags", "x")]);
     record_save(&conn, ROOT, "A", None, &v1, 10).unwrap();
     record_save(&conn, ROOT, "A", Some(&v1), &v2, 10).unwrap();
     record_save(&conn, ROOT, "A", Some(&v2), &v2, 10).unwrap();
@@ -92,7 +96,7 @@ fn saves_queue_only_changed_fields_with_increasing_clocks() {
         3,
         "unchanged saves and state tiddlers are skipped"
     );
-    assert_eq!(changes[1].op, put_op(&[("text", Some("two"))]));
+    assert_eq!(changes[1].op, put_op(&[("caption", Some("two"))]));
     assert_eq!(changes[2].op, Op::Delete);
     assert!(changes[0].hlc < changes[1].hlc && changes[1].hlc < changes[2].hlc);
 }
@@ -184,4 +188,55 @@ fn local_changes_after_a_remote_one_order_after_it() {
     )
     .unwrap();
     assert!(queued(&conn)[0].hlc > incoming.hlc);
+}
+
+fn linked() -> Connection {
+    let conn = conn();
+    link_wiki(&conn, ROOT, Uuid::from_u128(7), &[], 1).unwrap();
+    conn
+}
+
+#[test]
+fn saved_text_is_sent_as_a_text_update() {
+    let conn = linked();
+    let saved = fields(&[("title", "A"), ("text", "hi"), ("tags", "x")]);
+    record_save(&conn, ROOT, "A", None, &saved, 10).unwrap();
+
+    let Op::Put { fields, text } = &queued(&conn)[0].op else {
+        panic!("expected a put");
+    };
+    assert!(!fields.contains_key("text"));
+    assert_eq!(fields.get("tags"), Some(&Some("x".to_string())));
+    assert!(text.is_some());
+}
+
+#[test]
+fn concurrent_text_edits_on_two_devices_keep_both() {
+    let (a, b) = (linked(), linked());
+    let save = |conn: &Connection, old: Option<&str>, new: &str, wall_ms: u64| {
+        let old = old.map(|text| fields(&[("title", "A"), ("text", text)]));
+        let new = fields(&[("title", "A"), ("text", new)]);
+        record_save(conn, ROOT, "A", old.as_ref(), &new, wall_ms).unwrap();
+        let change = queued(conn).pop().unwrap();
+        store::ack(conn, ROOT, i64::MAX).unwrap();
+        change
+    };
+    let merge = |conn: &Connection, change: &Change, current: &str| {
+        merge_remote(
+            conn,
+            ROOT,
+            change,
+            Some(&fields(&[("title", "A"), ("text", current)])),
+        )
+        .unwrap()
+    };
+
+    let base = save(&a, None, "one two three", 10);
+    merge(&b, &base, "");
+    let from_a = save(&a, Some("one two three"), "ONE two three", 20);
+    let from_b = save(&b, Some("one two three"), "one two THREE", 21);
+
+    let expected = Merge::Write(fields(&[("title", "A"), ("text", "ONE two THREE")]));
+    assert_eq!(merge(&a, &from_b, "ONE two three"), expected);
+    assert_eq!(merge(&b, &from_a, "one two THREE"), expected);
 }
