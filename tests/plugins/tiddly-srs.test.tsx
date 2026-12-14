@@ -3,8 +3,7 @@ import { join } from "node:path";
 import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
-import { twPutTiddler } from "../../src/lib/api";
-import { cardId } from "../../src/wiki/plugins/tiddly-srs/cards";
+import { twGetTiddler, twPutTiddler } from "../../src/lib/api";
 import { TestWiki } from "../test-utils";
 
 /* Reviewing a flashcard from the Review view writes its schedule and a log line to disk. */
@@ -19,7 +18,8 @@ describe("flashcard review", () => {
   it("shows a due card, reveals the answer and saves the grade", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeQueries, user } = await wiki.open();
+    const { iframeQueries, iframeWin, user } = await wiki.open();
+    const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddlerText(title: string): string | undefined } } }).$tw;
     await twPutTiddler("Geography", { text: "Capital of France :: Paris" });
 
     const reviewButton = await iframeQueries.findByRole("button", { name: "Review view" });
@@ -33,14 +33,25 @@ describe("flashcard review", () => {
     await user.click(await iframeQueries.findByRole("button", { name: /^Good/ }));
     await iframeQueries.findByText("All caught up");
 
-    const id = cardId("Geography", "Capital of France");
-    const statePath = join(wiki.tiddlersDir, `$__srs_state_${id}.tid`);
+    const marked = await waitFor(async () => {
+      const text = String((await twGetTiddler("Geography"))?.text ?? "");
+      expect(text).toMatch(/^Capital of France :: Paris <!--srs:[0-9a-z]+-->$/);
+      return text;
+    });
+    const id = /<!--srs:([0-9a-z]+)-->/.exec(marked)![1]!;
     await waitFor(() => {
-      const state = readFileSync(statePath, "utf8");
+      const state = readFileSync(join(wiki!.tiddlersDir, `$__srs_state_${id}.tid`), "utf8");
       expect(state).toContain("srs-source: Geography");
       expect(state).toContain("srs-phase: learning");
     });
     const logName = wiki.listTidBasenames().find((name) => name.startsWith("$__srs_log_"));
     expect(readFileSync(join(wiki.tiddlersDir, logName ?? "missing"), "utf8")).toContain(`"cardId":"${id}"`);
+
+    await twPutTiddler("Geography", { text: `What is the capital of France? :: Paris <!--srs:${id}-->` });
+    iframeWin.postMessage({ type: "tiddly:window-focused" }, "*");
+    await waitFor(() => expect(tw.wiki.getTiddlerText("Geography")).toContain("What is the capital"), { timeout: 10000 });
+    await user.click(await iframeQueries.findByRole("button", { name: "Check again" }));
+    await iframeQueries.findByText("All caught up");
+    expect(iframeQueries.queryByText("What is the capital of France?")).toBeNull();
   }, 20000);
 });

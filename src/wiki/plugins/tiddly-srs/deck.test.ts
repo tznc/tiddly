@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import { cardId } from "./cards";
 import { buildQueue, formatInterval } from "./deck";
 import { gradeCard, newCardState, toStateFields } from "./srs-core";
 
@@ -8,7 +7,7 @@ const NOW = new Date("2026-12-01T10:00:00.000Z");
 
 describe("deck: building the review queue", () => {
   const notes = [
-    { title: "Geography", fields: { text: "Capital of France :: Paris\nCapital of Japan :: Tokyo" } },
+    { title: "Geography", fields: { text: "Capital of France :: Paris <!--srs:fr1-->\nCapital of Japan :: Tokyo" } },
     { title: "Plain", fields: { text: "No cards here" } },
   ];
 
@@ -19,9 +18,8 @@ describe("deck: building the review queue", () => {
   });
 
   it("uses the saved state and leaves out cards that are not due", () => {
-    const franceId = cardId("Geography", "Capital of France");
     const graded = gradeCard(newCardState(NOW), "easy", NOW, { fuzz: false }).state;
-    const queue = buildQueue(notes, [toStateFields(franceId, "Geography", graded)], NOW);
+    const queue = buildQueue(notes, [toStateFields("fr1", "Geography", graded)], NOW);
     expect(queue.map((item) => item.card.question)).toEqual(["Capital of Japan"]);
   });
 
