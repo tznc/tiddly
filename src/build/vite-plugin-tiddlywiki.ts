@@ -111,6 +111,13 @@ const HISTORY_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const SRS_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-srs/review.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const BULLETS_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-bullets/bullets.js",
   type: ADAPTOR_TIDDLER.type,
@@ -175,6 +182,8 @@ const tagEditorSourceFile = path.join(tagEditorSourceDir, "index.tsx");
 const remindersSourceFile = path.join(remindersSourceDir, "index.tsx");
 const historySourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-history");
 const historySourceFile = path.join(historySourceDir, "index.tsx");
+const srsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-srs");
+const srsSourceFile = path.join(srsSourceDir, "index.tsx");
 const treeSourceFile = path.join(treeSourceDir, "index.tsx");
 const sharedPluginSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-tags.ts");
 const themeSourceDir = path.join(buildDir, "..", "wiki", "template-src", "themes", "tiddly-theme");
@@ -193,6 +202,7 @@ const generatedCmdkTid = path.join(tiddlersDir, "tiddly-cmdk.tid");
 const generatedTagEditorTid = path.join(tiddlersDir, "tiddly-tag-editor.tid");
 const generatedRemindersTid = path.join(tiddlersDir, "tiddly-reminders.tid");
 const generatedHistoryTid = path.join(tiddlersDir, "tiddly-history.tid");
+const generatedSrsTid = path.join(tiddlersDir, "tiddly-srs.tid");
 const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
 const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
@@ -224,6 +234,7 @@ const watchTargets = [
   tagEditorSourceDir,
   remindersSourceDir,
   historySourceDir,
+  srsSourceDir,
   bulletsSourceFile,
   treeSourceDir,
   editorSourceDir,
@@ -640,6 +651,25 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedRemindersTid, `${REMINDERS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateSrsTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [srsSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedSrsTid, `${SRS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
   async function generateHistoryTiddler() {
     const result = await esbuildBuild({
       entryPoints: [historySourceFile],
@@ -756,6 +786,7 @@ export function tiddlyBuildPlugin(): Plugin {
       generateTagEditorTiddler(),
       generateRemindersTiddler(),
       generateHistoryTiddler(),
+      generateSrsTiddler(),
       generateBulletsTiddler(),
       generateTreeTiddler(),
       generateEditorWidgetsTiddler(),
