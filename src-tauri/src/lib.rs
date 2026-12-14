@@ -697,10 +697,7 @@ fn run_due_onsave_workflows(core: &mut AppCore, label: &str, saved_title: &str, 
     };
     for workflow_title in due_titles {
         let started_at = tw_timestamp_now();
-        let outcome = {
-            let Ok(store) = core.wiki_store_for_invocation_mut(label) else { continue };
-            workflows::run_workflow(store, &workflow_title, &started_at)
-        };
+        let outcome = core.run_workflow_for_window(label, &workflow_title, &started_at);
         let Ok(outcome) = outcome else { continue };
         let finished_at = tw_timestamp_now();
         for (touched_title, touched_fields) in &outcome.touched {
@@ -733,11 +730,8 @@ fn workflow_run_now(
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
     let started_at = tw_timestamp_now();
-    let (outcome, wiki_root) = {
-        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-        let outcome = workflows::run_workflow(store, &title, &started_at)?;
-        (outcome, store.wiki_root().display().to_string())
-    };
+    let outcome = core.run_workflow_for_window(label.as_str(), &title, &started_at)?;
+    let wiki_root = core.wiki_store_for_invocation(label.as_str())?.wiki_root().display().to_string();
     let finished_at = tw_timestamp_now();
     for (touched_title, touched_fields) in &outcome.touched {
         let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), touched_title, touched_fields, &finished_at);
