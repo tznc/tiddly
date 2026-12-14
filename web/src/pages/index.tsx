@@ -25,10 +25,10 @@ export default function Home(): ReactNode {
             height={112}
             sources={{light: useBaseUrl('/logo-light.png'), dark: useBaseUrl('/logo-dark.png')}}
           />
-          <h1 className={styles.title}>Your TiddlyWiki on every device</h1>
+          <h1 className={styles.title}>Your knowledge base in every app and on every device</h1>
           <p className={styles.lead}>
-            Tiddly is a TiddlyWiki app for desktop and mobile. It is fully Markdown compatible, and on
-            a computer it opens your Obsidian vault as it is.
+            Tiddly is built on TiddlyWiki, so it is fully programmable and fully customizable. It is
+            fully Markdown compatible and opens Obsidian vaults on a computer.
           </p>
           <div className={styles.actions}>
             <Link className={`button button--primary ${styles.btn}`} to="/download/">
