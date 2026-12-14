@@ -15,6 +15,16 @@ use uuid::Uuid;
 /// Rows per push or pull request.
 pub(crate) const SYNC_BATCH_SIZE: usize = 200;
 
+pub(crate) type Snapshot = std::collections::BTreeMap<String, TwFields>;
+
+/// A `.tid` file always reads back with a `text` field, so compare as if
+/// every tiddler had one.
+fn normalized(fields: &TwFields) -> TwFields {
+    let mut fields = fields.clone();
+    fields.entry("text".into()).or_default();
+    fields
+}
+
 /// A tiddler changed outside the app: its fields before and after, `None`
 /// where it did not exist.
 pub(crate) type ExternalEdit = (String, Option<TwFields>, Option<TwFields>);
@@ -27,10 +37,35 @@ impl AppCore {
         &mut self,
         webview_label: &str,
     ) -> AppResult<usize> {
-        let conn = self.connection()?;
+        let edits = self
+            .wiki_store_for_invocation_mut(webview_label)?
+            .reload_with_external_edits()?;
+        self.record_edits(webview_label, edits)
+    }
+
+    /// Runs a workflow in the window's wiki and queues the tiddlers it
+    /// changed for sync.
+    pub(crate) fn run_workflow_for_window(
+        &mut self,
+        webview_label: &str,
+        title: &str,
+        now_ts: &str,
+    ) -> AppResult<crate::workflows::WorkflowRunOutcome> {
         let store = self.wiki_store_for_invocation_mut(webview_label)?;
-        let edits = store.reload_with_external_edits()?;
-        let wiki_root = store.wiki_root().display().to_string();
+        let before = store.snapshot();
+        let outcome = crate::workflows::run_workflow(store, title, now_ts)?;
+        let edits = store.edits_since(before);
+        self.record_edits(webview_label, edits)?;
+        Ok(outcome)
+    }
+
+    fn record_edits(&mut self, webview_label: &str, edits: Vec<ExternalEdit>) -> AppResult<usize> {
+        let conn = self.connection()?;
+        let wiki_root = self
+            .wiki_store_for_invocation(webview_label)?
+            .wiki_root()
+            .display()
+            .to_string();
         let wall_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
         let mut queued = 0;
         for (title, old, new) in edits {
@@ -43,6 +78,20 @@ impl AppCore {
             queued += usize::from(recorded);
         }
         Ok(queued)
+    }
+
+    /// Links the wiki open in `webview_label` to a remote wiki that already
+    /// has content, without uploading local tiddlers: a second device usually
+    /// starts from a new folder, and its seeded defaults must not overwrite
+    /// the remote ones. Local tiddlers upload once they are edited.
+    pub(crate) fn join_wiki_for_window(&mut self, webview_label: &str, wiki_id: Uuid) -> AppResult<()> {
+        let conn = self.connection()?;
+        let wiki_root = self
+            .wiki_store_for_invocation(webview_label)?
+            .wiki_root()
+            .display()
+            .to_string();
+        local::link_wiki(&conn, &wiki_root, wiki_id, &[], 0).map(|_| ())
     }
 
     /// Links the wiki open in `webview_label` to a remote wiki and queues
@@ -212,22 +261,28 @@ impl WikiStore {
             self.reload_from_disk()?;
             return Ok(Vec::new());
         }
-        let mut before: std::collections::BTreeMap<String, TwFields> = self
-            .tiddlers
-            .iter()
-            .map(|(title, stored)| {
-                // A `.tid` file always reads back with a `text` field.
-                let mut fields = stored.fields.clone();
-                fields.entry("text".into()).or_default();
-                (title.clone(), fields)
-            })
-            .collect();
+        let before = self.snapshot();
         self.reload_from_disk()?;
+        Ok(self.edits_since(before))
+    }
+
+    /// Every tiddler's fields, to compare against later with
+    /// [`Self::edits_since`].
+    pub(crate) fn snapshot(&self) -> Snapshot {
+        self.tiddlers
+            .iter()
+            .map(|(title, stored)| (title.clone(), normalized(&stored.fields)))
+            .collect()
+    }
+
+    /// Tiddlers created, changed or removed since `before` was taken.
+    pub(crate) fn edits_since(&self, mut before: Snapshot) -> Vec<ExternalEdit> {
         let mut edits = Vec::new();
         for (title, stored) in &self.tiddlers {
             let old = before.remove(title);
-            if old.as_ref() != Some(&stored.fields) {
-                edits.push((title.clone(), old, Some(stored.fields.clone())));
+            let new = normalized(&stored.fields);
+            if old.as_ref() != Some(&new) {
+                edits.push((title.clone(), old, Some(new)));
             }
         }
         edits.extend(
@@ -235,7 +290,7 @@ impl WikiStore {
                 .into_iter()
                 .map(|(title, old)| (title, Some(old), None)),
         );
-        Ok(edits)
+        edits
     }
 
     /// Merges a pulled change and writes the result to disk. Unlike
@@ -531,4 +586,68 @@ mod round_tests {
         .unwrap();
         assert!(matches!(&texts[..], [Merge::Write(f)] if f["text"] == "written by vim"));
     }
+    #[test]
+    fn workflow_edits_are_queued_for_sync() {
+        let (_temp, mut core, root, crypto) = setup();
+        core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        let conn = core.connection().unwrap();
+        let store = core.wiki_store_for_invocation_mut(LABEL).unwrap();
+        store
+            .save_tiddler("Doomed", crate::app_core::btree_map([("text", "bye")]))
+            .unwrap();
+        let workflow = crate::app_core::btree_map([
+            ("tags", crate::workflows::WORKFLOW_TAG),
+            (
+                "text",
+                r#"{"actions":[
+                {"type":"createTiddler","title":"Made By Workflow","text":"hello"},
+                {"type":"deleteTiddler","title":"Doomed"}
+            ]}"#,
+            ),
+        ]);
+        store.save_tiddler("WF", workflow).unwrap();
+        store::ack(&conn, &root, i64::MAX).unwrap();
+
+        let outcome = core
+            .run_workflow_for_window(LABEL, "WF", &tw_timestamp_now())
+            .unwrap();
+        assert_eq!(outcome.status, "success");
+
+        let mut queued: Vec<(String, bool)> = store::outbox(&conn, &root, 10)
+            .unwrap()
+            .into_iter()
+            .filter(|(_, change)| change.title != "WF")
+            .map(|(_, change)| {
+                (
+                    change.title,
+                    matches!(change.op, crate::sync::change::Op::Delete),
+                )
+            })
+            .collect();
+        queued.sort();
+        assert_eq!(
+            queued,
+            vec![
+                ("Doomed".to_string(), true),
+                ("Made By Workflow".to_string(), false)
+            ]
+        );
+    }
+    #[test]
+    fn joining_takes_the_remote_wiki_without_uploading_local_defaults() {
+        let (_temp, mut core, root, crypto) = setup();
+        let remote = MemoryRemote::default();
+        let phone = other_device(crypto.wiki_id);
+        other_device_saves(&phone, &remote, &crypto, "GettingStarted", "edited on the phone");
+
+        core.join_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        let conn = core.connection().unwrap();
+        assert_eq!(store::outbox_len(&conn, &root).unwrap(), 0);
+
+        let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert_eq!(report.pushed, 0);
+        let store = core.wiki_store_for_invocation(LABEL).unwrap();
+        assert_eq!(store.get_tiddler("GettingStarted").unwrap()["text"], "edited on the phone");
+    }
+
 }

@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
-import { syncEnable, syncErrorCode, syncRestoreKeys, syncSetupKeys } from "../lib/api";
+import { syncEnable, syncErrorCode, syncJoin, syncRestoreKeys, syncSetupKeys } from "../lib/api";
 import { supabase } from "./auth";
+import { completeSignIn, startGoogleSignIn } from "./oauth";
 import { SyncPanel, type SyncPanelActions } from "./SyncPanel";
 import { useSync } from "./SyncProvider";
 
@@ -28,6 +30,26 @@ export const SyncPanelHost = () => {
     };
   }, []);
 
+  // Google sign-in comes back as a tiddly://auth/callback link, either to the
+  // running app or as the link that started it.
+  useEffect(() => {
+    if (!supabase) return;
+    const client = supabase;
+    const finish = (urls: string[] | null) => {
+      for (const url of urls ?? []) {
+        completeSignIn(client, url).then(
+          (signedIn) => signedIn && setOpen(true),
+          (error: unknown) => console.error("[tiddly] sync: Google sign-in failed", error),
+        );
+      }
+    };
+    void getCurrent().then(finish, () => {});
+    const unlisten = onOpenUrl(finish);
+    return () => {
+      void unlisten.then((fn) => fn());
+    };
+  }, []);
+
   if (!sync || !supabase) return null;
   const { driver, state } = sync;
   const client = supabase;
@@ -44,17 +66,16 @@ export const SyncPanelHost = () => {
   };
 
   const actions: SyncPanelActions = {
-    sendCode: async (email) => {
-      const { error } = await client.auth.signInWithOtp({ email });
-      if (error) throw error;
-    },
-    verifyCode: async (email, token) => {
-      const { error } = await client.auth.verifyOtp({ email, token, type: "email" });
-      if (error) throw error;
-    },
+    signInWithGoogle: () => startGoogleSignIn(client, openUrl),
     setupKeys: (passphrase) => command(() => syncSetupKeys(passphrase)),
     restoreKeys: (passphrase) => command(() => syncRestoreKeys(passphrase)),
     enable: () => command(syncEnable),
+    listWikis: async () => {
+      const { data, error } = await client.from("wikis").select("id, created_at").order("created_at");
+      if (error) throw error;
+      return data.map((row) => ({ id: row.id as string, createdAt: row.created_at as string }));
+    },
+    join: (wikiId) => command(() => syncJoin(wikiId)),
     syncNow: driver.requestNow,
     openBilling: async (action) => {
       const { data, error } = await client.functions.invoke<{ url: string }>("billing", { body: { action } });

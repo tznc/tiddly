@@ -11,6 +11,7 @@ import { listen } from "@tauri-apps/api/event";
 import { syncNow, syncStatus } from "../lib/api";
 import { connectAuth, supabase, supabaseConfig } from "./auth";
 import { SyncDriver, type SyncDriverState } from "./driver";
+import { watchWiki } from "./realtime";
 
 /** Dispatched on `window` by the bridge after each local save, delete or rename. */
 export const LOCAL_CHANGE_EVENT = "tiddly:local-change";
@@ -64,6 +65,13 @@ export const SyncProvider = ({
       window.removeEventListener(LOCAL_CHANGE_EVENT, driver.requestSoon);
     };
   }, [driver]);
+
+  // Pull as soon as another device pushes to this wiki.
+  const linkedWikiId = state.status?.linkedWikiId ?? null;
+  useEffect(() => {
+    if (!supabase || !linkedWikiId) return;
+    return watchWiki(supabase, linkedWikiId, driver.requestNow);
+  }, [driver, linkedWikiId]);
 
   const value = useMemo(() => ({ driver, state }), [driver, state]);
   return (
