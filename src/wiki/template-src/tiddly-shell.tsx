@@ -42,7 +42,7 @@ import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
-import { AgentPanes, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-panes";
+import { AgentDock, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
 import { AgentBoard, BOARD_VIEW_TITLE } from "../plugins/tiddly-ai/board";
 import { createAgentStore, type AgentChat, type AgentStore } from "../plugins/tiddly-ai/agent-store";
 import { OPTIONS_INSTRUCTIONS } from "../plugins/tiddly-ai/options";
@@ -56,7 +56,7 @@ import {
   readOrchestratorProvider,
   saveOrchestrator,
 } from "../plugins/tiddly-ai/orchestrator";
-import { installTiddlyAi, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
+import { installTiddlyAi, type AiProvider, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
 import { JournalManagerWidget } from "../plugins/tiddly-inbox/journal-manager-widget";
@@ -979,7 +979,7 @@ interface InspectorProps {
   navigate: (title: string) => void;
 }
 
-type InspectorTab = "info" | "links" | "agent";
+type InspectorTab = "info" | "links";
 
 interface TagsGroupProps {
   userTiddlers: string[];
@@ -1245,7 +1245,7 @@ const rolePrompt = (chat: AgentChat) =>
 const restoreOrchestrator = (store: AgentStore) => store.addChat(orchestratorChat($tw.wiki));
 
 /**
- * One store per page, so agent runs survive the Agent tab unmounting. It starts with the
+ * One store per page, so agent runs survive their windows closing. It starts with the
  * pinned orchestrator, restored from its saved history and saved again after every turn,
  * and a coordinator that runs the board's task cards.
  */
@@ -1301,9 +1301,7 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
   const wiki = $tw.wiki;
   const hasFocus = isEligibleFocusedTiddler(wiki, focusedTitle);
 
-  // Info/Backlinks need a focused tiddler; Agent doesn't, so fall back to it when
-  // nothing is focused instead of hiding the whole inspector.
-  const effectiveTab = hasFocus ? tab : "agent";
+  const effectiveTab = hasFocus ? tab : null;
 
   const focused = hasFocus ? wiki.getTiddler(focusedTitle) : undefined;
   const fields = focused?.fields ?? {};
@@ -1340,9 +1338,6 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
           onClick={() => setTab("links")}
         >
           <LinkIcon /> Backlinks <Badge className="ct">{backlinkTitles.length}</Badge>
-        </TabsTrigger>
-        <TabsTrigger active={effectiveTab === "agent"} className="insp-tab" onClick={() => setTab("agent")}>
-          <AgentsIcon /> Agent
         </TabsTrigger>
       </Tabs>
 
@@ -1399,7 +1394,7 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
           </Card>
         )}
 
-        {effectiveTab === "agent" && $tw.tiddlyAi && <AgentPanes api={$tw.tiddlyAi} store={getAgentStore($tw.tiddlyAi)} />}
+        {!hasFocus && <div className="p-4 text-[11.5px] text-muted-foreground">Open a tiddler to see its details.</div>}
       </div>
     </aside>
   );
@@ -2126,6 +2121,17 @@ class InspectorWidget extends ReactWidget {
   }
 }
 
+/** `<$tiddly-agent-dock/>`: the agent chat dock at the bottom right of the page. */
+class AgentDockWidget extends ReactWidget {
+  protected renderReact(): ReactElement {
+    const api = $tw.tiddlyAi;
+    if (!api) return <></>;
+    const saveProvider = (provider: AiProvider) =>
+      $tw.wiki.addTiddler(new $tw.Tiddler({ title: ORCHESTRATOR_PROVIDER_TITLE, text: provider }));
+    return <AgentDock api={api} onOrchestratorProvider={saveProvider} store={getAgentStore(api)} />;
+  }
+}
+
 /** `<$tiddly-agent-board/>`: tiddly-board, re-rendered as task cards change. */
 class AgentBoardWidget extends ReactWidget {
   protected renderReact(): ReactElement {
@@ -2181,6 +2187,7 @@ if ($tw.browser) {
   exports["tiddly-journal-manager"] = JournalManagerWidget;
   exports["tiddly-ai-actions"] = AiActionsWidget;
   exports["tiddly-agent-board"] = AgentBoardWidget;
+  exports["tiddly-agent-dock"] = AgentDockWidget;
   watchAgentBoard(installTiddlyAi($tw));
 }
 function normalizeValue(value: string): string {

@@ -42,7 +42,9 @@ it("captures a board task card run by a subagent and reported to the orchestrato
   await user.click(form.getByRole("button", { name: "Add task" }));
   await waitFor(() => expect(requests[0]).toMatchObject({ prompt: "Find five links about TiddlyWiki plugins", provider: "codex" }));
   await column("Running").findByText("Collect links");
-  await user.click(await iframeQueries.findByText((_, el) => el?.tagName === "BUTTON" && el.textContent?.trim() === "Agent"));
+  await user.click(await iframeQueries.findByRole("button", { name: /^Agents/ }));
+  const chats = within(iframeQueries.getByRole("list", { name: "Agent chats" }));
+  await user.click(chats.getByRole("button", { name: "Collect links" }));
   await iframeQueries.findByRole("region", { name: "Collect links" });
   act(() => {
     emitEvent("ai-event", { runId: "r1", event: { kind: "toolUse", id: "t1", name: "Bash", input: { command: "curl tiddlywiki.com" } } });
@@ -51,8 +53,8 @@ it("captures a board task card run by a subagent and reported to the orchestrato
     name: "ai-board-02-running",
     expectations: [
       "The 'Collect links' card sits in the Running column with a Codex badge.",
-      "The Agent tab stacks the Orchestrator pane above a 'Collect links' task pane marked working.",
-      "The task pane shows the brief as the user message and a 'Bash curl tiddlywiki.com' tool line.",
+      "The bottom-right Agents panel shows '1 working' and lists Orchestrator and 'Collect links' (marked working).",
+      "A 'Collect links' window docked left of it shows the brief as the user message and a 'Bash curl tiddlywiki.com' tool line.",
     ],
   });
 
@@ -64,11 +66,12 @@ it("captures a board task card run by a subagent and reported to the orchestrato
   await waitFor(() => expect(requests[1]?.prompt).toBe('Task "Collect links" is done.\nResult: Found five plugin links and saved them.'));
   const card = path.join(wiki.tiddlersDir, "Collect links.tid");
   await waitFor(() => expect(Verifier.tiddlerContains(card, "agent-status: done")).toBe(true), { timeout: 15000 });
+  await user.click(chats.getByRole("button", { name: "Orchestrator" }));
   await captureDocument(iframeDoc, {
     name: "ai-board-03-done",
     expectations: [
       "The card has moved to the Done column and shows the result text.",
-      "The Orchestrator pane shows the task notice as a user message and is working on it.",
+      "An Orchestrator window, opened from the list, shows the task notice as a user message and is working on it.",
     ],
   });
   wiki.disposeWikiShellIframe();

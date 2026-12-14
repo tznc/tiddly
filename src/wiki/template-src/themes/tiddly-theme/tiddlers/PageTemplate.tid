@@ -24,5 +24,6 @@ title: $:/core/ui/PageTemplate
 </main>
 <$tiddly-inspector/>
 </div>
+<$tiddly-agent-dock/>
 </$navigator>
 </div>
