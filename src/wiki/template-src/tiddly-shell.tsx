@@ -50,8 +50,10 @@ import { createCoordinator, readTasks, subagentPrompt } from "../plugins/tiddly-
 import {
   MEMORY_INSTRUCTIONS,
   ORCHESTRATOR_HISTORY_TITLE,
-  loadOrchestrator,
+  ORCHESTRATOR_PROVIDER_TITLE,
+  orchestratorChat,
   orchestratorPrompt,
+  readOrchestratorProvider,
   saveOrchestrator,
 } from "../plugins/tiddly-ai/orchestrator";
 import { installTiddlyAi, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
@@ -1240,8 +1242,7 @@ let coordinator: ReturnType<typeof createCoordinator> | null = null;
 const rolePrompt = (chat: AgentChat) =>
   chat.kind === "orchestrator" ? orchestratorPrompt() : chat.kind === "task" ? `${MEMORY_INSTRUCTIONS}\n${subagentPrompt(chat.title)}` : MEMORY_INSTRUCTIONS;
 
-const restoreOrchestrator = (store: AgentStore) =>
-  store.addChat({ kind: "orchestrator", title: "Orchestrator", ...loadOrchestrator($tw.wiki) });
+const restoreOrchestrator = (store: AgentStore) => store.addChat(orchestratorChat($tw.wiki));
 
 /**
  * One store per page, so agent runs survive the Agent tab unmounting. It starts with the
@@ -1267,13 +1268,23 @@ const getAgentStore = (api: TiddlyAiApi): AgentStore => {
   return store;
 };
 
-/** Starts todo cards as they appear, and restores the orchestrator once its history loads. */
+/**
+ * Starts todo cards as they appear, restores the orchestrator once its history loads,
+ * and moves it to the provider chosen in Settings.
+ */
 const watchAgentBoard = (api: TiddlyAiApi) => {
   // No wiki when the bundle is evaluated outside a booted TiddlyWiki (e.g. the bundler test).
   $tw.wiki?.addEventListener("change", (changes) => {
     if (agentStore && changes[ORCHESTRATOR_HISTORY_TITLE]) {
       const current = agentStore.getSnapshot().find((chat) => chat.kind === "orchestrator");
       if (current && !current.running && current.messages.length === 0) restoreOrchestrator(agentStore);
+    }
+    if (agentStore && changes[ORCHESTRATOR_PROVIDER_TITLE]) {
+      const provider = readOrchestratorProvider($tw.wiki);
+      if (agentStore.getSnapshot()[0]?.provider !== provider) {
+        agentStore.stop("orchestrator");
+        restoreOrchestrator(agentStore);
+      }
     }
     if (readTasks($tw.wiki).some((task) => task.status === "todo")) {
       getAgentStore(api);

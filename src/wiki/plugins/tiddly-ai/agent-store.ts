@@ -19,6 +19,9 @@ export interface AgentChat {
   /** Provider-side conversation id, used to resume the next turn. */
   providerSessionId?: string;
   running: boolean;
+  /** Shown as a window in the dock. */
+  open: boolean;
+  /** Window collapsed to its header. */
   minimized: boolean;
 }
 
@@ -49,7 +52,7 @@ export const toolLabel = (event: Extract<AiEvent, { kind: "toolUse" }>) => {
 
 /**
  * Holds every agent chat and runs its turns. It lives outside React so a run keeps
- * going while the Agent tab is hidden; components read it with `useSyncExternalStore`.
+ * going while its window is closed; components read it with `useSyncExternalStore`.
  */
 export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = {}) => {
   let chats: AgentChat[] = [];
@@ -78,17 +81,18 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
     },
     addChat: ({ title, provider = "claude", kind = "chat", messages = [], providerSessionId }: NewChat): string => {
       const id = kind === "orchestrator" ? "orchestrator" : `chat-${nextId++}`;
-      const chat: AgentChat = { id, kind, title: title ?? `Chat ${nextId}`, provider, messages, providerSessionId, running: false, minimized: false };
+      const chat: AgentChat = { id, kind, title: title ?? `Chat ${nextId}`, provider, messages, providerSessionId, running: false, open: kind === "chat", minimized: false };
       chats = kind === "orchestrator" ? [chat, ...chats.filter((entry) => entry.id !== id)] : [...chats, chat];
       listeners.forEach((listener) => listener());
       return id;
     },
-    closeChat: (id: string) => {
+    deleteChat: (id: string) => {
       if (find(id)?.kind === "orchestrator") return;
       store.stop(id);
       chats = chats.filter((chat) => chat.id !== id);
       listeners.forEach((listener) => listener());
     },
+    setOpen: (id: string, open: boolean) => update(id, (chat) => ({ ...chat, open, minimized: open ? false : chat.minimized })),
     setMinimized: (id: string, minimized: boolean) => update(id, (chat) => ({ ...chat, minimized })),
     /** Sessions belong to one provider, so switching starts a new conversation. */
     setProvider: (id: string, provider: AiProvider) => {

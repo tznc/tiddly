@@ -1,7 +1,9 @@
-import type { AgentChat, ChatMessage } from "./agent-store";
+import type { AgentChat, ChatMessage, NewChat } from "./agent-store";
 import type { AiProvider } from "./client";
 
 export const ORCHESTRATOR_HISTORY_TITLE = "$:/agents/orchestrator/history";
+/** Settings value, `claude` or `codex`: the provider the orchestrator runs on. */
+export const ORCHESTRATOR_PROVIDER_TITLE = "$:/config/tiddly-ai/orchestrator-provider";
 export const AGENT_MEMORY_TAG = "AgentMemory";
 export const AGENT_TASK_TAG = "$:/tags/AgentTask";
 /** The newest messages kept in the saved transcript; the provider session keeps the rest. */
@@ -61,4 +63,16 @@ export const saveOrchestrator = (wiki: WikiLike, Tiddler: TiddlerConstructor, ch
   wiki.addTiddler(
     new Tiddler({ title: ORCHESTRATOR_HISTORY_TITLE, type: "application/json", text: JSON.stringify(history, null, 1) }),
   );
+};
+
+export const readOrchestratorProvider = (wiki: WikiLike): AiProvider =>
+  String(wiki.getTiddler(ORCHESTRATOR_PROVIDER_TITLE)?.fields.text ?? "").trim() === "codex" ? "codex" : "claude";
+
+/** The orchestrator as configured in Settings, with its saved transcript. A session only resumes on its own provider. */
+export const orchestratorChat = (wiki: WikiLike): NewChat => {
+  const provider = readOrchestratorProvider(wiki);
+  const history = loadOrchestrator(wiki);
+  const base: NewChat = { kind: "orchestrator", title: "Orchestrator", provider };
+  if (!history) return base;
+  return { ...base, messages: history.messages, providerSessionId: history.provider === provider ? history.providerSessionId : undefined };
 };

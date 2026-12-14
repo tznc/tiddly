@@ -6,7 +6,9 @@ import {
   AGENT_TASK_TAG,
   HISTORY_LIMIT,
   ORCHESTRATOR_HISTORY_TITLE,
+  ORCHESTRATOR_PROVIDER_TITLE,
   loadOrchestrator,
+  orchestratorChat,
   orchestratorPrompt,
   saveOrchestrator,
   type WikiLike,
@@ -37,6 +39,7 @@ const chat = (overrides: Partial<AgentChat> = {}): AgentChat => ({
   providerSessionId: "s1",
   running: false,
   minimized: false,
+  open: false,
   ...overrides,
 });
 
@@ -67,6 +70,23 @@ describe("orchestrator history", () => {
     expect(loadOrchestrator(wiki)).toBeNull();
     store.set(ORCHESTRATOR_HISTORY_TITLE, new Tiddler({ title: ORCHESTRATOR_HISTORY_TITLE, text: "{oops" }));
     expect(loadOrchestrator(wiki)).toBeNull();
+  });
+});
+
+describe("orchestratorChat", () => {
+  it("uses the provider from settings, defaulting to Claude", () => {
+    const { wiki, store, Tiddler } = fakeWiki();
+    expect(orchestratorChat(wiki)).toEqual({ kind: "orchestrator", title: "Orchestrator", provider: "claude" });
+    store.set(ORCHESTRATOR_PROVIDER_TITLE, new Tiddler({ title: ORCHESTRATOR_PROVIDER_TITLE, text: "codex\n" }));
+    expect(orchestratorChat(wiki).provider).toBe("codex");
+  });
+
+  it("keeps the saved session only when the provider has not changed", () => {
+    const { wiki, store, Tiddler } = fakeWiki();
+    saveOrchestrator(wiki, Tiddler, chat({ provider: "claude" }));
+    expect(orchestratorChat(wiki)).toMatchObject({ provider: "claude", providerSessionId: "s1", messages: [{ text: "hi" }] });
+    store.set(ORCHESTRATOR_PROVIDER_TITLE, new Tiddler({ title: ORCHESTRATOR_PROVIDER_TITLE, text: "codex" }));
+    expect(orchestratorChat(wiki)).toMatchObject({ provider: "codex", providerSessionId: undefined, messages: [{ text: "hi" }] });
   });
 });
 
