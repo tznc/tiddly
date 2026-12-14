@@ -1,0 +1,208 @@
+//! Glue between the wiki's write paths and the sync store.
+//!
+//! - Only wikis linked to a remote wiki (`sync_links`) record changes, so an
+//!   unsynced wiki never fills the outbox.
+//! - Each device has one id and one HLC (`sync_device`), shared by all wikis.
+//! - [`merge_remote`] decides the fields to write to disk for a change pulled
+//!   from the server; the caller writes them.
+
+use rusqlite::{params, Connection, OptionalExtension};
+use uuid::Uuid;
+
+use super::change::{diff_fields, is_synced, Change, Hlc, HlcClock, Op};
+use super::store::{self, Applied, StoreResult};
+use crate::TwFields;
+
+pub fn init_schema(conn: &Connection) -> StoreResult<()> {
+    store::init_schema(conn)?;
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS sync_links (
+            wiki_root TEXT PRIMARY KEY,
+            remote_wiki_id TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS sync_device (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            device_id TEXT NOT NULL,
+            last_hlc TEXT NOT NULL
+        );
+        ",
+    )
+    .map_err(|e| e.to_string())
+}
+
+pub fn linked_wiki(conn: &Connection, wiki_root: &str) -> StoreResult<Option<Uuid>> {
+    let id: Option<String> = conn
+        .query_row(
+            "SELECT remote_wiki_id FROM sync_links WHERE wiki_root = ?1",
+            params![wiki_root],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    id.map(|id| Uuid::parse_str(&id).map_err(|e| e.to_string()))
+        .transpose()
+}
+
+/// Links a local wiki to a remote one and queues every synced tiddler for
+/// upload. Returns the number queued.
+pub fn link_wiki(
+    conn: &Connection,
+    wiki_root: &str,
+    remote_wiki_id: Uuid,
+    tiddlers: &[(String, TwFields)],
+    wall_ms: u64,
+) -> StoreResult<usize> {
+    conn.execute(
+        "INSERT INTO sync_links (wiki_root, remote_wiki_id) VALUES (?1, ?2)
+         ON CONFLICT (wiki_root) DO UPDATE SET remote_wiki_id = excluded.remote_wiki_id",
+        params![wiki_root, remote_wiki_id.to_string()],
+    )
+    .map_err(|e| e.to_string())?;
+    let mut queued = 0;
+    for (title, fields) in tiddlers {
+        if record_save(conn, wiki_root, title, None, fields, wall_ms)? {
+            queued += 1;
+        }
+    }
+    Ok(queued)
+}
+
+/// Queues the fields a local save changed. Returns whether anything was queued.
+pub fn record_save(
+    conn: &Connection,
+    wiki_root: &str,
+    title: &str,
+    old: Option<&TwFields>,
+    new: &TwFields,
+    wall_ms: u64,
+) -> StoreResult<bool> {
+    if !is_synced(title, new) || linked_wiki(conn, wiki_root)?.is_none() {
+        return Ok(false);
+    }
+    let fields = diff_fields(old, new);
+    if fields.is_empty() {
+        return Ok(false);
+    }
+    let change = Change {
+        title: title.into(),
+        hlc: next_hlc(conn, wall_ms)?,
+        op: Op::Put { fields },
+    };
+    store::record_local(conn, wiki_root, &change)?;
+    Ok(true)
+}
+
+pub fn record_delete(
+    conn: &Connection,
+    wiki_root: &str,
+    title: &str,
+    wall_ms: u64,
+) -> StoreResult<bool> {
+    if !is_synced(title, &TwFields::new()) || linked_wiki(conn, wiki_root)?.is_none() {
+        return Ok(false);
+    }
+    let change = Change {
+        title: title.into(),
+        hlc: next_hlc(conn, wall_ms)?,
+        op: Op::Delete,
+    };
+    store::record_local(conn, wiki_root, &change)?;
+    Ok(true)
+}
+
+/// What to do on disk after merging a remote change.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Merge {
+    Unchanged,
+    /// Write these fields verbatim (no fresh `modified` stamp).
+    Write(TwFields),
+    Delete,
+}
+
+pub fn merge_remote(
+    conn: &Connection,
+    wiki_root: &str,
+    change: &Change,
+    current: Option<&TwFields>,
+) -> StoreResult<Merge> {
+    observe(conn, change.hlc)?;
+    let updates = match store::apply(conn, wiki_root, change)? {
+        Applied::Nothing => return Ok(Merge::Unchanged),
+        Applied::Delete => {
+            return Ok(if current.is_some() {
+                Merge::Delete
+            } else {
+                Merge::Unchanged
+            });
+        }
+        Applied::Fields(updates) => updates,
+    };
+    let mut fields = current.cloned().unwrap_or_default();
+    for (name, value) in updates {
+        match value {
+            Some(value) => fields.insert(name, value),
+            None => fields.remove(&name),
+        };
+    }
+    fields.insert("title".into(), change.title.clone());
+    let has_content = fields
+        .keys()
+        .any(|name| !matches!(name.as_str(), "title" | "revision" | "bag"));
+    Ok(match (has_content, current.is_some()) {
+        (true, _) => Merge::Write(fields),
+        (false, true) => Merge::Delete,
+        (false, false) => Merge::Unchanged,
+    })
+}
+
+pub fn device_id(conn: &Connection) -> StoreResult<Uuid> {
+    Ok(load_clock(conn)?.device)
+}
+
+fn load_clock(conn: &Connection) -> StoreResult<Hlc> {
+    let stored: Option<String> = conn
+        .query_row("SELECT last_hlc FROM sync_device WHERE id = 1", [], |row| {
+            row.get(0)
+        })
+        .optional()
+        .map_err(|e| e.to_string())?;
+    match stored {
+        Some(hlc) => serde_json::from_str(&hlc).map_err(|e| format!("invalid stored HLC: {e}")),
+        None => {
+            let hlc = Hlc {
+                wall_ms: 0,
+                counter: 0,
+                device: Uuid::new_v4(),
+            };
+            save_clock(conn, hlc)?;
+            Ok(hlc)
+        }
+    }
+}
+
+fn save_clock(conn: &Connection, hlc: Hlc) -> StoreResult<()> {
+    conn.execute(
+        "INSERT INTO sync_device (id, device_id, last_hlc) VALUES (1, ?1, ?2)
+         ON CONFLICT (id) DO UPDATE SET last_hlc = excluded.last_hlc",
+        params![
+            hlc.device.to_string(),
+            serde_json::to_string(&hlc).expect("Hlc always serializes")
+        ],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+fn next_hlc(conn: &Connection, wall_ms: u64) -> StoreResult<Hlc> {
+    let mut clock = HlcClock::resume(load_clock(conn)?);
+    let hlc = clock.now(wall_ms);
+    save_clock(conn, hlc)?;
+    Ok(hlc)
+}
+
+fn observe(conn: &Connection, remote: Hlc) -> StoreResult<()> {
+    let mut clock = HlcClock::resume(load_clock(conn)?);
+    clock.observe(remote, 0);
+    save_clock(conn, clock.last())
+}

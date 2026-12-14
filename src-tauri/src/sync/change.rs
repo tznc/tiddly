@@ -36,6 +36,15 @@ impl HlcClock {
         }
     }
 
+    /// Continues from a timestamp saved earlier on this device.
+    pub fn resume(last: Hlc) -> Self {
+        Self { last }
+    }
+
+    pub fn last(&self) -> Hlc {
+        self.last
+    }
+
     /// Next timestamp for a local change. Never goes backwards, even if the
     /// wall clock does.
     pub fn now(&mut self, wall_ms: u64) -> Hlc {
