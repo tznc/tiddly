@@ -7,6 +7,7 @@ import { createEmptyCard, fsrs, generatorParameters, Rating, State, type Card, t
 
 export const SRS_STATE_PREFIX = "$:/srs/state/" as const;
 export const SRS_LOG_PREFIX = "$:/srs/log/" as const;
+export const SRS_REVIEW_VIEW_TITLE = "$:/plugins/tiddly-srs/ui/ReviewView" as const;
 
 export type SrsGrade = "again" | "hard" | "good" | "easy";
 export type SrsPhase = "new" | "learning" | "review" | "relearning";
