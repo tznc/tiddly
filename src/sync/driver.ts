@@ -136,6 +136,8 @@ export class SyncDriver {
       this.set({ syncing: true });
       const report = await this.deps.syncNow();
       this.set({
+        // Re-read: the round changed the pending count.
+        status: await this.deps.syncStatus(),
         lastReport: report,
         lastError: null,
         lastSyncedAt: Date.now(),
