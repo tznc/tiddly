@@ -1,0 +1,111 @@
+import { describe, expect, it, vi } from "vitest";
+
+import { createAgentStore } from "./agent-store";
+import type { AiRunOptions, AiRunResult, TiddlyAiApi } from "./client";
+
+type PendingRun = { options: Omit<AiRunOptions, "cwd">; resolve: (result: AiRunResult) => void; reject: (error: Error) => void };
+
+const fakeApi = () => {
+  const runs: PendingRun[] = [];
+  const api: TiddlyAiApi = {
+    run: vi.fn(
+      (options: Omit<AiRunOptions, "cwd">) =>
+        new Promise<AiRunResult>((resolve, reject) => {
+          runs.push({ options, resolve, reject });
+          options.signal?.addEventListener("abort", () => reject(new Error("AI run cancelled")));
+        }),
+    ),
+    complete: vi.fn(),
+    status: vi.fn(),
+  };
+  return { api, runs };
+};
+
+const result = (text: string, providerSessionId: string | null = "s1"): AiRunResult => ({ text, providerSessionId, costUsd: null, editedFiles: false });
+
+describe("createAgentStore", () => {
+  it("adds chats with a provider and notifies subscribers with new snapshots", () => {
+    const { api } = fakeApi();
+    const store = createAgentStore(api);
+    const listener = vi.fn();
+    store.subscribe(listener);
+    const before = store.getSnapshot();
+    const id = store.addChat({ provider: "codex" });
+    expect(store.getSnapshot()).not.toBe(before);
+    expect(store.getSnapshot()).toEqual([expect.objectContaining({ id, provider: "codex", messages: [], running: false, minimized: false })]);
+    expect(listener).toHaveBeenCalled();
+  });
+
+  it("streams a reply into the chat and resumes the provider session next turn", async () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api, { systemPrompt: () => "sys" });
+    const id = store.addChat({ provider: "codex" });
+
+    const first = store.send(id, "hello");
+    expect(runs[0].options).toMatchObject({ prompt: "hello", provider: "codex", systemPrompt: "sys" });
+    expect(runs[0].options.resumeSessionId).toBeUndefined();
+    runs[0].options.onEvent?.({ kind: "textDelta", text: "Hi " });
+    runs[0].options.onEvent?.({ kind: "toolUse", id: "t", name: "Edit", input: { file_path: "/w/tiddlers/A.tid" } });
+    const chat = () => store.getSnapshot()[0];
+    expect(chat().running).toBe(true);
+    expect(chat().messages).toEqual([
+      { role: "user", text: "hello", tools: [] },
+      { role: "assistant", text: "Hi ", tools: ["Edit A.tid"] },
+    ]);
+    runs[0].resolve(result("Hi there"));
+    await first;
+    expect(chat()).toMatchObject({ running: false, providerSessionId: "s1" });
+    expect(chat().messages[1].text).toBe("Hi there");
+
+    void store.send(id, "again");
+    expect(runs[1].options.resumeSessionId).toBe("s1");
+  });
+
+  it("records errors and stop cancels the run", async () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    const id = store.addChat({});
+    const pending = store.send(id, "hi");
+    store.stop(id);
+    await pending;
+    expect(store.getSnapshot()[0].messages[1].error).toMatch(/cancelled/);
+    expect(store.getSnapshot()[0].running).toBe(false);
+    expect(runs).toHaveLength(1);
+  });
+
+  it("ignores sends while a run is in progress", () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    const id = store.addChat({});
+    void store.send(id, "one");
+    void store.send(id, "two");
+    expect(runs).toHaveLength(1);
+  });
+
+  it("switching provider starts a new conversation", async () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    const id = store.addChat({ provider: "claude" });
+    const pending = store.send(id, "hi");
+    runs[0].resolve(result("ok"));
+    await pending;
+    store.setProvider(id, "codex");
+    expect(store.getSnapshot()[0]).toMatchObject({ provider: "codex", messages: [], providerSessionId: undefined });
+  });
+
+  it("minimises, clears and closes chats; closing cancels its run", () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    const a = store.addChat({ title: "A" });
+    const b = store.addChat({ title: "B" });
+    store.setMinimized(a, true);
+    expect(store.getSnapshot().map((chat) => chat.minimized)).toEqual([true, false]);
+    void store.send(b, "hi");
+    const signal = runs[0].options.signal;
+    store.closeChat(b);
+    expect(signal?.aborted).toBe(true);
+    expect(store.getSnapshot().map((chat) => chat.title)).toEqual(["A"]);
+    store.clear(a);
+    expect(store.getSnapshot()[0].messages).toEqual([]);
+  });
+});
