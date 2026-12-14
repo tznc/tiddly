@@ -252,3 +252,42 @@ fn owner_creates_a_wiki_and_shares_its_key() {
         SyncError::Unauthorized
     );
 }
+
+#[test]
+fn session_sets_up_keys_creates_a_wiki_and_a_second_device_restores_access() {
+    use tiddly_lib::sync::session::{Auth, FileSecretStore, SyncSession};
+    let Some(s) = stack() else {
+        return eprintln!("TIDDLY_SUPABASE_URL not set; skipping");
+    };
+    let (_, token) = sign_up(&s, true);
+    let laptop_dir = tempfile::tempdir().unwrap();
+    let phone_dir = tempfile::tempdir().unwrap();
+    let (laptop_secrets, phone_secrets) = (
+        FileSecretStore::new(laptop_dir.path().into()),
+        FileSecretStore::new(phone_dir.path().into()),
+    );
+
+    let mut laptop = SyncSession::default();
+    laptop.set_auth(Some(Auth::new(&s.url, &s.anon, &token)));
+    laptop
+        .setup_keys(&laptop_secrets, "recovery words")
+        .unwrap();
+    let wiki_id = laptop.create_remote_wiki(&laptop_secrets).unwrap();
+    let laptop_key = laptop.wiki_crypto(&laptop_secrets, wiki_id).unwrap();
+
+    let mut phone = SyncSession::default();
+    phone.set_auth(Some(Auth::new(&s.url, &s.anon, &token)));
+    assert_eq!(
+        phone.wiki_crypto(&phone_secrets, wiki_id).err(),
+        Some(SyncError::KeysMissing)
+    );
+    assert!(phone.restore_keys(&phone_secrets, "wrong words").is_err());
+    phone
+        .restore_keys(&phone_secrets, "recovery words")
+        .unwrap();
+    let phone_key = phone.wiki_crypto(&phone_secrets, wiki_id).unwrap();
+    assert_eq!(
+        phone_key.key.tiddler_key("t"),
+        laptop_key.key.tiddler_key("t")
+    );
+}
