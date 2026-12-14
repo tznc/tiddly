@@ -1,0 +1,31 @@
+// The local Supabase stack (`npx supabase start`) for specs that sync. The
+// app must be built against it: see README.md, "Sync specs".
+const ANON_KEY =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0";
+const SERVICE_KEY =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU";
+
+export const supabaseUrl = process.env.TIDDLY_SUPABASE_URL;
+
+export interface TestSession {
+  access_token: string;
+  refresh_token: string;
+}
+
+/** A new account with an active subscription, as Stripe's webhook would leave it. */
+export async function paidUser(): Promise<TestSession> {
+  const res = await fetch(`${supabaseUrl}/auth/v1/signup`, {
+    method: "POST",
+    headers: { apikey: ANON_KEY, "content-type": "application/json" },
+    body: JSON.stringify({ email: `e2e-${crypto.randomUUID()}@test.local`, password: "password123" }),
+  });
+  if (!res.ok) throw new Error(`sign-up failed: ${res.status} ${await res.text()}`);
+  const session = await res.json();
+  const grant = await fetch(`${supabaseUrl}/rest/v1/entitlements`, {
+    method: "POST",
+    headers: { apikey: SERVICE_KEY, authorization: `Bearer ${SERVICE_KEY}`, "content-type": "application/json" },
+    body: JSON.stringify({ user_id: session.user.id, status: "active", current_period_end: "2099-01-01T00:00:00Z" }),
+  });
+  if (!grant.ok) throw new Error(`entitlement failed: ${grant.status} ${await grant.text()}`);
+  return { access_token: session.access_token, refresh_token: session.refresh_token };
+}
