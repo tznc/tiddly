@@ -31,8 +31,28 @@ fn put(title: &str, wall_ms: u64, fields: &[(&str, Option<&str>)]) -> Change {
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.map(str::to_string)))
                 .collect(),
+            text: None,
         },
     }
+}
+
+fn text_put(title: &str, wall_ms: u64, update: Vec<u8>) -> Change {
+    Change {
+        title: title.into(),
+        hlc: hlc(wall_ms),
+        op: Op::Put {
+            fields: BTreeMap::new(),
+            text: Some(update),
+        },
+    }
+}
+
+/// A text update as another device would send it.
+fn text_update(content: &str, wall_ms: u64) -> Vec<u8> {
+    let other = store();
+    super::text::local_edit(&other, ROOT, "A", content, hlc(wall_ms))
+        .unwrap()
+        .unwrap()
 }
 
 fn delete(title: &str, wall_ms: u64) -> Change {
@@ -175,4 +195,44 @@ fn cursor_starts_at_zero_and_persists() {
     set_cursor(&conn, ROOT, 43).unwrap();
     assert_eq!(cursor(&conn, ROOT).unwrap(), 43);
     assert_eq!(cursor(&conn, "/wikis/b").unwrap(), 0);
+}
+
+#[test]
+fn text_updates_merge_and_report_the_merged_text() {
+    let conn = store();
+    let applied = apply(&conn, ROOT, &text_put("A", 10, text_update("hello", 10))).unwrap();
+    assert_eq!(applied, updates(&[("text", Some("hello"))]));
+}
+
+#[test]
+fn text_updates_older_than_a_delete_are_ignored() {
+    let conn = store();
+    apply(&conn, ROOT, &delete("A", 20)).unwrap();
+    let applied = apply(&conn, ROOT, &text_put("A", 10, text_update("hello", 10))).unwrap();
+    assert_eq!(applied, Applied::Nothing);
+}
+
+#[test]
+fn a_delete_older_than_a_text_edit_keeps_the_text() {
+    let conn = store();
+    apply(&conn, ROOT, &text_put("A", 20, text_update("hello", 20))).unwrap();
+    assert_eq!(
+        apply(&conn, ROOT, &delete("A", 10)).unwrap(),
+        Applied::Nothing
+    );
+    assert_eq!(
+        super::text::text(&conn, ROOT, "A").unwrap().as_deref(),
+        Some("hello")
+    );
+}
+
+#[test]
+fn a_newer_delete_forgets_the_text_history() {
+    let conn = store();
+    apply(&conn, ROOT, &text_put("A", 10, text_update("hello", 10))).unwrap();
+    assert_eq!(
+        apply(&conn, ROOT, &delete("A", 20)).unwrap(),
+        Applied::Delete
+    );
+    assert_eq!(super::text::text(&conn, ROOT, "A").unwrap(), None);
 }

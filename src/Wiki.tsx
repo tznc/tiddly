@@ -4,6 +4,8 @@ import { listen } from "@tauri-apps/api/event";
 
 import { twPutTiddler } from "./lib/api";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
+import { SyncPanelHost } from "./sync/SyncPanelHost";
+import { SyncProvider } from "./sync/SyncProvider";
 import {
   applyThemeModeClass,
   THEME_MODE_STORAGE_KEY,
@@ -91,30 +93,33 @@ function Wiki({ wikiId }: WikiProps) {
     };
   }, []);
 
+  const reloadFromDisk = () => {
+    iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:tiddlers-imported" }, "*");
+  };
+
   return (
-    <section className="relative min-h-0">
-      <iframe
-        className="block min-h-screen w-full border-0 bg-background"
-        key={wikiId}
-        ref={iframeRef}
-        onLoad={(event) => {
-          const frame = event.currentTarget as HTMLIFrameElement;
-          const hasWindow = !!frame.contentWindow;
-          console.info("[tiddly] iframe onLoad", { hasWindow });
-          if (frame.contentWindow) {
-            frame.contentWindow.__TW_TAURI_BRIDGE__ = bridge;
-          }
-        }}
-        sandbox="allow-scripts allow-same-origin allow-modals"
-        src={wikiIframeSrc()}
-        title="TiddlyWiki"
-      />
-      <TiddlerImportDropzone
-        onImported={() => {
-          iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:tiddlers-imported" }, "*");
-        }}
-      />
-    </section>
+    <SyncProvider wikiId={wikiId} onPulled={reloadFromDisk}>
+      <section className="relative min-h-0">
+        <iframe
+          className="block min-h-screen w-full border-0 bg-background"
+          key={wikiId}
+          ref={iframeRef}
+          onLoad={(event) => {
+            const frame = event.currentTarget as HTMLIFrameElement;
+            const hasWindow = !!frame.contentWindow;
+            console.info("[tiddly] iframe onLoad", { hasWindow });
+            if (frame.contentWindow) {
+              frame.contentWindow.__TW_TAURI_BRIDGE__ = bridge;
+            }
+          }}
+          sandbox="allow-scripts allow-same-origin allow-modals"
+          src={wikiIframeSrc()}
+          title="TiddlyWiki"
+        />
+        <TiddlerImportDropzone onImported={reloadFromDisk} />
+      </section>
+      <SyncPanelHost />
+    </SyncProvider>
   );
 }
 

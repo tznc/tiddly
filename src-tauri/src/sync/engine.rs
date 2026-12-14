@@ -33,6 +33,9 @@ pub enum SyncError {
     /// The wiki key was rotated; fetch the new wrapped key and retry.
     StaleKey,
     Unauthorized,
+    /// This device has no copy of the user's secret key: set up keys, or
+    /// restore them with the recovery passphrase.
+    KeysMissing,
     Network(String),
     /// A pulled row failed authentication or did not parse.
     Corrupt(String),
@@ -58,7 +61,7 @@ pub trait Remote {
     fn pull(&self, wiki_id: Uuid, after: i64, limit: usize) -> Result<Vec<RemoteRow>, SyncError>;
 }
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
 pub struct SyncReport {
     pub pushed: usize,
     pub pulled: usize,
