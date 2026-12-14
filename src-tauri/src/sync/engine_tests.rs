@@ -1,4 +1,3 @@
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 use rusqlite::Connection;
@@ -6,6 +5,7 @@ use uuid::Uuid;
 
 use super::change::Change;
 use super::crypto::WikiKey;
+use super::engine::memory::MemoryRemote as FakeRemote;
 use super::engine::*;
 use super::local::{self, Merge};
 use super::store;
@@ -13,49 +13,6 @@ use crate::TwFields;
 
 const ROOT: &str = "/wiki";
 const WIKI: Uuid = Uuid::from_u128(42);
-
-/// In-memory stand-in for the server: assigns sync ids in push order.
-#[derive(Default)]
-struct FakeRemote {
-    rows: RefCell<Vec<RemoteRow>>,
-    reject: RefCell<Option<SyncError>>,
-}
-
-impl Remote for FakeRemote {
-    fn push(
-        &self,
-        _wiki: Uuid,
-        _device: Uuid,
-        key_version: i32,
-        batch: &[(Vec<u8>, Vec<u8>)],
-    ) -> Result<(), SyncError> {
-        if let Some(error) = self.reject.borrow_mut().take() {
-            return Err(error);
-        }
-        let mut rows = self.rows.borrow_mut();
-        for (tiddler_key, payload) in batch {
-            let sync_id = rows.len() as i64 + 1;
-            rows.push(RemoteRow {
-                sync_id,
-                tiddler_key: tiddler_key.clone(),
-                key_version,
-                payload: payload.clone(),
-            });
-        }
-        Ok(())
-    }
-
-    fn pull(&self, _wiki: Uuid, after: i64, limit: usize) -> Result<Vec<RemoteRow>, SyncError> {
-        Ok(self
-            .rows
-            .borrow()
-            .iter()
-            .filter(|r| r.sync_id > after)
-            .take(limit)
-            .cloned()
-            .collect())
-    }
-}
 
 struct Device {
     conn: Connection,
@@ -200,5 +157,90 @@ fn a_row_under_another_title_or_key_is_rejected() {
         store::cursor(&b.conn, ROOT).unwrap(),
         0,
         "cursor does not move past a bad row"
+    );
+}
+
+/// Records every local step and network call, to check their interleaving.
+struct Recorder<'a> {
+    log: &'a std::cell::RefCell<Vec<&'static str>>,
+    inner: Device,
+    root: &'static str,
+}
+
+impl LocalSide for Recorder<'_> {
+    fn device_id(&mut self) -> Result<Uuid, SyncError> {
+        Ok(local::device_id(&self.inner.conn)?)
+    }
+    fn next_push_batch(
+        &mut self,
+        crypto: &WikiCrypto,
+        limit: usize,
+    ) -> Result<Option<PushBatch>, SyncError> {
+        self.log.borrow_mut().push("encrypt");
+        encrypt_outbox(&self.inner.conn, self.root, crypto, limit)
+    }
+    fn ack(&mut self, last: i64) -> Result<(), SyncError> {
+        self.log.borrow_mut().push("ack");
+        Ok(store::ack(&self.inner.conn, self.root, last)?)
+    }
+    fn cursor(&mut self) -> Result<i64, SyncError> {
+        self.log.borrow_mut().push("cursor");
+        Ok(store::cursor(&self.inner.conn, self.root)?)
+    }
+    fn apply(&mut self, changes: &[(i64, Change)]) -> Result<(), SyncError> {
+        self.log.borrow_mut().push("apply");
+        if let Some((last, _)) = changes.last() {
+            store::set_cursor(&self.inner.conn, self.root, *last)?;
+        }
+        Ok(())
+    }
+}
+
+struct LoggingRemote<'a> {
+    log: &'a std::cell::RefCell<Vec<&'static str>>,
+    inner: FakeRemote,
+}
+
+impl Remote for LoggingRemote<'_> {
+    fn push(
+        &self,
+        w: Uuid,
+        d: Uuid,
+        v: i32,
+        batch: &[(Vec<u8>, Vec<u8>)],
+    ) -> Result<(), SyncError> {
+        self.log.borrow_mut().push("PUSH");
+        self.inner.push(w, d, v, batch)
+    }
+    fn pull(&self, w: Uuid, after: i64, limit: usize) -> Result<Vec<RemoteRow>, SyncError> {
+        self.log.borrow_mut().push("PULL");
+        self.inner.pull(w, after, limit)
+    }
+}
+
+#[test]
+fn local_steps_and_network_calls_alternate() {
+    let log = std::cell::RefCell::new(Vec::new());
+    let key = wiki_key();
+    let mut device = Device::new();
+    for (i, title) in ["A", "B", "C"].iter().enumerate() {
+        device.save(title, "x", 10 + i as u64);
+    }
+    let remote = LoggingRemote {
+        log: &log,
+        inner: FakeRemote::default(),
+    };
+    let mut local_side = Recorder {
+        log: &log,
+        inner: device,
+        root: ROOT,
+    };
+    run_round(&mut local_side, &remote, &key, 2).unwrap();
+    assert_eq!(
+        *log.borrow(),
+        [
+            "encrypt", "PUSH", "ack", "encrypt", "PUSH", "ack", "encrypt", "cursor", "PULL",
+            "apply", "cursor", "PULL", "apply"
+        ]
     );
 }

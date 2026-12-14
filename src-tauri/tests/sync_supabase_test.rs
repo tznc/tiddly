@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use tiddly_lib::sync::crypto::{wrap_wiki_key, UserKeypair, WikiKey};
 use tiddly_lib::sync::engine::{sync_wiki, SyncError, WikiCrypto};
 use tiddly_lib::sync::local::{self, Merge};
-use tiddly_lib::sync::supabase::{bytea, from_bytea, SupabaseRemote};
+use tiddly_lib::sync::supabase::SupabaseRemote;
 use tiddly_lib::TwFields;
 use uuid::Uuid;
 
@@ -125,31 +125,18 @@ fn two_members_sync_a_shared_wiki_through_supabase() {
     let owner_keys = UserKeypair::generate();
 
     let key = WikiKey::generate();
-    let rpc = |name: &str, token: &str, body: Value| {
-        post(
-            &format!("{}/rest/v1/rpc/{name}", s.url),
-            &s.anon,
-            token,
-            body,
+    let owner_api = SupabaseRemote::new(&s.url, &s.anon, &owner_token);
+    let wiki_id = owner_api
+        .create_wiki(&wrap_wiki_key(&owner_keys.public_key(), &key))
+        .unwrap();
+    owner_api
+        .add_member(
+            wiki_id,
+            member_id.parse().unwrap(),
+            "editor",
+            &wrap_wiki_key(&member_keys.public_key(), &key),
         )
-    };
-    let wiki_id: Uuid = rpc(
-        "create_wiki",
-        &owner_token,
-        json!({ "p_wrapped_key": bytea(&wrap_wiki_key(&owner_keys.public_key(), &key)) }),
-    )
-    .as_str()
-    .unwrap()
-    .parse()
-    .unwrap();
-    rpc(
-        "add_wiki_member",
-        &owner_token,
-        json!({
-            "p_wiki_id": wiki_id, "p_user_id": member_id, "p_role": "editor",
-            "p_wrapped_key": bytea(&wrap_wiki_key(&member_keys.public_key(), &key)),
-        }),
-    );
+        .unwrap();
 
     let owner_crypto = WikiCrypto {
         wiki_id,
@@ -162,16 +149,9 @@ fn two_members_sync_a_shared_wiki_through_supabase() {
     assert_eq!(owner.sync(&owner_crypto).unwrap(), (2, 2));
 
     // The member fetches the wiki key the owner wrapped for them.
-    let mut res = ureq::get(&format!(
-        "{}/rest/v1/wiki_members?select=wrapped_key&wiki_id=eq.{wiki_id}&user_id=eq.{member_id}",
-        s.url
-    ))
-    .header("apikey", &s.anon)
-    .header("authorization", &format!("Bearer {member_token}"))
-    .call()
-    .unwrap();
-    let rows: Value = res.body_mut().read_json().unwrap();
-    let wrapped = from_bytea(rows[0]["wrapped_key"].as_str().unwrap()).unwrap();
+    let (wrapped, _) = SupabaseRemote::new(&s.url, &s.anon, &member_token)
+        .fetch_wrapped_key(wiki_id)
+        .unwrap();
     let member_key = member_keys.unwrap_wiki_key(&wrapped).unwrap();
     let member_crypto = WikiCrypto {
         wiki_id,
@@ -205,5 +185,109 @@ fn a_free_account_is_refused_with_payment_required() {
     assert_eq!(
         device.sync(&crypto).unwrap_err(),
         SyncError::PaymentRequired
+    );
+}
+
+#[test]
+fn keys_back_up_and_restore_on_a_new_device() {
+    let Some(s) = stack() else {
+        return eprintln!("TIDDLY_SUPABASE_URL not set; skipping");
+    };
+    let (user_id, token) = sign_up(&s, true);
+    let api = SupabaseRemote::new(&s.url, &s.anon, &token);
+    assert_eq!(api.user_id().unwrap().to_string(), user_id);
+    assert!(api.fetch_key_backup().unwrap().is_none());
+
+    let keys = UserKeypair::generate();
+    let backup = keys
+        .backup(
+            "recovery words",
+            tiddly_lib::sync::crypto::KdfParams::new_default(),
+        )
+        .unwrap();
+    api.upload_keys(&keys.public_key(), &backup).unwrap();
+    assert_eq!(
+        api.fetch_public_key(api.user_id().unwrap()).unwrap(),
+        Some(keys.public_key())
+    );
+
+    let fetched = api.fetch_key_backup().unwrap().expect("backup stored");
+    let restored = UserKeypair::restore("recovery words", &fetched).unwrap();
+    assert_eq!(restored.public_key(), keys.public_key());
+}
+
+#[test]
+fn owner_creates_a_wiki_and_shares_its_key() {
+    let Some(s) = stack() else {
+        return eprintln!("TIDDLY_SUPABASE_URL not set; skipping");
+    };
+    let (_, owner_token) = sign_up(&s, true);
+    let (member_id, member_token) = sign_up(&s, true);
+    let owner = SupabaseRemote::new(&s.url, &s.anon, &owner_token);
+    let member = SupabaseRemote::new(&s.url, &s.anon, &member_token);
+    let (owner_keys, member_keys) = (UserKeypair::generate(), UserKeypair::generate());
+
+    let key = WikiKey::generate();
+    let wiki_id = owner
+        .create_wiki(&wrap_wiki_key(&owner_keys.public_key(), &key))
+        .unwrap();
+    let member_uuid: Uuid = member_id.parse().unwrap();
+    owner
+        .add_member(
+            wiki_id,
+            member_uuid,
+            "editor",
+            &wrap_wiki_key(&member_keys.public_key(), &key),
+        )
+        .unwrap();
+
+    let (wrapped, version) = member.fetch_wrapped_key(wiki_id).unwrap();
+    assert_eq!(version, 1);
+    let member_key = member_keys.unwrap_wiki_key(&wrapped).unwrap();
+    assert_eq!(member_key.tiddler_key("t"), key.tiddler_key("t"));
+    assert_eq!(
+        member
+            .add_member(wiki_id, member_uuid, "owner", &wrapped)
+            .unwrap_err(),
+        SyncError::Unauthorized
+    );
+}
+
+#[test]
+fn session_sets_up_keys_creates_a_wiki_and_a_second_device_restores_access() {
+    use tiddly_lib::sync::session::{Auth, FileSecretStore, SyncSession};
+    let Some(s) = stack() else {
+        return eprintln!("TIDDLY_SUPABASE_URL not set; skipping");
+    };
+    let (_, token) = sign_up(&s, true);
+    let laptop_dir = tempfile::tempdir().unwrap();
+    let phone_dir = tempfile::tempdir().unwrap();
+    let (laptop_secrets, phone_secrets) = (
+        FileSecretStore::new(laptop_dir.path().into()),
+        FileSecretStore::new(phone_dir.path().into()),
+    );
+
+    let mut laptop = SyncSession::default();
+    laptop.set_auth(Some(Auth::new(&s.url, &s.anon, &token)));
+    laptop
+        .setup_keys(&laptop_secrets, "recovery words")
+        .unwrap();
+    let wiki_id = laptop.create_remote_wiki(&laptop_secrets).unwrap();
+    let laptop_key = laptop.wiki_crypto(&laptop_secrets, wiki_id).unwrap();
+
+    let mut phone = SyncSession::default();
+    phone.set_auth(Some(Auth::new(&s.url, &s.anon, &token)));
+    assert_eq!(
+        phone.wiki_crypto(&phone_secrets, wiki_id).err(),
+        Some(SyncError::KeysMissing)
+    );
+    assert!(phone.restore_keys(&phone_secrets, "wrong words").is_err());
+    phone
+        .restore_keys(&phone_secrets, "recovery words")
+        .unwrap();
+    let phone_key = phone.wiki_crypto(&phone_secrets, wiki_id).unwrap();
+    assert_eq!(
+        phone_key.key.tiddler_key("t"),
+        laptop_key.key.tiddler_key("t")
     );
 }
