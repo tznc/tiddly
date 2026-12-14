@@ -96,6 +96,18 @@ const escapeAttribute = (value: string) => value.replace(/&/g, "&amp;").replace(
 const attributesOf = (element: Element | null) =>
   Array.from(element?.attributes ?? [], (attr) => ` ${attr.name}="${escapeAttribute(attr.value)}"`).join("");
 
+/** The body's HTML with each checkbox and radio's live `checked` state written as an attribute:
+ *  React sets `checked` as a property only, which `innerHTML` drops. Works on a clone. */
+const bodyHtml = (doc: Document) => {
+  if (!doc.body) return "";
+  const clone = doc.body.cloneNode(true) as HTMLElement;
+  const live = doc.body.querySelectorAll("input");
+  clone.querySelectorAll("input").forEach((input, index) => {
+    input.toggleAttribute("checked", (live[index] as HTMLInputElement).checked);
+  });
+  return clone.innerHTML;
+};
+
 /** A standalone HTML page for `doc`: its head and body, with the html and body attributes kept
  *  (the theme's .dark class, data-theme, TiddlyWiki's body.tc-body), plus the compiled app CSS. */
 export function serializeDocument(doc: Document, options: { css: string; baseHref: string }): string {
@@ -107,7 +119,7 @@ export function serializeDocument(doc: Document, options: { css: string; baseHre
 <style>${options.css}</style>
 ${doc.head?.innerHTML ?? ""}
 </head>
-<body${attributesOf(doc.body)}>${doc.body?.innerHTML ?? ""}</body>
+<body${attributesOf(doc.body)}>${bodyHtml(doc)}</body>
 </html>`;
 }
 

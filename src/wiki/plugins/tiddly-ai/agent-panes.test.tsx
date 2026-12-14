@@ -82,6 +82,21 @@ describe("AgentPanes", () => {
     expect(panes()).toHaveLength(1);
   });
 
+  it("shows an options card from the reply and sends the chosen answer as the next turn", async () => {
+    const { runs, user } = setup();
+    const pane = within(panes()[0]);
+    await user.type(pane.getByPlaceholderText(/ask the agent/i), "Plan the board");
+    await user.click(pane.getByRole("button", { name: "Send" }));
+    const reply = 'Which view?\n```options\n{"question":"View?","options":["Kanban","List"]}\n```';
+    await act(async () => runs[0].resolve({ text: reply, providerSessionId: "s1", costUsd: null, editedFiles: false }));
+    expect(pane.getByText("Which view?")).toBeTruthy();
+    expect(pane.queryByText(/```options/)).toBeNull();
+    await user.click(pane.getByRole("radio", { name: "Kanban" }));
+    await user.click(pane.getByRole("button", { name: "Submit" }));
+    expect(runs[1].options).toMatchObject({ prompt: "View?: Kanban", resumeSessionId: "s1" });
+    expect(pane.getAllByRole("radio").every((radio) => radio.matches(":disabled"))).toBe(true);
+  });
+
   it("explains how to install a missing provider CLI", async () => {
     const { user } = setup(false);
     const pane = within(panes()[0]);

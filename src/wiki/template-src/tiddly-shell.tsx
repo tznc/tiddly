@@ -44,6 +44,7 @@ import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AgentPanes, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-panes";
 import { createAgentStore, type AgentStore } from "../plugins/tiddly-ai/agent-store";
+import { OPTIONS_INSTRUCTIONS } from "../plugins/tiddly-ai/options";
 import { installTiddlyAi, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
@@ -1223,7 +1224,8 @@ const getAgentStore = (api: TiddlyAiApi): AgentStore =>
   (agentStore ??= createAgentStore(api, {
     systemPrompt: () => {
       const focused = $tw.wiki.filterTiddlers("[list[$:/StoryList]]")[0];
-      return focused ? `${WIKI_SYSTEM_PROMPT}\nThe user is viewing the tiddler "${focused}".` : WIKI_SYSTEM_PROMPT;
+      const base = `${WIKI_SYSTEM_PROMPT}\n${OPTIONS_INSTRUCTIONS}`;
+      return focused ? `${base}\nThe user is viewing the tiddler "${focused}".` : base;
     },
   }));
 

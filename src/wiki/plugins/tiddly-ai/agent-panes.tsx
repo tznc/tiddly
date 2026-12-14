@@ -7,6 +7,8 @@ import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
 import type { AgentChat, AgentStore } from "./agent-store";
 import type { AiProvider, AiProviderStatus, TiddlyAiApi } from "./client";
+import { OptionsCard } from "./options-card";
+import { parseOptionsBlock } from "./options";
 
 export const WIKI_SYSTEM_PROMPT =
   "You are working inside a TiddlyWiki folder. Each tiddler is a .tid file in tiddlers/ " +
@@ -100,21 +102,35 @@ function ChatPane({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
                 {status?.error && <div className="mt-1 text-destructive">{status.error}</div>}
               </div>
             )}
-            {chat.messages.map((message, index) => (
-              <div
-                className={cn("whitespace-pre-wrap", message.role === "user" && "rounded-md bg-muted px-2 py-1.5")}
-                key={index}
-              >
-                {message.tools.map((tool, toolIndex) => (
-                  <div className="font-mono text-[11px] text-muted-foreground" key={toolIndex}>
-                    {tool}
-                  </div>
-                ))}
-                {message.text}
-                {message.error && <div className="text-destructive">{message.error}</div>}
-                {message.role === "assistant" && chat.running && index === chat.messages.length - 1 && !message.text && "…"}
-              </div>
-            ))}
+            {chat.messages.map((message, index) => {
+              const isLast = index === chat.messages.length - 1;
+              const streaming = chat.running && isLast;
+              // A card is answered once the user has sent anything after it.
+              const { text, questions } =
+                message.role === "assistant" && !streaming ? parseOptionsBlock(message.text) : { text: message.text, questions: [] };
+              return (
+                <div
+                  className={cn("whitespace-pre-wrap", message.role === "user" && "rounded-md bg-muted px-2 py-1.5")}
+                  key={index}
+                >
+                  {message.tools.map((tool, toolIndex) => (
+                    <div className="font-mono text-[11px] text-muted-foreground" key={toolIndex}>
+                      {tool}
+                    </div>
+                  ))}
+                  {text}
+                  {questions.length > 0 && (
+                    <OptionsCard
+                      disabled={chat.running || !isLast}
+                      onSubmit={(answer) => void store.send(chat.id, answer)}
+                      questions={questions}
+                    />
+                  )}
+                  {message.error && <div className="text-destructive">{message.error}</div>}
+                  {message.role === "assistant" && streaming && !message.text && "…"}
+                </div>
+              );
+            })}
           </div>
           <form className="flex shrink-0 gap-1 p-2" onSubmit={send}>
             <Input
