@@ -26,6 +26,7 @@ pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;
 pub(crate) use subwikis::{SubwikiListResponse, SubwikiRecord};
+pub(crate) use sync::{CoreLocal, SYNC_BATCH_SIZE};
 
 /// Which foreign-app-compatible on-disk layout (if any) a wiki root uses.
 /// Detection is structural (a marker directory), never content-sniffed, so
