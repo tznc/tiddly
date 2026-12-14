@@ -1,0 +1,5 @@
+title: $:/plugins/tiddly-ai/ui/BoardView
+type: text/vnd.tiddlywiki
+editor.readonly: yes
+
+<$tiddly-agent-board/>

@@ -43,6 +43,7 @@ import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AgentPanes, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-panes";
+import { AgentBoard, BOARD_VIEW_TITLE } from "../plugins/tiddly-ai/board";
 import { createAgentStore, type AgentChat, type AgentStore } from "../plugins/tiddly-ai/agent-store";
 import { OPTIONS_INSTRUCTIONS } from "../plugins/tiddly-ai/options";
 import { createCoordinator, readTasks, subagentPrompt } from "../plugins/tiddly-ai/coordinator";
@@ -96,6 +97,7 @@ declare const $tw: {
     addTiddler(tiddler: unknown): void;
     filterTiddlers(filter: string): string[];
     addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
+    removeEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
     getTiddlerList(title: string, field?: string): string[];
     getTiddlerBacklinks(targetTitle: string): string[];
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -122,6 +124,7 @@ const VIEW_CRUMB_LABELS: Record<string, string> = {
   [CALENDAR_VIEW_TITLE]: "Calendar",
   [TREE_VIEW_TITLE]: "Trees",
   [WORKFLOWS_VIEW_TITLE]: "Workflows",
+  [BOARD_VIEW_TITLE]: "Board",
   [JOURNAL_VIEW_TITLE]: "Journal",
   [ARCHIVE_LABEL]: "Archive",
 };
@@ -1143,6 +1146,11 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, journalMode, navig
                 <WorkflowIcon /><span>Workflows</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === BOARD_VIEW_TITLE} aria-label="Agent board" onClick={() => navigateOpenSolo(BOARD_VIEW_TITLE)}>
+                <AgentsIcon /><span>Board</span>
+              </SidebarMenuButton>
+            </SidebarMenuItem>
           </SidebarMenu>
           <SidebarSeparator />
           <TagsGroup userTiddlers={userTiddlers} navigate={navigate} />
@@ -2107,6 +2115,13 @@ class InspectorWidget extends ReactWidget {
   }
 }
 
+/** `<$tiddly-agent-board/>`: tiddly-board, re-rendered as task cards change. */
+class AgentBoardWidget extends ReactWidget {
+  protected renderReact(): ReactElement {
+    return <AgentBoard Tiddler={$tw.Tiddler} navigate={this.navigate} wiki={$tw.wiki} />;
+  }
+}
+
 /** `<$tiddly-ai-actions tiddler=…/>`: the view-toolbar AI menu for one tiddler. */
 class AiActionsWidget extends BaseWidget {
   private root: Root | null = null;
@@ -2154,6 +2169,7 @@ if ($tw.browser) {
   exports["tiddly-inspector"] = InspectorWidget;
   exports["tiddly-journal-manager"] = JournalManagerWidget;
   exports["tiddly-ai-actions"] = AiActionsWidget;
+  exports["tiddly-agent-board"] = AgentBoardWidget;
   watchAgentBoard(installTiddlyAi($tw));
 }
 function normalizeValue(value: string): string {

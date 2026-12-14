@@ -18,6 +18,8 @@ export interface TaskCard {
 
 export interface BoardWiki extends WikiLike {
   filterTiddlers(filter: string): string[];
+  addEventListener?(type: "change", listener: (changes: Record<string, unknown>) => void): void;
+  removeEventListener?(type: "change", listener: (changes: Record<string, unknown>) => void): void;
 }
 
 const TASK_FILTER = `[all[tiddlers]tag[${AGENT_TASK_TAG}]!has[draft.of]]`;
