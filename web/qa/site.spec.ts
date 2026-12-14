@@ -153,6 +153,8 @@ test.describe("download: a macOS visitor", () => {
     await page.goto("/download/");
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Download Tiddly");
     await expect(page.getByRole("heading", { level: 2, name: "Download for macOS" })).toBeVisible();
+    await expect(page.locator("main header")).not.toContainText(".tid");
+    await expect(page.locator('meta[name="description"]')).not.toHaveAttribute("content", /\.tid/);
     await expect(page.getByText("Your system")).toBeVisible();
     await expect(page.getByRole("link", { name: "Apple silicon .dmg" })).toHaveAttribute(
       "href",
