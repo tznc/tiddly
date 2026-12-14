@@ -14,12 +14,14 @@ use std::collections::BTreeMap;
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
 use super::change::{Change, Hlc, Op};
+use super::text;
 
 pub type StoreResult<T> = Result<T, String>;
 
 const TOMBSTONE: &str = "";
 
 pub fn init_schema(conn: &Connection) -> StoreResult<()> {
+    text::init_schema(conn)?;
     conn.execute_batch(
         "
         CREATE TABLE IF NOT EXISTS sync_field_clocks (
@@ -66,14 +68,32 @@ pub fn apply(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult
     };
 
     let applied = match &change.op {
-        Op::Put { fields } => {
-            let won: BTreeMap<_, _> = fields
+        Op::Put {
+            fields,
+            text: text_update,
+        } => {
+            let mut won: BTreeMap<_, _> = fields
                 .iter()
                 .filter(|(name, _)| wins(name))
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect();
             for name in won.keys() {
                 set_clock(&tx, wiki_root, &change.title, name, change.hlc)?;
+            }
+            // Text edits merge whatever their order, so only a newer delete
+            // stops one. The clock keeps the newest edit, for later deletes.
+            if let Some(update) = text_update {
+                if tombstone.is_none_or(|clock| change.hlc > clock) {
+                    let newest = clocks
+                        .get("text")
+                        .map_or(change.hlc, |c| change.hlc.max(*c));
+                    set_clock(&tx, wiki_root, &change.title, "text", newest)?;
+                    if let Some(merged) =
+                        text::apply_remote(&tx, wiki_root, &change.title, update, change.hlc)?
+                    {
+                        won.insert("text".into(), Some(merged));
+                    }
+                }
             }
             if won.is_empty() {
                 Applied::Nothing
@@ -94,6 +114,7 @@ pub fn apply(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult
                     .map(|name| ((*name).clone(), None))
                     .collect();
                 if removed.len() == fields.len() {
+                    text::remove(&tx, wiki_root, &change.title)?;
                     Applied::Delete
                 } else if removed.is_empty() {
                     Applied::Nothing
