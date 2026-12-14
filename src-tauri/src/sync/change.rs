@@ -1,6 +1,7 @@
 //! The unit of sync: a [`Change`] to one tiddler, stamped with a hybrid
 //! logical clock ([`Hlc`]). Changes carry only the fields that changed, and
-//! each field is merged last-writer-wins by HLC (see `sync::store`).
+//! each field is merged last-writer-wins by HLC (see `sync::store`), except
+//! `text`, which travels as a CRDT update (see `sync::text`).
 //!
 //! A change is serialized to bytes here and encrypted by `sync::crypto`
 //! before it leaves the device.
@@ -34,6 +35,15 @@ impl HlcClock {
                 device,
             },
         }
+    }
+
+    /// Continues from a timestamp saved earlier on this device.
+    pub fn resume(last: Hlc) -> Self {
+        Self { last }
+    }
+
+    pub fn last(&self) -> Hlc {
+        self.last
     }
 
     /// Next timestamp for a local change. Never goes backwards, even if the
@@ -73,11 +83,36 @@ pub struct Change {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Op {
-    /// Field name to new value; `None` removes the field.
     Put {
+        /// Field name to new value; `None` removes the field.
         fields: BTreeMap<String, Option<String>>,
+        /// Loro update for the `text` field.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "base64_bytes"
+        )]
+        text: Option<Vec<u8>>,
     },
     Delete,
+}
+
+mod base64_bytes {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    pub fn serialize<S: Serializer>(bytes: &Option<Vec<u8>>, s: S) -> Result<S::Ok, S::Error> {
+        match bytes {
+            Some(bytes) => s.serialize_str(&STANDARD.encode(bytes)),
+            None => s.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Vec<u8>>, D::Error> {
+        Option::<String>::deserialize(d)?
+            .map(|text| STANDARD.decode(text).map_err(serde::de::Error::custom))
+            .transpose()
+    }
 }
 
 impl Change {
