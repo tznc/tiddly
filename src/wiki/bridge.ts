@@ -1,6 +1,12 @@
 import { listen } from "@tauri-apps/api/event";
 
 import {
+  ankiAnswer as ipcAnkiAnswer,
+  ankiCard as ipcAnkiCard,
+  ankiDecks as ipcAnkiDecks,
+  ankiDueCards as ipcAnkiDueCards,
+  ankiMedia as ipcAnkiMedia,
+  ankiStatus as ipcAnkiStatus,
   calendarExportIcsFile as ipcCalendarExportIcsFile,
   calendarOpenUrl as ipcCalendarOpenUrl,
   importTiddlerFiles as ipcImportTiddlerFiles,
@@ -39,6 +45,10 @@ import {
   workflowHistory as ipcWorkflowHistory,
   workflowRunNow as ipcWorkflowRunNow,
   type AgentProvider,
+  type AnkiCard,
+  type AnkiDeck,
+  type AnkiRating,
+  type AnkiStatus,
   type ExportSubwikiRequest,
   type ExportSubwikiResponse,
   type GraphIndexStatus,
@@ -60,6 +70,10 @@ import {
 
 export type {
   AgentProvider,
+  AnkiCard,
+  AnkiDeck,
+  AnkiRating,
+  AnkiStatus,
   ExportMode,
   ExportSubwikiRequest,
   ExportSubwikiResponse,
@@ -107,6 +121,14 @@ export interface TauriBridge {
   tw_delete_tiddler: (title: string) => Promise<void>;
   tw_rename_tiddler: (oldTitle: string, newTitle: string) => Promise<TwPutTiddlerResult>;
   semantic_search: (query: string, limit?: number, debug?: boolean) => Promise<SemanticSearchResponse>;
+  /** AnkiConnect (shell commands, not syncadaptor ones): review decks kept in Anki. */
+  anki_status: () => Promise<AnkiStatus>;
+  anki_decks: () => Promise<AnkiDeck[]>;
+  anki_due_cards: (deck: string) => Promise<string[]>;
+  anki_card: (cardId: string) => Promise<AnkiCard>;
+  anki_answer: (cardId: string, rating: AnkiRating, stateToken: string, elapsedMs: number) => Promise<void>;
+  /** A collection media file as a `data:` URL. */
+  anki_media: (filename: string) => Promise<string>;
   rag_index_status: () => Promise<RagIndexStatus>;
   rag_reindex: (full?: boolean) => Promise<RagReindexResponse>;
   graph_index_status: () => Promise<GraphIndexStatus>;
@@ -266,6 +288,12 @@ export const bridge: TauriBridge = {
     }
   },
   semantic_search: (query, limit = 25, debug = false) => ipcSemanticSearch(query, limit, debug),
+  anki_status: () => ipcAnkiStatus(),
+  anki_decks: () => ipcAnkiDecks(),
+  anki_due_cards: (deck) => ipcAnkiDueCards(deck),
+  anki_card: (cardId) => ipcAnkiCard(cardId),
+  anki_answer: (cardId, rating, stateToken, elapsedMs) => ipcAnkiAnswer(cardId, rating, stateToken, elapsedMs),
+  anki_media: (filename) => ipcAnkiMedia(filename),
   rag_index_status: () => ipcRagIndexStatus(),
   rag_reindex: (full = true) => ipcRagReindex(full),
   graph_index_status: () => ipcGraphIndexStatus(),
