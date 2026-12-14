@@ -1,0 +1,115 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { SyncReport, SyncStatus } from "../src/lib/api";
+import { SyncDriver } from "../src/sync/driver";
+
+const linked: SyncStatus = {
+  signedIn: true,
+  keysReady: true,
+  linkedWikiId: "w1",
+  pending: 0,
+};
+const unlinked: SyncStatus = { ...linked, linkedWikiId: null };
+
+const setup = (status: SyncStatus, rounds: Array<SyncReport | Error> = []) => {
+  const syncNow = vi.fn(async () => {
+    const next = rounds.shift() ?? { pushed: 0, pulled: 0 };
+    if (next instanceof Error) throw next;
+    return next;
+  });
+  const syncStatus = vi.fn(async () => status);
+  const onPulled = vi.fn();
+  const driver = new SyncDriver(
+    { syncNow, syncStatus, onPulled },
+    { intervalMs: 30_000, debounceMs: 1_000 },
+  );
+  return { driver, syncNow, syncStatus, onPulled };
+};
+
+describe("SyncDriver", () => {
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("syncs on start, on an interval and refreshes the wiki after pulling", async () => {
+    const { driver, syncNow, onPulled } = setup(linked, [
+      { pushed: 0, pulled: 2 },
+    ]);
+    driver.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(syncNow).toHaveBeenCalledTimes(1);
+    expect(onPulled).toHaveBeenCalledTimes(1);
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(syncNow).toHaveBeenCalledTimes(2);
+    expect(onPulled).toHaveBeenCalledTimes(1);
+    driver.stop();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(syncNow).toHaveBeenCalledTimes(2);
+  });
+
+  it("does nothing for a wiki that is not linked", async () => {
+    const { driver, syncNow } = setup(unlinked);
+    driver.start();
+    driver.requestSoon();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(syncNow).not.toHaveBeenCalled();
+    expect(driver.state.status).toEqual(unlinked);
+    driver.stop();
+  });
+
+  it("debounces local changes into one round", async () => {
+    const { driver, syncNow } = setup(linked);
+    driver.start();
+    await vi.advanceTimersByTimeAsync(0);
+    syncNow.mockClear();
+    driver.requestSoon();
+    await vi.advanceTimersByTimeAsync(500);
+    driver.requestSoon();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(syncNow).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(syncNow).toHaveBeenCalledTimes(1);
+    driver.stop();
+  });
+
+  it("runs once more when asked during a round, never two rounds at once", async () => {
+    let release: () => void = () => {};
+    const { driver, syncNow } = setup(linked);
+    syncNow.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ pushed: 1, pulled: 0 });
+        }),
+    );
+    driver.start();
+    await vi.advanceTimersByTimeAsync(0);
+    driver.requestNow();
+    driver.requestNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(syncNow).toHaveBeenCalledTimes(1);
+    release();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(syncNow).toHaveBeenCalledTimes(2);
+    driver.stop();
+  });
+
+  it("records a blocking error and stops interval rounds until asked again", async () => {
+    const { driver, syncNow } = setup(linked, [
+      new Error("payment_required: Sync requires a paid subscription."),
+    ]);
+    const seen: Array<string | null> = [];
+    driver.subscribe((state) => seen.push(state.lastError));
+    driver.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(driver.state.lastError).toBe("payment_required");
+    await vi.advanceTimersByTimeAsync(90_000);
+    expect(syncNow).toHaveBeenCalledTimes(1);
+
+    driver.requestNow();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(syncNow).toHaveBeenCalledTimes(2);
+    expect(driver.state.lastError).toBeNull();
+    expect(seen).toContain("payment_required");
+    driver.stop();
+  });
+});
