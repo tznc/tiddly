@@ -2,6 +2,7 @@
 
 pub mod change;
 pub mod crypto;
+pub mod engine;
 pub mod local;
 pub mod store;
 
@@ -10,6 +11,8 @@ mod change_tests;
 #[cfg(test)]
 mod crypto_tests;
 #[cfg(test)]
-mod store_tests;
+mod engine_tests;
 #[cfg(test)]
 mod local_tests;
+#[cfg(test)]
+mod store_tests;
