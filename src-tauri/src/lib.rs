@@ -24,6 +24,13 @@ pub mod graph;
 pub mod history;
 mod ics;
 mod rag;
+pub mod sync;
+mod sync_commands;
+// Named unqualified by the `tauri_test::setup` expansion of the sync commands.
+#[cfg(feature = "vitest")]
+use sync::engine::SyncReport;
+#[cfg(feature = "vitest")]
+use sync_commands::{SyncAuthArgs, SyncStatus};
 mod terminal;
 mod workflows;
 
@@ -60,6 +67,8 @@ const OPEN_EXPORT_WIKI_EVENT: &str = "open-export-wiki";
 const FILE_SETTINGS_MENU_ID: &str = "file-settings";
 #[cfg(desktop)]
 const OPEN_SETTINGS_EVENT: &str = "open-settings";
+const FILE_SYNC_MENU_ID: &str = "file-sync";
+const OPEN_SYNC_EVENT: &str = "open-sync";
 const WORKFLOW_RUN_EVENT: &str = "workflow-run-completed";
 const WORKFLOW_TICK_INTERVAL_SECS: u64 = 30;
 /// macOS: Go → Recent… — emits recent desktop wikis to the focused window for in-app picker.
@@ -77,6 +86,8 @@ pub struct App;
 struct AppHost {
     core: Mutex<AppCore>,
     theme_enabled: Mutex<bool>,
+    sync: Mutex<sync::session::SyncSession>,
+    secrets: sync::session::FileSecretStore,
 }
 
 impl AppHost {
@@ -107,6 +118,7 @@ fn init_test_state() -> AppHost {
     ));
     fs::create_dir_all(&data_root).expect("failed to create tauri-test data root");
 
+    let data_root_secrets = data_root.join("secrets");
     let mut core = AppCore::new(data_root.clone(), PlatformMode::Desktop)
         .expect("failed to initialize tauri-test app state");
     core
@@ -116,6 +128,8 @@ fn init_test_state() -> AppHost {
     AppHost {
         core: Mutex::new(core),
         theme_enabled: Mutex::new(true),
+        sync: Mutex::default(),
+        secrets: sync::session::FileSecretStore::new(data_root_secrets),
     }
 }
 
@@ -592,9 +606,9 @@ fn tw_get_skinny_tiddlers(
 ) -> AppResult<Vec<TwFields>> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-    store.reload_from_disk()?;
-    Ok(store.get_skinny_tiddlers())
+    // The syncer polls this, so it is where edits made outside the app show up.
+    core.reload_and_record_external_edits(label.as_str())?;
+    Ok(core.wiki_store_for_invocation(label.as_str())?.get_skinny_tiddlers())
 }
 
 #[tauri::command]
@@ -625,6 +639,24 @@ fn tw_get_tiddler(
     }
 }
 
+/// Queues a local save for upload when the wiki is linked to a sync server.
+/// Best-effort like history: a failure is logged and never fails the save.
+fn record_sync_save(connection: &rusqlite::Connection, wiki_root: &str, title: &str, old: Option<&TwFields>, new: &TwFields) {
+    if let Err(error) = sync::local::record_save(connection, wiki_root, title, old, new, sync_wall_ms()) {
+        eprintln!("[tiddly] sync: could not queue save of {title:?}: {error}");
+    }
+}
+
+fn record_sync_delete(connection: &rusqlite::Connection, wiki_root: &str, title: &str) {
+    if let Err(error) = sync::local::record_delete(connection, wiki_root, title, sync_wall_ms()) {
+        eprintln!("[tiddly] sync: could not queue delete of {title:?}: {error}");
+    }
+}
+
+fn sync_wall_ms() -> u64 {
+    chrono::Utc::now().timestamp_millis().max(0) as u64
+}
+
 #[tauri::command]
 fn tw_put_tiddler(
     title: String,
@@ -634,12 +666,13 @@ fn tw_put_tiddler(
 ) -> AppResult<TwPutTiddlerResult> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let (result, saved_fields, wiki_root) = {
+    let (result, saved_fields, wiki_root, fields_before_save) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let fields_before_save = store.get_tiddler(&title).ok();
         let result = store.save_tiddler(&title, fields)?;
         let saved_fields = store.get_tiddler(&title).ok();
         let wiki_root = store.wiki_root().display().to_string();
-        (result, saved_fields, wiki_root)
+        (result, saved_fields, wiki_root, fields_before_save)
     };
     if let Some(saved_fields) = &saved_fields {
         let now = tw_timestamp_now();
@@ -647,6 +680,7 @@ fn tw_put_tiddler(
         if let Ok(connection) = core.connection() {
             let _ = graph::incremental_upsert(&connection, &wiki_root, &title, saved_fields, &now);
             let _ = history::record_snapshot(&connection, &wiki_root, &title, saved_fields, history::CHANGE_TYPE_SAVE, &now);
+            record_sync_save(&connection, &wiki_root, &title, fields_before_save.as_ref(), saved_fields);
         }
         run_due_onsave_workflows(&mut core, label.as_str(), &title, saved_fields, &wiki_root);
     }
@@ -664,10 +698,7 @@ fn run_due_onsave_workflows(core: &mut AppCore, label: &str, saved_title: &str, 
     };
     for workflow_title in due_titles {
         let started_at = tw_timestamp_now();
-        let outcome = {
-            let Ok(store) = core.wiki_store_for_invocation_mut(label) else { continue };
-            workflows::run_workflow(store, &workflow_title, &started_at)
-        };
+        let outcome = core.run_workflow_for_window(label, &workflow_title, &started_at);
         let Ok(outcome) = outcome else { continue };
         let finished_at = tw_timestamp_now();
         for (touched_title, touched_fields) in &outcome.touched {
@@ -700,11 +731,8 @@ fn workflow_run_now(
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
     let started_at = tw_timestamp_now();
-    let (outcome, wiki_root) = {
-        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-        let outcome = workflows::run_workflow(store, &title, &started_at)?;
-        (outcome, store.wiki_root().display().to_string())
-    };
+    let outcome = core.run_workflow_for_window(label.as_str(), &title, &started_at)?;
+    let wiki_root = core.wiki_store_for_invocation(label.as_str())?.wiki_root().display().to_string();
     let finished_at = tw_timestamp_now();
     for (touched_title, touched_fields) in &outcome.touched {
         let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), touched_title, touched_fields, &finished_at);
@@ -840,6 +868,7 @@ fn tw_delete_tiddler(
         let _ = graph::incremental_delete(&connection, &wiki_root, &title, &now);
         if let Some(fields_before_delete) = fields_before_delete {
             let _ = history::record_snapshot(&connection, &wiki_root, &title, &fields_before_delete, history::CHANGE_TYPE_DELETE, &now);
+            record_sync_delete(&connection, &wiki_root, &title);
         }
     }
     Ok(())
@@ -905,6 +934,7 @@ fn import_tiddler_files(
         if let Ok(connection) = core.connection() {
             let _ = graph::incremental_upsert(&connection, &wiki_root, title, fields, &now);
             let _ = history::record_snapshot(&connection, &wiki_root, title, fields, history::CHANGE_TYPE_SAVE, &now);
+            record_sync_save(&connection, &wiki_root, title, None, fields);
         }
     }
     Ok(ImportTiddlerFilesResult { imported, errors })
@@ -1062,9 +1092,11 @@ fn tw_rename_tiddler(
         let now = tw_timestamp_now();
         let _ = graph::incremental_delete(&connection, &wiki_root_path, &old_title, &now);
         let _ = history::record_snapshot(&connection, &wiki_root_path, &old_title, &fields_before_delete, history::CHANGE_TYPE_DELETE, &now);
+        record_sync_delete(&connection, &wiki_root_path, &old_title);
         if let Some(saved_fields) = saved_fields {
             let _ = graph::incremental_upsert(&connection, &wiki_root_path, &new_title, &saved_fields, &now);
             let _ = history::record_snapshot(&connection, &wiki_root_path, &new_title, &saved_fields, history::CHANGE_TYPE_SAVE, &now);
+            record_sync_save(&connection, &wiki_root_path, &new_title, None, &saved_fields);
         }
     }
     Ok(result)
@@ -1249,11 +1281,12 @@ fn history_restore_version(
         let connection = core.connection()?;
         history::get_version(&connection, &wiki_root, &title, version_id)?
     };
-    let (result, saved_fields) = {
+    let (result, saved_fields, fields_before_save) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let fields_before_save = store.get_tiddler(&title).ok();
         let result = store.save_tiddler(&title, version_fields)?;
         let saved_fields = store.get_tiddler(&title).ok();
-        (result, saved_fields)
+        (result, saved_fields, fields_before_save)
     };
     if let Some(saved_fields) = saved_fields {
         let now = tw_timestamp_now();
@@ -1261,6 +1294,7 @@ fn history_restore_version(
         if let Ok(connection) = core.connection() {
             let _ = graph::incremental_upsert(&connection, &wiki_root, &title, &saved_fields, &now);
             let _ = history::record_snapshot(&connection, &wiki_root, &title, &saved_fields, history::CHANGE_TYPE_SAVE, &now);
+            record_sync_save(&connection, &wiki_root, &title, fields_before_save.as_ref(), &saved_fields);
         }
     }
     Ok(result)
@@ -1288,12 +1322,30 @@ pub fn run() {
     }
 
     let platform = current_platform();
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // On Linux and Windows the OS opens a deep link (the Google sign-in
+    // redirect) by starting the app again; this hands the link to the running
+    // app instead. Left out of e2e builds, which run two apps as two devices.
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "e2e")))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|_app, _argv, _cwd| {}));
+    let builder = builder
+        .plugin(tauri_plugin_deep_link::init())
         .setup(move |app| {
+            // Installers register the tiddly:// scheme; dev builds do it here.
+            #[cfg(all(debug_assertions, any(target_os = "linux", target_os = "windows")))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(error) = app.deep_link().register_all() {
+                    eprintln!("[tiddly] could not register the tiddly:// scheme: {error}");
+                }
+            }
             let data_root = resolve_app_data_root(app)?;
+            let secrets = sync::session::FileSecretStore::new(data_root.join("secrets"));
             app.manage(AppHost {
                 core: Mutex::new(AppCore::new(data_root, platform).map_err(std::io::Error::other)?),
                 theme_enabled: Mutex::new(true),
+                sync: Mutex::default(),
+                secrets,
             });
             app.manage(TerminalState::default());
             #[cfg(desktop)]
@@ -1392,6 +1444,10 @@ pub fn run() {
                     let target = focused_webview_window_label(app);
                     let _ = app.emit_to(&target, OPEN_SETTINGS_EVENT, true);
                 }
+                FILE_SYNC_MENU_ID => {
+                    let target = focused_webview_window_label(app);
+                    let _ = app.emit_to(&target, OPEN_SYNC_EVENT, true);
+                }
                 #[cfg(target_os = "macos")]
                 GO_RECENT_WIKIS_MENU_ID => {
                     let target = focused_webview_window_label(app);
@@ -1485,6 +1541,13 @@ pub fn run() {
             }
         });
     let builder = builder.invoke_handler(tauri::generate_handler![
+            sync_commands::sync_set_auth,
+            sync_commands::sync_status,
+            sync_commands::sync_setup_keys,
+            sync_commands::sync_restore_keys,
+            sync_commands::sync_enable,
+            sync_commands::sync_join,
+            sync_commands::sync_now,
             get_shared_app_state,
             open_desktop_wiki,
             open_desktop_path,
@@ -1622,6 +1685,7 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(manager: &M) -> tauri::R
             .text(FILE_REINDEX_SEARCH_MENU_ID, "Reindex Search")
             .text(FILE_EXPORT_WIKIS_MENU_ID, "Export Wiki…")
             .separator()
+            .text(FILE_SYNC_MENU_ID, "Sync…")
             .text(FILE_SETTINGS_MENU_ID, "Settings...")
             .separator()
             .close_window()

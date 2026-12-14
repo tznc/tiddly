@@ -1,0 +1,236 @@
+//! Local sync state in the registry SQLite database, keyed by wiki root:
+//!
+//! - `sync_field_clocks`: the HLC of the last change that won each field.
+//!   A deleted tiddler also gets a tombstone row under the empty field name,
+//!   so edits older than the delete cannot bring it back.
+//! - `sync_outbox`: local changes not yet acknowledged by the server.
+//! - `sync_cursors`: the last server `sync_id` applied.
+//!
+//! The `.tid` files stay the source of truth. This module only decides which
+//! field updates win; the caller writes them to disk.
+
+use std::collections::BTreeMap;
+
+use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+
+use super::change::{Change, Hlc, Op};
+use super::text;
+
+pub type StoreResult<T> = Result<T, String>;
+
+const TOMBSTONE: &str = "";
+
+pub fn init_schema(conn: &Connection) -> StoreResult<()> {
+    text::init_schema(conn)?;
+    conn.execute_batch(
+        "
+        CREATE TABLE IF NOT EXISTS sync_field_clocks (
+            wiki_root TEXT NOT NULL,
+            title TEXT NOT NULL,
+            field TEXT NOT NULL,
+            hlc TEXT NOT NULL,
+            PRIMARY KEY (wiki_root, title, field)
+        );
+        CREATE TABLE IF NOT EXISTS sync_outbox (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            wiki_root TEXT NOT NULL,
+            change BLOB NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_sync_outbox_root ON sync_outbox (wiki_root, id);
+        CREATE TABLE IF NOT EXISTS sync_cursors (
+            wiki_root TEXT PRIMARY KEY,
+            last_sync_id INTEGER NOT NULL
+        );
+        ",
+    )
+    .map_err(|e| e.to_string())
+}
+
+/// What a change did to the tiddler, for the caller to write to disk.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Applied {
+    Nothing,
+    /// Field updates that won; `None` removes the field.
+    Fields(BTreeMap<String, Option<String>>),
+    /// Every field lost to the delete: remove the tiddler.
+    Delete,
+}
+
+/// Merges a change into the field clocks, last writer wins per field.
+pub fn apply(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult<Applied> {
+    let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .map_err(|e| e.to_string())?;
+    let clocks = field_clocks(&tx, wiki_root, &change.title)?;
+    let tombstone = clocks.get(TOMBSTONE).copied();
+    let wins = |field: &str| {
+        let field_clock = clocks.get(field).copied().max(tombstone);
+        field_clock.is_none_or(|clock| change.hlc > clock)
+    };
+
+    let applied = match &change.op {
+        Op::Put {
+            fields,
+            text: text_update,
+        } => {
+            let mut won: BTreeMap<_, _> = fields
+                .iter()
+                .filter(|(name, _)| wins(name))
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect();
+            for name in won.keys() {
+                set_clock(&tx, wiki_root, &change.title, name, change.hlc)?;
+            }
+            // Text edits merge whatever their order, so only a newer delete
+            // stops one. The clock keeps the newest edit, for later deletes.
+            if let Some(update) = text_update {
+                if tombstone.is_none_or(|clock| change.hlc > clock) {
+                    let newest = clocks
+                        .get("text")
+                        .map_or(change.hlc, |c| change.hlc.max(*c));
+                    set_clock(&tx, wiki_root, &change.title, "text", newest)?;
+                    if let Some(merged) =
+                        text::apply_remote(&tx, wiki_root, &change.title, update, change.hlc)?
+                    {
+                        won.insert("text".into(), Some(merged));
+                    }
+                }
+            }
+            if won.is_empty() {
+                Applied::Nothing
+            } else {
+                Applied::Fields(won)
+            }
+        }
+        Op::Delete => {
+            if !wins(TOMBSTONE) {
+                Applied::Nothing
+            } else {
+                set_clock(&tx, wiki_root, &change.title, TOMBSTONE, change.hlc)?;
+                let fields: Vec<&String> =
+                    clocks.keys().filter(|name| *name != TOMBSTONE).collect();
+                let removed: BTreeMap<_, _> = fields
+                    .iter()
+                    .filter(|name| wins(name))
+                    .map(|name| ((*name).clone(), None))
+                    .collect();
+                if removed.len() == fields.len() {
+                    text::remove(&tx, wiki_root, &change.title)?;
+                    Applied::Delete
+                } else if removed.is_empty() {
+                    Applied::Nothing
+                } else {
+                    Applied::Fields(removed)
+                }
+            }
+        }
+    };
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(applied)
+}
+
+/// Applies a change made on this device and queues it for upload.
+pub fn record_local(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult<Applied> {
+    let applied = apply(conn, wiki_root, change)?;
+    conn.execute(
+        "INSERT INTO sync_outbox (wiki_root, change) VALUES (?1, ?2)",
+        params![wiki_root, change.to_bytes()],
+    )
+    .map_err(|e| e.to_string())?;
+    Ok(applied)
+}
+
+/// Oldest queued local changes first, with their outbox ids.
+pub fn outbox(conn: &Connection, wiki_root: &str, limit: usize) -> StoreResult<Vec<(i64, Change)>> {
+    let mut stmt = conn
+        .prepare("SELECT id, change FROM sync_outbox WHERE wiki_root = ?1 ORDER BY id LIMIT ?2")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![wiki_root, limit as i64], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, Vec<u8>>(1)?))
+        })
+        .map_err(|e| e.to_string())?;
+    rows.map(|row| {
+        let (id, bytes) = row.map_err(|e| e.to_string())?;
+        Ok((id, Change::from_bytes(&bytes)?))
+    })
+    .collect()
+}
+
+pub fn outbox_len(conn: &Connection, wiki_root: &str) -> StoreResult<usize> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM sync_outbox WHERE wiki_root = ?1",
+        params![wiki_root],
+        |row| row.get::<_, i64>(0),
+    )
+    .map(|n| n as usize)
+    .map_err(|e| e.to_string())
+}
+
+/// Drops queued changes up to and including `up_to_id` once the server has them.
+pub fn ack(conn: &Connection, wiki_root: &str, up_to_id: i64) -> StoreResult<()> {
+    conn.execute(
+        "DELETE FROM sync_outbox WHERE wiki_root = ?1 AND id <= ?2",
+        params![wiki_root, up_to_id],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+pub fn cursor(conn: &Connection, wiki_root: &str) -> StoreResult<i64> {
+    conn.query_row(
+        "SELECT last_sync_id FROM sync_cursors WHERE wiki_root = ?1",
+        params![wiki_root],
+        |row| row.get(0),
+    )
+    .optional()
+    .map(|value| value.unwrap_or(0))
+    .map_err(|e| e.to_string())
+}
+
+pub fn set_cursor(conn: &Connection, wiki_root: &str, last_sync_id: i64) -> StoreResult<()> {
+    conn.execute(
+        "INSERT INTO sync_cursors (wiki_root, last_sync_id) VALUES (?1, ?2)
+         ON CONFLICT (wiki_root) DO UPDATE SET last_sync_id = excluded.last_sync_id",
+        params![wiki_root, last_sync_id],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+fn field_clocks(
+    conn: &Connection,
+    wiki_root: &str,
+    title: &str,
+) -> StoreResult<BTreeMap<String, Hlc>> {
+    let mut stmt = conn
+        .prepare("SELECT field, hlc FROM sync_field_clocks WHERE wiki_root = ?1 AND title = ?2")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![wiki_root, title], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(|e| e.to_string())?;
+    rows.map(|row| {
+        let (field, hlc) = row.map_err(|e| e.to_string())?;
+        let hlc = serde_json::from_str(&hlc).map_err(|e| format!("invalid stored HLC: {e}"))?;
+        Ok((field, hlc))
+    })
+    .collect()
+}
+
+fn set_clock(
+    conn: &Connection,
+    wiki_root: &str,
+    title: &str,
+    field: &str,
+    hlc: Hlc,
+) -> StoreResult<()> {
+    let hlc = serde_json::to_string(&hlc).expect("Hlc always serializes");
+    conn.execute(
+        "INSERT INTO sync_field_clocks (wiki_root, title, field, hlc) VALUES (?1, ?2, ?3, ?4)
+         ON CONFLICT (wiki_root, title, field) DO UPDATE SET hlc = excluded.hlc",
+        params![wiki_root, title, field, hlc],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
