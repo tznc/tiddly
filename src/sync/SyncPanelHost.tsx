@@ -1,0 +1,71 @@
+import { useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { openUrl } from "@tauri-apps/plugin-opener";
+
+import { syncEnable, syncErrorCode, syncRestoreKeys, syncSetupKeys } from "../lib/api";
+import { supabase } from "./auth";
+import { SyncPanel, type SyncPanelActions } from "./SyncPanel";
+import { useSync } from "./SyncProvider";
+
+/** Emitted by the native File > Sync… menu item. */
+export const OPEN_SYNC_EVENT = "open-sync";
+
+/** Sync errors arrive as "<code>: <message>"; the panel shows the message. */
+const readable = (error: unknown) => {
+  const text = error instanceof Error ? error.message : String(error);
+  return new Error(syncErrorCode(error) ? text.slice(text.indexOf(":") + 1).trim() : text);
+};
+
+/** Binds the sync panel to supabase-js, the sync commands and the driver. */
+export const SyncPanelHost = () => {
+  const sync = useSync();
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    const unlisten = listen(OPEN_SYNC_EVENT, () => setOpen(true));
+    return () => {
+      void unlisten.then((fn) => fn());
+    };
+  }, []);
+
+  if (!sync || !supabase) return null;
+  const { driver, state } = sync;
+  const client = supabase;
+
+  const command = async (call: () => Promise<unknown>) => {
+    try {
+      await call();
+    } catch (error) {
+      const code = syncErrorCode(error);
+      if (code) driver.noteError(code);
+      throw readable(error);
+    }
+    driver.requestNow();
+  };
+
+  const actions: SyncPanelActions = {
+    sendCode: async (email) => {
+      const { error } = await client.auth.signInWithOtp({ email });
+      if (error) throw error;
+    },
+    verifyCode: async (email, token) => {
+      const { error } = await client.auth.verifyOtp({ email, token, type: "email" });
+      if (error) throw error;
+    },
+    setupKeys: (passphrase) => command(() => syncSetupKeys(passphrase)),
+    restoreKeys: (passphrase) => command(() => syncRestoreKeys(passphrase)),
+    enable: () => command(syncEnable),
+    syncNow: driver.requestNow,
+    openBilling: async (action) => {
+      const { data, error } = await client.functions.invoke<{ url: string }>("billing", { body: { action } });
+      if (error || !data?.url) throw error ?? new Error("Billing is unavailable right now.");
+      await openUrl(data.url);
+    },
+    signOut: async () => {
+      const { error } = await client.auth.signOut();
+      if (error) throw error;
+    },
+  };
+
+  return <SyncPanel open={open} onOpenChange={setOpen} state={state} actions={actions} />;
+};

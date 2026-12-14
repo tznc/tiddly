@@ -88,6 +88,11 @@ export class SyncDriver {
     void this.run();
   };
 
+  /** Records an error from a command run outside a round (e.g. enabling sync). */
+  noteError = (code: SyncErrorCode) => {
+    this.set({ lastError: code });
+  };
+
   subscribe = (listener: (state: SyncDriverState) => void) => {
     this.listeners.add(listener);
     return () => {

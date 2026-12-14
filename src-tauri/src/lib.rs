@@ -66,6 +66,8 @@ const OPEN_EXPORT_WIKI_EVENT: &str = "open-export-wiki";
 const FILE_SETTINGS_MENU_ID: &str = "file-settings";
 #[cfg(desktop)]
 const OPEN_SETTINGS_EVENT: &str = "open-settings";
+const FILE_SYNC_MENU_ID: &str = "file-sync";
+const OPEN_SYNC_EVENT: &str = "open-sync";
 const WORKFLOW_RUN_EVENT: &str = "workflow-run-completed";
 const WORKFLOW_TICK_INTERVAL_SECS: u64 = 30;
 /// macOS: Go → Recent… — emits recent desktop wikis to the focused window for in-app picker.
@@ -1395,6 +1397,10 @@ pub fn run() {
                     let target = focused_webview_window_label(app);
                     let _ = app.emit_to(&target, OPEN_SETTINGS_EVENT, true);
                 }
+                FILE_SYNC_MENU_ID => {
+                    let target = focused_webview_window_label(app);
+                    let _ = app.emit_to(&target, OPEN_SYNC_EVENT, true);
+                }
                 #[cfg(target_os = "macos")]
                 GO_RECENT_WIKIS_MENU_ID => {
                     let target = focused_webview_window_label(app);
@@ -1626,6 +1632,7 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(manager: &M) -> tauri::R
             .text(FILE_REINDEX_SEARCH_MENU_ID, "Reindex Search")
             .text(FILE_EXPORT_WIKIS_MENU_ID, "Export Wiki…")
             .separator()
+            .text(FILE_SYNC_MENU_ID, "Sync…")
             .text(FILE_SETTINGS_MENU_ID, "Settings...")
             .separator()
             .close_window()

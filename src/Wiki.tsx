@@ -4,6 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 
 import { twPutTiddler } from "./lib/api";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
+import { SyncPanelHost } from "./sync/SyncPanelHost";
 import { SyncProvider } from "./sync/SyncProvider";
 import {
   applyThemeModeClass,
@@ -117,6 +118,7 @@ function Wiki({ wikiId }: WikiProps) {
         />
         <TiddlerImportDropzone onImported={reloadFromDisk} />
       </section>
+      <SyncPanelHost />
     </SyncProvider>
   );
 }
