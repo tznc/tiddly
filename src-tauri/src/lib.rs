@@ -66,6 +66,8 @@ const OPEN_EXPORT_WIKI_EVENT: &str = "open-export-wiki";
 const FILE_SETTINGS_MENU_ID: &str = "file-settings";
 #[cfg(desktop)]
 const OPEN_SETTINGS_EVENT: &str = "open-settings";
+const FILE_SYNC_MENU_ID: &str = "file-sync";
+const OPEN_SYNC_EVENT: &str = "open-sync";
 const WORKFLOW_RUN_EVENT: &str = "workflow-run-completed";
 const WORKFLOW_TICK_INTERVAL_SECS: u64 = 30;
 /// macOS: Go → Recent… — emits recent desktop wikis to the focused window for in-app picker.
@@ -603,9 +605,9 @@ fn tw_get_skinny_tiddlers(
 ) -> AppResult<Vec<TwFields>> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-    store.reload_from_disk()?;
-    Ok(store.get_skinny_tiddlers())
+    // The syncer polls this, so it is where edits made outside the app show up.
+    core.reload_and_record_external_edits(label.as_str())?;
+    Ok(core.wiki_store_for_invocation(label.as_str())?.get_skinny_tiddlers())
 }
 
 #[tauri::command]
@@ -695,10 +697,7 @@ fn run_due_onsave_workflows(core: &mut AppCore, label: &str, saved_title: &str, 
     };
     for workflow_title in due_titles {
         let started_at = tw_timestamp_now();
-        let outcome = {
-            let Ok(store) = core.wiki_store_for_invocation_mut(label) else { continue };
-            workflows::run_workflow(store, &workflow_title, &started_at)
-        };
+        let outcome = core.run_workflow_for_window(label, &workflow_title, &started_at);
         let Ok(outcome) = outcome else { continue };
         let finished_at = tw_timestamp_now();
         for (touched_title, touched_fields) in &outcome.touched {
@@ -731,11 +730,8 @@ fn workflow_run_now(
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
     let started_at = tw_timestamp_now();
-    let (outcome, wiki_root) = {
-        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-        let outcome = workflows::run_workflow(store, &title, &started_at)?;
-        (outcome, store.wiki_root().display().to_string())
-    };
+    let outcome = core.run_workflow_for_window(label.as_str(), &title, &started_at)?;
+    let wiki_root = core.wiki_store_for_invocation(label.as_str())?.wiki_root().display().to_string();
     let finished_at = tw_timestamp_now();
     for (touched_title, touched_fields) in &outcome.touched {
         let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), touched_title, touched_fields, &finished_at);
@@ -1288,8 +1284,23 @@ pub fn run() {
     }
 
     let platform = current_platform();
-    let builder = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // On Linux and Windows the OS opens a deep link (the Google sign-in
+    // redirect) by starting the app again; this hands the link to the running
+    // app instead. Left out of e2e builds, which run two apps as two devices.
+    #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "e2e")))]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|_app, _argv, _cwd| {}));
+    let builder = builder
+        .plugin(tauri_plugin_deep_link::init())
         .setup(move |app| {
+            // Installers register the tiddly:// scheme; dev builds do it here.
+            #[cfg(all(debug_assertions, any(target_os = "linux", target_os = "windows")))]
+            {
+                use tauri_plugin_deep_link::DeepLinkExt;
+                if let Err(error) = app.deep_link().register_all() {
+                    eprintln!("[tiddly] could not register the tiddly:// scheme: {error}");
+                }
+            }
             let data_root = resolve_app_data_root(app)?;
             let secrets = sync::session::FileSecretStore::new(data_root.join("secrets"));
             app.manage(AppHost {
@@ -1394,6 +1405,10 @@ pub fn run() {
                 FILE_SETTINGS_MENU_ID => {
                     let target = focused_webview_window_label(app);
                     let _ = app.emit_to(&target, OPEN_SETTINGS_EVENT, true);
+                }
+                FILE_SYNC_MENU_ID => {
+                    let target = focused_webview_window_label(app);
+                    let _ = app.emit_to(&target, OPEN_SYNC_EVENT, true);
                 }
                 #[cfg(target_os = "macos")]
                 GO_RECENT_WIKIS_MENU_ID => {
@@ -1626,6 +1641,7 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(manager: &M) -> tauri::R
             .text(FILE_REINDEX_SEARCH_MENU_ID, "Reindex Search")
             .text(FILE_EXPORT_WIKIS_MENU_ID, "Export Wiki…")
             .separator()
+            .text(FILE_SYNC_MENU_ID, "Sync…")
             .text(FILE_SETTINGS_MENU_ID, "Settings...")
             .separator()
             .close_window()
