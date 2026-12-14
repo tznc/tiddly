@@ -42,7 +42,8 @@ import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
-import { AiChatPanel } from "../plugins/tiddly-ai/chat-panel";
+import { AgentPanes, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-panes";
+import { createAgentStore, type AgentStore } from "../plugins/tiddly-ai/agent-store";
 import { installTiddlyAi, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
@@ -1215,6 +1216,17 @@ function InspectorTimestampValue({ label, timestamp }: { label: string; timestam
   );
 }
 
+let agentStore: AgentStore | null = null;
+
+/** One store per page, so agent runs survive the Agent tab unmounting. */
+const getAgentStore = (api: TiddlyAiApi): AgentStore =>
+  (agentStore ??= createAgentStore(api, {
+    systemPrompt: () => {
+      const focused = $tw.wiki.filterTiddlers("[list[$:/StoryList]]")[0];
+      return focused ? `${WIKI_SYSTEM_PROMPT}\nThe user is viewing the tiddler "${focused}".` : WIKI_SYSTEM_PROMPT;
+    },
+  }));
+
 function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
   const [tab, setTab] = useState<InspectorTab>("info");
   if (focusedTitle === GRAPH_VIEW_TITLE) {
@@ -1321,9 +1333,7 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
           </Card>
         )}
 
-        {effectiveTab === "agent" && $tw.tiddlyAi && (
-          <AiChatPanel api={$tw.tiddlyAi} focusedTitle={hasFocus ? focusedTitle : null} />
-        )}
+        {effectiveTab === "agent" && $tw.tiddlyAi && <AgentPanes api={$tw.tiddlyAi} store={getAgentStore($tw.tiddlyAi)} />}
       </div>
     </aside>
   );

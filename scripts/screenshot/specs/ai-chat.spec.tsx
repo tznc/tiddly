@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { render, within } from "@testing-library/react";
 import { act } from "react";
 import { expect, it } from "vitest";
 import App from "../../../src/App";
@@ -8,7 +8,11 @@ import { captureDocument } from "../capture";
 
 it("captures a streamed Claude Code reply in the Agent inspector tab", async () => {
   const runRequests: unknown[] = [];
-  setCommandHandler("ai_provider_status", () => ({ available: true, version: "2.1.346 (Claude Code)", error: null }));
+  setCommandHandler("ai_provider_status", (args) => ({
+    available: true,
+    version: args?.provider === "codex" ? "codex-cli 0.177.4" : "2.1.346 (Claude Code)",
+    error: null,
+  }));
   setCommandHandler("ai_run", (args) => {
     runRequests.push(args?.request);
     return { runId: "r1" };
@@ -23,12 +27,12 @@ it("captures a streamed Claude Code reply in the Agent inspector tab", async () 
   const agentTab = await iframeQueries.findByText((_, element) => element?.tagName === "BUTTON" && element.textContent?.trim() === "Agent");
   await user.click(agentTab);
   await iframeQueries.findByText("2.1.346 (Claude Code)");
-  await user.type(iframeQueries.getByPlaceholderText(/ask claude/i), "Add a tiddler listing my open questions");
+  await user.type(iframeQueries.getByPlaceholderText(/ask the agent/i), "Add a tiddler listing my open questions");
   await captureDocument(iframeDoc, {
     name: "ai-chat-01-ready",
     expectations: [
       "The inspector tab row shows Info, Backlinks and Agent, with Agent active.",
-      "The header shows the detected Claude Code version and a 'New chat' button.",
+      "A 'New chat' button sits above one chat pane whose header shows a collapse chevron, 'Chat 1', a Claude/Codex switch with Claude active, and a close X.",
       "The prompt input at the bottom holds the typed question next to a Send button.",
     ],
   });
@@ -61,6 +65,30 @@ it("captures a streamed Claude Code reply in the Agent inspector tab", async () 
     expectations: [
       "The assistant reply shows the full final text.",
       "The Stop button has returned to Send.",
+    ],
+  });
+
+  await user.click(iframeQueries.getByRole("button", { name: "New chat" }));
+  const second = within(iframeQueries.getAllByRole("region")[1]);
+  await user.click(second.getByRole("button", { name: "Codex" }));
+  await second.findByText("codex-cli 0.177.4");
+  await captureDocument(iframeDoc, {
+    name: "ai-chat-04-split",
+    expectations: [
+      "Two chat panes are stacked vertically in the Agent tab: 'Chat 1' with the finished conversation above 'Chat 2'.",
+      "Chat 2's header has Codex active and shows 'codex-cli 0.177.4' under it.",
+      "Each open pane keeps its own prompt input and Send button.",
+    ],
+  });
+
+  const first = within(iframeQueries.getAllByRole("region")[0]);
+  await user.click(first.getByRole("button", { name: "Minimise chat" }));
+  expect(first.queryByPlaceholderText(/ask the agent/i)).toBeNull();
+  await captureDocument(iframeDoc, {
+    name: "ai-chat-05-minimised",
+    expectations: [
+      "Chat 1 is collapsed to a single header row with a right-pointing chevron.",
+      "Chat 2 fills the rest of the Agent tab below it.",
     ],
   });
 
