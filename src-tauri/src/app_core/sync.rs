@@ -4,50 +4,108 @@ use rusqlite::Connection;
 
 use super::{tw_timestamp_now, AppCore, AppResult, StoredTiddler, WikiStore};
 use crate::sync::change::Change;
-use crate::sync::engine::{sync_wiki, Remote, SyncError, SyncReport, WikiCrypto};
+use crate::sync::engine::{
+    encrypt_outbox, run_round, LocalSide, PushBatch, Remote, SyncError, SyncReport, WikiCrypto,
+};
 use crate::sync::local::{self, Merge};
+use crate::sync::store;
 use crate::{graph, history, rag, TwFields};
+use uuid::Uuid;
 
 /// Rows per push or pull request.
 const BATCH_SIZE: usize = 200;
 
 impl AppCore {
-    /// Runs one sync round for the wiki open in `webview_label`. Remote
-    /// writes update the search, graph and history indexes like local saves.
+    /// Runs one sync round for the wiki open in `webview_label`, holding
+    /// `&mut self` throughout. The app instead drives [`run_round`] through a
+    /// lock-per-step wrapper around [`CoreLocal`].
     pub(crate) fn sync_wiki_for_window(
         &mut self,
         webview_label: &str,
         remote: &dyn Remote,
         crypto: &WikiCrypto,
     ) -> Result<SyncReport, SyncError> {
-        let conn = self.connection()?;
-        let store = self.wiki_store_for_invocation_mut(webview_label)?;
+        let mut local_side = CoreLocal {
+            core: self,
+            webview_label,
+            wiki_id: crypto.wiki_id,
+        };
+        run_round(&mut local_side, remote, crypto, BATCH_SIZE)
+    }
+}
+
+/// The local steps of a round against the wiki open in one window. Remote
+/// writes update the search, graph and history indexes like local saves.
+pub(crate) struct CoreLocal<'a> {
+    pub(crate) core: &'a mut AppCore,
+    pub(crate) webview_label: &'a str,
+    pub(crate) wiki_id: Uuid,
+}
+
+impl CoreLocal<'_> {
+    /// The wiki root, after checking it is still linked to `wiki_id`: the
+    /// window may have switched wikis between steps.
+    fn linked_root(&mut self, conn: &Connection) -> Result<String, SyncError> {
+        let store = self
+            .core
+            .wiki_store_for_invocation_mut(self.webview_label)?;
         let wiki_root = store.wiki_root().display().to_string();
-        if local::linked_wiki(&conn, &wiki_root)? != Some(crypto.wiki_id) {
+        if local::linked_wiki(conn, &wiki_root)? != Some(self.wiki_id) {
             return Err(SyncError::Local(
                 "this wiki is not linked to that remote wiki".into(),
             ));
         }
-        sync_wiki(
-            &conn,
-            &wiki_root,
-            remote,
-            crypto,
-            BATCH_SIZE,
-            &mut |change| {
-                let before = store.get_tiddler(&change.title).ok();
-                let merge = store.apply_remote_change(&conn, change)?;
-                reindex(
-                    &conn,
-                    store,
-                    &wiki_root,
-                    &change.title,
-                    &merge,
-                    before.as_ref(),
-                );
-                Ok(())
-            },
-        )
+        Ok(wiki_root)
+    }
+}
+
+impl LocalSide for CoreLocal<'_> {
+    fn device_id(&mut self) -> Result<Uuid, SyncError> {
+        Ok(local::device_id(&self.core.connection()?)?)
+    }
+
+    fn next_push_batch(
+        &mut self,
+        crypto: &WikiCrypto,
+        limit: usize,
+    ) -> Result<Option<PushBatch>, SyncError> {
+        let conn = self.core.connection()?;
+        let wiki_root = self.linked_root(&conn)?;
+        encrypt_outbox(&conn, &wiki_root, crypto, limit)
+    }
+
+    fn ack(&mut self, last_outbox_id: i64) -> Result<(), SyncError> {
+        let conn = self.core.connection()?;
+        let wiki_root = self.linked_root(&conn)?;
+        Ok(store::ack(&conn, &wiki_root, last_outbox_id)?)
+    }
+
+    fn cursor(&mut self) -> Result<i64, SyncError> {
+        let conn = self.core.connection()?;
+        let wiki_root = self.linked_root(&conn)?;
+        Ok(store::cursor(&conn, &wiki_root)?)
+    }
+
+    fn apply(&mut self, changes: &[(i64, Change)]) -> Result<(), SyncError> {
+        let conn = self.core.connection()?;
+        let wiki_root = self.linked_root(&conn)?;
+        let store = self
+            .core
+            .wiki_store_for_invocation_mut(self.webview_label)?;
+        for (sync_id, change) in changes {
+            let before = store.get_tiddler(&change.title).ok();
+            let merge = store.apply_remote_change(&conn, change)?;
+            reindex(
+                &conn,
+                store,
+                &wiki_root,
+                &change.title,
+                &merge,
+                before.as_ref(),
+            );
+            store::set_cursor(&conn, &wiki_root, *sync_id)?;
+        }
+        Ok(())
     }
 }
 
