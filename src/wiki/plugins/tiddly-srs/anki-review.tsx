@@ -25,9 +25,10 @@ const GRADES: { rating: AnkiRating; label: string; key: string }[] = [
   { rating: "easy", label: "Easy", key: "4" },
 ];
 
-/** Anki's decks while Anki runs with AnkiConnect; an empty list otherwise. */
-export function useAnkiDecks(): AnkiDeck[] {
+/** Anki's decks while Anki runs with AnkiConnect (an empty list otherwise), and a reload. */
+export function useAnkiDecks(): [AnkiDeck[], () => void] {
   const [decks, setDecks] = useState<AnkiDeck[]>([]);
+  const [version, setVersion] = useState(0);
   useEffect(() => {
     const api = bridge();
     if (!api) return;
@@ -40,8 +41,8 @@ export function useAnkiDecks(): AnkiDeck[] {
     return () => {
       live = false;
     };
-  }, []);
-  return decks;
+  }, [version]);
+  return [decks, useCallback(() => setVersion((n) => n + 1), [])];
 }
 
 async function withMedia(api: AnkiBridge, card: AnkiCard): Promise<AnkiCard> {
@@ -56,7 +57,7 @@ const isTyping = (target: EventTarget | null) =>
   target instanceof HTMLElement && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
 
 /** Reviews an Anki deck in place: Anki schedules each answer and keeps the history. */
-export function AnkiReviewSession({ deck }: { deck: string }): ReactElement {
+export function AnkiReviewSession({ deck, onAnswered }: { deck: string; onAnswered: () => void }): ReactElement {
   const [queue, setQueue] = useState<string[] | null>(null);
   const [card, setCard] = useState<AnkiCard | null>(null);
   const [revealed, setRevealed] = useState(false);
@@ -102,11 +103,12 @@ export function AnkiReviewSession({ deck }: { deck: string }): ReactElement {
         () => {
           setReviewed((n) => n + 1);
           setQueue((ids) => ids?.slice(1) ?? null);
+          onAnswered();
         },
         (reason: unknown) => setError(String(reason)),
       );
     },
-    [card, revealed],
+    [card, revealed, onAnswered],
   );
 
   useEffect(() => {

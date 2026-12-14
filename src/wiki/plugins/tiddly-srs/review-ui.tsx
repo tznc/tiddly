@@ -31,7 +31,7 @@ const isTyping = (target: EventTarget | null) =>
 export function ReviewPage({ navigate }: { navigate: (title: string) => void }): ReactElement {
   const [decks, setDecks] = useState(() => listDecks());
   const [deckTitle, setDeckTitle] = useState(() => selectedDeckTitle());
-  const ankiDecks = useAnkiDecks();
+  const [ankiDecks, reloadAnkiDecks] = useAnkiDecks();
   const ankiDeck = deckTitle.startsWith(ANKI_DECK_PREFIX) ? deckTitle.slice(ANKI_DECK_PREFIX.length) : null;
   const deck = decks.find((d) => d.title === deckTitle);
   const choose = (title: string) => {
@@ -45,7 +45,7 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
         choose(created.title);
       }} />
       {ankiDeck ? (
-        <AnkiReviewSession key={deckTitle} deck={ankiDeck} />
+        <AnkiReviewSession key={deckTitle} deck={ankiDeck} onAnswered={reloadAnkiDecks} />
       ) : (
         <ReviewSession key={deck?.title ?? ""} filter={deck?.filter} navigate={navigate} />
       )}

@@ -54,10 +54,14 @@ it("captures reviewing an Anki deck through AnkiConnect", async () => {
   await iframeQueries.findByTitle("Anki card answer");
   await user.keyboard("3");
   await iframeQueries.findByText("All caught up");
+  await iframeQueries.findByRole("button", { name: /Anki · Spanish\s*0/ });
   expect(anki.answers.map((answer) => answer.rating)).toEqual(["good", "good"]);
   await captureDocument(iframeDoc, {
     name: "srs-anki-03-done",
-    expectations: ["The review reads 'All caught up' and 'You reviewed 2 cards in Anki. Nothing in Spanish is due.'"],
+    expectations: [
+      "The review reads 'All caught up' and 'You reviewed 2 cards in Anki. Nothing in Spanish is due.'",
+      "The 'Anki · Spanish' chip now shows 0.",
+    ],
   });
 
   wiki.disposeWikiShellIframe();
