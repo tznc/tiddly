@@ -17,13 +17,13 @@ export type Scene = {
 };
 
 export const SCENES: Scene[] = [
-  { id: "title", frames: 120 },
-  { id: "note", frames: 360, clip: true },
-  { id: "agent", frames: 660, clip: true },
-  { id: "board", frames: 360, clip: true },
-  { id: "palette", frames: 420, clip: true },
-  { id: "facts", frames: 150 },
-  { id: "end", frames: 135 },
+  { id: "title", frames: 105 },
+  { id: "note", frames: 400, clip: true },
+  { id: "agent", frames: 720, clip: true },
+  { id: "board", frames: 400, clip: true },
+  { id: "palette", frames: 340, clip: true },
+  { id: "facts", frames: 135 },
+  { id: "end", frames: 120 },
 ];
 
 export const DURATION =
