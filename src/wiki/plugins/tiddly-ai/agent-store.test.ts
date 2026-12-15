@@ -93,7 +93,7 @@ describe("createAgentStore", () => {
     expect(store.getSnapshot()[0]).toMatchObject({ provider: "codex", messages: [], providerSessionId: undefined });
   });
 
-  it("minimises, clears and closes chats; closing cancels its run", () => {
+  it("minimises, clears and deletes chats; deleting cancels its run", () => {
     const { api, runs } = fakeApi();
     const store = createAgentStore(api);
     const a = store.addChat({ title: "A" });
@@ -102,14 +102,14 @@ describe("createAgentStore", () => {
     expect(store.getSnapshot().map((chat) => chat.minimized)).toEqual([true, false]);
     void store.send(b, "hi");
     const signal = runs[0].options.signal;
-    store.closeChat(b);
+    store.deleteChat(b);
     expect(signal?.aborted).toBe(true);
     expect(store.getSnapshot().map((chat) => chat.title)).toEqual(["A"]);
     store.clear(a);
     expect(store.getSnapshot()[0].messages).toEqual([]);
   });
 
-  it("restores a pinned orchestrator that cannot be closed and reports finished turns", async () => {
+  it("restores a pinned orchestrator that cannot be deleted and reports finished turns", async () => {
     const { api, runs } = fakeApi();
     const onTurnComplete = vi.fn();
     const store = createAgentStore(api, { onTurnComplete });
@@ -121,7 +121,7 @@ describe("createAgentStore", () => {
       providerSessionId: "s0",
     });
     expect(store.getSnapshot()[0]).toMatchObject({ kind: "orchestrator", providerSessionId: "s0", messages: [{ text: "earlier" }] });
-    store.closeChat(id);
+    store.deleteChat(id);
     expect(store.getSnapshot()).toHaveLength(1);
 
     const pending = store.send(id, "next");
@@ -130,6 +130,24 @@ describe("createAgentStore", () => {
     await pending;
     expect(onTurnComplete).toHaveBeenCalledWith(expect.objectContaining({ id, running: false, messages: expect.any(Array) }));
     expect(onTurnComplete.mock.calls[0][0].messages).toHaveLength(3);
+  });
+
+  it("opens new user chats; orchestrator and task chats start closed", () => {
+    const store = createAgentStore(fakeApi().api);
+    const chatId = store.addChat({});
+    const task = store.addChat({ kind: "task", title: "T" });
+    store.addChat({ kind: "orchestrator", title: "Orchestrator" });
+    expect(store.getSnapshot().map((chat) => [chat.kind, chat.open])).toEqual([
+      ["orchestrator", false],
+      ["chat", true],
+      ["task", false],
+    ]);
+    store.setMinimized(chatId, true);
+    store.setOpen(chatId, false);
+    store.setOpen(task, true);
+    expect(store.getSnapshot().map((chat) => chat.open)).toEqual([false, false, true]);
+    store.setOpen(chatId, true);
+    expect(store.getSnapshot()[1]).toMatchObject({ open: true, minimized: false });
   });
 
   it("new chats default to kind chat", () => {
