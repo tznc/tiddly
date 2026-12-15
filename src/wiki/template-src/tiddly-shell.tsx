@@ -43,7 +43,6 @@ import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
-import { AgentSidebarPanel } from "../plugins/tiddly-agents/panel";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AiChatPanel } from "../plugins/tiddly-ai/chat-panel";
 import { installTiddlyAi, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
@@ -969,7 +968,7 @@ interface InspectorProps {
   navigate: (title: string) => void;
 }
 
-type InspectorTab = "info" | "links" | "ai" | "agents";
+type InspectorTab = "info" | "links" | "agent";
 
 interface TagsGroupProps {
   userTiddlers: string[];
@@ -1235,10 +1234,9 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
   const wiki = $tw.wiki;
   const hasFocus = isEligibleFocusedTiddler(wiki, focusedTitle);
 
-  // Info/Backlinks need a focused tiddler; AI and Agents don't, so keep AI or fall back to Agents when
-  // nothing is focused instead of hiding the whole inspector (agents should stay
-  // reachable regardless of what's open in the story river).
-  const effectiveTab = hasFocus || tab === "ai" ? tab : "agents";
+  // Info/Backlinks need a focused tiddler; Agent doesn't, so fall back to it when
+  // nothing is focused instead of hiding the whole inspector.
+  const effectiveTab = hasFocus ? tab : "agent";
 
   const focused = hasFocus ? wiki.getTiddler(focusedTitle) : undefined;
   const fields = focused?.fields ?? {};
@@ -1276,11 +1274,8 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
         >
           <LinkIcon /> Backlinks <Badge className="ct">{backlinkTitles.length}</Badge>
         </TabsTrigger>
-        <TabsTrigger active={effectiveTab === "ai"} className="insp-tab" onClick={() => setTab("ai")}>
-          <AgentsIcon /> AI
-        </TabsTrigger>
-        <TabsTrigger active={effectiveTab === "agents"} className="insp-tab" onClick={() => setTab("agents")}>
-          <AgentsIcon /> Agents
+        <TabsTrigger active={effectiveTab === "agent"} className="insp-tab" onClick={() => setTab("agent")}>
+          <AgentsIcon /> Agent
         </TabsTrigger>
       </Tabs>
 
@@ -1337,10 +1332,9 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
           </Card>
         )}
 
-        {effectiveTab === "ai" && $tw.tiddlyAi && (
+        {effectiveTab === "agent" && $tw.tiddlyAi && (
           <AiChatPanel api={$tw.tiddlyAi} focusedTitle={hasFocus ? focusedTitle : null} />
         )}
-        {effectiveTab === "agents" && <AgentSidebarPanel />}
       </div>
     </aside>
   );
