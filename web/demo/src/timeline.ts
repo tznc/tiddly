@@ -7,7 +7,7 @@ export const FPS = 30;
 export const WIDTH = 1920;
 export const HEIGHT = 1080;
 /** Frames each cut overlaps the next scene by. */
-export const TRANSITION = 10;
+export const TRANSITION = 20;
 
 export type Scene = {
   id: string;
@@ -17,17 +17,13 @@ export type Scene = {
 };
 
 export const SCENES: Scene[] = [
-  { id: "devices", frames: 84 },
-  { id: "title", frames: 66 },
-  { id: "note", frames: 210, clip: true },
-  { id: "folder", frames: 135, clip: true },
-  { id: "palette", frames: 135, clip: true },
-  { id: "history", frames: 180, clip: true },
-  { id: "views", frames: 120, clip: true },
-  { id: "reminders", frames: 150, clip: true },
-  { id: "trash", frames: 135, clip: true },
-  { id: "facts", frames: 90 },
-  { id: "end", frames: 90 },
+  { id: "title", frames: 150 },
+  { id: "note", frames: 360, clip: true },
+  { id: "agent", frames: 540, clip: true },
+  { id: "palette", frames: 300, clip: true },
+  { id: "board", frames: 450, clip: true },
+  { id: "facts", frames: 165 },
+  { id: "end", frames: 150 },
 ];
 
 export const DURATION =
