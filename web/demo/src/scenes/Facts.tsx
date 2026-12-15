@@ -8,7 +8,7 @@ const FACTS = [
   "No account, no cloud",
   "Standard TiddlyWiki folders",
   "Claude Code or Codex",
-  "Uses your existing subscription",
+  "Your existing subscription",
   "Opens Obsidian vaults",
   "Fully programmable",
 ];
