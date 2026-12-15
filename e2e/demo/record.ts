@@ -270,7 +270,7 @@ async function record(app: App): Promise<void> {
   await r.click(input, { ms: 800 });
   await r.focus(chat, 160);
   await sleep(500);
-  await typeInto("section[aria-label='Chat 1'] input", ASK, 50);
+  await typeInto("section[aria-label='Chat 1'] input", ASK, 60);
   await r.click(btn("Send", "section[aria-label='Chat 1']"), { ms: 700 });
   await r.move([560, 420], 1400);
   await landed("Week 50");
