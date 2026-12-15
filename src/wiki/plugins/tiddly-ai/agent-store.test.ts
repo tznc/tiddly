@@ -150,6 +150,15 @@ describe("createAgentStore", () => {
     expect(store.getSnapshot()[1]).toMatchObject({ open: true, minimized: false });
   });
 
+  it("replacing the orchestrator keeps its window state", () => {
+    const store = createAgentStore(fakeApi().api);
+    store.addChat({ kind: "orchestrator", title: "Orchestrator" });
+    store.setOpen("orchestrator", true);
+    store.setMinimized("orchestrator", true);
+    store.addChat({ kind: "orchestrator", title: "Orchestrator", provider: "codex" });
+    expect(store.getSnapshot()).toEqual([expect.objectContaining({ provider: "codex", open: true, minimized: true })]);
+  });
+
   it("new chats default to kind chat", () => {
     const store = createAgentStore(fakeApi().api);
     store.addChat({});

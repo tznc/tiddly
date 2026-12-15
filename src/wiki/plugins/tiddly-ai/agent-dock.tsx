@@ -1,0 +1,276 @@
+import { ChevronDown, ChevronUp, Settings2, Trash2, X } from "lucide-react";
+import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactElement } from "react";
+
+import { Badge } from "../components/ui/badge";
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { cn } from "../lib/utils";
+import type { AgentChat, AgentStore } from "./agent-store";
+import type { AiProvider, AiProviderStatus, TiddlyAiApi } from "./client";
+import { OptionsCard } from "./options-card";
+import { parseOptionsBlock } from "./options";
+
+export const WIKI_SYSTEM_PROMPT =
+  "You are working inside a TiddlyWiki folder. Each tiddler is a .tid file in tiddlers/ " +
+  "(a `$:/` title prefix is written as `$__` in the file name). Edit .tid files directly when asked to change tiddlers.";
+
+const PROVIDERS: { id: AiProvider; label: string; cli: string }[] = [
+  { id: "claude", label: "Claude", cli: "claude" },
+  { id: "codex", label: "Codex", cli: "codex" },
+];
+
+/** Caches one `status()` call per provider for every pane. */
+const useProviderStatus = (api: TiddlyAiApi, provider: AiProvider) => {
+  const [statuses, setStatuses] = useState<Partial<Record<AiProvider, AiProviderStatus>>>({});
+  useEffect(() => {
+    if (statuses[provider]) return;
+    let cancelled = false;
+    api.status(provider).then(
+      (status) => !cancelled && setStatuses((prev) => ({ ...prev, [provider]: status })),
+      (error: unknown) =>
+        !cancelled && setStatuses((prev) => ({ ...prev, [provider]: { available: false, version: null, error: String(error) } })),
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [api, provider, statuses]);
+  return statuses[provider] ?? null;
+};
+
+function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; chat: AgentChat }): ReactElement {
+  const [draft, setDraft] = useState("");
+  const status = useProviderStatus(api, chat.provider);
+  const provider = PROVIDERS.find((entry) => entry.id === chat.provider) ?? PROVIDERS[0];
+  const unavailable = status !== null && !status.available;
+
+  const send = (event: FormEvent) => {
+    event.preventDefault();
+    if (!draft.trim()) return;
+    void store.send(chat.id, draft.trim());
+    setDraft("");
+  };
+
+  const pinned = chat.kind === "orchestrator";
+
+  return (
+    <section
+      aria-label={chat.title}
+      className={cn(
+        "pointer-events-auto flex w-[320px] flex-col overflow-hidden rounded-t-lg border border-b-0 border-border bg-background shadow-lg",
+        !chat.minimized && "h-[440px] max-h-[calc(100vh-4rem)]",
+      )}
+    >
+      <header className="flex h-9 shrink-0 items-center gap-1 border-b border-border bg-muted/40 px-1.5 text-xs">
+        <button
+          aria-label={chat.minimized ? "Expand chat" : "Minimise chat"}
+          className="flex min-w-0 flex-1 items-center gap-1 self-stretch text-left"
+          onClick={() => store.setMinimized(chat.id, !chat.minimized)}
+          type="button"
+        >
+          <span className="truncate font-medium">{chat.title}</span>
+          {chat.running && <span className="shrink-0 text-muted-foreground">· working</span>}
+        </button>
+        {!pinned && (
+          <Tabs className="shrink-0">
+            {PROVIDERS.map((entry) => (
+              <TabsTrigger
+                active={chat.provider === entry.id}
+                className="px-1.5 py-1.5"
+                key={entry.id}
+                onClick={() => chat.provider !== entry.id && store.setProvider(chat.id, entry.id)}
+                type="button"
+              >
+                {entry.label}
+              </TabsTrigger>
+            ))}
+          </Tabs>
+        )}
+        <Button aria-label="Close chat" className="size-6 p-0" onClick={() => store.setOpen(chat.id, false)} type="button" variant="ghost">
+          <X className="size-3.5" />
+        </Button>
+      </header>
+      {!chat.minimized && (
+        <>
+          <div className="flex shrink-0 items-center justify-between px-3 pt-1.5 text-[11px] text-muted-foreground">
+            <span className="truncate">
+              {status?.version ?? (status ? provider.label : `Checking ${provider.label}…`)}
+              {pinned && " · set in Agent settings"}
+            </span>
+            <button className="hover:text-foreground" onClick={() => store.clear(chat.id)} type="button">
+              Clear
+            </button>
+          </div>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-3 py-2 text-[12.5px] leading-[1.5]">
+            {unavailable && (
+              <div className="text-muted-foreground">
+                Install {provider.label} and run <code>{provider.cli}</code> once to log in. Tiddly uses your existing
+                subscription.
+                {status?.error && <div className="mt-1 text-destructive">{status.error}</div>}
+              </div>
+            )}
+            {chat.messages.map((message, index) => {
+              const isLast = index === chat.messages.length - 1;
+              const streaming = chat.running && isLast;
+              // A card is answered once the user has sent anything after it.
+              const { text, questions } =
+                message.role === "assistant" && !streaming ? parseOptionsBlock(message.text) : { text: message.text, questions: [] };
+              return (
+                <div
+                  className={cn("whitespace-pre-wrap", message.role === "user" && "rounded-md bg-muted px-2 py-1.5")}
+                  key={index}
+                >
+                  {message.tools.map((tool, toolIndex) => (
+                    <div className="font-mono text-[11px] text-muted-foreground" key={toolIndex}>
+                      {tool}
+                    </div>
+                  ))}
+                  {text}
+                  {questions.length > 0 && (
+                    <OptionsCard
+                      disabled={chat.running || !isLast}
+                      onSubmit={(answer) => void store.send(chat.id, answer)}
+                      questions={questions}
+                    />
+                  )}
+                  {message.error && <div className="text-destructive">{message.error}</div>}
+                  {message.role === "assistant" && streaming && !message.text && "…"}
+                </div>
+              );
+            })}
+          </div>
+          <form className="flex shrink-0 gap-1 p-2" onSubmit={send}>
+            <Input
+              className="h-8 text-xs"
+              disabled={unavailable}
+              onChange={(event) => setDraft(event.target.value)}
+              placeholder="Ask the agent about your wiki…"
+              value={draft}
+            />
+            {chat.running ? (
+              <Button className="px-2 py-1 text-xs" onClick={() => store.stop(chat.id)} type="button">
+                Stop
+              </Button>
+            ) : (
+              <Button className="px-2 py-1 text-xs" disabled={unavailable || !draft.trim()} type="submit">
+                Send
+              </Button>
+            )}
+          </form>
+        </>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Chat dock fixed to the bottom right of the window: a bar that expands to list every
+ * agent chat, with open chats as windows to its left. The orchestrator is pinned first
+ * and cannot be deleted; closing a window keeps the chat in the list.
+ */
+export function AgentDock({
+  api,
+  store,
+  onOrchestratorProvider,
+}: {
+  api: TiddlyAiApi;
+  store: AgentStore;
+  /** Saves the orchestrator's provider; the store's orchestrator follows once it is saved. */
+  onOrchestratorProvider: (provider: AiProvider) => void;
+}): ReactElement {
+  const chats = useSyncExternalStore(store.subscribe, store.getSnapshot);
+  const [expanded, setExpanded] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const working = chats.filter((chat) => chat.running).length;
+  const orchestratorProvider = chats.find((chat) => chat.kind === "orchestrator")?.provider;
+
+  return (
+    <div className="pointer-events-none fixed bottom-0 right-4 z-40 flex flex-row-reverse items-end gap-2">
+      <div className="pointer-events-auto flex w-[260px] flex-col overflow-hidden rounded-t-lg border border-b-0 border-border bg-background shadow-lg">
+        <div className="flex h-9 shrink-0 items-center gap-1 pr-1.5">
+          <button
+            aria-expanded={expanded}
+            className="flex flex-1 items-center gap-2 self-stretch pl-3 text-left text-xs font-medium"
+            onClick={() => setExpanded(!expanded)}
+            type="button"
+          >
+            <span className="flex-1">Agents</span>
+            {working > 0 && <Badge>{working} working</Badge>}
+            {expanded ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
+          </button>
+          {expanded && (
+            <Button
+              aria-label="Agent settings"
+              aria-pressed={showSettings}
+              className="size-6 p-0"
+              onClick={() => setShowSettings(!showSettings)}
+              type="button"
+              variant="ghost"
+            >
+              <Settings2 className="size-3.5" />
+            </Button>
+          )}
+        </div>
+        {expanded && (
+          <>
+            {showSettings && (
+              <div aria-label="Orchestrator provider" className="border-t border-border px-3 py-2 text-xs" role="group">
+                <div className="mb-1 text-muted-foreground">Orchestrator provider</div>
+                <Tabs>
+                  {PROVIDERS.map((entry) => (
+                    <TabsTrigger
+                      active={orchestratorProvider === entry.id}
+                      aria-pressed={orchestratorProvider === entry.id}
+                      className="px-1.5 py-1"
+                      key={entry.id}
+                      onClick={() => orchestratorProvider !== entry.id && onOrchestratorProvider(entry.id)}
+                      type="button"
+                    >
+                      {entry.label}
+                    </TabsTrigger>
+                  ))}
+                </Tabs>
+                <p className="mt-1 text-[11px] text-muted-foreground">Switching starts a new session; the transcript stays.</p>
+              </div>
+            )}
+            <ul aria-label="Agent chats" className="max-h-[50vh] overflow-y-auto border-t border-border py-1 text-xs">
+              {chats.map((chat) => (
+                <li className="group flex items-center gap-1 px-1.5 hover:bg-muted/60" key={chat.id}>
+                  <button
+                    className={cn("min-w-0 flex-1 truncate py-1.5 pl-1.5 text-left", chat.open && "font-medium")}
+                    onClick={() => store.setOpen(chat.id, true)}
+                    type="button"
+                  >
+                    {chat.title}
+                  </button>
+                  {chat.running && <span className="shrink-0 text-[11px] text-muted-foreground">working</span>}
+                  {chat.kind !== "orchestrator" && (
+                    <Button
+                      aria-label={`Delete ${chat.title}`}
+                      className="size-6 shrink-0 p-0 opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                      onClick={() => store.deleteChat(chat.id)}
+                      type="button"
+                      variant="ghost"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            <div className="border-t border-border p-1.5">
+              <Button className="w-full px-2 py-1 text-xs" onClick={() => store.addChat({})} type="button" variant="ghost">
+                New chat
+              </Button>
+            </div>
+          </>
+        )}
+      </div>
+      {chats
+        .filter((chat) => chat.open)
+        .map((chat) => (
+          <ChatWindow api={api} chat={chat} key={chat.id} store={store} />
+        ))}
+    </div>
+  );
+}
