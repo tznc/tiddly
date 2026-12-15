@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
   DURATION,
@@ -30,5 +32,14 @@ describe("demo video timeline", () => {
 
   it("is mostly clips of the app", () => {
     expect(clipsUsed().length).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe("demo video end card", () => {
+  it("names the site's URL from the Docusaurus config", () => {
+    const config = readFileSync(join(import.meta.dirname, "../../web/docusaurus.config.ts"), "utf8");
+    const host = new URL(/url: '([^']+)'/.exec(config)?.[1] ?? "").host;
+    const end = readFileSync(join(import.meta.dirname, "../../web/demo/src/scenes/End.tsx"), "utf8");
+    expect(end).toMatch(new RegExp(`>\\s*${host.replace(".", "\\.")}\\s*<`));
   });
 });
