@@ -1,4 +1,4 @@
-const IMPORTABLE_EXTENSIONS = [".tid", ".json", ".ics"];
+const IMPORTABLE_EXTENSIONS = [".tid", ".json", ".ics", ".apkg"];
 
 export function isImportableTiddlerPath(path: string): boolean {
   const lower = path.toLowerCase();

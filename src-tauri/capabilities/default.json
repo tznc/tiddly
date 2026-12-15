@@ -10,6 +10,7 @@
     "core:event:allow-emit-to",
     "dialog:default",
     "log:default",
-    "opener:default"
+    "opener:default",
+    "deep-link:default"
   ]
 }
