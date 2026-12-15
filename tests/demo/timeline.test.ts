@@ -13,9 +13,9 @@ describe("demo video timeline", () => {
     expect(DURATION).toBe(sum - TRANSITION * (SCENES.length - 1));
   });
 
-  it("runs 25 to 55 seconds", () => {
-    expect(DURATION / FPS).toBeGreaterThanOrEqual(25);
-    expect(DURATION / FPS).toBeLessThanOrEqual(55);
+  it("runs 45 to 70 seconds", () => {
+    expect(DURATION / FPS).toBeGreaterThanOrEqual(45);
+    expect(DURATION / FPS).toBeLessThanOrEqual(70);
   });
 
   it("gives every scene longer than the transitions into and out of it", () => {
@@ -28,7 +28,21 @@ describe("demo video timeline", () => {
     expect(ids).toEqual([...new Set(ids)]);
   });
 
-  it("is mostly clips of the app", () => {
-    expect(clipsUsed().length).toBeGreaterThanOrEqual(6);
+  it("opens calmly on the title card", () => {
+    expect(SCENES[0]?.id).toBe("title");
+  });
+
+  it("tells the knowledge base story: a note, an agent, search, then the board", () => {
+    expect(clipsUsed()).toEqual(["note", "agent", "palette", "board"]);
+    expect(SCENES.slice(-2).map((scene) => scene.id)).toEqual(["facts", "end"]);
+  });
+
+  it("holds each clip for at least 8 seconds", () => {
+    for (const scene of SCENES.filter((s) => s.clip))
+      expect(scene.frames / FPS, scene.id).toBeGreaterThanOrEqual(8);
+  });
+
+  it("cuts slowly, over at least 18 frames", () => {
+    expect(TRANSITION).toBeGreaterThanOrEqual(18);
   });
 });
