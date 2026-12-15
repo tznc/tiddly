@@ -1,0 +1,107 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, it } from "vitest";
+
+import type { SyncStatus } from "../../../src/lib/api";
+import type { SyncDriverState } from "../../../src/sync/driver";
+import { SyncPanel, type SyncPanelActions } from "../../../src/sync/SyncPanel";
+import { captureDocument } from "../capture";
+
+// The panel needs a Supabase session to reach most states, which the jsdom
+// harness has no server for, so each state is rendered from driver state.
+const state = (status: Partial<SyncStatus>, extra: Partial<SyncDriverState> = {}): SyncDriverState => ({
+  status: { signedIn: true, keysReady: true, linkedWikiId: null, pending: 0, ...status },
+  syncing: false,
+  lastError: null,
+  lastReport: null,
+  lastSyncedAt: null,
+  ...extra,
+});
+
+const noop = async () => {};
+const actions: SyncPanelActions = {
+  signInWithGoogle: noop,
+  setupKeys: noop,
+  restoreKeys: noop,
+  enable: noop,
+  listWikis: async () => [],
+  join: noop,
+  syncNow: () => {},
+  openBilling: noop,
+  signOut: noop,
+};
+
+const show = (s: SyncDriverState) => render(<SyncPanel open onOpenChange={() => {}} state={s} actions={actions} />);
+
+afterEach(cleanup);
+
+it("captures sign-in", async () => {
+  show(state({ signedIn: false, keysReady: false }));
+  const user = userEvent.setup();
+  await captureDocument(document, {
+    name: "sync-panel-01-signed-out",
+    expectations: [
+      "A panel titled 'Sync' slides in from the right over a dimmed page.",
+      "It shows a 'Sign in' step reading 'Sign in with your Google account to sync.' and a 'Continue with Google' button.",
+    ],
+  });
+  await user.click(screen.getByRole("button", { name: "Continue with Google" }));
+  await screen.findByText("Finish signing in in your browser, then come back here.");
+  await captureDocument(document, {
+    name: "sync-panel-02-finish-in-browser",
+    expectations: ["The text now reads 'Finish signing in in your browser, then come back here.'"],
+  });
+}, 60000);
+
+it("captures key setup and restore", async () => {
+  show(state({ keysReady: false }));
+  const user = userEvent.setup();
+  await captureDocument(document, {
+    name: "sync-panel-03-create-keys",
+    expectations: [
+      "A 'Create your encryption keys' step explains that notes are encrypted and the passphrase cannot be recovered.",
+      "Two password fields ('Recovery passphrase', 'Repeat passphrase'), a 'Create keys' button and a 'Sign out' button in the footer are visible.",
+    ],
+  });
+  await user.click(screen.getByRole("button", { name: "I already use sync on another device" }));
+  await screen.findByRole("button", { name: "Restore keys" });
+  await captureDocument(document, {
+    name: "sync-panel-04-restore-keys",
+    expectations: [
+      "The step now reads 'Restore your keys' with a single 'Recovery passphrase' field.",
+      "A 'Restore keys' button and a 'This is my first device' link are shown.",
+    ],
+  });
+}, 60000);
+
+it("captures enabling, subscribing and the linked status", async () => {
+  show(state({}));
+  await screen.findByRole("button", { name: "Turn on sync for this wiki" });
+  await captureDocument(document, {
+    name: "sync-panel-05-turn-on",
+    expectations: [
+      "A 'Sync this wiki' step explains the wiki is encrypted on this device before upload.",
+      "A 'Turn on sync for this wiki' button is visible.",
+    ],
+  });
+  cleanup();
+
+  show(state({ linkedWikiId: "w1" }, { lastError: "payment_required" }));
+  await captureDocument(document, {
+    name: "sync-panel-06-subscribe",
+    expectations: [
+      "A 'Sync needs a subscription' step says notes stay on this device either way.",
+      "A 'Subscribe' button is visible.",
+    ],
+  });
+  cleanup();
+
+  show(state({ linkedWikiId: "w1", pending: 3 }, { lastSyncedAt: Date.now() }));
+  await captureDocument(document, {
+    name: "sync-panel-07-linked",
+    expectations: [
+      "The step is titled 'Sync is on' and says '3 changes waiting to upload'.",
+      "'Sync now' and 'Manage subscription' buttons sit side by side, with 'Sign out' in the footer.",
+    ],
+  });
+}, 60000);

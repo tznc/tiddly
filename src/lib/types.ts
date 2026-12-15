@@ -145,3 +145,29 @@ export interface ExportSubwikiRequest {
   mode?: ExportMode;
   theme?: ExportTheme;
 }
+
+/** AnkiConnect, for decks that stay in the user's Anki collection. */
+export interface AnkiStatus {
+  connected: boolean;
+  profile: string | null;
+  error: string | null;
+}
+
+export interface AnkiDeck {
+  id: string;
+  name: string;
+  new: number;
+  learning: number;
+  review: number;
+}
+
+export type AnkiRating = "again" | "hard" | "good" | "easy";
+
+export interface AnkiCard {
+  id: string;
+  questionHtml: string;
+  answerHtml: string;
+  css: string;
+  stateToken: string;
+  answers: { rating: AnkiRating; label: string }[];
+}
