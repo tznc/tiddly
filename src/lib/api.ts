@@ -280,6 +280,39 @@ export const terminalKill = (sessionId: string) =>
 export const terminalList = () =>
   tauriInvoke<TerminalSessionInfo[]>("terminal_list");
 
+/** --- Headless AI runs via the user's coding-agent CLI login (see src-tauri/src/ai.rs) --- */
+
+export type AiProvider = "claude";
+
+export interface AiRunRequest {
+  provider: AiProvider;
+  cwd: string;
+  prompt: string;
+  resumeSessionId?: string;
+  model?: string;
+  systemPrompt?: string;
+}
+
+export type AiEvent =
+  | { kind: "started"; providerSessionId: string; model: string | null }
+  | { kind: "textDelta"; text: string }
+  | { kind: "toolUse"; id: string; name: string; input: unknown }
+  | { kind: "toolResult"; toolUseId: string; isError: boolean }
+  | { kind: "done"; result: string; isError: boolean; providerSessionId: string | null; costUsd: number | null };
+
+export interface AiProviderStatus {
+  available: boolean;
+  version: string | null;
+  error: string | null;
+}
+
+export const aiRun = (request: AiRunRequest) => tauriInvoke<{ runId: string }>("ai_run", { request });
+
+export const aiCancel = (runId: string) => tauriInvoke<void>("ai_cancel", { runId });
+
+export const aiProviderStatus = (provider: AiProvider) =>
+  tauriInvoke<AiProviderStatus>("ai_provider_status", { provider });
+
 /** --- Cross-device sync (shell commands; `src-tauri/src/sync_commands.rs`) ------- */
 
 export interface SyncAuth {
