@@ -4,3 +4,4 @@ build
 .cache-loader
 qa/.shots
 test-results
+static/video
