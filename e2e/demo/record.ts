@@ -1,6 +1,7 @@
 // Records the demo video's clips (`npm run demo`; needs xvfb-run, ffmpeg,
-// xdotool and xterm): the real app (`npm run build:app`) on a seeded wiki,
-// driven with the real X pointer and keys while ffmpeg grabs the screen. Each
+// xdotool and the `claude` CLI, logged in): the real app (`npm run build:app`)
+// on a seeded wiki, driven with the real X pointer and keys while ffmpeg grabs
+// the screen. Its agents are real headless runs of the CLI. Each
 // clip is an MP4 and a track (track.ts) the video draws its pointer and zooms
 // from. Writes web/demo/public/clips/ (or `DEMO_OUT`).
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
@@ -13,15 +14,15 @@ import { expect as baseExpect } from "@playwright/test";
 import { encode, type Query, type Surface, wiki } from "../dom.ts";
 import { wikiReady } from "../flows.ts";
 import { type App, launch, type Running, stop } from "../harness.ts";
-import { openWikiFromMenu, refocus } from "../native.ts";
+import { openWikiFromMenu } from "../native.ts";
 import { clipArgs } from "./encode.ts";
-import { seed } from "./seed.ts";
+import { configureAgent, seed } from "./seed.ts";
 import { type Log, type Point, path, type Rect, toTrack } from "./track.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const outDir = resolve(process.env.DEMO_OUT ?? join(here, "../../web/demo/public/clips"));
 const raw = mkdtempSync(join(tmpdir(), "tiddly-demo-"));
-/** `DEMO_ONLY=note,graph` re-records just those; the others still run, unrecorded, for their state. */
+/** `DEMO_ONLY=note,board` re-records just those; the others still run, unrecorded, for their state. */
 const only = process.env.DEMO_ONLY?.split(",");
 const expect = baseExpect.configure({ timeout: 20_000 });
 /** Screen pixels per window pixel: the app runs at GDK_SCALE=2. */
@@ -169,7 +170,11 @@ class Recorder {
 }
 
 const frame = (title: string) => `.tc-tiddler-frame[data-tiddler-title="${title}"]`;
-const RIVER: Rect = [216, 64, 880, 836];
+/** The note written on camera; the seed has the two before it. */
+const JOURNAL = "Journal 11 December";
+/** What the demo asks the agent, after the landing page's example. */
+const ASK = "Summarise the journal into a note called Week 50. Link each entry and list the follow-ups.";
+const TASK = "Write a note for each book on the Reading list that has none yet, linked back to it.";
 
 /** Opens just `title` in the story river, off camera. */
 async function show(ui: Surface, title: string): Promise<void> {
@@ -180,29 +185,7 @@ async function show(ui: Surface, title: string): Promise<void> {
   await sleep(800);
 }
 
-/** An xterm over the bottom of the river, in the wiki folder, for the folder clip. */
-async function terminal(dir: string): Promise<{ id: string; rect: Rect; close: () => void }> {
-  const rc = join(raw, "bashrc");
-  writeFileSync(rc, "PS1='Field notes $ '\n");
-  const term = spawn(
-    "xterm",
-    ["-T", "demo-term", "-fa", "DejaVu Sans Mono", "-fs", "18", "-bg", "#1d1c2e", "-fg", "#f3ede4",
-      "-cr", "#b9a8e6", "-b", "24", "-bw", "0", "-geometry", "64x20+1080+800", "-e", "bash", "--rcfile", rc, "-i"],
-    { cwd: dir, stdio: "ignore" },
-  );
-  // --sync waits for the window to map.
-  const id = execFileSync("xdotool", ["search", "--sync", "--name", "^demo-term$"], { encoding: "utf8", timeout: 15_000 })
-    .trim()
-    .split("\n")[0];
-  if (!id) throw new Error("the terminal did not open");
-  const geometry = Object.fromEntries(
-    xdo("getwindowgeometry", "--shell", id).split("\n").map((line) => line.split("=") as [string, string]),
-  );
-  const rect = (["X", "Y", "WIDTH", "HEIGHT"] as const).map((k) => Number(geometry[k]) / SCALE) as Rect;
-  return { id, rect, close: () => term.kill() };
-}
-
-async function record(app: App, dir: string): Promise<void> {
+async function record(app: App): Promise<void> {
   const r = recorder;
   const ui = wiki(app.page);
   const btn = (name: string | RegExp, scope?: string): Target =>
@@ -213,12 +196,38 @@ async function record(app: App, dir: string): Promise<void> {
   /** Waits until the app has caught up with what xdotool typed. */
   const shows = (css: string, text: string) =>
     expect.poll(() => ui.text({ css }), { message: `${css} shows ${text}` }).toContain(text);
+  /** Types into the input `css`, typing it again if the busy app dropped a key. */
+  const typeInto = async (css: string, text: string, delay: number) => {
+    const value = () => ui.eval<string>(`var el = doc.querySelector(${JSON.stringify(css)}); return el ? el.value : "";`);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await r.type(text, delay);
+      const ok = await expect.poll(value, { timeout: 3000 }).toBe(text).then(() => true, () => false);
+      if (ok) return;
+      // Clears the field the way React sees typing, then types it again.
+      await ui.eval(
+        `var el = doc.querySelector(${JSON.stringify(css)}); el.focus();
+         Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value").set.call(el, "");
+         el.dispatchEvent(new win.Event("input", { bubbles: true })); return null;`,
+      );
+      await expect.poll(value).toBe("");
+      await sleep(400);
+    }
+    throw new Error(`${css} did not take "${text}": it holds "${await value()}"`);
+  };
+  /** Waits for a tiddler an agent wrote to reach the wiki from disk. */
+  const landed = (title: string) =>
+    expect
+      .poll(() => ui.eval<boolean>(`return win.$tw.wiki.tiddlerExists(${JSON.stringify(title)});`), {
+        message: `${title} reaches the wiki`,
+        timeout: 180_000,
+      })
+      .toBe(true);
   await show(ui, "Reading list");
 
-  // A new note, titled and written in the rich editor, saved as its own file.
+  // A rough journal note, written in the rich editor.
   await r.start("note");
+  await sleep(800);
   await r.click(btn("New note"));
-  await r.focus(RIVER, 0);
   await r.click(on(ui, { css: `${frame("Untitled")} .tc-title` }));
   // Selects the title as a double click would, without a modifier key racing
   // the typing, once the click has focused it.
@@ -234,137 +243,96 @@ async function record(app: App, dir: string): Promise<void> {
       ),
     )
     .toBe(true);
-  await r.type("Week 50");
+  await r.type(JOURNAL);
   await r.key("Return");
-  await expect.poll(() => ui.count({ css: frame("Week 50") })).toBe(1);
-  await r.click(on(ui, { css: bodyOf("Week 50") }));
-  await r.focus(on(ui, { css: frame("Week 50") }), 12);
-  await sleep(400);
-  // Each line waits for the editor to show it: keys sent while the app is
+  await expect.poll(() => ui.count({ css: frame(JOURNAL) })).toBe(1);
+  await r.click(on(ui, { css: bodyOf(JOURNAL) }));
+  await r.focus(on(ui, { css: frame(JOURNAL) }), 40);
+  await sleep(600);
+  // Each sentence waits for the editor to show it: keys sent while the app is
   // busy saving can be lost.
-  await r.type("Lunch with Ana. Next up:");
-  await shows(bodyOf("Week 50"), "Next up:");
-  await r.key("Return");
-  await r.click(btn("Bullet List", frame("Week 50")), { ms: 450 });
-  await r.type("Return Piranesi");
-  await shows(bodyOf("Week 50"), "Return Piranesi");
-  await r.key("Return");
-  await r.type("Finish the glossary");
-  await shows(bodyOf("Week 50"), "Finish the glossary");
-  await sleep(900);
-  await r.stop();
-
-  // The note on disk: its own .tid file in the wiki folder, read from a terminal.
-  await show(ui, "Week 50");
-  const term = await terminal(dir);
-  await sleep(800);
-  await r.start("folder");
-  const [tx, ty, tw, th] = term.rect;
-  await r.focus([tx - 16, ty - 16, tw + 32, th + 32]);
-  await r.move([tx + tw - 60, ty + th - 40], 600);
-  xdo("windowfocus", "--sync", term.id);
-  await r.type("ls tiddlers | grep -v '\\$'", 45);
-  await r.key("Return");
+  for (const sentence of ["Started the Anarres glossary.", " Ask Ana about A Psalm for the Wild-Built."]) {
+    await r.type(sentence);
+    await shows(bodyOf(JOURNAL), sentence.trim());
+  }
+  await r.move([1000, 560], 900);
   await sleep(1500);
-  await r.type("cat 'tiddlers/Week 50.tid'", 45);
-  await r.key("Return");
-  await sleep(2600);
   await r.stop();
-  term.close();
-  await refocus(app.pid);
 
-  // The command palette: search titles and text, then jump to a note.
+  // The agent: a real headless run of the agent CLI, asked from the dock.
   await show(ui, "Reading list");
+  await r.start("agent");
+  await sleep(1000);
+  await r.click(on(ui, { css: "button[aria-expanded]", text: "Agents" }));
+  await r.click(btn("New chat"));
+  const chat = on(ui, { css: "section[aria-label='Chat 1']" });
+  const input = on(ui, { css: "section[aria-label='Chat 1'] input" });
+  await r.click(input, { ms: 800 });
+  await r.focus(chat, 160);
+  await sleep(500);
+  await typeInto("section[aria-label='Chat 1'] input", ASK, 50);
+  await r.click(btn("Send", "section[aria-label='Chat 1']"), { ms: 700 });
+  await r.move([560, 420], 1400);
+  await landed("Week 50");
+  // The reply streams in after the last write.
+  await expect
+    .poll(() => ui.eval<boolean>(`return !doc.querySelector("section[aria-label='Chat 1'] header").textContent.includes("working");`), {
+      timeout: 120_000,
+    })
+    .toBe(true);
+  await sleep(3000);
+  await r.stop();
+
+  // The board: a task card that Tiddly hands to its own agent.
+  await ui.click({ css: "button[aria-expanded=true]", text: "Agents" });
+  await ui.click({ role: "button", name: "Close chat" });
+  await show(ui, "Reading list");
+  await r.start("board");
+  await sleep(800);
+  await r.click(nav("Board"));
+  const taskTitle = "input[placeholder='Task title']";
+  const brief = "input[placeholder='What should the agent do?']";
+  await box(on(ui, { css: taskTitle }));
+  await sleep(800);
+  await r.click(on(ui, { css: taskTitle }), { ms: 800 });
+  await typeInto(taskTitle, "Book notes", 70);
+  await r.click(on(ui, { css: brief }), { ms: 600 });
+  await typeInto(brief, TASK, 30);
+  await r.click(btn("Add task"), { ms: 700 });
+  await expect.poll(() => ui.count({ css: "section[aria-label=Running]", text: /Book notes/ })).toBeGreaterThan(0);
+  await r.focus(on(ui, { css: "section[aria-label=Running]" }), 60);
+  await r.move([700, 620], 1200);
+  // The window paints a beat after the DOM changes, more when the machine is busy.
+  await sleep(4000);
+  await r.stop();
+
+  // Off camera the agent works; its card is done once it replies.
+  await expect
+    .poll(() => ui.count({ css: "section[aria-label=Done]", text: /Book notes/ }), { timeout: 180_000 })
+    .toBeGreaterThan(0);
+  await landed("The Left Hand of Darkness");
+  await sleep(1500);
+
+  // The card's result, then the first agent's note, found from the command palette.
   await r.start("palette");
-  await r.move([700, 520], 500);
+  await r.focus(on(ui, { css: "section[aria-label=Done]" }), 60);
+  await sleep(3500);
+  await r.focus(null);
+  await r.move([700, 480], 900);
   await r.key("ctrl+k");
   const palette = on(ui, { role: "dialog", name: "Command Menu" });
   await box(palette);
-  await sleep(600); // the window paints a beat after the DOM changes
-  await r.focus(palette, 30);
-  await sleep(300);
-  await r.type("glossary", 90);
-  await expect.poll(() => ui.count({ role: "option", name: /^Anarres glossary/ })).toBe(1);
-  await sleep(900);
-  await r.click(on(ui, { role: "option", name: /^Anarres glossary/ }));
-  await r.focus(null);
-  await expect.poll(() => ui.count({ css: frame("Anarres glossary") })).toBe(1);
-  await sleep(2200);
-  await r.stop();
-
-  // Version history: two saved edits, then compare and restore.
-  await show(ui, "Reading list");
-  for (const line of [" Ana lent it.", " Due back in January."]) {
-    await ui.caretAtEnd({ css: bodyOf("Reading list") });
-    await ui.type(line);
-    await sleep(2500);
-  }
-  await r.start("history");
-  await r.click(btn("Version history", frame("Reading list")));
-  const dialog = on(ui, { role: "dialog" });
-  // The dialog zooms in and grows once its versions load.
-  await box(on(ui, { css: "[aria-label=Versions]" }));
-  await sleep(600);
-  await r.focus(dialog, 12);
-  await sleep(500);
-  await r.click(btn("Changes"));
-  await sleep(1800);
-  await r.click(on(ui, { css: "[aria-label=Versions] li:last-child button" }));
-  await sleep(1400);
-  await r.click(btn("Restore this version"));
-  await expect.poll(() => ui.count({ role: "button", name: "Restored" })).toBeGreaterThan(0);
-  await sleep(1800);
-  await r.key("Escape");
-  await r.focus(null);
+  await sleep(800); // the window paints a beat after the DOM changes
+  await r.type("Week 50", 110);
+  await expect.poll(() => ui.count({ role: "option", name: /^Week 50/ })).toBe(1);
   await sleep(700);
-  await r.stop();
-
-  // Views: Journal and Calendar, from the sidebar.
-  await show(ui, "Reading list");
-  await r.start("views");
-  await r.click(nav("Journal"));
-  await sleep(1800);
-  await r.click(nav("Calendar"));
-  await sleep(3000);
-  await r.stop();
-
-  // Reminders: typed in plain words, kept in the wiki.
-  // The view opens off camera: the save that follows re-renders it, and
-  // would clear the field mid-word.
-  await ui.click({ css: "[data-sidebar=menu-button]", text: "Reminders" });
-  const remind = on(ui, { css: "textarea[placeholder^='Remind me to']" });
-  await box(remind);
-  await sleep(3000);
-  await r.start("reminders");
-  await r.focus([216, 64, 880, 330], 0);
-  const text = "Return Piranesi to Ana";
-  await r.click(remind, { ms: 450 });
-  await sleep(500);
-  await r.type(text);
-  // The field holds all of it before the chip saves it.
-  await expect
-    .poll(() => ui.eval<string>("var el = doc.querySelector(\"textarea[placeholder^='Remind me to']\"); return el ? el.value : '';"))
-    .toBe(text);
-  // A preset chip saves the reminder with its time.
-  await r.click(btn("Tomorrow morning"));
-  await expect.poll(() => ui.count({ text })).toBeGreaterThan(0);
-  await sleep(2600);
-  await r.stop();
-
-  // Trash: a deleted note is kept, and restored from the Trash view.
-  await show(ui, "Piranesi");
-  await r.start("trash");
-  await r.click(btn("Move to trash", frame("Piranesi")));
-  await expect.poll(() => ui.count({ css: frame("Piranesi") })).toBe(0);
-  await sleep(500);
-  await r.click(nav("Trash"));
-  await expect.poll(() => ui.count({ css: ".tiddly-trash-table td", text: "Piranesi" })).toBe(1);
-  await r.focus(on(ui, { css: ".tiddly-trash-table" }), 40);
-  await sleep(900);
-  await r.click(btn("Restore", ".tiddly-trash-table"));
-  await expect.poll(() => ui.count({ css: ".tiddly-trash-empty" })).toBe(1);
-  await sleep(1200);
-  await r.stop();
+  await r.click(on(ui, { role: "option", name: /^Week 50/ }), { ms: 900 });
+  await expect.poll(() => ui.count({ css: frame("Week 50") })).toBe(1);
+  await sleep(600);
+  await r.focus(on(ui, { css: frame("Week 50") }), 40);
+  await r.move([980, 640], 1200);
+  await sleep(3500);
+  await r.stop()
 }
 
 mkdirSync(outDir, { recursive: true });
@@ -378,6 +346,7 @@ try {
   const pid = running.proc.pid as number;
   const dir = join(running.root, "Field notes");
   seed(dir);
+  configureAgent(join(running.root, "home"));
   await openWikiFromMenu(pid, dir);
   const app: App = { page: running.page, root: running.root, pid, folder: () => "", log: () => "" };
   await wikiReady(app, dir);
@@ -387,7 +356,7 @@ try {
   xdo("windowfocus", "--sync", win);
   await sleep(1500);
   top = HEIGHT - (await running.page.evaluate<number>("innerHeight"));
-  await record(app, dir);
+  await record(app);
   console.log(`wrote the demo clips to ${outDir}`);
 } catch (error) {
   failed = true;
