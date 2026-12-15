@@ -72,6 +72,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
     browserExportKeys: ["tiddly-history-button"],
   },
   {
+    tidFile: "tiddly-srs.tid",
+    browserExportKeys: ["tiddly-srs-review", "tiddly-srs-home"],
+  },
+  {
     tidFile: "tiddly-bullets.tid",
     browserExportKeys: ["tiddly-bullets-outline"],
   },
@@ -266,5 +270,27 @@ describe("bundler: Tiddly palette", () => {
     expect(colours.get("foreground")).toBe("var(--foreground)");
     expect(colours.get("tiddler-title-foreground")).toBe("var(--foreground)");
     expect(colours.get("primary")).toBe("var(--primary)");
+  });
+});
+
+describe("bundler: tiddly-srs cloze wikirule", () => {
+  it("renders {{c1::text}} as a span holding the text", async () => {
+    const source = stripTidHeader(await fs.readFile(path.join(GENERATED_TIDDLERS, "tiddly-srs-cloze-rule.tid"), "utf8"));
+    const rule: Record<string, unknown> = {};
+    new Function("exports", source)(rule);
+    expect(rule.name).toBe("tiddlycloze");
+    expect(rule.types).toEqual({ inline: true });
+
+    const self = { parser: { pos: 0 }, matchRegExp: /x/, match: [] as unknown as RegExpExecArray };
+    (rule.init as (parser: { pos: number }) => void).call(self, self.parser);
+    self.matchRegExp.lastIndex = 0;
+    self.match = self.matchRegExp.exec("The {{c1::mitochondria::organelle}} works")!;
+    const [node] = (rule.parse as () => Array<Record<string, unknown>>).call(self);
+    expect(self.parser.pos).toBe("The {{c1::mitochondria::organelle}}".length);
+    expect(node).toMatchObject({
+      tag: "span",
+      attributes: { class: { value: "tiddly-cloze" }, title: { value: "organelle" } },
+      children: [{ type: "text", text: "mitochondria" }],
+    });
   });
 });
