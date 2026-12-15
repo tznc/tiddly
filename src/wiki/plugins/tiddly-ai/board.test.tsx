@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -85,5 +85,60 @@ describe("AgentBoard", () => {
     expect(tiddlers.get("Broken")?.fields["agent-status"]).toBe("todo");
     await user.click(screen.getByText("Broken"));
     expect(navigate).toHaveBeenCalledWith("Broken");
+  });
+
+  it("moves a card to another column from its menu", async () => {
+    const user = userEvent.setup();
+    const { wiki, tiddlers, add } = fakeWiki();
+    add("Plan", "todo");
+    render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
+    await user.click(screen.getByRole("button", { name: "Card actions for Plan" }));
+    await user.click(await screen.findByRole("button", { name: "Move to Done" }));
+    expect(tiddlers.get("Plan")?.fields["agent-status"]).toBe("done");
+    expect(within(screen.getByRole("region", { name: "Done" })).getByText("Plan")).toBeTruthy();
+  });
+
+  it("moves a card by dragging it onto a column", () => {
+    const { wiki, tiddlers, add } = fakeWiki();
+    add("Plan", "done");
+    render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
+    const data = new Map<string, string>();
+    const dataTransfer = { setData: (k: string, v: string) => data.set(k, v), getData: (k: string) => data.get(k) ?? "" };
+    fireEvent.dragStart(screen.getByText("Plan").closest("[draggable]")!, { dataTransfer });
+    fireEvent.drop(screen.getByRole("region", { name: "Todo" }), { dataTransfer });
+    expect(tiddlers.get("Plan")?.fields["agent-status"]).toBe("todo");
+  });
+
+  it("does not accept drops on Running, which only the coordinator sets", () => {
+    const { wiki, tiddlers, add } = fakeWiki();
+    add("Plan", "todo");
+    render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
+    const dataTransfer = { setData: vi.fn(), getData: () => "Plan" };
+    fireEvent.drop(screen.getByRole("region", { name: "Running" }), { dataTransfer });
+    expect(tiddlers.get("Plan")?.fields["agent-status"]).toBe("todo");
+  });
+
+  it("archives a card from its menu and hides it from the board", async () => {
+    const user = userEvent.setup();
+    const { wiki, tiddlers, add } = fakeWiki();
+    add("Summary", "done");
+    render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
+    await user.click(screen.getByRole("button", { name: "Card actions for Summary" }));
+    await user.click(await screen.findByRole("button", { name: "Archive" }));
+    expect(tiddlers.get("Summary")?.fields["agent-archived"]).toBe("yes");
+    expect(screen.queryByText("Summary")).toBeNull();
+  });
+
+  it("archives every Done card at once", async () => {
+    const user = userEvent.setup();
+    const { wiki, tiddlers, add } = fakeWiki();
+    add("Summary", "done");
+    add("Broken", "failed");
+    add("Plan", "todo");
+    render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
+    await user.click(screen.getByRole("button", { name: "Archive done" }));
+    expect(tiddlers.get("Summary")?.fields["agent-archived"]).toBe("yes");
+    expect(tiddlers.get("Broken")?.fields["agent-archived"]).toBe("yes");
+    expect(tiddlers.get("Plan")?.fields["agent-archived"]).toBeUndefined();
   });
 });

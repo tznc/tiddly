@@ -1,23 +1,61 @@
-import { useEffect, useState, type FormEvent, type ReactElement } from "react";
+import { useEffect, useState, type DragEvent, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { Input } from "../components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
 import type { AiProvider } from "./client";
-import { readTasks, setTaskFields, type BoardWiki, type TaskCard, type TaskStatus } from "./coordinator";
+import { ARCHIVED_FIELD, readTasks, setTaskFields, type BoardWiki, type TaskCard, type TaskStatus } from "./coordinator";
 import { AGENT_TASK_TAG, type TiddlerConstructor } from "./orchestrator";
 
 export const BOARD_VIEW_TITLE = "$:/plugins/tiddly-ai/ui/BoardView";
 
-const COLUMNS: { name: string; statuses: TaskStatus[] }[] = [
-  { name: "Todo", statuses: ["todo"] },
+/** `dropStatus` is what a card moved into the column gets; Running has none, as only the coordinator starts a card. */
+const COLUMNS: { name: string; statuses: TaskStatus[]; dropStatus?: TaskStatus }[] = [
+  { name: "Todo", statuses: ["todo"], dropStatus: "todo" },
   { name: "Running", statuses: ["running"] },
-  { name: "Needs input", statuses: ["needs-input"] },
-  { name: "Done", statuses: ["done", "failed"] },
+  { name: "Needs input", statuses: ["needs-input"], dropStatus: "needs-input" },
+  { name: "Done", statuses: ["done", "failed"], dropStatus: "done" },
 ];
+const CARD_MIME = "text/x-tiddly-task";
+
+interface CardActions {
+  onOpen: () => void;
+  onRetry: () => void;
+  onMove: (status: TaskStatus) => void;
+  onArchive: () => void;
+}
+
+function CardMenu({ task, onMove, onArchive }: { task: TaskCard } & Pick<CardActions, "onMove" | "onArchive">): ReactElement {
+  const [open, setOpen] = useState(false);
+  const item = "w-full justify-start px-2 py-1 text-xs";
+  const act = (run: () => void) => () => {
+    setOpen(false);
+    run();
+  };
+  return (
+    <Popover onOpenChange={setOpen} open={open}>
+      <PopoverTrigger asChild>
+        <Button aria-label={`Card actions for ${task.title}`} className="px-1 py-0 text-xs" type="button" variant="ghost">
+          ⋯
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-40 p-1">
+        {COLUMNS.filter((column) => column.dropStatus && !column.statuses.includes(task.status)).map((column) => (
+          <Button className={item} key={column.name} onClick={act(() => onMove(column.dropStatus!))} type="button" variant="ghost">
+            Move to {column.name}
+          </Button>
+        ))}
+        <Button className={item} onClick={act(onArchive)} type="button" variant="ghost">
+          Archive
+        </Button>
+      </PopoverContent>
+    </Popover>
+  );
+}
 
 interface AgentBoardProps {
   wiki: BoardWiki;
@@ -25,16 +63,21 @@ interface AgentBoardProps {
   navigate: (title: string) => void;
 }
 
-function TaskCardView({ task, onOpen, onRetry }: { task: TaskCard; onOpen: () => void; onRetry: () => void }): ReactElement {
+function TaskCardView({ task, onOpen, onRetry, onMove, onArchive }: { task: TaskCard } & CardActions): ReactElement {
   const detail = task.result || task.brief;
   return (
-    <Card className={cn("text-[12px]", task.status === "failed" && "border-destructive/60")}>
+    <Card
+      className={cn("cursor-grab text-[12px]", task.status === "failed" && "border-destructive/60")}
+      draggable
+      onDragStart={(event: DragEvent) => event.dataTransfer.setData(CARD_MIME, task.title)}
+    >
       <CardContent className="space-y-1 p-2.5">
         <div className="flex items-center gap-1.5">
           <button className="min-w-0 flex-1 truncate text-left font-medium hover:underline" onClick={onOpen} type="button">
             {task.title}
           </button>
           <Badge>{task.provider === "codex" ? "Codex" : "Claude"}</Badge>
+          <CardMenu onArchive={onArchive} onMove={onMove} task={task} />
         </div>
         {detail && (
           <p className={cn("line-clamp-3 text-muted-foreground", task.status === "failed" && "text-destructive")}>{detail}</p>
@@ -101,14 +144,38 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
         {COLUMNS.map((column) => {
           const cards = tasks.filter((task) => column.statuses.includes(task.status));
           return (
-            <section aria-label={column.name} className="min-w-0 space-y-2 rounded-md bg-muted/40 p-2" key={column.name}>
-              <h3 className="flex items-center justify-between px-1 text-xs font-medium">
-                {column.name} <span className="text-muted-foreground">{cards.length}</span>
+            <section
+              aria-label={column.name}
+              className="min-w-0 space-y-2 rounded-md bg-muted/40 p-2"
+              key={column.name}
+              onDragOver={(event) => column.dropStatus && event.preventDefault()}
+              onDrop={(event) => {
+                const dragged = event.dataTransfer.getData(CARD_MIME);
+                if (!column.dropStatus || !dragged) return;
+                event.preventDefault();
+                write(dragged, { "agent-status": column.dropStatus });
+              }}
+            >
+              <h3 className="flex items-center gap-2 px-1 text-xs font-medium">
+                <span className="flex-1">{column.name}</span>
+                {column.name === "Done" && cards.length > 0 && (
+                  <Button
+                    className="px-1.5 py-0 text-[11px]"
+                    onClick={() => cards.forEach((task) => write(task.title, { [ARCHIVED_FIELD]: "yes" }))}
+                    type="button"
+                    variant="ghost"
+                  >
+                    Archive done
+                  </Button>
+                )}
+                <span className="text-muted-foreground">{cards.length}</span>
               </h3>
               {cards.map((task) => (
                 <TaskCardView
                   key={task.title}
                   onOpen={() => navigate(task.title)}
+                  onArchive={() => write(task.title, { [ARCHIVED_FIELD]: "yes" })}
+                  onMove={(status) => write(task.title, { "agent-status": status })}
                   onRetry={() => write(task.title, { "agent-status": "todo", "agent-result": "" })}
                   task={task}
                 />
