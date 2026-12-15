@@ -7,8 +7,19 @@ import { Input } from "../components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
+import { stringifyTwList } from "../shared-tags";
 import type { AiProvider } from "./client";
-import { ARCHIVED_FIELD, readTasks, setTaskFields, type BoardWiki, type TaskCard, type TaskStatus } from "./coordinator";
+import {
+  ARCHIVED_FIELD,
+  compareTasks,
+  readTasks,
+  setTaskFields,
+  TASK_PRIORITIES,
+  type BoardWiki,
+  type TaskCard,
+  type TaskPriority,
+  type TaskStatus,
+} from "./coordinator";
 import { AGENT_TASK_TAG, type TiddlerConstructor } from "./orchestrator";
 
 export const BOARD_VIEW_TITLE = "$:/plugins/tiddly-ai/ui/BoardView";
@@ -21,16 +32,20 @@ const COLUMNS: { name: string; statuses: TaskStatus[]; dropStatus?: TaskStatus }
   { name: "Done", statuses: ["done", "failed"], dropStatus: "done" },
 ];
 const CARD_MIME = "text/x-tiddly-task";
+const PRIORITY_NAMES: Record<TaskPriority, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low" };
+const today = () => new Date().toLocaleDateString("en-CA");
 
 interface CardActions {
   onOpen: () => void;
   onRetry: () => void;
   onMove: (status: TaskStatus) => void;
   onArchive: () => void;
+  onFields: (fields: Record<string, unknown>) => void;
 }
 
-function CardMenu({ task, onMove, onArchive }: { task: TaskCard } & Pick<CardActions, "onMove" | "onArchive">): ReactElement {
+function CardMenu({ task, onMove, onArchive, onFields }: { task: TaskCard } & Pick<CardActions, "onMove" | "onArchive" | "onFields">): ReactElement {
   const [open, setOpen] = useState(false);
+  const [labels, setLabels] = useState(task.labels.join(", "));
   const item = "w-full justify-start px-2 py-1 text-xs";
   const act = (run: () => void) => () => {
     setOpen(false);
@@ -43,7 +58,38 @@ function CardMenu({ task, onMove, onArchive }: { task: TaskCard } & Pick<CardAct
           ⋯
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-40 p-1">
+      <PopoverContent align="end" className="w-56 space-y-1 p-1">
+        <Tabs className="w-full">
+          {TASK_PRIORITIES.map((priority) => (
+            <TabsTrigger
+              active={task.priority === priority}
+              key={priority}
+              onClick={() => onFields({ "agent-priority": task.priority === priority ? "" : priority })}
+              type="button"
+            >
+              {PRIORITY_NAMES[priority]}
+            </TabsTrigger>
+          ))}
+        </Tabs>
+        <Input
+          aria-label="Labels"
+          className="h-7 text-xs"
+          onChange={(e) => setLabels(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key !== "Enter") return;
+            e.preventDefault();
+            onFields({ "agent-labels": stringifyTwList(labels.split(",").map((label) => label.trim()).filter(Boolean)) });
+          }}
+          placeholder="Labels, comma separated"
+          value={labels}
+        />
+        <Input
+          aria-label="Due date"
+          className="h-7 text-xs"
+          onChange={(e) => onFields({ "agent-due": e.target.value })}
+          type="date"
+          value={task.due}
+        />
         {COLUMNS.filter((column) => column.dropStatus && !column.statuses.includes(task.status)).map((column) => (
           <Button className={item} key={column.name} onClick={act(() => onMove(column.dropStatus!))} type="button" variant="ghost">
             Move to {column.name}
@@ -63,8 +109,9 @@ interface AgentBoardProps {
   navigate: (title: string) => void;
 }
 
-function TaskCardView({ task, onOpen, onRetry, onMove, onArchive }: { task: TaskCard } & CardActions): ReactElement {
+function TaskCardView({ task, onOpen, onRetry, onMove, onArchive, onFields }: { task: TaskCard } & CardActions): ReactElement {
   const detail = task.result || task.brief;
+  const overdue = Boolean(task.due) && task.due < today() && task.status !== "done";
   return (
     <Card
       className={cn("cursor-grab text-[12px]", task.status === "failed" && "border-destructive/60")}
@@ -76,8 +123,21 @@ function TaskCardView({ task, onOpen, onRetry, onMove, onArchive }: { task: Task
           <button className="min-w-0 flex-1 truncate text-left font-medium hover:underline" onClick={onOpen} type="button">
             {task.title}
           </button>
+          <CardMenu onArchive={onArchive} onFields={onFields} onMove={onMove} task={task} />
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
           <Badge>{task.provider === "codex" ? "Codex" : "Claude"}</Badge>
-          <CardMenu onArchive={onArchive} onMove={onMove} task={task} />
+            {task.priority && <Badge className={cn(task.priority === "urgent" && "text-destructive")}>{PRIORITY_NAMES[task.priority]}</Badge>}
+            {task.labels.map((label) => (
+              <Badge className="bg-muted" key={label}>
+                {label}
+              </Badge>
+            ))}
+            {task.due && (
+              <span className={cn("text-[11px] text-muted-foreground", overdue && "text-destructive")}>
+                {overdue ? "Overdue" : "Due"} {task.due}
+              </span>
+            )}
         </div>
         {detail && (
           <p className={cn("line-clamp-3 text-muted-foreground", task.status === "failed" && "text-destructive")}>{detail}</p>
@@ -98,13 +158,19 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
   const [title, setTitle] = useState("");
   const [brief, setBrief] = useState("");
   const [provider, setProvider] = useState<AiProvider>("claude");
+  const [labelFilter, setLabelFilter] = useState("");
+  const [priorityFilter, setPriorityFilter] = useState<TaskPriority | null>(null);
   // Cards change outside React (the coordinator, agents editing .tid files), so re-read on every wiki change.
   useEffect(() => {
     const onChange = () => setVersion((version) => version + 1);
     wiki.addEventListener?.("change", onChange);
     return () => wiki.removeEventListener?.("change", onChange);
   }, [wiki]);
-  const tasks = readTasks(wiki);
+  const needle = labelFilter.trim().toLowerCase();
+  const tasks = readTasks(wiki)
+    .filter((task) => !needle || task.labels.some((label) => label.toLowerCase().includes(needle)))
+    .filter((task) => !priorityFilter || task.priority === priorityFilter)
+    .sort(compareTasks);
   const write = (taskTitle: string, fields: Record<string, unknown>) => {
     setTaskFields(wiki, Tiddler, taskTitle, fields);
     setVersion((version) => version + 1);
@@ -140,6 +206,27 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
           Add task
         </Button>
       </form>
+      <div className="flex flex-wrap items-center gap-2">
+        <Input
+          className="h-8 w-48 text-xs"
+          onChange={(e) => setLabelFilter(e.target.value)}
+          placeholder="Filter by label"
+          value={labelFilter}
+        />
+        <Tabs>
+          {[null, ...TASK_PRIORITIES].map((priority) => (
+            <TabsTrigger
+              active={priorityFilter === priority}
+              aria-label={`Filter ${priority ? PRIORITY_NAMES[priority] : "All"}`}
+              key={priority ?? "all"}
+              onClick={() => setPriorityFilter(priority)}
+              type="button"
+            >
+              {priority ? PRIORITY_NAMES[priority] : "All"}
+            </TabsTrigger>
+          ))}
+        </Tabs>
+      </div>
       <div className="grid grid-cols-4 gap-3">
         {COLUMNS.map((column) => {
           const cards = tasks.filter((task) => column.statuses.includes(task.status));
@@ -175,6 +262,7 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
                   key={task.title}
                   onOpen={() => navigate(task.title)}
                   onArchive={() => write(task.title, { [ARCHIVED_FIELD]: "yes" })}
+                  onFields={(fields) => write(task.title, fields)}
                   onMove={(status) => write(task.title, { "agent-status": status })}
                   onRetry={() => write(task.title, { "agent-status": "todo", "agent-result": "" })}
                   task={task}

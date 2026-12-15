@@ -1,3 +1,4 @@
+import { parseTwList } from "../shared-tags";
 import type { AgentChat, AgentStore } from "./agent-store";
 import type { AiProvider } from "./client";
 import { parseOptionsBlock } from "./options";
@@ -6,8 +7,15 @@ import { AGENT_TASK_TAG, type TiddlerConstructor, type WikiLike } from "./orches
 export const TASK_STATUSES = ["todo", "running", "needs-input", "done", "failed"] as const;
 export type TaskStatus = (typeof TASK_STATUSES)[number];
 
+export const TASK_PRIORITIES = ["urgent", "high", "medium", "low"] as const;
+export type TaskPriority = (typeof TASK_PRIORITIES)[number];
+
 export interface TaskCard {
   title: string;
+  priority: TaskPriority | null;
+  labels: string[];
+  /** `YYYY-MM-DD`, or empty. */
+  due: string;
   status: TaskStatus;
   provider: AiProvider;
   brief: string;
@@ -40,6 +48,9 @@ export const readTasks = (wiki: BoardWiki): TaskCard[] =>
     const status = String(fields["agent-status"] ?? "todo") as TaskStatus;
     return {
       title,
+      priority: TASK_PRIORITIES.find((priority) => priority === fields["agent-priority"]) ?? null,
+      labels: parseTwList(fields["agent-labels"]),
+      due: String(fields["agent-due"] ?? ""),
       status: TASK_STATUSES.includes(status) ? status : "todo",
       provider: fields["agent-provider"] === "codex" ? "codex" : "claude",
       brief: String(fields.text ?? ""),
@@ -113,3 +124,9 @@ export const createCoordinator = ({ wiki, Tiddler, store }: CoordinatorOptions) 
 
   return { tick, handleTurnComplete };
 };
+
+const priorityRank = (task: TaskCard) => (task.priority ? TASK_PRIORITIES.indexOf(task.priority) : TASK_PRIORITIES.length);
+
+/** Highest priority first; then the soonest due date, with undated cards last. */
+export const compareTasks = (a: TaskCard, b: TaskCard): number =>
+  priorityRank(a) - priorityRank(b) || (a.due || "9999").localeCompare(b.due || "9999") || a.title.localeCompare(b.title);

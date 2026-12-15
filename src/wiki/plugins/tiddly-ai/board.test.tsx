@@ -141,4 +141,60 @@ describe("AgentBoard", () => {
     expect(tiddlers.get("Broken")?.fields["agent-archived"]).toBe("yes");
     expect(tiddlers.get("Plan")?.fields["agent-archived"]).toBeUndefined();
   });
+
+  it("shows a card's priority, labels and due date, and flags it overdue", () => {
+    const { wiki, add } = fakeWiki();
+    add("Plan", "todo", { "agent-priority": "high", "agent-labels": "research [[deep work]]", "agent-due": "2020-01-02" });
+    render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
+    const card = within(screen.getByText("Plan").closest("[draggable]") as HTMLElement);
+    expect(card.getByText("High")).toBeTruthy();
+    expect(card.getByText("research")).toBeTruthy();
+    expect(card.getByText("deep work")).toBeTruthy();
+    expect(card.getByText("Overdue 2020-01-02")).toBeTruthy();
+  });
+
+  it("sorts cards in a column by priority, then due date", () => {
+    const { wiki, add } = fakeWiki();
+    add("Low one", "todo", { "agent-priority": "low" });
+    add("Urgent later", "todo", { "agent-priority": "urgent", "agent-due": "2031-05-01" });
+    add("Urgent sooner", "todo", { "agent-priority": "urgent", "agent-due": "2031-01-01" });
+    add("No priority", "todo");
+    render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
+    const titles = within(screen.getByRole("region", { name: "Todo" }))
+      .getAllByRole("button", { name: /^(Low one|Urgent later|Urgent sooner|No priority)$/ })
+      .map((button) => button.textContent);
+    expect(titles).toEqual(["Urgent sooner", "Urgent later", "Low one", "No priority"]);
+  });
+
+  it("sets priority, labels and due date from the card menu", async () => {
+    const user = userEvent.setup();
+    const { wiki, tiddlers, add } = fakeWiki();
+    add("Plan", "todo");
+    render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
+    await user.click(screen.getByRole("button", { name: "Card actions for Plan" }));
+    await user.click(await screen.findByRole("button", { name: "Urgent" }));
+    await user.type(screen.getByRole("textbox", { name: "Labels" }), "research, deep work{Enter}");
+    await user.type(screen.getByLabelText("Due date"), "2031-03-04");
+    expect(tiddlers.get("Plan")?.fields).toMatchObject({
+      "agent-priority": "urgent",
+      "agent-labels": "research [[deep work]]",
+      "agent-due": "2031-03-04",
+    });
+  });
+
+  it("filters the board by label and by priority", async () => {
+    const user = userEvent.setup();
+    const { wiki, add } = fakeWiki();
+    add("Plan", "todo", { "agent-labels": "research", "agent-priority": "high" });
+    add("Ship", "done", { "agent-labels": "release", "agent-priority": "high" });
+    add("Tidy", "todo", { "agent-labels": "research", "agent-priority": "low" });
+    render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
+    await user.type(screen.getByPlaceholderText("Filter by label"), "research");
+    expect(screen.queryByText("Ship")).toBeNull();
+    expect(screen.getByText("Plan")).toBeTruthy();
+    expect(screen.getByText("Tidy")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Filter High" }));
+    expect(screen.getByText("Plan")).toBeTruthy();
+    expect(screen.queryByText("Tidy")).toBeNull();
+  });
 });
