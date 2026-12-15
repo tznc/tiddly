@@ -108,7 +108,7 @@ export function Agents(): ReactNode {
           <h2>Your coding agent, inside the wiki</h2>
           <p>
             On desktop, the agents panel opens a terminal in the wiki folder and starts Claude Code,
-            Codex or Cursor's agent. It edits the same .tid files you do.
+            Codex or Cursor's agent. It edits the same notes you do.
           </p>
           <ul className={styles.clis} aria-label="Agent command-line tools Tiddly can start">
             <li><code>claude</code><span>Claude Code</span></li>
@@ -121,9 +121,9 @@ export function Agents(): ReactNode {
           <div className={styles.tabs}><span className={styles.on}>Claude</span><span>+ Codex</span><span>+ Cursor</span></div>
           <pre className={styles.termBody}><code>
             <span className={styles.dim}>~/Field notes</span> <span className={styles.ok}>$</span>{' claude\n'}
-            <span className={styles.dim}>Working in ~/Field notes (412 .tid files)</span>{'\n\n'}
+            <span className={styles.dim}>Working in ~/Field notes (412 notes)</span>{'\n\n'}
             <span className={styles.you}>{"> Summarise this week's journal into a note called Week 50"}</span>{'\n\n'}
-            {['Read  tiddlers/Journal 11 December.tid', 'Read  tiddlers/Journal 10 December.tid', 'Read  tiddlers/Journal 9 December.tid', 'Write tiddlers/Week 50.tid'].map((line) => (
+            {['Read  Journal 11 December.md', 'Read  Journal 10 December.md', 'Read  Journal 9 December.md', 'Write Week 50.md'].map((line) => (
               <span key={line}><span className={styles.ok}>●</span>{` ${line}\n`}</span>
             ))}
             {'\nWeek 50 links the three journal entries and\nlists the two open follow-ups from Monday.\n'}
@@ -137,10 +137,11 @@ export function Agents(): ReactNode {
 
 const QUESTIONS = [
   ['Which devices does Tiddly run on?', 'macOS, Windows and Linux on desktop, and iOS and Android on phones and tablets. The wiki format is the same on all of them.'],
-  ['Is my wiki still a normal TiddlyWiki?', 'Yes. Tiddly writes tiddlers/ and tiddlywiki.info, the folder layout that TiddlyWiki on Node.js reads.'],
+  ['Is my wiki still a normal TiddlyWiki?', 'Yes. Each wiki is a standard TiddlyWiki folder that TiddlyWiki on Node.js can open.'],
+  ['Does Tiddly work with Markdown and Obsidian?', 'Yes. Tiddly is fully Markdown compatible. On a computer, open an Obsidian vault and Tiddly reads and writes its notes in place, with frontmatter, tags, links and attachments.'],
   ['Do I need an account?', 'No. There is no account and no cloud. Notes are files on your device.'],
-  ['Does Tiddly sync between devices?', 'Not yet. On a computer, a wiki is a plain folder of .tid files, so any tool that syncs folders can carry it. On a phone, Tiddly keeps each wiki inside the app.'],
-  ['Can I import tiddlers from another wiki?', 'On desktop, drop .tid or .json files on the window. Tiddly lists them and imports them after you confirm.'],
+  ['Does Tiddly sync between devices?', 'Not yet. On a computer, a wiki is a plain folder, so any tool that syncs folders can carry it. On a phone, Tiddly keeps each wiki inside the app.'],
+  ['Can I import tiddlers from another wiki?', 'On desktop, drop tiddlers exported from another TiddlyWiki on the window. Tiddly lists them and imports them after you confirm.'],
 ];
 
 export function Questions(): ReactNode {
