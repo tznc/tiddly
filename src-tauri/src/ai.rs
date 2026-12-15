@@ -1,0 +1,492 @@
+//! Headless AI runs backed by the user's own coding-agent CLI login (the same approach
+//! t3code uses): no API keys are stored here. For Claude Code we spawn
+//! `claude -p --output-format stream-json` in the wiki folder, parse each stdout line
+//! into an [`AiEvent`], and emit it to the frontend as an `ai-event` Tauri event.
+
+use std::{
+    collections::HashMap,
+    io::{BufRead, BufReader, Read, Write},
+    process::{Child, Command, Stdio},
+    sync::Mutex,
+};
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use tauri::{AppHandle, Emitter, Manager, State};
+use uuid::Uuid;
+
+use crate::app_core::AppResult;
+
+pub const AI_EVENT: &str = "ai-event";
+pub const AI_EXIT_EVENT: &str = "ai-exit";
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum AiProvider {
+    Claude,
+}
+
+impl AiProvider {
+    fn program(self) -> &'static str {
+        match self {
+            AiProvider::Claude => "claude",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiRunRequest {
+    pub provider: AiProvider,
+    pub cwd: String,
+    pub prompt: String,
+    /// Provider-side conversation id from an earlier `started` event, to continue a chat.
+    #[serde(default)]
+    pub resume_session_id: Option<String>,
+    #[serde(default)]
+    pub model: Option<String>,
+    #[serde(default)]
+    pub system_prompt: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum AiEvent {
+    Started {
+        provider_session_id: String,
+        model: Option<String>,
+    },
+    TextDelta {
+        text: String,
+    },
+    ToolUse {
+        id: String,
+        name: String,
+        input: Value,
+    },
+    ToolResult {
+        tool_use_id: String,
+        is_error: bool,
+    },
+    Done {
+        result: String,
+        is_error: bool,
+        provider_session_id: Option<String>,
+        cost_usd: Option<f64>,
+    },
+}
+
+/// Arguments for a headless Claude Code run. The prompt goes to stdin, not argv, so
+/// long prompts and prompts starting with `-` are passed through unchanged.
+/// `acceptEdits` lets the agent edit files in the wiki folder; other tools that need
+/// approval (e.g. Bash) are refused because a `-p` run cannot ask.
+fn claude_args(request: &AiRunRequest) -> Vec<String> {
+    let mut args: Vec<String> = [
+        "-p",
+        "--output-format",
+        "stream-json",
+        "--verbose",
+        "--include-partial-messages",
+        "--permission-mode",
+        "acceptEdits",
+    ]
+    .iter()
+    .map(|arg| arg.to_string())
+    .collect();
+    let optional = [
+        ("--resume", &request.resume_session_id),
+        ("--model", &request.model),
+        ("--append-system-prompt", &request.system_prompt),
+    ];
+    for (flag, value) in optional {
+        if let Some(value) = value.as_deref().filter(|value| !value.is_empty()) {
+            args.push(flag.to_string());
+            args.push(value.to_string());
+        }
+    }
+    args
+}
+
+fn str_field(value: &Value, key: &str) -> Option<String> {
+    value.get(key).and_then(Value::as_str).map(str::to_string)
+}
+
+/// Maps one stream-json line to zero or more events. Unknown or malformed lines are
+/// skipped: the CLI adds new event types often and none of them should break a run.
+fn parse_claude_line(line: &str) -> Vec<AiEvent> {
+    let Ok(value) = serde_json::from_str::<Value>(line) else {
+        return Vec::new();
+    };
+    let content = || {
+        value
+            .pointer("/message/content")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default()
+    };
+    match value.get("type").and_then(Value::as_str) {
+        Some("system") if value.get("subtype").and_then(Value::as_str) == Some("init") => {
+            str_field(&value, "session_id")
+                .map(|provider_session_id| AiEvent::Started {
+                    provider_session_id,
+                    model: str_field(&value, "model"),
+                })
+                .into_iter()
+                .collect()
+        }
+        Some("stream_event") => {
+            let delta = value.pointer("/event/delta");
+            match delta {
+                Some(delta) if delta.get("type").and_then(Value::as_str) == Some("text_delta") => {
+                    str_field(delta, "text")
+                        .map(|text| AiEvent::TextDelta { text })
+                        .into_iter()
+                        .collect()
+                }
+                _ => Vec::new(),
+            }
+        }
+        Some("assistant") => content()
+            .iter()
+            .filter(|block| block.get("type").and_then(Value::as_str) == Some("tool_use"))
+            .map(|block| AiEvent::ToolUse {
+                id: str_field(block, "id").unwrap_or_default(),
+                name: str_field(block, "name").unwrap_or_default(),
+                input: block.get("input").cloned().unwrap_or(Value::Null),
+            })
+            .collect(),
+        Some("user") => content()
+            .iter()
+            .filter(|block| block.get("type").and_then(Value::as_str) == Some("tool_result"))
+            .map(|block| AiEvent::ToolResult {
+                tool_use_id: str_field(block, "tool_use_id").unwrap_or_default(),
+                is_error: block
+                    .get("is_error")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false),
+            })
+            .collect(),
+        Some("result") => vec![AiEvent::Done {
+            result: str_field(&value, "result").unwrap_or_default(),
+            is_error: value
+                .get("is_error")
+                .and_then(Value::as_bool)
+                .unwrap_or(false),
+            provider_session_id: str_field(&value, "session_id"),
+            cost_usd: value.get("total_cost_usd").and_then(Value::as_f64),
+        }],
+        _ => Vec::new(),
+    }
+}
+
+/// Reads stream-json lines until EOF, calling `emit` for each parsed event.
+fn pump(reader: impl BufRead, mut emit: impl FnMut(AiEvent)) {
+    for line in reader.lines().map_while(Result::ok) {
+        for event in parse_claude_line(&line) {
+            emit(event);
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct AiState {
+    runs: Mutex<HashMap<String, Child>>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiRunInfo {
+    pub run_id: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AiEventPayload<'a> {
+    run_id: &'a str,
+    event: AiEvent,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AiExitPayload<'a> {
+    run_id: &'a str,
+    exit_code: Option<i32>,
+    /// Trimmed stderr when the process failed (e.g. "not logged in").
+    error: Option<String>,
+}
+
+#[tauri::command]
+pub fn ai_run(
+    app: AppHandle,
+    ai_state: State<'_, AiState>,
+    request: AiRunRequest,
+) -> AppResult<AiRunInfo> {
+    let program = request.provider.program();
+    let mut child = Command::new(program)
+        .args(claude_args(&request))
+        .current_dir(&request.cwd)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("Failed to start '{program}': {error}"))?;
+
+    let mut stdin = child.stdin.take().ok_or("Missing stdin pipe")?;
+    stdin
+        .write_all(request.prompt.as_bytes())
+        .map_err(|error| error.to_string())?;
+    drop(stdin);
+    let stdout = child.stdout.take().ok_or("Missing stdout pipe")?;
+    let mut stderr = child.stderr.take().ok_or("Missing stderr pipe")?;
+
+    let run_id = Uuid::new_v4().to_string();
+    ai_state
+        .runs
+        .lock()
+        .map_err(|error| error.to_string())?
+        .insert(run_id.clone(), child);
+
+    let thread_run_id = run_id.clone();
+    std::thread::spawn(move || {
+        let stderr_reader = std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = stderr.read_to_string(&mut text);
+            text
+        });
+        pump(BufReader::new(stdout), |event| {
+            let _ = app.emit(
+                AI_EVENT,
+                AiEventPayload {
+                    run_id: &thread_run_id,
+                    event,
+                },
+            );
+        });
+        let stderr_text = stderr_reader.join().unwrap_or_default();
+        // A cancelled run was already removed (and killed) by `ai_cancel`.
+        let child = app
+            .state::<AiState>()
+            .runs
+            .lock()
+            .ok()
+            .and_then(|mut runs| runs.remove(&thread_run_id));
+        let exit_code = child
+            .and_then(|mut child| child.wait().ok())
+            .and_then(|status| status.code());
+        let error = (exit_code.is_some_and(|code| code != 0) && !stderr_text.trim().is_empty())
+            .then(|| stderr_text.trim().to_string());
+        let _ = app.emit(
+            AI_EXIT_EVENT,
+            AiExitPayload {
+                run_id: &thread_run_id,
+                exit_code,
+                error,
+            },
+        );
+    });
+
+    Ok(AiRunInfo { run_id })
+}
+
+#[tauri::command]
+pub fn ai_cancel(ai_state: State<'_, AiState>, run_id: String) -> AppResult<()> {
+    let child = ai_state
+        .runs
+        .lock()
+        .map_err(|error| error.to_string())?
+        .remove(&run_id);
+    if let Some(mut child) = child {
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AiProviderStatus {
+    pub available: bool,
+    pub version: Option<String>,
+    pub error: Option<String>,
+}
+
+/// Reports whether the provider's CLI is on `PATH`, via `<cli> --version`.
+#[tauri::command]
+pub fn ai_provider_status(provider: AiProvider) -> AiProviderStatus {
+    let output = Command::new(provider.program()).arg("--version").output();
+    let (version, error) = match output {
+        Ok(output) if output.status.success() => (Some(output.stdout), None),
+        Ok(output) => (
+            None,
+            Some(String::from_utf8_lossy(&output.stderr).into_owned()),
+        ),
+        Err(error) => (
+            None,
+            Some(format!("'{}' not found: {error}", provider.program())),
+        ),
+    };
+    AiProviderStatus {
+        available: version.is_some(),
+        version: version.map(|bytes| String::from_utf8_lossy(&bytes).trim().to_string()),
+        error: error.map(|text| text.trim().to_string()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn request() -> AiRunRequest {
+        AiRunRequest {
+            provider: AiProvider::Claude,
+            cwd: "/wiki".into(),
+            prompt: "hi".into(),
+            resume_session_id: None,
+            model: None,
+            system_prompt: None,
+        }
+    }
+
+    #[test]
+    fn claude_args_run_headless_with_stream_json_and_accept_edits() {
+        assert_eq!(
+            claude_args(&request()).join(" "),
+            "-p --output-format stream-json --verbose --include-partial-messages --permission-mode acceptEdits"
+        );
+    }
+
+    #[test]
+    fn claude_args_add_resume_model_and_system_prompt_when_set() {
+        let args = claude_args(&AiRunRequest {
+            resume_session_id: Some("s1".into()),
+            model: Some("sonnet".into()),
+            system_prompt: Some("be brief".into()),
+            ..request()
+        });
+        assert_eq!(
+            args[7..],
+            [
+                "--resume",
+                "s1",
+                "--model",
+                "sonnet",
+                "--append-system-prompt",
+                "be brief"
+            ]
+        );
+    }
+
+    #[test]
+    fn claude_args_skip_empty_optionals() {
+        let args = claude_args(&AiRunRequest {
+            model: Some(String::new()),
+            ..request()
+        });
+        assert!(!args.contains(&"--model".to_string()));
+    }
+
+    #[test]
+    fn parses_init_as_started() {
+        let line = r#"{"type":"system","subtype":"init","session_id":"s1","model":"m","tools":[]}"#;
+        assert_eq!(
+            parse_claude_line(line),
+            [AiEvent::Started {
+                provider_session_id: "s1".into(),
+                model: Some("m".into())
+            }]
+        );
+    }
+
+    #[test]
+    fn parses_text_delta_stream_event() {
+        let line = r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"hi"}},"session_id":"s1"}"#;
+        assert_eq!(
+            parse_claude_line(line),
+            [AiEvent::TextDelta { text: "hi".into() }]
+        );
+    }
+
+    #[test]
+    fn parses_tool_use_and_tool_result_blocks() {
+        let assistant = r#"{"type":"assistant","message":{"content":[{"type":"thinking","thinking":""},{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"a.tid"}}]}}"#;
+        assert_eq!(
+            parse_claude_line(assistant),
+            [AiEvent::ToolUse {
+                id: "t1".into(),
+                name: "Edit".into(),
+                input: json!({"file_path": "a.tid"})
+            }]
+        );
+        let user = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"ok","is_error":true}]}}"#;
+        assert_eq!(
+            parse_claude_line(user),
+            [AiEvent::ToolResult {
+                tool_use_id: "t1".into(),
+                is_error: true
+            }]
+        );
+    }
+
+    #[test]
+    fn parses_result_as_done() {
+        let line = r#"{"type":"result","subtype":"success","is_error":false,"result":"hi","session_id":"s1","total_cost_usd":0.01}"#;
+        assert_eq!(
+            parse_claude_line(line),
+            [AiEvent::Done {
+                result: "hi".into(),
+                is_error: false,
+                provider_session_id: Some("s1".into()),
+                cost_usd: Some(0.01),
+            }]
+        );
+    }
+
+    #[test]
+    fn skips_unknown_and_malformed_lines() {
+        assert!(parse_claude_line(r#"{"type":"rate_limit_event"}"#).is_empty());
+        assert!(parse_claude_line(
+            r#"{"type":"assistant","message":{"content":[{"type":"text","text":"hi"}]}}"#
+        )
+        .is_empty());
+        assert!(parse_claude_line("not json").is_empty());
+    }
+
+    #[test]
+    fn pump_emits_events_in_order_until_eof() {
+        let stream = [
+            r#"{"type":"system","subtype":"init","session_id":"s1"}"#,
+            r#"{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"a"}}}"#,
+            "garbage",
+            r#"{"type":"result","result":"a","session_id":"s1"}"#,
+        ]
+        .join("\n");
+        let mut kinds = Vec::new();
+        pump(stream.as_bytes(), |event| {
+            kinds.push(
+                serde_json::to_value(event).unwrap()["kind"]
+                    .as_str()
+                    .unwrap()
+                    .to_string(),
+            )
+        });
+        assert_eq!(kinds, ["started", "textDelta", "done"]);
+    }
+
+    #[test]
+    fn events_serialize_with_camel_case_kind_and_fields() {
+        let value = serde_json::to_value(AiEvent::ToolResult {
+            tool_use_id: "t1".into(),
+            is_error: false,
+        })
+        .unwrap();
+        assert_eq!(
+            value,
+            json!({"kind": "toolResult", "toolUseId": "t1", "isError": false})
+        );
+    }
+}
