@@ -108,4 +108,33 @@ describe("createAgentStore", () => {
     store.clear(a);
     expect(store.getSnapshot()[0].messages).toEqual([]);
   });
+
+  it("restores a pinned orchestrator that cannot be closed and reports finished turns", async () => {
+    const { api, runs } = fakeApi();
+    const onTurnComplete = vi.fn();
+    const store = createAgentStore(api, { onTurnComplete });
+    const id = store.addChat({
+      kind: "orchestrator",
+      title: "Orchestrator",
+      provider: "codex",
+      messages: [{ role: "user", text: "earlier", tools: [] }],
+      providerSessionId: "s0",
+    });
+    expect(store.getSnapshot()[0]).toMatchObject({ kind: "orchestrator", providerSessionId: "s0", messages: [{ text: "earlier" }] });
+    store.closeChat(id);
+    expect(store.getSnapshot()).toHaveLength(1);
+
+    const pending = store.send(id, "next");
+    expect(runs[0].options.resumeSessionId).toBe("s0");
+    runs[0].resolve(result("ok", "s0"));
+    await pending;
+    expect(onTurnComplete).toHaveBeenCalledWith(expect.objectContaining({ id, running: false, messages: expect.any(Array) }));
+    expect(onTurnComplete.mock.calls[0][0].messages).toHaveLength(3);
+  });
+
+  it("new chats default to kind chat", () => {
+    const store = createAgentStore(fakeApi().api);
+    store.addChat({});
+    expect(store.getSnapshot()[0].kind).toBe("chat");
+  });
 });

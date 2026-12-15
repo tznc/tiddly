@@ -7,8 +7,12 @@ export interface ChatMessage {
   error?: string;
 }
 
+/** `orchestrator` is the pinned, persistent chat; `task` chats run one board card. */
+export type AgentChatKind = "orchestrator" | "chat" | "task";
+
 export interface AgentChat {
   id: string;
+  kind: AgentChatKind;
   title: string;
   provider: AiProvider;
   messages: ChatMessage[];
@@ -21,11 +25,17 @@ export interface AgentChat {
 export interface NewChat {
   title?: string;
   provider?: AiProvider;
+  kind?: AgentChatKind;
+  /** Restored history, e.g. the orchestrator's saved transcript. */
+  messages?: ChatMessage[];
+  providerSessionId?: string;
 }
 
 interface AgentStoreOptions {
   /** System prompt for each turn of a chat (e.g. wiki layout plus the focused tiddler). */
   systemPrompt?: (chat: AgentChat) => string;
+  /** Called after every turn settles, with the chat's final state (e.g. to persist it). */
+  onTurnComplete?: (chat: AgentChat) => void;
 }
 
 /** Short label for a tool call, e.g. "Edit Note.tid". */
@@ -66,13 +76,15 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         listeners.delete(listener);
       };
     },
-    addChat: ({ title, provider = "claude" }: NewChat): string => {
-      const id = `chat-${nextId++}`;
-      chats = [...chats, { id, title: title ?? `Chat ${nextId}`, provider, messages: [], running: false, minimized: false }];
+    addChat: ({ title, provider = "claude", kind = "chat", messages = [], providerSessionId }: NewChat): string => {
+      const id = kind === "orchestrator" ? "orchestrator" : `chat-${nextId++}`;
+      const chat: AgentChat = { id, kind, title: title ?? `Chat ${nextId}`, provider, messages, providerSessionId, running: false, minimized: false };
+      chats = kind === "orchestrator" ? [chat, ...chats.filter((entry) => entry.id !== id)] : [...chats, chat];
       listeners.forEach((listener) => listener());
       return id;
     },
     closeChat: (id: string) => {
+      if (find(id)?.kind === "orchestrator") return;
       store.stop(id);
       chats = chats.filter((chat) => chat.id !== id);
       listeners.forEach((listener) => listener());
@@ -117,6 +129,8 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
       } finally {
         controllers.delete(id);
         update(id, (current) => ({ ...current, running: false }));
+        const settled = find(id);
+        if (settled) options.onTurnComplete?.(settled);
       }
     },
   };

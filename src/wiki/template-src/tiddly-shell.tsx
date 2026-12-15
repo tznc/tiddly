@@ -47,6 +47,7 @@ import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AgentPanes, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-panes";
 import { createAgentStore, type AgentStore } from "../plugins/tiddly-ai/agent-store";
 import { OPTIONS_INSTRUCTIONS } from "../plugins/tiddly-ai/options";
+import { MEMORY_INSTRUCTIONS, loadOrchestrator, orchestratorPrompt, saveOrchestrator } from "../plugins/tiddly-ai/orchestrator";
 import { installTiddlyAi, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
@@ -1230,15 +1231,27 @@ function InspectorTimestampValue({ label, timestamp }: { label: string; timestam
 
 let agentStore: AgentStore | null = null;
 
-/** One store per page, so agent runs survive the Agent tab unmounting. */
-const getAgentStore = (api: TiddlyAiApi): AgentStore =>
-  (agentStore ??= createAgentStore(api, {
-    systemPrompt: () => {
+/**
+ * One store per page, so agent runs survive the Agent tab unmounting. It starts with the
+ * pinned orchestrator, restored from its saved history and saved again after every turn.
+ */
+const getAgentStore = (api: TiddlyAiApi): AgentStore => {
+  if (agentStore) return agentStore;
+  const store = createAgentStore(api, {
+    systemPrompt: (chat) => {
       const focused = $tw.wiki.filterTiddlers("[list[$:/StoryList]]")[0];
-      const base = `${WIKI_SYSTEM_PROMPT}\n${OPTIONS_INSTRUCTIONS}`;
+      const role = chat.kind === "orchestrator" ? orchestratorPrompt() : MEMORY_INSTRUCTIONS;
+      const base = `${WIKI_SYSTEM_PROMPT}\n${role}\n${OPTIONS_INSTRUCTIONS}`;
       return focused ? `${base}\nThe user is viewing the tiddler "${focused}".` : base;
     },
-  }));
+    onTurnComplete: (chat) => {
+      if (chat.kind === "orchestrator") saveOrchestrator($tw.wiki, $tw.Tiddler, chat);
+    },
+  });
+  store.addChat({ kind: "orchestrator", title: "Orchestrator", ...loadOrchestrator($tw.wiki) });
+  agentStore = store;
+  return store;
+};
 
 function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
   const [tab, setTab] = useState<InspectorTab>("info");

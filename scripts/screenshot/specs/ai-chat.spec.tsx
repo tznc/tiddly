@@ -1,9 +1,10 @@
-import { render, within } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
+import path from "node:path";
 import { act } from "react";
 import { expect, it } from "vitest";
 import App from "../../../src/App";
 import { emitEvent, setCommandHandler } from "../../../tests/setup";
-import { TestWiki } from "../../../tests/test-utils";
+import { TestWiki, Verifier } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
 it("captures a streamed Claude Code reply in the Agent inspector tab", async () => {
@@ -32,7 +33,7 @@ it("captures a streamed Claude Code reply in the Agent inspector tab", async () 
     name: "ai-chat-01-ready",
     expectations: [
       "The inspector tab row shows Info, Backlinks and Agent, with Agent active.",
-      "A 'New chat' button sits above one chat pane whose header shows a collapse chevron, 'Chat 1', a Claude/Codex switch with Claude active, and a close X.",
+      "A 'New chat' button sits above the 'Orchestrator' pane, whose header shows a collapse chevron and a Claude/Codex switch with Claude active, and no close X.",
       "The prompt input at the bottom holds the typed question next to a Send button.",
     ],
   });
@@ -60,6 +61,10 @@ it("captures a streamed Claude Code reply in the Agent inspector tab", async () 
   });
   await iframeQueries.findByText("I created Open questions with three items.");
   await iframeQueries.findByRole("button", { name: "Send" });
+  const historyFile = path.join(wiki.tiddlersDir, "$__agents_orchestrator_history.tid");
+  await waitFor(() => expect(Verifier.tiddlerContains(historyFile, "I created Open questions with three items.")).toBe(true), {
+    timeout: 15000,
+  });
   await captureDocument(iframeDoc, {
     name: "ai-chat-03-done",
     expectations: [
@@ -75,8 +80,8 @@ it("captures a streamed Claude Code reply in the Agent inspector tab", async () 
   await captureDocument(iframeDoc, {
     name: "ai-chat-04-split",
     expectations: [
-      "Two chat panes are stacked vertically in the Agent tab: 'Chat 1' with the finished conversation above 'Chat 2'.",
-      "Chat 2's header has Codex active and shows 'codex-cli 0.177.4' under it.",
+      "Two panes are stacked vertically in the Agent tab: 'Orchestrator' with the finished conversation above 'Chat 1', which has a close X.",
+      "Chat 1's header has Codex active and shows 'codex-cli 0.177.4' under it.",
       "Each open pane keeps its own prompt input and Send button.",
     ],
   });
@@ -87,8 +92,8 @@ it("captures a streamed Claude Code reply in the Agent inspector tab", async () 
   await captureDocument(iframeDoc, {
     name: "ai-chat-05-minimised",
     expectations: [
-      "Chat 1 is collapsed to a single header row with a right-pointing chevron.",
-      "Chat 2 fills the rest of the Agent tab below it.",
+      "The Orchestrator pane is collapsed to a single header row with a right-pointing chevron.",
+      "Chat 1 fills the rest of the Agent tab below it.",
     ],
   });
 
