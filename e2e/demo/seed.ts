@@ -1,6 +1,7 @@
 // The wiki the demo records: a small "Field notes" wiki with the notes the
-// landing page shows (Reading list, Le Guin, the Anarres glossary), linked to
-// each other so the graph has something to draw.
+// landing page shows (Reading list, Le Guin, the Anarres glossary) and two
+// rough journal notes. On camera the demo writes a third, an agent summarises
+// them into Week 50, and a task card has an agent write the missing book notes.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -17,22 +18,9 @@ export const NOTES: Note[] = [
   { title: "The Dispossessed", tags: "books", text: "By [[Le Guin]]. On the [[Reading list]]." },
   { title: "Ana", text: "Lends books. Owes me a copy of [[Piranesi]]." },
   { title: "Piranesi", tags: "books", text: "Borrowed from [[Ana]]." },
-  { title: "Journal 3 December", tags: "Journal", text: "Started a glossary page for the new book: [[Anarres glossary]]." },
-  { title: "Journal 11 December", tags: "Journal", text: "Lunch with [[Ana]]. Moved [[Piranesi]] up the [[Reading list]]." },
+  { title: "Journal 9 December", tags: "Journal", text: "Lunch with Ana. She lent me Piranesi, give it back by Friday." },
+  { title: "Journal 10 December", tags: "Journal", text: "Book club moved to Thursday. Finish chapters 1 to 4 of The Dispossessed first." },
 ];
-
-/** Calendar events are tiddlers too: two in the coming days, so the Calendar view has an agenda. */
-function events(now: Date): { title: string; fields: Record<string, string>; text: string }[] {
-  const day = (offset: number, time: string) => {
-    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset);
-    const pad = (n: number) => String(n).padStart(2, "0");
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${time}:00`;
-  };
-  return [
-    { title: "Lunch with Ana", fields: { "calendar-start": day(1, "12:30"), "calendar-end": day(1, "13:30"), "calendar-location": "Corner café" }, text: "Bring [[Piranesi]]." },
-    { title: "Book club: The Dispossessed", fields: { "calendar-start": day(3, "19:00"), "calendar-end": day(3, "21:00") }, text: "Chapters 1 to 4. See [[Le Guin]]." },
-  ];
-}
 
 const SYSTEM: Record<string, string> = {
   "$:/SiteTitle": "text: Field notes",
@@ -48,13 +36,19 @@ export function seed(dir: string): void {
   mkdirSync(tiddlers, { recursive: true });
   for (const { title, tags, text } of NOTES)
     writeFileSync(join(tiddlers, fileName(title)), `title: ${title}\n${tags ? `tags: ${tags}\n` : ""}type: text/vnd.tiddlywiki\n\n${text}\n`);
-  for (const { title, fields, text } of events(new Date())) {
-    const header = Object.entries(fields).map(([name, value]) => `${name}: ${value}\n`).join("");
-    writeFileSync(join(tiddlers, fileName(title)), `title: ${title}\ntags: CalendarEvent\n${header}type: text/vnd.tiddlywiki\n\n${text}\n`);
-  }
   for (const [title, field] of Object.entries(SYSTEM)) {
     const [name, value] = field.split(": ");
     const body = name === "text" ? `\n${value}\n` : "";
     writeFileSync(join(tiddlers, fileName(title)), `title: ${title}\n${name === "text" ? "" : `${name}: ${value}\n`}${body}`);
   }
+}
+
+/**
+ * User settings for the agent CLI under `home`. A headless run cannot approve
+ * shell commands, so they are denied up front and the agent reads and writes
+ * the .tid files with its file tools.
+ */
+export function configureAgent(home: string): void {
+  mkdirSync(join(home, ".claude"), { recursive: true });
+  writeFileSync(join(home, ".claude", "settings.json"), `${JSON.stringify({ permissions: { deny: ["Bash"] } }, null, 2)}\n`);
 }

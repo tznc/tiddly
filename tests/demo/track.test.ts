@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   cameraAt,
   clickAge,
+  MAX_ZOOM,
+  MENU_BAR,
   playbackRate,
   pointerAt,
   type Track,
@@ -36,11 +38,22 @@ describe("demo video track", () => {
 
   it("starts wide, zooms onto a focus rect, then eases back out", () => {
     expect(cameraAt(track, 0)).toEqual({ scale: 1, x: 700, y: 450 });
-    expect(cameraAt(track, 3)).toEqual({ scale: 2, x: 350, y: 225 });
-    const mid = cameraAt(track, 1.3);
+    expect(cameraAt(track, 3)).toEqual({ scale: MAX_ZOOM, x: 700 / MAX_ZOOM, y: 450 / MAX_ZOOM + MENU_BAR });
+    const mid = cameraAt(track, 1.6);
     expect(mid.scale).toBeGreaterThan(1);
-    expect(mid.scale).toBeLessThan(2);
+    expect(mid.scale).toBeLessThan(MAX_ZOOM);
     expect(cameraAt(track, 6)).toEqual({ scale: 1, x: 700, y: 450 });
+  });
+
+  it("zooms gently and moves slowly", () => {
+    expect(MAX_ZOOM).toBeLessThanOrEqual(1.5);
+    expect(cameraAt(track, 2).scale).toBeLessThan(MAX_ZOOM);
+  });
+
+  it("hides the menu bar when zoomed, rather than cut its words off at the side", () => {
+    const top: Track = { ...track, focus: [{ t: 0, rect: [0, 0, 100, 100] }] };
+    const cam = cameraAt(top, 5);
+    expect(cam.y - 450 / cam.scale).toBe(MENU_BAR);
   });
 
   it("caps the zoom and keeps the view inside the window", () => {
@@ -49,9 +62,9 @@ describe("demo video track", () => {
       focus: [{ t: 0, rect: [1380, 880, 20, 20] }],
     };
     const cam = cameraAt(tiny, 2);
-    expect(cam.scale).toBe(2.2);
-    expect(cam.x).toBe(1400 - 700 / 2.2);
-    expect(cam.y).toBe(900 - 450 / 2.2);
+    expect(cam.scale).toBe(MAX_ZOOM);
+    expect(cam.x).toBe(1400 - 700 / MAX_ZOOM);
+    expect(cam.y).toBe(900 - 450 / MAX_ZOOM);
   });
 
   it("speeds a long clip up to fit its scene, never slows one down", () => {

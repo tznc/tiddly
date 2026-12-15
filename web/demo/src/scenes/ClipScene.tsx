@@ -1,6 +1,6 @@
-import { AbsoluteFill, OffthreadVideo, spring, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, OffthreadVideo, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { Backdrop } from "../components/Backdrop.tsx";
-import { Headline } from "../components/Headline.tsx";
+import { fadeIn, Headline } from "../components/Headline.tsx";
 import { Pointer } from "../components/Pointer.tsx";
 import { cameraAt, clickAge, playbackRate, pointerAt, type Track } from "../track.ts";
 
@@ -12,11 +12,11 @@ export type ClipSceneProps = {
 };
 
 /** Frames the clip's last frame holds before the cut. */
-const TAIL = 12;
+const TAIL = 24;
 
 /**
- * A recorded clip of the app in a lit window under a headline, sped up to fit
- * the scene. The camera zooms onto what the recording focused on, and the
+ * A recorded clip of the app in a lit window under a headline, played at real
+ * time where the scene allows. The camera zooms onto what the recording focused on, and the
  * pointer is drawn from the recorded track.
  */
 export function ClipScene({ clip, track, eyebrow, title, mute, hue }: ClipSceneProps & { clip: string; track: Track }) {
@@ -27,7 +27,7 @@ export function ClipScene({ clip, track, eyebrow, title, mute, hue }: ClipSceneP
   const t = Math.min(track.duration, (frame / fps) * rate);
   const cam = cameraAt(track, t);
   const pointer = pointerAt(track, t);
-  const enter = spring({ frame, fps, config: { damping: 16, mass: 0.7 } });
+  const enter = fadeIn(frame, 0, 30);
   return (
     <AbsoluteFill>
       <Backdrop hue={hue} />
@@ -45,7 +45,7 @@ export function ClipScene({ clip, track, eyebrow, title, mute, hue }: ClipSceneP
           boxShadow: "0 40px 100px -20px rgba(29,28,46,0.45), 0 0 80px rgba(185,168,230,0.35)",
           background: "#fff",
           opacity: enter,
-          transform: `translateY(${(1 - enter) * 80}px) scale(${0.94 + enter * 0.06})`,
+          transform: `translateY(${(1 - enter) * 24}px)`,
         }}
       >
         <div
