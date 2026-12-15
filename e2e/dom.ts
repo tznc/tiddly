@@ -125,7 +125,7 @@ function __click(scope, q) {
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-function encode(q: Query): string {
+export function encode(q: Query): string {
   const re = (v: string | RegExp | undefined) => (v instanceof RegExp ? { re: v.source, flags: v.flags } : v);
   return JSON.stringify({ ...q, name: re(q.name), text: re(q.text) });
 }
