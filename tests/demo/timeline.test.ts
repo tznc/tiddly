@@ -32,8 +32,8 @@ describe("demo video timeline", () => {
     expect(SCENES[0]?.id).toBe("title");
   });
 
-  it("tells the knowledge base story: a note, an agent, search, then the board", () => {
-    expect(clipsUsed()).toEqual(["note", "agent", "palette", "board"]);
+  it("tells the knowledge base story: a note, an agent, the board, then search", () => {
+    expect(clipsUsed()).toEqual(["note", "agent", "board", "palette"]);
     expect(SCENES.slice(-2).map((scene) => scene.id)).toEqual(["facts", "end"]);
   });
 
