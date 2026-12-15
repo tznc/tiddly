@@ -282,7 +282,7 @@ export const terminalList = () =>
 
 /** --- Headless AI runs via the user's coding-agent CLI login (see src-tauri/src/ai.rs) --- */
 
-export type AiProvider = "claude";
+export type AiProvider = "claude" | "codex";
 
 export interface AiRunRequest {
   provider: AiProvider;
