@@ -9,6 +9,10 @@ describe("isImportableTiddlerPath", () => {
     expect(isImportableTiddlerPath("C:\\Users\\ty\\Desktop\\Note.Tid")).toBe(true);
   });
 
+  it("accepts Anki packages", () => {
+    expect(isImportableTiddlerPath("/Users/ty/Downloads/Spanish.apkg")).toBe(true);
+  });
+
   it("rejects other file types", () => {
     expect(isImportableTiddlerPath("/Users/ty/Downloads/photo.png")).toBe(false);
     expect(isImportableTiddlerPath("/Users/ty/Downloads/readme.txt")).toBe(false);
