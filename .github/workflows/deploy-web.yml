@@ -87,15 +87,9 @@ jobs:
         working-directory: e2e
         run: npm run build:app
 
-      # The agent clips are real headless runs of the Claude Code CLI.
-      - name: Install the Claude Code CLI
-        run: npm install -g @anthropic-ai/claude-code
-
       # The app renders at GDK_SCALE=2 (2800x1800).
       - name: Record the demo clips
         working-directory: e2e
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
         run: xvfb-run --auto-servernum --server-args="-screen 0 3000x2000x24" npm run demo
 
       - name: Install the demo video
