@@ -44,6 +44,7 @@ import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AgentSidebarPanel } from "../plugins/tiddly-agents/panel";
+import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AiChatPanel } from "../plugins/tiddly-ai/chat-panel";
 import { installTiddlyAi, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
@@ -2067,6 +2068,44 @@ class InspectorWidget extends ReactWidget {
   }
 }
 
+/** `<$tiddly-ai-actions tiddler=…/>`: the view-toolbar AI menu for one tiddler. */
+class AiActionsWidget extends BaseWidget {
+  private root: Root | null = null;
+
+  render(parent: Element, nextSibling: Element | null): void {
+    this.parentDomNode = parent;
+    this.computeAttributes();
+    this.execute();
+    const api = $tw.tiddlyAi;
+    if (!api) return;
+    const container = document.createElement("span");
+    container.style.display = "inline-flex";
+    parent.insertBefore(container, nextSibling);
+    this.domNodes.push(container);
+    const title = String(this.getAttribute("tiddler"));
+    this.root = createRoot(container);
+    this.root.render(
+      <AiActionsMenu
+        api={api}
+        getFields={() => ({ ...($tw.wiki.getTiddler(title)?.fields ?? { title }) })}
+        save={(updates) => {
+          const current = $tw.wiki.getTiddler(title);
+          $tw.wiki.addTiddler(new $tw.Tiddler(current ?? { title }, updates, { modified: new Date() }));
+        }}
+      />,
+    );
+  }
+
+  refresh(): boolean {
+    return false;
+  }
+
+  destroy(): void {
+    this.root?.unmount();
+    this.root = null;
+  }
+}
+
 // ─── Register ───────────────────────────────────────────────────────────────
 
 if ($tw.browser) {
@@ -2075,6 +2114,7 @@ if ($tw.browser) {
   exports["tiddly-sidebar"] = SidebarWidget;
   exports["tiddly-inspector"] = InspectorWidget;
   exports["tiddly-journal-manager"] = JournalManagerWidget;
+  exports["tiddly-ai-actions"] = AiActionsWidget;
   installTiddlyAi($tw);
 }
 function normalizeValue(value: string): string {

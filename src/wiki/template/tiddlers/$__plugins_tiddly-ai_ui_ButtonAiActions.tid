@@ -1,0 +1,7 @@
+title: $:/plugins/tiddly-ai/ui/ButtonAiActions
+tags: $:/tags/ViewToolbar
+caption: AI actions
+description: Summarize, rewrite or tag this tiddler with Claude Code
+
+\whitespace trim
+<$tiddly-ai-actions tiddler=<<currentTiddler>>/>
