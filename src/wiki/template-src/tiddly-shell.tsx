@@ -38,6 +38,8 @@ import {
   REMINDERS_STORE_TITLE,
   REMINDERS_VIEW_TITLE,
 } from "../plugins/tiddly-reminders/reminders-core";
+import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
+import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
@@ -116,8 +118,10 @@ const VIEW_CRUMB_LABELS: Record<string, string> = {
   [ARCHIVE_LABEL]: "Archive",
 };
 
+/** First-party views (`$:/plugins/tiddly-*`) show their `caption`, never the raw system title. */
 function crumbLabel(title: string): string {
-  return VIEW_CRUMB_LABELS[title] ?? title;
+  const caption = title.startsWith("$:/plugins/tiddly-") ? $tw.wiki.getTiddler(title)?.fields?.caption : undefined;
+  return VIEW_CRUMB_LABELS[title] ?? (typeof caption === "string" && caption ? caption : title);
 }
 
 function trashedTitleSet(wiki: typeof $tw.wiki): Set<string> {
@@ -951,6 +955,7 @@ interface SidebarProps {
   activeTiddler: string;
   inboxCount: number;
   remindersCount: number;
+  reviewCount: number;
   journalMode: boolean;
   navigate: (title: string) => void;
   /** Replace the story river with this tiddler only (close all others). */
@@ -1073,7 +1078,7 @@ function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
   );
 }
 
-function Sidebar({ activeTiddler, inboxCount, remindersCount, journalMode, navigate, navigateOpenSolo, navigateHome, onOpenJournal }: SidebarProps): ReactElement {
+function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journalMode, navigate, navigateOpenSolo, navigateHome, onOpenJournal }: SidebarProps): ReactElement {
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
 
@@ -1102,6 +1107,12 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, journalMode, navig
                 <DocIcon /><span>Reminders</span>
               </SidebarMenuButton>
               {remindersCount > 0 && <SidebarMenuBadge>{remindersCount}</SidebarMenuBadge>}
+            </SidebarMenuItem>
+            <SidebarMenuItem>
+              <SidebarMenuButton isActive={activeTiddler === SRS_REVIEW_VIEW_TITLE} aria-label="Review view" onClick={() => navigateOpenSolo(SRS_REVIEW_VIEW_TITLE)}>
+                <DocIcon /><span>Review</span>
+              </SidebarMenuButton>
+              {reviewCount > 0 && <SidebarMenuBadge>{reviewCount}</SidebarMenuBadge>}
             </SidebarMenuItem>
             <SidebarMenuItem>
               <SidebarMenuButton isActive={journalMode} onClick={onOpenJournal}>
@@ -2042,6 +2053,7 @@ class SidebarWidget extends ReactWidget {
         activeTiddler={activeTiddler}
         inboxCount={inboxCount}
         remindersCount={remindersCount}
+        reviewCount={loadDueCards().length}
         journalMode={journalMode}
         navigate={this.navigate}
         navigateOpenSolo={this.navigateOpenSolo}

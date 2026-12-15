@@ -1,0 +1,7 @@
+title: $:/plugins/tiddly-srs/styles
+tags: $:/tags/Stylesheet
+type: text/css
+
+.tiddly-cloze { text-decoration: underline dotted; text-underline-offset: 3px; }
+.tiddly-cloze-blank { font-weight: 600; color: #2563eb; }
+.tiddly-cloze-answer { font-weight: 600; background: rgba(37, 99, 235, 0.12); border-radius: 3px; padding: 0 2px; }
