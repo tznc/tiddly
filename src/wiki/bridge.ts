@@ -5,6 +5,12 @@ import {
   aiCancel as ipcAiCancel,
   aiProviderStatus as ipcAiProviderStatus,
   aiRun as ipcAiRun,
+  ankiAnswer as ipcAnkiAnswer,
+  ankiCard as ipcAnkiCard,
+  ankiDecks as ipcAnkiDecks,
+  ankiDueCards as ipcAnkiDueCards,
+  ankiMedia as ipcAnkiMedia,
+  ankiStatus as ipcAnkiStatus,
   calendarExportIcsFile as ipcCalendarExportIcsFile,
   calendarOpenUrl as ipcCalendarOpenUrl,
   importTiddlerFiles as ipcImportTiddlerFiles,
@@ -46,6 +52,10 @@ import {
   type AiProvider,
   type AiProviderStatus,
   type AiRunRequest,
+  type AnkiCard,
+  type AnkiDeck,
+  type AnkiRating,
+  type AnkiStatus,
   type ExportSubwikiRequest,
   type ExportSubwikiResponse,
   type GraphIndexStatus,
@@ -67,6 +77,10 @@ import {
 
 export type {
   AgentProvider,
+  AnkiCard,
+  AnkiDeck,
+  AnkiRating,
+  AnkiStatus,
   ExportMode,
   ExportSubwikiRequest,
   ExportSubwikiResponse,
@@ -114,6 +128,14 @@ export interface TauriBridge {
   tw_delete_tiddler: (title: string) => Promise<void>;
   tw_rename_tiddler: (oldTitle: string, newTitle: string) => Promise<TwPutTiddlerResult>;
   semantic_search: (query: string, limit?: number, debug?: boolean) => Promise<SemanticSearchResponse>;
+  /** AnkiConnect (shell commands, not syncadaptor ones): review decks kept in Anki. */
+  anki_status: () => Promise<AnkiStatus>;
+  anki_decks: () => Promise<AnkiDeck[]>;
+  anki_due_cards: (deck: string) => Promise<string[]>;
+  anki_card: (cardId: string) => Promise<AnkiCard>;
+  anki_answer: (cardId: string, rating: AnkiRating, stateToken: string, elapsedMs: number) => Promise<void>;
+  /** A collection media file as a `data:` URL. */
+  anki_media: (filename: string) => Promise<string>;
   rag_index_status: () => Promise<RagIndexStatus>;
   rag_reindex: (full?: boolean) => Promise<RagReindexResponse>;
   graph_index_status: () => Promise<GraphIndexStatus>;
@@ -227,6 +249,11 @@ function ensureWorkflowListener(): void {
   }).then(() => undefined);
 }
 
+/** Lets the sync driver schedule a round soon after a local write (see `src/sync/SyncProvider.tsx`). */
+const notifyLocalChange = () => {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("tiddly:local-change"));
+};
+
 export const bridge: TauriBridge = {
   tw_get_status: async () => {
     console.info("[tiddly] tw_get_status →");
@@ -267,6 +294,7 @@ export const bridge: TauriBridge = {
     try {
       const result = await ipcTwPutTiddler(title, fields);
       console.info("[tiddly] tw_put_tiddler ok", { title, savedPath: result.savedPath, revision: result.revision });
+      notifyLocalChange();
       return result;
     } catch (error) {
       console.error("[tiddly] tw_put_tiddler err", { title, error });
@@ -278,6 +306,7 @@ export const bridge: TauriBridge = {
     try {
       await ipcTwDeleteTiddler(title);
       console.info("[tiddly] tw_delete_tiddler ok", title);
+      notifyLocalChange();
     } catch (error) {
       console.error("[tiddly] tw_delete_tiddler err", title, error);
       throw error;
@@ -288,6 +317,7 @@ export const bridge: TauriBridge = {
     try {
       const result = await ipcTwRenameTiddler(oldTitle, newTitle);
       console.info("[tiddly] tw_rename_tiddler ok", { newTitle, savedPath: result.savedPath });
+      notifyLocalChange();
       return result;
     } catch (error) {
       console.error("[tiddly] tw_rename_tiddler err", { oldTitle, newTitle, error });
@@ -295,6 +325,12 @@ export const bridge: TauriBridge = {
     }
   },
   semantic_search: (query, limit = 25, debug = false) => ipcSemanticSearch(query, limit, debug),
+  anki_status: () => ipcAnkiStatus(),
+  anki_decks: () => ipcAnkiDecks(),
+  anki_due_cards: (deck) => ipcAnkiDueCards(deck),
+  anki_card: (cardId) => ipcAnkiCard(cardId),
+  anki_answer: (cardId, rating, stateToken, elapsedMs) => ipcAnkiAnswer(cardId, rating, stateToken, elapsedMs),
+  anki_media: (filename) => ipcAnkiMedia(filename),
   rag_index_status: () => ipcRagIndexStatus(),
   rag_reindex: (full = true) => ipcRagReindex(full),
   graph_index_status: () => ipcGraphIndexStatus(),

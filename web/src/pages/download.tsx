@@ -75,14 +75,13 @@ export default function DownloadPage(): ReactNode {
   return (
     <Layout
       title="Download"
-      description="Download Tiddly for macOS, Windows, Linux, iOS and Android. Tiddly is a TiddlyWiki app that saves each note as its own .tid file.">
+      description="Download Tiddly for macOS, Windows, Linux, iOS and Android.">
       <main className={styles.page}>
         <header className={styles.intro}>
           <p className={styles.label}>Version {version}</p>
           <h1 className={styles.title}>Download Tiddly</h1>
           <p className={styles.lead}>
-            Tiddly runs on macOS, Windows, Linux, iOS and Android. It saves each note as its own .tid
-            file.
+            Tiddly runs on macOS, Windows, Linux, iOS and Android.
           </p>
           <p className={styles.links}>
             <Link to="/docs/getting-started/installation/">Build it from source</Link>
