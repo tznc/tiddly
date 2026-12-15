@@ -14,10 +14,12 @@ export type Track = {
 
 export type Camera = { scale: number; x: number; y: number };
 
-/** How far the camera zooms in, at most. */
-export const MAX_ZOOM = 2.2;
+/** How far the camera zooms in, at most: gently, so the app stays in context. */
+export const MAX_ZOOM = 1.4;
+/** Height of the window's native menu bar at the top of a clip, in track pixels. */
+export const MENU_BAR = 26;
 /** How long the camera takes to move to a new focus, in seconds. */
-const MOVE = 0.7;
+const MOVE = 1.2;
 /** How long a click's ripple lasts, in seconds. */
 const RIPPLE = 0.6;
 
@@ -42,8 +44,9 @@ function frame([width, height]: [number, number], rect: Rect | null): Camera {
   if (!rect) return { scale: 1, x: width / 2, y: height / 2 };
   const [x, y, w, h] = rect;
   const scale = Math.max(1, Math.min(MAX_ZOOM, width / w, height / h));
-  const clamp = (v: number, size: number) => Math.min(size - size / 2 / scale, Math.max(size / 2 / scale, v));
-  return { scale, x: clamp(x + w / 2, width), y: clamp(y + h / 2, height) };
+  const clamp = (v: number, size: number, top = 0) => Math.min(size - size / 2 / scale, Math.max(size / 2 / scale + top, v));
+  // A zoomed view would cut the menu bar's words off at the side, so it starts below the bar.
+  return { scale, x: clamp(x + w / 2, width), y: clamp(y + h / 2, height, scale > 1 ? MENU_BAR : 0) };
 }
 
 const easeInOut = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
