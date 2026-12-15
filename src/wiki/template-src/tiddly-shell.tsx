@@ -45,9 +45,16 @@ import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AgentPanes, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-panes";
-import { createAgentStore, type AgentStore } from "../plugins/tiddly-ai/agent-store";
+import { createAgentStore, type AgentChat, type AgentStore } from "../plugins/tiddly-ai/agent-store";
 import { OPTIONS_INSTRUCTIONS } from "../plugins/tiddly-ai/options";
-import { MEMORY_INSTRUCTIONS, loadOrchestrator, orchestratorPrompt, saveOrchestrator } from "../plugins/tiddly-ai/orchestrator";
+import { createCoordinator, readTasks, subagentPrompt } from "../plugins/tiddly-ai/coordinator";
+import {
+  MEMORY_INSTRUCTIONS,
+  ORCHESTRATOR_HISTORY_TITLE,
+  loadOrchestrator,
+  orchestratorPrompt,
+  saveOrchestrator,
+} from "../plugins/tiddly-ai/orchestrator";
 import { installTiddlyAi, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
@@ -90,6 +97,7 @@ declare const $tw: {
   wiki: {
     addTiddler(tiddler: unknown): void;
     filterTiddlers(filter: string): string[];
+    addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
     getTiddlerList(title: string, field?: string): string[];
     getTiddlerBacklinks(targetTitle: string): string[];
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -1230,27 +1238,51 @@ function InspectorTimestampValue({ label, timestamp }: { label: string; timestam
 }
 
 let agentStore: AgentStore | null = null;
+let coordinator: ReturnType<typeof createCoordinator> | null = null;
+
+const rolePrompt = (chat: AgentChat) =>
+  chat.kind === "orchestrator" ? orchestratorPrompt() : chat.kind === "task" ? `${MEMORY_INSTRUCTIONS}\n${subagentPrompt(chat.title)}` : MEMORY_INSTRUCTIONS;
+
+const restoreOrchestrator = (store: AgentStore) =>
+  store.addChat({ kind: "orchestrator", title: "Orchestrator", ...loadOrchestrator($tw.wiki) });
 
 /**
  * One store per page, so agent runs survive the Agent tab unmounting. It starts with the
- * pinned orchestrator, restored from its saved history and saved again after every turn.
+ * pinned orchestrator, restored from its saved history and saved again after every turn,
+ * and a coordinator that runs the board's task cards.
  */
 const getAgentStore = (api: TiddlyAiApi): AgentStore => {
   if (agentStore) return agentStore;
   const store = createAgentStore(api, {
     systemPrompt: (chat) => {
       const focused = $tw.wiki.filterTiddlers("[list[$:/StoryList]]")[0];
-      const role = chat.kind === "orchestrator" ? orchestratorPrompt() : MEMORY_INSTRUCTIONS;
-      const base = `${WIKI_SYSTEM_PROMPT}\n${role}\n${OPTIONS_INSTRUCTIONS}`;
+      const base = `${WIKI_SYSTEM_PROMPT}\n${rolePrompt(chat)}\n${OPTIONS_INSTRUCTIONS}`;
       return focused ? `${base}\nThe user is viewing the tiddler "${focused}".` : base;
     },
     onTurnComplete: (chat) => {
       if (chat.kind === "orchestrator") saveOrchestrator($tw.wiki, $tw.Tiddler, chat);
+      coordinator?.handleTurnComplete(chat);
     },
   });
-  store.addChat({ kind: "orchestrator", title: "Orchestrator", ...loadOrchestrator($tw.wiki) });
+  restoreOrchestrator(store);
+  coordinator = createCoordinator({ wiki: $tw.wiki, Tiddler: $tw.Tiddler, store });
   agentStore = store;
   return store;
+};
+
+/** Starts todo cards as they appear, and restores the orchestrator once its history loads. */
+const watchAgentBoard = (api: TiddlyAiApi) => {
+  // No wiki when the bundle is evaluated outside a booted TiddlyWiki (e.g. the bundler test).
+  $tw.wiki?.addEventListener("change", (changes) => {
+    if (agentStore && changes[ORCHESTRATOR_HISTORY_TITLE]) {
+      const current = agentStore.getSnapshot().find((chat) => chat.kind === "orchestrator");
+      if (current && !current.running && current.messages.length === 0) restoreOrchestrator(agentStore);
+    }
+    if (readTasks($tw.wiki).some((task) => task.status === "todo")) {
+      getAgentStore(api);
+      coordinator?.tick();
+    }
+  });
 };
 
 function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
@@ -2134,7 +2166,7 @@ if ($tw.browser) {
   exports["tiddly-inspector"] = InspectorWidget;
   exports["tiddly-journal-manager"] = JournalManagerWidget;
   exports["tiddly-ai-actions"] = AiActionsWidget;
-  installTiddlyAi($tw);
+  watchAgentBoard(installTiddlyAi($tw));
 }
 function normalizeValue(value: string): string {
   return value.trim().toLowerCase();
