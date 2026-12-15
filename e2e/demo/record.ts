@@ -1,7 +1,7 @@
-// Records the demo video's clips (`npm run demo`; needs xvfb-run, ffmpeg,
-// xdotool and the `claude` CLI, logged in): the real app (`npm run build:app`)
-// on a seeded wiki, driven with the real X pointer and keys while ffmpeg grabs
-// the screen. Its agents are real headless runs of the CLI. Each
+// Records the demo video's clips (`npm run demo`; needs xvfb-run, ffmpeg and
+// xdotool): the real app (`npm run build:app`) on a seeded wiki, driven with
+// the real X pointer and keys while ffmpeg grabs the screen. Its agents are a
+// scripted stand-in for the agent CLI (fake-agent.ts), so no model runs. Each
 // clip is an MP4 and a track (track.ts) the video draws its pointer and zooms
 // from. Writes web/demo/public/clips/ (or `DEMO_OUT`).
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
@@ -16,7 +16,8 @@ import { wikiReady } from "../flows.ts";
 import { type App, launch, type Running, stop } from "../harness.ts";
 import { openWikiFromMenu } from "../native.ts";
 import { clipArgs } from "./encode.ts";
-import { configureAgent, seed } from "./seed.ts";
+import { ASK, TASK } from "./fake-agent.ts";
+import { seed } from "./seed.ts";
 import { type Log, type Point, path, type Rect, toTrack } from "./track.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -172,9 +173,6 @@ class Recorder {
 const frame = (title: string) => `.tc-tiddler-frame[data-tiddler-title="${title}"]`;
 /** The note written on camera; the seed has the two before it. */
 const JOURNAL = "Journal 11 December";
-/** What the demo asks the agent, after the landing page's example. */
-const ASK = "Summarise the journal into a note called Week 50. Link each entry and list the follow-ups.";
-const TASK = "Write a note for each book on the Reading list that has none yet, linked back to it.";
 
 /** Opens just `title` in the story river, off camera. */
 async function show(ui: Surface, title: string): Promise<void> {
@@ -259,7 +257,7 @@ async function record(app: App): Promise<void> {
   await sleep(1500);
   await r.stop();
 
-  // The agent: a real headless run of the agent CLI, asked from the dock.
+  // The agent, asked from the dock.
   await show(ui, "Reading list");
   await r.start("agent");
   await sleep(1000);
@@ -338,6 +336,8 @@ async function record(app: App): Promise<void> {
 mkdirSync(outDir, { recursive: true });
 // WebKitGTK renders at 2x, so the 1080p video shows the clips at full resolution.
 process.env.GDK_SCALE = String(SCALE);
+// The app runs `claude` from PATH: the scripted agent goes first.
+process.env.PATH = `${join(import.meta.dirname, "bin")}:${process.env.PATH}`;
 const recorder = new Recorder();
 let running: Running | undefined;
 let failed = false;
@@ -346,7 +346,6 @@ try {
   const pid = running.proc.pid as number;
   const dir = join(running.root, "Field notes");
   seed(dir);
-  configureAgent(join(running.root, "home"));
   await openWikiFromMenu(pid, dir);
   const app: App = { page: running.page, root: running.root, pid, folder: () => "", log: () => "" };
   await wikiReady(app, dir);

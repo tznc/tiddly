@@ -54,10 +54,10 @@ load the built `dist/`, so you do not need a Vite dev server.
 (`web/demo`). It starts the app built with `npm run build:app` on a seeded
 wiki (`demo/seed.ts`), then drives it with the real X pointer and keys while
 ffmpeg grabs the screen. The app renders at `GDK_SCALE=2`, so the screen must
-be at least 2800x1800. It also needs `ffmpeg`, `xdotool` and the `claude` CLI,
-logged in: the agent clips are real headless runs, started from the app's
-agent dock and board (`seed.ts` denies the agent shell commands, which a
-headless run could not approve):
+be at least 2800x1800. It also needs `ffmpeg` and `xdotool`. No model runs:
+the app's agent dock and board start `demo/bin/claude`, a scripted stand-in
+for the agent CLI (`demo/fake-agent.ts`) that writes fixed notes and replies
+in the CLI's stream-json:
 
 ```sh
 xvfb-run -a -s "-screen 0 3000x2000x24" npm run demo
