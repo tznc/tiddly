@@ -15,6 +15,7 @@ use serde_json::Value;
 use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
 
+use crate::ai_codex::{codex_args, codex_prompt, CodexParser};
 use crate::app_core::AppResult;
 
 pub const AI_EVENT: &str = "ai-event";
@@ -24,12 +25,40 @@ pub const AI_EXIT_EVENT: &str = "ai-exit";
 #[serde(rename_all = "lowercase")]
 pub enum AiProvider {
     Claude,
+    Codex,
 }
 
 impl AiProvider {
     fn program(self) -> &'static str {
         match self {
             AiProvider::Claude => "claude",
+            AiProvider::Codex => "codex",
+        }
+    }
+
+    fn args(self, request: &AiRunRequest) -> Vec<String> {
+        match self {
+            AiProvider::Claude => claude_args(request),
+            AiProvider::Codex => codex_args(request),
+        }
+    }
+
+    /// Text written to the CLI's stdin.
+    fn stdin_prompt(self, request: &AiRunRequest) -> String {
+        match self {
+            AiProvider::Claude => request.prompt.clone(),
+            AiProvider::Codex => codex_prompt(request),
+        }
+    }
+
+    /// Maps one stdout line to events; Codex's parser keeps state across lines.
+    fn line_parser(self) -> Box<dyn FnMut(&str) -> Vec<AiEvent> + Send> {
+        match self {
+            AiProvider::Claude => Box::new(parse_claude_line),
+            AiProvider::Codex => {
+                let mut parser = CodexParser::default();
+                Box::new(move |line| parser.parse(line))
+            }
         }
     }
 }
@@ -183,10 +212,14 @@ fn parse_claude_line(line: &str) -> Vec<AiEvent> {
     }
 }
 
-/// Reads stream-json lines until EOF, calling `emit` for each parsed event.
-fn pump(reader: impl BufRead, mut emit: impl FnMut(AiEvent)) {
+/// Reads JSON lines until EOF, calling `emit` for each event `parse` returns.
+fn pump(
+    reader: impl BufRead,
+    mut parse: impl FnMut(&str) -> Vec<AiEvent>,
+    mut emit: impl FnMut(AiEvent),
+) {
     for line in reader.lines().map_while(Result::ok) {
-        for event in parse_claude_line(&line) {
+        for event in parse(&line) {
             emit(event);
         }
     }
@@ -225,9 +258,10 @@ pub fn ai_run(
     ai_state: State<'_, AiState>,
     request: AiRunRequest,
 ) -> AppResult<AiRunInfo> {
-    let program = request.provider.program();
+    let provider = request.provider;
+    let program = provider.program();
     let mut child = Command::new(program)
-        .args(claude_args(&request))
+        .args(provider.args(&request))
         .current_dir(&request.cwd)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -237,7 +271,7 @@ pub fn ai_run(
 
     let mut stdin = child.stdin.take().ok_or("Missing stdin pipe")?;
     stdin
-        .write_all(request.prompt.as_bytes())
+        .write_all(provider.stdin_prompt(&request).as_bytes())
         .map_err(|error| error.to_string())?;
     drop(stdin);
     let stdout = child.stdout.take().ok_or("Missing stdout pipe")?;
@@ -257,7 +291,7 @@ pub fn ai_run(
             let _ = stderr.read_to_string(&mut text);
             text
         });
-        pump(BufReader::new(stdout), |event| {
+        pump(BufReader::new(stdout), provider.line_parser(), |event| {
             let _ = app.emit(
                 AI_EVENT,
                 AiEventPayload {
@@ -466,7 +500,7 @@ mod tests {
         ]
         .join("\n");
         let mut kinds = Vec::new();
-        pump(stream.as_bytes(), |event| {
+        pump(stream.as_bytes(), parse_claude_line, |event| {
             kinds.push(
                 serde_json::to_value(event).unwrap()["kind"]
                     .as_str()
