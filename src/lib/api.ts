@@ -3,6 +3,10 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { tauriInvoke } from "./tauri-invoke";
 
 import type {
+  AnkiCard,
+  AnkiDeck,
+  AnkiRating,
+  AnkiStatus,
   ExportSubwikiRequest,
   ExportSubwikiResponse,
   GraphIndexStatus,
@@ -122,6 +126,19 @@ export const semanticSearch = (query: string, limit = 25, debug = false) =>
     "semantic_search",
     withWindowLabel({ query, limit, debug }),
   );
+
+export const ankiStatus = () => tauriInvoke<AnkiStatus>("anki_status");
+
+export const ankiDecks = () => tauriInvoke<AnkiDeck[]>("anki_decks");
+
+export const ankiDueCards = (deck: string) => tauriInvoke<string[]>("anki_due_cards", { deck });
+
+export const ankiCard = (cardId: string) => tauriInvoke<AnkiCard>("anki_card", { cardId });
+
+export const ankiAnswer = (cardId: string, rating: AnkiRating, stateToken: string, elapsedMs: number) =>
+  tauriInvoke<void>("anki_answer", { cardId, rating, stateToken, elapsedMs });
+
+export const ankiMedia = (filename: string) => tauriInvoke<string>("anki_media", { filename });
 
 export const ragIndexStatus = () =>
   tauriInvoke<RagIndexStatus>("rag_index_status", withWindowLabel());
@@ -262,3 +279,77 @@ export const terminalKill = (sessionId: string) =>
 
 export const terminalList = () =>
   tauriInvoke<TerminalSessionInfo[]>("terminal_list");
+
+/** --- Cross-device sync (shell commands; `src-tauri/src/sync_commands.rs`) ------- */
+
+export interface SyncAuth {
+  projectUrl: string;
+  apiKey: string;
+  accessToken: string;
+}
+
+export interface SyncStatus {
+  signedIn: boolean;
+  /** This device holds the user's secret key. */
+  keysReady: boolean;
+  /** Remote wiki the open wiki syncs with, if any. */
+  linkedWikiId: string | null;
+  /** Local changes not yet pushed. */
+  pending: number;
+}
+
+export interface SyncReport {
+  pushed: number;
+  pulled: number;
+}
+
+export type SyncErrorCode =
+  | "payment_required"
+  | "stale_key"
+  | "unauthorized"
+  | "keys_missing"
+  | "not_linked"
+  | "network"
+  | "corrupt"
+  | "local";
+
+const SYNC_ERROR_CODES = new Set<string>([
+  "payment_required",
+  "stale_key",
+  "unauthorized",
+  "keys_missing",
+  "not_linked",
+  "network",
+  "corrupt",
+  "local",
+]);
+
+/** Sync commands reject with `"<code>: <message>"`; returns the code, or `null`. */
+export const syncErrorCode = (error: unknown): SyncErrorCode | null => {
+  const text = error instanceof Error ? error.message : String(error);
+  const code = text.split(":", 1)[0];
+  return SYNC_ERROR_CODES.has(code) ? (code as SyncErrorCode) : null;
+};
+
+/** Pass the current Supabase session on sign-in and token refresh; `null` on sign-out. */
+export const syncSetAuth = (auth: SyncAuth | null) => tauriInvoke<void>("sync_set_auth", { auth });
+
+export const syncStatus = () => tauriInvoke<SyncStatus>("sync_status", withWindowLabel());
+
+/** First device: creates the user's keys, protected by a recovery passphrase. */
+export const syncSetupKeys = (passphrase: string) =>
+  tauriInvoke<void>("sync_setup_keys", { passphrase });
+
+/** Further devices: recovers the user's keys with the recovery passphrase. */
+export const syncRestoreKeys = (passphrase: string) =>
+  tauriInvoke<void>("sync_restore_keys", { passphrase });
+
+/** Creates a remote wiki for the open wiki and queues all its tiddlers. Returns its id. */
+export const syncEnable = () => tauriInvoke<string>("sync_enable", withWindowLabel());
+
+/** Links the open wiki to an existing remote wiki shared with the user. */
+export const syncJoin = (remoteWikiId: string) =>
+  tauriInvoke<void>("sync_join", withWindowLabel({ remoteWikiId }));
+
+/** Runs one push/pull round for the open wiki. */
+export const syncNow = () => tauriInvoke<SyncReport>("sync_now", withWindowLabel());

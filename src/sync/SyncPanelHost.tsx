@@ -1,0 +1,92 @@
+import { useEffect, useState } from "react";
+import { listen } from "@tauri-apps/api/event";
+import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
+import { openUrl } from "@tauri-apps/plugin-opener";
+
+import { syncEnable, syncErrorCode, syncJoin, syncRestoreKeys, syncSetupKeys } from "../lib/api";
+import { supabase } from "./auth";
+import { completeSignIn, startGoogleSignIn } from "./oauth";
+import { SyncPanel, type SyncPanelActions } from "./SyncPanel";
+import { useSync } from "./SyncProvider";
+
+/** Emitted by the native File > Sync… menu item. */
+export const OPEN_SYNC_EVENT = "open-sync";
+
+/** Sync errors arrive as "<code>: <message>"; the panel shows the message. */
+const readable = (error: unknown) => {
+  const text = error instanceof Error ? error.message : String(error);
+  return new Error(syncErrorCode(error) ? text.slice(text.indexOf(":") + 1).trim() : text);
+};
+
+/** Binds the sync panel to supabase-js, the sync commands and the driver. */
+export const SyncPanelHost = () => {
+  const sync = useSync();
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    const unlisten = listen(OPEN_SYNC_EVENT, () => setOpen(true));
+    return () => {
+      void unlisten.then((fn) => fn());
+    };
+  }, []);
+
+  // Google sign-in comes back as a tiddly://auth/callback link, either to the
+  // running app or as the link that started it.
+  useEffect(() => {
+    if (!supabase) return;
+    const client = supabase;
+    const finish = (urls: string[] | null) => {
+      for (const url of urls ?? []) {
+        completeSignIn(client, url).then(
+          (signedIn) => signedIn && setOpen(true),
+          (error: unknown) => console.error("[tiddly] sync: Google sign-in failed", error),
+        );
+      }
+    };
+    void getCurrent().then(finish, () => {});
+    const unlisten = onOpenUrl(finish);
+    return () => {
+      void unlisten.then((fn) => fn());
+    };
+  }, []);
+
+  if (!sync || !supabase) return null;
+  const { driver, state } = sync;
+  const client = supabase;
+
+  const command = async (call: () => Promise<unknown>) => {
+    try {
+      await call();
+    } catch (error) {
+      const code = syncErrorCode(error);
+      if (code) driver.noteError(code);
+      throw readable(error);
+    }
+    driver.requestNow();
+  };
+
+  const actions: SyncPanelActions = {
+    signInWithGoogle: () => startGoogleSignIn(client, openUrl),
+    setupKeys: (passphrase) => command(() => syncSetupKeys(passphrase)),
+    restoreKeys: (passphrase) => command(() => syncRestoreKeys(passphrase)),
+    enable: () => command(syncEnable),
+    listWikis: async () => {
+      const { data, error } = await client.from("wikis").select("id, created_at").order("created_at");
+      if (error) throw error;
+      return data.map((row) => ({ id: row.id as string, createdAt: row.created_at as string }));
+    },
+    join: (wikiId) => command(() => syncJoin(wikiId)),
+    syncNow: driver.requestNow,
+    openBilling: async (action) => {
+      const { data, error } = await client.functions.invoke<{ url: string }>("billing", { body: { action } });
+      if (error || !data?.url) throw error ?? new Error("Billing is unavailable right now.");
+      await openUrl(data.url);
+    },
+    signOut: async () => {
+      const { error } = await client.auth.signOut();
+      if (error) throw error;
+    },
+  };
+
+  return <SyncPanel open={open} onOpenChange={setOpen} state={state} actions={actions} />;
+};
