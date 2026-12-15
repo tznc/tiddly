@@ -1,0 +1,7 @@
+title: $:/plugins/tiddly-srs/ui/HomeWidget
+tags: $:/tags/HomeWidget
+caption: Flashcards
+home-widget-priority: 12
+type: text/vnd.tiddlywiki
+
+<$tiddly-srs-home/>

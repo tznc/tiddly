@@ -5,13 +5,13 @@ import Section from '../Section';
 import styles from './styles.module.css';
 
 const FileFigure = () => (
-  <figure className={styles.fig} role="img" aria-label="The wiki folder and the file Reading list.tid">
+  <figure className={styles.fig} role="img" aria-label="An Obsidian vault and the Markdown source of Reading list">
     <div className={styles.bar}><span className={styles.dot} />Field notes</div>
     <div className={styles.file}>
-      <pre className={styles.tree}><code>{'Field notes/\n├── tiddlywiki.info\n└── tiddlers/\n    ├── Anarres glossary.tid\n    ├── Journal 11 December.tid\n    ├── Le Guin.tid\n    ├── '}<b>Reading list.tid</b>{'\n    └── $__StoryList.tid'}</code></pre>
+      <pre className={styles.tree}><code>{'Field notes/\n├── .obsidian/\n├── attachments/\n├── Anarres glossary.md\n├── Journal 11 December.md\n├── Le Guin.md\n└── '}<b>Reading list.md</b></code></pre>
       <pre className={styles.src}><code>
-        <i>title:</i>{' Reading list\n'}<i>tags:</i>{' books inbox\n'}<i>created:</i>{' 20261209104512000\n'}<i>modified:</i>
-        {' 20261211094100000\n\nStarted //The Dispossessed//. Notes go in\n[[Le Guin]] and the [[Anarres glossary]].\n\n!! Next up\n* [x] The Left Hand of Darkness\n* [ ] Piranesi, borrowed from [[Ana]]\n* [ ] A Psalm for the Wild-Built'}
+        <i>---</i>{'\n'}<i>tags:</i>{' [books, inbox]\n'}<i>---</i>
+        {'\n\nStarted *The Dispossessed*.\nNotes go in [[Le Guin]] and\nthe [[Anarres glossary]].\n\n## Next up\n- [x] The Left Hand of Darkness\n- [ ] Piranesi, from [[Ana]]\n- [ ] A Psalm for the Wild-Built'}
       </code></pre>
     </div>
   </figure>
@@ -63,8 +63,8 @@ const DiffFigure = () => (
 
 const CHAPTERS = [
   {
-    title: 'Saves every note as a file',
-    text: 'Each note, which TiddlyWiki calls a tiddler, is one .tid file in tiddlers/. On a computer, edit it in any editor and the wiki shows the change on its next sync.',
+    title: 'Works with Markdown and Obsidian',
+    text: 'Tiddly is fully Markdown compatible. On a computer, open an Obsidian vault and Tiddly edits its notes in place, with tags, links and attachments.',
     figure: <FileFigure />,
   },
   {

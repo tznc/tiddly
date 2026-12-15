@@ -1,4 +1,5 @@
 title: $:/plugins/tiddly-graph/ui/GraphView
+caption: Graph
 type: text/vnd.tiddlywiki
 editor.readonly: yes
 

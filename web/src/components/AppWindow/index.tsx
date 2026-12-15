@@ -80,8 +80,8 @@ export default function AppWindow(): ReactNode {
           ))}
           <h6 className="tw-gap">File</h6>
           <div className="tw-file">
-            <b>tiddlers/Reading list.tid</b>
-            {'\ntitle: Reading list\ntags: books inbox\nmodified: 20261211094100000'}
+            <b>Reading list.md</b>
+            {'\n---\ntags: [books, inbox]\n---'}
           </div>
         </aside>
       </div>

@@ -253,3 +253,5 @@ Playwright suite in `e2e/`. Its `README.md` has the build and run commands.
 3. Run it under Xvfb:
    `xvfb-run -a -s "-screen 0 1280x800x24" npx playwright test <spec>`.
 4. Check each `e2e/.shots/<name>.png` against `<name>.json`, as in step 5.
+5. For a change that talks to Anki, also run `./e2e/anki/real-anki.sh`
+   (real Anki with AnkiConnect, no display needed). See `e2e/README.md`.
