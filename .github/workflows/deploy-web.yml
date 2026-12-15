@@ -10,6 +10,7 @@ on:
     paths:
       - "web/**"
       - "design/**"
+      - "e2e/demo/**"
       - ".github/workflows/deploy-web.yml"
   pull_request:
     branches:
@@ -29,9 +30,100 @@ permissions:
   contents: read
 
 jobs:
+  # The landing page's demo video (web/demo, Remotion) plays clips of the real
+  # app, recorded by driving the real X pointer (xdotool) while ffmpeg grabs
+  # the screen (e2e/demo). Production deploys only: it builds the app, so a PR
+  # preview ships without the video.
+  demo-video:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-24.04
+    # A cold debug build takes up to 20 minutes, the recording and 4K render about 15.
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+
+      # The e2e job's packages, plus ffmpeg (x11grab) and xterm for the folder clip.
+      - name: Refresh the apt index
+        run: sudo apt-get update
+      - name: Install system packages
+        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+        with:
+          packages: libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf xvfb xdotool xterm ffmpeg
+          version: tauri-demo-1
+          execute_install_scripts: true
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            src-tauri -> target
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            e2e/package-lock.json
+            web/demo/package-lock.json
+
+      - name: Install the app's packages
+        run: npm ci
+
+      - name: Install the e2e suite
+        working-directory: e2e
+        run: npm ci
+
+      - name: Build the app with the e2e feature
+        working-directory: e2e
+        run: npm run build:app
+
+      # The app renders at GDK_SCALE=2 (2800x1800).
+      - name: Record the demo clips
+        working-directory: e2e
+        run: xvfb-run --auto-servernum --server-args="-screen 0 3000x2000x24" npm run demo
+
+      - name: Install the demo video
+        working-directory: web/demo
+        run: npm ci
+
+      - name: Render the demo video
+        working-directory: web/demo
+        run: npm run build
+
+      - name: Upload the demo video
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-video
+          path: web/static/video
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload the recording failure
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: demo-video-failure
+          path: |
+            e2e/test-results/demo
+            /tmp/tiddly-e2e-demo-*/app.log
+          retention-days: 7
+
   build:
     timeout-minutes: 15
     runs-on: ubuntu-latest
+    needs: demo-video
+    # A skipped or failed recording still deploys the site, without the video.
+    if: ${{ !cancelled() }}
     defaults:
       run:
         shell: bash
@@ -54,6 +146,13 @@ jobs:
       - name: Typecheck
         if: github.event_name == 'pull_request'
         run: npm run typecheck
+      # web/static is gitignored; Docusaurus serves it at /video/.
+      - name: Download the demo video
+        if: needs.demo-video.result == 'success'
+        uses: actions/download-artifact@v8
+        with:
+          name: demo-video
+          path: web/static/video
       - name: Build docs
         run: npm run build
       - name: Publish to Production

@@ -24,8 +24,9 @@ const config: Config = {
 
   i18n: {defaultLocale: 'en', locales: ['en']},
 
-  // The icons live with the design tokens, shared with the app.
-  staticDirectories: ['../design/brand'],
+  // The icons live with the design tokens, shared with the app. static/ holds only the
+  // gitignored demo video (web/demo), which Deploy Web renders; it may be absent.
+  staticDirectories: ['../design/brand', 'static'],
 
   // The app version names the release files on the download page.
   customFields: {appVersion: require('../src-tauri/tauri.conf.json').version},
