@@ -1,0 +1,297 @@
+//! One sync round for a linked wiki: push the outbox, then pull and apply.
+//!
+//! The network sits behind [`Remote`], so the round runs the same against
+//! the Supabase server and against an in-memory fake in tests. Everything
+//! that crosses [`Remote`] is ciphertext or a keyed hash.
+
+use rusqlite::Connection;
+use uuid::Uuid;
+
+use super::change::Change;
+use super::crypto::{WikiKey, KEY_LEN};
+use super::local;
+use super::store;
+
+pub struct WikiCrypto {
+    pub wiki_id: Uuid,
+    pub key: WikiKey,
+    pub key_version: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteRow {
+    pub sync_id: i64,
+    pub tiddler_key: Vec<u8>,
+    pub key_version: i32,
+    pub payload: Vec<u8>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SyncError {
+    /// HTTP 402: the account has no active subscription.
+    PaymentRequired,
+    /// The wiki key was rotated; fetch the new wrapped key and retry.
+    StaleKey,
+    Unauthorized,
+    /// This device has no copy of the user's secret key: set up keys, or
+    /// restore them with the recovery passphrase.
+    KeysMissing,
+    Network(String),
+    /// A pulled row failed authentication or did not parse.
+    Corrupt(String),
+    Local(String),
+}
+
+impl From<String> for SyncError {
+    fn from(message: String) -> Self {
+        SyncError::Local(message)
+    }
+}
+
+pub trait Remote {
+    /// Appends `(tiddler_key, payload)` rows in order.
+    fn push(
+        &self,
+        wiki_id: Uuid,
+        device_id: Uuid,
+        key_version: i32,
+        batch: &[(Vec<u8>, Vec<u8>)],
+    ) -> Result<(), SyncError>;
+    /// Rows with `sync_id > after`, oldest first.
+    fn pull(&self, wiki_id: Uuid, after: i64, limit: usize) -> Result<Vec<RemoteRow>, SyncError>;
+}
+
+#[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
+pub struct SyncReport {
+    pub pushed: usize,
+    pub pulled: usize,
+}
+
+/// A round's local steps. The round calls these between network requests,
+/// never across one, so an implementation may hold a lock for each call
+/// (the app does) without blocking local saves on the network.
+pub trait LocalSide {
+    fn device_id(&mut self) -> Result<Uuid, SyncError>;
+    /// Encrypts up to `limit` queued changes.
+    fn next_push_batch(
+        &mut self,
+        crypto: &WikiCrypto,
+        limit: usize,
+    ) -> Result<Option<PushBatch>, SyncError>;
+    /// Drops queued changes up to `last_outbox_id` once the server has them.
+    fn ack(&mut self, last_outbox_id: i64) -> Result<(), SyncError>;
+    fn cursor(&mut self) -> Result<i64, SyncError>;
+    /// Writes decrypted remote changes in order, advancing the cursor.
+    fn apply(&mut self, changes: &[(i64, Change)]) -> Result<(), SyncError>;
+}
+
+pub struct PushBatch {
+    pub last_outbox_id: i64,
+    /// `(tiddler_key, payload)` in outbox order.
+    pub rows: Vec<(Vec<u8>, Vec<u8>)>,
+}
+
+/// One round: push the outbox in batches, then pull, decrypt and apply.
+/// A crash between push and ack re-sends the batch; re-applying a change is
+/// a no-op, so duplicates are harmless. A row that fails authentication
+/// stops the round after the rows before it are applied.
+pub fn run_round(
+    local: &mut dyn LocalSide,
+    remote: &dyn Remote,
+    crypto: &WikiCrypto,
+    batch_size: usize,
+) -> Result<SyncReport, SyncError> {
+    let mut report = SyncReport::default();
+    let device_id = local.device_id()?;
+    while let Some(batch) = local.next_push_batch(crypto, batch_size)? {
+        remote.push(crypto.wiki_id, device_id, crypto.key_version, &batch.rows)?;
+        local.ack(batch.last_outbox_id)?;
+        report.pushed += batch.rows.len();
+    }
+    loop {
+        let rows = remote.pull(crypto.wiki_id, local.cursor()?, batch_size)?;
+        let wiki_id = *crypto.wiki_id.as_bytes();
+        let mut opened = Vec::with_capacity(rows.len());
+        let mut failure = None;
+        for row in &rows {
+            match open_row(&crypto.key, &wiki_id, crypto.key_version, row) {
+                Ok(change) => opened.push((row.sync_id, change)),
+                Err(error) => {
+                    failure = Some(error);
+                    break;
+                }
+            }
+        }
+        local.apply(&opened)?;
+        report.pulled += opened.len();
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        if rows.len() < batch_size {
+            return Ok(report);
+        }
+    }
+}
+
+/// Encrypts up to `limit` queued changes for `wiki_root`.
+pub fn encrypt_outbox(
+    conn: &Connection,
+    wiki_root: &str,
+    crypto: &WikiCrypto,
+    limit: usize,
+) -> Result<Option<PushBatch>, SyncError> {
+    let pending = store::outbox(conn, wiki_root, limit)?;
+    let Some((last_outbox_id, _)) = pending.last() else {
+        return Ok(None);
+    };
+    let wiki_id = *crypto.wiki_id.as_bytes();
+    let rows = pending
+        .iter()
+        .map(|(_, change)| {
+            let tiddler_key = crypto.key.tiddler_key(&change.title);
+            let payload = crypto.key.seal(&wiki_id, &tiddler_key, &change.to_bytes());
+            (tiddler_key.to_vec(), payload)
+        })
+        .collect();
+    Ok(Some(PushBatch {
+        last_outbox_id: *last_outbox_id,
+        rows,
+    }))
+}
+
+/// [`run_round`] over one SQLite connection, writing through `apply`.
+pub fn sync_wiki(
+    conn: &Connection,
+    wiki_root: &str,
+    remote: &dyn Remote,
+    crypto: &WikiCrypto,
+    batch_size: usize,
+    apply: &mut dyn FnMut(&Change) -> Result<(), SyncError>,
+) -> Result<SyncReport, SyncError> {
+    run_round(
+        &mut ConnLocal {
+            conn,
+            wiki_root,
+            apply,
+        },
+        remote,
+        crypto,
+        batch_size,
+    )
+}
+
+struct ConnLocal<'a> {
+    conn: &'a Connection,
+    wiki_root: &'a str,
+    apply: &'a mut dyn FnMut(&Change) -> Result<(), SyncError>,
+}
+
+impl LocalSide for ConnLocal<'_> {
+    fn device_id(&mut self) -> Result<Uuid, SyncError> {
+        Ok(local::device_id(self.conn)?)
+    }
+
+    fn next_push_batch(
+        &mut self,
+        crypto: &WikiCrypto,
+        limit: usize,
+    ) -> Result<Option<PushBatch>, SyncError> {
+        encrypt_outbox(self.conn, self.wiki_root, crypto, limit)
+    }
+
+    fn ack(&mut self, last_outbox_id: i64) -> Result<(), SyncError> {
+        Ok(store::ack(self.conn, self.wiki_root, last_outbox_id)?)
+    }
+
+    fn cursor(&mut self) -> Result<i64, SyncError> {
+        Ok(store::cursor(self.conn, self.wiki_root)?)
+    }
+
+    fn apply(&mut self, changes: &[(i64, Change)]) -> Result<(), SyncError> {
+        for (sync_id, change) in changes {
+            (self.apply)(change)?;
+            store::set_cursor(self.conn, self.wiki_root, *sync_id)?;
+        }
+        Ok(())
+    }
+}
+
+fn open_row(
+    key: &WikiKey,
+    wiki_id: &[u8; 16],
+    key_version: i32,
+    row: &RemoteRow,
+) -> Result<Change, SyncError> {
+    if row.key_version != key_version {
+        return Err(SyncError::StaleKey);
+    }
+    let tiddler_key: [u8; KEY_LEN] = row.tiddler_key.as_slice().try_into().map_err(|_| {
+        SyncError::Corrupt(format!("row {} has a malformed tiddler key", row.sync_id))
+    })?;
+    let plaintext = key
+        .open(wiki_id, &tiddler_key, &row.payload)
+        .map_err(|e| SyncError::Corrupt(format!("row {}: {e}", row.sync_id)))?;
+    let change = Change::from_bytes(&plaintext)
+        .map_err(|e| SyncError::Corrupt(format!("row {}: {e}", row.sync_id)))?;
+    // The payload names its title; it must match the key it was filed under.
+    if key.tiddler_key(&change.title) != tiddler_key {
+        return Err(SyncError::Corrupt(format!(
+            "row {} is filed under the wrong tiddler",
+            row.sync_id
+        )));
+    }
+    Ok(change)
+}
+
+/// In-memory stand-in for the server, for tests: assigns sync ids in push
+/// order, and can reject the next push with a chosen error.
+#[cfg(test)]
+pub(crate) mod memory {
+    use std::cell::RefCell;
+
+    use uuid::Uuid;
+
+    use super::{Remote, RemoteRow, SyncError};
+
+    #[derive(Default)]
+    pub(crate) struct MemoryRemote {
+        pub(crate) rows: RefCell<Vec<RemoteRow>>,
+        pub(crate) reject: RefCell<Option<SyncError>>,
+    }
+
+    impl Remote for MemoryRemote {
+        fn push(
+            &self,
+            _wiki: Uuid,
+            _device: Uuid,
+            key_version: i32,
+            batch: &[(Vec<u8>, Vec<u8>)],
+        ) -> Result<(), SyncError> {
+            if let Some(error) = self.reject.borrow_mut().take() {
+                return Err(error);
+            }
+            let mut rows = self.rows.borrow_mut();
+            for (tiddler_key, payload) in batch {
+                let sync_id = rows.len() as i64 + 1;
+                rows.push(RemoteRow {
+                    sync_id,
+                    tiddler_key: tiddler_key.clone(),
+                    key_version,
+                    payload: payload.clone(),
+                });
+            }
+            Ok(())
+        }
+
+        fn pull(&self, _wiki: Uuid, after: i64, limit: usize) -> Result<Vec<RemoteRow>, SyncError> {
+            Ok(self
+                .rows
+                .borrow()
+                .iter()
+                .filter(|r| r.sync_id > after)
+                .take(limit)
+                .cloned()
+                .collect())
+        }
+    }
+}
