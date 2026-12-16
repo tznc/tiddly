@@ -1,11 +1,12 @@
-import { ChevronDown, ChevronUp, Settings2, Trash2, X } from "lucide-react";
+import { ChevronUp, Minus, SendHorizontal, Settings2, Square, Trash2, X } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore, type DragEvent, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
-import { Input } from "../components/ui/input";
+import { Spinner } from "../components/ui/spinner";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
 import type { AgentChat, AgentStore } from "./agent-store";
 import type { AiProvider, AiProviderStatus, TiddlyAiApi } from "./client";
@@ -111,7 +112,7 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
 
   const send = (event: FormEvent) => {
     event.preventDefault();
-    if (!draft.trim()) return;
+    if (!draft.trim() || unavailable || chat.running) return;
     void store.send(chat.id, draft.trim());
     setDraft("");
   };
@@ -122,7 +123,7 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
     <section
       aria-label={chat.title}
       className={cn(
-        "pointer-events-auto flex w-[320px] flex-col overflow-hidden rounded-t-lg border border-b-0 border-border bg-background shadow-lg",
+        "pointer-events-auto flex w-[280px] flex-col overflow-hidden rounded-t-lg border border-b-0 border-border bg-background shadow-lg",
         !chat.minimized && "h-[440px] max-h-[calc(100vh-4rem)]",
       )}
     >
@@ -131,23 +132,31 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
         {...reorderProps(store, chat)}
       >
         <button
-          aria-label={chat.minimized ? "Expand chat" : "Minimise chat"}
           className="flex min-w-0 flex-1 items-center gap-1 self-stretch text-left"
           onClick={() => store.setMinimized(chat.id, !chat.minimized)}
           type="button"
         >
           <span className="truncate font-medium">{chat.title}</span>
-          {chat.running && <span className="shrink-0 text-muted-foreground">· working</span>}
+          {chat.running && <Spinner aria-label="Working" className="size-3 shrink-0 text-muted-foreground" />}
         </button>
         {!pinned && (
           <>
-            <Button aria-label="Configure" className="size-6 p-0" onClick={() => setConfiguring(true)} title="Configure" type="button" variant="ghost">
+            <Button aria-label="Configure" className="size-6 justify-center p-0" onClick={() => setConfiguring(true)} title="Configure" type="button" variant="ghost">
               <Settings2 className="size-3.5" />
             </Button>
             <ChatConfigDialog chat={chat} onOpenChange={setConfiguring} open={configuring} store={store} />
           </>
         )}
-        <Button aria-label="Close chat" className="size-6 p-0" onClick={() => store.setOpen(chat.id, false)} type="button" variant="ghost">
+        <Button
+          aria-label={chat.minimized ? "Expand chat" : "Minimise chat"}
+          className="size-6 justify-center p-0"
+          onClick={() => store.setMinimized(chat.id, !chat.minimized)}
+          type="button"
+          variant="ghost"
+        >
+          {chat.minimized ? <ChevronUp className="size-3.5" /> : <Minus className="size-3.5" />}
+        </Button>
+        <Button aria-label="Close chat" className="size-6 justify-center p-0" onClick={() => store.setOpen(chat.id, false)} type="button" variant="ghost">
           <X className="size-3.5" />
         </Button>
       </header>
@@ -178,7 +187,10 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
                 message.role === "assistant" && !streaming ? parseOptionsBlock(message.text) : { text: message.text, questions: [] };
               return (
                 <div
-                  className={cn("whitespace-pre-wrap", message.role === "user" && "rounded-md bg-muted px-2 py-1.5")}
+                  className={cn(
+                    "w-fit max-w-[90%] whitespace-pre-wrap rounded-lg px-2.5 py-1.5",
+                    message.role === "user" ? "ml-auto rounded-br-sm bg-muted" : "rounded-bl-sm border border-border bg-card",
+                  )}
                   key={index}
                 >
                   {message.tools.map((tool, toolIndex) => (
@@ -195,28 +207,40 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
                     />
                   )}
                   {message.error && <div className="text-destructive">{message.error}</div>}
-                  {message.role === "assistant" && streaming && !message.text && "…"}
+                  {message.role === "assistant" && streaming && !message.text && <Spinner aria-label="Replying" className="size-3.5 text-muted-foreground" />}
                 </div>
               );
             })}
           </div>
-          <form className="flex shrink-0 gap-1 p-2" onSubmit={send}>
-            <Input
-              className="h-8 text-xs"
+          <form className="flex shrink-0 items-end gap-1 p-2" onSubmit={send}>
+            <textarea
+              className="max-h-32 min-h-8 flex-1 resize-none rounded-md border border-input bg-transparent px-2.5 py-1.5 text-xs [field-sizing:content] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
               disabled={unavailable}
               onChange={(event) => setDraft(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+                send(event);
+              }}
               placeholder="Ask the agent about your wiki…"
+              rows={1}
               value={draft}
             />
-            {chat.running ? (
-              <Button className="px-2 py-1 text-xs" onClick={() => store.stop(chat.id)} type="button">
-                Stop
-              </Button>
-            ) : (
-              <Button className="px-2 py-1 text-xs" disabled={unavailable || !draft.trim()} type="submit">
-                Send
-              </Button>
-            )}
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  {chat.running ? (
+                    <Button aria-label="Stop" className="size-8 justify-center p-0" onClick={() => store.stop(chat.id)} type="button">
+                      <Square className="size-3.5" />
+                    </Button>
+                  ) : (
+                    <Button aria-label="Send" className="size-8 justify-center p-0" disabled={unavailable || !draft.trim()} type="submit">
+                      <SendHorizontal className="size-3.5" />
+                    </Button>
+                  )}
+                </TooltipTrigger>
+                <TooltipContent side="top">{chat.running ? "Stop" : "Send (Enter) · new line (Shift+Enter)"}</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
           </form>
         </>
       )}
@@ -256,20 +280,30 @@ export function AgentDock({
             type="button"
           >
             <span className="flex-1">Agents</span>
-            {working > 0 && <Badge>{working} working</Badge>}
-            {expanded ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
+            {working > 0 && (
+              <Badge className="gap-1">
+                <Spinner aria-label="Working" className="size-3" />
+                {working}
+              </Badge>
+            )}
+            {!expanded && <ChevronUp className="size-3.5" />}
           </button>
           {expanded && (
-            <Button
-              aria-label="Agent settings"
-              aria-pressed={showSettings}
-              className="size-6 p-0"
-              onClick={() => setShowSettings(!showSettings)}
-              type="button"
-              variant="ghost"
-            >
-              <Settings2 className="size-3.5" />
-            </Button>
+            <>
+              <Button
+                aria-label="Agent settings"
+                aria-pressed={showSettings}
+                className="size-6 justify-center p-0"
+                onClick={() => setShowSettings(!showSettings)}
+                type="button"
+                variant="ghost"
+              >
+                <Settings2 className="size-3.5" />
+              </Button>
+              <Button aria-label="Minimise agents" className="size-6 justify-center p-0" onClick={() => setExpanded(false)} type="button" variant="ghost">
+                <Minus className="size-3.5" />
+              </Button>
+            </>
           )}
         </div>
         {expanded && (
@@ -304,11 +338,11 @@ export function AgentDock({
                   >
                     {chat.title}
                   </button>
-                  {chat.running && <span className="shrink-0 text-[11px] text-muted-foreground">working</span>}
+                  {chat.running && <Spinner aria-label="Working" className="size-3 shrink-0 text-muted-foreground" />}
                   {chat.kind !== "orchestrator" && (
                     <Button
                       aria-label={`Delete ${chat.title}`}
-                      className="size-6 shrink-0 p-0 opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                      className="size-6 shrink-0 justify-center p-0 opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
                       onClick={() => store.deleteChat(chat.id)}
                       type="button"
                       variant="ghost"
