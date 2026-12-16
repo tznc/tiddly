@@ -45,11 +45,17 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
     expectations: [
       "The Agents panel is expanded with a settings gear, listing 'Orchestrator' (no delete button) above a 'New chat' button.",
       "An 'Orchestrator' chat window is docked to the left of the panel, with no Claude/Codex switch, and its status line reads '2.1.346 (Claude Code) · set in Agent settings'.",
-      "The window's prompt input holds the typed question next to Send.",
+      "The window's prompt box holds the typed question next to a square send-arrow icon button (no 'Send' text).",
     ],
   });
 
-  await user.click(orchestrator.getByRole("button", { name: "Send" }));
+  await user.hover(orchestrator.getByRole("button", { name: "Send" }));
+  await iframeQueries.findByRole("tooltip");
+  await captureDocument(iframeDoc, {
+    name: "ai-dock-02a-send-tooltip",
+    expectations: ["A dark tooltip above the send icon reads 'Send (Enter) · new line (Shift+Enter)'."],
+  });
+  await user.type(orchestrator.getByPlaceholderText(/ask the agent/i), "{Enter}");
   await orchestrator.findByRole("button", { name: "Stop" });
   expect(runRequests[0]).toMatchObject({ provider: "claude", prompt: "Add a tiddler listing my open questions" });
   act(() => {
@@ -60,8 +66,8 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
   await captureDocument(iframeDoc, {
     name: "ai-dock-03-streaming",
     expectations: [
-      "The window shows the user's message in a shaded bubble, a monospace 'Write Open questions.tid' tool line and partial reply text.",
-      "The window header and the Agents bar both show the run as working; Send is replaced by Stop.",
+      "The user's message is a shaded bubble on the right; the reply is a bordered bubble on the left holding a monospace 'Write Open questions.tid' tool line and partial text.",
+      "A spinning loader sits after the window title and in the Agents bar badge; the send icon is replaced by a square Stop icon.",
     ],
   });
 

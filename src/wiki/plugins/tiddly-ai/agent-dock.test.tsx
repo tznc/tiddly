@@ -70,9 +70,12 @@ describe("AgentDock", () => {
     act(() => runs[0].options.onEvent?.({ kind: "textDelta", text: "Partial" }));
     expect(chat.getByText("Partial")).toBeTruthy();
     expect(chat.getByRole("button", { name: "Stop" })).toBeTruthy();
-    expect(list().getByText("working")).toBeTruthy();
+    expect(list().getByRole("status", { name: "Working" })).toBeTruthy();
+    expect(chat.getByRole("status", { name: "Working" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^Agents/ }).querySelector('[role="status"]')).toBeTruthy();
     await act(async () => runs[0].resolve({ text: "Done.", providerSessionId: "s1", costUsd: null, editedFiles: false }));
     expect(chat.getByText("Done.")).toBeTruthy();
+    expect(screen.queryAllByRole("status")).toHaveLength(0);
   });
 
   it("closes a window, reopens it from the list, and minimises it to its header", async () => {
@@ -171,5 +174,20 @@ describe("AgentDock", () => {
     const header = (name: string) => screen.getByRole("region", { name }).querySelector("header") as HTMLElement;
     dispatchHtml5Drag(header("Chat 1"), header("Chat 2"));
     expect(store.getSnapshot().map((chat) => chat.title)).toEqual(["Orchestrator", "Chat 2", "Chat 1"]);
+  });
+
+  it("sends with Enter, adds a line with Shift+Enter, and labels the send icon with a tooltip", async () => {
+    const { runs, user } = setup();
+    const chat = await newChat(user);
+    const box = chat.getByPlaceholderText(/ask the agent/i);
+    expect(box.tagName).toBe("TEXTAREA");
+    await user.type(box, "first line{Shift>}{Enter}{/Shift}second line");
+    expect(runs).toHaveLength(0);
+    expect((box as HTMLTextAreaElement).value).toBe("first line\nsecond line");
+    await user.hover(chat.getByRole("button", { name: "Send" }));
+    expect(await screen.findByRole("tooltip")).toHaveProperty("textContent", expect.stringContaining("Send"));
+    await user.type(box, "{Enter}");
+    expect(runs[0].options.prompt).toBe("first line\nsecond line");
+    expect((box as HTMLTextAreaElement).value).toBe("");
   });
 });

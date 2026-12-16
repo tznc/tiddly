@@ -3,6 +3,7 @@ import { useState, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+import { Spinner } from "../components/ui/spinner";
 import { ACTION_SYSTEM_PROMPT, AI_ACTIONS, applyActionResult, buildActionPrompt, type AiActionId } from "./actions";
 import type { TiddlyAiApi } from "./client";
 
@@ -53,7 +54,12 @@ export function AiActionsMenu({ api, getFields, save }: AiActionsMenuProps): Rea
             {action.label}
           </Button>
         ))}
-        {running && <div className="px-2 py-1 text-xs text-muted-foreground">Working…</div>}
+        {running && (
+          <div className="flex items-center gap-1.5 px-2 py-1 text-xs text-muted-foreground">
+            <Spinner aria-hidden className="size-3" role="presentation" />
+            Working…
+          </div>
+        )}
         {error && <div className="px-2 py-1 text-xs text-destructive">{error}</div>}
       </PopoverContent>
     </Popover>
