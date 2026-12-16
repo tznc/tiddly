@@ -100,35 +100,90 @@ export function Workflows(): ReactNode {
   );
 }
 
+const ICON = {fill: 'none', stroke: 'currentColor', strokeWidth: 2, strokeLinecap: 'round', strokeLinejoin: 'round'} as const;
+
+function Icon({d, label}: {d: string; label?: string}): ReactNode {
+  return (
+    <svg className={styles.icon} viewBox="0 0 24 24" aria-hidden={label ? undefined : true} {...ICON}>
+      <path d={d} />
+    </svg>
+  );
+}
+
+const GEAR = 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z';
+const MINUS = 'M5 12h14';
+const CLOSE = 'M18 6 6 18 M6 6l12 12';
+const SEND = 'M3 3l3 9-3 9 19-9Z M6 12h16';
+
 export function Agents(): ReactNode {
   return (
     <Section id="agents" className={styles.agents} surface>
       <div className={styles.split}>
         <div className={styles.splitText}>
-          <h2>Your coding agent, inside the wiki</h2>
+          <h2>Agents in a dock, beside your notes</h2>
           <p>
-            On desktop, the agents panel opens a terminal in the wiki folder and starts Claude Code,
-            Codex or Cursor's agent. It edits the same notes you do.
+            On desktop, the agent dock sits at the bottom of the window. The orchestrator is always
+            open there: ask it for something and it answers, or it opens a new chat for the work and
+            starts it. Each chat edits the same notes you do.
           </p>
-          <ul className={styles.clis} aria-label="Agent command-line tools Tiddly can start">
+          <ul className={styles.clis} aria-label="Agent command-line tools Tiddly can run">
             <li><code>claude</code><span>Claude Code</span></li>
             <li><code>codex</code><span>Codex</span></li>
-            <li><code>cursor-agent</code><span>Cursor</span></li>
           </ul>
-          <p className={styles.note}>You install the agent you use. Tiddly finds it on your PATH.</p>
+          <p className={styles.note}>Agents run with your own Claude Code or Codex login. Tiddly finds them on your PATH.</p>
         </div>
-        <figure className={styles.term} role="img" aria-label="The agents panel running Claude Code in the Field notes folder">
-          <div className={styles.tabs}><span className={styles.on}>Claude</span><span>+ Codex</span><span>+ Cursor</span></div>
-          <pre className={styles.termBody}><code>
-            <span className={styles.dim}>~/Field notes</span> <span className={styles.ok}>$</span>{' claude\n'}
-            <span className={styles.dim}>Working in ~/Field notes (412 notes)</span>{'\n\n'}
-            <span className={styles.you}>{"> Summarise this week's journal into a note called Week 50"}</span>{'\n\n'}
-            {['Read  Journal 11 December.md', 'Read  Journal 10 December.md', 'Read  Journal 9 December.md', 'Write Week 50.md'].map((line) => (
-              <span key={line}><span className={styles.ok}>●</span>{` ${line}\n`}</span>
-            ))}
-            {'\nWeek 50 links the three journal entries and\nlists the two open follow-ups from Monday.\n'}
-            <span className={styles.cur}>▌</span>
-          </code></pre>
+        <figure
+          className={styles.dockScene}
+          role="img"
+          aria-label="The agent dock: the orchestrator opened a Week 50 summary chat, which is writing the note in its own window"
+        >
+          <div className={styles.window}>
+            <div className={styles.winHead}>
+              <span className={styles.winTitle}>Week 50 summary</span>
+              <span className={styles.spin} />
+              <Icon d={MINUS} />
+              <Icon d={CLOSE} />
+            </div>
+            <div className={styles.msgs}>
+              <p className={styles.you}>Summarise this week's journal into a note called Week 50.</p>
+              <div className={styles.bot}>
+                {['Read Journal 11 December', 'Read Journal 10 December', 'Write Week 50'].map((line) => (
+                  <span key={line} className={styles.tool}>{line}</span>
+                ))}
+                <p>Week 50 links the three journal entries and lists the two open follow-ups from Monday.</p>
+              </div>
+            </div>
+            <div className={styles.composer}>
+              <span>Ask the agent…</span>
+              <span className={styles.send}><Icon d={SEND} /></span>
+            </div>
+          </div>
+          <div className={styles.dock}>
+            <div className={styles.dockHead}>
+              <span>Agents</span>
+              <span className={styles.badge}><span className={styles.spin} />1</span>
+              <Icon d={GEAR} />
+              <Icon d={MINUS} />
+            </div>
+            <ul className={styles.chats}>
+              <li className={styles.openChat}>Week 50 summary <span className={styles.spin} /></li>
+              <li>Reading list</li>
+            </ul>
+            <div className={styles.orch}>
+              <span className={styles.orchTitle}>Orchestrator</span>
+              <div className={styles.msgs}>
+                <p className={styles.you}>Write up this week in its own chat.</p>
+                <div className={styles.bot}>
+                  <span className={styles.tool}>Opened chat Week 50 summary</span>
+                  <p>Started a chat for it. It's reading your journal now.</p>
+                </div>
+              </div>
+              <div className={styles.composer}>
+                <span>Ask the agent…</span>
+                <span className={styles.send}><Icon d={SEND} /></span>
+              </div>
+            </div>
+          </div>
         </figure>
       </div>
     </Section>
