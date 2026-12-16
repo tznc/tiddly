@@ -5,8 +5,9 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { Spinner } from "../components/ui/spinner";
-import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { TabsTrigger } from "../components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
 import type { AgentChat, AgentStore } from "./agent-store";
@@ -62,6 +63,18 @@ const useProviderStatus = (api: TiddlyAiApi, provider: AiProvider) => {
   return statuses[provider] ?? null;
 };
 
+function ProviderSelect({ value, onChange, ...props }: { value: AiProvider; onChange: (provider: AiProvider) => void; "aria-label"?: string }) {
+  return (
+    <NativeSelect {...props} onChange={(event) => onChange(event.target.value as AiProvider)} value={value}>
+      {PROVIDERS.map((entry) => (
+        <NativeSelectOption key={entry.id} value={entry.id}>
+          {entry.label}
+        </NativeSelectOption>
+      ))}
+    </NativeSelect>
+  );
+}
+
 function ChatConfigDialog({
   chat,
   store,
@@ -80,25 +93,10 @@ function ChatConfigDialog({
           <DialogTitle>Configure {chat.title}</DialogTitle>
           <DialogDescription>Switching the provider starts a new session; the transcript stays.</DialogDescription>
         </DialogHeader>
-        <div aria-label="Chat provider" className="flex items-center gap-3 py-2 text-sm" role="group">
+        <label className="flex items-center gap-3 py-2 text-sm">
           <span className="text-muted-foreground">Provider</span>
-          <Tabs>
-            {PROVIDERS.map((entry) => (
-              <TabsTrigger
-                active={chat.provider === entry.id}
-                aria-pressed={chat.provider === entry.id}
-                key={entry.id}
-                onClick={() => {
-                  if (chat.provider !== entry.id) store.setProvider(chat.id, entry.id);
-                  onOpenChange(false);
-                }}
-                type="button"
-              >
-                {entry.label}
-              </TabsTrigger>
-            ))}
-          </Tabs>
-        </div>
+          <ProviderSelect onChange={(provider) => store.setProvider(chat.id, provider)} value={chat.provider} />
+        </label>
       </DialogContent>
     </Dialog>
   );
@@ -320,22 +318,15 @@ export function AgentDock({
         {expanded && (
           <>
             {showSettings && (
-              <div aria-label="Orchestrator provider" className="border-t border-border px-3 py-2 text-xs" role="group">
-                <div className="mb-1 text-muted-foreground">Orchestrator provider</div>
-                <Tabs>
-                  {PROVIDERS.map((entry) => (
-                    <TabsTrigger
-                      active={orchestratorProvider === entry.id}
-                      aria-pressed={orchestratorProvider === entry.id}
-                      className="px-1.5 py-1"
-                      key={entry.id}
-                      onClick={() => orchestratorProvider !== entry.id && onOrchestratorProvider(entry.id)}
-                      type="button"
-                    >
-                      {entry.label}
-                    </TabsTrigger>
-                  ))}
-                </Tabs>
+              <div className="border-t border-border px-3 py-2 text-xs">
+                <label className="flex items-center justify-between gap-2">
+                  <span className="text-muted-foreground">Orchestrator provider</span>
+                  <ProviderSelect
+                    aria-label="Orchestrator provider"
+                    onChange={(provider) => provider !== orchestratorProvider && onOrchestratorProvider(provider)}
+                    value={orchestratorProvider ?? "claude"}
+                  />
+                </label>
                 <p className="mt-1 text-[11px] text-muted-foreground">Switching starts a new session; the transcript stays.</p>
               </div>
             )}

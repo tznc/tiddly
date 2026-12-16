@@ -143,8 +143,10 @@ describe("AgentDock", () => {
     expect(chat.queryByRole("button", { name: "Codex" })).toBeNull();
     await user.click(chat.getByRole("button", { name: "Configure" }));
     const config = within(await screen.findByRole("dialog", { name: "Configure Chat 1" }));
-    expect(config.getByRole("button", { name: "Claude" }).getAttribute("aria-pressed")).toBe("true");
-    await user.click(config.getByRole("button", { name: "Codex" }));
+    const providerSelect = config.getByRole("combobox", { name: "Provider" }) as HTMLSelectElement;
+    expect(providerSelect.value).toBe("claude");
+    await user.selectOptions(providerSelect, "Codex");
+    await user.keyboard("{Escape}");
     expect(screen.queryByRole("dialog")).toBeNull();
     await chat.findByText("codex-cli 0.177.4");
     await user.type(chat.getByPlaceholderText(/ask the agent/i), "hi");
@@ -155,9 +157,9 @@ describe("AgentDock", () => {
     expect(orchestratorPanel().getByText(/set in Agent settings/)).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "Agent settings" }));
-    const settings = within(screen.getByRole("group", { name: "Orchestrator provider" }));
-    expect(settings.getByRole("button", { name: "Claude" }).getAttribute("aria-pressed")).toBe("true");
-    await user.click(settings.getByRole("button", { name: "Codex" }));
+    const orchestratorSelect = screen.getByRole("combobox", { name: "Orchestrator provider" }) as HTMLSelectElement;
+    expect(orchestratorSelect.value).toBe("claude");
+    await user.selectOptions(orchestratorSelect, "Codex");
     expect(onOrchestratorProvider).toHaveBeenCalledWith("codex");
   });
 
@@ -180,7 +182,8 @@ describe("AgentDock", () => {
     const { user } = setup(false);
     const chat = await newChat(user);
     await user.click(chat.getByRole("button", { name: "Configure" }));
-    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Codex" }));
+    await user.selectOptions(within(await screen.findByRole("dialog")).getByRole("combobox", { name: "Provider" }), "Codex");
+    await user.keyboard("{Escape}");
     expect(await chat.findByText(/install codex/i)).toBeTruthy();
     expect((chat.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
   });
