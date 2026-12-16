@@ -1,5 +1,6 @@
 title: $:/core/ui/PageTemplate
 
+\import [subfilter{$:/core/config/GlobalImportFilter}]
 \define tv-config-toolbar-icons() yes
 \define tv-config-toolbar-text() yes
 \define tv-config-toolbar-class() tc-btn-invisible tc-toolbar-action

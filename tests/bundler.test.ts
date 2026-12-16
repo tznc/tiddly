@@ -234,6 +234,12 @@ describe("bundler: tiddly-theme plugin pack", () => {
     expect(fonts.text).toContain("url(data:font/woff2;base64,");
     expect(fonts.text).not.toContain("./files/");
   });
+
+  it("imports TiddlyWiki's global macros in the page template, so $:/ControlPanel can render its tabs", () => {
+    const pageTemplate = tiddlers["$:/core/ui/PageTemplate"];
+    expect(pageTemplate).toBeDefined();
+    expect(pageTemplate.text).toContain("\\import [subfilter{$:/core/config/GlobalImportFilter}]");
+  });
 });
 
 describe("bundler: Tiddly palette", () => {
