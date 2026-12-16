@@ -182,14 +182,56 @@ describe("createAgentStore", () => {
     expect(titles()).toEqual(["Orchestrator", "A", "B", "C"]);
   });
 
-  it("offers chat tools to the orchestrator's runs only", () => {
+  it("offers chat tools to every chat's runs", () => {
     const { api, runs } = fakeApi();
     const store = createAgentStore(api);
     store.addChat({ kind: "orchestrator" });
     const chat = store.addChat({});
     void store.send("orchestrator", "hi");
     void store.send(chat, "hi");
-    expect(runs.map((run) => run.options.chatTools)).toEqual([true, false]);
+    expect(runs.map((run) => run.options.chatTools)).toEqual([true, true]);
+  });
+
+  it("delivers send_message to the named chat as a new turn, and passes tool calls to onToolUse", () => {
+    const { api, runs } = fakeApi();
+    const onToolUse = vi.fn();
+    const store = createAgentStore(api, { onToolUse });
+    store.addChat({ kind: "orchestrator", title: "Orchestrator" });
+    const reader = store.addChat({ title: "Reading list" });
+    void store.send(reader, "go");
+    const input = { to: "orchestrator", message: "List is ready", task: "Reading list" };
+    runs[0].options.onEvent?.({ kind: "toolUse", id: "t", name: "mcp__tiddly__send_message", input });
+    expect(runs[1].options.prompt).toBe('Message from "Reading list": List is ready');
+    expect(store.getSnapshot()[1].messages[1].tools).toEqual(["Message to Orchestrator"]);
+    expect(onToolUse).toHaveBeenCalledWith(expect.objectContaining({ id: reader }), "send_message", input);
+  });
+
+  it("queues messages for a busy chat and sends them together when its turn ends", async () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    store.addChat({ kind: "orchestrator", title: "Orchestrator" });
+    const a = store.addChat({ title: "A" });
+    const b = store.addChat({ title: "B" });
+    void store.send("orchestrator", "plan");
+    void store.send(a, "go");
+    void store.send(b, "go");
+    runs[1].options.onEvent?.({ kind: "toolUse", id: "1", name: "send_message", input: { to: "Orchestrator", message: "a done" } });
+    runs[2].options.onEvent?.({ kind: "toolUse", id: "2", name: "send_message", input: { to: "Orchestrator", message: "b done" } });
+    expect(runs).toHaveLength(3);
+    runs[0].resolve(result("planned"));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(runs[3].options.prompt).toBe('Message from "A": a done\n\nMessage from "B": b done');
+  });
+
+  it("does not deliver to a chat that does not exist, or back to the sender", () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    const a = store.addChat({ title: "A" });
+    void store.send(a, "go");
+    runs[0].options.onEvent?.({ kind: "toolUse", id: "1", name: "send_message", input: { to: "Nobody", message: "hi" } });
+    runs[0].options.onEvent?.({ kind: "toolUse", id: "2", name: "send_message", input: { to: "A", message: "me" } });
+    expect(runs).toHaveLength(1);
+    expect(store.getSnapshot()[0].messages[1].tools).toEqual(["Message to Nobody (no such chat)", "Message to A (no such chat)"]);
   });
 
   it.each([

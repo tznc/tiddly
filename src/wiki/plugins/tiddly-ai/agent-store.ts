@@ -39,7 +39,24 @@ interface AgentStoreOptions {
   systemPrompt?: (chat: AgentChat) => string;
   /** Called after every turn settles, with the chat's final state (e.g. to persist it). */
   onTurnComplete?: (chat: AgentChat) => void;
+  /** Called for each call to one of Tiddly's chat tools, by its bare name, e.g. to write the board. */
+  onToolUse?: (chat: AgentChat, name: TiddlyTool, input: Record<string, unknown>) => void;
 }
+
+export const TIDDLY_TOOLS = ["open_chat", "send_message", "add_task", "update_task"] as const;
+export type TiddlyTool = (typeof TIDDLY_TOOLS)[number];
+
+/** The bare name of a Tiddly tool call: Claude reports `mcp__tiddly__<tool>`, Codex the bare name. */
+export const tiddlyTool = (event: Extract<AiEvent, { kind: "toolUse" }>): TiddlyTool | null => {
+  const name = event.name.replace(/^mcp__tiddly__/, "");
+  return TIDDLY_TOOLS.find((tool) => tool === name) ?? null;
+};
+
+const inputText = (input: Record<string, unknown>, key: string) => (typeof input[key] === "string" ? (input[key] as string).trim() : "");
+
+/** Label for a board tool call, e.g. "Added card Shortlist". */
+const boardToolLabel = (name: "add_task" | "update_task", input: Record<string, unknown>) =>
+  name === "add_task" ? `Added card ${inputText(input, "title")}` : `Moved ${inputText(input, "title")} to ${inputText(input, "status")}`;
 
 /** Short label for a tool call, e.g. "Edit Note.tid". */
 export const toolLabel = (event: Extract<AiEvent, { kind: "toolUse" }>) => {
@@ -72,6 +89,8 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
   let nextId = 0;
   const listeners = new Set<() => void>();
   const controllers = new Map<string, AbortController>();
+  /** Messages waiting for a busy chat's turn to end. */
+  const inboxes = new Map<string, string[]>();
 
   const update = (id: string, change: (chat: AgentChat) => AgentChat) => {
     chats = chats.map((chat) => (chat.id === id ? change(chat) : chat));
@@ -83,6 +102,26 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
       return last?.role === "assistant" ? { ...chat, messages: [...chat.messages.slice(0, -1), change(last)] } : chat;
     });
   const find = (id: string) => chats.find((chat) => chat.id === id);
+  const recipient = (from: AgentChat, to: string) => {
+    const name = to.trim().toLowerCase();
+    return chats.find(
+      (chat) => chat.id !== from.id && (chat.title.toLowerCase() === name || (chat.kind === "orchestrator" && name === "orchestrator")),
+    );
+  };
+  const flushInbox = (id: string) => {
+    const queued = inboxes.get(id);
+    if (!queued?.length || find(id)?.running) return;
+    inboxes.delete(id);
+    void store.send(id, queued.join("\n\n"));
+  };
+  /** Delivers a message as a turn in the recipient, after any turn it is running. Returns the recipient's title. */
+  const deliver = (from: AgentChat, to: string, message: string): string | null => {
+    const target = recipient(from, to);
+    if (!target || !message.trim()) return null;
+    inboxes.set(target.id, [...(inboxes.get(target.id) ?? []), `Message from "${from.title}": ${message}`]);
+    flushInbox(target.id);
+    return target.title;
+  };
 
   const store = {
     getSnapshot: () => chats,
@@ -153,16 +192,30 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
           provider: chat.provider,
           resumeSessionId: chat.providerSessionId,
           systemPrompt: options.systemPrompt?.(chat),
-          chatTools: chat.kind === "orchestrator",
+          chatTools: true,
           signal: controller.signal,
           onEvent: (event) => {
             if (event.kind === "textDelta") updateReply(id, (reply) => ({ ...reply, text: reply.text + event.text }));
             if (event.kind !== "toolUse") return;
-            const opening = chat.kind === "orchestrator" ? openChatRequest(event) : null;
-            updateReply(id, (reply) => ({ ...reply, tools: [...reply.tools, opening ? `Opened chat ${opening.title}` : toolLabel(event)] }));
-            if (!opening) return;
-            const opened = store.addChat({ title: opening.title, provider: opening.provider ?? chat.provider });
-            if (opening.prompt.trim()) void store.send(opened, opening.prompt);
+            const tool = tiddlyTool(event);
+            const input = (event.input ?? {}) as Record<string, unknown>;
+            let label = toolLabel(event);
+            if (tool === "open_chat" && chat.kind === "orchestrator") {
+              const opening = openChatRequest(event);
+              if (opening) {
+                label = `Opened chat ${opening.title}`;
+                const opened = store.addChat({ title: opening.title, provider: opening.provider ?? chat.provider });
+                if (opening.prompt.trim()) void store.send(opened, opening.prompt);
+              }
+            }
+            if (tool === "send_message") {
+              const to = inputText(input, "to");
+              const delivered = deliver(find(id) ?? chat, to, inputText(input, "message"));
+              label = delivered ? `Message to ${delivered}` : `Message to ${to} (no such chat)`;
+            }
+            if (tool === "add_task" || tool === "update_task") label = boardToolLabel(tool, input);
+            updateReply(id, (reply) => ({ ...reply, tools: [...reply.tools, label] }));
+            if (tool) options.onToolUse?.(find(id) ?? chat, tool, input);
           },
         });
         update(id, (current) => ({ ...current, providerSessionId: result.providerSessionId ?? current.providerSessionId }));
@@ -174,6 +227,7 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         update(id, (current) => ({ ...current, running: false }));
         const settled = find(id);
         if (settled) options.onTurnComplete?.(settled);
+        flushInbox(id);
       }
     },
   };

@@ -1,5 +1,5 @@
-import { parseTwList } from "../shared-tags";
-import type { AgentChat, AgentStore } from "./agent-store";
+import { parseTwList, stringifyTwList } from "../shared-tags";
+import type { AgentChat, AgentStore, TiddlyTool } from "./agent-store";
 import type { AiProvider } from "./client";
 import { parseOptionsBlock } from "./options";
 import { AGENT_TASK_TAG, type TiddlerConstructor, type WikiLike } from "./orchestrator";
@@ -197,7 +197,35 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
     }
   });
 
-  return { tick, renew, handleTurnComplete };
+  const text = (input: Record<string, unknown>, key: string) => (typeof input[key] === "string" ? (input[key] as string).trim() : "");
+
+  /** Applies a chat's board tool call: its own cards, and messages about a card, go on the board. */
+  const applyTool = (chat: Pick<AgentChat, "title">, name: TiddlyTool, input: Record<string, unknown>) => {
+    const title = text(input, "title");
+    if (name === "add_task" && title) {
+      const needs = Array.isArray(input.needs) ? input.needs.filter((need): need is string => typeof need === "string") : [];
+      setTaskFields(wiki, Tiddler, title, {
+        text: text(input, "brief"),
+        "agent-owner": chat.title,
+        "agent-status": "todo",
+        "agent-needs": stringifyTwList(needs),
+      });
+    }
+    if (name === "update_task") {
+      const card = readTasks(wiki).find((task) => task.title === title);
+      const status = TASK_STATUSES.find((entry) => entry === input.status);
+      if (!card || card.owner !== chat.title || !status) return;
+      const note = text(input, "note");
+      setTaskFields(wiki, Tiddler, title, note ? { "agent-status": status, "agent-result": note } : { "agent-status": status });
+      if (note) addReply(wiki, Tiddler, { card: title, author: chat.title, text: note, at: new Date(now()) });
+    }
+    const card = text(input, "task");
+    if (name === "send_message" && card) {
+      addReply(wiki, Tiddler, { card, author: chat.title, text: `To ${text(input, "to")}: ${text(input, "message")}`, at: new Date(now()) });
+    }
+  };
+
+  return { tick, renew, handleTurnComplete, applyTool };
 };
 
 const priorityRank = (task: TaskCard) => (task.priority ? TASK_PRIORITIES.indexOf(task.priority) : TASK_PRIORITIES.length);
@@ -205,3 +233,17 @@ const priorityRank = (task: TaskCard) => (task.priority ? TASK_PRIORITIES.indexO
 /** Highest priority first; then the soonest due date, with undated cards last. */
 export const compareTasks = (a: TaskCard, b: TaskCard): number =>
   priorityRank(a) - priorityRank(b) || (a.due || "9999").localeCompare(b.due || "9999") || a.title.localeCompare(b.title);
+
+/** Tells a chat who it can message and which of its own cards are open. */
+export const boardPrompt = (chat: Pick<AgentChat, "title" | "kind">, chats: Pick<AgentChat, "title" | "kind">[], tasks: TaskCard[]): string => {
+  const others = chats.filter((entry) => entry.title !== chat.title && entry.kind !== "task").map((entry) => `"${entry.title}"`);
+  const own = tasks
+    .filter((task) => task.owner === chat.title && task.status !== "done")
+    .map((task) => `- "${task.title}" (${task.status}${task.needs.length ? `, needs: ${task.needs.join(", ")}` : ""})`);
+  return [
+    `You are the chat "${chat.title}". Other chats you can reach with send_message: ${others.join(", ") || "none"}. ` +
+      "Messages to you arrive as turns that start with 'Message from'; answer them with send_message, not in your reply.",
+    "Track your own open tasks on the board with add_task and update_task; Tiddly does not run them for you.",
+    own.length ? `Your open cards:\n${own.join("\n")}` : "You have no open cards.",
+  ].join("\n");
+};

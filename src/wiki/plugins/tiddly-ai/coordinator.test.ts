@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createAgentStore } from "./agent-store";
 import type { AiRunOptions, AiRunResult, TiddlyAiApi } from "./client";
-import { LEASE_MS, REPLY_TAG, addReply, blockedBy, createCoordinator, readReplies, readTasks, type BoardWiki } from "./coordinator";
+import { LEASE_MS, REPLY_TAG, addReply, blockedBy, boardPrompt, createCoordinator, readReplies, readTasks, type BoardWiki } from "./coordinator";
 import { AGENT_TASK_TAG } from "./orchestrator";
 
 class FakeTiddler {
@@ -181,5 +181,61 @@ describe("replies", () => {
     const stored = wiki.getTiddler(replies[0].title)!.fields;
     expect(replies[0].title.startsWith("$:/agents/replies/Draft/")).toBe(true);
     expect(stored).toMatchObject({ tags: REPLY_TAG, "agent-reply-to": "Draft", "agent-author": "Reading list" });
+  });
+});
+
+describe("board tools", () => {
+  it("add_task puts a card owned by the calling chat on the board, and tick leaves it alone", () => {
+    const { store, runs, coordinator, field } = setup();
+    const chatId = store.addChat({ title: "Reading list" });
+    const chat = store.getSnapshot().find((entry) => entry.id === chatId)!;
+    coordinator.applyTool(chat, "add_task", { title: "Shortlist", brief: "Pick five", needs: ["Collect", "Rank them"] });
+    expect(field("Shortlist", "agent-owner")).toBe("Reading list");
+    expect(field("Shortlist", "agent-status")).toBe("todo");
+    expect(field("Shortlist", "agent-needs")).toBe("Collect [[Rank them]]");
+    expect(field("Shortlist", "text")).toBe("Pick five");
+    coordinator.tick();
+    expect(runs).toHaveLength(0);
+  });
+
+  it("update_task moves the chat's own card and adds its note to the thread; other cards are left alone", () => {
+    const { store, coordinator, field, addTask, wiki } = setup();
+    const chatId = store.addChat({ title: "Reading list" });
+    const chat = store.getSnapshot().find((entry) => entry.id === chatId)!;
+    addTask("Shortlist", { "agent-owner": "Reading list" });
+    addTask("Theirs", { "agent-owner": "Someone else" });
+    coordinator.applyTool(chat, "update_task", { title: "Shortlist", status: "done", note: "Picked five" });
+    coordinator.applyTool(chat, "update_task", { title: "Theirs", status: "done" });
+    expect(field("Shortlist", "agent-status")).toBe("done");
+    expect(field("Shortlist", "agent-result")).toBe("Picked five");
+    expect(readReplies(wiki, "Shortlist").map((reply) => [reply.author, reply.text])).toEqual([["Reading list", "Picked five"]]);
+    expect(field("Theirs", "agent-status")).toBe("todo");
+  });
+
+  it("send_message about a card is kept in that card's thread", () => {
+    const { store, coordinator, wiki } = setup();
+    const chatId = store.addChat({ title: "Reading list" });
+    const chat = store.getSnapshot().find((entry) => entry.id === chatId)!;
+    coordinator.applyTool(chat, "send_message", { to: "Orchestrator", message: "Shortlist ready", task: "Shortlist" });
+    coordinator.applyTool(chat, "send_message", { to: "Orchestrator", message: "untracked" });
+    expect(readReplies(wiki, "Shortlist").map((reply) => [reply.author, reply.text])).toEqual([["Reading list", "To Orchestrator: Shortlist ready"]]);
+  });
+
+  it("boardPrompt names the other chats and the chat's own open cards", () => {
+    const { wiki, addTask } = fakeWiki();
+    addTask("Shortlist", { "agent-owner": "Reading list", "agent-needs": "Collect" });
+    addTask("Done one", { "agent-owner": "Reading list", "agent-status": "done" });
+    addTask("Other", { "agent-owner": "Trip plan" });
+    const chats = [
+      { title: "Orchestrator", kind: "orchestrator" },
+      { title: "Reading list", kind: "chat" },
+      { title: "Trip plan", kind: "chat" },
+    ] as const;
+    const prompt = boardPrompt({ title: "Reading list", kind: "chat" }, [...chats], readTasks(wiki));
+    expect(prompt).toContain("send_message");
+    expect(prompt).toContain('"Orchestrator", "Trip plan"');
+    expect(prompt).toContain('- "Shortlist" (todo, needs: Collect)');
+    expect(prompt).not.toContain("Done one");
+    expect(prompt).not.toContain('"Other"');
   });
 });
