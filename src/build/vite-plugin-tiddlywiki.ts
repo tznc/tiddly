@@ -10,6 +10,8 @@ import postcss from "postcss";
 import tailwindcss from "@tailwindcss/postcss";
 import autoprefixer from "autoprefixer";
 import { type Plugin, transformWithEsbuild } from "vite";
+import { FIRST_PARTY_PLUGINS } from "../wiki/plugins/registry";
+import { foldIntoPluginPacks } from "./first-party-packs";
 import { inlineFontsourceCss } from "./font-faces";
 
 const execFileAsync = promisify(execFile);
@@ -193,6 +195,7 @@ const srsSourceFile = path.join(srsSourceDir, "index.tsx");
 const srsClozeRuleSourceFile = path.join(srsSourceDir, "cloze-rule.ts");
 const treeSourceFile = path.join(treeSourceDir, "index.tsx");
 const sharedPluginSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-tags.ts");
+const pluginRegistrySourceFile = path.join(buildDir, "..", "wiki", "plugins", "registry.ts");
 const themeSourceDir = path.join(buildDir, "..", "wiki", "template-src", "themes", "tiddly-theme");
 const tailwindConfigPath = path.join(buildDir, "..", "..", "tailwind.config.cjs");
 const tiddlersDir = path.join(generatedTemplateDir, "tiddlers");
@@ -249,6 +252,7 @@ const watchTargets = [
   uiComponentsSourceDir,
   uiLibSourceDir,
   sharedPluginSourceFile,
+  pluginRegistrySourceFile,
   themeSourceDir,
   tailwindConfigPath,
 ];
@@ -787,6 +791,16 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedEditorWidgetsTid, `${header}\n\n${code}\n`, "utf8");
   }
 
+  async function packFirstPartyPlugins() {
+    const names = (await fs.readdir(tiddlersDir)).filter((name) => name.endsWith(".tid"));
+    const files = new Map(
+      await Promise.all(names.map(async (name) => [name, await fs.readFile(path.join(tiddlersDir, name), "utf8")] as const)),
+    );
+    const { remove, write } = foldIntoPluginPacks(files, FIRST_PARTY_PLUGINS);
+    await Promise.all(remove.map((name) => fs.rm(path.join(tiddlersDir, name))));
+    await Promise.all(write.map(({ fileName, content }) => fs.writeFile(path.join(tiddlersDir, fileName), content, "utf8")));
+  }
+
   async function buildWiki() {
     await ensureDirClean(generatedTemplateDir);
     await copyDir(templateDir, generatedTemplateDir);
@@ -833,6 +847,8 @@ export function tiddlyBuildPlugin(): Plugin {
         tailwindSources: [editorSourceDir],
       }),
     ]);
+
+    await packFirstPartyPlugins();
 
     await fs.rm(outputDir, { recursive: true, force: true });
     await fs.mkdir(outputDir, { recursive: true });
