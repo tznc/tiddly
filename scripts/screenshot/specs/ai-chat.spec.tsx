@@ -44,7 +44,7 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
     expectations: [
       "The expanded Agents panel has a cog then a minus icon on the right of its bar, an 'Orchestrator' tab, and a 'New chat… type and press Enter' input at the bottom.",
       "The Orchestrator conversation sits inside the panel (no separate window); its status line reads '2.1.346 (Claude Code) · set in Agent settings'.",
-      "Its prompt box holds the typed question next to a square send-arrow icon button (no 'Send' text).",
+      "Its prompt is a borderless shaded box: the typed question on the top row, a round send-arrow icon right-aligned on the bottom row.",
     ],
   });
 
