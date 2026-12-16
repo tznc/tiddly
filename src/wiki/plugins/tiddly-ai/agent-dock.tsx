@@ -169,9 +169,12 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
           );
         })}
       </div>
-      <form className="flex shrink-0 items-end gap-1 p-2" onSubmit={send}>
+      <form
+        className="m-2 flex shrink-0 flex-col rounded-lg bg-muted/60 transition-shadow focus-within:ring-2 focus-within:ring-ring/40"
+        onSubmit={send}
+      >
         <textarea
-          className="max-h-32 min-h-8 flex-1 resize-none rounded-md border border-input bg-transparent px-2.5 py-1.5 text-xs [field-sizing:content] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+          className="max-h-32 min-h-[2lh] w-full resize-none border-0 bg-transparent px-2.5 pt-2 pb-0 text-xs leading-[1.5] shadow-none outline-none [field-sizing:content] disabled:opacity-50"
           disabled={unavailable}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={(event) => {
@@ -182,15 +185,16 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
           rows={1}
           value={draft}
         />
+        <div className="flex items-center justify-end px-1.5 pb-1.5">
         <TooltipProvider>
           <Tooltip>
             <TooltipTrigger asChild>
               {chat.running ? (
-                <Button aria-label="Stop" className="size-8 justify-center p-0" onClick={() => store.stop(chat.id)} type="button">
+                <Button aria-label="Stop" className="size-7 justify-center rounded-full p-0" onClick={() => store.stop(chat.id)} type="button">
                   <Square className="size-3.5" />
                 </Button>
               ) : (
-                <Button aria-label="Send" className="size-8 justify-center p-0" disabled={unavailable || !draft.trim()} type="submit">
+                <Button aria-label="Send" className="size-7 justify-center rounded-full p-0" disabled={unavailable || !draft.trim()} type="submit">
                   <SendHorizontal className="size-3.5" />
                 </Button>
               )}
@@ -198,6 +202,7 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
             <TooltipContent side="top">{chat.running ? "Stop" : "Send (Enter) · new line (Shift+Enter)"}</TooltipContent>
           </Tooltip>
         </TooltipProvider>
+        </div>
       </form>
     </>
   );
@@ -374,7 +379,7 @@ export function AgentDock({
             <form className="shrink-0 border-t border-border p-1.5" onSubmit={startChat}>
               <Input
                 aria-label="New chat"
-                className="h-8 text-xs"
+                className="h-8 border-0 bg-muted/60 text-xs shadow-none"
                 onChange={(event) => setNewChatText(event.target.value)}
                 placeholder="New chat… type and press Enter"
                 value={newChatText}
