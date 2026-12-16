@@ -18,6 +18,7 @@ use tauri_plugin_opener::OpenerExt;
 
 pub mod ai;
 mod ai_codex;
+pub mod ai_tools;
 mod anki;
 mod app_core;
 #[cfg(feature = "e2e")]

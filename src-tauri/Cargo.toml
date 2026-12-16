@@ -57,9 +57,13 @@ argon2 = "0.5"
 crypto_box = { version = "0.9", features = ["seal", "getrandom"] }
 loro = "1.21"
 ureq = { version = "3", features = ["json"] }
+rmcp = { version = "3.15", default-features = false, features = ["macros", "server", "transport-io"] }
+tokio = { version = "1", features = ["rt", "io-std", "time"] }
 
 [dev-dependencies]
 tempfile = "3"
+rmcp = { version = "3.15", default-features = false, features = ["client"] }
+tokio = { version = "1", features = ["macros", "rt"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 tauri-plugin-single-instance = { version = "~2.3", features = ["deep-link"] }

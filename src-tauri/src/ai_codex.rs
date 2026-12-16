@@ -3,7 +3,8 @@
 
 use serde_json::{json, Value};
 
-use crate::ai::{AiEvent, AiRunRequest};
+use crate::ai::{tool_server, AiEvent, AiRunRequest};
+use crate::ai_tools::{SERVER_FLAG, SERVER_NAME};
 
 /// `workspace-write` lets the agent edit files in the wiki folder; shell commands run
 /// in Codex's sandbox. `exec resume` has no `--sandbox` flag, so it gets the same
@@ -25,6 +26,15 @@ pub(crate) fn codex_args(request: &AiRunRequest) -> Vec<String> {
     }
     if let Some(model) = request.model.as_deref().filter(|model| !model.is_empty()) {
         args.extend(["--model".to_string(), model.to_string()]);
+    }
+    if let Some(server) = tool_server(request) {
+        let command = Value::String(server.to_string());
+        args.extend([
+            "-c".to_string(),
+            format!("mcp_servers.{SERVER_NAME}.command={command}"),
+            "-c".to_string(),
+            format!("mcp_servers.{SERVER_NAME}.args=[\"{SERVER_FLAG}\"]"),
+        ]);
     }
     if let Some(id) = resume {
         args.push(id.to_string());
@@ -178,7 +188,22 @@ mod tests {
             resume_session_id: None,
             model: None,
             system_prompt: None,
+            chat_tools: false,
+            tool_server: None,
         }
+    }
+
+    #[test]
+    fn chat_tools_register_the_tool_server_as_config() {
+        let args = codex_args(&AiRunRequest {
+            chat_tools: true,
+            tool_server: Some("/app/tiddly".into()),
+            ..request()
+        });
+        assert_eq!(
+            args.join(" "),
+            r#"exec --json --skip-git-repo-check --sandbox workspace-write -c mcp_servers.tiddly.command="/app/tiddly" -c mcp_servers.tiddly.args=["--mcp-server"] -"#
+        );
     }
 
     #[test]

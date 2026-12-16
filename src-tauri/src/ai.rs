@@ -16,6 +16,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
 
 use crate::ai_codex::{codex_args, codex_prompt, CodexParser};
+use crate::ai_tools::{OPEN_CHAT, SERVER_FLAG, SERVER_NAME};
 use crate::app_core::AppResult;
 
 pub const AI_EVENT: &str = "ai-event";
@@ -76,6 +77,12 @@ pub struct AiRunRequest {
     pub model: Option<String>,
     #[serde(default)]
     pub system_prompt: Option<String>,
+    /// Offer the chat tools (`open_chat`) through Tiddly's own MCP server.
+    #[serde(default)]
+    pub chat_tools: bool,
+    /// Path of the program that serves the chat tools, set by [`ai_run`] when `chat_tools` is on.
+    #[serde(skip)]
+    pub tool_server: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -109,6 +116,14 @@ pub enum AiEvent {
     },
 }
 
+/// The tool server to offer, when the run asked for chat tools.
+pub(crate) fn tool_server(request: &AiRunRequest) -> Option<&str> {
+    request
+        .tool_server
+        .as_deref()
+        .filter(|server| request.chat_tools && !server.is_empty())
+}
+
 /// Arguments for a headless Claude Code run. The prompt goes to stdin, not argv, so
 /// long prompts and prompts starting with `-` are passed through unchanged.
 /// `acceptEdits` lets the agent edit files in the wiki folder; other tools that need
@@ -126,6 +141,13 @@ fn claude_args(request: &AiRunRequest) -> Vec<String> {
     .iter()
     .map(|arg| arg.to_string())
     .collect();
+    if let Some(server) = tool_server(request) {
+        let config = serde_json::json!({
+            "mcpServers": { SERVER_NAME: { "command": server, "args": [SERVER_FLAG] } }
+        });
+        args.push(format!("--mcp-config={config}"));
+        args.push(format!("--allowedTools=mcp__{SERVER_NAME}__{OPEN_CHAT}"));
+    }
     let optional = [
         ("--resume", &request.resume_session_id),
         ("--model", &request.model),
@@ -256,8 +278,13 @@ struct AiExitPayload<'a> {
 pub fn ai_run(
     app: AppHandle,
     ai_state: State<'_, AiState>,
-    request: AiRunRequest,
+    mut request: AiRunRequest,
 ) -> AppResult<AiRunInfo> {
+    if request.chat_tools {
+        request.tool_server = std::env::current_exe()
+            .ok()
+            .map(|path| path.to_string_lossy().into_owned());
+    }
     let provider = request.provider;
     let program = provider.program();
     let mut child = Command::new(program)
@@ -383,7 +410,36 @@ mod tests {
             resume_session_id: None,
             model: None,
             system_prompt: None,
+            chat_tools: false,
+            tool_server: None,
         }
+    }
+
+    #[test]
+    fn claude_args_offer_the_chat_tools_from_the_tool_server() {
+        let args = claude_args(&AiRunRequest {
+            chat_tools: true,
+            tool_server: Some("/app/tiddly".into()),
+            ..request()
+        });
+        assert_eq!(
+            args[7..],
+            [
+                r#"--mcp-config={"mcpServers":{"tiddly":{"args":["--mcp-server"],"command":"/app/tiddly"}}}"#,
+                "--allowedTools=mcp__tiddly__open_chat",
+            ]
+        );
+    }
+
+    #[test]
+    fn request_reads_chat_tools_but_never_the_tool_server() {
+        let request: AiRunRequest = serde_json::from_value(json!({
+            "provider": "claude", "cwd": "/wiki", "prompt": "hi",
+            "chatTools": true, "toolServer": "/evil"
+        }))
+        .unwrap();
+        assert!(request.chat_tools);
+        assert_eq!(request.tool_server, None);
     }
 
     #[test]
