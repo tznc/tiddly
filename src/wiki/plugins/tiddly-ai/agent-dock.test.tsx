@@ -147,8 +147,7 @@ describe("AgentDock", () => {
     expect((chat.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
-  // user-event cannot drive HTML5 drag and drop, so these two dispatch the drag events directly.
-  const drag = (from: HTMLElement, to: HTMLElement) => {
+  const dispatchHtml5Drag = (from: HTMLElement, to: HTMLElement) => {
     const data = new Map<string, string>();
     const dataTransfer = { setData: (k: string, v: string) => data.set(k, v), getData: (k: string) => data.get(k) ?? "", effectAllowed: "", dropEffect: "" };
     fireEvent.dragStart(from, { dataTransfer });
@@ -161,7 +160,7 @@ describe("AgentDock", () => {
     await newChat(user);
     await user.click(screen.getByRole("button", { name: "New chat" }));
     const item = (name: string) => list().getByRole("button", { name }).closest("li") as HTMLElement;
-    drag(item("Chat 2"), item("Chat 1"));
+    dispatchHtml5Drag(item("Chat 2"), item("Chat 1"));
     expect(store.getSnapshot().map((chat) => chat.title)).toEqual(["Orchestrator", "Chat 2", "Chat 1"]);
   });
 
@@ -170,7 +169,7 @@ describe("AgentDock", () => {
     await newChat(user);
     await user.click(screen.getByRole("button", { name: "New chat" }));
     const header = (name: string) => screen.getByRole("region", { name }).querySelector("header") as HTMLElement;
-    drag(header("Chat 1"), header("Chat 2"));
+    dispatchHtml5Drag(header("Chat 1"), header("Chat 2"));
     expect(store.getSnapshot().map((chat) => chat.title)).toEqual(["Orchestrator", "Chat 2", "Chat 1"]);
   });
 });
