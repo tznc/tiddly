@@ -164,4 +164,21 @@ describe("createAgentStore", () => {
     store.addChat({});
     expect(store.getSnapshot()[0].kind).toBe("chat");
   });
+
+  it("moves a chat into another chat's place, keeping the orchestrator first", () => {
+    const { api } = fakeApi();
+    const store = createAgentStore(api);
+    store.addChat({ kind: "orchestrator", title: "Orchestrator" });
+    const a = store.addChat({ title: "A" });
+    const b = store.addChat({ title: "B" });
+    const c = store.addChat({ title: "C" });
+    const titles = () => store.getSnapshot().map((chat) => chat.title);
+    store.moveChat(a, c);
+    expect(titles()).toEqual(["Orchestrator", "B", "C", "A"]);
+    store.moveChat(a, b);
+    expect(titles()).toEqual(["Orchestrator", "A", "B", "C"]);
+    store.moveChat(c, "orchestrator");
+    store.moveChat("orchestrator", c);
+    expect(titles()).toEqual(["Orchestrator", "A", "B", "C"]);
+  });
 });

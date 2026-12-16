@@ -103,6 +103,15 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
       chats = chats.filter((chat) => chat.id !== id);
       listeners.forEach((listener) => listener());
     },
+    /** Puts chat `id` where `targetId` is now. The orchestrator stays first and cannot be moved. */
+    moveChat: (id: string, targetId: string) => {
+      const target = chats.findIndex((chat) => chat.id === targetId);
+      const moving = find(id);
+      if (!moving || target < 0 || id === targetId || moving.kind === "orchestrator" || chats[target].kind === "orchestrator") return;
+      const rest = chats.filter((chat) => chat.id !== id);
+      chats = [...rest.slice(0, target), moving, ...rest.slice(target)];
+      listeners.forEach((listener) => listener());
+    },
     setOpen: (id: string, open: boolean) => update(id, (chat) => ({ ...chat, open, minimized: open ? false : chat.minimized })),
     setMinimized: (id: string, minimized: boolean) => update(id, (chat) => ({ ...chat, minimized })),
     /** Sessions belong to one provider, so switching starts a new conversation. */
