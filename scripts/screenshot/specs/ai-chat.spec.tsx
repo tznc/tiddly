@@ -94,10 +94,11 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
     name: "ai-dock-04a-configure",
     expectations: [
       "A centred dialog titled 'Configure Chat 1' explains that switching provider starts a new session.",
-      "It shows a Provider row with Claude active and Codex next to it.",
+      "It shows a 'Provider' label next to a dropdown select reading 'Claude' with a down chevron.",
     ],
   });
-  await user.click(config.getByRole("button", { name: "Codex" }));
+  await user.selectOptions(config.getByRole("combobox", { name: "Provider" }), "Codex");
+  await user.keyboard("{Escape}");
   await chat.findByText("codex-cli 0.177.4");
   await captureDocument(iframeDoc, {
     name: "ai-dock-04-new-chat",
@@ -118,8 +119,8 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
   });
 
   await user.click(iframeQueries.getByRole("button", { name: "Agent settings" }));
-  const settings = within(iframeQueries.getByRole("group", { name: "Orchestrator provider" }));
-  await user.click(settings.getByRole("button", { name: "Codex" }));
+  await user.selectOptions(iframeQueries.getByRole("combobox", { name: "Orchestrator provider" }), "Codex");
+  expect((iframeQueries.getByRole("combobox", { name: "Orchestrator provider" }) as HTMLSelectElement).value).toBe("codex");
   const configFile = path.join(wiki.tiddlersDir, "$__config_tiddly-ai_orchestrator-provider.tid");
   await waitFor(() => expect(Verifier.tiddlerContains(configFile, "codex")).toBe(true), { timeout: 15000 });
   await orchestrator.findByText(/codex-cli 0\.177\.4/);
@@ -127,7 +128,7 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
   await captureDocument(iframeDoc, {
     name: "ai-dock-06-settings-provider",
     expectations: [
-      "The Agents panel shows an 'Orchestrator provider' switch under a pressed cog, with Codex active.",
+      "Under the cog, the Agents panel shows 'Orchestrator provider' with a dropdown select reading 'Codex'.",
       "The Orchestrator tab now reads 'codex-cli 0.177.4 · set in Agent settings' and still shows the earlier conversation.",
     ],
   });
