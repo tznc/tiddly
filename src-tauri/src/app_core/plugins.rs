@@ -1,0 +1,200 @@
+//! Plugin enable/disable state for the Settings dialog.
+//!
+//! TiddlyWiki disables a plugin when `$:/config/Plugins/Disabled/<plugin title>` has the
+//! text `yes`. The state lives in the wiki folder, so it travels with the wiki.
+
+use serde::Serialize;
+
+use super::{AppResult, WikiStore};
+use crate::TwFields;
+
+pub(crate) const DISABLED_PREFIX: &str = "$:/config/Plugins/Disabled/";
+
+/// A plugin tiddler installed in the wiki folder (not one baked into the app build).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct InstalledPlugin {
+    pub title: String,
+    pub name: Option<String>,
+    pub description: Option<String>,
+    pub version: Option<String>,
+    pub plugin_type: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct PluginList {
+    pub installed: Vec<InstalledPlugin>,
+    /// Titles of every plugin marked disabled, first-party ones included.
+    pub disabled: Vec<String>,
+}
+
+impl WikiStore {
+    pub(crate) fn list_plugins(&self) -> PluginList {
+        let mut list = PluginList::default();
+        for (title, stored) in &self.tiddlers {
+            let fields = &stored.fields;
+            if let Some(plugin) = title.strip_prefix(DISABLED_PREFIX) {
+                if fields.get("text").map(|text| text.trim()) == Some("yes") {
+                    list.disabled.push(plugin.to_string());
+                }
+                continue;
+            }
+            let Some(plugin_type) = fields.get("plugin-type") else {
+                continue;
+            };
+            if fields.get("type").map(String::as_str) != Some("application/json") {
+                continue;
+            }
+            list.installed.push(InstalledPlugin {
+                title: title.clone(),
+                name: fields.get("name").cloned(),
+                description: fields.get("description").cloned(),
+                version: fields.get("version").cloned(),
+                plugin_type: plugin_type.clone(),
+            });
+        }
+        list
+    }
+
+    pub(crate) fn set_plugin_disabled(
+        &mut self,
+        plugin_title: &str,
+        disabled: bool,
+    ) -> AppResult<()> {
+        let plugin_title = plugin_title.trim();
+        if plugin_title.is_empty() {
+            return Err("Plugin title must not be empty".to_string());
+        }
+        if plugin_title == "$:/core" {
+            return Err("The TiddlyWiki core cannot be disabled".to_string());
+        }
+        let config_title = format!("{DISABLED_PREFIX}{plugin_title}");
+        if disabled {
+            let mut fields = TwFields::new();
+            fields.insert("text".to_string(), "yes".to_string());
+            self.save_tiddler(&config_title, fields)?;
+            Ok(())
+        } else {
+            self.delete_tiddler(&config_title)
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    fn store_in(temp: &tempfile::TempDir) -> WikiStore {
+        WikiStore::new(temp.path().join("wiki")).expect("create wiki store")
+    }
+
+    fn plugin_fields(name: &str) -> TwFields {
+        let mut fields = TwFields::new();
+        fields.insert("type".to_string(), "application/json".to_string());
+        fields.insert("plugin-type".to_string(), "plugin".to_string());
+        fields.insert("name".to_string(), name.to_string());
+        fields.insert("version".to_string(), "1.2.3".to_string());
+        fields.insert("text".to_string(), r#"{"tiddlers":{}}"#.to_string());
+        fields
+    }
+
+    #[test]
+    fn lists_plugin_tiddlers_from_the_wiki_folder() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        store
+            .save_tiddler("$:/plugins/acme/kanban", plugin_fields("Kanban"))
+            .expect("save plugin");
+        store
+            .save_tiddler("Plain Note", TwFields::new())
+            .expect("save note");
+
+        let list = store.list_plugins();
+
+        assert_eq!(
+            list.installed,
+            vec![InstalledPlugin {
+                title: "$:/plugins/acme/kanban".to_string(),
+                name: Some("Kanban".to_string()),
+                description: None,
+                version: Some("1.2.3".to_string()),
+                plugin_type: "plugin".to_string(),
+            }]
+        );
+        assert!(list.disabled.is_empty());
+    }
+
+    #[test]
+    fn ignores_tiddlers_with_plugin_type_that_are_not_json() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let mut fields = plugin_fields("Fake");
+        fields.insert("type".to_string(), "text/vnd.tiddlywiki".to_string());
+        store
+            .save_tiddler("$:/plugins/acme/fake", fields)
+            .expect("save");
+
+        assert!(store.list_plugins().installed.is_empty());
+    }
+
+    #[test]
+    fn disabling_writes_the_tiddlywiki_config_tiddler() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+
+        store
+            .set_plugin_disabled("$:/plugins/tiddly-graph", true)
+            .expect("disable");
+
+        let config = store
+            .get_tiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-graph")
+            .expect("config tiddler written");
+        assert_eq!(config.get("text").map(String::as_str), Some("yes"));
+        assert_eq!(
+            store.list_plugins().disabled,
+            vec!["$:/plugins/tiddly-graph".to_string()]
+        );
+    }
+
+    #[test]
+    fn enabling_removes_the_config_tiddler() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        store
+            .set_plugin_disabled("$:/plugins/tiddly-graph", true)
+            .expect("disable");
+
+        store
+            .set_plugin_disabled("$:/plugins/tiddly-graph", false)
+            .expect("enable");
+
+        assert!(store
+            .get_tiddler("$:/config/Plugins/Disabled/$:/plugins/tiddly-graph")
+            .is_err());
+        assert!(store.list_plugins().disabled.is_empty());
+    }
+
+    #[test]
+    fn config_tiddler_without_yes_does_not_count_as_disabled() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let mut fields = TwFields::new();
+        fields.insert("text".to_string(), "no".to_string());
+        store
+            .save_tiddler("$:/config/Plugins/Disabled/$:/plugins/acme/kanban", fields)
+            .expect("save");
+
+        assert!(store.list_plugins().disabled.is_empty());
+    }
+
+    #[test]
+    fn refuses_to_disable_core_or_an_empty_title() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+
+        assert!(store.set_plugin_disabled("$:/core", true).is_err());
+        assert!(store.set_plugin_disabled("  ", true).is_err());
+    }
+}

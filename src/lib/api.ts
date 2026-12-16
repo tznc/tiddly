@@ -14,6 +14,7 @@ import type {
   GraphNodeDetailResponse,
   HistoryVersionSummary,
   ImportTiddlerFilesResult,
+  PluginList,
   RagIndexStatus,
   RagReindexResponse,
   SemanticSearchResponse,
@@ -119,6 +120,17 @@ export const importTiddlerFiles = (paths: string[]) =>
   tauriInvoke<ImportTiddlerFilesResult>(
     "import_tiddler_files",
     withWindowLabel({ paths }),
+  );
+
+/** Plugin tiddlers in the wiki folder and every plugin title marked disabled. */
+export const listPlugins = () =>
+  tauriInvoke<PluginList>("list_plugins", withWindowLabel({}));
+
+/** Marks a plugin disabled or enabled. Applies the next time the wiki boots. */
+export const setPluginDisabled = (title: string, disabled: boolean) =>
+  tauriInvoke<void>(
+    "set_plugin_disabled",
+    withWindowLabel({ title, disabled }),
   );
 
 export const semanticSearch = (query: string, limit = 25, debug = false) =>
