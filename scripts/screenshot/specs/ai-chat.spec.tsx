@@ -43,7 +43,7 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
   await captureDocument(iframeDoc, {
     name: "ai-dock-02-orchestrator",
     expectations: [
-      "The Agents panel is expanded with a settings gear, listing 'Orchestrator' (no delete button) above a 'New chat' button.",
+      "The Agents panel is expanded with a settings gear followed by a minus (minimise) icon on the right of its bar, listing 'Orchestrator' (no delete button) above a 'New chat' button.",
       "An 'Orchestrator' chat window is docked to the left of the panel, with no Claude/Codex switch, and its status line reads '2.1.346 (Claude Code) · set in Agent settings'.",
       "The window's prompt box holds the typed question next to a square send-arrow icon button (no 'Send' text).",
     ],
@@ -100,7 +100,7 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
     name: "ai-dock-04-two-windows",
     expectations: [
       "The list shows 'Orchestrator' and 'Chat 1'.",
-      "Two windows sit side by side left of the panel: the Orchestrator minimised to its header bar, and 'Chat 1' open with a gear icon in its header (no Claude/Codex switch), showing 'codex-cli 0.177.4'.",
+      "Two windows sit side by side left of the panel: the Orchestrator minimised to its header bar, and 'Chat 1' open with gear, minus and close icons, each centred, in its header (no Claude/Codex switch), showing 'codex-cli 0.177.4'.",
     ],
   });
 

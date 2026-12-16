@@ -57,8 +57,11 @@ describe("AgentDock", () => {
     await user.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(list().getAllByRole("listitem").map((item) => item.textContent)).toEqual([expect.stringContaining("Orchestrator")]);
-    await user.click(toggle);
+    const controls = ["Agent settings", "Minimise agents"].map((name) => screen.getByRole("button", { name }));
+    expect(controls[0].compareDocumentPosition(controls[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(controls[1]);
     expect(screen.queryByRole("list", { name: "Agent chats" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Minimise agents" })).toBeNull();
   });
 
   it("opens a new chat window and streams a reply into it", async () => {
@@ -81,6 +84,11 @@ describe("AgentDock", () => {
   it("closes a window, reopens it from the list, and minimises it to its header", async () => {
     const { user } = setup();
     const chat = await newChat(user);
+    const headerButtons = within(screen.getByRole("region", { name: "Chat 1" }).querySelector("header") as HTMLElement)
+      .getAllByRole("button")
+      .map((button) => button.getAttribute("aria-label"))
+      .filter(Boolean);
+    expect(headerButtons).toEqual(["Configure", "Minimise chat", "Close chat"]);
     await user.click(chat.getByRole("button", { name: "Minimise chat" }));
     expect(chat.queryByPlaceholderText(/ask the agent/i)).toBeNull();
     await user.click(chat.getByRole("button", { name: "Expand chat" }));

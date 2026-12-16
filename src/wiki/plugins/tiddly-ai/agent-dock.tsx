@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, SendHorizontal, Settings2, Square, Trash2, X } from "lucide-react";
+import { ChevronUp, Minus, SendHorizontal, Settings2, Square, Trash2, X } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore, type DragEvent, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
@@ -132,7 +132,6 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
         {...reorderProps(store, chat)}
       >
         <button
-          aria-label={chat.minimized ? "Expand chat" : "Minimise chat"}
           className="flex min-w-0 flex-1 items-center gap-1 self-stretch text-left"
           onClick={() => store.setMinimized(chat.id, !chat.minimized)}
           type="button"
@@ -142,13 +141,22 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
         </button>
         {!pinned && (
           <>
-            <Button aria-label="Configure" className="size-6 p-0" onClick={() => setConfiguring(true)} title="Configure" type="button" variant="ghost">
+            <Button aria-label="Configure" className="size-6 justify-center p-0" onClick={() => setConfiguring(true)} title="Configure" type="button" variant="ghost">
               <Settings2 className="size-3.5" />
             </Button>
             <ChatConfigDialog chat={chat} onOpenChange={setConfiguring} open={configuring} store={store} />
           </>
         )}
-        <Button aria-label="Close chat" className="size-6 p-0" onClick={() => store.setOpen(chat.id, false)} type="button" variant="ghost">
+        <Button
+          aria-label={chat.minimized ? "Expand chat" : "Minimise chat"}
+          className="size-6 justify-center p-0"
+          onClick={() => store.setMinimized(chat.id, !chat.minimized)}
+          type="button"
+          variant="ghost"
+        >
+          {chat.minimized ? <ChevronUp className="size-3.5" /> : <Minus className="size-3.5" />}
+        </Button>
+        <Button aria-label="Close chat" className="size-6 justify-center p-0" onClick={() => store.setOpen(chat.id, false)} type="button" variant="ghost">
           <X className="size-3.5" />
         </Button>
       </header>
@@ -221,11 +229,11 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
               <Tooltip>
                 <TooltipTrigger asChild>
                   {chat.running ? (
-                    <Button aria-label="Stop" className="size-8 p-0" onClick={() => store.stop(chat.id)} type="button">
+                    <Button aria-label="Stop" className="size-8 justify-center p-0" onClick={() => store.stop(chat.id)} type="button">
                       <Square className="size-3.5" />
                     </Button>
                   ) : (
-                    <Button aria-label="Send" className="size-8 p-0" disabled={unavailable || !draft.trim()} type="submit">
+                    <Button aria-label="Send" className="size-8 justify-center p-0" disabled={unavailable || !draft.trim()} type="submit">
                       <SendHorizontal className="size-3.5" />
                     </Button>
                   )}
@@ -278,19 +286,24 @@ export function AgentDock({
                 {working}
               </Badge>
             )}
-            {expanded ? <ChevronDown className="size-3.5" /> : <ChevronUp className="size-3.5" />}
+            {!expanded && <ChevronUp className="size-3.5" />}
           </button>
           {expanded && (
-            <Button
-              aria-label="Agent settings"
-              aria-pressed={showSettings}
-              className="size-6 p-0"
-              onClick={() => setShowSettings(!showSettings)}
-              type="button"
-              variant="ghost"
-            >
-              <Settings2 className="size-3.5" />
-            </Button>
+            <>
+              <Button
+                aria-label="Agent settings"
+                aria-pressed={showSettings}
+                className="size-6 justify-center p-0"
+                onClick={() => setShowSettings(!showSettings)}
+                type="button"
+                variant="ghost"
+              >
+                <Settings2 className="size-3.5" />
+              </Button>
+              <Button aria-label="Minimise agents" className="size-6 justify-center p-0" onClick={() => setExpanded(false)} type="button" variant="ghost">
+                <Minus className="size-3.5" />
+              </Button>
+            </>
           )}
         </div>
         {expanded && (
@@ -329,7 +342,7 @@ export function AgentDock({
                   {chat.kind !== "orchestrator" && (
                     <Button
                       aria-label={`Delete ${chat.title}`}
-                      className="size-6 shrink-0 p-0 opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
+                      className="size-6 shrink-0 justify-center p-0 opacity-0 focus-visible:opacity-100 group-hover:opacity-100"
                       onClick={() => store.deleteChat(chat.id)}
                       type="button"
                       variant="ghost"
