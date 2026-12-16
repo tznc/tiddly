@@ -3,7 +3,11 @@
 
 fn main() {
     if std::env::args().nth(1).as_deref() == Some(tiddly_lib::ai_tools::SERVER_FLAG) {
-        return tiddly_lib::ai_tools::serve(std::io::stdin().lock(), std::io::stdout().lock());
+        if let Err(error) = tiddly_lib::ai_tools::serve_stdio() {
+            eprintln!("tiddly MCP server: {error}");
+            std::process::exit(1);
+        }
+        return;
     }
     tiddly_lib::run()
 }

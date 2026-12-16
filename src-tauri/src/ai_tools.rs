@@ -1,173 +1,147 @@
-//! Tiddly's MCP server: the tools the orchestrator can call besides the CLI's own.
-//! `ai_run` starts the CLI with this program (`tiddly --mcp-server`) as an MCP server
-//! over stdio. A call only answers the model: the dock reads the `toolUse` event from
-//! the run's stream and acts on it.
+//! Tiddly's MCP server, built on `rmcp`: the tools the orchestrator can call besides the
+//! CLI's own. `ai_run` starts the CLI with this program (`tiddly --mcp-server`) as an MCP
+//! server over stdio. A call only answers the model: the dock reads the `toolUse` event
+//! from the run's stream and acts on it.
 
-use std::io::{BufRead, Write};
-
-use serde_json::{json, Value};
+use rmcp::{
+    handler::server::{router::tool::ToolRouter, wrapper::Parameters},
+    model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig},
+    schemars, tool, tool_handler, tool_router, ServerHandler, ServiceExt,
+};
+use serde::Deserialize;
 
 pub const SERVER_NAME: &str = "tiddly";
 pub const SERVER_FLAG: &str = "--mcp-server";
 pub const OPEN_CHAT: &str = "open_chat";
 
-fn tools() -> Value {
-    json!([{
-        "name": OPEN_CHAT,
-        "description": "Open a new chat in the user's agent dock and send it a first message. \
-    Use it when the user wants a separate conversation, or for work the user should follow on its own.",
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "title": { "type": "string", "description": "Short title for the chat." },
-                "prompt": { "type": "string", "description": "First message, sent as if the user typed it." },
-                "provider": { "type": "string", "enum": ["claude", "codex"] }
-            },
-            "required": ["title", "prompt"]
-        }
-    }])
+#[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ChatProvider {
+    Claude,
+    Codex,
 }
 
-fn call_tool(params: &Value) -> Value {
-    let name = params
-        .get("name")
-        .and_then(Value::as_str)
-        .unwrap_or_default();
-    let title = params
-        .pointer("/arguments/title")
-        .and_then(Value::as_str)
-        .filter(|title| !title.trim().is_empty());
-    let (text, is_error) = match (name, title) {
-        (OPEN_CHAT, Some(title)) => (
-            format!("Opened the chat \"{title}\" in the user's dock."),
-            false,
-        ),
-        (OPEN_CHAT, None) => ("open_chat needs a title.".to_string(), true),
-        _ => (format!("Unknown tool: {name}"), true),
-    };
-    json!({ "content": [{ "type": "text", "text": text }], "isError": is_error })
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct OpenChat {
+    /// Short title for the chat.
+    pub title: String,
+    /// First message, sent as if the user typed it.
+    pub prompt: String,
+    /// Provider for the chat; defaults to the orchestrator's own.
+    pub provider: Option<ChatProvider>,
 }
 
-/// Answers one JSON-RPC message; notifications (no `id`) get no answer.
-pub fn handle(message: &Value) -> Option<Value> {
-    let id = message.get("id")?.clone();
-    let params = message.get("params").cloned().unwrap_or(Value::Null);
-    let result = match message.get("method").and_then(Value::as_str) {
-        Some("initialize") => json!({
-            "protocolVersion": params.get("protocolVersion").cloned().unwrap_or(json!("2025-06-18")),
-            "capabilities": { "tools": {} },
-            "serverInfo": { "name": SERVER_NAME, "version": env!("CARGO_PKG_VERSION") }
-        }),
-        Some("ping") => json!({}),
-        Some("tools/list") => json!({ "tools": tools() }),
-        Some("tools/call") => call_tool(&params),
-        method => {
-            return Some(json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "error": { "code": -32601, "message": format!("Method not found: {}", method.unwrap_or_default()) }
-            }))
-        }
-    };
-    Some(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+#[derive(Debug, Clone)]
+pub struct ChatTools {
+    tool_router: ToolRouter<Self>,
 }
 
-/// Serves newline-delimited JSON-RPC until `input` closes.
-pub fn serve(input: impl BufRead, mut output: impl Write) {
-    for line in input.lines().map_while(Result::ok) {
-        let Ok(message) = serde_json::from_str::<Value>(&line) else {
-            continue;
-        };
-        if let Some(reply) = handle(&message) {
-            if writeln!(output, "{reply}")
-                .and_then(|_| output.flush())
-                .is_err()
-            {
-                return;
-            }
+impl Default for ChatTools {
+    fn default() -> Self {
+        Self {
+            tool_router: Self::tool_router(),
         }
     }
+}
+
+#[tool_router]
+impl ChatTools {
+    #[tool(
+        description = "Open a new chat in the user's agent dock and send it a first message. Use it when the user wants a separate conversation, or for work the user should follow on its own."
+    )]
+    fn open_chat(&self, Parameters(request): Parameters<OpenChat>) -> CallToolResult {
+        let title = request.title.trim();
+        if title.is_empty() {
+            return CallToolResult::error(vec![ContentBlock::text("open_chat needs a title.")]);
+        }
+        CallToolResult::success(vec![ContentBlock::text(format!(
+            "Opened the chat \"{title}\" in the user's dock."
+        ))])
+    }
+}
+
+#[tool_handler(router = self.tool_router)]
+impl ServerHandler for ChatTools {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new(SERVER_NAME, env!("CARGO_PKG_VERSION")))
+    }
+}
+
+/// Serves the chat tools over stdin/stdout until the client disconnects.
+pub fn serve_stdio() -> Result<(), String> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| error.to_string())?;
+    runtime.block_on(async {
+        let service = ChatTools::default()
+            .serve(rmcp::transport::stdio())
+            .await
+            .map_err(|error| error.to_string())?;
+        service.waiting().await.map_err(|error| error.to_string())?;
+        Ok(())
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rmcp::model::CallToolRequestParams;
+    use serde_json::{json, Value};
 
-    fn call(arguments: Value) -> Value {
-        handle(&json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "open_chat", "arguments": arguments}}))
-            .unwrap()["result"]
-            .clone()
+    async fn client() -> rmcp::service::RunningService<rmcp::RoleClient, ()> {
+        let (server, client) = tokio::io::duplex(4096);
+        tokio::spawn(async move {
+            let server = ChatTools::default().serve(server).await.expect("server");
+            let _ = server.waiting().await;
+        });
+        ().serve(client).await.expect("client")
     }
 
-    #[test]
-    fn initialize_echoes_the_protocol_version_and_offers_tools() {
-        let reply = handle(&json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}})).unwrap();
-        assert_eq!(reply["id"], 1);
-        assert_eq!(reply["result"]["protocolVersion"], "2025-03-26");
-        assert_eq!(reply["result"]["serverInfo"]["name"], "tiddly");
-        assert!(reply["result"]["capabilities"]["tools"].is_object());
+    async fn call(arguments: Value) -> CallToolResult {
+        let params = CallToolRequestParams::new(OPEN_CHAT)
+            .with_arguments(arguments.as_object().unwrap().clone());
+        client().await.call_tool(params).await.expect("tools/call")
     }
 
-    #[test]
-    fn notifications_get_no_answer() {
+    fn text(result: &CallToolResult) -> String {
+        result.content[0].as_text().unwrap().text.clone()
+    }
+
+    #[tokio::test]
+    async fn introduces_itself_as_tiddly() {
+        let client = client().await;
+        let info = client.peer_info().expect("server info");
         assert_eq!(
-            handle(&json!({"jsonrpc": "2.0", "method": "notifications/initialized"})),
-            None
+            info.server_info.as_ref().expect("server info").name,
+            "tiddly"
         );
     }
 
-    #[test]
-    fn lists_open_chat_with_title_and_prompt_required() {
-        let reply = handle(&json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})).unwrap();
-        let tool = &reply["result"]["tools"][0];
-        assert_eq!(tool["name"], "open_chat");
-        assert_eq!(tool["inputSchema"]["required"], json!(["title", "prompt"]));
+    #[tokio::test]
+    async fn lists_open_chat_with_title_and_prompt_required() {
+        let tools = client().await.list_all_tools().await.expect("tools/list");
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0].name, "open_chat");
+        let schema = Value::Object((*tools[0].input_schema).clone());
+        assert_eq!(schema["required"], json!(["title", "prompt"]));
     }
 
-    #[test]
-    fn open_chat_confirms_the_title() {
-        let result = call(json!({"title": "Trip plan", "prompt": "Plan it"}));
-        assert_eq!(result["isError"], false);
+    #[tokio::test]
+    async fn open_chat_confirms_the_title() {
+        let result =
+            call(json!({"title": "Trip plan", "prompt": "Plan it", "provider": "codex"})).await;
+        assert_ne!(result.is_error, Some(true));
         assert_eq!(
-            result["content"][0]["text"],
+            text(&result),
             "Opened the chat \"Trip plan\" in the user's dock."
         );
     }
 
-    #[test]
-    fn open_chat_without_a_title_is_an_error() {
-        assert_eq!(call(json!({"prompt": "Plan it"}))["isError"], true);
-    }
-
-    #[test]
-    fn unknown_methods_are_json_rpc_errors() {
-        let reply =
-            handle(&json!({"jsonrpc": "2.0", "id": 4, "method": "resources/list"})).unwrap();
-        assert_eq!(reply["error"]["code"], -32601);
-    }
-
-    #[test]
-    fn serve_answers_each_request_line_and_skips_the_rest() {
-        let input = [
-            r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#,
-            "not json",
-            r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#,
-            r#"{"jsonrpc":"2.0","id":2,"method":"ping"}"#,
-        ]
-        .join("\n");
-        let mut output = Vec::new();
-        serve(input.as_bytes(), &mut output);
-        let lines: Vec<Value> = String::from_utf8(output)
-            .unwrap()
-            .lines()
-            .map(|line| serde_json::from_str(line).unwrap())
-            .collect();
-        assert_eq!(
-            lines
-                .iter()
-                .map(|line| line["id"].clone())
-                .collect::<Vec<_>>(),
-            [json!(1), json!(2)]
-        );
+    #[tokio::test]
+    async fn open_chat_with_a_blank_title_is_an_error() {
+        let result = call(json!({"title": " ", "prompt": "Plan it"})).await;
+        assert_eq!(result.is_error, Some(true));
     }
 }
