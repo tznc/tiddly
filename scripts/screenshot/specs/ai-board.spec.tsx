@@ -74,5 +74,23 @@ it("captures a board task card run by a subagent and reported to the orchestrato
       "An Orchestrator window, opened from the list, shows the task notice as a user message and is working on it.",
     ],
   });
+
+  await user.click(iframeQueries.getByRole("button", { name: "Card actions for Collect links" }));
+  await iframeQueries.findByRole("button", { name: "Move to Todo" });
+  await captureDocument(iframeDoc, {
+    name: "ai-board-04-card-menu",
+    expectations: [
+      "A small menu opens under the Done card's '⋯' button with 'Move to Todo', 'Move to Needs input' and 'Archive'.",
+      "The Done column header shows an 'Archive done' button next to its count.",
+    ],
+  });
+  await user.keyboard("{Escape}");
+  await user.click(column("Done").getByRole("button", { name: "Archive done" }));
+  await waitFor(() => expect(column("Done").queryByText("Collect links")).toBeNull());
+  await waitFor(() => expect(Verifier.tiddlerContains(card, "agent-archived: yes")).toBe(true), { timeout: 15000 });
+  await captureDocument(iframeDoc, {
+    name: "ai-board-05-archived",
+    expectations: ["All four columns are empty and the Done count reads 0; the archived card is gone from the board."],
+  });
   wiki.disposeWikiShellIframe();
 }, 90000);

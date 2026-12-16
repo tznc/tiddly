@@ -28,8 +28,14 @@ export const subagentPrompt = (title: string) =>
   `You are a subagent working on the task card "${title}". Do only that task. Do not create task cards. ` +
   "Your final reply is recorded on the card as its result, so end with a short summary of what you did or found.";
 
+/** Field set to `yes` on a card that is hidden from the board. */
+export const ARCHIVED_FIELD = "agent-archived";
+
 export const readTasks = (wiki: BoardWiki): TaskCard[] =>
-  wiki.filterTiddlers(TASK_FILTER).map((title) => {
+  wiki
+    .filterTiddlers(TASK_FILTER)
+    .filter((title) => wiki.getTiddler(title)?.fields[ARCHIVED_FIELD] !== "yes")
+    .map((title) => {
     const fields = wiki.getTiddler(title)?.fields ?? {};
     const status = String(fields["agent-status"] ?? "todo") as TaskStatus;
     return {
