@@ -10,8 +10,7 @@ function stripTidHeader(source: string): string {
   return blank === -1 ? source : source.slice(blank + 2);
 }
 
-/** Body of a generated module, whether it ships as a loose `.tid` or inside a plugin pack. */
-async function readGeneratedModule(title: string): Promise<string> {
+async function readGeneratedModuleFromLooseTidOrPack(title: string): Promise<string> {
   for (const name of await fs.readdir(GENERATED_TIDDLERS)) {
     if (!name.endsWith(".tid")) continue;
     const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, name), "utf8");
@@ -144,7 +143,7 @@ for (const { moduleTitle, browserExportKeys } of widgetBundleCases) {
   describe(`bundler: ${moduleTitle}`, () => {
     let body = "";
     beforeAll(async () => {
-      body = await readGeneratedModule(moduleTitle);
+      body = await readGeneratedModuleFromLooseTidOrPack(moduleTitle);
     });
 
     it("exports expected modules when $tw.browser is true", () => {
@@ -213,7 +212,6 @@ describe("bundler: built wiki html includes tiddly-editor runtime assets", () =>
 
   it("contains the editor plugin tiddler, widget module, and edit template override", () => {
     expect(html).toContain('"title":"$:/plugins/tiddly-editor"');
-    // The widget module ships inside the editor plugin pack, not as a loose tiddler.
     expect(html).toContain('\\"$:/plugins/tiddly-editor/widgets\\":{');
     expect(html).toContain('"module-type":"widget"');
     expect(html).toContain('"title":"$:/core/ui/EditTemplate/body"');
@@ -290,7 +288,7 @@ describe("bundler: Tiddly palette", () => {
 
 describe("bundler: tiddly-srs cloze wikirule", () => {
   it("renders {{c1::text}} as a span holding the text", async () => {
-    const source = await readGeneratedModule("$:/plugins/tiddly-srs/cloze-rule.js");
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-srs/cloze-rule.js");
     const rule: Record<string, unknown> = {};
     new Function("exports", source)(rule);
     expect(rule.name).toBe("tiddlycloze");
