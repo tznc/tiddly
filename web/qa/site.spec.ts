@@ -93,17 +93,16 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
 
   await show("agents");
   const ag = page.locator("#agents");
-  await expect(ag.getByRole("heading", { level: 2 })).toHaveText("Your coding agent, inside the wiki");
-  await expect(ag.getByRole("list", { name: /^Agent command-line tools/ }).locator("code")).toHaveText([
-    "claude",
-    "codex",
-    "cursor-agent",
-  ]);
+  await expect(ag.getByRole("heading", { level: 2 })).toHaveText("Agents in a dock, beside your notes");
+  await expect(ag.getByRole("list", { name: /^Agent command-line tools/ }).locator("code")).toHaveText(["claude", "codex"]);
+  await expect(ag.getByRole("img", { name: /^The agent dock/ })).toBeVisible();
+  await expect(ag.getByText(/terminal|cursor/i)).toHaveCount(0);
   await capture(page, {
     name: `home-05-agents-${info.project.name}`,
     expectations: [
-      "The copy says the agents panel is a desktop feature.",
-      "The terminal stays dark in both themes and shows Claude Code writing Week 50.md.",
+      "The figure shows a 'Week 50 summary' chat window beside the Agents dock, not a terminal.",
+      "The dock lists two chats above the Orchestrator, whose reply says it opened 'Week 50 summary', with its input at the bottom.",
+      "The copy says the orchestrator opens chats for you, and names Claude Code and Codex.",
     ],
   });
 
