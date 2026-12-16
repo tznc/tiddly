@@ -107,6 +107,8 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlersWithTag(tag: string): string[];
     getTiddlerText(title: string, defaultText?: string): string;
+    tiddlerExists(title: string): boolean;
+    isShadowTiddler(title: string): boolean;
   };
 };
 declare const window: Window & typeof globalThis & {
