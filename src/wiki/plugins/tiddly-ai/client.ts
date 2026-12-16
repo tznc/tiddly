@@ -41,6 +41,8 @@ export interface AiRunOptions {
   resumeSessionId?: string;
   model?: string;
   systemPrompt?: string;
+  /** Offer Tiddly's chat tools (`open_chat`) to the agent. */
+  chatTools?: boolean;
   onEvent?: (event: AiEvent) => void;
   signal?: AbortSignal;
 }

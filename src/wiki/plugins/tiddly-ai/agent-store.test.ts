@@ -181,4 +181,45 @@ describe("createAgentStore", () => {
     store.moveChat("orchestrator", c);
     expect(titles()).toEqual(["Orchestrator", "A", "B", "C"]);
   });
+
+  it("offers chat tools to the orchestrator's runs only", () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    store.addChat({ kind: "orchestrator" });
+    const chat = store.addChat({});
+    void store.send("orchestrator", "hi");
+    void store.send(chat, "hi");
+    expect(runs.map((run) => run.options.chatTools)).toEqual([true, false]);
+  });
+
+  it.each([
+    ["Claude", "mcp__tiddly__open_chat"],
+    ["Codex", "open_chat"],
+  ])("opens and starts a chat when the orchestrator calls open_chat through %s", (_provider, name) => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    store.addChat({ kind: "orchestrator", provider: "codex" });
+    void store.send("orchestrator", "Make me a reading list chat");
+    runs[0].options.onEvent?.({ kind: "toolUse", id: "t", name, input: { title: "Reading list", prompt: "Draft a reading list" } });
+    const opened = store.getSnapshot()[1];
+    expect(opened).toMatchObject({ kind: "chat", title: "Reading list", provider: "codex", open: true, running: true });
+    expect(runs[1].options.prompt).toBe("Draft a reading list");
+    expect(store.getSnapshot()[0].messages[1].tools).toEqual(["Opened chat Reading list"]);
+  });
+
+  it("opens the chat on the provider the orchestrator names, and ignores open_chat from other chats", () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    store.addChat({ kind: "orchestrator", title: "Orchestrator" });
+    const other = store.addChat({ title: "Other" });
+    void store.send("orchestrator", "go");
+    void store.send(other, "go");
+    runs[0].options.onEvent?.({ kind: "toolUse", id: "t", name: "open_chat", input: { title: "Codex chat", prompt: "x", provider: "codex" } });
+    runs[1].options.onEvent?.({ kind: "toolUse", id: "u", name: "open_chat", input: { title: "Nested", prompt: "x" } });
+    expect(store.getSnapshot().map((chat) => [chat.title, chat.provider])).toEqual([
+      ["Orchestrator", "claude"],
+      ["Other", "claude"],
+      ["Codex chat", "codex"],
+    ]);
+  });
 });

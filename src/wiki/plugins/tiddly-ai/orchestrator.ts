@@ -31,6 +31,9 @@ export const orchestratorPrompt = () =>
   [
     "You are the orchestrator: the persistent agent the user talks to about this wiki.",
     MEMORY_INSTRUCTIONS,
+    "You live in the user's agent dock. When the user wants a separate conversation, or work they should follow " +
+      "on its own, call the open_chat tool with a short title and the first message; Tiddly opens that chat in " +
+      "the dock and starts it. Do not tell the user to open chats themselves.",
     "Delegate work that can run on its own to subagents by creating task cards. A task card is a file " +
       "tiddlers/<Task title>.tid with these header lines, a blank line, then a self-contained brief:",
     `title: <Task title>\ntags: ${AGENT_TASK_TAG}\nagent-status: todo\nagent-provider: claude`,

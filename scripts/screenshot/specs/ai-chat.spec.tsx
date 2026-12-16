@@ -7,7 +7,7 @@ import { emitEvent, setCommandHandler } from "../../../tests/setup";
 import { TestWiki, Verifier } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
-it("captures the agent chat dock: orchestrator, new chats, minimise, delete and the orchestrator provider setting", async () => {
+it("captures the agent chat dock: orchestrator, chats it opens, minimise, delete and the orchestrator provider setting", async () => {
   const runRequests: unknown[] = [];
   setCommandHandler("ai_provider_status", (args) => ({
     available: true,
@@ -36,13 +36,13 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
 
   await user.click(toggle);
   const list = within(iframeQueries.getByRole("list", { name: "Agent chats" }));
-  const orchestrator = within(await iframeQueries.findByRole("tabpanel", { name: "Orchestrator" }));
+  const orchestrator = within(await iframeQueries.findByRole("group", { name: "Orchestrator" }));
   await orchestrator.findByText(/2\.1\.346 \(Claude Code\)/);
   await user.type(orchestrator.getByPlaceholderText(/ask the agent/i), "Add a tiddler listing my open questions");
   await captureDocument(iframeDoc, {
     name: "ai-dock-02-orchestrator",
     expectations: [
-      "The expanded Agents panel has a cog then a minus icon on the right of its bar, an 'Orchestrator' tab, and a 'New chat… type and press Enter' input at the bottom.",
+      "The expanded Agents panel has a settings (sliders) icon then a minus icon on the right of its bar, an 'Orchestrator' heading, and the orchestrator's prompt as the only input, at the bottom.",
       "The Orchestrator conversation sits inside the panel (no separate window); its status line reads '2.1.346 (Claude Code) · set in Agent settings'.",
       "Its prompt is a borderless shaded box: the typed question on the top row, a round send-arrow icon right-aligned on the bottom row.",
     ],
@@ -66,7 +66,7 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
     name: "ai-dock-03-streaming",
     expectations: [
       "The user's message is a shaded bubble on the right; the reply is a bordered bubble on the left holding a monospace 'Write Open questions.tid' tool line and partial text.",
-      "A spinning loader sits on the Orchestrator tab and in the Agents bar badge; the send icon is replaced by a square Stop icon.",
+      "A spinning loader sits next to the Orchestrator heading and in the Agents bar badge; the send icon is replaced by a square Stop icon.",
     ],
   });
 
@@ -80,20 +80,42 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
     timeout: 15000,
   });
 
-  await user.type(iframeQueries.getByRole("textbox", { name: "New chat" }), "Draft a reading list{Enter}");
-  const chat = within(await iframeQueries.findByRole("region", { name: "Chat 1" }));
-  await chat.findByText("Draft a reading list");
+  expect(iframeQueries.queryByRole("textbox", { name: "New chat" })).toBeNull();
+  await user.type(orchestrator.getByPlaceholderText(/ask the agent/i), "Start a reading list in its own chat{Enter}");
+  await orchestrator.findByRole("button", { name: "Stop" });
+  expect(runRequests[1]).toMatchObject({ prompt: "Start a reading list in its own chat", chatTools: true });
   act(() => {
-    emitEvent("ai-event", { runId: "r2", event: { kind: "done", result: "Here is a list.", isError: false, providerSessionId: "s2", costUsd: null } });
+    emitEvent("ai-event", {
+      runId: "r2",
+      event: { kind: "toolUse", id: "t2", name: "mcp__tiddly__open_chat", input: { title: "Reading list", prompt: "Draft a reading list" } },
+    });
+  });
+  const chat = within(await iframeQueries.findByRole("region", { name: "Reading list" }));
+  await chat.findByText("Draft a reading list");
+  await waitFor(() => expect(runRequests[2]).toMatchObject({ prompt: "Draft a reading list" }));
+  expect((runRequests[2] as { chatTools?: boolean }).chatTools).toBeFalsy();
+  act(() => {
+    emitEvent("ai-event", { runId: "r2", event: { kind: "done", result: "Opened a Reading list chat.", isError: false, providerSessionId: "s1", costUsd: null } });
     emitEvent("ai-exit", { runId: "r2", exitCode: 0, error: null });
+    emitEvent("ai-event", { runId: "r3", event: { kind: "done", result: "Here is a list.", isError: false, providerSessionId: "s3", costUsd: null } });
+    emitEvent("ai-exit", { runId: "r3", exitCode: 0, error: null });
+  });
+  await orchestrator.findByText("Opened chat Reading list");
+  await captureDocument(iframeDoc, {
+    name: "ai-dock-03a-opened-chat",
+    expectations: [
+      "The orchestrator's reply holds an 'Opened chat Reading list' tool line and the text 'Opened a Reading list chat.'",
+      "A 'Reading list' window left of the panel shows 'Draft a reading list' as the user's bubble and 'Here is a list.' as the reply.",
+      "The panel's list shows 'Reading list' above the Orchestrator; there is no New chat input.",
+    ],
   });
   await chat.findByText("Here is a list.");
   await user.click(chat.getByRole("button", { name: "Configure" }));
-  const config = within(await iframeQueries.findByRole("dialog", { name: "Configure Chat 1" }));
+  const config = within(await iframeQueries.findByRole("dialog", { name: "Configure Reading list" }));
   await captureDocument(iframeDoc, {
     name: "ai-dock-04a-configure",
     expectations: [
-      "A centred dialog titled 'Configure Chat 1' explains that switching provider starts a new session.",
+      "A centred dialog titled 'Configure Reading list' explains that switching provider starts a new session.",
       "It shows a 'Provider' label next to a dropdown select reading 'Claude' with a down chevron.",
     ],
   });
@@ -103,19 +125,19 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
   await captureDocument(iframeDoc, {
     name: "ai-dock-04-new-chat",
     expectations: [
-      "The panel's list shows 'Chat 1' above the Orchestrator tab; the New chat input is empty again.",
-      "A 'Chat 1' window left of the panel has cog, minus and close icons, each centred, and shows 'codex-cli 0.177.4'.",
-      "Chat 1 has no messages: switching it to Codex started a new conversation.",
+      "The panel's list shows 'Reading list' above the Orchestrator.",
+      "A 'Reading list' window left of the panel has settings, minus and close icons, each centred, and shows 'codex-cli 0.177.4'.",
+      "Reading list has no messages: switching it to Codex started a new conversation.",
     ],
   });
 
   await user.click(chat.getByRole("button", { name: "Close chat" }));
-  expect(iframeQueries.queryByRole("region", { name: "Chat 1" })).toBeNull();
-  await user.click(list.getByRole("button", { name: "Delete Chat 1" }));
+  expect(iframeQueries.queryByRole("region", { name: "Reading list" })).toBeNull();
+  await user.click(list.getByRole("button", { name: "Delete Reading list" }));
   expect(list.queryAllByRole("listitem")).toHaveLength(0);
   await captureDocument(iframeDoc, {
     name: "ai-dock-05-deleted",
-    expectations: ["Chat 1's window is gone and the panel shows only the Orchestrator tab and the New chat input."],
+    expectations: ["The Reading list window is gone and the panel shows only the Orchestrator."],
   });
 
   await user.click(iframeQueries.getByRole("button", { name: "Agent settings" }));
@@ -128,8 +150,8 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
   await captureDocument(iframeDoc, {
     name: "ai-dock-06-settings-provider",
     expectations: [
-      "Under the cog, the Agents panel shows 'Orchestrator provider' with a dropdown select reading 'Codex'.",
-      "The Orchestrator tab now reads 'codex-cli 0.177.4 · set in Agent settings' and still shows the earlier conversation.",
+      "Under the settings icon, the Agents panel shows 'Orchestrator provider' with a dropdown select reading 'Codex'.",
+      "The Orchestrator now reads 'codex-cli 0.177.4 · set in Agent settings' and still shows the earlier conversation.",
     ],
   });
 
