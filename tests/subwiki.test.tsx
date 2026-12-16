@@ -44,7 +44,12 @@ describe("subwiki", () => {
 
     const menuButton = iframeBody.querySelector(".tb-title") as HTMLButtonElement;
     expect(menuButton).toBeTruthy();
+    const chevron = () => menuButton.querySelector("svg.tb-title-chevron") as SVGElement;
+    expect(menuButton.getAttribute("aria-expanded")).toBe("false");
+    expect(chevron().getAttribute("class")).not.toContain("rotate-180");
     await user.click(menuButton);
+    expect(menuButton.getAttribute("aria-expanded")).toBe("true");
+    expect(chevron().getAttribute("class")).toContain("rotate-180");
     const menuItems = Array.from(iframeBody.querySelectorAll(".river-menu-item")) as HTMLButtonElement[];
     expect(menuItems[0]?.classList.contains("river-menu-item-subwiki")).toBe(false);
     const alphaItem = menuItems.find((entry) => entry.textContent?.includes("Alpha"));

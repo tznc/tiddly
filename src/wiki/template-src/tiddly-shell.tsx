@@ -5,6 +5,7 @@
 
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { ChevronDown } from "lucide-react";
 
 import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
 import {
@@ -393,11 +394,17 @@ function Header({
         <div className="tb-mark">{brandMark}</div>
         <div className="river-menu-wrap">
           <button
-            className="tb-title"
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            className="tb-title inline-flex items-center gap-1"
             type="button"
             onClick={() => setMenuOpen((open) => !open)}
           >
-            {heading || "TiddlyWiki"} ▾
+            {heading || "TiddlyWiki"}
+            <ChevronDown
+              aria-hidden
+              className={cn("tb-title-chevron size-3.5 shrink-0 transition-transform duration-200 motion-reduce:transition-none", menuOpen && "rotate-180")}
+            />
           </button>
           {menuOpen && (
             <div className="river-menu river-menu--left" role="menu" aria-label="Wiki selector">
