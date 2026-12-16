@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronUp, Settings2, Trash2, X } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactElement } from "react";
+import { useEffect, useState, useSyncExternalStore, type DragEvent, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -20,6 +20,27 @@ const PROVIDERS: { id: AiProvider; label: string; cli: string }[] = [
   { id: "claude", label: "Claude", cli: "claude" },
   { id: "codex", label: "Codex", cli: "codex" },
 ];
+
+const CHAT_MIME = "text/x-tiddly-chat";
+
+/** Drag props that let a chat be dropped onto another chat's place. The orchestrator stays put. */
+const reorderProps = (store: AgentStore, chat: AgentChat) =>
+  chat.kind === "orchestrator"
+    ? {}
+    : {
+        draggable: true,
+        onDragStart: (event: DragEvent) => {
+          event.dataTransfer.setData(CHAT_MIME, chat.id);
+          event.dataTransfer.effectAllowed = "move";
+        },
+        onDragOver: (event: DragEvent) => event.preventDefault(),
+        onDrop: (event: DragEvent) => {
+          const dragged = event.dataTransfer.getData(CHAT_MIME);
+          if (!dragged) return;
+          event.preventDefault();
+          store.moveChat(dragged, chat.id);
+        },
+      };
 
 /** Caches one `status()` call per provider for every pane. */
 const useProviderStatus = (api: TiddlyAiApi, provider: AiProvider) => {
@@ -105,7 +126,10 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
         !chat.minimized && "h-[440px] max-h-[calc(100vh-4rem)]",
       )}
     >
-      <header className="flex h-9 shrink-0 items-center gap-1 border-b border-border bg-muted/40 px-1.5 text-xs">
+      <header
+        className={cn("flex h-9 shrink-0 items-center gap-1 border-b border-border bg-muted/40 px-1.5 text-xs", !pinned && "cursor-grab")}
+        {...reorderProps(store, chat)}
+      >
         <button
           aria-label={chat.minimized ? "Expand chat" : "Minimise chat"}
           className="flex min-w-0 flex-1 items-center gap-1 self-stretch text-left"
@@ -272,7 +296,7 @@ export function AgentDock({
             )}
             <ul aria-label="Agent chats" className="max-h-[50vh] overflow-y-auto border-t border-border py-1 text-xs">
               {chats.map((chat) => (
-                <li className="group flex items-center gap-1 px-1.5 hover:bg-muted/60" key={chat.id}>
+                <li className="group flex items-center gap-1 px-1.5 hover:bg-muted/60" key={chat.id} {...reorderProps(store, chat)}>
                   <button
                     className={cn("min-w-0 flex-1 truncate py-1.5 pl-1.5 text-left", chat.open && "font-medium")}
                     onClick={() => store.setOpen(chat.id, true)}

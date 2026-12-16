@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -145,5 +145,32 @@ describe("AgentDock", () => {
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Codex" }));
     expect(await chat.findByText(/install codex/i)).toBeTruthy();
     expect((chat.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  // user-event cannot drive HTML5 drag and drop, so these two dispatch the drag events directly.
+  const drag = (from: HTMLElement, to: HTMLElement) => {
+    const data = new Map<string, string>();
+    const dataTransfer = { setData: (k: string, v: string) => data.set(k, v), getData: (k: string) => data.get(k) ?? "", effectAllowed: "", dropEffect: "" };
+    fireEvent.dragStart(from, { dataTransfer });
+    fireEvent.dragOver(to, { dataTransfer });
+    fireEvent.drop(to, { dataTransfer });
+  };
+
+  it("reorders chats by dragging them in the list", async () => {
+    const { store, user } = setup();
+    await newChat(user);
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    const item = (name: string) => list().getByRole("button", { name }).closest("li") as HTMLElement;
+    drag(item("Chat 2"), item("Chat 1"));
+    expect(store.getSnapshot().map((chat) => chat.title)).toEqual(["Orchestrator", "Chat 2", "Chat 1"]);
+  });
+
+  it("reorders open chat windows by dragging one header onto another", async () => {
+    const { store, user } = setup();
+    await newChat(user);
+    await user.click(screen.getByRole("button", { name: "New chat" }));
+    const header = (name: string) => screen.getByRole("region", { name }).querySelector("header") as HTMLElement;
+    drag(header("Chat 1"), header("Chat 2"));
+    expect(store.getSnapshot().map((chat) => chat.title)).toEqual(["Orchestrator", "Chat 2", "Chat 1"]);
   });
 });
