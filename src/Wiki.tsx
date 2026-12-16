@@ -1,8 +1,9 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { listen } from "@tauri-apps/api/event";
 
-import { twPutTiddler } from "./lib/api";
+import { listPlugins, twPutTiddler } from "./lib/api";
+import SettingsDialog from "./SettingsDialog";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
 import { SyncProvider } from "./sync/SyncProvider";
@@ -19,16 +20,18 @@ import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
 // TiddlyWiki's boot calls getStatus() before the onLoad handler fires.
 installTauriBridge();
 
-
 interface WikiProps {
   wikiId: string;
 }
 
-function wikiIframeSrc(): string {
-  if (typeof window !== "undefined" && window.__TIDDLY_WIKI_IFRAME_SRC__) {
-    return window.__TIDDLY_WIKI_IFRAME_SRC__;
-  }
-  return "/wiki/index.html";
+/** The wiki reads `disabledPlugins` before TiddlyWiki boots (disabled-plugins-preload). */
+function wikiIframeSrc(disabledPlugins: string[]): string {
+  const base =
+    typeof window !== "undefined" && window.__TIDDLY_WIKI_IFRAME_SRC__
+      ? window.__TIDDLY_WIKI_IFRAME_SRC__
+      : "/wiki/index.html";
+  if (disabledPlugins.length === 0) return base;
+  return `${base}?disabledPlugins=${encodeURIComponent(JSON.stringify(disabledPlugins))}`;
 }
 
 /**
@@ -36,6 +39,32 @@ function wikiIframeSrc(): string {
  */
 function Wiki({ wikiId }: WikiProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const [disabledPlugins, setDisabledPlugins] = useState<string[] | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDisabledPlugins(null);
+    listPlugins()
+      .then((list) => !cancelled && setDisabledPlugins(list.disabled))
+      .catch((err) => {
+        console.error("[tiddly] failed to read plugin settings", err);
+        if (!cancelled) setDisabledPlugins([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [wikiId]);
+
+  useEffect(() => {
+    // Only opens the dialog. The message carries no data, and settings change only
+    // through the dialog's own controls, so the sender needs no check.
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === "tiddly:open-settings") setSettingsOpen(true);
+    };
+    window.addEventListener("message", onMessage);
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
 
   useEffect(() => {
     // Re-install in case a previous cleanup removed it (e.g. wiki switch).
@@ -82,16 +111,19 @@ function Wiki({ wikiId }: WikiProps) {
   }, []);
 
   useEffect(() => {
-    const unlisten = listen("open-settings", () => {
-      iframeRef.current?.contentWindow?.postMessage(
-        { type: "tiddly:navigate-open-solo", title: "$:/ControlPanel" },
-        "*",
-      );
-    });
+    const unlisten = listen("open-settings", () => setSettingsOpen(true));
     return () => {
       unlisten.then((fn) => fn());
     };
   }, []);
+
+  const openAdvancedSettings = () => {
+    setSettingsOpen(false);
+    iframeRef.current?.contentWindow?.postMessage(
+      { type: "tiddly:navigate-open-solo", title: "$:/ControlPanel" },
+      "*",
+    );
+  };
 
   const reloadFromDisk = () => {
     iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:tiddlers-imported" }, "*");
@@ -100,25 +132,33 @@ function Wiki({ wikiId }: WikiProps) {
   return (
     <SyncProvider wikiId={wikiId} onPulled={reloadFromDisk}>
       <section className="relative min-h-0">
-        <iframe
-          className="block min-h-screen w-full border-0 bg-background"
-          key={wikiId}
-          ref={iframeRef}
-          onLoad={(event) => {
-            const frame = event.currentTarget as HTMLIFrameElement;
-            const hasWindow = !!frame.contentWindow;
-            console.info("[tiddly] iframe onLoad", { hasWindow });
-            if (frame.contentWindow) {
-              frame.contentWindow.__TW_TAURI_BRIDGE__ = bridge;
-            }
-          }}
-          sandbox="allow-scripts allow-same-origin allow-modals"
-          src={wikiIframeSrc()}
-          title="TiddlyWiki"
-        />
+        {disabledPlugins && (
+          <iframe
+            className="block min-h-screen w-full border-0 bg-background"
+            key={`${wikiId}:${disabledPlugins.join("\n")}`}
+            ref={iframeRef}
+            onLoad={(event) => {
+              const frame = event.currentTarget as HTMLIFrameElement;
+              const hasWindow = !!frame.contentWindow;
+              console.info("[tiddly] iframe onLoad", { hasWindow });
+              if (frame.contentWindow) {
+                frame.contentWindow.__TW_TAURI_BRIDGE__ = bridge;
+              }
+            }}
+            sandbox="allow-scripts allow-same-origin allow-modals"
+            src={wikiIframeSrc(disabledPlugins)}
+            title="TiddlyWiki"
+          />
+        )}
         <TiddlerImportDropzone onImported={reloadFromDisk} />
       </section>
       <SyncPanelHost />
+      <SettingsDialog
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        onPluginsChanged={setDisabledPlugins}
+        onOpenAdvanced={openAdvancedSettings}
+      />
     </SyncProvider>
   );
 }

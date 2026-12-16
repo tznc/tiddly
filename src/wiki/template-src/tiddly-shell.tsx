@@ -1208,7 +1208,7 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
               </SidebarMenuItem>
             )}
             <SidebarMenuItem>
-              <SidebarMenuButton onClick={() => navigateOpenSolo("$:/ControlPanel")}>
+              <SidebarMenuButton onClick={() => window.parent.postMessage({ type: "tiddly:open-settings" }, "*")}>
                 <SettingsIcon /><span>Settings</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
