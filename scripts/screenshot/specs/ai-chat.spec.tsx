@@ -36,16 +36,15 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
 
   await user.click(toggle);
   const list = within(iframeQueries.getByRole("list", { name: "Agent chats" }));
-  await user.click(list.getByRole("button", { name: "Orchestrator" }));
-  const orchestrator = within(await iframeQueries.findByRole("region", { name: "Orchestrator" }));
+  const orchestrator = within(await iframeQueries.findByRole("tabpanel", { name: "Orchestrator" }));
   await orchestrator.findByText(/2\.1\.346 \(Claude Code\)/);
   await user.type(orchestrator.getByPlaceholderText(/ask the agent/i), "Add a tiddler listing my open questions");
   await captureDocument(iframeDoc, {
     name: "ai-dock-02-orchestrator",
     expectations: [
-      "The Agents panel is expanded with a settings gear followed by a minus (minimise) icon on the right of its bar, listing 'Orchestrator' (no delete button) above a 'New chat' button.",
-      "An 'Orchestrator' chat window is docked to the left of the panel, with no Claude/Codex switch, and its status line reads '2.1.346 (Claude Code) · set in Agent settings'.",
-      "The window's prompt box holds the typed question next to a square send-arrow icon button (no 'Send' text).",
+      "The expanded Agents panel has a cog then a minus icon on the right of its bar, an 'Orchestrator' tab, and a 'New chat… type and press Enter' input at the bottom.",
+      "The Orchestrator conversation sits inside the panel (no separate window); its status line reads '2.1.346 (Claude Code) · set in Agent settings'.",
+      "Its prompt box holds the typed question next to a square send-arrow icon button (no 'Send' text).",
     ],
   });
 
@@ -67,7 +66,7 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
     name: "ai-dock-03-streaming",
     expectations: [
       "The user's message is a shaded bubble on the right; the reply is a bordered bubble on the left holding a monospace 'Write Open questions.tid' tool line and partial text.",
-      "A spinning loader sits after the window title and in the Agents bar badge; the send icon is replaced by a square Stop icon.",
+      "A spinning loader sits on the Orchestrator tab and in the Agents bar badge; the send icon is replaced by a square Stop icon.",
     ],
   });
 
@@ -81,8 +80,14 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
     timeout: 15000,
   });
 
-  await user.click(iframeQueries.getByRole("button", { name: "New chat" }));
+  await user.type(iframeQueries.getByRole("textbox", { name: "New chat" }), "Draft a reading list{Enter}");
   const chat = within(await iframeQueries.findByRole("region", { name: "Chat 1" }));
+  await chat.findByText("Draft a reading list");
+  act(() => {
+    emitEvent("ai-event", { runId: "r2", event: { kind: "done", result: "Here is a list.", isError: false, providerSessionId: "s2", costUsd: null } });
+    emitEvent("ai-exit", { runId: "r2", exitCode: 0, error: null });
+  });
+  await chat.findByText("Here is a list.");
   await user.click(chat.getByRole("button", { name: "Configure" }));
   const config = within(await iframeQueries.findByRole("dialog", { name: "Configure Chat 1" }));
   await captureDocument(iframeDoc, {
@@ -94,26 +99,22 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
   });
   await user.click(config.getByRole("button", { name: "Codex" }));
   await chat.findByText("codex-cli 0.177.4");
-  await user.click(orchestrator.getByRole("button", { name: "Minimise chat" }));
-  expect(orchestrator.queryByPlaceholderText(/ask the agent/i)).toBeNull();
   await captureDocument(iframeDoc, {
-    name: "ai-dock-04-two-windows",
+    name: "ai-dock-04-new-chat",
     expectations: [
-      "The list shows 'Orchestrator' and 'Chat 1'.",
-      "Two windows sit side by side left of the panel: the Orchestrator minimised to its header bar, and 'Chat 1' open with gear, minus and close icons, each centred, in its header (no Claude/Codex switch), showing 'codex-cli 0.177.4'.",
+      "The panel's list shows 'Chat 1' above the Orchestrator tab; the New chat input is empty again.",
+      "A 'Chat 1' window left of the panel has cog, minus and close icons, each centred, and shows 'codex-cli 0.177.4'.",
+      "Chat 1 has no messages: switching it to Codex started a new conversation.",
     ],
   });
 
   await user.click(chat.getByRole("button", { name: "Close chat" }));
   expect(iframeQueries.queryByRole("region", { name: "Chat 1" })).toBeNull();
   await user.click(list.getByRole("button", { name: "Delete Chat 1" }));
-  expect(list.getAllByRole("listitem")).toHaveLength(1);
+  expect(list.queryAllByRole("listitem")).toHaveLength(0);
   await captureDocument(iframeDoc, {
     name: "ai-dock-05-deleted",
-    expectations: [
-      "Chat 1's window is gone and the list holds only 'Orchestrator', which has no delete button.",
-      "The minimised Orchestrator window remains docked left of the panel.",
-    ],
+    expectations: ["Chat 1's window is gone and the panel shows only the Orchestrator tab and the New chat input."],
   });
 
   await user.click(iframeQueries.getByRole("button", { name: "Agent settings" }));
@@ -121,14 +122,13 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
   await user.click(settings.getByRole("button", { name: "Codex" }));
   const configFile = path.join(wiki.tiddlersDir, "$__config_tiddly-ai_orchestrator-provider.tid");
   await waitFor(() => expect(Verifier.tiddlerContains(configFile, "codex")).toBe(true), { timeout: 15000 });
-  await user.click(orchestrator.getByRole("button", { name: "Expand chat" }));
   await orchestrator.findByText(/codex-cli 0\.177\.4/);
   expect(orchestrator.getByText("I created Open questions with three items.")).toBeTruthy();
   await captureDocument(iframeDoc, {
     name: "ai-dock-06-settings-provider",
     expectations: [
-      "The Agents panel shows an 'Orchestrator provider' switch under a pressed settings gear, with Codex active.",
-      "The Orchestrator window now reads 'codex-cli 0.177.4 · set in Agent settings' and still shows the earlier conversation.",
+      "The Agents panel shows an 'Orchestrator provider' switch under a pressed cog, with Codex active.",
+      "The Orchestrator tab now reads 'codex-cli 0.177.4 · set in Agent settings' and still shows the earlier conversation.",
     ],
   });
 
