@@ -77,7 +77,16 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
 
   await user.click(iframeQueries.getByRole("button", { name: "New chat" }));
   const chat = within(await iframeQueries.findByRole("region", { name: "Chat 1" }));
-  await user.click(chat.getByRole("button", { name: "Codex" }));
+  await user.click(chat.getByRole("button", { name: "Configure" }));
+  const config = within(await iframeQueries.findByRole("dialog", { name: "Configure Chat 1" }));
+  await captureDocument(iframeDoc, {
+    name: "ai-dock-04a-configure",
+    expectations: [
+      "A centred dialog titled 'Configure Chat 1' explains that switching provider starts a new session.",
+      "It shows a Provider row with Claude active and Codex next to it.",
+    ],
+  });
+  await user.click(config.getByRole("button", { name: "Codex" }));
   await chat.findByText("codex-cli 0.177.4");
   await user.click(orchestrator.getByRole("button", { name: "Minimise chat" }));
   expect(orchestrator.queryByPlaceholderText(/ask the agent/i)).toBeNull();
@@ -85,7 +94,7 @@ it("captures the agent chat dock: orchestrator, new chats, minimise, delete and 
     name: "ai-dock-04-two-windows",
     expectations: [
       "The list shows 'Orchestrator' and 'Chat 1'.",
-      "Two windows sit side by side left of the panel: the Orchestrator minimised to its header bar, and 'Chat 1' open with Codex active showing 'codex-cli 0.177.4'.",
+      "Two windows sit side by side left of the panel: the Orchestrator minimised to its header bar, and 'Chat 1' open with a gear icon in its header (no Claude/Codex switch), showing 'codex-cli 0.177.4'.",
     ],
   });
 
