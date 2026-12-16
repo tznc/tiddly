@@ -291,6 +291,7 @@ export interface AiRunRequest {
   resumeSessionId?: string;
   model?: string;
   systemPrompt?: string;
+  chatTools?: boolean;
 }
 
 export type AiEvent =

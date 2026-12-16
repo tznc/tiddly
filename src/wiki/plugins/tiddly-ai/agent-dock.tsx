@@ -3,11 +3,9 @@ import { useEffect, useState, useSyncExternalStore, type DragEvent, type FormEve
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Input } from "../components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { Spinner } from "../components/ui/spinner";
-import { TabsTrigger } from "../components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
 import type { AgentChat, AgentStore } from "./agent-store";
@@ -275,13 +273,6 @@ export function AgentDock({
   const orchestrator = chats.find((chat) => chat.kind === "orchestrator");
   const orchestratorProvider = orchestrator?.provider;
   const others = chats.filter((chat) => chat.kind !== "orchestrator");
-  const [newChatText, setNewChatText] = useState("");
-  const startChat = (event: FormEvent) => {
-    event.preventDefault();
-    const id = store.addChat({});
-    if (newChatText.trim()) void store.send(id, newChatText.trim());
-    setNewChatText("");
-  };
 
   return (
     <div className="pointer-events-none fixed bottom-0 right-4 z-40 flex flex-row-reverse items-end gap-2">
@@ -359,32 +350,14 @@ export function AgentDock({
               ))}
             </ul>
             {orchestrator && (
-              <>
-                <div className="flex shrink-0 border-t border-border px-1.5" role="tablist">
-                  <TabsTrigger active aria-controls="agent-dock-orchestrator" aria-selected id="agent-dock-orchestrator-tab" role="tab" type="button">
-                    Orchestrator
-                    {orchestrator.running && <Spinner aria-label="Working" className="size-3 text-muted-foreground" />}
-                  </TabsTrigger>
+              <div aria-label="Orchestrator" className="flex h-[400px] min-h-0 flex-col border-t border-border" role="group">
+                <div className="flex shrink-0 items-center gap-1.5 px-3 pt-2 text-xs font-medium">
+                  Orchestrator
+                  {orchestrator.running && <Spinner aria-label="Working" className="size-3 text-muted-foreground" />}
                 </div>
-                <div
-                  aria-label="Orchestrator"
-                  className="flex h-[360px] min-h-0 flex-col border-t border-border"
-                  id="agent-dock-orchestrator"
-                  role="tabpanel"
-                >
-                  <ChatBody api={api} chat={orchestrator} store={store} />
-                </div>
-              </>
+                <ChatBody api={api} chat={orchestrator} store={store} />
+              </div>
             )}
-            <form className="shrink-0 border-t border-border p-1.5" onSubmit={startChat}>
-              <Input
-                aria-label="New chat"
-                className="h-8 border-0 bg-muted/60 text-xs shadow-none"
-                onChange={(event) => setNewChatText(event.target.value)}
-                placeholder="New chat… type and press Enter"
-                value={newChatText}
-              />
-            </form>
           </>
         )}
       </div>

@@ -50,6 +50,19 @@ export const toolLabel = (event: Extract<AiEvent, { kind: "toolUse" }>) => {
   return target ? `${event.name} ${target.split("/").pop()}` : event.name;
 };
 
+/** Claude names MCP tools `mcp__<server>__<tool>`; Codex reports the bare tool name. */
+const OPEN_CHAT_TOOL = /^(mcp__tiddly__)?open_chat$/;
+
+/** The chat an `open_chat` call asks for, or null for any other tool or a call without a title. */
+export const openChatRequest = (event: Extract<AiEvent, { kind: "toolUse" }>): { title: string; prompt: string; provider?: AiProvider } | null => {
+  if (!OPEN_CHAT_TOOL.test(event.name)) return null;
+  const input = (event.input ?? {}) as Record<string, unknown>;
+  const title = typeof input.title === "string" ? input.title.trim() : "";
+  if (!title) return null;
+  const provider = input.provider === "claude" || input.provider === "codex" ? input.provider : undefined;
+  return { title, prompt: typeof input.prompt === "string" ? input.prompt : "", provider };
+};
+
 /**
  * Holds every agent chat and runs its turns. It lives outside React so a run keeps
  * going while its window is closed; components read it with `useSyncExternalStore`.
@@ -140,10 +153,16 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
           provider: chat.provider,
           resumeSessionId: chat.providerSessionId,
           systemPrompt: options.systemPrompt?.(chat),
+          chatTools: chat.kind === "orchestrator",
           signal: controller.signal,
           onEvent: (event) => {
             if (event.kind === "textDelta") updateReply(id, (reply) => ({ ...reply, text: reply.text + event.text }));
-            if (event.kind === "toolUse") updateReply(id, (reply) => ({ ...reply, tools: [...reply.tools, toolLabel(event)] }));
+            if (event.kind !== "toolUse") return;
+            const opening = chat.kind === "orchestrator" ? openChatRequest(event) : null;
+            updateReply(id, (reply) => ({ ...reply, tools: [...reply.tools, opening ? `Opened chat ${opening.title}` : toolLabel(event)] }));
+            if (!opening) return;
+            const opened = store.addChat({ title: opening.title, provider: opening.provider ?? chat.provider });
+            if (opening.prompt.trim()) void store.send(opened, opening.prompt);
           },
         });
         update(id, (current) => ({ ...current, providerSessionId: result.providerSessionId ?? current.providerSessionId }));

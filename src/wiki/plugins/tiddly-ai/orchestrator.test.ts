@@ -97,4 +97,8 @@ describe("orchestratorPrompt", () => {
     expect(prompt).toContain(AGENT_TASK_TAG);
     expect(prompt).toContain("agent-status: todo");
   });
+
+  it("tells the orchestrator to open chats with the open_chat tool", () => {
+    expect(orchestratorPrompt()).toContain("open_chat");
+  });
 });

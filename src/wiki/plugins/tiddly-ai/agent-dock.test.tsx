@@ -28,9 +28,12 @@ const fakeApi = (codexAvailable = true) => {
   return { api, runs };
 };
 
+let activeStore: ReturnType<typeof createAgentStore>;
+
 const setup = (codexAvailable = true) => {
   const { api, runs } = fakeApi(codexAvailable);
   const store = createAgentStore(api);
+  activeStore = store;
   store.addChat({ kind: "orchestrator", title: "Orchestrator" });
   const onOrchestratorProvider = vi.fn();
   render(<AgentDock api={api} onOrchestratorProvider={onOrchestratorProvider} store={store} />);
@@ -42,17 +45,19 @@ const list = () => within(screen.getByRole("list", { name: "Agent chats" }));
 const expandDock = async (user: ReturnType<typeof userEvent.setup>) => {
   if (!screen.queryByRole("list", { name: "Agent chats" })) await user.click(screen.getByRole("button", { name: /^Agents/ }));
 };
-const newChat = async (user: ReturnType<typeof userEvent.setup>, text = "") => {
+const newChat = async (user: ReturnType<typeof userEvent.setup>) => {
   await expandDock(user);
-  await user.type(screen.getByRole("textbox", { name: "New chat" }), `${text}{Enter}`);
+  act(() => {
+    activeStore.addChat({});
+  });
   return within(windows()[windows().length - 1]);
 };
-const orchestratorPanel = () => within(screen.getByRole("tabpanel", { name: "Orchestrator" }));
+const orchestratorPanel = () => within(screen.getByRole("group", { name: "Orchestrator" }));
 
 afterEach(() => cleanup());
 
 describe("AgentDock", () => {
-  it("starts as a collapsed bar and expands to the chat list, the Orchestrator tab and a new chat input", async () => {
+  it("starts as a collapsed bar and expands to the chat list above the always-open orchestrator", async () => {
     const { user } = setup();
     const toggle = screen.getByRole("button", { name: /^Agents/ });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
@@ -61,12 +66,12 @@ describe("AgentDock", () => {
     await user.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
     expect(list().queryAllByRole("listitem")).toHaveLength(0);
-    expect(screen.getByRole("tab", { name: "Orchestrator" }).getAttribute("aria-selected")).toBe("true");
-    expect(orchestratorPanel().getByPlaceholderText(/ask the agent/i)).toBeTruthy();
+    expect(screen.queryByRole("tab")).toBeNull();
+    expect(screen.queryByRole("textbox", { name: "New chat" })).toBeNull();
+    expect(screen.getAllByRole("textbox")).toEqual([orchestratorPanel().getByPlaceholderText(/ask the agent/i)]);
     expect(windows()).toHaveLength(0);
-    const parts = [screen.getByRole("list", { name: "Agent chats" }), screen.getByRole("tabpanel", { name: "Orchestrator" }), screen.getByRole("textbox", { name: "New chat" })];
+    const parts = [screen.getByRole("list", { name: "Agent chats" }), screen.getByRole("group", { name: "Orchestrator" })];
     expect(parts[0].compareDocumentPosition(parts[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(parts[1].compareDocumentPosition(parts[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const controls = ["Agent settings", "Minimise agents"].map((name) => screen.getByRole("button", { name }));
     expect(controls[0].compareDocumentPosition(controls[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     await user.click(controls[1]);
@@ -117,13 +122,19 @@ describe("AgentDock", () => {
     expect(list().queryAllByRole("listitem")).toHaveLength(0);
   });
 
-  it("starts a chat from the new chat input with the typed message, and clears the input", async () => {
+  it("opens a chat window when the orchestrator calls open_chat", async () => {
     const { runs, user } = setup();
-    const chat = await newChat(user, "Find five links");
-    expect(chat.getByText("Find five links")).toBeTruthy();
-    expect(runs[0].options.prompt).toBe("Find five links");
-    expect((screen.getByRole("textbox", { name: "New chat" }) as HTMLInputElement).value).toBe("");
-    expect(list().getByRole("button", { name: "Chat 1" })).toBeTruthy();
+    await expandDock(user);
+    await user.type(orchestratorPanel().getByPlaceholderText(/ask the agent/i), "Start a reading list chat{Enter}");
+    expect(runs[0].options.chatTools).toBe(true);
+    act(() =>
+      runs[0].options.onEvent?.({ kind: "toolUse", id: "t", name: "mcp__tiddly__open_chat", input: { title: "Reading list", prompt: "Draft a reading list" } }),
+    );
+    const chat = within(screen.getByRole("region", { name: "Reading list" }));
+    expect(chat.getByText("Draft a reading list")).toBeTruthy();
+    expect(runs[1].options.prompt).toBe("Draft a reading list");
+    expect(list().getByRole("button", { name: "Reading list" })).toBeTruthy();
+    expect(orchestratorPanel().getByText(/Opened chat Reading list/)).toBeTruthy();
   });
 
   it("talks to the orchestrator inside the dock, without a separate window", async () => {
