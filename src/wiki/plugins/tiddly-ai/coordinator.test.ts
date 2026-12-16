@@ -51,8 +51,8 @@ describe("readTasks", () => {
     addTask("Research", { "agent-provider": "codex" });
     addTask("Draft", { "agent-status": "weird" });
     expect(readTasks(wiki)).toEqual([
-      { title: "Research", status: "todo", provider: "codex", brief: "Brief for Research", result: "", chatId: "" },
-      { title: "Draft", status: "todo", provider: "claude", brief: "Brief for Draft", result: "", chatId: "" },
+      { title: "Research", priority: null, labels: [], due: "", status: "todo", provider: "codex", brief: "Brief for Research", result: "", chatId: "" },
+      { title: "Draft", priority: null, labels: [], due: "", status: "todo", provider: "claude", brief: "Brief for Draft", result: "", chatId: "" },
     ]);
   });
 });
