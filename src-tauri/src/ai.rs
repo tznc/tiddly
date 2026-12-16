@@ -16,7 +16,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
 
 use crate::ai_codex::{codex_args, codex_prompt, CodexParser};
-use crate::ai_tools::{OPEN_CHAT, SERVER_FLAG, SERVER_NAME};
+use crate::ai_tools::{SERVER_FLAG, SERVER_NAME};
 use crate::app_core::AppResult;
 
 pub const AI_EVENT: &str = "ai-event";
@@ -77,7 +77,7 @@ pub struct AiRunRequest {
     pub model: Option<String>,
     #[serde(default)]
     pub system_prompt: Option<String>,
-    /// Offer the chat tools (`open_chat`) through Tiddly's own MCP server.
+    /// Offer the chat and board tools through Tiddly's own MCP server.
     #[serde(default)]
     pub chat_tools: bool,
     /// Path of the program that serves the chat tools, set by [`ai_run`] when `chat_tools` is on.
@@ -146,7 +146,7 @@ fn claude_args(request: &AiRunRequest) -> Vec<String> {
             "mcpServers": { SERVER_NAME: { "command": server, "args": [SERVER_FLAG] } }
         });
         args.push(format!("--mcp-config={config}"));
-        args.push(format!("--allowedTools=mcp__{SERVER_NAME}__{OPEN_CHAT}"));
+        args.push(format!("--allowedTools=mcp__{SERVER_NAME}"));
     }
     let optional = [
         ("--resume", &request.resume_session_id),
@@ -426,7 +426,7 @@ mod tests {
             args[7..],
             [
                 r#"--mcp-config={"mcpServers":{"tiddly":{"args":["--mcp-server"],"command":"/app/tiddly"}}}"#,
-                "--allowedTools=mcp__tiddly__open_chat",
+                "--allowedTools=mcp__tiddly",
             ]
         );
     }

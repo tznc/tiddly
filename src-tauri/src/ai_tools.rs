@@ -1,5 +1,5 @@
-//! Tiddly's MCP server, built on `rmcp`: the tools the orchestrator can call besides the
-//! CLI's own. `ai_run` starts the CLI with this program (`tiddly --mcp-server`) as an MCP
+//! Tiddly's MCP server, built on `rmcp`: the tools agent chats can call besides the
+//! CLI's own, to open chats, message each other and keep their cards on the board. `ai_run` starts the CLI with this program (`tiddly --mcp-server`) as an MCP
 //! server over stdio. A call only answers the model: the dock reads the `toolUse` event
 //! from the run's stream and acts on it.
 
@@ -8,11 +8,14 @@ use rmcp::{
     model::{CallToolResult, ContentBlock, Implementation, ServerCapabilities, ServerConfig},
     schemars, tool, tool_handler, tool_router, ServerHandler, ServiceExt,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 pub const SERVER_NAME: &str = "tiddly";
 pub const SERVER_FLAG: &str = "--mcp-server";
 pub const OPEN_CHAT: &str = "open_chat";
+pub const SEND_MESSAGE: &str = "send_message";
+pub const ADD_TASK: &str = "add_task";
+pub const UPDATE_TASK: &str = "update_task";
 
 #[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -29,6 +32,53 @@ pub struct OpenChat {
     pub prompt: String,
     /// Provider for the chat; defaults to the orchestrator's own.
     pub provider: Option<ChatProvider>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct SendMessage {
+    /// Title of the chat to message, or "Orchestrator".
+    pub to: String,
+    /// The message. The recipient sees it as a message from you and answers with send_message.
+    pub message: String,
+    /// Title of the card this message is about, to keep it in that card's thread.
+    pub task: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct AddTask {
+    /// Card title, unique on the board.
+    pub title: String,
+    /// What the task is, self-contained.
+    pub brief: String,
+    /// Titles of cards that must be done before this one can start.
+    pub needs: Option<Vec<String>>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum TaskStatus {
+    Todo,
+    Running,
+    NeedsInput,
+    Done,
+    Failed,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct UpdateTask {
+    /// Title of one of your cards.
+    pub title: String,
+    pub status: TaskStatus,
+    /// Progress or result, added to the card's thread.
+    pub note: Option<String>,
+}
+
+fn error(text: &str) -> CallToolResult {
+    CallToolResult::error(vec![ContentBlock::text(text)])
+}
+
+fn ok(text: String) -> CallToolResult {
+    CallToolResult::success(vec![ContentBlock::text(text)])
 }
 
 #[derive(Debug, Clone)]
@@ -57,6 +107,52 @@ impl ChatTools {
         CallToolResult::success(vec![ContentBlock::text(format!(
             "Opened the chat \"{title}\" in the user's dock."
         ))])
+    }
+
+    #[tool(
+        description = "Send a message to another chat in the dock, or to the Orchestrator. It starts a turn there, after any turn already running. Answers come back to you the same way."
+    )]
+    fn send_message(&self, Parameters(request): Parameters<SendMessage>) -> CallToolResult {
+        let to = request.to.trim();
+        if to.is_empty() || request.message.trim().is_empty() {
+            return error("send_message needs a recipient and a message.");
+        }
+        ok(format!(
+            "Sent to \"{to}\". Its reply comes back as a message."
+        ))
+    }
+
+    #[tool(
+        description = "Add a card you own to the board, to track one of your open tasks. Tiddly does not start a subagent for it: you work it and keep it current with update_task."
+    )]
+    fn add_task(&self, Parameters(request): Parameters<AddTask>) -> CallToolResult {
+        let title = request.title.trim();
+        if title.is_empty() {
+            return error("add_task needs a title.");
+        }
+        let needs = request.needs.unwrap_or_default();
+        if needs.is_empty() {
+            return ok(format!("Added the card \"{title}\" to the board."));
+        }
+        ok(format!(
+            "Added the card \"{title}\" to the board, waiting on: {}.",
+            needs.join(", ")
+        ))
+    }
+
+    #[tool(
+        description = "Move one of your cards to another status, with an optional note for its thread."
+    )]
+    fn update_task(&self, Parameters(request): Parameters<UpdateTask>) -> CallToolResult {
+        let title = request.title.trim();
+        if title.is_empty() {
+            return error("update_task needs a title.");
+        }
+        let status = serde_json::to_value(request.status)
+            .ok()
+            .and_then(|value| value.as_str().map(String::from))
+            .unwrap_or_default();
+        ok(format!("Moved \"{title}\" to {status}."))
     }
 }
 
@@ -99,10 +195,20 @@ mod tests {
         ().serve(client).await.expect("client")
     }
 
-    async fn call(arguments: Value) -> CallToolResult {
-        let params = CallToolRequestParams::new(OPEN_CHAT)
-            .with_arguments(arguments.as_object().unwrap().clone());
+    async fn call_tool(name: &'static str, arguments: Value) -> CallToolResult {
+        let params =
+            CallToolRequestParams::new(name).with_arguments(arguments.as_object().unwrap().clone());
         client().await.call_tool(params).await.expect("tools/call")
+    }
+
+    async fn call(arguments: Value) -> CallToolResult {
+        call_tool(OPEN_CHAT, arguments).await
+    }
+
+    async fn schema(name: &str) -> Value {
+        let tools = client().await.list_all_tools().await.expect("tools/list");
+        let tool = tools.iter().find(|tool| tool.name == name).expect(name);
+        Value::Object((*tool.input_schema).clone())
     }
 
     fn text(result: &CallToolResult) -> String {
@@ -120,12 +226,83 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn lists_open_chat_with_title_and_prompt_required() {
+    async fn lists_the_chat_and_board_tools() {
         let tools = client().await.list_all_tools().await.expect("tools/list");
-        assert_eq!(tools.len(), 1);
-        assert_eq!(tools[0].name, "open_chat");
-        let schema = Value::Object((*tools[0].input_schema).clone());
-        assert_eq!(schema["required"], json!(["title", "prompt"]));
+        let mut names: Vec<_> = tools.iter().map(|tool| tool.name.to_string()).collect();
+        names.sort();
+        assert_eq!(
+            names,
+            ["add_task", "open_chat", "send_message", "update_task"]
+        );
+        assert_eq!(
+            schema(OPEN_CHAT).await["required"],
+            json!(["title", "prompt"])
+        );
+        assert_eq!(
+            schema(SEND_MESSAGE).await["required"],
+            json!(["to", "message"])
+        );
+        assert_eq!(
+            schema(ADD_TASK).await["required"],
+            json!(["title", "brief"])
+        );
+        assert_eq!(
+            schema(UPDATE_TASK).await["required"],
+            json!(["title", "status"])
+        );
+    }
+
+    #[tokio::test]
+    async fn send_message_confirms_the_recipient() {
+        let result = call_tool(
+            SEND_MESSAGE,
+            json!({"to": "Orchestrator", "message": "Done"}),
+        )
+        .await;
+        assert_ne!(result.is_error, Some(true));
+        assert_eq!(
+            text(&result),
+            "Sent to \"Orchestrator\". Its reply comes back as a message."
+        );
+        let blank = call_tool(SEND_MESSAGE, json!({"to": "Orchestrator", "message": "  "})).await;
+        assert_eq!(blank.is_error, Some(true));
+    }
+
+    #[tokio::test]
+    async fn add_task_confirms_the_card_and_its_needs() {
+        let result = call_tool(
+            ADD_TASK,
+            json!({"title": "Draft", "brief": "Write it", "needs": ["Outline"]}),
+        )
+        .await;
+        assert_ne!(result.is_error, Some(true));
+        assert_eq!(
+            text(&result),
+            "Added the card \"Draft\" to the board, waiting on: Outline."
+        );
+    }
+
+    #[tokio::test]
+    async fn update_task_accepts_board_statuses_only() {
+        let result = call_tool(
+            UPDATE_TASK,
+            json!({"title": "Draft", "status": "done", "note": "Shipped"}),
+        )
+        .await;
+        assert_ne!(result.is_error, Some(true));
+        assert_eq!(text(&result), "Moved \"Draft\" to done.");
+        assert_eq!(
+            schema(UPDATE_TASK).await["properties"]["status"]["$ref"],
+            json!("#/$defs/TaskStatus")
+        );
+        let params = CallToolRequestParams::new(UPDATE_TASK).with_arguments(
+            json!({"title": "Draft", "status": "shipped"})
+                .as_object()
+                .unwrap()
+                .clone(),
+        );
+        let rejected = client().await.call_tool(params).await;
+        assert!(rejected.map_or(true, |result| result.is_error == Some(true)));
     }
 
     #[tokio::test]
