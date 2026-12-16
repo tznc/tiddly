@@ -37,4 +37,9 @@ describe("tiddly-editor ViewTemplateBodyFilter", () => {
   it("keeps the rich editor for user tiddlers", () => {
     expect(templateFor("Note")).toEqual([EDITOR_BODY]);
   });
+
+  it("keeps the rich editor for a tiddler on disk that overrides a shadow, like the seeded GettingStarted", () => {
+    tw.wiki.addTiddler({ title: "$:/SiteTitle", text: "My notes" });
+    expect(templateFor("$:/SiteTitle")).toEqual([EDITOR_BODY]);
+  });
 });
