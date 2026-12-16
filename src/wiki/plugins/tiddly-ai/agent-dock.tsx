@@ -1,4 +1,4 @@
-import { ChevronUp, Cog, Minus, SendHorizontal, Square, Trash2, X } from "lucide-react";
+import { ChevronUp, Minus, SendHorizontal, Settings2, Square, Trash2, X } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore, type DragEvent, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
@@ -232,7 +232,7 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
           {chat.running && <Spinner aria-label="Working" className="size-3 shrink-0 text-muted-foreground" />}
         </button>
         <Button aria-label="Configure" className="size-6 justify-center p-0" onClick={() => setConfiguring(true)} title="Configure" type="button" variant="ghost">
-          <Cog className="size-3.5" />
+          <Settings2 className="size-3.5" />
         </Button>
         <ChatConfigDialog chat={chat} onOpenChange={setConfiguring} open={configuring} store={store} />
         <Button
@@ -312,7 +312,7 @@ export function AgentDock({
                 type="button"
                 variant="ghost"
               >
-                <Cog className="size-3.5" />
+                <Settings2 className="size-3.5" />
               </Button>
               <Button aria-label="Minimise agents" className="size-6 justify-center p-0" onClick={() => setExpanded(false)} type="button" variant="ghost">
                 <Minus className="size-3.5" />
