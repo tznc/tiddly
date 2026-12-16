@@ -34,8 +34,7 @@ it("captures an agent options card being answered", async () => {
   const { iframeDoc, iframeQueries, user } = await wiki.open();
   await iframeQueries.findByText("Changes are persisted in the selected wiki folder.");
   await user.click(await iframeQueries.findByRole("button", { name: /^Agents/ }));
-  await user.click(iframeQueries.getByRole("button", { name: "Orchestrator" }));
-  const pane = within(await iframeQueries.findByRole("region", { name: "Orchestrator" }));
+  const pane = within(await iframeQueries.findByRole("tabpanel", { name: "Orchestrator" }));
   await user.type(pane.getByPlaceholderText(/ask the agent/i), "Set up a board for my agents");
   await user.click(pane.getByRole("button", { name: "Send" }));
   act(() => {
