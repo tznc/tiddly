@@ -53,7 +53,7 @@ it("captures a board task card run by a subagent and reported to the orchestrato
     name: "ai-board-02-running",
     expectations: [
       "The 'Collect links' card sits in the Running column with a Codex badge.",
-      "The bottom-right Agents panel shows a spinner badge with 1 and lists 'Collect links', which has a spinner, above the Orchestrator tab.",
+      "The bottom-right Agents panel shows a spinner badge with 1 and lists 'Collect links', which has a spinner, above the Orchestrator.",
       "A 'Collect links' window docked left of it shows the brief as the user message and a 'Bash curl tiddlywiki.com' tool line.",
     ],
   });
@@ -70,7 +70,7 @@ it("captures a board task card run by a subagent and reported to the orchestrato
     name: "ai-board-03-done",
     expectations: [
       "The card has moved to the Done column and shows the result text.",
-      "The Orchestrator tab inside the panel shows the task notice as a user message and is working on it.",
+      "The Orchestrator inside the panel shows the task notice as a user message and is working on it.",
     ],
   });
   wiki.disposeWikiShellIframe();
