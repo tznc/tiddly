@@ -171,3 +171,18 @@ export interface AnkiCard {
   stateToken: string;
   answers: { rating: AnkiRating; label: string }[];
 }
+
+/** A plugin tiddler installed in the wiki folder (`list_plugins`). */
+export interface InstalledPlugin {
+  title: string;
+  name: string | null;
+  description: string | null;
+  version: string | null;
+  pluginType: string;
+}
+
+export interface PluginList {
+  installed: InstalledPlugin[];
+  /** Titles of every plugin marked disabled, first-party ones included. */
+  disabled: string[];
+}
