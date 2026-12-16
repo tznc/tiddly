@@ -48,6 +48,25 @@ load the built `dist/`, so you do not need a Vite dev server.
   writes `<name>.json` with up to three claims about what the picture shows.
   Open each picture and check the claims.
 
+## Demo video clips
+
+`npm run demo` records the clips that the landing page's demo video plays
+(`web/demo`). It starts the app built with `npm run build:app` on a seeded
+wiki (`demo/seed.ts`), then drives it with the real X pointer and keys while
+ffmpeg grabs the screen. The app renders at `GDK_SCALE=2`, so the screen must
+be at least 2800x1800. It also needs `ffmpeg` and `xdotool`. No model runs:
+the app's agent dock and board start `demo/bin/claude`, a scripted stand-in
+for the agent CLI (`demo/fake-agent.ts`) that writes fixed notes and replies
+in the CLI's stream-json:
+
+```sh
+xvfb-run -a -s "-screen 0 3000x2000x24" npm run demo
+```
+
+Each clip is `<id>.mp4` and `<id>.json` (the pointer's path, its clicks and
+where the video zooms) in `web/demo/public/clips/` (`DEMO_OUT` overrides).
+`DEMO_ONLY=note,board` records only those clips; the other steps still run.
+
 ## Sync specs
 
 `11-two-device-sync.spec.ts` runs two apps side by side as two devices

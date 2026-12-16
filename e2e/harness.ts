@@ -25,14 +25,14 @@ function exited(app: ChildProcess): boolean {
   return app.exitCode !== null || app.signalCode !== null;
 }
 
-interface Running {
+export interface Running {
   proc: ChildProcess;
   client: PluginClient;
   page: TauriPage;
   root: string;
 }
 
-async function launch(name: string): Promise<Running> {
+export async function launch(name: string): Promise<Running> {
   const root = mkdtempSync(join(tmpdir(), `tiddly-e2e-${name}-`));
   const home = join(root, "home");
   mkdirSync(home);
@@ -64,7 +64,7 @@ async function launch(name: string): Promise<Running> {
   return { proc, client, page, root };
 }
 
-async function stop(running: Running | undefined): Promise<void> {
+export async function stop(running: Running | undefined): Promise<void> {
   if (!running) return;
   running.client.disconnect();
   const { proc } = running;
