@@ -96,7 +96,8 @@ export class TestWiki {
     }
   }
 
-  async open(): Promise<WikiOpenSession> {
+  /** `search` keeps a query string (e.g. `?disabledPlugins=...`) on the file-URL iframe load. */
+  async open({ search = "" }: { search?: string } = {}): Promise<WikiOpenSession> {
     await openDesktopPath(this.rootPath);
 
     await act(async () => {
@@ -122,7 +123,7 @@ export class TestWiki {
     const tmpDir = mkdtempSync(join(tmpdir(), "tiddly-iframe-html-"));
     const tmpHtmlPath = join(tmpDir, "index.html");
     writeFileSync(tmpHtmlPath, wikiHtml, "utf8");
-    const tmpWikiHref = pathToFileURL(tmpHtmlPath).href;
+    const tmpWikiHref = `${pathToFileURL(tmpHtmlPath).href}${search}`;
 
     await act(() => {
       iframe.removeAttribute("src");

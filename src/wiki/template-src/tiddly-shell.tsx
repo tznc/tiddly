@@ -478,16 +478,18 @@ function Header({
       </nav>
       <div className="tb-spacer" />
       <div className="tb-seg [-webkit-app-region:no-drag]" role="group" aria-label="Header controls">
-        <button
-          className="tb-icon"
-          type="button"
-          aria-label="Graph view"
-          title="Graph"
-          onClick={() => navigateOpenSolo(GRAPH_VIEW_TITLE)}
-        >
-          <DocIcon />
-          <span>Graph</span>
-        </button>
+        {hasView(GRAPH_VIEW_TITLE) && (
+          <button
+            className="tb-icon"
+            type="button"
+            aria-label="Graph view"
+            title="Graph"
+            onClick={() => navigateOpenSolo(GRAPH_VIEW_TITLE)}
+          >
+            <DocIcon />
+            <span>Graph</span>
+          </button>
+        )}
         <Button
           variant="ghost"
           className="tb-icon tb-icon-only"
@@ -1093,6 +1095,11 @@ function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
   );
 }
 
+/** False when the plugin that ships `title` is disabled, so its shadow view is gone. */
+function hasView(title: string): boolean {
+  return $tw.wiki.tiddlerExists(title) || $tw.wiki.isShadowTiddler(title);
+}
+
 function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journalMode, navigate, navigateOpenSolo, navigateHome, onOpenJournal }: SidebarProps): ReactElement {
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
@@ -1111,59 +1118,79 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
                 <DocIcon /><span>Home</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton isActive={activeTiddler === INBOX_VIEW_TITLE} onClick={() => navigateOpenSolo(INBOX_VIEW_TITLE)}>
-                <DocIcon /><span>Inbox</span>
-              </SidebarMenuButton>
-              {inboxCount > 0 && <SidebarMenuBadge>{inboxCount}</SidebarMenuBadge>}
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton isActive={activeTiddler === REMINDERS_VIEW_TITLE} onClick={() => navigateOpenSolo(REMINDERS_VIEW_TITLE)}>
-                <DocIcon /><span>Reminders</span>
-              </SidebarMenuButton>
-              {remindersCount > 0 && <SidebarMenuBadge>{remindersCount}</SidebarMenuBadge>}
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton isActive={activeTiddler === SRS_REVIEW_VIEW_TITLE} aria-label="Review view" onClick={() => navigateOpenSolo(SRS_REVIEW_VIEW_TITLE)}>
-                <DocIcon /><span>Review</span>
-              </SidebarMenuButton>
-              {reviewCount > 0 && <SidebarMenuBadge>{reviewCount}</SidebarMenuBadge>}
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton isActive={journalMode} onClick={onOpenJournal}>
-                <DocIcon /><span>Journal</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton isActive={activeTiddler === ALL_VIEW_TITLE} onClick={() => navigateOpenSolo(ALL_VIEW_TITLE)}>
-                <DocIcon /><span>All</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton isActive={activeTiddler === CALENDAR_VIEW_TITLE} aria-label="Calendar view" onClick={() => navigateOpenSolo(CALENDAR_VIEW_TITLE)}>
-                <CalendarIcon /><span>Calendar</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton isActive={activeTiddler === ZETTELKASTEN_VIEW_TITLE} onClick={() => navigateOpenSolo(ZETTELKASTEN_VIEW_TITLE)}>
-                <DocIcon /><span>Zettelkasten</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton isActive={activeTiddler === TREE_VIEW_TITLE} onClick={() => navigateOpenSolo(TREE_VIEW_TITLE)}>
-                <TreeIcon /><span>Trees</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton isActive={activeTiddler === WORKFLOWS_VIEW_TITLE} aria-label="Workflows view" onClick={() => navigateOpenSolo(WORKFLOWS_VIEW_TITLE)}>
-                <WorkflowIcon /><span>Workflows</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-            <SidebarMenuItem>
-              <SidebarMenuButton isActive={activeTiddler === BOARD_VIEW_TITLE} aria-label="Agent board" onClick={() => navigateOpenSolo(BOARD_VIEW_TITLE)}>
-                <AgentsIcon /><span>Board</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
+            {hasView(INBOX_VIEW_TITLE) && (
+              <SidebarMenuItem>
+                <SidebarMenuButton isActive={activeTiddler === INBOX_VIEW_TITLE} onClick={() => navigateOpenSolo(INBOX_VIEW_TITLE)}>
+                  <DocIcon /><span>Inbox</span>
+                </SidebarMenuButton>
+                {inboxCount > 0 && <SidebarMenuBadge>{inboxCount}</SidebarMenuBadge>}
+              </SidebarMenuItem>
+            )}
+            {hasView(REMINDERS_VIEW_TITLE) && (
+              <SidebarMenuItem>
+                <SidebarMenuButton isActive={activeTiddler === REMINDERS_VIEW_TITLE} onClick={() => navigateOpenSolo(REMINDERS_VIEW_TITLE)}>
+                  <DocIcon /><span>Reminders</span>
+                </SidebarMenuButton>
+                {remindersCount > 0 && <SidebarMenuBadge>{remindersCount}</SidebarMenuBadge>}
+              </SidebarMenuItem>
+            )}
+            {hasView(SRS_REVIEW_VIEW_TITLE) && (
+              <SidebarMenuItem>
+                <SidebarMenuButton isActive={activeTiddler === SRS_REVIEW_VIEW_TITLE} aria-label="Review view" onClick={() => navigateOpenSolo(SRS_REVIEW_VIEW_TITLE)}>
+                  <DocIcon /><span>Review</span>
+                </SidebarMenuButton>
+                {reviewCount > 0 && <SidebarMenuBadge>{reviewCount}</SidebarMenuBadge>}
+              </SidebarMenuItem>
+            )}
+            {hasView(JOURNAL_VIEW_TITLE) && (
+              <SidebarMenuItem>
+                <SidebarMenuButton isActive={journalMode} onClick={onOpenJournal}>
+                  <DocIcon /><span>Journal</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
+            {hasView(ALL_VIEW_TITLE) && (
+              <SidebarMenuItem>
+                <SidebarMenuButton isActive={activeTiddler === ALL_VIEW_TITLE} onClick={() => navigateOpenSolo(ALL_VIEW_TITLE)}>
+                  <DocIcon /><span>All</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
+            {hasView(CALENDAR_VIEW_TITLE) && (
+              <SidebarMenuItem>
+                <SidebarMenuButton isActive={activeTiddler === CALENDAR_VIEW_TITLE} aria-label="Calendar view" onClick={() => navigateOpenSolo(CALENDAR_VIEW_TITLE)}>
+                  <CalendarIcon /><span>Calendar</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
+            {hasView(ZETTELKASTEN_VIEW_TITLE) && (
+              <SidebarMenuItem>
+                <SidebarMenuButton isActive={activeTiddler === ZETTELKASTEN_VIEW_TITLE} onClick={() => navigateOpenSolo(ZETTELKASTEN_VIEW_TITLE)}>
+                  <DocIcon /><span>Zettelkasten</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
+            {hasView(TREE_VIEW_TITLE) && (
+              <SidebarMenuItem>
+                <SidebarMenuButton isActive={activeTiddler === TREE_VIEW_TITLE} onClick={() => navigateOpenSolo(TREE_VIEW_TITLE)}>
+                  <TreeIcon /><span>Trees</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
+            {hasView(WORKFLOWS_VIEW_TITLE) && (
+              <SidebarMenuItem>
+                <SidebarMenuButton isActive={activeTiddler === WORKFLOWS_VIEW_TITLE} aria-label="Workflows view" onClick={() => navigateOpenSolo(WORKFLOWS_VIEW_TITLE)}>
+                  <WorkflowIcon /><span>Workflows</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
+            {hasView(BOARD_VIEW_TITLE) && (
+              <SidebarMenuItem>
+                <SidebarMenuButton isActive={activeTiddler === BOARD_VIEW_TITLE} aria-label="Agent board" onClick={() => navigateOpenSolo(BOARD_VIEW_TITLE)}>
+                  <AgentsIcon /><span>Board</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
           </SidebarMenu>
           <SidebarSeparator />
           <TagsGroup userTiddlers={userTiddlers} navigate={navigate} />
@@ -1171,11 +1198,13 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
         <SidebarFooter className="p-0">
           <SidebarSeparator className="mx-0 w-full" />
           <SidebarMenu className="p-1">
-            <SidebarMenuItem>
-              <SidebarMenuButton isActive={activeTiddler === TRASH_VIEW_TITLE} aria-label="Trash view" onClick={() => navigateOpenSolo(TRASH_VIEW_TITLE)}>
-                <TrashIcon /><span>Trash</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
+            {hasView(TRASH_VIEW_TITLE) && (
+              <SidebarMenuItem>
+                <SidebarMenuButton isActive={activeTiddler === TRASH_VIEW_TITLE} aria-label="Trash view" onClick={() => navigateOpenSolo(TRASH_VIEW_TITLE)}>
+                  <TrashIcon /><span>Trash</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
             <SidebarMenuItem>
               <SidebarMenuButton onClick={() => navigateOpenSolo("$:/ControlPanel")}>
                 <SettingsIcon /><span>Settings</span>
