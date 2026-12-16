@@ -100,7 +100,12 @@ describe("AgentDock", () => {
   it("each chat picks its provider; the orchestrator's comes from Agent settings", async () => {
     const { runs, onOrchestratorProvider, user } = setup();
     const chat = await newChat(user);
-    await user.click(chat.getByRole("button", { name: "Codex" }));
+    expect(chat.queryByRole("button", { name: "Codex" })).toBeNull();
+    await user.click(chat.getByRole("button", { name: "Configure" }));
+    const config = within(await screen.findByRole("dialog", { name: "Configure Chat 1" }));
+    expect(config.getByRole("button", { name: "Claude" }).getAttribute("aria-pressed")).toBe("true");
+    await user.click(config.getByRole("button", { name: "Codex" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
     await chat.findByText("codex-cli 0.177.4");
     await user.type(chat.getByPlaceholderText(/ask the agent/i), "hi");
     await user.click(chat.getByRole("button", { name: "Send" }));
@@ -108,7 +113,7 @@ describe("AgentDock", () => {
 
     await user.click(list().getByRole("button", { name: "Orchestrator" }));
     const orchestrator = within(screen.getByRole("region", { name: "Orchestrator" }));
-    expect(orchestrator.queryByRole("button", { name: "Codex" })).toBeNull();
+    expect(orchestrator.queryByRole("button", { name: "Configure" })).toBeNull();
     expect(orchestrator.getByText(/set in Agent settings/)).toBeTruthy();
 
     await user.click(screen.getByRole("button", { name: "Agent settings" }));
@@ -136,7 +141,8 @@ describe("AgentDock", () => {
   it("explains how to install a missing provider CLI", async () => {
     const { user } = setup(false);
     const chat = await newChat(user);
-    await user.click(chat.getByRole("button", { name: "Codex" }));
+    await user.click(chat.getByRole("button", { name: "Configure" }));
+    await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Codex" }));
     expect(await chat.findByText(/install codex/i)).toBeTruthy();
     expect((chat.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
   });

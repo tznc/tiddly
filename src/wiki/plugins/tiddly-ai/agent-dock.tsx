@@ -3,6 +3,7 @@ import { useEffect, useState, useSyncExternalStore, type FormEvent, type ReactEl
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
@@ -38,8 +39,51 @@ const useProviderStatus = (api: TiddlyAiApi, provider: AiProvider) => {
   return statuses[provider] ?? null;
 };
 
+function ChatConfigDialog({
+  chat,
+  store,
+  open,
+  onOpenChange,
+}: {
+  chat: AgentChat;
+  store: AgentStore;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}): ReactElement {
+  return (
+    <Dialog onOpenChange={onOpenChange} open={open}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>Configure {chat.title}</DialogTitle>
+          <DialogDescription>Switching the provider starts a new session; the transcript stays.</DialogDescription>
+        </DialogHeader>
+        <div aria-label="Chat provider" className="flex items-center gap-3 py-2 text-sm" role="group">
+          <span className="text-muted-foreground">Provider</span>
+          <Tabs>
+            {PROVIDERS.map((entry) => (
+              <TabsTrigger
+                active={chat.provider === entry.id}
+                aria-pressed={chat.provider === entry.id}
+                key={entry.id}
+                onClick={() => {
+                  if (chat.provider !== entry.id) store.setProvider(chat.id, entry.id);
+                  onOpenChange(false);
+                }}
+                type="button"
+              >
+                {entry.label}
+              </TabsTrigger>
+            ))}
+          </Tabs>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; chat: AgentChat }): ReactElement {
   const [draft, setDraft] = useState("");
+  const [configuring, setConfiguring] = useState(false);
   const status = useProviderStatus(api, chat.provider);
   const provider = PROVIDERS.find((entry) => entry.id === chat.provider) ?? PROVIDERS[0];
   const unavailable = status !== null && !status.available;
@@ -72,19 +116,12 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
           {chat.running && <span className="shrink-0 text-muted-foreground">· working</span>}
         </button>
         {!pinned && (
-          <Tabs className="shrink-0">
-            {PROVIDERS.map((entry) => (
-              <TabsTrigger
-                active={chat.provider === entry.id}
-                className="px-1.5 py-1.5"
-                key={entry.id}
-                onClick={() => chat.provider !== entry.id && store.setProvider(chat.id, entry.id)}
-                type="button"
-              >
-                {entry.label}
-              </TabsTrigger>
-            ))}
-          </Tabs>
+          <>
+            <Button aria-label="Configure" className="size-6 p-0" onClick={() => setConfiguring(true)} title="Configure" type="button" variant="ghost">
+              <Settings2 className="size-3.5" />
+            </Button>
+            <ChatConfigDialog chat={chat} onOpenChange={setConfiguring} open={configuring} store={store} />
+          </>
         )}
         <Button aria-label="Close chat" className="size-6 p-0" onClick={() => store.setOpen(chat.id, false)} type="button" variant="ghost">
           <X className="size-3.5" />
