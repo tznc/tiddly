@@ -8,5 +8,5 @@
     // node --test runs qa/*.test.ts directly, so imports keep their .ts extension.
     "allowImportingTsExtensions": true
   },
-  "exclude": [".docusaurus", "build"]
+  "exclude": [".docusaurus", "build", "demo"]
 }
