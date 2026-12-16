@@ -28,7 +28,7 @@ const SYSTEM: Record<string, string> = {
   "$:/StoryList": "list: [[Reading list]]",
 };
 
-const fileName = (title: string) => `${title.replace(/^\$:\//, "$__").replace(/[/\\:]/g, "_")}.tid`;
+export const fileName = (title: string) => `${title.replace(/^\$:\//, "$__").replace(/[/\\:]/g, "_")}.tid`;
 
 /** Writes the wiki into `dir`/tiddlers; a folder that is not empty opens as it is. */
 export function seed(dir: string): void {
@@ -41,14 +41,4 @@ export function seed(dir: string): void {
     const body = name === "text" ? `\n${value}\n` : "";
     writeFileSync(join(tiddlers, fileName(title)), `title: ${title}\n${name === "text" ? "" : `${name}: ${value}\n`}${body}`);
   }
-}
-
-/**
- * User settings for the agent CLI under `home`. A headless run cannot approve
- * shell commands, so they are denied up front and the agent reads and writes
- * the .tid files with its file tools.
- */
-export function configureAgent(home: string): void {
-  mkdirSync(join(home, ".claude"), { recursive: true });
-  writeFileSync(join(home, ".claude", "settings.json"), `${JSON.stringify({ permissions: { deny: ["Bash"] } }, null, 2)}\n`);
 }

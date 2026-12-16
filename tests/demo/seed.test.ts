@@ -2,7 +2,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { configureAgent, seed } from "../../e2e/demo/seed.ts";
+import { seed } from "../../e2e/demo/seed.ts";
 
 const dir = mkdtempSync(join(tmpdir(), "tiddly-demo-seed-"));
 seed(dir);
@@ -26,13 +26,5 @@ describe("demo wiki seed", () => {
 
   it("does not leave the journal note the demo writes on camera", () => {
     expect(files).not.toContain("Journal 11 December.tid");
-  });
-});
-
-describe("demo agent settings", () => {
-  it("denies shell commands, which a headless run could not approve anyway", () => {
-    configureAgent(dir);
-    const settings = JSON.parse(read("../.claude/settings.json")) as { permissions: { deny: string[] } };
-    expect(settings.permissions.deny).toContain("Bash");
   });
 });
