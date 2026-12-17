@@ -37,6 +37,21 @@ test("home: the hero", async ({ page }, info) => {
   });
 });
 
+test("nav: download is the primary call to action", async ({ page }, info) => {
+  await page.goto("/");
+  if (info.project.name === "phone") await page.getByRole("button", { name: /navigation bar/i }).click();
+  const download = page.getByRole("navigation").getByRole("link", { name: "Download", exact: true }).first();
+  await expect(download).toHaveClass(/button--primary/);
+  await capture(page, {
+    name: `nav-01-download-cta-${info.project.name}`,
+    expectations: [
+      info.project.name === "desktop"
+        ? "Download in the navbar is a filled plum button, the same colour as the hero's Download Tiddly; GitHub stays a plain link."
+        : "In the open sidebar menu, Download is a filled plum button.",
+    ],
+  });
+});
+
 test("home: the tour", async ({ page }, info) => {
   await page.goto("/");
   const tour = page.locator("#tour");
