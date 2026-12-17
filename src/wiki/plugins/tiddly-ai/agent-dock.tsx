@@ -10,6 +10,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../com
 import { cn } from "../lib/utils";
 import type { AgentChat, AgentStore } from "./agent-store";
 import type { AiProvider, AiProviderStatus, ByokProvider, TiddlyAiApi } from "./client";
+import { AiSettingsDialog } from "./ai-settings";
 import { OptionsCard } from "./options-card";
 import { parseOptionsBlock } from "./options";
 
@@ -372,6 +373,7 @@ export function AgentDock({
   const chats = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [expanded, setExpanded] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showProviders, setShowProviders] = useState(false);
   const working = chats.filter((chat) => chat.running).length;
   const orchestrator = chats.find((chat) => chat.kind === "orchestrator");
   const orchestratorProvider = orchestrator?.provider;
@@ -428,6 +430,15 @@ export function AgentDock({
                   />
                 </label>
                 <p className="mt-1 text-[11px] text-muted-foreground">Switching starts a new session; the transcript stays.</p>
+                <Button
+                  className="mt-2 h-7 w-full justify-center border border-border text-xs"
+                  onClick={() => setShowProviders(true)}
+                  type="button"
+                  variant="ghost"
+                >
+                  AI providers…
+                </Button>
+                <AiSettingsDialog api={api} onOpenChange={setShowProviders} open={showProviders} />
               </div>
             )}
             <ul aria-label="Agent chats" className="max-h-40 shrink-0 overflow-y-auto border-t border-border py-1 text-xs empty:hidden">

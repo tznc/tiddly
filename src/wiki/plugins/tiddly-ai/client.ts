@@ -1,6 +1,15 @@
-import type { AiEvent, AiProvider, AiProviderStatus, AiRunRequest, ByokProvider, HostedModel } from "../../../lib/api";
+import type {
+  AiEvent,
+  AiKeyStatus,
+  AiProvider,
+  AiProviderStatus,
+  AiRunRequest,
+  AiUsage,
+  ByokProvider,
+  HostedModel,
+} from "../../../lib/api";
 
-export type { AiEvent, AiProvider, AiProviderStatus, ByokProvider, HostedModel } from "../../../lib/api";
+export type { AiEvent, AiKeyStatus, AiProvider, AiProviderStatus, AiUsage, ByokProvider, HostedModel } from "../../../lib/api";
 
 export interface AiEventPayload {
   runId: string;
@@ -21,10 +30,16 @@ export interface AiBridge {
   ai_subscribe: (onEvent: (payload: AiEventPayload) => void, onExit: (payload: AiExitPayload) => void) => () => void;
   ai_hosted_models?: () => Promise<HostedModel[]>;
   ai_test_connection?: (provider: ByokProvider) => Promise<string[]>;
+  ai_usage?: () => Promise<AiUsage>;
+  ai_key_status?: () => Promise<AiKeyStatus[]>;
+  ai_set_key?: (provider: ByokProvider, key: string, baseUrl?: string) => Promise<void>;
+  ai_clear_key?: (provider: ByokProvider) => Promise<void>;
 }
 
+type OptionalBridgeKey = "ai_hosted_models" | "ai_test_connection" | "ai_usage" | "ai_key_status" | "ai_set_key" | "ai_clear_key";
+
 /** The bridge method, or an error naming it when the shell lacks it. */
-const bridgeMethod = <K extends "ai_hosted_models" | "ai_test_connection">(key: K): NonNullable<AiBridge[K]> => {
+const bridgeMethod = <K extends OptionalBridgeKey>(key: K): NonNullable<AiBridge[K]> => {
   const method = requireAiBridge()[key];
   if (typeof method !== "function") throw new Error(`AI bridge is unavailable: ${key} API is missing.`);
   return method as NonNullable<AiBridge[K]>;
@@ -137,6 +152,14 @@ export interface TiddlyAiApi {
   hostedModels?: () => Promise<HostedModel[]>;
   /** Model ids an own-key provider offers, using the saved key. */
   listModels?: (provider: ByokProvider) => Promise<string[]>;
+  /** Hosted plan and this month's token usage; fails when signed out. */
+  usage?: () => Promise<AiUsage>;
+  /** Own-key storage in the OS keychain; status never includes the key. */
+  keys?: {
+    status: () => Promise<AiKeyStatus[]>;
+    set: (provider: ByokProvider, key: string, baseUrl?: string) => Promise<void>;
+    clear: (provider: ByokProvider) => Promise<void>;
+  };
 }
 
 interface TwHost {
@@ -160,6 +183,12 @@ export const installTiddlyAi = (tw: TwHost): TiddlyAiApi => {
     status: (provider = "claude") => requireAiBridge().ai_provider_status(provider),
     hostedModels: () => bridgeMethod("ai_hosted_models")(),
     listModels: (provider) => bridgeMethod("ai_test_connection")(provider),
+    usage: () => bridgeMethod("ai_usage")(),
+    keys: {
+      status: () => bridgeMethod("ai_key_status")(),
+      set: (provider, key, baseUrl) => bridgeMethod("ai_set_key")(provider, key, baseUrl),
+      clear: (provider) => bridgeMethod("ai_clear_key")(provider),
+    },
   };
   tw.tiddlyAi = api;
   return api;
