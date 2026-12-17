@@ -8,7 +8,6 @@ name: Deploy Supabase
 #   secrets.SUPABASE_ACCESS_TOKEN  personal access token for the Supabase CLI; with
 #                                  no DB password set, db push logs in through a
 #                                  temporary role the CLI creates with this token
-#   vars.SUPABASE_PROJECT_REF      project ref (the <ref> in <ref>.supabase.co)
 
 on:
   push:
@@ -35,7 +34,8 @@ jobs:
     environment: production
     env:
       SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
-      SUPABASE_PROJECT_REF: ${{ vars.SUPABASE_PROJECT_REF }}
+      # tiddly.app production project.
+      SUPABASE_PROJECT_REF: pqoldiiespnalbzbjlzy
 
     steps:
       - uses: actions/checkout@v7
