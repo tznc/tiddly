@@ -268,3 +268,23 @@ fn concurrent_edits_to_a_binary_tiddler_keep_one_whole_value() {
     assert_eq!(on_a["text"], "R0lGODlhCCCC", "the later edit wins whole");
     assert_eq!(on_b["text"], "R0lGODlhCCCC");
 }
+
+#[test]
+fn an_older_text_edit_does_not_overwrite_a_newer_binary_value() {
+    let (a, b) = (linked(), linked());
+    let plain = fields(&[("title", "Pic"), ("text", "draft notes\n")]);
+    record_save(&a, ROOT, "Pic", None, &plain, 10).unwrap();
+    let on_b = deliver(&a, &b, TwFields::new());
+
+    // b edits the text while a, later, turns the tiddler into an image.
+    let edited = fields(&[("title", "Pic"), ("text", "draft notes\nmore\n")]);
+    record_save(&b, ROOT, "Pic", Some(&on_b), &edited, 19).unwrap();
+    let png = fields(&[("title", "Pic"), ("type", "image/png"), ("text", "iVBORw0KGgo")]);
+    record_save(&a, ROOT, "Pic", Some(&plain), &png, 20).unwrap();
+
+    let on_a = deliver(&b, &a, png.clone());
+    let on_b = deliver(&a, &b, edited);
+    assert_eq!(on_a["text"], "iVBORw0KGgo");
+    assert_eq!(on_b["text"], "iVBORw0KGgo");
+    assert_eq!(on_b["type"], "image/png");
+}
