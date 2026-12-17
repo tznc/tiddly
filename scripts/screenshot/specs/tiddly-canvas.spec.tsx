@@ -95,5 +95,36 @@ it("captures cards on a canvas", async () => {
   );
   expect(iframeQueries.getByRole("button", { name: /Walker 2017/ }).getAttribute("aria-pressed")).toBe("false");
 
+  // The river offers a drag handle while a canvas is open.
+  expect(within(riverFrame("Sleep spindles") as HTMLElement).getByRole("img", { name: "Drag to canvas" })).toBeTruthy();
+
+  // Move the Walker card with the pointer, then remove it from the canvas.
+  const twWiki = (iframeWin as unknown as { $tw: { wiki: { getTiddlerText(t: string): string; tiddlerExists(t: string): boolean } } }).$tw.wiki;
+  const walker = iframeQueries.getByRole("button", { name: /^Walker 2017/ });
+  await user.pointer([
+    { keys: "[MouseLeft>]", target: walker, coords: { clientX: 20, clientY: 20 } },
+    { target: walker, coords: { clientX: 80, clientY: 140 } },
+    { keys: "[/MouseLeft]", target: walker },
+  ]);
+  await waitFor(() => expect(JSON.parse(twWiki.getTiddlerText("Thesis map"))["Walker 2017"]).toBe("50,100"));
+  await captureDocument(iframeDoc, {
+    name: "tiddly-canvas-07-moved",
+    expectations: [
+      "In the story river, Walker 2017 and Sleep spindles each show a drag handle (six dots) and a Locate on canvas icon in their toolbars.",
+    ],
+  });
+
+  await user.click(walker);
+  await user.click(iframeQueries.getByRole("button", { name: "Remove Walker 2017 from canvas" }));
+  await waitFor(() => expect(JSON.parse(twWiki.getTiddlerText("Thesis map"))["Walker 2017"]).toBeUndefined());
+  expect(twWiki.tiddlerExists("Walker 2017")).toBe(true);
+  await captureDocument(iframeDoc, {
+    name: "tiddly-canvas-08-removed",
+    expectations: [
+      "The canvas header reads 2 cards.",
+      "Walker 2017 in the river no longer shows the Locate on canvas icon, while Sleep spindles still does.",
+    ],
+  });
+
   wiki.disposeWikiShellIframe();
 }, 60000);

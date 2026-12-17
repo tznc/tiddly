@@ -3,9 +3,9 @@ import { useReducer, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
-import { CANVAS_LOCATE_STATE_TITLE, parseLayout } from "./canvas-core";
+import { CANVAS_LOCATE_STATE_TITLE, parseLayout, placeNode, removeNode } from "./canvas-core";
 import { CanvasSurface } from "./canvas-surface";
-import { createCanvas, listCanvases, openCanvas, readOpenCanvas, writeState } from "./canvas-wiki";
+import { createCanvas, listCanvases, openCanvas, readOpenCanvas, updateLayout, writeState } from "./canvas-wiki";
 
 declare const $tw: { wiki: { getTiddlerText(title: string, defaultText?: string): string } };
 
@@ -18,6 +18,8 @@ export const CanvasPane = ({ onOpen }: { onOpen?: (title: string) => void }): Re
     rerender();
   };
   const open = readOpenCanvas();
+  const place = (title: string, point: { x: number; y: number }) =>
+    updateLayout(open, (layout) => placeNode(layout, title, point));
   const cardCount = Object.keys(parseLayout($tw.wiki.getTiddlerText(open, "{}"))).length;
 
   return (
@@ -47,18 +49,22 @@ export const CanvasPane = ({ onOpen }: { onOpen?: (title: string) => void }): Re
         </Button>
       </header>
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        {cardCount === 0 ? (
-          <p className="p-6 text-center text-sm text-muted-foreground">
-            Drag a tiddler from the story river to place it on this canvas.
-          </p>
-        ) : (
+        {open && (
           <CanvasSurface
             key={open}
             canvas={open}
             onOpen={onOpen}
             locate={$tw.wiki.getTiddlerText(CANVAS_LOCATE_STATE_TITLE, "").trim()}
             onLocated={() => writeState(CANVAS_LOCATE_STATE_TITLE, "")}
+            onPlace={place}
+            onMove={place}
+            onRemove={(title) => updateLayout(open, (layout) => removeNode(layout, title))}
           />
+        )}
+        {cardCount === 0 && (
+          <p className="pointer-events-none absolute inset-x-0 top-0 p-6 text-center text-sm text-muted-foreground">
+            Drag a tiddler from the story river to place it on this canvas.
+          </p>
         )}
       </div>
     </section>

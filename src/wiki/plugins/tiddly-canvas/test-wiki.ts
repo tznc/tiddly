@@ -34,3 +34,17 @@ export const installFakeWiki = (): Map<string, FakeTiddler> => {
   };
   return store;
 };
+
+/**
+ * Dispatches a drop carrying `data` at a client point. userEvent has no HTML5 drag and drop,
+ * and jsdom has no DragEvent, so the coordinates are set on the event by hand.
+ */
+export const dropOn = (target: Element, data: Record<string, string>, clientX: number, clientY: number): void => {
+  const event = new Event("drop", { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    clientX: { value: clientX },
+    clientY: { value: clientY },
+    dataTransfer: { value: { types: Object.keys(data), getData: (type: string) => data[type] ?? "" } },
+  });
+  target.dispatchEvent(event);
+};

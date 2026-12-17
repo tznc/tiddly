@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type PointerEvent, type ReactElement, type WheelEvent } from "react";
+import { XIcon } from "lucide-react";
+import { useEffect, useRef, useState, type DragEvent, type PointerEvent, type ReactElement, type WheelEvent } from "react";
 
 import { Button } from "../components/ui/button";
-import { cardExcerpt, parseLayout } from "./canvas-core";
-import { CARD_HEIGHT, CARD_WIDTH, centreOn, fitView, type View, zoomAt } from "./viewport";
+import { cardExcerpt, parseLayout, type Point } from "./canvas-core";
+import { CARD_HEIGHT, CARD_WIDTH, centreOn, fitView, screenToWorld, type View, zoomAt } from "./viewport";
 
 declare const $tw: {
   wiki: {
@@ -13,6 +14,21 @@ declare const $tw: {
 
 const ZOOM_STEP = 1.2;
 const TITLE_ONLY_BELOW = 0.4;
+/** Pointer travel, in screen px, before a press on a card becomes a move instead of a click. */
+const MOVE_THRESHOLD = 3;
+
+/** The title in TiddlyWiki's drag data (`text/vnd.tiddler`), else the plain text. */
+const droppedTitle = (data: DataTransfer): string => {
+  try {
+    const title = JSON.parse(data.getData("text/vnd.tiddler"))?.title;
+    if (typeof title === "string" && title.trim()) return title.trim();
+  } catch {
+    // Not TiddlyWiki drag data.
+  }
+  return data.getData("text/plain").trim();
+};
+
+type CardDrag = { title: string; start: Point; origin: Point; moved: boolean };
 
 type CanvasSurfaceProps = {
   canvas: string;
@@ -21,15 +37,21 @@ type CanvasSurfaceProps = {
   /** A title to centre on and select. */
   locate?: string;
   onLocated?: () => void;
+  /** Called when a tiddler is dropped on the canvas, with the card's top-left in world space. */
+  onPlace?: (title: string, point: Point) => void;
+  onMove?: (title: string, point: Point) => void;
+  onRemove?: (title: string) => void;
 };
 
 /** Pannable, zoomable world of tiddler cards for one canvas. */
-export const CanvasSurface = ({ canvas, onOpen, locate, onLocated }: CanvasSurfaceProps): ReactElement => {
+export const CanvasSurface = ({ canvas, onOpen, locate, onLocated, onPlace, onMove, onRemove }: CanvasSurfaceProps): ReactElement => {
   const layout = parseLayout($tw.wiki.getTiddlerText(canvas, "{}"));
   const [view, setView] = useState<View>({ x: 0, y: 0, zoom: 1 });
   const surfaceRef = useRef<HTMLDivElement>(null);
   const panFrom = useRef<{ x: number; y: number } | null>(null);
   const [selected, setSelected] = useState("");
+  const cardDrag = useRef<CardDrag | null>(null);
+  const [dragPos, setDragPos] = useState<{ title: string; point: Point } | null>(null);
 
   const size = () => ({ width: surfaceRef.current?.clientWidth ?? 0, height: surfaceRef.current?.clientHeight ?? 0 });
   const centre = () => ({ x: size().width / 2, y: size().height / 2 });
@@ -70,6 +92,38 @@ export const CanvasSurface = ({ canvas, onOpen, locate, onLocated }: CanvasSurfa
     }
   };
 
+  const onDrop = (event: DragEvent<HTMLDivElement>) => {
+    const title = droppedTitle(event.dataTransfer);
+    if (!title) return;
+    event.preventDefault();
+    const rect = event.currentTarget.getBoundingClientRect();
+    const world = screenToWorld(view, { x: event.clientX - rect.left, y: event.clientY - rect.top });
+    onPlace?.(title, { x: world.x - CARD_WIDTH / 2, y: world.y - CARD_HEIGHT / 2 });
+  };
+
+  const onCardPointerDown = (title: string, origin: Point) => (event: PointerEvent<HTMLButtonElement>) => {
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    cardDrag.current = { title, origin, start: { x: event.clientX, y: event.clientY }, moved: false };
+  };
+  const onCardPointerMove = (event: PointerEvent<HTMLButtonElement>) => {
+    const drag = cardDrag.current;
+    if (!drag) return;
+    const dx = event.clientX - drag.start.x;
+    const dy = event.clientY - drag.start.y;
+    if (!drag.moved && Math.hypot(dx, dy) < MOVE_THRESHOLD) return;
+    drag.moved = true;
+    setDragPos({ title: drag.title, point: { x: drag.origin.x + dx / view.zoom, y: drag.origin.y + dy / view.zoom } });
+  };
+  const onCardPointerUp = () => {
+    const drag = cardDrag.current;
+    if (drag?.moved && dragPos) onMove?.(drag.title, dragPos.point);
+    setDragPos(null);
+    // Keep the drag until the click that follows this pointerup has been seen.
+    setTimeout(() => {
+      cardDrag.current = null;
+    });
+  };
+
   const titleOnly = view.zoom < TITLE_ONLY_BELOW;
 
   return (
@@ -86,20 +140,27 @@ export const CanvasSurface = ({ canvas, onOpen, locate, onLocated }: CanvasSurfa
         panFrom.current = null;
       }}
       onWheel={onWheel}
+      onDragOver={(event) => event.preventDefault()}
+      onDrop={onDrop}
     >
       <div
         data-testid="canvas-world"
         className="pointer-events-none absolute top-0 left-0 origin-top-left"
         style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
       >
-        {Object.entries(layout).map(([title, { x, y }]) => {
+        {Object.entries(layout).map(([title, placed]) => {
           const exists = $tw.wiki.tiddlerExists(title);
-          return (
+          const { x, y } = dragPos?.title === title ? dragPos.point : placed;
+          return [
             <button
               key={title}
               type="button"
               aria-pressed={selected === title}
+              onPointerDown={onCardPointerDown(title, placed)}
+              onPointerMove={onCardPointerMove}
+              onPointerUp={onCardPointerUp}
               onClick={() => {
+                if (cardDrag.current?.moved) return;
                 setSelected(title);
                 onOpen?.(title);
               }}
@@ -112,8 +173,23 @@ export const CanvasSurface = ({ canvas, onOpen, locate, onLocated }: CanvasSurfa
                   {exists ? cardExcerpt($tw.wiki.getTiddlerText(title, "")) : "Missing tiddler"}
                 </span>
               )}
-            </button>
-          );
+            </button>,
+            selected === title && onRemove && (
+              <Button
+                key={`${title}-remove`}
+                variant="ghost"
+                aria-label={`Remove ${title} from canvas`}
+                className="pointer-events-auto absolute h-6 w-6 p-0"
+                style={{ left: `${x + CARD_WIDTH - 28}px`, top: `${y + 4}px` }}
+                onClick={() => {
+                  setSelected("");
+                  onRemove(title);
+                }}
+              >
+                <XIcon aria-hidden className="size-3.5" />
+              </Button>
+            ),
+          ];
         })}
       </div>
       <div className="absolute bottom-3 left-3 flex items-center gap-1">

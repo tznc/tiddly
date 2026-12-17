@@ -1,6 +1,6 @@
 /** Canvas reads and writes against the live `$tw.wiki`. */
 
-import { CANVAS_OPEN_STATE_TITLE, CANVAS_TAG } from "./canvas-core";
+import { CANVAS_OPEN_STATE_TITLE, CANVAS_TAG, type Layout, parseLayout, serializeLayout } from "./canvas-core";
 
 declare const $tw: {
   wiki: {
@@ -34,4 +34,11 @@ export const createCanvas = (): string => {
 /** Opens the canvas pane on the first canvas, creating one in a wiki that has none. */
 export const openCanvasPane = (): void => {
   openCanvas(listCanvases()[0] ?? createCanvas());
+};
+
+/** Rewrites a canvas's layout, keeping its other fields. */
+export const updateLayout = (canvas: string, change: (layout: Layout) => Layout): void => {
+  const prev = $tw.wiki.getTiddler(canvas);
+  const layout = change(parseLayout($tw.wiki.getTiddlerText(canvas, "{}")));
+  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: canvas, text: serializeLayout(layout) }));
 };
