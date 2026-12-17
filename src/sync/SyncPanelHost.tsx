@@ -25,8 +25,12 @@ export const SyncPanelHost = () => {
 
   useEffect(() => {
     const unlisten = listen(OPEN_SYNC_EVENT, () => setOpen(true));
+    // The wiki iframe asks for it too, e.g. the AI plugin's upgrade prompt.
+    const onMessage = (event: MessageEvent) => event.data?.type === "tiddly:open-sync" && setOpen(true);
+    window.addEventListener("message", onMessage);
     return () => {
       void unlisten.then((fn) => fn());
+      window.removeEventListener("message", onMessage);
     };
   }, []);
 

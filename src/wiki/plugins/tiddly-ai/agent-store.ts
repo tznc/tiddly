@@ -15,6 +15,10 @@ export interface AgentChat {
   kind: AgentChatKind;
   title: string;
   provider: AiProvider;
+  /** Model id; required by the hosted and own-key providers, optional for the CLIs. */
+  model?: string;
+  /** The last hosted turn was refused for the plan (paid model or budget used up). */
+  upgradeRequired?: boolean;
   messages: ChatMessage[];
   /** Provider-side conversation id, used to resume the next turn. */
   providerSessionId?: string;
@@ -28,6 +32,7 @@ export interface AgentChat {
 export interface NewChat {
   title?: string;
   provider?: AiProvider;
+  model?: string;
   kind?: AgentChatKind;
   /** Restored history, e.g. the orchestrator's saved transcript. */
   messages?: ChatMessage[];
@@ -131,7 +136,7 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         listeners.delete(listener);
       };
     },
-    addChat: ({ title, provider = "claude", kind = "chat", messages = [], providerSessionId }: NewChat): string => {
+    addChat: ({ title, provider = "claude", model, kind = "chat", messages = [], providerSessionId }: NewChat): string => {
       const id = kind === "orchestrator" ? "orchestrator" : `chat-${nextId++}`;
       const previous = find(id);
       const chat: AgentChat = {
@@ -139,6 +144,7 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         kind,
         title: title ?? `Chat ${nextId}`,
         provider,
+        ...(model ? { model } : {}),
         messages,
         providerSessionId,
         running: false,
@@ -167,10 +173,12 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
     setOpen: (id: string, open: boolean) => update(id, (chat) => ({ ...chat, open, minimized: open ? false : chat.minimized })),
     setMinimized: (id: string, minimized: boolean) => update(id, (chat) => ({ ...chat, minimized })),
     /** Sessions belong to one provider, so switching starts a new conversation. */
-    setProvider: (id: string, provider: AiProvider) => {
+    setProvider: (id: string, provider: AiProvider, model?: string) => {
       store.stop(id);
-      update(id, (chat) => ({ ...chat, provider, messages: [], providerSessionId: undefined }));
+      update(id, (chat) => ({ ...chat, provider, model, upgradeRequired: false, messages: [], providerSessionId: undefined }));
     },
+    /** The next turn uses `model`; the conversation continues. */
+    setModel: (id: string, model: string) => update(id, (chat) => ({ ...chat, model, upgradeRequired: false })),
     clear: (id: string) => {
       store.stop(id);
       update(id, (chat) => ({ ...chat, messages: [], providerSessionId: undefined }));
@@ -190,12 +198,14 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         const result = await api.run({
           prompt,
           provider: chat.provider,
+          model: chat.model,
           resumeSessionId: chat.providerSessionId,
           systemPrompt: options.systemPrompt?.(chat),
           chatTools: true,
           signal: controller.signal,
           onEvent: (event) => {
             if (event.kind === "textDelta") updateReply(id, (reply) => ({ ...reply, text: reply.text + event.text }));
+            if (event.kind === "quota" && event.upgradeRequired) update(id, (current) => ({ ...current, upgradeRequired: true }));
             if (event.kind !== "toolUse") return;
             const tool = tiddlyTool(event);
             const input = (event.input ?? {}) as Record<string, unknown>;
@@ -218,7 +228,11 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
             if (tool) options.onToolUse?.(find(id) ?? chat, tool, input);
           },
         });
-        update(id, (current) => ({ ...current, providerSessionId: result.providerSessionId ?? current.providerSessionId }));
+        update(id, (current) => ({
+          ...current,
+          upgradeRequired: false,
+          providerSessionId: result.providerSessionId ?? current.providerSessionId,
+        }));
         updateReply(id, (reply) => ({ ...reply, text: result.text }));
       } catch (error) {
         updateReply(id, (reply) => ({ ...reply, error: error instanceof Error ? error.message : String(error) }));

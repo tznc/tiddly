@@ -122,6 +122,9 @@ export const importTiddlerFiles = (paths: string[]) =>
     withWindowLabel({ paths }),
   );
 
+/** Reads a dropped Obsidian `.canvas` file's text; refuses any other kind of file. */
+export const readCanvasFile = (path: string) => tauriInvoke<string>("read_canvas_file", { path });
+
 /** Plugin tiddlers in the wiki folder and every plugin title marked disabled. */
 export const listPlugins = () =>
   tauriInvoke<PluginList>("list_plugins", withWindowLabel({}));
@@ -292,9 +295,10 @@ export const terminalKill = (sessionId: string) =>
 export const terminalList = () =>
   tauriInvoke<TerminalSessionInfo[]>("terminal_list");
 
-/** --- Headless AI runs via the user's coding-agent CLI login (see src-tauri/src/ai.rs) --- */
+/** --- AI runs: the user's coding-agent CLI login, or direct API calls with their own key (src-tauri/src/ai.rs) --- */
 
-export type AiProvider = "claude" | "codex";
+/** `claude` / `codex` use the CLI login; the rest call the provider API with a BYOK key and need `model`. */
+export type AiProvider = "claude" | "codex" | ByokProvider | "hosted";
 
 export interface AiRunRequest {
   provider: AiProvider;
@@ -311,7 +315,9 @@ export type AiEvent =
   | { kind: "textDelta"; text: string }
   | { kind: "toolUse"; id: string; name: string; input: unknown }
   | { kind: "toolResult"; toolUseId: string; isError: boolean }
-  | { kind: "done"; result: string; isError: boolean; providerSessionId: string | null; costUsd: number | null };
+  | { kind: "done"; result: string; isError: boolean; providerSessionId: string | null; costUsd: number | null }
+  /** Hosted runs: free-plan tokens left (`null` = no ceiling), or a refusal that needs an upgrade. */
+  | { kind: "quota"; remaining: number | null; upgradeRequired: boolean };
 
 export interface AiProviderStatus {
   available: boolean;
@@ -325,6 +331,45 @@ export const aiCancel = (runId: string) => tauriInvoke<void>("ai_cancel", { runI
 
 export const aiProviderStatus = (provider: AiProvider) =>
   tauriInvoke<AiProviderStatus>("ai_provider_status", { provider });
+
+/** Bring-your-own-key providers. Keys stay in the OS keychain (src-tauri/src/ai_keys.rs). */
+export type ByokProvider = "anthropic" | "openai" | "openrouter" | "custom";
+
+export interface AiKeyStatus {
+  provider: ByokProvider;
+  configured: boolean;
+  baseUrl: string | null;
+}
+
+export const aiSetKey = (provider: ByokProvider, key: string, baseUrl?: string) =>
+  tauriInvoke<void>("ai_set_key", { provider, key, baseUrl });
+
+export const aiClearKey = (provider: ByokProvider) => tauriInvoke<void>("ai_clear_key", { provider });
+
+export const aiKeyStatus = () => tauriInvoke<AiKeyStatus[]>("ai_key_status");
+
+/** Lists the provider's model ids with the saved key; fails with the provider's error. */
+export const aiTestConnection = (provider: ByokProvider) => tauriInvoke<string[]>("ai_test_connection", { provider });
+
+/** Hosted models via the `ai-proxy` Edge Function; needs the Supabase sign-in. */
+export interface AiUsage {
+  plan: "free" | "paid";
+  usedTokens: number;
+  /** `null` when the plan has no ceiling. */
+  limitTokens: number | null;
+}
+
+export interface HostedModel {
+  id: string;
+  provider: string;
+  tier: "free" | "paid";
+  /** A paid model the free plan cannot use. */
+  locked: boolean;
+}
+
+export const aiUsage = () => tauriInvoke<AiUsage>("ai_usage");
+
+export const aiHostedModels = () => tauriInvoke<HostedModel[]>("ai_hosted_models");
 
 /** --- Cross-device sync (shell commands; `src-tauri/src/sync_commands.rs`) ------- */
 
