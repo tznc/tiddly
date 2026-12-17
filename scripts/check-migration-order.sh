@@ -7,6 +7,16 @@ set -euo pipefail
 base="${1:?usage: $0 <base-ref>}"
 dir=supabase/migrations
 
+# Two files with one version: supabase records only the first as applied
+# and never runs the second.
+dupes=$(ls "$dir" | sed -n 's/^\([0-9]\{1,\}\)_.*\.sql$/\1/p' | sort | uniq -d)
+if [ -n "$dupes" ]; then
+  for v in $dupes; do
+    echo "::error::migration version $v is used by more than one file in $dir. Renumber one."
+  done
+  exit 1
+fi
+
 latest=$(git ls-tree --name-only "$base" "$dir/" | xargs -rn1 basename | sort | tail -1)
 [ -z "$latest" ] && exit 0
 
