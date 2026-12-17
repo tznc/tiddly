@@ -265,4 +265,7 @@ impl LocalSide for HostLocal<'_> {
     fn apply(&mut self, changes: &[(i64, Change)]) -> Result<(), SyncError> {
         self.with(|c| c.apply(changes))
     }
+    fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
+        self.with(|c| c.skip(sync_id, reason))
+    }
 }

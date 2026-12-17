@@ -347,6 +347,8 @@ export interface SyncStatus {
 export interface SyncReport {
   pushed: number;
   pulled: number;
+  /** Server rows that could not be decrypted, recorded and skipped. */
+  skipped: number;
 }
 
 export type SyncErrorCode =

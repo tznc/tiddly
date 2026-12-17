@@ -143,21 +143,25 @@ fn rejected_push_keeps_the_outbox() {
 }
 
 #[test]
-fn a_row_under_another_title_or_key_is_rejected() {
+fn a_row_that_fails_authentication_is_skipped_and_recorded() {
     let remote = FakeRemote::default();
     let key = wiki_key();
     let mut a = Device::new();
     a.save("Note", "hi", 10);
+    a.save("Later", "still arrives", 11);
     a.sync(&remote, &key).unwrap();
     // The server swaps the tiddler key of a row: the payload no longer authenticates.
     remote.rows.borrow_mut()[0].tiddler_key = key.key.tiddler_key("Other").to_vec();
     let mut b = Device::new();
-    assert!(matches!(b.sync(&remote, &key), Err(SyncError::Corrupt(_))));
-    assert_eq!(
-        store::cursor(&b.conn, ROOT).unwrap(),
-        0,
-        "cursor does not move past a bad row"
-    );
+    let report = b.sync(&remote, &key).unwrap();
+    assert_eq!((report.pulled, report.skipped), (1, 1));
+    assert_eq!(b.text("Note"), None, "the bad row is not applied");
+    assert_eq!(b.text("Later"), Some("still arrives"), "later rows still arrive");
+    assert_eq!(store::cursor(&b.conn, ROOT).unwrap(), 2);
+    let skipped = store::skipped(&b.conn, ROOT).unwrap();
+    assert_eq!(skipped.len(), 1);
+    assert_eq!(skipped[0].0, 1);
+    assert_eq!(b.sync(&remote, &key).unwrap().skipped, 0, "a skipped row is not retried");
 }
 
 /// Records every local step and network call, to check their interleaving.
@@ -186,6 +190,9 @@ impl LocalSide for Recorder<'_> {
     fn cursor(&mut self) -> Result<i64, SyncError> {
         self.log.borrow_mut().push("cursor");
         Ok(store::cursor(&self.inner.conn, self.root)?)
+    }
+    fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
+        Ok(store::record_skipped(&self.inner.conn, self.root, sync_id, reason)?)
     }
     fn apply(&mut self, changes: &[(i64, Change)]) -> Result<(), SyncError> {
         self.log.borrow_mut().push("apply");

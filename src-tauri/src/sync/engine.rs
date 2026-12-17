@@ -65,6 +65,8 @@ pub trait Remote {
 pub struct SyncReport {
     pub pushed: usize,
     pub pulled: usize,
+    /// Rows that failed authentication or did not parse, recorded and skipped.
+    pub skipped: usize,
 }
 
 /// A round's local steps. The round calls these between network requests,
@@ -83,6 +85,8 @@ pub trait LocalSide {
     fn cursor(&mut self) -> Result<i64, SyncError>;
     /// Writes decrypted remote changes in order, advancing the cursor.
     fn apply(&mut self, changes: &[(i64, Change)]) -> Result<(), SyncError>;
+    /// Records a row that cannot be opened and moves the cursor past it.
+    fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError>;
 }
 
 pub struct PushBatch {
@@ -93,8 +97,13 @@ pub struct PushBatch {
 
 /// One round: push the outbox in batches, then pull, decrypt and apply.
 /// A crash between push and ack re-sends the batch; re-applying a change is
-/// a no-op, so duplicates are harmless. A row that fails authentication
-/// stops the round after the rows before it are applied.
+/// a no-op, so duplicates are harmless.
+///
+/// A row that fails authentication or does not parse is recorded and
+/// skipped. Stopping at it would let one bad row (from a buggy or hostile
+/// member, or a newer app version) halt sync for every device for good, and
+/// would add no protection: the AEAD already keeps its content out, and the
+/// server can drop rows anyway.
 pub fn run_round(
     local: &mut dyn LocalSide,
     remote: &dyn Remote,
@@ -112,21 +121,25 @@ pub fn run_round(
         let rows = remote.pull(crypto.wiki_id, local.cursor()?, batch_size)?;
         let wiki_id = *crypto.wiki_id.as_bytes();
         let mut opened = Vec::with_capacity(rows.len());
-        let mut failure = None;
         for row in &rows {
             match open_row(&crypto.key, &wiki_id, crypto.key_version, row) {
                 Ok(change) => opened.push((row.sync_id, change)),
+                Err(SyncError::Corrupt(reason)) => {
+                    local.apply(&opened)?;
+                    report.pulled += opened.len();
+                    opened.clear();
+                    local.skip(row.sync_id, &reason)?;
+                    report.skipped += 1;
+                }
                 Err(error) => {
-                    failure = Some(error);
-                    break;
+                    local.apply(&opened)?;
+                    report.pulled += opened.len();
+                    return Err(error);
                 }
             }
         }
         local.apply(&opened)?;
         report.pulled += opened.len();
-        if let Some(error) = failure {
-            return Err(error);
-        }
         if rows.len() < batch_size {
             return Ok(report);
         }
@@ -213,6 +226,10 @@ impl LocalSide for ConnLocal<'_> {
             store::set_cursor(self.conn, self.wiki_root, *sync_id)?;
         }
         Ok(())
+    }
+
+    fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
+        Ok(store::record_skipped(self.conn, self.wiki_root, sync_id, reason)?)
     }
 }
 

@@ -208,6 +208,13 @@ impl LocalSide for CoreLocal<'_> {
         }
         Ok(())
     }
+
+    fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
+        let conn = self.core.connection()?;
+        let wiki_root = self.linked_root(&conn)?;
+        eprintln!("[tiddly] sync: skipped server row {sync_id}: {reason}");
+        Ok(store::record_skipped(&conn, &wiki_root, sync_id, reason)?)
+    }
 }
 
 /// Best-effort, as for local saves: an index failure never fails the sync.
