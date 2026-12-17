@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   ANNOTATION_TAG,
+  appendQuote,
+  literatureNoteFields,
+  literatureNoteTitle,
   annotationTitle,
   buildAnnotationFields,
   denormalizeRect,
@@ -181,5 +184,31 @@ describe("quoteMarkup", () => {
 describe("targetStateTitle", () => {
   it("names the per-PDF jump state", () => {
     expect(targetStateTitle("Paper.pdf")).toBe("$:/state/tiddly-pdf/target/Paper.pdf");
+  });
+});
+
+describe("literature notes", () => {
+  it("names the note after the PDF without its extension", () => {
+    expect(literatureNoteTitle("Paper.pdf")).toBe("Paper notes");
+    expect(literatureNoteTitle("Report")).toBe("Report notes");
+  });
+
+  it("builds a literature-stage Zettel tagged with the PDF", () => {
+    expect(literatureNoteFields("Paper.pdf", "20261217093000123")).toEqual({
+      title: "Paper notes",
+      tags: "[[Paper.pdf]] Zettel",
+      type: "text/vnd.tiddlywiki",
+      text: "",
+      "note-stage": "literature",
+      "zettel-source": "Paper.pdf",
+      created: "20261217093000123",
+      modified: "20261217093000123",
+    });
+  });
+
+  it("appends a quote as its own paragraph", () => {
+    expect(appendQuote("", "{{A}}")).toBe("{{A}}\n");
+    expect(appendQuote("Intro", "{{A}}")).toBe("Intro\n\n{{A}}\n");
+    expect(appendQuote("Intro\n\n", "{{A}}")).toBe("Intro\n\n{{A}}\n");
   });
 });

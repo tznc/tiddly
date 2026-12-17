@@ -212,3 +212,24 @@ export const ANNOTATION_COLORS = ["yellow", "green", "blue", "pink"] as const;
 
 /** State tiddler holding the annotation title a PDF viewer should scroll to next. */
 export const targetStateTitle = (pdfTitle: string): string => `$:/state/tiddly-pdf/target/${pdfTitle}`;
+
+/** The literature note a PDF opens beside: "<title without .pdf> notes". */
+export const literatureNoteTitle = (pdfTitle: string): string => `${pdfTitle.replace(/\.pdf$/i, "")} notes`;
+
+/** A new literature-stage Zettel (tiddly-zettelkasten fields) tagged with its PDF. */
+export const literatureNoteFields = (pdfTitle: string, now: string): Record<string, string> => ({
+  title: literatureNoteTitle(pdfTitle),
+  tags: stringifyTitleList([pdfTitle, "Zettel"]),
+  type: "text/vnd.tiddlywiki",
+  text: "",
+  "note-stage": "literature",
+  "zettel-source": pdfTitle,
+  created: now,
+  modified: now,
+});
+
+/** Appends `markup` to note text as its own paragraph. */
+export const appendQuote = (text: string, markup: string): string => {
+  const body = text.replace(/\s+$/, "");
+  return body ? `${body}\n\n${markup}\n` : `${markup}\n`;
+};

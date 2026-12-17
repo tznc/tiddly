@@ -4,6 +4,8 @@ declare const $tw: {
     AnnotationWiki & {
       addTiddler(tiddler: unknown): void;
       deleteTiddler(title: string): void;
+      tiddlerExists(title: string): boolean;
+      findDraft(title: string): string | undefined;
     };
   Tiddler: new (...fields: Record<string, unknown>[]) => unknown;
   utils: { stringifyDate(date: Date): string };
@@ -16,13 +18,19 @@ import type { TwRequire } from "../lib/tw-widget";
 import type { PageSelection } from "./highlights";
 import {
   type AnnotationWiki,
+  appendQuote,
+  literatureNoteFields,
+  literatureNoteTitle,
+  quoteMarkup,
   buildAnnotationFields,
   generateAnnotationId,
   listAnnotations,
   targetStateTitle,
 } from "./pdf-core";
 import { findBridge, getPdfjs, loadPdfBytes, type TextWiki } from "./pdf-loader";
-import { PdfViewer } from "./viewer";
+import { type AnnotateMode, PdfViewer } from "./viewer";
+
+const PANE_STATE_TITLE = "$:/state/tiddly-pdf/pane";
 
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
@@ -30,6 +38,7 @@ const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 class PdfViewerWidget extends BaseWidget {
   private root: Root | null = null;
   private title = "";
+  private note = "";
   private loadDocument: (() => ReturnType<Parameters<typeof PdfViewer>[0]["loadDocument"]>) | null = null;
 
   render(parent: Element, nextSibling: Element | null): void {
@@ -37,6 +46,7 @@ class PdfViewerWidget extends BaseWidget {
     this.computeAttributes();
     this.execute();
     this.title = this.getAttribute("tiddler", this.getVariable("currentTiddler"));
+    this.note = this.getAttribute("note", "");
     const container = document.createElement("div");
     container.className = "tiddly-pdf";
     parent.insertBefore(container, nextSibling);
@@ -60,7 +70,8 @@ class PdfViewerWidget extends BaseWidget {
         title={title}
         loadDocument={this.loadDocument as NonNullable<typeof this.loadDocument>}
         annotations={listAnnotations($tw.wiki, title)}
-        onCreate={(selection, color, openAfter) => this.createAnnotation(selection, color, openAfter)}
+        onCreate={(selection, color, mode) => this.createAnnotation(selection, color, mode)}
+        canQuote={Boolean(this.note)}
         onOpenAnnotation={(annotation) => this.dispatchEvent({ type: "tm-navigate", navigateTo: annotation })}
         target={$tw.wiki.getTiddlerText(stateTitle, "") || undefined}
         onTargetShown={() => $tw.wiki.deleteTiddler(stateTitle)}
@@ -68,7 +79,7 @@ class PdfViewerWidget extends BaseWidget {
     );
   }
 
-  private createAnnotation(selection: PageSelection, color: string, openAfter: boolean): void {
+  private createAnnotation(selection: PageSelection, color: string, mode: AnnotateMode): void {
     const existing = new Set(listAnnotations($tw.wiki, this.title).map((a) => a.title.split("/annotation/").pop() ?? ""));
     const now = $tw.utils.stringifyDate(new Date());
     const fields = buildAnnotationFields({
@@ -80,12 +91,19 @@ class PdfViewerWidget extends BaseWidget {
       now,
     });
     $tw.wiki.addTiddler(new $tw.Tiddler(fields));
-    if (openAfter) this.dispatchEvent({ type: "tm-navigate", navigateTo: fields.title });
+    if (mode === "comment") this.dispatchEvent({ type: "tm-navigate", navigateTo: fields.title });
+    if (mode === "quote" && this.note) {
+      // Quote into the note's open draft if it is being edited, else into the note itself.
+      const target = $tw.wiki.findDraft(this.note) ?? this.note;
+      const note = $tw.wiki.getTiddler(target);
+      const text = appendQuote(String(note?.fields.text ?? ""), quoteMarkup(fields.title));
+      $tw.wiki.addTiddler(new $tw.Tiddler(note?.fields ?? { title: target }, { text, modified: now }));
+    }
   }
 
   refresh(changedTiddlers: Record<string, boolean>): boolean {
     const changed = this.computeAttributes();
-    if (changed.tiddler || changedTiddlers[this.title]) {
+    if (changed.tiddler || changed.note || changedTiddlers[this.title]) {
       this.refreshSelf();
       return true;
     }
@@ -106,6 +124,31 @@ class PdfViewerWidget extends BaseWidget {
   }
 }
 
+/**
+ * `<$action-pdf-open-beside tiddler=<<currentTiddler>>/>`: opens the PDF in the side pane and its
+ * literature note (created on first use) in the story river, closing the PDF's river copy.
+ */
+class OpenBesideWidget extends BaseWidget {
+  render(parent: Element, _nextSibling: Element | null): void {
+    this.parentDomNode = parent;
+    this.computeAttributes();
+    this.execute();
+  }
+
+  invokeAction(): boolean {
+    const pdf = this.getAttribute("tiddler", this.getVariable("currentTiddler"));
+    const note = literatureNoteTitle(pdf);
+    if (!$tw.wiki.tiddlerExists(note)) {
+      $tw.wiki.addTiddler(new $tw.Tiddler(literatureNoteFields(pdf, $tw.utils.stringifyDate(new Date()))));
+    }
+    $tw.wiki.addTiddler(new $tw.Tiddler({ title: PANE_STATE_TITLE, text: pdf, note }));
+    this.dispatchEvent({ type: "tm-close-tiddler", tiddlerTitle: pdf, param: pdf });
+    this.dispatchEvent({ type: "tm-navigate", navigateTo: note });
+    return true;
+  }
+}
+
 if ($tw.browser) {
   exports["tiddly-pdf-viewer"] = PdfViewerWidget;
+  exports["action-pdf-open-beside"] = OpenBesideWidget;
 }
