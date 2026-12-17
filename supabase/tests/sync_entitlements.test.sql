@@ -36,22 +36,23 @@ select throws_ok(
   'users cannot change entitlements'
 );
 
--- Free user: blocked from every sync path.
+-- Free user: cannot create a wiki, but syncs a paid owner's wiki
+-- (collab_access.test.sql covers this in full).
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000a3');
 select ok(not public.has_sync_entitlement(), 'no subscription is not entitled');
 select throws_ok($$ select public.create_wiki('\x01') $$, 'PT402', 'sync requires a paid subscription', 'free user cannot create a wiki');
-select throws_ok(
+select lives_ok(
   $$ select * from public.push_changes((select id from t_wiki), gen_random_uuid(), 1, array[pg_temp.k(2)], array['\xbb'::bytea]) $$,
-  'PT402', 'sync requires a paid subscription', 'free member cannot push'
+  'free member of a paid owner''s wiki can push'
 );
-select is((select count(*) from public.changes), 0::bigint, 'free member cannot pull');
+select is((select count(*) from public.changes), 2::bigint, 'free member of a paid owner''s wiki can pull');
 
 -- Lapsed user: subscription ended, or period passed without a renewal event.
 reset role;
 update public.entitlements set status = 'canceled' where user_id = '00000000-0000-0000-0000-0000000000a2';
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000a2');
 select ok(not public.has_sync_entitlement(), 'canceled subscription is not entitled');
-select is((select count(*) from public.changes), 0::bigint, 'lapsed member cannot pull');
+select is((select count(*) from public.changes), 2::bigint, 'a lapsed member still pulls while the owner pays');
 
 reset role;
 update public.entitlements set status = 'active', current_period_end = now() - interval '1 day'
@@ -60,7 +61,7 @@ select pg_temp.act_as('00000000-0000-0000-0000-0000000000a2');
 select ok(not public.has_sync_entitlement(), 'active status past its period end is not entitled');
 
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000a1');
-select is((select count(*) from public.changes), 1::bigint, 'paid member still pulls');
+select is((select count(*) from public.changes), 2::bigint, 'paid owner still pulls');
 
 select * from finish();
 rollback;

@@ -57,7 +57,7 @@ select is((select count(*) from realtime.messages where topic = (select topic fr
 
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000b3', (select topic from t_topic));
 select is((select count(*) from realtime.messages where topic = (select topic from t_topic)),
-  0::bigint, 'a member without a subscription does not');
+  2::bigint, 'a member without a subscription does, while the owner pays');
 
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000b1', 'wiki:not-a-uuid');
 select lives_ok($$ select count(*) from realtime.messages $$, 'a malformed topic is refused, not an error');
