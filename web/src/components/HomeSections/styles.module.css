@@ -12,9 +12,6 @@
 .t { fill: var(--color-ink); font: 500 19px var(--font-text); }
 .m { fill: var(--color-muted); font: 400 14px var(--font-mono); }
 .pulses circle { fill: var(--color-action); }
-.pause { position: absolute; top: 16px; right: 16px; height: 44px; padding: 0 16px; border: 0; border-radius: var(--r-md); background: var(--color-accent-soft); color: var(--color-accent-soft-ink); font: 500 14px/1 var(--font-text); cursor: pointer; transition: transform var(--dur-1) var(--ease-out); }
-.pause:hover { transform: translateY(-1px); }
-.pause:active { transform: scale(var(--press)); }
 
 /* Agents and questions: text on the left, the figure or the list on the right. */
 .split { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: start; column-gap: 24px; }
@@ -74,18 +71,17 @@
   .headRow, .split { grid-template-columns: 1fr; row-gap: 16px; }
   .headRow h2, .headRow p, .splitText, .dockScene, .faqList { grid-column: 1 / -1; }
   .split { row-gap: 32px; }
-  .diagram { padding: 72px 24px 24px; }
+  .diagram { padding: 32px 24px 24px; }
   .dockScene { height: 480px; }
   .closeHead { flex-direction: column; align-items: flex-start; }
 }
 
 @media (max-width: 639px) {
   .headRow { margin-bottom: 32px; }
-  .diagram { padding: 64px 12px 12px; border-radius: var(--r-lg); }
+  .diagram { padding: 12px; border-radius: var(--r-lg); }
   .wide { display: none !important; }
   .tall { display: block !important; max-width: 340px; margin-inline: auto; }
-  .pause { top: 12px; right: 12px; }
-  .agents, .faq { --hm: 2; }
+    .agents, .faq { --hm: 2; }
   .dockScene { height: 460px; padding: 16px 12px 0; }
   .window { display: none; }
   .dock { flex-basis: 100%; height: 440px; }

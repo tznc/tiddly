@@ -1,5 +1,5 @@
 import Link from '@docusaurus/Link';
-import {useEffect, useRef, useState, type ReactNode} from 'react';
+import {useEffect, useRef, type ReactNode} from 'react';
 import Section from '../Section';
 import styles from './styles.module.css';
 
@@ -43,16 +43,13 @@ const FLOWS: {id: string; className?: string; box: string; lines: string[]; node
 
 export function Workflows(): ReactNode {
   const box = useRef<HTMLDivElement>(null);
-  const [paused, setPaused] = useState(false);
-  const pause = (next: boolean) => {
-    box.current?.querySelectorAll('svg').forEach((svg) => (next ? svg.pauseAnimations() : svg.unpauseAnimations()));
-    setPaused(next);
-  };
   // Under reduced motion the pulses hold still, part way along their lines.
   useEffect(() => {
     if (!matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-    box.current?.querySelectorAll('svg').forEach((svg) => svg.setCurrentTime(1.4));
-    pause(true);
+    box.current?.querySelectorAll('svg').forEach((svg) => {
+      svg.setCurrentTime(1.4);
+      svg.pauseAnimations();
+    });
   }, []);
 
   return (
@@ -65,9 +62,6 @@ export function Workflows(): ReactNode {
         </p>
       </div>
       <div ref={box} className={styles.diagram}>
-        <button className={styles.pause} type="button" aria-pressed={paused} onClick={() => pause(!paused)}>
-          {paused ? 'Play animation' : 'Pause animation'}
-        </button>
         {FLOWS.map(({id, className, box: viewBox, lines, nodes}) => (
           <svg key={id} className={className} viewBox={viewBox} role="img" aria-label={FLOW_LABEL}>
             <g className={styles.lines}>
