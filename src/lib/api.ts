@@ -329,6 +329,22 @@ export const aiCancel = (runId: string) => tauriInvoke<void>("ai_cancel", { runI
 export const aiProviderStatus = (provider: AiProvider) =>
   tauriInvoke<AiProviderStatus>("ai_provider_status", { provider });
 
+/** Bring-your-own-key providers. Keys stay in the OS keychain (src-tauri/src/ai_keys.rs). */
+export type ByokProvider = "anthropic" | "openai" | "openrouter" | "custom";
+
+export interface AiKeyStatus {
+  provider: ByokProvider;
+  configured: boolean;
+  baseUrl: string | null;
+}
+
+export const aiSetKey = (provider: ByokProvider, key: string, baseUrl?: string) =>
+  tauriInvoke<void>("ai_set_key", { provider, key, baseUrl });
+
+export const aiClearKey = (provider: ByokProvider) => tauriInvoke<void>("ai_clear_key", { provider });
+
+export const aiKeyStatus = () => tauriInvoke<AiKeyStatus[]>("ai_key_status");
+
 /** --- Cross-device sync (shell commands; `src-tauri/src/sync_commands.rs`) ------- */
 
 export interface SyncAuth {
