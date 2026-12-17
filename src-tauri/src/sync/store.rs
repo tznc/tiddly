@@ -78,14 +78,30 @@ pub fn atomic<T>(
         ("BEGIN IMMEDIATE", "COMMIT", "ROLLBACK")
     };
     conn.execute_batch(begin).map_err(|e| e.to_string())?;
-    match step(conn) {
-        Ok(value) => {
-            conn.execute_batch(commit).map_err(|e| e.to_string())?;
-            Ok(value)
-        }
-        Err(error) => {
-            let _ = conn.execute_batch(rollback);
-            Err(error)
+    // Rolls back on every way out but a successful commit: an error, a
+    // failed COMMIT, or a panic. A transaction left open would turn every
+    // later call into an uncommitted savepoint.
+    let mut guard = RollbackGuard {
+        conn,
+        rollback,
+        armed: true,
+    };
+    let value = step(conn)?;
+    conn.execute_batch(commit).map_err(|e| e.to_string())?;
+    guard.armed = false;
+    Ok(value)
+}
+
+struct RollbackGuard<'a> {
+    conn: &'a Connection,
+    rollback: &'static str,
+    armed: bool,
+}
+
+impl Drop for RollbackGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = self.conn.execute_batch(self.rollback);
         }
     }
 }

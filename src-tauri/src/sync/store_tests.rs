@@ -236,3 +236,39 @@ fn a_newer_delete_forgets_the_text_history() {
     );
     assert_eq!(super::text::text(&conn, ROOT, "A").unwrap(), None);
 }
+
+#[test]
+fn a_failed_commit_rolls_back_and_leaves_no_open_transaction() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(
+        "PRAGMA foreign_keys = ON;
+         CREATE TABLE parent (id INTEGER PRIMARY KEY);
+         CREATE TABLE child (parent INTEGER REFERENCES parent (id) DEFERRABLE INITIALLY DEFERRED);",
+    )
+    .unwrap();
+    // The deferred foreign key is only checked at COMMIT, so the commit fails.
+    let result = atomic(&conn, |conn| {
+        conn.execute("INSERT INTO child (parent) VALUES (1)", [])
+            .map_err(|e| e.to_string())
+    });
+    assert!(result.is_err());
+    assert!(conn.is_autocommit(), "the transaction is rolled back");
+    let rows: i64 = conn.query_row("SELECT COUNT(*) FROM child", [], |r| r.get(0)).unwrap();
+    assert_eq!(rows, 0);
+}
+
+#[test]
+fn a_panic_inside_atomic_rolls_back() {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch("CREATE TABLE t (x INTEGER)").unwrap();
+    let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let _ = atomic(&conn, |conn| -> StoreResult<()> {
+            conn.execute("INSERT INTO t VALUES (1)", []).unwrap();
+            panic!("step failed");
+        });
+    }));
+    assert!(panicked.is_err());
+    assert!(conn.is_autocommit());
+    let rows: i64 = conn.query_row("SELECT COUNT(*) FROM t", [], |r| r.get(0)).unwrap();
+    assert_eq!(rows, 0);
+}
