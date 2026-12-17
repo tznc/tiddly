@@ -382,3 +382,64 @@ fn a_large_wiki_makes_its_first_sync() {
     );
     assert_eq!(desktop.disk.len(), count);
 }
+
+#[test]
+fn key_setup_can_be_retried_after_a_lost_response() {
+    let Some(stack) = stack() else { return };
+    let user = stack.paid_user();
+    let mut laptop = Device::new(&stack, &user);
+    laptop.session.setup_keys(&laptop.secrets, PASSPHRASE).unwrap();
+    let published = laptop.session.remote().unwrap().fetch_public_key(user.id).unwrap();
+    // The response was lost, so the app asks again.
+    laptop.session.setup_keys(&laptop.secrets, PASSPHRASE).unwrap();
+    let after_retry = laptop.session.remote().unwrap().fetch_public_key(user.id).unwrap();
+    assert_eq!(published, after_retry);
+
+    let mut desktop = Device::new(&stack, &user);
+    desktop.session.restore_keys(&desktop.secrets, PASSPHRASE).unwrap();
+    let laptop_key = laptop.session.user_keys(&laptop.secrets).unwrap().public_key();
+    let desktop_key = desktop.session.user_keys(&desktop.secrets).unwrap().public_key();
+    assert_eq!(laptop_key, desktop_key);
+    assert_eq!(Some(laptop_key), published);
+}
+
+#[test]
+fn syncing_needs_a_signed_in_account() {
+    let Some(stack) = stack() else { return };
+    let (_user, _laptop, _desktop, wiki) = two_devices(&stack);
+    let mut signed_out = SyncSession::default();
+    assert_eq!(signed_out.remote().err(), Some(SyncError::Unauthorized));
+    let dir = tempfile::tempdir().unwrap();
+    let secrets = FileSecretStore::new(dir.path().to_path_buf());
+    assert_eq!(signed_out.wiki_crypto(&secrets, wiki).err(), Some(SyncError::Unauthorized));
+
+    // The anon key alone (no user session) reads nothing and cannot push.
+    let anon = super::supabase::SupabaseRemote::new(&stack.url, &stack.anon, &stack.anon);
+    let pulled = super::engine::Remote::pull(&anon, wiki, 0, 10);
+    if let Ok(rows) = pulled {
+        assert!(rows.is_empty());
+    }
+    let pushed = super::engine::Remote::push(&anon, wiki, Uuid::new_v4(), 1, &[(vec![0; 32], vec![0; 40])]);
+    assert!(pushed.is_err());
+}
+
+#[test]
+fn setting_up_keys_again_on_another_device_asks_for_restore() {
+    let Some(stack) = stack() else { return };
+    let user = stack.paid_user();
+    let mut laptop = Device::new(&stack, &user);
+    laptop.session.setup_keys(&laptop.secrets, PASSPHRASE).unwrap();
+
+    let mut desktop = Device::new(&stack, &user);
+    assert_eq!(
+        desktop.session.setup_keys(&desktop.secrets, "another passphrase").err(),
+        Some(SyncError::KeysExist)
+    );
+    assert_eq!(
+        desktop.session.user_keys(&desktop.secrets).err(),
+        Some(SyncError::KeysMissing),
+        "no unpublished key is left behind, so the app still offers restore"
+    );
+
+    desktop.session.restore_keys(&desktop.secrets, PASSPHRASE).unwrap();
+}

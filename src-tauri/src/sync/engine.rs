@@ -40,6 +40,9 @@ pub enum SyncError {
     /// This device has no copy of the user's secret key: set up keys, or
     /// restore them with the recovery passphrase.
     KeysMissing,
+    /// Key setup on a device when the account already has keys: restore
+    /// them with the recovery passphrase instead.
+    KeysExist,
     Network(String),
     /// A pulled row failed authentication or did not parse.
     Corrupt(String),

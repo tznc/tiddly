@@ -401,6 +401,7 @@ export type SyncErrorCode =
   | "stale_key"
   | "unauthorized"
   | "keys_missing"
+  | "keys_exist"
   | "not_linked"
   | "network"
   | "corrupt"
@@ -411,6 +412,7 @@ const SYNC_ERROR_CODES = new Set<string>([
   "stale_key",
   "unauthorized",
   "keys_missing",
+  "keys_exist",
   "not_linked",
   "network",
   "corrupt",
