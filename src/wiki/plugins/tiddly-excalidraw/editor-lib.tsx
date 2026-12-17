@@ -2,7 +2,7 @@
  * The heavy half of tiddly-excalidraw: React, Excalidraw and its stylesheet. Shipped as a
  * `module-type: library` tiddler, so TiddlyWiki only runs it the first time a drawing renders.
  */
-import { Excalidraw, exportToBlob, exportToSvg } from "@excalidraw/excalidraw";
+import { Excalidraw, exportToBlob, exportToSvg, restoreElements } from "@excalidraw/excalidraw";
 import type { LibraryItems } from "@excalidraw/excalidraw/types";
 import { createRoot } from "react-dom/client";
 import excalidrawCss from "tiddly-excalidraw-css";
@@ -21,7 +21,8 @@ const injectCss = (doc: Document): void => {
 
 // biome-ignore lint/suspicious/noExplicitAny: Excalidraw's element/file types are internal; scenes come from disk.
 const exportInput = (scene: Scene, dark: boolean): any => ({
-  elements: scene.elements,
+  // biome-ignore lint/suspicious/noExplicitAny: see above.
+  elements: restoreElements(scene.elements as any, null),
   files: scene.files,
   appState: { ...scene.appState, exportBackground: true, exportWithDarkMode: dark },
   exportPadding: 16,

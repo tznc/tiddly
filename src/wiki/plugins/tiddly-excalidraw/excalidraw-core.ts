@@ -72,3 +72,18 @@ export const parseLibrary = (text: string): LibraryItem[] => {
 
 export const serializeLibrary = (items: readonly LibraryItem[]): string =>
   JSON.stringify({ type: "excalidrawlib", version: 2, source: "tiddly", libraryItems: items });
+
+/**
+ * Which scene text a widget shows. `attrText` comes from the parser (a transclusion), `liveText`
+ * is the current tiddler's text when it is a drawing. Once the two match, the widget follows the
+ * tiddler, so edits show up even when the transclusion is not re-parsed; otherwise it is read-only.
+ */
+export const resolveSource = (
+  attrText: string | undefined,
+  liveText: string | null,
+  follows: boolean | undefined,
+): { text: string; follows: boolean } => {
+  if (attrText === undefined) return { text: liveText ?? "", follows: liveText !== null };
+  const nowFollows = follows ?? (liveText !== null && attrText === liveText);
+  return nowFollows && liveText !== null ? { text: liveText, follows: true } : { text: attrText, follows: false };
+};
