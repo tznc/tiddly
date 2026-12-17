@@ -95,6 +95,14 @@ pub fn sync_set_auth(auth: Option<SyncAuthArgs>, state: State<'_, AppHost>) -> C
     Ok(())
 }
 
+/// Explicit sign-out: also removes the user's secret key from this device.
+#[tauri::command]
+pub fn sync_sign_out(state: State<'_, AppHost>) -> CommandResult<()> {
+    Ok(lock(&state.sync)?
+        .sign_out(&state.secrets)
+        .map_err(SyncCommandError::from)?)
+}
+
 #[tauri::command]
 pub fn sync_status(
     state: State<'_, AppHost>,

@@ -427,6 +427,9 @@ export const syncErrorCode = (error: unknown): SyncErrorCode | null => {
 /** Pass the current Supabase session on sign-in and token refresh; `null` on sign-out. */
 export const syncSetAuth = (auth: SyncAuth | null) => tauriInvoke<void>("sync_set_auth", { auth });
 
+/** Explicit sign-out: also removes the sync secret key from this device. */
+export const syncSignOut = () => tauriInvoke<void>("sync_sign_out");
+
 export const syncStatus = () => tauriInvoke<SyncStatus>("sync_status", withWindowLabel());
 
 /** First device: creates the user's keys, protected by a recovery passphrase. */

@@ -19,6 +19,10 @@ use super::supabase::SupabaseRemote;
 pub trait SecretStore: Send + Sync {
     fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String>;
     fn set(&self, name: &str, value: &[u8]) -> Result<(), String>;
+    /// Removes a secret; removing a missing one is not an error.
+    fn delete(&self, name: &str) -> Result<(), String>;
+    /// Names of every stored secret.
+    fn names(&self) -> Result<Vec<String>, String>;
 }
 
 /// One owner-only (0600) file per secret under `dir`.
@@ -58,10 +62,35 @@ impl SecretStore for FileSecretStore {
         let mut file = options.open(&path).map_err(|e| e.to_string())?;
         std::io::Write::write_all(&mut file, value).map_err(|e| e.to_string())
     }
+
+    fn delete(&self, name: &str) -> Result<(), String> {
+        match fs::remove_file(self.path(name)?) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    fn names(&self) -> Result<Vec<String>, String> {
+        let entries = match fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.to_string()),
+        };
+        entries
+            .map(|entry| {
+                entry
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .map_err(|e| e.to_string())
+            })
+            .collect()
+    }
 }
 
+const SECRET_PREFIX: &str = "sync-user-";
+
 fn secret_name(user_id: Uuid) -> String {
-    format!("sync-user-{user_id}")
+    format!("{SECRET_PREFIX}{user_id}")
 }
 
 pub fn store_user_keys(
@@ -107,6 +136,21 @@ impl SyncSession {
             self.user_keys = None;
             self.wiki_keys.clear();
         }
+    }
+
+    /// Signs out on purpose: forgets the token and every cached key, and
+    /// removes every sync secret key from this device, including keys of a
+    /// session that had already lapsed. Signing in again needs the recovery
+    /// passphrase. A session that only expired goes through
+    /// [`Self::set_auth`] instead and keeps the key.
+    pub fn sign_out(&mut self, secrets: &dyn SecretStore) -> Result<(), SyncError> {
+        self.set_auth(None);
+        for name in secrets.names()? {
+            if name.starts_with(SECRET_PREFIX) {
+                secrets.delete(&name)?;
+            }
+        }
+        Ok(())
     }
 
     /// Project URL, API key and access token of the signed-in user.
