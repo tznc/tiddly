@@ -3,9 +3,9 @@ import { useReducer, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
-import { CANVAS_LOCATE_STATE_TITLE, parseLayout, placeNode, removeNode } from "./canvas-core";
+import { addCanvasLink, CANVAS_LOCATE_STATE_TITLE, parseLayout, placeNode, removeCanvasLink, removeNode } from "./canvas-core";
 import { CanvasSurface } from "./canvas-surface";
-import { createCanvas, listCanvases, openCanvas, readOpenCanvas, updateLayout, writeState } from "./canvas-wiki";
+import { createCanvas, listCanvases, openCanvas, readOpenCanvas, updateLayout, updateText, writeState } from "./canvas-wiki";
 
 declare const $tw: { wiki: { getTiddlerText(title: string, defaultText?: string): string } };
 
@@ -59,6 +59,8 @@ export const CanvasPane = ({ onOpen }: { onOpen?: (title: string) => void }): Re
             onPlace={place}
             onMove={place}
             onRemove={(title) => updateLayout(open, (layout) => removeNode(layout, title))}
+            onConnect={(from, to) => updateText(from, (text) => addCanvasLink(text, open, to))}
+            onDisconnect={(from, to) => updateText(from, (text) => removeCanvasLink(text, open, to))}
           />
         )}
         {cardCount === 0 && (

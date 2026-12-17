@@ -46,3 +46,13 @@ export const fitView = (layout: Layout, size: Size, padding = 48): View => {
     y: size.height / 2 - (minY + height / 2) * zoom,
   };
 };
+
+/** The two points where the line between two cards' centres leaves each card. */
+export const edgeEnds = (from: Point, to: Point): { from: Point; to: Point } => {
+  const a = { x: from.x + CARD_WIDTH / 2, y: from.y + CARD_HEIGHT / 2 };
+  const b = { x: to.x + CARD_WIDTH / 2, y: to.y + CARD_HEIGHT / 2 };
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const t = Math.min(dx ? CARD_WIDTH / 2 / Math.abs(dx) : Infinity, dy ? CARD_HEIGHT / 2 / Math.abs(dy) : Infinity);
+  return { from: { x: a.x + dx * t, y: a.y + dy * t }, to: { x: b.x - dx * t, y: b.y - dy * t } };
+};

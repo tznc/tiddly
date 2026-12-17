@@ -1,7 +1,8 @@
+import path from "node:path";
 import { render, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import App from "../../../src/App";
-import { TestWiki, waitForTiddlerSynced } from "../../../tests/test-utils";
+import { TestWiki, Verifier, waitForTiddlerSynced } from "../../../tests/test-utils";
 import { twPutTiddler, twReloadWikiStore } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
@@ -125,6 +126,50 @@ it("captures cards on a canvas", async () => {
       "Walker 2017 in the river no longer shows the Locate on canvas icon, while Sleep spindles still does.",
     ],
   });
+
+  wiki.disposeWikiShellIframe();
+}, 60000);
+
+it("captures drawing a canvas link between cards", async () => {
+  render(<App />);
+  const wiki = new TestWiki();
+  const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+  await twPutTiddler("Memory consolidation", { text: "Replay during sleep. See [[Sleep spindles]]." });
+  await twPutTiddler("Sleep spindles", { text: "12 to 15 Hz bursts in stage 2 sleep." });
+  await twPutTiddler("Walker 2017", { text: "Sleep after learning protects new memories." });
+  await twPutTiddler("Thesis map", {
+    tags: "$:/tags/Canvas",
+    type: "application/json",
+    text: JSON.stringify({ "Walker 2017": "20,20", "Memory consolidation": "20,220", "Sleep spindles": "20,420" }),
+  } as never);
+  await twReloadWikiStore();
+  await waitForTiddlerSynced(iframeWin, "Thesis map");
+
+  await user.click(await iframeQueries.findByText("Canvas", { selector: "button *" }));
+  await iframeQueries.findByTestId("edge Memory consolidation→Sleep spindles", {}, { timeout: 10000 });
+
+  await user.click(iframeQueries.getByRole("button", { name: /^Walker 2017/ }));
+  await user.click(iframeQueries.getByRole("button", { name: "Link Walker 2017 to another card" }));
+  await iframeQueries.findByText("Click a card to link Walker 2017 to it");
+  await user.click(iframeQueries.getByRole("button", { name: /^Memory consolidation/ }));
+  await iframeQueries.findByTestId("edge Walker 2017→Memory consolidation");
+  await user.click(iframeQueries.getByRole("button", { name: /^Walker 2017/ }));
+  await captureDocument(iframeDoc, {
+    name: "tiddly-canvas-09-canvas-link",
+    expectations: [
+      "A solid line joins Walker 2017 to Memory consolidation, with a small remove button at its middle.",
+      "A dashed line joins Memory consolidation to Sleep spindles, the ordinary wikilink.",
+      "Walker 2017 in the river ends with a 'Canvas links · Thesis map' row linking Memory consolidation.",
+    ],
+  });
+
+  const walkerFile = wiki.listTidBasenames().find((name) => name.startsWith("Walker 2017"));
+  expect(
+    Verifier.tiddlerContains(
+      path.join(wiki.tiddlersDir, walkerFile as string),
+      '<div class="tiddly-canvas-links" data-canvas="Thesis map">[[Memory consolidation]]</div>',
+    ),
+  ).toBe(true);
 
   wiki.disposeWikiShellIframe();
 }, 60000);
