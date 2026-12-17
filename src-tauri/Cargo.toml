@@ -60,6 +60,12 @@ ureq = { version = "3", features = ["json"] }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
 rmcp = { version = "3.15", default-features = false, features = ["macros", "server", "transport-io"] }
 tokio = { version = "1", features = ["rt", "io-std", "time"] }
+# tiddly-docs: Weavon is young (no semver on internals), so pin exact versions.
+weavon = { version = "=0.3.1", default-features = false, features = ["format-markdown", "format-html", "format-latex", "format-office", "format-epub", "format-academic", "citeproc"] }
+weavon-ast = "=0.3.1"
+weavon-data = "=0.3.1"
+weavon-templates = "=0.3.1"
+weavon-pdf = "=0.3.1"
 
 [dev-dependencies]
 tempfile = "3"

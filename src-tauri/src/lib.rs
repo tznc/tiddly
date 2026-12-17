@@ -26,6 +26,7 @@ mod anki;
 mod app_core;
 #[cfg(feature = "e2e")]
 mod e2e;
+pub mod docs;
 pub mod graph;
 pub mod history;
 mod ics;
