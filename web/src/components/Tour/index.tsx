@@ -1,6 +1,5 @@
 import clsx from 'clsx';
-import {useEffect, useRef, useState, type ReactNode} from 'react';
-import {activeChapter} from '../../lib/tour';
+import type {ReactNode} from 'react';
 import Section from '../Section';
 import styles from './styles.module.css';
 
@@ -79,52 +78,14 @@ const CHAPTERS = [
   },
 ];
 
-// On wide screens with motion allowed, the chapters pin and swap as the reader scrolls.
-// Elsewhere every chapter shows at once.
-const PINNED = '(min-width: 1024px) and (prefers-reduced-motion: no-preference)';
-
 export default function Tour(): ReactNode {
-  const [pinned, setPinned] = useState(false);
-  const [active, setActive] = useState(0);
-  const track = useRef<HTMLDivElement>(null);
-  const pin = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const query = matchMedia(PINNED);
-    let frame = 0;
-    const step = () => {
-      frame = 0;
-      if (!query.matches || !track.current || !pin.current) return;
-      const {top, height} = track.current.getBoundingClientRect();
-      const stick = parseFloat(getComputedStyle(pin.current).top) || 0;
-      setActive(activeChapter({top, stick, trackHeight: height, pinHeight: pin.current.offsetHeight, count: CHAPTERS.length}));
-    };
-    const onScroll = () => {
-      if (!frame) frame = requestAnimationFrame(step);
-    };
-    const onMode = () => {
-      setPinned(query.matches);
-      onScroll();
-    };
-    onMode();
-    query.addEventListener('change', onMode);
-    addEventListener('scroll', onScroll, {passive: true});
-    addEventListener('resize', onScroll);
-    return () => {
-      cancelAnimationFrame(frame);
-      query.removeEventListener('change', onMode);
-      removeEventListener('scroll', onScroll);
-      removeEventListener('resize', onScroll);
-    };
-  }, []);
-
   return (
-    <Section id="tour" className={clsx(styles.tour, pinned && styles.isPinned)}>
+    <Section id="tour" className={styles.tour}>
       <h2>How Tiddly keeps your notes</h2>
-      <div ref={track} className={styles.track}>
-        <div ref={pin} className={styles.pin}>
-          {CHAPTERS.map(({title, text, figure}, i) => (
-            <div key={title} className={clsx(styles.chap, (!pinned || i === active) && styles.isOn)}>
+      <div className={styles.track}>
+        <div className={styles.pin}>
+          {CHAPTERS.map(({title, text, figure}) => (
+            <div key={title} className={styles.chap}>
               <div className={styles.text}>
                 <h3>{title}</h3>
                 <p>{text}</p>
