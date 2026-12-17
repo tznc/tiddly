@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CARD_HEIGHT, CARD_WIDTH, fitView, MAX_ZOOM, MIN_ZOOM, screenToWorld, zoomAt } from "./viewport";
+import { CARD_HEIGHT, CARD_WIDTH, centreOn, fitView, MAX_ZOOM, MIN_ZOOM, screenToWorld, zoomAt } from "./viewport";
 
 describe("viewport", () => {
   it("maps screen points to world points", () => {
@@ -34,5 +34,12 @@ describe("viewport", () => {
 
   it("returns the identity view for an empty canvas", () => {
     expect(fitView({}, { width: 640, height: 480 })).toEqual({ x: 0, y: 0, zoom: 1 });
+  });
+
+  it("centres a card in view at the current zoom", () => {
+    const view = centreOn({ x: 0, y: 0, zoom: 2 }, { x: 100, y: 50 }, { width: 600, height: 400 });
+    expect(view.zoom).toBe(2);
+    expect(view.x + (100 + CARD_WIDTH / 2) * 2).toBe(300);
+    expect(view.y + (50 + CARD_HEIGHT / 2) * 2).toBe(200);
   });
 });

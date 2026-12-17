@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type PointerEvent, type ReactElement, type
 
 import { Button } from "../components/ui/button";
 import { cardExcerpt, parseLayout } from "./canvas-core";
-import { CARD_HEIGHT, CARD_WIDTH, fitView, type View, zoomAt } from "./viewport";
+import { CARD_HEIGHT, CARD_WIDTH, centreOn, fitView, type View, zoomAt } from "./viewport";
 
 declare const $tw: {
   wiki: {
@@ -14,12 +14,22 @@ declare const $tw: {
 const ZOOM_STEP = 1.2;
 const TITLE_ONLY_BELOW = 0.4;
 
+type CanvasSurfaceProps = {
+  canvas: string;
+  /** Called with a card's title when it is clicked. */
+  onOpen?: (title: string) => void;
+  /** A title to centre on and select. */
+  locate?: string;
+  onLocated?: () => void;
+};
+
 /** Pannable, zoomable world of tiddler cards for one canvas. */
-export const CanvasSurface = ({ canvas }: { canvas: string }): ReactElement => {
+export const CanvasSurface = ({ canvas, onOpen, locate, onLocated }: CanvasSurfaceProps): ReactElement => {
   const layout = parseLayout($tw.wiki.getTiddlerText(canvas, "{}"));
   const [view, setView] = useState<View>({ x: 0, y: 0, zoom: 1 });
   const surfaceRef = useRef<HTMLDivElement>(null);
   const panFrom = useRef<{ x: number; y: number } | null>(null);
+  const [selected, setSelected] = useState("");
 
   const size = () => ({ width: surfaceRef.current?.clientWidth ?? 0, height: surfaceRef.current?.clientHeight ?? 0 });
   const centre = () => ({ x: size().width / 2, y: size().height / 2 });
@@ -30,6 +40,15 @@ export const CanvasSurface = ({ canvas }: { canvas: string }): ReactElement => {
     if (size().width > 0) fit();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- refit only when the canvas changes.
   }, [canvas]);
+
+  useEffect(() => {
+    const card = locate ? layout[locate] : undefined;
+    if (!locate || !card) return;
+    setView((v) => centreOn(v, card, size()));
+    setSelected(locate);
+    onLocated?.();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- run once per locate request.
+  }, [locate]);
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget) return;
@@ -79,7 +98,12 @@ export const CanvasSurface = ({ canvas }: { canvas: string }): ReactElement => {
             <button
               key={title}
               type="button"
-              className="pointer-events-auto absolute flex flex-col gap-1 rounded-xl border border-border bg-card p-3 text-left shadow-sm"
+              aria-pressed={selected === title}
+              onClick={() => {
+                setSelected(title);
+                onOpen?.(title);
+              }}
+              className="pointer-events-auto absolute flex flex-col gap-1 rounded-xl border border-border bg-card p-3 text-left shadow-sm aria-pressed:ring-2 aria-pressed:ring-ring"
               style={{ left: `${x}px`, top: `${y}px`, width: `${CARD_WIDTH}px`, minHeight: `${CARD_HEIGHT}px` }}
             >
               <span className="font-display text-[15px] leading-tight font-medium">{title}</span>

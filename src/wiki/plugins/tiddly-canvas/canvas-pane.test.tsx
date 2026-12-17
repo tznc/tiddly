@@ -1,8 +1,8 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CANVAS_OPEN_STATE_TITLE, CANVAS_TAG } from "./canvas-core";
+import { CANVAS_LOCATE_STATE_TITLE, CANVAS_OPEN_STATE_TITLE, CANVAS_TAG } from "./canvas-core";
 import { CanvasPane } from "./canvas-pane";
 import { openCanvasPane } from "./canvas-wiki";
 import { FakeTiddler, installFakeWiki } from "./test-wiki";
@@ -80,5 +80,27 @@ describe("CanvasPane", () => {
     render(<CanvasPane />);
     expect(screen.getByRole("button", { name: /Note/ })).toBeTruthy();
     expect(screen.queryByText(/drag a tiddler from the story river/i)).toBeNull();
+  });
+
+  it("opens a clicked card in the story river", async () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha", '{"Note":"0,0"}');
+    store.set("Note", new FakeTiddler({ title: "Note", text: "Body" }));
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    const onOpen = vi.fn();
+    render(<CanvasPane onOpen={onOpen} />);
+    await userEvent.click(screen.getByRole("button", { name: /Note/ }));
+    expect(onOpen).toHaveBeenCalledWith("Note");
+  });
+
+  it("locates the tiddler named in the locate state, then clears it", () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha", '{"Note":"0,0"}');
+    store.set("Note", new FakeTiddler({ title: "Note", text: "Body" }));
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    store.set(CANVAS_LOCATE_STATE_TITLE, new FakeTiddler({ title: CANVAS_LOCATE_STATE_TITLE, text: "Note" }));
+    render(<CanvasPane />);
+    expect(screen.getByRole("button", { name: /Note/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(store.get(CANVAS_LOCATE_STATE_TITLE)?.fields.text).toBe("");
   });
 });

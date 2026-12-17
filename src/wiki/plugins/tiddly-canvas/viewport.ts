@@ -26,6 +26,12 @@ export const zoomAt = (view: View, cursor: Point, factor: number): View => {
   return { zoom, x: cursor.x - world.x * zoom, y: cursor.y - world.y * zoom };
 };
 
+export const centreOn = (view: View, card: Point, size: Size): View => ({
+  zoom: view.zoom,
+  x: size.width / 2 - (card.x + CARD_WIDTH / 2) * view.zoom,
+  y: size.height / 2 - (card.y + CARD_HEIGHT / 2) * view.zoom,
+});
+
 export const fitView = (layout: Layout, size: Size, padding = 48): View => {
   const points = Object.values(layout);
   if (points.length === 0) return { x: 0, y: 0, zoom: 1 };

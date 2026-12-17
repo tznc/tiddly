@@ -14,6 +14,8 @@ export const CANVAS_TAG = "$:/tags/Canvas" as const;
 export const CANVAS_LINKS_CLASS = "tiddly-canvas-links" as const;
 /** Holds the title of the canvas open beside the story river; empty when the pane is closed. */
 export const CANVAS_OPEN_STATE_TITLE = "$:/state/tiddly-canvas/open" as const;
+/** A tiddler title written here pans the open canvas to that card; the pane clears it. */
+export const CANVAS_LOCATE_STATE_TITLE = "$:/state/tiddly-canvas/locate" as const;
 export const CANVAS_PANE_TITLE = "$:/plugins/tiddly-canvas/ui/Pane" as const;
 
 export type Point = { x: number; y: number };

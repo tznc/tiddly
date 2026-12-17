@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { CANVAS_TAG } from "./canvas-core";
 import { CanvasSurface } from "./canvas-surface";
@@ -55,5 +55,25 @@ describe("CanvasSurface", () => {
       { keys: "[/MouseLeft]", target: background },
     ]);
     expect(screen.getByTestId("canvas-world").style.transform).toBe("translate(50px, 20px) scale(1)");
+  });
+
+  it("selects a clicked card and opens its tiddler", async () => {
+    seed({ A: "0,0", B: "300,0" }, { A: "", B: "" });
+    const onOpen = vi.fn();
+    render(<CanvasSurface canvas="Map" onOpen={onOpen} />);
+    const card = screen.getByRole("button", { name: /B/ });
+    await userEvent.click(card);
+    expect(onOpen).toHaveBeenCalledWith("B");
+    expect(card.getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: /A/ }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("centres and selects the card it is asked to locate", () => {
+    seed({ A: "0,0", B: "1000,500" }, { A: "", B: "" });
+    const onLocated = vi.fn();
+    render(<CanvasSurface canvas="Map" locate="B" onLocated={onLocated} />);
+    expect(screen.getByTestId("canvas-world").style.transform).toBe("translate(-1110px, -544px) scale(1)");
+    expect(screen.getByRole("button", { name: /B/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(onLocated).toHaveBeenCalled();
   });
 });

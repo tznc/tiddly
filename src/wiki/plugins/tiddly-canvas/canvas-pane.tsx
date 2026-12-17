@@ -3,15 +3,15 @@ import { useReducer, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
-import { parseLayout } from "./canvas-core";
+import { CANVAS_LOCATE_STATE_TITLE, parseLayout } from "./canvas-core";
 import { CanvasSurface } from "./canvas-surface";
-import { createCanvas, listCanvases, openCanvas, readOpenCanvas } from "./canvas-wiki";
+import { createCanvas, listCanvases, openCanvas, readOpenCanvas, writeState } from "./canvas-wiki";
 
 declare const $tw: { wiki: { getTiddlerText(title: string, defaultText?: string): string } };
 
 
 /** The canvas pane shown beside the story river while a canvas is open. */
-export const CanvasPane = (): ReactElement => {
+export const CanvasPane = ({ onOpen }: { onOpen?: (title: string) => void }): ReactElement => {
   const [, rerender] = useReducer((n: number) => n + 1, 0);
   const act = (action: () => void) => () => {
     action();
@@ -52,7 +52,13 @@ export const CanvasPane = (): ReactElement => {
             Drag a tiddler from the story river to place it on this canvas.
           </p>
         ) : (
-          <CanvasSurface key={open} canvas={open} />
+          <CanvasSurface
+            key={open}
+            canvas={open}
+            onOpen={onOpen}
+            locate={$tw.wiki.getTiddlerText(CANVAS_LOCATE_STATE_TITLE, "").trim()}
+            onLocated={() => writeState(CANVAS_LOCATE_STATE_TITLE, "")}
+          />
         )}
       </div>
     </section>
