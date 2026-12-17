@@ -18,6 +18,7 @@ use tauri_plugin_opener::OpenerExt;
 
 pub mod ai;
 mod ai_codex;
+pub mod ai_http;
 pub mod ai_keys;
 pub mod ai_tools;
 mod anki;
@@ -1649,6 +1650,7 @@ pub fn run() {
             ai::ai_run,
             ai::ai_cancel,
             ai::ai_provider_status,
+            ai::ai_test_connection,
             ai_keys::ai_set_key,
             ai_keys::ai_clear_key,
             ai_keys::ai_key_status

@@ -8,6 +8,7 @@ import {
   aiProviderStatus as ipcAiProviderStatus,
   aiRun as ipcAiRun,
   aiSetKey as ipcAiSetKey,
+  aiTestConnection as ipcAiTestConnection,
   ankiAnswer as ipcAnkiAnswer,
   ankiCard as ipcAnkiCard,
   ankiDecks as ipcAnkiDecks,
@@ -212,6 +213,7 @@ export interface TauriBridge {
   ai_set_key: (provider: ByokProvider, key: string, baseUrl?: string) => Promise<void>;
   ai_clear_key: (provider: ByokProvider) => Promise<void>;
   ai_key_status: () => Promise<AiKeyStatus[]>;
+  ai_test_connection: (provider: ByokProvider) => Promise<string[]>;
   /** Proxies the outer shell's `ai-event` / `ai-exit` listeners, like {@link terminal_subscribe}. */
   ai_subscribe: (onEvent: (payload: AiEventPayload) => void, onExit: (payload: AiExitPayload) => void) => () => void;
 }
@@ -402,6 +404,7 @@ export const bridge: TauriBridge = {
   ai_set_key: (provider, key, baseUrl) => ipcAiSetKey(provider, key, baseUrl),
   ai_clear_key: (provider) => ipcAiClearKey(provider),
   ai_key_status: () => ipcAiKeyStatus(),
+  ai_test_connection: (provider) => ipcAiTestConnection(provider),
   ai_subscribe: (onEvent, onExit) => {
     ensureAiListeners();
     aiEventHandlers.add(onEvent);
