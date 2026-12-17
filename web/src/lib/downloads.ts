@@ -27,6 +27,10 @@ export const STORE_LINKS = {
   googlePlay: 'https://play.google.com/store/apps/details?id=com.tiddly.app',
 };
 
+// The listings are not live yet, so the page shows the store buttons disabled. Set to true
+// once both listings are published.
+export const STORES_LIVE = false;
+
 export type ReleaseAsset = {name: string; url: string};
 
 // Links each asset from the latest release, which GitHub resolves to a file in that release.
@@ -38,7 +42,7 @@ export const releaseAssets = (version: string): ReleaseAsset[] =>
 
 export type PlatformId = 'macos' | 'windows' | 'linux' | 'ios' | 'android';
 
-export type InstallerLink = {href: string; label: string; format: string};
+export type InstallerLink = {href: string; label: string; format: string; disabled: boolean};
 
 export type PlatformDownloads = {
   id: PlatformId;
@@ -96,14 +100,17 @@ export const listPlatforms = (
     id,
     name,
     preview: PREVIEW_PLATFORMS.includes(id),
-    installers: installers.flatMap((spec) => {
-      if ('href' in spec) return [{href: spec.href, label: spec.label, format: ''}];
-      const {ext, format, label, arm} = spec;
-      const match = assets.find(
-        (a) => ext.test(a.name) && (arm === undefined || ARM.test(a.name) === arm),
-      );
-      return match ? [{href: match.url, label, format}] : [];
-    }),
+    installers: installers
+      .flatMap((spec): InstallerLink[] => {
+        if ('href' in spec) return [{href: spec.href, label: spec.label, format: '', disabled: !STORES_LIVE}];
+        const {ext, format, label, arm} = spec;
+        const match = assets.find(
+          (a) => ext.test(a.name) && (arm === undefined || ARM.test(a.name) === arm),
+        );
+        return match ? [{href: match.url, label, format, disabled: false}] : [];
+      })
+      // A disabled store button never takes the primary slot.
+      .sort((a, b) => Number(a.disabled) - Number(b.disabled)),
   })).filter((p) => p.installers.length > 0);
   return [
     ...platforms.filter((p) => p.id === current),

@@ -20,13 +20,21 @@ const DownloadGlyph = (): ReactNode => (
   </svg>
 );
 
-const Installer = ({installer, className}: {installer: InstallerLink; className?: string}): ReactNode => (
-  <a className={className} href={installer.href}>
-    <DownloadGlyph />
-    <span>{installer.label}</span>
-    {installer.format ? <span className={styles.format}>{installer.format}</span> : null}
-  </a>
-);
+const Installer = ({installer, className}: {installer: InstallerLink; className?: string}): ReactNode =>
+  installer.disabled ? (
+    // A store listing that is not live yet: shown, not linked.
+    <span className={clsx(className, styles.disabled)} aria-disabled="true">
+      <DownloadGlyph />
+      <span>{installer.label}</span>
+      <span className={styles.soon}>Coming soon</span>
+    </span>
+  ) : (
+    <a className={className} href={installer.href}>
+      <DownloadGlyph />
+      <span>{installer.label}</span>
+      {installer.format ? <span className={styles.format}>{installer.format}</span> : null}
+    </a>
+  );
 
 const PreviewTag = (): ReactNode => <span className={styles.preview}>Preview</span>;
 
@@ -42,7 +50,7 @@ const Focus = ({platform, detected}: {platform: PlatformDownloads; detected: boo
         <Installer
           key={installer.href}
           installer={installer}
-          className={clsx('button button--lg', styles.row, i === 0 ? 'button--primary' : styles.secondary)}
+          className={clsx('button button--lg', styles.row, i === 0 && !installer.disabled ? 'button--primary' : styles.secondary)}
         />
       ))}
     </div>
