@@ -2,7 +2,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CANVAS_TAG } from "./canvas-core";
+import { addCanvasLink, CANVAS_TAG } from "./canvas-core";
 import { CanvasSurface } from "./canvas-surface";
 import { dropOn, FakeTiddler, installFakeWiki } from "./test-wiki";
 
@@ -119,5 +119,39 @@ describe("CanvasSurface", () => {
     await userEvent.click(screen.getByRole("button", { name: /^A/ }));
     await userEvent.click(screen.getByRole("button", { name: "Remove A from canvas" }));
     expect(onRemove).toHaveBeenCalledWith("A");
+  });
+
+  it("draws canvas links solid and other links between cards dashed", () => {
+    seed(
+      { A: "0,0", B: "300,0", C: "0,300" },
+      { A: addCanvasLink("See [[C]] and [[Elsewhere]].", "Map", "B"), B: "", C: "" },
+    );
+    render(<CanvasSurface canvas="Map" />);
+    expect(screen.getByTestId("edge A→B").getAttribute("data-kind")).toBe("canvas");
+    expect(screen.getByTestId("edge A→C").getAttribute("data-kind")).toBe("link");
+    expect(screen.queryByTestId("edge A→Elsewhere")).toBeNull();
+  });
+
+  it("connects the selected card to the next card clicked", async () => {
+    seed({ A: "0,0", B: "300,0" }, { A: "", B: "" });
+    const onConnect = vi.fn();
+    const onOpen = vi.fn();
+    render(<CanvasSurface canvas="Map" onConnect={onConnect} onOpen={onOpen} />);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    onOpen.mockClear();
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    await userEvent.click(screen.getByRole("button", { name: /^B/ }));
+    expect(onConnect).toHaveBeenCalledWith("A", "B");
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it("removes a canvas link from the selected card", async () => {
+    seed({ A: "0,0", B: "300,0" }, { A: addCanvasLink("", "Map", "B"), B: "" });
+    const onDisconnect = vi.fn();
+    render(<CanvasSurface canvas="Map" onDisconnect={onDisconnect} />);
+    expect(screen.queryByRole("button", { name: "Remove link from A to B" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
+    expect(onDisconnect).toHaveBeenCalledWith("A", "B");
   });
 });

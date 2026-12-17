@@ -2,7 +2,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CANVAS_LOCATE_STATE_TITLE, CANVAS_OPEN_STATE_TITLE, CANVAS_TAG, parseLayout } from "./canvas-core";
+import { CANVAS_LOCATE_STATE_TITLE, CANVAS_OPEN_STATE_TITLE, CANVAS_TAG, parseLayout, readCanvasLinks } from "./canvas-core";
 import { CanvasPane } from "./canvas-pane";
 import { openCanvasPane } from "./canvas-wiki";
 import { dropOn, FakeTiddler, installFakeWiki } from "./test-wiki";
@@ -124,5 +124,25 @@ describe("CanvasPane", () => {
     await userEvent.click(screen.getByRole("button", { name: "Remove Note from canvas" }));
     expect(parseLayout(String(store.get("Alpha")?.fields.text))).toEqual({});
     expect(store.has("Note")).toBe(true);
+  });
+
+  it("writes a drawn link into the source tiddler's canvas links, and removes it", async () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha", '{"A":"0,0","B":"300,0"}');
+    store.set("A", new FakeTiddler({ title: "A", text: "Body of A.", tags: "Idea" }));
+    store.set("B", new FakeTiddler({ title: "B", text: "" }));
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    render(<CanvasPane />);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    await userEvent.click(screen.getByRole("button", { name: /^B/ }));
+    const text = String(store.get("A")?.fields.text);
+    expect(text.startsWith("Body of A.")).toBe(true);
+    expect(readCanvasLinks(text, "Alpha")).toEqual(["B"]);
+    expect(store.get("A")?.fields.tags).toBe("Idea");
+
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
+    expect(store.get("A")?.fields.text).toBe("Body of A.");
   });
 });

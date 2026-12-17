@@ -9,6 +9,7 @@ declare const $tw: {
     getTiddlerText(title: string, defaultText?: string): string;
     tiddlerExists(title: string): boolean;
     addTiddler(tiddler: unknown): void;
+    getModificationFields?(): Record<string, unknown>;
   };
   Tiddler: new (...parts: unknown[]) => unknown;
 };
@@ -41,4 +42,11 @@ export const updateLayout = (canvas: string, change: (layout: Layout) => Layout)
   const prev = $tw.wiki.getTiddler(canvas);
   const layout = change(parseLayout($tw.wiki.getTiddlerText(canvas, "{}")));
   $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: canvas, text: serializeLayout(layout) }));
+};
+
+/** Rewrites a tiddler's text, keeping its other fields and stamping it as modified. */
+export const updateText = (title: string, change: (text: string) => string): void => {
+  const prev = $tw.wiki.getTiddler(title);
+  const text = change($tw.wiki.getTiddlerText(title, ""));
+  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title, text }, $tw.wiki.getModificationFields?.()));
 };

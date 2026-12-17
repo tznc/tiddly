@@ -24,6 +24,8 @@ export const installFakeWiki = (): Map<string, FakeTiddler> => {
       getTiddler: (title: string) => store.get(title),
       getTiddlerText: (title: string, defaultText = "") => String(store.get(title)?.fields.text ?? defaultText),
       tiddlerExists: (title: string) => store.has(title),
+      getTiddlerLinks: (title: string) =>
+        Array.from(String(store.get(title)?.fields.text ?? "").matchAll(/\[\[([^\]]+)\]\]/g), (m) => m[1]),
       addTiddler: (tiddler: FakeTiddler) => {
         store.set(String(tiddler.fields.title), tiddler);
       },

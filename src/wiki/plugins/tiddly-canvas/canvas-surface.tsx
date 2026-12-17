@@ -1,14 +1,15 @@
-import { XIcon } from "lucide-react";
+import { LinkIcon, XIcon } from "lucide-react";
 import { useEffect, useRef, useState, type DragEvent, type PointerEvent, type ReactElement, type WheelEvent } from "react";
 
 import { Button } from "../components/ui/button";
-import { cardExcerpt, parseLayout, type Point } from "./canvas-core";
-import { CARD_HEIGHT, CARD_WIDTH, centreOn, fitView, screenToWorld, type View, zoomAt } from "./viewport";
+import { cardExcerpt, type Layout, parseLayout, type Point, readCanvasLinks } from "./canvas-core";
+import { CARD_HEIGHT, CARD_WIDTH, centreOn, edgeEnds, fitView, screenToWorld, type View, zoomAt } from "./viewport";
 
 declare const $tw: {
   wiki: {
     getTiddlerText(title: string, defaultText?: string): string;
     tiddlerExists(title: string): boolean;
+    getTiddlerLinks(title: string): string[];
   };
 };
 
@@ -28,6 +29,21 @@ const droppedTitle = (data: DataTransfer): string => {
   return data.getData("text/plain").trim();
 };
 
+type Edge = { from: string; to: string; kind: "canvas" | "link" };
+
+/** Canvas links drawn on this canvas, plus ordinary links, between cards on it. */
+const edgesOf = (canvas: string, layout: Layout): Edge[] =>
+  Object.keys(layout).flatMap((from) => {
+    const drawn = readCanvasLinks($tw.wiki.getTiddlerText(from, ""), canvas).filter((to) => to in layout && to !== from);
+    const linked = $tw.wiki
+      .getTiddlerLinks(from)
+      .filter((to) => to in layout && to !== from && !drawn.includes(to));
+    return [
+      ...drawn.map((to): Edge => ({ from, to, kind: "canvas" })),
+      ...[...new Set(linked)].map((to): Edge => ({ from, to, kind: "link" })),
+    ];
+  });
+
 type CardDrag = { title: string; start: Point; origin: Point; moved: boolean };
 
 type CanvasSurfaceProps = {
@@ -41,15 +57,19 @@ type CanvasSurfaceProps = {
   onPlace?: (title: string, point: Point) => void;
   onMove?: (title: string, point: Point) => void;
   onRemove?: (title: string) => void;
+  /** Called to draw a canvas link from one card to another. */
+  onConnect?: (from: string, to: string) => void;
+  onDisconnect?: (from: string, to: string) => void;
 };
 
 /** Pannable, zoomable world of tiddler cards for one canvas. */
-export const CanvasSurface = ({ canvas, onOpen, locate, onLocated, onPlace, onMove, onRemove }: CanvasSurfaceProps): ReactElement => {
+export const CanvasSurface = ({ canvas, onOpen, locate, onLocated, onPlace, onMove, onRemove, onConnect, onDisconnect }: CanvasSurfaceProps): ReactElement => {
   const layout = parseLayout($tw.wiki.getTiddlerText(canvas, "{}"));
   const [view, setView] = useState<View>({ x: 0, y: 0, zoom: 1 });
   const surfaceRef = useRef<HTMLDivElement>(null);
   const panFrom = useRef<{ x: number; y: number } | null>(null);
   const [selected, setSelected] = useState("");
+  const [connectFrom, setConnectFrom] = useState("");
   const cardDrag = useRef<CardDrag | null>(null);
   const [dragPos, setDragPos] = useState<{ title: string; point: Point } | null>(null);
 
@@ -125,6 +145,8 @@ export const CanvasSurface = ({ canvas, onOpen, locate, onLocated, onPlace, onMo
   };
 
   const titleOnly = view.zoom < TITLE_ONLY_BELOW;
+  const positions: Layout = dragPos ? { ...layout, [dragPos.title]: dragPos.point } : layout;
+  const edges = edgesOf(canvas, layout);
 
   return (
     <div
@@ -148,9 +170,46 @@ export const CanvasSurface = ({ canvas, onOpen, locate, onLocated, onPlace, onMo
         className="pointer-events-none absolute top-0 left-0 origin-top-left"
         style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}
       >
+        <svg aria-hidden className="absolute top-0 left-0 overflow-visible" width="1" height="1">
+          {edges.map(({ from, to, kind }) => {
+            const ends = edgeEnds(positions[from], positions[to]);
+            return (
+              <line
+                key={`${from}→${to}`}
+                data-testid={`edge ${from}→${to}`}
+                data-kind={kind}
+                x1={ends.from.x}
+                y1={ends.from.y}
+                x2={ends.to.x}
+                y2={ends.to.y}
+                style={{ stroke: "var(--muted-foreground)" }}
+                strokeWidth={kind === "canvas" ? 2 : 1.5}
+                strokeDasharray={kind === "link" ? "4 5" : undefined}
+                opacity={kind === "link" ? 0.7 : 1}
+              />
+            );
+          })}
+        </svg>
+        {edges
+          .filter((edge) => edge.kind === "canvas" && edge.from === selected && onDisconnect)
+          .map(({ from, to }) => {
+            const ends = edgeEnds(positions[from], positions[to]);
+            return (
+              <Button
+                key={`${from}→${to}-remove`}
+                variant="ghost"
+                aria-label={`Remove link from ${from} to ${to}`}
+                className="pointer-events-auto absolute h-6 w-6 rounded-full bg-card p-0"
+                style={{ left: `${(ends.from.x + ends.to.x) / 2 - 12}px`, top: `${(ends.from.y + ends.to.y) / 2 - 12}px` }}
+                onClick={() => onDisconnect?.(from, to)}
+              >
+                <XIcon aria-hidden className="size-3" />
+              </Button>
+            );
+          })}
         {Object.entries(layout).map(([title, placed]) => {
           const exists = $tw.wiki.tiddlerExists(title);
-          const { x, y } = dragPos?.title === title ? dragPos.point : placed;
+          const { x, y } = positions[title];
           return [
             <button
               key={title}
@@ -162,6 +221,11 @@ export const CanvasSurface = ({ canvas, onOpen, locate, onLocated, onPlace, onMo
               onClick={() => {
                 if (cardDrag.current?.moved) return;
                 setSelected(title);
+                if (connectFrom) {
+                  if (connectFrom !== title) onConnect?.(connectFrom, title);
+                  setConnectFrom("");
+                  return;
+                }
                 onOpen?.(title);
               }}
               className="pointer-events-auto absolute flex flex-col gap-1 rounded-xl border border-border bg-card p-3 text-left shadow-sm aria-pressed:ring-2 aria-pressed:ring-ring"
@@ -189,9 +253,29 @@ export const CanvasSurface = ({ canvas, onOpen, locate, onLocated, onPlace, onMo
                 <XIcon aria-hidden className="size-3.5" />
               </Button>
             ),
+            selected === title && onConnect && (
+              <Button
+                key={`${title}-connect`}
+                variant="ghost"
+                aria-label={`Link ${title} to another card`}
+                className="pointer-events-auto absolute h-6 w-6 p-0"
+                style={{ left: `${x + CARD_WIDTH - 56}px`, top: `${y + 4}px` }}
+                onClick={() => setConnectFrom(title)}
+              >
+                <LinkIcon aria-hidden className="size-3.5" />
+              </Button>
+            ),
           ];
         })}
       </div>
+      {connectFrom && (
+        <div className="absolute top-3 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-border bg-card px-3 py-1 text-xs shadow-sm">
+          <span>Click a card to link {connectFrom} to it</span>
+          <Button variant="ghost" className="h-6 px-2" onClick={() => setConnectFrom("")}>
+            Cancel
+          </Button>
+        </div>
+      )}
       <div className="absolute bottom-3 left-3 flex items-center gap-1">
         <Button aria-label="Zoom out" onClick={() => setView((v) => zoomAt(v, centre(), 1 / ZOOM_STEP))}>
           −

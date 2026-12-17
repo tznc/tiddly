@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { CARD_HEIGHT, CARD_WIDTH, centreOn, fitView, MAX_ZOOM, MIN_ZOOM, screenToWorld, zoomAt } from "./viewport";
+import { CARD_HEIGHT, CARD_WIDTH, centreOn, edgeEnds, fitView, MAX_ZOOM, MIN_ZOOM, screenToWorld, zoomAt } from "./viewport";
 
 describe("viewport", () => {
   it("maps screen points to world points", () => {
@@ -41,5 +41,16 @@ describe("viewport", () => {
     expect(view.zoom).toBe(2);
     expect(view.x + (100 + CARD_WIDTH / 2) * 2).toBe(300);
     expect(view.y + (50 + CARD_HEIGHT / 2) * 2).toBe(200);
+  });
+
+  it("runs an edge between card borders, not centres", () => {
+    expect(edgeEnds({ x: 0, y: 0 }, { x: 400, y: 0 })).toEqual({
+      from: { x: CARD_WIDTH, y: CARD_HEIGHT / 2 },
+      to: { x: 400, y: CARD_HEIGHT / 2 },
+    });
+    expect(edgeEnds({ x: 0, y: 0 }, { x: 0, y: 300 })).toEqual({
+      from: { x: CARD_WIDTH / 2, y: CARD_HEIGHT },
+      to: { x: CARD_WIDTH / 2, y: 300 },
+    });
   });
 });
