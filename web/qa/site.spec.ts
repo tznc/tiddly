@@ -47,30 +47,26 @@ test("home: the tour", async ({ page }, info) => {
     "Finds any note from one search box",
     "Compares and restores versions",
   ]);
-  await expect(tour.getByRole("img", { name: /^An Obsidian vault/ })).toBeVisible();
+  for (const name of [/^An Obsidian vault/, /^The command palette/, /^A diff of the note/]) {
+    await expect(tour.getByRole("img", { name })).toBeVisible();
+  }
   await capture(page, {
-    name: `home-02-tour-start-${info.project.name}`,
+    name: `home-02-tour-${info.project.name}`,
     expectations: [
-      "The first chapter's figure shows an Obsidian vault tree beside the Markdown source of Reading list, with no line clipped.",
+      "All three chapters show at once, each with its figure; no line is clipped.",
       info.project.name === "desktop"
-        ? "The first chapter is marked by a plum rule. The other two are faded."
+        ? "The chapters sit in three columns, text above figure."
         : "The chapters stack, each text above its figure.",
     ],
   });
-  if (info.project.name !== "desktop") return;
-  await page.evaluate(() => {
+  // The page scrolls normally: the tour pins nothing and takes one screen.
+  const scrolled = await page.evaluate(() => {
     const t = document.getElementById("tour")!;
-    window.scrollTo(0, t.offsetTop + t.offsetHeight - window.innerHeight);
+    const before = t.getBoundingClientRect().top;
+    window.scrollBy(0, 200);
+    return before - t.getBoundingClientRect().top;
   });
-  await expect(tour.getByRole("img", { name: /^A diff of the note/ })).toBeVisible();
-  await expect(tour.getByRole("img", { name: /^An Obsidian vault/ })).toBeHidden();
-  await capture(page, {
-    name: "home-03-tour-end-desktop",
-    expectations: [
-      "The pinned block has not moved. The third chapter now has the plum rule.",
-      "The diff shows one red and two green rows, and a Restore 8 Dec action.",
-    ],
-  });
+  expect(scrolled).toBe(200);
 });
 
 test("home: workflows, agents, questions and the close", async ({ page }, info) => {
