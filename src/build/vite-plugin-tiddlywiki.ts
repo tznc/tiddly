@@ -141,6 +141,13 @@ const CITE_RULE_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const CITE_BIBLIOGRAPHY_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-cite/bibliography.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const CITE_STARTUP_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-cite/startup.js",
   type: ADAPTOR_TIDDLER.type,
@@ -248,6 +255,7 @@ const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
 const generatedCiteTid = path.join(tiddlersDir, "tiddly-cite.tid");
 const generatedCiteRuleTid = path.join(tiddlersDir, "tiddly-cite-rule.tid");
 const generatedCiteStartupTid = path.join(tiddlersDir, "tiddly-cite-startup.tid");
+const generatedCiteBibliographyTid = path.join(tiddlersDir, "tiddly-cite-bibliography.tid");
 const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
 const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
@@ -716,6 +724,7 @@ export function tiddlyBuildPlugin(): Plugin {
       ["index.ts", generatedCiteTid, CITE_TIDDLER],
       ["cite-rule.ts", generatedCiteRuleTid, CITE_RULE_TIDDLER],
       ["startup.ts", generatedCiteStartupTid, CITE_STARTUP_TIDDLER],
+      ["bibliography-widget.ts", generatedCiteBibliographyTid, CITE_BIBLIOGRAPHY_TIDDLER],
     ];
     await fs.mkdir(tiddlersDir, { recursive: true });
     for (const [entry, output, header] of outputs) {

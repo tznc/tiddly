@@ -112,3 +112,33 @@ it("captures formatted citations in wikitext and Markdown tiddlers", async () =>
   });
   wiki.disposeWikiShellIframe();
 }, 60000);
+
+it("captures the automatic reference list at the foot of an opened note", async () => {
+  render(<App />);
+  const wiki = new TestWiki();
+  const dir = mkdtempSync(join(tmpdir(), "tiddly-cite-qa-"));
+  writeFileSync(join(dir, "library.bib"), BIB);
+  await openDesktopPath(wiki.rootPath);
+  await citeAddSource(join(dir, "library.bib"));
+  await twPutTiddler("Wikitext note", { text: WIKITEXT });
+  await twPutTiddler("$:/config/tiddly-cite/auto-bibliography", { text: "yes" });
+  const { iframeDoc, iframeBody, iframeQueries, user } = await wiki.open();
+
+  await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
+  await user.click(await iframeQueries.findByText("Wikitext note"));
+  const openButtons = await iframeQueries.findAllByText("Open", { selector: "button, button *" });
+  await user.click(openButtons[openButtons.length - 1]);
+  const frame = await waitFor(() => {
+    const element = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Wikitext note"]');
+    expect(element?.querySelectorAll(".tiddly-bibliography-entry").length).toBe(2);
+    return element as HTMLElement;
+  }, { timeout: 15000 });
+  expect(frame.querySelector(".tiddly-bibliography")?.textContent).toContain("Writing with Sources");
+  await captureDocument(iframeDoc, {
+    name: "cite-render-04-auto-bibliography",
+    expectations: [
+      "The opened 'Wikitext note' ends with two formatted reference entries below the editor: Lee's 'Writing with Sources' and Smith and Müller's article.",
+    ],
+  });
+  wiki.disposeWikiShellIframe();
+}, 60000);
