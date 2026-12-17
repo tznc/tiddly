@@ -12,7 +12,7 @@ use tempfile::TempDir;
 use uuid::Uuid;
 
 use super::change::Change;
-use super::crypto::wrap_wiki_key;
+use super::crypto::wrap_wiki_key_for;
 use super::engine::{sync_wiki, SyncError, SyncReport, WikiCrypto};
 use super::local::{self, Merge};
 use super::session::{Auth, FileSecretStore, SyncSession};
@@ -92,6 +92,15 @@ impl Stack {
             &self.service,
             json!({ "user_id": user, "status": "active", "current_period_end": period_end }),
         );
+    }
+
+    /// Updates rows past RLS, as a malicious server could.
+    fn patch(&self, table: &str, filter: &str, body: Value) {
+        ureq::patch(&format!("{}/rest/v1/{table}?{filter}", self.url))
+            .header("apikey", &self.service)
+            .header("authorization", &format!("Bearer {}", self.service))
+            .send_json(body)
+            .unwrap();
     }
 
     /// Every stored row of a table for one column filter, read past RLS.
@@ -358,7 +367,7 @@ fn a_shared_member_syncs_with_the_owner() {
     let friend_key = owner.fetch_public_key(friend.id).unwrap().unwrap();
     let crypto = laptop.crypto(wiki).unwrap();
     owner
-        .add_member(wiki, friend.id, "editor", &wrap_wiki_key(&friend_key, &crypto.key), crypto.key_version)
+        .add_member(wiki, friend.id, "editor", &wrap_wiki_key_for(&friend_key, wiki.as_bytes(), crypto.key_version, &crypto.key), crypto.key_version)
         .unwrap();
 
     phone.join(wiki);
@@ -521,7 +530,7 @@ fn share(owner: &mut Device, wiki: Uuid, user: &User, device: &mut Device, role:
     let public_key = remote.fetch_public_key(user.id).unwrap().unwrap();
     let crypto = owner.crypto(wiki).unwrap();
     remote
-        .add_member(wiki, user.id, role, &wrap_wiki_key(&public_key, &crypto.key), crypto.key_version)
+        .add_member(wiki, user.id, role, &wrap_wiki_key_for(&public_key, wiki.as_bytes(), crypto.key_version, &crypto.key), crypto.key_version)
         .unwrap();
     device.join(wiki);
 }
@@ -568,4 +577,34 @@ fn removing_a_member_rotates_the_key_for_everyone_else() {
     assert_eq!(desk.text("Existing"), Some("written before sync"));
     assert_eq!(desk.text("Before"), Some("shared"));
     assert_eq!(desk.text("After"), Some("not for the former member"));
+}
+
+#[test]
+fn a_device_refuses_a_key_older_than_one_it_has_seen() {
+    let Some(stack) = stack() else { return };
+    let (_owner, mut laptop, _desktop, wiki) = two_devices(&stack);
+    let (friend, former) = (stack.free_user(), stack.free_user());
+    let mut phone = Device::new(&stack, &friend);
+    phone.session.setup_keys(&phone.secrets, PASSPHRASE).unwrap();
+    let mut tablet = Device::new(&stack, &former);
+    tablet.session.setup_keys(&tablet.secrets, PASSPHRASE).unwrap();
+    share(&mut laptop, wiki, &friend, &mut phone, "editor");
+    share(&mut laptop, wiki, &former, &mut tablet, "viewer");
+    let filter = format!("wiki_id=eq.{wiki}&user_id=eq.{}", friend.id);
+    let old_row = stack.rows("wiki_members", &filter).remove(0);
+
+    laptop.session.revoke_member(&laptop.secrets, wiki, former.id).unwrap();
+    phone.session.forget_wiki_key(wiki);
+    assert_eq!(phone.crypto(wiki).unwrap().key_version, 2);
+
+    // The server serves the friend's pre-rotation key again, under either label.
+    for version in [1, 2] {
+        stack.patch(
+            "wiki_members",
+            &filter,
+            json!({ "wrapped_key": old_row["wrapped_key"], "key_version": version }),
+        );
+        phone.session.forget_wiki_key(wiki);
+        assert!(matches!(phone.crypto(wiki).err(), Some(SyncError::Corrupt(_))), "label {version}");
+    }
 }

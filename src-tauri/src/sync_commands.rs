@@ -210,24 +210,23 @@ fn sync_round(state: &AppHost, label: &str) -> SyncResult<SyncReport> {
             .to_string();
         local::linked_wiki(&conn, &root)?.ok_or_else(not_linked)?
     };
+    match round_with_cached_key(state, label, wiki_id) {
+        // A member was removed and the key rotated: fetch it again, once.
+        Err(SyncError::StaleKey) => {
+            lock(&state.sync)?.forget_wiki_key(wiki_id);
+            Ok(round_with_cached_key(state, label, wiki_id)?)
+        }
+        result => Ok(result?),
+    }
+}
+
+fn round_with_cached_key(state: &AppHost, label: &str, wiki_id: Uuid) -> Result<SyncReport, SyncError> {
     let (remote, crypto) = {
-        let mut session = lock(&state.sync)?;
-        (
-            session.remote()?,
-            session.wiki_crypto(&state.secrets, wiki_id)?,
-        )
+        let mut session = lock(&state.sync).map_err(|e| SyncError::Local(e.message))?;
+        (session.remote()?, session.wiki_crypto(&state.secrets, wiki_id)?)
     };
-    let mut local_side = HostLocal {
-        host: state,
-        label,
-        wiki_id,
-    };
-    Ok(run_round(
-        &mut local_side,
-        &remote,
-        &crypto,
-        SYNC_BATCH_SIZE,
-    )?)
+    let mut local_side = HostLocal { host: state, label, wiki_id };
+    run_round(&mut local_side, &remote, &crypto, SYNC_BATCH_SIZE)
 }
 
 fn lock<T>(mutex: &std::sync::Mutex<T>) -> SyncResult<std::sync::MutexGuard<'_, T>> {

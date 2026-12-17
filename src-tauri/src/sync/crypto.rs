@@ -8,7 +8,10 @@
 //! - Each change payload is `nonce || ciphertext`. The AAD binds it to its
 //!   wiki id and tiddler key, so the server cannot move it elsewhere.
 //! - The wiki key reaches members as an X25519 sealed box to their
-//!   [`UserKeypair`] public key.
+//!   [`UserKeypair`] public key, bound to the wiki and key version
+//!   ([`wrap_wiki_key_for`]), so the server cannot pass off an older key as
+//!   the current one. Only the owner's first copy, made before the wiki has
+//!   an id, is unbound, and it is accepted only as version 1.
 //! - Removing a member rotates the wiki key. The previous key is sealed
 //!   under a subkey of the new one ([`WikiKey::seal_previous`]), so a member
 //!   holding the newest key can walk back to every older one.
@@ -248,7 +251,25 @@ fn payload_aad(wiki_id: &[u8; 16], tiddler_key: &[u8; KEY_LEN]) -> [u8; 16 + KEY
     aad
 }
 
-/// Seals a wiki key to a member's X25519 public key.
+const WRAP_MAGIC: &[u8; 4] = b"TWK2";
+const BOUND_WRAP_LEN: usize = 4 + 16 + 4 + KEY_LEN;
+
+/// Seals a wiki key to a member's X25519 public key, bound to its wiki and
+/// key version.
+pub fn wrap_wiki_key_for(
+    recipient: &[u8; KEY_LEN],
+    wiki_id: &[u8; 16],
+    version: i32,
+    key: &WikiKey,
+) -> Vec<u8> {
+    let plaintext = [WRAP_MAGIC.as_slice(), wiki_id, &version.to_be_bytes(), &key.raw].concat();
+    PublicKey::from(*recipient)
+        .seal(&mut OsRng, &plaintext)
+        .expect("sealed box encryption does not fail for in-memory input")
+}
+
+/// Seals a wiki key to a member's X25519 public key, unbound. Only for the
+/// owner's copy at wiki creation, before the wiki has an id.
 pub fn wrap_wiki_key(recipient: &[u8; KEY_LEN], key: &WikiKey) -> Vec<u8> {
     PublicKey::from(*recipient)
         .seal(&mut OsRng, &key.raw)
@@ -281,14 +302,30 @@ impl UserKeypair {
         }
     }
 
-    pub fn unwrap_wiki_key(&self, wrapped: &[u8]) -> CryptoResult<WikiKey> {
-        let raw = self
+    /// Unwraps the key of `version` of the wiki. A bound key must name that
+    /// wiki and version; an unbound one passes only as version 1.
+    pub fn unwrap_wiki_key_for(
+        &self,
+        wrapped: &[u8],
+        wiki_id: &[u8; 16],
+        version: i32,
+    ) -> CryptoResult<WikiKey> {
+        let plain = self
             .secret
             .unseal(wrapped)
             .map_err(|_| "wrapped wiki key failed authentication".to_string())?;
-        let raw: [u8; KEY_LEN] = raw
-            .try_into()
-            .map_err(|_| "wrapped wiki key has the wrong length".to_string())?;
+        let raw = match plain.len() {
+            KEY_LEN if version == 1 => &plain[..],
+            BOUND_WRAP_LEN
+                if &plain[..4] == WRAP_MAGIC
+                    && &plain[4..20] == wiki_id
+                    && plain[20..24] == version.to_be_bytes() =>
+            {
+                &plain[24..]
+            }
+            _ => return Err(format!("wrapped wiki key is not for version {version} of this wiki")),
+        };
+        let raw: [u8; KEY_LEN] = raw.try_into().expect("checked length");
         Ok(WikiKey::from_bytes(raw))
     }
 

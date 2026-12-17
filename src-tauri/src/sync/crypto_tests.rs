@@ -60,9 +60,9 @@ fn wiki_key_wraps_for_a_member_and_only_they_can_unwrap() {
     let member = UserKeypair::generate();
     let key = WikiKey::generate();
     let wrapped = owner_wraps(&key, &member);
-    let unwrapped = member.unwrap_wiki_key(&wrapped).unwrap();
+    let unwrapped = member.unwrap_wiki_key_for(&wrapped, &WIKI_A, 1).unwrap();
     assert_eq!(unwrapped.tiddler_key("t"), key.tiddler_key("t"));
-    assert!(owner.unwrap_wiki_key(&wrapped).is_err());
+    assert!(owner.unwrap_wiki_key_for(&wrapped, &WIKI_A, 1).is_err());
 }
 
 fn owner_wraps(key: &WikiKey, member: &UserKeypair) -> Vec<u8> {
@@ -119,4 +119,23 @@ fn a_sealed_previous_key_cannot_pass_as_a_change_payload() {
     let sealed = new.seal_previous(&WIKI_A, 2, 7, &old);
     let tk = [0u8; KEY_LEN];
     assert!(new.open(&WIKI_A, &tk, &sealed).is_err());
+}
+
+#[test]
+fn a_wrapped_key_is_bound_to_its_wiki_and_version() {
+    let member = UserKeypair::generate();
+    let key = WikiKey::generate();
+    let wrapped = wrap_wiki_key_for(&member.public_key(), &WIKI_A, 3, &key);
+    let opened = member.unwrap_wiki_key_for(&wrapped, &WIKI_A, 3).unwrap();
+    assert_eq!(opened.tiddler_key("Note"), key.tiddler_key("Note"));
+    assert!(member.unwrap_wiki_key_for(&wrapped, &WIKI_B, 3).is_err(), "another wiki");
+    assert!(member.unwrap_wiki_key_for(&wrapped, &WIKI_A, 2).is_err(), "a relabelled version");
+}
+
+#[test]
+fn an_unbound_wrapped_key_is_accepted_only_as_version_one() {
+    let member = UserKeypair::generate();
+    let wrapped = wrap_wiki_key(&member.public_key(), &WikiKey::generate());
+    assert!(member.unwrap_wiki_key_for(&wrapped, &WIKI_A, 1).is_ok());
+    assert!(member.unwrap_wiki_key_for(&wrapped, &WIKI_A, 2).is_err());
 }

@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use super::crypto::{wrap_wiki_key, KdfParams, UserKeypair, WikiKey, KEY_LEN};
+use super::crypto::{wrap_wiki_key, wrap_wiki_key_for, KdfParams, UserKeypair, WikiKey, KEY_LEN};
 use super::engine::{OlderKey, SyncError, WikiCrypto};
 use super::supabase::SupabaseRemote;
 
@@ -99,6 +99,27 @@ pub fn store_user_keys(
     keys: &UserKeypair,
 ) -> Result<(), String> {
     secrets.set(&secret_name(user_id), &keys.secret_bytes())
+}
+
+fn key_version_name(wiki_id: Uuid) -> String {
+    format!("wiki-key-version-{wiki_id}")
+}
+
+/// The newest key version this device has used for a wiki (0 if none).
+fn seen_key_version(secrets: &dyn SecretStore, wiki_id: Uuid) -> Result<i32, SyncError> {
+    let stored = secrets.get(&key_version_name(wiki_id)).map_err(SyncError::Local)?;
+    Ok(stored
+        .and_then(|b| <[u8; 4]>::try_from(b.as_slice()).ok())
+        .map_or(0, i32::from_be_bytes))
+}
+
+fn record_key_version(secrets: &dyn SecretStore, wiki_id: Uuid, version: i32) -> Result<(), SyncError> {
+    if version > seen_key_version(secrets, wiki_id)? {
+        secrets
+            .set(&key_version_name(wiki_id), &version.to_be_bytes())
+            .map_err(SyncError::Local)?;
+    }
+    Ok(())
 }
 
 pub struct Auth {
@@ -272,7 +293,17 @@ impl SyncSession {
         let keys = self.user_keys(secrets)?;
         let remote = self.remote()?;
         let (wrapped, key_version) = remote.fetch_wrapped_key(wiki_id)?;
-        let mut crypto = WikiCrypto::new(wiki_id, keys.unwrap_wiki_key(&wrapped)?, key_version);
+        // A server replaying a key from before a rotation is refused.
+        let seen = seen_key_version(secrets, wiki_id)?;
+        if key_version < seen {
+            return Err(SyncError::Corrupt(format!(
+                "server offered key version {key_version}, this device has seen {seen}"
+            )));
+        }
+        let key = keys
+            .unwrap_wiki_key_for(&wrapped, wiki_id.as_bytes(), key_version)
+            .map_err(SyncError::Corrupt)?;
+        let mut crypto = WikiCrypto::new(wiki_id, key, key_version);
         if key_version > 1 {
             let history = remote.fetch_key_history(wiki_id)?;
             let mut newer = crypto.key.clone();
@@ -293,6 +324,7 @@ impl SyncSession {
                 newer = previous;
             }
         }
+        record_key_version(secrets, wiki_id, key_version)?;
         let crypto = Arc::new(crypto);
         self.wiki_keys.insert(wiki_id, crypto.clone());
         Ok(crypto)
@@ -335,12 +367,13 @@ impl SyncSession {
                     SyncError::Corrupt(format!("member {member} has no public key"))
                 })?
             };
-            wrapped.push(wrap_wiki_key(&public_key, &key));
+            wrapped.push(wrap_wiki_key_for(&public_key, wiki_id.as_bytes(), version, &key));
         }
         let last_sync_id = remote.fetch_last_sync_id(wiki_id)?;
         let sealed = key.seal_previous(wiki_id.as_bytes(), version, last_sync_id, &current.key);
         remote.revoke_member(wiki_id, user_id, version, last_sync_id, &remaining, &wrapped, &sealed)?;
 
+        record_key_version(secrets, wiki_id, version)?;
         let mut next = WikiCrypto::new(wiki_id, key, version);
         next.older = current.older.clone();
         next.older.insert(
