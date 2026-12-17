@@ -10,6 +10,20 @@ function stripTidHeader(source: string): string {
   return blank === -1 ? source : source.slice(blank + 2);
 }
 
+async function readGeneratedModuleFromLooseTidOrPack(title: string): Promise<string> {
+  for (const name of await fs.readdir(GENERATED_TIDDLERS)) {
+    if (!name.endsWith(".tid")) continue;
+    const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, name), "utf8");
+    const body = stripTidHeader(raw);
+    if (raw.startsWith(`title: ${title}\n`)) return body;
+    if (/^plugin-type: /m.test(raw.slice(0, raw.indexOf("\n\n")))) {
+      const inner = (JSON.parse(body) as { tiddlers: Record<string, { text?: string }> }).tiddlers[title];
+      if (inner) return inner.text ?? "";
+    }
+  }
+  throw new Error(`generated module not found: ${title}`);
+}
+
 function stubWidgetRequire() {
   return (id: string) => {
     if (id === "$:/core/modules/widgets/widget.js") {
@@ -30,61 +44,61 @@ function stubWidgetRequire() {
 }
 
 type WidgetBundleCase = {
-  tidFile: string;
+  moduleTitle: string;
   browserExportKeys: string[];
 };
 
 const widgetBundleCases: WidgetBundleCase[] = [
   {
-    tidFile: "tiddly-trash.tid",
+    moduleTitle: "$:/plugins/tiddly-trash/trash.js",
     browserExportKeys: ["action-movetotrash", "tiddly-trash-manager"],
   },
   {
-    tidFile: "tiddly-shell.tid",
+    moduleTitle: "$:/plugins/tiddly-shell/widgets",
     browserExportKeys: ["tiddly-header", "tiddly-journal-manager", "tiddly-ai-actions", "tiddly-agent-board", "tiddly-agent-dock"],
   },
   {
-    tidFile: "tiddly-cmdk.tid",
+    moduleTitle: "$:/plugins/tiddly-cmdk/cmdk.js",
     browserExportKeys: ["tiddly-cmdk"],
   },
   {
-    tidFile: "tiddly-tag-editor.tid",
+    moduleTitle: "$:/plugins/tiddly-tag-editor/tag-editor.js",
     browserExportKeys: ["tiddly-tag-editor"],
   },
   {
-    tidFile: "tiddly-graph.tid",
+    moduleTitle: "$:/plugins/tiddly-graph/graph.js",
     browserExportKeys: ["tiddly-graph-manager", "tiddly-graph-page"],
   },
   {
-    tidFile: "tiddly-home.tid",
+    moduleTitle: "$:/plugins/tiddly-home/home.js",
     browserExportKeys: ["tiddly-notes-home-widget", "tiddly-home-grid"],
   },
   {
-    tidFile: "tiddly-all.tid",
+    moduleTitle: "$:/plugins/tiddly-all/all.js",
     browserExportKeys: ["tiddly-all-manager"],
   },
   {
-    tidFile: "tiddly-reminders.tid",
+    moduleTitle: "$:/plugins/tiddly-reminders/reminders.js",
     browserExportKeys: ["tiddly-reminders-manager", "action-createreminder"],
   },
   {
-    tidFile: "tiddly-history.tid",
+    moduleTitle: "$:/plugins/tiddly-history/history.js",
     browserExportKeys: ["tiddly-history-button"],
   },
   {
-    tidFile: "tiddly-srs.tid",
+    moduleTitle: "$:/plugins/tiddly-srs/review.js",
     browserExportKeys: ["tiddly-srs-review", "tiddly-srs-home"],
   },
   {
-    tidFile: "tiddly-bullets.tid",
+    moduleTitle: "$:/plugins/tiddly-bullets/bullets.js",
     browserExportKeys: ["tiddly-bullets-outline"],
   },
   {
-    tidFile: "tiddly-calendar.tid",
+    moduleTitle: "$:/plugins/tiddly-calendar/calendar.js",
     browserExportKeys: ["tiddly-calendar-page"],
   },
   {
-    tidFile: "tiddly-zettelkasten.tid",
+    moduleTitle: "$:/plugins/tiddly-zettelkasten/zettelkasten.js",
     browserExportKeys: [
       "action-newzettel",
       "action-addtozettelkasten",
@@ -95,11 +109,11 @@ const widgetBundleCases: WidgetBundleCase[] = [
     ],
   },
   {
-    tidFile: "tiddly-tree.tid",
+    moduleTitle: "$:/plugins/tiddly-tree/tree.js",
     browserExportKeys: ["tiddly-tree-page"],
   },
   {
-    tidFile: "tiddly-workflows.tid",
+    moduleTitle: "$:/plugins/tiddly-workflows/workflows.js",
     browserExportKeys: ["tiddly-workflows-page"],
   },
 ];
@@ -125,12 +139,11 @@ function evalWidgetBundle(
   return exports;
 }
 
-for (const { tidFile, browserExportKeys } of widgetBundleCases) {
-  describe(`bundler: ${tidFile}`, () => {
+for (const { moduleTitle, browserExportKeys } of widgetBundleCases) {
+  describe(`bundler: ${moduleTitle}`, () => {
     let body = "";
     beforeAll(async () => {
-      const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, tidFile), "utf8");
-      body = stripTidHeader(raw);
+      body = await readGeneratedModuleFromLooseTidOrPack(moduleTitle);
     });
 
     it("exports expected modules when $tw.browser is true", () => {
@@ -158,7 +171,7 @@ describe("bundler: tiddly-editor plugin pack", () => {
   let tiddlers: Record<string, Record<string, string>> = {};
 
   beforeAll(async () => {
-    const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, "tiddly-editor.tid"), "utf8");
+    const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, "tiddly-editor.plugin.tid"), "utf8");
     const body = stripTidHeader(raw);
     const parsed = JSON.parse(body) as { tiddlers: Record<string, Record<string, string>> };
     tiddlers = parsed.tiddlers;
@@ -199,7 +212,7 @@ describe("bundler: built wiki html includes tiddly-editor runtime assets", () =>
 
   it("contains the editor plugin tiddler, widget module, and edit template override", () => {
     expect(html).toContain('"title":"$:/plugins/tiddly-editor"');
-    expect(html).toContain('"title":"$:/plugins/tiddly-editor/widgets"');
+    expect(html).toContain('\\"$:/plugins/tiddly-editor/widgets\\":{');
     expect(html).toContain('"module-type":"widget"');
     expect(html).toContain('"title":"$:/core/ui/EditTemplate/body"');
     expect(html).toContain('\\u003C$tiddly-editor tiddler=\\u003C\\u003CcurrentTiddler>>/>');
@@ -281,7 +294,7 @@ describe("bundler: Tiddly palette", () => {
 
 describe("bundler: tiddly-srs cloze wikirule", () => {
   it("renders {{c1::text}} as a span holding the text", async () => {
-    const source = stripTidHeader(await fs.readFile(path.join(GENERATED_TIDDLERS, "tiddly-srs-cloze-rule.tid"), "utf8"));
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-srs/cloze-rule.js");
     const rule: Record<string, unknown> = {};
     new Function("exports", source)(rule);
     expect(rule.name).toBe("tiddlycloze");
