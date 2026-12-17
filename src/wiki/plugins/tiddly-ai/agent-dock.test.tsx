@@ -225,6 +225,14 @@ describe("AgentDock", () => {
     expect(post).toHaveBeenCalledWith({ type: "tiddly:open-sync" }, "*");
   });
 
+  it("opens AI providers from Agent settings", async () => {
+    const { user } = setup();
+    await expandDock(user);
+    await user.click(screen.getByRole("button", { name: "Agent settings" }));
+    await user.click(screen.getByRole("button", { name: "AI providers…" }));
+    expect(await screen.findByRole("dialog", { name: "AI providers" })).toBeTruthy();
+  });
+
   it("shows an options card from the reply and sends the chosen answer as the next turn", async () => {
     const { runs, user } = setup();
     const chat = await newChat(user);
