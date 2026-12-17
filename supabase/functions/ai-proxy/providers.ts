@@ -36,7 +36,8 @@ export const upstreamRequest = (provider: Provider, upstreamModel: string, chat:
     body: JSON.stringify({
       model: upstreamModel,
       messages,
-      max_tokens: maxTokens,
+      // OpenAI's GPT-5-family models reject `max_tokens`.
+      ...(provider === "openai" ? { max_completion_tokens: maxTokens } : { max_tokens: maxTokens }),
       stream: true,
       stream_options: { include_usage: true },
     }),
