@@ -38,7 +38,7 @@ export const PdfViewer = ({ title, loadDocument }: PdfViewerProps) => {
       .catch((e: unknown) => !cancelled && setError(e instanceof Error ? e.message : String(e)));
     return () => {
       cancelled = true;
-      void loaded?.destroy();
+      void loaded?.loadingTask.destroy();
     };
   }, [loadDocument]);
 
