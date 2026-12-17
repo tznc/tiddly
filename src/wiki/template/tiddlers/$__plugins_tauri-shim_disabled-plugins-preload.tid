@@ -1,0 +1,26 @@
+title: $:/plugins/tauri-shim/disabled-plugins-preload
+tags: $:/tags/RawMarkup
+type: text/plain
+
+<script>
+/* TiddlyWiki reads $:/config/Plugins/Disabled/* once, at boot, but disk tiddlers only
+ * arrive later through the syncer. The React shell passes the disabled plugin titles in
+ * the iframe URL (?disabledPlugins=<JSON array>); preload them so boot honours them. */
+(function () {
+  var titles;
+  try {
+    titles = JSON.parse(new URLSearchParams(window.location.search).get("disabledPlugins") || "[]");
+  } catch (error) {
+    titles = [];
+  }
+  if (!Array.isArray(titles) || titles.length === 0) return;
+  window.$tw = window.$tw || Object.create(null);
+  var preload = window.$tw.preloadTiddlers || [];
+  titles.forEach(function (title) {
+    if (typeof title === "string" && title) {
+      preload.push({ title: "$:/config/Plugins/Disabled/" + title, text: "yes" });
+    }
+  });
+  window.$tw.preloadTiddlers = preload;
+})();
+</script>
