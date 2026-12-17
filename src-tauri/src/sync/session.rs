@@ -152,13 +152,21 @@ impl SyncSession {
     ) -> Result<(), SyncError> {
         let remote = self.remote()?;
         let user_id = remote.user_id()?;
-        let keys = match self.user_keys(secrets) {
-            Ok(keys) => keys,
-            Err(SyncError::KeysMissing) => {
+        let local = match self.user_keys(secrets) {
+            Ok(keys) => Some(keys),
+            Err(SyncError::KeysMissing) => None,
+            Err(error) => return Err(error),
+        };
+        let published = remote.fetch_public_key(user_id)?;
+        let keys = match (published, local) {
+            (Some(published), Some(keys)) if published == keys.public_key() => keys,
+            // Set up on another device: never write a second key here.
+            (Some(_), _) => return Err(SyncError::KeysExist),
+            (None, Some(keys)) => keys,
+            (None, None) => {
                 self.keep_keys(secrets, user_id, UserKeypair::generate())?;
                 self.user_keys(secrets)?
             }
-            Err(error) => return Err(error),
         };
         let backup = keys.backup(passphrase, KdfParams::new_default())?;
         remote.upload_keys(&keys.public_key(), &backup)

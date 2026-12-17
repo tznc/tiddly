@@ -422,3 +422,24 @@ fn syncing_needs_a_signed_in_account() {
     let pushed = super::engine::Remote::push(&anon, wiki, Uuid::new_v4(), 1, &[(vec![0; 32], vec![0; 40])]);
     assert!(pushed.is_err());
 }
+
+#[test]
+fn setting_up_keys_again_on_another_device_asks_for_restore() {
+    let Some(stack) = stack() else { return };
+    let user = stack.paid_user();
+    let mut laptop = Device::new(&stack, &user);
+    laptop.session.setup_keys(&laptop.secrets, PASSPHRASE).unwrap();
+
+    let mut desktop = Device::new(&stack, &user);
+    assert_eq!(
+        desktop.session.setup_keys(&desktop.secrets, "another passphrase").err(),
+        Some(SyncError::KeysExist)
+    );
+    assert_eq!(
+        desktop.session.user_keys(&desktop.secrets).err(),
+        Some(SyncError::KeysMissing),
+        "no unpublished key is left behind, so the app still offers restore"
+    );
+
+    desktop.session.restore_keys(&desktop.secrets, PASSPHRASE).unwrap();
+}
