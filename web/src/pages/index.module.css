@@ -70,6 +70,17 @@
   margin: 0 10px;
 }
 
+/* On a phone the list wraps, so gaps replace the dots. */
+@media (max-width: 599px) {
+  .platforms {
+    gap: 6px 16px;
+  }
+
+  .platforms li + li::before {
+    content: none;
+  }
+}
+
 .preview {
   margin-left: 6px;
   padding: 1px 6px;
