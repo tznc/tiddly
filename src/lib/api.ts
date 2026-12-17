@@ -353,6 +353,25 @@ export const pdfExportAnnotated = (title: string, specs: AnnotSpec[]) =>
 /** Writes the annotations into the stored PDF tiddler, stamping `tiddly-pdf-written` with `stamp`. */
 export const pdfSyncAnnotations = (title: string, specs: AnnotSpec[], stamp: string) =>
   tauriInvoke<void>("pdf_sync_annotations", { title, specs, stamp });
+/** --- Documents (tiddly-docs) ------------------------------------------- */
+
+/** One section of a document; `format` is a Weavon reader (`json` = Pandoc AST). */
+export type DocSection = { title?: string | null; format: string; source: string };
+export type DocRequest = { title?: string | null; authors?: string[]; sections: DocSection[] };
+export type DocTarget = { id: string; extension: string };
+export type DocExportResult = { target: string; path: string | null; error: string | null };
+/** `docs-export-progress` payload: sent before `target` renders. */
+export type DocExportProgress = { target: string; done: number; total: number };
+
+export const docsFormats = () => tauriInvoke<DocTarget[]>("docs_formats");
+
+/** Renders a text target, e.g. `html` for the live preview. */
+export const docsRender = (request: DocRequest, target: string) =>
+  tauriInvoke<string>("docs_render", { request, target });
+
+/** Writes `<fileStem>.<ext>` per target into `folder`. Failed targets carry `error`. */
+export const docsExport = (request: DocRequest, targets: string[], folder: string, fileStem: string) =>
+  tauriInvoke<DocExportResult[]>("docs_export", { request, targets, folder, fileStem });
 
 /** --- Embedded AI agent terminals (portable-pty backed) ------------------------- */
 

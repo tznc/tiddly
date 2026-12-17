@@ -26,6 +26,9 @@ import {
   calendarOpenUrl as ipcCalendarOpenUrl,
   pdfExportAnnotated as ipcPdfExportAnnotated,
   pdfSyncAnnotations as ipcPdfSyncAnnotations,
+  docsExport as ipcDocsExport,
+  docsFormats as ipcDocsFormats,
+  docsRender as ipcDocsRender,
   importTiddlerFiles as ipcImportTiddlerFiles,
   openDirectory as ipcOpenDirectory,
   pickFolder as ipcPickFolder,
@@ -82,6 +85,10 @@ import {
   type CiteRendered,
   type CiteSourceStatus,
   type CslItem,
+  type DocExportProgress,
+  type DocExportResult,
+  type DocRequest,
+  type DocTarget,
   type ExportSubwikiRequest,
   type ExportSubwikiResponse,
   type GraphIndexStatus,
@@ -113,6 +120,10 @@ export type {
   CiteRendered,
   CiteSourceStatus,
   CslItem,
+  DocExportProgress,
+  DocExportResult,
+  DocRequest,
+  DocTarget,
   ExportMode,
   ExportSubwikiRequest,
   ExportSubwikiResponse,
@@ -230,6 +241,12 @@ export interface TauriBridge {
   pdf_export_annotated: (title: string, specs: AnnotSpec[]) => Promise<string | null>;
   /** Writes the annotations into the stored PDF tiddler ("keep the PDF in sync" setting). */
   pdf_sync_annotations: (title: string, specs: AnnotSpec[], stamp: string) => Promise<void>;
+  /** tiddly-docs (shell commands): export targets, preview rendering and export to a folder. */
+  docs_formats: () => Promise<DocTarget[]>;
+  docs_render: (request: DocRequest, target: string) => Promise<string>;
+  docs_export: (request: DocRequest, targets: string[], folder: string, fileStem: string) => Promise<DocExportResult[]>;
+  /** Proxies the shell's `docs-export-progress` listener, like {@link workflow_subscribe}. Returns an unsubscribe function. */
+  docs_export_subscribe: (onProgress: (payload: DocExportProgress) => void) => () => void;
   terminal_spawn: (
     provider: AgentProvider,
     cwd: string,
@@ -304,6 +321,16 @@ function ensureWorkflowListener(): void {
   if (workflowListenerReady) return;
   workflowListenerReady = listen<WorkflowRunEventPayload>("workflow-run-completed", (event) => {
     workflowRunHandlers.forEach((handler) => handler(event.payload));
+  }).then(() => undefined);
+}
+
+const docsExportHandlers = new Set<(payload: DocExportProgress) => void>();
+let docsExportListenerReady: Promise<void> | null = null;
+
+function ensureDocsExportListener(): void {
+  if (docsExportListenerReady) return;
+  docsExportListenerReady = listen<DocExportProgress>("docs-export-progress", (event) => {
+    docsExportHandlers.forEach((handler) => handler(event.payload));
   }).then(() => undefined);
 }
 
@@ -444,6 +471,16 @@ export const bridge: TauriBridge = {
   calendar_export_ics_file: (fileName, contents) => ipcCalendarExportIcsFile(fileName, contents),
   pdf_export_annotated: (title, specs) => ipcPdfExportAnnotated(title, specs),
   pdf_sync_annotations: (title, specs, stamp) => ipcPdfSyncAnnotations(title, specs, stamp),
+  docs_formats: () => ipcDocsFormats(),
+  docs_render: (request, target) => ipcDocsRender(request, target),
+  docs_export: (request, targets, folder, fileStem) => ipcDocsExport(request, targets, folder, fileStem),
+  docs_export_subscribe: (onProgress) => {
+    ensureDocsExportListener();
+    docsExportHandlers.add(onProgress);
+    return () => {
+      docsExportHandlers.delete(onProgress);
+    };
+  },
   terminal_spawn: (provider, cwd, cols, rows) => ipcTerminalSpawn(provider, cwd, cols, rows),
   terminal_write: (sessionId, data) => ipcTerminalWrite(sessionId, data),
   terminal_resize: (sessionId, cols, rows) => ipcTerminalResize(sessionId, cols, rows),
