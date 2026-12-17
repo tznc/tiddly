@@ -19,7 +19,8 @@ export type JsonCanvasImport = {
   skipped: { groups: number; edges: number };
 };
 
-export type WikiReader = { getText: (title: string) => string | undefined };
+/** Reads a tiddler's text from the wiki on disk; `undefined` when it does not exist. */
+export type WikiReader = { getText: (title: string) => Promise<string | undefined> };
 
 type RawNode = { id?: unknown; type?: unknown; x?: unknown; y?: unknown; file?: unknown; text?: unknown; url?: unknown };
 type RawEdge = { fromNode?: unknown; toNode?: unknown };
@@ -37,7 +38,7 @@ const firstLineTitle = (text: string): string =>
     .trim()
     .slice(0, 60) || "Untitled";
 
-export const importJsonCanvas = (source: string, canvasTitle: string, wiki: WikiReader): JsonCanvasImport => {
+export const importJsonCanvas = async (source: string, canvasTitle: string, wiki: WikiReader): Promise<JsonCanvasImport> => {
   let data: { nodes?: unknown; edges?: unknown };
   try {
     data = JSON.parse(source);
@@ -50,10 +51,10 @@ export const importJsonCanvas = (source: string, canvasTitle: string, wiki: Wiki
 
   const out = new Map<string, ImportedTiddler>();
   const titleById = new Map<string, string>();
-  const taken = (title: string) => out.has(title) || wiki.getText(title) !== undefined;
-  const freshTitle = (base: string) => {
+  const taken = async (title: string) => out.has(title) || (await wiki.getText(title)) !== undefined;
+  const freshTitle = async (base: string) => {
     let title = base;
-    for (let n = 2; taken(title); n++) title = `${base} (${n})`;
+    for (let n = 2; await taken(title); n++) title = `${base} (${n})`;
     return title;
   };
 
@@ -64,11 +65,11 @@ export const importJsonCanvas = (source: string, canvasTitle: string, wiki: Wiki
     if (node.type === "file" && typeof node.file === "string") {
       title = noteTitleFromFile(node.file);
     } else if (node.type === "text" && typeof node.text === "string") {
-      title = freshTitle(firstLineTitle(node.text));
+      title = await freshTitle(firstLineTitle(node.text));
       out.set(title, { title, type: "text/x-markdown", text: node.text });
     } else if (node.type === "link" && typeof node.url === "string") {
       title = node.url;
-      if (!taken(title)) out.set(title, { title, text: node.url });
+      if (!(await taken(title))) out.set(title, { title, text: node.url });
     } else if (node.type === "group") {
       groups++;
     }
@@ -81,7 +82,7 @@ export const importJsonCanvas = (source: string, canvasTitle: string, wiki: Wiki
   for (const edge of edges) {
     const from = titleById.get(String(edge.fromNode));
     const to = titleById.get(String(edge.toNode));
-    const fromText = from === undefined ? undefined : (out.get(from)?.text ?? wiki.getText(from));
+    const fromText = from === undefined ? undefined : (out.get(from)?.text ?? (await wiki.getText(from)));
     if (from === undefined || to === undefined || fromText === undefined) {
       skippedEdges++;
       continue;
