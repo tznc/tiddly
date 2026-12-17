@@ -12,6 +12,10 @@ use super::crypto::{WikiKey, KEY_LEN};
 use super::local;
 use super::store;
 
+/// Largest change payload the server accepts (`changes_payload_size` in
+/// supabase/migrations). Larger changes stay on this device.
+pub const MAX_PAYLOAD_BYTES: usize = 10 * 1024 * 1024;
+
 pub struct WikiCrypto {
     pub wiki_id: Uuid,
     pub key: WikiKey,
@@ -65,6 +69,8 @@ pub trait Remote {
 pub struct SyncReport {
     pub pushed: usize,
     pub pulled: usize,
+    /// Local changes over [`MAX_PAYLOAD_BYTES`], kept off the server.
+    pub rejected: usize,
 }
 
 /// A round's local steps. The round calls these between network requests,
@@ -89,6 +95,8 @@ pub struct PushBatch {
     pub last_outbox_id: i64,
     /// `(tiddler_key, payload)` in outbox order.
     pub rows: Vec<(Vec<u8>, Vec<u8>)>,
+    /// Changes in the batch too large to upload, already set aside.
+    pub rejected: usize,
 }
 
 /// One round: push the outbox in batches, then pull, decrypt and apply.
@@ -104,9 +112,12 @@ pub fn run_round(
     let mut report = SyncReport::default();
     let device_id = local.device_id()?;
     while let Some(batch) = local.next_push_batch(crypto, batch_size)? {
-        remote.push(crypto.wiki_id, device_id, crypto.key_version, &batch.rows)?;
+        if !batch.rows.is_empty() {
+            remote.push(crypto.wiki_id, device_id, crypto.key_version, &batch.rows)?;
+        }
         local.ack(batch.last_outbox_id)?;
         report.pushed += batch.rows.len();
+        report.rejected += batch.rejected;
     }
     loop {
         let rows = remote.pull(crypto.wiki_id, local.cursor()?, batch_size)?;
@@ -145,17 +156,25 @@ pub fn encrypt_outbox(
         return Ok(None);
     };
     let wiki_id = *crypto.wiki_id.as_bytes();
-    let rows = pending
-        .iter()
-        .map(|(_, change)| {
-            let tiddler_key = crypto.key.tiddler_key(&change.title);
-            let payload = crypto.key.seal(&wiki_id, &tiddler_key, &change.to_bytes());
-            (tiddler_key.to_vec(), payload)
-        })
-        .collect();
+    let mut rows = Vec::with_capacity(pending.len());
+    let mut rejected = 0;
+    for (_, change) in &pending {
+        let tiddler_key = crypto.key.tiddler_key(&change.title);
+        let payload = crypto.key.seal(&wiki_id, &tiddler_key, &change.to_bytes());
+        // The server refuses it, and retrying would hold back every later
+        // change, so it stays on this device and is recorded instead.
+        if payload.len() > MAX_PAYLOAD_BYTES {
+            store::record_too_large(conn, wiki_root, &change.title, payload.len())?;
+            rejected += 1;
+            continue;
+        }
+        store::clear_too_large(conn, wiki_root, &change.title)?;
+        rows.push((tiddler_key.to_vec(), payload));
+    }
     Ok(Some(PushBatch {
         last_outbox_id: *last_outbox_id,
         rows,
+        rejected,
     }))
 }
 
