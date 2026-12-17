@@ -16,6 +16,8 @@ mod crypto_tests;
 #[cfg(test)]
 mod engine_tests;
 #[cfg(test)]
+mod live_tests;
+#[cfg(test)]
 mod local_tests;
 #[cfg(test)]
 mod session_tests;
