@@ -168,8 +168,7 @@ test.describe("download: a macOS visitor", () => {
       fullPage: true,
       expectations: [
         "The macOS frame is tagged Your system and has one plum button, Apple silicon; Intel is outlined.",
-        "Windows, Linux, iOS and Android sit below in four outlined cards; file types are in DM Mono.",
-        "The iOS and Android cards carry a muted Preview tag beside their names.",
+        "Windows, Linux, iOS and Android sit below in four outlined cards, iOS and Android with a muted Preview tag; file types are in DM Mono.",
         "The intro shows Version 0.1.0, the h1 in Gabarito and two underlined links.",
       ],
     });
