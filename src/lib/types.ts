@@ -189,6 +189,13 @@ export interface CiteRendered {
   missing: string[];
 }
 
+/** `zotero_status`: what Zotero on this computer offers right now. */
+export interface ZoteroStatus {
+  localApi: boolean;
+  betterBibtex: boolean;
+  error: string | null;
+}
+
 export interface AnkiCard {
   id: string;
   questionHtml: string;

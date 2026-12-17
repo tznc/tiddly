@@ -28,6 +28,7 @@ import type {
   TwPutTiddlerResult,
   TwStatus,
   WorkflowRunRecord,
+  ZoteroStatus,
 } from "./types";
 
 export type * from "./types";
@@ -173,6 +174,16 @@ export const citeLibrary = () => tauriInvoke<CslItem[]>("cite_library", withWind
 
 export const citeRender = (groups: CiteItem[][], stylePath?: string) =>
   tauriInvoke<CiteRendered>("cite_render", withWindowLabel({ groups, stylePath: stylePath ?? null }));
+/** --- Zotero on this computer (tiddly-cite; local API + Better BibTeX) ------ */
+
+export const zoteroStatus = () => tauriInvoke<ZoteroStatus>("zotero_status");
+
+/** CSL-JSON items whose `id` is the citation key. */
+export const zoteroSearch = (query: string) =>
+  tauriInvoke<{ id: string; [field: string]: unknown }[]>("zotero_search", { query });
+
+/** Opens Zotero's picker; resolves to Pandoc citation text such as `[@a; @b]`, or "" if cancelled. */
+export const zoteroCayw = () => tauriInvoke<string>("zotero_cayw");
 
 export const ragIndexStatus = () =>
   tauriInvoke<RagIndexStatus>("rag_index_status", withWindowLabel());

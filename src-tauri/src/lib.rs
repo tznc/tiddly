@@ -25,6 +25,7 @@ pub mod ai_tools;
 mod anki;
 mod cite;
 mod cite_sources;
+mod zotero;
 mod app_core;
 #[cfg(feature = "e2e")]
 mod e2e;
@@ -1136,6 +1137,27 @@ async fn cite_render(
     .await
 }
 
+async fn zotero_blocking<T: Send + 'static>(work: impl FnOnce(&str) -> AppResult<T> + Send + 'static) -> AppResult<T> {
+    tauri::async_runtime::spawn_blocking(move || work(&zotero::base_url()))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn zotero_status() -> AppResult<zotero::ZoteroStatus> {
+    zotero_blocking(|base| Ok(zotero::status(base))).await
+}
+
+#[tauri::command]
+async fn zotero_search(query: String) -> AppResult<Vec<serde_json::Value>> {
+    zotero_blocking(move |base| zotero::search(base, &query)).await
+}
+
+#[tauri::command]
+async fn zotero_cayw() -> AppResult<String> {
+    zotero_blocking(zotero::pick).await
+}
+
 #[tauri::command]
 fn semantic_search(
     query: String,
@@ -1751,6 +1773,9 @@ pub fn run() {
             cite_remove_source,
             cite_library,
             cite_render,
+            zotero_status,
+            zotero_search,
+            zotero_cayw,
             semantic_search,
             rag_index_status,
             rag_reindex,
