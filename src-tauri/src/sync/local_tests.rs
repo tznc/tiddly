@@ -240,3 +240,31 @@ fn concurrent_text_edits_on_two_devices_keep_both() {
     assert_eq!(merge(&a, &from_b, "ONE two three"), expected);
     assert_eq!(merge(&b, &from_a, "one two THREE"), expected);
 }
+
+/// Applies `from`'s queued changes on `to` and returns `to`'s merged fields.
+fn deliver(from: &Connection, to: &Connection, current: TwFields) -> TwFields {
+    let mut fields = current;
+    for change in queued(from) {
+        if let Merge::Write(merged) = merge_remote(to, ROOT, &change, Some(&fields)).unwrap() {
+            fields = merged;
+        }
+    }
+    store::ack(from, ROOT, i64::MAX).unwrap();
+    fields
+}
+
+#[test]
+fn concurrent_edits_to_a_binary_tiddler_keep_one_whole_value() {
+    let (a, b) = (linked(), linked());
+    let png = |text: &str| fields(&[("title", "Pic"), ("type", "image/png"), ("text", text)]);
+    record_save(&a, ROOT, "Pic", None, &png("iVBORw0KGgoAAAA"), 10).unwrap();
+    let on_b = deliver(&a, &b, TwFields::new());
+    assert_eq!(on_b["text"], "iVBORw0KGgoAAAA");
+
+    record_save(&a, ROOT, "Pic", Some(&png("iVBORw0KGgoAAAA")), &png("iVBORw0KGgoBBBB"), 20).unwrap();
+    record_save(&b, ROOT, "Pic", Some(&on_b), &png("R0lGODlhCCCC"), 21).unwrap();
+    let on_a = deliver(&b, &a, png("iVBORw0KGgoBBBB"));
+    let on_b = deliver(&a, &b, png("R0lGODlhCCCC"));
+    assert_eq!(on_a["text"], "R0lGODlhCCCC", "the later edit wins whole");
+    assert_eq!(on_b["text"], "R0lGODlhCCCC");
+}
