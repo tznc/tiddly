@@ -1,0 +1,35 @@
+/** Canvas reads and writes against the live `$tw.wiki`. */
+
+import { CANVAS_OPEN_STATE_TITLE, CANVAS_TAG } from "./canvas-core";
+
+declare const $tw: {
+  wiki: {
+    getTiddlersWithTag(tag: string): string[];
+    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+    getTiddlerText(title: string, defaultText?: string): string;
+    tiddlerExists(title: string): boolean;
+    addTiddler(tiddler: unknown): void;
+  };
+  Tiddler: new (...parts: unknown[]) => unknown;
+};
+
+export const listCanvases = (): string[] => $tw.wiki.getTiddlersWithTag(CANVAS_TAG).slice().sort((a, b) => a.localeCompare(b));
+
+export const readOpenCanvas = (): string => $tw.wiki.getTiddlerText(CANVAS_OPEN_STATE_TITLE, "").trim();
+
+export const openCanvas = (title: string): void => {
+  const prev = $tw.wiki.getTiddler(CANVAS_OPEN_STATE_TITLE);
+  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: CANVAS_OPEN_STATE_TITLE, text: title }));
+};
+
+export const createCanvas = (): string => {
+  let title = "Untitled canvas";
+  for (let n = 2; $tw.wiki.tiddlerExists(title); n++) title = `Untitled canvas ${n}`;
+  $tw.wiki.addTiddler(new $tw.Tiddler({ title, tags: CANVAS_TAG, type: "application/json", text: "{}" }));
+  return title;
+};
+
+/** Opens the canvas pane on the first canvas, creating one in a wiki that has none. */
+export const openCanvasPane = (): void => {
+  openCanvas(listCanvases()[0] ?? createCanvas());
+};

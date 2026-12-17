@@ -1,0 +1,32 @@
+title: $:/plugins/tiddly-canvas/styles
+tags: $:/tags/Stylesheet
+type: text/css
+
+/* The pane and the story river share the main area equally. */
+.tiddly-canvas-slot {
+  flex: 1 1 0;
+  min-width: 320px;
+  height: 100%;
+}
+
+.tiddly-canvas-pane {
+  height: 100%;
+}
+
+/* Canvas links written into a tiddler's text: marked so they read as canvas links, not prose. */
+.tiddly-canvas-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+  padding-top: 0.5rem;
+  border-top: 1px dashed var(--border);
+  font-size: 0.8125rem;
+}
+
+.tiddly-canvas-links::before {
+  content: "Canvas links · " attr(data-canvas);
+  color: var(--muted-foreground);
+  font-weight: 500;
+}
