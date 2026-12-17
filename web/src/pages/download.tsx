@@ -28,10 +28,13 @@ const Installer = ({installer, className}: {installer: InstallerLink; className?
   </a>
 );
 
+const PreviewTag = (): ReactNode => <span className={styles.preview}>Preview</span>;
+
 const Focus = ({platform, detected}: {platform: PlatformDownloads; detected: boolean}): ReactNode => (
   <section className={styles.focus} aria-labelledby="focus-name">
     <div className={styles.focusHead}>
       <h2 id="focus-name">Download for {platform.name}</h2>
+      {platform.preview ? <PreviewTag /> : null}
       {detected ? <span className={styles.tag}>Your system</span> : null}
     </div>
     <div className={styles.focusRows}>
@@ -52,7 +55,10 @@ const Others = ({platforms}: {platforms: PlatformDownloads[]}): ReactNode => (
     <ul className={styles.cards}>
       {platforms.map((platform) => (
         <li key={platform.id} className={styles.card}>
-          <h3>{platform.name}</h3>
+          <div className={styles.cardHead}>
+            <h3>{platform.name}</h3>
+            {platform.preview ? <PreviewTag /> : null}
+          </div>
           {platform.installers.map((installer) => (
             <Installer key={installer.href} installer={installer} className={styles.link} />
           ))}

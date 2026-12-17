@@ -89,3 +89,14 @@ test("links each store listing", () => {
   assert.match(STORE_LINKS.appStore, /^https:\/\/apps\.apple\.com\/app\//);
   assert.equal(STORE_LINKS.googlePlay, "https://play.google.com/store/apps/details?id=com.tiddly.app");
 });
+
+test("marks the phone platforms as preview", () => {
+  const preview = listPlatforms(releaseAssets("0.1.0"), null).map((p) => [p.id, p.preview]);
+  assert.deepEqual(preview, [
+    ["macos", false],
+    ["windows", false],
+    ["linux", false],
+    ["ios", true],
+    ["android", true],
+  ]);
+});
