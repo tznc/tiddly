@@ -512,3 +512,60 @@ fn setting_up_keys_again_on_another_device_asks_for_restore() {
 
     desktop.session.restore_keys(&desktop.secrets, PASSPHRASE).unwrap();
 }
+
+/// Invite, accept, wrap the key, join.
+fn share(owner: &mut Device, wiki: Uuid, user: &User, device: &mut Device, role: &str) {
+    let remote = owner.session.remote().unwrap();
+    let invite = remote.invite_member(wiki, &user.email, role).unwrap();
+    device.session.remote().unwrap().accept_invite(invite).unwrap();
+    let public_key = remote.fetch_public_key(user.id).unwrap().unwrap();
+    let crypto = owner.crypto(wiki).unwrap();
+    remote
+        .add_member(wiki, user.id, role, &wrap_wiki_key(&public_key, &crypto.key), crypto.key_version)
+        .unwrap();
+    device.join(wiki);
+}
+
+#[test]
+fn removing_a_member_rotates_the_key_for_everyone_else() {
+    let Some(stack) = stack() else { return };
+    let (_owner, mut laptop, _desktop, wiki) = two_devices(&stack);
+    let (friend, former) = (stack.free_user(), stack.free_user());
+    let mut phone = Device::new(&stack, &friend);
+    phone.session.setup_keys(&phone.secrets, PASSPHRASE).unwrap();
+    let mut tablet = Device::new(&stack, &former);
+    tablet.session.setup_keys(&tablet.secrets, PASSPHRASE).unwrap();
+    share(&mut laptop, wiki, &friend, &mut phone, "editor");
+    share(&mut laptop, wiki, &former, &mut tablet, "viewer");
+    phone.save("Before", &[("text", "shared")]);
+    phone.sync(wiki).unwrap();
+    tablet.sync(wiki).unwrap();
+    assert_eq!(tablet.text("Before"), Some("shared"));
+
+    laptop.session.revoke_member(&laptop.secrets, wiki, former.id).unwrap();
+    assert_eq!(laptop.crypto(wiki).unwrap().key_version, 2);
+    laptop.save("After", &[("text", "not for the former member")]);
+    laptop.sync(wiki).unwrap();
+    assert!(stack.rows("wiki_members", &format!("user_id=eq.{}", former.id)).is_empty());
+
+    phone.save("Queued", &[("text", "written under the old key")]);
+    assert_eq!(phone.sync(wiki).err(), Some(SyncError::StaleKey));
+    phone.session.forget_wiki_key(wiki);
+    phone.sync(wiki).unwrap();
+    assert_eq!(phone.text("After"), Some("not for the former member"));
+    laptop.sync(wiki).unwrap();
+    assert_eq!(laptop.text("Queued"), Some("written under the old key"));
+
+    tablet.session.forget_wiki_key(wiki);
+    assert_eq!(tablet.crypto(wiki).err(), Some(SyncError::Unauthorized));
+    let remote = tablet.session.remote().unwrap();
+    assert!(super::engine::Remote::pull(&remote, wiki, 0, 10).unwrap().is_empty());
+
+    let mut desk = Device::new(&stack, &friend);
+    desk.session.restore_keys(&desk.secrets, PASSPHRASE).unwrap();
+    desk.join(wiki);
+    desk.sync(wiki).unwrap();
+    assert_eq!(desk.text("Existing"), Some("written before sync"));
+    assert_eq!(desk.text("Before"), Some("shared"));
+    assert_eq!(desk.text("After"), Some("not for the former member"));
+}

@@ -9,6 +9,9 @@
 //!   wiki id and tiddler key, so the server cannot move it elsewhere.
 //! - The wiki key reaches members as an X25519 sealed box to their
 //!   [`UserKeypair`] public key.
+//! - Removing a member rotates the wiki key. The previous key is sealed
+//!   under a subkey of the new one ([`WikiKey::seal_previous`]), so a member
+//!   holding the newest key can walk back to every older one.
 //! - A user's secret key is backed up under an Argon2id passphrase key, so a
 //!   new device can recover it.
 
@@ -35,7 +38,9 @@ const MAC_INFO: &[u8] = b"tiddly/sync/tiddler-key/v1";
 const BACKUP_AAD: &[u8] = b"tiddly/sync/key-backup/v1";
 const ASSET_AAD: &[u8] = b"tiddly/sync/asset/v1";
 const ASSET_NAME_INFO: &[u8] = b"tiddly/sync/asset-name/v1";
+const HISTORY_INFO: &[u8] = b"tiddly/sync/key-history/v1";
 
+#[derive(Clone)]
 pub struct WikiKey {
     raw: [u8; KEY_LEN],
     enc: XChaCha20Poly1305,
@@ -124,6 +129,68 @@ impl WikiKey {
             .map_err(|_| "asset failed authentication".to_string())
     }
 
+    /// Seals `previous` (the key of version `version - 1`) under this key,
+    /// which is version `version` and took over after sync id `rotated_at`.
+    /// Uses its own subkey and binds the wiki, version and rotation point, so
+    /// the result cannot pass as a change or another rotation, and the server
+    /// cannot move the point at which the previous key stops being valid.
+    pub fn seal_previous(
+        &self,
+        wiki_id: &[u8; 16],
+        version: i32,
+        rotated_at: i64,
+        previous: &WikiKey,
+    ) -> Vec<u8> {
+        let mut nonce = [0u8; NONCE_LEN];
+        OsRng.fill_bytes(&mut nonce);
+        let ciphertext = self
+            .history_cipher()
+            .encrypt(
+                XNonce::from_slice(&nonce),
+                Payload {
+                    msg: &previous.raw,
+                    aad: &history_aad(wiki_id, version, rotated_at),
+                },
+            )
+            .expect("XChaCha20-Poly1305 encryption does not fail for in-memory input");
+        [nonce.as_slice(), &ciphertext].concat()
+    }
+
+    pub fn open_previous(
+        &self,
+        wiki_id: &[u8; 16],
+        version: i32,
+        rotated_at: i64,
+        sealed: &[u8],
+    ) -> CryptoResult<WikiKey> {
+        if sealed.len() < NONCE_LEN {
+            return Err("sealed key is shorter than a nonce".into());
+        }
+        let (nonce, ciphertext) = sealed.split_at(NONCE_LEN);
+        let raw = self
+            .history_cipher()
+            .decrypt(
+                XNonce::from_slice(nonce),
+                Payload {
+                    msg: ciphertext,
+                    aad: &history_aad(wiki_id, version, rotated_at),
+                },
+            )
+            .map_err(|_| format!("previous key of version {version} failed authentication"))?;
+        let raw: [u8; KEY_LEN] = raw
+            .try_into()
+            .map_err(|_| "previous key has the wrong length".to_string())?;
+        Ok(WikiKey::from_bytes(raw))
+    }
+
+    fn history_cipher(&self) -> XChaCha20Poly1305 {
+        let mut key = [0u8; KEY_LEN];
+        Hkdf::<Sha256>::new(None, &self.raw)
+            .expand(HISTORY_INFO, &mut key)
+            .expect("32 bytes is a valid HKDF length");
+        XChaCha20Poly1305::new(&key.into())
+    }
+
     fn seal_with_aad(&self, aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
         let mut nonce = [0u8; NONCE_LEN];
         OsRng.fill_bytes(&mut nonce);
@@ -158,6 +225,16 @@ impl WikiKey {
             )
             .map_err(|_| "payload failed authentication".to_string())
     }
+}
+
+fn history_aad(wiki_id: &[u8; 16], version: i32, rotated_at: i64) -> Vec<u8> {
+    [
+        HISTORY_INFO,
+        wiki_id.as_slice(),
+        &version.to_be_bytes(),
+        &rotated_at.to_be_bytes(),
+    ]
+    .concat()
 }
 
 fn asset_aad(wiki_id: &[u8; 16], object: &str) -> Vec<u8> {

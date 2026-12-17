@@ -13,7 +13,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::crypto::{wrap_wiki_key, KdfParams, UserKeypair, WikiKey, KEY_LEN};
-use super::engine::{SyncError, WikiCrypto};
+use super::engine::{OlderKey, SyncError, WikiCrypto};
 use super::supabase::SupabaseRemote;
 
 pub trait SecretStore: Send + Sync {
@@ -254,16 +254,13 @@ impl SyncSession {
             .create_wiki(&wrap_wiki_key(&keys.public_key(), &key))?;
         self.wiki_keys.insert(
             wiki_id,
-            Arc::new(WikiCrypto {
-                wiki_id,
-                key,
-                key_version: 1,
-            }),
+            Arc::new(WikiCrypto::new(wiki_id, key, 1)),
         );
         Ok(wiki_id)
     }
 
-    /// The wiki key, fetched and unwrapped once per session.
+    /// The wiki key, fetched and unwrapped once per session, with every
+    /// older key recovered from the wiki's key history.
     pub fn wiki_crypto(
         &mut self,
         secrets: &dyn SecretStore,
@@ -273,14 +270,87 @@ impl SyncSession {
             return Ok(crypto.clone());
         }
         let keys = self.user_keys(secrets)?;
-        let (wrapped, key_version) = self.remote()?.fetch_wrapped_key(wiki_id)?;
-        let key = keys.unwrap_wiki_key(&wrapped)?;
-        let crypto = Arc::new(WikiCrypto {
-            wiki_id,
-            key,
-            key_version,
-        });
+        let remote = self.remote()?;
+        let (wrapped, key_version) = remote.fetch_wrapped_key(wiki_id)?;
+        let mut crypto = WikiCrypto::new(wiki_id, keys.unwrap_wiki_key(&wrapped)?, key_version);
+        if key_version > 1 {
+            let history = remote.fetch_key_history(wiki_id)?;
+            let mut newer = crypto.key.clone();
+            for version in (2..=key_version).rev() {
+                let (rotated_at, sealed) = history.get(&version).ok_or_else(|| {
+                    SyncError::Corrupt(format!("key history lacks version {version}"))
+                })?;
+                let previous = newer
+                    .open_previous(wiki_id.as_bytes(), version, *rotated_at, sealed)
+                    .map_err(SyncError::Corrupt)?;
+                crypto.older.insert(
+                    version - 1,
+                    OlderKey {
+                        key: previous.clone(),
+                        last_sync_id: *rotated_at,
+                    },
+                );
+                newer = previous;
+            }
+        }
+        let crypto = Arc::new(crypto);
         self.wiki_keys.insert(wiki_id, crypto.clone());
         Ok(crypto)
+    }
+
+    /// Drops the cached key, so the next sync fetches the current one
+    /// (after [`SyncError::StaleKey`]).
+    pub fn forget_wiki_key(&mut self, wiki_id: Uuid) {
+        self.wiki_keys.remove(&wiki_id);
+    }
+
+    /// Removes a member and rotates the wiki key: a new key wrapped to every
+    /// remaining member, and the previous key sealed under it. Only the
+    /// owner can do this.
+    pub fn revoke_member(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<(), SyncError> {
+        self.forget_wiki_key(wiki_id);
+        let current = self.wiki_crypto(secrets, wiki_id)?;
+        let remote = self.remote()?;
+        let remaining: Vec<Uuid> = remote
+            .fetch_member_ids(wiki_id)?
+            .into_iter()
+            .filter(|member| *member != user_id)
+            .collect();
+        let key = WikiKey::generate();
+        let version = current.key_version + 1;
+        let own_id = self.user_id()?;
+        let own_key = self.user_keys(secrets)?.public_key();
+        let mut wrapped = Vec::with_capacity(remaining.len());
+        for member in &remaining {
+            // The owner's own key comes from this device, not the server.
+            let public_key = if *member == own_id {
+                own_key
+            } else {
+                remote.fetch_public_key(*member)?.ok_or_else(|| {
+                    SyncError::Corrupt(format!("member {member} has no public key"))
+                })?
+            };
+            wrapped.push(wrap_wiki_key(&public_key, &key));
+        }
+        let last_sync_id = remote.fetch_last_sync_id(wiki_id)?;
+        let sealed = key.seal_previous(wiki_id.as_bytes(), version, last_sync_id, &current.key);
+        remote.revoke_member(wiki_id, user_id, version, last_sync_id, &remaining, &wrapped, &sealed)?;
+
+        let mut next = WikiCrypto::new(wiki_id, key, version);
+        next.older = current.older.clone();
+        next.older.insert(
+            current.key_version,
+            OlderKey {
+                key: current.key.clone(),
+                last_sync_id,
+            },
+        );
+        self.wiki_keys.insert(wiki_id, Arc::new(next));
+        Ok(())
     }
 }
