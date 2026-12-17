@@ -90,6 +90,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
     browserExportKeys: ["tiddly-srs-review", "tiddly-srs-home"],
   },
   {
+    moduleTitle: "$:/plugins/tiddly-cite/cite.js",
+    browserExportKeys: ["tiddly-cite"],
+  },
+  {
     moduleTitle: "$:/plugins/tiddly-bullets/bullets.js",
     browserExportKeys: ["tiddly-bullets-outline"],
   },
@@ -315,5 +319,40 @@ describe("bundler: tiddly-srs cloze wikirule", () => {
       attributes: { class: { value: "tiddly-cloze" }, title: { value: "organelle" } },
       children: [{ type: "text", text: "mitochondria" }],
     });
+  });
+});
+
+describe("bundler: tiddly-cite wikirule", () => {
+  const parseWith = async (text: string) => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/cite-rule.js");
+    const rule: Record<string, unknown> = {};
+    new Function("exports", source)(rule);
+    const self = { parser: { pos: 0 }, matchRegExp: /x/, match: [] as unknown as RegExpExecArray };
+    (rule.init as (parser: { pos: number }) => void).call(self, self.parser);
+    self.matchRegExp.lastIndex = 0;
+    self.match = self.matchRegExp.exec(text)!;
+    const nodes = (rule.parse as () => Array<Record<string, unknown>>).call(self);
+    return { rule, self, nodes };
+  };
+
+  it("turns a Pandoc citation group into a tiddly-cite widget", async () => {
+    const { rule, self, nodes } = await parseWith("As [see @smith2024, p. 12] shows");
+    expect(rule.name).toBe("tiddlycite");
+    expect(rule.types).toEqual({ inline: true });
+    expect(self.parser.pos).toBe("As [see @smith2024, p. 12]".length);
+    expect(nodes).toEqual([
+      {
+        type: "tiddly-cite",
+        attributes: {
+          source: { type: "string", value: "[see @smith2024, p. 12]" },
+          items: { type: "string", value: JSON.stringify([{ key: "smith2024", prefix: "see", suffix: ", p. 12" }]) },
+        },
+      },
+    ]);
+  });
+
+  it("leaves a bracket that cites nothing as text", async () => {
+    const { nodes } = await parseWith("[foo; @bar]");
+    expect(nodes).toEqual([{ type: "text", text: "[foo; @bar]" }]);
   });
 });

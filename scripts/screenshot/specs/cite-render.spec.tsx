@@ -1,0 +1,96 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { render, waitFor } from "@testing-library/react";
+import { expect, it } from "vitest";
+import App from "../../../src/App";
+import {
+  citeAddSource,
+  openDesktopPath,
+  twPutTiddler,
+} from "../../../src/lib/api";
+import { TestWiki } from "../../../tests/test-utils";
+import { captureDocument } from "../capture";
+
+const BIB = `@book{lee2020, author = {Lee, Ann}, title = {Writing with Sources}, publisher = {Example Press}, date = {2020}}
+@article{smith2024, author = {Smith, Jane and M{\\"u}ller, J{\\"o}rg}, title = {Spaced Repetition at Scale},
+  journaltitle = {Nature}, date = {2024-03}, volume = {12}, pages = {101--120}}`;
+
+const WIKITEXT =
+  "Spacing beats cramming [@smith2024]. As @lee2020 argues, sources need context [@lee2020, p. 12].";
+const MARKDOWN =
+  "Later work [-@smith2024] confirms it. An unknown source [@nope] is flagged.";
+
+/** Two notes with citations and a .bib library added through cite_add_source, both expanded in All. */
+const openWikiWithCitations = async (search = "") => {
+  render(<App />);
+  const wiki = new TestWiki();
+  const dir = mkdtempSync(join(tmpdir(), "tiddly-cite-qa-"));
+  const bib = join(dir, "library.bib");
+  writeFileSync(bib, BIB);
+  await openDesktopPath(wiki.rootPath);
+  await citeAddSource(bib);
+  await twPutTiddler("Wikitext note", { text: WIKITEXT });
+  await twPutTiddler("Markdown note", {
+    text: MARKDOWN,
+    type: "text/x-markdown",
+  });
+  await twPutTiddler("$:/StoryList", {
+    list: "[[Wikitext note]] [[Markdown note]]",
+  });
+  const session = await wiki.open({ search });
+  const { user, iframeQueries } = session;
+  // Expand both notes inline in the All view, as a user would.
+  await user.click(
+    await iframeQueries.findByText("All", { selector: "button *" }),
+  );
+  await user.click(await iframeQueries.findByText("Wikitext note"));
+  await user.click(await iframeQueries.findByText("Markdown note"));
+  return { wiki, ...session };
+};
+
+it("captures raw citation text without the plugin", async () => {
+  const disabled = encodeURIComponent(
+    JSON.stringify(["$:/plugins/tiddly-cite"]),
+  );
+  const { wiki, iframeDoc, iframeQueries } = await openWikiWithCitations(
+    `?disabledPlugins=${disabled}`,
+  );
+  await iframeQueries.findByText(/\[@lee2020, p\. 12\]/);
+  await captureDocument(iframeDoc, {
+    name: "cite-render-01-before",
+    expectations: [
+      "Both notes show raw Pandoc markup such as '[@smith2024]' and '[@lee2020, p. 12]'.",
+      "No formatted author-year citations appear.",
+    ],
+  });
+  wiki.disposeWikiShellIframe();
+}, 60000);
+
+it("captures formatted citations in wikitext and Markdown tiddlers", async () => {
+  const { wiki, iframeDoc, iframeBody } = await openWikiWithCitations();
+  await waitFor(
+    () =>
+      expect(iframeBody.querySelectorAll(".tiddly-cite .citation").length).toBe(
+        5,
+      ),
+    { timeout: 15000 },
+  );
+  const text = iframeBody.textContent ?? "";
+  expect(text).toContain("(Smith and Müller 2024)");
+  expect(text).toContain("Lee (2020)");
+  expect(text).toContain("(Lee 2020, 12)");
+  expect(text).toContain("(2024)");
+  expect(
+    iframeBody.querySelector(".tiddly-cite-missing")?.getAttribute("title"),
+  ).toBe("Not in your library: nope");
+  await captureDocument(iframeDoc, {
+    name: "cite-render-02-after",
+    expectations: [
+      "The wikitext note reads '(Smith and Müller 2024)', 'As Lee (2020) argues' and '(Lee 2020, 12)' with no '@' markup left.",
+      "The Markdown note reads 'Later work (2024) confirms it.'",
+      "The unknown [@nope] citation shows as '(nope?)', Weavon's missing-key marker, not raw markup.",
+    ],
+  });
+  wiki.disposeWikiShellIframe();
+}, 60000);
