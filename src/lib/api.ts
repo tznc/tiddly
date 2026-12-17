@@ -295,9 +295,10 @@ export const terminalKill = (sessionId: string) =>
 export const terminalList = () =>
   tauriInvoke<TerminalSessionInfo[]>("terminal_list");
 
-/** --- Headless AI runs via the user's coding-agent CLI login (see src-tauri/src/ai.rs) --- */
+/** --- AI runs: the user's coding-agent CLI login, or direct API calls with their own key (src-tauri/src/ai.rs) --- */
 
-export type AiProvider = "claude" | "codex";
+/** `claude` / `codex` use the CLI login; the rest call the provider API with a BYOK key and need `model`. */
+export type AiProvider = "claude" | "codex" | ByokProvider;
 
 export interface AiRunRequest {
   provider: AiProvider;
@@ -344,6 +345,9 @@ export const aiSetKey = (provider: ByokProvider, key: string, baseUrl?: string) 
 export const aiClearKey = (provider: ByokProvider) => tauriInvoke<void>("ai_clear_key", { provider });
 
 export const aiKeyStatus = () => tauriInvoke<AiKeyStatus[]>("ai_key_status");
+
+/** Lists the provider's model ids with the saved key; fails with the provider's error. */
+export const aiTestConnection = (provider: ByokProvider) => tauriInvoke<string[]>("ai_test_connection", { provider });
 
 /** --- Cross-device sync (shell commands; `src-tauri/src/sync_commands.rs`) ------- */
 
