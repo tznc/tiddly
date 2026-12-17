@@ -44,6 +44,19 @@ h3 {
   border-radius: var(--r-sm);
 }
 
+/* The navbar's one call to action: Download, as a compact primary button. */
+.navbar__item.navbar__cta {
+  margin: 0 var(--s-2);
+  padding: 6px 14px;
+  color: var(--ifm-button-color);
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.navbar__item.navbar__cta:hover {
+  color: var(--ifm-button-color);
+}
+
 .navbar__title {
   font-family: var(--font-display);
   font-weight: var(--weight-display);

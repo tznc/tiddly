@@ -69,7 +69,7 @@ const config: Config = {
       logo: {alt: 'Tiddly icon', src: 'logo-light.png', srcDark: 'logo-dark.png'},
       items: [
         {type: 'docSidebar', sidebarId: 'docsSidebar', label: 'Docs', position: 'left'},
-        {to: '/download/', label: 'Download', position: 'right'},
+        {to: '/download/', label: 'Download', position: 'right', className: 'button button--primary navbar__cta'},
         {href: 'https://github.com/Ziinc/tiddly', label: 'GitHub', position: 'right'},
       ],
     },
