@@ -1,0 +1,52 @@
+/** Canvas reads and writes against the live `$tw.wiki`. */
+
+import { CANVAS_OPEN_STATE_TITLE, CANVAS_TAG, type Layout, parseLayout, serializeLayout } from "./canvas-core";
+
+declare const $tw: {
+  wiki: {
+    getTiddlersWithTag(tag: string): string[];
+    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
+    getTiddlerText(title: string, defaultText?: string): string;
+    tiddlerExists(title: string): boolean;
+    addTiddler(tiddler: unknown): void;
+    getModificationFields?(): Record<string, unknown>;
+  };
+  Tiddler: new (...parts: unknown[]) => unknown;
+};
+
+export const listCanvases = (): string[] => $tw.wiki.getTiddlersWithTag(CANVAS_TAG).slice().sort((a, b) => a.localeCompare(b));
+
+export const readOpenCanvas = (): string => $tw.wiki.getTiddlerText(CANVAS_OPEN_STATE_TITLE, "").trim();
+
+export const writeState = (stateTitle: string, text: string): void => {
+  const prev = $tw.wiki.getTiddler(stateTitle);
+  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: stateTitle, text }));
+};
+
+export const openCanvas = (title: string): void => writeState(CANVAS_OPEN_STATE_TITLE, title);
+
+export const createCanvas = (): string => {
+  let title = "Untitled canvas";
+  for (let n = 2; $tw.wiki.tiddlerExists(title); n++) title = `Untitled canvas ${n}`;
+  $tw.wiki.addTiddler(new $tw.Tiddler({ title, tags: CANVAS_TAG, type: "application/json", text: "{}" }));
+  return title;
+};
+
+/** Opens the canvas pane on the first canvas, creating one in a wiki that has none. */
+export const openCanvasPane = (): void => {
+  openCanvas(listCanvases()[0] ?? createCanvas());
+};
+
+/** Rewrites a canvas's layout, keeping its other fields. */
+export const updateLayout = (canvas: string, change: (layout: Layout) => Layout): void => {
+  const prev = $tw.wiki.getTiddler(canvas);
+  const layout = change(parseLayout($tw.wiki.getTiddlerText(canvas, "{}")));
+  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: canvas, text: serializeLayout(layout) }));
+};
+
+/** Rewrites a tiddler's text, keeping its other fields and stamping it as modified. */
+export const updateText = (title: string, change: (text: string) => string): void => {
+  const prev = $tw.wiki.getTiddler(title);
+  const text = change($tw.wiki.getTiddlerText(title, ""));
+  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title, text }, $tw.wiki.getModificationFields?.()));
+};

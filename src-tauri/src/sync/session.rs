@@ -19,6 +19,10 @@ use super::supabase::SupabaseRemote;
 pub trait SecretStore: Send + Sync {
     fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String>;
     fn set(&self, name: &str, value: &[u8]) -> Result<(), String>;
+    /// Removes a secret; removing a missing one is not an error.
+    fn delete(&self, name: &str) -> Result<(), String>;
+    /// Names of every stored secret.
+    fn names(&self) -> Result<Vec<String>, String>;
 }
 
 /// One owner-only (0600) file per secret under `dir`.
@@ -58,10 +62,35 @@ impl SecretStore for FileSecretStore {
         let mut file = options.open(&path).map_err(|e| e.to_string())?;
         std::io::Write::write_all(&mut file, value).map_err(|e| e.to_string())
     }
+
+    fn delete(&self, name: &str) -> Result<(), String> {
+        match fs::remove_file(self.path(name)?) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
+    }
+
+    fn names(&self) -> Result<Vec<String>, String> {
+        let entries = match fs::read_dir(&self.dir) {
+            Ok(entries) => entries,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+            Err(e) => return Err(e.to_string()),
+        };
+        entries
+            .map(|entry| {
+                entry
+                    .map(|e| e.file_name().to_string_lossy().into_owned())
+                    .map_err(|e| e.to_string())
+            })
+            .collect()
+    }
 }
 
+const SECRET_PREFIX: &str = "sync-user-";
+
 fn secret_name(user_id: Uuid) -> String {
-    format!("sync-user-{user_id}")
+    format!("{SECRET_PREFIX}{user_id}")
 }
 
 pub fn store_user_keys(
@@ -109,6 +138,27 @@ impl SyncSession {
         }
     }
 
+    /// Signs out on purpose: forgets the token and every cached key, and
+    /// removes every sync secret key from this device, including keys of a
+    /// session that had already lapsed. Signing in again needs the recovery
+    /// passphrase. A session that only expired goes through
+    /// [`Self::set_auth`] instead and keeps the key.
+    pub fn sign_out(&mut self, secrets: &dyn SecretStore) -> Result<(), SyncError> {
+        self.set_auth(None);
+        for name in secrets.names()? {
+            if name.starts_with(SECRET_PREFIX) {
+                secrets.delete(&name)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Project URL, API key and access token of the signed-in user.
+    pub fn auth(&self) -> Option<(&str, &str, &str)> {
+        let auth = self.auth.as_ref()?;
+        Some((&auth.project_url, &auth.api_key, &auth.access_token))
+    }
+
     pub fn remote(&self) -> Result<SupabaseRemote, SyncError> {
         let auth = self.auth.as_ref().ok_or(SyncError::Unauthorized)?;
         Ok(SupabaseRemote::new(
@@ -141,18 +191,35 @@ impl SyncSession {
         Ok(keys)
     }
 
-    /// First device: creates the user's keypair, publishes the public key
-    /// and a passphrase backup, and keeps the secret key on this device.
+    /// First device: creates the user's keypair, keeps the secret key on
+    /// this device, then publishes the public key and a passphrase backup.
+    /// The secret key is kept first, so a retry after a lost response
+    /// publishes the same key again instead of a new one.
     pub fn setup_keys(
         &mut self,
         secrets: &dyn SecretStore,
         passphrase: &str,
     ) -> Result<(), SyncError> {
         let remote = self.remote()?;
-        let keys = UserKeypair::generate();
+        let user_id = remote.user_id()?;
+        let local = match self.user_keys(secrets) {
+            Ok(keys) => Some(keys),
+            Err(SyncError::KeysMissing) => None,
+            Err(error) => return Err(error),
+        };
+        let published = remote.fetch_public_key(user_id)?;
+        let keys = match (published, local) {
+            (Some(published), Some(keys)) if published == keys.public_key() => keys,
+            // Set up on another device: never write a second key here.
+            (Some(_), _) => return Err(SyncError::KeysExist),
+            (None, Some(keys)) => keys,
+            (None, None) => {
+                self.keep_keys(secrets, user_id, UserKeypair::generate())?;
+                self.user_keys(secrets)?
+            }
+        };
         let backup = keys.backup(passphrase, KdfParams::new_default())?;
-        remote.upload_keys(&keys.public_key(), &backup)?;
-        self.keep_keys(secrets, remote.user_id()?, keys)
+        remote.upload_keys(&keys.public_key(), &backup)
     }
 
     /// Another device: recovers the secret key from the passphrase backup.

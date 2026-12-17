@@ -3,8 +3,14 @@ import { listen } from "@tauri-apps/api/event";
 import type { AiEventPayload, AiExitPayload } from "./plugins/tiddly-ai/client";
 import {
   aiCancel as ipcAiCancel,
+  aiClearKey as ipcAiClearKey,
+  aiKeyStatus as ipcAiKeyStatus,
   aiProviderStatus as ipcAiProviderStatus,
   aiRun as ipcAiRun,
+  aiSetKey as ipcAiSetKey,
+  aiTestConnection as ipcAiTestConnection,
+  aiHostedModels as ipcAiHostedModels,
+  aiUsage as ipcAiUsage,
   ankiAnswer as ipcAnkiAnswer,
   ankiCard as ipcAnkiCard,
   ankiDecks as ipcAnkiDecks,
@@ -51,6 +57,10 @@ import {
   type AgentProvider,
   type AiProvider,
   type AiProviderStatus,
+  type AiKeyStatus,
+  type AiUsage,
+  type HostedModel,
+  type ByokProvider,
   type AiRunRequest,
   type AnkiCard,
   type AnkiDeck,
@@ -203,6 +213,13 @@ export interface TauriBridge {
   ai_run: (request: AiRunRequest) => Promise<{ runId: string }>;
   ai_cancel: (runId: string) => Promise<void>;
   ai_provider_status: (provider: AiProvider) => Promise<AiProviderStatus>;
+  /** BYOK keys are written to the OS keychain; status never includes the key. */
+  ai_set_key: (provider: ByokProvider, key: string, baseUrl?: string) => Promise<void>;
+  ai_clear_key: (provider: ByokProvider) => Promise<void>;
+  ai_key_status: () => Promise<AiKeyStatus[]>;
+  ai_test_connection: (provider: ByokProvider) => Promise<string[]>;
+  ai_usage: () => Promise<AiUsage>;
+  ai_hosted_models: () => Promise<HostedModel[]>;
   /** Proxies the outer shell's `ai-event` / `ai-exit` listeners, like {@link terminal_subscribe}. */
   ai_subscribe: (onEvent: (payload: AiEventPayload) => void, onExit: (payload: AiExitPayload) => void) => () => void;
 }
@@ -390,6 +407,12 @@ export const bridge: TauriBridge = {
   ai_run: (request) => ipcAiRun(request),
   ai_cancel: (runId) => ipcAiCancel(runId),
   ai_provider_status: (provider) => ipcAiProviderStatus(provider),
+  ai_set_key: (provider, key, baseUrl) => ipcAiSetKey(provider, key, baseUrl),
+  ai_clear_key: (provider) => ipcAiClearKey(provider),
+  ai_key_status: () => ipcAiKeyStatus(),
+  ai_test_connection: (provider) => ipcAiTestConnection(provider),
+  ai_usage: () => ipcAiUsage(),
+  ai_hosted_models: () => ipcAiHostedModels(),
   ai_subscribe: (onEvent, onExit) => {
     ensureAiListeners();
     aiEventHandlers.add(onEvent);

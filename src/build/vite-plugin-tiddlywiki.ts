@@ -148,6 +148,13 @@ const TREE_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const CANVAS_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-canvas/canvas.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const WORKFLOWS_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-workflows/workflows.js",
   type: ADAPTOR_TIDDLER.type,
@@ -181,6 +188,7 @@ const cmdkSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cmdk"
 const remindersSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-reminders");
 const bulletsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-bullets", "index.tsx");
 const treeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-tree");
+const canvasSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-canvas");
 const editorSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-editor");
 const uiComponentsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "components");
 const uiLibSourceDir = path.join(buildDir, "..", "wiki", "plugins", "lib");
@@ -217,6 +225,7 @@ const generatedSrsClozeRuleTid = path.join(tiddlersDir, "tiddly-srs-cloze-rule.t
 const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
 const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
+const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
 const generatedThemeTid = path.join(tiddlersDir, "tiddly-theme.tid");
 const generatedEditorTid = path.join(tiddlersDir, "tiddly-editor.tid");
 const generatedEditorWidgetsTid = path.join(tiddlersDir, "tiddly-editor-widgets.tid");
@@ -248,6 +257,7 @@ const watchTargets = [
   srsSourceDir,
   bulletsSourceFile,
   treeSourceDir,
+  canvasSourceDir,
   editorSourceDir,
   uiComponentsSourceDir,
   uiLibSourceDir,
@@ -767,6 +777,25 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedTreeTid, `${TREE_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateCanvasTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [path.join(canvasSourceDir, "index.tsx")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedCanvasTid, `${CANVAS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
   async function generateEditorWidgetsTiddler() {
     const result = await esbuildBuild({
       entryPoints: [path.join(editorSourceDir, "widgets.tsx")],
@@ -823,6 +852,7 @@ export function tiddlyBuildPlugin(): Plugin {
       generateSrsClozeRuleTiddler(),
       generateBulletsTiddler(),
       generateTreeTiddler(),
+      generateCanvasTiddler(),
       generateEditorWidgetsTiddler(),
       generatePluginPack({
         sourceDir: themeSourceDir,
