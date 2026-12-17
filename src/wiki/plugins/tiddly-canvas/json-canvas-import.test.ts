@@ -7,11 +7,11 @@ const canvasFile = (nodes: unknown[], edges: unknown[] = []): string => JSON.str
 
 const fileNode = (id: string, file: string, x = 0, y = 0) => ({ id, type: "file", file, x, y, width: 250, height: 60 });
 
-const noWiki = { getText: (): string | undefined => undefined };
+const noWiki = { getText: async (): Promise<string | undefined> => undefined };
 
 describe("importJsonCanvas", () => {
-  it("creates a canvas tiddler placing file nodes by note name", () => {
-    const result = importJsonCanvas(
+  it("creates a canvas tiddler placing file nodes by note name", async () => {
+    const result = await importJsonCanvas(
       canvasFile([fileNode("a", "Notes/Sleep spindles.md", 10, -20), fileNode("b", "Walker 2017.md", 300, 0)]),
       "Thesis map",
       noWiki,
@@ -24,8 +24,8 @@ describe("importJsonCanvas", () => {
     expect(result.tiddlers).toEqual([]);
   });
 
-  it("turns text nodes into new markdown tiddlers titled by their first line", () => {
-    const result = importJsonCanvas(
+  it("turns text nodes into new markdown tiddlers titled by their first line", async () => {
+    const result = await importJsonCanvas(
       canvasFile([
         { id: "t1", type: "text", text: "# Do naps count?\nCheck Mednick 2003.", x: 5, y: 6, width: 200, height: 80 },
         { id: "t2", type: "text", text: "Do naps count?", x: 50, y: 60, width: 200, height: 80 },
@@ -40,14 +40,14 @@ describe("importJsonCanvas", () => {
     expect(Object.keys(parseLayout(result.canvas.text))).toEqual(["Do naps count?", "Do naps count? (2)"]);
   });
 
-  it("does not reuse the title of an existing tiddler for a text node", () => {
-    const wiki = { getText: (title: string) => (title === "Idea" ? "old" : undefined) };
-    const result = importJsonCanvas(canvasFile([{ id: "t", type: "text", text: "Idea", x: 0, y: 0 }]), "Map", wiki);
+  it("does not reuse the title of an existing tiddler for a text node", async () => {
+    const wiki = { getText: async (title: string) => (title === "Idea" ? "old" : undefined) };
+    const result = await importJsonCanvas(canvasFile([{ id: "t", type: "text", text: "Idea", x: 0, y: 0 }]), "Map", wiki);
     expect(result.tiddlers.map((t) => t.title)).toEqual(["Idea (2)"]);
   });
 
-  it("turns link nodes into tiddlers titled by their URL", () => {
-    const result = importJsonCanvas(
+  it("turns link nodes into tiddlers titled by their URL", async () => {
+    const result = await importJsonCanvas(
       canvasFile([{ id: "l", type: "link", url: "https://example.com/paper", x: 0, y: 0 }]),
       "Map",
       noWiki,
@@ -55,9 +55,9 @@ describe("importJsonCanvas", () => {
     expect(result.tiddlers).toEqual([{ title: "https://example.com/paper", text: "https://example.com/paper" }]);
   });
 
-  it("writes edges as canvas links into the source tiddler", () => {
-    const wiki = { getText: (title: string) => (title === "A" ? "Body of A." : undefined) };
-    const result = importJsonCanvas(
+  it("writes edges as canvas links into the source tiddler", async () => {
+    const wiki = { getText: async (title: string) => (title === "A" ? "Body of A." : undefined) };
+    const result = await importJsonCanvas(
       canvasFile(
         [fileNode("a", "A.md"), fileNode("b", "B.md"), { id: "t", type: "text", text: "C", x: 0, y: 0 }],
         [
@@ -75,8 +75,8 @@ describe("importJsonCanvas", () => {
     expect(readCanvasLinks(c?.text ?? "", "Map")).toEqual(["A"]);
   });
 
-  it("skips groups, and edges from notes that are not in the wiki", () => {
-    const result = importJsonCanvas(
+  it("skips groups, and edges from notes that are not in the wiki", async () => {
+    const result = await importJsonCanvas(
       canvasFile(
         [fileNode("a", "A.md"), fileNode("b", "B.md"), { id: "g", type: "group", label: "Lit", x: 0, y: 0 }],
         [
@@ -91,8 +91,8 @@ describe("importJsonCanvas", () => {
     expect(result.skipped).toEqual({ groups: 1, edges: 2 });
   });
 
-  it("rejects files that are not JSON Canvas", () => {
-    expect(() => importJsonCanvas("nope", "Map", noWiki)).toThrow(/not a JSON Canvas/i);
-    expect(() => importJsonCanvas('{"edges":[]}', "Map", noWiki)).toThrow(/not a JSON Canvas/i);
+  it("rejects files that are not JSON Canvas", async () => {
+    await expect(importJsonCanvas("nope", "Map", noWiki)).rejects.toThrow(/not a JSON Canvas/i);
+    await expect(importJsonCanvas('{"edges":[]}', "Map", noWiki)).rejects.toThrow(/not a JSON Canvas/i);
   });
 });

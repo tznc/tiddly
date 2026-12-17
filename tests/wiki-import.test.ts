@@ -9,6 +9,10 @@ describe("isImportableTiddlerPath", () => {
     expect(isImportableTiddlerPath("C:\\Users\\ty\\Desktop\\Note.Tid")).toBe(true);
   });
 
+  it("accepts Obsidian canvases", () => {
+    expect(isImportableTiddlerPath("/Users/ty/Vault/Thesis map.canvas")).toBe(true);
+  });
+
   it("accepts Anki packages", () => {
     expect(isImportableTiddlerPath("/Users/ty/Downloads/Spanish.apkg")).toBe(true);
   });
