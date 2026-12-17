@@ -49,7 +49,7 @@ import { AgentDock, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
 import { AgentBoard, BOARD_VIEW_TITLE } from "../plugins/tiddly-ai/board";
 import { createAgentStore, type AgentChat, type AgentStore } from "../plugins/tiddly-ai/agent-store";
 import { OPTIONS_INSTRUCTIONS } from "../plugins/tiddly-ai/options";
-import { LEASE_MS, createCoordinator, readTasks, subagentPrompt } from "../plugins/tiddly-ai/coordinator";
+import { LEASE_MS, boardPrompt, createCoordinator, readTasks, subagentPrompt } from "../plugins/tiddly-ai/coordinator";
 import {
   MEMORY_INSTRUCTIONS,
   ORCHESTRATOR_HISTORY_TITLE,
@@ -1272,13 +1272,15 @@ const getAgentStore = (api: TiddlyAiApi): AgentStore => {
   const store = createAgentStore(api, {
     systemPrompt: (chat) => {
       const focused = $tw.wiki.filterTiddlers("[list[$:/StoryList]]")[0];
-      const base = `${WIKI_SYSTEM_PROMPT}\n${rolePrompt(chat)}\n${OPTIONS_INSTRUCTIONS}`;
+      const board = chat.kind === "task" ? "" : `\n${boardPrompt(chat, agentStore?.getSnapshot() ?? [], readTasks($tw.wiki))}`;
+      const base = `${WIKI_SYSTEM_PROMPT}\n${rolePrompt(chat)}${board}\n${OPTIONS_INSTRUCTIONS}`;
       return focused ? `${base}\nThe user is viewing the tiddler "${focused}".` : base;
     },
     onTurnComplete: (chat) => {
       if (chat.kind === "orchestrator") saveOrchestrator($tw.wiki, $tw.Tiddler, chat);
       coordinator?.handleTurnComplete(chat);
     },
+    onToolUse: (chat, name, input) => coordinator?.applyTool(chat, name, input),
   });
   restoreOrchestrator(store);
   coordinator = createCoordinator({ wiki: $tw.wiki, Tiddler: $tw.Tiddler, store });

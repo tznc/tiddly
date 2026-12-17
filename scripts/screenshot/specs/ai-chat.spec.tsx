@@ -93,7 +93,7 @@ it("captures the agent chat dock: orchestrator, chats it opens, minimise, delete
   const chat = within(await iframeQueries.findByRole("region", { name: "Reading list" }));
   await chat.findByText("Draft a reading list");
   await waitFor(() => expect(runRequests[2]).toMatchObject({ prompt: "Draft a reading list" }));
-  expect((runRequests[2] as { chatTools?: boolean }).chatTools).toBeFalsy();
+  expect(runRequests[2]).toMatchObject({ chatTools: true });
   act(() => {
     emitEvent("ai-event", { runId: "r2", event: { kind: "done", result: "Opened a Reading list chat.", isError: false, providerSessionId: "s1", costUsd: null } });
     emitEvent("ai-exit", { runId: "r2", exitCode: 0, error: null });
