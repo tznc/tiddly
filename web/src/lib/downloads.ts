@@ -40,7 +40,15 @@ export type PlatformId = 'macos' | 'windows' | 'linux' | 'ios' | 'android';
 
 export type InstallerLink = {href: string; label: string; format: string};
 
-export type PlatformDownloads = {id: PlatformId; name: string; installers: InstallerLink[]};
+export type PlatformDownloads = {
+  id: PlatformId;
+  name: string;
+  /** The phone apps are not yet stable. */
+  preview: boolean;
+  installers: InstallerLink[];
+};
+
+export const PREVIEW_PLATFORMS: readonly PlatformId[] = ['ios', 'android'];
 
 // iOS user agents also contain "Mac OS X", and Android's contain "Linux", so phones go first.
 export const detectPlatform = (userAgent: string): PlatformId | null => {
@@ -87,6 +95,7 @@ export const listPlatforms = (
   const platforms = PLATFORMS.map(({id, name, installers}) => ({
     id,
     name,
+    preview: PREVIEW_PLATFORMS.includes(id),
     installers: installers.flatMap((spec) => {
       if ('href' in spec) return [{href: spec.href, label: spec.label, format: ''}];
       const {ext, format, label, arm} = spec;

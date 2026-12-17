@@ -9,8 +9,8 @@ test("home: the hero", async ({ page }, info) => {
     "macOS",
     "Windows",
     "Linux",
-    "iOS",
-    "Android",
+    "iOSPreview",
+    "AndroidPreview",
   ]);
   await expect(page.getByText("Version 0.1")).toHaveCount(0);
   await expect(h1).not.toContainText("TiddlyWiki");
@@ -31,7 +31,7 @@ test("home: the hero", async ({ page }, info) => {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
       "The kitten logo sits centred above the h1, with no version label.",
-      "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: two buttons, then the five platforms.",
+      "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: two buttons, then the five platforms, iOS and Android each with a small Preview tag.",
       "The phone app overlaps the desktop window on wide screens and stands alone on a phone. Both fade out below.",
     ],
   });
@@ -162,12 +162,13 @@ test.describe("download: a macOS visitor", () => {
       "https://github.com/tznc/tiddly/releases/latest/download/tiddly_0.1.0_aarch64.dmg",
     );
     await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Windows", "Linux", "iOS", "Android"]);
+    await expect(page.locator("main").getByText("Preview", { exact: true })).toHaveCount(2);
     await capture(page, {
       name: `download-01-macos-${info.project.name}`,
       fullPage: true,
       expectations: [
         "The macOS frame is tagged Your system and has one plum button, Apple silicon; Intel is outlined.",
-        "Windows, Linux, iOS and Android sit below in four outlined cards; file types are in DM Mono.",
+        "Windows, Linux, iOS and Android sit below in four outlined cards, iOS and Android with a muted Preview tag; file types are in DM Mono.",
         "The intro shows Version 0.1.0, the h1 in Gabarito and two underlined links.",
       ],
     });
@@ -197,12 +198,13 @@ test.describe("download: an iPhone visitor", () => {
   test("download: iOS first", async ({ page }, info) => {
     await page.goto("/download/");
     await expect(page.getByRole("heading", { level: 2, name: "Download for iOS" })).toBeVisible();
+    await expect(page.locator("main section").first().getByText("Preview", { exact: true })).toBeVisible();
     await expect(page.getByText("Your system")).toBeVisible();
     await expect(page.getByRole("link", { name: "App Store" })).toHaveAttribute("href", /apps\.apple\.com/);
     await capture(page, {
       name: `download-03-ios-${info.project.name}`,
       expectations: [
-        "The raised frame is iOS, tagged Your system, with one plum App Store button and no file type.",
+        "The raised frame is iOS, tagged Preview beside its heading and Your system, with one plum App Store button and no file type.",
         "No text is clipped and nothing overflows the viewport sideways.",
       ],
     });
