@@ -22,6 +22,19 @@ export interface TaskCard {
   result: string;
   /** Id of the task chat running this card. */
   chatId: string;
+  /** Title of the chat that owns the card and works it itself; empty for subagent cards. */
+  owner: string;
+  /** Titles of cards that must be done before this one starts. */
+  needs: string[];
+  /** Epoch ms when the running card's lease lapses; 0 when it has none. */
+  lease: number;
+}
+
+export interface CardReply {
+  title: string;
+  author: string;
+  text: string;
+  created: number;
 }
 
 export interface BoardWiki extends WikiLike {
@@ -31,6 +44,11 @@ export interface BoardWiki extends WikiLike {
 }
 
 const TASK_FILTER = `[all[tiddlers]tag[${AGENT_TASK_TAG}]!has[draft.of]]`;
+
+/** How long a running card stays claimed without a renewal. */
+export const LEASE_MS = 5 * 60_000;
+export const REPLY_TAG = "$:/tags/AgentReply";
+const REPLY_FILTER = `[all[tiddlers]tag[${REPLY_TAG}]]`;
 
 export const subagentPrompt = (title: string) =>
   `You are a subagent working on the task card "${title}". Do only that task. Do not create task cards. ` +
@@ -56,8 +74,45 @@ export const readTasks = (wiki: BoardWiki): TaskCard[] =>
       brief: String(fields.text ?? ""),
       result: String(fields["agent-result"] ?? ""),
       chatId: String(fields["agent-chat"] ?? ""),
+      owner: String(fields["agent-owner"] ?? ""),
+      needs: parseTwList(fields["agent-needs"]),
+      lease: Number(fields["agent-lease"] ?? 0) || 0,
     };
   });
+
+/** The cards `task` needs that are not done yet, including ones missing from the board. */
+export const blockedBy = (task: TaskCard, tasks: TaskCard[]): string[] =>
+  task.needs.filter((need) => tasks.find((entry) => entry.title === need)?.status !== "done");
+
+/** Adds a message to a card's thread, as a system tiddler so it stays out of the story and the inbox. */
+export const addReply = (
+  wiki: BoardWiki,
+  Tiddler: TiddlerConstructor,
+  { card, author, text, at = new Date() }: { card: string; author: string; text: string; at?: Date },
+) => {
+  const base = `$:/agents/replies/${card}/${at.toISOString()}`;
+  let title = base;
+  for (let n = 1; wiki.getTiddler(title); n++) title = `${base}-${n}`;
+  wiki.addTiddler(
+    new Tiddler({ title, tags: REPLY_TAG, "agent-reply-to": card, "agent-author": author, text, created: at, modified: at }),
+  );
+  return title;
+};
+
+const timeOf = (value: unknown) => (value instanceof Date ? value.getTime() : Number(value) || 0);
+
+export const readReplies = (wiki: BoardWiki, card: string): CardReply[] =>
+  wiki
+    .filterTiddlers(REPLY_FILTER)
+    .map((title) => wiki.getTiddler(title)?.fields ?? {})
+    .filter((fields) => fields["agent-reply-to"] === card)
+    .map((fields) => ({
+      title: String(fields.title),
+      author: String(fields["agent-author"] ?? ""),
+      text: String(fields.text ?? ""),
+      created: timeOf(fields.created),
+    }))
+    .sort((a, b) => a.created - b.created);
 
 export const setTaskFields = (wiki: BoardWiki, Tiddler: TiddlerConstructor, title: string, fields: Record<string, unknown>) => {
   const current = wiki.getTiddler(title);
@@ -68,6 +123,7 @@ interface CoordinatorOptions {
   wiki: BoardWiki;
   Tiddler: TiddlerConstructor;
   store: AgentStore;
+  now?: () => number;
 }
 
 /**
@@ -75,8 +131,11 @@ interface CoordinatorOptions {
  * card and is reported to the orchestrator. Call `tick` when tiddlers change and
  * `handleTurnComplete` from the store's `onTurnComplete`.
  */
-export const createCoordinator = ({ wiki, Tiddler, store }: CoordinatorOptions) => {
+export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: CoordinatorOptions) => {
   const notices: string[] = [];
+  const lease = () => String(now() + LEASE_MS);
+  const liveChat = (task: TaskCard) =>
+    store.getSnapshot().some((chat) => chat.id === task.chatId && chat.kind === "task" && chat.title === task.title && chat.running);
 
   const orchestrator = () => store.getSnapshot().find((chat) => chat.kind === "orchestrator");
   const flush = () => {
@@ -85,12 +144,27 @@ export const createCoordinator = ({ wiki, Tiddler, store }: CoordinatorOptions) 
     void store.send(target.id, notices.splice(0).join("\n\n"));
   };
 
+  const start = (task: TaskCard) => {
+    const chatId = store.addChat({ kind: "task", title: task.title, provider: task.provider });
+    setTaskFields(wiki, Tiddler, task.title, { "agent-status": "running", "agent-chat": chatId, "agent-result": "", "agent-lease": lease() });
+    void store.send(chatId, task.brief || task.title);
+  };
+
+  /** Starts ready subagent cards, and requeues running ones whose lease lapsed with no live chat. */
   const tick = () => {
+    const tasks = readTasks(wiki);
+    for (const task of tasks) {
+      if (task.owner) continue;
+      const lapsed = task.status === "running" && task.lease < now() && !liveChat(task);
+      const ready = task.status === "todo" && blockedBy(task, tasks).length === 0;
+      if (lapsed || ready) start(task);
+    }
+  };
+
+  /** Extends the lease of every card whose chat is still running. Call it well within `LEASE_MS`. */
+  const renew = () => {
     for (const task of readTasks(wiki)) {
-      if (task.status !== "todo") continue;
-      const chatId = store.addChat({ kind: "task", title: task.title, provider: task.provider });
-      setTaskFields(wiki, Tiddler, task.title, { "agent-status": "running", "agent-chat": chatId, "agent-result": "" });
-      void store.send(chatId, task.brief || task.title);
+      if (task.status === "running" && !task.owner && liveChat(task)) setTaskFields(wiki, Tiddler, task.title, { "agent-lease": lease() });
     }
   };
 
@@ -105,7 +179,8 @@ export const createCoordinator = ({ wiki, Tiddler, store }: CoordinatorOptions) 
             ? "needs-input"
             : "done";
         const result = reply.error ?? reply.text;
-        setTaskFields(wiki, Tiddler, task.title, { "agent-status": status, "agent-result": result });
+        setTaskFields(wiki, Tiddler, task.title, { "agent-status": status, "agent-result": result, "agent-lease": "" });
+        addReply(wiki, Tiddler, { card: task.title, author: task.title, text: result, at: new Date(now()) });
         notices.push(`Task "${task.title}" is ${status}.\nResult: ${result}`);
       }
     }
@@ -122,7 +197,7 @@ export const createCoordinator = ({ wiki, Tiddler, store }: CoordinatorOptions) 
     }
   });
 
-  return { tick, handleTurnComplete };
+  return { tick, renew, handleTurnComplete };
 };
 
 const priorityRank = (task: TaskCard) => (task.priority ? TASK_PRIORITIES.indexOf(task.priority) : TASK_PRIORITIES.length);
