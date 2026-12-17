@@ -12,6 +12,9 @@
 
 export const CANVAS_TAG = "$:/tags/Canvas" as const;
 export const CANVAS_LINKS_CLASS = "tiddly-canvas-links" as const;
+/** Holds the title of the canvas open beside the story river; empty when the pane is closed. */
+export const CANVAS_OPEN_STATE_TITLE = "$:/state/tiddly-canvas/open" as const;
+export const CANVAS_PANE_TITLE = "$:/plugins/tiddly-canvas/ui/Pane" as const;
 
 export type Point = { x: number; y: number };
 export type Layout = Record<string, Point>;
@@ -98,3 +101,4 @@ export const removeCanvasLink = (text: string, canvas: string, target: string): 
   if (links.length > 0) return text.slice(0, block.start) + renderBlock(canvas, links) + text.slice(block.end);
   return (text.slice(0, block.start).trimEnd() + text.slice(block.end)).trimEnd();
 };
+

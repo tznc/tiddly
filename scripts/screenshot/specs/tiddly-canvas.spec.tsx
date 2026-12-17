@@ -1,0 +1,43 @@
+import { render } from "@testing-library/react";
+import { expect, it } from "vitest";
+import App from "../../../src/App";
+import { TestWiki } from "../../../tests/test-utils";
+import { twPutTiddler } from "../../../src/lib/api";
+import { captureDocument } from "../capture";
+
+it("captures opening the canvas pane beside the story river", async () => {
+  render(<App />);
+  const wiki = new TestWiki();
+  await twPutTiddler("Memory consolidation", { text: "Sleep moves new memories into the neocortex." });
+  const { iframeDoc, iframeQueries, user } = await wiki.open();
+
+  await user.click(await iframeQueries.findByText("Canvas", { selector: "button *" }));
+  const select = await iframeQueries.findByRole("combobox", { name: "Canvas" });
+  expect((select as HTMLSelectElement).value).toBe("Untitled canvas");
+  await iframeQueries.findByText(/drag a tiddler from the story river/i);
+  await captureDocument(iframeDoc, {
+    name: "tiddly-canvas-01-pane-open",
+    expectations: [
+      "A canvas pane sits between the sidebar and the story river, with 'Untitled canvas' in its switcher.",
+      "The pane shows the empty-state hint about dragging a tiddler from the story river.",
+      "The story river is still visible to the right of the pane.",
+    ],
+  });
+
+  await user.click(iframeQueries.getByRole("button", { name: "New canvas" }));
+  await iframeQueries.findByRole("option", { name: "Untitled canvas 2" });
+  expect((iframeQueries.getByRole("combobox", { name: "Canvas" }) as HTMLSelectElement).value).toBe("Untitled canvas 2");
+  await captureDocument(iframeDoc, {
+    name: "tiddly-canvas-02-new-canvas",
+    expectations: ["The canvas switcher now shows 'Untitled canvas 2'."],
+  });
+
+  await user.click(iframeQueries.getByRole("button", { name: "Close canvas" }));
+  expect(iframeQueries.queryByRole("combobox", { name: "Canvas" })).toBeNull();
+  await captureDocument(iframeDoc, {
+    name: "tiddly-canvas-03-closed",
+    expectations: ["The canvas pane is gone and the story river fills the main area again."],
+  });
+
+  wiki.disposeWikiShellIframe();
+}, 60000);

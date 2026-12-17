@@ -1,0 +1,57 @@
+import { XIcon } from "lucide-react";
+import { useReducer, type ReactElement } from "react";
+
+import { Button } from "../components/ui/button";
+import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
+import { parseLayout } from "./canvas-core";
+import { createCanvas, listCanvases, openCanvas, readOpenCanvas } from "./canvas-wiki";
+
+declare const $tw: { wiki: { getTiddlerText(title: string, defaultText?: string): string } };
+
+
+/** The canvas pane shown beside the story river while a canvas is open. */
+export const CanvasPane = (): ReactElement => {
+  const [, rerender] = useReducer((n: number) => n + 1, 0);
+  const act = (action: () => void) => () => {
+    action();
+    rerender();
+  };
+  const open = readOpenCanvas();
+  const cardCount = Object.keys(parseLayout($tw.wiki.getTiddlerText(open, "{}"))).length;
+
+  return (
+    <section aria-label="Canvas" className="flex h-full flex-col border-r border-border bg-background">
+      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3">
+        <NativeSelect
+          aria-label="Canvas"
+          value={open}
+          onChange={(event) => {
+            openCanvas(event.target.value);
+            rerender();
+          }}
+        >
+          {listCanvases().map((title) => (
+            <NativeSelectOption key={title} value={title}>
+              {title}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+        <span className="text-xs text-muted-foreground">{cardCount} cards</span>
+        <div className="flex-1" />
+        <Button onClick={act(() => openCanvas(createCanvas()))}>
+          New canvas
+        </Button>
+        <Button variant="ghost" aria-label="Close canvas" onClick={act(() => openCanvas(""))}>
+          <XIcon aria-hidden className="size-4" />
+        </Button>
+      </header>
+      <div className="relative min-h-0 flex-1 overflow-hidden">
+        {cardCount === 0 && (
+          <p className="p-6 text-center text-sm text-muted-foreground">
+            Drag a tiddler from the story river to place it on this canvas.
+          </p>
+        )}
+      </div>
+    </section>
+  );
+};
