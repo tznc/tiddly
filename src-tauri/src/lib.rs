@@ -45,7 +45,7 @@ pub type TwFields = BTreeMap<String, String>;
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 pub(crate) use app_core::{
     tw_timestamp_now, AppResult, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, ExportMode,
-    ExportSubwikiResponse, ExportTheme, SubwikiListResponse, SubwikiRecord,
+    ExportSubwikiResponse, ExportTheme, PluginList, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,
     TwPutTiddlerResult, WikiSummary,
 };
 
@@ -944,6 +944,44 @@ fn import_tiddler_files(
     Ok(ImportTiddlerFilesResult { imported, errors })
 }
 
+/// Lists plugin tiddlers in the wiki folder and the titles marked disabled. Shell-only
+/// (Settings dialog): not a syncadaptor command.
+#[tauri::command]
+fn list_plugins(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<PluginList> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    Ok(core.wiki_store_for_invocation(label.as_str())?.list_plugins())
+}
+
+/// Marks a plugin disabled or enabled via `$:/config/Plugins/Disabled/<title>`. The change
+/// applies the next time the wiki boots.
+#[tauri::command]
+fn set_plugin_disabled(
+    title: String,
+    disabled: bool,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let config_title = format!("{PLUGIN_DISABLED_PREFIX}{title}");
+    let (wiki_root, before, after) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let before = store.get_tiddler(&config_title).ok();
+        store.set_plugin_disabled(&title, disabled)?;
+        let after = store.get_tiddler(&config_title).ok();
+        (store.wiki_root().display().to_string(), before, after)
+    };
+    if let Ok(connection) = core.connection() {
+        match &after {
+            Some(fields) => record_sync_save(&connection, &wiki_root, &config_title, before.as_ref(), fields),
+            None if before.is_some() => record_sync_delete(&connection, &wiki_root, &config_title),
+            None => {}
+        }
+    }
+    Ok(())
+}
+
 /// Runs a blocking AnkiConnect call off the async runtime's worker threads.
 async fn anki_blocking<T: Send + 'static>(work: impl FnOnce(&str) -> AppResult<T> + Send + 'static) -> AppResult<T> {
     tauri::async_runtime::spawn_blocking(move || work(&anki::base_url()))
@@ -1581,6 +1619,8 @@ pub fn run() {
             tw_delete_tiddler,
             tw_rename_tiddler,
             import_tiddler_files,
+            list_plugins,
+            set_plugin_disabled,
             anki_status,
             anki_decks,
             anki_due_cards,
