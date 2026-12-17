@@ -1,8 +1,8 @@
 import { render } from "@testing-library/react";
 import { expect, it } from "vitest";
 import App from "../../../src/App";
-import { TestWiki } from "../../../tests/test-utils";
-import { twPutTiddler } from "../../../src/lib/api";
+import { TestWiki, waitForTiddlerSynced } from "../../../tests/test-utils";
+import { twPutTiddler, twReloadWikiStore } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
 it("captures opening the canvas pane beside the story river", async () => {
@@ -37,6 +37,42 @@ it("captures opening the canvas pane beside the story river", async () => {
   await captureDocument(iframeDoc, {
     name: "tiddly-canvas-03-closed",
     expectations: ["The canvas pane is gone and the story river fills the main area again."],
+  });
+
+  wiki.disposeWikiShellIframe();
+}, 60000);
+
+it("captures cards on a canvas", async () => {
+  render(<App />);
+  const wiki = new TestWiki();
+  const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+  await twPutTiddler("Memory consolidation", { text: "Sleep moves new memories from the hippocampus into the neocortex." });
+  await twPutTiddler("Sleep spindles", { text: "12 to 15 Hz bursts in stage 2 sleep." });
+  await twPutTiddler("Walker 2017", { text: "Sleep after learning protects new memories from interference." });
+  await twPutTiddler("Thesis map", {
+    tags: "$:/tags/Canvas",
+    type: "application/json",
+    text: JSON.stringify({ "Walker 2017": "0,0", "Memory consolidation": "300,60", "Sleep spindles": "300,240" }),
+  } as never);
+  await twReloadWikiStore();
+  await waitForTiddlerSynced(iframeWin, "Thesis map");
+
+  await user.click(await iframeQueries.findByText("Canvas", { selector: "button *" }));
+  await iframeQueries.findByRole("button", { name: /Sleep spindles/ }, { timeout: 10000 });
+  await iframeQueries.findByText(/12 to 15 Hz bursts/);
+  await captureDocument(iframeDoc, {
+    name: "tiddly-canvas-04-cards",
+    expectations: [
+      "The canvas pane shows three cards: Walker 2017, Memory consolidation and Sleep spindles, each with a short excerpt.",
+      "Zoom out, percentage, zoom in and Fit controls sit at the bottom left of the pane.",
+    ],
+  });
+
+  await user.click(iframeQueries.getByRole("button", { name: "Zoom in" }));
+  await iframeQueries.findByText("120%");
+  await captureDocument(iframeDoc, {
+    name: "tiddly-canvas-05-zoomed",
+    expectations: ["The cards are larger than before and the zoom readout says 120%."],
   });
 
   wiki.disposeWikiShellIframe();

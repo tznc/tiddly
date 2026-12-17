@@ -1,0 +1,59 @@
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { CANVAS_TAG } from "./canvas-core";
+import { CanvasSurface } from "./canvas-surface";
+import { FakeTiddler, installFakeWiki } from "./test-wiki";
+
+const seed = (layout: Record<string, string>, notes: Record<string, string>) => {
+  const store = installFakeWiki();
+  store.set("Map", new FakeTiddler({ title: "Map", tags: CANVAS_TAG, type: "application/json", text: JSON.stringify(layout) }));
+  for (const [title, text] of Object.entries(notes)) store.set(title, new FakeTiddler({ title, text }));
+  return store;
+};
+
+afterEach(cleanup);
+
+describe("CanvasSurface", () => {
+  it("renders a card per placed tiddler with its title and excerpt", () => {
+    seed({ "Sleep spindles": "40,300", Missing: "0,0" }, { "Sleep spindles": "12 to 15 Hz bursts in ''stage 2'' sleep." });
+    render(<CanvasSurface canvas="Map" />);
+    const card = screen.getByRole("button", { name: /Sleep spindles/ });
+    expect(card.textContent).toContain("12 to 15 Hz bursts in stage 2 sleep.");
+    expect(card.style.left).toBe("40px");
+    expect(card.style.top).toBe("300px");
+    expect(screen.getByRole("button", { name: /Missing/ }).textContent).toContain("Missing tiddler");
+  });
+
+  it("zooms in and out with the zoom buttons", async () => {
+    seed({ A: "0,0" }, { A: "" });
+    render(<CanvasSurface canvas="Map" />);
+    expect(screen.getByText("100%")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Zoom in" }));
+    expect(screen.getByText("120%")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(screen.getByText("100%")).toBeTruthy();
+  });
+
+  it("shows titles only when zoomed out below 40%", async () => {
+    seed({ A: "0,0" }, { A: "Body text" });
+    render(<CanvasSurface canvas="Map" />);
+    for (let i = 0; i < 6; i++) await userEvent.click(screen.getByRole("button", { name: "Zoom out" }));
+    expect(screen.queryByText("Body text")).toBeNull();
+    expect(screen.getByRole("button", { name: /A/ })).toBeTruthy();
+  });
+
+  it("pans the world when the background is dragged", async () => {
+    seed({ A: "0,0" }, { A: "" });
+    render(<CanvasSurface canvas="Map" />);
+    const background = screen.getByTestId("canvas-background");
+    const user = userEvent.setup();
+    await user.pointer([
+      { keys: "[MouseLeft>]", target: background, coords: { clientX: 10, clientY: 10 } },
+      { target: background, coords: { clientX: 60, clientY: 30 } },
+      { keys: "[/MouseLeft]", target: background },
+    ]);
+    expect(screen.getByTestId("canvas-world").style.transform).toBe("translate(50px, 20px) scale(1)");
+  });
+});

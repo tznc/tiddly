@@ -71,4 +71,14 @@ describe("CanvasPane", () => {
     render(<CanvasPane />);
     expect(screen.getByText(/drag a tiddler from the story river/i)).toBeTruthy();
   });
+
+  it("shows the open canvas's cards", () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha", '{"Note":"0,0"}');
+    store.set("Note", new FakeTiddler({ title: "Note", text: "Body" }));
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    render(<CanvasPane />);
+    expect(screen.getByRole("button", { name: /Note/ })).toBeTruthy();
+    expect(screen.queryByText(/drag a tiddler from the story river/i)).toBeNull();
+  });
 });

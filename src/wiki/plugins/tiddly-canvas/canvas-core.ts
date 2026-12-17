@@ -102,3 +102,18 @@ export const removeCanvasLink = (text: string, canvas: string, target: string): 
   return (text.slice(0, block.start).trimEnd() + text.slice(block.end)).trimEnd();
 };
 
+/** Plain-text preview of a tiddler for a card: markup and canvas link blocks removed. */
+export const cardExcerpt = (text: string, max = 120): string => {
+  const plain = text
+    .replace(BLOCK_RE, "")
+    .replace(/\[\[([^\]|]+)\|[^\]]+\]\]/g, "$1")
+    .replace(/\[\[([^\]]+)\]\]/g, "$1")
+    .replace(/^\s*[!*#>]+\s*/gm, "")
+    .replace(/''|\/\/|__|~~|\^\^|,,/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (plain.length <= max) return plain;
+  const cut = plain.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${space > 0 ? cut.slice(0, space) : cut}…`;
+};
