@@ -97,6 +97,33 @@ impl Stack {
     }
 }
 
+impl Stack {
+    /// Asset objects stored for a wiki, read with the service key.
+    fn list_assets(&self, wiki: Uuid) -> Vec<String> {
+        let listed = self.post(
+            "/storage/v1/object/list/wiki-assets",
+            &self.service,
+            &self.service,
+            json!({ "prefix": wiki.to_string(), "limit": 100 }),
+        );
+        listed
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|o| format!("{wiki}/{}", o["name"].as_str().unwrap()))
+            .collect()
+    }
+
+    fn download_asset(&self, object: &str) -> Vec<u8> {
+        let mut response = ureq::get(&format!("{}/storage/v1/object/authenticated/wiki-assets/{object}", self.url))
+            .header("apikey", &self.service)
+            .header("authorization", &format!("Bearer {}", self.service))
+            .call()
+            .unwrap();
+        response.body_mut().with_config().limit(64 << 20).read_to_vec().unwrap()
+    }
+}
+
 /// One app install: its own registry database, secret store and session.
 struct Device {
     conn: Connection,
@@ -381,4 +408,36 @@ fn a_large_wiki_makes_its_first_sync() {
         started.elapsed()
     );
     assert_eq!(desktop.disk.len(), count);
+}
+
+#[test]
+fn images_sync_as_encrypted_storage_assets() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let Some(stack) = stack() else { return };
+    let (_user, mut laptop, mut desktop, wiki) = two_devices(&stack);
+    let marker = b"PLAINTEXT-IMAGE-MARKER";
+    let bytes: Vec<u8> = marker.iter().copied().chain((0..=255u8).cycle().take(200_000)).collect();
+    let encoded = STANDARD.encode(&bytes);
+    laptop.save("Photo.png", &[("type", "image/png"), ("text", &encoded)]);
+    laptop.sync(wiki).unwrap();
+    desktop.sync(wiki).unwrap();
+    assert_eq!(desktop.text("Photo.png"), Some(encoded.as_str()));
+    assert_eq!(desktop.disk["Photo.png"]["type"], "image/png");
+
+    // Storage holds one object under the wiki, encrypted; the row stays small.
+    let changes = stack.rows("changes", &format!("wiki_id=eq.{wiki}&order=sync_id.desc&limit=1"));
+    let payload = from_bytea(changes[0]["payload"].as_str().unwrap()).unwrap();
+    assert!(payload.len() < 2_000, "the change row only names the asset");
+    let listed = stack.list_assets(wiki);
+    assert_eq!(listed.len(), 1);
+    let stored = stack.download_asset(&listed[0]);
+    assert!(stored.len() >= bytes.len());
+    assert!(!stored.windows(marker.len()).any(|w| w == marker), "the stored asset is encrypted");
+
+    // The desktop replaces the image; the laptop gets the new one.
+    let replaced = STANDARD.encode(b"second version");
+    desktop.save("Photo.png", &[("type", "image/png"), ("text", &replaced)]);
+    desktop.sync(wiki).unwrap();
+    laptop.sync(wiki).unwrap();
+    assert_eq!(laptop.text("Photo.png"), Some(replaced.as_str()));
 }
