@@ -155,6 +155,13 @@ const CANVAS_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const PDF_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-pdf/viewer.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const PDFJS_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-pdf/pdfjs.js",
   type: ADAPTOR_TIDDLER.type,
@@ -235,6 +242,7 @@ const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
 const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
 const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
+const generatedPdfTid = path.join(tiddlersDir, "tiddly-pdf.tid");
 const generatedPdfjsTid = path.join(tiddlersDir, "tiddly-pdf-pdfjs.tid");
 const generatedPdfWorkerTid = path.join(tiddlersDir, "tiddly-pdf-worker.tid");
 const generatedThemeTid = path.join(tiddlersDir, "tiddly-theme.tid");
@@ -808,7 +816,7 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedCanvasTid, `${CANVAS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
-  /** pdf.js as a lazily required `library` module, and the pdf.js worker as text. */
+  /** Viewer widget, pdf.js as a lazily required `library` module, and the pdf.js worker as text. */
   async function generatePdfTiddlers() {
     const common = {
       bundle: true,
@@ -819,7 +827,13 @@ export function tiddlyBuildPlugin(): Plugin {
       write: false,
       define: { "process.env.NODE_ENV": '"production"' },
     } as const;
-    const [pdfjs, worker] = await Promise.all([
+    const [viewer, pdfjs, worker] = await Promise.all([
+      esbuildBuild({
+        ...common,
+        entryPoints: [path.join(pdfSourceDir, "index.tsx")],
+        external: ["$:/core/modules/widgets/widget.js"],
+        jsx: "automatic",
+      }),
       esbuildBuild({ ...common, entryPoints: [path.join(pdfSourceDir, "pdfjs.ts")], minify: true }),
       // Classic script, not a module: it runs in a blob-URL Worker or, as a fallback, on the
       // main thread; either way it defines `pdfjsWorker`.
@@ -827,6 +841,7 @@ export function tiddlyBuildPlugin(): Plugin {
     ]);
     await fs.mkdir(tiddlersDir, { recursive: true });
     await Promise.all([
+      fs.writeFile(generatedPdfTid, `${PDF_TIDDLER.toHeader()}\n\n${viewer.outputFiles[0].text}\n`, "utf8"),
       fs.writeFile(generatedPdfjsTid, `${PDFJS_TIDDLER.toHeader()}\n\n${pdfjs.outputFiles[0].text}\n`, "utf8"),
       fs.writeFile(generatedPdfWorkerTid, `title: $:/plugins/tiddly-pdf/pdf.worker.js\ntype: text/plain\n\n${worker.outputFiles[0].text}\n`, "utf8"),
     ]);
