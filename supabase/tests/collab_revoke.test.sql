@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(17);
+select plan(18);
 
 -- f1 owns the wiki and pays; f2 is an editor and f3 a viewer.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -30,13 +30,14 @@ insert into public.wiki_invites (wiki_id, invited_by, email, role, accepted_by)
     ('00000000-0000-0000-0000-0000000000f3'::uuid, 'viewer')) v(id, role)
   join auth.users u on u.id = v.id;
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000f1');
-select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000f2', 'editor', '\x02');
-select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000f3', 'viewer', '\x03');
+select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000f2', 'editor', '\x02', 1);
+select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000f3', 'viewer', '\x03', 1);
 select * from public.push_changes((select id from t_wiki), gen_random_uuid(), 1, array[pg_temp.k(1)], array['\xaa'::bytea]);
 
--- revoke(wiki, user, new version, remaining members, their wrapped keys, previous key sealed under the new one)
-create function pg_temp.revoke(p_user uuid, p_version int, p_members uuid[], p_keys bytea[]) returns void language sql as $$
-  select public.revoke_wiki_member((select id from t_wiki), p_user, p_version, p_members, p_keys, '\x99')
+-- revoke(wiki, user, new version, last sync id seen, remaining members,
+-- their wrapped keys, previous key sealed under the new one)
+create function pg_temp.revoke(p_user uuid, p_version int, p_members uuid[], p_keys bytea[], p_last bigint default 1) returns void language sql as $$
+  select public.revoke_wiki_member((select id from t_wiki), p_user, p_version, p_last, p_members, p_keys, '\x99')
 $$;
 
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000f2');
@@ -70,6 +71,11 @@ select throws_ok(
        array['00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000f2']::uuid[], array['\x21']::bytea[]) $$,
   '22023', 'members and wrapped keys differ in length', 'mismatched arrays are rejected');
 
+select throws_ok(
+  $$ select pg_temp.revoke('00000000-0000-0000-0000-0000000000f3', 2,
+       array['00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000f2']::uuid[], array['\x21', '\x22']::bytea[], 0) $$,
+  '40001', 'the wiki has changes this device has not seen',
+  'the rotation point must be the wiki''s last sync id');
 select lives_ok(
   $$ select pg_temp.revoke('00000000-0000-0000-0000-0000000000f3', 2,
        array['00000000-0000-0000-0000-0000000000f1', '00000000-0000-0000-0000-0000000000f2']::uuid[], array['\x21', '\x22']::bytea[]) $$,
@@ -83,9 +89,9 @@ select results_eq(
 
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000f2');
 select results_eq(
-  $$ select key_version, prev_key_sealed from public.wiki_key_history $$,
-  $$ values (2, '\x99'::bytea) $$,
-  'a member reads the sealed previous key');
+  $$ select key_version, rotated_at_sync_id, prev_key_sealed from public.wiki_key_history $$,
+  $$ values (2, 1::bigint, '\x99'::bytea) $$,
+  'a member reads the sealed previous key and where the rotation happened');
 select throws_ok(
   $$ select * from public.push_changes((select id from t_wiki), gen_random_uuid(), 1, array[pg_temp.k(2)], array['\xbb'::bytea]) $$,
   '40001', 'stale key version', 'a push under the old key is refused');
@@ -93,7 +99,7 @@ select lives_ok(
   $$ select * from public.push_changes((select id from t_wiki), gen_random_uuid(), 2, array[pg_temp.k(2)], array['\xbb'::bytea]) $$,
   'a push under the new key succeeds');
 select throws_ok(
-  $$ insert into public.wiki_key_history (wiki_id, key_version, prev_key_sealed) values ((select id from t_wiki), 3, '\x00') $$,
+  $$ insert into public.wiki_key_history (wiki_id, key_version, rotated_at_sync_id, prev_key_sealed) values ((select id from t_wiki), 3, 2, '\x00') $$,
   '42501', null, 'direct inserts into the key history are blocked');
 
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000f3');

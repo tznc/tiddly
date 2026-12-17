@@ -5,13 +5,18 @@
 -- stores all of it in one transaction, so the removed member never receives
 -- a key for later changes.
 --
--- `wiki_key_history` row v holds key v-1 sealed under key v. A member (or a
--- new device) unwraps the current key and walks back through the history to
--- read older changes. The server sees only ciphertext.
+-- `wiki_key_history` row v holds key v-1 sealed under key v, and the last
+-- sync id before key v took over. A member (or a new device) unwraps the
+-- current key and walks back through the history to read older changes.
+-- Clients refuse a row under key v-1 after that sync id, so a removed member
+-- who still holds key v-1 cannot slip changes in later, even with the
+-- server's help. The client seals the sync id with the previous key, so the
+-- server cannot move it. The server sees only ciphertext.
 
 create table public.wiki_key_history (
   wiki_id uuid not null references public.wikis (id) on delete cascade,
   key_version int not null check (key_version > 1),
+  rotated_at_sync_id bigint not null check (rotated_at_sync_id >= 0),
   prev_key_sealed bytea not null check (octet_length(prev_key_sealed) <= 1024),
   created_at timestamptz not null default now(),
   primary key (wiki_id, key_version)
@@ -27,6 +32,7 @@ create function public.revoke_wiki_member(
   p_wiki_id uuid,
   p_user_id uuid,
   p_key_version int,
+  p_last_sync_id bigint,
   p_members uuid[],
   p_wrapped_keys bytea[],
   p_prev_key_sealed bytea
@@ -38,6 +44,7 @@ set search_path = ''
 as $$
 declare
   v_current int;
+  v_last bigint;
 begin
   if public.wiki_role(p_wiki_id) is distinct from 'owner' then
     raise exception 'only owners can remove members' using errcode = '42501';
@@ -53,9 +60,13 @@ begin
   end if;
 
   -- Row lock: serializes with pushes, invites and other removals.
-  select w.key_version into v_current from public.wikis w where w.id = p_wiki_id for update;
+  select w.key_version, w.last_sync_id into v_current, v_last
+    from public.wikis w where w.id = p_wiki_id for update;
   if p_key_version <> v_current + 1 then
     raise exception 'stale key version' using errcode = '40001';
+  end if;
+  if p_last_sync_id is distinct from v_last then
+    raise exception 'the wiki has changes this device has not seen' using errcode = '40001';
   end if;
 
   delete from public.wiki_members m where m.wiki_id = p_wiki_id and m.user_id = p_user_id;
@@ -75,8 +86,8 @@ begin
     set wrapped_key = k.wrapped_key, key_version = p_key_version
     from unnest(p_members, p_wrapped_keys) as k(user_id, wrapped_key)
     where m.wiki_id = p_wiki_id and m.user_id = k.user_id;
-  insert into public.wiki_key_history (wiki_id, key_version, prev_key_sealed)
-    values (p_wiki_id, p_key_version, p_prev_key_sealed);
+  insert into public.wiki_key_history (wiki_id, key_version, rotated_at_sync_id, prev_key_sealed)
+    values (p_wiki_id, p_key_version, v_last, p_prev_key_sealed);
   update public.wikis set key_version = p_key_version where id = p_wiki_id;
 end;
 $$;
