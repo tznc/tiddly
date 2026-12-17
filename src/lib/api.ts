@@ -7,6 +7,10 @@ import type {
   AnkiDeck,
   AnkiRating,
   AnkiStatus,
+  CiteItem,
+  CiteRendered,
+  CiteSourceStatus,
+  CslItem,
   ExportSubwikiRequest,
   ExportSubwikiResponse,
   GraphIndexStatus,
@@ -154,6 +158,21 @@ export const ankiAnswer = (cardId: string, rating: AnkiRating, stateToken: strin
   tauriInvoke<void>("anki_answer", { cardId, rating, stateToken, elapsedMs });
 
 export const ankiMedia = (filename: string) => tauriInvoke<string>("anki_media", { filename });
+
+/** --- Citations (tiddly-cite; shell commands, not syncadaptor ones) --------- */
+
+export const citeSources = () => tauriInvoke<CiteSourceStatus[]>("cite_sources", withWindowLabel());
+
+export const citeAddSource = (path: string) =>
+  tauriInvoke<CiteSourceStatus[]>("cite_add_source", withWindowLabel({ path }));
+
+export const citeRemoveSource = (path: string) =>
+  tauriInvoke<CiteSourceStatus[]>("cite_remove_source", withWindowLabel({ path }));
+
+export const citeLibrary = () => tauriInvoke<CslItem[]>("cite_library", withWindowLabel());
+
+export const citeRender = (groups: CiteItem[][], stylePath?: string) =>
+  tauriInvoke<CiteRendered>("cite_render", withWindowLabel({ groups, stylePath: stylePath ?? null }));
 
 export const ragIndexStatus = () =>
   tauriInvoke<RagIndexStatus>("rag_index_status", withWindowLabel());

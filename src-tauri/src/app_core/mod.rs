@@ -411,6 +411,7 @@ impl AppCore {
             .map_err(|error| error.to_string())?;
         graph::init_schema(&connection)?;
         history::init_schema(&connection)?;
+        crate::cite_sources::init_schema(&connection)?;
         crate::sync::local::init_schema(&connection)?;
         workflows::init_schema(&connection)?;
         Ok(())

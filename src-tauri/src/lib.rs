@@ -23,8 +23,8 @@ pub mod ai_http;
 pub mod ai_keys;
 pub mod ai_tools;
 mod anki;
-#[allow(dead_code, reason = "used by the cite_* commands added in the next PR")]
 mod cite;
+mod cite_sources;
 mod app_core;
 #[cfg(feature = "e2e")]
 mod e2e;
@@ -1045,6 +1045,97 @@ async fn anki_media(filename: String) -> AppResult<String> {
     anki_blocking(move |base| anki::media_data_url(base, &filename)).await
 }
 
+/// The open wiki's root and a database connection, for the `cite_*` commands.
+fn cite_wiki(state: &AppHost, window_label: Option<String>) -> AppResult<(rusqlite::Connection, String)> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let root = core.wiki_store_for_invocation_mut(label.as_str())?.wiki_root().display().to_string();
+    Ok((core.connection()?, root))
+}
+
+/// Runs library work off the main thread: parsing a large library can take a while.
+async fn cite_blocking<T: Send + 'static>(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+    work: impl FnOnce(&rusqlite::Connection, &str, &mut cite_sources::LibraryCache) -> AppResult<T> + Send + 'static,
+) -> AppResult<T> {
+    let (connection, root) = cite_wiki(&state, window_label)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut cache = cite_sources::shared_cache().lock().map_err(|error| error.to_string())?;
+        work(&connection, &root, &mut cache)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn cite_status(
+    connection: &rusqlite::Connection,
+    root: &str,
+    cache: &mut cite_sources::LibraryCache,
+) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
+    Ok(cache.library(&cite_sources::source_paths(connection, root)?).1)
+}
+
+#[tauri::command]
+async fn cite_sources(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
+    cite_blocking(state, window_label, cite_status).await
+}
+
+#[tauri::command]
+async fn cite_add_source(
+    path: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
+    cite_blocking(state, window_label, move |connection, root, cache| {
+        cite_sources::add_source(connection, root, &path)?;
+        cite_status(connection, root, cache)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn cite_remove_source(
+    path: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
+    cite_blocking(state, window_label, move |connection, root, cache| {
+        cite_sources::remove_source(connection, root, &path)?;
+        cite_status(connection, root, cache)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn cite_library(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<Vec<serde_json::Value>> {
+    cite_blocking(state, window_label, |connection, root, cache| {
+        Ok(cache.library(&cite_sources::source_paths(connection, root)?).0)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn cite_render(
+    groups: Vec<Vec<cite::CiteItem>>,
+    style_path: Option<String>,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<cite::Rendered> {
+    cite_blocking(state, window_label, move |connection, root, cache| {
+        let style = match style_path {
+            Some(path) if path.to_ascii_lowercase().ends_with(".csl") => {
+                Some(fs::read_to_string(&path).map_err(|error| format!("Cannot read style {path}: {error}"))?)
+            }
+            Some(path) => return Err(format!("A citation style must be a .csl file: {path}")),
+            None => None,
+        };
+        let (items, _) = cache.library(&cite_sources::source_paths(connection, root)?);
+        cite::render(&groups, &items, style.as_deref())
+    })
+    .await
+}
+
 #[tauri::command]
 fn semantic_search(
     query: String,
@@ -1655,6 +1746,11 @@ pub fn run() {
             anki_card,
             anki_answer,
             anki_media,
+            cite_sources,
+            cite_add_source,
+            cite_remove_source,
+            cite_library,
+            cite_render,
             semantic_search,
             rag_index_status,
             rag_reindex,
