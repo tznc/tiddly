@@ -5,6 +5,7 @@
 //!   so edits older than the delete cannot bring it back.
 //! - `sync_outbox`: local changes not yet acknowledged by the server.
 //! - `sync_cursors`: the last server `sync_id` applied.
+//! - `sync_skipped`: server rows that could not be opened, kept for support.
 //! - `sync_too_large`: tiddlers whose change was too large to upload.
 //!
 //! The `.tid` files stay the source of truth. This module only decides which
@@ -45,6 +46,12 @@ pub fn init_schema(conn: &Connection) -> StoreResult<()> {
         CREATE TABLE IF NOT EXISTS sync_cursors (
             wiki_root TEXT PRIMARY KEY,
             last_sync_id INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS sync_skipped (
+            wiki_root TEXT NOT NULL,
+            sync_id INTEGER NOT NULL,
+            reason TEXT NOT NULL,
+            PRIMARY KEY (wiki_root, sync_id)
         );
         CREATE TABLE IF NOT EXISTS sync_too_large (
             wiki_root TEXT NOT NULL,
@@ -259,6 +266,32 @@ pub fn set_cursor(conn: &Connection, wiki_root: &str, last_sync_id: i64) -> Stor
     )
     .map(|_| ())
     .map_err(|e| e.to_string())
+}
+
+/// Records a server row that could not be opened and moves the cursor past it.
+pub fn record_skipped(
+    conn: &Connection,
+    wiki_root: &str,
+    sync_id: i64,
+    reason: &str,
+) -> StoreResult<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO sync_skipped (wiki_root, sync_id, reason) VALUES (?1, ?2, ?3)",
+        params![wiki_root, sync_id, reason],
+    )
+    .map_err(|e| e.to_string())?;
+    set_cursor(conn, wiki_root, sync_id)
+}
+
+/// Skipped rows as `(sync_id, reason)`, oldest first.
+pub fn skipped(conn: &Connection, wiki_root: &str) -> StoreResult<Vec<(i64, String)>> {
+    let mut stmt = conn
+        .prepare("SELECT sync_id, reason FROM sync_skipped WHERE wiki_root = ?1 ORDER BY sync_id")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![wiki_root], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
 /// Records a tiddler whose change was too large to upload.

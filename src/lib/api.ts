@@ -392,6 +392,8 @@ export interface SyncStatus {
 export interface SyncReport {
   pushed: number;
   pulled: number;
+  /** Server rows that could not be decrypted, recorded and skipped. */
+  skipped: number;
   /** Local changes too large to upload, kept on this device. */
   rejected: number;
 }
@@ -405,6 +407,7 @@ export type SyncErrorCode =
   | "not_linked"
   | "network"
   | "corrupt"
+  | "update_required"
   | "local";
 
 const SYNC_ERROR_CODES = new Set<string>([
@@ -416,6 +419,7 @@ const SYNC_ERROR_CODES = new Set<string>([
   "not_linked",
   "network",
   "corrupt",
+  "update_required",
   "local",
 ]);
 
