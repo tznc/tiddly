@@ -251,3 +251,22 @@ fn local_steps_and_network_calls_alternate() {
         ]
     );
 }
+
+#[test]
+fn a_change_from_a_newer_app_version_pauses_sync_instead_of_being_skipped() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    // Authentic, but in a format this version cannot read.
+    let tiddler_key = key.key.tiddler_key("Note");
+    let payload = key.key.seal(
+        WIKI.as_bytes(),
+        &tiddler_key,
+        br#"{"title":"Note","hlc":{"wall_ms":1,"counter":0,"device":"00000000-0000-0000-0000-000000000001"},"op":{"kind":"rename","to":"New"}}"#,
+    );
+    Remote::push(&remote, WIKI, Uuid::nil(), 1, &[(tiddler_key.to_vec(), payload)]).unwrap();
+
+    let mut b = Device::new();
+    assert!(matches!(b.sync(&remote, &key), Err(SyncError::UpdateRequired(_))));
+    assert_eq!(store::cursor(&b.conn, ROOT).unwrap(), 0, "kept for after the update");
+    assert!(store::skipped(&b.conn, ROOT).unwrap().is_empty());
+}

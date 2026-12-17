@@ -37,8 +37,10 @@ pub enum SyncError {
     /// restore them with the recovery passphrase.
     KeysMissing,
     Network(String),
-    /// A pulled row failed authentication or did not parse.
+    /// A pulled row failed authentication.
     Corrupt(String),
+    /// A pulled row is authentic but in a format from a newer app version.
+    UpdateRequired(String),
     Local(String),
 }
 
@@ -99,11 +101,13 @@ pub struct PushBatch {
 /// A crash between push and ack re-sends the batch; re-applying a change is
 /// a no-op, so duplicates are harmless.
 ///
-/// A row that fails authentication or does not parse is recorded and
-/// skipped. Stopping at it would let one bad row (from a buggy or hostile
-/// member, or a newer app version) halt sync for every device for good, and
-/// would add no protection: the AEAD already keeps its content out, and the
-/// server can drop rows anyway.
+/// A row that fails authentication is recorded and skipped. Stopping at it
+/// would let one bad row (from a buggy or hostile member) halt sync for
+/// every device for good, and would add no protection: the AEAD already
+/// keeps its content out, and the server can drop rows anyway.
+///
+/// An authentic row that does not parse comes from a newer app version. It
+/// stops the round without moving the cursor, so it applies after an update.
 pub fn run_round(
     local: &mut dyn LocalSide,
     remote: &dyn Remote,
@@ -249,7 +253,7 @@ fn open_row(
         .open(wiki_id, &tiddler_key, &row.payload)
         .map_err(|e| SyncError::Corrupt(format!("row {}: {e}", row.sync_id)))?;
     let change = Change::from_bytes(&plaintext)
-        .map_err(|e| SyncError::Corrupt(format!("row {}: {e}", row.sync_id)))?;
+        .map_err(|e| SyncError::UpdateRequired(format!("row {}: {e}", row.sync_id)))?;
     // The payload names its title; it must match the key it was filed under.
     if key.tiddler_key(&change.title) != tiddler_key {
         return Err(SyncError::Corrupt(format!(

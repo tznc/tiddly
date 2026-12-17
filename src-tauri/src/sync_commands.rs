@@ -48,6 +48,10 @@ impl From<SyncError> for SyncCommandError {
             ),
             SyncError::Network(m) => ("network", m),
             SyncError::Corrupt(m) => ("corrupt", m),
+            SyncError::UpdateRequired(_) => (
+                "update_required",
+                "This wiki has changes from a newer version of Tiddly. Update the app to keep syncing.".into(),
+            ),
             SyncError::Local(m) => ("local", m),
         };
         Self { code, message }

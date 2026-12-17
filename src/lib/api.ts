@@ -359,6 +359,7 @@ export type SyncErrorCode =
   | "not_linked"
   | "network"
   | "corrupt"
+  | "update_required"
   | "local";
 
 const SYNC_ERROR_CODES = new Set<string>([
@@ -369,6 +370,7 @@ const SYNC_ERROR_CODES = new Set<string>([
   "not_linked",
   "network",
   "corrupt",
+  "update_required",
   "local",
 ]);
 
