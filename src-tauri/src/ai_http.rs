@@ -97,18 +97,34 @@ pub fn parse_models(body: &Value) -> Vec<String> {
 
 /// Turns SSE `data:` lines into events; collects the reply text, token usage
 /// and any error the stream reports.
+#[derive(Default, PartialEq)]
+enum Wire {
+    #[default]
+    OpenAi,
+    Anthropic,
+    /// Tiddly's `ai-proxy`: `{type: "text"}` events, then `{type: "done"}`.
+    Hosted,
+}
+
 #[derive(Default)]
 pub struct SseParser {
-    anthropic: bool,
+    wire: Wire,
     pub text: String,
     pub input_tokens: u64,
     pub output_tokens: u64,
     pub error: Option<String>,
+    /// Hosted only: remaining free-plan tokens after the call (`None` = no ceiling).
+    pub remaining: Option<Option<u64>>,
 }
 
 impl SseParser {
     pub fn new(provider: ByokProvider) -> Self {
-        Self { anthropic: provider == ByokProvider::Anthropic, ..Self::default() }
+        let wire = if provider == ByokProvider::Anthropic { Wire::Anthropic } else { Wire::OpenAi };
+        Self { wire, ..Self::default() }
+    }
+
+    pub fn hosted() -> Self {
+        Self { wire: Wire::Hosted, ..Self::default() }
     }
 
     pub fn line(&mut self, line: &str) -> Option<AiEvent> {
@@ -118,7 +134,14 @@ impl SseParser {
             self.error = Some(message.to_string());
             return None;
         }
-        let text = if self.anthropic {
+        let text = if self.wire == Wire::Hosted {
+            if event["type"] == "done" {
+                self.input_tokens = event["input_tokens"].as_u64().unwrap_or(0);
+                self.output_tokens = event["output_tokens"].as_u64().unwrap_or(0);
+                self.remaining = Some(event["remaining"].as_u64());
+            }
+            event.get("text").and_then(Value::as_str).filter(|_| event["type"] == "text")
+        } else if self.wire == Wire::Anthropic {
             match event.get("type").and_then(Value::as_str) {
                 Some("message_start") => {
                     self.input_tokens = event.pointer("/message/usage/input_tokens").and_then(Value::as_u64).unwrap_or(0);
@@ -252,6 +275,14 @@ mod tests {
         assert_eq!((p.text.as_str(), p.input_tokens, p.output_tokens), ("Hi", 5, 3));
         p.line(r#"data: {"error":{"message":"rate limited"}}"#);
         assert_eq!(p.error.as_deref(), Some("rate limited"));
+    }
+
+    #[test]
+    fn parses_hosted_proxy_stream() {
+        let mut p = SseParser::hosted();
+        p.line(r#"data: {"type":"text","text":"Hi"}"#);
+        p.line(r#"data: {"type":"done","input_tokens":3,"output_tokens":2,"remaining":95}"#);
+        assert_eq!((p.text.as_str(), p.input_tokens, p.output_tokens, p.remaining), ("Hi", 3, 2, Some(Some(95))));
     }
 
     #[test]

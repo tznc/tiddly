@@ -19,6 +19,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
 
 use crate::ai_codex::{codex_args, codex_prompt, CodexParser};
+use crate::ai_hosted::{self, AiUsage, HostedAuth, HostedModel};
 use crate::ai_http::{self, ChatMessage, SseParser};
 use crate::ai_keys::{self, ByokProvider, Keychain};
 use crate::ai_tools::{SERVER_FLAG, SERVER_NAME};
@@ -39,18 +40,24 @@ pub enum AiProvider {
     Openai,
     Openrouter,
     Custom,
+    /// Tiddly's hosted models through the `ai-proxy` Edge Function (see `ai_hosted`).
+    Hosted,
 }
 
 impl AiProvider {
     /// The BYOK provider behind a direct-API variant; `None` for CLI providers.
     pub fn byok(self) -> Option<ByokProvider> {
         match self {
-            AiProvider::Claude | AiProvider::Codex => None,
+            AiProvider::Claude | AiProvider::Codex | AiProvider::Hosted => None,
             AiProvider::Anthropic => Some(ByokProvider::Anthropic),
             AiProvider::Openai => Some(ByokProvider::Openai),
             AiProvider::Openrouter => Some(ByokProvider::Openrouter),
             AiProvider::Custom => Some(ByokProvider::Custom),
         }
+    }
+
+    fn is_cli(self) -> bool {
+        matches!(self, AiProvider::Claude | AiProvider::Codex)
     }
 
     // The CLI methods below are only called for `Claude` and `Codex`;
@@ -138,6 +145,12 @@ pub enum AiEvent {
         is_error: bool,
         provider_session_id: Option<String>,
         cost_usd: Option<f64>,
+    },
+    /// Hosted runs only: the free-plan tokens left (`None` = no ceiling), or a
+    /// refusal that needs an upgrade.
+    Quota {
+        remaining: Option<u64>,
+        upgrade_required: bool,
     },
 }
 
@@ -289,9 +302,7 @@ fn next_messages(chats: &HashMap<String, Vec<ChatMessage>>, session_id: &str, pr
     messages
 }
 
-fn run_http(app: AppHandle, ai_state: &AiState, request: AiRunRequest, provider: ByokProvider) -> AppResult<AiRunInfo> {
-    let creds = ai_keys::credentials(&Keychain, provider)?
-        .ok_or("No API key saved for this provider. Add one in the AI settings.")?;
+fn run_http(app: AppHandle, ai_state: &AiState, request: AiRunRequest, hosted: Option<HostedAuth>) -> AppResult<AiRunInfo> {
     let model = request
         .model
         .clone()
@@ -303,7 +314,17 @@ fn run_http(app: AppHandle, ai_state: &AiState, request: AiRunRequest, provider:
         .filter(|id| !id.is_empty())
         .unwrap_or_else(|| Uuid::new_v4().to_string());
     let mut messages = next_messages(&*ai_state.chats.lock().map_err(|e| e.to_string())?, &session_id, &request.prompt);
-    let call = ai_http::chat_call(provider, &creds, &model, request.system_prompt.as_deref(), &messages);
+    let system = request.system_prompt.as_deref();
+    let (call, mut parser) = match (request.provider.byok(), hosted) {
+        (Some(provider), _) => {
+            let creds = ai_keys::credentials(&Keychain, provider)?
+                .ok_or("No API key saved for this provider. Add one in the AI settings.")?;
+            (ai_http::chat_call(provider, &creds, &model, system, &messages), SseParser::new(provider))
+        }
+        (None, Some(auth)) => (ai_hosted::chat_call(&auth, &model, system, &messages), SseParser::hosted()),
+        (None, None) => return Err("Sign in to use hosted models.".into()),
+    };
+    let is_hosted = request.provider == AiProvider::Hosted;
 
     let run_id = Uuid::new_v4().to_string();
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -319,11 +340,20 @@ fn run_http(app: AppHandle, ai_state: &AiState, request: AiRunRequest, provider:
             let _ = app.emit(AI_EVENT, AiEventPayload { run_id: &thread_run_id, event });
         };
         emit(AiEvent::Started { provider_session_id: session_id.clone(), model: Some(model) });
-        let mut parser = SseParser::new(provider);
         let error = match ai_http::send(&call) {
             Ok(reader) => {
                 ai_http::stream(reader, &mut parser, &cancelled, emit);
+                if let Some(remaining) = parser.remaining {
+                    emit(AiEvent::Quota { remaining, upgrade_required: false });
+                }
                 parser.error.clone()
+            }
+            Err(error) if is_hosted => {
+                let (message, upgrade_required) = ai_hosted::describe_error(&error);
+                if upgrade_required {
+                    emit(AiEvent::Quota { remaining: Some(0), upgrade_required });
+                }
+                Some(message)
             }
             Err(error) => Some(error),
         };
@@ -377,10 +407,11 @@ struct AiExitPayload<'a> {
 pub fn ai_run(
     app: AppHandle,
     ai_state: State<'_, AiState>,
+    host: State<'_, crate::AppHost>,
     mut request: AiRunRequest,
 ) -> AppResult<AiRunInfo> {
-    if let Some(provider) = request.provider.byok() {
-        return run_http(app, &ai_state, request, provider);
+    if !request.provider.is_cli() {
+        return run_http(app, &ai_state, request, hosted_auth(&host)?);
     }
     if request.chat_tools {
         request.tool_server = std::env::current_exe()
@@ -483,6 +514,10 @@ pub struct AiProviderStatus {
 /// Reports whether the provider's CLI is on `PATH`, via `<cli> --version`.
 #[tauri::command]
 pub fn ai_provider_status(provider: AiProvider) -> AiProviderStatus {
+    // Hosted access depends on sign-in and plan; `ai_usage` reports both.
+    if provider == AiProvider::Hosted {
+        return AiProviderStatus { available: true, version: None, error: None };
+    }
     if let Some(byok) = provider.byok() {
         return match ai_keys::credentials(&Keychain, byok) {
             Ok(creds) => AiProviderStatus {
@@ -510,6 +545,40 @@ pub fn ai_provider_status(provider: AiProvider) -> AiProviderStatus {
         version: version.map(|bytes| String::from_utf8_lossy(&bytes).trim().to_string()),
         error: error.map(|text| text.trim().to_string()),
     }
+}
+
+fn hosted_auth(host: &crate::AppHost) -> AppResult<Option<HostedAuth>> {
+    let session = host.sync.lock().map_err(|e| e.to_string())?;
+    Ok(session.auth().map(|(project_url, api_key, access_token)| HostedAuth {
+        project_url: project_url.into(),
+        api_key: api_key.into(),
+        access_token: access_token.into(),
+    }))
+}
+
+fn require_hosted_auth(host: &crate::AppHost) -> AppResult<HostedAuth> {
+    hosted_auth(host)?.ok_or_else(|| "Sign in to use hosted models.".to_string())
+}
+
+/// The signed-in user's plan and this month's hosted token usage.
+#[tauri::command]
+pub async fn ai_usage(host: State<'_, crate::AppHost>) -> AppResult<AiUsage> {
+    let auth = require_hosted_auth(&host)?;
+    tauri::async_runtime::spawn_blocking(move || ai_hosted::parse_usage(&ai_hosted::fetch_json(&ai_hosted::usage_call(&auth))?))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// The hosted model catalogue, with paid models locked on the free plan.
+#[tauri::command]
+pub async fn ai_hosted_models(host: State<'_, crate::AppHost>) -> AppResult<Vec<HostedModel>> {
+    let auth = require_hosted_auth(&host)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let usage = ai_hosted::parse_usage(&ai_hosted::fetch_json(&ai_hosted::usage_call(&auth))?)?;
+        Ok(ai_hosted::parse_models(&ai_hosted::fetch_json(&ai_hosted::models_call(&auth))?, &usage.plan))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Checks a saved key by listing the provider's models; returns their ids.
@@ -735,5 +804,14 @@ mod tests {
             value,
             json!({"kind": "toolResult", "toolUseId": "t1", "isError": false})
         );
+        let quota = serde_json::to_value(AiEvent::Quota { remaining: None, upgrade_required: true }).unwrap();
+        assert_eq!(quota, json!({"kind": "quota", "remaining": null, "upgradeRequired": true}));
+    }
+
+    #[test]
+    fn only_claude_and_codex_spawn_a_cli() {
+        assert!(AiProvider::Claude.is_cli() && AiProvider::Codex.is_cli());
+        assert!(!AiProvider::Hosted.is_cli() && !AiProvider::Custom.is_cli());
+        assert_eq!(serde_json::to_string(&AiProvider::Hosted).unwrap(), "\"hosted\"");
     }
 }
