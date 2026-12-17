@@ -5,6 +5,7 @@
 //!   so edits older than the delete cannot bring it back.
 //! - `sync_outbox`: local changes not yet acknowledged by the server.
 //! - `sync_cursors`: the last server `sync_id` applied.
+//! - `sync_too_large`: tiddlers whose change was too large to upload.
 //!
 //! The `.tid` files stay the source of truth. This module only decides which
 //! field updates win; the caller writes them to disk.
@@ -40,6 +41,12 @@ pub fn init_schema(conn: &Connection) -> StoreResult<()> {
         CREATE TABLE IF NOT EXISTS sync_cursors (
             wiki_root TEXT PRIMARY KEY,
             last_sync_id INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS sync_too_large (
+            wiki_root TEXT NOT NULL,
+            title TEXT NOT NULL,
+            bytes INTEGER NOT NULL,
+            PRIMARY KEY (wiki_root, title)
         );
         ",
     )
@@ -195,6 +202,36 @@ pub fn set_cursor(conn: &Connection, wiki_root: &str, last_sync_id: i64) -> Stor
     )
     .map(|_| ())
     .map_err(|e| e.to_string())
+}
+
+/// Records a tiddler whose change was too large to upload.
+pub fn record_too_large(conn: &Connection, wiki_root: &str, title: &str, bytes: usize) -> StoreResult<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO sync_too_large (wiki_root, title, bytes) VALUES (?1, ?2, ?3)",
+        params![wiki_root, title, bytes as i64],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+pub fn clear_too_large(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<()> {
+    conn.execute(
+        "DELETE FROM sync_too_large WHERE wiki_root = ?1 AND title = ?2",
+        params![wiki_root, title],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+/// Titles whose last change was too large to upload.
+pub fn too_large(conn: &Connection, wiki_root: &str) -> StoreResult<Vec<String>> {
+    let mut stmt = conn
+        .prepare("SELECT title FROM sync_too_large WHERE wiki_root = ?1 ORDER BY title")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![wiki_root], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
 fn field_clocks(

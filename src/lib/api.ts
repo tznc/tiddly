@@ -347,6 +347,8 @@ export interface SyncStatus {
 export interface SyncReport {
   pushed: number;
   pulled: number;
+  /** Local changes too large to upload, kept on this device. */
+  rejected: number;
 }
 
 export type SyncErrorCode =
