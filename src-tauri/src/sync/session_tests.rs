@@ -88,3 +88,18 @@ fn signing_out_wipes_the_secret_key_from_this_device() {
     session.set_auth(Some(Auth::new("http://localhost", "anon", &fake_token(user))));
     assert_eq!(session.user_keys(&secrets).err(), Some(SyncError::KeysMissing));
 }
+
+#[test]
+fn signing_out_after_the_session_lapsed_still_wipes_the_key() {
+    let dir = tempdir().unwrap();
+    let secrets = FileSecretStore::new(dir.path().to_path_buf());
+    let user = uuid::Uuid::from_u128(1);
+    store_user_keys(&secrets, user, &UserKeypair::generate()).unwrap();
+    let mut session = SyncSession::default();
+    session.set_auth(Some(Auth::new("http://localhost", "anon", &fake_token(user))));
+    // A failed token refresh signs the client out before the user clicks Sign out.
+    session.set_auth(None);
+
+    session.sign_out(&secrets).unwrap();
+    assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "no key file is left");
+}
