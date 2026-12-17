@@ -33,6 +33,8 @@ pub const NONCE_LEN: usize = 24;
 const ENC_INFO: &[u8] = b"tiddly/sync/enc/v1";
 const MAC_INFO: &[u8] = b"tiddly/sync/tiddler-key/v1";
 const BACKUP_AAD: &[u8] = b"tiddly/sync/key-backup/v1";
+const ASSET_AAD: &[u8] = b"tiddly/sync/asset/v1";
+const ASSET_NAME_INFO: &[u8] = b"tiddly/sync/asset-name/v1";
 
 pub struct WikiKey {
     raw: [u8; KEY_LEN],
@@ -75,16 +77,63 @@ impl WikiKey {
         tiddler_key: &[u8; KEY_LEN],
         plaintext: &[u8],
     ) -> Vec<u8> {
+        self.seal_with_aad(&payload_aad(wiki_id, tiddler_key), plaintext)
+    }
+
+    pub fn open(
+        &self,
+        wiki_id: &[u8; 16],
+        tiddler_key: &[u8; KEY_LEN],
+        payload: &[u8],
+    ) -> CryptoResult<Vec<u8>> {
+        self.open_with_aad(&payload_aad(wiki_id, tiddler_key), payload)
+            .map_err(|_| "sync payload failed authentication".to_string())
+    }
+
+    /// Storage object name (64 hex) for the asset of one change. Keyed, so
+    /// the server cannot link it to a title; the same change always gets the
+    /// same name, so a retried upload does not leave a second object.
+    pub fn asset_name(&self, title: &str, stamp: &str) -> String {
+        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&self.mac_key)
+            .expect("HMAC takes any key length");
+        mac.update(ASSET_NAME_INFO);
+        mac.update(&[0]);
+        mac.update(title.as_bytes());
+        mac.update(&[0]);
+        mac.update(stamp.as_bytes());
+        mac.finalize()
+            .into_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    /// Encrypts an asset body. The AAD binds it to its wiki and object, so
+    /// the server cannot serve one asset in place of another.
+    pub fn seal_asset(&self, wiki_id: &[u8; 16], object: &str, plaintext: &[u8]) -> Vec<u8> {
+        self.seal_with_aad(&asset_aad(wiki_id, object), plaintext)
+    }
+
+    pub fn open_asset(
+        &self,
+        wiki_id: &[u8; 16],
+        object: &str,
+        payload: &[u8],
+    ) -> CryptoResult<Vec<u8>> {
+        self.open_with_aad(&asset_aad(wiki_id, object), payload)
+            .map_err(|_| "asset failed authentication".to_string())
+    }
+
+    fn seal_with_aad(&self, aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
         let mut nonce = [0u8; NONCE_LEN];
         OsRng.fill_bytes(&mut nonce);
-        let aad = payload_aad(wiki_id, tiddler_key);
         let ciphertext = self
             .enc
             .encrypt(
                 XNonce::from_slice(&nonce),
                 Payload {
                     msg: plaintext,
-                    aad: &aad,
+                    aad,
                 },
             )
             .expect("XChaCha20-Poly1305 encryption does not fail for in-memory input");
@@ -94,27 +143,25 @@ impl WikiKey {
         out
     }
 
-    pub fn open(
-        &self,
-        wiki_id: &[u8; 16],
-        tiddler_key: &[u8; KEY_LEN],
-        payload: &[u8],
-    ) -> CryptoResult<Vec<u8>> {
+    fn open_with_aad(&self, aad: &[u8], payload: &[u8]) -> CryptoResult<Vec<u8>> {
         if payload.len() < NONCE_LEN {
-            return Err("sync payload is shorter than a nonce".into());
+            return Err("payload is shorter than a nonce".into());
         }
         let (nonce, ciphertext) = payload.split_at(NONCE_LEN);
-        let aad = payload_aad(wiki_id, tiddler_key);
         self.enc
             .decrypt(
                 XNonce::from_slice(nonce),
                 Payload {
                     msg: ciphertext,
-                    aad: &aad,
+                    aad,
                 },
             )
-            .map_err(|_| "sync payload failed authentication".to_string())
+            .map_err(|_| "payload failed authentication".to_string())
     }
+}
+
+fn asset_aad(wiki_id: &[u8; 16], object: &str) -> Vec<u8> {
+    [ASSET_AAD, wiki_id.as_slice(), object.as_bytes()].concat()
 }
 
 fn payload_aad(wiki_id: &[u8; 16], tiddler_key: &[u8; KEY_LEN]) -> [u8; 16 + KEY_LEN] {

@@ -141,6 +141,7 @@ fn change_round_trips_through_bytes() {
             ]
             .into(),
             text: None,
+            asset: None,
         },
     };
     assert_eq!(Change::from_bytes(&change.to_bytes()).unwrap(), change);
@@ -164,6 +165,7 @@ fn text_updates_round_trip_and_payloads_without_one_still_parse() {
         op: Op::Put {
             fields: BTreeMap::new(),
             text: Some(vec![0, 1, 2, 255]),
+            asset: None,
         },
     };
     let bytes = change.to_bytes();

@@ -48,6 +48,7 @@ fn put_op(pairs: &[(&str, Option<&str>)]) -> Op {
             .map(|(k, v)| (k.to_string(), v.map(str::to_string)))
             .collect(),
         text: None,
+        asset: None,
     }
 }
 
@@ -202,7 +203,7 @@ fn saved_text_is_sent_as_a_text_update() {
     let saved = fields(&[("title", "A"), ("text", "hi"), ("tags", "x")]);
     record_save(&conn, ROOT, "A", None, &saved, 10).unwrap();
 
-    let Op::Put { fields, text } = &queued(&conn)[0].op else {
+    let Op::Put { fields, text, .. } = &queued(&conn)[0].op else {
         panic!("expected a put");
     };
     assert!(!fields.contains_key("text"));

@@ -75,6 +75,7 @@ pub fn apply(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult
         Op::Put {
             fields,
             text: text_update,
+            ..
         } => {
             let mut won: BTreeMap<_, _> = fields
                 .iter()
