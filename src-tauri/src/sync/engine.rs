@@ -14,6 +14,10 @@ use super::crypto::{WikiKey, KEY_LEN};
 use super::local;
 use super::store;
 
+/// Largest change payload the server accepts (`changes_payload_size` in
+/// supabase/migrations). Larger changes stay on this device.
+pub const MAX_PAYLOAD_BYTES: usize = 10 * 1024 * 1024;
+
 pub struct WikiCrypto {
     pub wiki_id: Uuid,
     pub key: WikiKey,
@@ -38,9 +42,14 @@ pub enum SyncError {
     /// This device has no copy of the user's secret key: set up keys, or
     /// restore them with the recovery passphrase.
     KeysMissing,
+    /// Key setup on a device when the account already has keys: restore
+    /// them with the recovery passphrase instead.
+    KeysExist,
     Network(String),
-    /// A pulled row failed authentication or did not parse.
+    /// A pulled row failed authentication.
     Corrupt(String),
+    /// A pulled row is authentic but in a format from a newer app version.
+    UpdateRequired(String),
     Local(String),
 }
 
@@ -71,6 +80,10 @@ pub trait Remote {
 pub struct SyncReport {
     pub pushed: usize,
     pub pulled: usize,
+    /// Rows that failed authentication or did not parse, recorded and skipped.
+    pub skipped: usize,
+    /// Local changes over [`MAX_PAYLOAD_BYTES`], kept off the server.
+    pub rejected: usize,
 }
 
 /// A round's local steps. The round calls these between network requests,
@@ -89,6 +102,8 @@ pub trait LocalSide {
     fn cursor(&mut self) -> Result<i64, SyncError>;
     /// Writes decrypted remote changes in order, advancing the cursor.
     fn apply(&mut self, changes: &[(i64, Change)]) -> Result<(), SyncError>;
+    /// Records a row that cannot be opened and moves the cursor past it.
+    fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError>;
 }
 
 pub struct PushBatch {
@@ -97,12 +112,21 @@ pub struct PushBatch {
     pub rows: Vec<(Vec<u8>, Vec<u8>)>,
     /// `(object, ciphertext)` to upload before the rows that name them.
     pub assets: Vec<(String, Vec<u8>)>,
+    /// Changes in the batch too large to upload, already set aside.
+    pub rejected: usize,
 }
 
 /// One round: push the outbox in batches, then pull, decrypt and apply.
 /// A crash between push and ack re-sends the batch; re-applying a change is
-/// a no-op, so duplicates are harmless. A row that fails authentication
-/// stops the round after the rows before it are applied.
+/// a no-op, so duplicates are harmless.
+///
+/// A row that fails authentication is recorded and skipped. Stopping at it
+/// would let one bad row (from a buggy or hostile member) halt sync for
+/// every device for good, and would add no protection: the AEAD already
+/// keeps its content out, and the server can drop rows anyway.
+///
+/// An authentic row that does not parse comes from a newer app version. It
+/// stops the round without moving the cursor, so it applies after an update.
 pub fn run_round(
     local: &mut dyn LocalSide,
     remote: &dyn Remote,
@@ -115,31 +139,38 @@ pub fn run_round(
         for (object, ciphertext) in &batch.assets {
             remote.upload_asset(crypto.wiki_id, object, ciphertext)?;
         }
-        remote.push(crypto.wiki_id, device_id, crypto.key_version, &batch.rows)?;
+        if !batch.rows.is_empty() {
+            remote.push(crypto.wiki_id, device_id, crypto.key_version, &batch.rows)?;
+        }
         local.ack(batch.last_outbox_id)?;
         report.pushed += batch.rows.len();
+        report.rejected += batch.rejected;
     }
     loop {
         let rows = remote.pull(crypto.wiki_id, local.cursor()?, batch_size)?;
         let wiki_id = *crypto.wiki_id.as_bytes();
         let mut opened = Vec::with_capacity(rows.len());
-        let mut failure = None;
         for row in &rows {
             match open_row(&crypto.key, &wiki_id, crypto.key_version, row)
                 .and_then(|change| fetch_asset(remote, crypto, change))
             {
                 Ok(change) => opened.push((row.sync_id, change)),
+                Err(SyncError::Corrupt(reason)) => {
+                    local.apply(&opened)?;
+                    report.pulled += opened.len();
+                    opened.clear();
+                    local.skip(row.sync_id, &reason)?;
+                    report.skipped += 1;
+                }
                 Err(error) => {
-                    failure = Some(error);
-                    break;
+                    local.apply(&opened)?;
+                    report.pulled += opened.len();
+                    return Err(error);
                 }
             }
         }
         local.apply(&opened)?;
         report.pulled += opened.len();
-        if let Some(error) = failure {
-            return Err(error);
-        }
         if rows.len() < batch_size {
             return Ok(report);
         }
@@ -160,10 +191,19 @@ pub fn encrypt_outbox(
     let wiki_id = *crypto.wiki_id.as_bytes();
     let mut rows = Vec::with_capacity(pending.len());
     let mut assets = Vec::new();
+    let mut rejected = 0;
     for (_, change) in &pending {
         let (change, asset) = move_text_to_asset(crypto, change);
         let tiddler_key = crypto.key.tiddler_key(&change.title);
         let payload = crypto.key.seal(&wiki_id, &tiddler_key, &change.to_bytes());
+        // The server refuses it, and retrying would hold back every later
+        // change, so it stays on this device and is recorded instead.
+        if payload.len() > MAX_PAYLOAD_BYTES {
+            store::record_too_large(conn, wiki_root, &change.title, payload.len())?;
+            rejected += 1;
+            continue;
+        }
+        store::clear_too_large(conn, wiki_root, &change.title)?;
         rows.push((tiddler_key.to_vec(), payload));
         assets.extend(asset);
     }
@@ -171,6 +211,7 @@ pub fn encrypt_outbox(
         last_outbox_id: *last_outbox_id,
         rows,
         assets,
+        rejected,
     }))
 }
 
@@ -284,6 +325,10 @@ impl LocalSide for ConnLocal<'_> {
         }
         Ok(())
     }
+
+    fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
+        Ok(store::record_skipped(self.conn, self.wiki_root, sync_id, reason)?)
+    }
 }
 
 fn open_row(
@@ -302,7 +347,7 @@ fn open_row(
         .open(wiki_id, &tiddler_key, &row.payload)
         .map_err(|e| SyncError::Corrupt(format!("row {}: {e}", row.sync_id)))?;
     let change = Change::from_bytes(&plaintext)
-        .map_err(|e| SyncError::Corrupt(format!("row {}: {e}", row.sync_id)))?;
+        .map_err(|e| SyncError::UpdateRequired(format!("row {}: {e}", row.sync_id)))?;
     // The payload names its title; it must match the key it was filed under.
     if key.tiddler_key(&change.title) != tiddler_key {
         return Err(SyncError::Corrupt(format!(

@@ -39,6 +39,7 @@ const BLOCKING_ERRORS = new Set<SyncErrorCode>([
   "unauthorized",
   "keys_missing",
   "not_linked",
+  "update_required",
 ]);
 
 export class SyncDriver {

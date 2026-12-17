@@ -46,8 +46,16 @@ impl From<SyncError> for SyncCommandError {
                 "keys_missing",
                 "Set up or restore your sync keys on this device.".into(),
             ),
+            SyncError::KeysExist => (
+                "keys_exist",
+                "Sync keys are already set up for this account. Choose Restore and enter your recovery passphrase.".into(),
+            ),
             SyncError::Network(m) => ("network", m),
             SyncError::Corrupt(m) => ("corrupt", m),
+            SyncError::UpdateRequired(_) => (
+                "update_required",
+                "This wiki has changes from a newer version of Tiddly. Update the app to keep syncing.".into(),
+            ),
             SyncError::Local(m) => ("local", m),
         };
         Self { code, message }
@@ -93,6 +101,14 @@ pub fn sync_set_auth(auth: Option<SyncAuthArgs>, state: State<'_, AppHost>) -> C
     let auth = auth.map(|a| Auth::new(&a.project_url, &a.api_key, &a.access_token));
     lock(&state.sync)?.set_auth(auth);
     Ok(())
+}
+
+/// Explicit sign-out: also removes the user's secret key from this device.
+#[tauri::command]
+pub fn sync_sign_out(state: State<'_, AppHost>) -> CommandResult<()> {
+    Ok(lock(&state.sync)?
+        .sign_out(&state.secrets)
+        .map_err(SyncCommandError::from)?)
 }
 
 #[tauri::command]
@@ -264,5 +280,8 @@ impl LocalSide for HostLocal<'_> {
     }
     fn apply(&mut self, changes: &[(i64, Change)]) -> Result<(), SyncError> {
         self.with(|c| c.apply(changes))
+    }
+    fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
+        self.with(|c| c.skip(sync_id, reason))
     }
 }
