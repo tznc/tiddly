@@ -69,8 +69,24 @@ pub fn link_wiki(
     Ok(queued)
 }
 
-/// Queues the fields a local save changed. Returns whether anything was queued.
+/// Queues the fields a local save changed. Returns whether anything was
+/// queued. The text history, field clocks, device clock and outbox change
+/// together or not at all: a text edit kept without its outbox entry would
+/// never be sent, and later edits that build on it could not merge elsewhere.
 pub fn record_save(
+    conn: &Connection,
+    wiki_root: &str,
+    title: &str,
+    old: Option<&TwFields>,
+    new: &TwFields,
+    wall_ms: u64,
+) -> StoreResult<bool> {
+    store::atomic(conn, |conn| {
+        record_save_in(conn, wiki_root, title, old, new, wall_ms)
+    })
+}
+
+fn record_save_in(
     conn: &Connection,
     wiki_root: &str,
     title: &str,
@@ -114,13 +130,15 @@ pub fn record_delete(
     if !is_synced(title, &TwFields::new()) || linked_wiki(conn, wiki_root)?.is_none() {
         return Ok(false);
     }
-    let change = Change {
-        title: title.into(),
-        hlc: next_hlc(conn, wall_ms)?,
-        op: Op::Delete,
-    };
-    store::record_local(conn, wiki_root, &change)?;
-    Ok(true)
+    store::atomic(conn, |conn| {
+        let change = Change {
+            title: title.into(),
+            hlc: next_hlc(conn, wall_ms)?,
+            op: Op::Delete,
+        };
+        store::record_local(conn, wiki_root, &change)?;
+        Ok(true)
+    })
 }
 
 /// What to do on disk after merging a remote change.
