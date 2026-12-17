@@ -28,7 +28,7 @@ export const isStubbedExcalidrawImport = (specifier: string): boolean | "subset"
   return specifier === "@excalidraw/mermaid-to-excalidraw" || LOCALE_CHUNK.test(specifier);
 };
 
-const STUBS = {
+export const STUBS = {
   // Importing the worker fails, so Excalidraw falls back to the main thread, where
   // "subsetting" returns the whole font.
   "subset-worker": 'throw new Error("tiddly: font subsetting is disabled");',
@@ -38,7 +38,7 @@ const STUBS = {
       const bytes = new Uint8Array(data);
       let binary = "";
       for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-      return btoa(binary);
+      return `data:font/woff2;base64,${btoa(binary)}`;
     };
     export const subsetToBinary = async (data) => data;
     export const subsetToBase64 = (data) => toBase64(data);`,

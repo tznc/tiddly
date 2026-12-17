@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { inlineExcalidrawFonts, isStubbedExcalidrawImport } from "./excalidraw-bundle";
+import { inlineExcalidrawFonts, isStubbedExcalidrawImport, STUBS } from "./excalidraw-bundle";
 
 const read = (rel: string) => Buffer.from(`font:${rel}`);
 const b64 = (rel: string) => Buffer.from(`font:${rel}`).toString("base64");
@@ -36,5 +36,13 @@ describe("isStubbedExcalidrawImport", () => {
     expect(isStubbedExcalidrawImport("./locales/en-B4ZKOASM.js")).toBe(false);
     expect(isStubbedExcalidrawImport("./chunk-K2UTITRG.js")).toBe(false);
     expect(isStubbedExcalidrawImport("react")).toBe(false);
+  });
+});
+
+describe("font-subset stub", () => {
+  it("returns the whole font as a woff2 data URL, like Excalidraw's own toBase64", async () => {
+    const stub = await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(STUBS["subset-shared"])}`);
+    const font = new Uint8Array([1, 2, 3]).buffer;
+    expect(await stub.subsetToBase64(font, [65])).toBe(`data:font/woff2;base64,${Buffer.from([1, 2, 3]).toString("base64")}`);
   });
 });
