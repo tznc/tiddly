@@ -1585,6 +1585,7 @@ pub fn run() {
         });
     let builder = builder.invoke_handler(tauri::generate_handler![
             sync_commands::sync_set_auth,
+            sync_commands::sync_sign_out,
             sync_commands::sync_status,
             sync_commands::sync_setup_keys,
             sync_commands::sync_restore_keys,

@@ -19,6 +19,8 @@ use super::supabase::SupabaseRemote;
 pub trait SecretStore: Send + Sync {
     fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String>;
     fn set(&self, name: &str, value: &[u8]) -> Result<(), String>;
+    /// Removes a secret; removing a missing one is not an error.
+    fn delete(&self, name: &str) -> Result<(), String>;
 }
 
 /// One owner-only (0600) file per secret under `dir`.
@@ -57,6 +59,14 @@ impl SecretStore for FileSecretStore {
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
         let mut file = options.open(&path).map_err(|e| e.to_string())?;
         std::io::Write::write_all(&mut file, value).map_err(|e| e.to_string())
+    }
+
+    fn delete(&self, name: &str) -> Result<(), String> {
+        match fs::remove_file(self.path(name)?) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(e.to_string()),
+        }
     }
 }
 
@@ -107,6 +117,18 @@ impl SyncSession {
             self.user_keys = None;
             self.wiki_keys.clear();
         }
+    }
+
+    /// Signs out on purpose: forgets the token and every cached key, and
+    /// removes the user's secret key from this device. Signing in again
+    /// needs the recovery passphrase. A session that only expired goes
+    /// through [`Self::set_auth`] instead and keeps the key.
+    pub fn sign_out(&mut self, secrets: &dyn SecretStore) -> Result<(), SyncError> {
+        if let Some(user) = self.user {
+            secrets.delete(&secret_name(user))?;
+        }
+        self.set_auth(None);
+        Ok(())
     }
 
     pub fn remote(&self) -> Result<SupabaseRemote, SyncError> {
