@@ -1,0 +1,100 @@
+/**
+ * Pure data model for tiddly-canvas. No `$tw` globals, so it is unit tested in Node.
+ *
+ * A canvas is a tiddler tagged CANVAS_TAG with `type: application/json`. Its text is a
+ * TiddlyWiki data tiddler that maps each placed tiddler's title to "x,y", so
+ * `[[Thesis map]indexes[]]` lists the members and `getindex` reads a position.
+ *
+ * A link drawn on a canvas is written into the source tiddler's own text, inside one
+ * marked block per canvas, so TiddlyWiki backlinks and the graph see it:
+ *   <div class="tiddly-canvas-links" data-canvas="Thesis map">[[A]] [[B]]</div>
+ */
+
+export const CANVAS_TAG = "$:/tags/Canvas" as const;
+export const CANVAS_LINKS_CLASS = "tiddly-canvas-links" as const;
+
+export type Point = { x: number; y: number };
+export type Layout = Record<string, Point>;
+
+const POSITION_RE = /^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$/;
+
+export const parseLayout = (text: string): Layout => {
+  let data: unknown;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    return {};
+  }
+  if (!data || typeof data !== "object" || Array.isArray(data)) return {};
+  const layout: Layout = {};
+  for (const [title, value] of Object.entries(data)) {
+    const match = typeof value === "string" ? value.match(POSITION_RE) : null;
+    if (match) layout[title] = { x: Number(match[1]), y: Number(match[2]) };
+  }
+  return layout;
+};
+
+export const serializeLayout = (layout: Layout): string => {
+  const data: Record<string, string> = {};
+  for (const [title, { x, y }] of Object.entries(layout)) data[title] = `${x},${y}`;
+  return JSON.stringify(data, null, 2);
+};
+
+export const placeNode = (layout: Layout, title: string, point: Point): Layout => ({
+  ...layout,
+  [title]: { x: Math.round(point.x), y: Math.round(point.y) },
+});
+
+export const removeNode = (layout: Layout, title: string): Layout => {
+  const { [title]: _removed, ...rest } = layout;
+  return rest;
+};
+
+export const renameNode = (layout: Layout, from: string, to: string): Layout => {
+  if (!(from in layout)) return layout;
+  const renamed: Layout = {};
+  for (const [title, point] of Object.entries(layout)) renamed[title === from ? to : title] = point;
+  return renamed;
+};
+
+const BLOCK_RE = new RegExp(
+  `<div class="${CANVAS_LINKS_CLASS}" data-canvas=(?:"([^"]*)"|'([^']*)')>([^<]*)</div>`,
+  "g",
+);
+const LINK_RE = /\[\[([^\]]+)\]\]/g;
+
+type Block = { start: number; end: number; links: string[] };
+
+const findBlock = (text: string, canvas: string): Block | undefined => {
+  for (const match of text.matchAll(BLOCK_RE)) {
+    if ((match[1] ?? match[2]) !== canvas) continue;
+    const links = Array.from(match[3].matchAll(LINK_RE), (link) => link[1]);
+    return { start: match.index, end: match.index + match[0].length, links };
+  }
+  return undefined;
+};
+
+const renderBlock = (canvas: string, links: string[]): string => {
+  const quoted = canvas.includes('"') ? `'${canvas}'` : `"${canvas}"`;
+  return `<div class="${CANVAS_LINKS_CLASS}" data-canvas=${quoted}>${links.map((link) => `[[${link}]]`).join(" ")}</div>`;
+};
+
+export const readCanvasLinks = (text: string, canvas: string): string[] => findBlock(text, canvas)?.links ?? [];
+
+export const addCanvasLink = (text: string, canvas: string, target: string): string => {
+  const block = findBlock(text, canvas);
+  if (!block) {
+    const body = text.trimEnd();
+    return `${body}${body ? "\n\n" : ""}${renderBlock(canvas, [target])}`;
+  }
+  if (block.links.includes(target)) return text;
+  return text.slice(0, block.start) + renderBlock(canvas, [...block.links, target]) + text.slice(block.end);
+};
+
+export const removeCanvasLink = (text: string, canvas: string, target: string): string => {
+  const block = findBlock(text, canvas);
+  if (!block?.links.includes(target)) return text;
+  const links = block.links.filter((link) => link !== target);
+  if (links.length > 0) return text.slice(0, block.start) + renderBlock(canvas, links) + text.slice(block.end);
+  return (text.slice(0, block.start).trimEnd() + text.slice(block.end)).trimEnd();
+};

@@ -1,0 +1,88 @@
+import { describe, expect, it } from "vitest";
+
+import {
+  addCanvasLink,
+  parseLayout,
+  placeNode,
+  readCanvasLinks,
+  removeCanvasLink,
+  removeNode,
+  renameNode,
+  serializeLayout,
+} from "./canvas-core";
+
+describe("canvas layout", () => {
+  it("parses a JSON data tiddler of title to x,y", () => {
+    expect(parseLayout('{"A":"10,20","Note: B":"-5,0"}')).toEqual({ A: { x: 10, y: 20 }, "Note: B": { x: -5, y: 0 } });
+  });
+
+  it("skips malformed entries and bad JSON", () => {
+    expect(parseLayout('{"A":"10","B":"x,1","C":3,"D":"4,5"}')).toEqual({ D: { x: 4, y: 5 } });
+    expect(parseLayout("not json")).toEqual({});
+    expect(parseLayout('["A"]')).toEqual({});
+    expect(parseLayout("")).toEqual({});
+  });
+
+  it("serializes one entry per line and round-trips", () => {
+    const text = serializeLayout({ A: { x: 10, y: 20 }, B: { x: 0, y: -4 } });
+    expect(text).toBe('{\n  "A": "10,20",\n  "B": "0,-4"\n}');
+    expect(parseLayout(text)).toEqual({ A: { x: 10, y: 20 }, B: { x: 0, y: -4 } });
+  });
+
+  it("places, moves and rounds positions without mutating the input", () => {
+    const empty = {};
+    const placed = placeNode(empty, "A", { x: 10.6, y: -3.2 });
+    expect(placed).toEqual({ A: { x: 11, y: -3 } });
+    expect(empty).toEqual({});
+    expect(placeNode(placed, "A", { x: 0, y: 0 })).toEqual({ A: { x: 0, y: 0 } });
+  });
+
+  it("removes and renames nodes", () => {
+    const layout = { A: { x: 1, y: 2 }, B: { x: 3, y: 4 } };
+    expect(removeNode(layout, "A")).toEqual({ B: { x: 3, y: 4 } });
+    expect(renameNode(layout, "A", "C")).toEqual({ C: { x: 1, y: 2 }, B: { x: 3, y: 4 } });
+    expect(renameNode(layout, "Missing", "C")).toBe(layout);
+  });
+});
+
+describe("canvas links in tiddler text", () => {
+  it("appends a marked block on the first link", () => {
+    expect(addCanvasLink("Body text.", "Thesis map", "Sleep spindles")).toBe(
+      'Body text.\n\n<div class="tiddly-canvas-links" data-canvas="Thesis map">[[Sleep spindles]]</div>',
+    );
+    expect(addCanvasLink("", "Map", "A")).toBe('<div class="tiddly-canvas-links" data-canvas="Map">[[A]]</div>');
+  });
+
+  it("adds to the existing block for that canvas and ignores duplicates", () => {
+    const once = addCanvasLink("Body", "Map", "A");
+    const twice = addCanvasLink(once, "Map", "B");
+    expect(twice).toBe('Body\n\n<div class="tiddly-canvas-links" data-canvas="Map">[[A]] [[B]]</div>');
+    expect(addCanvasLink(twice, "Map", "A")).toBe(twice);
+  });
+
+  it("keeps one block per canvas", () => {
+    const text = addCanvasLink(addCanvasLink("Body", "Map", "A"), "Other", "A");
+    expect(readCanvasLinks(text, "Map")).toEqual(["A"]);
+    expect(readCanvasLinks(text, "Other")).toEqual(["A"]);
+    expect(readCanvasLinks(text, "Missing")).toEqual([]);
+  });
+
+  it("quotes canvas titles that contain double quotes", () => {
+    const text = addCanvasLink("", 'The "big" map', "A");
+    expect(text).toBe(`<div class="tiddly-canvas-links" data-canvas='The "big" map'>[[A]]</div>`);
+    expect(readCanvasLinks(text, 'The "big" map')).toEqual(["A"]);
+  });
+
+  it("removes a link, and the block when it is empty", () => {
+    const text = addCanvasLink(addCanvasLink("Body", "Map", "A"), "Map", "B");
+    const one = removeCanvasLink(text, "Map", "A");
+    expect(readCanvasLinks(one, "Map")).toEqual(["B"]);
+    expect(removeCanvasLink(one, "Map", "B")).toBe("Body");
+    expect(removeCanvasLink("Body", "Map", "B")).toBe("Body");
+  });
+
+  it("leaves ordinary links outside the block alone", () => {
+    const text = addCanvasLink("See [[A]].", "Map", "A");
+    expect(removeCanvasLink(text, "Map", "A")).toBe("See [[A]].");
+  });
+});
