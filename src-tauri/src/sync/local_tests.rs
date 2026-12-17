@@ -289,3 +289,33 @@ fn an_older_text_edit_does_not_overwrite_a_newer_binary_value() {
     assert_eq!(on_b["text"], "iVBORw0KGgo");
     assert_eq!(on_b["type"], "image/png");
 }
+
+#[test]
+fn a_save_that_fails_to_queue_leaves_no_trace_and_is_queued_on_retry() {
+    let conn = conn();
+    link_wiki(&conn, ROOT, Uuid::from_u128(7), &[], 1).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER fail_outbox BEFORE INSERT ON sync_outbox
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+    )
+    .unwrap();
+    let note = fields(&[("title", "A"), ("text", "hello"), ("caption", "c")]);
+    assert!(record_save(&conn, ROOT, "A", None, &note, 10).is_err());
+
+    conn.execute_batch("DROP TRIGGER fail_outbox").unwrap();
+    assert!(record_save(&conn, ROOT, "A", None, &note, 11).unwrap());
+
+    let other = Connection::open_in_memory().unwrap();
+    init_schema(&other).unwrap();
+    let mut merged = None;
+    for change in queued(&conn) {
+        if let Merge::Write(fields) =
+            merge_remote(&other, "/other", &change, merged.as_ref()).unwrap()
+        {
+            merged = Some(fields);
+        }
+    }
+    let merged = merged.expect("the retry reaches other devices");
+    assert_eq!(merged["text"], "hello");
+    assert_eq!(merged["caption"], "c");
+}

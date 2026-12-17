@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
-import { syncEnable, syncErrorCode, syncJoin, syncRestoreKeys, syncSetupKeys } from "../lib/api";
+import { syncEnable, syncErrorCode, syncJoin, syncRestoreKeys, syncSetupKeys, syncSignOut } from "../lib/api";
 import { supabase } from "./auth";
 import { completeSignIn, startGoogleSignIn } from "./oauth";
 import { SyncPanel, type SyncPanelActions } from "./SyncPanel";
@@ -25,8 +25,12 @@ export const SyncPanelHost = () => {
 
   useEffect(() => {
     const unlisten = listen(OPEN_SYNC_EVENT, () => setOpen(true));
+    // The wiki iframe asks for it too, e.g. the AI plugin's upgrade prompt.
+    const onMessage = (event: MessageEvent) => event.data?.type === "tiddly:open-sync" && setOpen(true);
+    window.addEventListener("message", onMessage);
     return () => {
       void unlisten.then((fn) => fn());
+      window.removeEventListener("message", onMessage);
     };
   }, []);
 
@@ -83,6 +87,8 @@ export const SyncPanelHost = () => {
       await openUrl(data.url);
     },
     signOut: async () => {
+      // Wipe the key first: a failed server sign-out must not leave it behind.
+      await syncSignOut();
       const { error } = await client.auth.signOut();
       if (error) throw error;
     },

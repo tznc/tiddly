@@ -93,6 +93,35 @@ describe("createAgentStore", () => {
     expect(store.getSnapshot()[0]).toMatchObject({ provider: "codex", messages: [], providerSessionId: undefined });
   });
 
+  it("runs with the chat's model; switching provider sets its model, changing model keeps the session", async () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    const id = store.addChat({ provider: "hosted", model: "luna" });
+    const pending = store.send(id, "hi");
+    expect(runs[0].options).toMatchObject({ provider: "hosted", model: "luna" });
+    runs[0].resolve(result("ok"));
+    await pending;
+    store.setModel(id, "big");
+    expect(store.getSnapshot()[0]).toMatchObject({ model: "big", providerSessionId: "s1" });
+    store.setProvider(id, "openai", "gpt-x");
+    expect(store.getSnapshot()[0]).toMatchObject({ provider: "openai", model: "gpt-x", providerSessionId: undefined });
+  });
+
+  it("flags a chat that needs an upgrade until a turn succeeds", async () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    const id = store.addChat({ provider: "hosted", model: "big" });
+    const first = store.send(id, "hi");
+    runs[0].options.onEvent?.({ kind: "quota", remaining: 0, upgradeRequired: true });
+    runs[0].reject(new Error("model requires a paid plan"));
+    await first;
+    expect(store.getSnapshot()[0].upgradeRequired).toBe(true);
+    const second = store.send(id, "again");
+    runs[1].resolve(result("ok"));
+    await second;
+    expect(store.getSnapshot()[0].upgradeRequired).toBe(false);
+  });
+
   it("minimises, clears and deletes chats; deleting cancels its run", () => {
     const { api, runs } = fakeApi();
     const store = createAgentStore(api);

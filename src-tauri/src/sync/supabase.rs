@@ -111,23 +111,22 @@ impl SupabaseRemote {
             .ok_or(SyncError::Unauthorized)
     }
 
-    /// Publishes the user's public key and stores the passphrase backup of
-    /// their secret key. The public key can be set only once.
+    /// Publishes the user's public key with the passphrase backup of their
+    /// secret key, in one transaction. The public key can be set only once;
+    /// publishing the same key again replaces the backup.
     pub fn upload_keys(
         &self,
         public_key: &[u8; KEY_LEN],
         backup: &KeyBackup,
     ) -> Result<(), SyncError> {
-        let user_id = self.user_id()?;
         self.post_json(
-            "user_public_keys",
-            json!({ "user_id": user_id, "public_key": bytea(public_key) }),
+            "rpc/publish_user_keys",
+            json!({
+                "p_public_key": bytea(public_key),
+                "p_ciphertext": bytea(&backup.ciphertext),
+                "p_kdf_params": backup.kdf_params,
+            }),
             "return=minimal",
-        )?;
-        self.post_json(
-            "user_key_backups",
-            json!({ "user_id": user_id, "ciphertext": bytea(&backup.ciphertext), "kdf_params": backup.kdf_params }),
-            "resolution=merge-duplicates,return=minimal",
         )
         .map(|_| ())
     }

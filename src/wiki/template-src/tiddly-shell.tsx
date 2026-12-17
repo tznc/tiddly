@@ -41,6 +41,8 @@ import {
 } from "../plugins/tiddly-reminders/reminders-core";
 import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
 import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
+import { CANVAS_OPEN_STATE_TITLE, CANVAS_PANE_TITLE } from "../plugins/tiddly-canvas/canvas-core";
+import { openCanvasPane } from "../plugins/tiddly-canvas/canvas-wiki";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
@@ -1186,6 +1188,13 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
+            {hasView(CANVAS_PANE_TITLE) && (
+              <SidebarMenuItem>
+                <SidebarMenuButton isActive={wiki.getTiddlerText(CANVAS_OPEN_STATE_TITLE, "").trim() !== ""} onClick={openCanvasPane}>
+                  <CanvasIcon /><span>Canvas</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
             {hasView(WORKFLOWS_VIEW_TITLE) && (
               <SidebarMenuItem>
                 <SidebarMenuButton isActive={activeTiddler === WORKFLOWS_VIEW_TITLE} aria-label="Workflows view" onClick={() => navigateOpenSolo(WORKFLOWS_VIEW_TITLE)}>
@@ -1478,6 +1487,18 @@ function DocIcon() {
         <line x1="4" y1="5" x2="10" y2="5" />
         <line x1="4" y1="8" x2="10" y2="8" />
         <line x1="4" y1="11" x2="7" y2="11" />
+      </svg>
+    </span>
+  );
+}
+
+function CanvasIcon() {
+  return (
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+        <rect x="1.5" y="1.5" width="5" height="4" rx="0.8" />
+        <rect x="7.5" y="8.5" width="5" height="4" rx="0.8" />
+        <path d="M6.5 3.5h3v5" />
       </svg>
     </span>
   );
