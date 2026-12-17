@@ -207,3 +207,8 @@ export const quoteMarkup = (title: string): string =>
   /\{|\}|\|/.test(title)
     ? `<$tiddler tiddler="""${title}"""><$transclude tiddler="${QUOTE_TEMPLATE_TITLE}"/></$tiddler>`
     : `{{${title}||${QUOTE_TEMPLATE_TITLE}}}`;
+
+export const ANNOTATION_COLORS = ["yellow", "green", "blue", "pink"] as const;
+
+/** State tiddler holding the annotation title a PDF viewer should scroll to next. */
+export const targetStateTitle = (pdfTitle: string): string => `$:/state/tiddly-pdf/target/${pdfTitle}`;
