@@ -49,7 +49,7 @@ it("captures chats messaging the orchestrator and tracking their own card on the
   await captureDocument(iframeDoc, {
     name: "ai-messaging-01-message",
     expectations: [
-      "The Reading list window shows 'Added card Shortlist five books' and 'Message to Orchestrator' tool lines with its reply.",
+      "The Reading list window shows 'Added card Shortlist five books' and 'Message to Orchestrator' tool lines above its reply bubble, outside it.",
       "The Orchestrator shows a user-side bubble reading 'Message from \"Reading list\": Shortlist is on the board.' and is working on it.",
     ],
   });
