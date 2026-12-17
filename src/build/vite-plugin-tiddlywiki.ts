@@ -12,6 +12,7 @@ import autoprefixer from "autoprefixer";
 import { type Plugin, transformWithEsbuild } from "vite";
 import { FIRST_PARTY_PLUGINS } from "../wiki/plugins/registry";
 import { foldIntoPluginPacks } from "./first-party-packs";
+import { excalidrawBundlePlugin } from "./excalidraw-bundle";
 import { inlineFontsourceCss } from "./font-faces";
 
 const execFileAsync = promisify(execFile);
@@ -155,6 +156,14 @@ const CANVAS_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+/** Excalidraw + React: a library module, so it only runs when a drawing first renders. */
+const EXCALIDRAW_LIB_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-excalidraw/editor.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "library",
+  ...TiddlerBuilder,
+};
+
 const WORKFLOWS_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-workflows/workflows.js",
   type: ADAPTOR_TIDDLER.type,
@@ -189,6 +198,7 @@ const remindersSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-
 const bulletsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-bullets", "index.tsx");
 const treeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-tree");
 const canvasSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-canvas");
+const excalidrawSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-excalidraw");
 const editorSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-editor");
 const uiComponentsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "components");
 const uiLibSourceDir = path.join(buildDir, "..", "wiki", "plugins", "lib");
@@ -226,6 +236,7 @@ const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
 const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
 const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
+const generatedExcalidrawLibTid = path.join(tiddlersDir, "tiddly-excalidraw-editor.tid");
 const generatedThemeTid = path.join(tiddlersDir, "tiddly-theme.tid");
 const generatedEditorTid = path.join(tiddlersDir, "tiddly-editor.tid");
 const generatedEditorWidgetsTid = path.join(tiddlersDir, "tiddly-editor-widgets.tid");
@@ -258,6 +269,7 @@ const watchTargets = [
   bulletsSourceFile,
   treeSourceDir,
   canvasSourceDir,
+  excalidrawSourceDir,
   editorSourceDir,
   uiComponentsSourceDir,
   uiLibSourceDir,
@@ -796,6 +808,27 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedCanvasTid, `${CANVAS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateExcalidrawLibTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [path.join(excalidrawSourceDir, "editor-lib.tsx")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      minify: true,
+      write: false,
+      conditions: ["production"],
+      plugins: [excalidrawBundlePlugin()],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedExcalidrawLibTid, `${EXCALIDRAW_LIB_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
   async function generateEditorWidgetsTiddler() {
     const result = await esbuildBuild({
       entryPoints: [path.join(editorSourceDir, "widgets.tsx")],
@@ -853,6 +886,7 @@ export function tiddlyBuildPlugin(): Plugin {
       generateBulletsTiddler(),
       generateTreeTiddler(),
       generateCanvasTiddler(),
+      generateExcalidrawLibTiddler(),
       generateEditorWidgetsTiddler(),
       generatePluginPack({
         sourceDir: themeSourceDir,

@@ -19,6 +19,7 @@ export const FIRST_PARTY_PLUGINS: FirstPartyPlugin[] = [
   { slug: "tiddly-bullets", name: "Bullets", description: "Outline editing for bullet lists." },
   { slug: "tiddly-canvas", name: "Canvas", description: "Canvas of tiddlers beside the story river." },
   { slug: "tiddly-calendar", name: "Calendar", description: "Calendar view and .ics import." },
+  { slug: "tiddly-excalidraw", name: "Drawings", description: "Excalidraw drawings in tiddlers." },
   { slug: "tiddly-cmdk", name: "Command palette", description: "Keyboard command palette and quick search." },
   { slug: "tiddly-graph", name: "Graph", description: "Graph of links between tiddlers." },
   { slug: "tiddly-history", name: "Version history", description: "Browse and restore earlier versions of a tiddler." },
