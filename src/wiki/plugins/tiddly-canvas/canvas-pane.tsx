@@ -4,6 +4,7 @@ import { useReducer, type ReactElement } from "react";
 import { Button } from "../components/ui/button";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { parseLayout } from "./canvas-core";
+import { CanvasSurface } from "./canvas-surface";
 import { createCanvas, listCanvases, openCanvas, readOpenCanvas } from "./canvas-wiki";
 
 declare const $tw: { wiki: { getTiddlerText(title: string, defaultText?: string): string } };
@@ -46,10 +47,12 @@ export const CanvasPane = (): ReactElement => {
         </Button>
       </header>
       <div className="relative min-h-0 flex-1 overflow-hidden">
-        {cardCount === 0 && (
+        {cardCount === 0 ? (
           <p className="p-6 text-center text-sm text-muted-foreground">
             Drag a tiddler from the story river to place it on this canvas.
           </p>
+        ) : (
+          <CanvasSurface key={open} canvas={open} />
         )}
       </div>
     </section>

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   addCanvasLink,
+  cardExcerpt,
   parseLayout,
   placeNode,
   readCanvasLinks,
@@ -84,5 +85,16 @@ describe("canvas links in tiddler text", () => {
   it("leaves ordinary links outside the block alone", () => {
     const text = addCanvasLink("See [[A]].", "Map", "A");
     expect(removeCanvasLink(text, "Map", "A")).toBe("See [[A]].");
+  });
+});
+
+describe("cardExcerpt", () => {
+  it("strips wikitext markup and canvas link blocks", () => {
+    const text = addCanvasLink("! Heading\nSee [[the paper|Walker 2017]] and ''bold'' //it//.", "Map", "B");
+    expect(cardExcerpt(text)).toBe("Heading See the paper and bold it.");
+  });
+
+  it("cuts long text on a word boundary", () => {
+    expect(cardExcerpt("one two three four", 12)).toBe("one two…");
   });
 });
