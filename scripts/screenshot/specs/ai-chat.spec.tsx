@@ -65,7 +65,7 @@ it("captures the agent chat dock: orchestrator, chats it opens, minimise, delete
   await captureDocument(iframeDoc, {
     name: "ai-dock-03-streaming",
     expectations: [
-      "The user's message is a shaded bubble on the right; the reply is a bordered bubble on the left holding a monospace 'Write Open questions.tid' tool line and partial text.",
+      "The user's message is a shaded bubble on the right; a monospace '● Write Open questions.tid' tool line sits above the reply bubble, outside it, and the bordered bubble on the left holds only the partial text.",
       "A spinning loader sits next to the Orchestrator heading and in the Agents bar badge; the send icon is replaced by a square Stop icon.",
     ],
   });
@@ -104,7 +104,7 @@ it("captures the agent chat dock: orchestrator, chats it opens, minimise, delete
   await captureDocument(iframeDoc, {
     name: "ai-dock-03a-opened-chat",
     expectations: [
-      "The orchestrator's reply holds an 'Opened chat Reading list' tool line and the text 'Opened a Reading list chat.'",
+      "An 'Opened chat Reading list' tool line sits above the orchestrator's reply bubble, outside it; the bubble holds only 'Opened a Reading list chat.'",
       "A 'Reading list' window left of the panel shows 'Draft a reading list' as the user's bubble and 'Here is a list.' as the reply.",
       "The panel's list shows 'Reading list' above the Orchestrator; there is no New chat input.",
     ],
