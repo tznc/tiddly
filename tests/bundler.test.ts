@@ -171,6 +171,16 @@ for (const { moduleTitle, browserExportKeys } of widgetBundleCases) {
   });
 }
 
+describe("bundler: tiddly-pdf", () => {
+  it("ships pdf.js as a library module and its worker as text", async () => {
+    const pdfjs = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-pdf/pdfjs.js");
+    const module: { exports: Record<string, unknown> } = { exports: {} };
+    new Function("exports", "module", pdfjs)(module.exports, module);
+    expect(typeof module.exports.getDocument).toBe("function");
+    expect(await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-pdf/pdf.worker.js")).toContain("WorkerMessageHandler");
+  });
+});
+
 describe("bundler: tiddly-editor plugin pack", () => {
   let tiddlers: Record<string, Record<string, string>> = {};
 
