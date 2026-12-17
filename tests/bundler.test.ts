@@ -356,3 +356,18 @@ describe("bundler: tiddly-cite wikirule", () => {
     expect(nodes).toEqual([{ type: "text", text: "[foo; @bar]" }]);
   });
 });
+
+describe("bundler: tiddly-cite reference sync", () => {
+  it("is a browser startup module that listens for wiki changes", async () => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/startup.js");
+    const startup: Record<string, unknown> = {};
+    const listeners: string[] = [];
+    const wiki = { addEventListener: (type: string) => listeners.push(type), filterTiddlers: () => [], getTiddlerText: () => "" };
+    const win = { addEventListener: () => {}, parent: null };
+    new Function("exports", "$tw", "window", source)(startup, { browser: true, wiki }, win);
+    expect(startup.name).toBe("tiddly-cite-references");
+    expect(startup.platforms).toEqual(["browser"]);
+    (startup.startup as () => void)();
+    expect(listeners).toEqual(["change"]);
+  });
+});

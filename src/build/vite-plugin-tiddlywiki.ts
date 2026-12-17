@@ -141,6 +141,13 @@ const CITE_RULE_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const CITE_STARTUP_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-cite/startup.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "startup",
+  ...TiddlerBuilder,
+};
+
 const BULLETS_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-bullets/bullets.js",
   type: ADAPTOR_TIDDLER.type,
@@ -240,6 +247,7 @@ const generatedSrsClozeRuleTid = path.join(tiddlersDir, "tiddly-srs-cloze-rule.t
 const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
 const generatedCiteTid = path.join(tiddlersDir, "tiddly-cite.tid");
 const generatedCiteRuleTid = path.join(tiddlersDir, "tiddly-cite-rule.tid");
+const generatedCiteStartupTid = path.join(tiddlersDir, "tiddly-cite-startup.tid");
 const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
 const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
@@ -702,11 +710,12 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedSrsClozeRuleTid, `${SRS_CLOZE_RULE_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
-  /** tiddly-cite: the citation widget and the wikirule that emits it (no React). */
+  /** tiddly-cite: the citation widget, the wikirule that emits it and the reference sync (no React). */
   async function generateCiteTiddlers() {
     const outputs: [string, string, TiddlerHeader][] = [
       ["index.ts", generatedCiteTid, CITE_TIDDLER],
       ["cite-rule.ts", generatedCiteRuleTid, CITE_RULE_TIDDLER],
+      ["startup.ts", generatedCiteStartupTid, CITE_STARTUP_TIDDLER],
     ];
     await fs.mkdir(tiddlersDir, { recursive: true });
     for (const [entry, output, header] of outputs) {
