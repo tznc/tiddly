@@ -563,6 +563,44 @@ fn calendar_export_ics_file(file_name: String, contents: String, app: tauri::App
     Ok(path.display().to_string())
 }
 
+/// tiddly-docs (shell commands, not syncadaptor ones). Rendering can take
+/// seconds for a long PDF, so it runs off the main thread.
+const DOCS_EXPORT_PROGRESS_EVENT: &str = "docs-export-progress";
+
+#[tauri::command]
+fn docs_formats() -> Vec<docs::DocTarget> {
+    docs::targets()
+}
+
+/// Renders a text target (for example `html` for the live preview).
+#[tauri::command]
+async fn docs_render(request: docs::DocRequest, target: String) -> AppResult<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = docs::render(&request, &target)?;
+        String::from_utf8(bytes).map_err(|_| format!("'{target}' is a binary format"))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Writes each target into `folder`; emits `docs-export-progress` before each one.
+#[tauri::command]
+async fn docs_export(
+    app: tauri::AppHandle,
+    request: docs::DocRequest,
+    targets: Vec<String>,
+    folder: String,
+    file_stem: String,
+) -> AppResult<Vec<docs::ExportResult>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        docs::export_to_dir(&request, &targets, Path::new(&folder), &file_stem, |event| {
+            let _ = app.emit(DOCS_EXPORT_PROGRESS_EVENT, event);
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
 fn sanitize_ics_file_name(file_name: &str) -> String {
     let base = Path::new(file_name)
         .file_name()
@@ -1629,6 +1667,9 @@ pub fn run() {
             pick_ics_files,
             calendar_open_url,
             calendar_export_ics_file,
+            docs_formats,
+            docs_render,
+            docs_export,
             subwiki_list,
             subwiki_add,
             subwiki_rename,
