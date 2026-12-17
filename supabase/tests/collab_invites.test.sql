@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(25);
+select plan(28);
 
 -- d1 owns a wiki and pays. d2 is invited. d3 signed up with d2's address in
 -- another case but never confirmed it. d5 owns a wiki and has lapsed. d6 is
@@ -47,7 +47,7 @@ select throws_ok(
   $$ select public.invite_wiki_member((select id from t_wiki), 'x@invites.test', 'owner') $$,
   '22023', 'role must be editor or viewer', 'an invite cannot grant ownership');
 select throws_ok(
-  $$ select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000d2', 'viewer', '\x02') $$,
+  $$ select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000d2', 'viewer', '\x02', 1) $$,
   '42501', 'the user has not accepted an invite to this wiki',
   'the owner cannot add someone who has not accepted');
 
@@ -94,16 +94,30 @@ select lives_ok($$ select public.accept_wiki_invite((select id from t_invite)) $
   'the invitee accepts');
 select is((select count(*) from public.wikis), 0::bigint,
   'an accepted invite alone gives no access');
+select lives_ok($$ select public.accept_wiki_invite((select id from t_invite)) $$,
+  'accepting again is harmless');
+
+reset role;
+-- An SSO identity can share a confirmed address with a password account.
+insert into auth.users (id, email, email_confirmed_at, is_sso_user) values
+  ('00000000-0000-0000-0000-0000000000d7', 'friend@invites.test', now(), true);
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000d7');
+select throws_ok($$ select public.accept_wiki_invite((select id from t_invite)) $$,
+  '42501', 'this invite was accepted by another account',
+  'a second account with the same address cannot take over an accepted invite');
 
 -- The owner wraps the key for the invitee.
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000d1');
 select is((select accepted_by from public.wiki_invites), '00000000-0000-0000-0000-0000000000d2'::uuid,
   'the owner sees who accepted');
 select throws_ok(
-  $$ select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000d2', 'editor', '\x02') $$,
+  $$ select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000d2', 'editor', '\x02', 1) $$,
   '22023', 'role does not match the invite', 'the owner cannot change the role while adding');
+select throws_ok(
+  $$ select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000d2', 'viewer', '\x02', 2) $$,
+  '40001', 'stale key version', 'a key wrapped for another version is refused');
 select lives_ok(
-  $$ select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000d2', 'viewer', '\x02') $$,
+  $$ select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000d2', 'viewer', '\x02', 1) $$,
   'the owner adds the accepted invitee');
 select is((select count(*) from public.wiki_invites), 0::bigint,
   'adding the member consumes the invite');

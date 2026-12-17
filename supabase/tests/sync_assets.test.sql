@@ -32,7 +32,7 @@ insert into public.wiki_invites (wiki_id, invited_by, email, role, accepted_by)
     ('00000000-0000-0000-0000-0000000000b2'::uuid, 'viewer')) v(id, role)
   join auth.users usr on usr.id = v.id;
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000b1');
-select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000b2', 'viewer', '\x02');
+select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000b2', 'viewer', '\x02', 1);
 
 create function pg_temp.obj(p_suffix text) returns text language sql as $$
   select (select id from t_wiki)::text || '/' || repeat(p_suffix, 64)

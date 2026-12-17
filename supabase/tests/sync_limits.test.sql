@@ -30,7 +30,7 @@ insert into public.wiki_invites (wiki_id, invited_by, email, role, accepted_by)
     ('00000000-0000-0000-0000-0000000000e2'::uuid, 'editor')) v(id, role)
   join auth.users usr on usr.id = v.id;
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000e1');
-select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000e2', 'editor', '\x02');
+select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000e2', 'editor', '\x02', 1);
 create temp table t_other as select public.create_wiki('\x03'::bytea) as id;
 grant select on t_other to authenticated;
 select * from public.push_changes((select id from t_wiki), gen_random_uuid(), 1, array[pg_temp.k(1)], array['\xaa'::bytea]);

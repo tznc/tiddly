@@ -193,15 +193,22 @@ impl SupabaseRemote {
     }
 
     /// Adds a member who accepted an invite. `wrapped_key` is the wiki key
-    /// sealed to their public key.
+    /// of `key_version` sealed to their public key.
     pub fn add_member(
         &self,
         wiki_id: Uuid,
         user_id: Uuid,
         role: &str,
         wrapped_key: &[u8],
+        key_version: i32,
     ) -> Result<(), SyncError> {
-        let body = json!({ "p_wiki_id": wiki_id, "p_user_id": user_id, "p_role": role, "p_wrapped_key": bytea(wrapped_key) });
+        let body = json!({
+            "p_wiki_id": wiki_id,
+            "p_user_id": user_id,
+            "p_role": role,
+            "p_wrapped_key": bytea(wrapped_key),
+            "p_key_version": key_version,
+        });
         self.post_json("rpc/add_wiki_member", body, "return=minimal")
             .map(|_| ())
     }

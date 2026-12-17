@@ -5,7 +5,8 @@
 --    (`accept_wiki_invite`). It must have published its public key.
 -- 3. The owner's device wraps the wiki key to that public key and calls
 --    `add_wiki_member`, which consumes the invite. The server never sees the
---    wiki key.
+--    wiki key. The owner names the key version it wrapped, so a key wrapped
+--    before a concurrent rotation is refused rather than mislabelled.
 --
 -- Only a paying owner invites. A wiki holds at most `wiki_member_limit()`
 -- invited people, counting members and open invites.
@@ -125,6 +126,12 @@ begin
   ) then
     raise exception 'this invite is for another address' using errcode = '42501';
   end if;
+  if exists (
+    select 1 from public.wiki_invites i
+    where i.id = p_invite_id and i.accepted_by is distinct from auth.uid() and i.accepted_by is not null
+  ) then
+    raise exception 'this invite was accepted by another account' using errcode = '42501';
+  end if;
   if not exists (select 1 from public.user_public_keys k where k.user_id = auth.uid()) then
     raise exception 'set up sync keys before accepting' using errcode = '55000';
   end if;
@@ -151,13 +158,15 @@ begin
 end;
 $$;
 
--- Adds a member who accepted an invite, with the wiki key wrapped to their
--- public key, and consumes the invite.
-create or replace function public.add_wiki_member(
+-- Adds a member who accepted an invite, with the wiki key of version
+-- `p_key_version` wrapped to their public key, and consumes the invite.
+drop function public.add_wiki_member(uuid, uuid, text, bytea);
+create function public.add_wiki_member(
   p_wiki_id uuid,
   p_user_id uuid,
   p_role text,
-  p_wrapped_key bytea
+  p_wrapped_key bytea,
+  p_key_version int
 )
 returns void
 language plpgsql
@@ -166,6 +175,7 @@ set search_path = ''
 as $$
 declare
   v_invite public.wiki_invites;
+  v_current int;
 begin
   if public.wiki_role(p_wiki_id) is distinct from 'owner' then
     raise exception 'only owners can add members' using errcode = '42501';
@@ -173,6 +183,8 @@ begin
   if not public.wiki_owner_entitled(p_wiki_id) then
     raise exception 'sharing requires a paid subscription' using errcode = 'PT402';
   end if;
+  -- Row lock: serializes with key rotation.
+  select w.key_version into v_current from public.wikis w where w.id = p_wiki_id for update;
   select * into v_invite from public.wiki_invites i
     where i.wiki_id = p_wiki_id and i.accepted_by = p_user_id
     for update;
@@ -182,16 +194,18 @@ begin
   if p_role is distinct from v_invite.role then
     raise exception 'role does not match the invite' using errcode = '22023';
   end if;
+  if p_key_version is distinct from v_current then
+    raise exception 'stale key version' using errcode = '40001';
+  end if;
   insert into public.wiki_members (wiki_id, user_id, role, key_version, wrapped_key)
-    select p_wiki_id, p_user_id, v_invite.role, w.key_version, p_wrapped_key
-    from public.wikis w where w.id = p_wiki_id;
+    values (p_wiki_id, p_user_id, v_invite.role, v_current, p_wrapped_key);
   delete from public.wiki_invites where id = v_invite.id;
 end;
 $$;
 
 revoke execute on function public.wiki_member_limit, public.my_confirmed_email,
   public.invite_wiki_member, public.my_wiki_invites, public.accept_wiki_invite,
-  public.cancel_wiki_invite from public, anon;
+  public.cancel_wiki_invite, public.add_wiki_member from public, anon;
 grant execute on function public.wiki_member_limit, public.my_confirmed_email,
   public.invite_wiki_member, public.my_wiki_invites, public.accept_wiki_invite,
-  public.cancel_wiki_invite to authenticated;
+  public.cancel_wiki_invite, public.add_wiki_member to authenticated;

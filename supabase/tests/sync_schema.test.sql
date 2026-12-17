@@ -35,11 +35,11 @@ insert into public.wiki_invites (wiki_id, invited_by, email, role, accepted_by)
 select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
 
 select lives_ok(
-  $$ select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-00000000000b', 'editor', '\x02') $$,
+  $$ select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-00000000000b', 'editor', '\x02', 1) $$,
   'owner adds an editor'
 );
 select lives_ok(
-  $$ select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-00000000000c', 'viewer', '\x03') $$,
+  $$ select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-00000000000c', 'viewer', '\x03', 1) $$,
   'owner adds a viewer'
 );
 
@@ -78,7 +78,7 @@ select throws_ok(
   'mismatched arrays are rejected'
 );
 select throws_ok(
-  $$ select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-00000000000d', 'editor', '\x04') $$,
+  $$ select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-00000000000d', 'editor', '\x04', 1) $$,
   '42501', 'only owners can add members',
   'editor cannot add members'
 );

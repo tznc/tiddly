@@ -358,7 +358,7 @@ fn a_shared_member_syncs_with_the_owner() {
     let friend_key = owner.fetch_public_key(friend.id).unwrap().unwrap();
     let crypto = laptop.crypto(wiki).unwrap();
     owner
-        .add_member(wiki, friend.id, "editor", &wrap_wiki_key(&friend_key, &crypto.key))
+        .add_member(wiki, friend.id, "editor", &wrap_wiki_key(&friend_key, &crypto.key), crypto.key_version)
         .unwrap();
 
     phone.join(wiki);

@@ -32,7 +32,7 @@ insert into public.wiki_invites (wiki_id, invited_by, email, role, accepted_by)
     ('00000000-0000-0000-0000-0000000000b3'::uuid, 'editor')) v(id, role)
   join auth.users usr on usr.id = v.id;
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000b1', null);
-select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000b3', 'editor', '\x03');
+select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000b3', 'editor', '\x03', 1);
 select * from public.push_changes((select id from t_wiki), gen_random_uuid(), 1,
   array[pg_temp.k(1), pg_temp.k(2)], array['\xaa'::bytea, '\xbb'::bytea]);
 select * from public.push_changes((select id from t_wiki), gen_random_uuid(), 1,
