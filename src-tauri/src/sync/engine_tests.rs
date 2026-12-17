@@ -270,3 +270,32 @@ fn a_change_from_a_newer_app_version_pauses_sync_instead_of_being_skipped() {
     assert_eq!(store::cursor(&b.conn, ROOT).unwrap(), 0, "kept for after the update");
     assert!(store::skipped(&b.conn, ROOT).unwrap().is_empty());
 }
+
+#[test]
+fn a_change_over_the_server_limit_is_set_aside_and_later_changes_still_upload() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let mut a = Device::new();
+    let big: TwFields = [
+        ("title".to_string(), "Big".to_string()),
+        ("caption".to_string(), "x".repeat(MAX_PAYLOAD_BYTES + 1)),
+    ]
+    .into();
+    local::record_save(&a.conn, ROOT, "Big", None, &big, 10).unwrap();
+    a.save("Small", "fits", 11);
+
+    let report = a.sync(&remote, &key).unwrap();
+    assert_eq!((report.pushed, report.rejected), (1, 1));
+    assert_eq!(remote.rows.borrow().len(), 1);
+    assert!(store::outbox(&a.conn, ROOT, 10).unwrap().is_empty());
+    assert_eq!(store::too_large(&a.conn, ROOT).unwrap(), vec!["Big".to_string()]);
+
+    let smaller: TwFields = [
+        ("title".to_string(), "Big".to_string()),
+        ("caption".to_string(), "now small".to_string()),
+    ]
+    .into();
+    local::record_save(&a.conn, ROOT, "Big", Some(&big), &smaller, 12).unwrap();
+    assert_eq!(a.sync(&remote, &key).unwrap().pushed, 1);
+    assert!(store::too_large(&a.conn, ROOT).unwrap().is_empty());
+}

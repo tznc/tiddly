@@ -18,6 +18,9 @@ use tauri_plugin_opener::OpenerExt;
 
 pub mod ai;
 mod ai_codex;
+pub mod ai_hosted;
+pub mod ai_http;
+pub mod ai_keys;
 pub mod ai_tools;
 mod anki;
 mod app_core;
@@ -39,6 +42,8 @@ mod workflows;
 
 pub use terminal::{AgentProvider, TerminalSessionInfo, TerminalState};
 pub use ai::{AiProvider, AiProviderStatus, AiRunInfo, AiRunRequest, AiState};
+pub use ai_hosted::{AiUsage, HostedModel};
+pub use ai_keys::{AiKeyStatus, ByokProvider};
 
 pub type TwFields = BTreeMap<String, String>;
 
@@ -892,6 +897,25 @@ struct ImportTiddlerFilesResult {
     errors: Vec<ImportedTiddlerFileError>,
 }
 
+/// Reads a dropped Obsidian `.canvas` file. The shell converts it into canvas tiddlers in
+/// TypeScript (`json-canvas-import.ts`), so this only hands back the text, and refuses any
+/// other kind of file.
+fn read_canvas_source(path: &Path) -> AppResult<String> {
+    let is_canvas = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("canvas"));
+    if !is_canvas {
+        return Err(format!("Not a .canvas file: {}", path.display()));
+    }
+    fs::read_to_string(path).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn read_canvas_file(path: String) -> AppResult<String> {
+    read_canvas_source(Path::new(&path))
+}
+
 /// Imports dropped `.tid` / `.json` files into the active wiki. The frontend feeds this the
 /// `paths` from a native window drag-drop event — including tiddlers dragged in from a
 /// browser-hosted TiddlyWiki, since browsers materialize a dragged tiddler as a real file for
@@ -1585,6 +1609,7 @@ pub fn run() {
         });
     let builder = builder.invoke_handler(tauri::generate_handler![
             sync_commands::sync_set_auth,
+            sync_commands::sync_sign_out,
             sync_commands::sync_status,
             sync_commands::sync_setup_keys,
             sync_commands::sync_restore_keys,
@@ -1619,6 +1644,7 @@ pub fn run() {
             tw_delete_tiddler,
             tw_rename_tiddler,
             import_tiddler_files,
+            read_canvas_file,
             list_plugins,
             set_plugin_disabled,
             anki_status,
@@ -1646,7 +1672,13 @@ pub fn run() {
             terminal::terminal_list,
             ai::ai_run,
             ai::ai_cancel,
-            ai::ai_provider_status
+            ai::ai_provider_status,
+            ai::ai_test_connection,
+            ai::ai_usage,
+            ai::ai_hosted_models,
+            ai_keys::ai_set_key,
+            ai_keys::ai_clear_key,
+            ai_keys::ai_key_status
         ]);
     #[cfg(feature = "e2e")]
     let builder = e2e::register(builder);
@@ -1824,6 +1856,18 @@ mod tests {
     use super::*;
     use crate::app_core::{btree_map, export_static_site_dir, ExportTheme};
     use tempfile::tempdir;
+
+    #[test]
+    fn read_canvas_source_reads_only_canvas_files() {
+        let dir = tempdir().expect("create temp dir");
+        let canvas = dir.path().join("Map.canvas");
+        fs::write(&canvas, r#"{"nodes":[]}"#).expect("write canvas");
+        assert_eq!(read_canvas_source(&canvas).expect("reads"), r#"{"nodes":[]}"#);
+
+        let other = dir.path().join("secret.txt");
+        fs::write(&other, "no").expect("write other");
+        assert!(read_canvas_source(&other).unwrap_err().contains(".canvas"));
+    }
 
     #[test]
     fn static_export_uses_safe_filenames_for_special_titles() {

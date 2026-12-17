@@ -12,6 +12,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "./components/alert-dialog";
+import { importCanvasFile, isCanvasPath } from "./canvas-import";
 import { importTiddlerFiles } from "./lib/api";
 import { basenameForDisplay, filterImportableTiddlerPaths } from "./wiki-import";
 
@@ -20,9 +21,23 @@ interface TiddlerImportDropzoneProps {
   onImported?: () => void;
 }
 
+async function importAll(paths: string[]) {
+  const tiddlerPaths = paths.filter((path) => !isCanvasPath(path));
+  const result =
+    tiddlerPaths.length > 0 ? await importTiddlerFiles(tiddlerPaths) : { imported: [] as string[], errors: [] };
+  for (const path of paths.filter(isCanvasPath)) {
+    try {
+      result.imported.push(...(await importCanvasFile(path)));
+    } catch (error) {
+      result.errors.push({ path, message: String(error) });
+    }
+  }
+  return result;
+}
+
 async function runImport(paths: string[], onImported: () => void) {
   try {
-    const result = await importTiddlerFiles(paths);
+    const result = await importAll(paths);
     if (result.imported.length > 0) {
       toast.success(
         result.imported.length === 1
@@ -42,13 +57,14 @@ async function runImport(paths: string[], onImported: () => void) {
 }
 
 /**
- * Full-window overlay that imports `.tid` / `.json` / `.ics` / `.apkg` files dropped onto the app —
+ * Full-window overlay that imports `.tid` / `.json` / `.ics` / `.apkg` / `.canvas` files dropped onto the app —
  * including a tiddler dragged in from a TiddlyWiki open in a real browser tab, which
  * browsers hand off to the OS as a real file drop. Dropped content isn't trusted: a `.tid`
  * can carry wikitext macros, embedded HTML/scripts, or (via a JSON plugin-shaped export) a
  * `$:/plugins/...` tiddler that runs arbitrary JS the next time the wiki loads — so importing
  * always goes through a confirmation dialog naming what's about to be written to disk. `.ics`
- * calendar files are imported the same way (one tiddler per event, see tiddly-calendar).
+ * calendar files are imported the same way (one tiddler per event, see tiddly-calendar). Obsidian
+ * `.canvas` files become a tiddly-canvas (see `canvas-import.ts`).
  */
 function TiddlerImportDropzone({ onImported }: TiddlerImportDropzoneProps) {
   const [isDragging, setIsDragging] = useState(false);
@@ -84,7 +100,7 @@ function TiddlerImportDropzone({ onImported }: TiddlerImportDropzoneProps) {
         const paths = filterImportableTiddlerPaths(payload.paths);
         if (paths.length === 0) {
           toast.error("Nothing to import", {
-            description: "Drop a .tid, .json, .ics, or .apkg file.",
+            description: "Drop a .tid, .json, .ics, .apkg or Obsidian .canvas file.",
           });
           return;
         }
@@ -118,7 +134,7 @@ function TiddlerImportDropzone({ onImported }: TiddlerImportDropzoneProps) {
             <p className="m-0 text-xs font-bold uppercase tracking-[0.16em] text-primary">
               Drop to import
             </p>
-            <p className="mt-1 text-sm text-muted-foreground">.tid, .json, .ics, or Anki .apkg files</p>
+            <p className="mt-1 text-sm text-muted-foreground">.tid, .json, .ics, Anki .apkg or Obsidian .canvas files</p>
           </div>
         </div>
       ) : null}

@@ -153,6 +153,30 @@ pub fn diff_fields(old: Option<&TwFields>, new: &TwFields) -> BTreeMap<String, O
     diff
 }
 
+/// Whether TiddlyWiki stores the tiddler's `text` as base64. Such text is
+/// synced last-writer-wins as a whole: merging two base64 strings as text
+/// would corrupt the file.
+pub fn has_binary_text(fields: &TwFields) -> bool {
+    let Some(content_type) = fields.get("type") else {
+        return false;
+    };
+    let content_type = content_type.trim().to_ascii_lowercase();
+    let binary_prefix = ["image/", "audio/", "video/", "font/"]
+        .iter()
+        .any(|prefix| content_type.starts_with(prefix));
+    (binary_prefix && content_type != "image/svg+xml")
+        || matches!(
+            content_type.as_str(),
+            "application/pdf"
+                | "application/zip"
+                | "application/x-zip-compressed"
+                | "application/octet-stream"
+                | "application/font-woff"
+                | "application/font-woff2"
+                | "application/x-font-ttf"
+        )
+}
+
 /// Per-device UI state and in-progress drafts stay local.
 pub fn is_synced(title: &str, fields: &TwFields) -> bool {
     const LOCAL_TITLES: [&str; 2] = ["$:/StoryList", "$:/HistoryList"];
