@@ -298,7 +298,7 @@ export const terminalList = () =>
 /** --- AI runs: the user's coding-agent CLI login, or direct API calls with their own key (src-tauri/src/ai.rs) --- */
 
 /** `claude` / `codex` use the CLI login; the rest call the provider API with a BYOK key and need `model`. */
-export type AiProvider = "claude" | "codex" | ByokProvider;
+export type AiProvider = "claude" | "codex" | ByokProvider | "hosted";
 
 export interface AiRunRequest {
   provider: AiProvider;
@@ -315,7 +315,9 @@ export type AiEvent =
   | { kind: "textDelta"; text: string }
   | { kind: "toolUse"; id: string; name: string; input: unknown }
   | { kind: "toolResult"; toolUseId: string; isError: boolean }
-  | { kind: "done"; result: string; isError: boolean; providerSessionId: string | null; costUsd: number | null };
+  | { kind: "done"; result: string; isError: boolean; providerSessionId: string | null; costUsd: number | null }
+  /** Hosted runs: free-plan tokens left (`null` = no ceiling), or a refusal that needs an upgrade. */
+  | { kind: "quota"; remaining: number | null; upgradeRequired: boolean };
 
 export interface AiProviderStatus {
   available: boolean;
@@ -348,6 +350,26 @@ export const aiKeyStatus = () => tauriInvoke<AiKeyStatus[]>("ai_key_status");
 
 /** Lists the provider's model ids with the saved key; fails with the provider's error. */
 export const aiTestConnection = (provider: ByokProvider) => tauriInvoke<string[]>("ai_test_connection", { provider });
+
+/** Hosted models via the `ai-proxy` Edge Function; needs the Supabase sign-in. */
+export interface AiUsage {
+  plan: "free" | "paid";
+  usedTokens: number;
+  /** `null` when the plan has no ceiling. */
+  limitTokens: number | null;
+}
+
+export interface HostedModel {
+  id: string;
+  provider: string;
+  tier: "free" | "paid";
+  /** A paid model the free plan cannot use. */
+  locked: boolean;
+}
+
+export const aiUsage = () => tauriInvoke<AiUsage>("ai_usage");
+
+export const aiHostedModels = () => tauriInvoke<HostedModel[]>("ai_hosted_models");
 
 /** --- Cross-device sync (shell commands; `src-tauri/src/sync_commands.rs`) ------- */
 

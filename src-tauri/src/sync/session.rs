@@ -109,6 +109,12 @@ impl SyncSession {
         }
     }
 
+    /// Project URL, API key and access token of the signed-in user.
+    pub fn auth(&self) -> Option<(&str, &str, &str)> {
+        let auth = self.auth.as_ref()?;
+        Some((&auth.project_url, &auth.api_key, &auth.access_token))
+    }
+
     pub fn remote(&self) -> Result<SupabaseRemote, SyncError> {
         let auth = self.auth.as_ref().ok_or(SyncError::Unauthorized)?;
         Ok(SupabaseRemote::new(
