@@ -1,4 +1,4 @@
-import { render } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import App from "../../../src/App";
 import { TestWiki, waitForTiddlerSynced } from "../../../tests/test-utils";
@@ -74,6 +74,26 @@ it("captures cards on a canvas", async () => {
     name: "tiddly-canvas-05-zoomed",
     expectations: ["The cards are larger than before and the zoom readout says 120%."],
   });
+
+  await user.click(iframeQueries.getByRole("button", { name: /Sleep spindles/ }));
+  const riverFrame = (title: string) => iframeDoc.querySelector(`.tc-tiddler-frame[data-tiddler-title="${title}"]`) as HTMLElement | null;
+  await waitFor(() => expect(riverFrame("Sleep spindles")).toBeTruthy(), { timeout: 10000 });
+  await captureDocument(iframeDoc, {
+    name: "tiddly-canvas-06-open-in-river",
+    expectations: [
+      "The Sleep spindles card has a focus ring on the canvas.",
+      "The story river shows the Sleep spindles tiddler.",
+    ],
+  });
+
+  // Select another card, then locate Sleep spindles from its toolbar in the river.
+  await user.click(iframeQueries.getByRole("button", { name: /Walker 2017/ }));
+  await waitFor(() => expect(riverFrame("Walker 2017")).toBeTruthy());
+  await user.click(within(riverFrame("Sleep spindles") as HTMLElement).getByRole("button", { name: "Locate on canvas" }));
+  await waitFor(() =>
+    expect(iframeQueries.getByRole("button", { name: /Sleep spindles/, pressed: true })).toBeTruthy(),
+  );
+  expect(iframeQueries.getByRole("button", { name: /Walker 2017/ }).getAttribute("aria-pressed")).toBe("false");
 
   wiki.disposeWikiShellIframe();
 }, 60000);

@@ -17,10 +17,12 @@ export const listCanvases = (): string[] => $tw.wiki.getTiddlersWithTag(CANVAS_T
 
 export const readOpenCanvas = (): string => $tw.wiki.getTiddlerText(CANVAS_OPEN_STATE_TITLE, "").trim();
 
-export const openCanvas = (title: string): void => {
-  const prev = $tw.wiki.getTiddler(CANVAS_OPEN_STATE_TITLE);
-  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: CANVAS_OPEN_STATE_TITLE, text: title }));
+export const writeState = (stateTitle: string, text: string): void => {
+  const prev = $tw.wiki.getTiddler(stateTitle);
+  $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: stateTitle, text }));
 };
+
+export const openCanvas = (title: string): void => writeState(CANVAS_OPEN_STATE_TITLE, title);
 
 export const createCanvas = (): string => {
   let title = "Untitled canvas";

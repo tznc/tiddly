@@ -23,14 +23,20 @@ class CanvasPaneWidget extends BaseWidget {
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
     this.root = createRoot(container);
-    this.root.render(React.createElement(CanvasPane));
+    this.root.render(this.pane());
+  }
+
+  private pane() {
+    return React.createElement(CanvasPane, {
+      onOpen: (title: string) => this.dispatchEvent({ type: "tm-navigate", navigateTo: title }),
+    });
   }
 
   refresh(changedTiddlers: Record<string, boolean>): boolean {
     const significant = Object.keys(changedTiddlers).some(
       (title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/popup/"),
     );
-    if (significant) this.root?.render(React.createElement(CanvasPane));
+    if (significant) this.root?.render(this.pane());
     return false;
   }
 
