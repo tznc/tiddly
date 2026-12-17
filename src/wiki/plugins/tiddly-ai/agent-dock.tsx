@@ -1,5 +1,5 @@
 import { ChevronUp, Minus, SendHorizontal, Settings2, Square, Trash2, X } from "lucide-react";
-import { useEffect, useState, useSyncExternalStore, type DragEvent, type FormEvent, type ReactElement } from "react";
+import { Fragment, useEffect, useState, useSyncExternalStore, type DragEvent, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -140,30 +140,42 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
           // A card is answered once the user has sent anything after it.
           const { text, questions } =
             message.role === "assistant" && !streaming ? parseOptionsBlock(message.text) : { text: message.text, questions: [] };
+          const showBubble =
+            message.role === "user" || Boolean(text) || questions.length > 0 || Boolean(message.error) || (streaming && message.tools.length === 0);
           return (
-            <div
-              className={cn(
-                "w-fit max-w-[90%] whitespace-pre-wrap rounded-lg px-2.5 py-1.5",
-                message.role === "user" ? "ml-auto rounded-br-sm bg-muted" : "rounded-bl-sm border border-border bg-card",
+            <Fragment key={index}>
+              {message.tools.length > 0 && (
+                <ul aria-label="Tool calls" className="flex flex-col gap-0.5 px-1 font-mono text-[11px] text-muted-foreground">
+                  {message.tools.map((tool, toolIndex) => (
+                    <li className="truncate before:mr-1 before:text-emerald-600 before:content-['●']" key={toolIndex}>
+                      {tool}
+                    </li>
+                  ))}
+                </ul>
               )}
-              key={index}
-            >
-              {message.tools.map((tool, toolIndex) => (
-                <div className="font-mono text-[11px] text-muted-foreground" key={toolIndex}>
-                  {tool}
+              {showBubble && (
+                <div
+                  className={cn(
+                    "w-fit max-w-[90%] whitespace-pre-wrap rounded-lg px-2.5 py-1.5",
+                    message.role === "user" ? "ml-auto rounded-br-sm bg-muted" : "rounded-bl-sm border border-border bg-card",
+                  )}
+                >
+                  {text}
+                  {questions.length > 0 && (
+                    <OptionsCard
+                      disabled={chat.running || !isLast}
+                      onSubmit={(answer) => void store.send(chat.id, answer)}
+                      questions={questions}
+                    />
+                  )}
+                  {message.error && <div className="text-destructive">{message.error}</div>}
+                  {message.role === "assistant" && streaming && !message.text && <Spinner aria-label="Replying" className="size-3.5 text-muted-foreground" />}
                 </div>
-              ))}
-              {text}
-              {questions.length > 0 && (
-                <OptionsCard
-                  disabled={chat.running || !isLast}
-                  onSubmit={(answer) => void store.send(chat.id, answer)}
-                  questions={questions}
-                />
               )}
-              {message.error && <div className="text-destructive">{message.error}</div>}
-              {message.role === "assistant" && streaming && !message.text && <Spinner aria-label="Replying" className="size-3.5 text-muted-foreground" />}
-            </div>
+              {message.role === "assistant" && streaming && !message.text && message.tools.length > 0 && (
+                <Spinner aria-label="Replying" className="ml-1 size-3.5 text-muted-foreground" />
+              )}
+            </Fragment>
           );
         })}
       </div>

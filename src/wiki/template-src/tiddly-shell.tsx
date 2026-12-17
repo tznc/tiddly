@@ -49,7 +49,7 @@ import { AgentDock, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
 import { AgentBoard, BOARD_VIEW_TITLE } from "../plugins/tiddly-ai/board";
 import { createAgentStore, type AgentChat, type AgentStore } from "../plugins/tiddly-ai/agent-store";
 import { OPTIONS_INSTRUCTIONS } from "../plugins/tiddly-ai/options";
-import { createCoordinator, readTasks, subagentPrompt } from "../plugins/tiddly-ai/coordinator";
+import { LEASE_MS, boardPrompt, createCoordinator, readTasks, subagentPrompt } from "../plugins/tiddly-ai/coordinator";
 import {
   MEMORY_INSTRUCTIONS,
   ORCHESTRATOR_HISTORY_TITLE,
@@ -1303,13 +1303,15 @@ const getAgentStore = (api: TiddlyAiApi): AgentStore => {
   const store = createAgentStore(api, {
     systemPrompt: (chat) => {
       const focused = $tw.wiki.filterTiddlers("[list[$:/StoryList]]")[0];
-      const base = `${WIKI_SYSTEM_PROMPT}\n${rolePrompt(chat)}\n${OPTIONS_INSTRUCTIONS}`;
+      const board = chat.kind === "task" ? "" : `\n${boardPrompt(chat, agentStore?.getSnapshot() ?? [], readTasks($tw.wiki))}`;
+      const base = `${WIKI_SYSTEM_PROMPT}\n${rolePrompt(chat)}${board}\n${OPTIONS_INSTRUCTIONS}`;
       return focused ? `${base}\nThe user is viewing the tiddler "${focused}".` : base;
     },
     onTurnComplete: (chat) => {
       if (chat.kind === "orchestrator") saveOrchestrator($tw.wiki, $tw.Tiddler, chat);
       coordinator?.handleTurnComplete(chat);
     },
+    onToolUse: (chat, name, input) => coordinator?.applyTool(chat, name, input),
   });
   restoreOrchestrator(store);
   coordinator = createCoordinator({ wiki: $tw.wiki, Tiddler: $tw.Tiddler, store });
@@ -1335,11 +1337,20 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
         restoreOrchestrator(agentStore);
       }
     }
-    if (readTasks($tw.wiki).some((task) => task.status === "todo")) {
+    if (readTasks($tw.wiki).some((task) => task.status === "todo" || task.status === "running")) {
       getAgentStore(api);
       coordinator?.tick();
     }
   });
+  // Keeps leases of live runs fresh and requeues cards whose run died, e.g. with the app.
+  if ($tw.wiki) {
+    setInterval(() => {
+      if (!readTasks($tw.wiki).some((task) => task.status === "running")) return;
+      getAgentStore(api);
+      coordinator?.renew();
+      coordinator?.tick();
+    }, LEASE_MS / 5);
+  }
 };
 
 function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
