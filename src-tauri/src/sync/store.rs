@@ -20,6 +20,10 @@ use super::text;
 pub type StoreResult<T> = Result<T, String>;
 
 const TOMBSTONE: &str = "";
+/// Clock of the last whole-value `text` write (binary tiddlers). A text
+/// CRDT update older than it is dropped: merging it would overwrite the
+/// newer whole value with the old text history.
+const WHOLE_TEXT: &str = "\u{1}text";
 
 pub fn init_schema(conn: &Connection) -> StoreResult<()> {
     text::init_schema(conn)?;
@@ -134,10 +138,15 @@ fn apply_in(tx: &Connection, wiki_root: &str, change: &Change) -> StoreResult<Ap
             for name in won.keys() {
                 set_clock(tx, wiki_root, &change.title, name, change.hlc)?;
             }
+            if won.contains_key("text") {
+                set_clock(&tx, wiki_root, &change.title, WHOLE_TEXT, change.hlc)?;
+                text::remove(&tx, wiki_root, &change.title)?;
+            }
+            let whole_text = clocks.get(WHOLE_TEXT).copied();
             // Text edits merge whatever their order, so only a newer delete
             // stops one. The clock keeps the newest edit, for later deletes.
             if let Some(update) = text_update {
-                if tombstone.is_none_or(|clock| change.hlc > clock) {
+                if tombstone.max(whole_text).is_none_or(|clock| change.hlc > clock) {
                     let newest = clocks
                         .get("text")
                         .map_or(change.hlc, |c| change.hlc.max(*c));
@@ -161,7 +170,7 @@ fn apply_in(tx: &Connection, wiki_root: &str, change: &Change) -> StoreResult<Ap
             } else {
                 set_clock(tx, wiki_root, &change.title, TOMBSTONE, change.hlc)?;
                 let fields: Vec<&String> =
-                    clocks.keys().filter(|name| *name != TOMBSTONE).collect();
+                    clocks.keys().filter(|name| *name != TOMBSTONE && *name != WHOLE_TEXT).collect();
                 let removed: BTreeMap<_, _> = fields
                     .iter()
                     .filter(|name| wins(name))

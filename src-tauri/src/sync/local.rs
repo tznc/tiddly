@@ -9,7 +9,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
-use super::change::{diff_fields, is_synced, Change, Hlc, HlcClock, Op};
+use super::change::{diff_fields, has_binary_text, is_synced, Change, Hlc, HlcClock, Op};
 use super::store::{self, Applied, StoreResult};
 use super::text;
 use crate::TwFields;
@@ -98,7 +98,11 @@ fn record_save_in(
         return Ok(false);
     }
     let mut fields = diff_fields(old, new);
-    let new_text = fields.remove("text");
+    let new_text = if has_binary_text(new) {
+        None
+    } else {
+        fields.remove("text")
+    };
     if fields.is_empty() && new_text.is_none() {
         return Ok(false);
     }
