@@ -65,5 +65,19 @@ it("captures chats messaging the orchestrator and tracking their own card on the
     expectations: ["The Reading list window shows the Orchestrator's answer as a new user-side bubble and is working on it."],
   });
 
+  await user.click(iframeQueries.getByRole("button", { name: "Minimise agents" }));
+  await user.click(chat.getByRole("button", { name: "Close chat" }));
+  await user.click(await iframeQueries.findByRole("button", { name: "Agent board" }));
+  const todo = within(await iframeQueries.findByRole("region", { name: "Todo" }));
+  await user.click(await todo.findByRole("button", { name: "Thread (1)" }));
+  await todo.findByText("To Orchestrator: Shortlist is on the board.");
+  await captureDocument(iframeDoc, {
+    name: "ai-messaging-03-board-thread",
+    expectations: [
+      "In the Todo column, the 'Shortlist five books' card shows a 'Reading list' owner badge instead of a provider badge.",
+      "Its open thread lists 'Reading list: To Orchestrator: Shortlist is on the board.'",
+    ],
+  });
+
   wiki.disposeWikiShellIframe();
 }, 60000);

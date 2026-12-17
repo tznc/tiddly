@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AgentBoard } from "./board";
-import type { BoardWiki } from "./coordinator";
+import { addReply, type BoardWiki } from "./coordinator";
 import { AGENT_TASK_TAG } from "./orchestrator";
 
 class FakeTiddler {
@@ -21,8 +21,10 @@ const fakeWiki = () => {
     removeEventListener: (_type, listener) => listeners.delete(listener),
     getTiddler: (title) => tiddlers.get(title),
     addTiddler: (tiddler) => tiddlers.set(String((tiddler as FakeTiddler).fields.title), tiddler as FakeTiddler),
-    filterTiddlers: () =>
-      [...tiddlers.values()].filter((t) => String(t.fields.tags ?? "").includes(AGENT_TASK_TAG)).map((t) => String(t.fields.title)),
+    filterTiddlers: (filter) => {
+      const tag = filter.match(/tag\[([^\]]+)\]/)?.[1] ?? AGENT_TASK_TAG;
+      return [...tiddlers.values()].filter((t) => String(t.fields.tags ?? "") === tag).map((t) => String(t.fields.title));
+    },
   };
   const add = (title: string, status: string, extra: Record<string, unknown> = {}) =>
     wiki.addTiddler(new FakeTiddler({ title, tags: AGENT_TASK_TAG, "agent-status": status, text: `Brief ${title}`, ...extra }));
@@ -196,5 +198,31 @@ describe("AgentBoard", () => {
     await user.click(screen.getByRole("button", { name: "Filter High" }));
     expect(screen.getByText("Plan")).toBeTruthy();
     expect(screen.queryByText("Tidy")).toBeNull();
+  });
+
+  it("shows the chat that owns a card in place of the provider, and the cards a todo card waits on", () => {
+    const { wiki, add } = fakeWiki();
+    add("Outline", "running");
+    add("Shortlist", "todo", { "agent-owner": "Reading list", "agent-needs": "Outline" });
+    render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
+    const card = within(screen.getByRole("region", { name: "Todo" }));
+    expect(card.getByLabelText("Owned by Reading list").textContent).toBe("Reading list");
+    expect(card.queryByText("Claude")).toBeNull();
+    expect(card.getByText("Waiting on Outline")).toBeTruthy();
+  });
+
+  it("opens a card's thread with each reply's author, oldest first", async () => {
+    const { wiki, add } = fakeWiki();
+    add("Shortlist", "running", { "agent-owner": "Reading list" });
+    add("Quiet", "todo");
+    addReply(wiki, FakeTiddler, { card: "Shortlist", author: "Orchestrator", text: "Any update?", at: new Date(2000) });
+    addReply(wiki, FakeTiddler, { card: "Shortlist", author: "Reading list", text: "Started", at: new Date(1000) });
+    render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
+    expect(within(screen.getByRole("region", { name: "Todo" })).queryByRole("button", { name: /Thread/ })).toBeNull();
+    const toggle = screen.getByRole("button", { name: "Thread (2)" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    await userEvent.setup().click(toggle);
+    const thread = within(screen.getByRole("list", { name: "Thread for Shortlist" }));
+    expect(thread.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Reading list: Started", "Orchestrator: Any update?"]);
   });
 });

@@ -11,11 +11,14 @@ import { stringifyTwList } from "../shared-tags";
 import type { AiProvider } from "./client";
 import {
   ARCHIVED_FIELD,
+  blockedBy,
   compareTasks,
+  readReplies,
   readTasks,
   setTaskFields,
   TASK_PRIORITIES,
   type BoardWiki,
+  type CardReply,
   type TaskCard,
   type TaskPriority,
   type TaskStatus,
@@ -109,7 +112,37 @@ interface AgentBoardProps {
   navigate: (title: string) => void;
 }
 
-function TaskCardView({ task, onOpen, onRetry, onMove, onArchive, onFields }: { task: TaskCard } & CardActions): ReactElement {
+function CardThread({ task, replies }: { task: TaskCard; replies: CardReply[] }): ReactElement | null {
+  const [open, setOpen] = useState(false);
+  if (replies.length === 0) return null;
+  return (
+    <div>
+      <Button aria-expanded={open} className="px-1.5 py-0 text-[11px]" onClick={() => setOpen(!open)} type="button" variant="ghost">
+        Thread ({replies.length})
+      </Button>
+      {open && (
+        <ul aria-label={`Thread for ${task.title}`} className="mt-1 space-y-1 border-l border-border pl-2">
+          {replies.map((reply) => (
+            <li className="whitespace-pre-wrap" key={reply.title}>
+              <span className="font-medium">{reply.author}:</span> {reply.text}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function TaskCardView({
+  task,
+  blocked,
+  replies,
+  onOpen,
+  onRetry,
+  onMove,
+  onArchive,
+  onFields,
+}: { task: TaskCard; blocked: string[]; replies: CardReply[] } & CardActions): ReactElement {
   const detail = task.result || task.brief;
   const overdue = Boolean(task.due) && task.due < today() && task.status !== "done";
   return (
@@ -126,7 +159,13 @@ function TaskCardView({ task, onOpen, onRetry, onMove, onArchive, onFields }: { 
           <CardMenu onArchive={onArchive} onFields={onFields} onMove={onMove} task={task} />
         </div>
         <div className="flex flex-wrap items-center gap-1">
-          <Badge>{task.provider === "codex" ? "Codex" : "Claude"}</Badge>
+          {task.owner ? (
+            <Badge aria-label={`Owned by ${task.owner}`} className="bg-primary/10">
+              {task.owner}
+            </Badge>
+          ) : (
+            <Badge>{task.provider === "codex" ? "Codex" : "Claude"}</Badge>
+          )}
             {task.priority && <Badge className={cn(task.priority === "urgent" && "text-destructive")}>{PRIORITY_NAMES[task.priority]}</Badge>}
             {task.labels.map((label) => (
               <Badge className="bg-muted" key={label}>
@@ -139,9 +178,13 @@ function TaskCardView({ task, onOpen, onRetry, onMove, onArchive, onFields }: { 
               </span>
             )}
         </div>
+        {task.status === "todo" && blocked.length > 0 && (
+          <p className="text-[11px] text-muted-foreground">Waiting on {blocked.join(", ")}</p>
+        )}
         {detail && (
           <p className={cn("line-clamp-3 text-muted-foreground", task.status === "failed" && "text-destructive")}>{detail}</p>
         )}
+        <CardThread replies={replies} task={task} />
         {task.status === "failed" && (
           <Button className="px-2 py-0.5 text-[11px]" onClick={onRetry} type="button" variant="ghost">
             Retry
@@ -167,7 +210,8 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
     return () => wiki.removeEventListener?.("change", onChange);
   }, [wiki]);
   const needle = labelFilter.trim().toLowerCase();
-  const tasks = readTasks(wiki)
+  const allTasks = readTasks(wiki);
+  const tasks = allTasks
     .filter((task) => !needle || task.labels.some((label) => label.toLowerCase().includes(needle)))
     .filter((task) => !priorityFilter || task.priority === priorityFilter)
     .sort(compareTasks);
@@ -259,7 +303,9 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
               </h3>
               {cards.map((task) => (
                 <TaskCardView
+                  blocked={blockedBy(task, allTasks)}
                   key={task.title}
+                  replies={readReplies(wiki, task.title)}
                   onOpen={() => navigate(task.title)}
                   onArchive={() => write(task.title, { [ARCHIVED_FIELD]: "yes" })}
                   onFields={(fields) => write(task.title, fields)}
