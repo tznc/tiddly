@@ -50,14 +50,6 @@ test("home: the tour", async ({ page }, info) => {
   for (const name of [/^An Obsidian vault/, /^The command palette/, /^A diff of the note/]) {
     await expect(tour.getByRole("img", { name })).toBeVisible();
   }
-  // The page scrolls normally: the tour pins nothing and takes one screen.
-  const scrolled = await page.evaluate(() => {
-    const t = document.getElementById("tour")!;
-    const before = t.getBoundingClientRect().top;
-    window.scrollBy(0, 200);
-    return before - t.getBoundingClientRect().top;
-  });
-  expect(scrolled).toBe(200);
   await capture(page, {
     name: `home-02-tour-${info.project.name}`,
     expectations: [
@@ -67,6 +59,14 @@ test("home: the tour", async ({ page }, info) => {
         : "The chapters stack, each text above its figure.",
     ],
   });
+  // The page scrolls normally: the tour pins nothing and takes one screen.
+  const scrolled = await page.evaluate(() => {
+    const t = document.getElementById("tour")!;
+    const before = t.getBoundingClientRect().top;
+    window.scrollBy(0, 200);
+    return before - t.getBoundingClientRect().top;
+  });
+  expect(scrolled).toBe(200);
 });
 
 test("home: workflows, agents, questions and the close", async ({ page }, info) => {

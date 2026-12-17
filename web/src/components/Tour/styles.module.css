@@ -13,7 +13,7 @@
 /* Wide: three columns. */
 @media (min-width: 1024px) {
   .pin { flex-direction: row; gap: 24px; height: 100%; }
-  .chap { display: flex; flex: 1 1 0; flex-direction: column; gap: 20px; min-width: 0; }
+  .chap { display: flex; flex: 1 1 0; flex-direction: column; align-items: stretch; gap: 20px; min-width: 0; }
   .text { padding-top: 0; }
   .fig { flex: 1 1 auto; height: auto; min-height: 0; }
 }
