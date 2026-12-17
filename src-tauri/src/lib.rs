@@ -23,6 +23,8 @@ pub mod ai_http;
 pub mod ai_keys;
 pub mod ai_tools;
 mod anki;
+#[allow(dead_code, reason = "used by the cite_* commands added in the next PR")]
+mod cite;
 mod app_core;
 #[cfg(feature = "e2e")]
 mod e2e;
