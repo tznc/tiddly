@@ -174,6 +174,57 @@ describe("AgentDock", () => {
     expect(onOrchestratorProvider).toHaveBeenCalledWith("codex");
   });
 
+  it("picks a hosted model; paid models are locked on the free plan", async () => {
+    const { api, runs, user } = setup();
+    api.hostedModels = vi.fn(async () => [
+      { id: "luna", provider: "anthropic", tier: "free" as const, locked: false },
+      { id: "big", provider: "openai", tier: "paid" as const, locked: true },
+    ]);
+    const chat = await newChat(user);
+    await user.click(chat.getByRole("button", { name: "Configure" }));
+    const config = within(await screen.findByRole("dialog"));
+    await user.selectOptions(config.getByRole("combobox", { name: "Provider" }), "Tiddly AI");
+    const model = (await config.findByRole("combobox", { name: "Model" })) as HTMLSelectElement;
+    expect((config.getByRole("option", { name: "big · upgrade" }) as HTMLOptionElement).disabled).toBe(true);
+    await user.selectOptions(model, "luna");
+    await user.keyboard("{Escape}");
+    await user.type(chat.getByPlaceholderText(/ask the agent/i), "hi");
+    await user.click(chat.getByRole("button", { name: "Send" }));
+    expect(runs[0].options).toMatchObject({ provider: "hosted", model: "luna" });
+  });
+
+  it("own-key providers list models from the saved key and need one picked", async () => {
+    const { api, runs, user } = setup();
+    api.listModels = vi.fn(async () => ["gpt-x", "gpt-y"]);
+    const chat = await newChat(user);
+    await user.click(chat.getByRole("button", { name: "Configure" }));
+    const config = within(await screen.findByRole("dialog"));
+    await user.selectOptions(config.getByRole("combobox", { name: "Provider" }), "OpenAI (own key)");
+    await user.keyboard("{Escape}");
+    expect((chat.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
+    await user.click(chat.getByRole("button", { name: "Configure" }));
+    await user.selectOptions(await within(await screen.findByRole("dialog")).findByRole("combobox", { name: "Model" }), "gpt-y");
+    await user.keyboard("{Escape}");
+    await user.type(chat.getByPlaceholderText(/ask the agent/i), "hi");
+    await user.click(chat.getByRole("button", { name: "Send" }));
+    expect(api.listModels).toHaveBeenCalledWith("openai");
+    expect(runs[0].options).toMatchObject({ provider: "openai", model: "gpt-y" });
+  });
+
+  it("offers an upgrade when a hosted turn is refused for the plan", async () => {
+    const { runs, user } = setup();
+    const post = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
+    const chat = await newChat(user);
+    const id = activeStore.getSnapshot()[1].id;
+    act(() => activeStore.setProvider(id, "hosted", "big"));
+    await user.type(chat.getByPlaceholderText(/ask the agent/i), "hi");
+    await user.click(chat.getByRole("button", { name: "Send" }));
+    expect(chat.queryByRole("button", { name: "Upgrade" })).toBeNull();
+    act(() => runs[0].options.onEvent?.({ kind: "quota", remaining: 0, upgradeRequired: true }));
+    await user.click(chat.getByRole("button", { name: "Upgrade" }));
+    expect(post).toHaveBeenCalledWith({ type: "tiddly:open-sync" }, "*");
+  });
+
   it("shows an options card from the reply and sends the chosen answer as the next turn", async () => {
     const { runs, user } = setup();
     const chat = await newChat(user);

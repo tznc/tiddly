@@ -1,6 +1,6 @@
-import type { AiEvent, AiProvider, AiProviderStatus, AiRunRequest } from "../../../lib/api";
+import type { AiEvent, AiProvider, AiProviderStatus, AiRunRequest, ByokProvider, HostedModel } from "../../../lib/api";
 
-export type { AiEvent, AiProvider, AiProviderStatus } from "../../../lib/api";
+export type { AiEvent, AiProvider, AiProviderStatus, ByokProvider, HostedModel } from "../../../lib/api";
 
 export interface AiEventPayload {
   runId: string;
@@ -19,7 +19,16 @@ export interface AiBridge {
   ai_cancel: (runId: string) => Promise<void>;
   ai_provider_status: (provider: AiProvider) => Promise<AiProviderStatus>;
   ai_subscribe: (onEvent: (payload: AiEventPayload) => void, onExit: (payload: AiExitPayload) => void) => () => void;
+  ai_hosted_models?: () => Promise<HostedModel[]>;
+  ai_test_connection?: (provider: ByokProvider) => Promise<string[]>;
 }
+
+/** The bridge method, or an error naming it when the shell lacks it. */
+const bridgeMethod = <K extends "ai_hosted_models" | "ai_test_connection">(key: K): NonNullable<AiBridge[K]> => {
+  const method = requireAiBridge()[key];
+  if (typeof method !== "function") throw new Error(`AI bridge is unavailable: ${key} API is missing.`);
+  return method as NonNullable<AiBridge[K]>;
+};
 
 declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<AiBridge> };
 
@@ -124,6 +133,10 @@ export interface TiddlyAiApi {
   /** Runs a prompt and resolves with the final text only. */
   complete: (prompt: string, options?: Omit<AiRunOptions, "cwd" | "prompt">) => Promise<string>;
   status: (provider?: AiProvider) => Promise<AiProviderStatus>;
+  /** Hosted catalogue; paid models are `locked` on the free plan. */
+  hostedModels?: () => Promise<HostedModel[]>;
+  /** Model ids an own-key provider offers, using the saved key. */
+  listModels?: (provider: ByokProvider) => Promise<string[]>;
 }
 
 interface TwHost {
@@ -145,6 +158,8 @@ export const installTiddlyAi = (tw: TwHost): TiddlyAiApi => {
     run,
     complete: async (prompt, options) => (await run({ ...options, prompt })).text,
     status: (provider = "claude") => requireAiBridge().ai_provider_status(provider),
+    hostedModels: () => bridgeMethod("ai_hosted_models")(),
+    listModels: (provider) => bridgeMethod("ai_test_connection")(provider),
   };
   tw.tiddlyAi = api;
   return api;
