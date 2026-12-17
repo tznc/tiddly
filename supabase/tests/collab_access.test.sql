@@ -25,6 +25,14 @@ $$;
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000c1');
 create temp table t_wiki as select public.create_wiki('\x01'::bytea) as id;
 grant select on t_wiki to authenticated;
+-- Accepted invites, so the owner can add members (collab_invites.test.sql).
+reset role;
+insert into public.wiki_invites (wiki_id, invited_by, email, role, accepted_by)
+  select w.id, '00000000-0000-0000-0000-0000000000c1', usr.email, v.role, v.id
+  from t_wiki w, (values
+    ('00000000-0000-0000-0000-0000000000c2'::uuid, 'editor')) v(id, role)
+  join auth.users usr on usr.id = v.id;
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000c1');
 select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000c2', 'editor', '\x02');
 select * from public.push_changes((select id from t_wiki), gen_random_uuid(), 1, array[pg_temp.k(1)], array['\xaa'::bytea]);
 

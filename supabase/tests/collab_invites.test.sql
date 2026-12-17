@@ -1,0 +1,134 @@
+begin;
+create extension if not exists pgtap with schema extensions;
+select plan(25);
+
+-- d1 owns a wiki and pays. d2 is invited. d3 signed up with d2's address in
+-- another case but never confirmed it. d5 owns a wiki and has lapsed. d6 is
+-- unrelated.
+insert into auth.users (id, email, email_confirmed_at) values
+  ('00000000-0000-0000-0000-0000000000d1', 'owner@invites.test', now()),
+  ('00000000-0000-0000-0000-0000000000d2', 'friend@invites.test', now()),
+  ('00000000-0000-0000-0000-0000000000d3', 'FRIEND@invites.test', null),
+  ('00000000-0000-0000-0000-0000000000d5', 'lapsed@invites.test', now()),
+  ('00000000-0000-0000-0000-0000000000d6', 'stranger@invites.test', now());
+insert into public.entitlements (user_id, status, current_period_end) values
+  ('00000000-0000-0000-0000-0000000000d1', 'active', now() + interval '30 days'),
+  ('00000000-0000-0000-0000-0000000000d5', 'active', now() + interval '30 days');
+
+create function pg_temp.act_as(p_user uuid) returns void language sql as $$
+  select set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
+  set local role authenticated;
+$$;
+
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000d5');
+create temp table t_lapsed as select public.create_wiki('\x05'::bytea) as id;
+grant select on t_lapsed to authenticated;
+
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000d1');
+create temp table t_wiki as select public.create_wiki('\x01'::bytea) as id;
+grant select on t_wiki to authenticated;
+create temp table t_invite (id uuid);
+grant all on t_invite to authenticated;
+
+-- Inviting.
+select lives_ok(
+  $$ insert into t_invite select public.invite_wiki_member((select id from t_wiki), ' Friend@Invites.test ', 'viewer') $$,
+  'the owner invites by email'
+);
+select is((select email from public.wiki_invites), 'friend@invites.test',
+  'the email is stored trimmed and lowercased');
+select throws_ok(
+  $$ select public.invite_wiki_member((select id from t_wiki), 'friend@invites.test', 'editor') $$,
+  '23505', null, 'the same address cannot be invited twice');
+select throws_ok(
+  $$ select public.invite_wiki_member((select id from t_wiki), 'owner@invites.test', 'editor') $$,
+  '22023', 'you cannot invite yourself', 'the owner cannot invite themselves');
+select throws_ok(
+  $$ select public.invite_wiki_member((select id from t_wiki), 'x@invites.test', 'owner') $$,
+  '22023', 'role must be editor or viewer', 'an invite cannot grant ownership');
+select throws_ok(
+  $$ select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000d2', 'viewer', '\x02') $$,
+  '42501', 'the user has not accepted an invite to this wiki',
+  'the owner cannot add someone who has not accepted');
+
+-- Only a paying owner invites.
+reset role;
+update public.entitlements set status = 'canceled' where user_id = '00000000-0000-0000-0000-0000000000d5';
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000d5');
+select throws_ok(
+  $$ select public.invite_wiki_member((select id from t_lapsed), 'x@invites.test', 'editor') $$,
+  'PT402', null, 'a lapsed owner cannot invite');
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000d6');
+select throws_ok(
+  $$ select public.invite_wiki_member((select id from t_wiki), 'x@invites.test', 'editor') $$,
+  '42501', 'only owners can invite', 'a non-member cannot invite');
+select is((select count(*) from public.wiki_invites), 0::bigint,
+  'a non-member sees no invites');
+select throws_ok(
+  $$ insert into public.wiki_invites (wiki_id, invited_by, email, role)
+     values ((select id from t_wiki), auth.uid(), 'y@invites.test', 'editor') $$,
+  '42501', null, 'direct inserts into wiki_invites are blocked');
+
+-- An unconfirmed account cannot claim an invite sent to its address.
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000d3');
+select is((select count(*) from public.my_wiki_invites()), 0::bigint,
+  'an unconfirmed address sees no invites');
+select throws_ok(
+  $$ select public.accept_wiki_invite((select id from t_invite)) $$,
+  '42501', 'this invite is for another address', 'an unconfirmed address cannot accept');
+
+-- The invitee accepts.
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000d2');
+select results_eq(
+  $$ select wiki_id, role, invited_by_email, accepted from public.my_wiki_invites() $$,
+  $$ select (select id from t_wiki), 'viewer'::text, 'owner@invites.test'::text, false $$,
+  'the invitee sees the invite and who sent it');
+select throws_ok(
+  $$ select public.accept_wiki_invite((select id from t_invite)) $$,
+  '55000', 'set up sync keys before accepting', 'accepting needs a published public key');
+reset role;
+insert into public.user_public_keys (user_id, public_key) values
+  ('00000000-0000-0000-0000-0000000000d2', decode(repeat('02', 32), 'hex'));
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000d2');
+select lives_ok($$ select public.accept_wiki_invite((select id from t_invite)) $$,
+  'the invitee accepts');
+select is((select count(*) from public.wikis), 0::bigint,
+  'an accepted invite alone gives no access');
+
+-- The owner wraps the key for the invitee.
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000d1');
+select is((select accepted_by from public.wiki_invites), '00000000-0000-0000-0000-0000000000d2'::uuid,
+  'the owner sees who accepted');
+select throws_ok(
+  $$ select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000d2', 'editor', '\x02') $$,
+  '22023', 'role does not match the invite', 'the owner cannot change the role while adding');
+select lives_ok(
+  $$ select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000d2', 'viewer', '\x02') $$,
+  'the owner adds the accepted invitee');
+select is((select count(*) from public.wiki_invites), 0::bigint,
+  'adding the member consumes the invite');
+
+-- The member limit counts members and pending invites.
+select lives_ok(
+  $$ select public.invite_wiki_member((select id from t_wiki), 'm' || i || '@invites.test', 'editor')
+     from generate_series(1, 9) i $$,
+  'the owner fills the remaining nine places');
+select throws_ok(
+  $$ select public.invite_wiki_member((select id from t_wiki), 'm10@invites.test', 'editor') $$,
+  'PT403', 'this wiki has reached its member limit', 'the eleventh invite is refused');
+
+-- Cancelling and declining.
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000d6');
+select throws_ok(
+  $$ select public.cancel_wiki_invite((select id from public.wiki_invites limit 1)) $$,
+  '42501', null, 'a stranger cannot cancel an invite');
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000d1');
+select lives_ok(
+  $$ select public.cancel_wiki_invite((select id from public.wiki_invites where email = 'm1@invites.test')) $$,
+  'the owner cancels an invite');
+select lives_ok(
+  $$ select public.invite_wiki_member((select id from t_wiki), 'm10@invites.test', 'editor') $$,
+  'a cancelled invite frees its place');
+
+select * from finish();
+rollback;

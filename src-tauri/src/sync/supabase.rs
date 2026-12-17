@@ -178,6 +178,22 @@ impl SupabaseRemote {
             .map_err(|e| SyncError::Network(format!("bad create_wiki response: {e}")))
     }
 
+    /// Invites an email address to a wiki the signed-in user owns.
+    pub fn invite_member(&self, wiki_id: Uuid, email: &str, role: &str) -> Result<Uuid, SyncError> {
+        let body = json!({ "p_wiki_id": wiki_id, "p_email": email, "p_role": role });
+        let body = self.post_json("rpc/invite_wiki_member", body, "return=representation")?;
+        serde_json::from_str::<Uuid>(&body)
+            .map_err(|e| SyncError::Network(format!("bad invite_wiki_member response: {e}")))
+    }
+
+    /// Accepts an invite sent to the signed-in user's confirmed email.
+    pub fn accept_invite(&self, invite_id: Uuid) -> Result<(), SyncError> {
+        self.post_json("rpc/accept_wiki_invite", json!({ "p_invite_id": invite_id }), "return=minimal")
+            .map(|_| ())
+    }
+
+    /// Adds a member who accepted an invite. `wrapped_key` is the wiki key
+    /// sealed to their public key.
     pub fn add_member(
         &self,
         wiki_id: Uuid,

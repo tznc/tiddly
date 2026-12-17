@@ -46,6 +46,7 @@ fn stack() -> Option<Stack> {
 
 struct User {
     id: Uuid,
+    email: String,
     token: String,
 }
 
@@ -62,6 +63,13 @@ impl Stack {
 
     /// A new account with an active subscription, as the Stripe webhook leaves it.
     fn paid_user(&self) -> User {
+        let user = self.free_user();
+        self.set_entitlement(user.id, "2099-01-01T00:00:00Z");
+        user
+    }
+
+    /// A new account with no subscription.
+    fn free_user(&self) -> User {
         let email = format!("live-{}@test.local", Uuid::new_v4());
         let session = self.post(
             "/auth/v1/signup",
@@ -70,9 +78,9 @@ impl Stack {
             json!({ "email": email, "password": "password123" }),
         );
         let id: Uuid = session["user"]["id"].as_str().unwrap().parse().unwrap();
-        self.set_entitlement(id, "2099-01-01T00:00:00Z");
         User {
             id,
+            email,
             token: session["access_token"].as_str().unwrap().into(),
         }
     }
@@ -340,11 +348,13 @@ fn other_accounts_cannot_read_or_write_the_wiki() {
 fn a_shared_member_syncs_with_the_owner() {
     let Some(stack) = stack() else { return };
     let (_user, mut laptop, _desktop, wiki) = two_devices(&stack);
-    let friend = stack.paid_user();
+    let friend = stack.free_user();
     let mut phone = Device::new(&stack, &friend);
     phone.session.setup_keys(&phone.secrets, PASSPHRASE).unwrap();
 
     let owner = laptop.session.remote().unwrap();
+    let invite = owner.invite_member(wiki, &friend.email, "editor").unwrap();
+    phone.session.remote().unwrap().accept_invite(invite).unwrap();
     let friend_key = owner.fetch_public_key(friend.id).unwrap().unwrap();
     let crypto = laptop.crypto(wiki).unwrap();
     owner
