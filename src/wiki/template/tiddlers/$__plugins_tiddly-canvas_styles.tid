@@ -30,3 +30,7 @@ type: text/css
   color: var(--muted-foreground);
   font-weight: 500;
 }
+
+.tiddly-canvas-drag-handle {
+  cursor: grab;
+}
