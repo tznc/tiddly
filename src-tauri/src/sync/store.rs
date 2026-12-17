@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use super::change::{Change, Hlc, Op};
 use super::text;
@@ -58,9 +58,40 @@ pub enum Applied {
 
 /// Merges a change into the field clocks, last writer wins per field.
 pub fn apply(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult<Applied> {
-    let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
-    let clocks = field_clocks(&tx, wiki_root, &change.title)?;
+    atomic(conn, |tx| apply_in(tx, wiki_root, change))
+}
+
+/// Runs `step` in one transaction, or in a savepoint when the caller
+/// already opened one, so nested steps commit or roll back together.
+pub fn atomic<T>(
+    conn: &Connection,
+    step: impl FnOnce(&Connection) -> StoreResult<T>,
+) -> StoreResult<T> {
+    let nested = !conn.is_autocommit();
+    let (begin, commit, rollback) = if nested {
+        (
+            "SAVEPOINT sync_atomic",
+            "RELEASE sync_atomic",
+            "ROLLBACK TO sync_atomic; RELEASE sync_atomic",
+        )
+    } else {
+        ("BEGIN IMMEDIATE", "COMMIT", "ROLLBACK")
+    };
+    conn.execute_batch(begin).map_err(|e| e.to_string())?;
+    match step(conn) {
+        Ok(value) => {
+            conn.execute_batch(commit).map_err(|e| e.to_string())?;
+            Ok(value)
+        }
+        Err(error) => {
+            let _ = conn.execute_batch(rollback);
+            Err(error)
+        }
+    }
+}
+
+fn apply_in(tx: &Connection, wiki_root: &str, change: &Change) -> StoreResult<Applied> {
+    let clocks = field_clocks(tx, wiki_root, &change.title)?;
     let tombstone = clocks.get(TOMBSTONE).copied();
     let wins = |field: &str| {
         let field_clock = clocks.get(field).copied().max(tombstone);
@@ -78,7 +109,7 @@ pub fn apply(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect();
             for name in won.keys() {
-                set_clock(&tx, wiki_root, &change.title, name, change.hlc)?;
+                set_clock(tx, wiki_root, &change.title, name, change.hlc)?;
             }
             // Text edits merge whatever their order, so only a newer delete
             // stops one. The clock keeps the newest edit, for later deletes.
@@ -87,9 +118,9 @@ pub fn apply(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult
                     let newest = clocks
                         .get("text")
                         .map_or(change.hlc, |c| change.hlc.max(*c));
-                    set_clock(&tx, wiki_root, &change.title, "text", newest)?;
+                    set_clock(tx, wiki_root, &change.title, "text", newest)?;
                     if let Some(merged) =
-                        text::apply_remote(&tx, wiki_root, &change.title, update, change.hlc)?
+                        text::apply_remote(tx, wiki_root, &change.title, update, change.hlc)?
                     {
                         won.insert("text".into(), Some(merged));
                     }
@@ -105,7 +136,7 @@ pub fn apply(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult
             if !wins(TOMBSTONE) {
                 Applied::Nothing
             } else {
-                set_clock(&tx, wiki_root, &change.title, TOMBSTONE, change.hlc)?;
+                set_clock(tx, wiki_root, &change.title, TOMBSTONE, change.hlc)?;
                 let fields: Vec<&String> =
                     clocks.keys().filter(|name| *name != TOMBSTONE).collect();
                 let removed: BTreeMap<_, _> = fields
@@ -114,7 +145,7 @@ pub fn apply(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult
                     .map(|name| ((*name).clone(), None))
                     .collect();
                 if removed.len() == fields.len() {
-                    text::remove(&tx, wiki_root, &change.title)?;
+                    text::remove(tx, wiki_root, &change.title)?;
                     Applied::Delete
                 } else if removed.is_empty() {
                     Applied::Nothing
@@ -124,19 +155,20 @@ pub fn apply(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult
             }
         }
     };
-    tx.commit().map_err(|e| e.to_string())?;
     Ok(applied)
 }
 
 /// Applies a change made on this device and queues it for upload.
 pub fn record_local(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult<Applied> {
-    let applied = apply(conn, wiki_root, change)?;
-    conn.execute(
-        "INSERT INTO sync_outbox (wiki_root, change) VALUES (?1, ?2)",
-        params![wiki_root, change.to_bytes()],
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(applied)
+    atomic(conn, |conn| {
+        let applied = apply(conn, wiki_root, change)?;
+        conn.execute(
+            "INSERT INTO sync_outbox (wiki_root, change) VALUES (?1, ?2)",
+            params![wiki_root, change.to_bytes()],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(applied)
+    })
 }
 
 /// Oldest queued local changes first, with their outbox ids.
