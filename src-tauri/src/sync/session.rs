@@ -141,18 +141,27 @@ impl SyncSession {
         Ok(keys)
     }
 
-    /// First device: creates the user's keypair, publishes the public key
-    /// and a passphrase backup, and keeps the secret key on this device.
+    /// First device: creates the user's keypair, keeps the secret key on
+    /// this device, then publishes the public key and a passphrase backup.
+    /// The secret key is kept first, so a retry after a lost response
+    /// publishes the same key again instead of a new one.
     pub fn setup_keys(
         &mut self,
         secrets: &dyn SecretStore,
         passphrase: &str,
     ) -> Result<(), SyncError> {
         let remote = self.remote()?;
-        let keys = UserKeypair::generate();
+        let user_id = remote.user_id()?;
+        let keys = match self.user_keys(secrets) {
+            Ok(keys) => keys,
+            Err(SyncError::KeysMissing) => {
+                self.keep_keys(secrets, user_id, UserKeypair::generate())?;
+                self.user_keys(secrets)?
+            }
+            Err(error) => return Err(error),
+        };
         let backup = keys.backup(passphrase, KdfParams::new_default())?;
-        remote.upload_keys(&keys.public_key(), &backup)?;
-        self.keep_keys(secrets, remote.user_id()?, keys)
+        remote.upload_keys(&keys.public_key(), &backup)
     }
 
     /// Another device: recovers the secret key from the passphrase backup.
