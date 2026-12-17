@@ -1111,6 +1111,9 @@ impl WikiStore {
         if extension.as_deref() == Some("apkg") {
             return self.import_apkg(path);
         }
+        if extension.as_deref() == Some("pdf") {
+            return self.import_pdf(path);
+        }
         let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
         let fallback_title = path
             .file_stem()
@@ -1124,7 +1127,7 @@ impl WikiStore {
             Some("ics") => self.import_ics_events(&contents)?,
             _ => {
                 return Err(format!(
-                    "Unsupported file type for import (expected .tid, .json, .ics, or .apkg): {}",
+                    "Unsupported file type for import (expected .tid, .json, .ics, .apkg, or .pdf): {}",
                     path.display()
                 ))
             }
@@ -1147,6 +1150,27 @@ impl WikiStore {
             titles.push(title);
         }
         Ok(titles)
+    }
+
+    /// Imports a PDF as one binary tiddler (`type: application/pdf`, base64 `text`), titled
+    /// after the file name. A clash gets ` (2)`, ` (3)`, … before the extension, so a second
+    /// copy never overwrites the first (and its annotations).
+    fn import_pdf(&mut self, path: &Path) -> AppResult<Vec<String>> {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let bytes = fs::read(path).map_err(|error| error.to_string())?;
+        let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("Imported PDF");
+        let mut title = format!("{stem}.pdf");
+        let mut n = 2;
+        while self.tiddlers.contains_key(&title) {
+            title = format!("{stem} ({n}).pdf");
+            n += 1;
+        }
+        let mut fields = TwFields::new();
+        fields.insert("title".to_string(), title.clone());
+        fields.insert("type".to_string(), "application/pdf".to_string());
+        fields.insert("text".to_string(), STANDARD.encode(bytes));
+        self.save_tiddler(&title, fields)?;
+        Ok(vec![title])
     }
 
     /// Imports every note in an Anki package as a tiddler. A note imported before (same
@@ -1716,6 +1740,36 @@ mod import_file_tests {
         let titles = store.import_file(&dropped).expect("import succeeds");
 
         assert_eq!(titles, vec!["Batch".to_string(), "Batch (2)".to_string()]);
+    }
+
+    #[test]
+    fn imports_a_dropped_pdf_as_a_binary_tiddler() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let dropped = temp.path().join("Paper.pdf");
+        let bytes = b"%PDF-1.4\n%\xe2\xe3\n".to_vec();
+        fs::write(&dropped, &bytes).expect("write dropped .pdf");
+
+        let titles = store.import_file(&dropped).expect("import succeeds");
+
+        assert_eq!(titles, vec!["Paper.pdf".to_string()]);
+        let fields = store.get_tiddler("Paper.pdf").expect("tiddler saved");
+        assert_eq!(fields.get("type").map(String::as_str), Some("application/pdf"));
+        assert_eq!(STANDARD.decode(fields.get("text").expect("text")).expect("base64"), bytes);
+    }
+
+    #[test]
+    fn importing_a_pdf_twice_keeps_both() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let dropped = temp.path().join("Paper.pdf");
+        fs::write(&dropped, b"%PDF-1.4").expect("write dropped .pdf");
+
+        store.import_file(&dropped).expect("first import");
+        let titles = store.import_file(&dropped).expect("second import");
+
+        assert_eq!(titles, vec!["Paper (2).pdf".to_string()]);
     }
 
     #[test]
