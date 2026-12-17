@@ -172,6 +172,7 @@ function Wiki({ wikiId }: WikiProps) {
         onOpenChange={setSettingsOpen}
         onPluginsChanged={setDisabledPlugins}
         onOpenAdvanced={openAdvancedSettings}
+        onWikiChanged={reloadFromDisk}
       />
     </SyncProvider>
   );
