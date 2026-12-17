@@ -136,6 +136,7 @@ fn apply_in(tx: &Connection, wiki_root: &str, change: &Change) -> StoreResult<Ap
         Op::Put {
             fields,
             text: text_update,
+            ..
         } => {
             let mut won: BTreeMap<_, _> = fields
                 .iter()

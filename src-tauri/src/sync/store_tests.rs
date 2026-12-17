@@ -32,6 +32,7 @@ fn put(title: &str, wall_ms: u64, fields: &[(&str, Option<&str>)]) -> Change {
                 .map(|(k, v)| (k.to_string(), v.map(str::to_string)))
                 .collect(),
             text: None,
+            asset: None,
         },
     }
 }
@@ -43,6 +44,7 @@ fn text_put(title: &str, wall_ms: u64, update: Vec<u8>) -> Change {
         op: Op::Put {
             fields: BTreeMap::new(),
             text: Some(update),
+            asset: None,
         },
     }
 }

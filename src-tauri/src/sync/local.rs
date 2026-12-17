@@ -119,7 +119,7 @@ fn record_save_in(
     let change = Change {
         title: title.into(),
         hlc,
-        op: Op::Put { fields, text },
+        op: Op::Put { fields, text, asset: None },
     };
     store::record_local(conn, wiki_root, &change)?;
     Ok(true)

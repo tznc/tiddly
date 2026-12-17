@@ -4,6 +4,7 @@
 //! - `bytea` values travel as Postgres hex strings (`\x0a1b…`).
 //! - HTTP 402 (errcode PT402) means no active subscription.
 //! - Account calls (key backup, wiki creation, membership) live here too.
+//! - Encrypted asset bodies go to the private `wiki-assets` Storage bucket.
 
 use std::time::Duration;
 
@@ -15,8 +16,14 @@ use uuid::Uuid;
 use super::crypto::{KdfParams, KeyBackup, KEY_LEN};
 use super::engine::{Remote, RemoteRow, SyncError};
 
+/// Storage bucket for encrypted asset bodies (see supabase/migrations).
+const ASSET_BUCKET: &str = "wiki-assets";
+/// Largest asset body read back; the bucket's own limit is 50 MiB.
+const MAX_ASSET_BYTES: u64 = 64 * 1024 * 1024;
+
 pub struct SupabaseRemote {
     rest_url: String,
+    storage_url: String,
     api_key: String,
     access_token: String,
     agent: ureq::Agent,
@@ -32,6 +39,7 @@ impl SupabaseRemote {
             .into();
         Self {
             rest_url: format!("{}/rest/v1", project_url.trim_end_matches('/')),
+            storage_url: format!("{}/storage/v1", project_url.trim_end_matches('/')),
             api_key: api_key.into(),
             access_token: access_token.into(),
             agent,
@@ -248,6 +256,53 @@ impl Remote for SupabaseRemote {
             })
             .collect()
     }
+
+    fn upload_asset(&self, _wiki_id: Uuid, object: &str, ciphertext: &[u8]) -> Result<(), SyncError> {
+        let request = self
+            .agent
+            .post(&format!("{}/object/{ASSET_BUCKET}/{object}", self.storage_url))
+            .header("apikey", &self.api_key)
+            .header("authorization", &format!("Bearer {}", self.access_token))
+            .header("content-type", "application/octet-stream")
+            .header("x-upsert", "false")
+            .send(ciphertext);
+        match self.send(request) {
+            Ok(_) => Ok(()),
+            // Already uploaded by an earlier attempt: objects never change.
+            Err(SyncError::Network(message)) if is_duplicate(&message) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
+    fn download_asset(&self, _wiki_id: Uuid, object: &str) -> Result<Vec<u8>, SyncError> {
+        let mut response = self
+            .agent
+            .get(&format!("{}/object/authenticated/{ASSET_BUCKET}/{object}", self.storage_url))
+            .header("apikey", &self.api_key)
+            .header("authorization", &format!("Bearer {}", self.access_token))
+            .call()
+            .map_err(|e| SyncError::Network(e.to_string()))?;
+        let status = response.status().as_u16();
+        if !(200..300).contains(&status) {
+            let body = response.body_mut().read_to_string().unwrap_or_default();
+            return Err(match status {
+                401 | 403 => SyncError::Unauthorized,
+                _ => SyncError::Network(format!("HTTP {status}: {body}")),
+            });
+        }
+        response
+            .body_mut()
+            .with_config()
+            .limit(MAX_ASSET_BYTES)
+            .read_to_vec()
+            .map_err(|e| SyncError::Network(e.to_string()))
+    }
+}
+
+/// Storage reports an existing object as 409, or as 400 with
+/// `"statusCode":"409"` / "Duplicate".
+fn is_duplicate(message: &str) -> bool {
+    message.starts_with("HTTP 409") || message.contains("\"409\"") || message.contains("Duplicate")
 }
 
 /// Postgres hex `bytea` literal.

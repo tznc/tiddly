@@ -93,8 +93,21 @@ pub enum Op {
             with = "base64_bytes"
         )]
         text: Option<Vec<u8>>,
+        /// A binary `text` value moved to asset storage. Set only on the
+        /// wire: a pulled change gets its `text` back before it is merged.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        asset: Option<AssetRef>,
     },
     Delete,
+}
+
+/// Where a change's binary `text` was uploaded, encrypted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssetRef {
+    /// Storage object, `<wiki id>/<64 hex>`.
+    pub object: String,
+    /// Size of the decoded file.
+    pub bytes: u64,
 }
 
 mod base64_bytes {

@@ -7,7 +7,9 @@
 use rusqlite::Connection;
 use uuid::Uuid;
 
-use super::change::Change;
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
+
+use super::change::{AssetRef, Change, Op};
 use super::crypto::{WikiKey, KEY_LEN};
 use super::local;
 use super::store;
@@ -68,6 +70,10 @@ pub trait Remote {
     ) -> Result<(), SyncError>;
     /// Rows with `sync_id > after`, oldest first.
     fn pull(&self, wiki_id: Uuid, after: i64, limit: usize) -> Result<Vec<RemoteRow>, SyncError>;
+    /// Stores an encrypted asset. Storing an object that already exists
+    /// succeeds without replacing it, so a retried upload is harmless.
+    fn upload_asset(&self, wiki_id: Uuid, object: &str, ciphertext: &[u8]) -> Result<(), SyncError>;
+    fn download_asset(&self, wiki_id: Uuid, object: &str) -> Result<Vec<u8>, SyncError>;
 }
 
 #[derive(Debug, Default, PartialEq, Eq, serde::Serialize)]
@@ -104,6 +110,8 @@ pub struct PushBatch {
     pub last_outbox_id: i64,
     /// `(tiddler_key, payload)` in outbox order.
     pub rows: Vec<(Vec<u8>, Vec<u8>)>,
+    /// `(object, ciphertext)` to upload before the rows that name them.
+    pub assets: Vec<(String, Vec<u8>)>,
     /// Changes in the batch too large to upload, already set aside.
     pub rejected: usize,
 }
@@ -128,6 +136,9 @@ pub fn run_round(
     let mut report = SyncReport::default();
     let device_id = local.device_id()?;
     while let Some(batch) = local.next_push_batch(crypto, batch_size)? {
+        for (object, ciphertext) in &batch.assets {
+            remote.upload_asset(crypto.wiki_id, object, ciphertext)?;
+        }
         if !batch.rows.is_empty() {
             remote.push(crypto.wiki_id, device_id, crypto.key_version, &batch.rows)?;
         }
@@ -140,7 +151,9 @@ pub fn run_round(
         let wiki_id = *crypto.wiki_id.as_bytes();
         let mut opened = Vec::with_capacity(rows.len());
         for row in &rows {
-            match open_row(&crypto.key, &wiki_id, crypto.key_version, row) {
+            match open_row(&crypto.key, &wiki_id, crypto.key_version, row)
+                .and_then(|change| fetch_asset(remote, crypto, change))
+            {
                 Ok(change) => opened.push((row.sync_id, change)),
                 Err(SyncError::Corrupt(reason)) => {
                     local.apply(&opened)?;
@@ -177,8 +190,10 @@ pub fn encrypt_outbox(
     };
     let wiki_id = *crypto.wiki_id.as_bytes();
     let mut rows = Vec::with_capacity(pending.len());
+    let mut assets = Vec::new();
     let mut rejected = 0;
     for (_, change) in &pending {
+        let (change, asset) = move_text_to_asset(crypto, change);
         let tiddler_key = crypto.key.tiddler_key(&change.title);
         let payload = crypto.key.seal(&wiki_id, &tiddler_key, &change.to_bytes());
         // The server refuses it, and retrying would hold back every later
@@ -190,12 +205,69 @@ pub fn encrypt_outbox(
         }
         store::clear_too_large(conn, wiki_root, &change.title)?;
         rows.push((tiddler_key.to_vec(), payload));
+        assets.extend(asset);
     }
     Ok(Some(PushBatch {
         last_outbox_id: *last_outbox_id,
         rows,
+        assets,
         rejected,
     }))
+}
+
+/// A `text` value in a Put's fields is always a binary tiddler's base64
+/// (text tiddlers send CRDT updates instead). Its decoded bytes go to asset
+/// storage, encrypted, and the change keeps only a reference.
+fn move_text_to_asset(crypto: &WikiCrypto, change: &Change) -> (Change, Option<(String, Vec<u8>)>) {
+    let Op::Put { fields, text, asset: None } = &change.op else {
+        return (change.clone(), None);
+    };
+    let Some(Some(encoded)) = fields.get("text") else {
+        return (change.clone(), None);
+    };
+    let Ok(bytes) = B64.decode(encoded.trim()) else {
+        return (change.clone(), None);
+    };
+    let stamp = serde_json::to_string(&change.hlc).expect("Hlc always serializes");
+    let object = format!("{}/{}", crypto.wiki_id, crypto.key.asset_name(&change.title, &stamp));
+    let ciphertext = crypto.key.seal_asset(crypto.wiki_id.as_bytes(), &object, &bytes);
+    let mut fields = fields.clone();
+    fields.remove("text");
+    let moved = Change {
+        title: change.title.clone(),
+        hlc: change.hlc,
+        op: Op::Put {
+            fields,
+            text: text.clone(),
+            asset: Some(AssetRef {
+                object: object.clone(),
+                bytes: bytes.len() as u64,
+            }),
+        },
+    };
+    (moved, Some((object, ciphertext)))
+}
+
+/// Downloads and decrypts a pulled change's asset back into its `text`.
+fn fetch_asset(remote: &dyn Remote, crypto: &WikiCrypto, change: Change) -> Result<Change, SyncError> {
+    let Op::Put { mut fields, text, asset: Some(asset) } = change.op else {
+        return Ok(change);
+    };
+    let expected_prefix = format!("{}/", crypto.wiki_id);
+    if !asset.object.starts_with(&expected_prefix) {
+        return Err(SyncError::Corrupt(format!("asset {} is outside this wiki", asset.object)));
+    }
+    let ciphertext = remote.download_asset(crypto.wiki_id, &asset.object)?;
+    let bytes = crypto
+        .key
+        .open_asset(crypto.wiki_id.as_bytes(), &asset.object, &ciphertext)
+        .map_err(|e| SyncError::Corrupt(format!("{}: {e}", asset.object)))?;
+    fields.insert("text".into(), Some(B64.encode(bytes)));
+    Ok(Change {
+        title: change.title,
+        hlc: change.hlc,
+        op: Op::Put { fields, text, asset: None },
+    })
 }
 
 /// [`run_round`] over one SQLite connection, writing through `apply`.
@@ -300,6 +372,7 @@ pub(crate) mod memory {
     pub(crate) struct MemoryRemote {
         pub(crate) rows: RefCell<Vec<RemoteRow>>,
         pub(crate) reject: RefCell<Option<SyncError>>,
+        pub(crate) assets: RefCell<std::collections::BTreeMap<String, Vec<u8>>>,
     }
 
     impl Remote for MemoryRemote {
@@ -335,6 +408,22 @@ pub(crate) mod memory {
                 .take(limit)
                 .cloned()
                 .collect())
+        }
+
+        fn upload_asset(&self, _wiki: Uuid, object: &str, ciphertext: &[u8]) -> Result<(), SyncError> {
+            self.assets
+                .borrow_mut()
+                .entry(object.to_string())
+                .or_insert_with(|| ciphertext.to_vec());
+            Ok(())
+        }
+
+        fn download_asset(&self, _wiki: Uuid, object: &str) -> Result<Vec<u8>, SyncError> {
+            self.assets
+                .borrow()
+                .get(object)
+                .cloned()
+                .ok_or_else(|| SyncError::Network(format!("no asset {object}")))
         }
     }
 }
