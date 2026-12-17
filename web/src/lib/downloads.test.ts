@@ -64,8 +64,8 @@ test("groups installers by platform in a fixed order", () => {
     ]],
     ["ios", "iOS", [["App Store", "", STORE_LINKS.appStore]]],
     ["android", "Android", [
-      ["Google Play", "", STORE_LINKS.googlePlay],
       ["APK file", ".apk", "tiddly_0.1.0_universal.apk"],
+      ["Google Play", "", STORE_LINKS.googlePlay],
     ]],
   ]);
 });
@@ -99,4 +99,17 @@ test("marks the phone platforms as preview", () => {
     ["ios", true],
     ["android", true],
   ]);
+});
+
+test("disables the store links until the listings go live, and puts them last", () => {
+  const rows = listPlatforms(releaseAssets("0.1.0"), null)
+    .filter((p) => p.preview)
+    .map((p) => [p.id, p.installers.map((i) => [i.label, i.disabled])]);
+  assert.deepEqual(rows, [
+    ["ios", [["App Store", true]]],
+    ["android", [["APK file", false], ["Google Play", true]]],
+  ]);
+  assert.ok(listPlatforms(releaseAssets("0.1.0"), null)
+    .filter((p) => !p.preview)
+    .every((p) => p.installers.every((i) => !i.disabled)));
 });
