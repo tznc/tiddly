@@ -1,0 +1,3 @@
+title: $:/config/markdown/renderWikiTextPragma
+
+\rules only html entity syslink prettylink image prettyextlink wikilink commentblock commentinline macrocallblock macrocallinline transcludeblock transcludeinline filteredtranscludeblock filteredtranscludeinline orgmacro

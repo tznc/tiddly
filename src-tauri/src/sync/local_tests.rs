@@ -49,6 +49,7 @@ fn put_op(pairs: &[(&str, Option<&str>)]) -> Op {
             .collect(),
         text: None,
         asset: None,
+        text_asset: None,
     }
 }
 
@@ -268,6 +269,37 @@ fn concurrent_edits_to_a_binary_tiddler_keep_one_whole_value() {
     let on_b = deliver(&a, &b, png("R0lGODlhCCCC"));
     assert_eq!(on_a["text"], "R0lGODlhCCCC", "the later edit wins whole");
     assert_eq!(on_b["text"], "R0lGODlhCCCC");
+}
+
+/// A character merge of two JSON documents can produce invalid JSON (and an empty-looking
+/// drawing), so JSON tiddlers sync like binary ones: the later edit wins whole.
+fn concurrent_json_edits_keep_one_valid_document(content_type: &str) {
+    let (a, b) = (linked(), linked());
+    let doc = |text: &str| fields(&[("title", "D"), ("type", content_type), ("text", text)]);
+    let base = "[\n  {\"id\": \"a\", \"x\": 0},\n  {\"id\": \"b\", \"text\": \"hello\"}\n]";
+    let deleted_b = "[\n  {\"id\": \"a\", \"x\": 0}\n]";
+    let edited_b = "[\n  {\"id\": \"a\", \"x\": 0},\n  {\"id\": \"b\", \"text\": \"hello world\"}\n]";
+    record_save(&a, ROOT, "D", None, &doc(base), 10).unwrap();
+    let on_b = deliver(&a, &b, TwFields::new());
+
+    record_save(&a, ROOT, "D", Some(&doc(base)), &doc(deleted_b), 20).unwrap();
+    record_save(&b, ROOT, "D", Some(&on_b), &doc(edited_b), 21).unwrap();
+    let on_a = deliver(&b, &a, doc(deleted_b));
+    let on_b = deliver(&a, &b, doc(edited_b));
+
+    assert_eq!(on_a["text"], edited_b, "the later edit wins whole");
+    assert_eq!(on_b["text"], edited_b);
+    assert!(serde_json::from_str::<serde_json::Value>(&on_a["text"]).is_ok());
+}
+
+#[test]
+fn concurrent_edits_to_a_drawing_keep_one_valid_scene() {
+    concurrent_json_edits_keep_one_valid_document("application/vnd.excalidraw+json");
+}
+
+#[test]
+fn concurrent_edits_to_a_json_tiddler_keep_one_valid_document() {
+    concurrent_json_edits_keep_one_valid_document("application/json");
 }
 
 #[test]

@@ -58,7 +58,7 @@ describe("sync commands", () => {
   it("reports a signed-out, unlinked wiki", async () => {
     wiki = new TestWiki();
     await openDesktopPath(wiki.rootPath);
-    expect(await syncStatus()).toEqual({ signedIn: false, keysReady: false, linkedWikiId: null, pending: 0 });
+    expect(await syncStatus()).toEqual({ signedIn: false, keysReady: false, linkedWikiId: null, pending: 0, nextRoundAt: null, queuePosition: null });
     expect(await errorCodeOf(syncNow())).toBe("not_linked");
   });
 
