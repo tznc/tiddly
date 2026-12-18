@@ -23,12 +23,16 @@ pub mod ai_http;
 pub mod ai_keys;
 pub mod ai_tools;
 mod anki;
+mod cite;
+mod cite_sources;
+mod zotero;
 mod app_core;
 #[cfg(feature = "e2e")]
 mod e2e;
 pub mod graph;
 pub mod history;
 mod ics;
+mod pdf_writeback;
 mod rag;
 pub mod sync;
 pub mod ai_loop;
@@ -56,7 +60,7 @@ pub type TwFields = BTreeMap<String, String>;
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 pub(crate) use app_core::{
     tw_timestamp_now, AppResult, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, ExportMode,
-    ExportSubwikiResponse, ExportTheme, approval_key, user_approval_key, ApprovalKey, PluginBootState, PluginList, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,
+    ExportSubwikiResponse, ExportTheme, MarkdownStorageState, MARKDOWN_STORAGE_SETTING, approval_key, user_approval_key, ApprovalKey, PluginBootState, PluginList, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,
     TwPutTiddlerResult, WikiSummary,
 };
 
@@ -557,6 +561,62 @@ async fn pick_ics_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
         .collect()
 }
 
+/// Saves a copy of a PDF tiddler with its annotations written in (`specs` from
+/// `writeback-core.ts`), through a Save dialog. Returns the saved path, or `None` if the user
+/// cancels. Reached from the wiki iframe: the stored PDF is not changed.
+#[tauri::command]
+async fn pdf_export_annotated(
+    title: String,
+    specs: Vec<pdf_writeback::AnnotSpec>,
+    app: tauri::AppHandle,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Option<String>> {
+    let fields = {
+        let mut core = state.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        core.wiki_store_for_invocation_mut(label.as_str())?.get_tiddler(&title)?
+    };
+    let annotated = pdf_writeback::annotated_fields(fields, &specs, "")?;
+    let bytes = {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        STANDARD.decode(annotated.get("text").cloned().unwrap_or_default()).map_err(|error| error.to_string())?
+    };
+    let stem = title.strip_suffix(".pdf").or_else(|| title.strip_suffix(".PDF")).unwrap_or(&title);
+    let (sender, mut receiver) = channel(1);
+    app.dialog()
+        .file()
+        .add_filter("PDF", &["pdf"])
+        .set_file_name(format!("{} (annotated).pdf", stem.replace(['/', '\\'], "_")))
+        .save_file(move |path| {
+            let _ = sender.try_send(path);
+        });
+    let Some(path) = receiver.recv().await.flatten() else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    fs::write(&path, bytes).map_err(|error| error.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Rewrites a stored PDF tiddler with its annotations written in (the "keep the PDF in sync"
+/// setting), stamping `tiddly-pdf-written` so the viewer can tell its own write apart.
+#[tauri::command]
+fn pdf_sync_annotations(
+    title: String,
+    specs: Vec<pdf_writeback::AnnotSpec>,
+    stamp: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+    let fields = pdf_writeback::annotated_fields(store.get_tiddler(&title)?, &specs, &stamp)?;
+    store.save_tiddler(&title, fields)?;
+    Ok(())
+}
+
 /// Opens an `https://` URL in the system browser (used to hand a calendar event
 /// off to Google Calendar's "quick add" page). Restricted to `https` since this
 /// command is reachable from the wiki iframe.
@@ -580,6 +640,67 @@ fn calendar_export_ics_file(file_name: String, contents: String, app: tauri::App
         .open_path(path.display().to_string(), None::<&str>)
         .map_err(|error| error.to_string())?;
     Ok(path.display().to_string())
+}
+
+/// Saves a drawing exported from the Excalidraw editor (PNG or SVG) where the user picks.
+/// Returns the saved path, or `None` when the user cancelled the dialog.
+#[tauri::command]
+async fn save_drawing_export(
+    app: tauri::AppHandle,
+    file_name: String,
+    format: String,
+    data_base64: String,
+) -> AppResult<Option<String>> {
+    if format != "png" && format != "svg" {
+        return Err(format!("Unsupported drawing export format: {format}"));
+    }
+    let suggested = drawing_export_file_name(&file_name, &format);
+    let Some(path) = ask_for_save_path(&app, suggested, &format).await? else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    write_drawing_export(&path, &data_base64)?;
+    Ok(Some(path.display().to_string()))
+}
+
+#[cfg(desktop)]
+async fn ask_for_save_path(app: &AppHandle, file_name: String, format: &str) -> AppResult<Option<FilePath>> {
+    let (sender, mut receiver) = channel(1);
+    let label = format.to_ascii_uppercase();
+    app.dialog()
+        .file()
+        .set_file_name(file_name)
+        .add_filter(label, &[format])
+        .save_file(move |path| {
+            let _ = sender.try_send(path);
+        });
+    Ok(receiver.recv().await.flatten())
+}
+
+#[cfg(mobile)]
+async fn ask_for_save_path(_app: &AppHandle, _file_name: String, _format: &str) -> AppResult<Option<FilePath>> {
+    Err("Saving a drawing export needs a computer".to_string())
+}
+
+/// The title as a file name: base name only, characters illegal on Windows/macOS replaced,
+/// and always ending in `.<format>`.
+fn drawing_export_file_name(title: &str, format: &str) -> String {
+    let base = title.rsplit(['/', '\\']).next().unwrap_or_default();
+    let cleaned: String = base
+        .chars()
+        .map(|c| if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') { '_' } else { c })
+        .collect();
+    let cleaned = cleaned.trim().trim_start_matches('.');
+    let suffix = format!(".{format}");
+    let stem = cleaned.strip_suffix(suffix.as_str()).unwrap_or(cleaned);
+    let stem = if stem.is_empty() { "drawing" } else { stem };
+    format!("{stem}{suffix}")
+}
+
+fn write_drawing_export(path: &Path, data_base64: &str) -> AppResult<()> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let bytes = STANDARD.decode(data_base64).map_err(|error| error.to_string())?;
+    fs::write(path, bytes).map_err(|error| error.to_string())
 }
 
 fn sanitize_ics_file_name(file_name: &str) -> String {
@@ -997,6 +1118,37 @@ fn list_plugins(state: State<'_, AppHost>, window_label: Option<String>) -> AppR
     Ok(core.wiki_store_for_invocation(label.as_str())?.list_plugins())
 }
 
+/// Whether the open wiki stores notes as Markdown files. Shell-only (Settings dialog).
+#[tauri::command]
+fn get_markdown_storage(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<MarkdownStorageState> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    Ok(core.wiki_store_for_invocation(label.as_str())?.markdown_storage())
+}
+
+/// Turns Markdown storage on or off for the open wiki via its config tiddler. Notes change
+/// format the next time they are saved.
+#[tauri::command]
+fn set_markdown_storage(
+    enabled: bool,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<MarkdownStorageState> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let (wiki_root, before, after, result) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let before = store.get_tiddler(MARKDOWN_STORAGE_SETTING).ok();
+        store.set_markdown_storage(enabled)?;
+        let after = store.get_tiddler(MARKDOWN_STORAGE_SETTING)?;
+        (store.wiki_root().display().to_string(), before, after, store.markdown_storage())
+    };
+    if let Ok(connection) = core.connection() {
+        record_sync_save(&connection, &wiki_root, MARKDOWN_STORAGE_SETTING, before.as_ref(), &after);
+    }
+    Ok(result)
+}
+
 /// Marks a plugin disabled or enabled via `$:/config/Plugins/Disabled/<title>`. The change
 /// applies the next time the wiki boots.
 #[tauri::command]
@@ -1261,6 +1413,137 @@ async fn anki_answer(card_id: String, rating: String, state_token: String, elaps
 #[tauri::command]
 async fn anki_media(filename: String) -> AppResult<String> {
     anki_blocking(move |base| anki::media_data_url(base, &filename)).await
+}
+
+/// The open wiki's root and a database connection, for the `cite_*` commands.
+fn cite_wiki(state: &AppHost, window_label: Option<String>) -> AppResult<(rusqlite::Connection, String)> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let root = core.wiki_store_for_invocation_mut(label.as_str())?.wiki_root().display().to_string();
+    Ok((core.connection()?, root))
+}
+
+/// Runs library work off the main thread: parsing a large library can take a while.
+async fn cite_blocking<T: Send + 'static>(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+    work: impl FnOnce(&rusqlite::Connection, &str, &mut cite_sources::LibraryCache) -> AppResult<T> + Send + 'static,
+) -> AppResult<T> {
+    let (connection, root) = cite_wiki(&state, window_label)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut cache = cite_sources::shared_cache().lock().map_err(|error| error.to_string())?;
+        work(&connection, &root, &mut cache)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn cite_status(
+    connection: &rusqlite::Connection,
+    root: &str,
+    cache: &mut cite_sources::LibraryCache,
+) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
+    let paths = cite_sources::source_paths(connection, root)?;
+    let mut files = cache.library(&paths).1.into_iter();
+    // Keep the order the sources were added in; Zotero reports its own connection state.
+    Ok(paths
+        .iter()
+        .filter_map(|path| {
+            if path == cite_sources::ZOTERO_SOURCE {
+                let zotero = zotero::status(&zotero::base_url());
+                return Some(cite_sources::CiteSourceStatus { path: path.clone(), entries: 0, error: zotero.error });
+            }
+            files.next()
+        })
+        .collect())
+}
+
+#[tauri::command]
+async fn cite_sources(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
+    cite_blocking(state, window_label, cite_status).await
+}
+
+#[tauri::command]
+async fn cite_add_source(
+    path: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
+    cite_blocking(state, window_label, move |connection, root, cache| {
+        cite_sources::add_source(connection, root, &path)?;
+        cite_status(connection, root, cache)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn cite_remove_source(
+    path: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
+    cite_blocking(state, window_label, move |connection, root, cache| {
+        cite_sources::remove_source(connection, root, &path)?;
+        cite_status(connection, root, cache)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn cite_library(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<Vec<serde_json::Value>> {
+    cite_blocking(state, window_label, |connection, root, cache| {
+        Ok(cache.library(&cite_sources::source_paths(connection, root)?).0)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn cite_render(
+    groups: Vec<Vec<cite::CiteItem>>,
+    style_path: Option<String>,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<cite::Rendered> {
+    cite_blocking(state, window_label, move |connection, root, cache| {
+        let style = match style_path {
+            Some(path) if path.to_ascii_lowercase().ends_with(".csl") => {
+                Some(fs::read_to_string(&path).map_err(|error| format!("Cannot read style {path}: {error}"))?)
+            }
+            Some(path) => return Err(format!("A citation style must be a .csl file: {path}")),
+            None => None,
+        };
+        let paths = cite_sources::source_paths(connection, root)?;
+        let mut keys: Vec<String> = Vec::new();
+        for item in groups.iter().flatten() {
+            if !keys.contains(&item.key) {
+                keys.push(item.key.clone());
+            }
+        }
+        let items = cache.references(&paths, &keys, |missing| zotero::export(&zotero::base_url(), missing))?;
+        cite::render(&groups, &items, style.as_deref())
+    })
+    .await
+}
+
+async fn zotero_blocking<T: Send + 'static>(work: impl FnOnce(&str) -> AppResult<T> + Send + 'static) -> AppResult<T> {
+    tauri::async_runtime::spawn_blocking(move || work(&zotero::base_url()))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn zotero_status() -> AppResult<zotero::ZoteroStatus> {
+    zotero_blocking(|base| Ok(zotero::status(base))).await
+}
+
+#[tauri::command]
+async fn zotero_search(query: String) -> AppResult<Vec<serde_json::Value>> {
+    zotero_blocking(move |base| zotero::search(base, &query)).await
+}
+
+#[tauri::command]
+async fn zotero_cayw() -> AppResult<String> {
+    zotero_blocking(zotero::pick).await
 }
 
 #[tauri::command]
@@ -1860,6 +2143,8 @@ pub fn run() {
             pick_ics_files,
             calendar_open_url,
             calendar_export_ics_file,
+            pdf_export_annotated,
+            pdf_sync_annotations,
             subwiki_list,
             subwiki_add,
             subwiki_rename,
@@ -1869,6 +2154,7 @@ pub fn run() {
             subwiki_move_tiddler,
             subwiki_export,
             export_drawing_scenes,
+            save_drawing_export,
             tw_get_status,
             tw_get_skinny_tiddlers,
             tw_reload_wiki_store,
@@ -1880,6 +2166,8 @@ pub fn run() {
             read_canvas_file,
             list_plugins,
             set_plugin_disabled,
+            get_markdown_storage,
+            set_markdown_storage,
             plugin_boot_state,
             approve_plugin,
             plugin_tool_reply,
@@ -1895,6 +2183,14 @@ pub fn run() {
             anki_card,
             anki_answer,
             anki_media,
+            cite_sources,
+            cite_add_source,
+            cite_remove_source,
+            cite_library,
+            cite_render,
+            zotero_status,
+            zotero_search,
+            zotero_cayw,
             semantic_search,
             rag_index_status,
             rag_reindex,
@@ -2109,6 +2405,24 @@ mod tests {
         let other = dir.path().join("secret.txt");
         fs::write(&other, "no").expect("write other");
         assert!(read_canvas_source(&other).unwrap_err().contains(".canvas"));
+    }
+
+    #[test]
+    fn drawing_export_file_names_keep_the_title_and_force_the_format_extension() {
+        assert_eq!(drawing_export_file_name("My Diagram.png", "png"), "My Diagram.png");
+        assert_eq!(drawing_export_file_name("../etc/passwd", "svg"), "passwd.svg");
+        assert_eq!(drawing_export_file_name("a:b/c?.svg", "svg"), "c_.svg");
+        assert_eq!(drawing_export_file_name("", "png"), "drawing.png");
+        assert_eq!(drawing_export_file_name("x.exe", "svg"), "x.exe.svg");
+    }
+
+    #[test]
+    fn writes_decoded_drawing_export_bytes() {
+        let dir = tempdir().expect("create temp dir");
+        let path = dir.path().join("out.png");
+        write_drawing_export(&path, "iVBORw0K").expect("writes");
+        assert_eq!(fs::read(&path).unwrap(), vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a]);
+        assert!(write_drawing_export(&path, "not base64!").is_err());
     }
 
     #[test]

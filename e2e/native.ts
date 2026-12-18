@@ -62,6 +62,18 @@ export async function chooseFolder(pid: number, dir: string): Promise<void> {
     .toBe("");
 }
 
+/** Saves to `path` in the open GTK save dialog (titled `title`). */
+export async function saveFile(pid: number, path: string, title = "Save File"): Promise<void> {
+  const dialog = await windowNamed(pid, title);
+  xdo("windowfocus", "--sync", dialog);
+  // The name field has focus with the suggested name; a full path replaces it.
+  keys("ctrl+a");
+  xdo("type", "--delay", "5", path);
+  await pause(300);
+  keys("Return");
+  await expect.poll(() => windows(pid, title), { message: "the save dialog closes" }).toBe("");
+}
+
 /** File > Open..., then picks `dir`: the menu path to open a wiki. */
 export async function openWikiFromMenu(pid: number, dir: string): Promise<void> {
   await menu(pid, 1, 0);
