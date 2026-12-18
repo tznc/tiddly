@@ -12,7 +12,6 @@ use tempfile::TempDir;
 use uuid::Uuid;
 
 use super::change::Change;
-use super::identity::wrap_for_device;
 use super::engine::{sync_wiki, SyncError, SyncReport, WikiCrypto};
 use super::local::{self, Merge};
 use super::session::{Auth, FileSecretStore, SecretStore, SyncSession};
@@ -45,6 +44,7 @@ fn stack() -> Option<Stack> {
 
 struct User {
     id: Uuid,
+    email: String,
     token: String,
 }
 
@@ -61,6 +61,13 @@ impl Stack {
 
     /// A new account with an active subscription, as the Stripe webhook leaves it.
     fn paid_user(&self) -> User {
+        let user = self.free_user();
+        self.set_entitlement(user.id, "2099-01-01T00:00:00Z");
+        user
+    }
+
+    /// A new account with no subscription.
+    fn free_user(&self) -> User {
         let email = format!("live-{}@test.local", Uuid::new_v4());
         let session = self.post(
             "/auth/v1/signup",
@@ -69,9 +76,9 @@ impl Stack {
             json!({ "email": email, "password": "password123" }),
         );
         let id: Uuid = session["user"]["id"].as_str().unwrap().parse().unwrap();
-        self.set_entitlement(id, "2099-01-01T00:00:00Z");
         User {
             id,
+            email,
             token: session["access_token"].as_str().unwrap().into(),
         }
     }
@@ -375,25 +382,11 @@ fn other_accounts_cannot_read_or_write_the_wiki() {
 fn a_shared_member_syncs_with_the_owner() {
     let Some(stack) = stack() else { return };
     let (_user, mut laptop, _desktop, wiki) = two_devices(&stack);
-    let friend = stack.paid_user();
+    // The friend has no subscription: the owner's covers the shared wiki.
+    let friend = stack.free_user();
     let mut phone = Device::new(&stack, &friend);
     phone.session.setup_keys(&phone.secrets).unwrap();
-
-    let owner = laptop.session.remote().unwrap();
-    owner.add_member(wiki, friend.id, "editor", &[]).unwrap();
-    // The owner wraps the wiki key to every device the friend's identity certified.
-    let identity = owner.fetch_identity(friend.id).unwrap().unwrap();
-    let crypto = laptop.crypto(wiki).unwrap();
-    let devices = owner.fetch_devices(friend.id).unwrap();
-    let wraps: Vec<Vec<u8>> = devices
-        .iter()
-        .map(|cert| {
-            cert.verify(&identity).unwrap();
-            wrap_for_device(&cert.public, wiki.as_bytes(), crypto.key_version, &crypto.key).unwrap()
-        })
-        .collect();
-    let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
-    owner.add_device_wraps(wiki, crypto.key_version, &ids, &wraps).unwrap();
+    invite(&mut laptop, wiki, &friend, &mut phone, "editor");
 
     phone.join(wiki);
     phone.sync(wiki).unwrap();
@@ -704,13 +697,11 @@ fn a_device_holding_an_old_key_is_told_to_fetch_it_again() {
 fn a_changed_member_identity_blocks_key_changes_until_confirmed() {
     let Some(stack) = stack() else { return };
     let (_owner, mut laptop, _desktop, wiki) = two_devices(&stack);
-    let friend = stack.paid_user();
+    let friend = stack.free_user();
     let mut phone = Device::new(&stack, &friend);
     phone.session.setup_keys(&phone.secrets).unwrap();
-    let owner = laptop.session.remote().unwrap();
-    owner.add_member(wiki, friend.id, "editor", &[]).unwrap();
-
-    // First use: the friend's identity is remembered.
+    // First use: adding the friend remembers their identity.
+    invite(&mut laptop, wiki, &friend, &mut phone, "editor");
     laptop.session.rotate_wiki_key(&laptop.secrets, wiki).unwrap();
     let before = laptop.session.safety_number(&laptop.secrets, friend.id).unwrap();
     assert_eq!(before, phone.session.safety_number(&phone.secrets, laptop_user(&mut laptop)).unwrap());
@@ -778,4 +769,28 @@ fn a_member_who_saw_another_key_log_is_noticed() {
     laptop.save("After the fork", &[("text", "b")]);
     laptop.sync_with(wiki, &forked).unwrap();
     assert!(matches!(desktop.sync(wiki), Err(SyncError::KeyLogMismatch(_))));
+}
+
+/// The owner invites `user`, who accepts on `device`; the owner then adds
+/// them with the wiki key wrapped to their devices.
+fn invite(owner: &mut Device, wiki: Uuid, user: &User, device: &mut Device, role: &str) {
+    let id = owner.session.remote().unwrap().invite_member(wiki, &user.email, role).unwrap();
+    device.session.remote().unwrap().accept_invite(id).unwrap();
+    assert_eq!(owner.session.add_accepted_members(&owner.secrets, wiki).unwrap(), 1);
+}
+
+#[test]
+fn an_invite_needs_acceptance_and_counts_toward_the_limit() {
+    let Some(stack) = stack() else { return };
+    let (_user, laptop, _desktop, wiki) = two_devices(&stack);
+    let owner = laptop.session.remote().unwrap();
+    let friend = stack.free_user();
+    owner.invite_member(wiki, &friend.email, "viewer").unwrap();
+    for i in 0..9 {
+        owner.invite_member(wiki, &format!("seat-{i}-{}@test.local", Uuid::new_v4()), "viewer").unwrap();
+    }
+    let refused = owner.invite_member(wiki, &format!("eleventh-{}@test.local", Uuid::new_v4()), "viewer");
+    assert!(refused.is_err(), "the eleventh invite is refused");
+    let mut laptop = laptop;
+    assert_eq!(laptop.session.add_accepted_members(&laptop.secrets, wiki).unwrap(), 0, "nobody accepted yet");
 }

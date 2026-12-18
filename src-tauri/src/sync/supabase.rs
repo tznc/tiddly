@@ -461,16 +461,52 @@ impl SupabaseRemote {
 
 
 
+    /// Invites an email address to a wiki the signed-in user owns.
+    pub fn invite_member(&self, wiki_id: Uuid, email: &str, role: &str) -> Result<Uuid, SyncError> {
+        let body = json!({ "p_wiki_id": wiki_id, "p_email": email, "p_role": role });
+        let body = self.post_json("rpc/invite_wiki_member", body, "return=representation")?;
+        serde_json::from_str::<Uuid>(&body)
+            .map_err(|e| SyncError::Network(format!("bad invite_wiki_member response: {e}")))
+    }
+
+    /// Accepts an invite sent to the signed-in user's confirmed email.
+    pub fn accept_invite(&self, invite_id: Uuid) -> Result<(), SyncError> {
+        self.post_json("rpc/accept_wiki_invite", json!({ "p_invite_id": invite_id }), "return=minimal")
+            .map(|_| ())
+    }
+
+    /// Accepted invites of a wiki the signed-in user owns: (invitee, role).
+    pub fn fetch_accepted_invites(&self, wiki_id: Uuid) -> Result<Vec<(Uuid, String)>, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            accepted_by: Uuid,
+            role: String,
+        }
+        let path = format!("wiki_invites?select=accepted_by,role&wiki_id=eq.{wiki_id}&accepted_by=not.is.null");
+        Ok(self.get_rows::<Row>(&path)?.into_iter().map(|r| (r.accepted_by, r.role)).collect())
+    }
+
+    /// Adds a member who accepted an invite, with the wiki key of
+    /// `key_version` wrapped to each of their live devices.
     pub fn add_member(
         &self,
         wiki_id: Uuid,
         user_id: Uuid,
         role: &str,
-        wrapped_key: &[u8],
+        key_version: i32,
+        device_ids: &[Uuid],
+        wrapped_keys: &[Vec<u8>],
     ) -> Result<(), SyncError> {
-        let body = json!({ "p_wiki_id": wiki_id, "p_user_id": user_id, "p_role": role, "p_wrapped_key": bytea(wrapped_key) });
-        self.post_json("rpc/add_wiki_member", body, "return=minimal")
-            .map(|_| ())
+        let wraps: Vec<String> = wrapped_keys.iter().map(|k| bytea(k)).collect();
+        let body = json!({
+            "p_wiki_id": wiki_id,
+            "p_user_id": user_id,
+            "p_role": role,
+            "p_key_version": key_version,
+            "p_device_ids": device_ids,
+            "p_wrapped_keys": wraps,
+        });
+        self.post_json("rpc/add_wiki_member", body, "return=minimal").map(|_| ())
     }
 
 }

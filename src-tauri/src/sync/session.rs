@@ -717,4 +717,36 @@ impl SyncSession {
             Err(SyncError::KeyLogMismatch("another member was shown a different key log".into()))
         }
     }
+
+    /// Owner: adds every member who accepted an invite to `wiki_id`, with
+    /// the wiki key wrapped to each device their identity certified. Their
+    /// identity is remembered on first use (see [`Self::trusted_identity`]).
+    /// Returns how many were added.
+    pub fn add_accepted_members(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid) -> Result<usize, SyncError> {
+        let remote = self.remote()?;
+        let accepted = remote.fetch_accepted_invites(wiki_id)?;
+        if accepted.is_empty() {
+            return Ok(0);
+        }
+        let crypto = self.wiki_crypto(secrets, wiki_id)?;
+        for (user_id, role) in &accepted {
+            let identity = self.trusted_identity(secrets, *user_id)?;
+            let devices = remote.fetch_devices(*user_id)?;
+            let mut wraps = Vec::with_capacity(devices.len());
+            for cert in &devices {
+                cert.verify(&identity).map_err(|e| {
+                    SyncError::Corrupt(format!("device {} is not certified by its owner: {e}", cert.device_id))
+                })?;
+                wraps.push(
+                    wrap_for_device(&cert.public, wiki_id.as_bytes(), crypto.key_version, &crypto.key)
+                        .map_err(SyncError::Corrupt)?,
+                );
+            }
+            let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
+            remote.add_member(wiki_id, *user_id, role, crypto.key_version, &ids, &wraps)?;
+        }
+        // The new members' devices sign changes too.
+        self.forget_wiki_key(wiki_id);
+        Ok(accepted.len())
+    }
 }
