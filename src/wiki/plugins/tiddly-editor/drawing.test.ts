@@ -68,3 +68,14 @@ describe("hideDrawingWhenUnavailable", () => {
     expect(hideDrawingWhenUnavailable(items, fakeTw()).map((item) => item.id)).toEqual(["table", "drawing"]);
   });
 });
+
+describe("Drawing slash command with embed nodes", () => {
+  it("inserts a live embed node in Markdown tiddlers instead of {{…}} text", async () => {
+    const { EmbedBlockSchema } = await import("./markdown-embed");
+    g.$tw = fakeTw();
+    const editor = new TiptapEditor({ extensions: [StarterKit, EmbedBlockSchema], content: "<p>/draw</p>" });
+    SLASH_ITEMS.find((entry) => entry.id === "drawing")!.run(editor, { from: 1, to: 6 });
+    expect(editor.getJSON().content?.find((node) => node.type === "embedBlock")?.attrs).toEqual({ title: "Drawing", syntax: "curly" });
+    editor.destroy();
+  });
+});

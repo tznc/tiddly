@@ -4,13 +4,19 @@
 //! the Supabase server and against an in-memory fake in tests. Everything
 //! that crosses [`Remote`] is ciphertext or a keyed hash.
 
+use std::collections::HashMap;
+
 use rusqlite::Connection;
 use uuid::Uuid;
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 
 use super::change::{AssetRef, Change, Op};
+use std::sync::Arc;
+
 use super::crypto::{WikiKey, KEY_LEN};
+use super::identity::{verify, DeviceKeys, SIGNATURE_LEN};
+use super::keylog::Head;
 use super::local;
 use super::store;
 
@@ -18,10 +24,114 @@ use super::store;
 /// supabase/migrations). Larger changes stay on this device.
 pub const MAX_PAYLOAD_BYTES: usize = 10 * 1024 * 1024;
 
+const CHANGE_SIGNATURE: &[u8] = b"tiddly/sync/change-signature/v1";
+
+/// A wiki's current key and, after rotations, its older keys by version,
+/// with this device's signing key and every member device's signing key.
+#[derive(Clone)]
 pub struct WikiCrypto {
     pub wiki_id: Uuid,
     pub key: WikiKey,
     pub key_version: i32,
+    pub older: HashMap<i32, OlderKey>,
+    /// This device, which signs every change it sends.
+    pub signer: Option<(Uuid, Arc<DeviceKeys>)>,
+    /// Device id to (account, Ed25519 key), for every certified device of
+    /// every member, unlinked ones included: their earlier changes stay valid.
+    pub signers: HashMap<Uuid, (Uuid, [u8; KEY_LEN])>,
+    /// Whether `signers` was fetched for this round. A change from a device
+    /// it lacks asks for a refresh first, and is refused only after one.
+    pub signers_fresh: bool,
+    /// The key log head this device verified. Every change carries it, so
+    /// members notice if the server showed them different logs.
+    pub key_log_head: Head,
+}
+
+/// A key replaced by a rotation, valid only up to the rotation point.
+#[derive(Clone)]
+pub struct OlderKey {
+    pub key: WikiKey,
+    /// The wiki's last sync id when the next key took over.
+    pub last_sync_id: i64,
+}
+
+impl WikiCrypto {
+    pub fn new(wiki_id: Uuid, key: WikiKey, key_version: i32) -> Self {
+        Self {
+            wiki_id,
+            key,
+            key_version,
+            older: HashMap::new(),
+            signer: None,
+            signers: HashMap::new(),
+            signers_fresh: false,
+            key_log_head: Head::of(&[]),
+        }
+    }
+
+    /// `device_id || signature || key log head || change`, signed over the
+    /// wiki, key version and tiddler key too, so it cannot be replayed
+    /// elsewhere.
+    pub(crate) fn sign(&self, tiddler_key: &[u8; KEY_LEN], change: &[u8]) -> Result<Vec<u8>, SyncError> {
+        let (device_id, device) = self
+            .signer
+            .as_ref()
+            .ok_or_else(|| SyncError::Local("this device has no signing key".into()))?;
+        let head = self.key_log_head.to_bytes();
+        let body = [head.as_slice(), change].concat();
+        let signature = device.sign(CHANGE_SIGNATURE, &self.signed_message(self.key_version, tiddler_key, &body));
+        Ok([device_id.as_bytes().as_slice(), &signature, &body].concat())
+    }
+
+    /// The change and the writer's key log head inside a signed payload, if
+    /// a known device signed it.
+    fn verify<'a>(
+        &self,
+        version: i32,
+        tiddler_key: &[u8; KEY_LEN],
+        sync_id: i64,
+        payload: &'a [u8],
+    ) -> Result<(&'a [u8], Head), SyncError> {
+        if payload.len() < 16 + SIGNATURE_LEN + 40 {
+            return Err(SyncError::Corrupt(format!("row {sync_id} is not signed")));
+        }
+        let (device_id, rest) = payload.split_at(16);
+        let (signature, body) = rest.split_at(SIGNATURE_LEN);
+        let device_id = Uuid::from_slice(device_id).expect("16 bytes");
+        let Some((_, signing)) = self.signers.get(&device_id) else {
+            return Err(if self.signers_fresh {
+                SyncError::Corrupt(format!("row {sync_id} is signed by unknown device {device_id}"))
+            } else {
+                SyncError::StaleKey
+            });
+        };
+        let signature: [u8; SIGNATURE_LEN] = signature.try_into().expect("checked length");
+        verify(signing, CHANGE_SIGNATURE, &self.signed_message(version, tiddler_key, body), &signature)
+            .map_err(|e| SyncError::Corrupt(format!("row {sync_id}: {e}")))?;
+        let (head, change) = body.split_at(40);
+        Ok((change, Head::from_bytes(head).expect("40 bytes")))
+    }
+
+    fn signed_message(&self, version: i32, tiddler_key: &[u8; KEY_LEN], change: &[u8]) -> Vec<u8> {
+        [self.wiki_id.as_bytes().as_slice(), &version.to_be_bytes(), tiddler_key, change].concat()
+    }
+
+    /// The key that row `sync_id` of `version` was sealed with. A version
+    /// this device has no key for means it must fetch the wiki key again; a
+    /// row under an older key after that key was replaced is refused, since
+    /// a removed member still holds that key.
+    pub fn key_for(&self, version: i32, sync_id: i64) -> Result<&WikiKey, SyncError> {
+        if version == self.key_version {
+            return Ok(&self.key);
+        }
+        let older = self.older.get(&version).ok_or(SyncError::StaleKey)?;
+        if sync_id > older.last_sync_id {
+            return Err(SyncError::Corrupt(format!(
+                "row {sync_id} uses key version {version} after it was replaced"
+            )));
+        }
+        Ok(&older.key)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,6 +146,12 @@ pub struct RemoteRow {
 pub enum SyncError {
     /// HTTP 402: the account has no active subscription.
     PaymentRequired,
+    /// Free plan: the account already owns its maximum of synced wikis.
+    WikiLimit,
+    /// Free plan: the hourly sync round is spent until the given time.
+    RateLimited(Option<chrono::DateTime<chrono::Utc>>),
+    /// Free plan: the account's sync storage is full.
+    QuotaExceeded,
     /// The wiki key was rotated; fetch the new wrapped key and retry.
     StaleKey,
     Unauthorized,
@@ -46,10 +162,19 @@ pub enum SyncError {
     /// them with the recovery passphrase instead.
     KeysExist,
     Network(String),
+    /// A unique value, such as a wiki slug, is already taken (errcode 23505).
+    Conflict,
     /// A pulled row failed authentication.
     Corrupt(String),
     /// A pulled row is authentic but in a format from a newer app version.
     UpdateRequired(String),
+    /// This member's identity key differs from the one this device
+    /// remembers: compare safety numbers and confirm before changing keys.
+    IdentityChanged(Uuid),
+    /// The key transparency log contradicts what this device knows: it was
+    /// rewritten, or it shows keys for an account that the account did not
+    /// publish.
+    KeyLogMismatch(String),
     Local(String),
 }
 
@@ -84,6 +209,9 @@ pub struct SyncReport {
     pub skipped: usize,
     /// Local changes over [`MAX_PAYLOAD_BYTES`], kept off the server.
     pub rejected: usize,
+    /// Key log heads the writers of pulled changes saw, to compare with ours.
+    #[serde(skip)]
+    pub peer_heads: Vec<Head>,
 }
 
 /// A round's local steps. The round calls these between network requests,
@@ -151,10 +279,19 @@ pub fn run_round(
         let wiki_id = *crypto.wiki_id.as_bytes();
         let mut opened = Vec::with_capacity(rows.len());
         for row in &rows {
-            match open_row(&crypto.key, &wiki_id, crypto.key_version, row)
-                .and_then(|change| fetch_asset(remote, crypto, change))
+            match crypto
+                .key_for(row.key_version, row.sync_id)
+                .and_then(|key| {
+                    let (change, head) = open_row(crypto, key, &wiki_id, row)?;
+                    Ok((fetch_asset(remote, crypto.wiki_id, key, change)?, head))
+                })
             {
-                Ok(change) => opened.push((row.sync_id, change)),
+                Ok((change, head)) => {
+                    if !report.peer_heads.contains(&head) {
+                        report.peer_heads.push(head);
+                    }
+                    opened.push((row.sync_id, change));
+                }
                 Err(SyncError::Corrupt(reason)) => {
                     local.apply(&opened)?;
                     report.pulled += opened.len();
@@ -193,9 +330,16 @@ pub fn encrypt_outbox(
     let mut assets = Vec::new();
     let mut rejected = 0;
     for (_, change) in &pending {
-        let (change, asset) = move_text_to_asset(crypto, change);
+        let (mut change, mut asset) = move_text_to_asset(crypto, change);
         let tiddler_key = crypto.key.tiddler_key(&change.title);
-        let payload = crypto.key.seal(&wiki_id, &tiddler_key, &change.to_bytes());
+        let mut payload = crypto.key.seal(&wiki_id, &tiddler_key, &crypto.sign(&tiddler_key, &change.to_bytes())?);
+        if payload.len() > MAX_PAYLOAD_BYTES {
+            if let Some((moved, text_asset)) = move_large_text_to_asset(crypto, &change) {
+                payload = crypto.key.seal(&wiki_id, &tiddler_key, &crypto.sign(&tiddler_key, &moved.to_bytes())?);
+                change = moved;
+                asset = Some(text_asset);
+            }
+        }
         // The server refuses it, and retrying would hold back every later
         // change, so it stays on this device and is recorded instead.
         if payload.len() > MAX_PAYLOAD_BYTES {
@@ -215,11 +359,12 @@ pub fn encrypt_outbox(
     }))
 }
 
-/// A `text` value in a Put's fields is always a binary tiddler's base64
-/// (text tiddlers send CRDT updates instead). Its decoded bytes go to asset
-/// storage, encrypted, and the change keeps only a reference.
+/// A `text` value in a Put's fields is a binary tiddler's base64 or a JSON
+/// document (other text sends CRDT updates instead). Base64 is decoded and
+/// goes to asset storage, encrypted, and the change keeps only a reference;
+/// JSON never decodes as base64, so it stays in the change.
 fn move_text_to_asset(crypto: &WikiCrypto, change: &Change) -> (Change, Option<(String, Vec<u8>)>) {
-    let Op::Put { fields, text, asset: None } = &change.op else {
+    let Op::Put { fields, text, asset: None, text_asset: None } = &change.op else {
         return (change.clone(), None);
     };
     let Some(Some(encoded)) = fields.get("text") else {
@@ -243,30 +388,78 @@ fn move_text_to_asset(crypto: &WikiCrypto, change: &Change) -> (Change, Option<(
                 object: object.clone(),
                 bytes: bytes.len() as u64,
             }),
+            text_asset: None,
         },
     };
     (moved, Some((object, ciphertext)))
 }
 
+/// A whole JSON `text` (a drawing with embedded images) too large for a change row goes to
+/// asset storage as UTF-8, like binary text does, instead of never syncing.
+fn move_large_text_to_asset(crypto: &WikiCrypto, change: &Change) -> Option<(Change, (String, Vec<u8>))> {
+    let Op::Put { fields, text, asset: None, text_asset: None } = &change.op else {
+        return None;
+    };
+    let Some(Some(whole_text)) = fields.get("text") else {
+        return None;
+    };
+    let stamp = serde_json::to_string(&change.hlc).expect("Hlc always serializes");
+    let object = format!("{}/{}", crypto.wiki_id, crypto.key.asset_name(&change.title, &stamp));
+    let ciphertext = crypto.key.seal_asset(crypto.wiki_id.as_bytes(), &object, whole_text.as_bytes());
+    let mut fields = fields.clone();
+    fields.remove("text");
+    let moved = Change {
+        title: change.title.clone(),
+        hlc: change.hlc,
+        op: Op::Put {
+            fields,
+            text: text.clone(),
+            asset: None,
+            text_asset: Some(AssetRef { object: object.clone(), bytes: whole_text.len() as u64 }),
+        },
+    };
+    Some((moved, (object, ciphertext)))
+}
+
 /// Downloads and decrypts a pulled change's asset back into its `text`.
-fn fetch_asset(remote: &dyn Remote, crypto: &WikiCrypto, change: Change) -> Result<Change, SyncError> {
-    let Op::Put { mut fields, text, asset: Some(asset) } = change.op else {
+fn fetch_asset(
+    remote: &dyn Remote,
+    wiki_id: Uuid,
+    key: &WikiKey,
+    change: Change,
+) -> Result<Change, SyncError> {
+    let Op::Put { mut fields, text, asset, text_asset } = change.op else {
         return Ok(change);
     };
-    let expected_prefix = format!("{}/", crypto.wiki_id);
-    if !asset.object.starts_with(&expected_prefix) {
-        return Err(SyncError::Corrupt(format!("asset {} is outside this wiki", asset.object)));
+    let (stored, is_utf8) = match (asset, text_asset) {
+        (Some(asset), _) => (asset, false),
+        (None, Some(text_asset)) => (text_asset, true),
+        (None, None) => {
+            return Ok(Change {
+                title: change.title,
+                hlc: change.hlc,
+                op: Op::Put { fields, text, asset: None, text_asset: None },
+            })
+        }
+    };
+    let expected_prefix = format!("{wiki_id}/");
+    if !stored.object.starts_with(&expected_prefix) {
+        return Err(SyncError::Corrupt(format!("asset {} is outside this wiki", stored.object)));
     }
-    let ciphertext = remote.download_asset(crypto.wiki_id, &asset.object)?;
-    let bytes = crypto
-        .key
-        .open_asset(crypto.wiki_id.as_bytes(), &asset.object, &ciphertext)
-        .map_err(|e| SyncError::Corrupt(format!("{}: {e}", asset.object)))?;
-    fields.insert("text".into(), Some(B64.encode(bytes)));
+    let ciphertext = remote.download_asset(wiki_id, &stored.object)?;
+    let bytes = key
+        .open_asset(wiki_id.as_bytes(), &stored.object, &ciphertext)
+        .map_err(|e| SyncError::Corrupt(format!("{}: {e}", stored.object)))?;
+    let value = if is_utf8 {
+        String::from_utf8(bytes).map_err(|e| SyncError::Corrupt(format!("{}: {e}", stored.object)))?
+    } else {
+        B64.encode(bytes)
+    };
+    fields.insert("text".into(), Some(value));
     Ok(Change {
         title: change.title,
         hlc: change.hlc,
-        op: Op::Put { fields, text, asset: None },
+        op: Op::Put { fields, text, asset: None, text_asset: None },
     })
 }
 
@@ -331,22 +524,15 @@ impl LocalSide for ConnLocal<'_> {
     }
 }
 
-fn open_row(
-    key: &WikiKey,
-    wiki_id: &[u8; 16],
-    key_version: i32,
-    row: &RemoteRow,
-) -> Result<Change, SyncError> {
-    if row.key_version != key_version {
-        return Err(SyncError::StaleKey);
-    }
+fn open_row(crypto: &WikiCrypto, key: &WikiKey, wiki_id: &[u8; 16], row: &RemoteRow) -> Result<(Change, Head), SyncError> {
     let tiddler_key: [u8; KEY_LEN] = row.tiddler_key.as_slice().try_into().map_err(|_| {
         SyncError::Corrupt(format!("row {} has a malformed tiddler key", row.sync_id))
     })?;
     let plaintext = key
         .open(wiki_id, &tiddler_key, &row.payload)
         .map_err(|e| SyncError::Corrupt(format!("row {}: {e}", row.sync_id)))?;
-    let change = Change::from_bytes(&plaintext)
+    let (signed, head) = crypto.verify(row.key_version, &tiddler_key, row.sync_id, &plaintext)?;
+    let change = Change::from_bytes(signed)
         .map_err(|e| SyncError::UpdateRequired(format!("row {}: {e}", row.sync_id)))?;
     // The payload names its title; it must match the key it was filed under.
     if key.tiddler_key(&change.title) != tiddler_key {
@@ -355,7 +541,7 @@ fn open_row(
             row.sync_id
         )));
     }
-    Ok(change)
+    Ok((change, head))
 }
 
 /// In-memory stand-in for the server, for tests: assigns sync ids in push
