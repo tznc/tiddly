@@ -2,8 +2,8 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
-import { listPlugins, twPutTiddler } from "../src/lib/api";
-import { emitEvent } from "./setup";
+import { listPlugins, pluginBootState, twPutTiddler } from "../src/lib/api";
+import { emitEvent, resetTauriMocks, setCommandHandler } from "./setup";
 import { TestWiki } from "./test-utils";
 
 /* The Settings dialog lives in the React shell, outside the wiki iframe. It toggles
@@ -66,7 +66,8 @@ describe("settings dialog plugin management", () => {
     ).toBeTruthy();
   }, 30000);
 
-  it("lists plugins installed in the wiki folder", async () => {
+  it("lists an installed plugin as needing review until it is approved", async () => {
+    const user = userEvent.setup();
     render(<App />);
     wiki = new TestWiki();
     await wiki.open();
@@ -75,14 +76,107 @@ describe("settings dialog plugin management", () => {
       "plugin-type": "plugin",
       name: "Kanban",
       description: "Boards for tiddlers",
+      text: JSON.stringify({
+        tiddlers: {
+          "$:/plugins/acme/kanban/board.js": { type: "application/javascript", "module-type": "widget" },
+          "$:/plugins/acme/kanban/styles": { type: "text/css" },
+        },
+      }),
+    });
+
+    const dialog = await openSettings();
+    expect(await within(dialog).findByText("Boards for tiddlers")).toBeTruthy();
+    expect(within(dialog).queryByRole("switch", { name: "Kanban" })).toBeNull();
+    await user.click(await within(dialog).findByRole("button", { name: "Review Kanban" }));
+
+    const review = await screen.findByRole("alertdialog", { name: "Review Kanban" });
+    expect(within(review).getByText("$:/plugins/acme/kanban/board.js")).toBeTruthy();
+    expect(within(review).getByText(/can run code on your computer/i)).toBeTruthy();
+    await user.click(within(review).getByRole("button", { name: "Approve and reload" }));
+
+    await waitFor(async () => expect((await pluginBootState()).pending).toEqual([]));
+    expect(await within(dialog).findByRole("switch", { name: "Kanban" })).toBeTruthy();
+  }, 30000);
+
+  it("exports an installed plugin as a file", async () => {
+    const user = userEvent.setup();
+    const exported: unknown[] = [];
+    setCommandHandler("export_plugin", (args) => {
+      exported.push(args);
+      return "/tmp/kanban.json";
+    });
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+    await twPutTiddler("$:/plugins/acme/kanban", {
+      type: "application/json",
+      "plugin-type": "plugin",
+      name: "Kanban",
       text: '{"tiddlers":{}}',
     });
 
     const dialog = await openSettings();
+    await user.click(await within(dialog).findByRole("button", { name: "Export Kanban" }));
 
-    expect(
-      await within(dialog).findByRole("switch", { name: "Kanban" }),
-    ).toBeTruthy();
-    expect(within(dialog).getByText("Boards for tiddlers")).toBeTruthy();
+    await waitFor(() => expect(exported).toEqual([expect.objectContaining({ title: "$:/plugins/acme/kanban" })]));
+    resetTauriMocks();
+  }, 30000);
+
+  it("browses the registry and installs a plugin, which then waits for review", async () => {
+    const user = userEvent.setup();
+    setCommandHandler("registry_search", () => [
+      { slug: "habits", name: "Habits", description: "Habit tracker", latestVersion: "0.0.3", hasJavascript: true, updatedAt: "2026-12-18" },
+    ]);
+    setCommandHandler("registry_install", async () => {
+      await twPutTiddler("$:/plugins/registry/habits", {
+        type: "application/json",
+        "plugin-type": "plugin",
+        name: "Habits",
+        text: '{"tiddlers":{}}',
+      });
+      return "$:/plugins/registry/habits";
+    });
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+
+    const dialog = await openSettings();
+    await user.click(within(dialog).getByRole("button", { name: "Browse plugins" }));
+    const browse = await screen.findByRole("dialog", { name: "Plugin registry" });
+    expect(await within(browse).findByText("Habit tracker")).toBeTruthy();
+    expect(within(browse).getByText("JavaScript")).toBeTruthy();
+    await user.click(within(browse).getByRole("button", { name: "Install Habits" }));
+
+    expect(await screen.findByRole("alertdialog", { name: "Review Habits" })).toBeTruthy();
+    expect((await pluginBootState()).pending).toEqual(["$:/plugins/registry/habits"]);
+    resetTauriMocks();
+  }, 30000);
+
+  it("publishes a user plugin only after the user confirms", async () => {
+    const user = userEvent.setup();
+    const published: unknown[] = [];
+    setCommandHandler("registry_publish", (args) => {
+      published.push(args);
+      return { slug: "today", version: "0.0.1" };
+    });
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+    await twPutTiddler("$:/plugins/user/today", {
+      type: "application/json",
+      "plugin-type": "plugin",
+      name: "Today",
+      version: "0.0.1",
+      text: '{"tiddlers":{}}',
+    });
+
+    const dialog = await openSettings();
+    await user.click(await within(dialog).findByRole("button", { name: "Publish Today" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Publish Today 0.0.1?" });
+    expect(published).toEqual([]);
+    await user.click(within(confirm).getByRole("button", { name: "Publish" }));
+
+    await waitFor(() => expect(published).toEqual([expect.objectContaining({ title: "$:/plugins/user/today" })]));
+    resetTauriMocks();
   }, 30000);
 });

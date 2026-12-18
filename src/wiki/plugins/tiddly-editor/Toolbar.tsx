@@ -18,11 +18,15 @@ import {
   Heading3,
   Minus,
   FileSymlink,
+  PenTool,
   Undo2,
   Redo2,
 } from "lucide-react";
 
 import { chain } from "./Editor";
+import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
+
+declare const $tw: DrawingTw;
 
 interface ToolbarProps {
   editor: TiptapEditor;
@@ -101,6 +105,7 @@ const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
     { id: "image", label: "Image", icon: ImageIcon, run: promptImage },
     { id: "table", label: "Table", icon: TableIcon, run: (e) => chain(e).focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
     { id: "asset", label: "Asset / Tiddler Embed", icon: FileSymlink, run: promptAsset },
+    { id: "drawing", label: "Drawing", icon: PenTool, run: (e) => chain(e).focus().insertContent(drawingEmbedContent(e.schema.nodes, createDrawingTiddler($tw))).run() },
     { id: "hr", label: "Divider", icon: Minus, run: (e) => chain(e).focus().setHorizontalRule().run() },
   ],
 ];
@@ -110,7 +115,7 @@ export function Toolbar({ editor }: ToolbarProps) {
     <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-border bg-card px-2 py-1.5">
       {TOOLBAR_GROUPS.map((group, groupIndex) => (
         <div key={groupIndex} className="flex items-center gap-0.5 border-r border-border pr-2 last:border-r-0 last:pr-0">
-          {group
+          {hideDrawingWhenUnavailable(group, $tw)
             // Underline/highlight only exist in the wikitext extension set, not the Markdown one.
             .filter(({ id }) => (id === "underline" || id === "highlight" ? Boolean(editor.schema.marks[id]) : true))
             .map(({ id, label, icon: Icon, isActive, run }) => {

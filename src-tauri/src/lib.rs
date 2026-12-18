@@ -1,8 +1,8 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     thread,
     time::Duration as StdDuration,
 };
@@ -18,16 +18,28 @@ use tauri_plugin_opener::OpenerExt;
 
 pub mod ai;
 mod ai_codex;
+pub mod ai_hosted;
+pub mod ai_http;
+pub mod ai_keys;
 pub mod ai_tools;
 mod anki;
+mod cite;
+mod cite_sources;
+mod zotero;
 mod app_core;
 #[cfg(feature = "e2e")]
 mod e2e;
 pub mod graph;
 pub mod history;
 mod ics;
+mod pdf_writeback;
 mod rag;
 pub mod sync;
+pub mod ai_loop;
+pub mod ai_turns;
+pub mod plugin_guide;
+pub mod registry;
+pub mod tool_channel;
 mod sync_commands;
 // Named unqualified by the `tauri_test::setup` expansion of the sync commands.
 #[cfg(feature = "vitest")]
@@ -39,13 +51,15 @@ mod workflows;
 
 pub use terminal::{AgentProvider, TerminalSessionInfo, TerminalState};
 pub use ai::{AiProvider, AiProviderStatus, AiRunInfo, AiRunRequest, AiState};
+pub use ai_hosted::{AiUsage, HostedModel};
+pub use ai_keys::{AiKeyStatus, ByokProvider};
 
 pub type TwFields = BTreeMap<String, String>;
 
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 pub(crate) use app_core::{
     tw_timestamp_now, AppResult, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, ExportMode,
-    ExportSubwikiResponse, ExportTheme, PluginList, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,
+    ExportSubwikiResponse, ExportTheme, MarkdownStorageState, MARKDOWN_STORAGE_SETTING, approval_key, user_approval_key, ApprovalKey, PluginBootState, PluginList, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,
     TwPutTiddlerResult, WikiSummary,
 };
 
@@ -478,6 +492,7 @@ async fn subwiki_export(
     subwiki_ids: Option<Vec<String>>,
     mode: Option<ExportMode>,
     theme: Option<ExportTheme>,
+    drawing_svgs: Option<HashMap<String, String>>,
     window_label: Option<String>,
 ) -> AppResult<ExportSubwikiResponse> {
     let Some(folder) = ask_for_folder(&app).await? else {
@@ -498,7 +513,20 @@ async fn subwiki_export(
         subwiki_ids.unwrap_or_default(),
         mode.unwrap_or(ExportMode::SingleHtml),
         theme.unwrap_or(ExportTheme::TiddlyTheme),
+        &drawing_svgs.unwrap_or_default(),
     )
+}
+
+/// Drawing scenes in the wikis an export would include, for the webview to render to SVG first.
+#[tauri::command]
+fn export_drawing_scenes(
+    state: State<'_, AppHost>,
+    subwiki_ids: Option<Vec<String>>,
+    window_label: Option<String>,
+) -> AppResult<Vec<String>> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    core.export_drawing_scenes_for_window(label.as_str(), subwiki_ids.unwrap_or_default())
 }
 
 #[tauri::command]
@@ -532,6 +560,62 @@ async fn pick_ics_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
         .collect()
 }
 
+/// Saves a copy of a PDF tiddler with its annotations written in (`specs` from
+/// `writeback-core.ts`), through a Save dialog. Returns the saved path, or `None` if the user
+/// cancels. Reached from the wiki iframe: the stored PDF is not changed.
+#[tauri::command]
+async fn pdf_export_annotated(
+    title: String,
+    specs: Vec<pdf_writeback::AnnotSpec>,
+    app: tauri::AppHandle,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Option<String>> {
+    let fields = {
+        let mut core = state.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        core.wiki_store_for_invocation_mut(label.as_str())?.get_tiddler(&title)?
+    };
+    let annotated = pdf_writeback::annotated_fields(fields, &specs, "")?;
+    let bytes = {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        STANDARD.decode(annotated.get("text").cloned().unwrap_or_default()).map_err(|error| error.to_string())?
+    };
+    let stem = title.strip_suffix(".pdf").or_else(|| title.strip_suffix(".PDF")).unwrap_or(&title);
+    let (sender, mut receiver) = channel(1);
+    app.dialog()
+        .file()
+        .add_filter("PDF", &["pdf"])
+        .set_file_name(format!("{} (annotated).pdf", stem.replace(['/', '\\'], "_")))
+        .save_file(move |path| {
+            let _ = sender.try_send(path);
+        });
+    let Some(path) = receiver.recv().await.flatten() else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    fs::write(&path, bytes).map_err(|error| error.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Rewrites a stored PDF tiddler with its annotations written in (the "keep the PDF in sync"
+/// setting), stamping `tiddly-pdf-written` so the viewer can tell its own write apart.
+#[tauri::command]
+fn pdf_sync_annotations(
+    title: String,
+    specs: Vec<pdf_writeback::AnnotSpec>,
+    stamp: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+    let fields = pdf_writeback::annotated_fields(store.get_tiddler(&title)?, &specs, &stamp)?;
+    store.save_tiddler(&title, fields)?;
+    Ok(())
+}
+
 /// Opens an `https://` URL in the system browser (used to hand a calendar event
 /// off to Google Calendar's "quick add" page). Restricted to `https` since this
 /// command is reachable from the wiki iframe.
@@ -555,6 +639,67 @@ fn calendar_export_ics_file(file_name: String, contents: String, app: tauri::App
         .open_path(path.display().to_string(), None::<&str>)
         .map_err(|error| error.to_string())?;
     Ok(path.display().to_string())
+}
+
+/// Saves a drawing exported from the Excalidraw editor (PNG or SVG) where the user picks.
+/// Returns the saved path, or `None` when the user cancelled the dialog.
+#[tauri::command]
+async fn save_drawing_export(
+    app: tauri::AppHandle,
+    file_name: String,
+    format: String,
+    data_base64: String,
+) -> AppResult<Option<String>> {
+    if format != "png" && format != "svg" {
+        return Err(format!("Unsupported drawing export format: {format}"));
+    }
+    let suggested = drawing_export_file_name(&file_name, &format);
+    let Some(path) = ask_for_save_path(&app, suggested, &format).await? else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    write_drawing_export(&path, &data_base64)?;
+    Ok(Some(path.display().to_string()))
+}
+
+#[cfg(desktop)]
+async fn ask_for_save_path(app: &AppHandle, file_name: String, format: &str) -> AppResult<Option<FilePath>> {
+    let (sender, mut receiver) = channel(1);
+    let label = format.to_ascii_uppercase();
+    app.dialog()
+        .file()
+        .set_file_name(file_name)
+        .add_filter(label, &[format])
+        .save_file(move |path| {
+            let _ = sender.try_send(path);
+        });
+    Ok(receiver.recv().await.flatten())
+}
+
+#[cfg(mobile)]
+async fn ask_for_save_path(_app: &AppHandle, _file_name: String, _format: &str) -> AppResult<Option<FilePath>> {
+    Err("Saving a drawing export needs a computer".to_string())
+}
+
+/// The title as a file name: base name only, characters illegal on Windows/macOS replaced,
+/// and always ending in `.<format>`.
+fn drawing_export_file_name(title: &str, format: &str) -> String {
+    let base = title.rsplit(['/', '\\']).next().unwrap_or_default();
+    let cleaned: String = base
+        .chars()
+        .map(|c| if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') { '_' } else { c })
+        .collect();
+    let cleaned = cleaned.trim().trim_start_matches('.');
+    let suffix = format!(".{format}");
+    let stem = cleaned.strip_suffix(suffix.as_str()).unwrap_or(cleaned);
+    let stem = if stem.is_empty() { "drawing" } else { stem };
+    format!("{stem}{suffix}")
+}
+
+fn write_drawing_export(path: &Path, data_base64: &str) -> AppResult<()> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let bytes = STANDARD.decode(data_base64).map_err(|error| error.to_string())?;
+    fs::write(path, bytes).map_err(|error| error.to_string())
 }
 
 fn sanitize_ics_file_name(file_name: &str) -> String {
@@ -892,6 +1037,25 @@ struct ImportTiddlerFilesResult {
     errors: Vec<ImportedTiddlerFileError>,
 }
 
+/// Reads a dropped Obsidian `.canvas` file. The shell converts it into canvas tiddlers in
+/// TypeScript (`json-canvas-import.ts`), so this only hands back the text, and refuses any
+/// other kind of file.
+fn read_canvas_source(path: &Path) -> AppResult<String> {
+    let is_canvas = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("canvas"));
+    if !is_canvas {
+        return Err(format!("Not a .canvas file: {}", path.display()));
+    }
+    fs::read_to_string(path).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn read_canvas_file(path: String) -> AppResult<String> {
+    read_canvas_source(Path::new(&path))
+}
+
 /// Imports dropped `.tid` / `.json` files into the active wiki. The frontend feeds this the
 /// `paths` from a native window drag-drop event — including tiddlers dragged in from a
 /// browser-hosted TiddlyWiki, since browsers materialize a dragged tiddler as a real file for
@@ -953,6 +1117,37 @@ fn list_plugins(state: State<'_, AppHost>, window_label: Option<String>) -> AppR
     Ok(core.wiki_store_for_invocation(label.as_str())?.list_plugins())
 }
 
+/// Whether the open wiki stores notes as Markdown files. Shell-only (Settings dialog).
+#[tauri::command]
+fn get_markdown_storage(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<MarkdownStorageState> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    Ok(core.wiki_store_for_invocation(label.as_str())?.markdown_storage())
+}
+
+/// Turns Markdown storage on or off for the open wiki via its config tiddler. Notes change
+/// format the next time they are saved.
+#[tauri::command]
+fn set_markdown_storage(
+    enabled: bool,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<MarkdownStorageState> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let (wiki_root, before, after, result) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let before = store.get_tiddler(MARKDOWN_STORAGE_SETTING).ok();
+        store.set_markdown_storage(enabled)?;
+        let after = store.get_tiddler(MARKDOWN_STORAGE_SETTING)?;
+        (store.wiki_root().display().to_string(), before, after, store.markdown_storage())
+    };
+    if let Ok(connection) = core.connection() {
+        record_sync_save(&connection, &wiki_root, MARKDOWN_STORAGE_SETTING, before.as_ref(), &after);
+    }
+    Ok(result)
+}
+
 /// Marks a plugin disabled or enabled via `$:/config/Plugins/Disabled/<title>`. The change
 /// applies the next time the wiki boots.
 #[tauri::command]
@@ -979,6 +1174,173 @@ fn set_plugin_disabled(
             None => {}
         }
     }
+    Ok(())
+}
+
+/// The keys whose approvals count for this user: the signed-in user's key (derived from
+/// their sync secret, so it is the same on each of their devices) first, then this wiki's
+/// local key. Takes the sync lock alone, never under the core lock.
+fn plugin_approval_keys(state: &AppHost, wiki_root: &str) -> AppResult<Vec<ApprovalKey>> {
+    let user_secret = state
+        .sync
+        .lock()
+        .map_err(|error| error.to_string())?
+        .user_keys(&state.secrets)
+        .ok()
+        .map(|keys| keys.secret_bytes());
+    let mut keys: Vec<ApprovalKey> = user_secret.iter().map(user_approval_key).collect();
+    keys.push(approval_key(&state.secrets, wiki_root)?);
+    Ok(keys)
+}
+
+fn invocation_wiki_root(state: &AppHost, label: &str) -> AppResult<String> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    Ok(core.wiki_store_for_invocation(label)?.wiki_root().display().to_string())
+}
+
+/// Plugin packs to preload before boot, and titles to boot disabled (user-disabled or
+/// pending approval). Shell-only: the React shell reads it before mounting the iframe.
+#[tauri::command]
+fn plugin_boot_state(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<PluginBootState> {
+    let label = window_label_from_invoke(window_label);
+    let keys = plugin_approval_keys(&state, &invocation_wiki_root(&state, &label)?)?;
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    Ok(core.wiki_store_for_invocation(label.as_str())?.plugin_boot_state(&keys))
+}
+
+/// Approves a plugin pack's current content so it loads at the next boot. Shell-only:
+/// only the review dialog calls it, never the iframe or an agent tool.
+#[tauri::command]
+fn approve_plugin(title: String, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<()> {
+    let label = window_label_from_invoke(window_label);
+    let wiki_root = invocation_wiki_root(&state, &label)?;
+    let key = plugin_approval_keys(&state, &wiki_root)?[0];
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let (approval_title, before, after) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let before = store.approval_for(&key, &title);
+        let approval_title = store.approve_plugin(&key, &title)?;
+        let after = store.get_tiddler(&approval_title)?;
+        (approval_title, before, after)
+    };
+    if let Ok(connection) = core.connection() {
+        record_sync_save(&connection, &wiki_root, &approval_title, before.as_ref(), &after);
+    }
+    Ok(())
+}
+
+/// Saves a plugin pack as a `.json` file the user picks, for sharing. The file imports
+/// back by drag and drop, and lands pending review. Shell-only. Returns the saved path.
+#[tauri::command]
+async fn export_plugin(title: String, app: AppHandle, window_label: Option<String>) -> AppResult<Option<String>> {
+    let json = {
+        let host = app.state::<AppHost>();
+        let core = host.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        core.wiki_store_for_invocation(label.as_str())?.export_plugin_json(&title)?
+    };
+    let slug = title.rsplit('/').next().unwrap_or("plugin").to_string();
+    let (sender, mut receiver) = channel(1);
+    app.dialog()
+        .file()
+        .add_filter("TiddlyWiki plugin", &["json"])
+        .set_file_name(format!("{slug}.json"))
+        .save_file(move |path| {
+            let _ = sender.try_send(path);
+        });
+    let Some(path) = receiver.recv().await.flatten() else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    fs::write(&path, json).map_err(|error| error.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
+fn registry_auth(state: &AppHost) -> AppResult<ai_hosted::HostedAuth> {
+    ai::hosted_auth(state)?.ok_or_else(|| "Sign in to use the plugin registry.".to_string())
+}
+
+fn registry_json(call: &ai_http::HttpCall) -> AppResult<serde_json::Value> {
+    let mut body = String::new();
+    std::io::Read::read_to_string(&mut ai_http::send(call)?, &mut body).map_err(|error| error.to_string())?;
+    serde_json::from_str(&body).map_err(|error| error.to_string())
+}
+
+/// Plugins in the registry, newest first. Shell-only (the Browse dialog and agent tools).
+#[tauri::command]
+async fn registry_search(query: String, state: State<'_, AppHost>) -> AppResult<Vec<registry::RegistryListing>> {
+    let call = registry::search_call(&registry_auth(&state)?, &query);
+    let body = tauri::async_runtime::spawn_blocking(move || registry_json(&call))
+        .await
+        .map_err(|error| error.to_string())??;
+    serde_json::from_value(body).map_err(|error| error.to_string())
+}
+
+/// Downloads a registry plugin into the wiki folder, where it waits for review like any
+/// other new pack. Shell-only. Returns the installed title.
+#[tauri::command]
+async fn registry_install(slug: String, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<String> {
+    let call = registry::pack_call(&registry_auth(&state)?, &slug);
+    let body = tauri::async_runtime::spawn_blocking(move || registry_json(&call))
+        .await
+        .map_err(|error| error.to_string())??;
+    let row = body.as_array().and_then(|rows| rows.first()).ok_or("No such plugin in the registry.")?;
+    let fields = registry::verify_download(&slug, row)?;
+    let title = fields.get("title").cloned().unwrap_or_default();
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let (wiki_root, before, after) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let before = store.get_tiddler(&title).ok();
+        store.save_tiddler(&title, fields)?;
+        (store.wiki_root().display().to_string(), before, store.get_tiddler(&title)?)
+    };
+    if let Ok(connection) = core.connection() {
+        let _ = history::record_snapshot(&connection, &wiki_root, &title, &after, history::CHANGE_TYPE_SAVE, &tw_timestamp_now());
+        record_sync_save(&connection, &wiki_root, &title, before.as_ref(), &after);
+    }
+    Ok(title)
+}
+
+#[derive(Serialize)]
+struct RegistryPublished {
+    slug: String,
+    version: String,
+}
+
+/// Publishes a user plugin's current content to the registry. Shell-only: the UI asks
+/// the user to confirm first, for agent requests too.
+#[tauri::command]
+async fn registry_publish(title: String, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<RegistryPublished> {
+    let fields = {
+        let core = state.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        core.wiki_store_for_invocation(label.as_str())?.get_tiddler(&title)?
+    };
+    let (slug, pack) = registry::to_registry_pack(&fields)?;
+    let call = registry::publish_call(&registry_auth(&state)?, &slug, &fields, &pack);
+    let body = tauri::async_runtime::spawn_blocking(move || registry_json(&call))
+        .await
+        .map_err(|error| error.to_string())??;
+    let version = body["version"].as_str().unwrap_or_default().to_string();
+    Ok(RegistryPublished { slug, version })
+}
+
+/// The app's agent tool channel (see [`tool_channel`]).
+pub(crate) struct ToolChannelState(pub Arc<tool_channel::ToolChannel>);
+
+/// Emitted to a wiki window with a [`tool_channel::ToolRequest`] for its iframe to run.
+pub(crate) const PLUGIN_TOOL_REQUEST_EVENT: &str = "plugin-tool-request";
+
+/// The wiki window's answer to a [`PLUGIN_TOOL_REQUEST_EVENT`]. Shell-only.
+#[tauri::command]
+fn plugin_tool_reply(
+    id: u64,
+    result: Option<serde_json::Value>,
+    error: Option<String>,
+    channel: State<'_, ToolChannelState>,
+) -> AppResult<()> {
+    channel.0.reply(id, error.map_or_else(|| Ok(result.unwrap_or_default()), Err));
     Ok(())
 }
 
@@ -1017,6 +1379,137 @@ async fn anki_answer(card_id: String, rating: String, state_token: String, elaps
 #[tauri::command]
 async fn anki_media(filename: String) -> AppResult<String> {
     anki_blocking(move |base| anki::media_data_url(base, &filename)).await
+}
+
+/// The open wiki's root and a database connection, for the `cite_*` commands.
+fn cite_wiki(state: &AppHost, window_label: Option<String>) -> AppResult<(rusqlite::Connection, String)> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let root = core.wiki_store_for_invocation_mut(label.as_str())?.wiki_root().display().to_string();
+    Ok((core.connection()?, root))
+}
+
+/// Runs library work off the main thread: parsing a large library can take a while.
+async fn cite_blocking<T: Send + 'static>(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+    work: impl FnOnce(&rusqlite::Connection, &str, &mut cite_sources::LibraryCache) -> AppResult<T> + Send + 'static,
+) -> AppResult<T> {
+    let (connection, root) = cite_wiki(&state, window_label)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut cache = cite_sources::shared_cache().lock().map_err(|error| error.to_string())?;
+        work(&connection, &root, &mut cache)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn cite_status(
+    connection: &rusqlite::Connection,
+    root: &str,
+    cache: &mut cite_sources::LibraryCache,
+) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
+    let paths = cite_sources::source_paths(connection, root)?;
+    let mut files = cache.library(&paths).1.into_iter();
+    // Keep the order the sources were added in; Zotero reports its own connection state.
+    Ok(paths
+        .iter()
+        .filter_map(|path| {
+            if path == cite_sources::ZOTERO_SOURCE {
+                let zotero = zotero::status(&zotero::base_url());
+                return Some(cite_sources::CiteSourceStatus { path: path.clone(), entries: 0, error: zotero.error });
+            }
+            files.next()
+        })
+        .collect())
+}
+
+#[tauri::command]
+async fn cite_sources(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
+    cite_blocking(state, window_label, cite_status).await
+}
+
+#[tauri::command]
+async fn cite_add_source(
+    path: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
+    cite_blocking(state, window_label, move |connection, root, cache| {
+        cite_sources::add_source(connection, root, &path)?;
+        cite_status(connection, root, cache)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn cite_remove_source(
+    path: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
+    cite_blocking(state, window_label, move |connection, root, cache| {
+        cite_sources::remove_source(connection, root, &path)?;
+        cite_status(connection, root, cache)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn cite_library(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<Vec<serde_json::Value>> {
+    cite_blocking(state, window_label, |connection, root, cache| {
+        Ok(cache.library(&cite_sources::source_paths(connection, root)?).0)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn cite_render(
+    groups: Vec<Vec<cite::CiteItem>>,
+    style_path: Option<String>,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<cite::Rendered> {
+    cite_blocking(state, window_label, move |connection, root, cache| {
+        let style = match style_path {
+            Some(path) if path.to_ascii_lowercase().ends_with(".csl") => {
+                Some(fs::read_to_string(&path).map_err(|error| format!("Cannot read style {path}: {error}"))?)
+            }
+            Some(path) => return Err(format!("A citation style must be a .csl file: {path}")),
+            None => None,
+        };
+        let paths = cite_sources::source_paths(connection, root)?;
+        let mut keys: Vec<String> = Vec::new();
+        for item in groups.iter().flatten() {
+            if !keys.contains(&item.key) {
+                keys.push(item.key.clone());
+            }
+        }
+        let items = cache.references(&paths, &keys, |missing| zotero::export(&zotero::base_url(), missing))?;
+        cite::render(&groups, &items, style.as_deref())
+    })
+    .await
+}
+
+async fn zotero_blocking<T: Send + 'static>(work: impl FnOnce(&str) -> AppResult<T> + Send + 'static) -> AppResult<T> {
+    tauri::async_runtime::spawn_blocking(move || work(&zotero::base_url()))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn zotero_status() -> AppResult<zotero::ZoteroStatus> {
+    zotero_blocking(|base| Ok(zotero::status(base))).await
+}
+
+#[tauri::command]
+async fn zotero_search(query: String) -> AppResult<Vec<serde_json::Value>> {
+    zotero_blocking(move |base| zotero::search(base, &query)).await
+}
+
+#[tauri::command]
+async fn zotero_cayw() -> AppResult<String> {
+    zotero_blocking(zotero::pick).await
 }
 
 #[tauri::command]
@@ -1391,6 +1884,18 @@ pub fn run() {
             });
             app.manage(TerminalState::default());
             app.manage(ai::AiState::default());
+            let handle = app.handle().clone();
+            let executor: Arc<tool_channel::Executor> = Arc::new(move |label: &str, request| {
+                handle
+                    .emit_to(label, PLUGIN_TOOL_REQUEST_EVENT, request)
+                    .map_err(|error| error.to_string())
+            });
+            match tool_channel::ToolChannel::start(executor) {
+                Ok(channel) => {
+                    app.manage(ToolChannelState(channel));
+                }
+                Err(error) => eprintln!("[tiddly] agent tool channel unavailable: {error}"),
+            }
             #[cfg(desktop)]
             if platform == PlatformMode::Desktop {
                 let menu = build_desktop_menu(app)?;
@@ -1585,6 +2090,7 @@ pub fn run() {
         });
     let builder = builder.invoke_handler(tauri::generate_handler![
             sync_commands::sync_set_auth,
+            sync_commands::sync_sign_out,
             sync_commands::sync_status,
             sync_commands::sync_setup_keys,
             sync_commands::sync_restore_keys,
@@ -1603,6 +2109,8 @@ pub fn run() {
             pick_ics_files,
             calendar_open_url,
             calendar_export_ics_file,
+            pdf_export_annotated,
+            pdf_sync_annotations,
             subwiki_list,
             subwiki_add,
             subwiki_rename,
@@ -1611,6 +2119,8 @@ pub fn run() {
             subwiki_delete,
             subwiki_move_tiddler,
             subwiki_export,
+            export_drawing_scenes,
+            save_drawing_export,
             tw_get_status,
             tw_get_skinny_tiddlers,
             tw_reload_wiki_store,
@@ -1619,14 +2129,32 @@ pub fn run() {
             tw_delete_tiddler,
             tw_rename_tiddler,
             import_tiddler_files,
+            read_canvas_file,
             list_plugins,
             set_plugin_disabled,
+            get_markdown_storage,
+            set_markdown_storage,
+            plugin_boot_state,
+            approve_plugin,
+            plugin_tool_reply,
+            export_plugin,
+            registry_search,
+            registry_install,
+            registry_publish,
             anki_status,
             anki_decks,
             anki_due_cards,
             anki_card,
             anki_answer,
             anki_media,
+            cite_sources,
+            cite_add_source,
+            cite_remove_source,
+            cite_library,
+            cite_render,
+            zotero_status,
+            zotero_search,
+            zotero_cayw,
             semantic_search,
             rag_index_status,
             rag_reindex,
@@ -1646,7 +2174,13 @@ pub fn run() {
             terminal::terminal_list,
             ai::ai_run,
             ai::ai_cancel,
-            ai::ai_provider_status
+            ai::ai_provider_status,
+            ai::ai_test_connection,
+            ai::ai_usage,
+            ai::ai_hosted_models,
+            ai_keys::ai_set_key,
+            ai_keys::ai_clear_key,
+            ai_keys::ai_key_status
         ]);
     #[cfg(feature = "e2e")]
     let builder = e2e::register(builder);
@@ -1824,6 +2358,36 @@ mod tests {
     use super::*;
     use crate::app_core::{btree_map, export_static_site_dir, ExportTheme};
     use tempfile::tempdir;
+
+    #[test]
+    fn read_canvas_source_reads_only_canvas_files() {
+        let dir = tempdir().expect("create temp dir");
+        let canvas = dir.path().join("Map.canvas");
+        fs::write(&canvas, r#"{"nodes":[]}"#).expect("write canvas");
+        assert_eq!(read_canvas_source(&canvas).expect("reads"), r#"{"nodes":[]}"#);
+
+        let other = dir.path().join("secret.txt");
+        fs::write(&other, "no").expect("write other");
+        assert!(read_canvas_source(&other).unwrap_err().contains(".canvas"));
+    }
+
+    #[test]
+    fn drawing_export_file_names_keep_the_title_and_force_the_format_extension() {
+        assert_eq!(drawing_export_file_name("My Diagram.png", "png"), "My Diagram.png");
+        assert_eq!(drawing_export_file_name("../etc/passwd", "svg"), "passwd.svg");
+        assert_eq!(drawing_export_file_name("a:b/c?.svg", "svg"), "c_.svg");
+        assert_eq!(drawing_export_file_name("", "png"), "drawing.png");
+        assert_eq!(drawing_export_file_name("x.exe", "svg"), "x.exe.svg");
+    }
+
+    #[test]
+    fn writes_decoded_drawing_export_bytes() {
+        let dir = tempdir().expect("create temp dir");
+        let path = dir.path().join("out.png");
+        write_drawing_export(&path, "iVBORw0K").expect("writes");
+        assert_eq!(fs::read(&path).unwrap(), vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a]);
+        assert!(write_drawing_export(&path, "not base64!").is_err());
+    }
 
     #[test]
     fn static_export_uses_safe_filenames_for_special_titles() {

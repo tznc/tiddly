@@ -96,8 +96,12 @@ export class TestWiki {
     }
   }
 
-  /** `search` keeps a query string (e.g. `?disabledPlugins=...`) on the file-URL iframe load. */
-  async open({ search = "" }: { search?: string } = {}): Promise<WikiOpenSession> {
+  /**
+   * `search` keeps a query string (e.g. `?disabledPlugins=...`) on the file-URL iframe load.
+   * `bootPlugins` stands in for the shell's `__TIDDLY_BOOT_PLUGINS__`: jsdom does not expose
+   * the test window as the file-URL iframe's parent.
+   */
+  async open({ search = "", bootPlugins }: { search?: string; bootPlugins?: Record<string, string>[] } = {}): Promise<WikiOpenSession> {
     await openDesktopPath(this.rootPath);
 
     await act(async () => {
@@ -118,7 +122,9 @@ export class TestWiki {
     let wikiHtml = readFileSync(join(wikiDir, "index.html"), "utf8");
     wikiHtml = wikiHtml.replace(
       "<head>",
-      `<head><base href="${baseHref}"><script>${wikiIframeHeadPreload}</script>`
+      `<head><base href="${baseHref}"><script>${wikiIframeHeadPreload}${
+        bootPlugins ? `\nwindow.__TIDDLY_BOOT_PLUGINS__ = ${JSON.stringify(bootPlugins).replace(/</g, "\\u003c")};` : ""
+      }</script>`
     );
     const tmpDir = mkdtempSync(join(tmpdir(), "tiddly-iframe-html-"));
     const tmpHtmlPath = join(tmpDir, "index.html");

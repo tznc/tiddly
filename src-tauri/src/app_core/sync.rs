@@ -208,6 +208,13 @@ impl LocalSide for CoreLocal<'_> {
         }
         Ok(())
     }
+
+    fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
+        let conn = self.core.connection()?;
+        let wiki_root = self.linked_root(&conn)?;
+        eprintln!("[tiddly] sync: skipped server row {sync_id}: {reason}");
+        Ok(store::record_skipped(&conn, &wiki_root, sync_id, reason)?)
+    }
 }
 
 /// Best-effort, as for local saves: an index failure never fails the sync.
@@ -322,7 +329,7 @@ impl WikiStore {
             + 1;
         let path = existing
             .map(|stored| stored.path.clone())
-            .unwrap_or_else(|| self.allocate_path_for_new_tiddler(title));
+            .unwrap_or_else(|| self.allocate_path_for_new_tiddler(title, &fields));
         fields.insert("revision".into(), revision.to_string());
         self.write_tiddler_file(title, &path, &fields)?;
         self.tiddlers
@@ -362,7 +369,7 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), Some(v.to_string())))
             .collect();
-        Op::Put { fields, text: None }
+        Op::Put { fields, text: None, asset: None }
     }
 
     #[test]

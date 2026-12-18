@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { basenameForDisplay, filterImportableTiddlerPaths, isImportableTiddlerPath } from "../src/wiki-import";
+import {
+  basenameForDisplay,
+  filterImportableTiddlerPaths,
+  importedPluginTitles,
+  isImportableTiddlerPath,
+} from "../src/wiki-import";
 
 describe("isImportableTiddlerPath", () => {
   it("accepts .tid and .json files case-insensitively", () => {
@@ -9,8 +14,20 @@ describe("isImportableTiddlerPath", () => {
     expect(isImportableTiddlerPath("C:\\Users\\ty\\Desktop\\Note.Tid")).toBe(true);
   });
 
+  it("accepts Obsidian canvases", () => {
+    expect(isImportableTiddlerPath("/Users/ty/Vault/Thesis map.canvas")).toBe(true);
+  });
+
   it("accepts Anki packages", () => {
     expect(isImportableTiddlerPath("/Users/ty/Downloads/Spanish.apkg")).toBe(true);
+  });
+
+  it("accepts Markdown files", () => {
+    expect(isImportableTiddlerPath("/Users/ty/Notes/Plan.MD")).toBe(true);
+  });
+
+  it("accepts PDFs", () => {
+    expect(isImportableTiddlerPath("/Users/ty/Downloads/Paper.PDF")).toBe(true);
   });
 
   it("rejects other file types", () => {
@@ -26,7 +43,7 @@ describe("filterImportableTiddlerPaths", () => {
       "/tmp/a.tid",
       "/tmp/b.png",
       "/tmp/c.json",
-      "/tmp/d.pdf",
+      "/tmp/d.exe",
     ];
 
     expect(filterImportableTiddlerPaths(paths)).toEqual(["/tmp/a.tid", "/tmp/c.json"]);
@@ -45,5 +62,14 @@ describe("basenameForDisplay", () => {
 
   it("returns the input unchanged when there is no separator", () => {
     expect(basenameForDisplay("MyNote.tid")).toBe("MyNote.tid");
+  });
+});
+
+describe("importedPluginTitles", () => {
+  it("picks the plugin packs out of imported titles", () => {
+    expect(importedPluginTitles(["Note", "$:/plugins/user/habits", "$:/plugins/acme/kanban/readme", "$:/plugins/acme/kanban"])).toEqual([
+      "$:/plugins/user/habits",
+      "$:/plugins/acme/kanban",
+    ]);
   });
 });

@@ -29,3 +29,25 @@ export async function paidUser(): Promise<TestSession> {
   if (!grant.ok) throw new Error(`entitlement failed: ${grant.status} ${await grant.text()}`);
   return { access_token: session.access_token, refresh_token: session.refresh_token };
 }
+
+/** Every object in the sync asset bucket, downloaded with the service key. */
+export async function storedAssets(): Promise<Buffer[]> {
+  const headers = { apikey: SERVICE_KEY, authorization: `Bearer ${SERVICE_KEY}`, "content-type": "application/json" };
+  const list = async (prefix: string) => {
+    const res = await fetch(`${supabaseUrl}/storage/v1/object/list/wiki-assets`, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ prefix, limit: 1000 }),
+    });
+    if (!res.ok) throw new Error(`listing assets failed: ${res.status} ${await res.text()}`);
+    return (await res.json()) as { name: string; id: string | null }[];
+  };
+  const objects: Buffer[] = [];
+  for (const folder of await list("")) {
+    for (const object of await list(folder.name)) {
+      const res = await fetch(`${supabaseUrl}/storage/v1/object/authenticated/wiki-assets/${folder.name}/${object.name}`, { headers });
+      objects.push(Buffer.from(await res.arrayBuffer()));
+    }
+  }
+  return objects;
+}
