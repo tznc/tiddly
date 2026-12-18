@@ -16,7 +16,8 @@ import { wikitextExtensions } from "./wikitext/extensions";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
 import { isMarkdownTiddlerType } from "../shared-utils";
-import { createDrawingTiddler, type DrawingTw, hideDrawingWhenUnavailable } from "./drawing";
+import { EmbedBlock } from "./markdown-embed";
+import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -138,7 +139,7 @@ function insertAssetBlock(editor: TiptapEditor, range: { from: number; to: numbe
 
 function insertDrawingBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
   const title = createDrawingTiddler($tw as unknown as DrawingTw);
-  insertPlainBlock(editor, range, `{{${title}}}`);
+  chain(editor).focus().deleteRange(range).insertContent(drawingEmbedContent(editor.schema.nodes, title)).run();
 }
 
 function insertTableBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
@@ -396,6 +397,7 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
           TableKit.configure({ table: { resizable: false } }),
           Placeholder.configure({ placeholder: "Type '/' for commands" }),
           Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
+          EmbedBlock,
           createSlashExtension(SLASH_ITEMS),
         ]
       : [
