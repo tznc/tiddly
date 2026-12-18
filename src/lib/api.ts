@@ -16,6 +16,7 @@ import type {
   GraphIndexStatus,
   GraphNetworkResponse,
   GraphNodeDetailResponse,
+  HistoryActivityEntry,
   HistoryVersionSummary,
   ImportTiddlerFilesResult,
   MarkdownStorageState,
@@ -251,6 +252,8 @@ export const graphNodeDetail = (title: string) =>
 
 /** --- Version history (SQLite tiddler snapshots) ----------------------- */
 
+export const historyRecentActivity = (limit: number) =>
+  tauriInvoke<HistoryActivityEntry[]>("history_recent_activity", withWindowLabel({ limit }));
 export const historyListVersions = (title: string) =>
   tauriInvoke<HistoryVersionSummary[]>("history_list_versions", withWindowLabel({ title }));
 

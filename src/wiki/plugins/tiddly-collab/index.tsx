@@ -9,6 +9,7 @@ import type { TwRequire } from "../lib/tw-widget";
 declare const $tw: {
   browser: boolean;
   wiki: { getTiddler: (title: string) => { fields: Record<string, unknown> } | undefined };
+  Story: new () => { navigateTiddler: (title: string) => void };
 };
 
 declare const require: TwRequire;
@@ -16,7 +17,8 @@ declare const exports: Record<string, unknown>;
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 /** A widget that mounts one React element in an inline container. */
-const reactWidget = (element: (widget: { getAttribute: (name: string) => string }) => ReactElement) =>
+type WidgetApi = { getAttribute: (name: string) => string };
+const reactWidget = (element: (widget: WidgetApi) => ReactElement) =>
   class extends BaseWidget {
     private root: Root | null = null;
 
@@ -50,7 +52,11 @@ if ($tw.browser) {
   showPeers(window);
   reportEditing(document, (message) => window.parent.postMessage(message, "*"), draftOf);
 
-  exports["tiddly-collab-share"] = reactWidget(() => <ShareButton />);
+  // Header anchors render outside the navigator, so `tm-navigate` would not
+  // reach the story; drive the story list directly.
+  exports["tiddly-collab-share"] = reactWidget(() => (
+    <ShareButton onOpen={(title) => new $tw.Story().navigateTiddler(title)} />
+  ));
   exports["tiddly-collab-presence"] = reactWidget(() => <PeerAvatars />);
   exports["tiddly-collab-editing"] = reactWidget((widget) => {
     const title = widget.getAttribute("tiddler");

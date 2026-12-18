@@ -1822,6 +1822,41 @@ fn history_list_versions(
         .collect())
 }
 
+/// One version in the wiki-wide activity feed.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryActivityEntry {
+    id: i64,
+    title: String,
+    change_type: String,
+    snapshot_at: String,
+    /// The member whose signed change this was; `None` when made here.
+    author: Option<String>,
+}
+
+/// Recent versions across the open wiki's tiddlers, newest first.
+#[tauri::command]
+fn history_recent_activity(
+    limit: i64,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<HistoryActivityEntry>> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let wiki_root = core.wiki_store_for_invocation_mut(label.as_str())?.wiki_root().display().to_string();
+    let connection = core.connection()?;
+    Ok(history::recent_activity(&connection, &wiki_root, limit.clamp(1, 500))?
+        .into_iter()
+        .map(|entry| HistoryActivityEntry {
+            id: entry.id,
+            title: entry.title,
+            change_type: entry.change_type,
+            snapshot_at: entry.snapshot_at,
+            author: entry.author,
+        })
+        .collect())
+}
+
 #[tauri::command]
 fn history_get_version(
     title: String,
@@ -2223,6 +2258,7 @@ pub fn run() {
             graph_network,
             graph_node_detail,
             history_list_versions,
+            history_recent_activity,
             history_get_version,
             history_restore_version,
             workflow_run_now,
