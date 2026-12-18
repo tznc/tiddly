@@ -43,6 +43,7 @@ import {
   subwikiAdd as ipcSubwikiAdd,
   subwikiExport as ipcSubwikiExport,
   exportDrawingScenes as ipcExportDrawingScenes,
+  saveDrawingExport as ipcSaveDrawingExport,
   subwikiList as ipcSubwikiList,
   subwikiDelete as ipcSubwikiDelete,
   subwikiConfigure as ipcSubwikiConfigure,
@@ -213,6 +214,8 @@ export interface TauriBridge {
   subwiki_export: (request?: ExportSubwikiRequest) => Promise<ExportSubwikiResponse>;
   /** Scene texts of the drawings an export would include, rendered to SVG before `subwiki_export`. */
   export_drawing_scenes: (subwikiIds: string[]) => Promise<string[]>;
+  /** Saves a drawing's PNG/SVG export through the native Save dialog; null when cancelled. */
+  save_drawing_export: (fileName: string, format: "png" | "svg", dataBase64: string) => Promise<string | null>;
   pick_folder: () => Promise<string | null>;
   open_directory: (path: string) => Promise<void>;
   /** Imports `.tid` / `.json` / `.ics` files (e.g. from the calendar's "Import" button). */
@@ -432,6 +435,7 @@ export const bridge: TauriBridge = {
     ipcSubwikiMoveTiddler(fromId, toId, title, newTitle),
   subwiki_export: (request) => ipcSubwikiExport(request),
   export_drawing_scenes: (subwikiIds) => ipcExportDrawingScenes(subwikiIds),
+  save_drawing_export: (fileName, format, dataBase64) => ipcSaveDrawingExport(fileName, format, dataBase64),
   pick_folder: () => ipcPickFolder(),
   open_directory: (path) => ipcOpenDirectory(path),
   import_tiddler_files: (paths) => ipcImportTiddlerFiles(paths),
