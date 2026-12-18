@@ -1,0 +1,13 @@
+title: $:/plugins/tiddly-docs/ui/ButtonPreview
+tags: $:/tags/ViewToolbar
+caption: Preview
+description: Show or hide the live document preview of this tiddler
+
+\whitespace trim
+\define state() $:/state/tiddly-docs/preview/$(currentTiddler)$
+<$reveal type="nomatch" state=<<state>> text="show">
+<$button set=<<state>> setTo="show" tooltip="Show live preview" aria-label="Preview" class="tc-btn-invisible">{{$:/plugins/tiddly-docs/images/eye}}</$button>
+</$reveal>
+<$reveal type="match" state=<<state>> text="show">
+<$button set=<<state>> setTo="hide" tooltip="Hide live preview" aria-label="Hide preview" class="tc-btn-invisible tc-selected">{{$:/plugins/tiddly-docs/images/eye-off}}</$button>
+</$reveal>

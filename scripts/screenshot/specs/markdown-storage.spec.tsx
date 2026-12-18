@@ -26,7 +26,7 @@ it("captures turning on Markdown storage from the Settings dialog", async () => 
     expectations: [
       "The Settings dialog starts with a 'Storage' section above 'Built-in plugins'.",
       "The 'Store notes as Markdown' row explains that notes become .md files only when Markdown shows them exactly as they look now.",
-      "The 'Store notes as Markdown' switch is off.",
+      "The 'Store notes as Markdown' switch is off, and there is no 'Convert existing notes' button.",
     ],
   });
 
@@ -35,7 +35,10 @@ it("captures turning on Markdown storage from the Settings dialog", async () => 
   await waitFor(() => expect(tw.wiki.getTiddlerText("$:/config/tiddly/MarkdownStorage")).toBe("yes"));
   await captureDocument(document, {
     name: "markdown-storage-02-on",
-    expectations: ["The 'Store notes as Markdown' switch is on; the plugin switches are unchanged."],
+    expectations: [
+      "The 'Store notes as Markdown' switch is on; the plugin switches are unchanged.",
+      "A new 'Existing notes' row with a 'Convert existing notes' button appears under the switch.",
+    ],
   });
 
   act(() => {
@@ -44,6 +47,16 @@ it("captures turning on Markdown storage from the Settings dialog", async () => 
   await waitFor(() => expect(existsSync(join(wiki.tiddlersDir, "Plain.md"))).toBe(true), { timeout: 10000 });
   expect(readFileSync(join(wiki.tiddlersDir, "Plain.md"), "utf8")).toBe("**bold** and [Other](<#Other>)");
   expect(existsSync(join(wiki.tiddlersDir, "Plain.tid"))).toBe(false);
+
+  await shellUser.click(within(dialog).getByRole("button", { name: "Convert existing notes" }));
+  await waitFor(() => expect(within(dialog).getByRole("status").textContent).toMatch(/^Converted/), { timeout: 10000 });
+  await captureDocument(document, {
+    name: "markdown-storage-03-converted",
+    expectations: [
+      "Under the switch, an 'Existing notes' row explains that older notes stay .tid files until edited, with a 'Convert existing notes' button.",
+      "Below that explanation, a line reports how many notes were converted.",
+    ],
+  });
 
   wiki.disposeWikiShellIframe();
 }, 90000);
