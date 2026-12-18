@@ -265,6 +265,14 @@ impl SyncSession {
 
     pub fn remote(&self) -> Result<SupabaseRemote, SyncError> {
         let auth = self.auth.as_ref().ok_or(SyncError::Unauthorized)?;
+        // ureq does not build for wasm32; the web worker's XHR transport
+        // (an `Http` impl) is not written yet.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = auth;
+            return Err(SyncError::Network("no HTTP transport on wasm32 yet".into()));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         Ok(SupabaseRemote::new(
             &auth.project_url,
             &auth.api_key,
