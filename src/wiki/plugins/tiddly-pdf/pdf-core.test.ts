@@ -128,6 +128,8 @@ describe("annotation tiddlers", () => {
       quote: "the quoted text",
       color: "yellow",
       comment: "My comment",
+      kind: "text",
+      snapshot: "",
     });
     expect(parseAnnotation({ ...fields, "pdf-page": "x" })).toBeNull();
     expect(parseAnnotation({ ...fields, "pdf-rects": "{" })).toBeNull();

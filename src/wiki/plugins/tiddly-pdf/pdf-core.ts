@@ -23,7 +23,13 @@ export type Annotation = {
   quote: string;
   color: string;
   comment: string;
+  /** `text`: a highlight over selected text; `region`: a dragged box. */
+  kind: AnnotationKind;
+  /** Title of the region's PNG snapshot tiddler, or "". */
+  snapshot: string;
 };
+
+export type AnnotationKind = "text" | "region";
 
 type Fields = Record<string, unknown>;
 
@@ -129,6 +135,8 @@ export type AnnotationInput = {
   comment: string;
   /** TW timestamp for created/modified. */
   now: string;
+  kind?: AnnotationKind;
+  snapshot?: string;
 };
 
 const stringifyTitleList = (titles: string[]): string =>
@@ -150,6 +158,8 @@ export const buildAnnotationFields = (
   "pdf-rects": JSON.stringify(input.rects),
   "pdf-quote": input.quote.trim(),
   "pdf-color": input.color,
+  ...(input.kind === "region" ? { "pdf-kind": "region" } : {}),
+  ...(input.snapshot ? { "pdf-snapshot": input.snapshot } : {}),
   created: input.now,
   modified: input.now,
 });
@@ -180,6 +190,8 @@ export const parseAnnotation = (fields: Fields): Annotation | null => {
     quote: String(fields["pdf-quote"] ?? ""),
     color: String(fields["pdf-color"] ?? "yellow"),
     comment: String(fields.text ?? ""),
+    kind: fields["pdf-kind"] === "region" ? "region" : "text",
+    snapshot: String(fields["pdf-snapshot"] ?? ""),
   };
 };
 
