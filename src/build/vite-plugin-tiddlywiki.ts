@@ -151,6 +151,20 @@ const CITE_RULE_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const ORG_MACRO_RULE_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-org/macro-rule.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "wikirule",
+  ...TiddlerBuilder,
+};
+
+const ORG_MACRO_WIDGET_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-org/macro-widget.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const CITE_BIBLIOGRAPHY_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-cite/bibliography.js",
   type: ADAPTOR_TIDDLER.type,
@@ -331,6 +345,8 @@ const generatedCiteTid = path.join(tiddlersDir, "tiddly-cite.tid");
 const generatedCiteRuleTid = path.join(tiddlersDir, "tiddly-cite-rule.tid");
 const generatedCiteStartupTid = path.join(tiddlersDir, "tiddly-cite-startup.tid");
 const generatedCiteBibliographyTid = path.join(tiddlersDir, "tiddly-cite-bibliography.tid");
+const generatedOrgMacroRuleTid = path.join(tiddlersDir, "tiddly-org-macro-rule.tid");
+const generatedOrgMacroWidgetTid = path.join(tiddlersDir, "tiddly-org-macro-widget.tid");
 const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
 const generatedOrgTid = path.join(tiddlersDir, "tiddly-org.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
@@ -841,6 +857,27 @@ export function tiddlyBuildPlugin(): Plugin {
     }
   }
 
+  async function generateOrgMacroTiddlers() {
+    const outputs: [string, string, TiddlerHeader][] = [
+      ["macro-rule.ts", generatedOrgMacroRuleTid, ORG_MACRO_RULE_TIDDLER],
+      ["macro-widget.ts", generatedOrgMacroWidgetTid, ORG_MACRO_WIDGET_TIDDLER],
+    ];
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    for (const [entry, output, header] of outputs) {
+      const result = await esbuildBuild({
+        entryPoints: [path.join(orgSourceDir, entry)],
+        bundle: true,
+        format: "cjs",
+        platform: "browser",
+        target: "es2020",
+        legalComments: "none",
+        write: false,
+        external: ["$:/core/modules/widgets/widget.js"],
+      });
+      await fs.writeFile(output, `${header.toHeader()}\n\n${result.outputFiles[0].text}\n`, "utf8");
+    }
+  }
+
   async function generateSrsTiddler() {
     const result = await esbuildBuild({
       entryPoints: [srsSourceFile],
@@ -1144,6 +1181,7 @@ export function tiddlyBuildPlugin(): Plugin {
       generateSrsTiddler(),
       generateSrsClozeRuleTiddler(),
       generateCiteTiddlers(),
+      generateOrgMacroTiddlers(),
       generateBulletsTiddler(),
       generateTreeTiddler(),
       generateCanvasTiddler(),
