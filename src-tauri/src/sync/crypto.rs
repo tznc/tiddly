@@ -72,6 +72,11 @@ impl WikiKey {
         }
     }
 
+    /// The raw key, for wrapping it to a device.
+    pub(crate) fn raw(&self) -> &[u8; KEY_LEN] {
+        &self.raw
+    }
+
     pub fn tiddler_key(&self, title: &str) -> [u8; KEY_LEN] {
         let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&self.mac_key)
             .expect("HMAC takes any key length");
