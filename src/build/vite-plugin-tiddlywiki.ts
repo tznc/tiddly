@@ -200,6 +200,13 @@ const ORG_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const ORG_PARSER_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-org/org-parser.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "parser",
+  ...TiddlerBuilder,
+};
+
 const TREE_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-tree/tree.js",
   type: ADAPTOR_TIDDLER.type,
@@ -350,6 +357,7 @@ const generatedOrgMacroWidgetTid = path.join(tiddlersDir, "tiddly-org-macro-widg
 const generatedOrgMacroLibraryTid = path.join(tiddlersDir, "tiddly-org-macros.plugin.tid");
 const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
 const generatedOrgTid = path.join(tiddlersDir, "tiddly-org.tid");
+const generatedOrgParserTid = path.join(tiddlersDir, "tiddly-org-parser.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
 const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
 const generatedExcalidrawLibTid = path.join(tiddlersDir, "tiddly-excalidraw-editor.tid");
@@ -1002,6 +1010,24 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(
       path.join(tiddlersDir, "tiddly-org-cookie-rule.tid"),
       `title: $:/plugins/tiddly-org/cookie-rule.js\ntype: application/javascript\nmodule-type: wikirule\n\n${rule.outputFiles[0].text}\n`,
+      "utf8",
+    );
+
+    // The text/x-org parser bundles orga (MIT); a module has one module-type, so it is its own tiddler.
+    const parser = await esbuildBuild({
+      entryPoints: [path.join(orgSourceDir, "org-parser.ts")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      minify: true,
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+    });
+    await fs.writeFile(
+      generatedOrgParserTid,
+      `${ORG_PARSER_TIDDLER.toHeader()}\n\n${parser.outputFiles[0].text}\n`,
       "utf8",
     );
   }
