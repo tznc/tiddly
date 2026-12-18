@@ -408,6 +408,7 @@ export type SyncErrorCode =
   | "network"
   | "corrupt"
   | "update_required"
+  | "identity_changed"
   | "local";
 
 const SYNC_ERROR_CODES = new Set<string>([
@@ -420,6 +421,7 @@ const SYNC_ERROR_CODES = new Set<string>([
   "network",
   "corrupt",
   "update_required",
+  "identity_changed",
   "local",
 ]);
 
@@ -467,6 +469,12 @@ export const syncListDevices = () => tauriInvoke<LinkedDevice[]>("sync_list_devi
 
 /** Unlinks a device and rotates the keys of every wiki it could read. */
 export const syncUnlinkDevice = (id: string) => tauriInvoke<void>("sync_unlink_device", { id });
+
+/** The safety number to compare with another account, in person or over another channel. */
+export const syncSafetyNumber = (userId: string) => tauriInvoke<string>("sync_safety_number", { userId });
+
+/** Trusts another account's current identity after comparing safety numbers. */
+export const syncConfirmIdentity = (userId: string) => tauriInvoke<void>("sync_confirm_identity", { userId });
 
 /** Creates a remote wiki for the open wiki and queues all its tiddlers. Returns its id. */
 export const syncEnable = () => tauriInvoke<string>("sync_enable", withWindowLabel());

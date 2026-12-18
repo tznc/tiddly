@@ -108,3 +108,31 @@ fn a_secret_seals_to_a_device_for_one_purpose() {
     assert!(device.open_sealed(b"tiddly/test", b"other", &sealed).is_err(), "another context");
     assert!(DeviceKeys::generate().open_sealed(b"tiddly/test", b"context", &sealed).is_err());
 }
+
+#[test]
+fn a_safety_number_is_the_same_on_both_sides_and_reads_as_twelve_groups() {
+    let (alice, bob) = (IdentityKey::generate().public(), IdentityKey::generate().public());
+    let (a, b) = (Uuid::from_u128(10), Uuid::from_u128(11));
+    let number = safety_number((a, &alice), (b, &bob));
+    assert_eq!(number, safety_number((b, &bob), (a, &alice)));
+    let groups: Vec<&str> = number.split(' ').collect();
+    assert_eq!(groups.len(), 12, "{number}");
+    assert!(groups.iter().all(|g| g.len() == 5 && g.chars().all(|c| c.is_ascii_digit())));
+}
+
+#[test]
+fn a_safety_number_changes_with_either_identity_or_account() {
+    let (alice, bob) = (IdentityKey::generate().public(), IdentityKey::generate().public());
+    let (a, b) = (Uuid::from_u128(10), Uuid::from_u128(11));
+    let number = safety_number((a, &alice), (b, &bob));
+    assert_ne!(number, safety_number((a, &alice), (b, &IdentityKey::generate().public())));
+    assert_ne!(number, safety_number((a, &alice), (Uuid::from_u128(12), &bob)));
+}
+
+#[test]
+fn an_identity_is_remembered_on_first_use_and_a_change_is_flagged() {
+    let (first, other) = ([1u8; 32], [2u8; 32]);
+    assert_eq!(check_pin(None, &first), Pin::FirstUse);
+    assert_eq!(check_pin(Some(&first), &first), Pin::Same);
+    assert_eq!(check_pin(Some(&first), &other), Pin::Changed);
+}
