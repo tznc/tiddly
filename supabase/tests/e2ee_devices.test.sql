@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(20);
+select plan(21);
 
 -- e1 pays and owns a wiki; e2 is another account.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -52,10 +52,10 @@ select throws_ok($$ insert into public.devices (id, user_id, kind, x25519, kem, 
 create temp table t_wiki (id uuid);
 grant all on t_wiki to authenticated;
 select throws_ok(
-  $$ select public.create_device_wiki(array['00000000-0000-0000-0000-00000000aaa1']::uuid[], array['\x11']::bytea[]) $$,
+  $$ select public.create_device_wiki(gen_random_uuid(), array['00000000-0000-0000-0000-00000000aaa1']::uuid[], array['\x11']::bytea[]) $$,
   '40001', 'wrapped keys must cover exactly your devices', 'the recovery device cannot be left out');
 select lives_ok(
-  $$ insert into t_wiki select public.create_device_wiki(
+  $$ insert into t_wiki select public.create_device_wiki('00000000-0000-0000-0000-0000000000f0',
        array['00000000-0000-0000-0000-00000000aaa0', '00000000-0000-0000-0000-00000000aaa1']::uuid[],
        array['\x10', '\x11']::bytea[]) $$,
   'the owner creates a wiki wrapped to the recovery device and this device');
@@ -64,6 +64,7 @@ select results_eq(
   $$ values ('00000000-0000-0000-0000-00000000aaa0'::uuid, 1, '\x10'::bytea),
             ('00000000-0000-0000-0000-00000000aaa1'::uuid, 1, '\x11'::bytea) $$,
   'the owner reads the wraps of their devices');
+select is((select id from t_wiki), '00000000-0000-0000-0000-0000000000f0'::uuid, 'the wiki has the id the client chose');
 
 -- A new device gets a wrap from any device that already holds the key.
 select pg_temp.device('00000000-0000-0000-0000-00000000aaa5', 7);

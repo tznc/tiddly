@@ -143,8 +143,9 @@ end;
 $$;
 
 -- Creates a wiki owned by the caller with its first key wrapped to every
--- live device of the caller. Same subscription rule as `create_wiki`.
-create function public.create_device_wiki(p_device_ids uuid[], p_wrapped_keys bytea[])
+-- live device of the caller. Same subscription rule as `create_wiki`. The
+-- client picks the wiki id, so even the first wraps are bound to it.
+create function public.create_device_wiki(p_wiki_id uuid, p_device_ids uuid[], p_wrapped_keys bytea[])
 returns uuid
 language plpgsql
 security definer
@@ -161,7 +162,7 @@ begin
   if coalesce(array_length(p_device_ids, 1), 0) <> coalesce(array_length(p_wrapped_keys, 1), 0) then
     raise exception 'devices and wrapped keys differ in length' using errcode = '22023';
   end if;
-  insert into public.wikis (created_by) values (auth.uid()) returning id into v_wiki_id;
+  insert into public.wikis (id, created_by) values (p_wiki_id, auth.uid()) returning id into v_wiki_id;
   insert into public.wiki_members (wiki_id, user_id, role, key_version, wrapped_key)
     values (v_wiki_id, auth.uid(), 'owner', 1, '');
   insert into public.wiki_device_keys (wiki_id, device_id, key_version, wrapped_key)
