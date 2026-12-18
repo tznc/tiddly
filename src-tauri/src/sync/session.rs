@@ -13,6 +13,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::crypto::{open_backup, seal_backup, RecoveryKey, WikiKey, KEY_LEN};
@@ -21,6 +22,7 @@ use super::identity::{
 };
 use super::engine::{OlderKey, SyncError, WikiCrypto};
 use super::keylog::{self, Head};
+use super::rounds::{Admit, RoundQueue};
 use super::supabase::SupabaseRemote;
 
 pub trait SecretStore: Send + Sync {
@@ -191,6 +193,7 @@ pub struct SyncSession {
     /// This device's keys and code while it waits to be linked.
     pending_link: Option<(Uuid, DeviceKeys, LinkCode)>,
     wiki_keys: HashMap<Uuid, Arc<WikiCrypto>>,
+    rounds: RoundQueue,
 }
 
 impl SyncSession {
@@ -203,6 +206,7 @@ impl SyncSession {
             self.user = user;
             self.local_keys = None;
             self.wiki_keys.clear();
+            self.rounds = RoundQueue::default();
         }
     }
 
@@ -225,6 +229,38 @@ impl SyncSession {
     pub fn auth(&self) -> Option<(&str, &str, &str)> {
         let auth = self.auth.as_ref()?;
         Some((&auth.project_url, &auth.api_key, &auth.access_token))
+    }
+
+    /// Asks the server for the free plan's hourly round on the wiki before a
+    /// sync round, unless this device already knows the round is spent.
+    /// Paid wikis always pass. Call it outside any stale-key retry.
+    pub fn begin_round(&mut self, wiki_id: Uuid) -> Result<(), SyncError> {
+        if let Admit::Wait { next_at, .. } = self.rounds.admit(wiki_id, Utc::now()) {
+            return Err(SyncError::RateLimited(Some(next_at)));
+        }
+        match self.remote()?.begin_round(wiki_id) {
+            Ok(open_until) => {
+                self.rounds.started(wiki_id, open_until);
+                Ok(())
+            }
+            Err(SyncError::RateLimited(next_at)) => {
+                if let Some(at) = next_at {
+                    self.rounds.limited(at);
+                }
+                Err(SyncError::RateLimited(next_at))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Drops what this device knows about free rounds (after an upgrade).
+    pub fn forget_round_limit(&mut self) {
+        self.rounds = RoundQueue::default();
+    }
+
+    /// The next free round and the wiki's place in this device's queue.
+    pub fn round_status(&self, wiki_id: Uuid) -> (Option<DateTime<Utc>>, Option<usize>) {
+        self.rounds.status(wiki_id)
     }
 
     pub fn remote(&self) -> Result<SupabaseRemote, SyncError> {

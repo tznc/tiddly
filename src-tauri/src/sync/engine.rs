@@ -146,6 +146,12 @@ pub struct RemoteRow {
 pub enum SyncError {
     /// HTTP 402: the account has no active subscription.
     PaymentRequired,
+    /// Free plan: the account already owns its maximum of synced wikis.
+    WikiLimit,
+    /// Free plan: the hourly sync round is spent until the given time.
+    RateLimited(Option<chrono::DateTime<chrono::Utc>>),
+    /// Free plan: the account's sync storage is full.
+    QuotaExceeded,
     /// The wiki key was rotated; fetch the new wrapped key and retry.
     StaleKey,
     Unauthorized,
