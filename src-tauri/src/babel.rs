@@ -4,6 +4,7 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -67,25 +68,54 @@ fn working_dir(root: &Path, dir: Option<&str>) -> Result<PathBuf, String> {
     Ok(resolved)
 }
 
-/// Reads a stream to EOF, keeping the first `OUTPUT_CAP` bytes. Returns (text, truncated).
-fn capture(mut stream: impl Read + Send + 'static) -> thread::JoinHandle<(String, bool)> {
+/// Output read so far from one stream: (kept bytes, truncated, reached EOF).
+type Captured = Arc<Mutex<(Vec<u8>, bool, bool)>>;
+
+/// Reads a stream to EOF on a thread, keeping the first `OUTPUT_CAP` bytes. The caller
+/// takes whatever is there when its deadline passes, so a stray process that holds the
+/// pipe open cannot block the run.
+fn capture(mut stream: impl Read + Send + 'static) -> Captured {
+    let captured: Captured = Arc::default();
+    let shared = captured.clone();
     thread::spawn(move || {
-        let (mut kept, mut truncated, mut buf) = (Vec::new(), false, [0u8; 8192]);
-        while let Ok(n) = stream.read(&mut buf) {
+        let mut buf = [0u8; 8192];
+        loop {
+            let n = stream.read(&mut buf).unwrap_or(0);
+            let Ok(mut state) = shared.lock() else { return };
             if n == 0 {
-                break;
+                state.2 = true;
+                return;
             }
-            let room = OUTPUT_CAP - kept.len();
-            truncated |= n > room;
-            kept.extend_from_slice(&buf[..n.min(room)]);
+            let room = OUTPUT_CAP - state.0.len();
+            state.1 |= n > room;
+            state.0.extend_from_slice(&buf[..n.min(room)]);
         }
-        (String::from_utf8_lossy(&kept).into_owned(), truncated)
-    })
+    });
+    captured
+}
+
+/// Waits until the stream hits EOF or `deadline` passes. Returns (text, incomplete):
+/// incomplete when the cap was hit or the stream was still open at the deadline.
+fn collect(captured: &Captured, deadline: Instant) -> (String, bool) {
+    loop {
+        let state = captured.lock().unwrap_or_else(|poison| poison.into_inner());
+        if state.2 || Instant::now() >= deadline {
+            let text = String::from_utf8_lossy(&state.0).into_owned();
+            return (text, state.1 || !state.2);
+        }
+        drop(state);
+        thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// Kills the child. On unix the child leads its own process group, so the whole group is
 /// signalled (via `kill`, as `libc` is not a direct dependency); elsewhere only the child
-/// dies and its own children may outlive it.
+/// dies and its own children may outlive it. This also runs after a normal exit, so
+/// background processes a block started never outlive the run. The group id stays
+/// reserved while any member lives; once none do, the signal finds no group (a pid reuse
+/// in between is possible in theory but needs a full pid wrap within milliseconds).
+/// Processes that left the group (`setsid`) are not reached; `collect` stops waiting on
+/// their pipes at the deadline instead.
 fn kill_tree(child: &mut Child) {
     #[cfg(unix)]
     let _ = Command::new("kill")
@@ -135,6 +165,7 @@ pub fn run(root: &Path, request: BabelRequest) -> Result<BabelResponse, String> 
 
     let (status, timed_out) = loop {
         if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
+            kill_tree(&mut child);
             break (Some(status), false);
         }
         if start.elapsed() >= timeout {
@@ -144,8 +175,11 @@ pub fn run(root: &Path, request: BabelRequest) -> Result<BabelResponse, String> 
         }
         thread::sleep(Duration::from_millis(10));
     };
-    let (stdout, out_cut) = stdout.join().map_err(|_| "stdout reader panicked")?;
-    let (stderr, err_cut) = stderr.join().map_err(|_| "stderr reader panicked")?;
+    // Pipes should close right after the group dies; allow a short grace for the last
+    // bytes, bounded by the run's own deadline.
+    let deadline = (start + timeout).max(Instant::now()) + Duration::from_millis(200);
+    let (stdout, out_cut) = collect(&stdout, deadline);
+    let (stderr, err_cut) = collect(&stderr, deadline);
     Ok(BabelResponse {
         stdout,
         stderr,
@@ -242,6 +276,29 @@ mod tests {
         assert!(out.timed_out);
         assert_eq!(out.exit_code, None);
         assert!(start.elapsed().as_secs() < 5, "took {:?}", start.elapsed());
+    }
+
+    #[test]
+    fn background_children_do_not_outlive_a_normal_exit() {
+        let start = std::time::Instant::now();
+        let out = run_in_temp(req("sh", "echo hi; sleep 30 &")).unwrap();
+        assert!(start.elapsed().as_secs() < 5, "took {:?}", start.elapsed());
+        assert_eq!(out.stdout, "hi\n");
+        assert_eq!(out.exit_code, Some(0));
+    }
+
+    #[test]
+    fn escaped_grandchild_cannot_hang_the_run() {
+        if !have("setsid") {
+            return eprintln!("skipping: setsid not found");
+        }
+        let mut request = req("sh", "echo hi; setsid sleep 30 &");
+        request.timeout_ms = Some(500);
+        let start = std::time::Instant::now();
+        let out = run_in_temp(request).unwrap();
+        assert!(start.elapsed().as_secs() < 5, "took {:?}", start.elapsed());
+        assert_eq!(out.stdout, "hi\n");
+        assert!(out.truncated);
     }
 
     #[test]
