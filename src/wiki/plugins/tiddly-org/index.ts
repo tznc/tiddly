@@ -20,8 +20,8 @@ declare const $tw: {
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-import { AgendaPage } from "./agenda-ui";
 import { TodayTile } from "./today-tile";
+import { AgendaTab } from "./todo-board-ui";
 import type { FieldPatch, Fields } from "./org-core";
 import {
   nextPriorityPatch,
@@ -155,5 +155,5 @@ const reactWidget = (
   return ReactPageWidget;
 };
 
-exports["tiddly-org-agenda"] = reactWidget("tiddly-org-agenda", AgendaPage);
+exports["tiddly-org-agenda"] = reactWidget("tiddly-org-agenda", AgendaTab);
 exports["tiddly-org-today"] = reactWidget("tiddly-org-today", TodayTile);
