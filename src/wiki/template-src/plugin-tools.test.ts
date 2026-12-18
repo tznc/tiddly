@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { installPluginTools, listPlugins, readPlugin, type ToolWiki } from "./plugin-tools";
+import { installPluginTools, listPlugins, readPlugin, runPluginTool, type ToolWiki } from "./plugin-tools";
 
 type Fields = Record<string, string>;
 
@@ -9,6 +9,7 @@ const fakeWiki = (tiddlers: Fields[], registered: Record<string, { tiddlers: Rec
     allTitles: () => [...byTitle.keys()],
     getFields: (title) => byTitle.get(title),
     getPluginInfo: (title) => registered[title],
+    widgetNames: () => ["list", "link"],
   };
 };
 
@@ -89,6 +90,15 @@ describe("plugin tools", () => {
     expect(readPlugin(wiki, { plugin: "$:/plugins/user/habits" }).tiddlers).toEqual([
       { title: "$:/plugins/user/habits/page", text: "<$habits/>" },
     ]);
+  });
+
+  it("validates a pack by title", () => {
+    expect(runPluginTool(wiki, { pending: [] }, "plugin_validate", { plugin: "$:/plugins/user/habits" })).toEqual({
+      ok: false,
+      errors: [{ tiddler: "$:/plugins/user/habits/page", message: 'Uses <$habits>, but no widget module exports "habits".' }],
+      warnings: [],
+      risks: [],
+    });
   });
 
   it("refuses a title that is not a plugin", () => {

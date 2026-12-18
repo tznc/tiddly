@@ -66,12 +66,13 @@ describe("plugin tool relay", () => {
     const { iframeWin } = await wiki.open();
     const tw = toolWiki((iframeWin as unknown as { $tw: Parameters<typeof toolWiki>[0] }).$tw);
 
-    const inbox = (runPluginTool(tw, { pending: [] }, "plugin_list", { query: "inbox" }) as { title: string; hasJavaScript: boolean }[])
+    const inbox = (runPluginTool(tw, { pending: [] }, "plugin_list", { query: "inbox" }) as unknown as { title: string; hasJavaScript: boolean }[])
       .find((plugin) => plugin.title === "$:/plugins/tiddly-inbox");
     expect(inbox?.hasJavaScript).toBe(true);
-    const read = runPluginTool(tw, { pending: [] }, "plugin_read", { plugin: "$:/plugins/tiddly-inbox" }) as {
+    const read = runPluginTool(tw, { pending: [] }, "plugin_read", { plugin: "$:/plugins/tiddly-inbox" }) as unknown as {
       tiddlers: { title: string }[];
     };
     expect(read.tiddlers.length).toBeGreaterThan(0);
+    expect(tw.widgetNames()).toEqual(expect.arrayContaining(["list", "transclude", "tiddly-sidebar"]));
   }, 30000);
 });
