@@ -18,6 +18,11 @@ import {
   ankiMedia as ipcAnkiMedia,
   ankiStatus as ipcAnkiStatus,
   calendarExportIcsFile as ipcCalendarExportIcsFile,
+  citeAddSource as ipcCiteAddSource,
+  citeLibrary as ipcCiteLibrary,
+  citeRemoveSource as ipcCiteRemoveSource,
+  citeRender as ipcCiteRender,
+  citeSources as ipcCiteSources,
   calendarOpenUrl as ipcCalendarOpenUrl,
   pdfExportAnnotated as ipcPdfExportAnnotated,
   pdfSyncAnnotations as ipcPdfSyncAnnotations,
@@ -69,6 +74,10 @@ import {
   type AnkiDeck,
   type AnkiRating,
   type AnkiStatus,
+  type CiteItem,
+  type CiteRendered,
+  type CiteSourceStatus,
+  type CslItem,
   type ExportSubwikiRequest,
   type ExportSubwikiResponse,
   type GraphIndexStatus,
@@ -95,6 +104,10 @@ export type {
   AnkiDeck,
   AnkiRating,
   AnkiStatus,
+  CiteItem,
+  CiteRendered,
+  CiteSourceStatus,
+  CslItem,
   ExportMode,
   ExportSubwikiRequest,
   ExportSubwikiResponse,
@@ -150,6 +163,12 @@ export interface TauriBridge {
   anki_answer: (cardId: string, rating: AnkiRating, stateToken: string, elapsedMs: number) => Promise<void>;
   /** A collection media file as a `data:` URL. */
   anki_media: (filename: string) => Promise<string>;
+  /** tiddly-cite (shell commands, not syncadaptor ones): bibliography sources and CSL formatting. */
+  cite_sources: () => Promise<CiteSourceStatus[]>;
+  cite_add_source: (path: string) => Promise<CiteSourceStatus[]>;
+  cite_remove_source: (path: string) => Promise<CiteSourceStatus[]>;
+  cite_library: () => Promise<CslItem[]>;
+  cite_render: (groups: CiteItem[][], stylePath?: string) => Promise<CiteRendered>;
   rag_index_status: () => Promise<RagIndexStatus>;
   rag_reindex: (full?: boolean) => Promise<RagReindexResponse>;
   graph_index_status: () => Promise<GraphIndexStatus>;
@@ -358,6 +377,11 @@ export const bridge: TauriBridge = {
   anki_card: (cardId) => ipcAnkiCard(cardId),
   anki_answer: (cardId, rating, stateToken, elapsedMs) => ipcAnkiAnswer(cardId, rating, stateToken, elapsedMs),
   anki_media: (filename) => ipcAnkiMedia(filename),
+  cite_sources: () => ipcCiteSources(),
+  cite_add_source: (path) => ipcCiteAddSource(path),
+  cite_remove_source: (path) => ipcCiteRemoveSource(path),
+  cite_library: () => ipcCiteLibrary(),
+  cite_render: (groups, stylePath) => ipcCiteRender(groups, stylePath),
   rag_index_status: () => ipcRagIndexStatus(),
   rag_reindex: (full = true) => ipcRagReindex(full),
   graph_index_status: () => ipcGraphIndexStatus(),

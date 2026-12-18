@@ -165,6 +165,32 @@ export interface AnkiDeck {
 
 export type AnkiRating = "again" | "hard" | "good" | "easy";
 
+/** One bibliography source of the open wiki (`cite_sources`). */
+export interface CiteSourceStatus {
+  path: string;
+  entries: number;
+  error: string | null;
+}
+
+/** A CSL-JSON item; `id` is the citation key. */
+export type CslItem = { id: string; [field: string]: unknown };
+
+/** One cited source inside a citation group, e.g. `@key, p. 12`. */
+export interface CiteItem {
+  key: string;
+  prefix?: string;
+  suffix?: string;
+  suppressAuthor?: boolean;
+  authorInText?: boolean;
+}
+
+/** `cite_render` output: HTML per citation group, bibliography entries, unknown keys. */
+export interface CiteRendered {
+  citations: string[];
+  bibliography: { key: string; html: string }[];
+  missing: string[];
+}
+
 export interface AnkiCard {
   id: string;
   questionHtml: string;
