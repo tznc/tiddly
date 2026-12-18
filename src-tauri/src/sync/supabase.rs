@@ -61,17 +61,27 @@ impl SupabaseRemote {
         if (200..300).contains(&status) {
             return Ok(body);
         }
-        let code = serde_json::from_str::<Value>(&body)
-            .ok()
-            .and_then(|v| v["code"].as_str().map(str::to_string))
-            .unwrap_or_default();
-        Err(match (status, code.as_str()) {
-            (402, _) | (_, "PT402") => SyncError::PaymentRequired,
-            (_, "40001") => SyncError::StaleKey,
-            (401, _) | (403, _) | (_, "42501") => SyncError::Unauthorized,
-            _ => SyncError::Network(format!("HTTP {status}: {body}")),
-        })
+        Err(error_from_response(status, &body))
     }
+}
+
+/// Maps a PostgREST error response to a sync error.
+pub(crate) fn error_from_response(status: u16, body: &str) -> SyncError {
+    let json = serde_json::from_str::<Value>(body).unwrap_or_default();
+    let field = |name: &str| json[name].as_str().unwrap_or_default().to_string();
+    match (status, field("code").as_str()) {
+        (_, "PT402") if field("hint") == "wiki_limit" => SyncError::WikiLimit,
+        (429, _) | (_, "PT429") => SyncError::RateLimited(parse_time(&field("details"))),
+        (_, "PT413") => SyncError::QuotaExceeded,
+        (402, _) | (_, "PT402") => SyncError::PaymentRequired,
+        (_, "40001") => SyncError::StaleKey,
+        (401, _) | (403, _) | (_, "42501") => SyncError::Unauthorized,
+        _ => SyncError::Network(format!("HTTP {status}: {body}")),
+    }
+}
+
+fn parse_time(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    chrono::DateTime::parse_from_rfc3339(text).ok().map(|t| t.with_timezone(&chrono::Utc))
 }
 
 impl SupabaseRemote {
@@ -212,6 +222,18 @@ impl SupabaseRemote {
         let body = self.post_json("rpc/create_device_wiki", body, "return=representation")?;
         serde_json::from_str::<Uuid>(&body)
             .map_err(|e| SyncError::Network(format!("bad create_device_wiki response: {e}")))
+    }
+
+    /// Starts or continues the free plan's hourly round on the wiki
+    /// (`sync_round_begin`). Returns when the round's window closes, or
+    /// `None` when the owner pays and no round is needed.
+    pub fn begin_round(&self, wiki_id: Uuid) -> Result<Option<chrono::DateTime<chrono::Utc>>, SyncError> {
+        let body = self.post_json("rpc/sync_round_begin", json!({ "p_wiki_id": wiki_id }), "return=representation")?;
+        match serde_json::from_str::<Option<String>>(&body) {
+            Ok(None) => Ok(None),
+            Ok(Some(at)) => parse_time(&at).map(Some).ok_or_else(|| SyncError::Network(format!("bad sync_round_begin time: {at}"))),
+            Err(e) => Err(SyncError::Network(format!("bad sync_round_begin response: {e}"))),
+        }
     }
 
     /// The newest wiki key wrapped to `device_id`, with its version.
@@ -671,5 +693,22 @@ mod tests {
         assert!(from_bytea("0001").is_err());
         assert!(from_bytea("\\x0").is_err());
         assert!(from_bytea("\\xzz").is_err());
+    }
+
+    #[test]
+    fn free_plan_errors_map_from_postgrest() {
+        let body = |code: &str, details: &str, hint: &str| {
+            json!({ "code": code, "details": details, "hint": hint, "message": "m" }).to_string()
+        };
+        assert_eq!(
+            error_from_response(429, &body("PT429", "2026-12-18T10:00:00Z", "")),
+            SyncError::RateLimited(parse_time("2026-12-18T10:00:00Z"))
+        );
+        assert!(parse_time("2026-12-18T10:00:00Z").is_some());
+        assert_eq!(error_from_response(429, &body("PT429", "", "")), SyncError::RateLimited(None));
+        assert_eq!(error_from_response(413, &body("PT413", "", "quota")), SyncError::QuotaExceeded);
+        assert_eq!(error_from_response(402, &body("PT402", "", "wiki_limit")), SyncError::WikiLimit);
+        assert_eq!(error_from_response(402, &body("PT402", "", "")), SyncError::PaymentRequired);
+        assert!(matches!(error_from_response(413, "too big"), SyncError::Network(_)));
     }
 }
