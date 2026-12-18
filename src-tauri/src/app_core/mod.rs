@@ -4,6 +4,7 @@ use std::{
     collections::{btree_map::Entry, BTreeMap, HashSet},
     fs,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use chrono::Utc;
@@ -11,7 +12,6 @@ use log::info;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use walkdir::WalkDir;
 
 use crate::{graph, history, ics, rag, workflows};
 use crate::TwFields;
@@ -29,6 +29,8 @@ mod plugin_approvals;
 mod plugins;
 mod subwikis;
 mod sync;
+mod vfs;
+use vfs::{Fs, StdFs};
 
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 pub(crate) use excalidraw::indexable_text;
@@ -132,8 +134,8 @@ struct StoredTiddler {
     path: PathBuf,
 }
 
-#[derive(Default)]
 pub(crate) struct WikiStore {
+    fs: Arc<dyn Fs>,
     root_dir: PathBuf,
     /// `Native`: `root_dir/tiddlers`, holds every `.tid` file.
     /// `ObsidianVault`: the hidden `.obsidian/tiddly` state dir, holds only
@@ -423,6 +425,7 @@ impl AppCore {
         crate::cite_sources::init_schema(&connection)?;
         crate::sync::local::init_schema(&connection)?;
         workflows::init_schema(&connection)?;
+        crate::babel_trust::init_schema(&connection)?;
         Ok(())
     }
 
@@ -499,6 +502,14 @@ impl AppCore {
         self.wiki_stores
             .get_mut(&wiki_id)
             .ok_or_else(|| "Wiki store missing".to_string())
+    }
+
+    /// Id of the wiki open in the invoking window.
+    pub(crate) fn wiki_id_for_invocation(&self, webview_label: &str) -> AppResult<String> {
+        self.window_wiki
+            .get(self.wiki_window_key(webview_label))
+            .cloned()
+            .ok_or_else(|| "No wiki is currently open".to_string())
     }
 
     pub(crate) fn wiki_store_for_invocation(&self, webview_label: &str) -> AppResult<&WikiStore> {
@@ -727,27 +738,32 @@ impl WikiStore {
     }
 
     pub(crate) fn new(root_dir: PathBuf) -> AppResult<Self> {
+        Self::with_fs(root_dir, Arc::new(StdFs))
+    }
+
+    pub(crate) fn with_fs(root_dir: PathBuf, fs: Arc<dyn Fs>) -> AppResult<Self> {
         let format = detect_format(&root_dir);
         let tiddlers_dir = match format {
             WikiFormat::Native => {
                 let dir = root_dir.join(TIDDLERS_DIR);
-                fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
-                ensure_wiki_info(&root_dir)?;
+                fs.create_dir_all(&dir).map_err(|error| error.to_string())?;
+                ensure_wiki_info(fs.as_ref(), &root_dir)?;
                 dir
             }
             WikiFormat::ObsidianVault => {
                 let dir = obsidian::hidden_state_dir(&root_dir);
-                fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+                fs.create_dir_all(&dir).map_err(|error| error.to_string())?;
                 dir
             }
             WikiFormat::LogseqGraph => {
                 let dir = logseq::hidden_state_dir(&root_dir);
-                fs::create_dir_all(&dir).map_err(|error| error.to_string())?;
+                fs.create_dir_all(&dir).map_err(|error| error.to_string())?;
                 dir
             }
         };
 
         let mut store = Self {
+            fs,
             root_dir,
             tiddlers_dir,
             tiddlers: BTreeMap::new(),
@@ -772,18 +788,13 @@ impl WikiStore {
 
     fn reload_native(&mut self) -> AppResult<()> {
         let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
-        for entry in WalkDir::new(&self.tiddlers_dir)
-            .into_iter()
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_type().is_file())
-        {
-            let path = entry.into_path();
+        for path in self.fs.walk_files(&self.tiddlers_dir, &|_| true) {
             let fields = if is_pdf_path(&path) {
-                read_pdf_with_meta(&path)?
+                read_pdf_with_meta(self.fs.as_ref(), &path)?
             } else if excalidraw::is_excalidraw_path(&path) {
                 excalidraw::read_file(&path)?
             } else if path.extension().and_then(|ext| ext.to_str()) == Some("tid") {
-                read_tid_file(&path)?
+                read_tid_file(self.fs.as_ref(), &path)?
             } else if markdown::is_markdown_path(&path) {
                 markdown::read_file(&path)?
             } else {
@@ -793,7 +804,7 @@ impl WikiStore {
                 continue;
             };
             if let Some(previous) = loaded.get(&title) {
-                if let Some(keep_new) = resolve_format_switch_leftover(&previous.path, &path)? {
+                if let Some(keep_new) = resolve_format_switch_leftover(self.fs.as_ref(), &previous.path, &path)? {
                     if !keep_new {
                         continue;
                     }
@@ -815,16 +826,11 @@ impl WikiStore {
         let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
         let mut titles: HashSet<String> = HashSet::new();
 
-        for entry in WalkDir::new(&self.tiddlers_dir)
-            .into_iter()
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_type().is_file())
-        {
-            let path = entry.into_path();
+        for path in self.fs.walk_files(&self.tiddlers_dir, &|_| true) {
             if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
                 continue;
             }
-            let fields = read_tid_file(&path)?;
+            let fields = read_tid_file(self.fs.as_ref(), &path)?;
             let Some(title) = fields.get("title").cloned() else {
                 continue;
             };
@@ -832,20 +838,8 @@ impl WikiStore {
             loaded.insert(title, StoredTiddler { fields, path });
         }
 
-        for entry in WalkDir::new(&self.root_dir)
-            .into_iter()
-            .filter_entry(|entry| {
-                entry.depth() == 0
-                    || entry
-                        .file_name()
-                        .to_str()
-                        .map(|name| !name.starts_with('.'))
-                        .unwrap_or(false)
-            })
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_type().is_file())
-        {
-            let path = entry.into_path();
+        let not_hidden = |path: &Path| path.file_name().and_then(|name| name.to_str()).is_some_and(|name| !name.starts_with('.'));
+        for path in self.fs.walk_files(&self.root_dir, &not_hidden) {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
             };
@@ -899,16 +893,11 @@ impl WikiStore {
         let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
         let mut titles: HashSet<String> = HashSet::new();
 
-        for entry in WalkDir::new(&self.tiddlers_dir)
-            .into_iter()
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_type().is_file())
-        {
-            let path = entry.into_path();
+        for path in self.fs.walk_files(&self.tiddlers_dir, &|_| true) {
             if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
                 continue;
             }
-            let fields = read_tid_file(&path)?;
+            let fields = read_tid_file(self.fs.as_ref(), &path)?;
             let Some(title) = fields.get("title").cloned() else {
                 continue;
             };
@@ -917,12 +906,7 @@ impl WikiStore {
         }
 
         let pages_dir = self.root_dir.join(logseq::PAGES_DIR);
-        for entry in WalkDir::new(&pages_dir)
-            .into_iter()
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_type().is_file())
-        {
-            let path = entry.into_path();
+        for path in self.fs.walk_files(&pages_dir, &|_| true) {
             if excalidraw::is_excalidraw_path(&path) {
                 let Ok(fields) = excalidraw::read_file(&path) else {
                     continue;
@@ -947,12 +931,7 @@ impl WikiStore {
 
         let journals_dir = self.root_dir.join(logseq::JOURNALS_DIR);
         let journal_formats = logseq::read_journal_formats(&self.root_dir);
-        for entry in WalkDir::new(&journals_dir)
-            .into_iter()
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_type().is_file())
-        {
-            let path = entry.into_path();
+        for path in self.fs.walk_files(&journals_dir, &|_| true) {
             if path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.eq_ignore_ascii_case("md")) != Some(true) {
                 continue;
             }
@@ -969,12 +948,7 @@ impl WikiStore {
         }
 
         let assets_dir = self.root_dir.join(logseq::ASSETS_DIR);
-        for entry in WalkDir::new(&assets_dir)
-            .into_iter()
-            .filter_map(Result::ok)
-            .filter(|entry| entry.file_type().is_file())
-        {
-            let path = entry.into_path();
+        for path in self.fs.walk_files(&assets_dir, &|_| true) {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
             };
@@ -1110,25 +1084,14 @@ impl WikiStore {
                     .unwrap_or_else(|| now.clone())
             });
 
-        // A note whose `.md`/`.tid` format changed (its type, or the Markdown setting) moves to
-        // a new file; the old one is removed only after the new one is written.
-        let (path, replaced_path) = match existing.as_ref().map(|stored| stored.path.clone()) {
-            Some(old) if self.format == WikiFormat::Native
-                && is_note_file(&old)
-                && markdown::is_markdown_path(&old) != self.wants_markdown_file(title, &incoming_fields) =>
-            {
-                (self.allocate_path_for_new_tiddler(title, &incoming_fields), Some(old))
-            }
-            Some(old) => (old, None),
-            None => (self.allocate_path_for_new_tiddler(title, &incoming_fields), None),
-        };
+        let (path, replaced_path) = self.path_for_write(title, &incoming_fields);
         let saved_path = path
             .canonicalize()
             .map(|canonical| canonical.display().to_string())
             .unwrap_or_else(|_| path.display().to_string());
         self.write_tiddler_file(title, &path, &incoming_fields)?;
         if let Some(old) = replaced_path {
-            remove_note_files(&old)?;
+            remove_note_files(self.fs.as_ref(), &old)?;
         }
 
         // Always visible in `tauri dev` / terminal stderr (independent of log plugin filters).
@@ -1165,7 +1128,7 @@ impl WikiStore {
         if extension.as_deref() == Some("pdf") {
             return self.import_pdf(path);
         }
-        let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
+        let contents = self.fs.read_to_string(path).map_err(|error| error.to_string())?;
         let fallback_title = path
             .file_stem()
             .and_then(|stem| stem.to_str())
@@ -1209,7 +1172,7 @@ impl WikiStore {
     /// copy never overwrites the first (and its annotations).
     fn import_pdf(&mut self, path: &Path) -> AppResult<Vec<String>> {
         use base64::{engine::general_purpose::STANDARD, Engine};
-        let bytes = fs::read(path).map_err(|error| error.to_string())?;
+        let bytes = self.fs.read(path).map_err(|error| error.to_string())?;
         let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("Imported PDF");
         let mut title = format!("{stem}.pdf");
         let mut n = 2;
@@ -1361,12 +1324,12 @@ impl WikiStore {
             return excalidraw::write_file(path, fields);
         }
         match self.format {
-            WikiFormat::Native if is_pdf_path(path) => write_pdf_with_meta(path, fields),
+            WikiFormat::Native if is_pdf_path(path) => write_pdf_with_meta(self.fs.as_ref(), path, fields),
             WikiFormat::Native if markdown::is_markdown_path(path) => markdown::write_file(path, fields),
-            WikiFormat::Native => write_tid_file(path, fields),
+            WikiFormat::Native => write_tid_file(self.fs.as_ref(), path, fields),
             WikiFormat::ObsidianVault => {
                 if obsidian::is_state_title(title) {
-                    write_tid_file(path, fields)
+                    write_tid_file(self.fs.as_ref(), path, fields)
                 } else if fields.get("type").map(|type_| obsidian::is_binary_type(type_)).unwrap_or(false) {
                     obsidian::write_attachment_file(path, fields)
                 } else {
@@ -1375,7 +1338,7 @@ impl WikiStore {
             }
             WikiFormat::LogseqGraph => {
                 if logseq::is_state_title(title) {
-                    write_tid_file(path, fields)
+                    write_tid_file(self.fs.as_ref(), path, fields)
                 } else if fields.get("type").map(|type_| logseq::is_binary_type(type_)).unwrap_or(false) {
                     logseq::write_attachment_file(path, fields)
                 } else {
@@ -1389,21 +1352,21 @@ impl WikiStore {
         let Some(stored) = self.tiddlers.remove(title) else {
             return Ok(());
         };
-        if stored.path.exists() {
-            fs::remove_file(&stored.path).map_err(|error| error.to_string())?;
+        if self.fs.exists(&stored.path) {
+            self.fs.remove_file(&stored.path).map_err(|error| error.to_string())?;
         }
         let meta = meta_path(&stored.path);
         let has_sidecar = is_pdf_path(&stored.path)
             || excalidraw::is_excalidraw_path(&stored.path)
             || (self.format == WikiFormat::Native && markdown::is_markdown_path(&stored.path));
-        if has_sidecar && meta.exists() {
-            fs::remove_file(&meta).map_err(|error| error.to_string())?;
+        if has_sidecar && self.fs.exists(&meta) {
+            self.fs.remove_file(&meta).map_err(|error| error.to_string())?;
         }
         // Never prune folders inside a user-curated Obsidian vault or Logseq
         // graph; only prune inside the app-owned `.tid` state dir (Native
         // tiddlers/, or the hidden .obsidian/tiddly / logseq/tiddly state dir).
         if self.format == WikiFormat::Native || obsidian::is_state_title(title) {
-            remove_empty_dirs_up_to(stored.path.parent(), &self.tiddlers_dir)?;
+            remove_empty_dirs_up_to(self.fs.as_ref(), stored.path.parent(), &self.tiddlers_dir)?;
         }
         Ok(())
     }
@@ -1421,8 +1384,25 @@ impl WikiStore {
                 0 => self.tiddlers_dir.join(format!("{base_name}.pdf")),
                 n => self.tiddlers_dir.join(format!("{base_name}_{n}.pdf")),
             })
-            .find(|candidate| !candidate.exists() && !meta_path(candidate).exists() && !in_use.contains(candidate))
+            .find(|candidate| !self.fs.exists(candidate) && !self.fs.exists(&meta_path(candidate)) && !in_use.contains(candidate))
             .expect("an unused path")
+    }
+
+    /// Where to write `title`, and the file it replaces. A note whose `.md`/`.tid` format
+    /// changed (its type, or the Markdown setting) moves to a new file; the caller removes the
+    /// old one only after the new one is written.
+    pub(in crate::app_core) fn path_for_write(&self, title: &str, fields: &TwFields) -> (PathBuf, Option<PathBuf>) {
+        match self.tiddlers.get(title).map(|stored| stored.path.clone()) {
+            Some(old)
+                if self.format == WikiFormat::Native
+                    && is_note_file(&old)
+                    && markdown::is_markdown_path(&old) != self.wants_markdown_file(title, fields) =>
+            {
+                (self.allocate_path_for_new_tiddler(title, fields), Some(old))
+            }
+            Some(old) => (old, None),
+            None => (self.allocate_path_for_new_tiddler(title, fields), None),
+        }
     }
 
     fn wants_markdown_file(&self, title: &str, fields: &TwFields) -> bool {
@@ -1454,7 +1434,7 @@ impl WikiStore {
                 format!("_{counter}")
             };
             let candidate = dir.join(format!("{base_name}{suffix}.{extension}"));
-            if !candidate.exists() && !in_use.contains(&candidate) {
+            if !self.fs.exists(&candidate) && !in_use.contains(&candidate) {
                 return candidate;
             }
             counter += 1;
@@ -1477,9 +1457,9 @@ impl WikiStore {
             .collect()
     }
 }
-fn ensure_wiki_info(root_dir: &Path) -> AppResult<()> {
+fn ensure_wiki_info(fs: &dyn Fs, root_dir: &Path) -> AppResult<()> {
     let wiki_info_path = root_dir.join("tiddlywiki.info");
-    if wiki_info_path.exists() {
+    if fs.exists(&wiki_info_path) {
         return Ok(());
     }
     let contents = serde_json::to_string_pretty(&serde_json::json!({
@@ -1488,25 +1468,25 @@ fn ensure_wiki_info(root_dir: &Path) -> AppResult<()> {
         "themes": ["tiddlywiki/vanilla", "tiddlywiki/snowwhite"]
     }))
     .map_err(|error| error.to_string())?;
-    fs::create_dir_all(root_dir).map_err(|error| error.to_string())?;
-    fs::write(wiki_info_path, format!("{contents}\n")).map_err(|error| error.to_string())
+    fs.create_dir_all(root_dir).map_err(|error| error.to_string())?;
+    fs.write(&wiki_info_path, format!("{contents}\n").as_bytes()).map_err(|error| error.to_string())
 }
 
-fn read_wiki_info_value(root_dir: &Path) -> AppResult<Value> {
-    ensure_wiki_info(root_dir)?;
+fn read_wiki_info_value(fs: &dyn Fs, root_dir: &Path) -> AppResult<Value> {
+    ensure_wiki_info(fs, root_dir)?;
     let wiki_info_path = root_dir.join("tiddlywiki.info");
-    let raw = fs::read_to_string(&wiki_info_path).map_err(|error| error.to_string())?;
+    let raw = fs.read_to_string(&wiki_info_path).map_err(|error| error.to_string())?;
     serde_json::from_str::<Value>(&raw).map_err(|error| error.to_string())
 }
 
-fn write_wiki_info_value(root_dir: &Path, value: &Value) -> AppResult<()> {
+fn write_wiki_info_value(fs: &dyn Fs, root_dir: &Path, value: &Value) -> AppResult<()> {
     let wiki_info_path = root_dir.join("tiddlywiki.info");
     let contents = serde_json::to_string_pretty(value).map_err(|error| error.to_string())?;
-    fs::write(wiki_info_path, format!("{contents}\n")).map_err(|error| error.to_string())
+    fs.write(&wiki_info_path, format!("{contents}\n").as_bytes()).map_err(|error| error.to_string())
 }
 
-fn read_tid_file(path: &Path) -> AppResult<TwFields> {
-    let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
+fn read_tid_file(fs: &dyn Fs, path: &Path) -> AppResult<TwFields> {
+    let contents = fs.read_to_string(path).map_err(|error| error.to_string())?;
     Ok(parse_tid_content(&contents))
 }
 
@@ -1576,16 +1556,16 @@ fn meta_path(path: &Path) -> PathBuf {
 
 /// Native-mode PDFs: the decoded bytes as a real `.pdf` (openable in any reader, no base64 bloat)
 /// and every other field in a `.meta` sidecar, as TiddlyWiki's own file system adaptor does.
-fn write_pdf_with_meta(path: &Path, fields: &TwFields) -> AppResult<()> {
+fn write_pdf_with_meta(fs: &dyn Fs, path: &Path, fields: &TwFields) -> AppResult<()> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        fs.create_dir_all(parent).map_err(|error| error.to_string())?;
     }
     let text = fields.get("text").map(String::as_str).unwrap_or_default();
     let bytes = STANDARD
         .decode(text.split_whitespace().collect::<String>())
         .map_err(|error| format!("PDF text is not base64: {error}"))?;
-    fs::write(path, bytes).map_err(|error| error.to_string())?;
+    fs.write(path, &bytes).map_err(|error| error.to_string())?;
     let mut meta_fields = fields.clone();
     meta_fields.remove("text");
     let mut header = Vec::new();
@@ -1593,14 +1573,14 @@ fn write_pdf_with_meta(path: &Path, fields: &TwFields) -> AppResult<()> {
         header.push(format!("title: {title}"));
     }
     header.extend(meta_fields.iter().filter(|(name, _)| *name != "bag").map(|(name, value)| format!("{name}: {value}")));
-    fs::write(meta_path(path), format!("{}\n", header.join("\n"))).map_err(|error| error.to_string())
+    fs.write(&meta_path(path), format!("{}\n", header.join("\n")).as_bytes()).map_err(|error| error.to_string())
 }
 
 /// Reads a `.pdf` and its `.meta`; without a sidecar the file name is the title.
-fn read_pdf_with_meta(path: &Path) -> AppResult<TwFields> {
+fn read_pdf_with_meta(fs: &dyn Fs, path: &Path) -> AppResult<TwFields> {
     use base64::{engine::general_purpose::STANDARD, Engine};
-    let bytes = fs::read(path).map_err(|error| error.to_string())?;
-    let mut fields = match fs::read_to_string(meta_path(path)) {
+    let bytes = fs.read(path).map_err(|error| error.to_string())?;
+    let mut fields = match fs.read_to_string(&meta_path(path)) {
         Ok(meta) => parse_tid_content(&meta),
         Err(_) => TwFields::new(),
     };
@@ -1617,11 +1597,11 @@ fn is_note_file(path: &Path) -> bool {
     markdown::is_markdown_path(path) || path.extension().and_then(|ext| ext.to_str()) == Some("tid")
 }
 
-fn remove_note_files(path: &Path) -> AppResult<()> {
+pub(in crate::app_core) fn remove_note_files(fs: &dyn Fs, path: &Path) -> AppResult<()> {
     if markdown::is_markdown_path(path) {
         markdown::remove_files(path)
-    } else if path.exists() {
-        fs::remove_file(path).map_err(|error| error.to_string())
+    } else if fs.exists(path) {
+        fs.remove_file(path).map_err(|error| error.to_string())
     } else {
         Ok(())
     }
@@ -1630,19 +1610,19 @@ fn remove_note_files(path: &Path) -> AppResult<()> {
 /// Two note files (one `.tid`, one `.md`) holding the same title are what an interrupted format
 /// switch leaves behind: keeps the newer file and removes the older. Returns `Some(true)` to keep
 /// `next`, `Some(false)` to keep `previous`, and `None` for any other pair.
-fn resolve_format_switch_leftover(previous: &Path, next: &Path) -> AppResult<Option<bool>> {
+fn resolve_format_switch_leftover(fs: &dyn Fs, previous: &Path, next: &Path) -> AppResult<Option<bool>> {
     if !is_note_file(previous) || !is_note_file(next) || markdown::is_markdown_path(previous) == markdown::is_markdown_path(next) {
         return Ok(None);
     }
-    let modified = |path: &Path| fs::metadata(path).and_then(|meta| meta.modified()).ok();
+    let modified = |path: &Path| fs.metadata(path).ok().map(|meta| meta.modified);
     let keep_next = modified(next) >= modified(previous);
-    remove_note_files(if keep_next { previous } else { next })?;
+    remove_note_files(fs, if keep_next { previous } else { next })?;
     Ok(Some(keep_next))
 }
 
-fn write_tid_file(path: &Path, fields: &TwFields) -> AppResult<()> {
+fn write_tid_file(fs: &dyn Fs, path: &Path, fields: &TwFields) -> AppResult<()> {
     if let Some(parent) = path.parent() {
-        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+        fs.create_dir_all(parent).map_err(|error| error.to_string())?;
     }
 
     let mut lines = Vec::new();
@@ -1660,23 +1640,20 @@ fn write_tid_file(path: &Path, fields: &TwFields) -> AppResult<()> {
     output.push_str("\n\n");
     output.push_str(&text);
 
-    fs::write(path, output).map_err(|error| error.to_string())
+    fs.write(path, output.as_bytes()).map_err(|error| error.to_string())
 }
 
-fn remove_empty_dirs_up_to(start: Option<&Path>, stop_at: &Path) -> AppResult<()> {
+fn remove_empty_dirs_up_to(fs: &dyn Fs, start: Option<&Path>, stop_at: &Path) -> AppResult<()> {
     let mut current = start.map(Path::to_path_buf);
     while let Some(dir) = current {
         if dir == stop_at || dir == stop_at.parent().unwrap_or(stop_at) {
             break;
         }
-        let is_empty = fs::read_dir(&dir)
-            .map_err(|error| error.to_string())?
-            .next()
-            .is_none();
+        let is_empty = fs.read_dir(&dir).map_err(|error| error.to_string())?.is_empty();
         if !is_empty {
             break;
         }
-        fs::remove_dir(&dir).map_err(|error| error.to_string())?;
+        fs.remove_dir(&dir).map_err(|error| error.to_string())?;
         current = dir.parent().map(Path::to_path_buf);
     }
     Ok(())

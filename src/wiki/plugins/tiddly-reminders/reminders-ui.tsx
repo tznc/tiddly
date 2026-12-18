@@ -23,10 +23,12 @@ import {
   type ReminderSchedule,
   type ReminderV1,
 } from "./reminders-core";
+import { deadlineLabel } from "../tiddly-org/agenda-core";
+import { type AgendaWiki, loadDeadlineWarnings } from "../tiddly-org/agenda-wiki";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
-  wiki: {
+  wiki: AgendaWiki & {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     addTiddler(tiddler: unknown): void;
@@ -397,6 +399,8 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const store = useMemo(() => readStore(), [version]);
   const now = useMemo(() => new Date(), [version]);
   const groups = useMemo(() => groupReminders(Object.values(store.items), now), [store, now]);
+  // Task deadlines in their warning window, derived from tiddler fields (not stored as reminders).
+  const deadlines = useMemo(() => loadDeadlineWarnings($tw.wiki, now), [now]);
 
   // Grows with the number of lines (Shift+Enter adds one) instead of measuring scrollHeight,
   // which stays reliable across environments that don't run a real layout engine.
@@ -486,6 +490,27 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
         ))}
       </div>
 
+      {deadlines.length > 0 && (
+        <div className="flex flex-col gap-1.5" data-tiddly-part="reminders:deadlines">
+          <div className="text-[10.5px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">Deadlines</div>
+          <Card className="overflow-hidden py-0">
+            {deadlines.map((entry) => (
+              <div key={entry.title} className="flex items-center gap-2.5 border-b border-border/70 px-3 py-2.5 last:border-b-0">
+                {entry.todo && <span className="rounded border border-current px-1.5 text-[11px] font-semibold">{entry.todo}</span>}
+                <button
+                  type="button"
+                  className="min-w-0 flex-1 cursor-pointer truncate text-left text-[13px] text-foreground hover:underline"
+                  onClick={() => navigate(entry.title)}
+                >
+                  {entry.title}
+                </button>
+                <Badge className={cn(entry.daysDelta <= 0 && "bg-destructive/15 text-destructive")}>{deadlineLabel(entry)}</Badge>
+              </div>
+            ))}
+          </Card>
+        </div>
+      )}
+
       {orderedBuckets.map((bucket) => {
         const items = groups[bucket];
         if (!items.length) return null;
@@ -511,7 +536,7 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
         );
       })}
 
-      {activeCount === 0 && groups.upcoming.length === 0 && (
+      {activeCount === 0 && groups.upcoming.length === 0 && deadlines.length === 0 && (
         <p className="text-sm text-muted-foreground">No reminders. Add one above.</p>
       )}
 
