@@ -10,6 +10,8 @@ import postcss from "postcss";
 import tailwindcss from "@tailwindcss/postcss";
 import autoprefixer from "autoprefixer";
 import { type Plugin, transformWithEsbuild } from "vite";
+import { themeCss } from "../themes/css";
+import { FIRST_PARTY_THEMES } from "../themes/first-party";
 import { FIRST_PARTY_PLUGINS } from "../wiki/plugins/registry";
 import { foldIntoPluginPacks } from "./first-party-packs";
 import { excalidrawBundlePlugin } from "./excalidraw-bundle";
@@ -280,6 +282,7 @@ const treeSourceFile = path.join(treeSourceDir, "index.tsx");
 const citeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cite");
 const sharedPluginSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-tags.ts");
 const pluginRegistrySourceFile = path.join(buildDir, "..", "wiki", "plugins", "registry.ts");
+const firstPartyThemesSourceDir = path.join(buildDir, "..", "themes");
 const themeSourceDir = path.join(buildDir, "..", "wiki", "template-src", "themes", "tiddly-theme");
 const tailwindConfigPath = path.join(buildDir, "..", "..", "tailwind.config.cjs");
 const tiddlersDir = path.join(generatedTemplateDir, "tiddlers");
@@ -353,6 +356,7 @@ const watchTargets = [
   uiLibSourceDir,
   sharedPluginSourceFile,
   pluginRegistrySourceFile,
+  firstPartyThemesSourceDir,
   themeSourceDir,
   tailwindConfigPath,
 ];
@@ -395,6 +399,16 @@ function themeFontsTiddler(): Record<string, string> {
     type: "text/css",
     tags: "$:/tags/Stylesheet",
     text: themeFontStylesheets.map((sheet) => inlineFontsourceCss(requireFromBuild.resolve(sheet))).join("\n"),
+  };
+}
+
+// First-party UI themes (src/themes); the theme-startup module selects one via html[data-tiddly-theme].
+function firstPartyThemesTiddler(): Record<string, string> {
+  return {
+    title: "$:/themes/tiddly-theme/first-party-themes",
+    type: "text/css",
+    tags: "$:/tags/Stylesheet",
+    text: themeCss(FIRST_PARTY_THEMES),
   };
 }
 
@@ -1054,7 +1068,7 @@ export function tiddlyBuildPlugin(): Plugin {
       generatePluginPack({
         sourceDir: themeSourceDir,
         outputTidPath: generatedThemeTid,
-        extraTiddlers: [themeFontsTiddler()],
+        extraTiddlers: [themeFontsTiddler(), firstPartyThemesTiddler()],
         tailwindSources: [
           path.join(themeSourceDir, twSourceGlob),
           path.join(buildDir, "..", "wiki", "template-src", twSourceGlob),

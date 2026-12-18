@@ -2,9 +2,11 @@ import { useEffect, useRef, useState } from "react";
 
 import { listen } from "@tauri-apps/api/event";
 
-import { pluginBootState, twPutTiddler } from "./lib/api";
+import { pluginBootState, twGetTiddler, twPutTiddler } from "./lib/api";
 import { Button } from "./components/button";
 import SettingsDialog from "./SettingsDialog";
+import { applyUiTheme, installThemeStyles } from "./themes/apply";
+import { THEME_CONFIG_TITLE } from "./themes/first-party";
 import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
@@ -50,6 +52,18 @@ function Wiki({ wikiId }: WikiProps) {
   // Packs pending review, passed along with agent tool calls (the iframe cannot tell).
   const pendingPlugins = useRef<string[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    // The shell shares the wiki's UI theme, read from the wiki's own config tiddler.
+    let cancelled = false;
+    installThemeStyles();
+    twGetTiddler(THEME_CONFIG_TITLE)
+      .then((fields) => !cancelled && applyUiTheme(fields.text))
+      .catch(() => !cancelled && applyUiTheme(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [wikiId]);
 
   useEffect(() => {
     let cancelled = false;
