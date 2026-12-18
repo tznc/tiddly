@@ -161,6 +161,26 @@ pub fn sync_restore_keys(recovery_key: String, state: State<'_, AppHost>) -> Com
         .map_err(SyncCommandError::from)?)
 }
 
+/// New device: asks to be linked; returns the code to show.
+#[tauri::command]
+pub fn sync_request_link(state: State<'_, AppHost>) -> CommandResult<String> {
+    Ok(lock(&state.sync)?.request_link().map_err(SyncCommandError::from)?)
+}
+
+/// New device: true once a linked device approved it.
+#[tauri::command]
+pub fn sync_finish_link(state: State<'_, AppHost>) -> CommandResult<bool> {
+    let mut session = lock(&state.sync)?;
+    Ok(session.finish_link(&state.secrets).map_err(SyncCommandError::from)?)
+}
+
+/// Linked device: approves the new device showing `code`.
+#[tauri::command]
+pub fn sync_approve_link(code: String, state: State<'_, AppHost>) -> CommandResult<()> {
+    let mut session = lock(&state.sync)?;
+    Ok(session.approve_link(&state.secrets, &code).map_err(SyncCommandError::from)?)
+}
+
 #[tauri::command]
 pub fn sync_enable(
     state: State<'_, AppHost>,

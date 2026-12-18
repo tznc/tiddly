@@ -3,7 +3,17 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
-import { syncEnable, syncErrorCode, syncJoin, syncRestoreKeys, syncSetupKeys, syncSignOut } from "../lib/api";
+import {
+  syncApproveLink,
+  syncEnable,
+  syncErrorCode,
+  syncFinishLink,
+  syncJoin,
+  syncRequestLink,
+  syncRestoreKeys,
+  syncSetupKeys,
+  syncSignOut,
+} from "../lib/api";
 import { supabase } from "./auth";
 import { completeSignIn, startGoogleSignIn } from "./oauth";
 import { SyncPanel, type SyncPanelActions } from "./SyncPanel";
@@ -75,6 +85,10 @@ export const SyncPanelHost = () => {
     signInWithGoogle: () => startGoogleSignIn(client, openUrl),
     setupKeys: () => command(syncSetupKeys),
     restoreKeys: (recoveryKey) => command(() => syncRestoreKeys(recoveryKey)),
+    requestLink: syncRequestLink,
+    // Refresh status only once linked, not on every poll.
+    finishLink: async () => (await syncFinishLink()) && (await command(async () => true)),
+    approveLink: (code) => command(() => syncApproveLink(code)),
     enable: async () => void (await command(syncEnable)),
     listWikis: async () => {
       const { data, error } = await client.from("wikis").select("id, created_at").order("created_at");

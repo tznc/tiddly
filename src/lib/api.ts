@@ -445,6 +445,15 @@ export const syncSetupKeys = () => tauriInvoke<string>("sync_setup_keys");
 export const syncRestoreKeys = (recoveryKey: string) =>
   tauriInvoke<void>("sync_restore_keys", { recoveryKey });
 
+/** New device: asks to be linked by a device that already syncs. Resolves to the code to show. */
+export const syncRequestLink = () => tauriInvoke<string>("sync_request_link");
+
+/** New device: resolves to true once a linked device approved it. */
+export const syncFinishLink = () => tauriInvoke<boolean>("sync_finish_link");
+
+/** Linked device: approves the new device showing `code`. */
+export const syncApproveLink = (code: string) => tauriInvoke<void>("sync_approve_link", { code });
+
 /** Creates a remote wiki for the open wiki and queues all its tiddlers. Returns its id. */
 export const syncEnable = () => tauriInvoke<string>("sync_enable", withWindowLabel());
 

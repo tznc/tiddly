@@ -23,6 +23,9 @@ const actions: SyncPanelActions = {
   signInWithGoogle: noop,
   setupKeys: async () => "7KQ4-M2XD-9RTB-HW3N-P6VC-J8FZ-0SGA-5YEK",
   restoreKeys: noop,
+  requestLink: async () => "7KQ4-M2XD-9RTB",
+  finishLink: async () => false,
+  approveLink: noop,
   enable: noop,
   listWikis: async () => [],
   join: noop,
@@ -79,13 +82,42 @@ it("captures key setup, the recovery key and restore", async () => {
 
   show(state({ keysReady: false }));
   await user.click(screen.getByRole("button", { name: "I already use sync on another device" }));
+  await screen.findByText("7KQ4-M2XD-9RTB");
+  await captureDocument(document, {
+    name: "sync-panel-05-link-this-device",
+    expectations: [
+      "A 'Link this device' step tells the user to enter the code on a device that already syncs, and says it is waiting for approval.",
+      "The code 7KQ4-M2XD-9RTB is shown large in a monospace box, with 'Use my recovery key instead' and 'This is my first device' links below.",
+    ],
+  });
+  await user.click(screen.getByRole("button", { name: "Use my recovery key instead" }));
   await user.type(screen.getByLabelText("Recovery key"), "7KQ4-M2XD-9RTB-HW3N-P6VC-J8FZ-0SGA-5YEK");
   await captureDocument(document, {
-    name: "sync-panel-05-restore-keys",
+    name: "sync-panel-06-restore-keys",
     expectations: [
       "The step reads 'Restore your keys' and asks for the recovery key saved at setup.",
-      "A 'Recovery key' field holds the typed key in a monospace font, with a 'Restore keys' button and a 'This is my first device' link.",
+      "A 'Recovery key' field holds the typed key in a monospace font, with a 'Restore keys' button.",
     ],
+  });
+}, 60000);
+
+it("captures approving a new device", async () => {
+  show(state({ linkedWikiId: "w1" }, { lastSyncedAt: Date.now() }));
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Link a new device" }));
+  await user.type(screen.getByLabelText("Code shown on the new device"), "7KQ4-M2XD-9RTB");
+  await captureDocument(document, {
+    name: "sync-panel-07-approve-device",
+    expectations: [
+      "Below the 'Sync is on' status, a 'Code shown on the new device' field holds 7KQ4-M2XD-9RTB in monospace.",
+      "An 'Approve' button sits under the field; 'Sign out' stays in the footer.",
+    ],
+  });
+  await user.click(screen.getByRole("button", { name: "Approve" }));
+  await screen.findByText("Device linked. It can now sync your wikis.");
+  await captureDocument(document, {
+    name: "sync-panel-08-device-approved",
+    expectations: ["The form is replaced by the text 'Device linked. It can now sync your wikis.'"],
   });
 }, 60000);
 
@@ -93,7 +125,7 @@ it("captures enabling, subscribing and the linked status", async () => {
   show(state({}));
   await screen.findByRole("button", { name: "Turn on sync for this wiki" });
   await captureDocument(document, {
-    name: "sync-panel-06-turn-on",
+    name: "sync-panel-09-turn-on",
     expectations: [
       "A 'Sync this wiki' step explains the wiki is encrypted on this device before upload.",
       "A 'Turn on sync for this wiki' button is visible.",
@@ -103,7 +135,7 @@ it("captures enabling, subscribing and the linked status", async () => {
 
   show(state({ linkedWikiId: "w1" }, { lastError: "payment_required" }));
   await captureDocument(document, {
-    name: "sync-panel-07-subscribe",
+    name: "sync-panel-10-subscribe",
     expectations: [
       "A 'Sync needs a subscription' step says notes stay on this device either way.",
       "A 'Subscribe' button is visible.",
@@ -113,7 +145,7 @@ it("captures enabling, subscribing and the linked status", async () => {
 
   show(state({ linkedWikiId: "w1", pending: 3 }, { lastSyncedAt: Date.now() }));
   await captureDocument(document, {
-    name: "sync-panel-08-linked",
+    name: "sync-panel-11-linked",
     expectations: [
       "The step is titled 'Sync is on' and says '3 changes waiting to upload'.",
       "'Sync now' and 'Manage subscription' buttons sit side by side, with 'Sign out' in the footer.",
