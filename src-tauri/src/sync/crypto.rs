@@ -9,6 +9,9 @@
 //!   wiki id and tiddler key, so the server cannot move it elsewhere.
 //! - The wiki key reaches members as an X25519 sealed box to their
 //!   [`UserKeypair`] public key.
+//! - Change and asset plaintexts are padded (Padmé, minimum 256 bytes)
+//!   before sealing, so the server learns only a rough size. Padded
+//!   payloads use their own AAD domain; older unpadded ones still open.
 //! - A user's secret key is backed up under an Argon2id passphrase key, so a
 //!   new device can recover it.
 
@@ -35,6 +38,8 @@ const MAC_INFO: &[u8] = b"tiddly/sync/tiddler-key/v1";
 const BACKUP_AAD: &[u8] = b"tiddly/sync/key-backup/v1";
 const ASSET_AAD: &[u8] = b"tiddly/sync/asset/v1";
 const ASSET_NAME_INFO: &[u8] = b"tiddly/sync/asset-name/v1";
+const PADDED_AAD: &[u8] = b"tiddly/sync/padded/v2";
+const MIN_PADDED_LEN: usize = 256;
 
 pub struct WikiKey {
     raw: [u8; KEY_LEN],
@@ -77,7 +82,29 @@ impl WikiKey {
         tiddler_key: &[u8; KEY_LEN],
         plaintext: &[u8],
     ) -> Vec<u8> {
+        self.seal_padded(&payload_aad(wiki_id, tiddler_key), plaintext)
+    }
+
+    #[cfg(test)]
+    pub fn seal_unpadded_for_tests(&self, wiki_id: &[u8; 16], tiddler_key: &[u8; KEY_LEN], plaintext: &[u8]) -> Vec<u8> {
         self.seal_with_aad(&payload_aad(wiki_id, tiddler_key), plaintext)
+    }
+
+    #[cfg(test)]
+    pub fn seal_asset_unpadded_for_tests(&self, wiki_id: &[u8; 16], object: &str, plaintext: &[u8]) -> Vec<u8> {
+        self.seal_padded(&asset_aad(wiki_id, object), plaintext)
+    }
+
+    fn seal_padded(&self, aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
+        self.seal_with_aad(&[PADDED_AAD, aad].concat(), &pad(plaintext))
+    }
+
+    /// Opens a padded payload, or an unpadded one from an older app.
+    fn open_padded(&self, aad: &[u8], payload: &[u8]) -> CryptoResult<Vec<u8>> {
+        match self.open_with_aad(&[PADDED_AAD, aad].concat(), payload) {
+            Ok(padded) => unpad(padded),
+            Err(_) => self.open_with_aad(aad, payload),
+        }
     }
 
     pub fn open(
@@ -86,7 +113,7 @@ impl WikiKey {
         tiddler_key: &[u8; KEY_LEN],
         payload: &[u8],
     ) -> CryptoResult<Vec<u8>> {
-        self.open_with_aad(&payload_aad(wiki_id, tiddler_key), payload)
+        self.open_padded(&payload_aad(wiki_id, tiddler_key), payload)
             .map_err(|_| "sync payload failed authentication".to_string())
     }
 
@@ -111,7 +138,7 @@ impl WikiKey {
     /// Encrypts an asset body. The AAD binds it to its wiki and object, so
     /// the server cannot serve one asset in place of another.
     pub fn seal_asset(&self, wiki_id: &[u8; 16], object: &str, plaintext: &[u8]) -> Vec<u8> {
-        self.seal_with_aad(&asset_aad(wiki_id, object), plaintext)
+        self.seal_padded(&asset_aad(wiki_id, object), plaintext)
     }
 
     pub fn open_asset(
@@ -120,7 +147,7 @@ impl WikiKey {
         object: &str,
         payload: &[u8],
     ) -> CryptoResult<Vec<u8>> {
-        self.open_with_aad(&asset_aad(wiki_id, object), payload)
+        self.open_padded(&asset_aad(wiki_id, object), payload)
             .map_err(|_| "asset failed authentication".to_string())
     }
 
@@ -158,6 +185,33 @@ impl WikiKey {
             )
             .map_err(|_| "payload failed authentication".to_string())
     }
+}
+
+/// Length of `len` bytes once padded: the data, a 0x80 marker and zeros, up
+/// to a Padmé bucket (at most about 12% larger, leaking O(log log n) bits).
+pub fn padded_len(len: usize) -> usize {
+    let n = len + 1;
+    let e = usize::BITS - 1 - n.leading_zeros();
+    let s = u32::BITS - e.max(1).leading_zeros();
+    let mask = (1usize << e.saturating_sub(s)) - 1;
+    ((n + mask) & !mask).max(MIN_PADDED_LEN)
+}
+
+fn pad(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(padded_len(data.len()));
+    out.extend_from_slice(data);
+    out.push(0x80);
+    out.resize(padded_len(data.len()), 0);
+    out
+}
+
+fn unpad(mut padded: Vec<u8>) -> CryptoResult<Vec<u8>> {
+    let end = padded.iter().rposition(|&b| b != 0).ok_or("padding has no marker")?;
+    if padded[end] != 0x80 {
+        return Err("padding has no marker".into());
+    }
+    padded.truncate(end);
+    Ok(padded)
 }
 
 fn asset_aad(wiki_id: &[u8; 16], object: &str) -> Vec<u8> {
