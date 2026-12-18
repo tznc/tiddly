@@ -7,7 +7,7 @@
 //! - Encrypted asset bodies go to the private `wiki-assets` Storage bucket.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::sync::Arc;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::Deserialize;
@@ -17,6 +17,7 @@ use uuid::Uuid;
 use super::crypto::{KdfParams, KeyBackup, KEY_LEN};
 use super::identity::{DeviceCert, DevicePublic};
 use super::engine::{Remote, RemoteRow, SyncError};
+use super::http::{Http, HttpRequest, HttpResponse, UreqHttp, MAX_BODY_BYTES};
 
 /// Storage bucket for encrypted asset bodies (see supabase/migrations).
 const ASSET_BUCKET: &str = "wiki-assets";
@@ -28,36 +29,59 @@ pub struct SupabaseRemote {
     storage_url: String,
     api_key: String,
     access_token: String,
-    agent: ureq::Agent,
+    http: Arc<dyn Http>,
 }
 
 impl SupabaseRemote {
     /// `project_url` is the project root, e.g. `https://xyz.supabase.co`.
     pub fn new(project_url: &str, api_key: &str, access_token: &str) -> Self {
-        let agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(30)))
-            .build()
-            .into();
+        Self::with_http(
+            project_url,
+            api_key,
+            access_token,
+            Arc::new(UreqHttp::new()),
+        )
+    }
+
+    /// Like [`Self::new`], with another HTTP transport.
+    pub fn with_http(
+        project_url: &str,
+        api_key: &str,
+        access_token: &str,
+        http: Arc<dyn Http>,
+    ) -> Self {
         Self {
             rest_url: format!("{}/rest/v1", project_url.trim_end_matches('/')),
             storage_url: format!("{}/storage/v1", project_url.trim_end_matches('/')),
             api_key: api_key.into(),
             access_token: access_token.into(),
-            agent,
+            http,
         }
     }
 
-    fn send(
-        &self,
-        request: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
-    ) -> Result<String, SyncError> {
-        let mut response = request.map_err(|e| SyncError::Network(e.to_string()))?;
-        let status = response.status().as_u16();
-        let body = response
-            .body_mut()
-            .read_to_string()
-            .map_err(|e| SyncError::Network(e.to_string()))?;
+    /// A request with the API key and access token headers.
+    fn request(&self, method: &'static str, url: String) -> HttpRequest {
+        HttpRequest {
+            method,
+            url,
+            headers: vec![
+                ("apikey".into(), self.api_key.clone()),
+                (
+                    "authorization".into(),
+                    format!("Bearer {}", self.access_token),
+                ),
+            ],
+            body: Vec::new(),
+        }
+    }
+
+    fn send(&self, request: HttpRequest) -> Result<String, SyncError> {
+        let response = self
+            .http
+            .send(request, MAX_BODY_BYTES)
+            .map_err(SyncError::Network)?;
+        let status = response.status;
+        let body = String::from_utf8_lossy(&response.body).into_owned();
         if (200..300).contains(&status) {
             return Ok(body);
         }
@@ -86,23 +110,18 @@ fn parse_time(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
 
 impl SupabaseRemote {
     fn post_json(&self, path: &str, body: Value, prefer: &str) -> Result<String, SyncError> {
-        let request = self
-            .agent
-            .post(&format!("{}/{path}", self.rest_url))
-            .header("apikey", &self.api_key)
-            .header("authorization", &format!("Bearer {}", self.access_token))
-            .header("prefer", prefer)
-            .send_json(body);
+        let mut request = self.request("POST", format!("{}/{path}", self.rest_url));
+        request.headers.push(("prefer".into(), prefer.into()));
+        request.headers.push((
+            "content-type".into(),
+            "application/json; charset=utf-8".into(),
+        ));
+        request.body = serde_json::to_vec(&body).map_err(|e| SyncError::Network(e.to_string()))?;
         self.send(request)
     }
 
     fn get_rows<T: for<'de> Deserialize<'de>>(&self, path: &str) -> Result<Vec<T>, SyncError> {
-        let request = self
-            .agent
-            .get(&format!("{}/{path}", self.rest_url))
-            .header("apikey", &self.api_key)
-            .header("authorization", &format!("Bearer {}", self.access_token))
-            .call();
+        let request = self.request("GET", format!("{}/{path}", self.rest_url));
         let body = self.send(request)?;
         serde_json::from_str(&body)
             .map_err(|e| SyncError::Network(format!("bad response from {path}: {e}")))
@@ -603,14 +622,15 @@ impl Remote for SupabaseRemote {
     }
 
     fn upload_asset(&self, _wiki_id: Uuid, object: &str, ciphertext: &[u8]) -> Result<(), SyncError> {
-        let request = self
-            .agent
-            .post(&format!("{}/object/{ASSET_BUCKET}/{object}", self.storage_url))
-            .header("apikey", &self.api_key)
-            .header("authorization", &format!("Bearer {}", self.access_token))
-            .header("content-type", "application/octet-stream")
-            .header("x-upsert", "false")
-            .send(ciphertext);
+        let mut request = self.request(
+            "POST",
+            format!("{}/object/{ASSET_BUCKET}/{object}", self.storage_url),
+        );
+        request
+            .headers
+            .push(("content-type".into(), "application/octet-stream".into()));
+        request.headers.push(("x-upsert".into(), "false".into()));
+        request.body = ciphertext.to_vec();
         match self.send(request) {
             Ok(_) => Ok(()),
             // Already uploaded by an earlier attempt: objects never change.
@@ -620,27 +640,25 @@ impl Remote for SupabaseRemote {
     }
 
     fn download_asset(&self, _wiki_id: Uuid, object: &str) -> Result<Vec<u8>, SyncError> {
-        let mut response = self
-            .agent
-            .get(&format!("{}/object/authenticated/{ASSET_BUCKET}/{object}", self.storage_url))
-            .header("apikey", &self.api_key)
-            .header("authorization", &format!("Bearer {}", self.access_token))
-            .call()
-            .map_err(|e| SyncError::Network(e.to_string()))?;
-        let status = response.status().as_u16();
+        let request = self.request(
+            "GET",
+            format!(
+                "{}/object/authenticated/{ASSET_BUCKET}/{object}",
+                self.storage_url
+            ),
+        );
+        let HttpResponse { status, body } = self
+            .http
+            .send(request, MAX_ASSET_BYTES)
+            .map_err(SyncError::Network)?;
         if !(200..300).contains(&status) {
-            let body = response.body_mut().read_to_string().unwrap_or_default();
+            let body = String::from_utf8_lossy(&body);
             return Err(match status {
                 401 | 403 => SyncError::Unauthorized,
                 _ => SyncError::Network(format!("HTTP {status}: {body}")),
             });
         }
-        response
-            .body_mut()
-            .with_config()
-            .limit(MAX_ASSET_BYTES)
-            .read_to_vec()
-            .map_err(|e| SyncError::Network(e.to_string()))
+        Ok(body)
     }
 }
 
