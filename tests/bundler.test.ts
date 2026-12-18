@@ -381,6 +381,7 @@ describe("bundler: tiddly-org macro wikirule", () => {
     expect(node).toMatchObject({ type: "org-macro", attributes: { name: { value: "greet" }, args: { value: '["a","b, c"]' } } });
     expect(self.parser.pos).toBe("Say {{{greet(a, b\\, c)}}}".length);
   });
+});
 
 describe("bundler: tiddly-cite wikirule", () => {
   const parseWith = async (text: string) => {
