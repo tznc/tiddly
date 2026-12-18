@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   type AgendaEntry,
   buildAgenda,
+  deadlineLabel,
+  deadlineWarnings,
   entryLabel,
   startOfWeek,
 } from "./agenda-core";
@@ -161,5 +163,51 @@ describe("startOfWeek", () => {
     expect(startOfWeek("2026-12-18")).toBe("2026-12-14");
     expect(startOfWeek("2026-12-14")).toBe("2026-12-14");
     expect(startOfWeek("2026-12-20")).toBe("2026-12-14");
+  });
+});
+
+describe("deadlineWarnings", () => {
+  const seq = DEFAULT_TODO_SEQUENCE;
+  const items = [
+    item("Overdue", { todo: "TODO", deadline: "2026-12-15" }),
+    item("Due today", { deadline: "2026-12-18" }),
+    item("In window", { todo: "TODO", deadline: "2026-12-28" }),
+    item("Outside default window", { todo: "TODO", deadline: "2027-01-10" }),
+    item("Short warning", { todo: "TODO", deadline: "2026-12-22 -3d" }),
+    item("Short warning hit", { todo: "TODO", deadline: "2026-12-20 -3d" }),
+    item("Scheduled only", { todo: "TODO", scheduled: "2026-12-18" }),
+    item("Done", { todo: "DONE", deadline: "2026-12-18" }),
+  ];
+
+  it("lists overdue, due and warned deadlines, most urgent first", () => {
+    expect(
+      deadlineWarnings(items, today, seq).map(
+        (e) => `${e.daysDelta}:${e.title}`,
+      ),
+    ).toEqual(["-3:Overdue", "0:Due today", "2:Short warning hit", "10:In window"]);
+  });
+
+  it("honours a custom default warning period", () => {
+    expect(
+      deadlineWarnings(items, today, seq, 30).map((e) => e.title),
+    ).toContain("Outside default window");
+  });
+});
+
+describe("deadlineLabel", () => {
+  const entry = (daysDelta: number): AgendaEntry => ({
+    title: "x",
+    kind: "deadline",
+    todo: "",
+    priority: "",
+    daysDelta,
+  });
+  it("says how far the deadline is from today", () => {
+    expect([-2, 0, 1, 5].map((d) => deadlineLabel(entry(d)))).toEqual([
+      "Overdue by 2 d.",
+      "Due today",
+      "Due tomorrow",
+      "Due in 5 d.",
+    ]);
   });
 });

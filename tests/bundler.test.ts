@@ -122,7 +122,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-org/org.js",
-    browserExportKeys: ["action-settodo", "action-cyclepriority", "tiddly-org-agenda"],
+    browserExportKeys: ["action-settodo", "action-cyclepriority", "tiddly-org-agenda", "tiddly-org-today"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-tree/tree.js",

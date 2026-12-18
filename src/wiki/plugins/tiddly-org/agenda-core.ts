@@ -156,3 +156,27 @@ export const startOfWeek = (date: string): string => {
   const weekday = new Date(`${date}T00:00Z`).getUTCDay();
   return shiftDate(date, -((weekday + 6) % 7), "d");
 };
+
+/**
+ * Open deadlines whose warning window (`-Nd`, else `warningDays`) covers
+ * `today`, plus overdue ones: what Org's agenda flags on today's date.
+ */
+export const deadlineWarnings = (
+  items: { title: string; fields: Fields }[],
+  today: string,
+  seq: TodoSequence,
+  warningDays?: number,
+): AgendaEntry[] =>
+  buildAgenda(items, { start: today, days: 1, today, seq, warningDays })[0]
+    .entries.filter((e) => e.kind.startsWith("deadline"))
+    .sort((a, b) => a.daysDelta - b.daysDelta || a.title.localeCompare(b.title));
+
+/** "Due in 3 d." style text for a deadline warning shown outside the agenda. */
+export const deadlineLabel = ({ daysDelta: d }: AgendaEntry): string =>
+  d < 0
+    ? `Overdue by ${-d} d.`
+    : d === 0
+      ? "Due today"
+      : d === 1
+        ? "Due tomorrow"
+        : `Due in ${d} d.`;

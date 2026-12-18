@@ -1,0 +1,7 @@
+title: $:/plugins/tiddly-org/ui/HomeWidget
+tags: $:/tags/HomeWidget
+caption: Today
+home-widget-priority: 5
+type: text/vnd.tiddlywiki
+
+<$tiddly-org-today/>
