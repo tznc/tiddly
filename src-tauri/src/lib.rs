@@ -29,6 +29,7 @@ mod zotero;
 mod app_core;
 #[cfg(feature = "e2e")]
 mod e2e;
+pub mod docs;
 pub mod graph;
 pub mod history;
 mod ics;
@@ -93,6 +94,8 @@ const FILE_SETTINGS_MENU_ID: &str = "file-settings";
 const OPEN_SETTINGS_EVENT: &str = "open-settings";
 const FILE_SYNC_MENU_ID: &str = "file-sync";
 const OPEN_SYNC_EVENT: &str = "open-sync";
+const FILE_PUBLISH_MENU_ID: &str = "file-publish";
+const OPEN_PUBLISH_EVENT: &str = "open-publish";
 const WORKFLOW_RUN_EVENT: &str = "workflow-run-completed";
 const WORKFLOW_TICK_INTERVAL_SECS: u64 = 30;
 /// macOS: Go → Recent… — emits recent desktop wikis to the focused window for in-app picker.
@@ -706,6 +709,40 @@ fn write_drawing_export(path: &Path, data_base64: &str) -> AppResult<()> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     let bytes = STANDARD.decode(data_base64).map_err(|error| error.to_string())?;
     fs::write(path, bytes).map_err(|error| error.to_string())
+}
+
+/// tiddly-docs (shell commands, not syncadaptor ones). Rendering can take
+/// seconds for a long PDF, so it runs off the main thread.
+#[tauri::command]
+fn docs_formats() -> Vec<docs::DocTarget> {
+    docs::targets()
+}
+
+/// Renders a text target (for example `html` for the live preview).
+#[tauri::command]
+async fn docs_render(request: docs::DocRequest, target: String) -> AppResult<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = docs::render(&request, &target)?;
+        String::from_utf8(bytes).map_err(|_| format!("'{target}' is a binary format"))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Writes each target into `folder`. Callers that show progress export one
+/// target per call.
+#[tauri::command]
+async fn docs_export(
+    request: docs::DocRequest,
+    targets: Vec<String>,
+    folder: String,
+    file_stem: String,
+) -> AppResult<Vec<docs::ExportResult>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        docs::export_to_dir(&request, &targets, Path::new(&folder), &file_stem, |_| {})
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 fn sanitize_ics_file_name(file_name: &str) -> String {
@@ -2063,6 +2100,10 @@ pub fn run() {
                     let target = focused_webview_window_label(app);
                     let _ = app.emit_to(&target, OPEN_SYNC_EVENT, true);
                 }
+                FILE_PUBLISH_MENU_ID => {
+                    let target = focused_webview_window_label(app);
+                    let _ = app.emit_to(&target, OPEN_PUBLISH_EVENT, true);
+                }
                 #[cfg(target_os = "macos")]
                 GO_RECENT_WIKIS_MENU_ID => {
                     let target = focused_webview_window_label(app);
@@ -2185,6 +2226,9 @@ pub fn run() {
             calendar_export_ics_file,
             pdf_export_annotated,
             pdf_sync_annotations,
+            docs_formats,
+            docs_render,
+            docs_export,
             subwiki_list,
             subwiki_add,
             subwiki_rename,
@@ -2347,6 +2391,7 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(manager: &M) -> tauri::R
             .text(FILE_EXPORT_WIKIS_MENU_ID, "Export Wiki…")
             .separator()
             .text(FILE_SYNC_MENU_ID, "Sync…")
+            .text(FILE_PUBLISH_MENU_ID, "Publish to the Web…")
             .text(FILE_SETTINGS_MENU_ID, "Settings...")
             .separator()
             .close_window()
