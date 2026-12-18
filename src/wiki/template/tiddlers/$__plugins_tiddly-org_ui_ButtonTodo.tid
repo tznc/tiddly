@@ -1,0 +1,21 @@
+title: $:/plugins/tiddly-org/ui/ButtonTodo
+tags: $:/tags/ViewToolbar
+caption: Task state
+description: Cycle this note's task state (none → TODO → NEXT → WAIT → DONE → CANCELLED)
+
+\whitespace trim
+<%if [<currentTiddler>has[todo]] %>
+<$button tooltip="Cycle task state" aria-label="Cycle task state" class="tc-btn-invisible tiddly-org-chip">
+<$action-settodo $tiddler=<<currentTiddler>>/>
+<$text text={{!!todo}}/>
+</$button>
+<$button tooltip="Cycle priority" aria-label="Cycle priority" class="tc-btn-invisible tiddly-org-chip tiddly-org-priority">
+<$action-cyclepriority $tiddler=<<currentTiddler>>/>
+<$text text={{{ [<currentTiddler>get[priority]addprefix[#]else[#–]] }}}/>
+</$button>
+<%else%>
+<$button tooltip="Cycle task state" aria-label="Cycle task state" class="tc-btn-invisible">
+<$action-settodo $tiddler=<<currentTiddler>>/>
+{{$:/plugins/tiddly-org/images/task}}
+</$button>
+<%endif%>

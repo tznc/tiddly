@@ -156,6 +156,13 @@ const ZETTELKASTEN_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const ORG_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-org/org.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const TREE_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-tree/tree.js",
   type: ADAPTOR_TIDDLER.type,
@@ -236,6 +243,7 @@ const homeSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-home
 const calendarSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-calendar");
 const calendarSourceFile = path.join(calendarSourceDir, "index.tsx");
 const zettelkastenSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-zettelkasten", "index.ts");
+const orgSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-org");
 const workflowsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-workflows", "index.ts");
 const shellHomeSourceFile = path.join(buildDir, "..", "wiki", "template-src", "shell-home.ts");
 const trashCoreSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "trash-core.ts");
@@ -288,6 +296,7 @@ const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
 const generatedCiteTid = path.join(tiddlersDir, "tiddly-cite.tid");
 const generatedCiteRuleTid = path.join(tiddlersDir, "tiddly-cite-rule.tid");
 const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
+const generatedOrgTid = path.join(tiddlersDir, "tiddly-org.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
 const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
 const generatedExcalidrawLibTid = path.join(tiddlersDir, "tiddly-excalidraw-editor.tid");
@@ -315,6 +324,7 @@ const watchTargets = [
   homeSourceFile,
   calendarSourceDir,
   zettelkastenSourceFile,
+  orgSourceDir,
   workflowsSourceFile,
   shellHomeSourceFile,
   trashCoreSourceFile,
@@ -854,6 +864,23 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedZettelkastenTid, `${ZETTELKASTEN_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateOrgTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [path.join(orgSourceDir, "index.ts")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedOrgTid, `${ORG_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
   async function generateTreeTiddler() {
     const result = await esbuildBuild({
       entryPoints: [treeSourceFile],
@@ -1018,6 +1045,7 @@ export function tiddlyBuildPlugin(): Plugin {
       generateHomeTiddler(),
       generateCalendarTiddler(),
       generateZettelkastenTiddler(),
+      generateOrgTiddler(),
       generateWorkflowsTiddler(),
       generateCmdkTiddler(),
       generateTagEditorTiddler(),
