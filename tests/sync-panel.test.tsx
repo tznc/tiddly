@@ -15,7 +15,7 @@ const withStatus = (status: Partial<SyncStatus>, extra: Partial<SyncDriverState>
 
 const actions = (): SyncPanelActions => ({
   signInWithGoogle: vi.fn(async () => {}),
-  setupKeys: vi.fn(async () => {}),
+  setupKeys: vi.fn(async () => "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789"),
   restoreKeys: vi.fn(async () => {}),
   enable: vi.fn(async () => {}),
   listWikis: vi.fn(async () => []),
@@ -53,28 +53,39 @@ describe("SyncPanel", () => {
     expect(screen.getByText("Sign in with your Google account to sync.")).toBeTruthy();
   });
 
-  it("sets up keys only when both passphrases match and are long enough", async () => {
-    const { a, user } = renderPanel(withStatus({ keysReady: false }));
-    await user.type(screen.getByLabelText("Recovery passphrase"), "short");
-    await user.type(screen.getByLabelText("Repeat passphrase"), "short");
+  it("creates keys and shows the recovery key until the user confirms saving it", async () => {
+    const a = actions();
+    const onOpenChange = vi.fn();
+    const view = render(<SyncPanel open onOpenChange={onOpenChange} state={withStatus({ keysReady: false })} actions={a} />);
+    const user = userEvent.setup();
+    expect(screen.queryByLabelText(/passphrase/i)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Create keys" }));
-    expect(a.setupKeys).not.toHaveBeenCalled();
-    expect(screen.getByText(/at least 12 characters/)).toBeTruthy();
+    expect(a.setupKeys).toHaveBeenCalledWith();
 
-    await user.clear(screen.getByLabelText("Recovery passphrase"));
-    await user.clear(screen.getByLabelText("Repeat passphrase"));
-    await user.type(screen.getByLabelText("Recovery passphrase"), "correct horse battery");
-    await user.type(screen.getByLabelText("Repeat passphrase"), "correct horse battery");
-    await user.click(screen.getByRole("button", { name: "Create keys" }));
-    expect(a.setupKeys).toHaveBeenCalledWith("correct horse battery");
+    // Keys are ready now, but the key stays on screen until confirmed.
+    view.rerender(<SyncPanel open onOpenChange={onOpenChange} state={withStatus({ keysReady: true })} actions={a} />);
+    expect(screen.getByText("ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "I saved my recovery key" }));
+    expect(screen.queryByText("ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789")).toBeNull();
+    expect(screen.getByRole("button", { name: "Turn on sync for this wiki" })).toBeTruthy();
   });
 
-  it("restores keys on another device", async () => {
+  it("copies the recovery key", async () => {
+    const { user } = renderPanel(withStatus({ keysReady: false }));
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await user.click(screen.getByRole("button", { name: "Create keys" }));
+    await user.click(await screen.findByRole("button", { name: "Copy" }));
+    expect(writeText).toHaveBeenCalledWith("ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789");
+    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+  });
+
+  it("restores keys on another device with the recovery key", async () => {
     const { a, user } = renderPanel(withStatus({ keysReady: false }));
     await user.click(screen.getByRole("button", { name: "I already use sync on another device" }));
-    await user.type(screen.getByLabelText("Recovery passphrase"), "correct horse battery");
+    await user.type(screen.getByLabelText("Recovery key"), "abcd efgh jkmn pqrs tvwx yz01 2345 6789");
     await user.click(screen.getByRole("button", { name: "Restore keys" }));
-    expect(a.restoreKeys).toHaveBeenCalledWith("correct horse battery");
+    expect(a.restoreKeys).toHaveBeenCalledWith("abcd efgh jkmn pqrs tvwx yz01 2345 6789");
   });
 
   it("turns sync on for the open wiki", async () => {

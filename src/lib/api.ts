@@ -525,13 +525,12 @@ export const syncSignOut = () => tauriInvoke<void>("sync_sign_out");
 
 export const syncStatus = () => tauriInvoke<SyncStatus>("sync_status", withWindowLabel());
 
-/** First device: creates the user's keys, protected by a recovery passphrase. */
-export const syncSetupKeys = (passphrase: string) =>
-  tauriInvoke<void>("sync_setup_keys", { passphrase });
+/** First device: creates the user's keys. Resolves to the recovery key, to show once. */
+export const syncSetupKeys = () => tauriInvoke<string>("sync_setup_keys");
 
-/** Further devices: recovers the user's keys with the recovery passphrase. */
-export const syncRestoreKeys = (passphrase: string) =>
-  tauriInvoke<void>("sync_restore_keys", { passphrase });
+/** Further devices: recovers the user's keys with the recovery key. */
+export const syncRestoreKeys = (recoveryKey: string) =>
+  tauriInvoke<void>("sync_restore_keys", { recoveryKey });
 
 /** Creates a remote wiki for the open wiki and queues all its tiddlers. Returns its id. */
 export const syncEnable = () => tauriInvoke<string>("sync_enable", withWindowLabel());

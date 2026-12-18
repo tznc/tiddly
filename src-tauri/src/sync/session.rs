@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use super::crypto::{wrap_wiki_key, KdfParams, UserKeypair, WikiKey, KEY_LEN};
+use super::crypto::{wrap_wiki_key, RecoveryKey, UserKeypair, WikiKey, KEY_LEN};
 use super::engine::{SyncError, WikiCrypto};
 use super::supabase::SupabaseRemote;
 
@@ -195,11 +195,9 @@ impl SyncSession {
     /// this device, then publishes the public key and a passphrase backup.
     /// The secret key is kept first, so a retry after a lost response
     /// publishes the same key again instead of a new one.
-    pub fn setup_keys(
-        &mut self,
-        secrets: &dyn SecretStore,
-        passphrase: &str,
-    ) -> Result<(), SyncError> {
+    /// Returns the recovery key to show the user once. A retry replaces the
+    /// backup, so only the key from the last successful call restores.
+    pub fn setup_keys(&mut self, secrets: &dyn SecretStore) -> Result<String, SyncError> {
         let remote = self.remote()?;
         let user_id = remote.user_id()?;
         let local = match self.user_keys(secrets) {
@@ -218,11 +216,12 @@ impl SyncSession {
                 self.user_keys(secrets)?
             }
         };
-        let backup = keys.backup(passphrase, KdfParams::new_default())?;
-        remote.upload_keys(&keys.public_key(), &backup)
+        let recovery = RecoveryKey::generate();
+        remote.upload_keys(&keys.public_key(), &keys.backup_with_recovery_key(&recovery))?;
+        Ok(recovery.to_string())
     }
 
-    /// Another device: recovers the secret key from the passphrase backup.
+    /// Another device: recovers the secret key with the recovery key.
     pub fn restore_keys(
         &mut self,
         secrets: &dyn SecretStore,

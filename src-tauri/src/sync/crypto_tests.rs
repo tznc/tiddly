@@ -70,23 +70,12 @@ fn owner_wraps(key: &WikiKey, member: &UserKeypair) -> Vec<u8> {
 }
 
 #[test]
-fn keypair_backup_restores_with_the_right_passphrase_only() {
-    let user = UserKeypair::generate();
-    let backup = user
-        .backup("correct horse", KdfParams::for_tests())
-        .unwrap();
-    let restored = UserKeypair::restore("correct horse", &backup).unwrap();
-    assert_eq!(restored.public_key(), user.public_key());
-    assert!(UserKeypair::restore("wrong", &backup).is_err());
-}
-
-#[test]
 fn kdf_params_serialize_for_the_server() {
-    let params = KdfParams::for_tests();
-    let json = serde_json::to_value(&params).unwrap();
-    assert_eq!(json["alg"], "argon2id");
+    let backup = UserKeypair::generate().backup_with_recovery_key(&RecoveryKey::generate());
+    let json = serde_json::to_value(&backup.kdf_params).unwrap();
+    assert_eq!(json["alg"], "recovery-key-v1");
     let back: KdfParams = serde_json::from_value(json).unwrap();
-    assert_eq!(back, params);
+    assert_eq!(back, backup.kdf_params);
 }
 
 #[test]
@@ -122,4 +111,47 @@ fn padded_payloads_round_trip_whatever_their_last_bytes() {
         let asset = key.seal_asset(&WIKI_A, object, body);
         assert_eq!(key.open_asset(&WIKI_A, object, &asset).unwrap(), body);
     }
+}
+
+#[test]
+fn a_recovery_key_reads_as_eight_groups_and_parses_back() {
+    let key = RecoveryKey::generate();
+    let shown = key.to_string();
+    let groups: Vec<&str> = shown.split('-').collect();
+    assert_eq!(groups.len(), 8, "{shown}");
+    assert!(groups.iter().all(|g| g.len() == 4
+        && g.chars().all(|c| "0123456789ABCDEFGHJKMNPQRSTVWXYZ".contains(c))));
+    assert_eq!(RecoveryKey::parse(&shown).unwrap(), key);
+    assert_ne!(RecoveryKey::generate(), key);
+}
+
+#[test]
+fn a_recovery_key_tolerates_case_spacing_and_lookalike_letters() {
+    let key = RecoveryKey::generate();
+    let shown = key.to_string();
+    let sloppy = shown.to_lowercase().replace('-', " ").replace('0', "o").replace('1', "l");
+    assert_eq!(RecoveryKey::parse(&sloppy).unwrap(), key);
+}
+
+#[test]
+fn a_mistyped_recovery_key_is_caught_by_its_checksum() {
+    let shown = RecoveryKey::generate().to_string();
+    let mut chars: Vec<char> = shown.chars().collect();
+    chars[0] = if chars[0] == 'A' { 'B' } else { 'A' };
+    let typo: String = chars.into_iter().collect();
+    assert!(RecoveryKey::parse(&typo).is_err());
+    assert!(RecoveryKey::parse(&shown[..shown.len() - 5]).is_err(), "too short");
+}
+
+#[test]
+fn a_recovery_key_backup_restores_with_that_key_only() {
+    let user = UserKeypair::generate();
+    let key = RecoveryKey::generate();
+    let backup = user.backup_with_recovery_key(&key);
+    assert_eq!(backup.kdf_params.alg, "recovery-key-v1");
+    let restored = UserKeypair::restore(&key.to_string(), &backup).unwrap();
+    assert_eq!(restored.public_key(), user.public_key());
+    let other = RecoveryKey::generate().to_string();
+    assert!(UserKeypair::restore(&other, &backup).is_err());
+    assert!(UserKeypair::restore("not a key", &backup).is_err());
 }

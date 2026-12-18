@@ -21,7 +21,7 @@ const state = (status: Partial<SyncStatus>, extra: Partial<SyncDriverState> = {}
 const noop = async () => {};
 const actions: SyncPanelActions = {
   signInWithGoogle: noop,
-  setupKeys: noop,
+  setupKeys: async () => "7KQ4-M2XD-9RTB-HW3N-P6VC-J8FZ-0SGA-5YEK",
   restoreKeys: noop,
   enable: noop,
   listWikis: async () => [],
@@ -53,23 +53,38 @@ it("captures sign-in", async () => {
   });
 }, 60000);
 
-it("captures key setup and restore", async () => {
-  show(state({ keysReady: false }));
+it("captures key setup, the recovery key and restore", async () => {
+  const view = show(state({ keysReady: false }));
   const user = userEvent.setup();
   await captureDocument(document, {
     name: "sync-panel-03-create-keys",
     expectations: [
-      "A 'Create your encryption keys' step explains that notes are encrypted and the passphrase cannot be recovered.",
-      "Two password fields ('Recovery passphrase', 'Repeat passphrase'), a 'Create keys' button and a 'Sign out' button in the footer are visible.",
+      "A 'Create your encryption keys' step says notes are encrypted on this device and that a recovery key comes next.",
+      "No passphrase fields: only a 'Create keys' button, an 'I already use sync on another device' link and 'Sign out' in the footer.",
     ],
   });
-  await user.click(screen.getByRole("button", { name: "I already use sync on another device" }));
-  await screen.findByRole("button", { name: "Restore keys" });
+  await user.click(screen.getByRole("button", { name: "Create keys" }));
+  await screen.findByText("7KQ4-M2XD-9RTB-HW3N-P6VC-J8FZ-0SGA-5YEK");
+  view.rerender(<SyncPanel open onOpenChange={() => {}} state={state({})} actions={actions} />);
   await captureDocument(document, {
-    name: "sync-panel-04-restore-keys",
+    name: "sync-panel-04-save-recovery-key",
     expectations: [
-      "The step now reads 'Restore your keys' with a single 'Recovery passphrase' field.",
-      "A 'Restore keys' button and a 'This is my first device' link are shown.",
+      "A 'Save your recovery key' step shows the key 7KQ4-M2XD-9RTB-HW3N-P6VC-J8FZ-0SGA-5YEK in a monospace box.",
+      "'Copy' and 'I saved my recovery key' buttons are visible below the key.",
+    ],
+  });
+  await user.click(screen.getByRole("button", { name: "I saved my recovery key" }));
+  await screen.findByRole("button", { name: "Turn on sync for this wiki" });
+  cleanup();
+
+  show(state({ keysReady: false }));
+  await user.click(screen.getByRole("button", { name: "I already use sync on another device" }));
+  await user.type(screen.getByLabelText("Recovery key"), "7KQ4-M2XD-9RTB-HW3N-P6VC-J8FZ-0SGA-5YEK");
+  await captureDocument(document, {
+    name: "sync-panel-05-restore-keys",
+    expectations: [
+      "The step reads 'Restore your keys' and asks for the recovery key saved at setup.",
+      "A 'Recovery key' field holds the typed key in a monospace font, with a 'Restore keys' button and a 'This is my first device' link.",
     ],
   });
 }, 60000);
@@ -78,7 +93,7 @@ it("captures enabling, subscribing and the linked status", async () => {
   show(state({}));
   await screen.findByRole("button", { name: "Turn on sync for this wiki" });
   await captureDocument(document, {
-    name: "sync-panel-05-turn-on",
+    name: "sync-panel-06-turn-on",
     expectations: [
       "A 'Sync this wiki' step explains the wiki is encrypted on this device before upload.",
       "A 'Turn on sync for this wiki' button is visible.",
@@ -88,7 +103,7 @@ it("captures enabling, subscribing and the linked status", async () => {
 
   show(state({ linkedWikiId: "w1" }, { lastError: "payment_required" }));
   await captureDocument(document, {
-    name: "sync-panel-06-subscribe",
+    name: "sync-panel-07-subscribe",
     expectations: [
       "A 'Sync needs a subscription' step says notes stay on this device either way.",
       "A 'Subscribe' button is visible.",
@@ -98,7 +113,7 @@ it("captures enabling, subscribing and the linked status", async () => {
 
   show(state({ linkedWikiId: "w1", pending: 3 }, { lastSyncedAt: Date.now() }));
   await captureDocument(document, {
-    name: "sync-panel-07-linked",
+    name: "sync-panel-08-linked",
     expectations: [
       "The step is titled 'Sync is on' and says '3 changes waiting to upload'.",
       "'Sync now' and 'Manage subscription' buttons sit side by side, with 'Sign out' in the footer.",

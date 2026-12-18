@@ -53,7 +53,6 @@ chacha20poly1305 = "0.10"
 hkdf = "0.12"
 hmac = "0.12"
 sha2 = "0.10"
-argon2 = "0.5"
 crypto_box = { version = "0.9", features = ["seal", "getrandom"] }
 loro = "1.21"
 ureq = { version = "3", features = ["json"] }

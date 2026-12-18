@@ -21,7 +21,6 @@ use super::supabase::from_bytea;
 use crate::TwFields;
 
 const ROOT: &str = "/wiki";
-const PASSPHRASE: &str = "correct horse battery staple";
 
 struct Stack {
     url: String,
@@ -131,6 +130,8 @@ struct Device {
     secrets: FileSecretStore,
     session: SyncSession,
     disk: BTreeMap<String, TwFields>,
+    /// The recovery key shown when this device set up keys.
+    recovery: Option<String>,
 }
 
 impl Device {
@@ -147,6 +148,7 @@ impl Device {
             secrets,
             session,
             disk: BTreeMap::new(),
+            recovery: None,
         }
     }
 
@@ -156,7 +158,7 @@ impl Device {
 
     /// First device: keys, a remote wiki, and every local tiddler queued.
     fn enable(&mut self) -> Uuid {
-        self.session.setup_keys(&self.secrets, PASSPHRASE).unwrap();
+        self.recovery = Some(self.session.setup_keys(&self.secrets).unwrap());
         let wiki = self.session.create_remote_wiki(&self.secrets).unwrap();
         let tiddlers: Vec<_> = self.disk.clone().into_iter().collect();
         local::link_wiki(&self.conn, ROOT, wiki, &tiddlers, now_ms()).unwrap();
@@ -218,7 +220,8 @@ fn two_devices(stack: &Stack) -> (User, Device, Device, Uuid) {
     let wiki = laptop.enable();
     laptop.sync(wiki).unwrap();
     let mut desktop = Device::new(stack, &user);
-    desktop.session.restore_keys(&desktop.secrets, PASSPHRASE).unwrap();
+    let recovery = laptop.recovery.clone().unwrap();
+    desktop.session.restore_keys(&desktop.secrets, &recovery).unwrap();
     desktop.join(wiki);
     desktop.sync(wiki).unwrap();
     (user, laptop, desktop, wiki)
@@ -301,13 +304,14 @@ fn a_push_delivered_twice_applies_once() {
 #[test]
 fn the_server_holds_no_plaintext() {
     let Some(stack) = stack() else { return };
-    let (user, _laptop, _desktop, wiki) = two_devices(&stack);
+    let (user, laptop, _desktop, wiki) = two_devices(&stack);
+    let recovery = laptop.recovery.unwrap();
     let changes = stack.rows("changes", &format!("wiki_id=eq.{wiki}"));
     assert!(!changes.is_empty());
     let backup = stack.rows("user_key_backups", &format!("user_id=eq.{}", user.id));
     let members = stack.rows("wiki_members", &format!("wiki_id=eq.{wiki}"));
     let stored = serde_json::to_string(&(&changes, &backup, &members)).unwrap();
-    for plaintext in ["Existing", "written before sync", "secret-tag", PASSPHRASE] {
+    for plaintext in ["Existing", "written before sync", "secret-tag", recovery.as_str()] {
         assert!(!stored.contains(plaintext), "{plaintext:?} reached the server");
         let hex: String = plaintext.bytes().map(|b| format!("{b:02x}")).collect();
         assert!(!stored.contains(&hex), "{plaintext:?} reached the server as hex");
@@ -324,7 +328,7 @@ fn other_accounts_cannot_read_or_write_the_wiki() {
     let (_user, mut laptop, _desktop, wiki) = two_devices(&stack);
     let stranger = stack.paid_user();
     let mut intruder = Device::new(&stack, &stranger);
-    intruder.session.setup_keys(&intruder.secrets, PASSPHRASE).unwrap();
+    intruder.session.setup_keys(&intruder.secrets).unwrap();
     assert_eq!(intruder.crypto(wiki).err(), Some(SyncError::Unauthorized));
     let remote = intruder.session.remote().unwrap();
     assert!(super::engine::Remote::pull(&remote, wiki, 0, 10).unwrap().is_empty());
@@ -342,7 +346,7 @@ fn a_shared_member_syncs_with_the_owner() {
     let (_user, mut laptop, _desktop, wiki) = two_devices(&stack);
     let friend = stack.paid_user();
     let mut phone = Device::new(&stack, &friend);
-    phone.session.setup_keys(&phone.secrets, PASSPHRASE).unwrap();
+    phone.session.setup_keys(&phone.secrets).unwrap();
 
     let owner = laptop.session.remote().unwrap();
     let friend_key = owner.fetch_public_key(friend.id).unwrap().unwrap();
@@ -399,7 +403,7 @@ fn a_large_wiki_makes_its_first_sync() {
     let pushed_in = started.elapsed();
 
     let mut desktop = Device::new(&stack, &user);
-    desktop.session.restore_keys(&desktop.secrets, PASSPHRASE).unwrap();
+    desktop.session.restore_keys(&desktop.secrets, laptop.recovery.as_deref().unwrap()).unwrap();
     desktop.join(wiki);
     let started = std::time::Instant::now();
     assert_eq!(desktop.sync(wiki).unwrap().pulled, count);
@@ -447,15 +451,16 @@ fn key_setup_can_be_retried_after_a_lost_response() {
     let Some(stack) = stack() else { return };
     let user = stack.paid_user();
     let mut laptop = Device::new(&stack, &user);
-    laptop.session.setup_keys(&laptop.secrets, PASSPHRASE).unwrap();
+    let lost = laptop.session.setup_keys(&laptop.secrets).unwrap();
     let published = laptop.session.remote().unwrap().fetch_public_key(user.id).unwrap();
-    // The response was lost, so the app asks again.
-    laptop.session.setup_keys(&laptop.secrets, PASSPHRASE).unwrap();
+    // The response was lost, so the app asks again and shows a new recovery key.
+    let shown = laptop.session.setup_keys(&laptop.secrets).unwrap();
     let after_retry = laptop.session.remote().unwrap().fetch_public_key(user.id).unwrap();
     assert_eq!(published, after_retry);
 
     let mut desktop = Device::new(&stack, &user);
-    desktop.session.restore_keys(&desktop.secrets, PASSPHRASE).unwrap();
+    assert!(desktop.session.restore_keys(&desktop.secrets, &lost).is_err(), "the unseen key is replaced");
+    desktop.session.restore_keys(&desktop.secrets, &shown).unwrap();
     let laptop_key = laptop.session.user_keys(&laptop.secrets).unwrap().public_key();
     let desktop_key = desktop.session.user_keys(&desktop.secrets).unwrap().public_key();
     assert_eq!(laptop_key, desktop_key);
@@ -487,11 +492,11 @@ fn setting_up_keys_again_on_another_device_asks_for_restore() {
     let Some(stack) = stack() else { return };
     let user = stack.paid_user();
     let mut laptop = Device::new(&stack, &user);
-    laptop.session.setup_keys(&laptop.secrets, PASSPHRASE).unwrap();
+    let recovery = laptop.session.setup_keys(&laptop.secrets).unwrap();
 
     let mut desktop = Device::new(&stack, &user);
     assert_eq!(
-        desktop.session.setup_keys(&desktop.secrets, "another passphrase").err(),
+        desktop.session.setup_keys(&desktop.secrets).err(),
         Some(SyncError::KeysExist)
     );
     assert_eq!(
@@ -500,5 +505,5 @@ fn setting_up_keys_again_on_another_device_asks_for_restore() {
         "no unpublished key is left behind, so the app still offers restore"
     );
 
-    desktop.session.restore_keys(&desktop.secrets, PASSPHRASE).unwrap();
+    desktop.session.restore_keys(&desktop.secrets, &recovery).unwrap();
 }
