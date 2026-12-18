@@ -4,6 +4,7 @@ import { Command } from "cmdk";
 import { Search } from "lucide-react";
 import { findExistingUntitledTitle, getUntitledNoteTitle } from "./quick-capture";
 import { toPlainSnippet } from "./snippet";
+import { listPaletteCommands, type PaletteCommand } from "./commands";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import type { TwRequire } from "../lib/tw-widget";
 
@@ -64,6 +65,12 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
   const [searching, setSearching] = useState(false);
   const [semanticFailed, setSemanticFailed] = useState(false);
   const entries = useMemo(buildSearchEntries, [open]);
+  // Registered commands act on the tiddler at the top of the story (as the Inspector shows).
+  const target = useMemo(() => {
+    const top = $tw.wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
+    return top && !top.startsWith("$:/") ? top : "";
+  }, [open]);
+  const [pending, setPending] = useState<PaletteCommand | null>(null);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -95,7 +102,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
   }, [open, createNewNote]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || pending) return;
     const trimmed = query.trim();
     if (!trimmed) {
       setSemanticResults([]);
@@ -141,7 +148,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
     return () => {
       cancelled = true;
     };
-  }, [open, query]);
+  }, [open, query, pending]);
 
   const lowered = query.trim().toLowerCase();
   const lexicalResults = lowered
@@ -154,9 +161,17 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
 
   const visibleSemantic = semanticResults.slice(0, 25);
   const visibleLexical = lexicalResults.slice(0, 25);
+  const tiddlerCommands = target
+    ? listPaletteCommands($tw as unknown as Record<string, unknown>).filter((command) =>
+        command.label.toLowerCase().includes(lowered),
+      )
+    : [];
+  const pendingOptions = pending?.options?.(target, query) ?? [];
+
   const closeAndReset = () => {
     setOpen(false);
     setQuery("");
+    setPending(null);
     setSemanticResults([]);
     setSearching(false);
     setSemanticFailed(false);
@@ -177,7 +192,10 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
       open={open}
       onOpenChange={(nextOpen) => {
         setOpen(nextOpen);
-        if (!nextOpen) setQuery("");
+        if (!nextOpen) {
+          setQuery("");
+          setPending(null);
+        }
       }}
     >
       <DialogContent className="p-0 outline-none" onPointerDownOutside={closeAndReset}>
@@ -192,10 +210,50 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
               className="flex-1 bg-transparent border-0 outline-none text-[13.5px] text-foreground placeholder:text-muted-foreground p-0 font-[inherit]"
               value={query}
               onValueChange={setQuery}
-              placeholder="Search, jump, or run a command…"
+              placeholder={pending ? (pending.placeholder ?? pending.label) : "Search, jump, or run a command…"}
             />
           </div>
           <Command.List className="flex-1 overflow-y-auto p-1.5 [scrollbar-width:thin]">
+            {pending ? (
+              <Command.Group heading={`${pending.label.replace(/…$/, "")}: ${target}`} className={groupCls}>
+                {pendingOptions.map((option) => (
+                  <Command.Item
+                    key={option.label}
+                    className={itemCls}
+                    value={option.label}
+                    onSelect={() => {
+                      pending.run(target, option.value);
+                      closeAndReset();
+                    }}
+                  >
+                    <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{option.label}</span>
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            ) : (
+            <>
+            {tiddlerCommands.length > 0 && (
+              <Command.Group heading={`This tiddler: ${target}`} className={groupCls}>
+                {tiddlerCommands.map((command) => (
+                  <Command.Item
+                    key={command.id}
+                    className={itemCls}
+                    value={command.id}
+                    onSelect={() => {
+                      if (command.options) {
+                        setPending(command);
+                        setQuery("");
+                        return;
+                      }
+                      command.run(target);
+                      closeAndReset();
+                    }}
+                  >
+                    <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{command.label}</span>
+                  </Command.Item>
+                ))}
+              </Command.Group>
+            )}
             <Command.Group heading="Actions" className={groupCls}>
               <Command.Item
                 className={itemCls}
@@ -266,12 +324,14 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
                 ))
               )}
             </Command.Group>
-            {searching && (
+            </>
+            )}
+            {!pending && searching && (
               <div className="py-2.5 px-2 text-[12.5px] text-muted-foreground text-center">
                 Searching related notes…
               </div>
             )}
-            {!searching && semanticFailed && query.trim() && (
+            {!pending && !searching && semanticFailed && query.trim() && (
               <div className="py-2.5 px-2 text-[12.5px] text-muted-foreground text-center">
                 Semantic search unavailable, showing lexical matches.
               </div>
