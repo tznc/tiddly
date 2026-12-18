@@ -7,6 +7,8 @@ import { HighlightLayer, type PageSelection, selectionOnPage } from "./highlight
 import { ANNOTATION_COLORS, type Annotation, type NormRect } from "./pdf-core";
 import { RegionCapture, regionSnapshot, regionText } from "./region";
 import { PdfSidebar } from "./sidebar";
+import { buildSpecs, hideWrittenAnnotations } from "./writeback";
+import { type AnnotSpec, type WriteBackMode, writtenStamp as stampOf } from "./writeback-core";
 import { findMatches, type Match, matchesSpan, pageText } from "./search-core";
 
 type PdfJsLib = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -25,7 +27,17 @@ export type PdfViewerProps = {
   /** Annotation title to scroll to; `onTargetShown` fires once it is in view. */
   target?: string;
   onTargetShown: () => void;
+  /** Saves a copy of the PDF with `specs` written in. */
+  onExport: (specs: AnnotSpec[]) => Promise<void>;
+  /** `sync`: keep the stored PDF's annotations in step with the annotation tiddlers. */
+  writeBack: WriteBackMode;
+  /** `tiddly-pdf-written` of the stored PDF: the stamp of the annotations it already holds. */
+  writtenStamp: string;
+  onSync: (specs: AnnotSpec[], stamp: string) => void;
 };
+
+/** Annotation edits settle for this long before a sync rewrites the stored PDF. */
+const SYNC_DELAY_MS = 1500;
 
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
 /** Pages within this many viewport heights of the visible area stay rendered. */
@@ -42,6 +54,10 @@ export const PdfViewer = ({
   onOpenAnnotation,
   target,
   onTargetShown,
+  onExport,
+  writeBack,
+  writtenStamp,
+  onSync,
 }: PdfViewerProps) => {
   const [state, setState] = useState<{ pdfjs: PdfJsLib; doc: PDFDocumentProxy; base: PageSize } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -53,6 +69,22 @@ export const PdfViewer = ({
   const [flash, setFlash] = useState<string | undefined>();
   const [regionMode, setRegionMode] = useState(false);
   const [sidebar, setSidebar] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  // "Keep the PDF in sync": rewrite the stored PDF once annotation edits settle, unless it already holds them.
+  useEffect(() => {
+    if (!state || writeBack !== "sync") return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      const specs = await buildSpecs(state.doc, annotations);
+      const stamp = stampOf(specs);
+      if (!cancelled && stamp !== writtenStamp) onSync(specs, stamp);
+    }, SYNC_DELAY_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [state, writeBack, annotations, writtenStamp, onSync]);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState<{ query: string; matches: Match[]; at: number } | null>(null);
   const [searching, setSearching] = useState(false);
@@ -244,6 +276,22 @@ export const PdfViewer = ({
         >
           Region
         </Button>
+        <Button
+          variant="ghost"
+          aria-label="Export annotated PDF"
+          title="Save a copy of this PDF with its annotations, for other PDF apps"
+          disabled={exporting}
+          onClick={async () => {
+            setExporting(true);
+            try {
+              await onExport(await buildSpecs(state.doc, annotations));
+            } finally {
+              setExporting(false);
+            }
+          }}
+        >
+          {exporting ? "Exporting…" : "Export"}
+        </Button>
         <span className="mx-1" />
         <Input
           aria-label="Search in PDF"
@@ -405,6 +453,8 @@ const PdfPage = ({
     let cancelRender: (() => void) | undefined;
     (async () => {
       const page = await doc.getPage(n);
+      // Annotations this app wrote into the file are drawn from their tiddlers instead.
+      await hideWrittenAnnotations(page, doc.annotationStorage);
       if (cancelled) return;
       const viewport = page.getViewport({ scale: zoom });
       const ratio = window.devicePixelRatio || 1;
@@ -419,6 +469,7 @@ const PdfPage = ({
         canvasContext: canvas.getContext("2d") as CanvasRenderingContext2D,
         viewport,
         transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
+        annotationMode: pdfjs.AnnotationMode.ENABLE_STORAGE,
       });
       cancelRender = () => task.cancel();
       setSize({ width: viewport.width, height: viewport.height });
