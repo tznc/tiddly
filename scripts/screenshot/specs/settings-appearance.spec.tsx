@@ -48,6 +48,18 @@ it("captures the Settings tabs and picking a theme", async () => {
     ],
   });
 
+  await user.click(await iframeQueries.findByLabelText("Switch to dark"));
+  await waitFor(() =>
+    expect(document.documentElement.dataset.theme).toBe("dark"),
+  );
+  await captureDocument(document, {
+    name: "settings-appearance-04-nord-dark",
+    expectations: [
+      "In dark mode the 'Appearance' tab label stays clearly readable on its filled accent background.",
+      "The 'Settings' title and the 'Plugins' tab label read clearly against the dark sidebar.",
+    ],
+  });
+
   delete document.documentElement.dataset.tiddlyTheme;
   wiki.disposeWikiShellIframe();
 }, 90000);

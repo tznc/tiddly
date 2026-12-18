@@ -103,7 +103,11 @@ const ThemeOptionItem = ({ option }: { option: ThemeOption }) => {
       htmlFor={id}
       className="flex cursor-pointer items-start gap-3 rounded-lg border border-border p-3 has-[[data-state=checked]]:border-primary has-[[data-state=checked]]:bg-accent/40"
     >
-      <RadioGroupItem id={id} value={option.slug} className="mt-0.5" />
+      <RadioGroupItem
+        id={id}
+        value={option.slug}
+        className="mt-0.5 border-muted-foreground"
+      />
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div>
           <span className="text-sm font-medium">{option.name}</span>
