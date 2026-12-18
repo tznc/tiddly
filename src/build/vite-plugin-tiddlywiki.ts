@@ -1000,6 +1000,11 @@ export function tiddlyBuildPlugin(): Plugin {
             title: "$:/plugins/tiddly-editor/widgets",
             moduleType: "widget",
           },
+          {
+            entryPoint: path.join(editorSourceDir, "markdown-storage.ts"),
+            title: "$:/plugins/tiddly-editor/markdown-storage.js",
+            moduleType: "tiddly-save-transform",
+          },
         ],
         tailwindSources: [editorSourceDir],
       }),
