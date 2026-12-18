@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::app_core::{CoreLocal, SYNC_BATCH_SIZE};
 use crate::sync::change::Change;
 use crate::sync::engine::{run_round, LocalSide, PushBatch, SyncError, SyncReport, WikiCrypto};
-use crate::sync::session::Auth;
+use crate::sync::session::{Auth, DeviceInfo};
 use crate::sync::{local, store};
 use crate::{window_label_from_invoke, AppHost};
 
@@ -40,6 +40,21 @@ impl From<SyncError> for SyncCommandError {
                 "payment_required",
                 "Sync requires a paid subscription.".into(),
             ),
+            SyncError::WikiLimit => (
+                "wiki_limit",
+                "The free plan syncs up to 2 wikis. Upgrade to sync more.".into(),
+            ),
+            SyncError::RateLimited(next_at) => (
+                "rate_limited",
+                match next_at {
+                    Some(at) => format!("Free sync runs once an hour. Next sync after {}.", at.to_rfc3339()),
+                    None => "Free sync runs once an hour. Sync again later.".into(),
+                },
+            ),
+            SyncError::QuotaExceeded => (
+                "quota_exceeded",
+                "Free sync storage (10 MB) is full. Upgrade or delete data to keep syncing.".into(),
+            ),
             SyncError::StaleKey => ("stale_key", "The wiki key changed; sync again.".into()),
             SyncError::Unauthorized => ("unauthorized", "Sign in to sync.".into()),
             SyncError::KeysMissing => (
@@ -51,10 +66,19 @@ impl From<SyncError> for SyncCommandError {
                 "Sync keys are already set up for this account. Choose Restore and enter your recovery passphrase.".into(),
             ),
             SyncError::Network(m) => ("network", m),
+            SyncError::Conflict => ("conflict", "That name is already taken.".into()),
             SyncError::Corrupt(m) => ("corrupt", m),
             SyncError::UpdateRequired(_) => (
                 "update_required",
                 "This wiki has changes from a newer version of Tiddly. Update the app to keep syncing.".into(),
+            ),
+            SyncError::IdentityChanged(user) => (
+                "identity_changed",
+                format!("The safety number with {user} changed. Compare it before sharing or removing devices."),
+            ),
+            SyncError::KeyLogMismatch(m) => (
+                "key_log_mismatch",
+                format!("Sync stopped: the server's key log does not match your keys ({m}). Contact support."),
             ),
             SyncError::Local(m) => ("local", m),
         };
@@ -94,6 +118,10 @@ pub struct SyncStatus {
     keys_ready: bool,
     linked_wiki_id: Option<String>,
     pending: usize,
+    /// Free plan: when the next hourly round may start (RFC 3339).
+    next_round_at: Option<String>,
+    /// Free plan: this wiki's place among the wikis waiting for a round.
+    queue_position: Option<usize>,
 }
 
 #[tauri::command]
@@ -135,29 +163,81 @@ fn status(state: &AppHost, label: &str) -> SyncResult<SyncStatus> {
     };
     let mut session = lock(&state.sync)?;
     let signed_in = session.remote().is_ok();
-    let keys_ready = signed_in && session.user_keys(&state.secrets).is_ok();
+    let keys_ready = signed_in && session.local_keys(&state.secrets).is_ok();
+    let (next_round_at, queue_position) = linked_wiki_id.map(|id| session.round_status(id)).unwrap_or_default();
     Ok(SyncStatus {
         signed_in,
         keys_ready,
         linked_wiki_id: linked_wiki_id.map(|id| id.to_string()),
         pending,
+        next_round_at: next_round_at.map(|at| at.to_rfc3339()),
+        queue_position,
     })
 }
 
 #[tauri::command]
-pub fn sync_setup_keys(passphrase: String, state: State<'_, AppHost>) -> CommandResult<()> {
+/// Returns the recovery key, to show the user once.
+pub fn sync_setup_keys(state: State<'_, AppHost>) -> CommandResult<String> {
     let mut session = lock(&state.sync)?;
     Ok(session
-        .setup_keys(&state.secrets, &passphrase)
+        .setup_keys(&state.secrets)
         .map_err(SyncCommandError::from)?)
 }
 
 #[tauri::command]
-pub fn sync_restore_keys(passphrase: String, state: State<'_, AppHost>) -> CommandResult<()> {
+pub fn sync_restore_keys(recovery_key: String, state: State<'_, AppHost>) -> CommandResult<()> {
     let mut session = lock(&state.sync)?;
     Ok(session
-        .restore_keys(&state.secrets, &passphrase)
+        .restore_keys(&state.secrets, &recovery_key)
         .map_err(SyncCommandError::from)?)
+}
+
+/// New device: asks to be linked; returns the code to show.
+#[tauri::command]
+pub fn sync_request_link(state: State<'_, AppHost>) -> CommandResult<String> {
+    Ok(lock(&state.sync)?.request_link().map_err(SyncCommandError::from)?)
+}
+
+/// New device: true once a linked device approved it.
+#[tauri::command]
+pub fn sync_finish_link(state: State<'_, AppHost>) -> CommandResult<bool> {
+    let mut session = lock(&state.sync)?;
+    Ok(session.finish_link(&state.secrets).map_err(SyncCommandError::from)?)
+}
+
+/// Linked device: approves the new device showing `code`.
+#[tauri::command]
+pub fn sync_approve_link(code: String, state: State<'_, AppHost>) -> CommandResult<()> {
+    let mut session = lock(&state.sync)?;
+    Ok(session.approve_link(&state.secrets, &code).map_err(SyncCommandError::from)?)
+}
+
+/// This account's linked devices.
+#[tauri::command]
+pub fn sync_list_devices(state: State<'_, AppHost>) -> CommandResult<Vec<DeviceInfo>> {
+    let mut session = lock(&state.sync)?;
+    Ok(session.list_devices(&state.secrets).map_err(SyncCommandError::from)?)
+}
+
+/// Unlinks a device and rotates the key of every wiki it could read.
+#[tauri::command]
+pub fn sync_unlink_device(id: Uuid, state: State<'_, AppHost>) -> CommandResult<()> {
+    let mut session = lock(&state.sync)?;
+    Ok(session.unlink_device(&state.secrets, id).map_err(SyncCommandError::from)?)
+}
+
+/// The safety number to compare with another account.
+#[tauri::command]
+pub fn sync_safety_number(user_id: Uuid, state: State<'_, AppHost>) -> CommandResult<String> {
+    let mut session = lock(&state.sync)?;
+    Ok(session.safety_number(&state.secrets, user_id).map_err(SyncCommandError::from)?)
+}
+
+/// Trusts another account's current identity after comparing safety numbers.
+#[tauri::command]
+pub fn sync_confirm_identity(user_id: Uuid, state: State<'_, AppHost>) -> CommandResult<()> {
+    let mut session = lock(&state.sync)?;
+    Ok(session.confirm_identity(&state.secrets, user_id).map_err(SyncCommandError::from)?)
 }
 
 #[tauri::command]
@@ -169,7 +249,20 @@ pub fn sync_enable(
     let wiki_id = lock(&state.sync)?
         .create_remote_wiki(&state.secrets)
         .map_err(SyncCommandError::from)?;
-    lock(&state.core)?.link_wiki_for_window(&label, wiki_id)?;
+    let name = {
+        let mut core = lock(&state.core)?;
+        core.link_wiki_for_window(&label, wiki_id)?;
+        core.shared_app_state_for_window(&label, false)?
+            .current_wiki
+            .map(|wiki| wiki.display_name)
+    };
+    // The dashboard falls back to the default slug when this fails, so a
+    // failure does not undo enabling sync.
+    if let Some(name) = name {
+        if let Err(error) = lock(&state.sync)?.set_wiki_name(&state.secrets, wiki_id, &name) {
+            log::warn!("sync_enable: could not set the wiki name: {error:?}");
+        }
+    }
     Ok(wiki_id.to_string())
 }
 
@@ -210,24 +303,28 @@ fn sync_round(state: &AppHost, label: &str) -> SyncResult<SyncReport> {
             .to_string();
         local::linked_wiki(&conn, &root)?.ok_or_else(not_linked)?
     };
+    lock(&state.sync)?.begin_round(wiki_id)?;
+    match round_with_cached_key(state, label, wiki_id) {
+        // The key was rotated (a device or member removed): fetch it again, once.
+        Err(SyncError::StaleKey) => {
+            lock(&state.sync)?.forget_wiki_key(wiki_id);
+            Ok(round_with_cached_key(state, label, wiki_id)?)
+        }
+        result => Ok(result?),
+    }
+}
+
+fn round_with_cached_key(state: &AppHost, label: &str, wiki_id: Uuid) -> Result<SyncReport, SyncError> {
     let (remote, crypto) = {
-        let mut session = lock(&state.sync)?;
-        (
-            session.remote()?,
-            session.wiki_crypto(&state.secrets, wiki_id)?,
-        )
+        let mut session = lock(&state.sync).map_err(|e| SyncError::Local(e.message))?;
+        (session.remote()?, session.wiki_crypto(&state.secrets, wiki_id)?)
     };
-    let mut local_side = HostLocal {
-        host: state,
-        label,
-        wiki_id,
-    };
-    Ok(run_round(
-        &mut local_side,
-        &remote,
-        &crypto,
-        SYNC_BATCH_SIZE,
-    )?)
+    let mut local_side = HostLocal { host: state, label, wiki_id };
+    let report = run_round(&mut local_side, &remote, &crypto, SYNC_BATCH_SIZE)?;
+    lock(&state.sync)
+        .map_err(|e| SyncError::Local(e.message))?
+        .check_peer_heads(&report.peer_heads)?;
+    Ok(report)
 }
 
 fn lock<T>(mutex: &std::sync::Mutex<T>) -> SyncResult<std::sync::MutexGuard<'_, T>> {
