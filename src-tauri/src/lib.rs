@@ -2,7 +2,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     thread,
     time::Duration as StdDuration,
 };
@@ -31,6 +31,7 @@ pub mod history;
 mod ics;
 mod rag;
 pub mod sync;
+pub mod tool_channel;
 mod sync_commands;
 // Named unqualified by the `tauri_test::setup` expansion of the sync commands.
 #[cfg(feature = "vitest")]
@@ -1072,6 +1073,24 @@ fn approve_plugin(title: String, state: State<'_, AppHost>, window_label: Option
     Ok(())
 }
 
+/// The app's agent tool channel (see [`tool_channel`]).
+pub(crate) struct ToolChannelState(pub Arc<tool_channel::ToolChannel>);
+
+/// Emitted to a wiki window with a [`tool_channel::ToolRequest`] for its iframe to run.
+pub(crate) const PLUGIN_TOOL_REQUEST_EVENT: &str = "plugin-tool-request";
+
+/// The wiki window's answer to a [`PLUGIN_TOOL_REQUEST_EVENT`]. Shell-only.
+#[tauri::command]
+fn plugin_tool_reply(
+    id: u64,
+    result: Option<serde_json::Value>,
+    error: Option<String>,
+    channel: State<'_, ToolChannelState>,
+) -> AppResult<()> {
+    channel.0.reply(id, error.map_or_else(|| Ok(result.unwrap_or_default()), Err));
+    Ok(())
+}
+
 /// Runs a blocking AnkiConnect call off the async runtime's worker threads.
 async fn anki_blocking<T: Send + 'static>(work: impl FnOnce(&str) -> AppResult<T> + Send + 'static) -> AppResult<T> {
     tauri::async_runtime::spawn_blocking(move || work(&anki::base_url()))
@@ -1481,6 +1500,18 @@ pub fn run() {
             });
             app.manage(TerminalState::default());
             app.manage(ai::AiState::default());
+            let handle = app.handle().clone();
+            let executor: Arc<tool_channel::Executor> = Arc::new(move |label: &str, request| {
+                handle
+                    .emit_to(label, PLUGIN_TOOL_REQUEST_EVENT, request)
+                    .map_err(|error| error.to_string())
+            });
+            match tool_channel::ToolChannel::start(executor) {
+                Ok(channel) => {
+                    app.manage(ToolChannelState(channel));
+                }
+                Err(error) => eprintln!("[tiddly] agent tool channel unavailable: {error}"),
+            }
             #[cfg(desktop)]
             if platform == PlatformMode::Desktop {
                 let menu = build_desktop_menu(app)?;
@@ -1716,6 +1747,7 @@ pub fn run() {
             set_plugin_disabled,
             plugin_boot_state,
             approve_plugin,
+            plugin_tool_reply,
             anki_status,
             anki_decks,
             anki_due_cards,

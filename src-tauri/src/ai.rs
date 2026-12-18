@@ -115,6 +115,9 @@ pub struct AiRunRequest {
     /// Path of the program that serves the chat tools, set by [`ai_run`] when `chat_tools` is on.
     #[serde(skip)]
     pub tool_server: Option<String>,
+    /// Environment for the tool server: the app's tool channel URL and this run's token.
+    #[serde(skip)]
+    pub tool_env: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -180,8 +183,13 @@ fn claude_args(request: &AiRunRequest) -> Vec<String> {
     .map(|arg| arg.to_string())
     .collect();
     if let Some(server) = tool_server(request) {
+        let env: serde_json::Map<String, Value> = request
+            .tool_env
+            .iter()
+            .map(|(name, value)| (name.clone(), Value::String(value.clone())))
+            .collect();
         let config = serde_json::json!({
-            "mcpServers": { SERVER_NAME: { "command": server, "args": [SERVER_FLAG] } }
+            "mcpServers": { SERVER_NAME: { "command": server, "args": [SERVER_FLAG], "env": env } }
         });
         args.push(format!("--mcp-config={config}"));
         args.push(format!("--allowedTools=mcp__{SERVER_NAME}"));
@@ -409,14 +417,24 @@ pub fn ai_run(
     ai_state: State<'_, AiState>,
     host: State<'_, crate::AppHost>,
     mut request: AiRunRequest,
+    window_label: Option<String>,
 ) -> AppResult<AiRunInfo> {
     if !request.provider.is_cli() {
         return run_http(app, &ai_state, request, hosted_auth(&host)?);
     }
+    let mut tool_token = None;
     if request.chat_tools {
         request.tool_server = std::env::current_exe()
             .ok()
             .map(|path| path.to_string_lossy().into_owned());
+        if let Some(channel) = app.try_state::<crate::ToolChannelState>() {
+            let token = channel.0.issue_token(&crate::window_label_from_invoke(window_label));
+            request.tool_env = vec![
+                (crate::tool_channel::URL_ENV.to_string(), channel.0.url().to_string()),
+                (crate::tool_channel::TOKEN_ENV.to_string(), token.clone()),
+            ];
+            tool_token = Some(token);
+        }
     }
     let provider = request.provider;
     let program = provider.program();
@@ -461,6 +479,9 @@ pub fn ai_run(
             );
         });
         let stderr_text = stderr_reader.join().unwrap_or_default();
+        if let (Some(token), Some(channel)) = (&tool_token, app.try_state::<crate::ToolChannelState>()) {
+            channel.0.revoke_token(token);
+        }
         // A cancelled run was already removed (and killed) by `ai_cancel`.
         let child = app
             .state::<AiState>()
@@ -612,6 +633,7 @@ mod tests {
             system_prompt: None,
             chat_tools: false,
             tool_server: None,
+            tool_env: Vec::new(),
         }
     }
 
@@ -651,10 +673,30 @@ mod tests {
         assert_eq!(
             args[7..],
             [
-                r#"--mcp-config={"mcpServers":{"tiddly":{"args":["--mcp-server"],"command":"/app/tiddly"}}}"#,
+                r#"--mcp-config={"mcpServers":{"tiddly":{"args":["--mcp-server"],"command":"/app/tiddly","env":{}}}}"#,
                 "--allowedTools=mcp__tiddly",
             ]
         );
+    }
+
+    #[test]
+    fn claude_args_pass_the_tool_channel_to_the_tool_server() {
+        let args = claude_args(&AiRunRequest {
+            chat_tools: true,
+            tool_server: Some("/app/tiddly".into()),
+            tool_env: vec![("TIDDLY_TOOL_TOKEN".into(), "t0k".into())],
+            ..request()
+        });
+        assert!(args[7].contains(r#""env":{"TIDDLY_TOOL_TOKEN":"t0k"}"#), "{}", args[7]);
+    }
+
+    #[test]
+    fn request_never_reads_the_tool_env() {
+        let request: AiRunRequest = serde_json::from_value(json!({
+            "provider": "claude", "cwd": "/wiki", "prompt": "hi", "toolEnv": [["A", "B"]]
+        }))
+        .unwrap();
+        assert!(request.tool_env.is_empty());
     }
 
     #[test]

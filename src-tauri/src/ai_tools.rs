@@ -10,12 +10,33 @@ use rmcp::{
 };
 use serde::{Deserialize, Serialize};
 
+use crate::tool_channel::{forward, TOKEN_ENV, URL_ENV};
+
 pub const SERVER_NAME: &str = "tiddly";
 pub const SERVER_FLAG: &str = "--mcp-server";
 pub const OPEN_CHAT: &str = "open_chat";
 pub const SEND_MESSAGE: &str = "send_message";
 pub const ADD_TASK: &str = "add_task";
 pub const UPDATE_TASK: &str = "update_task";
+pub const PLUGIN_LIST: &str = "plugin_list";
+pub const PLUGIN_READ: &str = "plugin_read";
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PluginList {
+    /// Only plugins whose title, name or description contains this text.
+    pub query: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PluginRead {
+    /// Plugin title, e.g. "$:/plugins/tiddly-inbox" or "$:/plugins/user/habits".
+    pub plugin: String,
+    /// Only these inner tiddler titles.
+    pub titles: Option<Vec<String>>,
+    /// Only inner tiddlers of this type, e.g. "text/css" or "application/javascript".
+    #[serde(rename = "type")]
+    pub content_type: Option<String>,
+}
 
 #[derive(Debug, Clone, Copy, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "lowercase")]
@@ -84,12 +105,33 @@ fn ok(text: String) -> CallToolResult {
 #[derive(Debug, Clone)]
 pub struct ChatTools {
     tool_router: ToolRouter<Self>,
+    /// The app's tool channel URL and this run's token, from the environment.
+    channel: Option<(String, String)>,
 }
 
 impl Default for ChatTools {
     fn default() -> Self {
-        Self {
-            tool_router: Self::tool_router(),
+        let channel = std::env::var(URL_ENV).ok().zip(std::env::var(TOKEN_ENV).ok());
+        Self::with_channel(channel)
+    }
+}
+
+impl ChatTools {
+    pub fn with_channel(channel: Option<(String, String)>) -> Self {
+        Self { tool_router: Self::tool_router(), channel }
+    }
+
+    /// Runs a tool in the app and returns its JSON result as text.
+    async fn forward(&self, name: &'static str, arguments: impl Serialize) -> CallToolResult {
+        let Some((url, token)) = self.channel.clone() else {
+            return error("Plugin tools need the Tiddly app, which did not start this tool server.");
+        };
+        let arguments = serde_json::to_value(arguments).unwrap_or_default();
+        let call = tokio::task::spawn_blocking(move || forward(&url, &token, name, arguments)).await;
+        match call {
+            Ok(Ok(result)) => ok(serde_json::to_string_pretty(&result).unwrap_or_default()),
+            Ok(Err(message)) => error(&message),
+            Err(join) => error(&join.to_string()),
         }
     }
 }
@@ -153,6 +195,20 @@ impl ChatTools {
             .and_then(|value| value.as_str().map(String::from))
             .unwrap_or_default();
         ok(format!("Moved \"{title}\" to {status}."))
+    }
+
+    #[tool(
+        description = "List the wiki's plugins: built-in ones and installed ones (from the wiki folder), with status (enabled, disabled, or pending the user's review) and whether each has JavaScript."
+    )]
+    async fn plugin_list(&self, Parameters(request): Parameters<PluginList>) -> CallToolResult {
+        self.forward(PLUGIN_LIST, request).await
+    }
+
+    #[tool(
+        description = "Read a plugin's inner tiddlers (all fields, including text). Use it to see a built-in plugin's styles, templates and tags before you override them."
+    )]
+    async fn plugin_read(&self, Parameters(request): Parameters<PluginRead>) -> CallToolResult {
+        self.forward(PLUGIN_READ, request).await
     }
 }
 
@@ -232,7 +288,7 @@ mod tests {
         names.sort();
         assert_eq!(
             names,
-            ["add_task", "open_chat", "send_message", "update_task"]
+            ["add_task", "open_chat", "plugin_list", "plugin_read", "send_message", "update_task"]
         );
         assert_eq!(
             schema(OPEN_CHAT).await["required"],
@@ -250,6 +306,40 @@ mod tests {
             schema(UPDATE_TASK).await["required"],
             json!(["title", "status"])
         );
+    }
+
+    async fn call_with_channel(channel: Option<(String, String)>, name: &'static str, arguments: Value) -> CallToolResult {
+        let (server, client) = tokio::io::duplex(4096);
+        tokio::spawn(async move {
+            let server = ChatTools::with_channel(channel).serve(server).await.expect("server");
+            let _ = server.waiting().await;
+        });
+        let client = ().serve(client).await.expect("client");
+        let params = CallToolRequestParams::new(name).with_arguments(arguments.as_object().unwrap().clone());
+        client.call_tool(params).await.expect("tools/call")
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn plugin_tools_run_in_the_app_through_the_tool_channel() {
+        let channel = crate::tool_channel::echo_channel();
+        let token = channel.issue_token("main");
+        let result = call_with_channel(
+            Some((channel.url().to_string(), token)),
+            PLUGIN_READ,
+            json!({"plugin": "$:/plugins/tiddly-inbox", "type": "text/css"}),
+        )
+        .await;
+        assert_ne!(result.is_error, Some(true));
+        let answer: Value = serde_json::from_str(&text(&result)).unwrap();
+        assert_eq!(answer["name"], "plugin_read");
+        assert_eq!(answer["arguments"]["type"], "text/css");
+        assert_eq!(answer["label"], "main");
+    }
+
+    #[tokio::test]
+    async fn plugin_tools_without_the_app_are_an_error() {
+        let result = call_with_channel(None, PLUGIN_LIST, json!({})).await;
+        assert_eq!(result.is_error, Some(true));
     }
 
     #[tokio::test]
