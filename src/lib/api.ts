@@ -167,7 +167,17 @@ export const exportPlugin = (title: string) =>
 
 export type BabelLang = "sh" | "bash" | "python" | "node";
 
-export type BabelRunRequest = { lang: BabelLang; code: string; dir?: string; timeoutMs?: number };
+export type BabelRunRequest = {
+  /** Tiddler holding the block (run log). */
+  title: string;
+  lang: BabelLang;
+  /** Raw header args; part of the trust hash. */
+  headerArgs: string;
+  /** Code with `:var` values already expanded. */
+  code: string;
+  dir?: string;
+  timeoutMs?: number;
+};
 
 export type BabelRunResponse = {
   stdout: string;
@@ -178,9 +188,42 @@ export type BabelRunResponse = {
   durationMs: number;
 };
 
-/** Runs a code block with a local interpreter in the wiki folder. Desktop only. */
+/** Runs a code block with a local interpreter in the wiki folder. Desktop only; refused unless allowed on this device. */
 export const babelRun = (request: BabelRunRequest) =>
   tauriInvoke<BabelRunResponse>("babel_run", withWindowLabel({ request }));
+
+export type BabelSettings = { enabled: boolean };
+
+/** Whether code blocks may run on this device (off by default, never synced). */
+export const babelSettingsGet = () => tauriInvoke<BabelSettings>("babel_settings_get");
+
+export const babelSettingsSet = (enabled: boolean) => tauriInvoke<BabelSettings>("babel_settings_set", { enabled });
+
+export type BabelBlockRef = { title: string; lang: string; headerArgs: string; code: string };
+
+export type BabelTrust = { hash: string; trusted: boolean };
+
+/** Whether this device trusts the block as written; the hash is computed in Rust. */
+export const babelTrustCheck = (block: BabelBlockRef) =>
+  tauriInvoke<BabelTrust>("babel_trust_check", withWindowLabel({ block }));
+
+/** Trusts the block as written; any edit asks again. */
+export const babelTrustGrant = (block: BabelBlockRef) =>
+  tauriInvoke<BabelTrust>("babel_trust_grant", withWindowLabel({ block }));
+
+export type BabelRunRecord = {
+  title: string;
+  hash: string;
+  lang: string;
+  exitCode: number | null;
+  timedOut: boolean;
+  durationMs: number;
+  ranAt: string;
+};
+
+/** Run log for the current wiki, newest first. */
+export const babelRunsList = (title?: string, limit?: number) =>
+  tauriInvoke<BabelRunRecord[]>("babel_runs_list", withWindowLabel({ title, limit }));
 
 /** Plugins in the registry, newest first; `query` matches name or description. Needs sign-in. */
 export const registrySearch = (query: string) => tauriInvoke<RegistryListing[]>("registry_search", { query });

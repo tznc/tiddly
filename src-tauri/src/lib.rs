@@ -24,6 +24,7 @@ pub mod ai_keys;
 pub mod ai_tools;
 mod anki;
 mod babel;
+mod babel_trust;
 mod cite;
 mod cite_sources;
 mod zotero;
@@ -1329,21 +1330,113 @@ async fn export_plugin(title: String, app: AppHandle, window_label: Option<Strin
 }
 
 /// Runs a code block through a local interpreter in the invoking window's wiki root.
-/// Shell-only; desktop only.
+/// Shell-only; desktop only. Refused unless code blocks are allowed on this device; each
+/// run is logged with the block's hash. Trust prompts are the caller's job: this command
+/// never runs on its own, only when the user clicks Run.
 #[tauri::command]
 async fn babel_run(
     request: babel::BabelRequest,
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<babel::BabelResponse> {
-    let root = {
+    let (root, wiki_id, connection) = {
         let core = state.core.lock().map_err(|error| error.to_string())?;
         let label = window_label_from_invoke(window_label);
-        core.wiki_store_for_invocation(label.as_str())?.wiki_root().to_path_buf()
+        let root = core.wiki_store_for_invocation(label.as_str())?.wiki_root().to_path_buf();
+        (root, core.wiki_id_for_invocation(label.as_str())?, core.connection()?)
     };
-    tauri::async_runtime::spawn_blocking(move || babel::run(&root, request))
+    if !babel_trust::is_enabled(&connection)? {
+        return Err("Code blocks are not allowed to run on this device. Turn this on in Settings.".into());
+    }
+    let hash = babel_trust::block_hash(&request.lang, &request.header_args, &request.code);
+    let (title, lang) = (request.title.clone(), request.lang.clone());
+    let response = tauri::async_runtime::spawn_blocking(move || babel::run(&root, request))
         .await
-        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())??;
+    let run = babel_trust::BabelRunRecord {
+        title,
+        hash,
+        lang,
+        exit_code: response.exit_code,
+        timed_out: response.timed_out,
+        duration_ms: response.duration_ms,
+        ran_at: tw_timestamp_now(),
+    };
+    babel_trust::record_run(&connection, &wiki_id, &run)?;
+    Ok(response)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BabelSettings {
+    enabled: bool,
+}
+
+/// Device setting: whether code blocks may run here. Off by default; never synced.
+#[tauri::command]
+fn babel_settings_get(state: State<'_, AppHost>) -> AppResult<BabelSettings> {
+    let connection = state.core.lock().map_err(|error| error.to_string())?.connection()?;
+    Ok(BabelSettings { enabled: babel_trust::is_enabled(&connection)? })
+}
+
+#[tauri::command]
+fn babel_settings_set(enabled: bool, state: State<'_, AppHost>) -> AppResult<BabelSettings> {
+    let connection = state.core.lock().map_err(|error| error.to_string())?.connection()?;
+    babel_trust::set_enabled(&connection, enabled)?;
+    Ok(BabelSettings { enabled })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BabelBlockRef {
+    title: String,
+    lang: String,
+    #[serde(default)]
+    header_args: String,
+    code: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BabelTrust {
+    hash: String,
+    trusted: bool,
+}
+
+fn babel_trust_context(state: &AppHost, window_label: Option<String>) -> AppResult<(String, rusqlite::Connection)> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    Ok((core.wiki_id_for_invocation(label.as_str())?, core.connection()?))
+}
+
+/// Whether this device trusts the block (wiki, title, hash of lang + header args + code).
+#[tauri::command]
+fn babel_trust_check(block: BabelBlockRef, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<BabelTrust> {
+    let (wiki_id, connection) = babel_trust_context(&state, window_label)?;
+    let hash = babel_trust::block_hash(&block.lang, &block.header_args, &block.code);
+    let trusted = babel_trust::is_trusted(&connection, &wiki_id, &block.title, &hash)?;
+    Ok(BabelTrust { hash, trusted })
+}
+
+/// Trusts the block as it is now; any edit changes the hash and asks again.
+#[tauri::command]
+fn babel_trust_grant(block: BabelBlockRef, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<BabelTrust> {
+    let (wiki_id, connection) = babel_trust_context(&state, window_label)?;
+    let hash = babel_trust::block_hash(&block.lang, &block.header_args, &block.code);
+    babel_trust::grant(&connection, &wiki_id, &block.title, &hash, &tw_timestamp_now())?;
+    Ok(BabelTrust { hash, trusted: true })
+}
+
+/// Run log for the invoking window's wiki, newest first.
+#[tauri::command]
+fn babel_runs_list(
+    title: Option<String>,
+    limit: Option<u32>,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<babel_trust::BabelRunRecord>> {
+    let (wiki_id, connection) = babel_trust_context(&state, window_label)?;
+    babel_trust::list_runs(&connection, &wiki_id, title.as_deref(), limit.unwrap_or(100))
 }
 
 fn registry_auth(state: &AppHost) -> AppResult<ai_hosted::HostedAuth> {
@@ -2280,6 +2373,11 @@ pub fn run() {
             export_plugin,
             registry_search,
             babel_run,
+            babel_settings_get,
+            babel_settings_set,
+            babel_trust_check,
+            babel_trust_grant,
+            babel_runs_list,
             registry_install,
             catalog_list,
             catalog_install,

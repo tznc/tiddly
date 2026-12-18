@@ -13,7 +13,13 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BabelRequest {
+    /// Tiddler holding the block; recorded in the run log.
+    #[serde(default)]
+    pub title: String,
     pub lang: String,
+    /// Raw header args (`:dir x :var a=1`), part of the trust hash.
+    #[serde(default)]
+    pub header_args: String,
     pub code: String,
     /// Working directory relative to the wiki root.
     pub dir: Option<String>,
@@ -197,7 +203,9 @@ mod tests {
 
     fn req(lang: &str, code: &str) -> BabelRequest {
         BabelRequest {
+            title: String::new(),
             lang: lang.into(),
+            header_args: String::new(),
             code: code.into(),
             dir: None,
             timeout_ms: None,
