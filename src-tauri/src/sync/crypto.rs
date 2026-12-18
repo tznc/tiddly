@@ -10,8 +10,7 @@
 //! - The wiki key reaches members as an X25519 sealed box to their
 //!   [`UserKeypair`] public key.
 //! - Change and asset plaintexts are padded (Padmé, minimum 256 bytes)
-//!   before sealing, so the server learns only a rough size. Padded
-//!   payloads use their own AAD domain; older unpadded ones still open.
+//!   before sealing, so the server learns only a rough size.
 //! - A user's secret key is backed up under an Argon2id passphrase key, so a
 //!   new device can recover it.
 
@@ -85,26 +84,12 @@ impl WikiKey {
         self.seal_padded(&payload_aad(wiki_id, tiddler_key), plaintext)
     }
 
-    #[cfg(test)]
-    pub fn seal_unpadded_for_tests(&self, wiki_id: &[u8; 16], tiddler_key: &[u8; KEY_LEN], plaintext: &[u8]) -> Vec<u8> {
-        self.seal_with_aad(&payload_aad(wiki_id, tiddler_key), plaintext)
-    }
-
-    #[cfg(test)]
-    pub fn seal_asset_unpadded_for_tests(&self, wiki_id: &[u8; 16], object: &str, plaintext: &[u8]) -> Vec<u8> {
-        self.seal_padded(&asset_aad(wiki_id, object), plaintext)
-    }
-
     fn seal_padded(&self, aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
         self.seal_with_aad(&[PADDED_AAD, aad].concat(), &pad(plaintext))
     }
 
-    /// Opens a padded payload, or an unpadded one from an older app.
     fn open_padded(&self, aad: &[u8], payload: &[u8]) -> CryptoResult<Vec<u8>> {
-        match self.open_with_aad(&[PADDED_AAD, aad].concat(), payload) {
-            Ok(padded) => unpad(padded),
-            Err(_) => self.open_with_aad(aad, payload),
-        }
+        unpad(self.open_with_aad(&[PADDED_AAD, aad].concat(), payload)?)
     }
 
     pub fn open(

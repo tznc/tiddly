@@ -123,13 +123,3 @@ fn padded_payloads_round_trip_whatever_their_last_bytes() {
         assert_eq!(key.open_asset(&WIKI_A, object, &asset).unwrap(), body);
     }
 }
-
-#[test]
-fn unpadded_payloads_from_older_apps_still_open() {
-    let key = WikiKey::generate();
-    let tk = key.tiddler_key("Note");
-    let legacy = key.seal_unpadded_for_tests(&WIKI_A, &tk, b"{\"old\":1}");
-    assert_eq!(key.open(&WIKI_A, &tk, &legacy).unwrap(), b"{\"old\":1}");
-    let asset = key.seal_asset_unpadded_for_tests(&WIKI_A, "w/obj", b"\x89PNG");
-    assert_eq!(key.open_asset(&WIKI_A, "w/obj", &asset).unwrap(), b"\x89PNG");
-}
