@@ -47,6 +47,10 @@ mod sync_commands;
 use sync::engine::SyncReport;
 #[cfg(feature = "vitest")]
 use sync_commands::{SyncAuthArgs, SyncStatus};
+#[cfg(feature = "vitest")]
+use sync::session::DeviceInfo;
+#[cfg(feature = "vitest")]
+use uuid::Uuid;
 mod terminal;
 mod workflows;
 
@@ -2131,6 +2135,8 @@ pub fn run() {
             sync_commands::sync_request_link,
             sync_commands::sync_finish_link,
             sync_commands::sync_approve_link,
+            sync_commands::sync_list_devices,
+            sync_commands::sync_unlink_device,
             sync_commands::sync_enable,
             sync_commands::sync_join,
             sync_commands::sync_now,

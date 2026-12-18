@@ -641,8 +641,13 @@ fn unlinking_a_device_rotates_the_keys_it_could_read() {
     laptop.save("Before", &[("text", "both devices read this")]);
     laptop.sync(wiki).unwrap();
     let desktop_id = desktop.session_device_id();
+    let listed = laptop.session.list_devices(&laptop.secrets).unwrap();
+    assert_eq!(listed.len(), 3);
+    assert_eq!(listed.iter().filter(|d| d.this_device).count(), 1);
+    assert_eq!(listed.iter().filter(|d| d.kind == "recovery").count(), 1);
 
     laptop.session.unlink_device(&laptop.secrets, desktop_id).unwrap();
+    assert!(laptop.session.list_devices(&laptop.secrets).unwrap().iter().all(|d| d.id != desktop_id));
     assert_eq!(laptop.crypto(wiki).unwrap().key_version, 2);
     laptop.save("After", &[("text", "not for the unlinked desktop")]);
     laptop.sync(wiki).unwrap();

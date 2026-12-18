@@ -20,6 +20,12 @@ const actions = (): SyncPanelActions => ({
   requestLink: vi.fn(async () => "ABCD-EFGH-JKMN"),
   finishLink: vi.fn(async () => false),
   approveLink: vi.fn(async () => {}),
+  listDevices: vi.fn(async () => [
+    { id: "d-this", kind: "device" as const, createdAt: "2026-12-01T10:00:00Z", thisDevice: true },
+    { id: "d-recovery", kind: "recovery" as const, createdAt: "2026-12-01T10:00:00Z", thisDevice: false },
+    { id: "d-old", kind: "device" as const, createdAt: "2026-12-05T09:30:00Z", thisDevice: false },
+  ]),
+  unlinkDevice: vi.fn(async () => {}),
   enable: vi.fn(async () => {}),
   listWikis: vi.fn(async () => []),
   join: vi.fn(async () => {}),
@@ -103,6 +109,19 @@ describe("SyncPanel", () => {
     await user.type(screen.getByLabelText("Recovery key"), "abcd efgh jkmn pqrs tvwx yz01 2345 6789");
     await user.click(screen.getByRole("button", { name: "Restore keys" }));
     expect(a.restoreKeys).toHaveBeenCalledWith("abcd efgh jkmn pqrs tvwx yz01 2345 6789");
+  });
+
+  it("lists this account's devices and unlinks one after confirming", async () => {
+    const { a, user } = renderPanel(withStatus({ linkedWikiId: "w1" }));
+    expect(await screen.findByText("This device")).toBeTruthy();
+    expect(screen.getByText("Recovery key")).toBeTruthy();
+    const unlinks = screen.getAllByRole("button", { name: "Unlink" });
+    expect(unlinks).toHaveLength(1);
+    await user.click(unlinks[0]);
+    expect(await screen.findByText(/can no longer read anything written after this/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Unlink device" }));
+    expect(a.unlinkDevice).toHaveBeenCalledWith("d-old");
+    await vi.waitFor(() => expect(a.listDevices).toHaveBeenCalledTimes(2));
   });
 
   it("approves a new device with the code it shows", async () => {

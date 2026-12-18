@@ -1,8 +1,19 @@
 import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../components/alert-dialog";
 import { Button } from "../components/button";
 import { Input } from "../components/input";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "../components/sheet";
+import type { LinkedDevice } from "../lib/api";
 import type { SyncDriverState } from "./driver";
 
 export interface SyncPanelActions {
@@ -17,6 +28,10 @@ export interface SyncPanelActions {
   finishLink: () => Promise<boolean>;
   /** Linked device: approves the new device showing this code. */
   approveLink: (code: string) => Promise<void>;
+  /** This account's linked devices, the recovery key included. */
+  listDevices: () => Promise<LinkedDevice[]>;
+  /** Unlinks a device and rotates the keys of every wiki it could read. */
+  unlinkDevice: (id: string) => Promise<void>;
   enable: () => Promise<void>;
   /** Wikis this account already syncs, oldest first. */
   listWikis: () => Promise<RemoteWiki[]>;
@@ -102,7 +117,7 @@ export const SyncPanel = ({
         </SheetHeader>
         <div className="flex flex-col gap-4 px-4">
           {body}
-          {status?.keysReady && !recoveryKey && <LinkNewDevice busy={busy} run={run} actions={actions} />}
+          {status?.keysReady && !recoveryKey && <Devices busy={busy} run={run} actions={actions} />}
           {error && (
             <p role="alert" className="text-destructive">
               {error}
@@ -280,6 +295,65 @@ const LinkThisDevice = ({ run, actions }: Pick<StepProps, "run" | "actions">) =>
     >
       {code && <code className="w-full rounded-md border bg-muted px-3 py-2 text-center font-mono text-lg">{code}</code>}
     </Step>
+  );
+};
+
+const linkedOn = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" });
+
+const deviceName = (device: LinkedDevice) => {
+  if (device.kind === "recovery") return "Recovery key";
+  if (device.thisDevice) return "This device";
+  return `Device linked ${linkedOn.format(new Date(device.createdAt))}`;
+};
+
+/** This account's devices: unlink one, or link a new one. */
+const Devices = ({ busy, run, actions }: StepProps) => {
+  const [devices, setDevices] = useState<LinkedDevice[] | null>(null);
+  const [unlinking, setUnlinking] = useState<LinkedDevice | null>(null);
+  const load = () => run(async () => setDevices(await actions.listDevices()));
+  useEffect(() => {
+    void load();
+    // Once per visit; the host rebuilds `actions` on every render.
+  }, []);
+  const unlink = (device: LinkedDevice) =>
+    run(async () => {
+      await actions.unlinkDevice(device.id);
+      setDevices(await actions.listDevices());
+    });
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="font-medium">Devices</h3>
+      {devices && (
+        <ul className="flex flex-col divide-y rounded-md border">
+          {devices.map((device) => (
+            <li key={device.id} className="flex items-center justify-between gap-2 px-3 py-2">
+              <span>{deviceName(device)}</span>
+              {device.kind === "device" && !device.thisDevice && (
+                <Button variant="ghost" size="sm" disabled={busy} onClick={() => setUnlinking(device)}>
+                  Unlink
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <LinkNewDevice busy={busy} run={run} actions={actions} />
+      <AlertDialog open={unlinking !== null} onOpenChange={(open) => !open && setUnlinking(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Unlink this device?</AlertDialogTitle>
+            <AlertDialogDescription>
+              It stops syncing and can no longer read anything written after this. Your wikis get new keys, so other
+              devices may take a moment to catch up.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => unlinking && void unlink(unlinking)}>Unlink device</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
   );
 };
 
