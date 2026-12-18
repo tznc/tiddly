@@ -21,7 +21,9 @@ describe("plugin anchors", () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeWin, iframeDoc } = await wiki.open();
-    for (const anchor of ANCHORS) expect(iframeDoc.querySelector(`[data-tiddly-anchor="${anchor.name}"]`)).toBeTruthy();
+    for (const name of ["sidebar-nav", "sidebar-footer", "header-actions"]) {
+      expect(iframeDoc.querySelector(`[data-tiddly-anchor="${name}"]`)).toBeTruthy();
+    }
 
     await twPutTiddler("Habits link", { tags: `[[${anchorTag("sidebar-nav")}]]`, text: '<span class="probe">Habits</span>' });
     await waitForTiddlerSynced(iframeWin, "Habits link");
@@ -43,6 +45,28 @@ describe("plugin anchors", () => {
     for (const part of ["sidebar:home", "sidebar:inbox", "sidebar:settings", "header:search", "header:controls"]) {
       expect(iframeDoc.querySelector(`[data-tiddly-part="${part}"]`), part).toBeTruthy();
     }
+  }, 30000);
+
+  it("adds anchors and part hooks to the Inbox and Board views", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, user } = await wiki.open();
+    await twPutTiddler("Review column", {
+      tags: `[[${anchorTag("board-columns")}]]`,
+      text: '<section class="probe-column">Review</section>',
+    });
+
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
+    await waitFor(() => expect(iframeDoc.querySelector('[data-tiddly-anchor="inbox-top"]')).toBeTruthy());
+    expect(iframeDoc.querySelector('[data-tiddly-anchor="inbox-bottom"]')).toBeTruthy();
+    expect(iframeDoc.querySelector('[data-tiddly-part="inbox:tabs"]')).toBeTruthy();
+
+    await user.click(await iframeQueries.findByLabelText("Agent board"));
+    await waitFor(() => expect(iframeDoc.querySelector('[data-tiddly-anchor="board-top"]')).toBeTruthy());
+    expect(iframeDoc.querySelector('[data-tiddly-part="board:column:todo"]')).toBeTruthy();
+    await waitFor(() =>
+      expect(iframeDoc.querySelector('[data-tiddly-anchor="board-columns"] .probe-column')?.textContent).toBe("Review"),
+    );
   }, 30000);
 
   it("documents every anchor in the agent guide", () => {

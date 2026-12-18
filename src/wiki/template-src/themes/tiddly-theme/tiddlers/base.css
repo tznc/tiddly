@@ -564,6 +564,11 @@ body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
   flex-direction: column;
 }
 
+/* Each element a plugin puts here is its own board column (a grid item). */
+[data-tiddly-anchor="board-columns"] {
+  display: contents;
+}
+
 [data-tiddly-anchor="header-actions"] {
   display: flex;
   align-items: center;
