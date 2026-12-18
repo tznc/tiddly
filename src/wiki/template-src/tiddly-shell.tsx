@@ -85,6 +85,7 @@ import {
 } from "../../components/sidebar";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
+import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
 
 const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
 const NAVIGATE_OPEN_SOLO_EVENT = "tiddly-shell:navigate-open-solo";
@@ -1960,13 +1961,16 @@ class HeaderWidget extends ReactWidget {
             subwikiIds?: string[];
             mode?: "static" | "singleHtml";
             theme?: "tiddly-theme" | "vanilla";
+            drawingSvgs?: Record<string, string>;
           }) => Promise<{ outputDir: string; exported: { name: string; path: string }[] }>;
+          export_drawing_scenes?: (subwikiIds: string[]) => Promise<string[]>;
           open_directory?: (path: string) => Promise<void>;
         };
       })
         .__TW_TAURI_BRIDGE__;
     if (!bridge?.subwiki_export) return;
-    const result = await bridge.subwiki_export(options);
+    const drawingSvgs = await collectDrawingSvgs(bridge, options.subwikiIds, () => loadSceneRenderer(require));
+    const result = await bridge.subwiki_export({ ...options, drawingSvgs });
     window.postMessage(
       {
         type: "tiddly:export-complete-toast",
