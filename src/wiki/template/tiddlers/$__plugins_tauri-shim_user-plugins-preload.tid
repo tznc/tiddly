@@ -15,6 +15,18 @@ type: text/plain
     packs = null;
   }
   if (!Array.isArray(packs) || packs.length === 0) return;
+  /* A preloaded plugin can throw while TiddlyWiki boots. Report it so the shell can
+   * reboot in safe mode (installed plugins off) instead of leaving a broken wiki. */
+  var reported = false;
+  window.addEventListener("error", function (event) {
+    if (reported || (window.$tw && window.$tw.rootWidget)) return;
+    reported = true;
+    try {
+      window.parent.postMessage({ type: "tiddly:boot-error", message: String(event.message || "") }, "*");
+    } catch (error) {
+      /* No parent to tell. */
+    }
+  });
   window.$tw = window.$tw || Object.create(null);
   var preload = window.$tw.preloadTiddlers || [];
   packs.forEach(function (fields) {
