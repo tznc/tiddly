@@ -1130,6 +1130,14 @@ fn get_markdown_storage(state: State<'_, AppHost>, window_label: Option<String>)
     Ok(core.wiki_store_for_invocation(label.as_str())?.markdown_storage())
 }
 
+/// Resolves an Org `id:` or `denote:` link to `Title` or `Title#Heading`. Shell-only.
+#[tauri::command]
+fn org_resolve_link(link: String, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<Option<String>> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    Ok(core.wiki_store_for_invocation(label.as_str())?.resolve_org_link(&link))
+}
+
 /// Turns Markdown storage on or off for the open wiki via its config tiddler. Notes change
 /// format the next time they are saved.
 #[tauri::command]
@@ -2179,6 +2187,7 @@ pub fn run() {
             set_plugin_disabled,
             get_markdown_storage,
             set_markdown_storage,
+            org_resolve_link,
             plugin_boot_state,
             approve_plugin,
             plugin_tool_reply,

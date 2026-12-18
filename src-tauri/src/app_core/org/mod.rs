@@ -6,9 +6,11 @@
 
 use std::ops::Range;
 
+mod ids;
 mod patch;
 mod store;
 mod timestamp;
+pub(crate) use ids::link_aliases;
 #[allow(unused_imports)] // Heading patches are used by Org items in the next change of this stack.
 pub(crate) use patch::{
     set_file_property, set_heading_property, set_keyword, set_planning, set_priority, set_todo, Edit,

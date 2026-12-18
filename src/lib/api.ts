@@ -187,6 +187,10 @@ export const getMarkdownStorage = () =>
 export const setMarkdownStorage = (enabled: boolean) =>
   tauriInvoke<MarkdownStorageState>("set_markdown_storage", withWindowLabel({ enabled }));
 
+/** Resolves an Org `id:` or `denote:` link to `Title` or `Title#Heading`; null when unknown. */
+export const orgResolveLink = (link: string) =>
+  tauriInvoke<string | null>("org_resolve_link", withWindowLabel({ link }));
+
 export const semanticSearch = (query: string, limit = 25, debug = false) =>
   tauriInvoke<SemanticSearchResponse>(
     "semantic_search",
