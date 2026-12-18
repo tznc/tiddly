@@ -67,11 +67,85 @@ impl Device {
 }
 
 fn wiki_key() -> WikiCrypto {
-    WikiCrypto {
-        wiki_id: WIKI,
-        key: WikiKey::generate(),
-        key_version: 1,
-    }
+    WikiCrypto::new(WIKI, WikiKey::generate(), 1)
+}
+
+/// `old` rotated to a new key at the next version once the wiki reached
+/// `rotated_at` sync ids, keeping `old` for history.
+fn rotated(old: &WikiCrypto, rotated_at: i64) -> WikiCrypto {
+    let mut next = WikiCrypto::new(WIKI, WikiKey::generate(), old.key_version + 1);
+    next.older = old.older.clone();
+    next.older.insert(old.key_version, OlderKey { key: old.key.clone(), last_sync_id: rotated_at });
+    next
+}
+
+#[test]
+fn rows_under_older_keys_still_open_after_rotations() {
+    let remote = FakeRemote::default();
+    let v1 = wiki_key();
+    let v2 = rotated(&v1, 1);
+    let v3 = rotated(&v2, 2);
+    let (mut phone, mut tablet, mut laptop) = (Device::new(), Device::new(), Device::new());
+    phone.save("Under v1", "one", 10);
+    phone.sync(&remote, &v1).unwrap();
+    tablet.save("Under v2", "two", 20);
+    tablet.sync(&remote, &v2).unwrap();
+
+    // A device joining at v3, like a new member or a new device, reads it all.
+    laptop.save("Under v3", "three", 30);
+    let report = laptop.sync(&remote, &v3).unwrap();
+    assert_eq!((report.pushed, report.pulled, report.skipped), (1, 3, 0));
+    assert_eq!(laptop.text("Under v1"), Some("one"));
+    assert_eq!(laptop.text("Under v2"), Some("two"));
+}
+
+#[test]
+fn a_device_behind_the_current_key_stops_at_the_first_newer_row() {
+    let remote = FakeRemote::default();
+    let v1 = wiki_key();
+    let v2 = rotated(&v1, 1);
+    let (mut phone, mut laptop) = (Device::new(), Device::new());
+    laptop.save("Before", "old", 10);
+    laptop.sync(&remote, &v1).unwrap();
+    laptop.save("After", "new", 20);
+    laptop.sync(&remote, &v2).unwrap();
+
+    assert_eq!(phone.sync(&remote, &v1).err(), Some(SyncError::StaleKey));
+    assert_eq!(phone.text("Before"), Some("old"), "rows before the newer one apply");
+    assert_eq!(phone.text("After"), None);
+    phone.sync(&remote, &v2).unwrap();
+    assert_eq!(phone.text("After"), Some("new"));
+}
+
+#[test]
+fn a_row_under_a_version_missing_from_the_keyring_waits_for_the_key() {
+    let remote = FakeRemote::default();
+    let v1 = wiki_key();
+    let (mut phone, mut laptop) = (Device::new(), Device::new());
+    phone.save("Later", "x", 10);
+    phone.sync(&remote, &v1).unwrap();
+    let v2 = WikiCrypto::new(WIKI, WikiKey::generate(), 2);
+    assert_eq!(laptop.sync(&remote, &v2).err(), Some(SyncError::StaleKey));
+    assert_eq!(store::cursor(&laptop.conn, ROOT).unwrap(), 0, "the row is not skipped");
+}
+
+#[test]
+fn an_old_key_row_after_the_rotation_point_is_refused() {
+    // A removed member still holds v1; with the server's help they file a
+    // change under v1 after the rotation.
+    let remote = FakeRemote::default();
+    let v1 = wiki_key();
+    let (mut owner, mut former, mut friend) = (Device::new(), Device::new(), Device::new());
+    owner.save("Before", "shared", 10);
+    owner.sync(&remote, &v1).unwrap();
+    let v2 = rotated(&v1, 1);
+    former.save("Forged", "injected later", 20);
+    former.sync(&remote, &v1).unwrap();
+
+    let report = friend.sync(&remote, &v2).unwrap();
+    assert_eq!((report.pulled, report.skipped), (1, 1));
+    assert_eq!(friend.text("Before"), Some("shared"));
+    assert_eq!(friend.text("Forged"), None);
 }
 
 #[test]

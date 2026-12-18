@@ -17,7 +17,7 @@ use uuid::Uuid;
 
 use super::crypto::{open_backup, seal_backup, RecoveryKey, WikiKey, KEY_LEN};
 use super::identity::{seal_to_device, wrap_for_device, DeviceCert, DeviceKeys, IdentityKey, LinkCode};
-use super::engine::{SyncError, WikiCrypto};
+use super::engine::{OlderKey, SyncError, WikiCrypto};
 use super::supabase::SupabaseRemote;
 
 pub trait SecretStore: Send + Sync {
@@ -353,7 +353,7 @@ impl SyncSession {
             .map_err(SyncError::Corrupt)?;
         let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
         let wiki_id = self.remote()?.create_device_wiki(wiki_id, &ids, &wraps)?;
-        self.wiki_keys.insert(wiki_id, Arc::new(WikiCrypto { wiki_id, key, key_version: 1 }));
+        self.wiki_keys.insert(wiki_id, Arc::new(WikiCrypto::new(wiki_id, key, 1)));
         Ok(wiki_id)
     }
 
@@ -369,7 +369,24 @@ impl SyncSession {
             .fetch_device_wrap(wiki_id, keys.device_id)?
             .ok_or(SyncError::Unauthorized)?;
         let key = keys.device.unwrap(&wrapped, wiki_id.as_bytes(), version).map_err(SyncError::Corrupt)?;
-        let crypto = Arc::new(WikiCrypto { wiki_id, key, key_version: version });
+        let mut crypto = WikiCrypto::new(wiki_id, key, version);
+        // Walk back through the key history to read changes from before
+        // each rotation.
+        if version > 1 {
+            let history = self.remote()?.fetch_key_history(wiki_id)?;
+            let mut newer = crypto.key.clone();
+            for v in (2..=version).rev() {
+                let (rotated_at, sealed) = history
+                    .get(&v)
+                    .ok_or_else(|| SyncError::Corrupt(format!("key history lacks version {v}")))?;
+                let previous = newer
+                    .open_previous(wiki_id.as_bytes(), v, *rotated_at, sealed)
+                    .map_err(SyncError::Corrupt)?;
+                crypto.older.insert(v - 1, OlderKey { key: previous.clone(), last_sync_id: *rotated_at });
+                newer = previous;
+            }
+        }
+        let crypto = Arc::new(crypto);
         self.wiki_keys.insert(wiki_id, crypto.clone());
         Ok(crypto)
     }
@@ -445,5 +462,71 @@ impl SyncSession {
         self.keep_keys(secrets, user_id, LocalKeys { identity: identity_key, device_id: id, device })?;
         remote.delete_device_link(id)?;
         Ok(true)
+    }
+
+    /// Drops the cached wiki key, so the next sync fetches the current one
+    /// (after [`SyncError::StaleKey`]).
+    pub fn forget_wiki_key(&mut self, wiki_id: Uuid) {
+        self.wiki_keys.remove(&wiki_id);
+    }
+
+    /// Every live device of every member, each certified by its member's
+    /// identity key (this account's own from this device).
+    fn member_devices(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid) -> Result<Vec<DeviceCert>, SyncError> {
+        let keys = self.local_keys(secrets)?;
+        let remote = self.remote()?;
+        let me = remote.user_id()?;
+        let mut devices = Vec::new();
+        for member in remote.fetch_member_ids(wiki_id)? {
+            let identity = if member == me {
+                keys.identity.public()
+            } else {
+                remote.fetch_identity(member)?.ok_or_else(|| SyncError::Corrupt(format!("member {member} has no identity")))?
+            };
+            for cert in remote.fetch_devices(member)? {
+                cert.verify(&identity).map_err(|e| {
+                    SyncError::Corrupt(format!("device {} is not certified by its owner: {e}", cert.device_id))
+                })?;
+                devices.push(cert);
+            }
+        }
+        Ok(devices)
+    }
+
+    /// Replaces the wiki key with a new one wrapped to every live device of
+    /// every member, and seals the previous key under it with the point the
+    /// new key takes over.
+    pub fn rotate_wiki_key(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid) -> Result<(), SyncError> {
+        self.forget_wiki_key(wiki_id);
+        let current = self.wiki_crypto(secrets, wiki_id)?;
+        let devices = self.member_devices(secrets, wiki_id)?;
+        let remote = self.remote()?;
+        let (key, version) = (WikiKey::generate(), current.key_version + 1);
+        let wraps = devices
+            .iter()
+            .map(|cert| wrap_for_device(&cert.public, wiki_id.as_bytes(), version, &key))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(SyncError::Corrupt)?;
+        let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
+        let last_sync_id = remote.fetch_last_sync_id(wiki_id)?;
+        let sealed = key.seal_previous(wiki_id.as_bytes(), version, last_sync_id, &current.key);
+        remote.rotate_wiki_key(wiki_id, version, last_sync_id, &ids, &wraps, &sealed)?;
+
+        let mut next = WikiCrypto::new(wiki_id, key, version);
+        next.older = current.older.clone();
+        next.older.insert(current.key_version, OlderKey { key: current.key.clone(), last_sync_id });
+        self.wiki_keys.insert(wiki_id, Arc::new(next));
+        Ok(())
+    }
+
+    /// Unlinks one of this account's devices and rotates the key of every
+    /// wiki it could read, so it reads nothing written afterwards.
+    pub fn unlink_device(&mut self, secrets: &dyn SecretStore, device_id: Uuid) -> Result<(), SyncError> {
+        let remote = self.remote()?;
+        remote.revoke_device(device_id)?;
+        for wiki_id in remote.fetch_my_wiki_ids()? {
+            self.rotate_wiki_key(secrets, wiki_id)?;
+        }
+        Ok(())
     }
 }

@@ -633,3 +633,46 @@ fn approval_refuses_keys_the_server_swapped() {
     assert!(laptop.session.approve_link(&laptop.secrets, &code).is_err());
     assert_eq!(stack.rows("devices", &format!("user_id=eq.{}", user.id)).len(), 2, "no device was added");
 }
+
+#[test]
+fn unlinking_a_device_rotates_the_keys_it_could_read() {
+    let Some(stack) = stack() else { return };
+    let (user, mut laptop, mut desktop, wiki) = two_devices(&stack);
+    laptop.save("Before", &[("text", "both devices read this")]);
+    laptop.sync(wiki).unwrap();
+    let desktop_id = desktop.session_device_id();
+
+    laptop.session.unlink_device(&laptop.secrets, desktop_id).unwrap();
+    assert_eq!(laptop.crypto(wiki).unwrap().key_version, 2);
+    laptop.save("After", &[("text", "not for the unlinked desktop")]);
+    laptop.sync(wiki).unwrap();
+
+    desktop.session.forget_wiki_key(wiki);
+    assert_eq!(desktop.crypto(wiki).err(), Some(SyncError::Unauthorized), "no key for the unlinked device");
+    assert!(stack.rows("wiki_device_keys", &format!("device_id=eq.{desktop_id}")).is_empty());
+
+    let mut phone = Device::new(&stack, &user);
+    phone.session.restore_keys(&phone.secrets, laptop.recovery.as_deref().unwrap()).unwrap();
+    phone.join(wiki);
+    phone.sync(wiki).unwrap();
+    assert_eq!(phone.text("Existing"), Some("written before sync"));
+    assert_eq!(phone.text("Before"), Some("both devices read this"));
+    assert_eq!(phone.text("After"), Some("not for the unlinked desktop"));
+}
+
+#[test]
+fn a_device_holding_an_old_key_is_told_to_fetch_it_again() {
+    let Some(stack) = stack() else { return };
+    let (_user, mut laptop, mut desktop, wiki) = two_devices(&stack);
+    laptop.session.rotate_wiki_key(&laptop.secrets, wiki).unwrap();
+    laptop.save("Rotated", &[("text", "under key 2")]);
+    laptop.sync(wiki).unwrap();
+
+    desktop.save("Queued", &[("text", "written under key 1")]);
+    assert_eq!(desktop.sync(wiki).err(), Some(SyncError::StaleKey));
+    desktop.session.forget_wiki_key(wiki);
+    desktop.sync(wiki).unwrap();
+    assert_eq!(desktop.text("Rotated"), Some("under key 2"));
+    laptop.sync(wiki).unwrap();
+    assert_eq!(laptop.text("Queued"), Some("written under key 1"));
+}

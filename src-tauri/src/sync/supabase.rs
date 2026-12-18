@@ -6,6 +6,7 @@
 //! - Account calls (key backup, wiki creation, membership) live here too.
 //! - Encrypted asset bodies go to the private `wiki-assets` Storage bucket.
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
@@ -301,6 +302,73 @@ impl SupabaseRemote {
 
     pub fn delete_device_link(&self, id: Uuid) -> Result<(), SyncError> {
         self.post_json("rpc/delete_device_link", json!({ "p_id": id }), "return=minimal").map(|_| ())
+    }
+
+    /// Ids of every member of a wiki, the owner included.
+    pub fn fetch_member_ids(&self, wiki_id: Uuid) -> Result<Vec<Uuid>, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            user_id: Uuid,
+        }
+        let path = format!("wiki_members?select=user_id&wiki_id=eq.{wiki_id}");
+        Ok(self.get_rows::<Row>(&path)?.into_iter().map(|r| r.user_id).collect())
+    }
+
+    /// By the version that sealed it: the rotation point and the sealed
+    /// previous key.
+    pub fn fetch_key_history(&self, wiki_id: Uuid) -> Result<HashMap<i32, (i64, Vec<u8>)>, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            key_version: i32,
+            rotated_at_sync_id: i64,
+            prev_key_sealed: String,
+        }
+        let path = format!(
+            "wiki_key_history?select=key_version,rotated_at_sync_id,prev_key_sealed&wiki_id=eq.{wiki_id}"
+        );
+        self.get_rows::<Row>(&path)?
+            .into_iter()
+            .map(|r| {
+                let sealed = from_bytea(&r.prev_key_sealed).map_err(SyncError::Corrupt)?;
+                Ok((r.key_version, (r.rotated_at_sync_id, sealed)))
+            })
+            .collect()
+    }
+
+    /// The wiki's newest sync id, the point a key rotation takes effect.
+    pub fn fetch_last_sync_id(&self, wiki_id: Uuid) -> Result<i64, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            last_sync_id: i64,
+        }
+        let path = format!("wikis?select=last_sync_id&id=eq.{wiki_id}");
+        self.get_rows::<Row>(&path)?.into_iter().next().map(|r| r.last_sync_id).ok_or(SyncError::Unauthorized)
+    }
+
+    /// Stores a rotated key (`rotate_wiki_key`).
+    pub fn rotate_wiki_key(
+        &self,
+        wiki_id: Uuid,
+        key_version: i32,
+        last_sync_id: i64,
+        device_ids: &[Uuid],
+        wrapped_keys: &[Vec<u8>],
+        prev_key_sealed: &[u8],
+    ) -> Result<(), SyncError> {
+        let wraps: Vec<String> = wrapped_keys.iter().map(|k| bytea(k)).collect();
+        let body = json!({
+            "p_wiki_id": wiki_id,
+            "p_key_version": key_version,
+            "p_last_sync_id": last_sync_id,
+            "p_device_ids": device_ids,
+            "p_wrapped_keys": wraps,
+            "p_prev_key_sealed": bytea(prev_key_sealed),
+        });
+        self.post_json("rpc/rotate_wiki_key", body, "return=minimal").map(|_| ())
+    }
+
+    pub fn revoke_device(&self, device_id: Uuid) -> Result<(), SyncError> {
+        self.post_json("rpc/revoke_device", json!({ "p_device_id": device_id }), "return=minimal").map(|_| ())
     }
 
     /// Wikis the signed-in user is a member of.
