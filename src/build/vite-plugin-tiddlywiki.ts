@@ -155,6 +155,20 @@ const CANVAS_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const PDF_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-pdf/viewer.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const PDFJS_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-pdf/pdfjs.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "library",
+  ...TiddlerBuilder,
+};
+
 const WORKFLOWS_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-workflows/workflows.js",
   type: ADAPTOR_TIDDLER.type,
@@ -189,6 +203,8 @@ const remindersSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-
 const bulletsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-bullets", "index.tsx");
 const treeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-tree");
 const canvasSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-canvas");
+const pdfSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-pdf");
+const pdfjsWorkerFile = path.join(buildDir, "..", "..", "node_modules", "pdfjs-dist", "legacy", "build", "pdf.worker.mjs");
 const editorSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-editor");
 const uiComponentsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "components");
 const uiLibSourceDir = path.join(buildDir, "..", "wiki", "plugins", "lib");
@@ -226,6 +242,9 @@ const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
 const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
 const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
+const generatedPdfTid = path.join(tiddlersDir, "tiddly-pdf.tid");
+const generatedPdfjsTid = path.join(tiddlersDir, "tiddly-pdf-pdfjs.tid");
+const generatedPdfWorkerTid = path.join(tiddlersDir, "tiddly-pdf-worker.tid");
 const generatedThemeTid = path.join(tiddlersDir, "tiddly-theme.tid");
 const generatedEditorTid = path.join(tiddlersDir, "tiddly-editor.tid");
 const generatedEditorWidgetsTid = path.join(tiddlersDir, "tiddly-editor-widgets.tid");
@@ -258,6 +277,7 @@ const watchTargets = [
   bulletsSourceFile,
   treeSourceDir,
   canvasSourceDir,
+  pdfSourceDir,
   editorSourceDir,
   uiComponentsSourceDir,
   uiLibSourceDir,
@@ -796,6 +816,37 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedCanvasTid, `${CANVAS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  /** Viewer widget, pdf.js as a lazily required `library` module, and the pdf.js worker as text. */
+  async function generatePdfTiddlers() {
+    const common = {
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      define: { "process.env.NODE_ENV": '"production"' },
+    } as const;
+    const [viewer, pdfjs, worker] = await Promise.all([
+      esbuildBuild({
+        ...common,
+        entryPoints: [path.join(pdfSourceDir, "index.tsx")],
+        external: ["$:/core/modules/widgets/widget.js"],
+        jsx: "automatic",
+      }),
+      esbuildBuild({ ...common, entryPoints: [path.join(pdfSourceDir, "pdfjs.ts")], minify: true }),
+      // Classic script, not a module: it runs in a blob-URL Worker or, as a fallback, on the
+      // main thread; either way it defines `pdfjsWorker`.
+      esbuildBuild({ ...common, entryPoints: [pdfjsWorkerFile], format: "iife", globalName: "pdfjsWorker", minify: true }),
+    ]);
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await Promise.all([
+      fs.writeFile(generatedPdfTid, `${PDF_TIDDLER.toHeader()}\n\n${viewer.outputFiles[0].text}\n`, "utf8"),
+      fs.writeFile(generatedPdfjsTid, `${PDFJS_TIDDLER.toHeader()}\n\n${pdfjs.outputFiles[0].text}\n`, "utf8"),
+      fs.writeFile(generatedPdfWorkerTid, `title: $:/plugins/tiddly-pdf/pdf.worker.js\ntype: text/plain\n\n${worker.outputFiles[0].text}\n`, "utf8"),
+    ]);
+  }
+
   async function generateEditorWidgetsTiddler() {
     const result = await esbuildBuild({
       entryPoints: [path.join(editorSourceDir, "widgets.tsx")],
@@ -853,6 +904,7 @@ export function tiddlyBuildPlugin(): Plugin {
       generateBulletsTiddler(),
       generateTreeTiddler(),
       generateCanvasTiddler(),
+      generatePdfTiddlers(),
       generateEditorWidgetsTiddler(),
       generatePluginPack({
         sourceDir: themeSourceDir,
