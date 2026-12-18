@@ -35,6 +35,7 @@ import {
   semanticSearch as ipcSemanticSearch,
   subwikiAdd as ipcSubwikiAdd,
   subwikiExport as ipcSubwikiExport,
+  exportDrawingScenes as ipcExportDrawingScenes,
   subwikiList as ipcSubwikiList,
   subwikiDelete as ipcSubwikiDelete,
   subwikiConfigure as ipcSubwikiConfigure,
@@ -179,6 +180,8 @@ export interface TauriBridge {
     newTitle?: string,
   ) => Promise<void>;
   subwiki_export: (request?: ExportSubwikiRequest) => Promise<ExportSubwikiResponse>;
+  /** Scene texts of the drawings an export would include, rendered to SVG before `subwiki_export`. */
+  export_drawing_scenes: (subwikiIds: string[]) => Promise<string[]>;
   pick_folder: () => Promise<string | null>;
   open_directory: (path: string) => Promise<void>;
   /** Imports `.tid` / `.json` / `.ics` files (e.g. from the calendar's "Import" button). */
@@ -385,6 +388,7 @@ export const bridge: TauriBridge = {
   subwiki_move_tiddler: (fromId, toId, title, newTitle) =>
     ipcSubwikiMoveTiddler(fromId, toId, title, newTitle),
   subwiki_export: (request) => ipcSubwikiExport(request),
+  export_drawing_scenes: (subwikiIds) => ipcExportDrawingScenes(subwikiIds),
   pick_folder: () => ipcPickFolder(),
   open_directory: (path) => ipcOpenDirectory(path),
   import_tiddler_files: (paths) => ipcImportTiddlerFiles(paths),
