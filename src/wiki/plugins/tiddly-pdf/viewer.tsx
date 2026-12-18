@@ -6,6 +6,7 @@ import { Input } from "../components/ui/input";
 import { HighlightLayer, type PageSelection, selectionOnPage } from "./highlights";
 import { ANNOTATION_COLORS, type Annotation, type NormRect } from "./pdf-core";
 import { RegionCapture, regionSnapshot, regionText } from "./region";
+import { findMatches, type Match, matchesSpan, pageText } from "./search-core";
 
 type PdfJsLib = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 
@@ -50,6 +51,10 @@ export const PdfViewer = ({
   const [pending, setPending] = useState<(PageSelection & { left: number; top: number }) | null>(null);
   const [flash, setFlash] = useState<string | undefined>();
   const [regionMode, setRegionMode] = useState(false);
+  const [query, setQuery] = useState("");
+  const [search, setSearch] = useState<{ query: string; matches: Match[]; at: number } | null>(null);
+  const [searching, setSearching] = useState(false);
+  const pageTexts = useRef<string[]>([]);
 
   useEffect(() => {
     let cancelled = false;
@@ -129,6 +134,30 @@ export const PdfViewer = ({
     return () => window.removeEventListener("keydown", onKey);
   }, [regionMode]);
 
+  /** Enter runs a new search, or steps to the next hit of the current one (Shift+Enter: previous). */
+  const runSearch = useCallback(
+    async (step: 1 | -1) => {
+      if (!state) return;
+      if (search && search.query === query && search.matches.length) {
+        const at = (search.at + step + search.matches.length) % search.matches.length;
+        setSearch({ ...search, at });
+        goTo(search.matches[at].page);
+        return;
+      }
+      setSearching(true);
+      // Page text is read once per document and kept, so later searches are instant.
+      for (let n = pageTexts.current.length + 1; n <= state.doc.numPages; n += 1) {
+        const content = await (await state.doc.getPage(n)).getTextContent();
+        pageTexts.current.push(pageText(content.items as { str?: string; hasEOL?: boolean }[]));
+      }
+      setSearching(false);
+      const matches = findMatches(pageTexts.current, query);
+      setSearch({ query, matches, at: 0 });
+      if (matches.length) goTo(matches[0].page);
+    },
+    [state, search, query, goTo],
+  );
+
   // Track the page nearest the top of the scroll area.
   useEffect(() => {
     const root = scrollRef.current;
@@ -203,6 +232,40 @@ export const PdfViewer = ({
         >
           Region
         </Button>
+        <span className="mx-1" />
+        <Input
+          aria-label="Search in PDF"
+          placeholder="Search"
+          className="w-36"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") void runSearch(e.shiftKey ? -1 : 1);
+            if (e.key === "Escape") {
+              setQuery("");
+              setSearch(null);
+            }
+          }}
+        />
+        {(searching || search) && (
+          <span className="text-sm text-muted-foreground" aria-live="polite">
+            {searching
+              ? "Searching…"
+              : search?.matches.length
+                ? `${search.at + 1} of ${search.matches.length}`
+                : "No matches"}
+          </span>
+        )}
+        {search && search.matches.length > 1 && (
+          <>
+            <Button variant="ghost" aria-label="Previous match" onClick={() => void runSearch(-1)}>
+              ↑
+            </Button>
+            <Button variant="ghost" aria-label="Next match" onClick={() => void runSearch(1)}>
+              ↓
+            </Button>
+          </>
+        )}
       </div>
       <div ref={scrollRef} className="tiddly-pdf-scroll" onMouseUp={captureSelection} onKeyUp={captureSelection}>
         {Array.from({ length: total }, (_, i) => (
@@ -218,6 +281,7 @@ export const PdfViewer = ({
             onOpenAnnotation={onOpenAnnotation}
             flash={flash}
             onRegion={regionMode ? captureRegion : undefined}
+            query={search?.matches.length ? search.query : ""}
           />
         ))}
       </div>
@@ -278,10 +342,25 @@ type PdfPageProps = {
   flash?: string;
   /** Set in region mode: a drag on the page reports a box instead of selecting text. */
   onRegion?: (n: number, rect: NormRect, pageEl: HTMLElement | null) => void;
+  /** Active search: text-layer spans that are part of a hit get marked. */
+  query: string;
 };
 
 /** One page: a placeholder sized from page 1 until it scrolls near view, then a canvas + text layer. */
-const PdfPage = ({ pdfjs, doc, n, zoom, base, root, annotations, onOpenAnnotation, flash, onRegion }: PdfPageProps) => {
+const PdfPage = ({
+  pdfjs,
+  doc,
+  n,
+  zoom,
+  base,
+  root,
+  annotations,
+  onOpenAnnotation,
+  flash,
+  onRegion,
+  query,
+}: PdfPageProps) => {
+  const [textReady, setTextReady] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -334,6 +413,7 @@ const PdfPage = ({ pdfjs, doc, n, zoom, base, root, annotations, onOpenAnnotatio
       await task.promise;
       if (cancelled) return;
       await new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: textLayer, viewport }).render();
+      if (!cancelled) setTextReady((v) => v + 1);
     })().catch((e: unknown) => {
       if ((e as { name?: string })?.name !== "RenderingCancelledException") console.warn("tiddly-pdf: page", n, e);
     });
@@ -342,6 +422,14 @@ const PdfPage = ({ pdfjs, doc, n, zoom, base, root, annotations, onOpenAnnotatio
       cancelRender?.();
     };
   }, [visible, zoom, doc, n, pdfjs, base]);
+
+  // Mark search hits in this page's text layer whenever it renders or the search changes.
+  useEffect(() => {
+    if (!textReady) return;
+    for (const span of surfaceRef.current?.querySelectorAll<HTMLElement>(".textLayer span") ?? []) {
+      span.classList.toggle("tiddly-pdf-hit", Boolean(query) && matchesSpan(span.textContent ?? "", query));
+    }
+  }, [query, textReady]);
 
   return (
     <div
