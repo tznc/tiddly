@@ -1,0 +1,9 @@
+title: $:/tiddly/procedures/anchor
+tags: $:/tags/Global
+type: text/vnd.tiddlywiki
+
+\procedure tiddly-anchor(name)
+<$let anchorTag={{{ [[$:/tags/tiddly/anchor/]addsuffix<name>] }}}>
+<div data-tiddly-anchor=<<name>>><$list filter="[all[shadows+tiddlers]tag<anchorTag>!has[draft.of]]"><$transclude mode="block"/></$list></div>
+</$let>
+\end

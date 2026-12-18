@@ -7,19 +7,13 @@ use std::io::{BufRead, BufReader, Read};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::ai::AiEvent;
 use crate::ai_keys::{ByokProvider, ProviderCredentials};
+use crate::ai_turns::{self, CallCollector, ToolCall, ToolSpec, Turn};
 
 const MAX_TOKENS: u32 = 4096;
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ChatMessage {
-    pub role: String,
-    pub content: String,
-}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct HttpCall {
@@ -49,25 +43,34 @@ fn auth_headers(provider: ByokProvider, creds: &ProviderCredentials) -> Vec<(Str
     headers
 }
 
-/// A streaming chat request.
+/// A streaming chat request, offering `tools` when there are any.
 pub fn chat_call(
     provider: ByokProvider,
     creds: &ProviderCredentials,
     model: &str,
     system: Option<&str>,
-    messages: &[ChatMessage],
+    turns: &[Turn],
+    tools: &[ToolSpec],
 ) -> HttpCall {
     let system = system.filter(|s| !s.is_empty());
     let body = if provider == ByokProvider::Anthropic {
+        let messages = ai_turns::anthropic_messages(turns);
         let mut body = json!({ "model": model, "messages": messages, "max_tokens": MAX_TOKENS, "stream": true });
         if let Some(system) = system {
             body["system"] = json!(system);
         }
+        if !tools.is_empty() {
+            body["tools"] = ai_turns::anthropic_tools(tools);
+        }
         body
     } else {
         let mut all: Vec<Value> = system.map(|s| json!({ "role": "system", "content": s })).into_iter().collect();
-        all.extend(messages.iter().map(|m| json!(m)));
-        json!({ "model": model, "messages": all, "stream": true, "stream_options": { "include_usage": true } })
+        all.extend(ai_turns::openai_messages(turns));
+        let mut body = json!({ "model": model, "messages": all, "stream": true, "stream_options": { "include_usage": true } });
+        if !tools.is_empty() {
+            body["tools"] = ai_turns::openai_tools(tools);
+        }
+        body
     };
     let path = if provider == ByokProvider::Anthropic { "messages" } else { "chat/completions" };
     HttpCall {
@@ -115,6 +118,7 @@ pub struct SseParser {
     pub error: Option<String>,
     /// Hosted only: remaining free-plan tokens after the call (`None` = no ceiling).
     pub remaining: Option<Option<u64>>,
+    calls: CallCollector,
 }
 
 impl SseParser {
@@ -127,12 +131,22 @@ impl SseParser {
         Self { wire: Wire::Hosted, ..Self::default() }
     }
 
+    /// The tool calls the reply asked for.
+    pub fn tool_calls(&self) -> Vec<ToolCall> {
+        self.calls.finish()
+    }
+
     pub fn line(&mut self, line: &str) -> Option<AiEvent> {
         let data = line.strip_prefix("data:")?.trim();
         let event: Value = serde_json::from_str(data).ok()?;
         if let Some(message) = event.pointer("/error/message").and_then(Value::as_str) {
             self.error = Some(message.to_string());
             return None;
+        }
+        match self.wire {
+            Wire::Hosted => self.calls.hosted_event(&event),
+            Wire::Anthropic => self.calls.anthropic_event(&event),
+            Wire::OpenAi => self.calls.openai_event(&event),
         }
         let text = if self.wire == Wire::Hosted {
             if event["type"] == "done" {
@@ -226,13 +240,13 @@ mod tests {
         ProviderCredentials { key: key.into(), base_url: base_url.map(Into::into) }
     }
 
-    fn msgs() -> Vec<ChatMessage> {
-        vec![ChatMessage { role: "user".into(), content: "hi".into() }]
+    fn msgs() -> Vec<Turn> {
+        vec![Turn::User("hi".into())]
     }
 
     #[test]
     fn anthropic_call_uses_messages_api_and_key_header() {
-        let call = chat_call(ByokProvider::Anthropic, &creds("sk-a", None), "m", Some("sys"), &msgs());
+        let call = chat_call(ByokProvider::Anthropic, &creds("sk-a", None), "m", Some("sys"), &msgs(), &[]);
         assert_eq!(call.url, "https://api.anthropic.com/v1/messages");
         assert!(call.headers.contains(&("x-api-key".into(), "sk-a".into())));
         let body = call.body.unwrap();
@@ -241,13 +255,13 @@ mod tests {
 
     #[test]
     fn custom_call_uses_base_url_and_skips_auth_without_key() {
-        let call = chat_call(ByokProvider::Custom, &creds("", Some("http://localhost:11434/v1")), "llama", Some("sys"), &msgs());
+        let call = chat_call(ByokProvider::Custom, &creds("", Some("http://localhost:11434/v1")), "llama", Some("sys"), &msgs(), &[]);
         assert_eq!(call.url, "http://localhost:11434/v1/chat/completions");
         assert!(!call.headers.iter().any(|(k, _)| k == "authorization"));
         let body = call.body.unwrap();
         assert_eq!(body["messages"][0], json!({ "role": "system", "content": "sys" }));
         assert_eq!(body["stream_options"]["include_usage"], json!(true));
-        let or = chat_call(ByokProvider::Openrouter, &creds("k", None), "m", None, &msgs());
+        let or = chat_call(ByokProvider::Openrouter, &creds("k", None), "m", None, &msgs(), &[]);
         assert!(or.headers.contains(&("authorization".into(), "Bearer k".into())));
     }
 
@@ -283,6 +297,21 @@ mod tests {
         p.line(r#"data: {"type":"text","text":"Hi"}"#);
         p.line(r#"data: {"type":"done","input_tokens":3,"output_tokens":2,"remaining":95}"#);
         assert_eq!((p.text.as_str(), p.input_tokens, p.output_tokens, p.remaining), ("Hi", 3, 2, Some(Some(95))));
+    }
+
+    #[test]
+    fn offers_tools_and_reads_back_tool_calls() {
+        let tools = [ToolSpec { name: "plugin_guide".into(), description: "Guide".into(), schema: json!({ "type": "object" }) }];
+        let anthropic = chat_call(ByokProvider::Anthropic, &creds("k", None), "m", None, &msgs(), &tools).body.unwrap();
+        assert_eq!(anthropic["tools"][0]["name"], "plugin_guide");
+        let openai = chat_call(ByokProvider::Openai, &creds("k", None), "m", None, &msgs(), &tools).body.unwrap();
+        assert_eq!(openai["tools"][0]["function"]["name"], "plugin_guide");
+        assert!(chat_call(ByokProvider::Openai, &creds("k", None), "m", None, &msgs(), &[]).body.unwrap().get("tools").is_none());
+
+        let mut p = SseParser::new(ByokProvider::Anthropic);
+        p.line(r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t1","name":"plugin_guide"}}"#);
+        p.line(r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{}"}}"#);
+        assert_eq!(p.tool_calls(), vec![ToolCall { id: "t1".into(), name: "plugin_guide".into(), input: json!({}) }]);
     }
 
     #[test]
@@ -328,7 +357,7 @@ mod tests {
             "200 OK",
             "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n",
         );
-        let call = chat_call(ByokProvider::Custom, &creds("", Some(&base)), "m", None, &msgs());
+        let call = chat_call(ByokProvider::Custom, &creds("", Some(&base)), "m", None, &msgs(), &[]);
         let mut parser = SseParser::new(ByokProvider::Custom);
         let mut events = Vec::new();
         stream(send(&call).unwrap(), &mut parser, &AtomicBool::new(false), |e| events.push(e));
