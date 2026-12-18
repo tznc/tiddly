@@ -1,0 +1,4 @@
+title: $:/plugins/tiddly-pdf/ui/ViewTemplateBody
+type: text/vnd.tiddlywiki
+
+<$tiddly-pdf-viewer tiddler=<<currentTiddler>>/>
