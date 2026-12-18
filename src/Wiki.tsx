@@ -201,6 +201,7 @@ function Wiki({ wikiId }: WikiProps) {
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
         onPluginsChanged={() => setBootRequest((n) => n + 1)}
+        onStorageChanged={reloadFromDisk}
         onOpenAdvanced={openAdvancedSettings}
       />
     </SyncProvider>

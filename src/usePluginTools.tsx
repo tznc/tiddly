@@ -1,8 +1,9 @@
 import { listen } from "@tauri-apps/api/event";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
-import { pluginToolReply, setPluginDisabled, twGetTiddler } from "./lib/api";
+import { pluginToolReply, registryInstall, registrySearch, setPluginDisabled, twGetTiddler } from "./lib/api";
 import PluginReviewDialog from "./PluginReviewDialog";
+import PublishPluginDialog from "./PublishPluginDialog";
 
 type ToolArgs = Record<string, unknown>;
 
@@ -71,6 +72,7 @@ export const usePluginTools = ({
   onPluginsChanged: () => void;
 }) => {
   const [review, setReview] = useState<{ id: number; title: string } | null>(null);
+  const [publish, setPublish] = useState<{ id: number; title: string } | null>(null);
   const approved = useRef(false);
   // The open review's call id; cleared on the first close so the agent gets one answer.
   const reviewId = useRef<number | null>(null);
@@ -87,6 +89,21 @@ export const usePluginTools = ({
       plugin_preview: async (id, args) => {
         const base = window.__TIDDLY_WIKI_IFRAME_SRC__ ?? "/wiki/index.html";
         await reply(id, await runPluginPreview(args, id, base));
+      },
+      registry_search: async (id, args) => {
+        await reply(id, await registrySearch(String(args.query ?? "")));
+      },
+      registry_install: async (id, args) => {
+        const title = await registryInstall(String(args.slug ?? ""));
+        await reply(id, { title, status: "pending-review" });
+      },
+      plugin_publish: async (id, args) => {
+        const title = String(args.plugin ?? "");
+        if (!title.startsWith(USER_NAMESPACE)) {
+          await reply(id, null, "Only user plugins ($:/plugins/user/...) can be published.");
+          return;
+        }
+        setPublish({ id, title });
       },
       plugin_disable: async (id, args) => {
         const title = String(args.plugin ?? "");
@@ -129,17 +146,26 @@ export const usePluginTools = ({
   }, [iframeRef, pending]);
 
   return (
-    <PluginReviewDialog
-      title={review?.title ?? null}
-      onApproved={() => {
-        approved.current = true;
-        changed.current();
-      }}
-      onClose={() => {
-        if (reviewId.current !== null) reply(reviewId.current, { approved: approved.current });
-        reviewId.current = null;
-        setReview(null);
-      }}
-    />
+    <>
+      <PublishPluginDialog
+        title={publish?.title ?? null}
+        onDone={(published) => {
+          if (publish) reply(publish.id, published ? { published: true, ...published } : { published: false });
+          setPublish(null);
+        }}
+      />
+      <PluginReviewDialog
+        title={review?.title ?? null}
+        onApproved={() => {
+          approved.current = true;
+          changed.current();
+        }}
+        onClose={() => {
+          if (reviewId.current !== null) reply(reviewId.current, { approved: approved.current });
+          reviewId.current = null;
+          setReview(null);
+        }}
+      />
+    </>
   );
 };
