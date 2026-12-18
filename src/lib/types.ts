@@ -239,6 +239,19 @@ export interface PluginBootState {
 }
 
 /** A plugin in the Tiddly plugin registry (`registry_search`). */
+/** One pack in the pinned plugin catalog (web/static/plugins/catalog.json). */
+export interface CatalogEntry {
+  id: string;
+  title: string;
+  name: string;
+  description: string;
+  version: string;
+  kind: "plugin" | "theme";
+  source: string;
+  url: string;
+  sha256: string;
+}
+
 export interface RegistryListing {
   slug: string;
   name: string;

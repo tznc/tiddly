@@ -1,11 +1,17 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { it } from "vitest";
+import { createHash } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, it } from "vitest";
 import App from "../../../src/App";
 import { twPutTiddler } from "../../../src/lib/api";
 import { resetTauriMocks, setCommandHandler } from "../../../tests/setup";
 import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
+
+afterEach(cleanup);
 
 it("captures browsing the plugin registry and confirming a publish", async () => {
   const shellUser = userEvent.setup();
@@ -48,6 +54,57 @@ it("captures browsing the plugin registry and confirming a publish", async () =>
     ],
   });
 
+  resetTauriMocks();
+  wiki.disposeWikiShellIframe();
+}, 90000);
+
+const writeCatalog = () => {
+  const dir = mkdtempSync(join(tmpdir(), "tiddly-catalog-"));
+  const packs = [
+    { id: "acme/dusk", title: "$:/themes/acme/dusk", name: "Dusk", description: "A dark TiddlyWiki theme with warm accents.", version: "1.0.0", kind: "theme", "plugin-type": "theme" },
+    { id: "acme/kanban", title: "$:/plugins/acme/kanban", name: "Kanban", description: "Boards built from tagged tiddlers.", version: "2.1.0", kind: "plugin", "plugin-type": "plugin" },
+  ];
+  const plugins = packs.map(({ "plugin-type": pluginType, kind, id, ...fields }) => {
+    const text = JSON.stringify([{ ...fields, type: "application/json", "plugin-type": pluginType, text: '{"tiddlers":{}}' }]);
+    const url = join(dir, `${id.replace("/", "-")}.json`);
+    writeFileSync(url, text);
+    return { ...fields, id, kind, source: "acme", url, sha256: createHash("sha256").update(text).digest("hex") };
+  });
+  writeFileSync(join(dir, "catalog.json"), JSON.stringify({ version: 1, sources: [], plugins }));
+  process.env.TIDDLY_PLUGIN_CATALOG_URL = join(dir, "catalog.json");
+};
+
+it("captures installing a theme from the pinned catalog", async () => {
+  const shellUser = userEvent.setup();
+  writeCatalog();
+  setCommandHandler("registry_search", () => Promise.reject("Sign in to use the plugin registry."));
+  render(<App />);
+  const wiki = new TestWiki();
+  const { iframeQueries, user } = await wiki.open();
+
+  await user.click(await iframeQueries.findByText("Settings", { selector: "button *" }));
+  const settings = await screen.findByRole("dialog", { name: "Settings" });
+  await shellUser.click(await within(settings).findByRole("button", { name: "Browse plugins" }));
+  const browse = await screen.findByRole("dialog", { name: "Plugin registry" });
+  const catalog = await within(browse).findByRole("list", { name: "Tiddly catalog" });
+  await within(browse).findByText("Sign in to use the plugin registry.");
+  await captureDocument(document, {
+    name: "plugin-registry-03-catalog-signed-out",
+    expectations: [
+      "The 'Plugin registry' dialog lists 'Dusk' and 'Kanban' from the catalog, each with its version, description and an Install button.",
+      "Only 'Dusk' carries a 'Theme' badge.",
+      "A red 'Sign in to use the plugin registry.' message shows, yet the catalog entries are still listed.",
+    ],
+  });
+
+  await shellUser.click(within(catalog).getByRole("button", { name: "Install Dusk" }));
+  await screen.findByRole("alertdialog", { name: "Review Dusk" });
+  await captureDocument(document, {
+    name: "plugin-registry-04-catalog-review",
+    expectations: ["A 'Review Dusk' dialog opens over Settings so the user can approve the installed theme."],
+  });
+
+  delete process.env.TIDDLY_PLUGIN_CATALOG_URL;
   resetTauriMocks();
   wiki.disposeWikiShellIframe();
 }, 90000);

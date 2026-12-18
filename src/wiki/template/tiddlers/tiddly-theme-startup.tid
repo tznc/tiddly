@@ -24,4 +24,16 @@ exports.startup = function() {
     document.documentElement.classList.toggle("dark", isDark);
   }
   $tw.wiki.addTiddler({title: "$:/theme", text: "$:/themes/tiddly-theme"});
+  // The UI theme (src/themes) for this wiki arrives with the synced config tiddler.
+  var THEME_CONFIG_TITLE = "$:/config/tiddly/theme";
+  var applyUiTheme = function() {
+    if (typeof document === "undefined" || !document.documentElement) return;
+    var slug = ($tw.wiki.getTiddlerText(THEME_CONFIG_TITLE) || "").trim();
+    if (slug) document.documentElement.setAttribute("data-tiddly-theme", slug);
+    else document.documentElement.removeAttribute("data-tiddly-theme");
+  };
+  applyUiTheme();
+  $tw.wiki.addEventListener("change", function(changes) {
+    if (Object.prototype.hasOwnProperty.call(changes, THEME_CONFIG_TITLE)) applyUiTheme();
+  });
 };
