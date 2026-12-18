@@ -16,6 +16,8 @@
     "screenshot": "npm run screenshot:css && vitest run --config vitest.screenshot.config.ts",
     "qa:gallery": "node scripts/qa-gallery/build.mjs",
     "test:scripts": "node --test \"scripts/**/*.test.mjs\" \"design/*.test.mjs\"",
+    "verify:gen": "npx -y -p lemmascript@0.6.22 lsc gen --backend=lean",
+    "verify": "npm run verify:gen && lake build",
     "shutdown": "xcrun simctl shutdown all && killall Simulator",
     "start:ios": "npm run shutdown && open -a Simulator",
     "lint": "ast-grep scan",

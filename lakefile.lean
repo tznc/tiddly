@@ -1,0 +1,19 @@
+import Lake
+open Lake DSL System
+
+-- LemmaScript (Lean backend) and Velvet 2 are sibling checkouts, matching
+-- upstream's reusable CI workflow:
+--   git clone https://github.com/midspiral/LemmaScript.git ../LemmaScript
+--   git clone --branch lemma2 https://github.com/namin/velvet.git ../velvet
+require velvet from ".." / "velvet"
+require LemmaScript from ".." / "LemmaScript"
+
+package Tiddly where
+  leanOptions := #[⟨`pp.unicode.fun, true⟩]
+
+-- One lean_lib per verified TS module. Module names are flat and global, so
+-- each source sets `//@ lean-module <plugin>-<file>` to avoid collisions.
+@[default_target]
+lean_lib HistoryDiff where
+  srcDir := "src/wiki/plugins/tiddly-history"
+  roots := #[`«history-diff.types», `«history-diff.spec», `«history-diff.def», `«history-diff.proof»]
