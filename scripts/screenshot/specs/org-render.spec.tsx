@@ -79,6 +79,11 @@ it("captures a text/x-org tiddler rendered in the story river", async () => {
     (await body.findByText("TODO")).classList.contains("tiddly-org-chip"),
   ).toBe(true);
   expect(body.getByText("Literature review").tagName).toBe("A");
+  // The parse tree holds <$tiddly-cite> from the first render; the widget shows the source text
+  // until its async cite_render call (Rust, via the bridge) answers, then swaps in the result.
+  const cite = frameEl().querySelector("span.tiddly-cite") as HTMLElement;
+  expect(cite.textContent).toBe("[cite:@smith2020]");
+  await waitFor(() => expect(cite.textContent).not.toBe("[cite:@smith2020]"));
   expect(
     body.getByText("Measure twice, cut once.").closest("blockquote"),
   ).not.toBeNull();
@@ -92,7 +97,7 @@ it("captures a text/x-org tiddler rendered in the story river", async () => {
     expectations: [
       "The first heading reads 'Draft chapter 2' with an outlined 'TODO' chip and a dimmer '#A' chip before it, and ':thesis' ':writing' tags at the right.",
       "Below it are two small 'SCHEDULED 2026-12-21 Mon 09:00 +1w' and 'DEADLINE 2027-01-15 Fri' badges and a collapsed 'PROPERTIES' line.",
-      "The body shows bold/italic text, links, a checkbox list with a nested numbered list, a code block, a quote and a 3-column table.",
+      "The body shows bold/italic text, links, a citation formatted by tiddly-cite ('(smith2020?)', as the key is not in any library) instead of '[cite:@smith2020]', a nested checkbox list, a code block, a quote and a 3-column table.",
     ],
   });
 
