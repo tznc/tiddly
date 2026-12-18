@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 
 import { pluginBootState, twPutTiddler } from "./lib/api";
+import { Button } from "./components/button";
 import SettingsDialog from "./SettingsDialog";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
@@ -42,6 +43,9 @@ function Wiki({ wikiId }: WikiProps) {
   const [disabledPlugins, setDisabledPlugins] = useState<string[] | null>(null);
   // Bumped when Settings changes a plugin, to re-read the boot state and reboot the wiki.
   const [bootRequest, setBootRequest] = useState(0);
+  // Set when a preloaded plugin broke boot: the wiki reboots with every installed pack off.
+  const [safeMode, setSafeMode] = useState(false);
+  useEffect(() => setSafeMode(false), [wikiId]);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
@@ -50,9 +54,12 @@ function Wiki({ wikiId }: WikiProps) {
     pluginBootState()
       .then((state) => {
         if (cancelled) return;
+        const approved = safeMode ? [] : state.approved;
         // Read synchronously by user-plugins-preload in the iframe, before TiddlyWiki boots.
-        window.__TIDDLY_BOOT_PLUGINS__ = state.approved;
-        setDisabledPlugins(state.disabled);
+        window.__TIDDLY_BOOT_PLUGINS__ = approved;
+        setDisabledPlugins(
+          safeMode ? [...state.disabled, ...state.approved.map((fields) => fields.title)] : state.disabled,
+        );
       })
       .catch((err) => {
         console.error("[tiddly] failed to read plugin settings", err);
@@ -63,13 +70,19 @@ function Wiki({ wikiId }: WikiProps) {
     return () => {
       cancelled = true;
     };
-  }, [wikiId, bootRequest]);
+  }, [wikiId, bootRequest, safeMode]);
 
   useEffect(() => {
     // Only opens the dialog. The message carries no data, and settings change only
     // through the dialog's own controls, so the sender needs no check.
+    // A boot error only turns installed plugins off for this session; the sender needs no
+    // check for the same reason.
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type === "tiddly:open-settings") setSettingsOpen(true);
+      if (event.data?.type === "tiddly:boot-error" && window.__TIDDLY_BOOT_PLUGINS__?.length) {
+        console.error("[tiddly] a plugin broke boot; restarting in safe mode", event.data.message);
+        setSafeMode(true);
+      }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
@@ -141,6 +154,17 @@ function Wiki({ wikiId }: WikiProps) {
   return (
     <SyncProvider wikiId={wikiId} onPulled={reloadFromDisk}>
       <section className="relative min-h-0">
+        {safeMode && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-4 border-b border-border bg-muted px-4 py-2 text-sm"
+          >
+            <span>Safe mode: an installed plugin stopped the wiki from starting, so installed plugins are off.</span>
+            <Button size="sm" variant="outline" onClick={() => setSafeMode(false)}>
+              Restart normally
+            </Button>
+          </div>
+        )}
         {disabledPlugins && (
           <iframe
             className="block min-h-screen w-full border-0 bg-background"
