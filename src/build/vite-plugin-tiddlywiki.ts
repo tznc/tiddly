@@ -318,7 +318,6 @@ const srsSourceFile = path.join(srsSourceDir, "index.tsx");
 const srsClozeRuleSourceFile = path.join(srsSourceDir, "cloze-rule.ts");
 const treeSourceFile = path.join(treeSourceDir, "index.tsx");
 const citeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cite");
-const orgSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-org");
 const sharedPluginSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-tags.ts");
 const pluginRegistrySourceFile = path.join(buildDir, "..", "wiki", "plugins", "registry.ts");
 const firstPartyThemesSourceDir = path.join(buildDir, "..", "themes");
@@ -392,7 +391,6 @@ const watchTargets = [
   docsSourceDir,
   srsSourceDir,
   citeSourceDir,
-  orgSourceDir,
   bulletsSourceFile,
   treeSourceDir,
   canvasSourceDir,
