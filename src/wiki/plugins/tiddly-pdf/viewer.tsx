@@ -9,7 +9,8 @@ import { RegionCapture, regionSnapshot, regionText } from "./region";
 import { PdfSidebar } from "./sidebar";
 import { buildSpecs, hideWrittenAnnotations } from "./writeback";
 import { type AnnotSpec, type WriteBackMode, writtenStamp as stampOf } from "./writeback-core";
-import { findMatches, type Match, matchesSpan, pageText } from "./search-core";
+import { findMatches, type Match, pageText } from "./search-core";
+import { markHits } from "./search-marks";
 
 type PdfJsLib = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 
@@ -344,6 +345,7 @@ export const PdfViewer = ({
             flash={flash}
             onRegion={regionMode ? captureRegion : undefined}
             query={search?.matches.length ? search.query : ""}
+            currentHit={currentHitOn(search, i + 1)}
           />
         ))}
       </div>
@@ -393,6 +395,13 @@ export const PdfViewer = ({
   );
 };
 
+/** Index of the selected hit among the hits on page `n`, or -1 if it is on another page. */
+const currentHitOn = (search: { matches: Match[]; at: number } | null, n: number): number => {
+  const selected = search?.matches[search.at];
+  if (!search || !selected || selected.page !== n) return -1;
+  return search.matches.slice(0, search.at).filter((m) => m.page === n).length;
+};
+
 type PdfPageProps = {
   pdfjs: PdfJsLib;
   doc: PDFDocumentProxy;
@@ -405,8 +414,10 @@ type PdfPageProps = {
   flash?: string;
   /** Set in region mode: a drag on the page reports a box instead of selecting text. */
   onRegion?: (n: number, rect: NormRect, pageEl: HTMLElement | null) => void;
-  /** Active search: text-layer spans that are part of a hit get marked. */
+  /** Active search: its hits are marked in the page's text layer. */
   query: string;
+  /** Which hit on this page is the selected one (-1: none here). */
+  currentHit: number;
 };
 
 /** One page: a placeholder sized from page 1 until it scrolls near view, then a canvas + text layer. */
@@ -422,6 +433,7 @@ const PdfPage = ({
   flash,
   onRegion,
   query,
+  currentHit,
 }: PdfPageProps) => {
   const [textReady, setTextReady] = useState(0);
   const ref = useRef<HTMLDivElement>(null);
@@ -492,10 +504,9 @@ const PdfPage = ({
   // Mark search hits in this page's text layer whenever it renders or the search changes.
   useEffect(() => {
     if (!textReady) return;
-    for (const span of surfaceRef.current?.querySelectorAll<HTMLElement>(".textLayer span") ?? []) {
-      span.classList.toggle("tiddly-pdf-hit", Boolean(query) && matchesSpan(span.textContent ?? "", query));
-    }
-  }, [query, textReady]);
+    const spans = Array.from(surfaceRef.current?.querySelectorAll<HTMLElement>(".textLayer span:not(.markedContent)") ?? []);
+    markHits(spans, query, currentHit);
+  }, [query, currentHit, textReady]);
 
   return (
     <div
