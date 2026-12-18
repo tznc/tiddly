@@ -424,6 +424,30 @@ impl SyncSession {
         Ok(wiki_id)
     }
 
+    /// Gives a remote wiki a slug from `name` (the first free one of
+    /// [`wiki_slug_candidates`]) and stores `name` sealed with the wiki key,
+    /// so it shows on the tiddly.app dashboard. Returns the slug.
+    pub fn set_wiki_name(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+        name: &str,
+    ) -> Result<String, SyncError> {
+        let crypto = self.wiki_crypto(secrets, wiki_id)?;
+        let remote = self.remote()?;
+        let sealed = crypto
+            .key
+            .seal_metadata(wiki_id.as_bytes(), &wiki_metadata_json(name));
+        remote.set_wiki_metadata(wiki_id, crypto.key_version, &sealed)?;
+        for slug in wiki_slug_candidates(name).take(20) {
+            match remote.rename_wiki(wiki_id, &slug) {
+                Err(SyncError::Conflict) => continue,
+                result => return result,
+            }
+        }
+        Err(SyncError::Conflict)
+    }
+
     /// The wiki key wrapped to this device, fetched and unwrapped once per
     /// session.
     pub fn wiki_crypto(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid) -> Result<Arc<WikiCrypto>, SyncError> {
@@ -819,4 +843,31 @@ impl SyncSession {
         self.forget_wiki_key(wiki_id);
         Ok(accepted.len())
     }
+}
+
+/// Slugs for a wiki named `name`: its slug form, then `-2`, `-3`, … Each is
+/// at most 64 characters, as the server requires.
+pub fn wiki_slug_candidates(name: &str) -> impl Iterator<Item = String> {
+    let mut base = String::new();
+    for character in name.chars() {
+        if character.is_ascii_alphanumeric() {
+            base.push(character.to_ascii_lowercase());
+        } else if !base.ends_with('-') {
+            base.push('-');
+        }
+    }
+    let base = match base.trim_matches('-') {
+        "" => "wiki".to_string(),
+        trimmed => trimmed.to_string(),
+    };
+    (1..).map(move |n| {
+        let suffix = if n == 1 { String::new() } else { format!("-{n}") };
+        let head = base[..base.len().min(64 - suffix.len())].trim_end_matches('-');
+        format!("{head}{suffix}")
+    })
+}
+
+/// The plaintext of a wiki's sealed metadata.
+pub fn wiki_metadata_json(name: &str) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({ "name": name })).expect("JSON of a string")
 }

@@ -99,6 +99,7 @@ pub(crate) fn error_from_response(status: u16, body: &str) -> SyncError {
         (_, "PT413") => SyncError::QuotaExceeded,
         (402, _) | (_, "PT402") => SyncError::PaymentRequired,
         (_, "40001") => SyncError::StaleKey,
+        (_, "23505") => SyncError::Conflict,
         (401, _) | (403, _) | (_, "42501") => SyncError::Unauthorized,
         _ => SyncError::Network(format!("HTTP {status}: {body}")),
     }
@@ -550,6 +551,33 @@ impl SupabaseRemote {
         }
         let path = format!("wiki_invites?select=accepted_by,role&wiki_id=eq.{wiki_id}&accepted_by=not.is.null");
         Ok(self.get_rows::<Row>(&path)?.into_iter().map(|r| (r.accepted_by, r.role)).collect())
+    }
+
+    /// Sets the wiki's slug in tiddly.app/:username/:slug (owner or editor).
+    pub fn rename_wiki(&self, wiki_id: Uuid, slug: &str) -> Result<String, SyncError> {
+        let body = self.post_json(
+            "rpc/rename_wiki",
+            json!({ "p_wiki_id": wiki_id, "p_slug": slug }),
+            "return=representation",
+        )?;
+        serde_json::from_str::<String>(&body)
+            .map_err(|e| SyncError::Network(format!("bad rename_wiki response: {e}")))
+    }
+
+    /// Stores the wiki's metadata (its name), sealed with the wiki key.
+    pub fn set_wiki_metadata(
+        &self,
+        wiki_id: Uuid,
+        key_version: i32,
+        ciphertext: &[u8],
+    ) -> Result<(), SyncError> {
+        let body = json!({
+            "p_wiki_id": wiki_id,
+            "p_key_version": key_version,
+            "p_ciphertext": bytea(ciphertext),
+        });
+        self.post_json("rpc/set_wiki_metadata", body, "return=minimal")
+            .map(|_| ())
     }
 
     /// Adds a member who accepted an invite, with the wiki key of

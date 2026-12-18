@@ -859,3 +859,30 @@ fn removing_a_member_rotates_the_key_for_everyone_else() {
     assert_eq!(desk.text("Existing"), Some("written before sync"));
     assert_eq!(desk.text("After"), Some("not for the former member"));
 }
+
+#[test]
+fn a_new_synced_wiki_gets_its_slug_and_sealed_name() {
+    let Some(stack) = stack() else { return };
+    let user = stack.paid_user();
+    let mut laptop = Device::new(&stack, &user);
+    let first = laptop.enable();
+    assert_eq!(
+        laptop.session.set_wiki_name(&laptop.secrets, first, "My Thesis").unwrap(),
+        "my-thesis"
+    );
+    let second = laptop.session.create_remote_wiki(&laptop.secrets).unwrap();
+    assert_eq!(
+        laptop.session.set_wiki_name(&laptop.secrets, second, "My thesis").unwrap(),
+        "my-thesis-2",
+        "a taken slug moves on to the next candidate"
+    );
+
+    let row = &stack.rows("wiki_metadata", &format!("wiki_id=eq.{first}"))[0];
+    let sealed = super::supabase::from_bytea(row["ciphertext"].as_str().unwrap()).unwrap();
+    let crypto = laptop.crypto(first).unwrap();
+    assert_eq!(
+        crypto.key.open_metadata(first.as_bytes(), &sealed).unwrap(),
+        br#"{"name":"My Thesis"}"#
+    );
+    assert!(!String::from_utf8_lossy(&sealed).contains("Thesis"), "the server holds no plaintext name");
+}

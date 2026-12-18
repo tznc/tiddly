@@ -224,3 +224,34 @@ fn create_device_wiki_parses_returned_id() {
     );
     assert_eq!(header(&req, "prefer"), Some("return=representation"));
 }
+
+#[test]
+fn rename_wiki_posts_the_slug() {
+    let id = Uuid::from_u128(7);
+    let (remote, http) = fake_remote(reply(200, "\"thesis\""));
+    assert_eq!(remote.rename_wiki(id, "thesis").unwrap(), "thesis");
+    let (req, _) = only_request(&http);
+    assert_eq!(req.url, "https://x.supabase.co/rest/v1/rpc/rename_wiki");
+    let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+    assert_eq!(body, serde_json::json!({ "p_wiki_id": id, "p_slug": "thesis" }));
+}
+
+#[test]
+fn rename_wiki_reports_a_taken_slug() {
+    let (remote, _) = fake_remote(reply(409, r#"{"code":"23505","message":"slug is taken"}"#));
+    assert_eq!(remote.rename_wiki(Uuid::nil(), "thesis"), Err(SyncError::Conflict));
+}
+
+#[test]
+fn set_wiki_metadata_posts_hex_ciphertext() {
+    let id = Uuid::from_u128(7);
+    let (remote, http) = fake_remote(reply(204, ""));
+    remote.set_wiki_metadata(id, 3, &[0xde, 0xad]).unwrap();
+    let (req, _) = only_request(&http);
+    assert_eq!(req.url, "https://x.supabase.co/rest/v1/rpc/set_wiki_metadata");
+    let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+    assert_eq!(
+        body,
+        serde_json::json!({ "p_wiki_id": id, "p_key_version": 3, "p_ciphertext": "\\xdead" })
+    );
+}
