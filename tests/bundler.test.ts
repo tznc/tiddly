@@ -94,6 +94,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
     browserExportKeys: ["tiddly-cite"],
   },
   {
+    moduleTitle: "$:/plugins/tiddly-cite/bibliography.js",
+    browserExportKeys: ["tiddly-bibliography"],
+  },
+  {
     moduleTitle: "$:/plugins/tiddly-bullets/bullets.js",
     browserExportKeys: ["tiddly-bullets-outline"],
   },
@@ -397,6 +401,14 @@ describe("bundler: tiddly-cite reference sync", () => {
     expect(startup.platforms).toEqual(["browser"]);
     (startup.startup as () => void)();
     expect(listeners).toEqual(["change"]);
+  });
+});
+
+describe("bundler: tiddly-cite bibliography procedure", () => {
+  it("ships <<bibliography>> as a global procedure inside the plugin", async () => {
+    const macros = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/macros");
+    expect(macros).toContain("\\procedure bibliography(filter)");
+    expect(macros).toContain("<$tiddly-bibliography filter=<<filter>>/>");
   });
 });
 
