@@ -64,7 +64,7 @@ pub type TwFields = BTreeMap<String, String>;
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 pub(crate) use app_core::{
     tw_timestamp_now, AppResult, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, ExportMode,
-    ExportSubwikiResponse, ExportTheme, MarkdownStorageState, MARKDOWN_STORAGE_SETTING, approval_key, user_approval_key, ApprovalKey, PluginBootState, PluginList, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,
+    ExportSubwikiResponse, ExportTheme, MarkdownStorageState, OrgItem, OrgItemUpdate, MARKDOWN_STORAGE_SETTING, approval_key, user_approval_key, ApprovalKey, PluginBootState, PluginList, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,
     TwPutTiddlerResult, WikiSummary,
 };
 
@@ -1130,6 +1130,22 @@ fn get_markdown_storage(state: State<'_, AppHost>, window_label: Option<String>)
     Ok(core.wiki_store_for_invocation(label.as_str())?.markdown_storage())
 }
 
+/// Every heading of every `.org` file in the open wiki, as agenda items. Shell-only.
+#[tauri::command]
+fn org_items(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<Vec<OrgItem>> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    Ok(core.wiki_store_for_invocation(label.as_str())?.org_items())
+}
+
+/// Sets a heading's TODO keyword, priority or planning dates by patching its `.org` file.
+#[tauri::command]
+fn org_item_update(update: OrgItemUpdate, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<OrgItem> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    core.wiki_store_for_invocation_mut(label.as_str())?.org_item_update(&update)
+}
+
 /// Turns Markdown storage on or off for the open wiki via its config tiddler. Notes change
 /// format the next time they are saved.
 #[tauri::command]
@@ -2179,6 +2195,8 @@ pub fn run() {
             set_plugin_disabled,
             get_markdown_storage,
             set_markdown_storage,
+            org_items,
+            org_item_update,
             plugin_boot_state,
             approve_plugin,
             plugin_tool_reply,

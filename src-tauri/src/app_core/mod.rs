@@ -22,8 +22,6 @@ mod exports;
 mod logseq;
 mod markdown;
 mod obsidian;
-// The parser and patch API are wider than the store uses yet; Org items use the rest.
-#[allow(dead_code)]
 mod org;
 mod plugin_approvals;
 mod plugins;
@@ -34,6 +32,7 @@ pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 pub(crate) use excalidraw::indexable_text;
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;
+pub(crate) use org::{OrgItem, OrgItemUpdate};
 pub(crate) use markdown::{MarkdownStorageState, SETTING_TITLE as MARKDOWN_STORAGE_SETTING};
 pub(crate) use plugin_approvals::{approval_key, user_approval_key, ApprovalKey, PluginBootState};
 pub(crate) use plugins::{PluginList, DISABLED_PREFIX as PLUGIN_DISABLED_PREFIX};

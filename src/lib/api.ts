@@ -19,6 +19,8 @@ import type {
   HistoryVersionSummary,
   ImportTiddlerFilesResult,
   MarkdownStorageState,
+  OrgItem,
+  OrgItemUpdate,
   PluginBootState,
   CatalogEntry,
   RegistryListing,
@@ -186,6 +188,13 @@ export const getMarkdownStorage = () =>
 /** Turns Markdown storage on or off. Notes change format the next time they are saved. */
 export const setMarkdownStorage = (enabled: boolean) =>
   tauriInvoke<MarkdownStorageState>("set_markdown_storage", withWindowLabel({ enabled }));
+
+/** Every heading of every `.org` file in the open wiki. */
+export const orgItems = () => tauriInvoke<OrgItem[]>("org_items", withWindowLabel({}));
+
+/** Sets a heading's TODO keyword, priority or planning dates by patching its `.org` file. */
+export const orgItemUpdate = (update: OrgItemUpdate) =>
+  tauriInvoke<OrgItem>("org_item_update", withWindowLabel({ update }));
 
 export const semanticSearch = (query: string, limit = 25, debug = false) =>
   tauriInvoke<SemanticSearchResponse>(
