@@ -329,7 +329,7 @@ impl WikiStore {
             + 1;
         let path = existing
             .map(|stored| stored.path.clone())
-            .unwrap_or_else(|| self.allocate_path_for_new_tiddler(title));
+            .unwrap_or_else(|| self.allocate_path_for_new_tiddler(title, &fields));
         fields.insert("revision".into(), revision.to_string());
         self.write_tiddler_file(title, &path, &fields)?;
         self.tiddlers
