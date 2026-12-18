@@ -248,25 +248,6 @@ impl SupabaseRemote {
         Ok(self.get_rows::<Row>(&path)?.into_iter().map(|r| r.wiki_id).collect())
     }
 
-    /// Publishes the user's public key with the passphrase backup of their
-    /// secret key, in one transaction. The public key can be set only once;
-    /// publishing the same key again replaces the backup.
-    pub fn upload_keys(
-        &self,
-        public_key: &[u8; KEY_LEN],
-        backup: &KeyBackup,
-    ) -> Result<(), SyncError> {
-        self.post_json(
-            "rpc/publish_user_keys",
-            json!({
-                "p_public_key": bytea(public_key),
-                "p_ciphertext": bytea(&backup.ciphertext),
-                "p_kdf_params": backup.kdf_params,
-            }),
-            "return=minimal",
-        )
-        .map(|_| ())
-    }
 
     pub fn fetch_key_backup(&self) -> Result<Option<KeyBackup>, SyncError> {
         #[derive(Deserialize)]
@@ -288,32 +269,7 @@ impl SupabaseRemote {
         }))
     }
 
-    pub fn fetch_public_key(&self, user_id: Uuid) -> Result<Option<[u8; KEY_LEN]>, SyncError> {
-        #[derive(Deserialize)]
-        struct Row {
-            public_key: String,
-        }
-        let path = format!("user_public_keys?select=public_key&user_id=eq.{user_id}");
-        let Some(row) = self.get_rows::<Row>(&path)?.into_iter().next() else {
-            return Ok(None);
-        };
-        let key = from_bytea(&row.public_key).map_err(SyncError::Corrupt)?;
-        key.try_into()
-            .map(Some)
-            .map_err(|_| SyncError::Corrupt("public key has the wrong length".into()))
-    }
 
-    /// Creates a remote wiki owned by the signed-in user. `wrapped_key` is
-    /// the wiki key sealed to the owner's own public key.
-    pub fn create_wiki(&self, wrapped_key: &[u8]) -> Result<Uuid, SyncError> {
-        let body = self.post_json(
-            "rpc/create_wiki",
-            json!({ "p_wrapped_key": bytea(wrapped_key) }),
-            "return=representation",
-        )?;
-        serde_json::from_str::<Uuid>(&body)
-            .map_err(|e| SyncError::Network(format!("bad create_wiki response: {e}")))
-    }
 
     pub fn add_member(
         &self,
@@ -327,27 +283,6 @@ impl SupabaseRemote {
             .map(|_| ())
     }
 
-    /// The signed-in user's wrapped copy of a wiki key, with its version.
-    pub fn fetch_wrapped_key(&self, wiki_id: Uuid) -> Result<(Vec<u8>, i32), SyncError> {
-        #[derive(Deserialize)]
-        struct Row {
-            wrapped_key: String,
-            key_version: i32,
-        }
-        let path = format!(
-            "wiki_members?select=wrapped_key,key_version&wiki_id=eq.{wiki_id}&user_id=eq.{}",
-            self.user_id()?
-        );
-        let row = self
-            .get_rows::<Row>(&path)?
-            .into_iter()
-            .next()
-            .ok_or(SyncError::Unauthorized)?;
-        Ok((
-            from_bytea(&row.wrapped_key).map_err(SyncError::Corrupt)?,
-            row.key_version,
-        ))
-    }
 }
 
 impl Remote for SupabaseRemote {
