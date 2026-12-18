@@ -545,6 +545,40 @@ impl SupabaseRemote {
             .map(|_| ())
     }
 
+    /// Members of a wiki as members see each other.
+    pub fn fetch_member_directory(&self, wiki_id: Uuid) -> Result<Vec<Member>, SyncError> {
+        let body = self.post_json("rpc/wiki_member_directory", json!({ "p_wiki_id": wiki_id }), "return=representation")?;
+        serde_json::from_str(&body).map_err(|e| SyncError::Network(format!("bad member directory: {e}")))
+    }
+
+    /// Open invites of a wiki the signed-in user owns.
+    pub fn fetch_wiki_invites(&self, wiki_id: Uuid) -> Result<Vec<WikiInvite>, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            id: Uuid,
+            email: String,
+            role: String,
+            accepted_by: Option<Uuid>,
+        }
+        let path = format!("wiki_invites?select=id,email,role,accepted_by&wiki_id=eq.{wiki_id}&order=created_at");
+        Ok(self
+            .get_rows::<Row>(&path)?
+            .into_iter()
+            .map(|r| WikiInvite { id: r.id, email: r.email, role: r.role, accepted: r.accepted_by.is_some() })
+            .collect())
+    }
+
+    /// Invites addressed to the signed-in user's confirmed email.
+    pub fn fetch_my_invites(&self) -> Result<Vec<MyInvite>, SyncError> {
+        let body = self.post_json("rpc/my_wiki_invites", json!({}), "return=representation")?;
+        serde_json::from_str(&body).map_err(|e| SyncError::Network(format!("bad invites: {e}")))
+    }
+
+    /// The owner cancels an invite, or the invitee declines it.
+    pub fn cancel_invite(&self, invite_id: Uuid) -> Result<(), SyncError> {
+        self.post_json("rpc/cancel_wiki_invite", json!({ "p_invite_id": invite_id }), "return=minimal").map(|_| ())
+    }
+
     /// Accepted invites of a wiki the signed-in user owns: (invitee, role).
     pub fn fetch_accepted_invites(&self, wiki_id: Uuid) -> Result<Vec<(Uuid, String)>, SyncError> {
         #[derive(Deserialize)]
@@ -700,6 +734,38 @@ fn is_duplicate(message: &str) -> bool {
 }
 
 /// Postgres hex `bytea` literal.
+/// A member of a shared wiki, as `wiki_member_directory` returns it.
+#[derive(Clone, Debug, Deserialize, serde::Serialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct Member {
+    pub user_id: Uuid,
+    pub role: String,
+    pub display_name: String,
+    pub email: String,
+    pub is_me: bool,
+}
+
+/// An open invite to a wiki the signed-in user owns.
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WikiInvite {
+    pub id: Uuid,
+    pub email: String,
+    pub role: String,
+    pub accepted: bool,
+}
+
+/// An invite addressed to the signed-in user (`my_wiki_invites`).
+#[derive(Clone, Debug, Deserialize, serde::Serialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct MyInvite {
+    pub id: Uuid,
+    pub wiki_id: Uuid,
+    pub role: String,
+    pub invited_by_email: String,
+    pub accepted: bool,
+}
+
 /// A fixed-length bytea column.
 fn fixed<const N: usize>(text: &str) -> Result<[u8; N], SyncError> {
     from_bytea(text)

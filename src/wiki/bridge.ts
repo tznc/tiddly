@@ -2,6 +2,16 @@ import { listen } from "@tauri-apps/api/event";
 
 import type { AiEventPayload, AiExitPayload } from "./plugins/tiddly-ai/client";
 import {
+  collabAddAccepted as ipcCollabAddAccepted,
+  collabCancelInvite as ipcCollabCancelInvite,
+  collabInvite as ipcCollabInvite,
+  collabMembers as ipcCollabMembers,
+  collabRemoveMember as ipcCollabRemoveMember,
+  collabWikiInvites as ipcCollabWikiInvites,
+  syncConfirmIdentity as ipcSyncConfirmIdentity,
+  syncSafetyNumber as ipcSyncSafetyNumber,
+  type CollabMember,
+  type CollabWikiInvite,
   aiCancel as ipcAiCancel,
   aiClearKey as ipcAiClearKey,
   aiKeyStatus as ipcAiKeyStatus,
@@ -210,6 +220,16 @@ export interface TauriBridge {
   graph_network: () => Promise<GraphNetworkResponse>;
   graph_node_detail: (title: string) => Promise<GraphNodeDetailResponse>;
   history_list_versions: (title: string) => Promise<HistoryVersionSummary[]>;
+  /** Members of this wiki and open invites; owner actions for the share dialog. */
+  collab_members: () => Promise<CollabMember[]>;
+  collab_wiki_invites: () => Promise<CollabWikiInvite[]>;
+  collab_invite: (email: string, role: "editor" | "viewer") => Promise<string>;
+  collab_cancel_invite: (id: string) => Promise<void>;
+  collab_add_accepted: () => Promise<number>;
+  collab_remove_member: (userId: string) => Promise<void>;
+  /** The safety number with a member, and trusting their current identity. */
+  sync_safety_number: (userId: string) => Promise<string>;
+  sync_confirm_identity: (userId: string) => Promise<void>;
   history_get_version: (title: string, versionId: number) => Promise<TwFields>;
   history_restore_version: (title: string, versionId: number) => Promise<TwPutTiddlerResult>;
   /** Runs a workflow tiddler's action list immediately and records the result to history. */
@@ -436,6 +456,14 @@ export const bridge: TauriBridge = {
   graph_network: () => ipcGraphNetwork(),
   graph_node_detail: (title) => ipcGraphNodeDetail(title),
   history_list_versions: (title) => ipcHistoryListVersions(title),
+  collab_members: () => ipcCollabMembers(),
+  collab_wiki_invites: () => ipcCollabWikiInvites(),
+  collab_invite: (email, role) => ipcCollabInvite(email, role),
+  collab_cancel_invite: (id) => ipcCollabCancelInvite(id),
+  collab_add_accepted: () => ipcCollabAddAccepted(),
+  collab_remove_member: (userId) => ipcCollabRemoveMember(userId),
+  sync_safety_number: (userId) => ipcSyncSafetyNumber(userId),
+  sync_confirm_identity: (userId) => ipcSyncConfirmIdentity(userId),
   history_get_version: (title, versionId) => ipcHistoryGetVersion(title, versionId),
   history_restore_version: async (title, versionId) => {
     console.info("[tiddly] history_restore_version →", { title, versionId });

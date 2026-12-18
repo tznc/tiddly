@@ -686,6 +686,51 @@ export const syncSafetyNumber = (userId: string) => tauriInvoke<string>("sync_sa
 /** Trusts another account's current identity after comparing safety numbers. */
 export const syncConfirmIdentity = (userId: string) => tauriInvoke<void>("sync_confirm_identity", { userId });
 
+/** --- Collaboration (shell commands; `collab_*` in `src-tauri/src/sync_commands.rs`) --- */
+
+export type CollabRole = "owner" | "editor" | "viewer";
+
+/** A member of the open wiki, as members see each other (`wiki_member_directory`). */
+export interface CollabMember {
+  userId: string;
+  role: CollabRole;
+  /** The sign-in provider's name, or the email when it gave none. */
+  displayName: string;
+  email: string;
+  isMe: boolean;
+}
+
+/** An open invite to the open wiki. */
+export interface CollabWikiInvite {
+  id: string;
+  email: string;
+  role: CollabRole;
+  /** Accepted, waiting for the owner's app to share the key. */
+  accepted: boolean;
+}
+
+/** An invite addressed to the signed-in account. */
+export interface CollabMyInvite {
+  id: string;
+  wikiId: string;
+  role: CollabRole;
+  invitedByEmail: string;
+  accepted: boolean;
+}
+
+export const collabMembers = () => tauriInvoke<CollabMember[]>("collab_members", withWindowLabel());
+export const collabWikiInvites = () => tauriInvoke<CollabWikiInvite[]>("collab_wiki_invites", withWindowLabel());
+export const collabInvite = (email: string, role: "editor" | "viewer") =>
+  tauriInvoke<string>("collab_invite", withWindowLabel({ email, role }));
+export const collabCancelInvite = (id: string) => tauriInvoke<void>("collab_cancel_invite", { id });
+/** Owner: shares the key with everyone who accepted. Resolves to how many were added. */
+export const collabAddAccepted = () => tauriInvoke<number>("collab_add_accepted", withWindowLabel());
+/** Owner: removes a member and rotates the wiki key. */
+export const collabRemoveMember = (userId: string) =>
+  tauriInvoke<void>("collab_remove_member", withWindowLabel({ userId }));
+export const collabMyInvites = () => tauriInvoke<CollabMyInvite[]>("collab_my_invites");
+export const collabAcceptInvite = (id: string) => tauriInvoke<void>("collab_accept_invite", { id });
+
 /** Creates a remote wiki for the open wiki and queues all its tiddlers. Returns its id. */
 export const syncEnable = () => tauriInvoke<string>("sync_enable", withWindowLabel());
 
