@@ -208,6 +208,8 @@ const SettingsDialog = ({
         <RegistryDialog
           open={browsing}
           onOpenChange={setBrowsing}
+          disabledPlugins={list?.disabled ?? []}
+          onEnable={(title) => toggle(title, true)}
           onInstalled={(title) => {
             load()
               .then(() => setReviewing(title))
