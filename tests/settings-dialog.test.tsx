@@ -1,5 +1,9 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createHash } from "node:crypto";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { listPlugins, pluginBootState, twPutTiddler } from "../src/lib/api";
@@ -145,6 +149,46 @@ describe("settings dialog plugin management", () => {
 
     expect(await screen.findByRole("alertdialog", { name: "Review Habits" })).toBeTruthy();
     expect((await pluginBootState()).pending).toEqual(["$:/plugins/registry/habits"]);
+    resetTauriMocks();
+  }, 30000);
+
+  it("lists catalog themes without sign-in and installs one pending review", async () => {
+    const user = userEvent.setup();
+    const pack = JSON.stringify([
+      { title: "$:/themes/acme/dusk", type: "application/json", "plugin-type": "theme", name: "Dusk", text: '{"tiddlers":{}}' },
+    ]);
+    const dir = mkdtempSync(join(tmpdir(), "tiddly-catalog-"));
+    writeFileSync(join(dir, "dusk.json"), pack);
+    const entry = {
+      id: "acme/dusk",
+      title: "$:/themes/acme/dusk",
+      name: "Dusk",
+      description: "A dark theme",
+      version: "1.0.0",
+      kind: "theme",
+      source: "acme",
+      url: join(dir, "dusk.json"),
+      sha256: createHash("sha256").update(pack).digest("hex"),
+    };
+    writeFileSync(join(dir, "catalog.json"), JSON.stringify({ version: 1, sources: [], plugins: [entry] }));
+    process.env.TIDDLY_PLUGIN_CATALOG_URL = join(dir, "catalog.json");
+    setCommandHandler("registry_search", () => Promise.reject("Sign in to use the plugin registry."));
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+
+    const dialog = await openSettings();
+    await user.click(within(dialog).getByRole("button", { name: "Browse plugins" }));
+    const browse = await screen.findByRole("dialog", { name: "Plugin registry" });
+    const catalog = await within(browse).findByRole("list", { name: "Tiddly catalog" });
+    expect(within(catalog).getByText("A dark theme")).toBeTruthy();
+    expect(within(catalog).getByText("Theme")).toBeTruthy();
+    expect(await within(browse).findByText("Sign in to use the plugin registry.")).toBeTruthy();
+    await user.click(within(catalog).getByRole("button", { name: "Install Dusk" }));
+
+    expect(await screen.findByRole("alertdialog", { name: "Review Dusk" })).toBeTruthy();
+    expect((await pluginBootState()).pending).toEqual(["$:/themes/acme/dusk"]);
+    delete process.env.TIDDLY_PLUGIN_CATALOG_URL;
     resetTauriMocks();
   }, 30000);
 
