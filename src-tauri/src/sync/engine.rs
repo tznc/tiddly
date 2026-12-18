@@ -4,6 +4,8 @@
 //! the Supabase server and against an in-memory fake in tests. Everything
 //! that crosses [`Remote`] is ciphertext or a keyed hash.
 
+use std::collections::HashMap;
+
 use rusqlite::Connection;
 use uuid::Uuid;
 
@@ -18,10 +20,48 @@ use super::store;
 /// supabase/migrations). Larger changes stay on this device.
 pub const MAX_PAYLOAD_BYTES: usize = 10 * 1024 * 1024;
 
+/// A wiki's current key and, after rotations, its older keys by version.
 pub struct WikiCrypto {
     pub wiki_id: Uuid,
     pub key: WikiKey,
     pub key_version: i32,
+    pub older: HashMap<i32, OlderKey>,
+}
+
+/// A key replaced by a rotation, valid only up to the rotation point.
+#[derive(Clone)]
+pub struct OlderKey {
+    pub key: WikiKey,
+    /// The wiki's last sync id when the next key took over.
+    pub last_sync_id: i64,
+}
+
+impl WikiCrypto {
+    pub fn new(wiki_id: Uuid, key: WikiKey, key_version: i32) -> Self {
+        Self {
+            wiki_id,
+            key,
+            key_version,
+            older: HashMap::new(),
+        }
+    }
+
+    /// The key that row `sync_id` of `version` was sealed with. A version
+    /// this device has no key for means it must fetch the wiki key again; a
+    /// row under an older key after that key was replaced is refused, since
+    /// a removed member still holds that key.
+    pub fn key_for(&self, version: i32, sync_id: i64) -> Result<&WikiKey, SyncError> {
+        if version == self.key_version {
+            return Ok(&self.key);
+        }
+        let older = self.older.get(&version).ok_or(SyncError::StaleKey)?;
+        if sync_id > older.last_sync_id {
+            return Err(SyncError::Corrupt(format!(
+                "row {sync_id} uses key version {version} after it was replaced"
+            )));
+        }
+        Ok(&older.key)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -151,8 +191,9 @@ pub fn run_round(
         let wiki_id = *crypto.wiki_id.as_bytes();
         let mut opened = Vec::with_capacity(rows.len());
         for row in &rows {
-            match open_row(&crypto.key, &wiki_id, crypto.key_version, row)
-                .and_then(|change| fetch_asset(remote, crypto, change))
+            match crypto
+                .key_for(row.key_version, row.sync_id)
+                .and_then(|key| open_row(key, &wiki_id, row).and_then(|c| fetch_asset(remote, crypto.wiki_id, key, c)))
             {
                 Ok(change) => opened.push((row.sync_id, change)),
                 Err(SyncError::Corrupt(reason)) => {
@@ -249,18 +290,22 @@ fn move_text_to_asset(crypto: &WikiCrypto, change: &Change) -> (Change, Option<(
 }
 
 /// Downloads and decrypts a pulled change's asset back into its `text`.
-fn fetch_asset(remote: &dyn Remote, crypto: &WikiCrypto, change: Change) -> Result<Change, SyncError> {
+fn fetch_asset(
+    remote: &dyn Remote,
+    wiki_id: Uuid,
+    key: &WikiKey,
+    change: Change,
+) -> Result<Change, SyncError> {
     let Op::Put { mut fields, text, asset: Some(asset) } = change.op else {
         return Ok(change);
     };
-    let expected_prefix = format!("{}/", crypto.wiki_id);
+    let expected_prefix = format!("{wiki_id}/");
     if !asset.object.starts_with(&expected_prefix) {
         return Err(SyncError::Corrupt(format!("asset {} is outside this wiki", asset.object)));
     }
-    let ciphertext = remote.download_asset(crypto.wiki_id, &asset.object)?;
-    let bytes = crypto
-        .key
-        .open_asset(crypto.wiki_id.as_bytes(), &asset.object, &ciphertext)
+    let ciphertext = remote.download_asset(wiki_id, &asset.object)?;
+    let bytes = key
+        .open_asset(wiki_id.as_bytes(), &asset.object, &ciphertext)
         .map_err(|e| SyncError::Corrupt(format!("{}: {e}", asset.object)))?;
     fields.insert("text".into(), Some(B64.encode(bytes)));
     Ok(Change {
@@ -331,15 +376,7 @@ impl LocalSide for ConnLocal<'_> {
     }
 }
 
-fn open_row(
-    key: &WikiKey,
-    wiki_id: &[u8; 16],
-    key_version: i32,
-    row: &RemoteRow,
-) -> Result<Change, SyncError> {
-    if row.key_version != key_version {
-        return Err(SyncError::StaleKey);
-    }
+fn open_row(key: &WikiKey, wiki_id: &[u8; 16], row: &RemoteRow) -> Result<Change, SyncError> {
     let tiddler_key: [u8; KEY_LEN] = row.tiddler_key.as_slice().try_into().map_err(|_| {
         SyncError::Corrupt(format!("row {} has a malformed tiddler key", row.sync_id))
     })?;

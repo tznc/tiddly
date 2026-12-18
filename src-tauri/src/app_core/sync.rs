@@ -525,11 +525,7 @@ mod round_tests {
             .wiki_root()
             .display()
             .to_string();
-        let crypto = WikiCrypto {
-            wiki_id: Uuid::from_u128(5),
-            key: WikiKey::generate(),
-            key_version: 1,
-        };
+        let crypto = WikiCrypto::new(Uuid::from_u128(5), WikiKey::generate(), 1);
         (temp, core, root, crypto)
     }
 

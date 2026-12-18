@@ -135,3 +135,35 @@ fn a_backup_holds_any_secret_and_opens_only_with_its_recovery_key() {
     assert_eq!(open_backup(&key.to_string(), &backup).unwrap(), b"identity and recovery device secrets");
     assert!(open_backup(&RecoveryKey::generate().to_string(), &backup).is_err());
 }
+
+#[test]
+fn a_rotated_key_recovers_the_previous_key() {
+    let old = WikiKey::generate();
+    let new = WikiKey::generate();
+    let sealed = new.seal_previous(&WIKI_A, 2, 7, &old);
+    let opened = new.open_previous(&WIKI_A, 2, 7, &sealed).unwrap();
+    assert_eq!(opened.tiddler_key("Note"), old.tiddler_key("Note"));
+    let payload = old.seal(&WIKI_A, &old.tiddler_key("Note"), b"hello");
+    assert_eq!(opened.open(&WIKI_A, &old.tiddler_key("Note"), &payload).unwrap(), b"hello");
+}
+
+#[test]
+fn a_sealed_previous_key_is_bound_to_its_wiki_version_and_key() {
+    let old = WikiKey::generate();
+    let new = WikiKey::generate();
+    let sealed = new.seal_previous(&WIKI_A, 2, 7, &old);
+    assert!(new.open_previous(&WIKI_B, 2, 7, &sealed).is_err(), "another wiki");
+    assert!(new.open_previous(&WIKI_A, 3, 7, &sealed).is_err(), "another version");
+    assert!(new.open_previous(&WIKI_A, 2, 9, &sealed).is_err(), "a moved rotation point");
+    assert!(old.open_previous(&WIKI_A, 2, 7, &sealed).is_err(), "the old key itself");
+    assert!(WikiKey::generate().open_previous(&WIKI_A, 2, 7, &sealed).is_err());
+}
+
+#[test]
+fn a_sealed_previous_key_cannot_pass_as_a_change_payload() {
+    let old = WikiKey::generate();
+    let new = WikiKey::generate();
+    let sealed = new.seal_previous(&WIKI_A, 2, 7, &old);
+    let tk = [0u8; KEY_LEN];
+    assert!(new.open(&WIKI_A, &tk, &sealed).is_err());
+}
