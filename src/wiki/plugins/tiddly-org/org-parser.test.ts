@@ -169,6 +169,12 @@ describe("text/x-org parser", () => {
     expect(own).not.toContain('data-keyword="NEXT"');
   });
 
+  it("shows the source when orga cannot parse it (a heading with only a keyword)", () => {
+    expect(render(tw, "* TODO")).toContain(
+      '<div class="tiddly-org-body"><pre class="tiddly-org-raw">* TODO</pre></div>',
+    );
+  });
+
   it("keeps unknown elements as raw source", () => {
     const html = render(tw, "#+BEGIN_FOO\nsome *raw* text\n#+END_FOO\n");
     expect(html).toContain(
