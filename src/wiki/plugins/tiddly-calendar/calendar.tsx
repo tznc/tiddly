@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -12,6 +12,7 @@ import {
   DialogTitle,
 } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
+import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import {
   buildGoogleCalendarUrl,
   buildIcsForEvent,
@@ -35,6 +36,10 @@ export interface CalendarWikiAdapter {
   saveTiddler(title: string, fields: Record<string, string>): void;
   deleteTiddler(title: string): void;
   navigate(title: string): void;
+  /** Tiddlers tagged for the `calendar-views` anchor, shown as tabs after Events. */
+  listViews(): { title: string; caption: string }[];
+  /** Renders a view tiddler into `container`; returns a cleanup function. */
+  mountView(container: HTMLElement, title: string): () => void;
 }
 
 type CalendarBridge = {
@@ -380,6 +385,12 @@ function EventCard({
   );
 }
 
+function ViewHost({ title, mount }: { title: string; mount: CalendarWikiAdapter["mountView"] }): ReactElement {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => (ref.current ? mount(ref.current, title) : undefined), [title, mount]);
+  return <div ref={ref} data-tiddly-part="calendar:view" />;
+}
+
 export interface CalendarPageProps {
   wiki: CalendarWikiAdapter;
 }
@@ -392,6 +403,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   const [pendingImportPaths, setPendingImportPaths] = useState<string[] | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [activeSource, setActiveSource] = useState<string | "all">("all");
+  const [activeView, setActiveView] = useState<string | null>(null);
 
   useEffect(() => {
     const handler = () => setRefreshToken((token) => token + 1);
@@ -400,6 +412,8 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   }, []);
 
   const events = useMemo(() => loadEvents(wiki), [wiki, refreshToken]);
+  const views = useMemo(() => wiki.listViews(), [wiki, refreshToken]);
+  const shownView = views.some((view) => view.title === activeView) ? activeView : null;
   const sources = useMemo(
     () => [...new Set(events.map((e) => e.source).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
     [events],
@@ -505,7 +519,24 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         </div>
       </div>
 
-      {sources.length > 0 ? (
+      {views.length > 0 ? (
+        <div data-tiddly-part="calendar:tabs" className="mb-3">
+          <Tabs className="gap-1 border-b border-border">
+            <TabsTrigger active={shownView === null} onClick={() => setActiveView(null)}>
+              Events
+            </TabsTrigger>
+            {views.map((view) => (
+              <TabsTrigger key={view.title} active={shownView === view.title} onClick={() => setActiveView(view.title)}>
+                {view.caption}
+              </TabsTrigger>
+            ))}
+          </Tabs>
+        </div>
+      ) : null}
+
+      {shownView ? <ViewHost title={shownView} mount={wiki.mountView} /> : null}
+
+      {!shownView && sources.length > 0 ? (
         <div className="mb-3 flex flex-wrap gap-1.5">
           <button
             type="button"
@@ -536,13 +567,13 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         </div>
       ) : null}
 
-      {importMessage ? (
+      {!shownView && importMessage ? (
         <div className="mb-3 rounded border border-border bg-muted/50 p-2 text-xs text-muted-foreground">
           {importMessage}
         </div>
       ) : null}
 
-      {groups.length === 0 ? (
+      {shownView ? null : groups.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
           No events yet. Create one, or import an .ics calendar.
         </div>

@@ -36,6 +36,8 @@ export interface SyncDriverOptions {
 
 const BLOCKING_ERRORS = new Set<SyncErrorCode>([
   "payment_required",
+  "wiki_limit",
+  "quota_exceeded",
   "unauthorized",
   "keys_missing",
   "not_linked",
@@ -145,7 +147,13 @@ export class SyncDriver {
       });
       if (report.pulled > 0) this.deps.onPulled();
     } catch (error) {
-      this.set({ lastError: syncErrorCode(error) ?? "local" });
+      const code = syncErrorCode(error) ?? "local";
+      // A free-plan wait changes the next round and queue position.
+      const status =
+        code === "rate_limited"
+          ? await this.deps.syncStatus().catch(() => this.state.status)
+          : this.state.status;
+      this.set({ lastError: code, status });
     } finally {
       if (this.state.syncing) this.set({ syncing: false });
     }

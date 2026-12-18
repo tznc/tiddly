@@ -1,22 +1,21 @@
 /**
  * `<$tiddly-cite source="[@key]" items="[...]"/>`: shows the citation text, then replaces it
  * with the formatted citation from `cite_render` (Weavon, in Rust). All citations of one
- * tiddler share one call. Without the Tauri bridge (published wikis) the source text stays.
+ * tiddler share one call. Without the Tauri bridge (published wikis) a plain `[@key]` shows the
+ * reference tiddler's cached in-text citation; anything else keeps its source text.
  */
 import type { CiteItem, TauriBridge } from "../../bridge";
 import type { TwRequire } from "../lib/tw-widget";
+import { citeBridge } from "./bridge";
+import { STYLE_CONFIG } from "./config";
+import { cachedIntext } from "./references";
 import { createCiteQueue } from "./render-queue";
-
-/** Text of a `.csl` file path; empty means Weavon's built-in author-date style. */
-const STYLE_CONFIG = "$:/config/tiddly-cite/style-path";
 
 type CiteBridge = Pick<TauriBridge, "cite_render">;
 
 declare const $tw: { browser: boolean };
 declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
-declare const window: Window &
-  typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<CiteBridge> };
 
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
@@ -45,17 +44,29 @@ class CiteWidget extends BaseWidget {
     parent.insertBefore(span, nextSibling);
     this.domNodes.push(span);
 
-    const api = window.__TW_TAURI_BRIDGE__;
+    const api = citeBridge();
     let items: CiteItem[];
     try {
       items = JSON.parse(this.getAttribute("items", "[]")) as CiteItem[];
     } catch {
       return;
     }
-    if (!api?.cite_render || items.length === 0) return;
     const wiki = this.wiki as {
       getTiddlerText(title: string, fallback?: string): string;
+      getTiddler(
+        title: string,
+      ): { fields: Record<string, unknown> } | undefined;
     };
+    if (!api?.cite_render) {
+      const cached = cachedIntext(
+        items,
+        (title) =>
+          wiki.getTiddler(title)?.fields["cite-intext"] as string | undefined,
+      );
+      if (cached) span.textContent = cached;
+      return;
+    }
+    if (items.length === 0) return;
     const style = wiki.getTiddlerText(STYLE_CONFIG, "").trim();
     queueFor(api as CiteBridge, style)
       .request(this.getVariable("currentTiddler"), items)
