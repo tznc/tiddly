@@ -9,14 +9,23 @@ import { SyncPanel, type SyncPanelActions } from "../src/sync/SyncPanel";
 const base: SyncDriverState = { status: null, syncing: false, lastError: null, lastReport: null, lastSyncedAt: null };
 const withStatus = (status: Partial<SyncStatus>, extra: Partial<SyncDriverState> = {}): SyncDriverState => ({
   ...base,
-  status: { signedIn: true, keysReady: true, linkedWikiId: null, pending: 0, ...status },
+  status: { signedIn: true, keysReady: true, linkedWikiId: null, pending: 0, nextRoundAt: null, queuePosition: null, ...status },
   ...extra,
 });
 
 const actions = (): SyncPanelActions => ({
   signInWithGoogle: vi.fn(async () => {}),
-  setupKeys: vi.fn(async () => {}),
+  setupKeys: vi.fn(async () => "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789"),
   restoreKeys: vi.fn(async () => {}),
+  requestLink: vi.fn(async () => "ABCD-EFGH-JKMN"),
+  finishLink: vi.fn(async () => false),
+  approveLink: vi.fn(async () => {}),
+  listDevices: vi.fn(async () => [
+    { id: "d-this", kind: "device" as const, createdAt: "2026-12-01T10:00:00Z", thisDevice: true },
+    { id: "d-recovery", kind: "recovery" as const, createdAt: "2026-12-01T10:00:00Z", thisDevice: false },
+    { id: "d-old", kind: "device" as const, createdAt: "2026-12-05T09:30:00Z", thisDevice: false },
+  ]),
+  unlinkDevice: vi.fn(async () => {}),
   enable: vi.fn(async () => {}),
   listWikis: vi.fn(async () => []),
   join: vi.fn(async () => {}),
@@ -53,28 +62,75 @@ describe("SyncPanel", () => {
     expect(screen.getByText("Sign in with your Google account to sync.")).toBeTruthy();
   });
 
-  it("sets up keys only when both passphrases match and are long enough", async () => {
-    const { a, user } = renderPanel(withStatus({ keysReady: false }));
-    await user.type(screen.getByLabelText("Recovery passphrase"), "short");
-    await user.type(screen.getByLabelText("Repeat passphrase"), "short");
+  it("creates keys and shows the recovery key until the user confirms saving it", async () => {
+    const a = actions();
+    const onOpenChange = vi.fn();
+    const view = render(<SyncPanel open onOpenChange={onOpenChange} state={withStatus({ keysReady: false })} actions={a} />);
+    const user = userEvent.setup();
+    expect(screen.queryByLabelText(/passphrase/i)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Create keys" }));
-    expect(a.setupKeys).not.toHaveBeenCalled();
-    expect(screen.getByText(/at least 12 characters/)).toBeTruthy();
+    expect(a.setupKeys).toHaveBeenCalledWith();
 
-    await user.clear(screen.getByLabelText("Recovery passphrase"));
-    await user.clear(screen.getByLabelText("Repeat passphrase"));
-    await user.type(screen.getByLabelText("Recovery passphrase"), "correct horse battery");
-    await user.type(screen.getByLabelText("Repeat passphrase"), "correct horse battery");
-    await user.click(screen.getByRole("button", { name: "Create keys" }));
-    expect(a.setupKeys).toHaveBeenCalledWith("correct horse battery");
+    // Keys are ready now, but the key stays on screen until confirmed.
+    view.rerender(<SyncPanel open onOpenChange={onOpenChange} state={withStatus({ keysReady: true })} actions={a} />);
+    expect(screen.getByText("ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "I saved my recovery key" }));
+    expect(screen.queryByText("ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789")).toBeNull();
+    expect(screen.getByRole("button", { name: "Turn on sync for this wiki" })).toBeTruthy();
   });
 
-  it("restores keys on another device", async () => {
+  it("copies the recovery key", async () => {
+    const { user } = renderPanel(withStatus({ keysReady: false }));
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    await user.click(screen.getByRole("button", { name: "Create keys" }));
+    await user.click(await screen.findByRole("button", { name: "Copy" }));
+    expect(writeText).toHaveBeenCalledWith("ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789");
+    expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
+  });
+
+  it("links this device by showing a code a linked device approves", async () => {
+    const a = actions();
+    let approved = false;
+    a.finishLink = vi.fn(async () => approved);
+    const { user } = renderPanel(withStatus({ keysReady: false }), a);
+    await user.click(screen.getByRole("button", { name: "I already use sync on another device" }));
+    expect(await screen.findByText("ABCD-EFGH-JKMN")).toBeTruthy();
+    expect(screen.getByText(/Waiting for approval/)).toBeTruthy();
+    await vi.waitFor(() => expect(a.finishLink).toHaveBeenCalled());
+    approved = true;
+    await vi.waitFor(() => expect(screen.getByText("This device is linked.")).toBeTruthy(), { timeout: 4000 });
+  });
+
+  it("restores keys on another device with the recovery key", async () => {
     const { a, user } = renderPanel(withStatus({ keysReady: false }));
     await user.click(screen.getByRole("button", { name: "I already use sync on another device" }));
-    await user.type(screen.getByLabelText("Recovery passphrase"), "correct horse battery");
+    await user.click(screen.getByRole("button", { name: "Use my recovery key instead" }));
+    await user.type(screen.getByLabelText("Recovery key"), "abcd efgh jkmn pqrs tvwx yz01 2345 6789");
     await user.click(screen.getByRole("button", { name: "Restore keys" }));
-    expect(a.restoreKeys).toHaveBeenCalledWith("correct horse battery");
+    expect(a.restoreKeys).toHaveBeenCalledWith("abcd efgh jkmn pqrs tvwx yz01 2345 6789");
+  });
+
+  it("lists this account's devices and unlinks one after confirming", async () => {
+    const { a, user } = renderPanel(withStatus({ linkedWikiId: "w1" }));
+    expect(await screen.findByText("This device")).toBeTruthy();
+    expect(screen.getByText("Recovery key")).toBeTruthy();
+    const unlinks = screen.getAllByRole("button", { name: "Unlink" });
+    expect(unlinks).toHaveLength(1);
+    await user.click(unlinks[0]);
+    expect(await screen.findByText(/can no longer read anything written after this/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Unlink device" }));
+    expect(a.unlinkDevice).toHaveBeenCalledWith("d-old");
+    await vi.waitFor(() => expect(a.listDevices).toHaveBeenCalledTimes(2));
+  });
+
+  it("approves a new device with the code it shows", async () => {
+    const { a, user } = renderPanel(withStatus({ linkedWikiId: "w1" }));
+    await user.click(screen.getByRole("button", { name: "Link a new device" }));
+    await user.type(screen.getByLabelText("Code shown on the new device"), "abcd efgh jkmn");
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    expect(a.approveLink).toHaveBeenCalledWith("abcd efgh jkmn");
+    expect(await screen.findByText("Device linked. It can now sync your wikis.")).toBeTruthy();
   });
 
   it("turns sync on for the open wiki", async () => {
@@ -125,5 +181,36 @@ describe("SyncPanel", () => {
     const { user } = renderPanel(withStatus({}), a);
     await user.click(await screen.findByRole("button", { name: "Turn on sync for this wiki" }));
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", "network: offline");
+  });
+
+  it("shows the next free sync round and the wiki's place in line", async () => {
+    const next = new Date(Date.now() + 40 * 60_000);
+    const { a, user } = renderPanel(
+      withStatus(
+        { linkedWikiId: "w1", pending: 2, nextRoundAt: next.toISOString(), queuePosition: 2 },
+        { lastError: "rate_limited" },
+      ),
+    );
+    expect(screen.getByText("Waiting for the next free sync")).toBeTruthy();
+    const time = next.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    expect(
+      screen.getByText(`Free sync runs once an hour. 2 changes wait for ${time}; this wiki is 2nd in line.`),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Upgrade for instant sync" }));
+    expect(a.openBilling).toHaveBeenCalledWith("checkout");
+  });
+
+  it("offers an upgrade when free storage is full", async () => {
+    const { a, user } = renderPanel(withStatus({ linkedWikiId: "w1" }, { lastError: "quota_exceeded" }));
+    expect(screen.getByText("Free sync storage is full")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Upgrade" }));
+    expect(a.openBilling).toHaveBeenCalledWith("checkout");
+  });
+
+  it("offers an upgrade when the free plan already syncs two wikis", async () => {
+    const { a, user } = renderPanel(withStatus({}, { lastError: "wiki_limit" }));
+    expect(screen.getByText("The free plan syncs 2 wikis")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Upgrade" }));
+    expect(a.openBilling).toHaveBeenCalledWith("checkout");
   });
 });

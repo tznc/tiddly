@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use rusqlite::{params, Connection};
 
+use crate::app_core::indexable_text;
 use crate::TwFields;
 
 const GRAPH_SCHEMA_VERSION: i64 = 1;
@@ -104,15 +105,10 @@ pub fn full_reindex(
         if !is_user_note(title, fields) {
             continue;
         }
+        let text = indexable_text(fields);
         docs.insert(
             title.clone(),
-            (
-                parse_tag_list(fields.get("tags")),
-                extract_bracket_links(fields.get("text").map(String::as_str).unwrap_or_default())
-                    .into_iter()
-                    .collect(),
-                fields.get("text").cloned().unwrap_or_default(),
-            ),
+            (parse_tag_list(fields.get("tags")), extract_bracket_links(&text).into_iter().collect(), text),
         );
     }
 
@@ -181,7 +177,7 @@ pub fn incremental_upsert(
             .map_err(|error| error.to_string())?;
         }
 
-        for linked in extract_bracket_links(fields.get("text").map(String::as_str).unwrap_or_default()) {
+        for linked in extract_bracket_links(&indexable_text(fields)) {
             let target_exists: bool = tx
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM graph_nodes WHERE wiki_root = ?1 AND title = ?2)",
@@ -341,9 +337,9 @@ pub fn node_detail(
     title: &str,
     notes: &[(String, TwFields)],
 ) -> Result<GraphNodeDetailResponse, String> {
-    let text_by_title: BTreeMap<&str, &str> = notes
+    let text_by_title: BTreeMap<&str, String> = notes
         .iter()
-        .map(|(note_title, fields)| (note_title.as_str(), fields.get("text").map(String::as_str).unwrap_or_default()))
+        .map(|(note_title, fields)| (note_title.as_str(), indexable_text(fields)))
         .collect();
 
     let mut tags_stmt = connection
@@ -382,7 +378,7 @@ pub fn node_detail(
     let backlinks = backlink_titles
         .into_iter()
         .map(|backlink_title| GraphBacklink {
-            snippet: build_backlink_snippet(text_by_title.get(backlink_title.as_str()).copied().unwrap_or_default(), title),
+            snippet: build_backlink_snippet(text_by_title.get(backlink_title.as_str()).map(String::as_str).unwrap_or_default(), title),
             title: backlink_title,
         })
         .collect();
@@ -574,6 +570,21 @@ mod tests {
             HashSet::from(["Project/Tasks".to_string()]),
             "Logseq namespace tags keep their `/` separator"
         );
+    }
+
+    #[test]
+    fn a_drawing_links_to_the_tiddlers_its_elements_point_at() {
+        let conn = open_db();
+        let scene = r##"{"elements":[{"id":"r","type":"rectangle","strokeColor":"#1971c2","link":"#Sleep notes"},{"id":"a","type":"arrow","points":[[0,0],[90,0]]},{"id":"t","type":"text","text":"see [[Cortex]]"}]}"##;
+        let notes = vec![
+            ("Arch".to_string(), fields(&[("title", "Arch"), ("type", "application/vnd.excalidraw+json"), ("text", scene)])),
+            ("Sleep notes".to_string(), fields(&[("title", "Sleep notes"), ("text", "x")])),
+            ("Cortex".to_string(), fields(&[("title", "Cortex"), ("text", "y")])),
+            ("1971c2".to_string(), fields(&[("title", "1971c2"), ("text", "a colour, not a tag")])),
+        ];
+        full_reindex(&conn, "w", &notes, "20260101000000000", "startup").unwrap();
+        let detail = node_detail(&conn, "w", "Arch", &notes).unwrap();
+        assert_eq!(detail.outgoing, vec!["Cortex".to_string(), "Sleep notes".to_string()]);
     }
 
     #[test]

@@ -30,15 +30,18 @@ mod zotero;
 mod app_core;
 #[cfg(feature = "e2e")]
 mod e2e;
+pub mod docs;
 pub mod graph;
 pub mod history;
 mod ics;
 mod pdf_writeback;
+mod publish;
 mod rag;
 pub mod sync;
 pub mod ai_loop;
 pub mod ai_turns;
 pub mod plugin_guide;
+pub mod catalog;
 pub mod registry;
 pub mod tool_channel;
 mod sync_commands;
@@ -47,6 +50,10 @@ mod sync_commands;
 use sync::engine::SyncReport;
 #[cfg(feature = "vitest")]
 use sync_commands::{SyncAuthArgs, SyncStatus};
+#[cfg(feature = "vitest")]
+use sync::session::DeviceInfo;
+#[cfg(feature = "vitest")]
+use uuid::Uuid;
 mod terminal;
 mod workflows;
 
@@ -88,6 +95,8 @@ const FILE_SETTINGS_MENU_ID: &str = "file-settings";
 const OPEN_SETTINGS_EVENT: &str = "open-settings";
 const FILE_SYNC_MENU_ID: &str = "file-sync";
 const OPEN_SYNC_EVENT: &str = "open-sync";
+const FILE_PUBLISH_MENU_ID: &str = "file-publish";
+const OPEN_PUBLISH_EVENT: &str = "open-publish";
 const WORKFLOW_RUN_EVENT: &str = "workflow-run-completed";
 const WORKFLOW_TICK_INTERVAL_SECS: u64 = 30;
 /// macOS: Go → Recent… — emits recent desktop wikis to the focused window for in-app picker.
@@ -703,6 +712,40 @@ fn write_drawing_export(path: &Path, data_base64: &str) -> AppResult<()> {
     fs::write(path, bytes).map_err(|error| error.to_string())
 }
 
+/// tiddly-docs (shell commands, not syncadaptor ones). Rendering can take
+/// seconds for a long PDF, so it runs off the main thread.
+#[tauri::command]
+fn docs_formats() -> Vec<docs::DocTarget> {
+    docs::targets()
+}
+
+/// Renders a text target (for example `html` for the live preview).
+#[tauri::command]
+async fn docs_render(request: docs::DocRequest, target: String) -> AppResult<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = docs::render(&request, &target)?;
+        String::from_utf8(bytes).map_err(|_| format!("'{target}' is a binary format"))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Writes each target into `folder`. Callers that show progress export one
+/// target per call.
+#[tauri::command]
+async fn docs_export(
+    request: docs::DocRequest,
+    targets: Vec<String>,
+    folder: String,
+    file_stem: String,
+) -> AppResult<Vec<docs::ExportResult>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        docs::export_to_dir(&request, &targets, Path::new(&folder), &file_stem, |_| {})
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
 fn sanitize_ics_file_name(file_name: &str) -> String {
     let base = Path::new(file_name)
         .file_name()
@@ -1057,6 +1100,34 @@ fn read_canvas_file(path: String) -> AppResult<String> {
     read_canvas_source(Path::new(&path))
 }
 
+/// Every tiddler of the active wiki with all its fields, for the pub.tiddly.app site builder.
+#[tauri::command]
+fn publish_tiddlers(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<Vec<TwFields>> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let store = core.wiki_store_for_invocation_mut(window_label_from_invoke(window_label).as_str())?;
+    store.reload_from_disk()?;
+    Ok(publish::all_tiddlers(store.note_snapshot()))
+}
+
+/// Uploads a built site to presigned R2 URLs; poll `publish_upload_progress` meanwhile.
+#[tauri::command]
+async fn publish_upload(files: Vec<publish::PublishFile>) -> AppResult<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        publish::upload(&files, publish::http_put, |progress| {
+            if let Ok(mut p) = publish::PROGRESS.lock() {
+                *p = progress;
+            }
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn publish_upload_progress() -> AppResult<publish::PublishProgress> {
+    publish::PROGRESS.lock().map(|p| *p).map_err(|error| error.to_string())
+}
+
 /// Imports dropped `.tid` / `.json` files into the active wiki. The frontend feeds this the
 /// `paths` from a native window drag-drop event — including tiddlers dragged in from a
 /// browser-hosted TiddlyWiki, since browsers materialize a dragged tiddler as a real file for
@@ -1179,16 +1250,16 @@ fn set_plugin_disabled(
 }
 
 /// The keys whose approvals count for this user: the signed-in user's key (derived from
-/// their sync secret, so it is the same on each of their devices) first, then this wiki's
-/// local key. Takes the sync lock alone, never under the core lock.
+/// their account identity key, so it is the same on each of their devices) first, then
+/// this wiki's local key. Takes the sync lock alone, never under the core lock.
 fn plugin_approval_keys(state: &AppHost, wiki_root: &str) -> AppResult<Vec<ApprovalKey>> {
     let user_secret = state
         .sync
         .lock()
         .map_err(|error| error.to_string())?
-        .user_keys(&state.secrets)
+        .local_keys(&state.secrets)
         .ok()
-        .map(|keys| keys.secret_bytes());
+        .map(|keys| keys.identity.secret());
     let mut keys: Vec<ApprovalKey> = user_secret.iter().map(user_approval_key).collect();
     keys.push(approval_key(&state.secrets, wiki_root)?);
     Ok(keys)
@@ -1305,6 +1376,11 @@ async fn registry_install(slug: String, state: State<'_, AppHost>, window_label:
         .map_err(|error| error.to_string())??;
     let row = body.as_array().and_then(|rows| rows.first()).ok_or("No such plugin in the registry.")?;
     let fields = registry::verify_download(&slug, row)?;
+    save_downloaded_pack(&state, window_label, fields)
+}
+
+/// Saves a downloaded plugin pack into the wiki folder, where it waits for review.
+fn save_downloaded_pack(state: &AppHost, window_label: Option<String>, fields: TwFields) -> AppResult<String> {
     let title = fields.get("title").cloned().unwrap_or_default();
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
@@ -1319,6 +1395,34 @@ async fn registry_install(slug: String, state: State<'_, AppHost>, window_label:
         record_sync_save(&connection, &wiki_root, &title, before.as_ref(), &after);
     }
     Ok(title)
+}
+
+/// First-party plugins and themes from the pinned catalog. Shell-only; no sign-in.
+#[tauri::command]
+async fn catalog_list() -> AppResult<Vec<catalog::CatalogEntry>> {
+    tauri::async_runtime::spawn_blocking(|| catalog::parse(&catalog::load(&catalog::location())?))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Downloads a catalog pack and saves it only when its SHA-256 matches the catalog. It
+/// then waits for review like any other new pack. Shell-only. Returns the installed title.
+#[tauri::command]
+async fn catalog_install(id: String, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<String> {
+    let fields = tauri::async_runtime::spawn_blocking(move || {
+        let location = catalog::location();
+        let entry = catalog::parse(&catalog::load(&location)?)?
+            .into_iter()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| format!("{id} is not in the plugin catalog."))?;
+        if !catalog::pack_allowed(&location, &entry.url) {
+            return Err(format!("{} is not served over HTTPS.", entry.url));
+        }
+        catalog::verify_pack(&entry, &catalog::load(&entry.url)?)
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    save_downloaded_pack(&state, window_label, fields)
 }
 
 #[derive(Serialize)]
@@ -2015,6 +2119,10 @@ pub fn run() {
                     let target = focused_webview_window_label(app);
                     let _ = app.emit_to(&target, OPEN_SYNC_EVENT, true);
                 }
+                FILE_PUBLISH_MENU_ID => {
+                    let target = focused_webview_window_label(app);
+                    let _ = app.emit_to(&target, OPEN_PUBLISH_EVENT, true);
+                }
                 #[cfg(target_os = "macos")]
                 GO_RECENT_WIKIS_MENU_ID => {
                     let target = focused_webview_window_label(app);
@@ -2113,6 +2221,13 @@ pub fn run() {
             sync_commands::sync_status,
             sync_commands::sync_setup_keys,
             sync_commands::sync_restore_keys,
+            sync_commands::sync_request_link,
+            sync_commands::sync_finish_link,
+            sync_commands::sync_approve_link,
+            sync_commands::sync_list_devices,
+            sync_commands::sync_unlink_device,
+            sync_commands::sync_safety_number,
+            sync_commands::sync_confirm_identity,
             sync_commands::sync_enable,
             sync_commands::sync_join,
             sync_commands::sync_now,
@@ -2130,6 +2245,9 @@ pub fn run() {
             calendar_export_ics_file,
             pdf_export_annotated,
             pdf_sync_annotations,
+            docs_formats,
+            docs_render,
+            docs_export,
             subwiki_list,
             subwiki_add,
             subwiki_rename,
@@ -2148,6 +2266,9 @@ pub fn run() {
             tw_delete_tiddler,
             tw_rename_tiddler,
             import_tiddler_files,
+            publish_tiddlers,
+            publish_upload,
+            publish_upload_progress,
             read_canvas_file,
             list_plugins,
             set_plugin_disabled,
@@ -2160,6 +2281,8 @@ pub fn run() {
             registry_search,
             babel_run,
             registry_install,
+            catalog_list,
+            catalog_install,
             registry_publish,
             anki_status,
             anki_decks,
@@ -2288,6 +2411,7 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(manager: &M) -> tauri::R
             .text(FILE_EXPORT_WIKIS_MENU_ID, "Export Wiki…")
             .separator()
             .text(FILE_SYNC_MENU_ID, "Sync…")
+            .text(FILE_PUBLISH_MENU_ID, "Publish to the Web…")
             .text(FILE_SETTINGS_MENU_ID, "Settings...")
             .separator()
             .close_window()

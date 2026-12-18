@@ -67,6 +67,54 @@ pub(crate) fn write_file(path: &Path, fields: &TwFields) -> AppResult<()> {
         .map_err(|error| error.to_string())
 }
 
+/// The text search and the link graph see for a tiddler. A drawing's `text` is scene JSON,
+/// so it is indexed as its visible words (text elements, frame names) plus a `[[Title]]` for
+/// each element linking to a tiddler (`#Title`); invalid scene JSON indexes as nothing.
+pub(crate) fn indexable_text(fields: &TwFields) -> String {
+    let text = fields.get("text").map(String::as_str).unwrap_or_default();
+    if !is_excalidraw_type(fields) {
+        return text.to_string();
+    }
+    let Ok(scene) = serde_json::from_str::<serde_json::Value>(text) else {
+        return String::new();
+    };
+    let elements = scene.get("elements").and_then(|value| value.as_array()).cloned().unwrap_or_default();
+    let mut parts = Vec::new();
+    for element in elements.iter().filter(|element| element.get("isDeleted") != Some(&serde_json::Value::Bool(true))) {
+        let field = |name: &str| element.get(name).and_then(|value| value.as_str()).filter(|value| !value.is_empty());
+        if let Some(title) = field("link").and_then(|link| link.strip_prefix('#')).filter(|title| !title.is_empty()) {
+            parts.push(format!("[[{}]]", percent_decode(title)));
+        }
+        if let Some(words) = field("originalText").or_else(|| field("text")).or_else(|| field("name")) {
+            parts.push(words.to_string());
+        }
+    }
+    parts.join("\n")
+}
+
+/// Element links are `#` + the title with `encodeURIComponent` escapes (spaces kept).
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = (bytes[i] == b'%' && i + 3 <= bytes.len())
+            .then(|| std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|hex| u8::from_str_radix(hex, 16).ok()))
+            .flatten();
+        match hex {
+            Some(value) => {
+                out.push(value);
+                i += 3;
+            }
+            None => {
+                out.push(bytes[i]);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -173,6 +221,38 @@ mod tests {
     #[test]
     fn logseq_graphs_store_drawings_as_excalidraw_files_in_pages() {
         round_trips_in("logseq", "pages");
+    }
+
+    const INDEX_SCENE: &str = r##"{"type":"excalidraw","elements":[
+        {"id":"r","type":"rectangle","strokeColor":"#1971c2","link":"#Sleep notes"},
+        {"id":"u","type":"rectangle","link":"#A%20%25%20B"},
+        {"id":"w","type":"rectangle","link":"https://example.com"},
+        {"id":"a","type":"arrow","points":[[0,0],[90,0]]},
+        {"id":"t","type":"text","text":"Hippocampus →\nCortex","originalText":"Hippocampus → Cortex"},
+        {"id":"f","type":"frame","name":"Memory"},
+        {"id":"d","type":"text","text":"deleted words","isDeleted":true}
+      ],"files":{"f1":{"dataURL":"data:image/png;base64,iVBORw0KGgo"}}}"##;
+
+    #[test]
+    fn a_drawing_indexes_as_its_visible_text_and_tiddler_links() {
+        let mut fields = TwFields::new();
+        fields.insert("type".into(), EXCALIDRAW_TYPE.into());
+        fields.insert("text".into(), INDEX_SCENE.into());
+        assert_eq!(
+            indexable_text(&fields),
+            "[[Sleep notes]]\n[[A % B]]\nHippocampus → Cortex\nMemory"
+        );
+    }
+
+    #[test]
+    fn other_tiddlers_index_their_text_unchanged() {
+        let mut fields = TwFields::new();
+        fields.insert("text".into(), "plain [[Link]] #tag".into());
+        assert_eq!(indexable_text(&fields), "plain [[Link]] #tag");
+        let mut broken = TwFields::new();
+        broken.insert("type".into(), EXCALIDRAW_TYPE.into());
+        broken.insert("text".into(), "not json".into());
+        assert_eq!(indexable_text(&broken), "");
     }
 
     #[test]

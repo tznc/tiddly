@@ -1,0 +1,4 @@
+title: $:/org-macros/title
+tags: $:/tags/Macro/Org
+
+<$text text=<<currentTiddler>>/>
