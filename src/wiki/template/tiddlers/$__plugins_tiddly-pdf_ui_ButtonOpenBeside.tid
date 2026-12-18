@@ -1,0 +1,12 @@
+title: $:/plugins/tiddly-pdf/ui/ButtonOpenBeside
+tags: $:/tags/ViewToolbar
+caption: Read beside notes
+description: Open this PDF in a side pane, next to its literature note
+
+\whitespace trim
+<$list filter="[all[current]type[application/pdf]]" variable="ignore">
+<$button tooltip="Read beside notes" aria-label="Read beside notes" class=<<tv-config-toolbar-class>>>
+<$action-pdf-open-beside tiddler=<<currentTiddler>>/>
+{{$:/core/images/layout-button}}
+</$button>
+</$list>
