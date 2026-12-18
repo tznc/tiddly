@@ -20,4 +20,5 @@ description: Cycle this note's task state (none → TODO → NEXT → WAIT → D
 {{$:/plugins/tiddly-org/images/task}}
 </$button>
 <%endif%>
+<$org-cookie class="tiddly-org-chip"/>
 <%endif%>

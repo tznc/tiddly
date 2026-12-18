@@ -54,9 +54,18 @@ pub(super) fn export_wiki_root(
     theme: ExportTheme,
     drawing_svgs: &HashMap<String, String>,
 ) -> AppResult<PathBuf> {
-    let user_notes: Vec<(String, TwFields)> = user_notes(root)?
+    let rendered: Vec<(String, TwFields)> = user_notes(root)?
         .into_iter()
         .map(|(title, fields)| (title, with_rendered_drawing(fields, drawing_svgs)))
+        .collect();
+    let svgs_by_title: HashMap<String, String> = rendered
+        .iter()
+        .filter(|(_, fields)| fields.contains_key(EXPORT_SVG_FIELD))
+        .filter_map(|(title, fields)| Some((title.clone(), fields.get("text")?.clone())))
+        .collect();
+    let user_notes: Vec<(String, TwFields)> = rendered
+        .into_iter()
+        .map(|(title, fields)| (title, with_embedded_drawings(fields, &svgs_by_title, mode)))
         .collect();
     match mode {
         ExportMode::SingleHtml => {
@@ -99,6 +108,37 @@ fn with_rendered_drawing(mut fields: TwFields, drawing_svgs: &HashMap<String, St
     if let Some(svg) = svg {
         fields.insert("text".into(), svg);
         fields.insert(EXPORT_SVG_FIELD.into(), "yes".into());
+    }
+    fields
+}
+
+/// `{{Drawing}}`, `![[Drawing]]` and `![[Drawing.excalidraw]]` in another tiddler become the
+/// drawing's SVG. Single-HTML export shows text with `textContent`, so there the rest of the
+/// text is escaped and the tiddler is marked as markup.
+fn with_embedded_drawings(mut fields: TwFields, svgs_by_title: &HashMap<String, String>, mode: ExportMode) -> TwFields {
+    if fields.contains_key(EXPORT_SVG_FIELD) || svgs_by_title.is_empty() {
+        return fields;
+    }
+    let Some(text) = fields.get("text") else {
+        return fields;
+    };
+    let escape = matches!(mode, ExportMode::SingleHtml);
+    let mut output = if escape { escape_html(text) } else { text.clone() };
+    let mut embedded = false;
+    for (title, svg) in svgs_by_title {
+        let title = if escape { escape_html(title) } else { title.clone() };
+        for pattern in [format!("{{{{{title}}}}}"), format!("![[{title}]]"), format!("![[{title}.excalidraw]]")] {
+            if output.contains(&pattern) {
+                output = output.replace(&pattern, svg);
+                embedded = true;
+            }
+        }
+    }
+    if embedded {
+        fields.insert("text".into(), output);
+        if escape {
+            fields.insert(EXPORT_SVG_FIELD.into(), "yes".into());
+        }
     }
     fields
 }
@@ -273,6 +313,45 @@ mod drawing_export_tests {
         assert!(html.contains(r#""svg":true"#));
         assert!(html.contains("innerHTML"));
         assert!(!html.contains(r#"\"elements\""#));
+    }
+
+    fn add_note(core: &mut AppCore, title: &str, text: &str) {
+        let mut fields = TwFields::new();
+        fields.insert("text".into(), text.into());
+        core.wiki_store_for_invocation_mut(LABEL).unwrap().save_tiddler(title, fields).unwrap();
+    }
+
+    #[test]
+    fn static_export_shows_embedded_drawings_in_other_tiddlers() {
+        let (temp, mut core) = core_with_drawing();
+        add_note(&mut core, "Notes", "Before {{Architecture}} and ![[Architecture.excalidraw]] and ![[Architecture]]");
+        let svgs = HashMap::from([(SCENE.to_string(), SVG.to_string())]);
+        let dir = export(&mut core, &temp.path().join("out"), ExportMode::Static, svgs);
+        let page = fs::read_to_string(dir.join("static/notes.html")).unwrap();
+        assert_eq!(page.matches(SVG).count(), 3);
+        assert!(!page.contains("{{Architecture}}"));
+    }
+
+    #[test]
+    fn single_html_export_shows_embedded_drawings_and_keeps_the_rest_as_text() {
+        let (temp, mut core) = core_with_drawing();
+        add_note(&mut core, "Notes", "<b>not html</b>\n{{Architecture}}");
+        let svgs = HashMap::from([(SCENE.to_string(), SVG.to_string())]);
+        let file = export(&mut core, &temp.path().join("out"), ExportMode::SingleHtml, svgs);
+        let html = fs::read_to_string(file).unwrap();
+        let note = html.split(r#"{"title":"Notes""#).nth(1).unwrap();
+        assert!(note.contains("&lt;b&gt;not html&lt;/b&gt;"));
+        assert!(note.contains(r#"<svg xmlns"#));
+        assert!(note.contains(r#""svg":true"#));
+    }
+
+    #[test]
+    fn embeds_of_non_drawings_and_unrendered_drawings_are_left_alone() {
+        let (temp, mut core) = core_with_drawing();
+        add_note(&mut core, "Notes", "{{Other}} {{Architecture}}");
+        let dir = export(&mut core, &temp.path().join("out"), ExportMode::Static, HashMap::new());
+        let page = fs::read_to_string(dir.join("static/notes.html")).unwrap();
+        assert!(page.contains("{{Other}} {{Architecture}}"));
     }
 
     #[test]

@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 
 import { chain } from "./Editor";
-import { createDrawingTiddler, type DrawingTw, hideDrawingWhenUnavailable } from "./drawing";
+import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
 
 declare const $tw: DrawingTw;
 
@@ -105,7 +105,7 @@ const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
     { id: "image", label: "Image", icon: ImageIcon, run: promptImage },
     { id: "table", label: "Table", icon: TableIcon, run: (e) => chain(e).focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
     { id: "asset", label: "Asset / Tiddler Embed", icon: FileSymlink, run: promptAsset },
-    { id: "drawing", label: "Drawing", icon: PenTool, run: (e) => chain(e).focus().insertContent(`{{${createDrawingTiddler($tw)}}}`).run() },
+    { id: "drawing", label: "Drawing", icon: PenTool, run: (e) => chain(e).focus().insertContent(drawingEmbedContent(e.schema.nodes, createDrawingTiddler($tw))).run() },
     { id: "hr", label: "Divider", icon: Minus, run: (e) => chain(e).focus().setHorizontalRule().run() },
   ],
 ];

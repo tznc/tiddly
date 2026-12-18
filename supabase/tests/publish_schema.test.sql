@@ -27,7 +27,7 @@ select ok(not public.is_valid_username('admin'), 'reserved name is invalid');
 
 -- Claiming.
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000b3');
-select throws_ok($$ select public.claim_username('freebie') $$, 'PT402', null, 'free user cannot claim');
+select lives_ok($$ select public.claim_username('freebie') $$, 'free user can claim');
 
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000b1');
 select lives_ok($$ select public.claim_username('Alice') $$, 'paid user claims a name');

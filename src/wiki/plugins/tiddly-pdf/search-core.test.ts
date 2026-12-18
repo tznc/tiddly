@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findMatches, matchesSpan, pageText } from "./search-core";
+import { findMatches, hitRanges, pageText } from "./search-core";
 
 describe("pageText", () => {
   it("joins pdf.js text items, breaking lines at hasEOL", () => {
@@ -34,11 +34,29 @@ describe("findMatches", () => {
   });
 });
 
-describe("matchesSpan", () => {
-  it("marks spans that contain the query or a part of a query split across spans", () => {
-    expect(matchesSpan("Attention is", "attention is all")).toBe(true);
-    expect(matchesSpan("all you need", "attention is all")).toBe(true);
-    expect(matchesSpan("unrelated", "attention")).toBe(false);
-    expect(matchesSpan("a", "attention is all")).toBe(false);
+describe("hitRanges", () => {
+  it("marks only the matching characters, case-insensitively", () => {
+    expect(hitRanges(["Attention is all you need", "and attention"], "attention")).toEqual([
+      [{ span: 0, start: 0, end: 9 }],
+      [{ span: 1, start: 4, end: 13 }],
+    ]);
+  });
+
+  it("follows a hit across spans, matching the gap between them as a space", () => {
+    expect(hitRanges(["recurrence with self-", "attention layers"], "self- attention")).toEqual([
+      [
+        { span: 0, start: 16, end: 21 },
+        { span: 1, start: 0, end: 9 },
+      ],
+    ]);
+  });
+
+  it("treats runs of whitespace as one space", () => {
+    expect(hitRanges(["all  you\tneed"], "all you need")).toEqual([[{ span: 0, start: 0, end: 13 }]]);
+  });
+
+  it("is empty for a blank query or no hit", () => {
+    expect(hitRanges(["text"], " ")).toEqual([]);
+    expect(hitRanges(["text"], "zzz")).toEqual([]);
   });
 });
