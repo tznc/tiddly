@@ -1,0 +1,5 @@
+title: $:/plugins/tiddly-excalidraw/EditTemplateBodyFilter
+tags: $:/tags/EditTemplateBodyFilter
+list-before: $:/config/EditTemplateBodyFilters/default
+
+[all[current]type[application/vnd.excalidraw+json]then[$:/plugins/tiddly-excalidraw/EditTemplateBody]]
