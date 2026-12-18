@@ -26,6 +26,42 @@ pub const PLUGIN_REQUEST_ENABLE: &str = "plugin_request_enable";
 pub const PLUGIN_DISABLE: &str = "plugin_disable";
 pub const PLUGIN_HISTORY: &str = "plugin_history";
 pub const PLUGIN_REVERT: &str = "plugin_revert";
+pub const PLUGIN_PREVIEW: &str = "plugin_preview";
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PluginPreview {
+    /// Plugin title, e.g. "$:/plugins/user/habits". Pending plugins can be previewed.
+    pub plugin: String,
+    /// Title of the tiddler to open in the preview, e.g. the plugin's page.
+    pub open: Option<String>,
+    /// Sample tiddlers for the preview wiki, keyed by title (all fields as strings). The
+    /// preview has no access to the user's wiki, so seed the data the view needs.
+    pub seed: Option<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>>,
+    /// Viewport width in pixels (default 1280).
+    pub width: Option<u32>,
+    /// Viewport height in pixels (default 800).
+    pub height: Option<u32>,
+}
+
+/// A preview answer as the agent sees it: the screenshot as an image, then errors and text.
+fn preview_result(result: &serde_json::Value) -> CallToolResult {
+    let mut content = Vec::new();
+    if let Some(png) = result["png"].as_str().filter(|png| !png.is_empty()) {
+        content.push(ContentBlock::image(png, "image/png"));
+    }
+    let errors: Vec<&str> = result["errors"]
+        .as_array()
+        .map(|errors| errors.iter().filter_map(|error| error.as_str()).collect())
+        .unwrap_or_default();
+    let summary = if errors.is_empty() {
+        "No errors while the preview booted and rendered.".to_string()
+    } else {
+        format!("Errors while the preview booted and rendered:\n- {}", errors.join("\n- "))
+    };
+    let text = result["text"].as_str().unwrap_or_default();
+    content.push(ContentBlock::text(format!("{summary}\n\nVisible text:\n{text}")));
+    CallToolResult::success(content)
+}
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PluginRef {
@@ -176,16 +212,20 @@ impl ChatTools {
 
     /// Runs a tool in the app and returns its JSON result as text.
     async fn forward(&self, name: &'static str, arguments: impl Serialize) -> CallToolResult {
+        match self.call_app(name, arguments).await {
+            Ok(result) => ok(serde_json::to_string_pretty(&result).unwrap_or_default()),
+            Err(message) => error(&message),
+        }
+    }
+
+    async fn call_app(&self, name: &'static str, arguments: impl Serialize) -> Result<serde_json::Value, String> {
         let Some((url, token)) = self.channel.clone() else {
-            return error("Plugin tools need the Tiddly app, which did not start this tool server.");
+            return Err("Plugin tools need the Tiddly app, which did not start this tool server.".into());
         };
         let arguments = serde_json::to_value(arguments).unwrap_or_default();
-        let call = tokio::task::spawn_blocking(move || forward(&url, &token, name, arguments)).await;
-        match call {
-            Ok(Ok(result)) => ok(serde_json::to_string_pretty(&result).unwrap_or_default()),
-            Ok(Err(message)) => error(&message),
-            Err(join) => error(&join.to_string()),
-        }
+        tokio::task::spawn_blocking(move || forward(&url, &token, name, arguments))
+            .await
+            .map_err(|join| join.to_string())?
     }
 }
 
@@ -283,6 +323,16 @@ impl ChatTools {
     )]
     async fn plugin_request_enable(&self, Parameters(request): Parameters<PluginRef>) -> CallToolResult {
         self.forward(PLUGIN_REQUEST_ENABLE, request).await
+    }
+
+    #[tool(
+        description = "Render a plugin (pending ones too) in a sandboxed preview wiki, without access to the user's data or the disk, and return a screenshot, any errors raised while it booted and rendered, and the visible text. Use it after plugin_write to check your work, and iterate."
+    )]
+    async fn plugin_preview(&self, Parameters(request): Parameters<PluginPreview>) -> CallToolResult {
+        match self.call_app(PLUGIN_PREVIEW, request).await {
+            Ok(result) => preview_result(&result),
+            Err(message) => error(&message),
+        }
     }
 
     #[tool(description = "Turn a user plugin off or back on. The wiki reloads to apply it.")]
@@ -385,6 +435,7 @@ mod tests {
                 "plugin_disable",
                 "plugin_history",
                 "plugin_list",
+                "plugin_preview",
                 "plugin_read",
                 "plugin_request_enable",
                 "plugin_revert",
@@ -438,6 +489,21 @@ mod tests {
         assert_eq!(answer["name"], "plugin_read");
         assert_eq!(answer["arguments"]["type"], "text/css");
         assert_eq!(answer["label"], "main");
+    }
+
+    #[test]
+    fn preview_answers_with_the_screenshot_then_errors_and_text() {
+        let result = preview_result(&json!({"png": "AAAA", "errors": ["boom"], "text": "Habits"}));
+        assert!(matches!(&result.content[0], ContentBlock::Image(image) if image.data == "AAAA"));
+        let text = result.content[1].as_text().unwrap().text.clone();
+        assert!(text.contains("- boom") && text.contains("Visible text:\nHabits"), "{text}");
+    }
+
+    #[test]
+    fn preview_without_a_screenshot_still_reports() {
+        let result = preview_result(&json!({"png": null, "errors": [], "text": ""}));
+        assert_eq!(result.content.len(), 1);
+        assert!(result.content[0].as_text().unwrap().text.starts_with("No errors"));
     }
 
     #[tokio::test]
