@@ -62,7 +62,7 @@ if (problems.length > 0) {
 
 const plugins = [];
 for (const source of SOURCES) {
-  const { commit } = lock[source.id];
+  const commit = lock[source.id]?.commit ?? "";
   for (const path of source.files) {
     plugins.push(
       catalogEntry(

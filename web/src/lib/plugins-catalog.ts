@@ -48,7 +48,7 @@ export const catalogEntry = (
   if (!Array.isArray(tiddlers) || tiddlers.length !== 1) {
     throw new Error(`${source.id}: ${path} must hold exactly one tiddler`);
   }
-  const fields = tiddlers[0] as Record<string, string>;
+  const fields = tiddlers[0] as Record<string, string | undefined>;
   if (!fields["plugin-type"])
     throw new Error(`${source.id}: ${path} has no plugin-type`);
   const title = String(fields.title ?? "");
@@ -57,7 +57,8 @@ export const catalogEntry = (
     throw new Error(
       `${source.id}: ${path} must be titled under $:/plugins/ or $:/themes/`,
     );
-  const slug = match[2].split("/").pop() ?? match[2];
+  const name = match[2] ?? "";
+  const slug = name.split("/").pop() ?? name;
   return {
     id: `${source.id}/${slug}`,
     title,
@@ -81,5 +82,5 @@ export const nextLock = (
   heads: Record<string, string>,
 ): CatalogLock =>
   Object.fromEntries(
-    sources.map((source) => [source.id, { commit: heads[source.id] }]),
+    sources.map((source) => [source.id, { commit: heads[source.id] ?? "" }]),
   );
