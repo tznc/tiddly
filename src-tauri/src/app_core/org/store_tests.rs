@@ -1,0 +1,172 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use tempfile::{tempdir, TempDir};
+
+use crate::app_core::{btree_map, WikiStore};
+use crate::TwFields;
+
+const ROAM: &str = include_str!("../../../tests/fixtures/org/roam.org");
+const DENOTE_NAME: &str = "20220610T043241--project-plan__work_planning.org";
+const DENOTE: &str = include_str!("../../../tests/fixtures/org/20220610T043241--project-plan__work_planning.org");
+
+fn wiki(temp: &TempDir, files: &[(&str, &str)]) -> (WikiStore, PathBuf) {
+    let dir = temp.path().join("wiki/tiddlers");
+    fs::create_dir_all(&dir).unwrap();
+    for (name, text) in files {
+        fs::write(dir.join(name), text).unwrap();
+    }
+    (WikiStore::new(temp.path().join("wiki")).unwrap(), dir)
+}
+
+fn field(store: &WikiStore, title: &str, name: &str) -> Option<String> {
+    store.get_tiddler(title).ok()?.get(name).cloned()
+}
+
+fn read(path: &Path) -> String {
+    fs::read_to_string(path).unwrap()
+}
+
+fn with(mut fields: TwFields, pairs: &[(&str, &str)]) -> TwFields {
+    for (name, value) in pairs {
+        fields.insert(name.to_string(), value.to_string());
+    }
+    fields
+}
+
+#[test]
+fn org_files_load_as_tiddlers_with_derived_fields() {
+    let temp = tempdir().unwrap();
+    let (store, _) = wiki(
+        &temp,
+        &[
+            ("roam.org", ROAM),
+            (DENOTE_NAME, DENOTE),
+            ("Inbox.org", "* TODO call mum\n"),
+            ("20230101T090000--weekly-review__work_home.org", "Body only.\n"),
+        ],
+    );
+    let roam = store.get_tiddler("Gardening").unwrap();
+    assert_eq!(roam["type"], "text/x-org");
+    assert_eq!(roam["text"], ROAM);
+    assert_eq!(roam["tags"], "hobby outdoors");
+    assert_eq!(roam["id"], "5b8c4a1e-2f3d-4c6b-9a7e-1d2c3b4a5f60");
+    assert_eq!(roam["roam_aliases"], "\"Garden\"");
+    assert_eq!(roam["created"], "20260302083000000");
+    assert_eq!(field(&store, "Project plan", "tags").as_deref(), Some("work planning"));
+    assert_eq!(field(&store, "Project plan", "created").as_deref(), Some("20220610043200000"));
+    assert_eq!(field(&store, "Inbox", "type").as_deref(), Some("text/x-org"));
+    assert_eq!(field(&store, "weekly review", "tags").as_deref(), Some("work home"));
+}
+
+#[test]
+fn emacs_side_files_are_ignored() {
+    let temp = tempdir().unwrap();
+    let other = "#+title: Side\n";
+    let (store, _) =
+        wiki(&temp, &[("roam.org", ROAM), (".#roam.org", other), ("#roam.org#", other), ("roam.org~", other)]);
+    assert!(store.get_tiddler("Side").is_err());
+    assert!(store.get_tiddler("Gardening").is_ok());
+}
+
+#[test]
+fn field_edits_patch_only_their_lines() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("roam.org", ROAM)]);
+    let fields = store.get_tiddler("Gardening").unwrap();
+    store.save_tiddler("Gardening", with(fields, &[("tags", "hobby outdoors garden"), ("source", "web")])).unwrap();
+    let expected = ROAM.replace("#+filetags: :hobby:outdoors:", "#+filetags: :hobby:outdoors:garden:").replacen(
+        ":END:\n",
+        ":SOURCE: web\n:END:\n",
+        1,
+    );
+    assert_eq!(read(&dir.join("roam.org")), expected);
+    assert_eq!(field(&store, "Gardening", "source").as_deref(), Some("web"));
+
+    // Removing a field removes its property line.
+    let mut fields = store.get_tiddler("Gardening").unwrap();
+    fields.remove("roam_aliases");
+    store.save_tiddler("Gardening", fields).unwrap();
+    assert_eq!(read(&dir.join("roam.org")), expected.replace(":ROAM_ALIASES: \"Garden\"\n", ""));
+}
+
+#[test]
+fn an_unchanged_save_leaves_the_file_byte_identical() {
+    let temp = tempdir().unwrap();
+    let crlf = ROAM.replace('\n', "\r\n");
+    let (mut store, dir) = wiki(&temp, &[("roam.org", &crlf), (DENOTE_NAME, DENOTE)]);
+    for title in ["Gardening", "Project plan"] {
+        let fields = store.get_tiddler(title).unwrap();
+        store.save_tiddler(title, fields).unwrap();
+    }
+    assert_eq!(read(&dir.join("roam.org")), crlf);
+    assert_eq!(read(&dir.join(DENOTE_NAME)), DENOTE);
+}
+
+#[test]
+fn body_edits_write_the_text_as_is() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[(DENOTE_NAME, DENOTE)]);
+    let text = format!("{DENOTE}* TODO New task\n");
+    let fields = store.get_tiddler("Project plan").unwrap();
+    store.save_tiddler("Project plan", with(fields, &[("text", &text)])).unwrap();
+    assert_eq!(read(&dir.join(DENOTE_NAME)), text);
+}
+
+#[test]
+fn new_org_tiddlers_become_org_files() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[]);
+    let fields = btree_map([("type", "text/x-org"), ("tags", "a b"), ("text", "* TODO x\n")]);
+    store.save_tiddler("Fresh", fields).unwrap();
+    assert_eq!(read(&dir.join("Fresh.org")), "#+TITLE: Fresh\n#+FILETAGS: :a:b:\n* TODO x\n");
+    store.reload_from_disk().unwrap();
+    assert_eq!(field(&store, "Fresh", "tags").as_deref(), Some("a b"));
+
+    // Changing the type away from Org moves the tiddler back to a `.tid` file.
+    let fields = store.get_tiddler("Fresh").unwrap();
+    store.save_tiddler("Fresh", with(fields, &[("type", "text/vnd.tiddlywiki")])).unwrap();
+    assert!(!dir.join("Fresh.org").exists());
+    assert!(dir.join("Fresh.tid").exists());
+}
+
+#[test]
+fn field_edits_reapply_onto_an_external_change() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("roam.org", ROAM)]);
+    let fields = store.get_tiddler("Gardening").unwrap();
+    let external = format!("{ROAM}* TODO Added in Emacs\n");
+    fs::write(dir.join("roam.org"), &external).unwrap();
+    store.save_tiddler("Gardening", with(fields, &[("tags", "hobby")])).unwrap();
+    assert_eq!(read(&dir.join("roam.org")), external.replace(":hobby:outdoors:", ":hobby:"));
+    assert_eq!(conflict_files(&dir), Vec::<String>::new());
+}
+
+#[test]
+fn a_body_edit_over_an_external_change_writes_a_conflict_file() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("roam.org", ROAM)]);
+    let fields = store.get_tiddler("Gardening").unwrap();
+    let external = format!("{ROAM}* TODO Added in Emacs\n");
+    fs::write(dir.join("roam.org"), &external).unwrap();
+    let mine = format!("{ROAM}Edited in Tiddly.\n");
+    store.save_tiddler("Gardening", with(fields, &[("text", &mine)])).unwrap();
+
+    assert_eq!(read(&dir.join("roam.org")), external);
+    let conflicts = conflict_files(&dir);
+    assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+    assert!(conflicts[0].starts_with("roam.conflict-"));
+    assert_eq!(read(&dir.join(&conflicts[0])), mine);
+    assert_eq!(field(&store, "Gardening", "text"), Some(external));
+    // The conflict copy is not loaded as a second tiddler with the same title.
+    store.reload_from_disk().unwrap();
+    assert_eq!(store.get_skinny_tiddlers().iter().filter(|f| f["type"] == "text/x-org").count(), 1);
+}
+
+fn conflict_files(dir: &Path) -> Vec<String> {
+    fs::read_dir(dir)
+        .unwrap()
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|name| name.contains(".conflict-"))
+        .collect()
+}
