@@ -60,6 +60,10 @@ impl From<SyncError> for SyncCommandError {
                 "identity_changed",
                 format!("The safety number with {user} changed. Compare it before sharing or removing devices."),
             ),
+            SyncError::KeyLogMismatch(m) => (
+                "key_log_mismatch",
+                format!("Sync stopped: the server's key log does not match your keys ({m}). Contact support."),
+            ),
             SyncError::Local(m) => ("local", m),
         };
         Self { code, message }

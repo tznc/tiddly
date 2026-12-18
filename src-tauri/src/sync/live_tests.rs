@@ -598,7 +598,7 @@ fn a_restored_device_gets_its_own_wraps_and_keeps_no_recovery_keys() {
     let remote = desktop.session.remote().unwrap();
     assert!(remote.fetch_device_wrap(wiki, desktop_id).unwrap().is_some(), "restore wrapped the key for this device");
     // Only this device's own keys stay on it; the recovery keys are gone.
-    let stored: Vec<String> = desktop.secrets.names().unwrap();
+    let stored: Vec<String> = desktop.secrets.names().unwrap().into_iter().filter(|n| n.starts_with("sync-user-")).collect();
     assert_eq!(stored.len(), 1, "{stored:?}");
     let devices = remote.fetch_devices(user.id).unwrap();
     assert_eq!(devices.len(), 3, "recovery, laptop and desktop");
@@ -725,4 +725,35 @@ fn a_changed_member_identity_blocks_key_changes_until_confirmed() {
 
 fn laptop_user(device: &mut Device) -> Uuid {
     device.session.remote().unwrap().user_id().unwrap()
+}
+
+#[test]
+fn the_key_log_matches_what_each_account_sees() {
+    let Some(stack) = stack() else { return };
+    let (_user, mut laptop, mut desktop, _wiki) = two_devices(&stack);
+    laptop.session.verify_key_log(&laptop.secrets).unwrap();
+    desktop.session.verify_key_log(&desktop.secrets).unwrap();
+}
+
+#[test]
+fn a_rewritten_key_log_is_noticed() {
+    let Some(stack) = stack() else { return };
+    let (user, mut laptop, _desktop, _wiki) = two_devices(&stack);
+    laptop.session.verify_key_log(&laptop.secrets).unwrap();
+    // The log is shared by every test, so instead of rewriting it, give this
+    // device a remembered head that the server's history cannot match.
+    let name = format!("key-log-head-{}", user.id);
+    let mut head = super::keylog::Head::from_bytes(&laptop.secrets.get(&name).unwrap().unwrap()).unwrap();
+    head.root[0] ^= 1;
+    laptop.secrets.set(&name, &head.to_bytes()).unwrap();
+    assert!(matches!(laptop.session.verify_key_log(&laptop.secrets), Err(SyncError::KeyLogMismatch(_))));
+}
+
+#[test]
+fn an_identity_the_server_swapped_is_noticed_by_its_owner() {
+    let Some(stack) = stack() else { return };
+    let (user, mut laptop, _desktop, _wiki) = two_devices(&stack);
+    let forged = super::identity::IdentityKey::generate().public();
+    stack.patch("account_identities", &format!("user_id=eq.{}", user.id), json!({ "identity_key": super::supabase::bytea(&forged) }));
+    assert!(matches!(laptop.session.verify_key_log(&laptop.secrets), Err(SyncError::KeyLogMismatch(_))));
 }

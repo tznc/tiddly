@@ -388,6 +388,42 @@ impl SupabaseRemote {
         Ok(self.get_rows::<Row>(&path)?.into_iter().map(|r| (r.id, r.kind, r.created_at)).collect())
     }
 
+    /// Key log leaves after `after_seq`, in order: (seq, user id, leaf).
+    pub fn fetch_key_log(&self, after_seq: i64) -> Result<Vec<(i64, Uuid, [u8; 32])>, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            seq: i64,
+            user_id: Uuid,
+            leaf: String,
+        }
+        let mut out = Vec::new();
+        let mut after = after_seq;
+        loop {
+            let path = format!("key_log?select=seq,user_id,leaf&seq=gt.{after}&order=seq&limit=1000");
+            let rows = self.get_rows::<Row>(&path)?;
+            let done = rows.len() < 1000;
+            for r in rows {
+                after = r.seq;
+                out.push((r.seq, r.user_id, fixed(&r.leaf)?));
+            }
+            if done {
+                return Ok(out);
+            }
+        }
+    }
+
+    /// A user's live devices with whether each is the recovery device, for
+    /// rebuilding their key log leaf.
+    pub fn fetch_device_kinds(&self, user_id: Uuid) -> Result<HashMap<Uuid, bool>, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            id: Uuid,
+            kind: String,
+        }
+        let path = format!("devices?select=id,kind&user_id=eq.{user_id}&revoked_at=is.null");
+        Ok(self.get_rows::<Row>(&path)?.into_iter().map(|r| (r.id, r.kind == "recovery")).collect())
+    }
+
     pub fn revoke_device(&self, device_id: Uuid) -> Result<(), SyncError> {
         self.post_json("rpc/revoke_device", json!({ "p_device_id": device_id }), "return=minimal").map(|_| ())
     }

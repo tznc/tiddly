@@ -4,6 +4,7 @@ pub mod change;
 pub mod crypto;
 pub mod engine;
 pub mod identity;
+pub mod keylog;
 pub mod local;
 pub mod session;
 pub mod store;
@@ -18,6 +19,8 @@ mod crypto_tests;
 mod engine_tests;
 #[cfg(test)]
 mod identity_tests;
+#[cfg(test)]
+mod keylog_tests;
 #[cfg(test)]
 mod live_tests;
 #[cfg(test)]
