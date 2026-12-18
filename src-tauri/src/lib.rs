@@ -33,6 +33,7 @@ pub mod graph;
 pub mod history;
 mod ics;
 mod pdf_writeback;
+mod publish;
 mod rag;
 pub mod sync;
 pub mod ai_loop;
@@ -1059,6 +1060,34 @@ fn read_canvas_source(path: &Path) -> AppResult<String> {
 #[tauri::command]
 fn read_canvas_file(path: String) -> AppResult<String> {
     read_canvas_source(Path::new(&path))
+}
+
+/// Every tiddler of the active wiki with all its fields, for the pub.tiddly.app site builder.
+#[tauri::command]
+fn publish_tiddlers(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<Vec<TwFields>> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let store = core.wiki_store_for_invocation_mut(window_label_from_invoke(window_label).as_str())?;
+    store.reload_from_disk()?;
+    Ok(publish::all_tiddlers(store.note_snapshot()))
+}
+
+/// Uploads a built site to presigned R2 URLs; poll `publish_upload_progress` meanwhile.
+#[tauri::command]
+async fn publish_upload(files: Vec<publish::PublishFile>) -> AppResult<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        publish::upload(&files, publish::http_put, |progress| {
+            if let Ok(mut p) = publish::PROGRESS.lock() {
+                *p = progress;
+            }
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn publish_upload_progress() -> AppResult<publish::PublishProgress> {
+    publish::PROGRESS.lock().map(|p| *p).map_err(|error| error.to_string())
 }
 
 /// Imports dropped `.tid` / `.json` files into the active wiki. The frontend feeds this the
@@ -2174,6 +2203,9 @@ pub fn run() {
             tw_delete_tiddler,
             tw_rename_tiddler,
             import_tiddler_files,
+            publish_tiddlers,
+            publish_upload,
+            publish_upload_progress,
             read_canvas_file,
             list_plugins,
             set_plugin_disabled,
