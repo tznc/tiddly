@@ -17,8 +17,10 @@ import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { createCitationExtension, keepCitations } from "./citation-picker";
+import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
 import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { EmbedBlock } from "./markdown-embed";
+import { BabelCodeBlock } from "./babel-codeblock-view";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -79,7 +81,8 @@ export type SlashCommandId =
   | "widgetBlock"
   | "macroCallBlock"
   | "transcludeBlock"
-  | "outlineBlock";
+  | "outlineBlock"
+  | (typeof ORG_SLASH_IDS)[number];
 
 type SlashItem = {
   id: SlashCommandId;
@@ -231,12 +234,12 @@ export function nextSlashIndex(current: number, key: string, size: number): numb
   return current;
 }
 
-export function canOpenSlashCommand(editor: TiptapEditor): boolean {
-  const { from } = editor.state.selection;
-  const parent = editor.state.selection.$from.parent;
-  if (parent.type.name !== "paragraph") return false;
-  const before = parent.textBetween(0, editor.state.selection.$from.parentOffset, "", "");
-  return before.trim() === "" && from > 0;
+// Checks the state Suggestion is building, not `editor.state`: that is still the state from
+// before the keystroke, so the menu closed as soon as a query was typed after the slash.
+export function canOpenSlashCommand(state: TiptapEditor["state"], range: { from: number }): boolean {
+  const $from = state.doc.resolve(range.from);
+  if ($from.parent.type.name !== "paragraph") return false;
+  return $from.parent.textBetween(0, $from.parentOffset, "", "").trim() === "" && range.from > 0;
 }
 
 export function isReadonlyEditor(fields: Record<string, unknown> | undefined): boolean {
@@ -287,7 +290,7 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
         Suggestion({
           editor: this.editor,
           char: "/",
-          allow: () => canOpenSlashCommand(this.editor),
+          allow: ({ state, range }) => canOpenSlashCommand(state, range),
           items: ({ query }) =>
             filterSlashItems(query, hideDrawingWhenUnavailable(items, $tw as unknown as DrawingTw)).slice(0, 12),
           command: ({ editor, range, props }) => props.run(editor, range),
@@ -391,7 +394,8 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
     editable: !readonly,
     extensions: markdown
       ? [
-          StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
+          StarterKit.configure({ codeBlock: false, link: { openOnClick: false, autolink: true } }),
+          BabelCodeBlock.configure({ title: tiddlerTitle }),
           TaskList,
           TaskItem.configure({ nested: true }),
           Image,
@@ -399,18 +403,21 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
           Placeholder.configure({ placeholder: "Type '/' for commands" }),
           Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
           EmbedBlock,
-          createSlashExtension(SLASH_ITEMS),
+          createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
+          createOrgShortcutExtension(tiddlerTitle),
           createCitationExtension(),
         ]
       : [
-          StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
+          StarterKit.configure({ codeBlock: false, link: { openOnClick: false, autolink: true } }),
+          BabelCodeBlock.configure({ title: tiddlerTitle }),
           TaskList,
           TaskItem.configure({ nested: true }),
           Image,
           TableKit.configure({ table: { resizable: false } }),
           Placeholder.configure({ placeholder: "Type '/' for commands" }),
           ...wikitextExtensions(tiddlerTitle),
-          createSlashExtension(WIKITEXT_SLASH_ITEMS),
+          createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
+          createOrgShortcutExtension(tiddlerTitle),
           createCitationExtension(),
         ],
     content: markdown ? initialText : (parseWikitextToDoc(initialText) as JSONContent),

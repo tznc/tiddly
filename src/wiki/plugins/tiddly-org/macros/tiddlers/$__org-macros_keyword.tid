@@ -1,0 +1,4 @@
+title: $:/org-macros/keyword
+tags: $:/tags/Macro/Org
+
+<$org-macro-value kind="keyword" name="""$1"""/>

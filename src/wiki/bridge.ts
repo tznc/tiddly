@@ -22,6 +22,10 @@ import {
   aiHostedModels as ipcAiHostedModels,
   aiUsage as ipcAiUsage,
   ankiAnswer as ipcAnkiAnswer,
+  babelRun as ipcBabelRun,
+  babelSettingsGet as ipcBabelSettingsGet,
+  babelTrustCheck as ipcBabelTrustCheck,
+  babelTrustGrant as ipcBabelTrustGrant,
   ankiCard as ipcAnkiCard,
   ankiDecks as ipcAnkiDecks,
   ankiDueCards as ipcAnkiDueCards,
@@ -36,6 +40,9 @@ import {
   calendarOpenUrl as ipcCalendarOpenUrl,
   pdfExportAnnotated as ipcPdfExportAnnotated,
   pdfSyncAnnotations as ipcPdfSyncAnnotations,
+  docsExport as ipcDocsExport,
+  docsFormats as ipcDocsFormats,
+  docsRender as ipcDocsRender,
   importTiddlerFiles as ipcImportTiddlerFiles,
   openDirectory as ipcOpenDirectory,
   pickFolder as ipcPickFolder,
@@ -88,10 +95,18 @@ import {
   type AnkiDeck,
   type AnkiRating,
   type AnkiStatus,
+  type BabelBlockRef,
+  type BabelRunRequest,
+  type BabelRunResponse,
+  type BabelSettings,
+  type BabelTrust,
   type CiteItem,
   type CiteRendered,
   type CiteSourceStatus,
   type CslItem,
+  type DocExportResult,
+  type DocRequest,
+  type DocTarget,
   type ExportSubwikiRequest,
   type ExportSubwikiResponse,
   type GraphIndexStatus,
@@ -123,6 +138,9 @@ export type {
   CiteRendered,
   CiteSourceStatus,
   CslItem,
+  DocExportResult,
+  DocRequest,
+  DocTarget,
   ExportMode,
   ExportSubwikiRequest,
   ExportSubwikiResponse,
@@ -162,6 +180,12 @@ export interface WorkflowRunEventPayload {
 }
 
 export interface TauriBridge {
+  /** Babel: whether code blocks may run on this device. Read-only here; the switch is in shell Settings. */
+  babel_settings_get: () => Promise<BabelSettings>;
+  babel_trust_check: (block: BabelBlockRef) => Promise<BabelTrust>;
+  babel_trust_grant: (block: BabelBlockRef) => Promise<BabelTrust>;
+  /** Runs a code block; only ever called from a user's Run click. */
+  babel_run: (request: BabelRunRequest) => Promise<BabelRunResponse>;
   tw_get_status: () => Promise<TwStatus>;
   tw_get_skinny_tiddlers: () => Promise<TwFields[]>;
   /** Rescan the wiki `tiddlers/` folder so sync sees external file changes. */
@@ -250,6 +274,10 @@ export interface TauriBridge {
   pdf_export_annotated: (title: string, specs: AnnotSpec[]) => Promise<string | null>;
   /** Writes the annotations into the stored PDF tiddler ("keep the PDF in sync" setting). */
   pdf_sync_annotations: (title: string, specs: AnnotSpec[], stamp: string) => Promise<void>;
+  /** tiddly-docs (shell commands): export targets, preview rendering and export to a folder. */
+  docs_formats: () => Promise<DocTarget[]>;
+  docs_render: (request: DocRequest, target: string) => Promise<string>;
+  docs_export: (request: DocRequest, targets: string[], folder: string, fileStem: string) => Promise<DocExportResult[]>;
   terminal_spawn: (
     provider: AgentProvider,
     cwd: string,
@@ -333,6 +361,10 @@ const notifyLocalChange = () => {
 };
 
 export const bridge: TauriBridge = {
+  babel_settings_get: () => ipcBabelSettingsGet(),
+  babel_trust_check: (block) => ipcBabelTrustCheck(block),
+  babel_trust_grant: (block) => ipcBabelTrustGrant(block),
+  babel_run: (request) => ipcBabelRun(request),
   tw_get_status: async () => {
     console.info("[tiddly] tw_get_status →");
     try {
@@ -472,6 +504,9 @@ export const bridge: TauriBridge = {
   calendar_export_ics_file: (fileName, contents) => ipcCalendarExportIcsFile(fileName, contents),
   pdf_export_annotated: (title, specs) => ipcPdfExportAnnotated(title, specs),
   pdf_sync_annotations: (title, specs, stamp) => ipcPdfSyncAnnotations(title, specs, stamp),
+  docs_formats: () => ipcDocsFormats(),
+  docs_render: (request, target) => ipcDocsRender(request, target),
+  docs_export: (request, targets, folder, fileStem) => ipcDocsExport(request, targets, folder, fileStem),
   terminal_spawn: (provider, cwd, cols, rows) => ipcTerminalSpawn(provider, cwd, cols, rows),
   terminal_write: (sessionId, data) => ipcTerminalWrite(sessionId, data),
   terminal_resize: (sessionId, cols, rows) => ipcTerminalResize(sessionId, cols, rows),

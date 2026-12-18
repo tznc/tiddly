@@ -23,16 +23,20 @@ pub mod ai_http;
 pub mod ai_keys;
 pub mod ai_tools;
 mod anki;
+mod babel;
+mod babel_trust;
 mod cite;
 mod cite_sources;
 mod zotero;
 mod app_core;
 #[cfg(feature = "e2e")]
 mod e2e;
+pub mod docs;
 pub mod graph;
 pub mod history;
 mod ics;
 mod pdf_writeback;
+mod publish;
 mod rag;
 pub mod sync;
 pub mod ai_loop;
@@ -66,7 +70,7 @@ pub type TwFields = BTreeMap<String, String>;
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 pub(crate) use app_core::{
     tw_timestamp_now, AppResult, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, ExportMode,
-    ExportSubwikiResponse, ExportTheme, MarkdownStorageState, MARKDOWN_STORAGE_SETTING, approval_key, user_approval_key, ApprovalKey, PluginBootState, PluginList, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,
+    ExportSubwikiResponse, ExportTheme, MarkdownStorageState, OrgItem, OrgItemUpdate, MARKDOWN_STORAGE_SETTING, approval_key, user_approval_key, ApprovalKey, PluginBootState, PluginList, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,
     TwPutTiddlerResult, WikiSummary,
 };
 
@@ -94,6 +98,8 @@ const FILE_SETTINGS_MENU_ID: &str = "file-settings";
 const OPEN_SETTINGS_EVENT: &str = "open-settings";
 const FILE_SYNC_MENU_ID: &str = "file-sync";
 const OPEN_SYNC_EVENT: &str = "open-sync";
+const FILE_PUBLISH_MENU_ID: &str = "file-publish";
+const OPEN_PUBLISH_EVENT: &str = "open-publish";
 const WORKFLOW_RUN_EVENT: &str = "workflow-run-completed";
 const WORKFLOW_TICK_INTERVAL_SECS: u64 = 30;
 /// macOS: Go → Recent… — emits recent desktop wikis to the focused window for in-app picker.
@@ -711,6 +717,40 @@ fn write_drawing_export(path: &Path, data_base64: &str) -> AppResult<()> {
     fs::write(path, bytes).map_err(|error| error.to_string())
 }
 
+/// tiddly-docs (shell commands, not syncadaptor ones). Rendering can take
+/// seconds for a long PDF, so it runs off the main thread.
+#[tauri::command]
+fn docs_formats() -> Vec<docs::DocTarget> {
+    docs::targets()
+}
+
+/// Renders a text target (for example `html` for the live preview).
+#[tauri::command]
+async fn docs_render(request: docs::DocRequest, target: String) -> AppResult<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = docs::render(&request, &target)?;
+        String::from_utf8(bytes).map_err(|_| format!("'{target}' is a binary format"))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Writes each target into `folder`. Callers that show progress export one
+/// target per call.
+#[tauri::command]
+async fn docs_export(
+    request: docs::DocRequest,
+    targets: Vec<String>,
+    folder: String,
+    file_stem: String,
+) -> AppResult<Vec<docs::ExportResult>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        docs::export_to_dir(&request, &targets, Path::new(&folder), &file_stem, |_| {})
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
 fn sanitize_ics_file_name(file_name: &str) -> String {
     let base = Path::new(file_name)
         .file_name()
@@ -1065,6 +1105,34 @@ fn read_canvas_file(path: String) -> AppResult<String> {
     read_canvas_source(Path::new(&path))
 }
 
+/// Every tiddler of the active wiki with all its fields, for the pub.tiddly.app site builder.
+#[tauri::command]
+fn publish_tiddlers(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<Vec<TwFields>> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let store = core.wiki_store_for_invocation_mut(window_label_from_invoke(window_label).as_str())?;
+    store.reload_from_disk()?;
+    Ok(publish::all_tiddlers(store.note_snapshot()))
+}
+
+/// Uploads a built site to presigned R2 URLs; poll `publish_upload_progress` meanwhile.
+#[tauri::command]
+async fn publish_upload(files: Vec<publish::PublishFile>) -> AppResult<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        publish::upload(&files, publish::http_put, |progress| {
+            if let Ok(mut p) = publish::PROGRESS.lock() {
+                *p = progress;
+            }
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn publish_upload_progress() -> AppResult<publish::PublishProgress> {
+    publish::PROGRESS.lock().map(|p| *p).map_err(|error| error.to_string())
+}
+
 /// Imports dropped `.tid` / `.json` files into the active wiki. The frontend feeds this the
 /// `paths` from a native window drag-drop event — including tiddlers dragged in from a
 /// browser-hosted TiddlyWiki, since browsers materialize a dragged tiddler as a real file for
@@ -1132,6 +1200,30 @@ fn get_markdown_storage(state: State<'_, AppHost>, window_label: Option<String>)
     let core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
     Ok(core.wiki_store_for_invocation(label.as_str())?.markdown_storage())
+}
+
+/// Every heading of every `.org` file in the open wiki, as agenda items. Shell-only.
+#[tauri::command]
+fn org_items(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<Vec<OrgItem>> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    Ok(core.wiki_store_for_invocation(label.as_str())?.org_items())
+}
+
+/// Sets a heading's TODO keyword, priority or planning dates by patching its `.org` file.
+#[tauri::command]
+fn org_item_update(update: OrgItemUpdate, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<OrgItem> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    core.wiki_store_for_invocation_mut(label.as_str())?.org_item_update(&update)
+}
+
+/// Resolves an Org `id:` or `denote:` link to `Title` or `Title#Heading`. Shell-only.
+#[tauri::command]
+fn org_resolve_link(link: String, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<Option<String>> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    Ok(core.wiki_store_for_invocation(label.as_str())?.resolve_org_link(&link))
 }
 
 /// Turns Markdown storage on or off for the open wiki via its config tiddler. Notes change
@@ -1263,6 +1355,116 @@ async fn export_plugin(title: String, app: AppHandle, window_label: Option<Strin
     let path = path.into_path().map_err(|error| error.to_string())?;
     fs::write(&path, json).map_err(|error| error.to_string())?;
     Ok(Some(path.display().to_string()))
+}
+
+/// Runs a code block through a local interpreter in the invoking window's wiki root.
+/// Shell-only; desktop only. Refused unless code blocks are allowed on this device; each
+/// run is logged with the block's hash. Trust prompts are the caller's job: this command
+/// never runs on its own, only when the user clicks Run.
+#[tauri::command]
+async fn babel_run(
+    request: babel::BabelRequest,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<babel::BabelResponse> {
+    let (root, wiki_id, connection) = {
+        let core = state.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        let root = core.wiki_store_for_invocation(label.as_str())?.wiki_root().to_path_buf();
+        (root, core.wiki_id_for_invocation(label.as_str())?, core.connection()?)
+    };
+    if !babel_trust::is_enabled(&connection)? {
+        return Err("Code blocks are not allowed to run on this device. Turn this on in Settings.".into());
+    }
+    let hash = babel_trust::block_hash(&request.lang, &request.header_args, &request.code);
+    let (title, lang) = (request.title.clone(), request.lang.clone());
+    let response = tauri::async_runtime::spawn_blocking(move || babel::run(&root, request))
+        .await
+        .map_err(|error| error.to_string())??;
+    let run = babel_trust::BabelRunRecord {
+        title,
+        hash,
+        lang,
+        exit_code: response.exit_code,
+        timed_out: response.timed_out,
+        duration_ms: response.duration_ms,
+        ran_at: tw_timestamp_now(),
+    };
+    babel_trust::record_run(&connection, &wiki_id, &run)?;
+    Ok(response)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BabelSettings {
+    enabled: bool,
+}
+
+/// Device setting: whether code blocks may run here. Off by default; never synced.
+#[tauri::command]
+fn babel_settings_get(state: State<'_, AppHost>) -> AppResult<BabelSettings> {
+    let connection = state.core.lock().map_err(|error| error.to_string())?.connection()?;
+    Ok(BabelSettings { enabled: babel_trust::is_enabled(&connection)? })
+}
+
+#[tauri::command]
+fn babel_settings_set(enabled: bool, state: State<'_, AppHost>) -> AppResult<BabelSettings> {
+    let connection = state.core.lock().map_err(|error| error.to_string())?.connection()?;
+    babel_trust::set_enabled(&connection, enabled)?;
+    Ok(BabelSettings { enabled })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BabelBlockRef {
+    title: String,
+    lang: String,
+    #[serde(default)]
+    header_args: String,
+    code: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BabelTrust {
+    hash: String,
+    trusted: bool,
+}
+
+fn babel_trust_context(state: &AppHost, window_label: Option<String>) -> AppResult<(String, rusqlite::Connection)> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    Ok((core.wiki_id_for_invocation(label.as_str())?, core.connection()?))
+}
+
+/// Whether this device trusts the block (wiki, title, hash of lang + header args + code).
+#[tauri::command]
+fn babel_trust_check(block: BabelBlockRef, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<BabelTrust> {
+    let (wiki_id, connection) = babel_trust_context(&state, window_label)?;
+    let hash = babel_trust::block_hash(&block.lang, &block.header_args, &block.code);
+    let trusted = babel_trust::is_trusted(&connection, &wiki_id, &block.title, &hash)?;
+    Ok(BabelTrust { hash, trusted })
+}
+
+/// Trusts the block as it is now; any edit changes the hash and asks again.
+#[tauri::command]
+fn babel_trust_grant(block: BabelBlockRef, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<BabelTrust> {
+    let (wiki_id, connection) = babel_trust_context(&state, window_label)?;
+    let hash = babel_trust::block_hash(&block.lang, &block.header_args, &block.code);
+    babel_trust::grant(&connection, &wiki_id, &block.title, &hash, &tw_timestamp_now())?;
+    Ok(BabelTrust { hash, trusted: true })
+}
+
+/// Run log for the invoking window's wiki, newest first.
+#[tauri::command]
+fn babel_runs_list(
+    title: Option<String>,
+    limit: Option<u32>,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<babel_trust::BabelRunRecord>> {
+    let (wiki_id, connection) = babel_trust_context(&state, window_label)?;
+    babel_trust::list_runs(&connection, &wiki_id, title.as_deref(), limit.unwrap_or(100))
 }
 
 fn registry_auth(state: &AppHost) -> AppResult<ai_hosted::HostedAuth> {
@@ -2039,6 +2241,10 @@ pub fn run() {
                     let target = focused_webview_window_label(app);
                     let _ = app.emit_to(&target, OPEN_SYNC_EVENT, true);
                 }
+                FILE_PUBLISH_MENU_ID => {
+                    let target = focused_webview_window_label(app);
+                    let _ = app.emit_to(&target, OPEN_PUBLISH_EVENT, true);
+                }
                 #[cfg(target_os = "macos")]
                 GO_RECENT_WIKIS_MENU_ID => {
                     let target = focused_webview_window_label(app);
@@ -2169,6 +2375,9 @@ pub fn run() {
             calendar_export_ics_file,
             pdf_export_annotated,
             pdf_sync_annotations,
+            docs_formats,
+            docs_render,
+            docs_export,
             subwiki_list,
             subwiki_add,
             subwiki_rename,
@@ -2187,16 +2396,28 @@ pub fn run() {
             tw_delete_tiddler,
             tw_rename_tiddler,
             import_tiddler_files,
+            publish_tiddlers,
+            publish_upload,
+            publish_upload_progress,
             read_canvas_file,
             list_plugins,
             set_plugin_disabled,
             get_markdown_storage,
             set_markdown_storage,
+            org_items,
+            org_item_update,
+            org_resolve_link,
             plugin_boot_state,
             approve_plugin,
             plugin_tool_reply,
             export_plugin,
             registry_search,
+            babel_run,
+            babel_settings_get,
+            babel_settings_set,
+            babel_trust_check,
+            babel_trust_grant,
+            babel_runs_list,
             registry_install,
             catalog_list,
             catalog_install,
@@ -2328,6 +2549,7 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(manager: &M) -> tauri::R
             .text(FILE_EXPORT_WIKIS_MENU_ID, "Export Wiki…")
             .separator()
             .text(FILE_SYNC_MENU_ID, "Sync…")
+            .text(FILE_PUBLISH_MENU_ID, "Publish to the Web…")
             .text(FILE_SETTINGS_MENU_ID, "Settings...")
             .separator()
             .close_window()
