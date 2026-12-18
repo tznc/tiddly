@@ -31,6 +31,7 @@ pub mod history;
 mod ics;
 mod rag;
 pub mod sync;
+pub mod plugin_guide;
 pub mod tool_channel;
 mod sync_commands;
 // Named unqualified by the `tauri_test::setup` expansion of the sync commands.
