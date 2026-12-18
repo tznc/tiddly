@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
+import { buildSync } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
@@ -45,6 +46,20 @@ const bootWithOrgPack = async (disabled: boolean): Promise<Tw> => {
       return [fields.title, fields];
     }),
   );
+  // Outside a browser the CodeMirror widget renders its <$edit-text> fallback.
+  tiddlers["$:/plugins/tiddly-org/org-editor.js"] = {
+    title: "$:/plugins/tiddly-org/org-editor.js",
+    type: "application/javascript",
+    "module-type": "widget",
+    text: buildSync({
+      entryPoints: [path.join(__dirname, "org-editor.ts")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+    }).outputFiles[0].text,
+  };
   const tw = require("tiddlywiki").TiddlyWiki() as Tw;
   (tw as Tw & { preloadTiddlers: object[] }).preloadTiddlers = [
     {

@@ -207,6 +207,13 @@ const ORG_PARSER_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const ORG_EDITOR_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-org/org-editor.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const TREE_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-tree/tree.js",
   type: ADAPTOR_TIDDLER.type,
@@ -358,6 +365,7 @@ const generatedOrgMacroLibraryTid = path.join(tiddlersDir, "tiddly-org-macros.pl
 const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
 const generatedOrgTid = path.join(tiddlersDir, "tiddly-org.tid");
 const generatedOrgParserTid = path.join(tiddlersDir, "tiddly-org-parser.tid");
+const generatedOrgEditorTid = path.join(tiddlersDir, "tiddly-org-editor.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
 const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
 const generatedExcalidrawLibTid = path.join(tiddlersDir, "tiddly-excalidraw-editor.tid");
@@ -1013,23 +1021,26 @@ export function tiddlyBuildPlugin(): Plugin {
       "utf8",
     );
 
-    // The text/x-org parser bundles orga (MIT); a module has one module-type, so it is its own tiddler.
-    const parser = await esbuildBuild({
-      entryPoints: [path.join(orgSourceDir, "org-parser.ts")],
-      bundle: true,
-      format: "cjs",
-      platform: "browser",
-      target: "es2020",
-      legalComments: "none",
-      minify: true,
-      write: false,
-      external: ["$:/core/modules/widgets/widget.js"],
-    });
-    await fs.writeFile(
-      generatedOrgParserTid,
-      `${ORG_PARSER_TIDDLER.toHeader()}\n\n${parser.outputFiles[0].text}\n`,
-      "utf8",
-    );
+    // The text/x-org parser (orga) and source editor (CodeMirror) are large, so each is its own
+    // minified module; a module has one module-type.
+    const bundles: [string, string, TiddlerHeader][] = [
+      ["org-parser.ts", generatedOrgParserTid, ORG_PARSER_TIDDLER],
+      ["org-editor.ts", generatedOrgEditorTid, ORG_EDITOR_TIDDLER],
+    ];
+    for (const [entry, output, header] of bundles) {
+      const bundle = await esbuildBuild({
+        entryPoints: [path.join(orgSourceDir, entry)],
+        bundle: true,
+        format: "cjs",
+        platform: "browser",
+        target: "es2020",
+        legalComments: "none",
+        minify: true,
+        write: false,
+        external: ["$:/core/modules/widgets/widget.js"],
+      });
+      await fs.writeFile(output, `${header.toHeader()}\n\n${bundle.outputFiles[0].text}\n`, "utf8");
+    }
   }
 
   async function generateTreeTiddler() {

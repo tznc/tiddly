@@ -1,4 +1,6 @@
 title: $:/plugins/tiddly-org/EditTemplateBody
 
 \whitespace trim
+<$org-source-editor tiddler=<<currentTiddler>>>
 <$edit-text tiddler=<<currentTiddler>> tag="textarea" class="tc-edit-texteditor tiddly-org-source" placeholder="Org source" focus="yes" autoHeight="yes" minHeight="240px"/>
+</$org-source-editor>
