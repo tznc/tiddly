@@ -4,6 +4,7 @@
  *
  *   <$action-settodo $tiddler=<<currentTiddler>> [$state="DONE"]/>  cycles, or sets $state
  *   <$action-cyclepriority $tiddler=<<currentTiddler>>/>            A → B → C → none
+ *   <$org-cookie [tiddler=…] [kind="/"|"%"] [empty="show"] [class=…]/>  progress cookie `[2/5]`
  */
 // @ts-nocheck — TW widget prototype inheritance does not satisfy strict TypeScript.
 
@@ -16,6 +17,7 @@ declare const $tw: {
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
 };
 
+import { cookieKind, formatCookie, progressFor } from "./cookies";
 import type { FieldPatch, Fields } from "./org-core";
 import {
   nextPriorityPatch,
@@ -103,3 +105,49 @@ exports["action-settodo"] = defineAction((widget) => {
 exports["action-cyclepriority"] = defineAction((widget) => {
   writePatch(widget.wiki, widget.actionTiddler!, nextPriorityPatch);
 });
+
+function OrgCookieWidget(parseTreeNode: unknown, options: unknown) {
+  this.initialise(parseTreeNode, options);
+}
+OrgCookieWidget.prototype = new Widget(undefined, undefined);
+OrgCookieWidget.prototype.render = function (parent: Node, next: Node) {
+  this.parentDomNode = parent;
+  this.computeAttributes();
+  const title =
+    this.getAttribute("tiddler") ?? this.getVariable("currentTiddler") ?? "";
+  this.cookieTitle = title;
+  this.cookieChildren = this.wiki.filterTiddlers(
+    "[field:outline-parent<org-cookie-parent>]",
+    this.makeFakeWidgetWithVariables({ "org-cookie-parent": title }),
+  );
+  const text = this.wiki.getTiddlerText(title);
+  const seq = readTodoSequence(this.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
+  const children = this.cookieChildren.map(
+    (child) => this.wiki.getTiddler(child)?.fields ?? {},
+  );
+  const progress = progressFor(text, children, seq);
+  if (progress.total === 0 && this.getAttribute("empty") !== "show") return;
+  const kind = this.getAttribute("kind") ?? cookieKind(title, text);
+  const span = this.document.createElement("span");
+  span.className = ["tiddly-org-cookie", this.getAttribute("class")]
+    .filter(Boolean)
+    .join(" ");
+  span.textContent = formatCookie(progress, kind === "%" ? "%" : "/");
+  parent.insertBefore(span, next);
+  this.domNodes.push(span);
+};
+OrgCookieWidget.prototype.refresh = function (changed: object) {
+  const attributesChanged = Object.keys(this.computeAttributes()).length > 0;
+  const affected = Object.keys(changed).some(
+    (title) =>
+      title === this.cookieTitle ||
+      title === TODO_KEYWORDS_CONFIG ||
+      this.cookieChildren.includes(title) ||
+      this.wiki.getTiddler(title)?.fields["outline-parent"] === this.cookieTitle,
+  );
+  if (!attributesChanged && !affected) return false;
+  this.refreshSelf();
+  return true;
+};
+
+exports["org-cookie"] = OrgCookieWidget;
