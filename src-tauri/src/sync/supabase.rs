@@ -162,6 +162,16 @@ impl SupabaseRemote {
     /// A user's live devices, the recovery device included, as certificates
     /// the caller must verify against the user's identity key.
     pub fn fetch_devices(&self, user_id: Uuid) -> Result<Vec<DeviceCert>, SyncError> {
+        self.fetch_device_certs(user_id, false)
+    }
+
+    /// Every device a user ever linked, unlinked ones included: their
+    /// earlier changes stay valid, so their signing keys are still needed.
+    pub fn fetch_all_devices(&self, user_id: Uuid) -> Result<Vec<DeviceCert>, SyncError> {
+        self.fetch_device_certs(user_id, true)
+    }
+
+    fn fetch_device_certs(&self, user_id: Uuid, include_unlinked: bool) -> Result<Vec<DeviceCert>, SyncError> {
         #[derive(Deserialize)]
         struct Row {
             id: Uuid,
@@ -170,9 +180,8 @@ impl SupabaseRemote {
             signing: String,
             cert_sig: String,
         }
-        let path = format!(
-            "devices?select=id,x25519,kem,signing,cert_sig&user_id=eq.{user_id}&revoked_at=is.null&order=id"
-        );
+        let live = if include_unlinked { "" } else { "&revoked_at=is.null" };
+        let path = format!("devices?select=id,x25519,kem,signing,cert_sig&user_id=eq.{user_id}{live}&order=id");
         self.get_rows::<Row>(&path)?
             .into_iter()
             .map(|r| {

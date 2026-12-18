@@ -103,6 +103,7 @@ pub struct DevicePublic {
     pub signing: [u8; KEY_LEN],
 }
 
+#[derive(Clone)]
 pub struct DeviceKeys {
     x25519: StaticSecret,
     kem_seed: [u8; KEM_SEED_LEN],

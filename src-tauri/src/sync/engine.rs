@@ -12,7 +12,10 @@ use uuid::Uuid;
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 
 use super::change::{AssetRef, Change, Op};
+use std::sync::Arc;
+
 use super::crypto::{WikiKey, KEY_LEN};
+use super::identity::{verify, DeviceKeys, SIGNATURE_LEN};
 use super::local;
 use super::store;
 
@@ -20,12 +23,24 @@ use super::store;
 /// supabase/migrations). Larger changes stay on this device.
 pub const MAX_PAYLOAD_BYTES: usize = 10 * 1024 * 1024;
 
-/// A wiki's current key and, after rotations, its older keys by version.
+const CHANGE_SIGNATURE: &[u8] = b"tiddly/sync/change-signature/v1";
+
+/// A wiki's current key and, after rotations, its older keys by version,
+/// with this device's signing key and every member device's signing key.
+#[derive(Clone)]
 pub struct WikiCrypto {
     pub wiki_id: Uuid,
     pub key: WikiKey,
     pub key_version: i32,
     pub older: HashMap<i32, OlderKey>,
+    /// This device, which signs every change it sends.
+    pub signer: Option<(Uuid, Arc<DeviceKeys>)>,
+    /// Device id to (account, Ed25519 key), for every certified device of
+    /// every member, unlinked ones included: their earlier changes stay valid.
+    pub signers: HashMap<Uuid, (Uuid, [u8; KEY_LEN])>,
+    /// Whether `signers` was fetched for this round. A change from a device
+    /// it lacks asks for a refresh first, and is refused only after one.
+    pub signers_fresh: bool,
 }
 
 /// A key replaced by a rotation, valid only up to the rotation point.
@@ -43,7 +58,52 @@ impl WikiCrypto {
             key,
             key_version,
             older: HashMap::new(),
+            signer: None,
+            signers: HashMap::new(),
+            signers_fresh: false,
         }
+    }
+
+    /// `device_id || signature || change`, signed over the wiki, key version
+    /// and tiddler key too, so the change cannot be replayed elsewhere.
+    pub(crate) fn sign(&self, tiddler_key: &[u8; KEY_LEN], change: &[u8]) -> Result<Vec<u8>, SyncError> {
+        let (device_id, device) = self
+            .signer
+            .as_ref()
+            .ok_or_else(|| SyncError::Local("this device has no signing key".into()))?;
+        let signature = device.sign(CHANGE_SIGNATURE, &self.signed_message(self.key_version, tiddler_key, change));
+        Ok([device_id.as_bytes().as_slice(), &signature, change].concat())
+    }
+
+    /// The change inside a signed payload, if a known device signed it.
+    fn verify<'a>(
+        &self,
+        version: i32,
+        tiddler_key: &[u8; KEY_LEN],
+        sync_id: i64,
+        payload: &'a [u8],
+    ) -> Result<&'a [u8], SyncError> {
+        if payload.len() < 16 + SIGNATURE_LEN {
+            return Err(SyncError::Corrupt(format!("row {sync_id} is not signed")));
+        }
+        let (device_id, rest) = payload.split_at(16);
+        let (signature, change) = rest.split_at(SIGNATURE_LEN);
+        let device_id = Uuid::from_slice(device_id).expect("16 bytes");
+        let Some((_, signing)) = self.signers.get(&device_id) else {
+            return Err(if self.signers_fresh {
+                SyncError::Corrupt(format!("row {sync_id} is signed by unknown device {device_id}"))
+            } else {
+                SyncError::StaleKey
+            });
+        };
+        let signature: [u8; SIGNATURE_LEN] = signature.try_into().expect("checked length");
+        verify(signing, CHANGE_SIGNATURE, &self.signed_message(version, tiddler_key, change), &signature)
+            .map_err(|e| SyncError::Corrupt(format!("row {sync_id}: {e}")))?;
+        Ok(change)
+    }
+
+    fn signed_message(&self, version: i32, tiddler_key: &[u8; KEY_LEN], change: &[u8]) -> Vec<u8> {
+        [self.wiki_id.as_bytes().as_slice(), &version.to_be_bytes(), tiddler_key, change].concat()
     }
 
     /// The key that row `sync_id` of `version` was sealed with. A version
@@ -193,7 +253,7 @@ pub fn run_round(
         for row in &rows {
             match crypto
                 .key_for(row.key_version, row.sync_id)
-                .and_then(|key| open_row(key, &wiki_id, row).and_then(|c| fetch_asset(remote, crypto.wiki_id, key, c)))
+                .and_then(|key| open_row(crypto, key, &wiki_id, row).and_then(|c| fetch_asset(remote, crypto.wiki_id, key, c)))
             {
                 Ok(change) => opened.push((row.sync_id, change)),
                 Err(SyncError::Corrupt(reason)) => {
@@ -236,7 +296,7 @@ pub fn encrypt_outbox(
     for (_, change) in &pending {
         let (change, asset) = move_text_to_asset(crypto, change);
         let tiddler_key = crypto.key.tiddler_key(&change.title);
-        let payload = crypto.key.seal(&wiki_id, &tiddler_key, &change.to_bytes());
+        let payload = crypto.key.seal(&wiki_id, &tiddler_key, &crypto.sign(&tiddler_key, &change.to_bytes())?);
         // The server refuses it, and retrying would hold back every later
         // change, so it stays on this device and is recorded instead.
         if payload.len() > MAX_PAYLOAD_BYTES {
@@ -376,14 +436,15 @@ impl LocalSide for ConnLocal<'_> {
     }
 }
 
-fn open_row(key: &WikiKey, wiki_id: &[u8; 16], row: &RemoteRow) -> Result<Change, SyncError> {
+fn open_row(crypto: &WikiCrypto, key: &WikiKey, wiki_id: &[u8; 16], row: &RemoteRow) -> Result<Change, SyncError> {
     let tiddler_key: [u8; KEY_LEN] = row.tiddler_key.as_slice().try_into().map_err(|_| {
         SyncError::Corrupt(format!("row {} has a malformed tiddler key", row.sync_id))
     })?;
     let plaintext = key
         .open(wiki_id, &tiddler_key, &row.payload)
         .map_err(|e| SyncError::Corrupt(format!("row {}: {e}", row.sync_id)))?;
-    let change = Change::from_bytes(&plaintext)
+    let signed = crypto.verify(row.key_version, &tiddler_key, row.sync_id, &plaintext)?;
+    let change = Change::from_bytes(signed)
         .map_err(|e| SyncError::UpdateRequired(format!("row {}: {e}", row.sync_id)))?;
     // The payload names its title; it must match the key it was filed under.
     if key.tiddler_key(&change.title) != tiddler_key {
