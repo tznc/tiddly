@@ -123,6 +123,7 @@ fn per_device_and_draft_tiddlers_are_not_synced() {
     assert!(!is_synced("Note 2", &fields(&[("draft.of", "Note")])));
     assert!(is_synced("Note", &fields(&[])));
     assert!(is_synced("$:/SiteTitle", &fields(&[])));
+    assert!(is_synced("$:/config/tiddly-excalidraw/library", &fields(&[])), "the drawing library syncs");
 }
 
 #[test]

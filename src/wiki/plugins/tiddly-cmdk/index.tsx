@@ -320,7 +320,7 @@ class CmdkWidget extends BaseWidget {
     return false;
   }
 
-  destroy(): void {
+  onDestroy(): void {
     this.root?.unmount();
     this.root = null;
   }
