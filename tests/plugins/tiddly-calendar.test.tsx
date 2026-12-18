@@ -13,15 +13,6 @@ describe("calendar views anchor", () => {
     wiki = undefined;
   });
 
-  it("shows no tab bar when no plugin adds a view", async () => {
-    render(<App />);
-    wiki = new TestWiki();
-    const { iframeDoc, iframeQueries, user } = await wiki.open();
-    await user.click(await iframeQueries.findByLabelText("Calendar view"));
-    await iframeQueries.findByText("New event");
-    expect(iframeDoc.querySelector('[data-tiddly-part="calendar:tabs"]')).toBeNull();
-  }, 30000);
-
   it("adds a tab per tagged tiddler, named by its caption, next to Events", async () => {
     render(<App />);
     wiki = new TestWiki();
@@ -39,12 +30,16 @@ describe("calendar views anchor", () => {
       if (!el) throw new Error("no tabs");
       return el;
     });
-    expect([...tabs.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Events", "Probe"]);
+    const captions = [...tabs.querySelectorAll("button")].map((b) => b.textContent);
+    // Other plugins (e.g. tiddly-org's Agenda) may add their own tabs too.
+    expect(captions[0]).toBe("Events");
+    expect(captions).toContain("Probe");
     expect(iframeDoc.querySelector(".probe")).toBeNull();
 
     await user.click(await iframeQueries.findByText("Probe", { selector: "button" }));
     await waitFor(() => expect(iframeDoc.querySelector(".probe")?.textContent).toBe("probe content"));
     expect(iframeQueries.queryByText(/No events yet/)).toBeNull();
+    expect(iframeDoc.querySelectorAll('[data-tiddly-part="calendar:view"]')).toHaveLength(1);
 
     await user.click(await iframeQueries.findByText("Events", { selector: "button" }));
     await iframeQueries.findByText(/No events yet/);
