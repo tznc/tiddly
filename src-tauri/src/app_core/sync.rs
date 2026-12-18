@@ -370,7 +370,7 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), Some(v.to_string())))
             .collect();
-        Op::Put { fields, text: None, asset: None }
+        Op::Put { fields, text: None, asset: None, text_asset: None }
     }
 
     #[test]
