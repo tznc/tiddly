@@ -16,6 +16,7 @@ import { wikitextExtensions } from "./wikitext/extensions";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
 import { isMarkdownTiddlerType } from "../shared-utils";
+import { createDrawingTiddler, type DrawingTw, hideDrawingWhenUnavailable } from "./drawing";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -67,6 +68,7 @@ export type SlashCommandId =
   | "image"
   | "table"
   | "asset"
+  | "drawing"
   | "custom"
   | "snippet:data"
   | "snippet:list"
@@ -134,6 +136,11 @@ function insertAssetBlock(editor: TiptapEditor, range: { from: number; to: numbe
   insertPlainBlock(editor, range, `{{${title}}}`);
 }
 
+function insertDrawingBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
+  const title = createDrawingTiddler($tw as unknown as DrawingTw);
+  insertPlainBlock(editor, range, `{{${title}}}`);
+}
+
 function insertTableBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
   chain(editor)
     .focus()
@@ -157,6 +164,7 @@ export const SLASH_ITEMS: SlashItem[] = [
   { id: "image", title: "Image", run: insertImageBlock },
   { id: "table", title: "Table", run: insertTableBlock },
   { id: "asset", title: "Asset / Tiddler Embed", run: insertAssetBlock },
+  { id: "drawing", title: "Drawing", run: insertDrawingBlock },
   { id: "custom", title: WIKI_BLOCK_SNIPPETS[0].title, run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[0].text) },
   { id: "snippet:data", title: WIKI_BLOCK_SNIPPETS[1].title, run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[1].text) },
   { id: "snippet:list", title: WIKI_BLOCK_SNIPPETS[2].title, run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[2].text) },
@@ -278,7 +286,8 @@ function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
           editor: this.editor,
           char: "/",
           allow: () => canOpenSlashCommand(this.editor),
-          items: ({ query }) => filterSlashItems(query, items).slice(0, 12),
+          items: ({ query }) =>
+            filterSlashItems(query, hideDrawingWhenUnavailable(items, $tw as unknown as DrawingTw)).slice(0, 12),
           command: ({ editor, range, props }) => props.run(editor, range),
           render: () => {
             let root: HTMLDivElement | null = null;
