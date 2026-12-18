@@ -21,6 +21,7 @@ mod excalidraw;
 mod exports;
 mod logseq;
 mod obsidian;
+mod plugin_approvals;
 mod plugins;
 mod subwikis;
 mod sync;
@@ -28,6 +29,7 @@ mod sync;
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;
+pub(crate) use plugin_approvals::{approval_key, user_approval_key, ApprovalKey, PluginBootState};
 pub(crate) use plugins::{PluginList, DISABLED_PREFIX as PLUGIN_DISABLED_PREFIX};
 pub(crate) use subwikis::{SubwikiListResponse, SubwikiRecord};
 pub(crate) use sync::{CoreLocal, SYNC_BATCH_SIZE};

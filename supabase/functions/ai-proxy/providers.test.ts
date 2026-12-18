@@ -67,3 +67,72 @@ Deno.test("handles events split across chunks", async () => {
   });
   assertEquals(await collect(parseStream("openai", body)), [{ type: "text", text: "ab" }]);
 });
+
+const TOOL_CHAT = {
+  model: "luna",
+  messages: [
+    { role: "user" as const, content: "List plugins" },
+    { role: "assistant" as const, content: "", tool_calls: [{ id: "t1", name: "plugin_list", input: { query: "x" } }] },
+    { role: "tool" as const, content: "", results: [{ id: "t1", text: "[]", image_png: "AAAA", is_error: false }] },
+  ],
+  tools: [{ name: "plugin_list", description: "List plugins", schema: { type: "object" } }],
+};
+
+Deno.test("anthropic requests carry tools, tool_use and tool_result blocks", async () => {
+  const body = await upstreamRequest("anthropic", "claude-x", TOOL_CHAT, KEYS).json();
+  assertEquals(body.tools, [{ name: "plugin_list", description: "List plugins", input_schema: { type: "object" } }]);
+  assertEquals(body.messages[1].content, [{ type: "tool_use", id: "t1", name: "plugin_list", input: { query: "x" } }]);
+  assertEquals(body.messages[2], {
+    role: "user",
+    content: [{
+      type: "tool_result",
+      tool_use_id: "t1",
+      is_error: false,
+      content: [
+        { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } },
+        { type: "text", text: "[]" },
+      ],
+    }],
+  });
+});
+
+Deno.test("openai requests carry function tools, tool_calls and tool messages", async () => {
+  const body = await upstreamRequest("openai", "gpt-x", TOOL_CHAT, KEYS).json();
+  assertEquals(body.tools[0], { type: "function", function: { name: "plugin_list", description: "List plugins", parameters: { type: "object" } } });
+  assertEquals(body.messages[1].tool_calls, [
+    { id: "t1", type: "function", function: { name: "plugin_list", arguments: '{"query":"x"}' } },
+  ]);
+  assertEquals(body.messages[2], { role: "tool", tool_call_id: "t1", content: "[]" });
+});
+
+Deno.test("plain chats send no tools", async () => {
+  assertEquals((await upstreamRequest("openai", "gpt-x", CHAT, KEYS).json()).tools, undefined);
+  assertEquals((await upstreamRequest("anthropic", "claude-x", CHAT, KEYS).json()).tools, undefined);
+});
+
+Deno.test("parses anthropic tool calls streamed in pieces", async () => {
+  const events = await collect(parseStream("anthropic", sse(
+    { type: "message_start", message: { usage: { input_tokens: 2, output_tokens: 1 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "t1", name: "plugin_list" } },
+    { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"query":' } },
+    { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '"x"}' } },
+    { type: "message_delta", usage: { output_tokens: 4 } },
+  )));
+  assertEquals(events, [
+    { type: "tool_call", id: "t1", name: "plugin_list", input: { query: "x" } },
+    { type: "usage", input: 2, output: 4 },
+  ]);
+});
+
+Deno.test("parses openai tool calls streamed in pieces", async () => {
+  const events = await collect(parseStream("openai", sse(
+    { choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", function: { name: "plugin_list", arguments: "" } }] } }] },
+    { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: "{}" } }] } }] },
+    { choices: [], usage: { prompt_tokens: 5, completion_tokens: 3 } },
+    "[DONE]",
+  )));
+  assertEquals(events, [
+    { type: "tool_call", id: "c1", name: "plugin_list", input: {} },
+    { type: "usage", input: 5, output: 3 },
+  ]);
+});
