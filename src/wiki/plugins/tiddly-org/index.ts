@@ -5,6 +5,8 @@
  *   <$action-settodo $tiddler=<<currentTiddler>> [$state="DONE"]/>  cycles, or sets $state
  *   <$action-cyclepriority $tiddler=<<currentTiddler>>/>            A → B → C → none
  *   <$tiddly-org-agenda/>, <$tiddly-org-today/>                     Agenda page, Home tile
+ *
+ * Also registers Cmd+K palette commands for the current tiddler.
  */
 // @ts-nocheck — TW widget prototype inheritance does not satisfy strict TypeScript.
 
@@ -13,6 +15,8 @@ declare const require: (path: string) => {
 };
 declare const exports: Record<string, unknown>;
 declare const $tw: {
+  browser?: boolean;
+  wiki: Wiki;
   Tiddler: new (...args: unknown[]) => unknown;
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
 };
@@ -22,7 +26,18 @@ import { createRoot, type Root } from "react-dom/client";
 
 import { TodayTile } from "./today-tile";
 import { AgendaTab } from "./todo-board-ui";
-import type { FieldPatch, Fields } from "./org-core";
+import { registerPaletteCommands } from "../tiddly-cmdk/commands";
+import {
+  clearTaskPatch,
+  dateOptions,
+  keywordOptions,
+} from "./org-commands";
+import {
+  DEADLINE_FIELD,
+  type FieldPatch,
+  type Fields,
+  SCHEDULED_FIELD,
+} from "./org-core";
 import {
   nextPriorityPatch,
   nextTodoPatch,
@@ -157,3 +172,50 @@ const reactWidget = (
 
 exports["tiddly-org-agenda"] = reactWidget("tiddly-org-agenda", AgendaTab);
 exports["tiddly-org-today"] = reactWidget("tiddly-org-today", TodayTile);
+// ─── Cmd+K palette commands (tiddly-cmdk) ────────────────────────────────────
+
+const readSeq = () =>
+  readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
+
+const dateCommand = (id: string, label: string, field: string) => ({
+  id,
+  label,
+  placeholder: "Date: 2026-12-20 10:00 +1w, tomorrow, +3d…",
+  options: (title: string, query: string) => {
+    const current = $tw.wiki.getTiddler(title)?.fields[field];
+    return dateOptions(
+      query,
+      toFloating(new Date()).slice(0, 10),
+      typeof current === "string" ? current : "",
+    );
+  },
+  run: (title: string, value?: string) =>
+    writePatch($tw.wiki, title, () => ({ [field]: value || undefined })),
+});
+
+if ($tw.browser) {
+  registerPaletteCommands($tw as unknown as Record<string, unknown>, [
+    {
+      id: "org-set-state",
+      label: "Set task state…",
+      placeholder: "Task state",
+      options: (_title, query) => keywordOptions(readSeq(), query),
+      run: (title, value) =>
+        writePatch($tw.wiki, title, (fields) =>
+          nextTodoPatch(fields, readSeq(), toFloating(new Date()), value ?? ""),
+        ),
+    },
+    {
+      id: "org-cycle-priority",
+      label: "Cycle priority",
+      run: (title) => writePatch($tw.wiki, title, nextPriorityPatch),
+    },
+    dateCommand("org-schedule", "Schedule…", SCHEDULED_FIELD),
+    dateCommand("org-deadline", "Set deadline…", DEADLINE_FIELD),
+    {
+      id: "org-clear-task",
+      label: "Clear task",
+      run: (title) => writePatch($tw.wiki, title, clearTaskPatch),
+    },
+  ]);
+}
