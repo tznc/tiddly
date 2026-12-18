@@ -133,3 +133,26 @@ export const buildAgenda = (
     ),
   }));
 };
+
+/** Short label shown before an entry, in the spirit of Org's agenda leaders. */
+export const entryLabel = (entry: AgendaEntry): string => {
+  const days = Math.abs(entry.daysDelta);
+  switch (entry.kind) {
+    case "scheduled-overdue":
+      return `Sched. ${days} d. ago`;
+    case "deadline-overdue":
+      return `${days} d. ago`;
+    case "deadline-upcoming":
+      return `In ${days} d.`;
+    default:
+      return (
+        entry.time ?? (entry.kind === "deadline" ? "Deadline" : "Scheduled")
+      );
+  }
+};
+
+/** The Monday on or before `date` (Org's default `org-agenda-start-on-weekday`). */
+export const startOfWeek = (date: string): string => {
+  const weekday = new Date(`${date}T00:00Z`).getUTCDay();
+  return shiftDate(date, -((weekday + 6) % 7), "d");
+};

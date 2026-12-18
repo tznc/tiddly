@@ -944,6 +944,8 @@ export function tiddlyBuildPlugin(): Plugin {
       legalComments: "none",
       write: false,
       external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
     });
 
     const code = result.outputFiles[0].text;

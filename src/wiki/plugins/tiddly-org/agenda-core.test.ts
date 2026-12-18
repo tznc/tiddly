@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { type AgendaEntry, buildAgenda } from "./agenda-core";
+import {
+  type AgendaEntry,
+  buildAgenda,
+  entryLabel,
+  startOfWeek,
+} from "./agenda-core";
 import { DEFAULT_TODO_SEQUENCE, type Fields } from "./org-core";
 
 const today = "2026-12-18";
@@ -124,5 +129,37 @@ describe("buildAgenda", () => {
         (d) => d.entries,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("entryLabel", () => {
+  const e = (
+    kind: AgendaEntry["kind"],
+    daysDelta = 0,
+    time?: string,
+  ): AgendaEntry => ({
+    title: "x",
+    kind,
+    todo: "",
+    priority: "",
+    daysDelta,
+    time,
+  });
+
+  it("uses short Org-style labels", () => {
+    expect(entryLabel(e("scheduled", 0, "09:30"))).toBe("09:30");
+    expect(entryLabel(e("scheduled"))).toBe("Scheduled");
+    expect(entryLabel(e("deadline"))).toBe("Deadline");
+    expect(entryLabel(e("scheduled-overdue", -8))).toBe("Sched. 8 d. ago");
+    expect(entryLabel(e("deadline-overdue", -3))).toBe("3 d. ago");
+    expect(entryLabel(e("deadline-upcoming", 2))).toBe("In 2 d.");
+  });
+});
+
+describe("startOfWeek", () => {
+  it("returns the Monday on or before the date", () => {
+    expect(startOfWeek("2026-12-18")).toBe("2026-12-14");
+    expect(startOfWeek("2026-12-14")).toBe("2026-12-14");
+    expect(startOfWeek("2026-12-20")).toBe("2026-12-14");
   });
 });
