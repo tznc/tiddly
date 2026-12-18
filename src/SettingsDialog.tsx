@@ -57,12 +57,18 @@ const firstPartyRows: PluginRow[] = FIRST_PARTY_PLUGINS.map((plugin) => ({
   description: plugin.description,
 }));
 
-const installedRows = (list: PluginList): PluginRow[] => {
+/** User plugins, plus themes still waiting for review; approved themes live in Appearance. */
+const installedRows = (
+  list: PluginList,
+  unapproved: Set<string>,
+): PluginRow[] => {
   const firstParty = new Set(firstPartyRows.map((row) => row.title));
   return list.installed
     .filter(
       (plugin) =>
-        plugin.pluginType === "plugin" && !firstParty.has(plugin.title),
+        (plugin.pluginType === "plugin" ||
+          (plugin.pluginType === "theme" && unapproved.has(plugin.title))) &&
+        !firstParty.has(plugin.title),
     )
     .map((plugin) => ({
       title: plugin.title,
@@ -148,7 +154,7 @@ const SettingsDialog = ({
   };
 
   const disabled = new Set(list?.disabled ?? []);
-  const userRows = list ? installedRows(list) : [];
+  const userRows = list ? installedRows(list, unapproved) : [];
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
