@@ -35,8 +35,6 @@ export type AgendaEntry = {
 
 export type AgendaDay = { date: string; entries: AgendaEntry[] };
 
-export const AGENDA_VIEW_TITLE = "$:/plugins/tiddly-org/ui/AgendaView" as const;
-
 export type AgendaOptions = {
   start: string;
   days: number;

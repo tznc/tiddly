@@ -7,7 +7,7 @@ import { captureDocument } from "../capture";
 import { shiftDate } from "../../../src/wiki/plugins/tiddly-org/org-core";
 import { toFloating } from "../../../src/wiki/plugins/tiddly-org/todo-actions";
 
-it("captures the Agenda page with overdue, due and repeating items", async () => {
+it("captures the Agenda tab of the Calendar page with overdue, due and repeating items", async () => {
   render(<App />);
   const wiki = new TestWiki();
   const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
@@ -22,7 +22,8 @@ it("captures the Agenda page with overdue, due and repeating items", async () =>
   await twReloadWikiStore();
   await waitForTiddlerSynced(iframeWin, "Conference abstract");
 
-  await user.click(await iframeQueries.findByText("Agenda", { selector: "button *" }));
+  await user.click(await iframeQueries.findByLabelText("Calendar view"));
+  await user.click(await iframeQueries.findByText("Agenda", { selector: '[data-tiddly-part="calendar:tabs"] button' }));
   const page = () => {
     const el = iframeDoc.querySelector('[data-tiddly-part="org-agenda"]') as HTMLElement | null;
     if (!el) throw new Error("agenda not mounted");
@@ -35,7 +36,7 @@ it("captures the Agenda page with overdue, due and repeating items", async () =>
   await captureDocument(iframeDoc, {
     name: "org-agenda-01-week",
     expectations: [
-      "An 'Agenda' page shows a Week tab selected and seven day headings, one starting with 'Today'.",
+      "The Calendar page shows 'Events' and 'Agenda' tabs with Agenda selected; inside it, Week is selected with seven day headings, one starting with 'Today'.",
       "Under Today: 'Submit grant report' (red '2 d. ago', TODO, #A), 'Review chapter 2' ('Sched. 4 d. ago', NEXT), 'Lab meeting' at '10:00'.",
       "'Archived task' (DONE) does not appear anywhere; 'Submit grant report' also appears on its own (past) deadline day.",
     ],
