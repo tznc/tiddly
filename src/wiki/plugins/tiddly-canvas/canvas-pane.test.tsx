@@ -1,0 +1,148 @@
+import { act, cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import { CANVAS_LOCATE_STATE_TITLE, CANVAS_OPEN_STATE_TITLE, CANVAS_TAG, parseLayout, readCanvasLinks } from "./canvas-core";
+import { CanvasPane } from "./canvas-pane";
+import { openCanvasPane } from "./canvas-wiki";
+import { dropOn, FakeTiddler, installFakeWiki } from "./test-wiki";
+
+const seedCanvas = (store: Map<string, FakeTiddler>, title: string, text = "{}") =>
+  store.set(title, new FakeTiddler({ title, tags: CANVAS_TAG, type: "application/json", text }));
+
+const openState = (store: Map<string, FakeTiddler>) => String(store.get(CANVAS_OPEN_STATE_TITLE)?.fields.text ?? "");
+
+afterEach(cleanup);
+
+describe("openCanvasPane", () => {
+  it("creates a first canvas when the wiki has none", () => {
+    const store = installFakeWiki();
+    openCanvasPane();
+    expect(store.get("Untitled canvas")?.fields).toMatchObject({ tags: CANVAS_TAG, type: "application/json", text: "{}" });
+    expect(openState(store)).toBe("Untitled canvas");
+  });
+
+  it("opens the first canvas by title", () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Zebra");
+    seedCanvas(store, "Alpha");
+    openCanvasPane();
+    expect(openState(store)).toBe("Alpha");
+    expect(store.has("Untitled canvas")).toBe(false);
+  });
+});
+
+describe("CanvasPane", () => {
+  it("switches between canvases", async () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha");
+    seedCanvas(store, "Beta");
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    render(<CanvasPane />);
+    const select = screen.getByRole("combobox", { name: "Canvas" });
+    expect(select).toHaveProperty("value", "Alpha");
+    await userEvent.selectOptions(select, "Beta");
+    expect(openState(store)).toBe("Beta");
+  });
+
+  it("creates a new canvas with a free title and opens it", async () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Untitled canvas");
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Untitled canvas" }));
+    render(<CanvasPane />);
+    await userEvent.click(screen.getByRole("button", { name: "New canvas" }));
+    expect(store.get("Untitled canvas 2")?.fields.tags).toBe(CANVAS_TAG);
+    expect(openState(store)).toBe("Untitled canvas 2");
+  });
+
+  it("closes the pane", async () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha");
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    render(<CanvasPane />);
+    await userEvent.click(screen.getByRole("button", { name: "Close canvas" }));
+    expect(openState(store)).toBe("");
+  });
+
+  it("tells the user how to add cards to an empty canvas", () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha");
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    render(<CanvasPane />);
+    expect(screen.getByText(/drag a tiddler from the story river/i)).toBeTruthy();
+  });
+
+  it("shows the open canvas's cards", () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha", '{"Note":"0,0"}');
+    store.set("Note", new FakeTiddler({ title: "Note", text: "Body" }));
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    render(<CanvasPane />);
+    expect(screen.getByRole("button", { name: /^Note/ })).toBeTruthy();
+    expect(screen.queryByText(/drag a tiddler from the story river/i)).toBeNull();
+  });
+
+  it("opens a clicked card in the story river", async () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha", '{"Note":"0,0"}');
+    store.set("Note", new FakeTiddler({ title: "Note", text: "Body" }));
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    const onOpen = vi.fn();
+    render(<CanvasPane onOpen={onOpen} />);
+    await userEvent.click(screen.getByRole("button", { name: /^Note/ }));
+    expect(onOpen).toHaveBeenCalledWith("Note");
+  });
+
+  it("locates the tiddler named in the locate state, then clears it", () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha", '{"Note":"0,0"}');
+    store.set("Note", new FakeTiddler({ title: "Note", text: "Body" }));
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    store.set(CANVAS_LOCATE_STATE_TITLE, new FakeTiddler({ title: CANVAS_LOCATE_STATE_TITLE, text: "Note" }));
+    render(<CanvasPane />);
+    expect(screen.getByRole("button", { name: /^Note/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(store.get(CANVAS_LOCATE_STATE_TITLE)?.fields.text).toBe("");
+  });
+
+  it("saves a dropped tiddler into the canvas, even when it is empty", () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha");
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    render(<CanvasPane />);
+    act(() => dropOn(screen.getByTestId("canvas-background"), { "text/plain": "Note" }, 110, 44));
+    expect(parseLayout(String(store.get("Alpha")?.fields.text))).toEqual({ Note: { x: 0, y: 0 } });
+    expect(store.get("Alpha")?.fields.tags).toBe(CANVAS_TAG);
+  });
+
+  it("removes a card from the canvas without deleting the tiddler", async () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha", '{"Note":"0,0"}');
+    store.set("Note", new FakeTiddler({ title: "Note", text: "Body" }));
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    render(<CanvasPane />);
+    await userEvent.click(screen.getByRole("button", { name: /^Note/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove Note from canvas" }));
+    expect(parseLayout(String(store.get("Alpha")?.fields.text))).toEqual({});
+    expect(store.has("Note")).toBe(true);
+  });
+
+  it("writes a drawn link into the source tiddler's canvas links, and removes it", async () => {
+    const store = installFakeWiki();
+    seedCanvas(store, "Alpha", '{"A":"0,0","B":"300,0"}');
+    store.set("A", new FakeTiddler({ title: "A", text: "Body of A.", tags: "Idea" }));
+    store.set("B", new FakeTiddler({ title: "B", text: "" }));
+    store.set(CANVAS_OPEN_STATE_TITLE, new FakeTiddler({ title: CANVAS_OPEN_STATE_TITLE, text: "Alpha" }));
+    render(<CanvasPane />);
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Link A to another card" }));
+    await userEvent.click(screen.getByRole("button", { name: /^B/ }));
+    const text = String(store.get("A")?.fields.text);
+    expect(text.startsWith("Body of A.")).toBe(true);
+    expect(readCanvasLinks(text, "Alpha")).toEqual(["B"]);
+    expect(store.get("A")?.fields.tags).toBe("Idea");
+
+    await userEvent.click(screen.getByRole("button", { name: /^A/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Remove link from A to B" }));
+    expect(store.get("A")?.fields.text).toBe("Body of A.");
+  });
+});

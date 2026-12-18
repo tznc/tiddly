@@ -9,6 +9,8 @@
 //!   wiki id and tiddler key, so the server cannot move it elsewhere.
 //! - The wiki key reaches members as an X25519 sealed box to their
 //!   [`UserKeypair`] public key.
+//! - Change and asset plaintexts are padded (Padmé, minimum 256 bytes)
+//!   before sealing, so the server learns only a rough size.
 //! - A user's secret key is backed up under an Argon2id passphrase key, so a
 //!   new device can recover it.
 
@@ -33,6 +35,10 @@ pub const NONCE_LEN: usize = 24;
 const ENC_INFO: &[u8] = b"tiddly/sync/enc/v1";
 const MAC_INFO: &[u8] = b"tiddly/sync/tiddler-key/v1";
 const BACKUP_AAD: &[u8] = b"tiddly/sync/key-backup/v1";
+const ASSET_AAD: &[u8] = b"tiddly/sync/asset/v1";
+const ASSET_NAME_INFO: &[u8] = b"tiddly/sync/asset-name/v1";
+const PADDED_AAD: &[u8] = b"tiddly/sync/padded/v2";
+const MIN_PADDED_LEN: usize = 256;
 
 pub struct WikiKey {
     raw: [u8; KEY_LEN],
@@ -75,16 +81,71 @@ impl WikiKey {
         tiddler_key: &[u8; KEY_LEN],
         plaintext: &[u8],
     ) -> Vec<u8> {
+        self.seal_padded(&payload_aad(wiki_id, tiddler_key), plaintext)
+    }
+
+    fn seal_padded(&self, aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
+        self.seal_with_aad(&[PADDED_AAD, aad].concat(), &pad(plaintext))
+    }
+
+    fn open_padded(&self, aad: &[u8], payload: &[u8]) -> CryptoResult<Vec<u8>> {
+        unpad(self.open_with_aad(&[PADDED_AAD, aad].concat(), payload)?)
+    }
+
+    pub fn open(
+        &self,
+        wiki_id: &[u8; 16],
+        tiddler_key: &[u8; KEY_LEN],
+        payload: &[u8],
+    ) -> CryptoResult<Vec<u8>> {
+        self.open_padded(&payload_aad(wiki_id, tiddler_key), payload)
+            .map_err(|_| "sync payload failed authentication".to_string())
+    }
+
+    /// Storage object name (64 hex) for the asset of one change. Keyed, so
+    /// the server cannot link it to a title; the same change always gets the
+    /// same name, so a retried upload does not leave a second object.
+    pub fn asset_name(&self, title: &str, stamp: &str) -> String {
+        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&self.mac_key)
+            .expect("HMAC takes any key length");
+        mac.update(ASSET_NAME_INFO);
+        mac.update(&[0]);
+        mac.update(title.as_bytes());
+        mac.update(&[0]);
+        mac.update(stamp.as_bytes());
+        mac.finalize()
+            .into_bytes()
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    /// Encrypts an asset body. The AAD binds it to its wiki and object, so
+    /// the server cannot serve one asset in place of another.
+    pub fn seal_asset(&self, wiki_id: &[u8; 16], object: &str, plaintext: &[u8]) -> Vec<u8> {
+        self.seal_padded(&asset_aad(wiki_id, object), plaintext)
+    }
+
+    pub fn open_asset(
+        &self,
+        wiki_id: &[u8; 16],
+        object: &str,
+        payload: &[u8],
+    ) -> CryptoResult<Vec<u8>> {
+        self.open_padded(&asset_aad(wiki_id, object), payload)
+            .map_err(|_| "asset failed authentication".to_string())
+    }
+
+    fn seal_with_aad(&self, aad: &[u8], plaintext: &[u8]) -> Vec<u8> {
         let mut nonce = [0u8; NONCE_LEN];
         OsRng.fill_bytes(&mut nonce);
-        let aad = payload_aad(wiki_id, tiddler_key);
         let ciphertext = self
             .enc
             .encrypt(
                 XNonce::from_slice(&nonce),
                 Payload {
                     msg: plaintext,
-                    aad: &aad,
+                    aad,
                 },
             )
             .expect("XChaCha20-Poly1305 encryption does not fail for in-memory input");
@@ -94,27 +155,52 @@ impl WikiKey {
         out
     }
 
-    pub fn open(
-        &self,
-        wiki_id: &[u8; 16],
-        tiddler_key: &[u8; KEY_LEN],
-        payload: &[u8],
-    ) -> CryptoResult<Vec<u8>> {
+    fn open_with_aad(&self, aad: &[u8], payload: &[u8]) -> CryptoResult<Vec<u8>> {
         if payload.len() < NONCE_LEN {
-            return Err("sync payload is shorter than a nonce".into());
+            return Err("payload is shorter than a nonce".into());
         }
         let (nonce, ciphertext) = payload.split_at(NONCE_LEN);
-        let aad = payload_aad(wiki_id, tiddler_key);
         self.enc
             .decrypt(
                 XNonce::from_slice(nonce),
                 Payload {
                     msg: ciphertext,
-                    aad: &aad,
+                    aad,
                 },
             )
-            .map_err(|_| "sync payload failed authentication".to_string())
+            .map_err(|_| "payload failed authentication".to_string())
     }
+}
+
+/// Length of `len` bytes once padded: the data, a 0x80 marker and zeros, up
+/// to a Padmé bucket (at most about 12% larger, leaking O(log log n) bits).
+pub fn padded_len(len: usize) -> usize {
+    let n = len + 1;
+    let e = usize::BITS - 1 - n.leading_zeros();
+    let s = u32::BITS - e.max(1).leading_zeros();
+    let mask = (1usize << e.saturating_sub(s)) - 1;
+    ((n + mask) & !mask).max(MIN_PADDED_LEN)
+}
+
+fn pad(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(padded_len(data.len()));
+    out.extend_from_slice(data);
+    out.push(0x80);
+    out.resize(padded_len(data.len()), 0);
+    out
+}
+
+fn unpad(mut padded: Vec<u8>) -> CryptoResult<Vec<u8>> {
+    let end = padded.iter().rposition(|&b| b != 0).ok_or("padding has no marker")?;
+    if padded[end] != 0x80 {
+        return Err("padding has no marker".into());
+    }
+    padded.truncate(end);
+    Ok(padded)
+}
+
+fn asset_aad(wiki_id: &[u8; 16], object: &str) -> Vec<u8> {
+    [ASSET_AAD, wiki_id.as_slice(), object.as_bytes()].concat()
 }
 
 fn payload_aad(wiki_id: &[u8; 16], tiddler_key: &[u8; KEY_LEN]) -> [u8; 16 + KEY_LEN] {

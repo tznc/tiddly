@@ -48,6 +48,7 @@ fn put_op(pairs: &[(&str, Option<&str>)]) -> Op {
             .map(|(k, v)| (k.to_string(), v.map(str::to_string)))
             .collect(),
         text: None,
+        asset: None,
     }
 }
 
@@ -202,7 +203,7 @@ fn saved_text_is_sent_as_a_text_update() {
     let saved = fields(&[("title", "A"), ("text", "hi"), ("tags", "x")]);
     record_save(&conn, ROOT, "A", None, &saved, 10).unwrap();
 
-    let Op::Put { fields, text } = &queued(&conn)[0].op else {
+    let Op::Put { fields, text, .. } = &queued(&conn)[0].op else {
         panic!("expected a put");
     };
     assert!(!fields.contains_key("text"));
@@ -239,4 +240,82 @@ fn concurrent_text_edits_on_two_devices_keep_both() {
     let expected = Merge::Write(fields(&[("title", "A"), ("text", "ONE two THREE")]));
     assert_eq!(merge(&a, &from_b, "ONE two three"), expected);
     assert_eq!(merge(&b, &from_a, "one two THREE"), expected);
+}
+
+/// Applies `from`'s queued changes on `to` and returns `to`'s merged fields.
+fn deliver(from: &Connection, to: &Connection, current: TwFields) -> TwFields {
+    let mut fields = current;
+    for change in queued(from) {
+        if let Merge::Write(merged) = merge_remote(to, ROOT, &change, Some(&fields)).unwrap() {
+            fields = merged;
+        }
+    }
+    store::ack(from, ROOT, i64::MAX).unwrap();
+    fields
+}
+
+#[test]
+fn concurrent_edits_to_a_binary_tiddler_keep_one_whole_value() {
+    let (a, b) = (linked(), linked());
+    let png = |text: &str| fields(&[("title", "Pic"), ("type", "image/png"), ("text", text)]);
+    record_save(&a, ROOT, "Pic", None, &png("iVBORw0KGgoAAAA"), 10).unwrap();
+    let on_b = deliver(&a, &b, TwFields::new());
+    assert_eq!(on_b["text"], "iVBORw0KGgoAAAA");
+
+    record_save(&a, ROOT, "Pic", Some(&png("iVBORw0KGgoAAAA")), &png("iVBORw0KGgoBBBB"), 20).unwrap();
+    record_save(&b, ROOT, "Pic", Some(&on_b), &png("R0lGODlhCCCC"), 21).unwrap();
+    let on_a = deliver(&b, &a, png("iVBORw0KGgoBBBB"));
+    let on_b = deliver(&a, &b, png("R0lGODlhCCCC"));
+    assert_eq!(on_a["text"], "R0lGODlhCCCC", "the later edit wins whole");
+    assert_eq!(on_b["text"], "R0lGODlhCCCC");
+}
+
+#[test]
+fn an_older_text_edit_does_not_overwrite_a_newer_binary_value() {
+    let (a, b) = (linked(), linked());
+    let plain = fields(&[("title", "Pic"), ("text", "draft notes\n")]);
+    record_save(&a, ROOT, "Pic", None, &plain, 10).unwrap();
+    let on_b = deliver(&a, &b, TwFields::new());
+
+    // b edits the text while a, later, turns the tiddler into an image.
+    let edited = fields(&[("title", "Pic"), ("text", "draft notes\nmore\n")]);
+    record_save(&b, ROOT, "Pic", Some(&on_b), &edited, 19).unwrap();
+    let png = fields(&[("title", "Pic"), ("type", "image/png"), ("text", "iVBORw0KGgo")]);
+    record_save(&a, ROOT, "Pic", Some(&plain), &png, 20).unwrap();
+
+    let on_a = deliver(&b, &a, png.clone());
+    let on_b = deliver(&a, &b, edited);
+    assert_eq!(on_a["text"], "iVBORw0KGgo");
+    assert_eq!(on_b["text"], "iVBORw0KGgo");
+    assert_eq!(on_b["type"], "image/png");
+}
+
+#[test]
+fn a_save_that_fails_to_queue_leaves_no_trace_and_is_queued_on_retry() {
+    let conn = conn();
+    link_wiki(&conn, ROOT, Uuid::from_u128(7), &[], 1).unwrap();
+    conn.execute_batch(
+        "CREATE TRIGGER fail_outbox BEFORE INSERT ON sync_outbox
+         BEGIN SELECT RAISE(ABORT, 'disk full'); END;",
+    )
+    .unwrap();
+    let note = fields(&[("title", "A"), ("text", "hello"), ("caption", "c")]);
+    assert!(record_save(&conn, ROOT, "A", None, &note, 10).is_err());
+
+    conn.execute_batch("DROP TRIGGER fail_outbox").unwrap();
+    assert!(record_save(&conn, ROOT, "A", None, &note, 11).unwrap());
+
+    let other = Connection::open_in_memory().unwrap();
+    init_schema(&other).unwrap();
+    let mut merged = None;
+    for change in queued(&conn) {
+        if let Merge::Write(fields) =
+            merge_remote(&other, "/other", &change, merged.as_ref()).unwrap()
+        {
+            merged = Some(fields);
+        }
+    }
+    let merged = merged.expect("the retry reaches other devices");
+    assert_eq!(merged["text"], "hello");
+    assert_eq!(merged["caption"], "c");
 }
