@@ -270,6 +270,10 @@ export const orgItems = () => tauriInvoke<OrgItem[]>("org_items", withWindowLabe
 export const orgItemUpdate = (update: OrgItemUpdate) =>
   tauriInvoke<OrgItem>("org_item_update", withWindowLabel({ update }));
 
+/** Resolves an Org `id:` or `denote:` link to `Title` or `Title#Heading`; null when unknown. */
+export const orgResolveLink = (link: string) =>
+  tauriInvoke<string | null>("org_resolve_link", withWindowLabel({ link }));
+
 export const semanticSearch = (query: string, limit = 25, debug = false) =>
   tauriInvoke<SemanticSearchResponse>(
     "semantic_search",

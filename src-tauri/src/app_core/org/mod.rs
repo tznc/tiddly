@@ -6,10 +6,12 @@
 
 use std::ops::Range;
 
+mod ids;
 mod items;
 mod patch;
 mod store;
 mod timestamp;
+pub(crate) use ids::link_aliases;
 pub(crate) use items::{OrgItem, OrgItemUpdate};
 pub(crate) use patch::{
     set_file_property, set_heading_property, set_keyword, set_planning, set_priority, set_todo,

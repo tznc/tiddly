@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, HashSet};
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::app_core::indexable_text;
+use crate::app_core::{indexable_text, org_link_aliases};
 use crate::TwFields;
 
 const GRAPH_SCHEMA_VERSION: i64 = 1;
@@ -76,6 +76,12 @@ pub fn init_schema(connection: &Connection) -> Result<(), String> {
                 relation_type TEXT NOT NULL,
                 PRIMARY KEY (wiki_root, source_title, target_title, relation_type)
             );
+            CREATE TABLE IF NOT EXISTS graph_aliases (
+                wiki_root TEXT NOT NULL,
+                alias TEXT NOT NULL,
+                title TEXT NOT NULL,
+                PRIMARY KEY (wiki_root, alias)
+            );
             CREATE TABLE IF NOT EXISTS graph_meta (
                 wiki_root TEXT PRIMARY KEY,
                 last_indexed_at TEXT NOT NULL,
@@ -99,12 +105,15 @@ pub fn full_reindex(
         .map_err(|error| error.to_string())?;
     tx.execute("DELETE FROM graph_nodes WHERE wiki_root = ?1", params![wiki_root])
         .map_err(|error| error.to_string())?;
+    tx.execute("DELETE FROM graph_aliases WHERE wiki_root = ?1", params![wiki_root])
+        .map_err(|error| error.to_string())?;
 
     let mut docs: BTreeMap<String, (Vec<String>, Vec<String>, String)> = BTreeMap::new();
     for (title, fields) in notes {
         if !is_user_note(title, fields) {
             continue;
         }
+        insert_aliases(&tx, wiki_root, title, fields)?;
         let text = indexable_text(fields);
         docs.insert(
             title.clone(),
@@ -129,6 +138,7 @@ pub fn full_reindex(
             .map_err(|error| error.to_string())?;
         }
         for linked in links {
+            let linked = &resolve_alias(&tx, wiki_root, linked)?;
             if docs.contains_key(linked) {
                 tx.execute(
                     "INSERT OR IGNORE INTO graph_edges (wiki_root, source_title, target_title, relation_type) VALUES (?1, ?2, ?3, 'wikilink')",
@@ -161,8 +171,11 @@ pub fn incremental_upsert(
         params![wiki_root, title],
     )
     .map_err(|error| error.to_string())?;
+    tx.execute("DELETE FROM graph_aliases WHERE wiki_root = ?1 AND title = ?2", params![wiki_root, title])
+        .map_err(|error| error.to_string())?;
 
     if is_user_note(title, fields) {
+        insert_aliases(&tx, wiki_root, title, fields)?;
         tx.execute(
             "INSERT INTO graph_nodes (wiki_root, title, node_type) VALUES (?1, ?2, 'note')",
             params![wiki_root, title],
@@ -178,6 +191,7 @@ pub fn incremental_upsert(
         }
 
         for linked in extract_bracket_links(&indexable_text(fields)) {
+            let linked = resolve_alias(&tx, wiki_root, &linked)?;
             let target_exists: bool = tx
                 .query_row(
                     "SELECT EXISTS(SELECT 1 FROM graph_nodes WHERE wiki_root = ?1 AND title = ?2)",
@@ -211,6 +225,8 @@ pub fn incremental_delete(
         params![wiki_root, title],
     )
     .map_err(|error| error.to_string())?;
+    tx.execute("DELETE FROM graph_aliases WHERE wiki_root = ?1 AND title = ?2", params![wiki_root, title])
+        .map_err(|error| error.to_string())?;
     tx.execute(
         "DELETE FROM graph_nodes WHERE wiki_root = ?1 AND title = ?2",
         params![wiki_root, title],
@@ -408,6 +424,32 @@ fn write_meta(connection: &Connection, wiki_root: &str, now: &str, mode: &str) -
         .map_err(|error| error.to_string())
 }
 
+/// Records the `id:`/`denote:` link targets an Org note answers to.
+fn insert_aliases(connection: &Connection, wiki_root: &str, title: &str, fields: &TwFields) -> Result<(), String> {
+    for (alias, _) in org_link_aliases(title, fields) {
+        connection
+            .execute(
+                "INSERT OR IGNORE INTO graph_aliases (wiki_root, alias, title) VALUES (?1, ?2, ?3)",
+                params![wiki_root, alias, title],
+            )
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// The note an `id:`/`denote:` link points at; any other link is a title already.
+fn resolve_alias(connection: &Connection, wiki_root: &str, link: &str) -> Result<String, String> {
+    let owner = connection
+        .query_row(
+            "SELECT title FROM graph_aliases WHERE wiki_root = ?1 AND alias = ?2",
+            params![wiki_root, link],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()
+        .map_err(|error| error.to_string())?;
+    Ok(owner.unwrap_or_else(|| link.to_string()))
+}
+
 fn is_user_note(title: &str, fields: &TwFields) -> bool {
     if title.starts_with("$:/") {
         return false;
@@ -439,7 +481,8 @@ fn extract_bracket_links(text: &str) -> HashSet<String> {
         // (`[[Target#Heading]]`) put the resolvable tiddler title first;
         // truncate at whichever of `|`/`#` appears first so the link
         // resolves against the base title instead of the literal string.
-        let cut = raw.find(['|', '#']).unwrap_or(raw.len());
+        // Org links put a description after `][`: `[[id:…][the roses]]`.
+        let cut = raw.find(['|', '#']).unwrap_or(raw.len()).min(raw.find("][").unwrap_or(raw.len()));
         let target = raw[..cut].trim();
         if !target.is_empty() {
             links.insert(target.to_string());
@@ -607,6 +650,40 @@ mod tests {
         let net = network(&conn, "wiki-a").unwrap();
         assert_eq!(net.stats.node_count, 2);
         assert_eq!(net.stats.edge_count, 2);
+    }
+
+    #[test]
+    fn org_links_take_the_target_before_the_description() {
+        assert_eq!(extract_bracket_links("[[id:abc][the roses]] [[Target][desc]]"), HashSet::from(["id:abc".to_string(), "Target".to_string()]));
+    }
+
+    #[test]
+    fn org_id_and_denote_links_point_at_the_owning_tiddler() {
+        let conn = open_db();
+        let org = |title: &str, extra: &[(&str, &str)], text: &str| {
+            let mut note = fields(&[("title", title), ("type", "text/x-org"), ("text", text)]);
+            note.extend(extra.iter().map(|(k, v)| (k.to_string(), v.to_string())));
+            (title.to_string(), note)
+        };
+        let journal = "See [[id:head-1][the roses]], [[id:file-1]] and [[denote:20220610T043241]].";
+        let notes = vec![
+            org("Garden", &[("id", "file-1")], "* Roses\n:PROPERTIES:\n:ID: head-1\n:END:\n"),
+            org("Plan", &[("identifier", "20220610T043241")], "#+title: Plan\n"),
+            ("Journal".to_string(), fields(&[("title", "Journal"), ("text", journal)])),
+        ];
+        full_reindex(&conn, "w", &notes, "20260101000000000", "startup").unwrap();
+        let detail = node_detail(&conn, "w", "Journal", &notes).unwrap();
+        assert_eq!(detail.outgoing, vec!["Garden".to_string(), "Plan".to_string()]);
+        assert_eq!(node_detail(&conn, "w", "Garden", &notes).unwrap().backlinks[0].title, "Journal");
+
+        // Incremental updates resolve against the ids recorded for the other notes.
+        incremental_delete(&conn, "w", "Journal", "20260102000000000").unwrap();
+        let (title, note) = notes[2].clone();
+        incremental_upsert(&conn, "w", &title, &note, "20260102000000000").unwrap();
+        assert_eq!(node_detail(&conn, "w", "Journal", &notes).unwrap().outgoing.len(), 2);
+        incremental_delete(&conn, "w", "Plan", "20260103000000000").unwrap();
+        incremental_upsert(&conn, "w", &title, &note, "20260103000000000").unwrap();
+        assert_eq!(node_detail(&conn, "w", "Journal", &notes).unwrap().outgoing, vec!["Garden".to_string()]);
     }
 
     #[test]

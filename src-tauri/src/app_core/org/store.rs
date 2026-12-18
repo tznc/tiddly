@@ -20,7 +20,7 @@ pub(crate) const EXTENSION: &str = "org";
 const CONFLICT_MARK: &str = ".conflict-";
 
 /// Fields that come from the file or the store, never from drawer properties.
-const RESERVED: &[&str] = &["title", "text", "type", "tags", "created", "modified", "revision", "bag"];
+const RESERVED: &[&str] = &["title", "text", "type", "tags", "created", "modified", "revision", "bag", "identifier"];
 
 /// Hash of the file as last read or written; writes compare it, never the (coarse) mtime.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,13 +76,18 @@ fn tw_time_of(time: SystemTime) -> String {
 /// Title and keywords from a denote file name, `20220610T043241--title-words__kw1_kw2`.
 fn denote_name(stem: &str) -> Option<(String, Vec<String>)> {
     let (id, rest) = stem.split_once("--")?;
-    let bytes = id.as_bytes();
-    if bytes.len() != 15 || bytes[8] != b'T' || !id.chars().filter(|c| *c != 'T').all(|c| c.is_ascii_digit()) {
+    if !is_denote_id(id) {
         return None;
     }
     let (title, keywords) = rest.split_once("__").unwrap_or((rest, ""));
     let keywords = keywords.split('_').filter(|keyword| !keyword.is_empty()).map(String::from).collect();
     Some((title.replace('-', " "), keywords))
+}
+
+/// A denote identifier, `20220610T043241`.
+fn is_denote_id(id: &str) -> bool {
+    let bytes = id.as_bytes();
+    bytes.len() == 15 && bytes[8] == b'T' && id.chars().filter(|c| *c != 'T').all(|c| c.is_ascii_digit())
 }
 
 /// The tiddler fields an Org file stands for. `text` is the file unchanged.
@@ -116,6 +121,11 @@ pub(crate) fn derive_fields(path: &Path, text: &str) -> TwFields {
     let tags = tags.or(denote.map(|(_, keywords)| keywords)).unwrap_or_default();
     if !tags.is_empty() {
         fields.insert("tags".into(), tags.join(" "));
+    }
+    let identifier = doc.keyword("identifier").map(|id| id.value.clone()).filter(|id| !id.is_empty());
+    let from_name = stem.split_once("--").map(|(id, _)| id).filter(|id| is_denote_id(id));
+    if let Some(identifier) = identifier.or(from_name.map(String::from)) {
+        fields.insert("identifier".into(), identifier);
     }
     fields.insert("title".into(), title);
     fields.insert("type".into(), ORG_TYPE.into());
