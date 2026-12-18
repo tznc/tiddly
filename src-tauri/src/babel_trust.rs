@@ -1,6 +1,9 @@
 //! Per-device gate for babel code blocks: the "allow code blocks to run" setting, the
 //! trust ledger and the run log. All three live in the app database (`tiddly.db`),
 //! which is never synced, so trust given on one device does not carry to another.
+//!
+//! Rust does not enforce trust in `babel_run`: the confirm dialog and the only caller are
+//! the same wiki iframe, with the same privilege, so a Rust-side check would add no barrier.
 
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
