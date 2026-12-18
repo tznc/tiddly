@@ -198,7 +198,19 @@ impl Device {
         self.disk.remove(title);
     }
 
+    /// One round, refetching the wiki key once after a rotation or a newly
+    /// linked device, as `sync_now` does.
     fn sync(&mut self, wiki: Uuid) -> Result<SyncReport, SyncError> {
+        match self.sync_once(wiki) {
+            Err(SyncError::StaleKey) => {
+                self.session.forget_wiki_key(wiki);
+                self.sync_once(wiki)
+            }
+            result => result,
+        }
+    }
+
+    fn sync_once(&mut self, wiki: Uuid) -> Result<SyncReport, SyncError> {
         let crypto = self.crypto(wiki)?;
         let remote = self.session.remote()?;
         let Self { conn, disk, .. } = self;
@@ -674,9 +686,9 @@ fn a_device_holding_an_old_key_is_told_to_fetch_it_again() {
     laptop.sync(wiki).unwrap();
 
     desktop.save("Queued", &[("text", "written under key 1")]);
-    assert_eq!(desktop.sync(wiki).err(), Some(SyncError::StaleKey));
+    assert_eq!(desktop.sync_once(wiki).err(), Some(SyncError::StaleKey));
     desktop.session.forget_wiki_key(wiki);
-    desktop.sync(wiki).unwrap();
+    desktop.sync_once(wiki).unwrap();
     assert_eq!(desktop.text("Rotated"), Some("under key 2"));
     laptop.sync(wiki).unwrap();
     assert_eq!(laptop.text("Queued"), Some("written under key 1"));

@@ -363,14 +363,22 @@ impl SyncSession {
             .map_err(SyncError::Corrupt)?;
         let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
         let wiki_id = self.remote()?.create_device_wiki(wiki_id, &ids, &wraps)?;
-        self.wiki_keys.insert(wiki_id, Arc::new(WikiCrypto::new(wiki_id, key, 1)));
+        let mut crypto = WikiCrypto::new(wiki_id, key, 1);
+        self.add_signers(secrets, &mut crypto)?;
+        self.wiki_keys.insert(wiki_id, Arc::new(crypto));
         Ok(wiki_id)
     }
 
     /// The wiki key wrapped to this device, fetched and unwrapped once per
     /// session.
     pub fn wiki_crypto(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid) -> Result<Arc<WikiCrypto>, SyncError> {
-        if let Some(crypto) = self.wiki_keys.get(&wiki_id) {
+        if let Some(crypto) = self.wiki_keys.get_mut(&wiki_id) {
+            // Signers fetched in an earlier round may miss a newly linked device.
+            if crypto.signers_fresh {
+                let mut stale = (**crypto).clone();
+                stale.signers_fresh = false;
+                *crypto = Arc::new(stale);
+            }
             return Ok(crypto.clone());
         }
         let keys = self.local_keys(secrets)?;
@@ -396,6 +404,7 @@ impl SyncSession {
                 newer = previous;
             }
         }
+        self.add_signers(secrets, &mut crypto)?;
         let crypto = Arc::new(crypto);
         self.wiki_keys.insert(wiki_id, crypto.clone());
         Ok(crypto)
@@ -483,6 +492,29 @@ impl SyncSession {
     /// Every live device of every member, each certified by its member's
     /// identity key (this account's own from this device).
     fn member_devices(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid) -> Result<Vec<DeviceCert>, SyncError> {
+        self.certified_member_devices(secrets, wiki_id, false)
+    }
+
+    /// This device as signer, and the signing key of every certified device
+    /// of every member, unlinked ones included.
+    fn add_signers(&mut self, secrets: &dyn SecretStore, crypto: &mut WikiCrypto) -> Result<(), SyncError> {
+        let keys = self.local_keys(secrets)?;
+        crypto.signer = Some((keys.device_id, Arc::new(keys.device.clone())));
+        crypto.signers = self
+            .certified_member_devices(secrets, crypto.wiki_id, true)?
+            .into_iter()
+            .map(|cert| (cert.device_id, (cert.user_id, cert.public.signing)))
+            .collect();
+        crypto.signers_fresh = true;
+        Ok(())
+    }
+
+    fn certified_member_devices(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+        include_unlinked: bool,
+    ) -> Result<Vec<DeviceCert>, SyncError> {
         let keys = self.local_keys(secrets)?;
         let remote = self.remote()?;
         let me = remote.user_id()?;
@@ -493,7 +525,8 @@ impl SyncSession {
             } else {
                 remote.fetch_identity(member)?.ok_or_else(|| SyncError::Corrupt(format!("member {member} has no identity")))?
             };
-            for cert in remote.fetch_devices(member)? {
+            let certs = if include_unlinked { remote.fetch_all_devices(member)? } else { remote.fetch_devices(member)? };
+            for cert in certs {
                 cert.verify(&identity).map_err(|e| {
                     SyncError::Corrupt(format!("device {} is not certified by its owner: {e}", cert.device_id))
                 })?;
@@ -525,6 +558,8 @@ impl SyncSession {
         let mut next = WikiCrypto::new(wiki_id, key, version);
         next.older = current.older.clone();
         next.older.insert(current.key_version, OlderKey { key: current.key.clone(), last_sync_id });
+        next.signer = current.signer.clone();
+        next.signers = current.signers.clone();
         self.wiki_keys.insert(wiki_id, Arc::new(next));
         Ok(())
     }

@@ -525,7 +525,11 @@ mod round_tests {
             .wiki_root()
             .display()
             .to_string();
-        let crypto = WikiCrypto::new(Uuid::from_u128(5), WikiKey::generate(), 1);
+        let mut crypto = WikiCrypto::new(Uuid::from_u128(5), WikiKey::generate(), 1);
+        let device = std::sync::Arc::new(crate::sync::identity::DeviceKeys::generate());
+        crypto.signers.insert(Uuid::from_u128(6), (Uuid::from_u128(1), device.public().signing));
+        crypto.signer = Some((Uuid::from_u128(6), device));
+        crypto.signers_fresh = true;
         (temp, core, root, crypto)
     }
 

@@ -4,7 +4,10 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::change::Change;
+use std::sync::Arc;
+
 use super::crypto::WikiKey;
+use super::identity::DeviceKeys;
 use super::engine::memory::MemoryRemote as FakeRemote;
 use super::engine::*;
 use super::local::{self, Merge};
@@ -66,14 +69,30 @@ impl Device {
     }
 }
 
+/// A key with one signing device, which also verifies.
 fn wiki_key() -> WikiCrypto {
-    WikiCrypto::new(WIKI, WikiKey::generate(), 1)
+    signed_by(WikiCrypto::new(WIKI, WikiKey::generate(), 1), Uuid::from_u128(7))
+}
+
+fn signed_by(mut crypto: WikiCrypto, device_id: Uuid) -> WikiCrypto {
+    let device = Arc::new(DeviceKeys::generate());
+    crypto.signers.insert(device_id, (Uuid::from_u128(1), device.public().signing));
+    crypto.signer = Some((device_id, device));
+    crypto.signers_fresh = true;
+    crypto
+}
+
+fn share_signers(to: &mut WikiCrypto, from: &WikiCrypto) {
+    to.signers.extend(from.signers.clone());
 }
 
 /// `old` rotated to a new key at the next version once the wiki reached
 /// `rotated_at` sync ids, keeping `old` for history.
 fn rotated(old: &WikiCrypto, rotated_at: i64) -> WikiCrypto {
     let mut next = WikiCrypto::new(WIKI, WikiKey::generate(), old.key_version + 1);
+    next.signer = old.signer.clone();
+    next.signers = old.signers.clone();
+    next.signers_fresh = true;
     next.older = old.older.clone();
     next.older.insert(old.key_version, OlderKey { key: old.key.clone(), last_sync_id: rotated_at });
     next
@@ -124,7 +143,7 @@ fn a_row_under_a_version_missing_from_the_keyring_waits_for_the_key() {
     let (mut phone, mut laptop) = (Device::new(), Device::new());
     phone.save("Later", "x", 10);
     phone.sync(&remote, &v1).unwrap();
-    let v2 = WikiCrypto::new(WIKI, WikiKey::generate(), 2);
+    let v2 = signed_by(WikiCrypto::new(WIKI, WikiKey::generate(), 2), Uuid::from_u128(8));
     assert_eq!(laptop.sync(&remote, &v2).err(), Some(SyncError::StaleKey));
     assert_eq!(store::cursor(&laptop.conn, ROOT).unwrap(), 0, "the row is not skipped");
 }
@@ -401,11 +420,13 @@ fn a_change_from_a_newer_app_version_pauses_sync_instead_of_being_skipped() {
     let key = wiki_key();
     // Authentic, but in a format this version cannot read.
     let tiddler_key = key.key.tiddler_key("Note");
-    let payload = key.key.seal(
-        WIKI.as_bytes(),
-        &tiddler_key,
-        br#"{"title":"Note","hlc":{"wall_ms":1,"counter":0,"device":"00000000-0000-0000-0000-000000000001"},"op":{"kind":"rename","to":"New"}}"#,
-    );
+    let signed = key
+        .sign(
+            &tiddler_key,
+            br#"{"title":"Note","hlc":{"wall_ms":1,"counter":0,"device":"00000000-0000-0000-0000-000000000001"},"op":{"kind":"rename","to":"New"}}"#,
+        )
+        .unwrap();
+    let payload = key.key.seal(WIKI.as_bytes(), &tiddler_key, &signed);
     Remote::push(&remote, WIKI, Uuid::nil(), 1, &[(tiddler_key.to_vec(), payload)]).unwrap();
 
     let mut b = Device::new();
@@ -441,4 +462,57 @@ fn a_change_over_the_server_limit_is_set_aside_and_later_changes_still_upload() 
     local::record_save(&a.conn, ROOT, "Big", Some(&big), &smaller, 12).unwrap();
     assert_eq!(a.sync(&remote, &key).unwrap().pushed, 1);
     assert!(store::too_large(&a.conn, ROOT).unwrap().is_empty());
+}
+
+#[test]
+fn changes_carry_the_signature_of_the_device_that_wrote_them() {
+    let remote = FakeRemote::default();
+    let laptop_key = wiki_key();
+    let mut phone_key = signed_by(WikiCrypto::new(WIKI, laptop_key.key.clone(), 1), Uuid::from_u128(9));
+    share_signers(&mut phone_key, &laptop_key);
+    let mut laptop_view = signed_by(WikiCrypto::new(WIKI, laptop_key.key.clone(), 1), Uuid::from_u128(7));
+    laptop_view.signer = laptop_key.signer.clone();
+    share_signers(&mut laptop_view, &phone_key);
+
+    let (mut laptop, mut phone) = (Device::new(), Device::new());
+    laptop.save("From laptop", "a", 10);
+    laptop.sync(&remote, &laptop_view).unwrap();
+    phone.save("From phone", "b", 20);
+    phone.sync(&remote, &phone_key).unwrap();
+    laptop.sync(&remote, &laptop_view).unwrap();
+    assert_eq!(laptop.text("From phone"), Some("b"));
+    assert_eq!(phone.text("From laptop"), Some("a"));
+}
+
+#[test]
+fn a_change_from_a_device_not_yet_known_asks_for_a_refresh_then_is_refused() {
+    let remote = FakeRemote::default();
+    let writer = wiki_key();
+    let (mut a, mut b) = (Device::new(), Device::new());
+    a.save("Note", "from an unknown device", 10);
+    a.sync(&remote, &writer).unwrap();
+
+    // Same wiki key, but the writer's device is not among the known signers.
+    let mut reader = signed_by(WikiCrypto::new(WIKI, writer.key.clone(), 1), Uuid::from_u128(8));
+    reader.signers_fresh = false;
+    assert_eq!(b.sync(&remote, &reader).err(), Some(SyncError::StaleKey), "cached signers may be out of date");
+    reader.signers_fresh = true;
+    let report = b.sync(&remote, &reader).unwrap();
+    assert_eq!((report.pulled, report.skipped), (0, 1), "fresh signers still do not know it");
+    assert_eq!(b.text("Note"), None);
+}
+
+#[test]
+fn a_change_signed_by_another_key_is_refused() {
+    let remote = FakeRemote::default();
+    let honest = wiki_key();
+    // A member with the wiki key claims to be the honest device.
+    let mut forger = signed_by(WikiCrypto::new(WIKI, honest.key.clone(), 1), Uuid::from_u128(8));
+    let (id, _) = honest.signer.clone().unwrap();
+    forger.signer = Some((id, Arc::new(DeviceKeys::generate())));
+    let (mut a, mut b) = (Device::new(), Device::new());
+    a.save("Note", "forged", 10);
+    a.sync(&remote, &forger).unwrap();
+    let report = b.sync(&remote, &honest).unwrap();
+    assert_eq!((report.pulled, report.skipped), (0, 1));
 }
