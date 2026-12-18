@@ -24,6 +24,7 @@ export const FIRST_PARTY_PLUGINS: FirstPartyPlugin[] = [
   { slug: "tiddly-graph", name: "Graph", description: "Graph of links between tiddlers." },
   { slug: "tiddly-history", name: "Version history", description: "Browse and restore earlier versions of a tiddler." },
   { slug: "tiddly-inbox", name: "Inbox", description: "Inbox, snooze and daily journal." },
+  { slug: "tiddly-pdf", name: "PDF", description: "View and annotate PDFs." },
   { slug: "tiddly-reminders", name: "Reminders", description: "Reminders on tiddlers." },
   { slug: "tiddly-srs", name: "Flashcards", description: "Spaced-repetition review and cloze cards." },
   { slug: "tiddly-tag-editor", name: "Tag editor", description: "Inline tag editing." },

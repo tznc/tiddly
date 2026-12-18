@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
     sync::Mutex,
@@ -483,6 +483,7 @@ async fn subwiki_export(
     subwiki_ids: Option<Vec<String>>,
     mode: Option<ExportMode>,
     theme: Option<ExportTheme>,
+    drawing_svgs: Option<HashMap<String, String>>,
     window_label: Option<String>,
 ) -> AppResult<ExportSubwikiResponse> {
     let Some(folder) = ask_for_folder(&app).await? else {
@@ -503,7 +504,20 @@ async fn subwiki_export(
         subwiki_ids.unwrap_or_default(),
         mode.unwrap_or(ExportMode::SingleHtml),
         theme.unwrap_or(ExportTheme::TiddlyTheme),
+        &drawing_svgs.unwrap_or_default(),
     )
+}
+
+/// Drawing scenes in the wikis an export would include, for the webview to render to SVG first.
+#[tauri::command]
+fn export_drawing_scenes(
+    state: State<'_, AppHost>,
+    subwiki_ids: Option<Vec<String>>,
+    window_label: Option<String>,
+) -> AppResult<Vec<String>> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    core.export_drawing_scenes_for_window(label.as_str(), subwiki_ids.unwrap_or_default())
 }
 
 #[tauri::command]
@@ -1636,6 +1650,7 @@ pub fn run() {
             subwiki_delete,
             subwiki_move_tiddler,
             subwiki_export,
+            export_drawing_scenes,
             tw_get_status,
             tw_get_skinny_tiddlers,
             tw_reload_wiki_store,
