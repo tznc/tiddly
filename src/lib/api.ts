@@ -20,6 +20,7 @@ import type {
   ImportTiddlerFilesResult,
   MarkdownStorageState,
   PluginBootState,
+  CatalogEntry,
   RegistryListing,
   PluginList,
   RagIndexStatus,
@@ -156,6 +157,12 @@ export const registrySearch = (query: string) => tauriInvoke<RegistryListing[]>(
 /** Downloads a registry plugin into the wiki; it waits for review. Resolves with its title. */
 export const registryInstall = (slug: string) =>
   tauriInvoke<string>("registry_install", withWindowLabel({ slug }));
+
+/** First-party plugins and themes from the pinned catalog. No sign-in needed. */
+export const catalogList = () => tauriInvoke<CatalogEntry[]>("catalog_list");
+
+/** Downloads a catalog pack, checks its SHA-256, and saves it pending review. Resolves with its title. */
+export const catalogInstall = (id: string) => tauriInvoke<string>("catalog_install", withWindowLabel({ id }));
 
 /** Publishes a user plugin's current content to the registry. Confirm with the user first. */
 export const registryPublish = (title: string) =>

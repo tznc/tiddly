@@ -38,6 +38,7 @@ pub mod sync;
 pub mod ai_loop;
 pub mod ai_turns;
 pub mod plugin_guide;
+pub mod catalog;
 pub mod registry;
 pub mod tool_channel;
 mod sync_commands;
@@ -1286,6 +1287,11 @@ async fn registry_install(slug: String, state: State<'_, AppHost>, window_label:
         .map_err(|error| error.to_string())??;
     let row = body.as_array().and_then(|rows| rows.first()).ok_or("No such plugin in the registry.")?;
     let fields = registry::verify_download(&slug, row)?;
+    save_downloaded_pack(&state, window_label, fields)
+}
+
+/// Saves a downloaded plugin pack into the wiki folder, where it waits for review.
+fn save_downloaded_pack(state: &AppHost, window_label: Option<String>, fields: TwFields) -> AppResult<String> {
     let title = fields.get("title").cloned().unwrap_or_default();
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
@@ -1300,6 +1306,34 @@ async fn registry_install(slug: String, state: State<'_, AppHost>, window_label:
         record_sync_save(&connection, &wiki_root, &title, before.as_ref(), &after);
     }
     Ok(title)
+}
+
+/// First-party plugins and themes from the pinned catalog. Shell-only; no sign-in.
+#[tauri::command]
+async fn catalog_list() -> AppResult<Vec<catalog::CatalogEntry>> {
+    tauri::async_runtime::spawn_blocking(|| catalog::parse(&catalog::load(&catalog::location())?))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Downloads a catalog pack and saves it only when its SHA-256 matches the catalog. It
+/// then waits for review like any other new pack. Shell-only. Returns the installed title.
+#[tauri::command]
+async fn catalog_install(id: String, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<String> {
+    let fields = tauri::async_runtime::spawn_blocking(move || {
+        let location = catalog::location();
+        let entry = catalog::parse(&catalog::load(&location)?)?
+            .into_iter()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| format!("{id} is not in the plugin catalog."))?;
+        if !catalog::pack_allowed(&location, &entry.url) {
+            return Err(format!("{} is not served over HTTPS.", entry.url));
+        }
+        catalog::verify_pack(&entry, &catalog::load(&entry.url)?)
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    save_downloaded_pack(&state, window_label, fields)
 }
 
 #[derive(Serialize)]
@@ -2140,6 +2174,8 @@ pub fn run() {
             export_plugin,
             registry_search,
             registry_install,
+            catalog_list,
+            catalog_install,
             registry_publish,
             anki_status,
             anki_decks,
