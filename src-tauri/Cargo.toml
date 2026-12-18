@@ -7,6 +7,9 @@ edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
+[workspace]
+members = [".", "web-core"]
+
 [features]
 default = []
 ## Built by `npm run pretest`: produces `libtiddly_lib.dylib` with Node N-API (`invoke`) for Vitest.
