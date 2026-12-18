@@ -378,6 +378,67 @@ impl ServerHandler for ChatTools {
     }
 }
 
+/// The tools as specs for a direct-API or hosted chat.
+pub fn tool_specs() -> Vec<crate::ai_turns::ToolSpec> {
+    ChatTools::with_channel(None)
+        .tool_router
+        .list_all()
+        .into_iter()
+        .map(|tool| crate::ai_turns::ToolSpec {
+            name: tool.name.to_string(),
+            description: tool.description.map(|text| text.to_string()).unwrap_or_default(),
+            schema: serde_json::Value::Object((*tool.input_schema).clone()),
+        })
+        .collect()
+}
+
+/// Runs one tool call in this process, through the same MCP server code the CLIs use,
+/// for a direct-API or hosted chat. `channel` is the app's tool channel URL and a token.
+pub fn call_tool_blocking(channel: Option<(String, String)>, call: &crate::ai_turns::ToolCall) -> crate::ai_turns::ToolOutput {
+    let failed = |text: String| crate::ai_turns::ToolOutput { id: call.id.clone(), text, image_png: None, is_error: true };
+    let Some(arguments) = call.input.as_object().cloned() else {
+        return failed("Tool arguments must be a JSON object.".into());
+    };
+    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+        Ok(runtime) => runtime,
+        Err(error) => return failed(error.to_string()),
+    };
+    let name = call.name.clone();
+    let result = runtime.block_on(async move {
+        let (server, client) = tokio::io::duplex(64 * 1024);
+        tokio::spawn(async move {
+            if let Ok(server) = ChatTools::with_channel(channel).serve(server).await {
+                let _ = server.waiting().await;
+            }
+        });
+        let client = ().serve(client).await.map_err(|error| error.to_string())?;
+        let params = rmcp::model::CallToolRequestParams::new(name).with_arguments(arguments);
+        let result = client.call_tool(params).await.map_err(|error| error.to_string());
+        let _ = client.cancel().await;
+        result
+    });
+    match result {
+        Err(error) => failed(error),
+        Ok(result) => {
+            let mut text = Vec::new();
+            let mut image_png = None;
+            for block in &result.content {
+                match block {
+                    ContentBlock::Text(part) => text.push(part.text.clone()),
+                    ContentBlock::Image(image) if image_png.is_none() => image_png = Some(image.data.clone()),
+                    _ => {}
+                }
+            }
+            crate::ai_turns::ToolOutput {
+                id: call.id.clone(),
+                text: text.join("\n"),
+                image_png,
+                is_error: result.is_error == Some(true),
+            }
+        }
+    }
+}
+
 /// Serves the chat tools over stdin/stdout until the client disconnects.
 pub fn serve_stdio() -> Result<(), String> {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -522,6 +583,26 @@ mod tests {
         let result = preview_result(&json!({"png": null, "errors": [], "text": ""}));
         assert_eq!(result.content.len(), 1);
         assert!(result.content[0].as_text().unwrap().text.starts_with("No errors"));
+    }
+
+    #[test]
+    fn specs_list_every_tool_with_its_schema() {
+        let specs = tool_specs();
+        let guide = specs.iter().find(|spec| spec.name == PLUGIN_GUIDE).expect("plugin_guide");
+        assert!(guide.description.starts_with("Read Tiddly's guide"));
+        assert_eq!(guide.schema["type"], "object");
+        assert!(specs.iter().any(|spec| spec.name == OPEN_CHAT));
+    }
+
+    #[test]
+    fn runs_a_tool_in_process() {
+        let call = crate::ai_turns::ToolCall { id: "t1".into(), name: PLUGIN_GUIDE.into(), input: json!({"topic": "safety"}) };
+        let output = call_tool_blocking(None, &call);
+        assert_eq!((output.id.as_str(), output.is_error), ("t1", false));
+        assert!(output.text.contains("What the user sees"));
+
+        let preview = crate::ai_turns::ToolCall { id: "t2".into(), name: PLUGIN_PREVIEW.into(), input: json!({"plugin": "x"}) };
+        assert!(call_tool_blocking(None, &preview).is_error);
     }
 
     #[tokio::test]

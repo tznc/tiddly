@@ -32,6 +32,7 @@ mod ics;
 mod pdf_writeback;
 mod rag;
 pub mod sync;
+pub mod ai_loop;
 pub mod ai_turns;
 pub mod plugin_guide;
 pub mod tool_channel;
