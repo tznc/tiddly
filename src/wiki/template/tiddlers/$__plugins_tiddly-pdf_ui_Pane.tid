@@ -1,0 +1,14 @@
+title: $:/plugins/tiddly-pdf/ui/Pane
+tags: $:/tags/tiddly/MainPane
+
+\whitespace trim
+<$reveal state="$:/state/tiddly-pdf/pane" type="nomatch" text="" tag="div" class="tiddly-pdf-slot">
+<div class="tiddly-pdf-slot-head">
+<$link to={{$:/state/tiddly-pdf/pane}}><$text text={{$:/state/tiddly-pdf/pane}}/></$link>
+<$button class="tc-btn-invisible" tooltip="Close the PDF pane" aria-label="Close the PDF pane">
+<$action-deletetiddler $tiddler="$:/state/tiddly-pdf/pane"/>
+{{$:/core/images/close-button}}
+</$button>
+</div>
+<$tiddly-pdf-viewer tiddler={{$:/state/tiddly-pdf/pane}} note={{$:/state/tiddly-pdf/pane!!note}}/>
+</$reveal>
