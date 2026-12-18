@@ -42,6 +42,7 @@ import {
   REMINDERS_STORE_TITLE,
   REMINDERS_VIEW_TITLE,
 } from "../plugins/tiddly-reminders/reminders-core";
+import { loadDeadlineWarnings } from "../plugins/tiddly-org/agenda-wiki";
 import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
 import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
 import { CANVAS_OPEN_STATE_TITLE, CANVAS_PANE_TITLE } from "../plugins/tiddly-canvas/canvas-core";
@@ -2188,7 +2189,8 @@ class SidebarWidget extends ReactWidget {
     const journalMode = wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "").trim() === "yes";
     const inboxCount = listInboxTitles(wiki).length;
     const remindersStore = parseReminderStore(wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
-    const remindersCount = countActiveReminders(Object.values(remindersStore.items), new Date());
+    const remindersCount =
+      countActiveReminders(Object.values(remindersStore.items), new Date()) + loadDeadlineWarnings(wiki, new Date()).length;
     return (
       <Sidebar
         activeTiddler={activeTiddler}

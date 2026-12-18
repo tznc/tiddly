@@ -10,6 +10,7 @@ import {
   entryLabel,
   startOfWeek,
 } from "./agenda-core";
+import { loadAgendaItems, loadTodoSequence } from "./agenda-wiki";
 import { shiftDate } from "./org-core";
 import {
   nextTodoPatch,
@@ -31,12 +32,9 @@ declare const $tw: {
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
 };
 
-export const AGENDA_ITEMS_FILTER =
-  "[has[scheduled]] [has[deadline]] +[!is[system]!has[draft.of]]";
-
 type Span = "day" | "week";
 
-const useWikiVersion = (): number => {
+export const useWikiVersion = (): number => {
   const [version, setVersion] = useState(0);
   useEffect(() => {
     const onChange = () => setVersion((v) => v + 1);
@@ -72,7 +70,7 @@ const dayHeading = (date: string, today: string): string => {
 const urgent = (entry: AgendaEntry) =>
   entry.kind === "deadline-overdue" || entry.kind === "deadline";
 
-function EntryRow({
+export function EntryRow({
   entry,
   navigate,
 }: {
@@ -126,13 +124,8 @@ export function AgendaPage({
   const [anchor, setAnchor] = useState(today);
 
   const days = useMemo(() => {
-    const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
-    const items = $tw.wiki
-      .filterTiddlers(AGENDA_ITEMS_FILTER)
-      .flatMap((title) => {
-        const tiddler = $tw.wiki.getTiddler(title);
-        return tiddler ? [{ title, fields: tiddler.fields }] : [];
-      });
+    const seq = loadTodoSequence($tw.wiki);
+    const items = loadAgendaItems($tw.wiki);
     const start = span === "week" ? startOfWeek(anchor) : anchor;
     return buildAgenda(items, {
       start,
