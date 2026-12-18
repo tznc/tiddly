@@ -1,13 +1,14 @@
 // @vitest-environment node
 import { createRequire } from "node:module";
 import path from "node:path";
+import { readFileSync } from "node:fs";
 import { buildSync } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
 
 const require = createRequire(import.meta.url);
 
 type Tw = {
-  boot: { argv: string[]; boot(callback: () => void): void };
+  boot: { argv: string[]; extraPlugins?: string[]; boot(callback: () => void): void };
   wiki: {
     addTiddler(fields: Record<string, string>): void;
     parseText(type: string, text: string, options?: object): { tree: unknown[] };
@@ -39,9 +40,16 @@ const bootWiki = async (withOrgMacros: boolean): Promise<Tw> => {
       ]
     : [];
   tw.boot.argv = ["--version"];
+  tw.boot.extraPlugins = ["tiddlywiki/markdown"];
   await new Promise<void>((resolve) => tw.boot.boot(resolve));
   tw.wiki.addTiddler({ title: "$:/org-macros/greet", tags: "$:/tags/Macro/Org", text: "Hello, ''$1''!" });
   tw.wiki.addTiddler({ title: "Loop", tags: "$:/tags/Macro/Org", "macro-name": "loop", text: "x{{{loop}}}" });
+  // The app's own Markdown config, so this test fails if the pragma drops the rule.
+  for (const name of ["renderWikiText", "renderWikiTextPragma"]) {
+    const file = path.join(__dirname, `../../template/tiddlers/$__config_markdown_${name}.tid`);
+    const [header, text] = readFileSync(file, "utf8").split(/\n\n/, 2);
+    tw.wiki.addTiddler({ title: header.replace(/^title: /, "").trim(), text: text.trim() });
+  }
   return tw;
 };
 
@@ -92,5 +100,11 @@ describe("tiddly-org macro rule", () => {
     const html = render({ title: "Looping", text: "{{{loop}}}" });
     expect(html.split("x").length - 1).toBe(20);
     expect(html).toContain("deeper than 20");
+  });
+
+  it("expands in Markdown tiddlers too", () => {
+    expect(render({ title: "Md", type: "text/markdown", text: "Say {{{greet(World)}}} now" })).toContain(
+      "Say Hello, <strong>World</strong>! now",
+    );
   });
 });
