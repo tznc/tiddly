@@ -20,7 +20,9 @@ mod apkg;
 mod excalidraw;
 mod exports;
 mod logseq;
+mod markdown;
 mod obsidian;
+mod plugin_approvals;
 mod plugins;
 mod subwikis;
 mod sync;
@@ -28,6 +30,8 @@ mod sync;
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;
+pub(crate) use markdown::{MarkdownStorageState, SETTING_TITLE as MARKDOWN_STORAGE_SETTING};
+pub(crate) use plugin_approvals::{approval_key, user_approval_key, ApprovalKey, PluginBootState};
 pub(crate) use plugins::{PluginList, DISABLED_PREFIX as PLUGIN_DISABLED_PREFIX};
 pub(crate) use subwikis::{SubwikiListResponse, SubwikiRecord};
 pub(crate) use sync::{CoreLocal, SYNC_BATCH_SIZE};
@@ -412,6 +416,7 @@ impl AppCore {
             .map_err(|error| error.to_string())?;
         graph::init_schema(&connection)?;
         history::init_schema(&connection)?;
+        crate::cite_sources::init_schema(&connection)?;
         crate::sync::local::init_schema(&connection)?;
         workflows::init_schema(&connection)?;
         Ok(())
@@ -762,7 +767,7 @@ impl WikiStore {
     }
 
     fn reload_native(&mut self) -> AppResult<()> {
-        let mut loaded = BTreeMap::new();
+        let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
         for entry in WalkDir::new(&self.tiddlers_dir)
             .into_iter()
             .filter_map(Result::ok)
@@ -775,12 +780,21 @@ impl WikiStore {
                 excalidraw::read_file(&path)?
             } else if path.extension().and_then(|ext| ext.to_str()) == Some("tid") {
                 read_tid_file(&path)?
+            } else if markdown::is_markdown_path(&path) {
+                markdown::read_file(&path)?
             } else {
                 continue;
             };
             let Some(title) = fields.get("title").cloned() else {
                 continue;
             };
+            if let Some(previous) = loaded.get(&title) {
+                if let Some(keep_new) = resolve_format_switch_leftover(&previous.path, &path)? {
+                    if !keep_new {
+                        continue;
+                    }
+                }
+            }
             loaded.insert(title, StoredTiddler { fields, path });
         }
         self.tiddlers = loaded;
@@ -1076,15 +1090,26 @@ impl WikiStore {
                     .unwrap_or_else(|| now.clone())
             });
 
-        let path = existing
-            .as_ref()
-            .map(|stored| stored.path.clone())
-            .unwrap_or_else(|| self.allocate_path_for_new_tiddler(title, &incoming_fields));
+        // A note whose `.md`/`.tid` format changed (its type, or the Markdown setting) moves to
+        // a new file; the old one is removed only after the new one is written.
+        let (path, replaced_path) = match existing.as_ref().map(|stored| stored.path.clone()) {
+            Some(old) if self.format == WikiFormat::Native
+                && is_note_file(&old)
+                && markdown::is_markdown_path(&old) != self.wants_markdown_file(title, &incoming_fields) =>
+            {
+                (self.allocate_path_for_new_tiddler(title, &incoming_fields), Some(old))
+            }
+            Some(old) => (old, None),
+            None => (self.allocate_path_for_new_tiddler(title, &incoming_fields), None),
+        };
         let saved_path = path
             .canonicalize()
             .map(|canonical| canonical.display().to_string())
             .unwrap_or_else(|_| path.display().to_string());
         self.write_tiddler_file(title, &path, &incoming_fields)?;
+        if let Some(old) = replaced_path {
+            remove_note_files(&old)?;
+        }
 
         // Always visible in `tauri dev` / terminal stderr (independent of log plugin filters).
         eprintln!("[tiddly] saved tiddler {:?} -> {}", title, saved_path);
@@ -1129,6 +1154,7 @@ impl WikiStore {
 
         let tiddlers: Vec<TwFields> = match extension.as_deref() {
             Some("tid") => vec![parse_tid_content(&contents)],
+            Some(markdown::EXTENSION) => vec![btree_map([("title", fallback_title.as_str()), ("type", markdown::MARKDOWN_TYPE), ("text", contents.as_str())])],
             Some("json") => parse_json_tiddlers(&contents)?,
             Some("ics") => self.import_ics_events(&contents)?,
             _ => {
@@ -1275,6 +1301,9 @@ impl WikiStore {
             WikiFormat::Native if excalidraw::is_excalidraw_type(fields) => {
                 self.allocate_tid_path_with_extension(title, excalidraw::EXTENSION)
             }
+            WikiFormat::Native if self.wants_markdown_file(title, fields) => {
+                self.allocate_tid_path_with_extension(title, markdown::EXTENSION)
+            }
             WikiFormat::Native => self.allocate_tid_path(title),
             WikiFormat::ObsidianVault => {
                 if obsidian::is_state_title(title) {
@@ -1305,6 +1334,7 @@ impl WikiStore {
         match self.format {
             WikiFormat::Native if is_pdf_path(path) => write_pdf_with_meta(path, fields),
             WikiFormat::Native if excalidraw::is_excalidraw_path(path) => excalidraw::write_file(path, fields),
+            WikiFormat::Native if markdown::is_markdown_path(path) => markdown::write_file(path, fields),
             WikiFormat::Native => write_tid_file(path, fields),
             WikiFormat::ObsidianVault => {
                 if obsidian::is_state_title(title) {
@@ -1335,7 +1365,10 @@ impl WikiStore {
             fs::remove_file(&stored.path).map_err(|error| error.to_string())?;
         }
         let meta = meta_path(&stored.path);
-        if (is_pdf_path(&stored.path) || excalidraw::is_excalidraw_path(&stored.path)) && meta.exists() {
+        let has_sidecar = is_pdf_path(&stored.path)
+            || excalidraw::is_excalidraw_path(&stored.path)
+            || (self.format == WikiFormat::Native && markdown::is_markdown_path(&stored.path));
+        if has_sidecar && meta.exists() {
             fs::remove_file(&meta).map_err(|error| error.to_string())?;
         }
         // Never prune folders inside a user-curated Obsidian vault or Logseq
@@ -1362,6 +1395,11 @@ impl WikiStore {
             })
             .find(|candidate| !candidate.exists() && !meta_path(candidate).exists() && !in_use.contains(candidate))
             .expect("an unused path")
+    }
+
+    fn wants_markdown_file(&self, title: &str, fields: &TwFields) -> bool {
+        let setting = self.tiddlers.get(markdown::SETTING_TITLE).map(|stored| &stored.fields);
+        markdown::wants_markdown_file(title, fields, markdown::is_enabled(setting))
     }
 
     fn allocate_tid_path(&self, title: &str) -> PathBuf {
@@ -1540,6 +1578,34 @@ fn read_pdf_with_meta(path: &Path) -> AppResult<TwFields> {
     fields.insert("type".to_string(), "application/pdf".to_string());
     fields.insert("text".to_string(), STANDARD.encode(bytes));
     Ok(fields)
+}
+
+/// A plain note file whose format can switch between `.tid` and `.md`.
+fn is_note_file(path: &Path) -> bool {
+    markdown::is_markdown_path(path) || path.extension().and_then(|ext| ext.to_str()) == Some("tid")
+}
+
+fn remove_note_files(path: &Path) -> AppResult<()> {
+    if markdown::is_markdown_path(path) {
+        markdown::remove_files(path)
+    } else if path.exists() {
+        fs::remove_file(path).map_err(|error| error.to_string())
+    } else {
+        Ok(())
+    }
+}
+
+/// Two note files (one `.tid`, one `.md`) holding the same title are what an interrupted format
+/// switch leaves behind: keeps the newer file and removes the older. Returns `Some(true)` to keep
+/// `next`, `Some(false)` to keep `previous`, and `None` for any other pair.
+fn resolve_format_switch_leftover(previous: &Path, next: &Path) -> AppResult<Option<bool>> {
+    if !is_note_file(previous) || !is_note_file(next) || markdown::is_markdown_path(previous) == markdown::is_markdown_path(next) {
+        return Ok(None);
+    }
+    let modified = |path: &Path| fs::metadata(path).and_then(|meta| meta.modified()).ok();
+    let keep_next = modified(next) >= modified(previous);
+    remove_note_files(if keep_next { previous } else { next })?;
+    Ok(Some(keep_next))
 }
 
 fn write_tid_file(path: &Path, fields: &TwFields) -> AppResult<()> {

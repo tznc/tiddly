@@ -186,6 +186,10 @@ describe("bundler: tiddly-pdf", () => {
     new Function("exports", "module", pdfjs)(module.exports, module);
     expect(typeof module.exports.getDocument).toBe("function");
     expect(await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-pdf/pdf.worker.js")).toContain("WorkerMessageHandler");
+    const pdfLib = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-pdf/pdf-lib.js");
+    const lib: { exports: Record<string, unknown> } = { exports: {} };
+    new Function("exports", "module", pdfLib)(lib.exports, lib);
+    expect(typeof (lib.exports.PDFDocument as { load?: unknown })?.load).toBe("function");
   });
 });
 
@@ -202,6 +206,12 @@ describe("bundler: tiddly-editor plugin pack", () => {
   it("contains plugin.info-derived metadata and widget module", () => {
     expect(tiddlers["$:/plugins/tiddly-editor/widgets"]).toBeDefined();
     expect(tiddlers["$:/plugins/tiddly-editor/widgets"]["module-type"]).toBe("widget");
+  });
+
+  it("ships the Markdown storage save transform", () => {
+    const transform = tiddlers["$:/plugins/tiddly-editor/markdown-storage.js"];
+    expect(transform["module-type"]).toBe("tiddly-save-transform");
+    expect(transform.text).toContain("transform");
   });
 
   it("does not require standalone stylesheet tiddler", () => {
