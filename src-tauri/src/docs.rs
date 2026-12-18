@@ -73,7 +73,7 @@ pub struct ExportProgress {
     pub total: usize,
 }
 
-/// Renders each target into `dir` as `<file_stem>.<ext>`. A failed target
+/// Renders each target into `dir` (created if missing) as `<file_stem>.<ext>`. A failed target
 /// is reported in its result and does not stop the others.
 pub fn export_to_dir(
     request: &DocRequest,
@@ -94,6 +94,7 @@ pub fn export_to_dir(
                 .find(|(name, _)| name == target)
                 .ok_or_else(|| format!("unknown export target '{target}'"))
                 .and_then(|(_, ext)| {
+                    std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
                     let path = dir.join(format!("{stem}.{ext}"));
                     let bytes = render(request, target)?;
                     std::fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))?;
@@ -422,6 +423,15 @@ mod tests {
         assert!(std::path::Path::new(&path).starts_with(dir.path()), "{path}");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
         assert_eq!(export_all("  ", &["markdown"]).1[0].path.as_deref().map(|p| p.ends_with("document.md")), Some(true));
+    }
+
+    #[test]
+    fn export_creates_the_folder() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let nested = dir.path().join("exports").join("deeper");
+        let results = export_to_dir(&request(vec![section("markdown", "x")]), &["markdown".into()], &nested, "doc", |_| {});
+        assert!(results[0].error.is_none(), "{results:?}");
+        assert!(nested.join("doc.md").is_file());
     }
 
     #[test]
