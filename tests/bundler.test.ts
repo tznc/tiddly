@@ -90,6 +90,14 @@ const widgetBundleCases: WidgetBundleCase[] = [
     browserExportKeys: ["tiddly-srs-review", "tiddly-srs-home"],
   },
   {
+    moduleTitle: "$:/plugins/tiddly-cite/cite.js",
+    browserExportKeys: ["tiddly-cite"],
+  },
+  {
+    moduleTitle: "$:/plugins/tiddly-cite/bibliography.js",
+    browserExportKeys: ["tiddly-bibliography"],
+  },
+  {
     moduleTitle: "$:/plugins/tiddly-bullets/bullets.js",
     browserExportKeys: ["tiddly-bullets-outline"],
   },
@@ -111,6 +119,18 @@ const widgetBundleCases: WidgetBundleCase[] = [
   {
     moduleTitle: "$:/plugins/tiddly-tree/tree.js",
     browserExportKeys: ["tiddly-tree-page"],
+  },
+  {
+    moduleTitle: "$:/plugins/tiddly-canvas/canvas.js",
+    browserExportKeys: ["tiddly-canvas-pane"],
+  },
+  {
+    moduleTitle: "$:/plugins/tiddly-pdf/viewer.js",
+    browserExportKeys: ["tiddly-pdf-viewer", "action-pdf-open-beside"],
+  },
+  {
+    moduleTitle: "$:/plugins/tiddly-excalidraw/excalidraw.js",
+    browserExportKeys: ["excalidraw"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-workflows/workflows.js",
@@ -167,6 +187,20 @@ for (const { moduleTitle, browserExportKeys } of widgetBundleCases) {
   });
 }
 
+describe("bundler: tiddly-pdf", () => {
+  it("ships pdf.js as a library module and its worker as text", async () => {
+    const pdfjs = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-pdf/pdfjs.js");
+    const module: { exports: Record<string, unknown> } = { exports: {} };
+    new Function("exports", "module", pdfjs)(module.exports, module);
+    expect(typeof module.exports.getDocument).toBe("function");
+    expect(await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-pdf/pdf.worker.js")).toContain("WorkerMessageHandler");
+    const pdfLib = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-pdf/pdf-lib.js");
+    const lib: { exports: Record<string, unknown> } = { exports: {} };
+    new Function("exports", "module", pdfLib)(lib.exports, lib);
+    expect(typeof (lib.exports.PDFDocument as { load?: unknown })?.load).toBe("function");
+  });
+});
+
 describe("bundler: tiddly-editor plugin pack", () => {
   let tiddlers: Record<string, Record<string, string>> = {};
 
@@ -180,6 +214,12 @@ describe("bundler: tiddly-editor plugin pack", () => {
   it("contains plugin.info-derived metadata and widget module", () => {
     expect(tiddlers["$:/plugins/tiddly-editor/widgets"]).toBeDefined();
     expect(tiddlers["$:/plugins/tiddly-editor/widgets"]["module-type"]).toBe("widget");
+  });
+
+  it("ships the Markdown storage save transform", () => {
+    const transform = tiddlers["$:/plugins/tiddly-editor/markdown-storage.js"];
+    expect(transform["module-type"]).toBe("tiddly-save-transform");
+    expect(transform.text).toContain("transform");
   });
 
   it("does not require standalone stylesheet tiddler", () => {
@@ -311,5 +351,123 @@ describe("bundler: tiddly-srs cloze wikirule", () => {
       attributes: { class: { value: "tiddly-cloze" }, title: { value: "organelle" } },
       children: [{ type: "text", text: "mitochondria" }],
     });
+  });
+});
+
+describe("bundler: tiddly-cite wikirule", () => {
+  const parseWith = async (text: string) => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/cite-rule.js");
+    const rule: Record<string, unknown> = {};
+    new Function("exports", source)(rule);
+    const self = { parser: { pos: 0 }, matchRegExp: /x/, match: [] as unknown as RegExpExecArray };
+    (rule.init as (parser: { pos: number }) => void).call(self, self.parser);
+    self.matchRegExp.lastIndex = 0;
+    self.match = self.matchRegExp.exec(text)!;
+    const nodes = (rule.parse as () => Array<Record<string, unknown>>).call(self);
+    return { rule, self, nodes };
+  };
+
+  it("turns a Pandoc citation group into a tiddly-cite widget", async () => {
+    const { rule, self, nodes } = await parseWith("As [see @smith2024, p. 12] shows");
+    expect(rule.name).toBe("tiddlycite");
+    expect(rule.types).toEqual({ inline: true });
+    expect(self.parser.pos).toBe("As [see @smith2024, p. 12]".length);
+    expect(nodes).toEqual([
+      {
+        type: "tiddly-cite",
+        attributes: {
+          source: { type: "string", value: "[see @smith2024, p. 12]" },
+          items: { type: "string", value: JSON.stringify([{ key: "smith2024", prefix: "see", suffix: ", p. 12" }]) },
+        },
+      },
+    ]);
+  });
+
+  it("leaves a bracket that cites nothing as text", async () => {
+    const { nodes } = await parseWith("[foo; @bar]");
+    expect(nodes).toEqual([{ type: "text", text: "[foo; @bar]" }]);
+  });
+});
+
+describe("bundler: tiddly-cite reference sync", () => {
+  it("is a browser startup module that listens for wiki changes", async () => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/startup.js");
+    const startup: Record<string, unknown> = {};
+    const listeners: string[] = [];
+    const wiki = { addEventListener: (type: string) => listeners.push(type), filterTiddlers: () => [], getTiddlerText: () => "" };
+    const win = { addEventListener: () => {}, parent: null };
+    new Function("exports", "$tw", "window", source)(startup, { browser: true, wiki }, win);
+    expect(startup.name).toBe("tiddly-cite-references");
+    expect(startup.platforms).toEqual(["browser"]);
+    (startup.startup as () => void)();
+    expect(listeners).toEqual(["change"]);
+  });
+});
+
+describe("bundler: tiddly-cite bibliography procedure", () => {
+  it("ships <<bibliography>> as a global procedure inside the plugin", async () => {
+    const macros = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/macros");
+    expect(macros).toContain("\\procedure bibliography(filter)");
+    expect(macros).toContain("<$tiddly-bibliography filter=<<filter>>/>");
+  });
+});
+
+describe("bundler: tiddly-excalidraw editor library", () => {
+  const title = "$:/plugins/tiddly-excalidraw/editor.js";
+  let body = "";
+  let fields: Record<string, string> = {};
+  beforeAll(async () => {
+    body = await readGeneratedModuleFromLooseTidOrPack(title);
+    const pack = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-excalidraw").catch(() => "");
+    fields = pack ? (JSON.parse(pack) as { tiddlers: Record<string, Record<string, string>> }).tiddlers[title] : {};
+  });
+
+  it("is a library module, so TiddlyWiki only runs it when a drawing renders", () => {
+    expect(fields["module-type"]).toBe("library");
+  });
+
+  it("inlines Excalidraw's fonts, so drawing works offline with no CDN fetch", () => {
+    expect(body).not.toMatch(/["']\.\/fonts\//);
+    expect(body).toContain("data:font/woff2;base64,");
+  });
+
+  it("stays within its size budget (mermaid, font-subsetting wasm and extra locales stubbed)", () => {
+    expect(body.length).toBeLessThan(2_500_000);
+    expect(body).not.toContain("flowchart-v2");
+  });
+
+  it("exports the editor and export entry points", () => {
+    // jsdom has no canvas; Excalidraw measures text with a 2D context at load time.
+    const noop2d = new Proxy({}, { get: (_target, key) => (key === "measureText" ? () => ({ width: 0 }) : () => {}) });
+    HTMLCanvasElement.prototype.getContext = (() => noop2d) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    const module = { exports: {} as Record<string, unknown> };
+    new Function("module", "exports", "require", body)(module, module.exports, () => ({}));
+    for (const key of ["mountEditor", "renderSvg", "renderPng"]) expect(typeof module.exports[key]).toBe("function");
+  });
+});
+
+describe("bundler: tiddly-excalidraw parser and templates", () => {
+  const type = "application/vnd.excalidraw+json";
+  let tiddlers: Record<string, Record<string, string>> = {};
+  beforeAll(async () => {
+    const pack = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-excalidraw");
+    tiddlers = (JSON.parse(pack) as { tiddlers: Record<string, Record<string, string>> }).tiddlers;
+  });
+
+  it("parses drawing tiddlers into an <$excalidraw> widget, so {{My Diagram}} renders the drawing", () => {
+    const parser = tiddlers["$:/plugins/tiddly-excalidraw/parser.js"];
+    expect(parser["module-type"]).toBe("parser");
+    const exports: Record<string, new (type: string, text: string) => { tree: unknown }> = {};
+    new Function("exports", parser.text)(exports);
+    expect(new exports[type](type, '{"elements":[]}').tree).toEqual([
+      { type: "excalidraw", attributes: { text: { type: "string", value: '{"elements":[]}' } } },
+    ]);
+  });
+
+  it("routes drawing drafts to the drawing editor instead of a JSON text area", () => {
+    const filter = tiddlers["$:/plugins/tiddly-excalidraw/EditTemplateBodyFilter"];
+    expect(filter.tags).toBe("$:/tags/EditTemplateBodyFilter");
+    expect(filter.text).toContain(`type[${type}]then[$:/plugins/tiddly-excalidraw/EditTemplateBody]`);
+    expect(tiddlers["$:/plugins/tiddly-excalidraw/EditTemplateBody"].text).toContain("<$excalidraw tiddler=<<currentTiddler>>");
   });
 });

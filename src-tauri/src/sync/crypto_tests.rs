@@ -88,3 +88,38 @@ fn kdf_params_serialize_for_the_server() {
     let back: KdfParams = serde_json::from_value(json).unwrap();
     assert_eq!(back, params);
 }
+
+#[test]
+fn padded_length_hides_small_differences_and_stays_within_twelve_percent() {
+    assert_eq!(padded_len(1), 256);
+    assert_eq!(padded_len(200), 256);
+    for len in [257, 1000, 4097, 65_537, 1 << 20, 10 << 20, 47 << 20] {
+        let padded = padded_len(len);
+        assert!(padded > len, "{len} needs room for the pad marker");
+        assert!(padded as f64 <= len as f64 * 1.12 + 256.0, "{len} -> {padded}");
+    }
+    // Lengths in one bucket share a size.
+    assert_eq!(padded_len(1_000_000), padded_len(1_010_000));
+}
+
+#[test]
+fn changes_of_similar_size_seal_to_the_same_length() {
+    let key = WikiKey::generate();
+    let tk = key.tiddler_key("Note");
+    let short = key.seal(&WIKI_A, &tk, b"x");
+    let longer = key.seal(&WIKI_A, &tk, &[b'y'; 200]);
+    assert_eq!(short.len(), longer.len());
+}
+
+#[test]
+fn padded_payloads_round_trip_whatever_their_last_bytes() {
+    let key = WikiKey::generate();
+    let tk = key.tiddler_key("Note");
+    for body in [&b""[..], b"}", b"a\x80", b"a\x00\x00", &[0x80; 255], &[7u8; 300]] {
+        let payload = key.seal(&WIKI_A, &tk, body);
+        assert_eq!(key.open(&WIKI_A, &tk, &payload).unwrap(), body);
+        let object = "w/obj";
+        let asset = key.seal_asset(&WIKI_A, object, body);
+        assert_eq!(key.open_asset(&WIKI_A, object, &asset).unwrap(), body);
+    }
+}

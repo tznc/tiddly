@@ -13,7 +13,7 @@ const unlinked: SyncStatus = { ...linked, linkedWikiId: null };
 
 const setup = (status: SyncStatus, rounds: Array<SyncReport | Error> = []) => {
   const syncNow = vi.fn(async () => {
-    const next = rounds.shift() ?? { pushed: 0, pulled: 0 };
+    const next = rounds.shift() ?? { pushed: 0, pulled: 0, skipped: 0, rejected: 0 };
     if (next instanceof Error) throw next;
     return next;
   });
@@ -31,7 +31,7 @@ describe("SyncDriver", () => {
   afterEach(() => vi.useRealTimers());
 
   it("shows the pending count after the round, not from before it", async () => {
-    const { driver, syncStatus } = setup(linked, [{ pushed: 3, pulled: 0 }]);
+    const { driver, syncStatus } = setup(linked, [{ pushed: 3, pulled: 0, skipped: 0, rejected: 0 }]);
     syncStatus
       .mockResolvedValueOnce({ ...linked, pending: 3 })
       .mockResolvedValue({ ...linked, pending: 0 });
@@ -43,7 +43,7 @@ describe("SyncDriver", () => {
 
   it("syncs on start, on an interval and refreshes the wiki after pulling", async () => {
     const { driver, syncNow, onPulled } = setup(linked, [
-      { pushed: 0, pulled: 2 },
+      { pushed: 0, pulled: 2, skipped: 0, rejected: 0 },
     ]);
     driver.start();
     await vi.advanceTimersByTimeAsync(0);
@@ -89,7 +89,7 @@ describe("SyncDriver", () => {
     syncNow.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          release = () => resolve({ pushed: 1, pulled: 0 });
+          release = () => resolve({ pushed: 1, pulled: 0, skipped: 0, rejected: 0 });
         }),
     );
     driver.start();

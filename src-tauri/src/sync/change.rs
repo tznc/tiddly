@@ -93,8 +93,21 @@ pub enum Op {
             with = "base64_bytes"
         )]
         text: Option<Vec<u8>>,
+        /// A binary `text` value moved to asset storage. Set only on the
+        /// wire: a pulled change gets its `text` back before it is merged.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        asset: Option<AssetRef>,
     },
     Delete,
+}
+
+/// Where a change's binary `text` was uploaded, encrypted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AssetRef {
+    /// Storage object, `<wiki id>/<64 hex>`.
+    pub object: String,
+    /// Size of the decoded file.
+    pub bytes: u64,
 }
 
 mod base64_bytes {
@@ -151,6 +164,30 @@ pub fn diff_fields(old: Option<&TwFields>, new: &TwFields) -> BTreeMap<String, O
         }
     }
     diff
+}
+
+/// Whether TiddlyWiki stores the tiddler's `text` as base64. Such text is
+/// synced last-writer-wins as a whole: merging two base64 strings as text
+/// would corrupt the file.
+pub fn has_binary_text(fields: &TwFields) -> bool {
+    let Some(content_type) = fields.get("type") else {
+        return false;
+    };
+    let content_type = content_type.trim().to_ascii_lowercase();
+    let binary_prefix = ["image/", "audio/", "video/", "font/"]
+        .iter()
+        .any(|prefix| content_type.starts_with(prefix));
+    (binary_prefix && content_type != "image/svg+xml")
+        || matches!(
+            content_type.as_str(),
+            "application/pdf"
+                | "application/zip"
+                | "application/x-zip-compressed"
+                | "application/octet-stream"
+                | "application/font-woff"
+                | "application/font-woff2"
+                | "application/x-font-ttf"
+        )
 }
 
 /// Per-device UI state and in-progress drafts stay local.

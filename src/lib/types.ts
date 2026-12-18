@@ -144,6 +144,8 @@ export interface ExportSubwikiRequest {
   subwikiIds?: string[];
   mode?: ExportMode;
   theme?: ExportTheme;
+  /** Rendered drawings: Excalidraw scene text → SVG markup, written in place of the scene JSON. */
+  drawingSvgs?: Record<string, string>;
 }
 
 /** AnkiConnect, for decks that stay in the user's Anki collection. */
@@ -163,6 +165,39 @@ export interface AnkiDeck {
 
 export type AnkiRating = "again" | "hard" | "good" | "easy";
 
+/** One bibliography source of the open wiki (`cite_sources`). */
+export interface CiteSourceStatus {
+  path: string;
+  entries: number;
+  error: string | null;
+}
+
+/** A CSL-JSON item; `id` is the citation key. */
+export type CslItem = { id: string; [field: string]: unknown };
+
+/** One cited source inside a citation group, e.g. `@key, p. 12`. */
+export interface CiteItem {
+  key: string;
+  prefix?: string;
+  suffix?: string;
+  suppressAuthor?: boolean;
+  authorInText?: boolean;
+}
+
+/** `cite_render` output: HTML per citation group, bibliography entries, unknown keys. */
+export interface CiteRendered {
+  citations: string[];
+  bibliography: { key: string; html: string }[];
+  missing: string[];
+}
+
+/** `zotero_status`: what Zotero on this computer offers right now. */
+export interface ZoteroStatus {
+  localApi: boolean;
+  betterBibtex: boolean;
+  error: string | null;
+}
+
 export interface AnkiCard {
   id: string;
   questionHtml: string;
@@ -181,8 +216,34 @@ export interface InstalledPlugin {
   pluginType: string;
 }
 
+export interface MarkdownStorageState {
+  enabled: boolean;
+  /** False for Obsidian vaults and Logseq graphs, which always store notes as Markdown. */
+  supported: boolean;
+}
+
 export interface PluginList {
   installed: InstalledPlugin[];
   /** Titles of every plugin marked disabled, first-party ones included. */
   disabled: string[];
+}
+
+/** What the wiki boots with (`plugin_boot_state`). */
+export interface PluginBootState {
+  /** Approved, enabled plugin packs (all fields), preloaded before TiddlyWiki boots. */
+  approved: Record<string, string>[];
+  /** Packs in the wiki folder with no valid approval for their current content. */
+  pending: string[];
+  /** Titles to boot disabled: user-disabled plugins plus every pending pack. */
+  disabled: string[];
+}
+
+/** A plugin in the Tiddly plugin registry (`registry_search`). */
+export interface RegistryListing {
+  slug: string;
+  name: string;
+  description: string;
+  latestVersion: string;
+  hasJavascript: boolean;
+  updatedAt: string;
 }

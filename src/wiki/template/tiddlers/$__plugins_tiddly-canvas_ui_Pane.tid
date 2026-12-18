@@ -1,0 +1,7 @@
+title: $:/plugins/tiddly-canvas/ui/Pane
+tags: $:/tags/tiddly/MainPane
+type: text/vnd.tiddlywiki
+
+<$reveal state="$:/state/tiddly-canvas/open" type="nomatch" text="" tag="div" class="tiddly-canvas-slot">
+<$tiddly-canvas-pane/>
+</$reveal>

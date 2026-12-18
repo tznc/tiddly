@@ -5,13 +5,15 @@
 //!   so edits older than the delete cannot bring it back.
 //! - `sync_outbox`: local changes not yet acknowledged by the server.
 //! - `sync_cursors`: the last server `sync_id` applied.
+//! - `sync_skipped`: server rows that could not be opened, kept for support.
+//! - `sync_too_large`: tiddlers whose change was too large to upload.
 //!
 //! The `.tid` files stay the source of truth. This module only decides which
 //! field updates win; the caller writes them to disk.
 
 use std::collections::BTreeMap;
 
-use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension};
 
 use super::change::{Change, Hlc, Op};
 use super::text;
@@ -19,6 +21,10 @@ use super::text;
 pub type StoreResult<T> = Result<T, String>;
 
 const TOMBSTONE: &str = "";
+/// Clock of the last whole-value `text` write (binary tiddlers). A text
+/// CRDT update older than it is dropped: merging it would overwrite the
+/// newer whole value with the old text history.
+const WHOLE_TEXT: &str = "\u{1}text";
 
 pub fn init_schema(conn: &Connection) -> StoreResult<()> {
     text::init_schema(conn)?;
@@ -41,6 +47,18 @@ pub fn init_schema(conn: &Connection) -> StoreResult<()> {
             wiki_root TEXT PRIMARY KEY,
             last_sync_id INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS sync_skipped (
+            wiki_root TEXT NOT NULL,
+            sync_id INTEGER NOT NULL,
+            reason TEXT NOT NULL,
+            PRIMARY KEY (wiki_root, sync_id)
+        );
+        CREATE TABLE IF NOT EXISTS sync_too_large (
+            wiki_root TEXT NOT NULL,
+            title TEXT NOT NULL,
+            bytes INTEGER NOT NULL,
+            PRIMARY KEY (wiki_root, title)
+        );
         ",
     )
     .map_err(|e| e.to_string())
@@ -58,9 +76,56 @@ pub enum Applied {
 
 /// Merges a change into the field clocks, last writer wins per field.
 pub fn apply(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult<Applied> {
-    let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
-        .map_err(|e| e.to_string())?;
-    let clocks = field_clocks(&tx, wiki_root, &change.title)?;
+    atomic(conn, |tx| apply_in(tx, wiki_root, change))
+}
+
+/// Runs `step` in one transaction, or in a savepoint when the caller
+/// already opened one, so nested steps commit or roll back together.
+pub fn atomic<T>(
+    conn: &Connection,
+    step: impl FnOnce(&Connection) -> StoreResult<T>,
+) -> StoreResult<T> {
+    let nested = !conn.is_autocommit();
+    let (begin, commit, rollback) = if nested {
+        (
+            "SAVEPOINT sync_atomic",
+            "RELEASE sync_atomic",
+            "ROLLBACK TO sync_atomic; RELEASE sync_atomic",
+        )
+    } else {
+        ("BEGIN IMMEDIATE", "COMMIT", "ROLLBACK")
+    };
+    conn.execute_batch(begin).map_err(|e| e.to_string())?;
+    // Rolls back on every way out but a successful commit: an error, a
+    // failed COMMIT, or a panic. A transaction left open would turn every
+    // later call into an uncommitted savepoint.
+    let mut guard = RollbackGuard {
+        conn,
+        rollback,
+        armed: true,
+    };
+    let value = step(conn)?;
+    conn.execute_batch(commit).map_err(|e| e.to_string())?;
+    guard.armed = false;
+    Ok(value)
+}
+
+struct RollbackGuard<'a> {
+    conn: &'a Connection,
+    rollback: &'static str,
+    armed: bool,
+}
+
+impl Drop for RollbackGuard<'_> {
+    fn drop(&mut self) {
+        if self.armed {
+            let _ = self.conn.execute_batch(self.rollback);
+        }
+    }
+}
+
+fn apply_in(tx: &Connection, wiki_root: &str, change: &Change) -> StoreResult<Applied> {
+    let clocks = field_clocks(tx, wiki_root, &change.title)?;
     let tombstone = clocks.get(TOMBSTONE).copied();
     let wins = |field: &str| {
         let field_clock = clocks.get(field).copied().max(tombstone);
@@ -71,6 +136,7 @@ pub fn apply(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult
         Op::Put {
             fields,
             text: text_update,
+            ..
         } => {
             let mut won: BTreeMap<_, _> = fields
                 .iter()
@@ -78,18 +144,23 @@ pub fn apply(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect();
             for name in won.keys() {
-                set_clock(&tx, wiki_root, &change.title, name, change.hlc)?;
+                set_clock(tx, wiki_root, &change.title, name, change.hlc)?;
             }
+            if won.contains_key("text") {
+                set_clock(&tx, wiki_root, &change.title, WHOLE_TEXT, change.hlc)?;
+                text::remove(&tx, wiki_root, &change.title)?;
+            }
+            let whole_text = clocks.get(WHOLE_TEXT).copied();
             // Text edits merge whatever their order, so only a newer delete
             // stops one. The clock keeps the newest edit, for later deletes.
             if let Some(update) = text_update {
-                if tombstone.is_none_or(|clock| change.hlc > clock) {
+                if tombstone.max(whole_text).is_none_or(|clock| change.hlc > clock) {
                     let newest = clocks
                         .get("text")
                         .map_or(change.hlc, |c| change.hlc.max(*c));
-                    set_clock(&tx, wiki_root, &change.title, "text", newest)?;
+                    set_clock(tx, wiki_root, &change.title, "text", newest)?;
                     if let Some(merged) =
-                        text::apply_remote(&tx, wiki_root, &change.title, update, change.hlc)?
+                        text::apply_remote(tx, wiki_root, &change.title, update, change.hlc)?
                     {
                         won.insert("text".into(), Some(merged));
                     }
@@ -105,16 +176,16 @@ pub fn apply(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult
             if !wins(TOMBSTONE) {
                 Applied::Nothing
             } else {
-                set_clock(&tx, wiki_root, &change.title, TOMBSTONE, change.hlc)?;
+                set_clock(tx, wiki_root, &change.title, TOMBSTONE, change.hlc)?;
                 let fields: Vec<&String> =
-                    clocks.keys().filter(|name| *name != TOMBSTONE).collect();
+                    clocks.keys().filter(|name| *name != TOMBSTONE && *name != WHOLE_TEXT).collect();
                 let removed: BTreeMap<_, _> = fields
                     .iter()
                     .filter(|name| wins(name))
                     .map(|name| ((*name).clone(), None))
                     .collect();
                 if removed.len() == fields.len() {
-                    text::remove(&tx, wiki_root, &change.title)?;
+                    text::remove(tx, wiki_root, &change.title)?;
                     Applied::Delete
                 } else if removed.is_empty() {
                     Applied::Nothing
@@ -124,19 +195,20 @@ pub fn apply(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult
             }
         }
     };
-    tx.commit().map_err(|e| e.to_string())?;
     Ok(applied)
 }
 
 /// Applies a change made on this device and queues it for upload.
 pub fn record_local(conn: &Connection, wiki_root: &str, change: &Change) -> StoreResult<Applied> {
-    let applied = apply(conn, wiki_root, change)?;
-    conn.execute(
-        "INSERT INTO sync_outbox (wiki_root, change) VALUES (?1, ?2)",
-        params![wiki_root, change.to_bytes()],
-    )
-    .map_err(|e| e.to_string())?;
-    Ok(applied)
+    atomic(conn, |conn| {
+        let applied = apply(conn, wiki_root, change)?;
+        conn.execute(
+            "INSERT INTO sync_outbox (wiki_root, change) VALUES (?1, ?2)",
+            params![wiki_root, change.to_bytes()],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(applied)
+    })
 }
 
 /// Oldest queued local changes first, with their outbox ids.
@@ -195,6 +267,62 @@ pub fn set_cursor(conn: &Connection, wiki_root: &str, last_sync_id: i64) -> Stor
     )
     .map(|_| ())
     .map_err(|e| e.to_string())
+}
+
+/// Records a server row that could not be opened and moves the cursor past it.
+pub fn record_skipped(
+    conn: &Connection,
+    wiki_root: &str,
+    sync_id: i64,
+    reason: &str,
+) -> StoreResult<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO sync_skipped (wiki_root, sync_id, reason) VALUES (?1, ?2, ?3)",
+        params![wiki_root, sync_id, reason],
+    )
+    .map_err(|e| e.to_string())?;
+    set_cursor(conn, wiki_root, sync_id)
+}
+
+/// Skipped rows as `(sync_id, reason)`, oldest first.
+pub fn skipped(conn: &Connection, wiki_root: &str) -> StoreResult<Vec<(i64, String)>> {
+    let mut stmt = conn
+        .prepare("SELECT sync_id, reason FROM sync_skipped WHERE wiki_root = ?1 ORDER BY sync_id")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![wiki_root], |row| Ok((row.get(0)?, row.get(1)?)))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
+}
+
+/// Records a tiddler whose change was too large to upload.
+pub fn record_too_large(conn: &Connection, wiki_root: &str, title: &str, bytes: usize) -> StoreResult<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO sync_too_large (wiki_root, title, bytes) VALUES (?1, ?2, ?3)",
+        params![wiki_root, title, bytes as i64],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+pub fn clear_too_large(conn: &Connection, wiki_root: &str, title: &str) -> StoreResult<()> {
+    conn.execute(
+        "DELETE FROM sync_too_large WHERE wiki_root = ?1 AND title = ?2",
+        params![wiki_root, title],
+    )
+    .map(|_| ())
+    .map_err(|e| e.to_string())
+}
+
+/// Titles whose last change was too large to upload.
+pub fn too_large(conn: &Connection, wiki_root: &str) -> StoreResult<Vec<String>> {
+    let mut stmt = conn
+        .prepare("SELECT title FROM sync_too_large WHERE wiki_root = ?1 ORDER BY title")
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![wiki_root], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|e| e.to_string())
 }
 
 fn field_clocks(
