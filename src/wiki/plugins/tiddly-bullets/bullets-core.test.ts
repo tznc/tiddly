@@ -26,6 +26,7 @@ import {
   toggleCollapsed,
   toggleDone,
   treeToTiddlerPatches,
+  swapAdjacent,
 } from "./bullets-core";
 
 describe("nextUntitledPageTitle", () => {
@@ -179,6 +180,19 @@ describe("moveNodeUp / moveNodeDown", () => {
   it("moveNodeDown is a no-op for the last sibling", () => {
     const base = threeSiblings();
     expect(moveNodeDown(base, "C")).toBe(base);
+  });
+});
+
+describe("swapAdjacent", () => {
+  it("swaps the entries at index and index + 1 without mutating the input", () => {
+    const list = ["A", "B", "C"];
+    expect(swapAdjacent(list, 1)).toEqual(["A", "C", "B"]);
+    expect(list).toEqual(["A", "B", "C"]);
+  });
+
+  it("returns an unchanged copy when the pair is out of range", () => {
+    expect(swapAdjacent(["A", "B"], -1)).toEqual(["A", "B"]);
+    expect(swapAdjacent(["A", "B"], 1)).toEqual(["A", "B"]);
   });
 });
 

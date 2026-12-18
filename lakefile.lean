@@ -17,3 +17,18 @@ package Tiddly where
 lean_lib HistoryDiff where
   srcDir := "src/wiki/plugins/tiddly-history"
   roots := #[`«history-diff.types», `«history-diff.spec», `«history-diff.def», `«history-diff.proof»]
+
+@[default_target]
+lean_lib TrashCore where
+  srcDir := "src/wiki/plugins/tiddly-trash"
+  roots := #[`«trash-core.types», `«trash-core.spec», `«trash-core.def», `«trash-core.proof»]
+
+@[default_target]
+lean_lib BulletsCore where
+  srcDir := "src/wiki/plugins/tiddly-bullets"
+  roots := #[`«bullets-core.def», `«bullets-core.proof»]
+
+@[default_target]
+lean_lib TreeCore where
+  srcDir := "src/wiki/plugins/tiddly-tree"
+  roots := #[`«tree-core.types», `«tree-core.spec», `«tree-core.def», `«tree-core.proof»]
