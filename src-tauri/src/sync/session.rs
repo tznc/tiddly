@@ -509,7 +509,7 @@ impl SyncSession {
         let keys = self.local_keys(secrets)?;
         crypto.signer = Some((keys.device_id, Arc::new(keys.device.clone())));
         let members = self.member_identities(secrets, crypto.wiki_id)?;
-        self.verify_key_log_for(secrets, &members)?;
+        crypto.key_log_head = self.verify_key_log_for(secrets, &members)?;
         crypto.signers = self
             .certified_member_devices(secrets, crypto.wiki_id, true)?
             .into_iter()
@@ -578,6 +578,7 @@ impl SyncSession {
         next.older.insert(current.key_version, OlderKey { key: current.key.clone(), last_sync_id });
         next.signer = current.signer.clone();
         next.signers = current.signers.clone();
+        next.key_log_head = current.key_log_head;
         self.wiki_keys.insert(wiki_id, Arc::new(next));
         Ok(())
     }
@@ -700,5 +701,20 @@ impl SyncSession {
         let head = Head::of(&leaves);
         secrets.set(&name, &head.to_bytes())?;
         Ok(head)
+    }
+
+    /// Compares the key log heads other members signed into their changes
+    /// with the log this device sees. A head it cannot match means the
+    /// server showed that member a different log.
+    pub fn check_peer_heads(&mut self, heads: &[Head]) -> Result<(), SyncError> {
+        if heads.is_empty() {
+            return Ok(());
+        }
+        let leaves: Vec<keylog::Hash> = self.remote()?.fetch_key_log(0)?.into_iter().map(|(_, _, leaf)| leaf).collect();
+        if heads.iter().all(|head| head.consistent_with(&leaves)) {
+            Ok(())
+        } else {
+            Err(SyncError::KeyLogMismatch("another member was shown a different key log".into()))
+        }
     }
 }
