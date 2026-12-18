@@ -3,7 +3,19 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
-import { syncEnable, syncErrorCode, syncJoin, syncRestoreKeys, syncSetupKeys, syncSignOut } from "../lib/api";
+import {
+  syncApproveLink,
+  syncEnable,
+  syncErrorCode,
+  syncFinishLink,
+  syncJoin,
+  syncListDevices,
+  syncRequestLink,
+  syncRestoreKeys,
+  syncSetupKeys,
+  syncSignOut,
+  syncUnlinkDevice,
+} from "../lib/api";
 import { supabase } from "./auth";
 import { completeSignIn, startGoogleSignIn } from "./oauth";
 import { SyncPanel, type SyncPanelActions } from "./SyncPanel";
@@ -58,28 +70,36 @@ export const SyncPanelHost = () => {
   const { driver, state } = sync;
   const client = supabase;
 
-  const command = async (call: () => Promise<unknown>) => {
+  const command = async <T,>(call: () => Promise<T>): Promise<T> => {
+    let result: T;
     try {
-      await call();
+      result = await call();
     } catch (error) {
       const code = syncErrorCode(error);
       if (code) driver.noteError(code);
       throw readable(error);
     }
     driver.requestNow();
+    return result;
   };
 
   const actions: SyncPanelActions = {
     signInWithGoogle: () => startGoogleSignIn(client, openUrl),
-    setupKeys: (passphrase) => command(() => syncSetupKeys(passphrase)),
-    restoreKeys: (passphrase) => command(() => syncRestoreKeys(passphrase)),
-    enable: () => command(syncEnable),
+    setupKeys: () => command(syncSetupKeys),
+    restoreKeys: (recoveryKey) => command(() => syncRestoreKeys(recoveryKey)),
+    requestLink: syncRequestLink,
+    // Refresh status only once linked, not on every poll.
+    finishLink: async () => (await syncFinishLink()) && (await command(async () => true)),
+    approveLink: (code) => command(() => syncApproveLink(code)),
+    listDevices: syncListDevices,
+    unlinkDevice: (id) => command(() => syncUnlinkDevice(id)),
+    enable: async () => void (await command(syncEnable)),
     listWikis: async () => {
       const { data, error } = await client.from("wikis").select("id, created_at").order("created_at");
       if (error) throw error;
       return data.map((row) => ({ id: row.id as string, createdAt: row.created_at as string }));
     },
-    join: (wikiId) => command(() => syncJoin(wikiId)),
+    join: async (wikiId) => void (await command(() => syncJoin(wikiId))),
     syncNow: driver.requestNow,
     openBilling: async (action) => {
       const { data, error } = await client.functions.invoke<{ url: string }>("billing", { body: { action } });

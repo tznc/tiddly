@@ -1,0 +1,4 @@
+title: $:/org-macros/n
+tags: $:/tags/Macro/Org
+
+<$org-macro-value kind="counter"/>

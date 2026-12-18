@@ -21,7 +21,7 @@ it("captures turning a plugin off from the Settings dialog", async () => {
     name: "settings-plugins-01-dialog-open",
     expectations: [
       "A 'Settings' dialog lists built-in plugins, each with a name, a one-line description and a switch.",
-      "Every switch is on; the Home and Editor switches look disabled and their descriptions end with 'Required.'",
+      "Every switch is on and none looks disabled, including Home and Editor.",
       "An 'Advanced settings' button sits at the bottom of the dialog.",
     ],
   });
