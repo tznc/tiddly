@@ -10,6 +10,8 @@ export function textPdf(pages: number, lines = 20): Buffer {
   const kids: number[] = [];
   for (let p = 1; p <= pages; p += 1) {
     const rows = [`BT /F1 20 Tf 72 760 Td (Chapter ${p}) Tj ET`];
+    // A blue box with a caption below the text: something to annotate as a region.
+    rows.push("0.2 0.4 0.8 rg 72 200 200 100 re f 0 0 0 rg", "BT /F1 12 Tf 72 182 Td (Figure " + p + ". A blue box.) Tj ET");
     for (let i = 1; i <= lines; i += 1) {
       rows.push(`BT /F1 12 Tf 72 ${730 - i * 20} Td (Line ${i} of page ${p}. Attention replaces recurrence.) Tj ET`);
     }

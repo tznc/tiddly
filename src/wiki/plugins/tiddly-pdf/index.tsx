@@ -17,6 +17,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { TwRequire } from "../lib/tw-widget";
 import type { PageSelection } from "./highlights";
 import {
+  annotationTitle,
   type AnnotationWiki,
   appendQuote,
   literatureNoteFields,
@@ -27,6 +28,7 @@ import {
   listAnnotations,
   targetStateTitle,
 } from "./pdf-core";
+import { snapshotFields, snapshotTitle } from "./region-core";
 import { findBridge, getPdfjs, loadPdfBytes, type TextWiki } from "./pdf-loader";
 import { type AnnotateMode, PdfViewer } from "./viewer";
 
@@ -82,10 +84,16 @@ class PdfViewerWidget extends BaseWidget {
   private createAnnotation(selection: PageSelection, color: string, mode: AnnotateMode): void {
     const existing = new Set(listAnnotations($tw.wiki, this.title).map((a) => a.title.split("/annotation/").pop() ?? ""));
     const now = $tw.utils.stringifyDate(new Date());
+    const { snapshot: dataUrl, ...picked } = selection;
+    const id = generateAnnotationId(new Date(), existing);
+    const title = annotationTitle(this.title, id);
+    // A region's snapshot is its own image/png tiddler, synced and stored like any image.
+    if (dataUrl) $tw.wiki.addTiddler(new $tw.Tiddler(snapshotFields(title, dataUrl, now)));
     const fields = buildAnnotationFields({
       pdfTitle: this.title,
-      id: generateAnnotationId(new Date(), existing),
-      ...selection,
+      id,
+      ...picked,
+      snapshot: dataUrl ? snapshotTitle(title) : undefined,
       color,
       comment: "",
       now,

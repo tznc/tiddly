@@ -89,6 +89,39 @@ test("highlighting text saves an annotation tiddler", async () => {
   ]);
 });
 
+test("a region annotation keeps the text under the box and a snapshot", async () => {
+  const ui = wiki(app.page);
+  await ui.click(button("Region"));
+  // The e2e plugin cannot drag: send the pointer events a drag sends, around Figure 1 on page 1.
+  await ui.eval(
+    `var overlay = doc.querySelector('.tc-story-river .tiddly-pdf-page[data-page="1"] .tiddly-pdf-region-capture');
+     if (!overlay) throw new Error('no region overlay');
+     var box = overlay.getBoundingClientRect();
+     function at(type, fx, fy) {
+       overlay.dispatchEvent(new win.PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, buttons: 1,
+         clientX: box.left + fx * box.width, clientY: box.top + fy * box.height }));
+     }
+     at('pointerdown', 0.1, 0.63); at('pointermove', 0.3, 0.7); at('pointerup', 0.49, 0.795);
+     return null;`,
+  );
+  await ui.click(button("Highlight blue"));
+  await ui.click(button("Region"));
+  const isRegion = (name: string) =>
+    name.startsWith("Paper.pdf_annotation_") && readFileSync(join(dir, "tiddlers", name), "utf8").includes("pdf-kind: region");
+  await expect.poll(() => tiddlerFiles().find(isRegion), { message: "the region is saved", ...POLL }).toBeTruthy();
+  const saved = readFileSync(join(dir, "tiddlers", tiddlerFiles().find(isRegion) as string), "utf8");
+  expect(saved).toContain("pdf-quote: Figure 1. A blue box.");
+  const snapshot = /^pdf-snapshot: (.+)$/m.exec(saved)?.[1] ?? "";
+  expect(snapshot).toMatch(/^Paper\.pdf\/annotation\/\d+\/snapshot\.png$/);
+  await expect
+    .poll(() => ui.eval<string>(`return (win.$tw.wiki.getTiddler(${JSON.stringify(snapshot)}) || {fields: {}}).fields.type || "";`))
+    .toBe("image/png");
+  await expect.poll(() => ui.count({ css: ".tiddly-pdf-highlight.is-region" })).toBe(1);
+  await capture(app.page, "pdf-04-region", [
+    "A blue outline surrounds the blue box near the bottom of page 1.",
+  ]);
+});
+
 test("reading beside notes quotes a highlight into the literature note", async () => {
   test.setTimeout(150_000);
   const ui = wiki(app.page);
