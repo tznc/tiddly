@@ -15,6 +15,7 @@ import type {
   HistoryVersionSummary,
   ImportTiddlerFilesResult,
   PluginBootState,
+  RegistryListing,
   PluginList,
   RagIndexStatus,
   RagReindexResponse,
@@ -142,6 +143,17 @@ export const approvePlugin = (title: string) =>
 /** Saves a plugin pack as a `.json` file the user picks. Resolves with the path, or null if cancelled. */
 export const exportPlugin = (title: string) =>
   tauriInvoke<string | null>("export_plugin", withWindowLabel({ title }));
+
+/** Plugins in the registry, newest first; `query` matches name or description. Needs sign-in. */
+export const registrySearch = (query: string) => tauriInvoke<RegistryListing[]>("registry_search", { query });
+
+/** Downloads a registry plugin into the wiki; it waits for review. Resolves with its title. */
+export const registryInstall = (slug: string) =>
+  tauriInvoke<string>("registry_install", withWindowLabel({ slug }));
+
+/** Publishes a user plugin's current content to the registry. Confirm with the user first. */
+export const registryPublish = (title: string) =>
+  tauriInvoke<{ slug: string; version: string }>("registry_publish", withWindowLabel({ title }));
 
 /** Answers the app's agent tool call `id` (see `plugin-tool-request`). */
 export const pluginToolReply = (id: number, result: unknown, error: string | null) =>

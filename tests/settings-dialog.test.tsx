@@ -117,4 +117,62 @@ describe("settings dialog plugin management", () => {
     await waitFor(() => expect(exported).toEqual([expect.objectContaining({ title: "$:/plugins/acme/kanban" })]));
     resetTauriMocks();
   }, 30000);
+
+  it("browses the registry and installs a plugin, which then waits for review", async () => {
+    const user = userEvent.setup();
+    setCommandHandler("registry_search", () => [
+      { slug: "habits", name: "Habits", description: "Habit tracker", latestVersion: "0.0.3", hasJavascript: true, updatedAt: "2026-12-18" },
+    ]);
+    setCommandHandler("registry_install", async () => {
+      await twPutTiddler("$:/plugins/registry/habits", {
+        type: "application/json",
+        "plugin-type": "plugin",
+        name: "Habits",
+        text: '{"tiddlers":{}}',
+      });
+      return "$:/plugins/registry/habits";
+    });
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+
+    const dialog = await openSettings();
+    await user.click(within(dialog).getByRole("button", { name: "Browse plugins" }));
+    const browse = await screen.findByRole("dialog", { name: "Plugin registry" });
+    expect(await within(browse).findByText("Habit tracker")).toBeTruthy();
+    expect(within(browse).getByText("JavaScript")).toBeTruthy();
+    await user.click(within(browse).getByRole("button", { name: "Install Habits" }));
+
+    expect(await screen.findByRole("alertdialog", { name: "Review Habits" })).toBeTruthy();
+    expect((await pluginBootState()).pending).toEqual(["$:/plugins/registry/habits"]);
+    resetTauriMocks();
+  }, 30000);
+
+  it("publishes a user plugin only after the user confirms", async () => {
+    const user = userEvent.setup();
+    const published: unknown[] = [];
+    setCommandHandler("registry_publish", (args) => {
+      published.push(args);
+      return { slug: "today", version: "0.0.1" };
+    });
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+    await twPutTiddler("$:/plugins/user/today", {
+      type: "application/json",
+      "plugin-type": "plugin",
+      name: "Today",
+      version: "0.0.1",
+      text: '{"tiddlers":{}}',
+    });
+
+    const dialog = await openSettings();
+    await user.click(await within(dialog).findByRole("button", { name: "Publish Today" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Publish Today 0.0.1?" });
+    expect(published).toEqual([]);
+    await user.click(within(confirm).getByRole("button", { name: "Publish" }));
+
+    await waitFor(() => expect(published).toEqual([expect.objectContaining({ title: "$:/plugins/user/today" })]));
+    resetTauriMocks();
+  }, 30000);
 });

@@ -198,3 +198,13 @@ export interface PluginBootState {
   /** Titles to boot disabled: user-disabled plugins plus every pending pack. */
   disabled: string[];
 }
+
+/** A plugin in the Tiddly plugin registry (`registry_search`). */
+export interface RegistryListing {
+  slug: string;
+  name: string;
+  description: string;
+  latestVersion: string;
+  hasJavascript: boolean;
+  updatedAt: string;
+}
