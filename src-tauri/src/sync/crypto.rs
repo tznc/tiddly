@@ -45,6 +45,7 @@ const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const ASSET_AAD: &[u8] = b"tiddly/sync/asset/v1";
 const ASSET_NAME_INFO: &[u8] = b"tiddly/sync/asset-name/v1";
 const PADDED_AAD: &[u8] = b"tiddly/sync/padded/v2";
+const PRESENCE_AAD: &[u8] = b"tiddly/collab/presence/v1";
 const MIN_PADDED_LEN: usize = 256;
 const HISTORY_INFO: &[u8] = b"tiddly/sync/key-history/v1";
 const METADATA_AAD: &[u8] = b"tiddly/sync/wiki-metadata/v1";
@@ -149,6 +150,17 @@ impl WikiKey {
     ) -> CryptoResult<Vec<u8>> {
         self.open_padded(&asset_aad(wiki_id, object), payload)
             .map_err(|_| "asset failed authentication".to_string())
+    }
+
+    /// Encrypts a presence payload, bound to its wiki and padded so the
+    /// length does not tell titles apart.
+    pub fn seal_presence(&self, wiki_id: &[u8; 16], plaintext: &[u8]) -> Vec<u8> {
+        self.seal_padded(&[PRESENCE_AAD, wiki_id].concat(), plaintext)
+    }
+
+    pub fn open_presence(&self, wiki_id: &[u8; 16], payload: &[u8]) -> CryptoResult<Vec<u8>> {
+        self.open_padded(&[PRESENCE_AAD, wiki_id].concat(), payload)
+            .map_err(|_| "presence failed authentication".to_string())
     }
 
     /// Seals `previous` (the key of version `version - 1`) under this key,

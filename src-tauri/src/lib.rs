@@ -2393,6 +2393,8 @@ pub fn run() {
             sync_commands::collab_remove_member,
             sync_commands::collab_my_invites,
             sync_commands::collab_accept_invite,
+            sync_commands::collab_seal_presence,
+            sync_commands::collab_open_presence,
             sync_commands::sync_enable,
             sync_commands::sync_join,
             sync_commands::sync_now,

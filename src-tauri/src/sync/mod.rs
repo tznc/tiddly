@@ -7,6 +7,7 @@ pub mod http;
 pub mod identity;
 pub mod keylog;
 pub mod local;
+pub mod presence;
 pub mod rounds;
 pub mod session;
 pub mod store;
@@ -27,6 +28,8 @@ mod keylog_tests;
 mod live_tests;
 #[cfg(test)]
 mod local_tests;
+#[cfg(test)]
+mod presence_tests;
 #[cfg(test)]
 mod rounds_tests;
 #[cfg(test)]
