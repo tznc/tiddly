@@ -81,7 +81,8 @@ begin
     -- Serializes creates per user, so two devices cannot both take the last slot.
     perform pg_advisory_xact_lock(hashtextextended(auth.uid()::text, 0));
     if (select count(*) from public.wikis where created_by = auth.uid()) >= v_max then
-      raise exception 'free plan allows % synced wikis', v_max using errcode = 'PT402';
+      raise exception 'free plan allows % synced wikis', v_max
+        using errcode = 'PT402', hint = 'wiki_limit';
     end if;
   end if;
   if (select array_agg(u order by u) from unnest(p_device_ids) u)
@@ -150,7 +151,7 @@ begin
     if public.sync_used_bytes(v_owner)
        + coalesce((select sum(octet_length(p)) from unnest(p_payloads) p), 0)
        > (select quota_bytes from public.sync_free_plan) then
-      raise exception 'free sync storage is full' using errcode = 'PT413';
+      raise exception 'free sync storage is full' using errcode = 'PT413', hint = 'quota';
     end if;
   end if;
   if v_count = 0 then
