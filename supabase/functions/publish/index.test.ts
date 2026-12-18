@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { handleRequest } from "./index.ts";
+import { handleRequest, R2_BUCKET } from "./index.ts";
 import type { PublishDb, PublishStore } from "./handler.ts";
 import type { RoutesDb } from "./routes.ts";
 
@@ -40,4 +40,9 @@ Deno.test("reconcile needs the service role key", async () => {
   assertEquals((await handleRequest(post({ action: "reconcile" }, "Bearer good"), deps)).status, 400);
   assertEquals((await handleRequest(post({ action: "reconcile" }, "Bearer service-key"), deps)).status, 200);
   assertEquals((await handleRequest(post({ action: "reconcile", user: "u1" }, "Bearer service-key"), deps)).status, 200);
+});
+
+Deno.test("publishes to the bucket the Worker serves", async () => {
+  const wrangler = await Deno.readTextFile(new URL("../../../cloudflare/pub-worker/wrangler.jsonc", import.meta.url));
+  assertEquals(wrangler.includes(`"bucket_name": "${R2_BUCKET}"`), true);
 });
