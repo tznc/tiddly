@@ -60,7 +60,7 @@ describe("crud", () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeBody } = await wiki.open();
-    const sidebar = iframeBody.querySelector("aside.sb");
+    const sidebar = iframeBody.querySelector('[data-slot="sidebar"]');
     expect(sidebar).toBeTruthy();
     const sidebarText = sidebar?.textContent ?? "";
 
