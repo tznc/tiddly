@@ -10,7 +10,10 @@ import {
   DialogTitle,
 } from "./components/dialog";
 import { Switch } from "./components/switch";
-import { listPlugins, type PluginList, setPluginDisabled } from "./lib/api";
+import { exportPlugin, listPlugins, pluginBootState, type PluginList, setPluginDisabled } from "./lib/api";
+import PluginReviewDialog from "./PluginReviewDialog";
+import PublishPluginDialog from "./PublishPluginDialog";
+import RegistryDialog from "./RegistryDialog";
 import { FIRST_PARTY_PLUGINS, pluginTitle } from "./wiki/plugins/registry";
 
 interface PluginRow {
@@ -59,13 +62,22 @@ const SettingsDialog = ({
   const [list, setList] = useState<PluginList | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
+  const [unapproved, setUnapproved] = useState<Set<string>>(new Set());
+  const [reviewing, setReviewing] = useState<string | null>(null);
+  const [browsing, setBrowsing] = useState(false);
+  const [publishing, setPublishing] = useState<string | null>(null);
+
+  const load = () =>
+    Promise.all([listPlugins(), pluginBootState()]).then(([next, boot]) => {
+      setList(next);
+      setUnapproved(new Set(boot.pending));
+      return next;
+    });
 
   useEffect(() => {
     if (!open) return;
     setError(null);
-    listPlugins()
-      .then(setList)
-      .catch((err) => setError(String(err)));
+    load().catch((err) => setError(String(err)));
   }, [open]);
 
   const toggle = async (title: string, enabled: boolean) => {
@@ -73,8 +85,7 @@ const SettingsDialog = ({
     setError(null);
     try {
       await setPluginDisabled(title, !enabled);
-      const next = await listPlugins();
-      setList(next);
+      const next = await load();
       onPluginsChanged(next.disabled);
     } catch (err) {
       setError(String(err));
@@ -117,9 +128,37 @@ const SettingsDialog = ({
             pending={pending}
             loading={false}
             onToggle={toggle}
+            unapproved={unapproved}
+            onReview={setReviewing}
+            onExport={(title) => {
+              exportPlugin(title).catch((err) => setError(String(err)));
+            }}
+            onPublish={setPublishing}
           />
         )}
+        <RegistryDialog
+          open={browsing}
+          onOpenChange={setBrowsing}
+          onInstalled={(title) => {
+            load()
+              .then(() => setReviewing(title))
+              .catch((err) => setError(String(err)));
+          }}
+        />
+        <PublishPluginDialog title={publishing} onDone={() => setPublishing(null)} />
+        <PluginReviewDialog
+          title={reviewing}
+          onClose={() => setReviewing(null)}
+          onApproved={() => {
+            load()
+              .then((next) => onPluginsChanged(next.disabled))
+              .catch((err) => setError(String(err)));
+          }}
+        />
         <DialogFooter>
+          <Button variant="outline" onClick={() => setBrowsing(true)}>
+            Browse plugins
+          </Button>
           <Button variant="outline" onClick={onOpenAdvanced}>
             Advanced settings
           </Button>
@@ -136,6 +175,13 @@ interface PluginSectionProps {
   pending: string | null;
   loading: boolean;
   onToggle: (title: string, enabled: boolean) => void;
+  /** Packs whose current content is not approved: they show a Review button, not a switch. */
+  unapproved?: Set<string>;
+  onReview?: (title: string) => void;
+  /** Installed packs can be saved as a `.json` file to share. */
+  onExport?: (title: string) => void;
+  /** User plugins ($:/plugins/user/*) can be published to the registry. */
+  onPublish?: (title: string) => void;
 }
 
 const PluginSection = ({
@@ -145,6 +191,10 @@ const PluginSection = ({
   pending,
   loading,
   onToggle,
+  unapproved,
+  onReview,
+  onExport,
+  onPublish,
 }: PluginSectionProps) => (
   <section className="flex flex-col gap-1">
     <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -158,6 +208,9 @@ const PluginSection = ({
           enabled={!disabled.has(row.title)}
           busy={loading || pending !== null}
           onToggle={onToggle}
+          onReview={unapproved?.has(row.title) ? onReview : undefined}
+          onExport={onExport}
+          onPublish={row.title.startsWith("$:/plugins/user/") ? onPublish : undefined}
         />
       ))}
     </ul>
@@ -169,6 +222,10 @@ interface PluginRowItemProps {
   enabled: boolean;
   busy: boolean;
   onToggle: (title: string, enabled: boolean) => void;
+  /** Set when the pack needs review before it can load. */
+  onReview?: (title: string) => void;
+  onExport?: (title: string) => void;
+  onPublish?: (title: string) => void;
 }
 
 const PluginRowItem = ({
@@ -176,6 +233,9 @@ const PluginRowItem = ({
   enabled,
   busy,
   onToggle,
+  onReview,
+  onExport,
+  onPublish,
 }: PluginRowItemProps) => {
   const id = useId();
   return (
@@ -188,12 +248,36 @@ const PluginRowItem = ({
           {row.required ? `${row.description} Required.` : row.description}
         </p>
       </div>
-      <Switch
-        id={id}
-        checked={enabled}
-        disabled={row.required || busy}
-        onCheckedChange={(checked) => onToggle(row.title, checked)}
-      />
+      <div className="flex shrink-0 items-center gap-2">
+        {onPublish && (
+          <Button size="sm" variant="ghost" aria-label={`Publish ${row.name}`} onClick={() => onPublish(row.title)}>
+            Publish
+          </Button>
+        )}
+        {onExport && (
+          <Button size="sm" variant="ghost" aria-label={`Export ${row.name}`} onClick={() => onExport(row.title)}>
+            Export
+          </Button>
+        )}
+        {onReview ? (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={`Review ${row.name}`}
+            disabled={busy}
+            onClick={() => onReview(row.title)}
+          >
+            Review
+          </Button>
+        ) : (
+          <Switch
+            id={id}
+            checked={enabled}
+            disabled={row.required || busy}
+            onCheckedChange={(checked) => onToggle(row.title, checked)}
+          />
+        )}
+      </div>
     </li>
   );
 };
