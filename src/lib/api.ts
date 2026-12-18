@@ -239,8 +239,12 @@ export const subwikiExport = (request?: ExportSubwikiRequest) =>
       subwikiIds: request?.subwikiIds ?? [],
       mode: request?.mode ?? "singleHtml",
       theme: request?.theme ?? "tiddly-theme",
+      drawingSvgs: request?.drawingSvgs ?? {},
     }),
   );
+
+export const exportDrawingScenes = (subwikiIds: string[]) =>
+  tauriInvoke<string[]>("export_drawing_scenes", withWindowLabel({ subwikiIds }));
 
 export const pickFolder = () => tauriInvoke<string | null>("pick_folder");
 
