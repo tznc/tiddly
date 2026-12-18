@@ -441,7 +441,7 @@ export const syncStatus = () => tauriInvoke<SyncStatus>("sync_status", withWindo
 /** First device: creates the user's keys. Resolves to the recovery key, to show once. */
 export const syncSetupKeys = () => tauriInvoke<string>("sync_setup_keys");
 
-/** Further devices: recovers the user's keys with the recovery key (or an older passphrase). */
+/** Further devices: recovers the user's keys with the recovery key. */
 export const syncRestoreKeys = (recoveryKey: string) =>
   tauriInvoke<void>("sync_restore_keys", { recoveryKey });
 

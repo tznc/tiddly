@@ -14,9 +14,8 @@
 //! - A user's secret key is backed up under a generated 128-bit
 //!   [`RecoveryKey`], so a new device can recover it. The server holds the
 //!   backup, so a key the user chose could be guessed offline; a generated
-//!   one cannot. Older backups under an Argon2id passphrase still restore.
+//!   one cannot.
 
-use argon2::{Algorithm, Argon2, Params, Version};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use chacha20poly1305::{
     aead::{Aead, KeyInit, Payload},
@@ -259,38 +258,37 @@ impl UserKeypair {
         Ok(WikiKey::from_bytes(raw))
     }
 
-    pub fn backup(&self, passphrase: &str, kdf_params: KdfParams) -> CryptoResult<KeyBackup> {
-        let cipher = XChaCha20Poly1305::new(&kdf_params.derive(passphrase)?.into());
+    /// Encrypts the secret key under the recovery key.
+    pub fn backup_with_recovery_key(&self, key: &RecoveryKey) -> KeyBackup {
+        let kdf_params = KdfParams::new();
+        let cipher = XChaCha20Poly1305::new(&kdf_params.derive(key).into());
         let mut nonce = [0u8; NONCE_LEN];
         OsRng.fill_bytes(&mut nonce);
-        let secret = self.secret.to_bytes();
         let ciphertext = cipher
             .encrypt(
                 XNonce::from_slice(&nonce),
                 Payload {
-                    msg: &secret,
+                    msg: &self.secret.to_bytes(),
                     aad: BACKUP_AAD,
                 },
             )
-            .map_err(|_| "key backup encryption failed".to_string())?;
-        Ok(KeyBackup {
+            .expect("XChaCha20-Poly1305 encryption does not fail for in-memory input");
+        KeyBackup {
             ciphertext: [nonce.as_slice(), &ciphertext].concat(),
             kdf_params,
-        })
+        }
     }
 
-    pub fn backup_with_recovery_key(&self, key: &RecoveryKey) -> KeyBackup {
-        self.backup(&key.to_string(), KdfParams::for_recovery_key())
-            .expect("a recovery key always derives a backup key")
-    }
-
-    /// Restores from a backup with its recovery key, or with the passphrase
-    /// of an older backup.
-    pub fn restore(passphrase: &str, backup: &KeyBackup) -> CryptoResult<Self> {
+    /// Restores from a backup with the recovery key as the user typed it.
+    pub fn restore(recovery_key: &str, backup: &KeyBackup) -> CryptoResult<Self> {
+        let key = RecoveryKey::parse(recovery_key)?;
+        if backup.kdf_params.alg != RECOVERY_ALG {
+            return Err(format!("unsupported key backup: {}", backup.kdf_params.alg));
+        }
         if backup.ciphertext.len() < NONCE_LEN {
             return Err("key backup is shorter than a nonce".into());
         }
-        let cipher = XChaCha20Poly1305::new(&backup.kdf_params.derive(passphrase)?.into());
+        let cipher = XChaCha20Poly1305::new(&backup.kdf_params.derive(&key).into());
         let (nonce, ciphertext) = backup.ciphertext.split_at(NONCE_LEN);
         let secret = cipher
             .decrypt(
@@ -300,7 +298,7 @@ impl UserKeypair {
                     aad: BACKUP_AAD,
                 },
             )
-            .map_err(|_| "wrong recovery passphrase or corrupted key backup".to_string())?;
+            .map_err(|_| "this recovery key does not match your account".to_string())?;
         let secret: [u8; KEY_LEN] = secret
             .try_into()
             .map_err(|_| "key backup has the wrong length".to_string())?;
@@ -311,70 +309,30 @@ impl UserKeypair {
 }
 
 /// Stored next to the backup ciphertext (`user_key_backups.kdf_params`).
+/// The recovery key has 128 bits of entropy, so HKDF with a salt suffices.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct KdfParams {
     pub alg: String,
-    pub m_kib: u32,
-    pub t: u32,
-    pub p: u32,
     pub salt: String,
 }
 
 impl KdfParams {
-    /// Argon2id with 64 MiB, 3 passes, 1 lane, and a fresh 16-byte salt.
-    pub fn new_default() -> Self {
-        Self::with_cost(64 * 1024, 3, 1)
-    }
-
-    #[cfg(test)]
-    pub fn for_tests() -> Self {
-        Self::with_cost(8, 1, 1)
-    }
-
-    fn with_cost(m_kib: u32, t: u32, p: u32) -> Self {
+    fn new() -> Self {
         let mut salt = [0u8; 16];
         OsRng.fill_bytes(&mut salt);
         Self {
-            alg: "argon2id".into(),
-            m_kib,
-            t,
-            p,
+            alg: RECOVERY_ALG.into(),
             salt: B64.encode(salt),
         }
     }
 
-    fn for_recovery_key() -> Self {
-        Self {
-            alg: RECOVERY_ALG.into(),
-            ..Self::with_cost(0, 0, 0)
-        }
-    }
-
-    fn derive(&self, passphrase: &str) -> CryptoResult<[u8; KEY_LEN]> {
-        if self.alg == RECOVERY_ALG {
-            let key = RecoveryKey::parse(passphrase)?;
-            let salt = B64
-                .decode(&self.salt)
-                .map_err(|e| format!("invalid key backup salt: {e}"))?;
-            let mut out = [0u8; KEY_LEN];
-            Hkdf::<Sha256>::new(Some(&salt), &key.0)
-                .expand(RECOVERY_INFO, &mut out)
-                .expect("32 bytes is a valid HKDF length");
-            return Ok(out);
-        }
-        if self.alg != "argon2id" {
-            return Err(format!("unsupported key backup KDF: {}", self.alg));
-        }
-        let salt = B64
-            .decode(&self.salt)
-            .map_err(|e| format!("invalid key backup salt: {e}"))?;
-        let params =
-            Params::new(self.m_kib, self.t, self.p, Some(KEY_LEN)).map_err(|e| e.to_string())?;
+    fn derive(&self, key: &RecoveryKey) -> [u8; KEY_LEN] {
+        let salt = B64.decode(&self.salt).unwrap_or_default();
         let mut out = [0u8; KEY_LEN];
-        Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
-            .hash_password_into(passphrase.as_bytes(), &salt, &mut out)
-            .map_err(|e| e.to_string())?;
-        Ok(out)
+        Hkdf::<Sha256>::new(Some(&salt), &key.0)
+            .expand(RECOVERY_INFO, &mut out)
+            .expect("32 bytes is a valid HKDF length");
+        out
     }
 }
 

@@ -70,23 +70,12 @@ fn owner_wraps(key: &WikiKey, member: &UserKeypair) -> Vec<u8> {
 }
 
 #[test]
-fn keypair_backup_restores_with_the_right_passphrase_only() {
-    let user = UserKeypair::generate();
-    let backup = user
-        .backup("correct horse", KdfParams::for_tests())
-        .unwrap();
-    let restored = UserKeypair::restore("correct horse", &backup).unwrap();
-    assert_eq!(restored.public_key(), user.public_key());
-    assert!(UserKeypair::restore("wrong", &backup).is_err());
-}
-
-#[test]
 fn kdf_params_serialize_for_the_server() {
-    let params = KdfParams::for_tests();
-    let json = serde_json::to_value(&params).unwrap();
-    assert_eq!(json["alg"], "argon2id");
+    let backup = UserKeypair::generate().backup_with_recovery_key(&RecoveryKey::generate());
+    let json = serde_json::to_value(&backup.kdf_params).unwrap();
+    assert_eq!(json["alg"], "recovery-key-v1");
     let back: KdfParams = serde_json::from_value(json).unwrap();
-    assert_eq!(back, params);
+    assert_eq!(back, backup.kdf_params);
 }
 
 #[test]
@@ -122,7 +111,9 @@ fn padded_payloads_round_trip_whatever_their_last_bytes() {
         let asset = key.seal_asset(&WIKI_A, object, body);
         assert_eq!(key.open_asset(&WIKI_A, object, &asset).unwrap(), body);
     }
+}
 
+#[test]
 fn a_recovery_key_reads_as_eight_groups_and_parses_back() {
     let key = RecoveryKey::generate();
     let shown = key.to_string();

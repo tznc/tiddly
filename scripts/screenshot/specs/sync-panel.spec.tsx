@@ -83,7 +83,7 @@ it("captures key setup, the recovery key and restore", async () => {
   await captureDocument(document, {
     name: "sync-panel-05-restore-keys",
     expectations: [
-      "The step reads 'Restore your keys' and mentions that older accounts can use their recovery passphrase.",
+      "The step reads 'Restore your keys' and asks for the recovery key saved at setup.",
       "A 'Recovery key' field holds the typed key in a monospace font, with a 'Restore keys' button and a 'This is my first device' link.",
     ],
   });

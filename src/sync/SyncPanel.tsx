@@ -9,7 +9,7 @@ export interface SyncPanelActions {
   signInWithGoogle: () => Promise<void>;
   /** Creates keys and resolves to the recovery key, shown once. */
   setupKeys: () => Promise<string>;
-  /** Restores keys with the recovery key (or an older account's passphrase). */
+  /** Restores keys with the recovery key. */
   restoreKeys: (recoveryKey: string) => Promise<void>;
   enable: () => Promise<void>;
   /** Wikis this account already syncs, oldest first. */
@@ -192,7 +192,7 @@ const Keys = ({ busy, run, actions, onCreated }: StepProps & { onCreated: (recov
   return (
     <form className="flex flex-col gap-3" onSubmit={submit}>
       {restoring ? (
-        <Step title="Restore your keys" text="Enter the recovery key you saved when you set up sync. Accounts set up before recovery keys use their recovery passphrase here." />
+        <Step title="Restore your keys" text="Enter the recovery key you saved when you set up sync." />
       ) : (
         <Step
           title="Create your encryption keys"

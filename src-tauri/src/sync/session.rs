@@ -221,8 +221,7 @@ impl SyncSession {
         Ok(recovery.to_string())
     }
 
-    /// Another device: recovers the secret key with the recovery key (or the
-    /// passphrase of an older backup).
+    /// Another device: recovers the secret key with the recovery key.
     pub fn restore_keys(
         &mut self,
         secrets: &dyn SecretStore,
