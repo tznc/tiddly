@@ -146,6 +146,12 @@ pub struct RemoteRow {
 pub enum SyncError {
     /// HTTP 402: the account has no active subscription.
     PaymentRequired,
+    /// Free plan: the account already owns its maximum of synced wikis.
+    WikiLimit,
+    /// Free plan: the hourly sync round is spent until the given time.
+    RateLimited(Option<chrono::DateTime<chrono::Utc>>),
+    /// Free plan: the account's sync storage is full.
+    QuotaExceeded,
     /// The wiki key was rotated; fetch the new wrapped key and retry.
     StaleKey,
     Unauthorized,
@@ -322,9 +328,16 @@ pub fn encrypt_outbox(
     let mut assets = Vec::new();
     let mut rejected = 0;
     for (_, change) in &pending {
-        let (change, asset) = move_text_to_asset(crypto, change);
+        let (mut change, mut asset) = move_text_to_asset(crypto, change);
         let tiddler_key = crypto.key.tiddler_key(&change.title);
-        let payload = crypto.key.seal(&wiki_id, &tiddler_key, &crypto.sign(&tiddler_key, &change.to_bytes())?);
+        let mut payload = crypto.key.seal(&wiki_id, &tiddler_key, &crypto.sign(&tiddler_key, &change.to_bytes())?);
+        if payload.len() > MAX_PAYLOAD_BYTES {
+            if let Some((moved, text_asset)) = move_large_text_to_asset(crypto, &change) {
+                payload = crypto.key.seal(&wiki_id, &tiddler_key, &crypto.sign(&tiddler_key, &moved.to_bytes())?);
+                change = moved;
+                asset = Some(text_asset);
+            }
+        }
         // The server refuses it, and retrying would hold back every later
         // change, so it stays on this device and is recorded instead.
         if payload.len() > MAX_PAYLOAD_BYTES {
@@ -344,11 +357,12 @@ pub fn encrypt_outbox(
     }))
 }
 
-/// A `text` value in a Put's fields is always a binary tiddler's base64
-/// (text tiddlers send CRDT updates instead). Its decoded bytes go to asset
-/// storage, encrypted, and the change keeps only a reference.
+/// A `text` value in a Put's fields is a binary tiddler's base64 or a JSON
+/// document (other text sends CRDT updates instead). Base64 is decoded and
+/// goes to asset storage, encrypted, and the change keeps only a reference;
+/// JSON never decodes as base64, so it stays in the change.
 fn move_text_to_asset(crypto: &WikiCrypto, change: &Change) -> (Change, Option<(String, Vec<u8>)>) {
-    let Op::Put { fields, text, asset: None } = &change.op else {
+    let Op::Put { fields, text, asset: None, text_asset: None } = &change.op else {
         return (change.clone(), None);
     };
     let Some(Some(encoded)) = fields.get("text") else {
@@ -372,9 +386,37 @@ fn move_text_to_asset(crypto: &WikiCrypto, change: &Change) -> (Change, Option<(
                 object: object.clone(),
                 bytes: bytes.len() as u64,
             }),
+            text_asset: None,
         },
     };
     (moved, Some((object, ciphertext)))
+}
+
+/// A whole JSON `text` (a drawing with embedded images) too large for a change row goes to
+/// asset storage as UTF-8, like binary text does, instead of never syncing.
+fn move_large_text_to_asset(crypto: &WikiCrypto, change: &Change) -> Option<(Change, (String, Vec<u8>))> {
+    let Op::Put { fields, text, asset: None, text_asset: None } = &change.op else {
+        return None;
+    };
+    let Some(Some(whole_text)) = fields.get("text") else {
+        return None;
+    };
+    let stamp = serde_json::to_string(&change.hlc).expect("Hlc always serializes");
+    let object = format!("{}/{}", crypto.wiki_id, crypto.key.asset_name(&change.title, &stamp));
+    let ciphertext = crypto.key.seal_asset(crypto.wiki_id.as_bytes(), &object, whole_text.as_bytes());
+    let mut fields = fields.clone();
+    fields.remove("text");
+    let moved = Change {
+        title: change.title.clone(),
+        hlc: change.hlc,
+        op: Op::Put {
+            fields,
+            text: text.clone(),
+            asset: None,
+            text_asset: Some(AssetRef { object: object.clone(), bytes: whole_text.len() as u64 }),
+        },
+    };
+    Some((moved, (object, ciphertext)))
 }
 
 /// Downloads and decrypts a pulled change's asset back into its `text`.
@@ -384,22 +426,38 @@ fn fetch_asset(
     key: &WikiKey,
     change: Change,
 ) -> Result<Change, SyncError> {
-    let Op::Put { mut fields, text, asset: Some(asset) } = change.op else {
+    let Op::Put { mut fields, text, asset, text_asset } = change.op else {
         return Ok(change);
     };
+    let (stored, is_utf8) = match (asset, text_asset) {
+        (Some(asset), _) => (asset, false),
+        (None, Some(text_asset)) => (text_asset, true),
+        (None, None) => {
+            return Ok(Change {
+                title: change.title,
+                hlc: change.hlc,
+                op: Op::Put { fields, text, asset: None, text_asset: None },
+            })
+        }
+    };
     let expected_prefix = format!("{wiki_id}/");
-    if !asset.object.starts_with(&expected_prefix) {
-        return Err(SyncError::Corrupt(format!("asset {} is outside this wiki", asset.object)));
+    if !stored.object.starts_with(&expected_prefix) {
+        return Err(SyncError::Corrupt(format!("asset {} is outside this wiki", stored.object)));
     }
-    let ciphertext = remote.download_asset(wiki_id, &asset.object)?;
+    let ciphertext = remote.download_asset(wiki_id, &stored.object)?;
     let bytes = key
-        .open_asset(wiki_id.as_bytes(), &asset.object, &ciphertext)
-        .map_err(|e| SyncError::Corrupt(format!("{}: {e}", asset.object)))?;
-    fields.insert("text".into(), Some(B64.encode(bytes)));
+        .open_asset(wiki_id.as_bytes(), &stored.object, &ciphertext)
+        .map_err(|e| SyncError::Corrupt(format!("{}: {e}", stored.object)))?;
+    let value = if is_utf8 {
+        String::from_utf8(bytes).map_err(|e| SyncError::Corrupt(format!("{}: {e}", stored.object)))?
+    } else {
+        B64.encode(bytes)
+    };
+    fields.insert("text".into(), Some(value));
     Ok(Change {
         title: change.title,
         hlc: change.hlc,
-        op: Op::Put { fields, text, asset: None },
+        op: Op::Put { fields, text, asset: None, text_asset: None },
     })
 }
 
