@@ -20,7 +20,8 @@ use uuid::Uuid;
 
 use crate::ai_codex::{codex_args, codex_prompt, CodexParser};
 use crate::ai_hosted::{self, AiUsage, HostedAuth, HostedModel};
-use crate::ai_http::{self, ChatMessage, SseParser};
+use crate::ai_http::{self, SseParser};
+use crate::ai_turns::Turn;
 use crate::ai_keys::{self, ByokProvider, Keychain};
 use crate::ai_tools::{SERVER_FLAG, SERVER_NAME};
 use crate::app_core::AppResult;
@@ -300,14 +301,14 @@ pub struct AiState {
     http_runs: Mutex<HashMap<String, Arc<AtomicBool>>>,
     /// Message history of direct-API chats, by the session id handed out in
     /// `Started`. In memory only: a chat resumed after a restart starts fresh.
-    chats: Mutex<HashMap<String, Vec<ChatMessage>>>,
+    chats: Mutex<HashMap<String, Vec<Turn>>>,
 }
 
 /// The history for `session_id` plus the new user prompt.
-fn next_messages(chats: &HashMap<String, Vec<ChatMessage>>, session_id: &str, prompt: &str) -> Vec<ChatMessage> {
-    let mut messages = chats.get(session_id).cloned().unwrap_or_default();
-    messages.push(ChatMessage { role: "user".into(), content: prompt.into() });
-    messages
+fn next_messages(chats: &HashMap<String, Vec<Turn>>, session_id: &str, prompt: &str) -> Vec<Turn> {
+    let mut turns = chats.get(session_id).cloned().unwrap_or_default();
+    turns.push(Turn::User(prompt.into()));
+    turns
 }
 
 fn run_http(app: AppHandle, ai_state: &AiState, request: AiRunRequest, hosted: Option<HostedAuth>) -> AppResult<AiRunInfo> {
@@ -327,9 +328,9 @@ fn run_http(app: AppHandle, ai_state: &AiState, request: AiRunRequest, hosted: O
         (Some(provider), _) => {
             let creds = ai_keys::credentials(&Keychain, provider)?
                 .ok_or("No API key saved for this provider. Add one in the AI settings.")?;
-            (ai_http::chat_call(provider, &creds, &model, system, &messages), SseParser::new(provider))
+            (ai_http::chat_call(provider, &creds, &model, system, &messages, &[]), SseParser::new(provider))
         }
-        (None, Some(auth)) => (ai_hosted::chat_call(&auth, &model, system, &messages), SseParser::hosted()),
+        (None, Some(auth)) => (ai_hosted::chat_call(&auth, &model, system, &messages, &[]), SseParser::hosted()),
         (None, None) => return Err("Sign in to use hosted models.".into()),
     };
     let is_hosted = request.provider == AiProvider::Hosted;
@@ -367,7 +368,7 @@ fn run_http(app: AppHandle, ai_state: &AiState, request: AiRunRequest, hosted: O
         };
         let state = app.state::<AiState>();
         if error.is_none() && !cancelled.load(Ordering::Relaxed) {
-            messages.push(ChatMessage { role: "assistant".into(), content: parser.text.clone() });
+            messages.push(Turn::Assistant { text: parser.text.clone(), calls: Vec::new() });
             if let Ok(mut chats) = state.chats.lock() {
                 chats.insert(session_id.clone(), messages);
             }
@@ -650,17 +651,14 @@ mod tests {
     #[test]
     fn next_messages_appends_the_prompt_to_the_session_history() {
         let mut chats = HashMap::new();
-        assert_eq!(next_messages(&chats, "s1", "hi"), vec![ChatMessage { role: "user".into(), content: "hi".into() }]);
+        assert_eq!(next_messages(&chats, "s1", "hi"), vec![Turn::User("hi".into())]);
         chats.insert(
             "s1".to_string(),
-            vec![
-                ChatMessage { role: "user".into(), content: "hi".into() },
-                ChatMessage { role: "assistant".into(), content: "hello".into() },
-            ],
+            vec![Turn::User("hi".into()), Turn::Assistant { text: "hello".into(), calls: vec![] }],
         );
         let next = next_messages(&chats, "s1", "more");
         assert_eq!(next.len(), 3);
-        assert_eq!(next[2], ChatMessage { role: "user".into(), content: "more".into() });
+        assert_eq!(next[2], Turn::User("more".into()));
     }
 
     #[test]
