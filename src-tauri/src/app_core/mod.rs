@@ -419,6 +419,7 @@ impl AppCore {
         crate::cite_sources::init_schema(&connection)?;
         crate::sync::local::init_schema(&connection)?;
         workflows::init_schema(&connection)?;
+        crate::babel_trust::init_schema(&connection)?;
         Ok(())
     }
 
@@ -495,6 +496,14 @@ impl AppCore {
         self.wiki_stores
             .get_mut(&wiki_id)
             .ok_or_else(|| "Wiki store missing".to_string())
+    }
+
+    /// Id of the wiki open in the invoking window.
+    pub(crate) fn wiki_id_for_invocation(&self, webview_label: &str) -> AppResult<String> {
+        self.window_wiki
+            .get(self.wiki_window_key(webview_label))
+            .cloned()
+            .ok_or_else(|| "No wiki is currently open".to_string())
     }
 
     pub(crate) fn wiki_store_for_invocation(&self, webview_label: &str) -> AppResult<&WikiStore> {
