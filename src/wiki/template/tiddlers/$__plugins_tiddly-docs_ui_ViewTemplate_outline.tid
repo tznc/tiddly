@@ -1,0 +1,8 @@
+title: $:/plugins/tiddly-docs/ui/ViewTemplate/outline
+tags: $:/tags/ViewTemplate
+list-after: $:/core/ui/ViewTemplate/body
+
+\whitespace trim
+<$list filter="[all[current]tag[$:/tags/tiddly/Document]]" variable="ignore">
+<$tiddly-docs-outline tiddler=<<currentTiddler>>/>
+</$list>
