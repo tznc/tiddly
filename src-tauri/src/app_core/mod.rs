@@ -833,7 +833,14 @@ impl WikiStore {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
             };
-            if ext.eq_ignore_ascii_case("md") {
+            if excalidraw::is_excalidraw_path(&path) {
+                let Ok(fields) = excalidraw::read_file(&path) else {
+                    continue;
+                };
+                let title = fields["title"].clone();
+                titles.insert(title.clone());
+                loaded.insert(title, StoredTiddler { fields, path });
+            } else if ext.eq_ignore_ascii_case("md") {
                 let Ok(mut fields) = obsidian::read_md_file(&path) else {
                     continue;
                 };
@@ -900,6 +907,15 @@ impl WikiStore {
             .filter(|entry| entry.file_type().is_file())
         {
             let path = entry.into_path();
+            if excalidraw::is_excalidraw_path(&path) {
+                let Ok(fields) = excalidraw::read_file(&path) else {
+                    continue;
+                };
+                let title = fields["title"].clone();
+                titles.insert(title.clone());
+                loaded.insert(title, StoredTiddler { fields, path });
+                continue;
+            }
             if path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.eq_ignore_ascii_case("md")) != Some(true) {
                 continue;
             }
@@ -1272,11 +1288,17 @@ impl WikiStore {
     /// path at the vault root; graph-mode pages/attachments get a fresh
     /// `.md` path under `pages/`.
     fn allocate_path_for_new_tiddler(&self, title: &str, fields: &TwFields) -> PathBuf {
+        // Drawings are `.excalidraw` files in every format, next to the wiki's notes.
+        if excalidraw::is_excalidraw_type(fields) && !title.starts_with("$:/") {
+            let dir = match self.format {
+                WikiFormat::Native => self.tiddlers_dir.clone(),
+                WikiFormat::ObsidianVault => self.root_dir.clone(),
+                WikiFormat::LogseqGraph => self.root_dir.join(logseq::PAGES_DIR),
+            };
+            return self.allocate_path_in(&dir, title, excalidraw::EXTENSION);
+        }
         match self.format {
             WikiFormat::Native if is_pdf_fields(fields) => self.allocate_pdf_path(title),
-            WikiFormat::Native if excalidraw::is_excalidraw_type(fields) => {
-                self.allocate_tid_path_with_extension(title, excalidraw::EXTENSION)
-            }
             WikiFormat::Native => self.allocate_tid_path(title),
             WikiFormat::ObsidianVault => {
                 if obsidian::is_state_title(title) {
@@ -1304,9 +1326,11 @@ impl WikiStore {
     /// for vault notes and graph pages, base64 for vault/graph image/PDF
     /// attachments.
     fn write_tiddler_file(&self, title: &str, path: &Path, fields: &TwFields) -> AppResult<()> {
+        if excalidraw::is_excalidraw_path(path) {
+            return excalidraw::write_file(path, fields);
+        }
         match self.format {
             WikiFormat::Native if is_pdf_path(path) => write_pdf_with_meta(path, fields),
-            WikiFormat::Native if excalidraw::is_excalidraw_path(path) => excalidraw::write_file(path, fields),
             WikiFormat::Native => write_tid_file(path, fields),
             WikiFormat::ObsidianVault => {
                 if obsidian::is_state_title(title) {
@@ -1371,6 +1395,10 @@ impl WikiStore {
     }
 
     fn allocate_tid_path_with_extension(&self, title: &str, extension: &str) -> PathBuf {
+        self.allocate_path_in(&self.tiddlers_dir, title, extension)
+    }
+
+    fn allocate_path_in(&self, dir: &Path, title: &str, extension: &str) -> PathBuf {
         let base_name = sanitize_title_for_path(title);
         let mut counter = 0_u32;
         let in_use: HashSet<PathBuf> = self
@@ -1385,7 +1413,7 @@ impl WikiStore {
             } else {
                 format!("_{counter}")
             };
-            let candidate = self.tiddlers_dir.join(format!("{base_name}{suffix}.{extension}"));
+            let candidate = dir.join(format!("{base_name}{suffix}.{extension}"));
             if !candidate.exists() && !in_use.contains(&candidate) {
                 return candidate;
             }
