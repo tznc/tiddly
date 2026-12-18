@@ -18,7 +18,7 @@ const writeDuskPack = (wiki: TestWiki) => {
   };
   writeFileSync(
     join(wiki.tiddlersDir, "$__themes_user_dusk.tid"),
-    `title: ${DUSK}\ntype: application/json\nplugin-type: theme\nname: Dusk\ntiddly-color-schemes: dark\n\n${JSON.stringify({ tiddlers })}\n`,
+    `title: ${DUSK}\ntype: application/json\nplugin-type: theme\nname: Dusk\ntiddly-color-schemes: dark\ndependents: $:/themes/tiddly-theme\n\n${JSON.stringify({ tiddlers })}\n`,
   );
 };
 
@@ -93,7 +93,8 @@ describe("ui theme", () => {
 
     await waitFor(() => expect(styles(iframeDoc)).toContain(".dusk-ember-probe"));
     await waitFor(() => expect(iframeDoc.documentElement.classList.contains("dark")).toBe(true));
-    await waitFor(() => expect(toggle(iframeDoc)).toBeNull());
+    await waitFor(() => expect(iframeDoc.querySelector('[data-tiddly-part="header:search"]')).not.toBeNull());
+    expect(toggle(iframeDoc)).toBeNull();
     const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddlerText: (title: string) => string } } }).$tw;
     expect(tw.wiki.getTiddlerText("$:/theme")).toBe(DUSK);
   }, 30000);
