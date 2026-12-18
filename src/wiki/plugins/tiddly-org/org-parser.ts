@@ -1,12 +1,16 @@
 /**
  * TiddlyWiki parser for `text/x-org` tiddlers: parses with orga and turns its AST into TW
- * parse-tree nodes, so links are real `<$link>` widgets. Unknown elements keep their source.
+ * parse-tree nodes, so links, `<$tiddly-cite>` and `<$org-macro>` are real widgets.
  * Also maps the `.org` file extension to `text/x-org`.
  * Built to `$:/plugins/tiddly-org/org-parser.js` (module-type: parser).
  */
 import { getSettings, parse } from "orga";
+import type { CiteItem } from "../../bridge";
+import type { TwRequire } from "../lib/tw-widget";
+import { parseCitationGroup } from "../tiddly-cite/citations";
 import { TODO_KEYWORDS_CONFIG } from "./todo-actions";
 
+declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
 declare const $tw: {
   utils: {
@@ -42,7 +46,19 @@ const el = (
 });
 const text = (value: string): TwNode => ({ type: "text", text: value });
 
+/** True when a widget module with this name is loaded (`tiddly-cite`, `org-macro` from #337). */
+const hasWidget = (name: string): boolean => {
+  const classes = (
+    require("$:/core/modules/widgets/widget.js").widget.prototype as {
+      widgetClasses?: object;
+    }
+  ).widgetClasses;
+  return !!classes && name in classes;
+};
+
 const DONE_KEYWORDS = new Set(["DONE", "CANCELLED", "CANCELED"]);
+const INLINE_SPECIALS =
+  /\[cite(?:\/[\w/-]*)?:([^\]]*)\]|\{\{\{([A-Za-z][\w-]*)(?:\(([\s\S]*?)\))?\}\}\}/g;
 const STYLE_TAGS: Record<string, string> = {
   bold: "strong",
   italic: "em",
@@ -50,6 +66,48 @@ const STYLE_TAGS: Record<string, string> = {
   verbatim: "code",
   code: "code",
   strikeThrough: "s",
+};
+
+/** Org macro arguments: comma-separated, `\,` keeps a literal comma. */
+const macroArgs = (raw: string | undefined): string[] =>
+  raw === undefined
+    ? []
+    : raw.split(/(?<!\\),/).map((arg) => arg.trim().replace(/\\,/g, ","));
+
+const citation = (source: string, items: CiteItem[] | null): TwNode =>
+  items && hasWidget("tiddly-cite")
+    ? {
+        type: "tiddly-cite",
+        attributes: attrs({ source, items: JSON.stringify(items) }),
+      }
+    : el("span", [text(source)], {
+        class: "tiddly-org-cite",
+        "data-cite-keys": items?.map((item) => item.key).join(" "),
+      });
+
+/** Plain text, with `[cite:…]` and `{{{macro(…)}}}` turned into widgets where they exist. */
+const textWithSpecials = (value: string): TwNode[] => {
+  const out: TwNode[] = [];
+  let last = 0;
+  for (const match of value.matchAll(INLINE_SPECIALS)) {
+    const index = match.index ?? 0;
+    if (index > last) out.push(text(value.slice(last, index)));
+    last = index + match[0].length;
+    if (match[1] !== undefined)
+      out.push(citation(match[0], parseCitationGroup(match[1])));
+    else if (hasWidget("org-macro"))
+      out.push({
+        type: "org-macro",
+        attributes: attrs({
+          name: match[2],
+          args: JSON.stringify(macroArgs(match[3])),
+        }),
+        children: [text(match[0])],
+      });
+    else out.push(text(match[0]));
+  }
+  if (last < value.length) out.push(text(value.slice(last)));
+  return out;
 };
 
 /** `file:dir/notes.org::*Heading` → `notes`; other tiddler targets stay as written. */
@@ -84,12 +142,18 @@ class Converter {
       case "text": {
         const tag = STYLE_TAGS[node.style as string];
         const value = node.value as string;
-        return [tag ? el(tag, [text(value)]) : text(value)];
+        return tag ? [el(tag, [text(value)])] : textWithSpecials(value);
       }
       case "newline":
         return [text("\n")];
       case "link":
         return [this.link(node)];
+      case "footnote.reference":
+        return [
+          el("sup", [text(node.label as string)], {
+            class: "tiddly-org-fnref",
+          }),
+        ];
       case "opening":
       case "closing":
       case "link.path":
@@ -136,7 +200,32 @@ class Converter {
   }
 
   blocks(nodes: OrgNode[] = []): TwNode[] {
-    return nodes.flatMap((node) => this.block(node));
+    const out: TwNode[] = [];
+    let planning: TwNode | undefined;
+    for (const node of nodes) {
+      if (node.type === "planning") {
+        if (!planning)
+          out.push(
+            (planning = el("div", [], { class: "tiddly-org-planning-line" })),
+          );
+        (planning.children as TwNode[]).push(this.planning(node));
+        continue;
+      }
+      planning = undefined;
+      out.push(...this.block(node));
+    }
+    return out;
+  }
+
+  planning(node: OrgNode): TwNode {
+    const stamp = node.children?.find(
+      (child) => child.type === "planning.timestamp",
+    );
+    const when = stamp ? this.raw(stamp).replace(/^[<[]|[>\]]$/g, "") : "";
+    return el("span", [text(`${node.keyword} ${when}`)], {
+      class: "tiddly-org-planning",
+      "data-keyword": node.keyword as string,
+    });
   }
 
   block(node: OrgNode): TwNode[] {
@@ -153,6 +242,39 @@ class Converter {
         return [el("hr")];
       case "list":
         return [this.list(node)];
+      case "table":
+        return [this.table(node)];
+      case "drawer":
+        return [
+          el(
+            "details",
+            [
+              el("summary", [text(node.name as string)]),
+              el("pre", [
+                text((node.value as string).replace(/^\n|\n\s*$/g, "")),
+              ]),
+            ],
+            { class: "tiddly-org-drawer" },
+          ),
+        ];
+      case "footnote": {
+        const body = (node.children ?? []).filter(
+          (child) => child.type !== "footnote.label",
+        );
+        return [
+          el(
+            "div",
+            [
+              el("sup", [text(node.label as string)]),
+              text(" "),
+              ...this.blocks(body),
+            ],
+            { class: "tiddly-org-footnote" },
+          ),
+        ];
+      }
+      case "block":
+        return this.orgBlock(node);
       default:
         return [this.rawBlock(node)];
     }
@@ -235,6 +357,61 @@ class Converter {
     )
       children.pop();
     return el("li", children);
+  }
+
+  table(node: OrgNode): TwNode {
+    const head: TwNode[] = [];
+    const body: TwNode[] = [];
+    const rows = node.children ?? [];
+    const hasHeader = rows.some((row) => row.type === "table.hr");
+    let inBody = !hasHeader;
+    for (const row of rows) {
+      if (row.type === "table.hr") {
+        inBody = true;
+        continue;
+      }
+      const tag = inBody ? "td" : "th";
+      const cells = (row.children ?? [])
+        .filter((cell) => cell.type === "table.cell")
+        .map((cell) => {
+          const content = this.inlines(cell.children);
+          for (const part of [content[0], content[content.length - 1]])
+            if (part?.type === "text") part.text = (part.text as string).trim();
+          return el(tag, content);
+        });
+      (inBody ? body : head).push(el("tr", cells));
+    }
+    return el("table", [
+      ...(head.length ? [el("thead", head)] : []),
+      el("tbody", body),
+    ]);
+  }
+
+  orgBlock(node: OrgNode): TwNode[] {
+    const value = node.value as string;
+    switch ((node.name as string).toUpperCase()) {
+      case "SRC":
+        return [
+          {
+            type: "codeblock",
+            attributes: attrs({
+              code: value,
+              language: ((node.params as string[])[0] ?? "") || undefined,
+            }),
+          },
+        ];
+      case "EXAMPLE":
+        return [el("pre", [text(value)], { class: "tiddly-org-example" })];
+      case "QUOTE":
+        return [
+          el(
+            "blockquote",
+            new Converter(value).blocks(parse(value).children as OrgNode[]),
+          ),
+        ];
+      default:
+        return [this.rawBlock(node)];
+    }
   }
 }
 
