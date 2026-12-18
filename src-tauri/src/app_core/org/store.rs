@@ -1,0 +1,246 @@
+//! `.org` files as tiddlers in a Native wiki. One file is one tiddler of type
+//! `text/x-org` whose `text` is the file exactly as it is on disk. The other fields are
+//! derived from the file (`#+TITLE`, `#+FILETAGS`, `#+DATE`, the top property drawer, a
+//! denote file name), and a field edit becomes a patch of just the matching line.
+
+use std::collections::{hash_map::DefaultHasher, BTreeSet};
+use std::fs;
+use std::hash::{Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+use chrono::{DateTime, Utc};
+
+use super::{parse, set_file_property, set_keyword, Timestamp};
+use crate::app_core::{markdown::write_atomic, obsidian::parse_tw_tags_field, AppResult, WikiStore};
+use crate::TwFields;
+
+pub(crate) const ORG_TYPE: &str = "text/x-org";
+pub(crate) const EXTENSION: &str = "org";
+const CONFLICT_MARK: &str = ".conflict-";
+
+/// Fields that come from the file or the store, never from drawer properties.
+const RESERVED: &[&str] = &["title", "text", "type", "tags", "created", "modified", "revision", "bag"];
+
+/// Hash of the file as last read or written; writes compare it, never the (coarse) mtime.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct FileStamp {
+    hash: u64,
+}
+
+impl FileStamp {
+    fn new(text: &str) -> Self {
+        let mut hasher = DefaultHasher::new();
+        text.hash(&mut hasher);
+        Self { hash: hasher.finish() }
+    }
+
+    fn changed(&self, text: &str) -> bool {
+        *self != Self::new(text)
+    }
+}
+
+fn mtime(path: &Path) -> Option<SystemTime> {
+    fs::metadata(path).and_then(|meta| meta.modified()).ok()
+}
+
+/// An `.org` file, other than a conflict copy this store wrote.
+pub(crate) fn is_org_path(path: &Path) -> bool {
+    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case(EXTENSION))
+        && !name.contains(CONFLICT_MARK)
+}
+
+/// Emacs lock files (`.#name`), auto-save files (`#name#`) and backups (`name~`).
+pub(crate) fn is_side_file(path: &Path) -> bool {
+    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
+    name.starts_with(".#") || (name.len() > 1 && name.starts_with('#') && name.ends_with('#')) || name.ends_with('~')
+}
+
+/// Whether a tiddler belongs in a `.org` file: a non-system tiddler of type `text/x-org`.
+pub(crate) fn wants_org_file(title: &str, fields: &TwFields) -> bool {
+    !title.starts_with("$:/")
+        && !fields.contains_key("plugin-type")
+        && fields.get("type").map(String::as_str) == Some(ORG_TYPE)
+}
+
+fn tw_time(ts: &Timestamp) -> String {
+    let (hour, minute) = ts.time.unwrap_or((0, 0));
+    format!("{}{hour:02}{minute:02}00000", ts.date.format("%Y%m%d"))
+}
+
+fn tw_time_of(time: SystemTime) -> String {
+    DateTime::<Utc>::from(time).format("%Y%m%d%H%M%S%3f").to_string()
+}
+
+/// Title and keywords from a denote file name, `20220610T043241--title-words__kw1_kw2`.
+fn denote_name(stem: &str) -> Option<(String, Vec<String>)> {
+    let (id, rest) = stem.split_once("--")?;
+    let bytes = id.as_bytes();
+    if bytes.len() != 15 || bytes[8] != b'T' || !id.chars().filter(|c| *c != 'T').all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let (title, keywords) = rest.split_once("__").unwrap_or((rest, ""));
+    let keywords = keywords.split('_').filter(|keyword| !keyword.is_empty()).map(String::from).collect();
+    Some((title.replace('-', " "), keywords))
+}
+
+/// The tiddler fields an Org file stands for. `text` is the file unchanged.
+pub(crate) fn derive_fields(path: &Path, text: &str) -> TwFields {
+    let doc = parse(text);
+    let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+    let denote = denote_name(stem);
+    let mut fields = TwFields::new();
+    for property in doc.drawer.iter().flat_map(|drawer| &drawer.properties) {
+        let name = property.key.to_lowercase();
+        if name == "created" {
+            if let Some(ts) = Timestamp::parse(&property.value) {
+                fields.insert(name, tw_time(&ts));
+            }
+        } else if !RESERVED.contains(&name.as_str()) {
+            fields.entry(name).or_insert_with(|| property.value.clone());
+        }
+    }
+    if let Some(ts) = doc.keyword("date").and_then(|date| Timestamp::parse(&date.value)) {
+        fields.insert("created".into(), tw_time(&ts));
+    }
+    let title = doc.keyword("title").map(|title| title.value.clone()).filter(|title| !title.is_empty());
+    let title = title.or_else(|| denote.as_ref().map(|(title, _)| title.clone())).unwrap_or_else(|| stem.to_string());
+    let tags: Option<Vec<String>> = doc.keyword("filetags").map(|tags| {
+        tags.value
+            .split(|c: char| c == ':' || c.is_whitespace())
+            .filter(|tag| !tag.is_empty())
+            .map(String::from)
+            .collect()
+    });
+    let tags = tags.or(denote.map(|(_, keywords)| keywords)).unwrap_or_default();
+    if !tags.is_empty() {
+        fields.insert("tags".into(), tags.join(" "));
+    }
+    fields.insert("title".into(), title);
+    fields.insert("type".into(), ORG_TYPE.into());
+    fields.insert("text".into(), text.into());
+    fields
+}
+
+/// The patchable fields whose value differs between `fields` and `old` (all of them for a
+/// new file): `title`, then `tags`, then drawer properties.
+fn changed_fields(fields: &TwFields, old: Option<&TwFields>) -> Vec<String> {
+    let names: BTreeSet<&String> = fields.keys().chain(old.into_iter().flat_map(|old| old.keys())).collect();
+    let mut changed: Vec<String> = names
+        .into_iter()
+        .filter(|name| matches!(name.as_str(), "title" | "tags") || !RESERVED.contains(&name.as_str()))
+        .filter(|name| old.map_or(true, |old| old.get(*name) != fields.get(*name)))
+        .cloned()
+        .collect();
+    changed.sort_by_key(|name| match name.as_str() {
+        "title" => 0,
+        "tags" => 1,
+        _ => 2,
+    });
+    changed
+}
+
+/// Patches `text` so the file states each of the `changed` fields.
+fn apply_fields(text: &str, fields: &TwFields, changed: &[String]) -> String {
+    let mut text = text.to_string();
+    for name in changed {
+        let value = fields.get(name).map(String::as_str);
+        let doc = parse(&text);
+        let edit = match name.as_str() {
+            "title" => set_keyword(&text, &doc, "TITLE", value),
+            "tags" => {
+                let tags = parse_tw_tags_field(value.unwrap_or_default());
+                let tags: Vec<String> = tags.iter().map(|tag| tag.replace(char::is_whitespace, "_")).collect();
+                let value = (!tags.is_empty()).then(|| format!(":{}:", tags.join(":")));
+                set_keyword(&text, &doc, "FILETAGS", value.as_deref())
+            }
+            _ => set_file_property(&text, &doc, &name.to_uppercase(), value),
+        };
+        if let Some(edit) = edit {
+            text = edit.apply(&text);
+        }
+    }
+    text
+}
+
+impl WikiStore {
+    /// Reads an Org file and remembers its stamp. Files without a date take their
+    /// timestamps from the file system.
+    pub(crate) fn read_org_file(&mut self, path: &Path) -> AppResult<TwFields> {
+        let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
+        self.org_stamps.insert(path.to_path_buf(), FileStamp::new(&text));
+        let mut fields = derive_fields(path, &text);
+        if let Some(time) = mtime(path) {
+            fields.entry("created".into()).or_insert_with(|| tw_time_of(time));
+            fields.insert("modified".into(), tw_time_of(time));
+        }
+        Ok(fields)
+    }
+
+    /// Saves an Org tiddler and returns the fields to keep in memory. A body edit writes the
+    /// text as is; field edits patch their lines. When the file changed on disk since it was
+    /// read, field patches are re-applied to the new contents, unless the same field (or the
+    /// body) changed on both sides: then Tiddly's version goes to `<name>.conflict-<time>.org`
+    /// and the file on disk wins.
+    pub(crate) fn write_org_tiddler(
+        &mut self,
+        path: &Path,
+        fields: &TwFields,
+        previous: Option<&TwFields>,
+    ) -> AppResult<TwFields> {
+        let text_of = |fields: &TwFields| fields.get("text").cloned().unwrap_or_default();
+        let changed = changed_fields(fields, previous);
+        let body_edited = previous.map_or(true, |old| text_of(old) != text_of(fields));
+        let mine = apply_fields(&text_of(fields), fields, &changed);
+
+        let disk = previous.and(fs::read_to_string(path).ok());
+        let stamp = self.org_stamps.get(path).cloned();
+        let base = match (previous, disk) {
+            (Some(old), Some(disk)) if stamp.as_ref().is_some_and(|stamp| stamp.changed(&disk)) => {
+                let on_disk = derive_fields(path, &disk);
+                if body_edited || changed.iter().any(|name| on_disk.get(name) != old.get(name)) {
+                    let conflict = conflict_path(path);
+                    write_atomic(&conflict, &mine)?;
+                    eprintln!("[tiddly] org conflict: kept {} and wrote {}", path.display(), conflict.display());
+                    return self.read_org_file(path).map(|read| keep_store_fields(read, fields));
+                }
+                Some(disk)
+            }
+            (_, disk) => disk,
+        };
+        let text = match base {
+            Some(base) if !body_edited => apply_fields(&base, fields, &changed),
+            _ => mine,
+        };
+        if previous.map(text_of).as_deref() != Some(text.as_str()) || !path.exists() {
+            write_atomic(path, &text)?;
+        }
+        self.org_stamps.insert(path.to_path_buf(), FileStamp::new(&text));
+        let mut stored = derive_fields(path, &text);
+        if let Some(created) = fields.get("created") {
+            stored.entry("created".into()).or_insert_with(|| created.clone());
+        }
+        Ok(keep_store_fields(stored, fields))
+    }
+}
+
+/// Keeps the store's own bookkeeping (title, revision, modified) from the incoming fields.
+fn keep_store_fields(mut stored: TwFields, incoming: &TwFields) -> TwFields {
+    for name in ["title", "revision", "modified"] {
+        if let Some(value) = incoming.get(name) {
+            stored.insert(name.into(), value.clone());
+        }
+    }
+    stored
+}
+
+fn conflict_path(path: &Path) -> PathBuf {
+    let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("note");
+    let time = Utc::now().format("%Y%m%dT%H%M%S");
+    path.with_file_name(format!("{stem}{CONFLICT_MARK}{time}.{EXTENSION}"))
+}
+
+#[cfg(test)]
+#[path = "store_tests.rs"]
+mod tests;

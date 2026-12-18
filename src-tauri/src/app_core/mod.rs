@@ -22,7 +22,7 @@ mod exports;
 mod logseq;
 mod markdown;
 mod obsidian;
-// Used by the Org store, which lands in the next change of this stack.
+// The parser and patch API are wider than the store uses yet; Org items use the rest.
 #[allow(dead_code)]
 mod org;
 mod plugin_approvals;
@@ -146,6 +146,8 @@ pub(crate) struct WikiStore {
     tiddlers_dir: PathBuf,
     tiddlers: BTreeMap<String, StoredTiddler>,
     format: WikiFormat,
+    /// Native `.org` files as last read or written, to notice edits made in Emacs.
+    org_stamps: BTreeMap<PathBuf, org::FileStamp>,
 }
 
 pub struct AppCore {
@@ -768,6 +770,7 @@ impl WikiStore {
             tiddlers_dir,
             tiddlers: BTreeMap::new(),
             format,
+            org_stamps: BTreeMap::new(),
         };
         store.reload()?;
         if store.tiddlers.is_empty() {
@@ -789,6 +792,9 @@ impl WikiStore {
     fn reload_native(&mut self) -> AppResult<()> {
         let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
         for path in self.fs.walk_files(&self.tiddlers_dir, &|_| true) {
+            if org::is_side_file(&path) {
+                continue;
+            }
             let fields = if is_pdf_path(&path) {
                 read_pdf_with_meta(self.fs.as_ref(), &path)?
             } else if excalidraw::is_excalidraw_path(&path) {
@@ -797,6 +803,11 @@ impl WikiStore {
                 read_tid_file(self.fs.as_ref(), &path)?
             } else if markdown::is_markdown_path(&path) {
                 markdown::read_file(&path)?
+            } else if org::is_org_path(&path) {
+                let Ok(fields) = self.read_org_file(&path) else {
+                    continue;
+                };
+                fields
             } else {
                 continue;
             };
@@ -1084,12 +1095,19 @@ impl WikiStore {
                     .unwrap_or_else(|| now.clone())
             });
 
+        // A note whose `.org`/`.md`/`.tid` format changed (its type, or the Markdown setting) moves
+        // to a new file; the old one is removed only after the new one is written.
         let (path, replaced_path) = self.path_for_write(title, &incoming_fields);
         let saved_path = path
             .canonicalize()
             .map(|canonical| canonical.display().to_string())
             .unwrap_or_else(|_| path.display().to_string());
-        self.write_tiddler_file(title, &path, &incoming_fields)?;
+        if self.format == WikiFormat::Native && org::is_org_path(&path) {
+            let previous = existing.as_ref().filter(|stored| stored.path == path).map(|stored| &stored.fields);
+            incoming_fields = self.write_org_tiddler(&path, &incoming_fields, previous)?;
+        } else {
+            self.write_tiddler_file(title, &path, &incoming_fields)?;
+        }
         if let Some(old) = replaced_path {
             remove_note_files(self.fs.as_ref(), &old)?;
         }
@@ -1290,6 +1308,9 @@ impl WikiStore {
         }
         match self.format {
             WikiFormat::Native if is_pdf_fields(fields) => self.allocate_pdf_path(title),
+            WikiFormat::Native if org::wants_org_file(title, fields) => {
+                self.allocate_tid_path_with_extension(title, org::EXTENSION)
+            }
             WikiFormat::Native if self.wants_markdown_file(title, fields) => {
                 self.allocate_tid_path_with_extension(title, markdown::EXTENSION)
             }
@@ -1396,7 +1417,7 @@ impl WikiStore {
             Some(old)
                 if self.format == WikiFormat::Native
                     && is_note_file(&old)
-                    && markdown::is_markdown_path(&old) != self.wants_markdown_file(title, fields) =>
+                    && note_extension(&old) != self.wanted_note_extension(title, fields) =>
             {
                 (self.allocate_path_for_new_tiddler(title, fields), Some(old))
             }
@@ -1408,6 +1429,17 @@ impl WikiStore {
     fn wants_markdown_file(&self, title: &str, fields: &TwFields) -> bool {
         let setting = self.tiddlers.get(markdown::SETTING_TITLE).map(|stored| &stored.fields);
         markdown::wants_markdown_file(title, fields, markdown::is_enabled(setting))
+    }
+
+    /// The note file extension a tiddler belongs in: `org`, `md` or `tid`.
+    fn wanted_note_extension(&self, title: &str, fields: &TwFields) -> &'static str {
+        if org::wants_org_file(title, fields) {
+            org::EXTENSION
+        } else if self.wants_markdown_file(title, fields) {
+            markdown::EXTENSION
+        } else {
+            "tid"
+        }
     }
 
     fn allocate_tid_path(&self, title: &str) -> PathBuf {
@@ -1592,9 +1624,19 @@ fn read_pdf_with_meta(fs: &dyn Fs, path: &Path) -> AppResult<TwFields> {
     Ok(fields)
 }
 
-/// A plain note file whose format can switch between `.tid` and `.md`.
+/// A plain note file whose format can switch between `.tid`, `.md` and `.org`.
 fn is_note_file(path: &Path) -> bool {
-    markdown::is_markdown_path(path) || path.extension().and_then(|ext| ext.to_str()) == Some("tid")
+    markdown::is_markdown_path(path) || org::is_org_path(path) || path.extension().and_then(|ext| ext.to_str()) == Some("tid")
+}
+
+fn note_extension(path: &Path) -> &'static str {
+    if org::is_org_path(path) {
+        org::EXTENSION
+    } else if markdown::is_markdown_path(path) {
+        markdown::EXTENSION
+    } else {
+        "tid"
+    }
 }
 
 pub(in crate::app_core) fn remove_note_files(fs: &dyn Fs, path: &Path) -> AppResult<()> {
