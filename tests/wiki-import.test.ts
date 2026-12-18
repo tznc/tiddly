@@ -17,6 +17,10 @@ describe("isImportableTiddlerPath", () => {
     expect(isImportableTiddlerPath("/Users/ty/Downloads/Spanish.apkg")).toBe(true);
   });
 
+  it("accepts PDFs", () => {
+    expect(isImportableTiddlerPath("/Users/ty/Downloads/Paper.PDF")).toBe(true);
+  });
+
   it("rejects other file types", () => {
     expect(isImportableTiddlerPath("/Users/ty/Downloads/photo.png")).toBe(false);
     expect(isImportableTiddlerPath("/Users/ty/Downloads/readme.txt")).toBe(false);
@@ -30,7 +34,7 @@ describe("filterImportableTiddlerPaths", () => {
       "/tmp/a.tid",
       "/tmp/b.png",
       "/tmp/c.json",
-      "/tmp/d.pdf",
+      "/tmp/d.exe",
     ];
 
     expect(filterImportableTiddlerPaths(paths)).toEqual(["/tmp/a.tid", "/tmp/c.json"]);
