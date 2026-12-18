@@ -17,6 +17,10 @@ describe("isImportableTiddlerPath", () => {
     expect(isImportableTiddlerPath("/Users/ty/Downloads/Spanish.apkg")).toBe(true);
   });
 
+  it("accepts Markdown files", () => {
+    expect(isImportableTiddlerPath("/Users/ty/Notes/Plan.MD")).toBe(true);
+  });
+
   it("accepts PDFs", () => {
     expect(isImportableTiddlerPath("/Users/ty/Downloads/Paper.PDF")).toBe(true);
   });
