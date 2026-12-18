@@ -141,6 +141,7 @@ fn change_round_trips_through_bytes() {
             ]
             .into(),
             text: None,
+            asset: None,
         },
     };
     assert_eq!(Change::from_bytes(&change.to_bytes()).unwrap(), change);
@@ -164,6 +165,7 @@ fn text_updates_round_trip_and_payloads_without_one_still_parse() {
         op: Op::Put {
             fields: BTreeMap::new(),
             text: Some(vec![0, 1, 2, 255]),
+            asset: None,
         },
     };
     let bytes = change.to_bytes();
@@ -175,4 +177,14 @@ fn text_updates_round_trip_and_payloads_without_one_still_parse() {
         panic!("expected a put");
     };
     assert_eq!(text, None);
+}
+
+#[test]
+fn base64_content_types_have_binary_text() {
+    let typed = |t: &str| -> TwFields { [("type".to_string(), t.to_string())].into() };
+    assert!(has_binary_text(&typed("image/png")));
+    assert!(has_binary_text(&typed("application/pdf")));
+    assert!(!has_binary_text(&typed("image/svg+xml")), "SVG is stored as text");
+    assert!(!has_binary_text(&typed("text/vnd.tiddlywiki")));
+    assert!(!has_binary_text(&TwFields::new()));
 }

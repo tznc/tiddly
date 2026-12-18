@@ -7,6 +7,9 @@ import { useEffect, useRef, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ChevronDown } from "lucide-react";
 
+import { runPreview } from "./plugin-preview";
+import { Anchor } from "../plugins/components/anchor";
+import { installPluginTools } from "./plugin-tools";
 import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
 import {
   applyThemeMode,
@@ -41,11 +44,13 @@ import {
 } from "../plugins/tiddly-reminders/reminders-core";
 import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
 import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
+import { CANVAS_OPEN_STATE_TITLE, CANVAS_PANE_TITLE } from "../plugins/tiddly-canvas/canvas-core";
+import { openCanvasPane } from "../plugins/tiddly-canvas/canvas-wiki";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
-import { AgentDock, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
+import { AgentDock, PLUGIN_INSTRUCTIONS, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
 import { AgentBoard, BOARD_VIEW_TITLE } from "../plugins/tiddly-ai/board";
 import { createAgentStore, type AgentChat, type AgentStore } from "../plugins/tiddly-ai/agent-store";
 import { OPTIONS_INSTRUCTIONS } from "../plugins/tiddly-ai/options";
@@ -83,6 +88,7 @@ import {
 } from "../../components/sidebar";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
+import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
 
 const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
 const NAVIGATE_OPEN_SOLO_EVENT = "tiddly-shell:navigate-open-solo";
@@ -486,7 +492,8 @@ function Header({
         )}
       </nav>
       <div className="tb-spacer" />
-      <div className="tb-seg [-webkit-app-region:no-drag]" role="group" aria-label="Header controls">
+      <Anchor name="header-actions" className="tb-anchor [-webkit-app-region:no-drag]" />
+      <div className="tb-seg [-webkit-app-region:no-drag]" role="group" aria-label="Header controls" data-tiddly-part="header:controls">
         {hasView(GRAPH_VIEW_TITLE) && (
           <button
             className="tb-icon"
@@ -533,7 +540,7 @@ function Header({
           <span aria-hidden="true">{nextIsDarkMode ? "☾" : "☀"}</span>
         </Button>
       </div>
-      <button className="tb-search [-webkit-app-region:no-drag]" onClick={openCmdk} type="button" aria-label="Open command menu">
+      <button className="tb-search [-webkit-app-region:no-drag]" onClick={openCmdk} type="button" aria-label="Open command menu" data-tiddly-part="header:search">
         <span className="tb-search-ico" aria-hidden="true">⌕</span>
         <span>Search, jump, or run a command…</span>
         <span className="kbd">⌘K</span>
@@ -1122,13 +1129,13 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
       <ShadcnSidebar collapsible="none" className="border-r border-sidebar-border">
         <SidebarContent className="pt-1">
           <SidebarMenu>
-            <SidebarMenuItem>
+            <SidebarMenuItem data-tiddly-part="sidebar:home">
               <SidebarMenuButton isActive={activeTiddler === HOME_VIEW_TITLE} onClick={navigateHome}>
                 <DocIcon /><span>Home</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
             {hasView(INBOX_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:inbox">
                 <SidebarMenuButton isActive={activeTiddler === INBOX_VIEW_TITLE} onClick={() => navigateOpenSolo(INBOX_VIEW_TITLE)}>
                   <DocIcon /><span>Inbox</span>
                 </SidebarMenuButton>
@@ -1136,7 +1143,7 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
               </SidebarMenuItem>
             )}
             {hasView(REMINDERS_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:reminders">
                 <SidebarMenuButton isActive={activeTiddler === REMINDERS_VIEW_TITLE} onClick={() => navigateOpenSolo(REMINDERS_VIEW_TITLE)}>
                   <DocIcon /><span>Reminders</span>
                 </SidebarMenuButton>
@@ -1144,7 +1151,7 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
               </SidebarMenuItem>
             )}
             {hasView(SRS_REVIEW_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:review">
                 <SidebarMenuButton isActive={activeTiddler === SRS_REVIEW_VIEW_TITLE} aria-label="Review view" onClick={() => navigateOpenSolo(SRS_REVIEW_VIEW_TITLE)}>
                   <DocIcon /><span>Review</span>
                 </SidebarMenuButton>
@@ -1152,54 +1159,62 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
               </SidebarMenuItem>
             )}
             {hasView(JOURNAL_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:journal">
                 <SidebarMenuButton isActive={journalMode} onClick={onOpenJournal}>
                   <DocIcon /><span>Journal</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(ALL_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:all">
                 <SidebarMenuButton isActive={activeTiddler === ALL_VIEW_TITLE} onClick={() => navigateOpenSolo(ALL_VIEW_TITLE)}>
                   <DocIcon /><span>All</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(CALENDAR_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:calendar">
                 <SidebarMenuButton isActive={activeTiddler === CALENDAR_VIEW_TITLE} aria-label="Calendar view" onClick={() => navigateOpenSolo(CALENDAR_VIEW_TITLE)}>
                   <CalendarIcon /><span>Calendar</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(ZETTELKASTEN_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:zettelkasten">
                 <SidebarMenuButton isActive={activeTiddler === ZETTELKASTEN_VIEW_TITLE} onClick={() => navigateOpenSolo(ZETTELKASTEN_VIEW_TITLE)}>
                   <DocIcon /><span>Zettelkasten</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(TREE_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:trees">
                 <SidebarMenuButton isActive={activeTiddler === TREE_VIEW_TITLE} onClick={() => navigateOpenSolo(TREE_VIEW_TITLE)}>
                   <TreeIcon /><span>Trees</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
+            {hasView(CANVAS_PANE_TITLE) && (
+              <SidebarMenuItem data-tiddly-part="sidebar:canvas">
+                <SidebarMenuButton isActive={wiki.getTiddlerText(CANVAS_OPEN_STATE_TITLE, "").trim() !== ""} onClick={openCanvasPane}>
+                  <CanvasIcon /><span>Canvas</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
             {hasView(WORKFLOWS_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:workflows">
                 <SidebarMenuButton isActive={activeTiddler === WORKFLOWS_VIEW_TITLE} aria-label="Workflows view" onClick={() => navigateOpenSolo(WORKFLOWS_VIEW_TITLE)}>
                   <WorkflowIcon /><span>Workflows</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(BOARD_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:board">
                 <SidebarMenuButton isActive={activeTiddler === BOARD_VIEW_TITLE} aria-label="Agent board" onClick={() => navigateOpenSolo(BOARD_VIEW_TITLE)}>
                   <AgentsIcon /><span>Board</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
+            <Anchor name="sidebar-nav" as="li" />
           </SidebarMenu>
           <SidebarSeparator />
           <TagsGroup userTiddlers={userTiddlers} navigate={navigate} />
@@ -1207,14 +1222,15 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
         <SidebarFooter className="p-0">
           <SidebarSeparator className="mx-0 w-full" />
           <SidebarMenu className="p-1">
+            <Anchor name="sidebar-footer" as="li" />
             {hasView(TRASH_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:trash">
                 <SidebarMenuButton isActive={activeTiddler === TRASH_VIEW_TITLE} aria-label="Trash view" onClick={() => navigateOpenSolo(TRASH_VIEW_TITLE)}>
                   <TrashIcon /><span>Trash</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
-            <SidebarMenuItem>
+            <SidebarMenuItem data-tiddly-part="sidebar:settings">
               <SidebarMenuButton onClick={() => window.parent.postMessage({ type: "tiddly:open-settings" }, "*")}>
                 <SettingsIcon /><span>Settings</span>
               </SidebarMenuButton>
@@ -1304,7 +1320,7 @@ const getAgentStore = (api: TiddlyAiApi): AgentStore => {
     systemPrompt: (chat) => {
       const focused = $tw.wiki.filterTiddlers("[list[$:/StoryList]]")[0];
       const board = chat.kind === "task" ? "" : `\n${boardPrompt(chat, agentStore?.getSnapshot() ?? [], readTasks($tw.wiki))}`;
-      const base = `${WIKI_SYSTEM_PROMPT}\n${rolePrompt(chat)}${board}\n${OPTIONS_INSTRUCTIONS}`;
+      const base = `${WIKI_SYSTEM_PROMPT}\n${PLUGIN_INSTRUCTIONS}\n${rolePrompt(chat)}${board}\n${OPTIONS_INSTRUCTIONS}`;
       return focused ? `${base}\nThe user is viewing the tiddler "${focused}".` : base;
     },
     onTurnComplete: (chat) => {
@@ -1478,6 +1494,18 @@ function DocIcon() {
         <line x1="4" y1="5" x2="10" y2="5" />
         <line x1="4" y1="8" x2="10" y2="8" />
         <line x1="4" y1="11" x2="7" y2="11" />
+      </svg>
+    </span>
+  );
+}
+
+function CanvasIcon() {
+  return (
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
+      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
+        <rect x="1.5" y="1.5" width="5" height="4" rx="0.8" />
+        <rect x="7.5" y="8.5" width="5" height="4" rx="0.8" />
+        <path d="M6.5 3.5h3v5" />
       </svg>
     </span>
   );
@@ -1939,13 +1967,16 @@ class HeaderWidget extends ReactWidget {
             subwikiIds?: string[];
             mode?: "static" | "singleHtml";
             theme?: "tiddly-theme" | "vanilla";
+            drawingSvgs?: Record<string, string>;
           }) => Promise<{ outputDir: string; exported: { name: string; path: string }[] }>;
+          export_drawing_scenes?: (subwikiIds: string[]) => Promise<string[]>;
           open_directory?: (path: string) => Promise<void>;
         };
       })
         .__TW_TAURI_BRIDGE__;
     if (!bridge?.subwiki_export) return;
-    const result = await bridge.subwiki_export(options);
+    const drawingSvgs = await collectDrawingSvgs(bridge, options.subwikiIds, () => loadSceneRenderer(require));
+    const result = await bridge.subwiki_export({ ...options, drawingSvgs });
     window.postMessage(
       {
         type: "tiddly:export-complete-toast",
@@ -2250,6 +2281,9 @@ if ($tw.browser) {
   exports["tiddly-agent-board"] = AgentBoardWidget;
   exports["tiddly-agent-dock"] = AgentDockWidget;
   watchAgentBoard(installTiddlyAi($tw));
+  // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
+  installPluginTools(window, $tw as unknown as Parameters<typeof installPluginTools>[1]);
+  void runPreview(window, $tw as unknown as Parameters<typeof runPreview>[1]);
 }
 function normalizeValue(value: string): string {
   return value.trim().toLowerCase();
