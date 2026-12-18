@@ -27,7 +27,8 @@ export function Anchor({ name, className, as = "div" }: { name: string; classNam
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container || !$tw?.wiki) return;
+    // No wiki outside a booted TiddlyWiki (e.g. component tests): render nothing.
+    if (!container || typeof $tw === "undefined" || !$tw.wiki) return;
     let widget: WidgetNode | null = null;
     try {
       const parser = $tw.wiki.parseText("text/vnd.tiddlywiki", anchorWikitext(name), { parseAsInline: true });

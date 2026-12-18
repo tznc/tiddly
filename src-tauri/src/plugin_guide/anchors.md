@@ -12,6 +12,23 @@ live, in tag order (set the order with the tag's `list` field or `list-before`/`
 | `sidebar-nav` | Sidebar, after the built-in views (Home, Inbox, ...). Use for links to your own views. |
 | `sidebar-footer` | Sidebar footer, above Trash and Settings. |
 | `header-actions` | Top bar, before the view controls and search. |
+| `inbox-top` | Inbox view, above the inbox list. |
+| `inbox-bottom` | Inbox view, below the inbox list. |
+| `board-top` | Agent board view, above the board. |
+| `board-columns` | Agent board, after the built-in columns. Each top-level element is one more column. |
+
+Anchors in wikitext views (`inbox-*`, `board-top`) render block wikitext; the others
+render inline, so keep them to links, buttons and spans.
+
+Home page cards are a separate hook: tag a tiddler `$:/tags/HomeWidget` (with a `caption`
+field) and it becomes a card on Home.
+
+A board column listing cards labelled "review" (tasks are tiddlers tagged `$:/tags/AgentTask`):
+
+    "review-column": {
+      "tags": "$:/tags/tiddly/anchor/board-columns",
+      "text": "<section class=\"review-column\"><h3>Review</h3><$list filter=\"[tag[$:/tags/AgentTask]contains:agent-labels[review]]\"><div><$link/></div></$list></section>"
+    }
 
 A sidebar link that looks like the built-in ones:
 
@@ -28,8 +45,11 @@ Built-in parts carry `data-tiddly-part` attributes. Hide one with a stylesheet t
 
 Parts: `sidebar:<view>` for each sidebar entry (`home`, `inbox`, `reminders`, `review`,
 `journal`, `all`, `calendar`, `zettelkasten`, `trees`, `canvas`, `workflows`, `board`,
-`trash`, `settings`), `header:controls`, `header:search`. Anchor containers carry
-`data-tiddly-anchor="<name>"`.
+`trash`, `settings`), `header:controls`, `header:search`, `inbox:tabs`, `inbox:count`,
+`inbox:list`, `inbox:item` (with `data-tiddly-title`), `board:column:<name>` (`todo`,
+`running`, `needs-input`, `done`) and `board:card` (with `data-tiddly-status`). Anchor
+containers carry `data-tiddly-anchor="<name>"`. Inbox items set inline styles, so override
+them with `!important`.
 
 For other parts, read the built-in plugin's stylesheet with `plugin_read {type: "text/css"}`
 and target its class names, scoped as tightly as you can. Class names can change between
