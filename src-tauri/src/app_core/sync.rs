@@ -331,7 +331,7 @@ impl WikiStore {
         let (path, replaced_path) = self.path_for_write(title, &fields);
         self.write_tiddler_file(title, &path, &fields)?;
         if let Some(old) = replaced_path {
-            super::remove_note_files(&old)?;
+            super::remove_note_files(self.fs.as_ref(), &old)?;
         }
         self.tiddlers
             .insert(title.to_string(), StoredTiddler { fields, path });
