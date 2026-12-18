@@ -22,7 +22,7 @@ $$;
 
 -- Paid user creates a wiki, adds the (currently paid) second user and pushes.
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000a1');
-create temp table t_wiki as select public.create_wiki('\x01'::bytea) as id;
+create temp table t_wiki as select public.create_device_wiki(gen_random_uuid(), '{}', '{}') as id;
 grant select on t_wiki to authenticated;
 select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000a2', 'editor', '\x02');
 select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000a3', 'editor', '\x03');
@@ -40,7 +40,7 @@ select throws_ok(
 -- (collab_access.test.sql covers this in full).
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000a3');
 select ok(not public.has_sync_entitlement(), 'no subscription is not entitled');
-select throws_ok($$ select public.create_wiki('\x01') $$, 'PT402', 'sync requires a paid subscription', 'free user cannot create a wiki');
+select throws_ok($$ select public.create_device_wiki(gen_random_uuid(), '{}', '{}') $$, 'PT402', 'sync requires a paid subscription', 'free user cannot create a wiki');
 select lives_ok(
   $$ select * from public.push_changes((select id from t_wiki), gen_random_uuid(), 1, array[pg_temp.k(2)], array['\xbb'::bytea]) $$,
   'free member of a paid owner''s wiki can push'
