@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createRequire } from "node:module";
 import path from "node:path";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { buildSync } from "esbuild";
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -44,6 +44,13 @@ const bootWiki = async (withOrgMacros: boolean): Promise<Tw> => {
   await new Promise<void>((resolve) => tw.boot.boot(resolve));
   tw.wiki.addTiddler({ title: "$:/org-macros/greet", tags: "$:/tags/Macro/Org", text: "Hello, ''$1''!" });
   tw.wiki.addTiddler({ title: "Loop", tags: "$:/tags/Macro/Org", "macro-name": "loop", text: "x{{{loop}}}" });
+  // The shipped Org macro library, as plain tiddlers (the build packs them as shadows).
+  const libraryDir = path.join(__dirname, "macros/tiddlers");
+  for (const file of readdirSync(libraryDir)) {
+    const [header, text = ""] = readFileSync(path.join(libraryDir, file), "utf8").split(/\n\n/, 2);
+    const fields = Object.fromEntries(header.split("\n").map((line) => line.split(/: (.*)/s, 2)));
+    tw.wiki.addTiddler({ ...fields, text });
+  }
   // The app's own Markdown config, so this test fails if the pragma drops the rule.
   for (const name of ["renderWikiText", "renderWikiTextPragma"]) {
     const file = path.join(__dirname, `../../template/tiddlers/$__config_markdown_${name}.tid`);
@@ -106,5 +113,45 @@ describe("tiddly-org macro rule", () => {
     expect(render({ title: "Md", type: "text/markdown", text: "Say {{{greet(World)}}} now" })).toContain(
       "Say Hello, <strong>World</strong>! now",
     );
+  });
+
+  describe("built-in library", () => {
+    const fields = {
+      title: "Trip notes",
+      creator: "ada",
+      created: "20261218093000000",
+      modified: "20261219101500000",
+      "outline-parent": "Trips",
+      venue: "Lisbon",
+    };
+    const expand = (text: string, extra: Record<string, string> = {}) =>
+      render({ ...fields, ...extra, text }).replace(/^<p>|<\/p>$/g, "");
+
+    it("expands title, author, date and modification-time", () => {
+      tw.wiki.addTiddler({ title: "Trips", budget: "900" });
+      expect(expand("{{{title}}} by {{{author}}}")).toBe("Trip notes by ada");
+      expect(expand("{{{author}}}", { author: "Grace" })).toBe("Grace");
+      expect(expand("{{{date(%Y-%m-%d)}}} {{{modification-time(%d %B)}}}")).toBe("2026-12-18 19 December");
+      expect(expand("{{{date}}}")).toBe("18th December 2026");
+    });
+
+    it("expands time(FORMAT) as now", () => {
+      expect(expand("{{{time(%Y)}}}")).toBe(String(new Date().getFullYear()));
+    });
+
+    it("reads properties, inherited or from a target, and keywords", () => {
+      expect(expand("{{{property(venue)}}} {{{property(budget)}}} {{{property(budget,Trips)}}}")).toBe("Lisbon 900 900");
+      expect(expand("{{{keyword(venue)}}}|{{{keyword(budget)}}}|")).toBe("Lisbon||");
+    });
+
+    it("numbers n counters in text order", () => {
+      expect(expand("{{{n}}} {{{n}}} {{{n(fig)}}} {{{n(,-)}}} {{{n(fig,5)}}}")).toBe("1 2 1 2 5");
+    });
+
+    it("shows a not-supported badge for an (eval …) macro", () => {
+      tw.wiki.addTiddler({ title: "$:/org-macros/shout", tags: "$:/tags/Macro/Org", text: "(eval (upcase $1))" });
+      expect(expand("{{{shout(hi)}}}")).toContain('class="tiddly-org-macro-unsupported"');
+      expect(expand("{{{shout(hi)}}}")).toContain("not supported");
+    });
   });
 });
