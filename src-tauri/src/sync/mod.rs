@@ -3,6 +3,7 @@
 pub mod change;
 pub mod crypto;
 pub mod engine;
+pub mod http;
 pub mod identity;
 pub mod keylog;
 pub mod local;
@@ -32,5 +33,7 @@ mod rounds_tests;
 mod session_tests;
 #[cfg(test)]
 mod store_tests;
+#[cfg(test)]
+mod supabase_tests;
 #[cfg(test)]
 mod text_tests;
