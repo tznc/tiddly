@@ -1,0 +1,9 @@
+title: $:/plugins/tiddly-cite/ViewTemplate/bibliography
+tags: $:/tags/ViewTemplate
+list-after: $:/core/ui/ViewTemplate/body
+
+<$list filter="[{$:/config/tiddly-cite/auto-bibliography}match[yes]]" variable="enabled">
+<$list filter="[all[current]!is[system]!prefix[@]]" variable="note">
+<$tiddly-bibliography/>
+</$list>
+</$list>
