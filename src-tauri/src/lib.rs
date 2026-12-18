@@ -34,6 +34,7 @@ pub mod sync;
 pub mod ai_loop;
 pub mod ai_turns;
 pub mod plugin_guide;
+pub mod registry;
 pub mod tool_channel;
 mod sync_commands;
 // Named unqualified by the `tauri_test::setup` expansion of the sync commands.
@@ -1103,6 +1104,76 @@ async fn export_plugin(title: String, app: AppHandle, window_label: Option<Strin
     Ok(Some(path.display().to_string()))
 }
 
+fn registry_auth(state: &AppHost) -> AppResult<ai_hosted::HostedAuth> {
+    ai::hosted_auth(state)?.ok_or_else(|| "Sign in to use the plugin registry.".to_string())
+}
+
+fn registry_json(call: &ai_http::HttpCall) -> AppResult<serde_json::Value> {
+    let mut body = String::new();
+    std::io::Read::read_to_string(&mut ai_http::send(call)?, &mut body).map_err(|error| error.to_string())?;
+    serde_json::from_str(&body).map_err(|error| error.to_string())
+}
+
+/// Plugins in the registry, newest first. Shell-only (the Browse dialog and agent tools).
+#[tauri::command]
+async fn registry_search(query: String, state: State<'_, AppHost>) -> AppResult<Vec<registry::RegistryListing>> {
+    let call = registry::search_call(&registry_auth(&state)?, &query);
+    let body = tauri::async_runtime::spawn_blocking(move || registry_json(&call))
+        .await
+        .map_err(|error| error.to_string())??;
+    serde_json::from_value(body).map_err(|error| error.to_string())
+}
+
+/// Downloads a registry plugin into the wiki folder, where it waits for review like any
+/// other new pack. Shell-only. Returns the installed title.
+#[tauri::command]
+async fn registry_install(slug: String, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<String> {
+    let call = registry::pack_call(&registry_auth(&state)?, &slug);
+    let body = tauri::async_runtime::spawn_blocking(move || registry_json(&call))
+        .await
+        .map_err(|error| error.to_string())??;
+    let row = body.as_array().and_then(|rows| rows.first()).ok_or("No such plugin in the registry.")?;
+    let fields = registry::verify_download(&slug, row)?;
+    let title = fields.get("title").cloned().unwrap_or_default();
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let (wiki_root, before, after) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let before = store.get_tiddler(&title).ok();
+        store.save_tiddler(&title, fields)?;
+        (store.wiki_root().display().to_string(), before, store.get_tiddler(&title)?)
+    };
+    if let Ok(connection) = core.connection() {
+        let _ = history::record_snapshot(&connection, &wiki_root, &title, &after, history::CHANGE_TYPE_SAVE, &tw_timestamp_now());
+        record_sync_save(&connection, &wiki_root, &title, before.as_ref(), &after);
+    }
+    Ok(title)
+}
+
+#[derive(Serialize)]
+struct RegistryPublished {
+    slug: String,
+    version: String,
+}
+
+/// Publishes a user plugin's current content to the registry. Shell-only: the UI asks
+/// the user to confirm first, for agent requests too.
+#[tauri::command]
+async fn registry_publish(title: String, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<RegistryPublished> {
+    let fields = {
+        let core = state.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        core.wiki_store_for_invocation(label.as_str())?.get_tiddler(&title)?
+    };
+    let (slug, pack) = registry::to_registry_pack(&fields)?;
+    let call = registry::publish_call(&registry_auth(&state)?, &slug, &fields, &pack);
+    let body = tauri::async_runtime::spawn_blocking(move || registry_json(&call))
+        .await
+        .map_err(|error| error.to_string())??;
+    let version = body["version"].as_str().unwrap_or_default().to_string();
+    Ok(RegistryPublished { slug, version })
+}
+
 /// The app's agent tool channel (see [`tool_channel`]).
 pub(crate) struct ToolChannelState(pub Arc<tool_channel::ToolChannel>);
 
@@ -1779,6 +1850,9 @@ pub fn run() {
             approve_plugin,
             plugin_tool_reply,
             export_plugin,
+            registry_search,
+            registry_install,
+            registry_publish,
             anki_status,
             anki_decks,
             anki_due_cards,
