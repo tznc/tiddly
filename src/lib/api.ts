@@ -150,6 +150,23 @@ export const approvePlugin = (title: string) =>
 export const exportPlugin = (title: string) =>
   tauriInvoke<string | null>("export_plugin", withWindowLabel({ title }));
 
+export type BabelLang = "sh" | "bash" | "python" | "node";
+
+export type BabelRunRequest = { lang: BabelLang; code: string; dir?: string; timeoutMs?: number };
+
+export type BabelRunResponse = {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  timedOut: boolean;
+  truncated: boolean;
+  durationMs: number;
+};
+
+/** Runs a code block with a local interpreter in the wiki folder. Desktop only. */
+export const babelRun = (request: BabelRunRequest) =>
+  tauriInvoke<BabelRunResponse>("babel_run", withWindowLabel({ request }));
+
 /** Plugins in the registry, newest first; `query` matches name or description. Needs sign-in. */
 export const registrySearch = (query: string) => tauriInvoke<RegistryListing[]>("registry_search", { query });
 
