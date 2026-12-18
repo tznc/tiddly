@@ -28,6 +28,7 @@ mod subwikis;
 mod sync;
 
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
+pub(crate) use excalidraw::indexable_text;
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;
 pub(crate) use markdown::{MarkdownStorageState, SETTING_TITLE as MARKDOWN_STORAGE_SETTING};
@@ -1106,18 +1107,7 @@ impl WikiStore {
                     .unwrap_or_else(|| now.clone())
             });
 
-        // A note whose `.md`/`.tid` format changed (its type, or the Markdown setting) moves to
-        // a new file; the old one is removed only after the new one is written.
-        let (path, replaced_path) = match existing.as_ref().map(|stored| stored.path.clone()) {
-            Some(old) if self.format == WikiFormat::Native
-                && is_note_file(&old)
-                && markdown::is_markdown_path(&old) != self.wants_markdown_file(title, &incoming_fields) =>
-            {
-                (self.allocate_path_for_new_tiddler(title, &incoming_fields), Some(old))
-            }
-            Some(old) => (old, None),
-            None => (self.allocate_path_for_new_tiddler(title, &incoming_fields), None),
-        };
+        let (path, replaced_path) = self.path_for_write(title, &incoming_fields);
         let saved_path = path
             .canonicalize()
             .map(|canonical| canonical.display().to_string())
@@ -1421,6 +1411,23 @@ impl WikiStore {
             .expect("an unused path")
     }
 
+    /// Where to write `title`, and the file it replaces. A note whose `.md`/`.tid` format
+    /// changed (its type, or the Markdown setting) moves to a new file; the caller removes the
+    /// old one only after the new one is written.
+    pub(in crate::app_core) fn path_for_write(&self, title: &str, fields: &TwFields) -> (PathBuf, Option<PathBuf>) {
+        match self.tiddlers.get(title).map(|stored| stored.path.clone()) {
+            Some(old)
+                if self.format == WikiFormat::Native
+                    && is_note_file(&old)
+                    && markdown::is_markdown_path(&old) != self.wants_markdown_file(title, fields) =>
+            {
+                (self.allocate_path_for_new_tiddler(title, fields), Some(old))
+            }
+            Some(old) => (old, None),
+            None => (self.allocate_path_for_new_tiddler(title, fields), None),
+        }
+    }
+
     fn wants_markdown_file(&self, title: &str, fields: &TwFields) -> bool {
         let setting = self.tiddlers.get(markdown::SETTING_TITLE).map(|stored| &stored.fields);
         markdown::wants_markdown_file(title, fields, markdown::is_enabled(setting))
@@ -1613,7 +1620,7 @@ fn is_note_file(path: &Path) -> bool {
     markdown::is_markdown_path(path) || path.extension().and_then(|ext| ext.to_str()) == Some("tid")
 }
 
-fn remove_note_files(path: &Path) -> AppResult<()> {
+pub(in crate::app_core) fn remove_note_files(path: &Path) -> AppResult<()> {
     if markdown::is_markdown_path(path) {
         markdown::remove_files(path)
     } else if path.exists() {

@@ -415,6 +415,35 @@ fn an_asset_moved_to_another_object_fails_authentication() {
 }
 
 #[test]
+fn a_drawing_over_the_row_limit_travels_as_a_text_asset() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let scene = format!(
+        r#"{{"type":"excalidraw","elements":[],"files":{{"f1":{{"dataURL":"data:image/png;base64,{}"}}}}}}"#,
+        "A".repeat(MAX_PAYLOAD_BYTES + 1)
+    );
+    let drawing: TwFields = [
+        ("title".to_string(), "Big drawing".to_string()),
+        ("type".to_string(), "application/vnd.excalidraw+json".to_string()),
+        ("text".to_string(), scene.clone()),
+    ]
+    .into();
+    let mut a = Device::new();
+    local::record_save(&a.conn, ROOT, "Big drawing", None, &drawing, 10).unwrap();
+
+    let report = a.sync(&remote, &key).unwrap();
+    assert_eq!((report.pushed, report.rejected), (1, 0));
+    assert!(store::too_large(&a.conn, ROOT).unwrap().is_empty());
+    assert_eq!(remote.assets.borrow().len(), 1, "the scene went to asset storage");
+    assert!(remote.rows.borrow()[0].payload.len() < 4096, "the row only names the asset");
+
+    let mut b = Device::new();
+    b.sync(&remote, &key).unwrap();
+    assert_eq!(b.disk["Big drawing"]["text"], scene);
+    assert_eq!(b.disk["Big drawing"]["type"], "application/vnd.excalidraw+json");
+}
+
+#[test]
 fn a_change_from_a_newer_app_version_pauses_sync_instead_of_being_skipped() {
     let remote = FakeRemote::default();
     let key = wiki_key();
