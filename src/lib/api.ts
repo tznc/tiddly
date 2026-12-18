@@ -243,6 +243,10 @@ export const subwikiExport = (request?: ExportSubwikiRequest) =>
     }),
   );
 
+/** Native Save dialog for a drawing's PNG/SVG export; resolves to the saved path, or null if cancelled. */
+export const saveDrawingExport = (fileName: string, format: "png" | "svg", dataBase64: string) =>
+  tauriInvoke<string | null>("save_drawing_export", { fileName, format, dataBase64 });
+
 export const exportDrawingScenes = (subwikiIds: string[]) =>
   tauriInvoke<string[]>("export_drawing_scenes", withWindowLabel({ subwikiIds }));
 
