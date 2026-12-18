@@ -1,5 +1,6 @@
 import { useEffect, useState, type DragEvent, type FormEvent, type ReactElement } from "react";
 
+import { Anchor } from "../components/anchor";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
@@ -148,6 +149,8 @@ function TaskCardView({
   return (
     <Card
       className={cn("cursor-grab text-[12px]", task.status === "failed" && "border-destructive/60")}
+      data-tiddly-part="board:card"
+      data-tiddly-status={task.status}
       draggable
       onDragStart={(event: DragEvent) => event.dataTransfer.setData(CARD_MIME, task.title)}
     >
@@ -271,13 +274,14 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
           ))}
         </Tabs>
       </div>
-      <div className="grid grid-cols-4 gap-3">
+      <div className="grid auto-cols-[minmax(0,1fr)] grid-flow-col gap-3">
         {COLUMNS.map((column) => {
           const cards = tasks.filter((task) => column.statuses.includes(task.status));
           return (
             <section
               aria-label={column.name}
               className="min-w-0 space-y-2 rounded-md bg-muted/40 p-2"
+              data-tiddly-part={`board:column:${column.name.toLowerCase().replace(/\s+/g, "-")}`}
               key={column.name}
               onDragOver={(event) => column.dropStatus && event.preventDefault()}
               onDrop={(event) => {
@@ -317,6 +321,7 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
             </section>
           );
         })}
+        <Anchor name="board-columns" />
       </div>
     </div>
   );

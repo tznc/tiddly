@@ -11,6 +11,7 @@ declare const require: (title: string) => unknown;
 declare const exports: Record<string, unknown>;
 
 import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
+import { browserDownload, type ExportDrawingOptions, exportDrawing } from "./drawing-export";
 import { createDrawingSession } from "./drawing-session";
 import type * as EditorLib from "./editor-lib";
 import { EXCALIDRAW_TYPE, LIBRARY_TITLE, linkToTitle, parseLibrary, parseScene, resolveSource, serializeLibrary } from "./excalidraw-core";
@@ -43,6 +44,20 @@ const navigateFromOverlay = (title: string) => {
   );
 };
 
+type SaveDrawingExport = NonNullable<ExportDrawingOptions["save"]>;
+
+/** The app bridge's native Save dialog, or undefined in a plain browser. */
+const nativeSave = (doc: Document): SaveDrawingExport | undefined => {
+  const win = doc.defaultView as (Window & { __TW_TAURI_BRIDGE__?: { save_drawing_export?: SaveDrawingExport } }) | null;
+  let bridge = win?.__TW_TAURI_BRIDGE__;
+  try {
+    bridge ??= (win?.parent as typeof win)?.__TW_TAURI_BRIDGE__;
+  } catch {
+    // A cross-origin parent is not the app shell.
+  }
+  return bridge?.save_drawing_export;
+};
+
 let closeOpenEditor: (() => void) | null = null;
 
 const openEditor = (doc: Document, title: string): void => {
@@ -71,6 +86,17 @@ const openEditor = (doc: Document, title: string): void => {
       if (text !== $tw.wiki.getTiddlerText(LIBRARY_TITLE, "")) {
         $tw.wiki.addTiddler(new $tw.Tiddler({ title: LIBRARY_TITLE, type: "application/json", text }));
       }
+    },
+    onExport: (format, scene) => {
+      const lib = loadLib();
+      void exportDrawing({
+        title,
+        format,
+        scene,
+        renderers: { png: (current) => lib.renderPng(current, false), svg: async (current) => (await lib.renderSvg(current, false)).outerHTML },
+        save: nativeSave(doc),
+        download: browserDownload(doc),
+      }).catch((error: Error) => console.error("[tiddly-excalidraw] export failed:", error));
     },
     onOpenTiddler: (target) => {
       close();
