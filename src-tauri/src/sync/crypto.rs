@@ -313,6 +313,38 @@ impl UserKeypair {
     }
 }
 
+/// Encrypts `secrets` (the identity and recovery device keys) under the
+/// recovery key, for `user_key_backups`.
+pub fn seal_backup(key: &RecoveryKey, secrets: &[u8]) -> KeyBackup {
+    let kdf_params = KdfParams::new();
+    let cipher = XChaCha20Poly1305::new(&kdf_params.derive(key).into());
+    let mut nonce = [0u8; NONCE_LEN];
+    OsRng.fill_bytes(&mut nonce);
+    let ciphertext = cipher
+        .encrypt(XNonce::from_slice(&nonce), Payload { msg: secrets, aad: BACKUP_AAD })
+        .expect("XChaCha20-Poly1305 encryption does not fail for in-memory input");
+    KeyBackup {
+        ciphertext: [nonce.as_slice(), &ciphertext].concat(),
+        kdf_params,
+    }
+}
+
+/// Opens a backup with the recovery key as the user typed it.
+pub fn open_backup(recovery_key: &str, backup: &KeyBackup) -> CryptoResult<Vec<u8>> {
+    let key = RecoveryKey::parse(recovery_key)?;
+    if backup.kdf_params.alg != RECOVERY_ALG {
+        return Err(format!("unsupported key backup: {}", backup.kdf_params.alg));
+    }
+    if backup.ciphertext.len() < NONCE_LEN {
+        return Err("key backup is shorter than a nonce".into());
+    }
+    let cipher = XChaCha20Poly1305::new(&backup.kdf_params.derive(&key).into());
+    let (nonce, ciphertext) = backup.ciphertext.split_at(NONCE_LEN);
+    cipher
+        .decrypt(XNonce::from_slice(nonce), Payload { msg: ciphertext, aad: BACKUP_AAD })
+        .map_err(|_| "this recovery key does not match your account".to_string())
+}
+
 /// Stored next to the backup ciphertext (`user_key_backups.kdf_params`).
 /// The recovery key has 128 bits of entropy, so HKDF with a salt suffices.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

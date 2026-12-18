@@ -507,3 +507,48 @@ fn setting_up_keys_again_on_another_device_asks_for_restore() {
 
     desktop.session.restore_keys(&desktop.secrets, &recovery).unwrap();
 }
+
+#[test]
+fn devices_publish_and_receive_wiki_keys_through_the_server() {
+    use super::crypto::{seal_backup, RecoveryKey, WikiKey};
+    use super::identity::{wrap_for_device, DeviceKeys, IdentityKey};
+    let Some(stack) = stack() else { return };
+    let user = stack.paid_user();
+    let remote = super::supabase::SupabaseRemote::new(&stack.url, &stack.anon, &user.token);
+    let identity = IdentityKey::generate();
+    let (recovery, laptop, phone) = (DeviceKeys::generate(), DeviceKeys::generate(), DeviceKeys::generate());
+    let (recovery_id, laptop_id, phone_id) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let recovery_cert = identity.certify(user.id, recovery_id, &recovery.public());
+    let backup = seal_backup(&RecoveryKey::generate(), b"secrets");
+    remote.publish_identity(&identity.public(), &recovery_cert, &backup).unwrap();
+    remote.register_device(&identity.certify(user.id, laptop_id, &laptop.public())).unwrap();
+    assert_eq!(remote.fetch_identity(user.id).unwrap(), Some(identity.public()));
+
+    let devices = remote.fetch_devices(user.id).unwrap();
+    assert_eq!(devices.len(), 2);
+    for cert in &devices {
+        cert.verify(&identity.public()).unwrap();
+    }
+
+    let key = WikiKey::generate();
+    let wrap = |device: &DeviceKeys, wiki: &Uuid| wrap_for_device(&device.public(), wiki.as_bytes(), 1, &key).unwrap();
+    let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
+    // The client picks the wiki id, so even the first wraps bind to it.
+    let wiki = Uuid::new_v4();
+    let first: Vec<Vec<u8>> = devices
+        .iter()
+        .map(|c| if c.device_id == recovery_id { wrap(&recovery, &wiki) } else { wrap(&laptop, &wiki) })
+        .collect();
+    assert_eq!(remote.create_device_wiki(wiki, &ids, &first).unwrap(), wiki);
+    let (wrapped, version) = remote.fetch_device_wrap(wiki, laptop_id).unwrap().unwrap();
+    assert_eq!(version, 1);
+    let opened = laptop.unwrap(&wrapped, wiki.as_bytes(), version).unwrap();
+    assert_eq!(opened.tiddler_key("t"), key.tiddler_key("t"));
+
+    remote.register_device(&identity.certify(user.id, phone_id, &phone.public())).unwrap();
+    assert_eq!(remote.fetch_device_wrap(wiki, phone_id).unwrap(), None);
+    remote.add_device_wraps(wiki, 1, &[phone_id], &[wrap(&phone, &wiki)]).unwrap();
+    let (wrapped, _) = remote.fetch_device_wrap(wiki, phone_id).unwrap().unwrap();
+    assert!(phone.unwrap(&wrapped, wiki.as_bytes(), 1).is_ok());
+    assert_eq!(remote.fetch_my_wiki_ids().unwrap(), vec![wiki]);
+}

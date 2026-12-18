@@ -155,3 +155,11 @@ fn a_recovery_key_backup_restores_with_that_key_only() {
     assert!(UserKeypair::restore(&other, &backup).is_err());
     assert!(UserKeypair::restore("not a key", &backup).is_err());
 }
+
+#[test]
+fn a_backup_holds_any_secret_and_opens_only_with_its_recovery_key() {
+    let key = RecoveryKey::generate();
+    let backup = seal_backup(&key, b"identity and recovery device secrets");
+    assert_eq!(open_backup(&key.to_string(), &backup).unwrap(), b"identity and recovery device secrets");
+    assert!(open_backup(&RecoveryKey::generate().to_string(), &backup).is_err());
+}

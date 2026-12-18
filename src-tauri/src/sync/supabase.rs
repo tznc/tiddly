@@ -14,6 +14,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::crypto::{KdfParams, KeyBackup, KEY_LEN};
+use super::identity::{DeviceCert, DevicePublic};
 use super::engine::{Remote, RemoteRow, SyncError};
 
 /// Storage bucket for encrypted asset bodies (see supabase/migrations).
@@ -109,6 +110,142 @@ impl SupabaseRemote {
             .as_str()
             .and_then(|sub| sub.parse().ok())
             .ok_or(SyncError::Unauthorized)
+    }
+
+    /// Key setup: the identity key, the recovery device and the backup of
+    /// both secrets, in one transaction (`publish_identity`).
+    pub fn publish_identity(
+        &self,
+        identity: &[u8; KEY_LEN],
+        recovery: &DeviceCert,
+        backup: &KeyBackup,
+    ) -> Result<(), SyncError> {
+        let body = json!({
+            "p_identity_key": bytea(identity),
+            "p_recovery_id": recovery.device_id,
+            "p_x25519": bytea(&recovery.public.x25519),
+            "p_kem": bytea(&recovery.public.kem),
+            "p_signing": bytea(&recovery.public.signing),
+            "p_cert_sig": bytea(&recovery.signature),
+            "p_backup": bytea(&backup.ciphertext),
+            "p_kdf_params": backup.kdf_params,
+        });
+        self.post_json("rpc/publish_identity", body, "return=minimal").map(|_| ())
+    }
+
+    /// Registers one of the signed-in user's devices with its certificate.
+    pub fn register_device(&self, cert: &DeviceCert) -> Result<(), SyncError> {
+        let body = json!({
+            "p_id": cert.device_id,
+            "p_kind": "device",
+            "p_x25519": bytea(&cert.public.x25519),
+            "p_kem": bytea(&cert.public.kem),
+            "p_signing": bytea(&cert.public.signing),
+            "p_cert_sig": bytea(&cert.signature),
+        });
+        self.post_json("rpc/register_device", body, "return=minimal").map(|_| ())
+    }
+
+    pub fn fetch_identity(&self, user_id: Uuid) -> Result<Option<[u8; KEY_LEN]>, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            identity_key: String,
+        }
+        let path = format!("account_identities?select=identity_key&user_id=eq.{user_id}");
+        let Some(row) = self.get_rows::<Row>(&path)?.into_iter().next() else {
+            return Ok(None);
+        };
+        fixed(&row.identity_key).map(Some)
+    }
+
+    /// A user's live devices, the recovery device included, as certificates
+    /// the caller must verify against the user's identity key.
+    pub fn fetch_devices(&self, user_id: Uuid) -> Result<Vec<DeviceCert>, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            id: Uuid,
+            x25519: String,
+            kem: String,
+            signing: String,
+            cert_sig: String,
+        }
+        let path = format!(
+            "devices?select=id,x25519,kem,signing,cert_sig&user_id=eq.{user_id}&revoked_at=is.null&order=id"
+        );
+        self.get_rows::<Row>(&path)?
+            .into_iter()
+            .map(|r| {
+                Ok(DeviceCert {
+                    user_id,
+                    device_id: r.id,
+                    public: DevicePublic {
+                        x25519: fixed(&r.x25519)?,
+                        kem: from_bytea(&r.kem).map_err(SyncError::Corrupt)?,
+                        signing: fixed(&r.signing)?,
+                    },
+                    signature: fixed(&r.cert_sig)?,
+                })
+            })
+            .collect()
+    }
+
+    /// Creates a wiki with the id the client chose, its first key wrapped to
+    /// every live device of the signed-in user.
+    pub fn create_device_wiki(
+        &self,
+        wiki_id: Uuid,
+        device_ids: &[Uuid],
+        wrapped_keys: &[Vec<u8>],
+    ) -> Result<Uuid, SyncError> {
+        let wraps: Vec<String> = wrapped_keys.iter().map(|k| bytea(k)).collect();
+        let body = json!({ "p_wiki_id": wiki_id, "p_device_ids": device_ids, "p_wrapped_keys": wraps });
+        let body = self.post_json("rpc/create_device_wiki", body, "return=representation")?;
+        serde_json::from_str::<Uuid>(&body)
+            .map_err(|e| SyncError::Network(format!("bad create_device_wiki response: {e}")))
+    }
+
+    /// The newest wiki key wrapped to `device_id`, with its version.
+    pub fn fetch_device_wrap(&self, wiki_id: Uuid, device_id: Uuid) -> Result<Option<(Vec<u8>, i32)>, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            wrapped_key: String,
+            key_version: i32,
+        }
+        let path = format!(
+            "wiki_device_keys?select=wrapped_key,key_version&wiki_id=eq.{wiki_id}&device_id=eq.{device_id}&order=key_version.desc&limit=1"
+        );
+        let Some(row) = self.get_rows::<Row>(&path)?.into_iter().next() else {
+            return Ok(None);
+        };
+        Ok(Some((from_bytea(&row.wrapped_key).map_err(SyncError::Corrupt)?, row.key_version)))
+    }
+
+    /// Adds the current wiki key wrapped for devices that lack it.
+    pub fn add_device_wraps(
+        &self,
+        wiki_id: Uuid,
+        key_version: i32,
+        device_ids: &[Uuid],
+        wrapped_keys: &[Vec<u8>],
+    ) -> Result<(), SyncError> {
+        let wraps: Vec<String> = wrapped_keys.iter().map(|k| bytea(k)).collect();
+        let body = json!({
+            "p_wiki_id": wiki_id,
+            "p_key_version": key_version,
+            "p_device_ids": device_ids,
+            "p_wrapped_keys": wraps,
+        });
+        self.post_json("rpc/add_device_wraps", body, "return=minimal").map(|_| ())
+    }
+
+    /// Wikis the signed-in user is a member of.
+    pub fn fetch_my_wiki_ids(&self) -> Result<Vec<Uuid>, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            wiki_id: Uuid,
+        }
+        let path = format!("wiki_members?select=wiki_id&user_id=eq.{}&order=created_at", self.user_id()?);
+        Ok(self.get_rows::<Row>(&path)?.into_iter().map(|r| r.wiki_id).collect())
     }
 
     /// Publishes the user's public key with the passphrase backup of their
@@ -306,6 +443,14 @@ fn is_duplicate(message: &str) -> bool {
 }
 
 /// Postgres hex `bytea` literal.
+/// A fixed-length bytea column.
+fn fixed<const N: usize>(text: &str) -> Result<[u8; N], SyncError> {
+    from_bytea(text)
+        .map_err(SyncError::Corrupt)?
+        .try_into()
+        .map_err(|_| SyncError::Corrupt(format!("expected {N} bytes")))
+}
+
 pub fn bytea(bytes: &[u8]) -> String {
     let mut out = String::with_capacity(2 + bytes.len() * 2);
     out.push_str("\\x");
