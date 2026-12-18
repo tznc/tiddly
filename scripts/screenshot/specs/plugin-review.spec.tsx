@@ -39,7 +39,7 @@ it("captures reviewing and approving a plugin pack from Settings", async () => {
     name: "plugin-review-01-settings-pending",
     viewport: TALL_ENOUGH_TO_SHOW_INSTALLED_PLUGINS,
     expectations: [
-      "Under 'Installed plugins', the 'Habits' row shows its description and a 'Review' button instead of a switch.",
+      "Under 'Installed plugins', the 'Habits' row shows its description, an 'Export' button, and a 'Review' button instead of a switch.",
       "Built-in plugins above still show switches.",
     ],
   });
@@ -62,7 +62,7 @@ it("captures reviewing and approving a plugin pack from Settings", async () => {
   await captureDocument(document, {
     name: "plugin-review-03-approved",
     viewport: TALL_ENOUGH_TO_SHOW_INSTALLED_PLUGINS,
-    expectations: ["The 'Habits' row now shows a switch, turned on, instead of the Review button."],
+    expectations: ["The 'Habits' row now shows an 'Export' button and a switch, turned on, instead of the Review button."],
   });
 
   wiki.disposeWikiShellIframe();

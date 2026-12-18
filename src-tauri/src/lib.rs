@@ -1133,6 +1133,33 @@ fn approve_plugin(title: String, state: State<'_, AppHost>, window_label: Option
     Ok(())
 }
 
+/// Saves a plugin pack as a `.json` file the user picks, for sharing. The file imports
+/// back by drag and drop, and lands pending review. Shell-only. Returns the saved path.
+#[tauri::command]
+async fn export_plugin(title: String, app: AppHandle, window_label: Option<String>) -> AppResult<Option<String>> {
+    let json = {
+        let host = app.state::<AppHost>();
+        let core = host.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        core.wiki_store_for_invocation(label.as_str())?.export_plugin_json(&title)?
+    };
+    let slug = title.rsplit('/').next().unwrap_or("plugin").to_string();
+    let (sender, mut receiver) = channel(1);
+    app.dialog()
+        .file()
+        .add_filter("TiddlyWiki plugin", &["json"])
+        .set_file_name(format!("{slug}.json"))
+        .save_file(move |path| {
+            let _ = sender.try_send(path);
+        });
+    let Some(path) = receiver.recv().await.flatten() else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    fs::write(&path, json).map_err(|error| error.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
 /// The app's agent tool channel (see [`tool_channel`]).
 pub(crate) struct ToolChannelState(pub Arc<tool_channel::ToolChannel>);
 
@@ -1810,6 +1837,7 @@ pub fn run() {
             plugin_boot_state,
             approve_plugin,
             plugin_tool_reply,
+            export_plugin,
             anki_status,
             anki_decks,
             anki_due_cards,

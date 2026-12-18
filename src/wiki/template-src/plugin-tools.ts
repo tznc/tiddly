@@ -202,6 +202,13 @@ export const runPluginTool = async (
       return listPlugins(wiki, context, args as { query?: string });
     case "plugin_read":
       return readPlugin(wiki, args as { plugin: string; titles?: string[]; type?: string });
+    case "plugin_export": {
+      const title = String(args.plugin ?? "");
+      const fields = wiki.getFields(title);
+      if (!isPlugin(fields)) throw new Error(`Not a plugin: ${title}`);
+      const { bag: _bag, revision: _revision, ...shared } = fields;
+      return { fileName: `${title.split("/").pop()}.json`, json: JSON.stringify([shared], null, 2) };
+    }
     case "plugin_history": {
       const title = String(args.plugin ?? "");
       if (!title.startsWith("$:/plugins/user/")) throw new Error("History is kept for user plugins ($:/plugins/user/...).");

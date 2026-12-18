@@ -127,6 +127,15 @@ describe("plugin tools", () => {
     );
   });
 
+  it("exports a pack as an importable JSON array", async () => {
+    const result = (await runPluginTool(wiki, { pending: [] }, "plugin_export", { plugin: "$:/plugins/user/habits" })) as {
+      fileName: string;
+      json: string;
+    };
+    expect(result.fileName).toBe("habits.json");
+    expect(JSON.parse(result.json)).toEqual([pending]);
+  });
+
   it("validates a pack by title", async () => {
     expect(await runPluginTool(wiki, { pending: [] }, "plugin_validate", { plugin: "$:/plugins/user/habits" })).toEqual({
       ok: false,

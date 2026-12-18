@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { listPlugins, pluginBootState, twPutTiddler } from "../src/lib/api";
-import { emitEvent } from "./setup";
+import { emitEvent, resetTauriMocks, setCommandHandler } from "./setup";
 import { TestWiki } from "./test-utils";
 
 /* The Settings dialog lives in the React shell, outside the wiki iframe. It toggles
@@ -92,5 +92,29 @@ describe("settings dialog plugin management", () => {
 
     await waitFor(async () => expect((await pluginBootState()).pending).toEqual([]));
     expect(await within(dialog).findByRole("switch", { name: "Kanban" })).toBeTruthy();
+  }, 30000);
+
+  it("exports an installed plugin as a file", async () => {
+    const user = userEvent.setup();
+    const exported: unknown[] = [];
+    setCommandHandler("export_plugin", (args) => {
+      exported.push(args);
+      return "/tmp/kanban.json";
+    });
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+    await twPutTiddler("$:/plugins/acme/kanban", {
+      type: "application/json",
+      "plugin-type": "plugin",
+      name: "Kanban",
+      text: '{"tiddlers":{}}',
+    });
+
+    const dialog = await openSettings();
+    await user.click(await within(dialog).findByRole("button", { name: "Export Kanban" }));
+
+    await waitFor(() => expect(exported).toEqual([expect.objectContaining({ title: "$:/plugins/acme/kanban" })]));
+    resetTauriMocks();
   }, 30000);
 });

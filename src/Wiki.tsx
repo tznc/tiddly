@@ -193,7 +193,7 @@ function Wiki({ wikiId }: WikiProps) {
             title="TiddlyWiki"
           />
         )}
-        <TiddlerImportDropzone onImported={reloadFromDisk} />
+        <TiddlerImportDropzone onImported={reloadFromDisk} onReviewPlugins={() => setSettingsOpen(true)} />
         {pluginReview}
       </section>
       <SyncPanelHost />
