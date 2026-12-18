@@ -552,3 +552,47 @@ body.tc-body.tiddly-graph-locked button[aria-label="Mark done"],
 body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
   display: none !important;
 }
+
+/* Anchors (src/wiki/plugins/anchors.ts): places user plugins insert content. Hidden while
+ * nothing is tagged for them. */
+[data-tiddly-anchor]:empty {
+  display: none;
+}
+
+[data-tiddly-anchor^="sidebar-"] {
+  display: flex;
+  flex-direction: column;
+}
+
+/* Each element a plugin puts here is its own board column (a grid item). */
+[data-tiddly-anchor="board-columns"] {
+  display: contents;
+}
+
+[data-tiddly-anchor="header-actions"] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* A sidebar-style link or button for user plugins: <$link class="tiddly-nav-item"/>. */
+/* Matches the built-in sidebar entries' size and spacing. */
+.tiddly-nav-item {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.5rem;
+  border-radius: var(--radius-md);
+  padding: 0.5rem;
+  color: var(--sidebar-foreground);
+  text-decoration: none;
+  font-size: 0.875rem;
+  font-style: normal;
+  line-height: 1.25rem;
+  height: 2rem;
+}
+
+.tiddly-nav-item:hover {
+  background: var(--sidebar-accent);
+  color: var(--sidebar-accent-foreground);
+}
