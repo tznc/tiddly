@@ -19,7 +19,7 @@ declare const $tw: {
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 
-import { AgendaPage } from "./agenda-ui";
+import { AgendaTab } from "./todo-board-ui";
 import type { FieldPatch, Fields } from "./org-core";
 import {
   nextPriorityPatch,
@@ -138,7 +138,7 @@ AgendaWidget.prototype.render = function (
   this.agendaRoot = createRoot(container);
   const navigate = (title: string) =>
     this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
-  this.agendaRoot.render(createElement(AgendaPage, { navigate }));
+  this.agendaRoot.render(createElement(AgendaTab, { navigate }));
 };
 // The React page subscribes to wiki changes itself.
 AgendaWidget.prototype.refresh = () => false;

@@ -36,7 +36,7 @@ export const AGENDA_ITEMS_FILTER =
 
 type Span = "day" | "week";
 
-const useWikiVersion = (): number => {
+export const useWikiVersion = (): number => {
   const [version, setVersion] = useState(0);
   useEffect(() => {
     const onChange = () => setVersion((v) => v + 1);
