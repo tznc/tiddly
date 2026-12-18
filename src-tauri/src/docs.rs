@@ -16,8 +16,8 @@ pub struct DocSection {
     /// When set, the section starts with a level 1 heading with this text
     /// and its own headings move down one level.
     pub title: Option<String>,
-    /// A Weavon reader name: `markdown`, `latex`, `typst`, `org` or `json`
-    /// (Pandoc JSON, used for wikitext converted in the wiki).
+    /// A Weavon reader name: `markdown`, `latex`, `typst`, `org`, `json`, or
+    /// `html` (wikitext rendered by TiddlyWiki, so transclusions resolve).
     pub format: String,
     pub source: String,
 }
@@ -304,6 +304,14 @@ mod tests {
         let json = r#"{"pandoc-api-version":[1,23,1],"meta":{},"blocks":[{"t":"Para","c":[{"t":"Str","c":"FromWikitext"}]}]}"#;
         let html = render_text(&request(vec![section("json", json)]), "html");
         assert!(html.contains("<p>FromWikitext</p>"), "{html}");
+    }
+
+    #[test]
+    fn reads_html_rendered_by_tiddlywiki() {
+        let html = r##"<p>Text with <strong>bold</strong> and <a class="tc-tiddlylink" href="#Other">Other</a></p>"##;
+        let md = render_text(&request(vec![section("html", html)]), "markdown");
+        assert!(md.contains("**bold**"), "{md}");
+        assert!(md.contains("[Other]"), "{md}");
     }
 
     #[test]
