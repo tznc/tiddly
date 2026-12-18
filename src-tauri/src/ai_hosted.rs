@@ -5,7 +5,8 @@
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use crate::ai_http::{ChatMessage, HttpCall};
+use crate::ai_http::HttpCall;
+use crate::ai_turns::{self, ToolSpec, Turn};
 
 #[derive(Debug, Clone)]
 pub struct HostedAuth {
@@ -28,10 +29,14 @@ impl HostedAuth {
     }
 }
 
-pub fn chat_call(auth: &HostedAuth, model: &str, system: Option<&str>, messages: &[ChatMessage]) -> HttpCall {
-    let mut body = json!({ "model": model, "messages": messages });
+/// A chat through the hosted proxy. Tools and tool turns use the proxy's neutral form.
+pub fn chat_call(auth: &HostedAuth, model: &str, system: Option<&str>, turns: &[Turn], tools: &[ToolSpec]) -> HttpCall {
+    let mut body = json!({ "model": model, "messages": ai_turns::neutral_messages(turns) });
     if let Some(system) = system.filter(|s| !s.is_empty()) {
         body["system"] = json!(system);
+    }
+    if !tools.is_empty() {
+        body["tools"] = ai_turns::neutral_tools(tools);
     }
     HttpCall { method: "POST", url: auth.url("functions/v1/ai-proxy"), headers: auth.headers(), body: Some(body) }
 }
@@ -128,8 +133,8 @@ mod tests {
 
     #[test]
     fn chat_goes_to_the_proxy_with_the_user_token() {
-        let msgs = [ChatMessage { role: "user".into(), content: "hi".into() }];
-        let call = chat_call(&auth("https://x.supabase.co/", "jwt"), "luna", Some("sys"), &msgs);
+        let msgs = [Turn::User("hi".into())];
+        let call = chat_call(&auth("https://x.supabase.co/", "jwt"), "luna", Some("sys"), &msgs, &[]);
         assert_eq!(call.url, "https://x.supabase.co/functions/v1/ai-proxy");
         assert!(call.headers.contains(&("authorization".into(), "Bearer jwt".into())));
         assert_eq!(call.body.unwrap(), json!({ "model": "luna", "system": "sys", "messages": [{ "role": "user", "content": "hi" }] }));

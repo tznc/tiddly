@@ -440,6 +440,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     return btn;
   };
 
+  tabRow.dataset.tiddlyPart = "inbox:tabs";
   tabRow.appendChild(mkTab("inbox", "Inbox"));
   tabRow.appendChild(mkTab("snoozed", "Snoozed"));
   container.appendChild(tabRow);
@@ -450,11 +451,13 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
       ? `${inboxTitles.length} item${inboxTitles.length === 1 ? "" : "s"} in inbox`
       : `${snoozedTitles.length} snoozed item${snoozedTitles.length === 1 ? "" : "s"}`;
   titleEl.style.cssText = "margin:0 0 12px;color:var(--foreground);";
+  titleEl.dataset.tiddlyPart = "inbox:count";
   container.appendChild(titleEl);
   if (!titles.length) return;
 
   const list = document.createElement("div");
   list.style.cssText = "display:flex;flex-direction:column;gap:10px;";
+  list.dataset.tiddlyPart = "inbox:list";
   container.appendChild(list);
 
   for (const title of titles) {
@@ -463,6 +466,8 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     const fields = tiddler.fields ?? {};
     const item = document.createElement("div");
     item.style.cssText = "border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer;";
+    item.dataset.tiddlyPart = "inbox:item";
+    item.dataset.tiddlyTitle = title;
     item.onclick = () => {
       $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     };
