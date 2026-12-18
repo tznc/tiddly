@@ -1,5 +1,5 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
     sync::Mutex,
@@ -29,6 +29,7 @@ mod e2e;
 pub mod graph;
 pub mod history;
 mod ics;
+mod pdf_writeback;
 mod rag;
 pub mod sync;
 mod sync_commands;
@@ -487,6 +488,7 @@ async fn subwiki_export(
     subwiki_ids: Option<Vec<String>>,
     mode: Option<ExportMode>,
     theme: Option<ExportTheme>,
+    drawing_svgs: Option<HashMap<String, String>>,
     window_label: Option<String>,
 ) -> AppResult<ExportSubwikiResponse> {
     let Some(folder) = ask_for_folder(&app).await? else {
@@ -507,7 +509,20 @@ async fn subwiki_export(
         subwiki_ids.unwrap_or_default(),
         mode.unwrap_or(ExportMode::SingleHtml),
         theme.unwrap_or(ExportTheme::TiddlyTheme),
+        &drawing_svgs.unwrap_or_default(),
     )
+}
+
+/// Drawing scenes in the wikis an export would include, for the webview to render to SVG first.
+#[tauri::command]
+fn export_drawing_scenes(
+    state: State<'_, AppHost>,
+    subwiki_ids: Option<Vec<String>>,
+    window_label: Option<String>,
+) -> AppResult<Vec<String>> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    core.export_drawing_scenes_for_window(label.as_str(), subwiki_ids.unwrap_or_default())
 }
 
 #[tauri::command]
@@ -539,6 +554,62 @@ async fn pick_ics_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
         .into_iter()
         .map(|file| file.into_path().map(|path| path.display().to_string()).map_err(|error| error.to_string()))
         .collect()
+}
+
+/// Saves a copy of a PDF tiddler with its annotations written in (`specs` from
+/// `writeback-core.ts`), through a Save dialog. Returns the saved path, or `None` if the user
+/// cancels. Reached from the wiki iframe: the stored PDF is not changed.
+#[tauri::command]
+async fn pdf_export_annotated(
+    title: String,
+    specs: Vec<pdf_writeback::AnnotSpec>,
+    app: tauri::AppHandle,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Option<String>> {
+    let fields = {
+        let mut core = state.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        core.wiki_store_for_invocation_mut(label.as_str())?.get_tiddler(&title)?
+    };
+    let annotated = pdf_writeback::annotated_fields(fields, &specs, "")?;
+    let bytes = {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        STANDARD.decode(annotated.get("text").cloned().unwrap_or_default()).map_err(|error| error.to_string())?
+    };
+    let stem = title.strip_suffix(".pdf").or_else(|| title.strip_suffix(".PDF")).unwrap_or(&title);
+    let (sender, mut receiver) = channel(1);
+    app.dialog()
+        .file()
+        .add_filter("PDF", &["pdf"])
+        .set_file_name(format!("{} (annotated).pdf", stem.replace(['/', '\\'], "_")))
+        .save_file(move |path| {
+            let _ = sender.try_send(path);
+        });
+    let Some(path) = receiver.recv().await.flatten() else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    fs::write(&path, bytes).map_err(|error| error.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Rewrites a stored PDF tiddler with its annotations written in (the "keep the PDF in sync"
+/// setting), stamping `tiddly-pdf-written` so the viewer can tell its own write apart.
+#[tauri::command]
+fn pdf_sync_annotations(
+    title: String,
+    specs: Vec<pdf_writeback::AnnotSpec>,
+    stamp: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+    let fields = pdf_writeback::annotated_fields(store.get_tiddler(&title)?, &specs, &stamp)?;
+    store.save_tiddler(&title, fields)?;
+    Ok(())
 }
 
 /// Opens an `https://` URL in the system browser (used to hand a calendar event
@@ -1637,6 +1708,8 @@ pub fn run() {
             pick_ics_files,
             calendar_open_url,
             calendar_export_ics_file,
+            pdf_export_annotated,
+            pdf_sync_annotations,
             subwiki_list,
             subwiki_add,
             subwiki_rename,
@@ -1645,6 +1718,7 @@ pub fn run() {
             subwiki_delete,
             subwiki_move_tiddler,
             subwiki_export,
+            export_drawing_scenes,
             tw_get_status,
             tw_get_skinny_tiddlers,
             tw_reload_wiki_store,
