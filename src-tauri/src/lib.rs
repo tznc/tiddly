@@ -31,6 +31,7 @@ pub mod history;
 mod ics;
 mod rag;
 pub mod sync;
+pub mod ai_turns;
 pub mod plugin_guide;
 pub mod tool_channel;
 mod sync_commands;
