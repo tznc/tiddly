@@ -62,6 +62,9 @@ import {
   twRenameTiddler as ipcTwRenameTiddler,
   workflowHistory as ipcWorkflowHistory,
   workflowRunNow as ipcWorkflowRunNow,
+  zoteroCayw as ipcZoteroCayw,
+  zoteroSearch as ipcZoteroSearch,
+  zoteroStatus as ipcZoteroStatus,
   type AgentProvider,
   type AiProvider,
   type AiProviderStatus,
@@ -95,6 +98,7 @@ import {
   type TwPutTiddlerResult,
   type TwStatus,
   type WorkflowRunRecord,
+  type ZoteroStatus,
 } from "../lib/api";
 import type { AnnotSpec } from "./plugins/tiddly-pdf/writeback-core";
 
@@ -128,6 +132,7 @@ export type {
   TwPutTiddlerResult,
   TwStatus,
   WorkflowRunRecord,
+  ZoteroStatus,
 } from "../lib/api";
 
 export interface TerminalOutputPayload {
@@ -169,6 +174,10 @@ export interface TauriBridge {
   cite_remove_source: (path: string) => Promise<CiteSourceStatus[]>;
   cite_library: () => Promise<CslItem[]>;
   cite_render: (groups: CiteItem[][], stylePath?: string) => Promise<CiteRendered>;
+  /** Zotero on this computer (shell commands, not syncadaptor ones): status, Better BibTeX search, picker. */
+  zotero_status: () => Promise<ZoteroStatus>;
+  zotero_search: (query: string) => Promise<{ id: string; [field: string]: unknown }[]>;
+  zotero_cayw: () => Promise<string>;
   rag_index_status: () => Promise<RagIndexStatus>;
   rag_reindex: (full?: boolean) => Promise<RagReindexResponse>;
   graph_index_status: () => Promise<GraphIndexStatus>;
@@ -382,6 +391,9 @@ export const bridge: TauriBridge = {
   cite_remove_source: (path) => ipcCiteRemoveSource(path),
   cite_library: () => ipcCiteLibrary(),
   cite_render: (groups, stylePath) => ipcCiteRender(groups, stylePath),
+  zotero_status: () => ipcZoteroStatus(),
+  zotero_search: (query) => ipcZoteroSearch(query),
+  zotero_cayw: () => ipcZoteroCayw(),
   rag_index_status: () => ipcRagIndexStatus(),
   rag_reindex: (full = true) => ipcRagReindex(full),
   graph_index_status: () => ipcGraphIndexStatus(),
