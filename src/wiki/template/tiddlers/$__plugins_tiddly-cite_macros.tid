@@ -1,0 +1,6 @@
+title: $:/plugins/tiddly-cite/macros
+tags: $:/tags/Global
+
+\procedure bibliography(filter)
+<$tiddly-bibliography filter=<<filter>>/>
+\end
