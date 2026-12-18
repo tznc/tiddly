@@ -17,9 +17,12 @@ use crate::{graph, history, ics, rag, workflows};
 use crate::TwFields;
 
 mod apkg;
+mod excalidraw;
 mod exports;
 mod logseq;
+mod markdown;
 mod obsidian;
+mod plugin_approvals;
 mod plugins;
 mod subwikis;
 mod sync;
@@ -27,6 +30,8 @@ mod sync;
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;
+pub(crate) use markdown::{MarkdownStorageState, SETTING_TITLE as MARKDOWN_STORAGE_SETTING};
+pub(crate) use plugin_approvals::{approval_key, user_approval_key, ApprovalKey, PluginBootState};
 pub(crate) use plugins::{PluginList, DISABLED_PREFIX as PLUGIN_DISABLED_PREFIX};
 pub(crate) use subwikis::{SubwikiListResponse, SubwikiRecord};
 pub(crate) use sync::{CoreLocal, SYNC_BATCH_SIZE};
@@ -762,20 +767,34 @@ impl WikiStore {
     }
 
     fn reload_native(&mut self) -> AppResult<()> {
-        let mut loaded = BTreeMap::new();
+        let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
         for entry in WalkDir::new(&self.tiddlers_dir)
             .into_iter()
             .filter_map(Result::ok)
             .filter(|entry| entry.file_type().is_file())
         {
             let path = entry.into_path();
-            if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
+            let fields = if is_pdf_path(&path) {
+                read_pdf_with_meta(&path)?
+            } else if excalidraw::is_excalidraw_path(&path) {
+                excalidraw::read_file(&path)?
+            } else if path.extension().and_then(|ext| ext.to_str()) == Some("tid") {
+                read_tid_file(&path)?
+            } else if markdown::is_markdown_path(&path) {
+                markdown::read_file(&path)?
+            } else {
                 continue;
-            }
-            let fields = read_tid_file(&path)?;
+            };
             let Some(title) = fields.get("title").cloned() else {
                 continue;
             };
+            if let Some(previous) = loaded.get(&title) {
+                if let Some(keep_new) = resolve_format_switch_leftover(&previous.path, &path)? {
+                    if !keep_new {
+                        continue;
+                    }
+                }
+            }
             loaded.insert(title, StoredTiddler { fields, path });
         }
         self.tiddlers = loaded;
@@ -826,7 +845,14 @@ impl WikiStore {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
             };
-            if ext.eq_ignore_ascii_case("md") {
+            if excalidraw::is_excalidraw_path(&path) {
+                let Ok(fields) = excalidraw::read_file(&path) else {
+                    continue;
+                };
+                let title = fields["title"].clone();
+                titles.insert(title.clone());
+                loaded.insert(title, StoredTiddler { fields, path });
+            } else if ext.eq_ignore_ascii_case("md") {
                 let Ok(mut fields) = obsidian::read_md_file(&path) else {
                     continue;
                 };
@@ -893,6 +919,15 @@ impl WikiStore {
             .filter(|entry| entry.file_type().is_file())
         {
             let path = entry.into_path();
+            if excalidraw::is_excalidraw_path(&path) {
+                let Ok(fields) = excalidraw::read_file(&path) else {
+                    continue;
+                };
+                let title = fields["title"].clone();
+                titles.insert(title.clone());
+                loaded.insert(title, StoredTiddler { fields, path });
+                continue;
+            }
             if path.extension().and_then(|ext| ext.to_str()).map(|ext| ext.eq_ignore_ascii_case("md")) != Some(true) {
                 continue;
             }
@@ -1071,15 +1106,26 @@ impl WikiStore {
                     .unwrap_or_else(|| now.clone())
             });
 
-        let path = existing
-            .as_ref()
-            .map(|stored| stored.path.clone())
-            .unwrap_or_else(|| self.allocate_path_for_new_tiddler(title));
+        // A note whose `.md`/`.tid` format changed (its type, or the Markdown setting) moves to
+        // a new file; the old one is removed only after the new one is written.
+        let (path, replaced_path) = match existing.as_ref().map(|stored| stored.path.clone()) {
+            Some(old) if self.format == WikiFormat::Native
+                && is_note_file(&old)
+                && markdown::is_markdown_path(&old) != self.wants_markdown_file(title, &incoming_fields) =>
+            {
+                (self.allocate_path_for_new_tiddler(title, &incoming_fields), Some(old))
+            }
+            Some(old) => (old, None),
+            None => (self.allocate_path_for_new_tiddler(title, &incoming_fields), None),
+        };
         let saved_path = path
             .canonicalize()
             .map(|canonical| canonical.display().to_string())
             .unwrap_or_else(|_| path.display().to_string());
         self.write_tiddler_file(title, &path, &incoming_fields)?;
+        if let Some(old) = replaced_path {
+            remove_note_files(&old)?;
+        }
 
         // Always visible in `tauri dev` / terminal stderr (independent of log plugin filters).
         eprintln!("[tiddly] saved tiddler {:?} -> {}", title, saved_path);
@@ -1112,6 +1158,9 @@ impl WikiStore {
         if extension.as_deref() == Some("apkg") {
             return self.import_apkg(path);
         }
+        if extension.as_deref() == Some("pdf") {
+            return self.import_pdf(path);
+        }
         let contents = fs::read_to_string(path).map_err(|error| error.to_string())?;
         let fallback_title = path
             .file_stem()
@@ -1121,11 +1170,12 @@ impl WikiStore {
 
         let tiddlers: Vec<TwFields> = match extension.as_deref() {
             Some("tid") => vec![parse_tid_content(&contents)],
+            Some(markdown::EXTENSION) => vec![btree_map([("title", fallback_title.as_str()), ("type", markdown::MARKDOWN_TYPE), ("text", contents.as_str())])],
             Some("json") => parse_json_tiddlers(&contents)?,
             Some("ics") => self.import_ics_events(&contents)?,
             _ => {
                 return Err(format!(
-                    "Unsupported file type for import (expected .tid, .json, .ics, or .apkg): {}",
+                    "Unsupported file type for import (expected .tid, .json, .ics, .apkg, or .pdf): {}",
                     path.display()
                 ))
             }
@@ -1148,6 +1198,27 @@ impl WikiStore {
             titles.push(title);
         }
         Ok(titles)
+    }
+
+    /// Imports a PDF as one binary tiddler (`type: application/pdf`, base64 `text`), titled
+    /// after the file name. A clash gets ` (2)`, ` (3)`, … before the extension, so a second
+    /// copy never overwrites the first (and its annotations).
+    fn import_pdf(&mut self, path: &Path) -> AppResult<Vec<String>> {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let bytes = fs::read(path).map_err(|error| error.to_string())?;
+        let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("Imported PDF");
+        let mut title = format!("{stem}.pdf");
+        let mut n = 2;
+        while self.tiddlers.contains_key(&title) {
+            title = format!("{stem} ({n}).pdf");
+            n += 1;
+        }
+        let mut fields = TwFields::new();
+        fields.insert("title".to_string(), title.clone());
+        fields.insert("type".to_string(), "application/pdf".to_string());
+        fields.insert("text".to_string(), STANDARD.encode(bytes));
+        self.save_tiddler(&title, fields)?;
+        Ok(vec![title])
     }
 
     /// Imports every note in an Anki package as a tiddler. A note imported before (same
@@ -1240,8 +1311,21 @@ impl WikiStore {
     /// the `.tid` state dir; vault-mode notes/attachments get a fresh `.md`
     /// path at the vault root; graph-mode pages/attachments get a fresh
     /// `.md` path under `pages/`.
-    fn allocate_path_for_new_tiddler(&self, title: &str) -> PathBuf {
+    fn allocate_path_for_new_tiddler(&self, title: &str, fields: &TwFields) -> PathBuf {
+        // Drawings are `.excalidraw` files in every format, next to the wiki's notes.
+        if excalidraw::is_excalidraw_type(fields) && !title.starts_with("$:/") {
+            let dir = match self.format {
+                WikiFormat::Native => self.tiddlers_dir.clone(),
+                WikiFormat::ObsidianVault => self.root_dir.clone(),
+                WikiFormat::LogseqGraph => self.root_dir.join(logseq::PAGES_DIR),
+            };
+            return self.allocate_path_in(&dir, title, excalidraw::EXTENSION);
+        }
         match self.format {
+            WikiFormat::Native if is_pdf_fields(fields) => self.allocate_pdf_path(title),
+            WikiFormat::Native if self.wants_markdown_file(title, fields) => {
+                self.allocate_tid_path_with_extension(title, markdown::EXTENSION)
+            }
             WikiFormat::Native => self.allocate_tid_path(title),
             WikiFormat::ObsidianVault => {
                 if obsidian::is_state_title(title) {
@@ -1269,7 +1353,12 @@ impl WikiStore {
     /// for vault notes and graph pages, base64 for vault/graph image/PDF
     /// attachments.
     fn write_tiddler_file(&self, title: &str, path: &Path, fields: &TwFields) -> AppResult<()> {
+        if excalidraw::is_excalidraw_path(path) {
+            return excalidraw::write_file(path, fields);
+        }
         match self.format {
+            WikiFormat::Native if is_pdf_path(path) => write_pdf_with_meta(path, fields),
+            WikiFormat::Native if markdown::is_markdown_path(path) => markdown::write_file(path, fields),
             WikiFormat::Native => write_tid_file(path, fields),
             WikiFormat::ObsidianVault => {
                 if obsidian::is_state_title(title) {
@@ -1299,6 +1388,13 @@ impl WikiStore {
         if stored.path.exists() {
             fs::remove_file(&stored.path).map_err(|error| error.to_string())?;
         }
+        let meta = meta_path(&stored.path);
+        let has_sidecar = is_pdf_path(&stored.path)
+            || excalidraw::is_excalidraw_path(&stored.path)
+            || (self.format == WikiFormat::Native && markdown::is_markdown_path(&stored.path));
+        if has_sidecar && meta.exists() {
+            fs::remove_file(&meta).map_err(|error| error.to_string())?;
+        }
         // Never prune folders inside a user-curated Obsidian vault or Logseq
         // graph; only prune inside the app-owned `.tid` state dir (Native
         // tiddlers/, or the hidden .obsidian/tiddly / logseq/tiddly state dir).
@@ -1308,7 +1404,37 @@ impl WikiStore {
         Ok(())
     }
 
+    /// A raw `<title>.pdf` path (plus `.meta` sidecar) for a native-mode PDF tiddler.
+    fn allocate_pdf_path(&self, title: &str) -> PathBuf {
+        let sanitized = sanitize_title_for_path(title);
+        let base_name = sanitized
+            .strip_suffix(".pdf")
+            .or_else(|| sanitized.strip_suffix(".PDF"))
+            .unwrap_or(&sanitized);
+        let in_use: HashSet<PathBuf> = self.tiddlers.values().map(|stored| stored.path.clone()).collect();
+        (0_u32..)
+            .map(|n| match n {
+                0 => self.tiddlers_dir.join(format!("{base_name}.pdf")),
+                n => self.tiddlers_dir.join(format!("{base_name}_{n}.pdf")),
+            })
+            .find(|candidate| !candidate.exists() && !meta_path(candidate).exists() && !in_use.contains(candidate))
+            .expect("an unused path")
+    }
+
+    fn wants_markdown_file(&self, title: &str, fields: &TwFields) -> bool {
+        let setting = self.tiddlers.get(markdown::SETTING_TITLE).map(|stored| &stored.fields);
+        markdown::wants_markdown_file(title, fields, markdown::is_enabled(setting))
+    }
+
     fn allocate_tid_path(&self, title: &str) -> PathBuf {
+        self.allocate_tid_path_with_extension(title, "tid")
+    }
+
+    fn allocate_tid_path_with_extension(&self, title: &str, extension: &str) -> PathBuf {
+        self.allocate_path_in(&self.tiddlers_dir, title, extension)
+    }
+
+    fn allocate_path_in(&self, dir: &Path, title: &str, extension: &str) -> PathBuf {
         let base_name = sanitize_title_for_path(title);
         let mut counter = 0_u32;
         let in_use: HashSet<PathBuf> = self
@@ -1323,7 +1449,7 @@ impl WikiStore {
             } else {
                 format!("_{counter}")
             };
-            let candidate = self.tiddlers_dir.join(format!("{base_name}{suffix}.tid"));
+            let candidate = dir.join(format!("{base_name}{suffix}.{extension}"));
             if !candidate.exists() && !in_use.contains(&candidate) {
                 return candidate;
             }
@@ -1380,7 +1506,7 @@ fn read_tid_file(path: &Path) -> AppResult<TwFields> {
     Ok(parse_tid_content(&contents))
 }
 
-fn parse_tid_content(contents: &str) -> TwFields {
+pub(in crate::app_core) fn parse_tid_content(contents: &str) -> TwFields {
     let normalized = contents.replace("\r\n", "\n");
     let (header_text, body) = match normalized.split_once("\n\n") {
         Some((headers, text)) => (headers, text),
@@ -1427,6 +1553,87 @@ fn parse_json_tiddlers(contents: &str) -> AppResult<Vec<TwFields>> {
                 .collect())
         })
         .collect()
+}
+
+fn is_pdf_fields(fields: &TwFields) -> bool {
+    fields.get("type").is_some_and(|type_| type_.trim().eq_ignore_ascii_case("application/pdf"))
+}
+
+fn is_pdf_path(path: &Path) -> bool {
+    path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("pdf"))
+}
+
+/// TiddlyWiki's sidecar for a binary tiddler: `Paper.pdf` → `Paper.pdf.meta`.
+fn meta_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".meta");
+    path.with_file_name(name)
+}
+
+/// Native-mode PDFs: the decoded bytes as a real `.pdf` (openable in any reader, no base64 bloat)
+/// and every other field in a `.meta` sidecar, as TiddlyWiki's own file system adaptor does.
+fn write_pdf_with_meta(path: &Path, fields: &TwFields) -> AppResult<()> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    let text = fields.get("text").map(String::as_str).unwrap_or_default();
+    let bytes = STANDARD
+        .decode(text.split_whitespace().collect::<String>())
+        .map_err(|error| format!("PDF text is not base64: {error}"))?;
+    fs::write(path, bytes).map_err(|error| error.to_string())?;
+    let mut meta_fields = fields.clone();
+    meta_fields.remove("text");
+    let mut header = Vec::new();
+    if let Some(title) = meta_fields.remove("title") {
+        header.push(format!("title: {title}"));
+    }
+    header.extend(meta_fields.iter().filter(|(name, _)| *name != "bag").map(|(name, value)| format!("{name}: {value}")));
+    fs::write(meta_path(path), format!("{}\n", header.join("\n"))).map_err(|error| error.to_string())
+}
+
+/// Reads a `.pdf` and its `.meta`; without a sidecar the file name is the title.
+fn read_pdf_with_meta(path: &Path) -> AppResult<TwFields> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let bytes = fs::read(path).map_err(|error| error.to_string())?;
+    let mut fields = match fs::read_to_string(meta_path(path)) {
+        Ok(meta) => parse_tid_content(&meta),
+        Err(_) => TwFields::new(),
+    };
+    fields
+        .entry("title".to_string())
+        .or_insert_with(|| path.file_name().and_then(|name| name.to_str()).unwrap_or("Untitled.pdf").to_string());
+    fields.insert("type".to_string(), "application/pdf".to_string());
+    fields.insert("text".to_string(), STANDARD.encode(bytes));
+    Ok(fields)
+}
+
+/// A plain note file whose format can switch between `.tid` and `.md`.
+fn is_note_file(path: &Path) -> bool {
+    markdown::is_markdown_path(path) || path.extension().and_then(|ext| ext.to_str()) == Some("tid")
+}
+
+fn remove_note_files(path: &Path) -> AppResult<()> {
+    if markdown::is_markdown_path(path) {
+        markdown::remove_files(path)
+    } else if path.exists() {
+        fs::remove_file(path).map_err(|error| error.to_string())
+    } else {
+        Ok(())
+    }
+}
+
+/// Two note files (one `.tid`, one `.md`) holding the same title are what an interrupted format
+/// switch leaves behind: keeps the newer file and removes the older. Returns `Some(true)` to keep
+/// `next`, `Some(false)` to keep `previous`, and `None` for any other pair.
+fn resolve_format_switch_leftover(previous: &Path, next: &Path) -> AppResult<Option<bool>> {
+    if !is_note_file(previous) || !is_note_file(next) || markdown::is_markdown_path(previous) == markdown::is_markdown_path(next) {
+        return Ok(None);
+    }
+    let modified = |path: &Path| fs::metadata(path).and_then(|meta| meta.modified()).ok();
+    let keep_next = modified(next) >= modified(previous);
+    remove_note_files(if keep_next { previous } else { next })?;
+    Ok(Some(keep_next))
 }
 
 fn write_tid_file(path: &Path, fields: &TwFields) -> AppResult<()> {
@@ -1641,6 +1848,67 @@ mod import_file_tests {
         assert_eq!(fields.get("text").map(String::as_str), Some("perro :: dog (animal) <!--srs:aa-->"));
     }
 
+    fn pdf_fields(title: &str, bytes: &[u8]) -> TwFields {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        btree_map([("title", title), ("type", "application/pdf"), ("text", &STANDARD.encode(bytes)), ("tags", "Reading")])
+    }
+
+    #[test]
+    fn native_pdfs_are_saved_as_a_raw_file_with_a_meta_sidecar() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        store.save_tiddler("Paper.pdf", pdf_fields("Paper.pdf", b"%PDF-1.4 raw")).expect("save");
+
+        let dir = temp.path().join("wiki").join("tiddlers");
+        assert_eq!(fs::read(dir.join("Paper.pdf")).expect("raw pdf"), b"%PDF-1.4 raw");
+        let meta = fs::read_to_string(dir.join("Paper.pdf.meta")).expect("meta");
+        assert!(meta.contains("title: Paper.pdf\n"));
+        assert!(meta.contains("type: application/pdf\n"));
+        assert!(meta.contains("tags: Reading\n"));
+        assert!(!meta.contains("text:"));
+        assert!(!dir.join("Paper.pdf.tid").exists());
+    }
+
+    #[test]
+    fn native_pdf_files_load_back_as_binary_tiddlers() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        store.save_tiddler("Notes on X", pdf_fields("Notes on X", b"%PDF-1.7 x")).expect("save");
+        let dir = temp.path().join("wiki").join("tiddlers");
+        assert!(dir.join("Notes on X.pdf").exists());
+
+        let reopened = store_in(&temp);
+        let fields = reopened.get_tiddler("Notes on X").expect("loaded");
+        assert_eq!(fields.get("type").map(String::as_str), Some("application/pdf"));
+        assert_eq!(fields.get("tags").map(String::as_str), Some("Reading"));
+        assert_eq!(STANDARD.decode(fields.get("text").expect("text")).expect("base64"), b"%PDF-1.7 x");
+    }
+
+    #[test]
+    fn a_bare_pdf_in_the_tiddlers_folder_loads_under_its_file_name() {
+        let temp = tempdir().expect("temp dir");
+        let _ = store_in(&temp);
+        let dir = temp.path().join("wiki").join("tiddlers");
+        fs::write(dir.join("Copied In.pdf"), b"%PDF-1.4").expect("copy pdf in");
+
+        let reopened = store_in(&temp);
+        let fields = reopened.get_tiddler("Copied In.pdf").expect("loaded");
+        assert_eq!(fields.get("type").map(String::as_str), Some("application/pdf"));
+    }
+
+    #[test]
+    fn deleting_a_native_pdf_removes_its_meta_too() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        store.save_tiddler("Paper.pdf", pdf_fields("Paper.pdf", b"%PDF")).expect("save");
+        store.delete_tiddler("Paper.pdf").expect("delete");
+
+        let dir = temp.path().join("wiki").join("tiddlers");
+        assert!(!dir.join("Paper.pdf").exists());
+        assert!(!dir.join("Paper.pdf.meta").exists());
+    }
+
     #[test]
     fn imports_a_dropped_tid_file() {
         let temp = tempdir().expect("temp dir");
@@ -1717,6 +1985,36 @@ mod import_file_tests {
         let titles = store.import_file(&dropped).expect("import succeeds");
 
         assert_eq!(titles, vec!["Batch".to_string(), "Batch (2)".to_string()]);
+    }
+
+    #[test]
+    fn imports_a_dropped_pdf_as_a_binary_tiddler() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let dropped = temp.path().join("Paper.pdf");
+        let bytes = b"%PDF-1.4\n%\xe2\xe3\n".to_vec();
+        fs::write(&dropped, &bytes).expect("write dropped .pdf");
+
+        let titles = store.import_file(&dropped).expect("import succeeds");
+
+        assert_eq!(titles, vec!["Paper.pdf".to_string()]);
+        let fields = store.get_tiddler("Paper.pdf").expect("tiddler saved");
+        assert_eq!(fields.get("type").map(String::as_str), Some("application/pdf"));
+        assert_eq!(STANDARD.decode(fields.get("text").expect("text")).expect("base64"), bytes);
+    }
+
+    #[test]
+    fn importing_a_pdf_twice_keeps_both() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        let dropped = temp.path().join("Paper.pdf");
+        fs::write(&dropped, b"%PDF-1.4").expect("write dropped .pdf");
+
+        store.import_file(&dropped).expect("first import");
+        let titles = store.import_file(&dropped).expect("second import");
+
+        assert_eq!(titles, vec!["Paper (2).pdf".to_string()]);
     }
 
     #[test]
