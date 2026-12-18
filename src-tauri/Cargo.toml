@@ -4,8 +4,12 @@ version = "0.1.0"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
+license = "Apache-2.0"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+
+[workspace]
+members = [".", "web-core"]
 
 [features]
 default = []
@@ -30,7 +34,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 log = "0.4"
 chrono = { version = "0.4", features = ["clock"] }
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.39", features = ["bundled", "fallible_uint"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
 tauri-plugin-log = "2"
@@ -57,13 +61,18 @@ crypto_box = { version = "0.9", features = ["seal", "getrandom"] }
 loro = "1.21"
 ureq = { version = "3", features = ["json"] }
 keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service"] }
-weavon = { version = "=0.3.1", default-features = false, features = ["citeproc", "format-html"] }
+weavon = { version = "=0.3.1", default-features = false, features = ["citeproc", "format-html", "format-markdown", "format-latex", "format-office", "format-epub", "format-academic"] }
 rmcp = { version = "3.15", default-features = false, features = ["macros", "server", "client", "transport-io"] }
 tokio = { version = "1", features = ["rt", "io-std", "time"] }
 ed25519-dalek = "2.2"
 ml-kem = { version = "0.3", features = ["hazmat", "zeroize"] }
 x25519-dalek = { version = "2", features = ["static_secrets"] }
 lopdf = { version = "0.48", default-features = false }
+# tiddly-docs: Weavon is young (no semver on internals), so its crates are pinned exactly like `weavon` above.
+weavon-ast = "=0.3.1"
+weavon-data = "=0.3.1"
+weavon-templates = "=0.3.1"
+weavon-pdf = "=0.3.1"
 
 [dev-dependencies]
 tempfile = "3"

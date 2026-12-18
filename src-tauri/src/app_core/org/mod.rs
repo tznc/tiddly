@@ -7,13 +7,14 @@
 use std::ops::Range;
 
 mod ids;
+mod items;
 mod patch;
 mod store;
 mod timestamp;
 pub(crate) use ids::link_aliases;
-#[allow(unused_imports)] // Heading patches are used by Org items in the next change of this stack.
+pub(crate) use items::{OrgItem, OrgItemUpdate};
 pub(crate) use patch::{
-    set_file_property, set_heading_property, set_keyword, set_planning, set_priority, set_todo, Edit,
+    set_file_property, set_heading_property, set_keyword, set_planning, set_priority, set_todo,
 };
 pub(crate) use store::{is_org_path, is_side_file, wants_org_file, FileStamp, EXTENSION};
 pub(crate) use timestamp::Timestamp;
@@ -173,6 +174,7 @@ pub(crate) struct OrgDoc {
     pub(crate) headings: Vec<Heading>,
     pub(crate) todo: TodoSequence,
     /// `"\r\n"` when the file uses CRLF line endings, else `"\n"`.
+    #[allow(dead_code)] // Patches read the line ending from the text itself.
     pub(crate) newline: &'static str,
 }
 

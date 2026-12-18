@@ -1,0 +1,4 @@
+title: $:/org-macros/property
+tags: $:/tags/Macro/Org
+
+<$org-macro-value kind="property" name="""$1""" target="""$2"""/>
