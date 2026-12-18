@@ -86,6 +86,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
     browserExportKeys: ["tiddly-history-button"],
   },
   {
+    moduleTitle: "$:/plugins/tiddly-collab/collab.js",
+    browserExportKeys: ["tiddly-collab-share"],
+  },
+  {
     moduleTitle: "$:/plugins/tiddly-docs/docs.js",
     browserExportKeys: ["tiddly-docs-export-button", "tiddly-docs-preview"],
   },

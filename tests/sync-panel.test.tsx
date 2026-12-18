@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -26,6 +26,8 @@ const actions = (): SyncPanelActions => ({
     { id: "d-old", kind: "device" as const, createdAt: "2026-12-05T09:30:00Z", thisDevice: false },
   ]),
   unlinkDevice: vi.fn(async () => {}),
+  listInvites: vi.fn(async () => []),
+  acceptInvite: vi.fn(async () => {}),
   enable: vi.fn(async () => {}),
   listWikis: vi.fn(async () => []),
   join: vi.fn(async () => {}),
@@ -122,6 +124,25 @@ describe("SyncPanel", () => {
     await user.click(screen.getByRole("button", { name: "Unlink device" }));
     expect(a.unlinkDevice).toHaveBeenCalledWith("d-old");
     await vi.waitFor(() => expect(a.listDevices).toHaveBeenCalledTimes(2));
+  });
+
+  it("accepts an invite to someone else's wiki", async () => {
+    const a = actions();
+    a.listInvites = vi
+      .fn()
+      .mockResolvedValueOnce([
+        { id: "i-1", wikiId: "w9", role: "editor", invitedByEmail: "olive@example.com", accepted: false },
+      ])
+      .mockResolvedValue([
+        { id: "i-1", wikiId: "w9", role: "editor", invitedByEmail: "olive@example.com", accepted: true },
+      ]);
+    const { user } = renderPanel(withStatus({}), a);
+
+    const invite = (await screen.findByText(/olive@example.com invited you to edit/)).closest("li")!;
+    await user.click(within(invite).getByRole("button", { name: "Accept" }));
+    expect(a.acceptInvite).toHaveBeenCalledWith("i-1");
+    expect(await screen.findByText(/Accepted. The wiki appears here once olive@example.com's app shares it/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
   });
 
   it("approves a new device with the code it shows", async () => {
