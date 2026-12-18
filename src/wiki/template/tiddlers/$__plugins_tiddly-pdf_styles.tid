@@ -16,3 +16,18 @@ html.dark .tiddly-pdf-canvas { filter: invert(0.9) hue-rotate(180deg); }
   transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
 .tiddly-pdf-page .textLayer .markedContent { display: contents; }
 .tiddly-pdf-page .textLayer ::selection { background: rgb(0 0 255 / 0.25); }
+.tiddly-pdf-scroll { position: relative; }
+.tiddly-pdf-surface { position: absolute; inset: 0; }
+.tiddly-pdf-highlights { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.tiddly-pdf-highlight { position: absolute; padding: 0; border: 0; border-radius: 2px; mix-blend-mode: multiply; opacity: 0.4; pointer-events: none; }
+.tiddly-pdf-highlight.is-flashing { outline: 2px solid currentColor; opacity: 0.7; }
+.tiddly-pdf-page { cursor: text; }
+.tiddly-pdf-popover { position: fixed; z-index: 50; background: var(--card); }
+.tiddly-pdf-swatch { width: 22px; height: 22px; border-radius: 9999px; border: 1px solid var(--border); cursor: pointer; }
+[data-color="yellow"] { --pdf-hl: #facc15; } [data-color="green"] { --pdf-hl: #4ade80; } [data-color="blue"] { --pdf-hl: #60a5fa; } [data-color="pink"] { --pdf-hl: #f472b6; }
+.tiddly-pdf-highlight, .tiddly-pdf-swatch { background: var(--pdf-hl, #facc15); }
+.tiddly-pdf-quote { margin: 0.5em 0; padding: 0.25em 0.75em; border-left: 4px solid var(--pdf-hl, #facc15); }
+.tiddly-pdf-quote-source { font-size: 0.85em; color: var(--muted-foreground); }
+.tiddly-pdf-open { text-decoration: underline; cursor: pointer; }
+.tiddly-pdf-annotations { margin-top: 1em; }
+.tiddly-pdf-annotations > summary { cursor: pointer; font-weight: 600; }

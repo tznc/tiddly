@@ -1,0 +1,13 @@
+title: $:/plugins/tiddly-pdf/ui/QuoteTemplate
+
+\whitespace trim
+<blockquote class="tiddly-pdf-quote" data-color={{!!pdf-color}}>
+<$text text={{!!pdf-quote}}/>
+<div class="tiddly-pdf-quote-source">
+<$button class="tc-btn-invisible tiddly-pdf-open" tooltip="Open the PDF at this highlight">
+<$action-setfield $tiddler={{{ [[$:/state/tiddly-pdf/target/]addsuffix{!!pdf-source}] }}} text=<<currentTiddler>>/>
+<$action-navigate $to={{!!pdf-source}}/>
+<$text text={{!!pdf-source}}/>, p.&#32;<$text text={{!!pdf-page}}/>
+</$button>
+</div>
+</blockquote>

@@ -3,12 +3,20 @@ import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { HighlightLayer, type PageSelection, selectionOnPage } from "./highlights";
+import { ANNOTATION_COLORS, type Annotation } from "./pdf-core";
 
 type PdfJsLib = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 
 export type PdfViewerProps = {
   title: string;
   loadDocument: () => Promise<{ pdfjs: PdfJsLib; doc: PDFDocumentProxy }>;
+  annotations: Annotation[];
+  onCreate: (selection: PageSelection, color: string, openAfter: boolean) => void;
+  onOpenAnnotation: (title: string) => void;
+  /** Annotation title to scroll to; `onTargetShown` fires once it is in view. */
+  target?: string;
+  onTargetShown: () => void;
 };
 
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
@@ -17,13 +25,23 @@ const RENDER_MARGIN = "150% 0px";
 
 type PageSize = { width: number; height: number };
 
-export const PdfViewer = ({ title, loadDocument }: PdfViewerProps) => {
+export const PdfViewer = ({
+  title,
+  loadDocument,
+  annotations,
+  onCreate,
+  onOpenAnnotation,
+  target,
+  onTargetShown,
+}: PdfViewerProps) => {
   const [state, setState] = useState<{ pdfjs: PdfJsLib; doc: PDFDocumentProxy; base: PageSize } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [zoom, setZoom] = useState(1);
   const [page, setPage] = useState(1);
   const [pageInput, setPageInput] = useState("1");
   const scrollRef = useRef<HTMLDivElement>(null);
+  const [pending, setPending] = useState<(PageSelection & { left: number; top: number }) | null>(null);
+  const [flash, setFlash] = useState<string | undefined>();
 
   useEffect(() => {
     let cancelled = false;
@@ -49,6 +67,32 @@ export const PdfViewer = ({ title, loadDocument }: PdfViewerProps) => {
 
   useEffect(() => setPageInput(String(page)), [page]);
 
+  // Scroll a requested annotation into view and flash it.
+  useEffect(() => {
+    const root = scrollRef.current;
+    const wanted = target && annotations.find((a) => a.title === target);
+    if (!root || !state || !wanted) return;
+    const el = root.querySelector<HTMLElement>(`[data-page="${wanted.page}"]`);
+    if (!el) return;
+    root.scrollTop = el.offsetTop + (wanted.rects[0]?.y ?? 0) * el.offsetHeight - 48;
+    setFlash(wanted.title);
+    onTargetShown();
+  }, [target, annotations, state, onTargetShown]);
+
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(undefined), 1600);
+    return () => clearTimeout(timer);
+  }, [flash]);
+
+  const captureSelection = useCallback(() => {
+    const selection = window.getSelection();
+    const found = selectionOnPage(selection);
+    if (!found || !selection) return setPending(null);
+    const box = selection.getRangeAt(0).getBoundingClientRect();
+    setPending({ ...found, left: box.left, top: box.bottom + 6 });
+  }, []);
+
   // Track the page nearest the top of the scroll area.
   useEffect(() => {
     const root = scrollRef.current;
@@ -62,8 +106,12 @@ export const PdfViewer = ({ title, loadDocument }: PdfViewerProps) => {
       }
       setPage(best);
     };
-    root.addEventListener("scroll", onScroll, { passive: true });
-    return () => root.removeEventListener("scroll", onScroll);
+    const onScrollAll = () => {
+      onScroll();
+      setPending(null);
+    };
+    root.addEventListener("scroll", onScrollAll, { passive: true });
+    return () => root.removeEventListener("scroll", onScrollAll);
   }, [state]);
 
   if (error) return <div className="tiddly-pdf-error p-3 text-sm">Could not open {title}: {error}</div>;
@@ -111,11 +159,56 @@ export const PdfViewer = ({ title, loadDocument }: PdfViewerProps) => {
           Fit width
         </Button>
       </div>
-      <div ref={scrollRef} className="tiddly-pdf-scroll">
+      <div ref={scrollRef} className="tiddly-pdf-scroll" onMouseUp={captureSelection} onKeyUp={captureSelection}>
         {Array.from({ length: total }, (_, i) => (
-          <PdfPage key={i + 1} pdfjs={state.pdfjs} doc={state.doc} n={i + 1} zoom={zoom} base={state.base} root={scrollRef} />
+          <PdfPage
+            key={i + 1}
+            pdfjs={state.pdfjs}
+            doc={state.doc}
+            n={i + 1}
+            zoom={zoom}
+            base={state.base}
+            root={scrollRef}
+            annotations={annotations.filter((a) => a.page === i + 1)}
+            onOpenAnnotation={onOpenAnnotation}
+            flash={flash}
+          />
         ))}
       </div>
+      {pending && (
+        <div
+          role="toolbar"
+          aria-label="Annotate selection"
+          className="tiddly-pdf-popover flex items-center gap-1 rounded-md border border-border p-1 shadow-md"
+          style={{ left: pending.left, top: pending.top }}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {ANNOTATION_COLORS.map((color) => (
+            <button
+              type="button"
+              key={color}
+              className="tiddly-pdf-swatch"
+              data-color={color}
+              aria-label={`Highlight ${color}`}
+              onClick={() => {
+                onCreate(pending, color, false);
+                setPending(null);
+                window.getSelection()?.removeAllRanges();
+              }}
+            />
+          ))}
+          <Button
+            variant="ghost"
+            onClick={() => {
+              onCreate(pending, ANNOTATION_COLORS[0], true);
+              setPending(null);
+              window.getSelection()?.removeAllRanges();
+            }}
+          >
+            Comment
+          </Button>
+        </div>
+      )}
     </div>
   );
 };
@@ -127,11 +220,15 @@ type PdfPageProps = {
   zoom: number;
   base: PageSize;
   root: React.RefObject<HTMLDivElement>;
+  annotations: Annotation[];
+  onOpenAnnotation: (title: string) => void;
+  flash?: string;
 };
 
 /** One page: a placeholder sized from page 1 until it scrolls near view, then a canvas + text layer. */
-const PdfPage = ({ pdfjs, doc, n, zoom, base, root }: PdfPageProps) => {
+const PdfPage = ({ pdfjs, doc, n, zoom, base, root, annotations, onOpenAnnotation, flash }: PdfPageProps) => {
   const ref = useRef<HTMLDivElement>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
   const [size, setSize] = useState<PageSize>({ width: base.width * zoom, height: base.height * zoom });
 
@@ -147,7 +244,7 @@ const PdfPage = ({ pdfjs, doc, n, zoom, base, root }: PdfPageProps) => {
   }, [root]);
 
   useEffect(() => {
-    const el = ref.current;
+    const el = surfaceRef.current;
     if (!el) return;
     if (!visible) {
       el.replaceChildren();
@@ -176,8 +273,8 @@ const PdfPage = ({ pdfjs, doc, n, zoom, base, root }: PdfPageProps) => {
       });
       cancelRender = () => task.cancel();
       setSize({ width: viewport.width, height: viewport.height });
-      el.style.setProperty("--scale-factor", String(zoom));
-      el.style.setProperty("--total-scale-factor", String(zoom));
+      ref.current?.style.setProperty("--scale-factor", String(zoom));
+      ref.current?.style.setProperty("--total-scale-factor", String(zoom));
       el.replaceChildren(canvas, textLayer);
       await task.promise;
       if (cancelled) return;
@@ -198,6 +295,18 @@ const PdfPage = ({ pdfjs, doc, n, zoom, base, root }: PdfPageProps) => {
       className="tiddly-pdf-page"
       style={{ width: size.width, height: size.height }}
       aria-label={`Page ${n}`}
-    />
+      onClick={(e) => {
+        // Highlights ignore the pointer so text under them stays selectable; hit-test clicks here.
+        if (!window.getSelection()?.isCollapsed) return;
+        const box = e.currentTarget.getBoundingClientRect();
+        const x = (e.clientX - box.left) / box.width;
+        const y = (e.clientY - box.top) / box.height;
+        const hit = annotations.find((a) => a.rects.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h));
+        if (hit) onOpenAnnotation(hit.title);
+      }}
+    >
+      <div ref={surfaceRef} className="tiddly-pdf-surface" />
+      <HighlightLayer annotations={annotations} onOpen={onOpenAnnotation} flash={flash} />
+    </div>
   );
 };

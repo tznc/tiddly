@@ -11,6 +11,7 @@ import {
   normalizeRects,
   parseAnnotation,
   quoteMarkup,
+  targetStateTitle,
 } from "./pdf-core";
 
 describe("isPdfFields", () => {
@@ -174,5 +175,11 @@ describe("quoteMarkup", () => {
     expect(quoteMarkup("A}}B/annotation/1")).toBe(
       '<$tiddler tiddler="""A}}B/annotation/1"""><$transclude tiddler="$:/plugins/tiddly-pdf/ui/QuoteTemplate"/></$tiddler>',
     );
+  });
+});
+
+describe("targetStateTitle", () => {
+  it("names the per-PDF jump state", () => {
+    expect(targetStateTitle("Paper.pdf")).toBe("$:/state/tiddly-pdf/target/Paper.pdf");
   });
 });
