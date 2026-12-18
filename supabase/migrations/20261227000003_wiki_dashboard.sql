@@ -39,7 +39,8 @@ begin
 end;
 $$;
 
--- One row per membership of the caller.
+-- One row per membership of the caller. Wiki keys are wrapped per device:
+-- read this device's wrap from `wiki_device_keys`.
 create function public.my_wikis()
 returns table (
   wiki_id uuid,
@@ -47,7 +48,6 @@ returns table (
   role text,
   owner_username text,
   key_version int,
-  wrapped_key bytea,
   metadata bytea,
   metadata_key_version int,
   last_sync_id bigint,
@@ -58,7 +58,7 @@ stable
 security definer
 set search_path = ''
 as $$
-  select w.id, w.slug, m.role, u.username, m.key_version, m.wrapped_key,
+  select w.id, w.slug, m.role, u.username, w.key_version,
     md.ciphertext, md.key_version, w.last_sync_id, c.created_at
   from public.wiki_members m
   join public.wikis w on w.id = m.wiki_id

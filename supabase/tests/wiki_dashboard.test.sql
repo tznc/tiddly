@@ -12,10 +12,10 @@ insert into public.usernames (user_id, username) values
 insert into public.wikis (id, created_by, slug, last_sync_id) values
   ('00000000-0000-0000-0000-00000000a001', '00000000-0000-0000-0000-0000000000f1', 'thesis', 2),
   ('00000000-0000-0000-0000-00000000a002', '00000000-0000-0000-0000-0000000000f1', 'notes', 0);
-insert into public.wiki_members (wiki_id, user_id, role, key_version, wrapped_key) values
-  ('00000000-0000-0000-0000-00000000a001', '00000000-0000-0000-0000-0000000000f1', 'owner', 1, '\x01'),
-  ('00000000-0000-0000-0000-00000000a002', '00000000-0000-0000-0000-0000000000f1', 'owner', 1, '\x02'),
-  ('00000000-0000-0000-0000-00000000a001', '00000000-0000-0000-0000-0000000000f2', 'editor', 1, '\x03');
+insert into public.wiki_members (wiki_id, user_id, role) values
+  ('00000000-0000-0000-0000-00000000a001', '00000000-0000-0000-0000-0000000000f1', 'owner'),
+  ('00000000-0000-0000-0000-00000000a002', '00000000-0000-0000-0000-0000000000f1', 'owner'),
+  ('00000000-0000-0000-0000-00000000a001', '00000000-0000-0000-0000-0000000000f2', 'editor');
 insert into public.changes (wiki_id, sync_id, tiddler_key, device_id, author_id, key_version, payload, created_at) values
   ('00000000-0000-0000-0000-00000000a001', 1, decode(repeat('00', 32), 'hex'), gen_random_uuid(),
    '00000000-0000-0000-0000-0000000000f1', 1, decode(repeat('ab', 100), 'hex'), '2026-12-01'),
@@ -56,12 +56,12 @@ select throws_ok(
 
 -- my_wikis.
 select results_eq(
-  $$ select wiki_id, slug, role, owner_username, metadata, wrapped_key, last_change_at
+  $$ select wiki_id, slug, role, owner_username, metadata, key_version, last_change_at
      from public.my_wikis() order by slug $$,
   $$ values
-     ('00000000-0000-0000-0000-00000000a002'::uuid, 'notes'::text, 'owner'::text, 'alice'::text, null::bytea, '\x02'::bytea, null::timestamptz),
-     ('00000000-0000-0000-0000-00000000a001'::uuid, 'thesis'::text, 'owner'::text, 'alice'::text, '\xdeadbeef'::bytea, '\x01'::bytea, '2026-12-02'::timestamptz) $$,
-  'owner lists their wikis with name, key and last change'
+     ('00000000-0000-0000-0000-00000000a002'::uuid, 'notes'::text, 'owner'::text, 'alice'::text, null::bytea, 1, null::timestamptz),
+     ('00000000-0000-0000-0000-00000000a001'::uuid, 'thesis'::text, 'owner'::text, 'alice'::text, '\xdeadbeef'::bytea, 1, '2026-12-02'::timestamptz) $$,
+  'owner lists their wikis with name, key version and last change'
 );
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000f2');
 select results_eq(
