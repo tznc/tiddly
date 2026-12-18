@@ -327,11 +327,12 @@ impl WikiStore {
             .and_then(|revision| revision.parse::<u64>().ok())
             .unwrap_or(0)
             + 1;
-        let path = existing
-            .map(|stored| stored.path.clone())
-            .unwrap_or_else(|| self.allocate_path_for_new_tiddler(title, &fields));
         fields.insert("revision".into(), revision.to_string());
+        let (path, replaced_path) = self.path_for_write(title, &fields);
         self.write_tiddler_file(title, &path, &fields)?;
+        if let Some(old) = replaced_path {
+            super::remove_note_files(self.fs.as_ref(), &old)?;
+        }
         self.tiddlers
             .insert(title.to_string(), StoredTiddler { fields, path });
         Ok(())
@@ -369,7 +370,7 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), Some(v.to_string())))
             .collect();
-        Op::Put { fields, text: None, asset: None }
+        Op::Put { fields, text: None, asset: None, text_asset: None }
     }
 
     #[test]
@@ -640,6 +641,84 @@ mod round_tests {
             ]
         );
     }
+    fn now_ms() -> u64 {
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64
+    }
+
+    /// Saves on this desktop and queues the save for sync, as the Tauri commands do.
+    fn save_and_queue(core: &mut AppCore, title: &str, fields: TwFields) {
+        let conn = core.connection().unwrap();
+        let store = core.wiki_store_for_invocation_mut(LABEL).unwrap();
+        let root = store.wiki_root().display().to_string();
+        let before = store.get_tiddler(title).ok();
+        store.save_tiddler(title, fields).unwrap();
+        let after = store.get_tiddler(title).unwrap();
+        local::record_save(&conn, &root, title, before.as_ref(), &after, now_ms()).unwrap();
+    }
+
+    /// A second desktop with its own wiki folder, joined to the same remote wiki.
+    fn second_desktop(crypto: &WikiCrypto) -> (tempfile::TempDir, AppCore, std::path::PathBuf) {
+        let temp = tempdir().unwrap();
+        let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
+        core.open_desktop_path(temp.path().join("wiki")).unwrap();
+        core.join_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        let dir = std::path::Path::new(core.wiki_store_for_invocation(LABEL).unwrap().wiki_root()).join("tiddlers");
+        (temp, core, dir)
+    }
+
+    fn markdown_note(text: &str) -> TwFields {
+        crate::app_core::btree_map([("type", "text/x-markdown"), ("text", text)])
+    }
+
+    #[test]
+    fn markdown_notes_and_the_setting_reach_another_desktop_encrypted_as_md_files() {
+        let (_temp, mut core, _root, crypto) = setup();
+        let remote = MemoryRemote::default();
+        core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        save_and_queue(&mut core, crate::app_core::MARKDOWN_STORAGE_SETTING, crate::app_core::btree_map([("text", "yes")]));
+        save_and_queue(&mut core, "Note", markdown_note("**secret phrase**"));
+        core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+
+        let sealed = remote.rows.borrow().iter().any(|row| row.payload.windows(13).any(|w| w == b"secret phrase"));
+        assert!(!sealed, "the server only sees ciphertext");
+
+        let (_other, mut desktop, dir) = second_desktop(&crypto);
+        desktop.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        let store = desktop.wiki_store_for_invocation(LABEL).unwrap();
+        assert!(store.markdown_storage().enabled, "the setting syncs");
+        assert_eq!(std::fs::read_to_string(dir.join("Note.md")).unwrap(), "**secret phrase**");
+        assert!(dir.join("Note.md.meta").exists());
+        assert!(!dir.join("Note.tid").exists());
+    }
+
+    #[test]
+    fn a_note_converted_on_another_device_switches_format_without_a_duplicate() {
+        let (_temp, mut core, _root, crypto) = setup();
+        let remote = MemoryRemote::default();
+        core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        save_and_queue(&mut core, crate::app_core::MARKDOWN_STORAGE_SETTING, crate::app_core::btree_map([("text", "yes")]));
+        save_and_queue(&mut core, "Note", crate::app_core::btree_map([("text", "''bold''")]));
+        core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        let (_other, mut desktop, dir) = second_desktop(&crypto);
+        desktop.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert!(dir.join("Note.tid").exists());
+
+        save_and_queue(&mut core, "Note", markdown_note("**bold**"));
+        core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        desktop.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("Note.md")).unwrap(), "**bold**");
+        assert!(!dir.join("Note.tid").exists(), "no duplicate after converting to Markdown");
+
+        save_and_queue(&mut core, "Note", crate::app_core::btree_map([("type", "text/vnd.tiddlywiki"), ("text", "''back''")]));
+        core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        desktop.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        assert!(dir.join("Note.tid").exists());
+        assert!(!dir.join("Note.md").exists(), "no duplicate after converting back");
+        assert!(!dir.join("Note.md.meta").exists());
+        let reopened = crate::app_core::WikiStore::new(dir.parent().unwrap().to_path_buf()).unwrap();
+        assert_eq!(reopened.get_tiddler("Note").unwrap()["text"], "''back''");
+    }
+
     #[test]
     fn joining_takes_the_remote_wiki_without_uploading_local_defaults() {
         let (_temp, mut core, root, crypto) = setup();
