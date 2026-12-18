@@ -21,7 +21,8 @@ use uuid::Uuid;
 use crate::ai_codex::{codex_args, codex_prompt, CodexParser};
 use crate::ai_hosted::{self, AiUsage, HostedAuth, HostedModel};
 use crate::ai_http::{self, SseParser};
-use crate::ai_turns::Turn;
+use crate::ai_loop;
+use crate::ai_turns::{ToolSpec, Turn};
 use crate::ai_keys::{self, ByokProvider, Keychain};
 use crate::ai_tools::{SERVER_FLAG, SERVER_NAME};
 use crate::app_core::AppResult;
@@ -311,7 +312,30 @@ fn next_messages(chats: &HashMap<String, Vec<Turn>>, session_id: &str, prompt: &
     turns
 }
 
-fn run_http(app: AppHandle, ai_state: &AiState, request: AiRunRequest, hosted: Option<HostedAuth>) -> AppResult<AiRunInfo> {
+/// How a direct-API or hosted run reaches its model.
+enum HttpTarget {
+    Byok(ai_keys::ByokProvider, ai_keys::ProviderCredentials),
+    Hosted(HostedAuth),
+}
+
+impl HttpTarget {
+    fn call(&self, model: &str, system: Option<&str>, turns: &[Turn], tools: &[ToolSpec]) -> (ai_http::HttpCall, SseParser) {
+        match self {
+            Self::Byok(provider, creds) => {
+                (ai_http::chat_call(*provider, creds, model, system, turns, tools), SseParser::new(*provider))
+            }
+            Self::Hosted(auth) => (ai_hosted::chat_call(auth, model, system, turns, tools), SseParser::hosted()),
+        }
+    }
+}
+
+fn run_http(
+    app: AppHandle,
+    ai_state: &AiState,
+    request: AiRunRequest,
+    hosted: Option<HostedAuth>,
+    window_label: Option<String>,
+) -> AppResult<AiRunInfo> {
     let model = request
         .model
         .clone()
@@ -323,17 +347,28 @@ fn run_http(app: AppHandle, ai_state: &AiState, request: AiRunRequest, hosted: O
         .filter(|id| !id.is_empty())
         .unwrap_or_else(|| Uuid::new_v4().to_string());
     let mut messages = next_messages(&*ai_state.chats.lock().map_err(|e| e.to_string())?, &session_id, &request.prompt);
-    let system = request.system_prompt.as_deref();
-    let (call, mut parser) = match (request.provider.byok(), hosted) {
-        (Some(provider), _) => {
-            let creds = ai_keys::credentials(&Keychain, provider)?
-                .ok_or("No API key saved for this provider. Add one in the AI settings.")?;
-            (ai_http::chat_call(provider, &creds, &model, system, &messages, &[]), SseParser::new(provider))
-        }
-        (None, Some(auth)) => (ai_hosted::chat_call(&auth, &model, system, &messages, &[]), SseParser::hosted()),
+    let system = request.system_prompt.clone();
+    let target = match (request.provider.byok(), hosted) {
+        (Some(provider), _) => HttpTarget::Byok(
+            provider,
+            ai_keys::credentials(&Keychain, provider)?
+                .ok_or("No API key saved for this provider. Add one in the AI settings.")?,
+        ),
+        (None, Some(auth)) => HttpTarget::Hosted(auth),
         (None, None) => return Err("Sign in to use hosted models.".into()),
     };
     let is_hosted = request.provider == AiProvider::Hosted;
+    // The same tools the CLIs get, run in this process; plugin tools reach the wiki window
+    // that started the run through the tool channel.
+    let tools = if request.chat_tools { crate::ai_tools::tool_specs() } else { Vec::new() };
+    let channel = request
+        .chat_tools
+        .then(|| app.try_state::<crate::ToolChannelState>())
+        .flatten()
+        .map(|channel| {
+            let token = channel.0.issue_token(&crate::window_label_from_invoke(window_label));
+            (channel.0.url().to_string(), token)
+        });
 
     let run_id = Uuid::new_v4().to_string();
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -348,33 +383,45 @@ fn run_http(app: AppHandle, ai_state: &AiState, request: AiRunRequest, hosted: O
         let emit = |event| {
             let _ = app.emit(AI_EVENT, AiEventPayload { run_id: &thread_run_id, event });
         };
-        emit(AiEvent::Started { provider_session_id: session_id.clone(), model: Some(model) });
-        let error = match ai_http::send(&call) {
-            Ok(reader) => {
-                ai_http::stream(reader, &mut parser, &cancelled, emit);
-                if let Some(remaining) = parser.remaining {
-                    emit(AiEvent::Quota { remaining, upgrade_required: false });
+        emit(AiEvent::Started { provider_session_id: session_id.clone(), model: Some(model.clone()) });
+        let ask = |turns: &[Turn]| {
+            let (call, mut parser) = target.call(&model, system.as_deref(), turns, &tools);
+            match ai_http::send(&call) {
+                Ok(reader) => {
+                    ai_http::stream(reader, &mut parser, &cancelled, emit);
+                    if let Some(remaining) = parser.remaining {
+                        emit(AiEvent::Quota { remaining, upgrade_required: false });
+                    }
+                    ai_loop::Round { text: parser.text.clone(), calls: parser.tool_calls(), error: parser.error.clone() }
                 }
-                parser.error.clone()
-            }
-            Err(error) if is_hosted => {
-                let (message, upgrade_required) = ai_hosted::describe_error(&error);
-                if upgrade_required {
-                    emit(AiEvent::Quota { remaining: Some(0), upgrade_required });
+                Err(error) if is_hosted => {
+                    let (message, upgrade_required) = ai_hosted::describe_error(&error);
+                    if upgrade_required {
+                        emit(AiEvent::Quota { remaining: Some(0), upgrade_required });
+                    }
+                    ai_loop::Round { error: Some(message), ..ai_loop::Round::default() }
                 }
-                Some(message)
+                Err(error) => ai_loop::Round { error: Some(error), ..ai_loop::Round::default() },
             }
-            Err(error) => Some(error),
         };
+        let (text, error) = ai_loop::converse(
+            &mut messages,
+            &cancelled,
+            ask,
+            |call| crate::ai_tools::call_tool_blocking(channel.clone(), call),
+            emit,
+        );
+        if let (Some((_, token)), Some(state)) = (&channel, app.try_state::<crate::ToolChannelState>()) {
+            state.0.revoke_token(token);
+        }
         let state = app.state::<AiState>();
         if error.is_none() && !cancelled.load(Ordering::Relaxed) {
-            messages.push(Turn::Assistant { text: parser.text.clone(), calls: Vec::new() });
             if let Ok(mut chats) = state.chats.lock() {
                 chats.insert(session_id.clone(), messages);
             }
         }
         emit(AiEvent::Done {
-            result: parser.text,
+            result: text,
             is_error: error.is_some(),
             provider_session_id: Some(session_id),
             cost_usd: None,
@@ -421,7 +468,7 @@ pub fn ai_run(
     window_label: Option<String>,
 ) -> AppResult<AiRunInfo> {
     if !request.provider.is_cli() {
-        return run_http(app, &ai_state, request, hosted_auth(&host)?);
+        return run_http(app, &ai_state, request, hosted_auth(&host)?, window_label);
     }
     let mut tool_token = None;
     if request.chat_tools {
