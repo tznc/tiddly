@@ -17,6 +17,7 @@ use crate::{graph, history, ics, rag, workflows};
 use crate::TwFields;
 
 mod apkg;
+mod excalidraw;
 mod exports;
 mod logseq;
 mod obsidian;
@@ -770,6 +771,8 @@ impl WikiStore {
             let path = entry.into_path();
             let fields = if is_pdf_path(&path) {
                 read_pdf_with_meta(&path)?
+            } else if excalidraw::is_excalidraw_path(&path) {
+                excalidraw::read_file(&path)?
             } else if path.extension().and_then(|ext| ext.to_str()) == Some("tid") {
                 read_tid_file(&path)?
             } else {
@@ -1269,6 +1272,9 @@ impl WikiStore {
     fn allocate_path_for_new_tiddler(&self, title: &str, fields: &TwFields) -> PathBuf {
         match self.format {
             WikiFormat::Native if is_pdf_fields(fields) => self.allocate_pdf_path(title),
+            WikiFormat::Native if excalidraw::is_excalidraw_type(fields) => {
+                self.allocate_tid_path_with_extension(title, excalidraw::EXTENSION)
+            }
             WikiFormat::Native => self.allocate_tid_path(title),
             WikiFormat::ObsidianVault => {
                 if obsidian::is_state_title(title) {
@@ -1298,6 +1304,7 @@ impl WikiStore {
     fn write_tiddler_file(&self, title: &str, path: &Path, fields: &TwFields) -> AppResult<()> {
         match self.format {
             WikiFormat::Native if is_pdf_path(path) => write_pdf_with_meta(path, fields),
+            WikiFormat::Native if excalidraw::is_excalidraw_path(path) => excalidraw::write_file(path, fields),
             WikiFormat::Native => write_tid_file(path, fields),
             WikiFormat::ObsidianVault => {
                 if obsidian::is_state_title(title) {
@@ -1328,7 +1335,7 @@ impl WikiStore {
             fs::remove_file(&stored.path).map_err(|error| error.to_string())?;
         }
         let meta = meta_path(&stored.path);
-        if is_pdf_path(&stored.path) && meta.exists() {
+        if (is_pdf_path(&stored.path) || excalidraw::is_excalidraw_path(&stored.path)) && meta.exists() {
             fs::remove_file(&meta).map_err(|error| error.to_string())?;
         }
         // Never prune folders inside a user-curated Obsidian vault or Logseq
@@ -1358,6 +1365,10 @@ impl WikiStore {
     }
 
     fn allocate_tid_path(&self, title: &str) -> PathBuf {
+        self.allocate_tid_path_with_extension(title, "tid")
+    }
+
+    fn allocate_tid_path_with_extension(&self, title: &str, extension: &str) -> PathBuf {
         let base_name = sanitize_title_for_path(title);
         let mut counter = 0_u32;
         let in_use: HashSet<PathBuf> = self
@@ -1372,7 +1383,7 @@ impl WikiStore {
             } else {
                 format!("_{counter}")
             };
-            let candidate = self.tiddlers_dir.join(format!("{base_name}{suffix}.tid"));
+            let candidate = self.tiddlers_dir.join(format!("{base_name}{suffix}.{extension}"));
             if !candidate.exists() && !in_use.contains(&candidate) {
                 return candidate;
             }
@@ -1429,7 +1440,7 @@ fn read_tid_file(path: &Path) -> AppResult<TwFields> {
     Ok(parse_tid_content(&contents))
 }
 
-fn parse_tid_content(contents: &str) -> TwFields {
+pub(in crate::app_core) fn parse_tid_content(contents: &str) -> TwFields {
     let normalized = contents.replace("\r\n", "\n");
     let (header_text, body) = match normalized.split_once("\n\n") {
         Some((headers, text)) => (headers, text),
