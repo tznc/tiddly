@@ -77,3 +77,34 @@ fn tampering_with_either_key_exchange_is_detected() {
     }
     assert!(device.unwrap(&wrapped[..100], &WIKI, 1).is_err(), "truncated");
 }
+
+#[test]
+fn a_link_code_reads_as_three_groups_and_parses_back() {
+    let code = LinkCode::generate();
+    let shown = code.to_string();
+    assert_eq!(shown.len(), 14, "{shown}");
+    assert_eq!(shown.split('-').count(), 3);
+    assert_eq!(LinkCode::parse(&shown.to_lowercase().replace('-', " ")).unwrap(), code);
+    assert!(LinkCode::parse("ABCD").is_err());
+}
+
+#[test]
+fn a_link_mac_binds_the_code_and_every_field() {
+    let code = LinkCode::generate();
+    let mac = code.mac(b"request", &[b"id", b"keys"]);
+    assert!(code.verify(b"request", &[b"id", b"keys"], &mac));
+    assert!(!code.verify(b"request", &[b"id", b"other keys"], &mac), "swapped keys");
+    assert!(!code.verify(b"response", &[b"id", b"keys"], &mac), "another purpose");
+    assert!(!LinkCode::generate().verify(b"request", &[b"id", b"keys"], &mac), "another code");
+    assert!(!code.verify(b"request", &[b"idk", b"eys"], &mac), "field boundaries count");
+}
+
+#[test]
+fn a_secret_seals_to_a_device_for_one_purpose() {
+    let device = DeviceKeys::generate();
+    let sealed = seal_to_device(&device.public(), b"tiddly/test", b"context", b"identity secret").unwrap();
+    assert_eq!(device.open_sealed(b"tiddly/test", b"context", &sealed).unwrap(), b"identity secret");
+    assert!(device.open_sealed(b"tiddly/other", b"context", &sealed).is_err(), "another purpose");
+    assert!(device.open_sealed(b"tiddly/test", b"other", &sealed).is_err(), "another context");
+    assert!(DeviceKeys::generate().open_sealed(b"tiddly/test", b"context", &sealed).is_err());
+}

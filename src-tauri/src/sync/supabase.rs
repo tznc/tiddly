@@ -238,6 +238,71 @@ impl SupabaseRemote {
         self.post_json("rpc/add_device_wraps", body, "return=minimal").map(|_| ())
     }
 
+    /// A new device asks to be linked (`request_device_link`).
+    pub fn request_device_link(&self, id: Uuid, public: &DevicePublic, mac: &[u8]) -> Result<(), SyncError> {
+        let body = json!({
+            "p_id": id,
+            "p_x25519": bytea(&public.x25519),
+            "p_kem": bytea(&public.kem),
+            "p_signing": bytea(&public.signing),
+            "p_request_mac": bytea(mac),
+        });
+        self.post_json("rpc/request_device_link", body, "return=minimal").map(|_| ())
+    }
+
+    /// Unanswered link requests of the signed-in user: id, keys and MAC.
+    pub fn fetch_open_link_requests(&self) -> Result<Vec<(Uuid, DevicePublic, Vec<u8>)>, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            id: Uuid,
+            x25519: String,
+            kem: String,
+            signing: String,
+            request_mac: String,
+        }
+        let path = "device_link_requests?select=id,x25519,kem,signing,request_mac&response=is.null";
+        self.get_rows::<Row>(path)?
+            .into_iter()
+            .map(|r| {
+                let public = DevicePublic {
+                    x25519: fixed(&r.x25519)?,
+                    kem: from_bytea(&r.kem).map_err(SyncError::Corrupt)?,
+                    signing: fixed(&r.signing)?,
+                };
+                Ok((r.id, public, from_bytea(&r.request_mac).map_err(SyncError::Corrupt)?))
+            })
+            .collect()
+    }
+
+    pub fn answer_device_link(&self, id: Uuid, response: &[u8], mac: &[u8]) -> Result<(), SyncError> {
+        let body = json!({ "p_id": id, "p_response": bytea(response), "p_response_mac": bytea(mac) });
+        self.post_json("rpc/answer_device_link", body, "return=minimal").map(|_| ())
+    }
+
+    /// The answer to this device's link request, once a linked device gave it.
+    pub fn fetch_link_answer(&self, id: Uuid) -> Result<Option<(Vec<u8>, Vec<u8>)>, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            response: Option<String>,
+            response_mac: Option<String>,
+        }
+        let path = format!("device_link_requests?select=response,response_mac&id=eq.{id}");
+        let Some(row) = self.get_rows::<Row>(&path)?.into_iter().next() else {
+            return Err(SyncError::Local("the link request expired; start again".into()));
+        };
+        match (row.response, row.response_mac) {
+            (Some(response), Some(mac)) => Ok(Some((
+                from_bytea(&response).map_err(SyncError::Corrupt)?,
+                from_bytea(&mac).map_err(SyncError::Corrupt)?,
+            ))),
+            _ => Ok(None),
+        }
+    }
+
+    pub fn delete_device_link(&self, id: Uuid) -> Result<(), SyncError> {
+        self.post_json("rpc/delete_device_link", json!({ "p_id": id }), "return=minimal").map(|_| ())
+    }
+
     /// Wikis the signed-in user is a member of.
     pub fn fetch_my_wiki_ids(&self) -> Result<Vec<Uuid>, SyncError> {
         #[derive(Deserialize)]

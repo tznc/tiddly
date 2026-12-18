@@ -16,7 +16,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::crypto::{open_backup, seal_backup, RecoveryKey, WikiKey, KEY_LEN};
-use super::identity::{wrap_for_device, DeviceCert, DeviceKeys, IdentityKey};
+use super::identity::{seal_to_device, wrap_for_device, DeviceCert, DeviceKeys, IdentityKey, LinkCode};
 use super::engine::{SyncError, WikiCrypto};
 use super::supabase::SupabaseRemote;
 
@@ -92,6 +92,8 @@ impl SecretStore for FileSecretStore {
 }
 
 const SECRET_PREFIX: &str = "sync-user-";
+const LINK_REQUEST: &[u8] = b"tiddly/identity/link-request/v1";
+const LINK_RESPONSE: &[u8] = b"tiddly/identity/link-response/v1";
 
 fn secret_name(user_id: Uuid) -> String {
     format!("{SECRET_PREFIX}{user_id}")
@@ -157,6 +159,8 @@ pub struct SyncSession {
     auth: Option<Auth>,
     user: Option<Uuid>,
     local_keys: Option<(Uuid, Arc<LocalKeys>)>,
+    /// This device's keys and code while it waits to be linked.
+    pending_link: Option<(Uuid, DeviceKeys, LinkCode)>,
     wiki_keys: HashMap<Uuid, Arc<WikiCrypto>>,
 }
 
@@ -368,5 +372,78 @@ impl SyncSession {
         let crypto = Arc::new(WikiCrypto { wiki_id, key, key_version: version });
         self.wiki_keys.insert(wiki_id, crypto.clone());
         Ok(crypto)
+    }
+
+    /// New device, linking by approval: creates this device's keys and asks
+    /// to be linked. Returns the code to show; the user types it into a
+    /// device that is already linked.
+    pub fn request_link(&mut self) -> Result<String, SyncError> {
+        let remote = self.remote()?;
+        let (id, device, code) = (Uuid::new_v4(), DeviceKeys::generate(), LinkCode::generate());
+        let public = device.public();
+        let mac = code.mac(LINK_REQUEST, &[id.as_bytes(), &public.x25519, &public.kem, &public.signing]);
+        remote.request_device_link(id, &public, &mac)?;
+        let shown = code.to_string();
+        self.pending_link = Some((id, device, code));
+        Ok(shown)
+    }
+
+    /// Linked device: approves the device showing `code`. Certifies it,
+    /// wraps every wiki key for it, and sends it the identity key sealed to
+    /// it. The code's MAC proves the keys are the ones that device made.
+    pub fn approve_link(&mut self, secrets: &dyn SecretStore, code: &str) -> Result<(), SyncError> {
+        let code = LinkCode::parse(code).map_err(SyncError::Local)?;
+        let keys = self.local_keys(secrets)?;
+        let remote = self.remote()?;
+        let user_id = remote.user_id()?;
+        let (id, public, _) = remote
+            .fetch_open_link_requests()?
+            .into_iter()
+            .find(|(id, p, mac)| code.verify(LINK_REQUEST, &[id.as_bytes(), &p.x25519, &p.kem, &p.signing], mac))
+            .ok_or_else(|| SyncError::Local("No device is waiting for this code. Check it and try again.".into()))?;
+        remote.register_device(&keys.identity.certify(user_id, id, &public))?;
+        for wiki_id in remote.fetch_my_wiki_ids()? {
+            let crypto = self.wiki_crypto(secrets, wiki_id)?;
+            if remote.fetch_device_wrap(wiki_id, id)?.is_none() {
+                let wrap = wrap_for_device(&public, wiki_id.as_bytes(), crypto.key_version, &crypto.key)
+                    .map_err(SyncError::Corrupt)?;
+                remote.add_device_wraps(wiki_id, crypto.key_version, &[id], &[wrap])?;
+            }
+        }
+        let response = seal_to_device(&public, LINK_RESPONSE, id.as_bytes(), &keys.identity.secret())
+            .map_err(SyncError::Corrupt)?;
+        let identity = keys.identity.public();
+        let mac = code.mac(LINK_RESPONSE, &[id.as_bytes(), &identity, &response]);
+        remote.answer_device_link(id, &response, &mac)
+    }
+
+    /// New device: checks whether the link was approved. On approval it
+    /// checks the answer's MAC and the identity, keeps its keys and returns
+    /// true; until then it returns false.
+    pub fn finish_link(&mut self, secrets: &dyn SecretStore) -> Result<bool, SyncError> {
+        let Some((id, _, _)) = &self.pending_link else {
+            return Err(SyncError::KeysMissing);
+        };
+        let id = *id;
+        let remote = self.remote()?;
+        let user_id = remote.user_id()?;
+        let Some((response, mac)) = remote.fetch_link_answer(id)? else {
+            return Ok(false);
+        };
+        let (_, device, code) = self.pending_link.take().expect("checked above");
+        let identity = remote.fetch_identity(user_id)?.ok_or(SyncError::KeysMissing)?;
+        if !code.verify(LINK_RESPONSE, &[id.as_bytes(), &identity, &response], &mac) {
+            return Err(SyncError::Corrupt("the link answer did not come from your device".into()));
+        }
+        let secret = device.open_sealed(LINK_RESPONSE, id.as_bytes(), &response).map_err(SyncError::Corrupt)?;
+        let identity_key = IdentityKey::from_secret(
+            secret.try_into().map_err(|_| SyncError::Corrupt("identity key has the wrong length".into()))?,
+        );
+        if identity_key.public() != identity {
+            return Err(SyncError::Corrupt("the linked identity does not match this account".into()));
+        }
+        self.keep_keys(secrets, user_id, LocalKeys { identity: identity_key, device_id: id, device })?;
+        remote.delete_device_link(id)?;
+        Ok(true)
     }
 }
