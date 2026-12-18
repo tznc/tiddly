@@ -58,7 +58,7 @@ pub type TwFields = BTreeMap<String, String>;
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 pub(crate) use app_core::{
     tw_timestamp_now, AppResult, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, ExportMode,
-    ExportSubwikiResponse, ExportTheme, approval_key, user_approval_key, ApprovalKey, PluginBootState, PluginList, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,
+    ExportSubwikiResponse, ExportTheme, MarkdownStorageState, MARKDOWN_STORAGE_SETTING, approval_key, user_approval_key, ApprovalKey, PluginBootState, PluginList, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,
     TwPutTiddlerResult, WikiSummary,
 };
 
@@ -1055,6 +1055,37 @@ fn list_plugins(state: State<'_, AppHost>, window_label: Option<String>) -> AppR
     Ok(core.wiki_store_for_invocation(label.as_str())?.list_plugins())
 }
 
+/// Whether the open wiki stores notes as Markdown files. Shell-only (Settings dialog).
+#[tauri::command]
+fn get_markdown_storage(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<MarkdownStorageState> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    Ok(core.wiki_store_for_invocation(label.as_str())?.markdown_storage())
+}
+
+/// Turns Markdown storage on or off for the open wiki via its config tiddler. Notes change
+/// format the next time they are saved.
+#[tauri::command]
+fn set_markdown_storage(
+    enabled: bool,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<MarkdownStorageState> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let (wiki_root, before, after, result) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let before = store.get_tiddler(MARKDOWN_STORAGE_SETTING).ok();
+        store.set_markdown_storage(enabled)?;
+        let after = store.get_tiddler(MARKDOWN_STORAGE_SETTING)?;
+        (store.wiki_root().display().to_string(), before, after, store.markdown_storage())
+    };
+    if let Ok(connection) = core.connection() {
+        record_sync_save(&connection, &wiki_root, MARKDOWN_STORAGE_SETTING, before.as_ref(), &after);
+    }
+    Ok(result)
+}
+
 /// Marks a plugin disabled or enabled via `$:/config/Plugins/Disabled/<title>`. The change
 /// applies the next time the wiki boots.
 #[tauri::command]
@@ -1998,6 +2029,8 @@ pub fn run() {
             read_canvas_file,
             list_plugins,
             set_plugin_disabled,
+            get_markdown_storage,
+            set_markdown_storage,
             plugin_boot_state,
             approve_plugin,
             plugin_tool_reply,

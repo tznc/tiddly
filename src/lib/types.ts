@@ -209,6 +209,12 @@ export interface InstalledPlugin {
   pluginType: string;
 }
 
+export interface MarkdownStorageState {
+  enabled: boolean;
+  /** False for Obsidian vaults and Logseq graphs, which always store notes as Markdown. */
+  supported: boolean;
+}
+
 export interface PluginList {
   installed: InstalledPlugin[];
   /** Titles of every plugin marked disabled, first-party ones included. */

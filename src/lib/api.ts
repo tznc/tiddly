@@ -18,6 +18,7 @@ import type {
   GraphNodeDetailResponse,
   HistoryVersionSummary,
   ImportTiddlerFilesResult,
+  MarkdownStorageState,
   PluginBootState,
   RegistryListing,
   PluginList,
@@ -169,6 +170,14 @@ export const setPluginDisabled = (title: string, disabled: boolean) =>
     "set_plugin_disabled",
     withWindowLabel({ title, disabled }),
   );
+
+/** Whether the open wiki stores notes as `.md` files when they convert cleanly. */
+export const getMarkdownStorage = () =>
+  tauriInvoke<MarkdownStorageState>("get_markdown_storage", withWindowLabel({}));
+
+/** Turns Markdown storage on or off. Notes change format the next time they are saved. */
+export const setMarkdownStorage = (enabled: boolean) =>
+  tauriInvoke<MarkdownStorageState>("set_markdown_storage", withWindowLabel({ enabled }));
 
 export const semanticSearch = (query: string, limit = 25, debug = false) =>
   tauriInvoke<SemanticSearchResponse>(
