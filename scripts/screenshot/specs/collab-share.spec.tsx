@@ -6,6 +6,7 @@ import App from "../../../src/App";
 import type { CollabMember, CollabWikiInvite } from "../../../src/lib/api";
 import type { SyncDriverState } from "../../../src/sync/driver";
 import { SyncPanel, type SyncPanelActions } from "../../../src/sync/SyncPanel";
+import { twPutTiddler } from "../../../src/lib/api";
 import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
@@ -160,5 +161,33 @@ it("captures presence: who is here and who edits this tiddler", async () => {
       "Above the GettingStarted body, a muted rounded strip reads 'Gina Google is editing this. Changes merge, but you may overwrite each other's wording.'",
     ],
   });
+  wiki.disposeWikiShellIframe();
+}, 120000);
+
+it("captures the activity feed and opens a tiddler from it", async () => {
+  render(<App />);
+  const wiki = new TestWiki();
+  const { iframeDoc, iframeBody, iframeQueries, user } = await wiki.open();
+  const bridge = (window as unknown as { __TW_TAURI_BRIDGE__: Record<string, unknown> }).__TW_TAURI_BRIDGE__;
+  // Members come from the server; the activity is the real version history of this wiki.
+  Object.assign(bridge, { collab_members: async () => members, collab_wiki_invites: async () => [] });
+  await twPutTiddler("Launch plan", { text: "Ship it." });
+  await twPutTiddler("Launch plan", { text: "Ship it on Friday." });
+
+  await user.click(await iframeQueries.findByRole("button", { name: "Share" }));
+  await user.click(await iframeQueries.findByRole("tab", { name: "Activity" }));
+  const row = await iframeQueries.findByRole("button", { name: "Launch plan" });
+  await captureDocument(iframeDoc, {
+    name: "collab-share-07-activity",
+    expectations: [
+      "The share dialog's 'Activity' tab is selected (underlined) next to 'Members'.",
+      "A list reads 'You edited Launch plan' as one row (two saves folded) with a date and time on the right; 'Launch plan' is a link-like button.",
+    ],
+  });
+  await user.click(row);
+  await waitFor(() =>
+    expect(iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Launch plan"]')).toBeTruthy(),
+  );
+  expect(iframeQueries.queryByRole("dialog")).toBeNull();
   wiki.disposeWikiShellIframe();
 }, 120000);

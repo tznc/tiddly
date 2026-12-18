@@ -53,6 +53,7 @@ import {
   graphReindex as ipcGraphReindex,
   historyGetVersion as ipcHistoryGetVersion,
   historyListVersions as ipcHistoryListVersions,
+  historyRecentActivity as ipcHistoryRecentActivity,
   historyRestoreVersion as ipcHistoryRestoreVersion,
   ragIndexStatus as ipcRagIndexStatus,
   ragReindex as ipcRagReindex,
@@ -112,6 +113,7 @@ import {
   type GraphIndexStatus,
   type GraphNetworkResponse,
   type GraphNodeDetailResponse,
+  type HistoryActivityEntry,
   type HistoryVersionSummary,
   type ImportTiddlerFilesResult,
   type RagIndexStatus,
@@ -220,6 +222,7 @@ export interface TauriBridge {
   graph_network: () => Promise<GraphNetworkResponse>;
   graph_node_detail: (title: string) => Promise<GraphNodeDetailResponse>;
   history_list_versions: (title: string) => Promise<HistoryVersionSummary[]>;
+  history_recent_activity: (limit: number) => Promise<HistoryActivityEntry[]>;
   /** Members of this wiki and open invites; owner actions for the share dialog. */
   collab_members: () => Promise<CollabMember[]>;
   collab_wiki_invites: () => Promise<CollabWikiInvite[]>;
@@ -456,6 +459,7 @@ export const bridge: TauriBridge = {
   graph_network: () => ipcGraphNetwork(),
   graph_node_detail: (title) => ipcGraphNodeDetail(title),
   history_list_versions: (title) => ipcHistoryListVersions(title),
+  history_recent_activity: (limit) => ipcHistoryRecentActivity(limit),
   collab_members: () => ipcCollabMembers(),
   collab_wiki_invites: () => ipcCollabWikiInvites(),
   collab_invite: (email, role) => ipcCollabInvite(email, role),

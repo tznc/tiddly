@@ -12,6 +12,8 @@ import {
   DialogTitle,
 } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
+import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { ActivityFeed } from "./activity";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import type { CollabMember, CollabRole, CollabWikiInvite } from "../../../lib/api";
 
@@ -49,22 +51,28 @@ const readable = (error: unknown): string => {
   return match ? match[1] : text;
 };
 
-/** A Share button for the page controls, opening the members dialog. */
-export function ShareButton(): ReactElement {
+/** A Share button for the page controls, opening the members dialog.
+ *  `onOpen` navigates to a tiddler picked in the activity feed. */
+export function ShareButton({ onOpen }: { onOpen?: (title: string) => void }): ReactElement {
   const [open, setOpen] = useState(false);
+  const openTiddler = (title: string) => {
+    setOpen(false);
+    onOpen?.(title);
+  };
   return (
     <>
       <Button variant="ghost" aria-label="Share" title="Share this wiki" onClick={() => setOpen(true)}>
         <Users className="size-4" aria-hidden />
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-xl">{open && <ShareDialogBody />}</DialogContent>
+        <DialogContent className="sm:max-w-xl">{open && <ShareDialogBody onOpen={openTiddler} />}</DialogContent>
       </Dialog>
     </>
   );
 }
 
-function ShareDialogBody(): ReactElement {
+function ShareDialogBody({ onOpen }: { onOpen: (title: string) => void }): ReactElement {
+  const [tab, setTab] = useState<"members" | "activity">("members");
   const [members, setMembers] = useState<CollabMember[] | null>(null);
   const [invites, setInvites] = useState<CollabWikiInvite[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -114,7 +122,27 @@ function ShareDialogBody(): ReactElement {
           person.
         </DialogDescription>
       </DialogHeader>
-      <DialogBody className="flex flex-col gap-4">
+      <div role="tablist">
+        <Tabs className="border-b px-4">
+          {(["members", "activity"] as const).map((name) => (
+            <TabsTrigger
+              key={name}
+              role="tab"
+              aria-selected={tab === name}
+              active={tab === name}
+              onClick={() => setTab(name)}
+            >
+              {name === "members" ? "Members" : "Activity"}
+            </TabsTrigger>
+          ))}
+        </Tabs>
+      </div>
+      {tab === "activity" && (
+        <DialogBody>
+          <ActivityFeed onOpen={onOpen} />
+        </DialogBody>
+      )}
+      <DialogBody className="flex flex-col gap-4" hidden={tab !== "members"}>
         {error && (
           <p role="alert" className="text-destructive text-sm">
             {error}

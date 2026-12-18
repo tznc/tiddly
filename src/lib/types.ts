@@ -110,6 +110,16 @@ export interface HistoryVersionSummary {
   author: string | null;
 }
 
+/** One version in the wiki-wide activity feed (`history_recent_activity`). */
+export interface HistoryActivityEntry {
+  id: number;
+  title: string;
+  changeType: "save" | "delete";
+  snapshotAt: string;
+  /** The member whose signed change this was; `null` when made on this device. */
+  author: string | null;
+}
+
 export interface WorkflowRunRecord {
   id: number;
   workflowTitle: string;
