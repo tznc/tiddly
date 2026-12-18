@@ -106,6 +106,8 @@ export interface HistoryVersionSummary {
   changeType: "save" | "delete";
   snapshotAt: string;
   revision: string | null;
+  /** The member whose signed change this was; `null` when made on this device. */
+  author: string | null;
 }
 
 export interface WorkflowRunRecord {

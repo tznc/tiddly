@@ -91,14 +91,14 @@ impl WikiCrypto {
         tiddler_key: &[u8; KEY_LEN],
         sync_id: i64,
         payload: &'a [u8],
-    ) -> Result<(&'a [u8], Head), SyncError> {
+    ) -> Result<(&'a [u8], Head, Uuid), SyncError> {
         if payload.len() < 16 + SIGNATURE_LEN + 40 {
             return Err(SyncError::Corrupt(format!("row {sync_id} is not signed")));
         }
         let (device_id, rest) = payload.split_at(16);
         let (signature, body) = rest.split_at(SIGNATURE_LEN);
         let device_id = Uuid::from_slice(device_id).expect("16 bytes");
-        let Some((_, signing)) = self.signers.get(&device_id) else {
+        let Some((author, signing)) = self.signers.get(&device_id) else {
             return Err(if self.signers_fresh {
                 SyncError::Corrupt(format!("row {sync_id} is signed by unknown device {device_id}"))
             } else {
@@ -109,7 +109,7 @@ impl WikiCrypto {
         verify(signing, CHANGE_SIGNATURE, &self.signed_message(version, tiddler_key, body), &signature)
             .map_err(|e| SyncError::Corrupt(format!("row {sync_id}: {e}")))?;
         let (head, change) = body.split_at(40);
-        Ok((change, Head::from_bytes(head).expect("40 bytes")))
+        Ok((change, Head::from_bytes(head).expect("40 bytes"), *author))
     }
 
     fn signed_message(&self, version: i32, tiddler_key: &[u8; KEY_LEN], change: &[u8]) -> Vec<u8> {
@@ -220,8 +220,9 @@ pub trait LocalSide {
     /// Drops queued changes up to `last_outbox_id` once the server has them.
     fn ack(&mut self, last_outbox_id: i64) -> Result<(), SyncError>;
     fn cursor(&mut self) -> Result<i64, SyncError>;
-    /// Writes decrypted remote changes in order, advancing the cursor.
-    fn apply(&mut self, changes: &[(i64, Change)]) -> Result<(), SyncError>;
+    /// Writes decrypted remote changes in order, advancing the cursor. Each
+    /// comes with its sync id and the account whose device signed it.
+    fn apply(&mut self, changes: &[(i64, Uuid, Change)]) -> Result<(), SyncError>;
     /// Records a row that cannot be opened and moves the cursor past it.
     fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError>;
 }
@@ -274,15 +275,15 @@ pub fn run_round(
             match crypto
                 .key_for(row.key_version, row.sync_id)
                 .and_then(|key| {
-                    let (change, head) = open_row(crypto, key, &wiki_id, row)?;
-                    Ok((fetch_asset(remote, crypto.wiki_id, key, change)?, head))
+                    let (change, head, author) = open_row(crypto, key, &wiki_id, row)?;
+                    Ok((fetch_asset(remote, crypto.wiki_id, key, change)?, head, author))
                 })
             {
-                Ok((change, head)) => {
+                Ok((change, head, author)) => {
                     if !report.peer_heads.contains(&head) {
                         report.peer_heads.push(head);
                     }
-                    opened.push((row.sync_id, change));
+                    opened.push((row.sync_id, author, change));
                 }
                 Err(SyncError::Corrupt(reason)) => {
                     local.apply(&opened)?;
@@ -451,8 +452,8 @@ impl LocalSide for ConnLocal<'_> {
         Ok(store::cursor(self.conn, self.wiki_root)?)
     }
 
-    fn apply(&mut self, changes: &[(i64, Change)]) -> Result<(), SyncError> {
-        for (sync_id, change) in changes {
+    fn apply(&mut self, changes: &[(i64, Uuid, Change)]) -> Result<(), SyncError> {
+        for (sync_id, _, change) in changes {
             (self.apply)(change)?;
             store::set_cursor(self.conn, self.wiki_root, *sync_id)?;
         }
@@ -464,14 +465,14 @@ impl LocalSide for ConnLocal<'_> {
     }
 }
 
-fn open_row(crypto: &WikiCrypto, key: &WikiKey, wiki_id: &[u8; 16], row: &RemoteRow) -> Result<(Change, Head), SyncError> {
+fn open_row(crypto: &WikiCrypto, key: &WikiKey, wiki_id: &[u8; 16], row: &RemoteRow) -> Result<(Change, Head, Uuid), SyncError> {
     let tiddler_key: [u8; KEY_LEN] = row.tiddler_key.as_slice().try_into().map_err(|_| {
         SyncError::Corrupt(format!("row {} has a malformed tiddler key", row.sync_id))
     })?;
     let plaintext = key
         .open(wiki_id, &tiddler_key, &row.payload)
         .map_err(|e| SyncError::Corrupt(format!("row {}: {e}", row.sync_id)))?;
-    let (signed, head) = crypto.verify(row.key_version, &tiddler_key, row.sync_id, &plaintext)?;
+    let (signed, head, author) = crypto.verify(row.key_version, &tiddler_key, row.sync_id, &plaintext)?;
     let change = Change::from_bytes(signed)
         .map_err(|e| SyncError::UpdateRequired(format!("row {}: {e}", row.sync_id)))?;
     // The payload names its title; it must match the key it was filed under.
@@ -481,7 +482,7 @@ fn open_row(crypto: &WikiCrypto, key: &WikiKey, wiki_id: &[u8; 16], row: &Remote
             row.sync_id
         )));
     }
-    Ok((change, head))
+    Ok((change, head, author))
 }
 
 /// In-memory stand-in for the server, for tests: assigns sync ids in push

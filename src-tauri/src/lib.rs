@@ -289,6 +289,8 @@ struct HistoryVersionSummary {
     change_type: String,
     snapshot_at: String,
     revision: Option<String>,
+    /// The member whose signed change this was; `None` when made here.
+    author: Option<String>,
 }
 
 
@@ -1815,6 +1817,7 @@ fn history_list_versions(
             change_type: version.change_type,
             snapshot_at: version.snapshot_at,
             revision: version.revision,
+            author: version.author,
         })
         .collect())
 }
