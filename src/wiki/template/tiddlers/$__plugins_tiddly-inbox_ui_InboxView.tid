@@ -5,4 +5,8 @@ editor.readonly: yes
 
 ! Inbox
 
+<<tiddly-anchor "inbox-top">>
+
 <$tiddly-inbox-manager/>
+
+<<tiddly-anchor "inbox-bottom">>
