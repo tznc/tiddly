@@ -283,7 +283,11 @@ fn round_with_cached_key(state: &AppHost, label: &str, wiki_id: Uuid) -> Result<
         (session.remote()?, session.wiki_crypto(&state.secrets, wiki_id)?)
     };
     let mut local_side = HostLocal { host: state, label, wiki_id };
-    run_round(&mut local_side, &remote, &crypto, SYNC_BATCH_SIZE)
+    let report = run_round(&mut local_side, &remote, &crypto, SYNC_BATCH_SIZE)?;
+    lock(&state.sync)
+        .map_err(|e| SyncError::Local(e.message))?
+        .check_peer_heads(&report.peer_heads)?;
+    Ok(report)
 }
 
 fn lock<T>(mutex: &std::sync::Mutex<T>) -> SyncResult<std::sync::MutexGuard<'_, T>> {

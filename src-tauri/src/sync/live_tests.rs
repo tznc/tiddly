@@ -212,6 +212,12 @@ impl Device {
 
     fn sync_once(&mut self, wiki: Uuid) -> Result<SyncReport, SyncError> {
         let crypto = self.crypto(wiki)?;
+        let report = self.sync_with(wiki, &crypto)?;
+        self.session.check_peer_heads(&report.peer_heads)?;
+        Ok(report)
+    }
+
+    fn sync_with(&mut self, _wiki: Uuid, crypto: &WikiCrypto) -> Result<SyncReport, SyncError> {
         let remote = self.session.remote()?;
         let Self { conn, disk, .. } = self;
         sync_wiki(conn, ROOT, &remote, &crypto, 200, &mut |change: &Change| {
@@ -756,4 +762,20 @@ fn an_identity_the_server_swapped_is_noticed_by_its_owner() {
     let forged = super::identity::IdentityKey::generate().public();
     stack.patch("account_identities", &format!("user_id=eq.{}", user.id), json!({ "identity_key": super::supabase::bytea(&forged) }));
     assert!(matches!(laptop.session.verify_key_log(&laptop.secrets), Err(SyncError::KeyLogMismatch(_))));
+}
+
+#[test]
+fn a_member_who_saw_another_key_log_is_noticed() {
+    let Some(stack) = stack() else { return };
+    let (_user, mut laptop, mut desktop, wiki) = two_devices(&stack);
+    laptop.save("Honest", &[("text", "a")]);
+    laptop.sync(wiki).unwrap();
+    desktop.sync(wiki).unwrap();
+
+    // The laptop was shown a different log than the desktop sees.
+    let mut forked = (*laptop.crypto(wiki).unwrap()).clone();
+    forked.key_log_head.root[0] ^= 1;
+    laptop.save("After the fork", &[("text", "b")]);
+    laptop.sync_with(wiki, &forked).unwrap();
+    assert!(matches!(desktop.sync(wiki), Err(SyncError::KeyLogMismatch(_))));
 }

@@ -516,3 +516,16 @@ fn a_change_signed_by_another_key_is_refused() {
     let report = b.sync(&remote, &honest).unwrap();
     assert_eq!((report.pulled, report.skipped), (0, 1));
 }
+
+#[test]
+fn each_change_carries_the_writer_s_key_log_head() {
+    use super::keylog::Head;
+    let remote = FakeRemote::default();
+    let mut writer = wiki_key();
+    writer.key_log_head = Head { size: 7, root: [7; 32] };
+    let (mut a, mut b) = (Device::new(), Device::new());
+    a.save("Note", "x", 10);
+    a.sync(&remote, &writer).unwrap();
+    let report = b.sync(&remote, &writer).unwrap();
+    assert_eq!(report.peer_heads, vec![Head { size: 7, root: [7; 32] }]);
+}

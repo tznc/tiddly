@@ -16,6 +16,7 @@ use std::sync::Arc;
 
 use super::crypto::{WikiKey, KEY_LEN};
 use super::identity::{verify, DeviceKeys, SIGNATURE_LEN};
+use super::keylog::Head;
 use super::local;
 use super::store;
 
@@ -41,6 +42,9 @@ pub struct WikiCrypto {
     /// Whether `signers` was fetched for this round. A change from a device
     /// it lacks asks for a refresh first, and is refused only after one.
     pub signers_fresh: bool,
+    /// The key log head this device verified. Every change carries it, so
+    /// members notice if the server showed them different logs.
+    pub key_log_head: Head,
 }
 
 /// A key replaced by a rotation, valid only up to the rotation point.
@@ -61,33 +65,38 @@ impl WikiCrypto {
             signer: None,
             signers: HashMap::new(),
             signers_fresh: false,
+            key_log_head: Head::of(&[]),
         }
     }
 
-    /// `device_id || signature || change`, signed over the wiki, key version
-    /// and tiddler key too, so the change cannot be replayed elsewhere.
+    /// `device_id || signature || key log head || change`, signed over the
+    /// wiki, key version and tiddler key too, so it cannot be replayed
+    /// elsewhere.
     pub(crate) fn sign(&self, tiddler_key: &[u8; KEY_LEN], change: &[u8]) -> Result<Vec<u8>, SyncError> {
         let (device_id, device) = self
             .signer
             .as_ref()
             .ok_or_else(|| SyncError::Local("this device has no signing key".into()))?;
-        let signature = device.sign(CHANGE_SIGNATURE, &self.signed_message(self.key_version, tiddler_key, change));
-        Ok([device_id.as_bytes().as_slice(), &signature, change].concat())
+        let head = self.key_log_head.to_bytes();
+        let body = [head.as_slice(), change].concat();
+        let signature = device.sign(CHANGE_SIGNATURE, &self.signed_message(self.key_version, tiddler_key, &body));
+        Ok([device_id.as_bytes().as_slice(), &signature, &body].concat())
     }
 
-    /// The change inside a signed payload, if a known device signed it.
+    /// The change and the writer's key log head inside a signed payload, if
+    /// a known device signed it.
     fn verify<'a>(
         &self,
         version: i32,
         tiddler_key: &[u8; KEY_LEN],
         sync_id: i64,
         payload: &'a [u8],
-    ) -> Result<&'a [u8], SyncError> {
-        if payload.len() < 16 + SIGNATURE_LEN {
+    ) -> Result<(&'a [u8], Head), SyncError> {
+        if payload.len() < 16 + SIGNATURE_LEN + 40 {
             return Err(SyncError::Corrupt(format!("row {sync_id} is not signed")));
         }
         let (device_id, rest) = payload.split_at(16);
-        let (signature, change) = rest.split_at(SIGNATURE_LEN);
+        let (signature, body) = rest.split_at(SIGNATURE_LEN);
         let device_id = Uuid::from_slice(device_id).expect("16 bytes");
         let Some((_, signing)) = self.signers.get(&device_id) else {
             return Err(if self.signers_fresh {
@@ -97,9 +106,10 @@ impl WikiCrypto {
             });
         };
         let signature: [u8; SIGNATURE_LEN] = signature.try_into().expect("checked length");
-        verify(signing, CHANGE_SIGNATURE, &self.signed_message(version, tiddler_key, change), &signature)
+        verify(signing, CHANGE_SIGNATURE, &self.signed_message(version, tiddler_key, body), &signature)
             .map_err(|e| SyncError::Corrupt(format!("row {sync_id}: {e}")))?;
-        Ok(change)
+        let (head, change) = body.split_at(40);
+        Ok((change, Head::from_bytes(head).expect("40 bytes")))
     }
 
     fn signed_message(&self, version: i32, tiddler_key: &[u8; KEY_LEN], change: &[u8]) -> Vec<u8> {
@@ -191,6 +201,9 @@ pub struct SyncReport {
     pub skipped: usize,
     /// Local changes over [`MAX_PAYLOAD_BYTES`], kept off the server.
     pub rejected: usize,
+    /// Key log heads the writers of pulled changes saw, to compare with ours.
+    #[serde(skip)]
+    pub peer_heads: Vec<Head>,
 }
 
 /// A round's local steps. The round calls these between network requests,
@@ -260,9 +273,17 @@ pub fn run_round(
         for row in &rows {
             match crypto
                 .key_for(row.key_version, row.sync_id)
-                .and_then(|key| open_row(crypto, key, &wiki_id, row).and_then(|c| fetch_asset(remote, crypto.wiki_id, key, c)))
+                .and_then(|key| {
+                    let (change, head) = open_row(crypto, key, &wiki_id, row)?;
+                    Ok((fetch_asset(remote, crypto.wiki_id, key, change)?, head))
+                })
             {
-                Ok(change) => opened.push((row.sync_id, change)),
+                Ok((change, head)) => {
+                    if !report.peer_heads.contains(&head) {
+                        report.peer_heads.push(head);
+                    }
+                    opened.push((row.sync_id, change));
+                }
                 Err(SyncError::Corrupt(reason)) => {
                     local.apply(&opened)?;
                     report.pulled += opened.len();
@@ -443,14 +464,14 @@ impl LocalSide for ConnLocal<'_> {
     }
 }
 
-fn open_row(crypto: &WikiCrypto, key: &WikiKey, wiki_id: &[u8; 16], row: &RemoteRow) -> Result<Change, SyncError> {
+fn open_row(crypto: &WikiCrypto, key: &WikiKey, wiki_id: &[u8; 16], row: &RemoteRow) -> Result<(Change, Head), SyncError> {
     let tiddler_key: [u8; KEY_LEN] = row.tiddler_key.as_slice().try_into().map_err(|_| {
         SyncError::Corrupt(format!("row {} has a malformed tiddler key", row.sync_id))
     })?;
     let plaintext = key
         .open(wiki_id, &tiddler_key, &row.payload)
         .map_err(|e| SyncError::Corrupt(format!("row {}: {e}", row.sync_id)))?;
-    let signed = crypto.verify(row.key_version, &tiddler_key, row.sync_id, &plaintext)?;
+    let (signed, head) = crypto.verify(row.key_version, &tiddler_key, row.sync_id, &plaintext)?;
     let change = Change::from_bytes(signed)
         .map_err(|e| SyncError::UpdateRequired(format!("row {}: {e}", row.sync_id)))?;
     // The payload names its title; it must match the key it was filed under.
@@ -460,7 +481,7 @@ fn open_row(crypto: &WikiCrypto, key: &WikiKey, wiki_id: &[u8; 16], row: &Remote
             row.sync_id
         )));
     }
-    Ok(change)
+    Ok((change, head))
 }
 
 /// In-memory stand-in for the server, for tests: assigns sync ids in push
