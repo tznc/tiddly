@@ -22,6 +22,33 @@ pub const PLUGIN_LIST: &str = "plugin_list";
 pub const PLUGIN_READ: &str = "plugin_read";
 pub const PLUGIN_VALIDATE: &str = "plugin_validate";
 pub const PLUGIN_WRITE: &str = "plugin_write";
+pub const PLUGIN_REQUEST_ENABLE: &str = "plugin_request_enable";
+pub const PLUGIN_DISABLE: &str = "plugin_disable";
+pub const PLUGIN_HISTORY: &str = "plugin_history";
+pub const PLUGIN_REVERT: &str = "plugin_revert";
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PluginRef {
+    /// Plugin title, e.g. "$:/plugins/user/habits".
+    pub plugin: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PluginDisable {
+    /// A user plugin title, "$:/plugins/user/<slug>".
+    pub plugin: String,
+    /// True to turn it off, false to turn it back on.
+    pub disabled: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct PluginRevert {
+    /// A user plugin title, "$:/plugins/user/<slug>".
+    pub plugin: String,
+    /// A version id from plugin_history.
+    pub version_id: i64,
+}
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PluginWrite {
@@ -250,6 +277,30 @@ impl ChatTools {
     async fn plugin_write(&self, Parameters(request): Parameters<PluginWrite>) -> CallToolResult {
         self.forward(PLUGIN_WRITE, request).await
     }
+
+    #[tool(
+        description = "Ask the user to review and approve a pending plugin. Opens the review dialog (contents, risks) and waits for the answer. On approval the wiki reloads with the plugin running. Returns {approved: true|false}."
+    )]
+    async fn plugin_request_enable(&self, Parameters(request): Parameters<PluginRef>) -> CallToolResult {
+        self.forward(PLUGIN_REQUEST_ENABLE, request).await
+    }
+
+    #[tool(description = "Turn a user plugin off or back on. The wiki reloads to apply it.")]
+    async fn plugin_disable(&self, Parameters(request): Parameters<PluginDisable>) -> CallToolResult {
+        self.forward(PLUGIN_DISABLE, request).await
+    }
+
+    #[tool(description = "List the saved versions of a user plugin, newest first, for plugin_revert.")]
+    async fn plugin_history(&self, Parameters(request): Parameters<PluginRef>) -> CallToolResult {
+        self.forward(PLUGIN_HISTORY, request).await
+    }
+
+    #[tool(
+        description = "Restore a user plugin to a saved version (from plugin_history). The restored version is pending until the user approves it again."
+    )]
+    async fn plugin_revert(&self, Parameters(request): Parameters<PluginRevert>) -> CallToolResult {
+        self.forward(PLUGIN_REVERT, request).await
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -328,7 +379,20 @@ mod tests {
         names.sort();
         assert_eq!(
             names,
-            ["add_task", "open_chat", "plugin_list", "plugin_read", "plugin_validate", "plugin_write", "send_message", "update_task"]
+            [
+                "add_task",
+                "open_chat",
+                "plugin_disable",
+                "plugin_history",
+                "plugin_list",
+                "plugin_read",
+                "plugin_request_enable",
+                "plugin_revert",
+                "plugin_validate",
+                "plugin_write",
+                "send_message",
+                "update_task"
+            ]
         );
         assert_eq!(
             schema(OPEN_CHAT).await["required"],

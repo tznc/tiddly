@@ -19,6 +19,17 @@ export interface ToolWiki {
   widgetNames: () => string[];
   /** Saves a tiddler to the wiki folder and syncs it into the wiki. */
   writeTiddler: (fields: Fields) => Promise<void>;
+  /** Saved versions of a tiddler, newest first (`history.rs`). */
+  listVersions: (title: string) => Promise<VersionSummary[]>;
+  /** Restores a saved version as a new save, then syncs it into the wiki. */
+  restoreVersion: (title: string, versionId: number) => Promise<void>;
+}
+
+export interface VersionSummary {
+  id: number;
+  changeType: string;
+  snapshotAt: string;
+  revision?: string | null;
 }
 
 /** What the shell knows and the iframe does not. */
@@ -129,15 +140,24 @@ const stringFields = (fields: Record<string, unknown>): Fields =>
     ]),
   );
 
-type PutTiddler = (title: string, fields: Fields) => Promise<unknown>;
+/** The parts of the Tiddly bridge the tools use. */
+export interface ToolBridge {
+  tw_put_tiddler: (title: string, fields: Fields) => Promise<unknown>;
+  history_list_versions: (title: string) => Promise<VersionSummary[]>;
+  history_restore_version: (title: string, versionId: number) => Promise<unknown>;
+}
 
-const bridgePut = (win: Window): PutTiddler | null => {
-  const holder = win as unknown as { __TW_TAURI_BRIDGE__?: { tw_put_tiddler?: PutTiddler } };
-  const bridge = holder.__TW_TAURI_BRIDGE__ ?? (win.parent as unknown as typeof holder).__TW_TAURI_BRIDGE__;
-  return bridge?.tw_put_tiddler ?? null;
+const findBridge = (win: Window): ToolBridge | null => {
+  const holder = win as unknown as { __TW_TAURI_BRIDGE__?: ToolBridge };
+  return holder.__TW_TAURI_BRIDGE__ ?? (win.parent as unknown as typeof holder).__TW_TAURI_BRIDGE__ ?? null;
 };
 
-export const toolWiki = (tw: TwLike, put: PutTiddler | null = null): ToolWiki => ({
+const needBridge = (bridge: ToolBridge | null) => {
+  if (!bridge) throw new Error("The Tiddly bridge is unavailable.");
+  return bridge;
+};
+
+export const toolWiki = (tw: TwLike, bridge: ToolBridge | null = null): ToolWiki => ({
   allTitles: () => tw.wiki.allTitles(),
   getFields: (title) => {
     const tiddler = tw.wiki.getTiddler(title);
@@ -146,8 +166,12 @@ export const toolWiki = (tw: TwLike, put: PutTiddler | null = null): ToolWiki =>
   getPluginInfo: (title) => tw.wiki.getPluginInfo(title),
   widgetNames: () => Object.values(tw.modules?.types?.widget ?? {}).flatMap((module) => Object.keys(module.exports ?? {})),
   writeTiddler: async (fields) => {
-    if (!put) throw new Error("The Tiddly bridge is unavailable, so the plugin cannot be saved.");
-    await put(fields.title, fields);
+    await needBridge(bridge).tw_put_tiddler(fields.title, fields);
+    tw.syncer?.syncFromServer?.();
+  },
+  listVersions: (title) => needBridge(bridge).history_list_versions(title),
+  restoreVersion: async (title, versionId) => {
+    await needBridge(bridge).history_restore_version(title, versionId);
     tw.syncer?.syncFromServer?.();
   },
 });
@@ -178,6 +202,21 @@ export const runPluginTool = async (
       return listPlugins(wiki, context, args as { query?: string });
     case "plugin_read":
       return readPlugin(wiki, args as { plugin: string; titles?: string[]; type?: string });
+    case "plugin_history": {
+      const title = String(args.plugin ?? "");
+      if (!title.startsWith("$:/plugins/user/")) throw new Error("History is kept for user plugins ($:/plugins/user/...).");
+      return wiki.listVersions(title);
+    }
+    case "plugin_revert": {
+      const title = String(args.plugin ?? "");
+      if (!title.startsWith("$:/plugins/user/")) throw new Error("Only user plugins ($:/plugins/user/...) can be reverted.");
+      await wiki.restoreVersion(title, Number(args.versionId));
+      return {
+        title,
+        status: "pending-review",
+        next: "The restored version needs the user's approval again before it runs.",
+      };
+    }
     case "plugin_validate": {
       const title = String(args.plugin ?? "");
       const fields = wiki.getFields(title);
@@ -197,7 +236,7 @@ export const installPluginTools = (win: Window, tw: TwLike) => {
     const reply = (body: { result?: unknown; error?: string }) =>
       win.parent.postMessage({ type: "tiddly:plugin-tool-result", id: data.id, ...body }, "*");
     try {
-      const wiki = toolWiki(tw, bridgePut(win));
+      const wiki = toolWiki(tw, findBridge(win));
       reply({ result: await runPluginTool(wiki, data.context ?? { pending: [] }, data.name, data.arguments ?? {}) });
     } catch (error) {
       reply({ error: error instanceof Error ? error.message : String(error) });

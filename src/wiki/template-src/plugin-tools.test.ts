@@ -13,6 +13,10 @@ const fakeWiki = (tiddlers: Fields[], registered: Record<string, { tiddlers: Rec
     writeTiddler: async (fields) => {
       byTitle.set(fields.title, fields);
     },
+    listVersions: async (title) => [{ id: 2, changeType: "save", snapshotAt: "20261218", revision: title }],
+    restoreVersion: async (title, versionId) => {
+      byTitle.set(title, { title, restored: String(versionId) });
+    },
   };
 };
 
@@ -104,6 +108,23 @@ describe("plugin tools", () => {
     expect(result).toMatchObject({ title: "$:/plugins/user/today", version: "0.0.1", status: "pending-review" });
     expect((result as { validation: { ok: boolean } }).validation.ok).toBe(true);
     expect(scratch.getFields("$:/plugins/user/today")?.["plugin-type"]).toBe("plugin");
+  });
+
+  it("lists a user plugin's versions and restores one as pending", async () => {
+    const scratch = fakeWiki([]);
+    expect(await runPluginTool(scratch, { pending: [] }, "plugin_history", { plugin: "$:/plugins/user/habits" })).toEqual([
+      { id: 2, changeType: "save", snapshotAt: "20261218", revision: "$:/plugins/user/habits" },
+    ]);
+    expect(
+      await runPluginTool(scratch, { pending: [] }, "plugin_revert", { plugin: "$:/plugins/user/habits", versionId: 2 }),
+    ).toMatchObject({ status: "pending-review" });
+    expect(scratch.getFields("$:/plugins/user/habits")?.restored).toBe("2");
+  });
+
+  it("keeps history and revert to user plugins", async () => {
+    await expect(runPluginTool(wiki, { pending: [] }, "plugin_revert", { plugin: "$:/plugins/tiddly-inbox", versionId: 1 })).rejects.toThrow(
+      "Only user plugins",
+    );
   });
 
   it("validates a pack by title", async () => {

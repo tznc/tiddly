@@ -20,7 +20,11 @@ it("captures reviewing and approving a plugin pack from Settings", async () => {
     description: "Habit tracker with a weekly grid.",
     text: JSON.stringify({
       tiddlers: {
-        "$:/plugins/user/habits/widget.js": { type: "application/javascript", "module-type": "widget" },
+        "$:/plugins/user/habits/widget.js": {
+          type: "application/javascript",
+          "module-type": "widget",
+          text: 'fetch("https://example.com/habits");',
+        },
         "$:/plugins/user/habits/page": {},
         "$:/plugins/user/habits/styles.css": { type: "text/css" },
         "$:/plugins/tiddly-inbox/styles.css": { type: "text/css" },
@@ -42,11 +46,11 @@ it("captures reviewing and approving a plugin pack from Settings", async () => {
 
   await shellUser.click(review);
   const alert = await screen.findByRole("alertdialog", { name: "Review Habits" });
-  await within(alert).findByText("$:/plugins/user/habits/widget.js");
+  await within(alert).findByText(/Makes network requests/);
   await captureDocument(document, {
     name: "plugin-review-02-review-dialog",
     expectations: [
-      "A 'Review Habits' dialog warns that the plugin contains JavaScript and can run code on your computer.",
+      "A 'Review Habits' dialog warns that the plugin contains JavaScript and can run code on your computer, and lists 'Makes network requests.' under 'What its code can reach'.",
       "It lists the widget.js module, the replaced tiddly-inbox stylesheet, and the content tiddlers under separate headings.",
       "The footer has 'Not now' and 'Approve and reload' buttons.",
     ],
