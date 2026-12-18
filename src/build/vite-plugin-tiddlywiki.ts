@@ -128,6 +128,34 @@ const SRS_CLOZE_RULE_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const CITE_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-cite/cite.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const CITE_RULE_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-cite/cite-rule.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "wikirule",
+  ...TiddlerBuilder,
+};
+
+const CITE_BIBLIOGRAPHY_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-cite/bibliography.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const CITE_STARTUP_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-cite/startup.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "startup",
+  ...TiddlerBuilder,
+};
+
 const BULLETS_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-bullets/bullets.js",
   type: ADAPTOR_TIDDLER.type,
@@ -175,6 +203,13 @@ const EXCALIDRAW_WIDGET_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-excalidraw/excalidraw.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const PDFLIB_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-pdf/pdf-lib.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "library",
   ...TiddlerBuilder,
 };
 
@@ -242,6 +277,7 @@ const srsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-srs");
 const srsSourceFile = path.join(srsSourceDir, "index.tsx");
 const srsClozeRuleSourceFile = path.join(srsSourceDir, "cloze-rule.ts");
 const treeSourceFile = path.join(treeSourceDir, "index.tsx");
+const citeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cite");
 const sharedPluginSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-tags.ts");
 const pluginRegistrySourceFile = path.join(buildDir, "..", "wiki", "plugins", "registry.ts");
 const themeSourceDir = path.join(buildDir, "..", "wiki", "template-src", "themes", "tiddly-theme");
@@ -263,11 +299,16 @@ const generatedHistoryTid = path.join(tiddlersDir, "tiddly-history.tid");
 const generatedSrsTid = path.join(tiddlersDir, "tiddly-srs.tid");
 const generatedSrsClozeRuleTid = path.join(tiddlersDir, "tiddly-srs-cloze-rule.tid");
 const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
+const generatedCiteTid = path.join(tiddlersDir, "tiddly-cite.tid");
+const generatedCiteRuleTid = path.join(tiddlersDir, "tiddly-cite-rule.tid");
+const generatedCiteStartupTid = path.join(tiddlersDir, "tiddly-cite-startup.tid");
+const generatedCiteBibliographyTid = path.join(tiddlersDir, "tiddly-cite-bibliography.tid");
 const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
 const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
 const generatedExcalidrawLibTid = path.join(tiddlersDir, "tiddly-excalidraw-editor.tid");
 const generatedPdfTid = path.join(tiddlersDir, "tiddly-pdf.tid");
+const generatedPdfLibTid = path.join(tiddlersDir, "tiddly-pdf-pdf-lib.tid");
 const generatedPdfjsTid = path.join(tiddlersDir, "tiddly-pdf-pdfjs.tid");
 const generatedPdfWorkerTid = path.join(tiddlersDir, "tiddly-pdf-worker.tid");
 const generatedExcalidrawWidgetTid = path.join(tiddlersDir, "tiddly-excalidraw-widget.tid");
@@ -301,6 +342,7 @@ const watchTargets = [
   remindersSourceDir,
   historySourceDir,
   srsSourceDir,
+  citeSourceDir,
   bulletsSourceFile,
   treeSourceDir,
   canvasSourceDir,
@@ -732,6 +774,30 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedSrsClozeRuleTid, `${SRS_CLOZE_RULE_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  /** tiddly-cite: the citation widget, the wikirule that emits it and the reference sync (no React). */
+  async function generateCiteTiddlers() {
+    const outputs: [string, string, TiddlerHeader][] = [
+      ["index.ts", generatedCiteTid, CITE_TIDDLER],
+      ["cite-rule.ts", generatedCiteRuleTid, CITE_RULE_TIDDLER],
+      ["startup.ts", generatedCiteStartupTid, CITE_STARTUP_TIDDLER],
+      ["bibliography-widget.ts", generatedCiteBibliographyTid, CITE_BIBLIOGRAPHY_TIDDLER],
+    ];
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    for (const [entry, output, header] of outputs) {
+      const result = await esbuildBuild({
+        entryPoints: [path.join(citeSourceDir, entry)],
+        bundle: true,
+        format: "cjs",
+        platform: "browser",
+        target: "es2020",
+        legalComments: "none",
+        write: false,
+        external: ["$:/core/modules/widgets/widget.js"],
+      });
+      await fs.writeFile(output, `${header.toHeader()}\n\n${result.outputFiles[0].text}\n`, "utf8");
+    }
+  }
+
   async function generateSrsTiddler() {
     const result = await esbuildBuild({
       entryPoints: [srsSourceFile],
@@ -876,7 +942,7 @@ export function tiddlyBuildPlugin(): Plugin {
       write: false,
       define: { "process.env.NODE_ENV": '"production"' },
     } as const;
-    const [viewer, pdfjs, worker] = await Promise.all([
+    const [viewer, pdfjs, worker, pdfLib] = await Promise.all([
       esbuildBuild({
         ...common,
         entryPoints: [path.join(pdfSourceDir, "index.tsx")],
@@ -887,10 +953,13 @@ export function tiddlyBuildPlugin(): Plugin {
       // Classic script, not a module: it runs in a blob-URL Worker or, as a fallback, on the
       // main thread; either way it defines `pdfjsWorker`.
       esbuildBuild({ ...common, entryPoints: [pdfjsWorkerFile], format: "iife", globalName: "pdfjsWorker", minify: true }),
+      // Annotation write-back without the app (published wikis); required only when used.
+      esbuildBuild({ ...common, entryPoints: [path.join(pdfSourceDir, "pdflib.ts")], minify: true }),
     ]);
     await fs.mkdir(tiddlersDir, { recursive: true });
     await Promise.all([
       fs.writeFile(generatedPdfTid, `${PDF_TIDDLER.toHeader()}\n\n${viewer.outputFiles[0].text}\n`, "utf8"),
+      fs.writeFile(generatedPdfLibTid, `${PDFLIB_TIDDLER.toHeader()}\n\n${pdfLib.outputFiles[0].text}\n`, "utf8"),
       fs.writeFile(generatedPdfjsTid, `${PDFJS_TIDDLER.toHeader()}\n\n${pdfjs.outputFiles[0].text}\n`, "utf8"),
       fs.writeFile(generatedPdfWorkerTid, `title: $:/plugins/tiddly-pdf/pdf.worker.js\ntype: text/plain\n\n${worker.outputFiles[0].text}\n`, "utf8"),
     ]);
@@ -974,6 +1043,7 @@ export function tiddlyBuildPlugin(): Plugin {
       generateHistoryTiddler(),
       generateSrsTiddler(),
       generateSrsClozeRuleTiddler(),
+      generateCiteTiddlers(),
       generateBulletsTiddler(),
       generateTreeTiddler(),
       generateCanvasTiddler(),
@@ -999,6 +1069,11 @@ export function tiddlyBuildPlugin(): Plugin {
             entryPoint: path.join(editorSourceDir, "widgets.tsx"),
             title: "$:/plugins/tiddly-editor/widgets",
             moduleType: "widget",
+          },
+          {
+            entryPoint: path.join(editorSourceDir, "markdown-storage.ts"),
+            title: "$:/plugins/tiddly-editor/markdown-storage.js",
+            moduleType: "tiddly-save-transform",
           },
         ],
         tailwindSources: [editorSourceDir],
