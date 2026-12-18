@@ -135,7 +135,7 @@ fn status(state: &AppHost, label: &str) -> SyncResult<SyncStatus> {
     };
     let mut session = lock(&state.sync)?;
     let signed_in = session.remote().is_ok();
-    let keys_ready = signed_in && session.user_keys(&state.secrets).is_ok();
+    let keys_ready = signed_in && session.local_keys(&state.secrets).is_ok();
     Ok(SyncStatus {
         signed_in,
         keys_ready,

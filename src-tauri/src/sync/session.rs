@@ -2,8 +2,11 @@
 //! keys. The React shell owns sign-in (supabase-js) and hands the access
 //! token over with [`SyncSession::set_auth`] whenever it changes.
 //!
-//! The user's secret key lives in a [`SecretStore`] on this device; the
-//! server only holds a passphrase-encrypted backup of it.
+//! This device keeps the account's identity key and its own device keys in
+//! a [`SecretStore`]. The server holds a backup of the identity key and the
+//! recovery device's keys, sealed under the recovery key. A restored device
+//! uses the recovery keys once, to wrap every wiki key for itself, and then
+//! forgets them.
 
 use std::collections::HashMap;
 use std::fs;
@@ -12,7 +15,8 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use super::crypto::{wrap_wiki_key, RecoveryKey, UserKeypair, WikiKey, KEY_LEN};
+use super::crypto::{open_backup, seal_backup, RecoveryKey, WikiKey, KEY_LEN};
+use super::identity::{wrap_for_device, DeviceCert, DeviceKeys, IdentityKey};
 use super::engine::{SyncError, WikiCrypto};
 use super::supabase::SupabaseRemote;
 
@@ -93,12 +97,43 @@ fn secret_name(user_id: Uuid) -> String {
     format!("{SECRET_PREFIX}{user_id}")
 }
 
-pub fn store_user_keys(
-    secrets: &dyn SecretStore,
-    user_id: Uuid,
-    keys: &UserKeypair,
-) -> Result<(), String> {
-    secrets.set(&secret_name(user_id), &keys.secret_bytes())
+/// The account identity and this device's keys, as kept on this device.
+pub struct LocalKeys {
+    pub identity: IdentityKey,
+    pub device_id: Uuid,
+    pub device: DeviceKeys,
+}
+
+impl LocalKeys {
+    fn to_bytes(&self) -> Vec<u8> {
+        [self.identity.secret().as_slice(), self.device_id.as_bytes(), &self.device.secret()].concat()
+    }
+
+    fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
+        if bytes.len() < KEY_LEN + 16 {
+            return Err("stored sync keys are corrupt".into());
+        }
+        let (identity, rest) = bytes.split_at(KEY_LEN);
+        let (device_id, device) = rest.split_at(16);
+        Ok(Self {
+            identity: IdentityKey::from_secret(identity.try_into().expect("checked length")),
+            device_id: Uuid::from_slice(device_id).map_err(|e| e.to_string())?,
+            device: DeviceKeys::from_secret(device)?,
+        })
+    }
+
+    fn cert(&self, user_id: Uuid) -> DeviceCert {
+        self.identity.certify(user_id, self.device_id, &self.device.public())
+    }
+}
+
+pub fn store_local_keys(secrets: &dyn SecretStore, user_id: Uuid, keys: &LocalKeys) -> Result<(), String> {
+    secrets.set(&secret_name(user_id), &keys.to_bytes())
+}
+
+/// The backup: the identity key and the recovery device.
+fn backup_bytes(identity: &IdentityKey, recovery_id: Uuid, recovery: &DeviceKeys) -> Vec<u8> {
+    [identity.secret().as_slice(), recovery_id.as_bytes(), &recovery.secret()].concat()
 }
 
 pub struct Auth {
@@ -121,7 +156,7 @@ impl Auth {
 pub struct SyncSession {
     auth: Option<Auth>,
     user: Option<Uuid>,
-    user_keys: Option<(Uuid, Arc<UserKeypair>)>,
+    local_keys: Option<(Uuid, Arc<LocalKeys>)>,
     wiki_keys: HashMap<Uuid, Arc<WikiCrypto>>,
 }
 
@@ -133,7 +168,7 @@ impl SyncSession {
         let user = self.remote().ok().and_then(|r| r.user_id().ok());
         if user != self.user {
             self.user = user;
-            self.user_keys = None;
+            self.local_keys = None;
             self.wiki_keys.clear();
         }
     }
@@ -172,113 +207,165 @@ impl SyncSession {
         self.remote()?.user_id()
     }
 
-    /// The signed-in user's keypair from this device's secret store.
-    pub fn user_keys(&mut self, secrets: &dyn SecretStore) -> Result<Arc<UserKeypair>, SyncError> {
+    /// The identity and device keys from this device's secret store.
+    pub fn local_keys(&mut self, secrets: &dyn SecretStore) -> Result<Arc<LocalKeys>, SyncError> {
         let user_id = self.user_id()?;
-        if let Some((id, keys)) = &self.user_keys {
+        if let Some((id, keys)) = &self.local_keys {
             if *id == user_id {
                 return Ok(keys.clone());
             }
         }
-        let secret = secrets
-            .get(&secret_name(user_id))?
-            .ok_or(SyncError::KeysMissing)?;
-        let secret: [u8; KEY_LEN] = secret
-            .try_into()
-            .map_err(|_| SyncError::Local("stored secret key is corrupt".into()))?;
-        let keys = Arc::new(UserKeypair::from_secret_bytes(secret));
-        self.user_keys = Some((user_id, keys.clone()));
+        let stored = secrets.get(&secret_name(user_id))?.ok_or(SyncError::KeysMissing)?;
+        let keys = Arc::new(LocalKeys::from_bytes(&stored).map_err(SyncError::Local)?);
+        self.local_keys = Some((user_id, keys.clone()));
         Ok(keys)
     }
 
-    /// First device: creates the user's keypair, keeps the secret key on
-    /// this device, then publishes the public key and a passphrase backup.
-    /// The secret key is kept first, so a retry after a lost response
-    /// publishes the same key again instead of a new one.
-    /// Returns the recovery key to show the user once. A retry replaces the
-    /// backup, so only the key from the last successful call restores.
+    /// First device: creates the identity, a recovery device and this
+    /// device, keeps this device's keys first (so a retry after a lost
+    /// response reuses them), then publishes. Returns the recovery key to show
+    /// the user once; a retry replaces the backup and the recovery device, so
+    /// only the key from the last successful call restores.
     pub fn setup_keys(&mut self, secrets: &dyn SecretStore) -> Result<String, SyncError> {
         let remote = self.remote()?;
         let user_id = remote.user_id()?;
-        let local = match self.user_keys(secrets) {
+        let local = match self.local_keys(secrets) {
             Ok(keys) => Some(keys),
             Err(SyncError::KeysMissing) => None,
             Err(error) => return Err(error),
         };
-        let published = remote.fetch_public_key(user_id)?;
-        let keys = match (published, local) {
-            (Some(published), Some(keys)) if published == keys.public_key() => keys,
-            // Set up on another device: never write a second key here.
+        let keys = match (remote.fetch_identity(user_id)?, local) {
+            (Some(published), Some(keys)) if published == keys.identity.public() => keys,
+            // Set up on another device: never write a second identity here.
             (Some(_), _) => return Err(SyncError::KeysExist),
             (None, Some(keys)) => keys,
             (None, None) => {
-                self.keep_keys(secrets, user_id, UserKeypair::generate())?;
-                self.user_keys(secrets)?
+                let keys = LocalKeys {
+                    identity: IdentityKey::generate(),
+                    device_id: Uuid::new_v4(),
+                    device: DeviceKeys::generate(),
+                };
+                self.keep_keys(secrets, user_id, keys)?
             }
         };
-        let recovery = RecoveryKey::generate();
-        remote.upload_keys(&keys.public_key(), &keys.backup_with_recovery_key(&recovery))?;
-        Ok(recovery.to_string())
+        let recovery_key = RecoveryKey::generate();
+        let (recovery_id, recovery) = (Uuid::new_v4(), DeviceKeys::generate());
+        let backup = seal_backup(&recovery_key, &backup_bytes(&keys.identity, recovery_id, &recovery));
+        let recovery_cert = keys.identity.certify(user_id, recovery_id, &recovery.public());
+        remote.publish_identity(&keys.identity.public(), &recovery_cert, &backup)?;
+        remote.register_device(&keys.cert(user_id))?;
+        // Wikis made before a retried setup need the new recovery device too.
+        for wiki_id in remote.fetch_my_wiki_ids()? {
+            let crypto = self.wiki_crypto(secrets, wiki_id)?;
+            self.wrap_for_missing_devices(&crypto)?;
+        }
+        Ok(recovery_key.to_string())
     }
 
-    /// Another device: recovers the secret key with the recovery key.
-    pub fn restore_keys(
-        &mut self,
-        secrets: &dyn SecretStore,
-        passphrase: &str,
-    ) -> Result<(), SyncError> {
+    /// Another device: recovers the identity with the recovery key,
+    /// registers this device, and wraps every wiki key for it with the
+    /// recovery device's keys, which it then forgets.
+    pub fn restore_keys(&mut self, secrets: &dyn SecretStore, recovery_key: &str) -> Result<(), SyncError> {
         let remote = self.remote()?;
+        let user_id = remote.user_id()?;
         let backup = remote.fetch_key_backup()?.ok_or(SyncError::KeysMissing)?;
-        let keys = UserKeypair::restore(passphrase, &backup)?;
-        self.keep_keys(secrets, remote.user_id()?, keys)
-    }
+        let bytes = open_backup(recovery_key, &backup)?;
+        let (identity, rest) = bytes.split_at(KEY_LEN.min(bytes.len()));
+        if identity.len() != KEY_LEN || rest.len() < 16 {
+            return Err(SyncError::Corrupt("key backup is malformed".into()));
+        }
+        let identity = IdentityKey::from_secret(identity.try_into().expect("checked length"));
+        if remote.fetch_identity(user_id)? != Some(identity.public()) {
+            return Err(SyncError::Corrupt("the backup does not match this account's identity".into()));
+        }
+        let recovery_id = Uuid::from_slice(&rest[..16]).map_err(|e| SyncError::Corrupt(e.to_string()))?;
+        let recovery = DeviceKeys::from_secret(&rest[16..]).map_err(SyncError::Corrupt)?;
 
-    fn keep_keys(
-        &mut self,
-        secrets: &dyn SecretStore,
-        user_id: Uuid,
-        keys: UserKeypair,
-    ) -> Result<(), SyncError> {
-        store_user_keys(secrets, user_id, &keys)?;
-        self.user_keys = Some((user_id, Arc::new(keys)));
+        let keys = LocalKeys { identity, device_id: Uuid::new_v4(), device: DeviceKeys::generate() };
+        let keys = self.keep_keys(secrets, user_id, keys)?;
+        remote.register_device(&keys.cert(user_id))?;
+        for wiki_id in remote.fetch_my_wiki_ids()? {
+            let Some((wrapped, version)) = remote.fetch_device_wrap(wiki_id, recovery_id)? else {
+                continue;
+            };
+            let key = recovery.unwrap(&wrapped, wiki_id.as_bytes(), version).map_err(SyncError::Corrupt)?;
+            let wrap = wrap_for_device(&keys.device.public(), wiki_id.as_bytes(), version, &key)
+                .map_err(SyncError::Corrupt)?;
+            remote.add_device_wraps(wiki_id, version, &[keys.device_id], &[wrap])?;
+        }
         Ok(())
     }
 
-    /// Creates a remote wiki owned by the signed-in user.
+    fn keep_keys(&mut self, secrets: &dyn SecretStore, user_id: Uuid, keys: LocalKeys) -> Result<Arc<LocalKeys>, SyncError> {
+        store_local_keys(secrets, user_id, &keys)?;
+        let keys = Arc::new(keys);
+        self.local_keys = Some((user_id, keys.clone()));
+        Ok(keys)
+    }
+
+    /// The signed-in user's live devices, each certified by this device's
+    /// identity key. A device the identity did not certify (one the server
+    /// made up) is refused.
+    fn my_devices(&mut self, secrets: &dyn SecretStore) -> Result<Vec<DeviceCert>, SyncError> {
+        let keys = self.local_keys(secrets)?;
+        let devices = self.remote()?.fetch_devices(self.user_id()?)?;
+        for cert in &devices {
+            cert.verify(&keys.identity.public()).map_err(|e| {
+                SyncError::Corrupt(format!("device {} is not certified by your identity: {e}", cert.device_id))
+            })?;
+        }
+        Ok(devices)
+    }
+
+    /// Wraps the wiki key for the signed-in user's devices that lack it.
+    fn wrap_for_missing_devices(&mut self, crypto: &WikiCrypto) -> Result<(), SyncError> {
+        let remote = self.remote()?;
+        let mut ids = Vec::new();
+        let mut wraps = Vec::new();
+        for cert in remote.fetch_devices(self.user_id()?)? {
+            if remote.fetch_device_wrap(crypto.wiki_id, cert.device_id)?.is_none() {
+                wraps.push(
+                    wrap_for_device(&cert.public, crypto.wiki_id.as_bytes(), crypto.key_version, &crypto.key)
+                        .map_err(SyncError::Corrupt)?,
+                );
+                ids.push(cert.device_id);
+            }
+        }
+        if !ids.is_empty() {
+            remote.add_device_wraps(crypto.wiki_id, crypto.key_version, &ids, &wraps)?;
+        }
+        Ok(())
+    }
+
+    /// Creates a remote wiki owned by the signed-in user, its key wrapped to
+    /// each of their certified devices.
     pub fn create_remote_wiki(&mut self, secrets: &dyn SecretStore) -> Result<Uuid, SyncError> {
-        let keys = self.user_keys(secrets)?;
-        let key = WikiKey::generate();
-        let wiki_id = self
-            .remote()?
-            .create_wiki(&wrap_wiki_key(&keys.public_key(), &key))?;
-        self.wiki_keys.insert(
-            wiki_id,
-            Arc::new(WikiCrypto {
-                wiki_id,
-                key,
-                key_version: 1,
-            }),
-        );
+        let devices = self.my_devices(secrets)?;
+        let (wiki_id, key) = (Uuid::new_v4(), WikiKey::generate());
+        let wraps = devices
+            .iter()
+            .map(|cert| wrap_for_device(&cert.public, wiki_id.as_bytes(), 1, &key))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(SyncError::Corrupt)?;
+        let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
+        let wiki_id = self.remote()?.create_device_wiki(wiki_id, &ids, &wraps)?;
+        self.wiki_keys.insert(wiki_id, Arc::new(WikiCrypto { wiki_id, key, key_version: 1 }));
         Ok(wiki_id)
     }
 
-    /// The wiki key, fetched and unwrapped once per session.
-    pub fn wiki_crypto(
-        &mut self,
-        secrets: &dyn SecretStore,
-        wiki_id: Uuid,
-    ) -> Result<Arc<WikiCrypto>, SyncError> {
+    /// The wiki key wrapped to this device, fetched and unwrapped once per
+    /// session.
+    pub fn wiki_crypto(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid) -> Result<Arc<WikiCrypto>, SyncError> {
         if let Some(crypto) = self.wiki_keys.get(&wiki_id) {
             return Ok(crypto.clone());
         }
-        let keys = self.user_keys(secrets)?;
-        let (wrapped, key_version) = self.remote()?.fetch_wrapped_key(wiki_id)?;
-        let key = keys.unwrap_wiki_key(&wrapped)?;
-        let crypto = Arc::new(WikiCrypto {
-            wiki_id,
-            key,
-            key_version,
-        });
+        let keys = self.local_keys(secrets)?;
+        let (wrapped, version) = self
+            .remote()?
+            .fetch_device_wrap(wiki_id, keys.device_id)?
+            .ok_or(SyncError::Unauthorized)?;
+        let key = keys.device.unwrap(&wrapped, wiki_id.as_bytes(), version).map_err(SyncError::Corrupt)?;
+        let crypto = Arc::new(WikiCrypto { wiki_id, key, key_version: version });
         self.wiki_keys.insert(wiki_id, crypto.clone());
         Ok(crypto)
     }

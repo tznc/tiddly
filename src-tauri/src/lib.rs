@@ -1179,16 +1179,16 @@ fn set_plugin_disabled(
 }
 
 /// The keys whose approvals count for this user: the signed-in user's key (derived from
-/// their sync secret, so it is the same on each of their devices) first, then this wiki's
-/// local key. Takes the sync lock alone, never under the core lock.
+/// their account identity key, so it is the same on each of their devices) first, then
+/// this wiki's local key. Takes the sync lock alone, never under the core lock.
 fn plugin_approval_keys(state: &AppHost, wiki_root: &str) -> AppResult<Vec<ApprovalKey>> {
     let user_secret = state
         .sync
         .lock()
         .map_err(|error| error.to_string())?
-        .user_keys(&state.secrets)
+        .local_keys(&state.secrets)
         .ok()
-        .map(|keys| keys.secret_bytes());
+        .map(|keys| keys.identity.secret());
     let mut keys: Vec<ApprovalKey> = user_secret.iter().map(user_approval_key).collect();
     keys.push(approval_key(&state.secrets, wiki_root)?);
     Ok(keys)
