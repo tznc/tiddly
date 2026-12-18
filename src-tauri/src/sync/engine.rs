@@ -344,9 +344,10 @@ pub fn encrypt_outbox(
     }))
 }
 
-/// A `text` value in a Put's fields is always a binary tiddler's base64
-/// (text tiddlers send CRDT updates instead). Its decoded bytes go to asset
-/// storage, encrypted, and the change keeps only a reference.
+/// A `text` value in a Put's fields is a binary tiddler's base64 or a JSON
+/// document (other text sends CRDT updates instead). Base64 is decoded and
+/// goes to asset storage, encrypted, and the change keeps only a reference;
+/// JSON never decodes as base64, so it stays in the change.
 fn move_text_to_asset(crypto: &WikiCrypto, change: &Change) -> (Change, Option<(String, Vec<u8>)>) {
     let Op::Put { fields, text, asset: None } = &change.op else {
         return (change.clone(), None);

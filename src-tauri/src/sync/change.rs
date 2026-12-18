@@ -190,6 +190,17 @@ pub fn has_binary_text(fields: &TwFields) -> bool {
         )
 }
 
+/// Whether the tiddler's `text` syncs as one value, last writer wins, instead of merging
+/// as a CRDT: binary text (base64), and JSON documents such as drawings, which a character
+/// merge can turn into invalid JSON.
+pub fn has_whole_value_text(fields: &TwFields) -> bool {
+    let is_json = fields.get("type").is_some_and(|content_type| {
+        let content_type = content_type.trim().to_ascii_lowercase();
+        content_type == "application/json" || content_type.ends_with("+json")
+    });
+    is_json || has_binary_text(fields)
+}
+
 /// Per-device UI state and in-progress drafts stay local.
 pub fn is_synced(title: &str, fields: &TwFields) -> bool {
     const LOCAL_TITLES: [&str; 2] = ["$:/StoryList", "$:/HistoryList"];
