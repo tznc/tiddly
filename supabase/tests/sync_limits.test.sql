@@ -20,10 +20,10 @@ $$;
 
 -- Owner creates a wiki, adds an editor, and both push.
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000e1');
-create temp table t_wiki as select public.create_wiki('\x01'::bytea) as id;
+create temp table t_wiki as select public.create_device_wiki(gen_random_uuid(), '{}', '{}') as id;
 grant select on t_wiki to authenticated;
 select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000e2', 'editor', '\x02');
-create temp table t_other as select public.create_wiki('\x03'::bytea) as id;
+create temp table t_other as select public.create_device_wiki(gen_random_uuid(), '{}', '{}') as id;
 grant select on t_other to authenticated;
 select * from public.push_changes((select id from t_wiki), gen_random_uuid(), 1, array[pg_temp.k(1)], array['\xaa'::bytea]);
 

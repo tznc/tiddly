@@ -22,7 +22,7 @@ create function pg_temp.k(p_byte int) returns bytea language sql as $$
 $$;
 
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000b1', null);
-create temp table t_wiki as select public.create_wiki('\x01'::bytea) as id;
+create temp table t_wiki as select public.create_device_wiki(gen_random_uuid(), '{}', '{}') as id;
 grant select on t_wiki to authenticated;
 select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000b3', 'editor', '\x03');
 select * from public.push_changes((select id from t_wiki), gen_random_uuid(), 1,

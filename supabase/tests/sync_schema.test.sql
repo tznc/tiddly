@@ -22,7 +22,7 @@ $$;
 
 -- Owner creates a wiki and adds an editor and a viewer.
 select pg_temp.act_as('00000000-0000-0000-0000-00000000000a');
-create temp table t_wiki as select public.create_wiki('\x01'::bytea) as id;
+create temp table t_wiki as select public.create_device_wiki(gen_random_uuid(), '{}', '{}') as id;
 grant select on t_wiki to authenticated;
 
 select lives_ok(

@@ -23,7 +23,7 @@ create function pg_temp.k(p_byte int) returns bytea language sql as $$
 $$;
 
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000c1');
-create temp table t_wiki as select public.create_wiki('\x01'::bytea) as id;
+create temp table t_wiki as select public.create_device_wiki(gen_random_uuid(), '{}', '{}') as id;
 grant select on t_wiki to authenticated;
 select public.add_wiki_member((select id from t_wiki), '00000000-0000-0000-0000-0000000000c2', 'editor', '\x02');
 select * from public.push_changes((select id from t_wiki), gen_random_uuid(), 1, array[pg_temp.k(1)], array['\xaa'::bytea]);
@@ -56,7 +56,7 @@ select lives_ok(
   $$ insert into storage.objects (bucket_id, name, owner) values ('wiki-assets', (select id from t_wiki)::text || '/' || repeat('b', 64), auth.uid()) $$,
   'a free editor uploads an asset'
 );
-select throws_ok($$ select public.create_wiki('\x01') $$, 'PT402', null,
+select throws_ok($$ select public.create_device_wiki(gen_random_uuid(), '{}', '{}') $$, 'PT402', null,
   'a free member still cannot create a synced wiki of their own');
 
 -- Key material follows the same rule: a free member reads their device
