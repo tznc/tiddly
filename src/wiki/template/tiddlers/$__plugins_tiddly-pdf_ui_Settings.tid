@@ -1,0 +1,10 @@
+title: $:/plugins/tiddly-pdf/ui/Settings
+tags: $:/tags/ControlPanel/SettingsTab
+caption: PDF
+
+\whitespace trim
+<p>Highlights and region notes are always saved as annotation tiddlers. Choose whether they also go into the PDF file, where other PDF apps (Preview, Acrobat, Zotero) can see them.</p>
+<$radio tiddler="$:/config/tiddly-pdf/write-back" value="off" default="off"> Keep annotations in tiddlers only</$radio>
+<br/>
+<$radio tiddler="$:/config/tiddly-pdf/write-back" value="sync" default="off"> Also keep them in the PDF file</$radio>
+<p class="tc-muted">Keeping them in the file rewrites the PDF after each change, so sync uploads the whole PDF again. "Export" in the PDF toolbar saves an annotated copy whichever you choose.</p>
