@@ -16,6 +16,7 @@ import { wikitextExtensions } from "./wikitext/extensions";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
 import { isMarkdownTiddlerType } from "../shared-utils";
+import { createCitationExtension, keepCitations } from "./citation-picker";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -269,7 +270,7 @@ function createDebouncedSaver(save: (text: string) => void, delayMs: number): { 
   };
 }
 
-function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
+export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
   return Extension.create({
     name: "slashCommands",
     addProseMirrorPlugins() {
@@ -388,6 +389,7 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
           Placeholder.configure({ placeholder: "Type '/' for commands" }),
           Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
           createSlashExtension(SLASH_ITEMS),
+          createCitationExtension(),
         ]
       : [
           StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
@@ -398,12 +400,13 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
           Placeholder.configure({ placeholder: "Type '/' for commands" }),
           ...wikitextExtensions(tiddlerTitle),
           createSlashExtension(WIKITEXT_SLASH_ITEMS),
+          createCitationExtension(),
         ],
     content: markdown ? initialText : (parseWikitextToDoc(initialText) as JSONContent),
     onUpdate: ({ editor: nextEditor }) => {
       forceToolbarUpdate((n) => n + 1);
       if (readonly) return;
-      const text = markdown ? serializeEditorContent(nextEditor) : serializeDocToWikitext(nextEditor.getJSON());
+      const text = markdown ? keepCitations(serializeEditorContent(nextEditor)) : serializeDocToWikitext(nextEditor.getJSON());
       saver.schedule(text);
     },
     onSelectionUpdate: () => forceToolbarUpdate((n) => n + 1),
