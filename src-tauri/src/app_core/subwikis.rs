@@ -13,6 +13,7 @@ use super::{
     exports::{drawing_scenes, export_wiki_root, ExportMode, ExportSubwikiResponse, ExportTheme, ExportWikiSpec},
     read_wiki_info_value,
     write_wiki_info_value,
+    StdFs,
     AppCore, AppResult, PlatformMode,
     WikiStore, make_record_id, slugify, tw_timestamp_now,
 };
@@ -43,7 +44,7 @@ struct ExportTarget {
 }
 
 fn read_subwikis_for_main_root(main_root: &Path) -> AppResult<Vec<SubwikiRecord>> {
-    let info = read_wiki_info_value(main_root)?;
+    let info = read_wiki_info_value(&StdFs, main_root)?;
     let arr = info
         .get("tiddly")
         .and_then(|v| v.get("subwikis"))
@@ -60,7 +61,7 @@ fn read_subwikis_for_main_root(main_root: &Path) -> AppResult<Vec<SubwikiRecord>
 }
 
 fn write_subwikis_for_main_root(main_root: &Path, subwikis: &[SubwikiRecord]) -> AppResult<()> {
-    let mut info = read_wiki_info_value(main_root)?;
+    let mut info = read_wiki_info_value(&StdFs, main_root)?;
     if !info.is_object() {
         info = Value::Object(Default::default());
     }
@@ -80,7 +81,7 @@ fn write_subwikis_for_main_root(main_root: &Path, subwikis: &[SubwikiRecord]) ->
         "subwikis".to_string(),
         serde_json::to_value(subwikis).map_err(|error| error.to_string())?,
     );
-    write_wiki_info_value(main_root, &info)
+    write_wiki_info_value(&StdFs, main_root, &info)
 }
 
 impl AppCore {

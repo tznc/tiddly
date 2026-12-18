@@ -12,16 +12,14 @@ use tempfile::TempDir;
 use uuid::Uuid;
 
 use super::change::Change;
-use super::crypto::wrap_wiki_key;
 use super::engine::{sync_wiki, SyncError, SyncReport, WikiCrypto};
 use super::local::{self, Merge};
-use super::session::{Auth, FileSecretStore, SyncSession};
+use super::session::{Auth, FileSecretStore, SecretStore, SyncSession};
 use super::store;
 use super::supabase::from_bytea;
 use crate::TwFields;
 
 const ROOT: &str = "/wiki";
-const PASSPHRASE: &str = "correct horse battery staple";
 
 struct Stack {
     url: String,
@@ -46,6 +44,7 @@ fn stack() -> Option<Stack> {
 
 struct User {
     id: Uuid,
+    email: String,
     token: String,
 }
 
@@ -62,6 +61,13 @@ impl Stack {
 
     /// A new account with an active subscription, as the Stripe webhook leaves it.
     fn paid_user(&self) -> User {
+        let user = self.free_user();
+        self.set_entitlement(user.id, "2099-01-01T00:00:00Z");
+        user
+    }
+
+    /// A new account with no subscription.
+    fn free_user(&self) -> User {
         let email = format!("live-{}@test.local", Uuid::new_v4());
         let session = self.post(
             "/auth/v1/signup",
@@ -70,9 +76,9 @@ impl Stack {
             json!({ "email": email, "password": "password123" }),
         );
         let id: Uuid = session["user"]["id"].as_str().unwrap().parse().unwrap();
-        self.set_entitlement(id, "2099-01-01T00:00:00Z");
         User {
             id,
+            email,
             token: session["access_token"].as_str().unwrap().into(),
         }
     }
@@ -84,6 +90,15 @@ impl Stack {
             &self.service,
             json!({ "user_id": user, "status": "active", "current_period_end": period_end }),
         );
+    }
+
+    /// Updates rows past RLS, as a malicious server could.
+    fn patch(&self, table: &str, filter: &str, body: Value) {
+        ureq::patch(&format!("{}/rest/v1/{table}?{filter}", self.url))
+            .header("apikey", &self.service)
+            .header("authorization", &format!("Bearer {}", self.service))
+            .send_json(body)
+            .unwrap();
     }
 
     /// Every stored row of a table for one column filter, read past RLS.
@@ -131,6 +146,8 @@ struct Device {
     secrets: FileSecretStore,
     session: SyncSession,
     disk: BTreeMap<String, TwFields>,
+    /// The recovery key shown when this device set up keys.
+    recovery: Option<String>,
 }
 
 impl Device {
@@ -147,7 +164,12 @@ impl Device {
             secrets,
             session,
             disk: BTreeMap::new(),
+            recovery: None,
         }
+    }
+
+    fn session_device_id(&mut self) -> Uuid {
+        self.session.local_keys(&self.secrets).unwrap().device_id
     }
 
     fn crypto(&mut self, wiki: Uuid) -> Result<Arc<WikiCrypto>, SyncError> {
@@ -156,7 +178,7 @@ impl Device {
 
     /// First device: keys, a remote wiki, and every local tiddler queued.
     fn enable(&mut self) -> Uuid {
-        self.session.setup_keys(&self.secrets, PASSPHRASE).unwrap();
+        self.recovery = Some(self.session.setup_keys(&self.secrets).unwrap());
         let wiki = self.session.create_remote_wiki(&self.secrets).unwrap();
         let tiddlers: Vec<_> = self.disk.clone().into_iter().collect();
         local::link_wiki(&self.conn, ROOT, wiki, &tiddlers, now_ms()).unwrap();
@@ -183,8 +205,27 @@ impl Device {
         self.disk.remove(title);
     }
 
+    /// One round, refetching the wiki key once after a rotation or a newly
+    /// linked device, as `sync_now` does.
     fn sync(&mut self, wiki: Uuid) -> Result<SyncReport, SyncError> {
+        self.session.begin_round(wiki)?;
+        match self.sync_once(wiki) {
+            Err(SyncError::StaleKey) => {
+                self.session.forget_wiki_key(wiki);
+                self.sync_once(wiki)
+            }
+            result => result,
+        }
+    }
+
+    fn sync_once(&mut self, wiki: Uuid) -> Result<SyncReport, SyncError> {
         let crypto = self.crypto(wiki)?;
+        let report = self.sync_with(wiki, &crypto)?;
+        self.session.check_peer_heads(&report.peer_heads)?;
+        Ok(report)
+    }
+
+    fn sync_with(&mut self, _wiki: Uuid, crypto: &WikiCrypto) -> Result<SyncReport, SyncError> {
         let remote = self.session.remote()?;
         let Self { conn, disk, .. } = self;
         sync_wiki(conn, ROOT, &remote, &crypto, 200, &mut |change: &Change| {
@@ -218,7 +259,8 @@ fn two_devices(stack: &Stack) -> (User, Device, Device, Uuid) {
     let wiki = laptop.enable();
     laptop.sync(wiki).unwrap();
     let mut desktop = Device::new(stack, &user);
-    desktop.session.restore_keys(&desktop.secrets, PASSPHRASE).unwrap();
+    let recovery = laptop.recovery.clone().unwrap();
+    desktop.session.restore_keys(&desktop.secrets, &recovery).unwrap();
     desktop.join(wiki);
     desktop.sync(wiki).unwrap();
     (user, laptop, desktop, wiki)
@@ -301,13 +343,14 @@ fn a_push_delivered_twice_applies_once() {
 #[test]
 fn the_server_holds_no_plaintext() {
     let Some(stack) = stack() else { return };
-    let (user, _laptop, _desktop, wiki) = two_devices(&stack);
+    let (user, laptop, _desktop, wiki) = two_devices(&stack);
+    let recovery = laptop.recovery.unwrap();
     let changes = stack.rows("changes", &format!("wiki_id=eq.{wiki}"));
     assert!(!changes.is_empty());
     let backup = stack.rows("user_key_backups", &format!("user_id=eq.{}", user.id));
     let members = stack.rows("wiki_members", &format!("wiki_id=eq.{wiki}"));
     let stored = serde_json::to_string(&(&changes, &backup, &members)).unwrap();
-    for plaintext in ["Existing", "written before sync", "secret-tag", PASSPHRASE] {
+    for plaintext in ["Existing", "written before sync", "secret-tag", recovery.as_str()] {
         assert!(!stored.contains(plaintext), "{plaintext:?} reached the server");
         let hex: String = plaintext.bytes().map(|b| format!("{b:02x}")).collect();
         assert!(!stored.contains(&hex), "{plaintext:?} reached the server as hex");
@@ -324,7 +367,7 @@ fn other_accounts_cannot_read_or_write_the_wiki() {
     let (_user, mut laptop, _desktop, wiki) = two_devices(&stack);
     let stranger = stack.paid_user();
     let mut intruder = Device::new(&stack, &stranger);
-    intruder.session.setup_keys(&intruder.secrets, PASSPHRASE).unwrap();
+    intruder.session.setup_keys(&intruder.secrets).unwrap();
     assert_eq!(intruder.crypto(wiki).err(), Some(SyncError::Unauthorized));
     let remote = intruder.session.remote().unwrap();
     assert!(super::engine::Remote::pull(&remote, wiki, 0, 10).unwrap().is_empty());
@@ -340,16 +383,11 @@ fn other_accounts_cannot_read_or_write_the_wiki() {
 fn a_shared_member_syncs_with_the_owner() {
     let Some(stack) = stack() else { return };
     let (_user, mut laptop, _desktop, wiki) = two_devices(&stack);
-    let friend = stack.paid_user();
+    // The friend has no subscription: the owner's covers the shared wiki.
+    let friend = stack.free_user();
     let mut phone = Device::new(&stack, &friend);
-    phone.session.setup_keys(&phone.secrets, PASSPHRASE).unwrap();
-
-    let owner = laptop.session.remote().unwrap();
-    let friend_key = owner.fetch_public_key(friend.id).unwrap().unwrap();
-    let crypto = laptop.crypto(wiki).unwrap();
-    owner
-        .add_member(wiki, friend.id, "editor", &wrap_wiki_key(&friend_key, &crypto.key))
-        .unwrap();
+    phone.session.setup_keys(&phone.secrets).unwrap();
+    invite(&mut laptop, wiki, &friend, &mut phone, "editor");
 
     phone.join(wiki);
     phone.sync(wiki).unwrap();
@@ -361,16 +399,43 @@ fn a_shared_member_syncs_with_the_owner() {
 }
 
 #[test]
-fn a_lapsed_subscription_stops_sync_and_keeps_the_outbox() {
+fn a_lapsed_owner_falls_back_to_hourly_free_sync() {
     let Some(stack) = stack() else { return };
     let (user, mut laptop, _desktop, wiki) = two_devices(&stack);
     stack.set_entitlement(user.id, "2000-01-01T00:00:00Z");
     laptop.save("While Lapsed", &[("text", "kept")]);
-    assert_eq!(laptop.sync(wiki).err(), Some(SyncError::PaymentRequired));
+    assert_eq!(laptop.sync(wiki).unwrap().pushed, 1, "the hour's round");
+
+    // Half an hour later: the round's window closed, the next hour has not begun.
+    let half_hour_ago = (chrono::Utc::now() - chrono::Duration::minutes(30)).to_rfc3339();
+    stack.patch("sync_rounds", &format!("user_id=eq.{}", user.id), json!({ "started_at": half_hour_ago }));
+    laptop.save("Next Hour", &[("text", "waits")]);
+    assert!(matches!(laptop.sync(wiki), Err(SyncError::RateLimited(Some(_)))));
     assert_eq!(store::outbox_len(&laptop.conn, ROOT).unwrap(), 1);
 
     stack.set_entitlement(user.id, "2099-01-01T00:00:00Z");
+    laptop.session.forget_round_limit();
     assert_eq!(laptop.sync(wiki).unwrap().pushed, 1);
+}
+
+#[test]
+fn free_users_sync_two_wikis_one_round_per_hour() {
+    let Some(stack) = stack() else { return };
+    let user = stack.free_user();
+    let mut laptop = Device::new(&stack, &user);
+    laptop.save("First", &[("text", "one")]);
+    let first = laptop.enable();
+    assert_eq!(laptop.sync(first).unwrap().pushed, 1);
+    let second = laptop.session.create_remote_wiki(&laptop.secrets).unwrap();
+    assert_eq!(laptop.session.create_remote_wiki(&laptop.secrets).err(), Some(SyncError::WikiLimit));
+
+    let Err(SyncError::RateLimited(Some(next_at))) = laptop.sync(second) else {
+        panic!("the second wiki waits for the next hour")
+    };
+    let wait = next_at - chrono::Utc::now();
+    assert!(wait > chrono::Duration::minutes(59) && wait <= chrono::Duration::minutes(60));
+    assert_eq!(laptop.session.round_status(second), (Some(next_at), Some(1)));
+    assert!(laptop.sync(first).is_ok(), "the open round's wiki keeps syncing");
 }
 
 #[test]
@@ -399,7 +464,7 @@ fn a_large_wiki_makes_its_first_sync() {
     let pushed_in = started.elapsed();
 
     let mut desktop = Device::new(&stack, &user);
-    desktop.session.restore_keys(&desktop.secrets, PASSPHRASE).unwrap();
+    desktop.session.restore_keys(&desktop.secrets, laptop.recovery.as_deref().unwrap()).unwrap();
     desktop.join(wiki);
     let started = std::time::Instant::now();
     assert_eq!(desktop.sync(wiki).unwrap().pulled, count);
@@ -447,19 +512,23 @@ fn key_setup_can_be_retried_after_a_lost_response() {
     let Some(stack) = stack() else { return };
     let user = stack.paid_user();
     let mut laptop = Device::new(&stack, &user);
-    laptop.session.setup_keys(&laptop.secrets, PASSPHRASE).unwrap();
-    let published = laptop.session.remote().unwrap().fetch_public_key(user.id).unwrap();
-    // The response was lost, so the app asks again.
-    laptop.session.setup_keys(&laptop.secrets, PASSPHRASE).unwrap();
-    let after_retry = laptop.session.remote().unwrap().fetch_public_key(user.id).unwrap();
+    let lost = laptop.session.setup_keys(&laptop.secrets).unwrap();
+    let published = laptop.session.remote().unwrap().fetch_identity(user.id).unwrap();
+    // The response was lost, so the app asks again and shows a new recovery key.
+    let shown = laptop.session.setup_keys(&laptop.secrets).unwrap();
+    let after_retry = laptop.session.remote().unwrap().fetch_identity(user.id).unwrap();
     assert_eq!(published, after_retry);
+    let devices = laptop.session.remote().unwrap().fetch_devices(user.id).unwrap();
+    assert_eq!(devices.len(), 2, "this device and one recovery device");
 
     let mut desktop = Device::new(&stack, &user);
-    desktop.session.restore_keys(&desktop.secrets, PASSPHRASE).unwrap();
-    let laptop_key = laptop.session.user_keys(&laptop.secrets).unwrap().public_key();
-    let desktop_key = desktop.session.user_keys(&desktop.secrets).unwrap().public_key();
-    assert_eq!(laptop_key, desktop_key);
-    assert_eq!(Some(laptop_key), published);
+    assert!(desktop.session.restore_keys(&desktop.secrets, &lost).is_err(), "the unseen key is replaced");
+    desktop.session.restore_keys(&desktop.secrets, &shown).unwrap();
+    let laptop_keys = laptop.session.local_keys(&laptop.secrets).unwrap();
+    let desktop_keys = desktop.session.local_keys(&desktop.secrets).unwrap();
+    assert_eq!(laptop_keys.identity.public(), desktop_keys.identity.public());
+    assert_eq!(Some(laptop_keys.identity.public()), published);
+    assert_ne!(laptop_keys.device_id, desktop_keys.device_id, "each device has its own keys");
 }
 
 #[test]
@@ -487,18 +556,333 @@ fn setting_up_keys_again_on_another_device_asks_for_restore() {
     let Some(stack) = stack() else { return };
     let user = stack.paid_user();
     let mut laptop = Device::new(&stack, &user);
-    laptop.session.setup_keys(&laptop.secrets, PASSPHRASE).unwrap();
+    let recovery = laptop.session.setup_keys(&laptop.secrets).unwrap();
 
     let mut desktop = Device::new(&stack, &user);
     assert_eq!(
-        desktop.session.setup_keys(&desktop.secrets, "another passphrase").err(),
+        desktop.session.setup_keys(&desktop.secrets).err(),
         Some(SyncError::KeysExist)
     );
     assert_eq!(
-        desktop.session.user_keys(&desktop.secrets).err(),
+        desktop.session.local_keys(&desktop.secrets).err(),
         Some(SyncError::KeysMissing),
         "no unpublished key is left behind, so the app still offers restore"
     );
 
-    desktop.session.restore_keys(&desktop.secrets, PASSPHRASE).unwrap();
+    desktop.session.restore_keys(&desktop.secrets, &recovery).unwrap();
+}
+
+#[test]
+fn devices_publish_and_receive_wiki_keys_through_the_server() {
+    use super::crypto::{seal_backup, RecoveryKey, WikiKey};
+    use super::identity::{wrap_for_device, DeviceKeys, IdentityKey};
+    let Some(stack) = stack() else { return };
+    let user = stack.paid_user();
+    let remote = super::supabase::SupabaseRemote::new(&stack.url, &stack.anon, &user.token);
+    let identity = IdentityKey::generate();
+    let (recovery, laptop, phone) = (DeviceKeys::generate(), DeviceKeys::generate(), DeviceKeys::generate());
+    let (recovery_id, laptop_id, phone_id) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    let recovery_cert = identity.certify(user.id, recovery_id, &recovery.public());
+    let backup = seal_backup(&RecoveryKey::generate(), b"secrets");
+    remote.publish_identity(&identity.public(), &recovery_cert, &backup).unwrap();
+    remote.register_device(&identity.certify(user.id, laptop_id, &laptop.public())).unwrap();
+    assert_eq!(remote.fetch_identity(user.id).unwrap(), Some(identity.public()));
+
+    let devices = remote.fetch_devices(user.id).unwrap();
+    assert_eq!(devices.len(), 2);
+    for cert in &devices {
+        cert.verify(&identity.public()).unwrap();
+    }
+
+    let key = WikiKey::generate();
+    let wrap = |device: &DeviceKeys, wiki: &Uuid| wrap_for_device(&device.public(), wiki.as_bytes(), 1, &key).unwrap();
+    let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
+    // The client picks the wiki id, so even the first wraps bind to it.
+    let wiki = Uuid::new_v4();
+    let first: Vec<Vec<u8>> = devices
+        .iter()
+        .map(|c| if c.device_id == recovery_id { wrap(&recovery, &wiki) } else { wrap(&laptop, &wiki) })
+        .collect();
+    assert_eq!(remote.create_device_wiki(wiki, &ids, &first).unwrap(), wiki);
+    let (wrapped, version) = remote.fetch_device_wrap(wiki, laptop_id).unwrap().unwrap();
+    assert_eq!(version, 1);
+    let opened = laptop.unwrap(&wrapped, wiki.as_bytes(), version).unwrap();
+    assert_eq!(opened.tiddler_key("t"), key.tiddler_key("t"));
+
+    remote.register_device(&identity.certify(user.id, phone_id, &phone.public())).unwrap();
+    assert_eq!(remote.fetch_device_wrap(wiki, phone_id).unwrap(), None);
+    remote.add_device_wraps(wiki, 1, &[phone_id], &[wrap(&phone, &wiki)]).unwrap();
+    let (wrapped, _) = remote.fetch_device_wrap(wiki, phone_id).unwrap().unwrap();
+    assert!(phone.unwrap(&wrapped, wiki.as_bytes(), 1).is_ok());
+    assert_eq!(remote.fetch_my_wiki_ids().unwrap(), vec![wiki]);
+}
+
+#[test]
+fn a_restored_device_gets_its_own_wraps_and_keeps_no_recovery_keys() {
+    let Some(stack) = stack() else { return };
+    let (user, _laptop, mut desktop, wiki) = two_devices(&stack);
+    let desktop_id = desktop.session_device_id();
+    let remote = desktop.session.remote().unwrap();
+    assert!(remote.fetch_device_wrap(wiki, desktop_id).unwrap().is_some(), "restore wrapped the key for this device");
+    // Only this device's own keys stay on it; the recovery keys are gone.
+    let stored: Vec<String> = desktop.secrets.names().unwrap().into_iter().filter(|n| n.starts_with("sync-user-")).collect();
+    assert_eq!(stored.len(), 1, "{stored:?}");
+    let devices = remote.fetch_devices(user.id).unwrap();
+    assert_eq!(devices.len(), 3, "recovery, laptop and desktop");
+}
+
+#[test]
+fn a_new_device_links_by_approval_from_a_linked_one() {
+    let Some(stack) = stack() else { return };
+    let user = stack.paid_user();
+    let mut laptop = Device::new(&stack, &user);
+    laptop.save("Existing", &[("text", "before linking")]);
+    let wiki = laptop.enable();
+    laptop.sync(wiki).unwrap();
+
+    let mut desktop = Device::new(&stack, &user);
+    let code = desktop.session.request_link().unwrap();
+    assert!(!desktop.session.finish_link(&desktop.secrets).unwrap(), "not approved yet");
+    assert!(laptop.session.approve_link(&laptop.secrets, "AAAA-AAAA-AAAA").is_err(), "a wrong code");
+    laptop.session.approve_link(&laptop.secrets, &code).unwrap();
+    assert!(desktop.session.finish_link(&desktop.secrets).unwrap());
+
+    desktop.join(wiki);
+    desktop.sync(wiki).unwrap();
+    assert_eq!(desktop.text("Existing"), Some("before linking"));
+    let identity = laptop.session.local_keys(&laptop.secrets).unwrap().identity.public();
+    assert_eq!(desktop.session.local_keys(&desktop.secrets).unwrap().identity.public(), identity);
+    assert!(stack.rows("device_link_requests", &format!("user_id=eq.{}", user.id)).is_empty(), "the request is removed");
+}
+
+#[test]
+fn approval_refuses_keys_the_server_swapped() {
+    let Some(stack) = stack() else { return };
+    let user = stack.paid_user();
+    let mut laptop = Device::new(&stack, &user);
+    laptop.enable();
+    let mut desktop = Device::new(&stack, &user);
+    let code = desktop.session.request_link().unwrap();
+    let swapped = super::identity::DeviceKeys::generate().public();
+    stack.patch(
+        "device_link_requests",
+        &format!("user_id=eq.{}", user.id),
+        json!({ "x25519": super::supabase::bytea(&swapped.x25519) }),
+    );
+    assert!(laptop.session.approve_link(&laptop.secrets, &code).is_err());
+    assert_eq!(stack.rows("devices", &format!("user_id=eq.{}", user.id)).len(), 2, "no device was added");
+}
+
+#[test]
+fn unlinking_a_device_rotates_the_keys_it_could_read() {
+    let Some(stack) = stack() else { return };
+    let (user, mut laptop, mut desktop, wiki) = two_devices(&stack);
+    laptop.save("Before", &[("text", "both devices read this")]);
+    laptop.sync(wiki).unwrap();
+    let desktop_id = desktop.session_device_id();
+    let listed = laptop.session.list_devices(&laptop.secrets).unwrap();
+    assert_eq!(listed.len(), 3);
+    assert_eq!(listed.iter().filter(|d| d.this_device).count(), 1);
+    assert_eq!(listed.iter().filter(|d| d.kind == "recovery").count(), 1);
+
+    laptop.session.unlink_device(&laptop.secrets, desktop_id).unwrap();
+    assert!(laptop.session.list_devices(&laptop.secrets).unwrap().iter().all(|d| d.id != desktop_id));
+    assert_eq!(laptop.crypto(wiki).unwrap().key_version, 2);
+    laptop.save("After", &[("text", "not for the unlinked desktop")]);
+    laptop.sync(wiki).unwrap();
+
+    desktop.session.forget_wiki_key(wiki);
+    assert_eq!(desktop.crypto(wiki).err(), Some(SyncError::Unauthorized), "no key for the unlinked device");
+    assert!(stack.rows("wiki_device_keys", &format!("device_id=eq.{desktop_id}")).is_empty());
+
+    let mut phone = Device::new(&stack, &user);
+    phone.session.restore_keys(&phone.secrets, laptop.recovery.as_deref().unwrap()).unwrap();
+    phone.join(wiki);
+    phone.sync(wiki).unwrap();
+    assert_eq!(phone.text("Existing"), Some("written before sync"));
+    assert_eq!(phone.text("Before"), Some("both devices read this"));
+    assert_eq!(phone.text("After"), Some("not for the unlinked desktop"));
+}
+
+#[test]
+fn a_device_holding_an_old_key_is_told_to_fetch_it_again() {
+    let Some(stack) = stack() else { return };
+    let (_user, mut laptop, mut desktop, wiki) = two_devices(&stack);
+    laptop.session.rotate_wiki_key(&laptop.secrets, wiki).unwrap();
+    laptop.save("Rotated", &[("text", "under key 2")]);
+    laptop.sync(wiki).unwrap();
+
+    desktop.save("Queued", &[("text", "written under key 1")]);
+    assert_eq!(desktop.sync_once(wiki).err(), Some(SyncError::StaleKey));
+    desktop.session.forget_wiki_key(wiki);
+    desktop.sync_once(wiki).unwrap();
+    assert_eq!(desktop.text("Rotated"), Some("under key 2"));
+    laptop.sync(wiki).unwrap();
+    assert_eq!(laptop.text("Queued"), Some("written under key 1"));
+}
+
+#[test]
+fn a_changed_member_identity_blocks_key_changes_until_confirmed() {
+    let Some(stack) = stack() else { return };
+    let (_owner, mut laptop, _desktop, wiki) = two_devices(&stack);
+    let friend = stack.free_user();
+    let mut phone = Device::new(&stack, &friend);
+    phone.session.setup_keys(&phone.secrets).unwrap();
+    // First use: adding the friend remembers their identity.
+    invite(&mut laptop, wiki, &friend, &mut phone, "editor");
+    laptop.session.rotate_wiki_key(&laptop.secrets, wiki).unwrap();
+    let before = laptop.session.safety_number(&laptop.secrets, friend.id).unwrap();
+    assert_eq!(before, phone.session.safety_number(&phone.secrets, laptop_user(&mut laptop)).unwrap());
+
+    // The server presents another identity for the friend.
+    let forged = super::identity::IdentityKey::generate().public();
+    stack.patch("account_identities", &format!("user_id=eq.{}", friend.id), json!({ "identity_key": super::supabase::bytea(&forged) }));
+    assert_eq!(
+        laptop.session.rotate_wiki_key(&laptop.secrets, wiki).err(),
+        Some(SyncError::IdentityChanged(friend.id))
+    );
+    assert_ne!(laptop.session.safety_number(&laptop.secrets, friend.id).unwrap(), before);
+
+    // Confirming the new number trusts it; its devices must still be certified by it.
+    laptop.session.confirm_identity(&laptop.secrets, friend.id).unwrap();
+    assert!(matches!(laptop.session.rotate_wiki_key(&laptop.secrets, wiki), Err(SyncError::Corrupt(_))));
+}
+
+fn laptop_user(device: &mut Device) -> Uuid {
+    device.session.remote().unwrap().user_id().unwrap()
+}
+
+#[test]
+fn the_key_log_matches_what_each_account_sees() {
+    let Some(stack) = stack() else { return };
+    let (_user, mut laptop, mut desktop, _wiki) = two_devices(&stack);
+    laptop.session.verify_key_log(&laptop.secrets).unwrap();
+    desktop.session.verify_key_log(&desktop.secrets).unwrap();
+}
+
+#[test]
+fn a_rewritten_key_log_is_noticed() {
+    let Some(stack) = stack() else { return };
+    let (user, mut laptop, _desktop, _wiki) = two_devices(&stack);
+    laptop.session.verify_key_log(&laptop.secrets).unwrap();
+    // The log is shared by every test, so instead of rewriting it, give this
+    // device a remembered head that the server's history cannot match.
+    let name = format!("key-log-head-{}", user.id);
+    let mut head = super::keylog::Head::from_bytes(&laptop.secrets.get(&name).unwrap().unwrap()).unwrap();
+    head.root[0] ^= 1;
+    laptop.secrets.set(&name, &head.to_bytes()).unwrap();
+    assert!(matches!(laptop.session.verify_key_log(&laptop.secrets), Err(SyncError::KeyLogMismatch(_))));
+}
+
+#[test]
+fn an_identity_the_server_swapped_is_noticed_by_its_owner() {
+    let Some(stack) = stack() else { return };
+    let (user, mut laptop, _desktop, _wiki) = two_devices(&stack);
+    let forged = super::identity::IdentityKey::generate().public();
+    stack.patch("account_identities", &format!("user_id=eq.{}", user.id), json!({ "identity_key": super::supabase::bytea(&forged) }));
+    assert!(matches!(laptop.session.verify_key_log(&laptop.secrets), Err(SyncError::KeyLogMismatch(_))));
+}
+
+#[test]
+fn a_member_who_saw_another_key_log_is_noticed() {
+    let Some(stack) = stack() else { return };
+    let (_user, mut laptop, mut desktop, wiki) = two_devices(&stack);
+    laptop.save("Honest", &[("text", "a")]);
+    laptop.sync(wiki).unwrap();
+    desktop.sync(wiki).unwrap();
+
+    // The laptop was shown a different log than the desktop sees.
+    let mut forked = (*laptop.crypto(wiki).unwrap()).clone();
+    forked.key_log_head.root[0] ^= 1;
+    laptop.save("After the fork", &[("text", "b")]);
+    laptop.sync_with(wiki, &forked).unwrap();
+    assert!(matches!(desktop.sync(wiki), Err(SyncError::KeyLogMismatch(_))));
+}
+
+/// The owner invites `user`, who accepts on `device`; the owner then adds
+/// them with the wiki key wrapped to their devices.
+fn invite(owner: &mut Device, wiki: Uuid, user: &User, device: &mut Device, role: &str) {
+    let id = owner.session.remote().unwrap().invite_member(wiki, &user.email, role).unwrap();
+    device.session.remote().unwrap().accept_invite(id).unwrap();
+    assert_eq!(owner.session.add_accepted_members(&owner.secrets, wiki).unwrap(), 1);
+}
+
+#[test]
+fn an_invite_needs_acceptance_and_counts_toward_the_limit() {
+    let Some(stack) = stack() else { return };
+    let (_user, laptop, _desktop, wiki) = two_devices(&stack);
+    let owner = laptop.session.remote().unwrap();
+    let friend = stack.free_user();
+    owner.invite_member(wiki, &friend.email, "viewer").unwrap();
+    for i in 0..9 {
+        owner.invite_member(wiki, &format!("seat-{i}-{}@test.local", Uuid::new_v4()), "viewer").unwrap();
+    }
+    let refused = owner.invite_member(wiki, &format!("eleventh-{}@test.local", Uuid::new_v4()), "viewer");
+    assert!(refused.is_err(), "the eleventh invite is refused");
+    let mut laptop = laptop;
+    assert_eq!(laptop.session.add_accepted_members(&laptop.secrets, wiki).unwrap(), 0, "nobody accepted yet");
+}
+
+#[test]
+fn removing_a_member_rotates_the_key_for_everyone_else() {
+    let Some(stack) = stack() else { return };
+    let (_owner, mut laptop, _desktop, wiki) = two_devices(&stack);
+    let (friend, former) = (stack.free_user(), stack.free_user());
+    let mut phone = Device::new(&stack, &friend);
+    let friend_recovery = phone.session.setup_keys(&phone.secrets).unwrap();
+    let mut tablet = Device::new(&stack, &former);
+    tablet.session.setup_keys(&tablet.secrets).unwrap();
+    invite(&mut laptop, wiki, &friend, &mut phone, "editor");
+    invite(&mut laptop, wiki, &former, &mut tablet, "viewer");
+    phone.join(wiki);
+    tablet.join(wiki);
+    phone.save("Before", &[("text", "shared")]);
+    phone.sync(wiki).unwrap();
+    tablet.sync(wiki).unwrap();
+    assert_eq!(tablet.text("Before"), Some("shared"));
+
+    laptop.session.remove_member(&laptop.secrets, wiki, former.id).unwrap();
+    assert_eq!(laptop.crypto(wiki).unwrap().key_version, 2);
+    laptop.save("After", &[("text", "not for the former member")]);
+    laptop.sync(wiki).unwrap();
+
+    phone.sync(wiki).unwrap();
+    assert_eq!(phone.text("After"), Some("not for the former member"));
+    tablet.session.forget_wiki_key(wiki);
+    assert_eq!(tablet.crypto(wiki).err(), Some(SyncError::Unauthorized));
+
+    // A new device of the remaining member reads across the rotation.
+    let mut desk = Device::new(&stack, &friend);
+    desk.session.restore_keys(&desk.secrets, &friend_recovery).unwrap();
+    desk.join(wiki);
+    desk.sync(wiki).unwrap();
+    assert_eq!(desk.text("Existing"), Some("written before sync"));
+    assert_eq!(desk.text("After"), Some("not for the former member"));
+}
+
+#[test]
+fn a_new_synced_wiki_gets_its_slug_and_sealed_name() {
+    let Some(stack) = stack() else { return };
+    let user = stack.paid_user();
+    let mut laptop = Device::new(&stack, &user);
+    let first = laptop.enable();
+    assert_eq!(
+        laptop.session.set_wiki_name(&laptop.secrets, first, "My Thesis").unwrap(),
+        "my-thesis"
+    );
+    let second = laptop.session.create_remote_wiki(&laptop.secrets).unwrap();
+    assert_eq!(
+        laptop.session.set_wiki_name(&laptop.secrets, second, "My thesis").unwrap(),
+        "my-thesis-2",
+        "a taken slug moves on to the next candidate"
+    );
+
+    let row = &stack.rows("wiki_metadata", &format!("wiki_id=eq.{first}"))[0];
+    let sealed = super::supabase::from_bytea(row["ciphertext"].as_str().unwrap()).unwrap();
+    let crypto = laptop.crypto(first).unwrap();
+    assert_eq!(
+        crypto.key.open_metadata(first.as_bytes(), &sealed).unwrap(),
+        br#"{"name":"My Thesis"}"#
+    );
+    assert!(!String::from_utf8_lossy(&sealed).contains("Thesis"), "the server holds no plaintext name");
 }
