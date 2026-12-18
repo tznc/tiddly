@@ -3,6 +3,7 @@ import { INBOX_LABEL, SNOOZE_UNTIL_FIELD } from "../tiddly-trash/trash-core";
 import { isProtectedTitle } from "../shared-utils";
 import { AGENT_TASK_TAG } from "../tiddly-ai/orchestrator";
 import { CANVAS_TAG } from "../tiddly-canvas/canvas-core";
+import { REFERENCE_TAG } from "../tiddly-cite/config";
 
 export type InboxWiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -39,7 +40,7 @@ export function isInboxCandidate(wiki: InboxWiki, title: string, nowIso: string)
   if (!tiddler || isProtectedTitle(title)) return false;
   const fields = tiddler.fields ?? {};
   const systemTags = parseTwList(fields.tags);
-  if (systemTags.includes(AGENT_TASK_TAG) || systemTags.includes(CANVAS_TAG)) return false;
+  if ([AGENT_TASK_TAG, CANVAS_TAG, REFERENCE_TAG].some((tag) => systemTags.includes(tag))) return false;
   if (isSnoozedUntilFuture(fields[SNOOZE_UNTIL_FIELD], nowIso)) return false;
   const tags = effectiveInboxTags(fields);
   return tags.includes(INBOX_LABEL);

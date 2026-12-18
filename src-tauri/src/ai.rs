@@ -616,7 +616,7 @@ pub fn ai_provider_status(provider: AiProvider) -> AiProviderStatus {
     }
 }
 
-fn hosted_auth(host: &crate::AppHost) -> AppResult<Option<HostedAuth>> {
+pub(crate) fn hosted_auth(host: &crate::AppHost) -> AppResult<Option<HostedAuth>> {
     let session = host.sync.lock().map_err(|e| e.to_string())?;
     Ok(session.auth().map(|(project_url, api_key, access_token)| HostedAuth {
         project_url: project_url.into(),

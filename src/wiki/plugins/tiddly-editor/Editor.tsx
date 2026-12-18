@@ -16,7 +16,9 @@ import { wikitextExtensions } from "./wikitext/extensions";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
 import { isMarkdownTiddlerType } from "../shared-utils";
-import { createDrawingTiddler, type DrawingTw, hideDrawingWhenUnavailable } from "./drawing";
+import { createCitationExtension, keepCitations } from "./citation-picker";
+import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
+import { EmbedBlock } from "./markdown-embed";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -138,7 +140,7 @@ function insertAssetBlock(editor: TiptapEditor, range: { from: number; to: numbe
 
 function insertDrawingBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
   const title = createDrawingTiddler($tw as unknown as DrawingTw);
-  insertPlainBlock(editor, range, `{{${title}}}`);
+  chain(editor).focus().deleteRange(range).insertContent(drawingEmbedContent(editor.schema.nodes, title)).run();
 }
 
 function insertTableBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
@@ -277,7 +279,7 @@ function createDebouncedSaver(save: (text: string) => void, delayMs: number): { 
   };
 }
 
-function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
+export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
   return Extension.create({
     name: "slashCommands",
     addProseMirrorPlugins() {
@@ -396,7 +398,9 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
           TableKit.configure({ table: { resizable: false } }),
           Placeholder.configure({ placeholder: "Type '/' for commands" }),
           Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
+          EmbedBlock,
           createSlashExtension(SLASH_ITEMS),
+          createCitationExtension(),
         ]
       : [
           StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
@@ -407,12 +411,13 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
           Placeholder.configure({ placeholder: "Type '/' for commands" }),
           ...wikitextExtensions(tiddlerTitle),
           createSlashExtension(WIKITEXT_SLASH_ITEMS),
+          createCitationExtension(),
         ],
     content: markdown ? initialText : (parseWikitextToDoc(initialText) as JSONContent),
     onUpdate: ({ editor: nextEditor }) => {
       forceToolbarUpdate((n) => n + 1);
       if (readonly) return;
-      const text = markdown ? serializeEditorContent(nextEditor) : serializeDocToWikitext(nextEditor.getJSON());
+      const text = markdown ? keepCitations(serializeEditorContent(nextEditor)) : serializeDocToWikitext(nextEditor.getJSON());
       saver.schedule(text);
     },
     onSelectionUpdate: () => forceToolbarUpdate((n) => n + 1),
