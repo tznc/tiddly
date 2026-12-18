@@ -1760,7 +1760,7 @@ class ReactWidget extends BaseWidget {
     return false;
   }
 
-  destroy(): void {
+  onDestroy(): void {
     this._root?.unmount();
     this._root = null;
   }
@@ -1884,12 +1884,12 @@ class HeaderWidget extends ReactWidget {
     super.execute();
   }
 
-  destroy(): void {
+  onDestroy(): void {
     if (this.hasNavigateOpenSoloListener) {
       window.removeEventListener(NAVIGATE_OPEN_SOLO_EVENT, this.onNavigateOpenSolo as EventListener);
       this.hasNavigateOpenSoloListener = false;
     }
-    super.destroy();
+    super.onDestroy();
   }
 
   private openCmdk = (): void => {
@@ -2265,7 +2265,7 @@ class AiActionsWidget extends BaseWidget {
     return false;
   }
 
-  destroy(): void {
+  onDestroy(): void {
     this.root?.unmount();
     this.root = null;
   }

@@ -6,6 +6,7 @@ pub mod engine;
 pub mod identity;
 pub mod keylog;
 pub mod local;
+pub mod rounds;
 pub mod session;
 pub mod store;
 pub mod supabase;
@@ -25,6 +26,8 @@ mod keylog_tests;
 mod live_tests;
 #[cfg(test)]
 mod local_tests;
+#[cfg(test)]
+mod rounds_tests;
 #[cfg(test)]
 mod session_tests;
 #[cfg(test)]
