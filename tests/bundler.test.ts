@@ -98,6 +98,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
     browserExportKeys: ["tiddly-bibliography"],
   },
   {
+    moduleTitle: "$:/plugins/tiddly-org/macro-widget.js",
+    browserExportKeys: ["org-macro"],
+  },
+  {
     moduleTitle: "$:/plugins/tiddly-bullets/bullets.js",
     browserExportKeys: ["tiddly-bullets-outline"],
   },
@@ -353,6 +357,30 @@ describe("bundler: tiddly-srs cloze wikirule", () => {
     });
   });
 });
+
+describe("bundler: tiddly-org macro wikirule", () => {
+  const ruleFor = async (source: string) => {
+    const rule: Record<string, unknown> = {};
+    new Function("exports", await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-org/macro-rule.js"))(rule);
+    const wiki = {
+      filterTiddlers: (filter: string) => (filter.includes("tag[") ? ["$:/org-macros/greet"] : []),
+      getTiddler: () => ({ fields: { text: "Hello $1" } }),
+      getGlobalCache: (_name: string, init: () => unknown) => init(),
+    };
+    const self = { is: { inline: true }, parser: { pos: 0, source, wiki } };
+    (rule.init as (parser: unknown) => void).call(self, self.parser);
+    return { rule, self, at: (rule.findNextMatch as (pos: number) => number | undefined).call(self, 0) };
+  };
+
+  it("turns {{{greet(a, b\\, c)}}} into an org-macro widget", async () => {
+    const { rule, self, at } = await ruleFor("Say {{{greet(a, b\\, c)}}}!");
+    expect(rule.name).toBe("orgmacro");
+    expect(rule.types).toEqual({ inline: true, block: true });
+    expect(at).toBe(4);
+    const [node] = (rule.parse as () => Array<Record<string, unknown>>).call(self);
+    expect(node).toMatchObject({ type: "org-macro", attributes: { name: { value: "greet" }, args: { value: '["a","b, c"]' } } });
+    expect(self.parser.pos).toBe("Say {{{greet(a, b\\, c)}}}".length);
+  });
 
 describe("bundler: tiddly-cite wikirule", () => {
   const parseWith = async (text: string) => {
