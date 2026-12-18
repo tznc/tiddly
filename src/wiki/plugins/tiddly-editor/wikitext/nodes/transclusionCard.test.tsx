@@ -103,6 +103,13 @@ describe("showsAsCard", () => {
       }),
     ).toBe(false);
   });
+
+  it("keeps drawings inline, so {{Drawing}} shows the drawing instead of its scene JSON", () => {
+    expect(
+      showsAsCard({ title: "Architecture", template: null, type: "application/vnd.excalidraw+json" }),
+    ).toBe(false);
+    expect(showsAsCard({ title: "Notes", template: null, type: "text/x-markdown" })).toBe(true);
+  });
 });
 
 describe("TranscludeBlock", () => {

@@ -18,7 +18,8 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
   const title = String(node.attrs.title ?? "");
   const template = String(node.attrs.template ?? "");
 
-  if (!focused && !showsAsCard({ title, template })) {
+  const fields = $tw.wiki.getTiddler(title)?.fields;
+  if (!focused && !showsAsCard({ title, template, type: fields?.type })) {
     return (
       <NodeViewWrapper
         data-block="transcludeBlock"
@@ -35,7 +36,7 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
       <NodeViewWrapper data-block="transcludeBlock" className="outline-none">
         <TransclusionCard
           title={title}
-          summary={cardSummary($tw.wiki.getTiddler(title)?.fields)}
+          summary={cardSummary(fields)}
           preview={<WikitextPreview text={transclusionSource(title, template)} />}
           onEdit={() => focusBlock(editor, getPos)}
         />
