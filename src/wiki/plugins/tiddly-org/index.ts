@@ -4,6 +4,10 @@
  *
  *   <$action-settodo $tiddler=<<currentTiddler>> [$state="DONE"]/>  cycles, or sets $state
  *   <$action-cyclepriority $tiddler=<<currentTiddler>>/>            A → B → C → none
+ *   <$tiddly-org-agenda/>, <$tiddly-org-today/>                     Agenda page, Home tile
+ *
+ * Also registers Cmd+K palette commands for the current tiddler.
+ *   <$org-cookie [tiddler=…] [kind="/"|"%"] [empty="show"] [class=…]/>  progress cookie `[2/5]`
  */
 // @ts-nocheck — TW widget prototype inheritance does not satisfy strict TypeScript.
 
@@ -12,11 +16,30 @@ declare const require: (path: string) => {
 };
 declare const exports: Record<string, unknown>;
 declare const $tw: {
+  browser?: boolean;
+  wiki: Wiki;
   Tiddler: new (...args: unknown[]) => unknown;
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
 };
 
-import type { FieldPatch, Fields } from "./org-core";
+import { createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+import { TodayTile } from "./today-tile";
+import { AgendaTab } from "./todo-board-ui";
+import { registerPaletteCommands } from "../tiddly-cmdk/commands";
+import {
+  clearTaskPatch,
+  dateOptions,
+  keywordOptions,
+} from "./org-commands";
+import {
+  DEADLINE_FIELD,
+  type FieldPatch,
+  type Fields,
+  SCHEDULED_FIELD,
+} from "./org-core";
+import { cookieKind, formatCookie, progressFor } from "./cookies";
 import {
   nextPriorityPatch,
   nextTodoPatch,
@@ -103,3 +126,144 @@ exports["action-settodo"] = defineAction((widget) => {
 exports["action-cyclepriority"] = defineAction((widget) => {
   writePatch(widget.wiki, widget.actionTiddler!, nextPriorityPatch);
 });
+
+// ─── React pages: the Agenda page and the Home "Today" tile ────────────────
+
+interface PageWidget extends ActionWidget {
+  domNodes: Element[];
+  parentDomNode?: Element | null;
+  dispatchEvent(event: Record<string, unknown>): void;
+  agendaRoot?: Root | null;
+}
+
+/** A widget that mounts a React component taking `navigate`; it subscribes to wiki changes itself. */
+const reactWidget = (
+  className: string,
+  component: (props: { navigate: (title: string) => void }) => unknown,
+) => {
+  function ReactPageWidget(
+    this: PageWidget,
+    parseTreeNode: unknown,
+    options: unknown,
+  ) {
+    this.initialise(parseTreeNode, options);
+  }
+  ReactPageWidget.prototype = new Widget(undefined, undefined);
+  ReactPageWidget.prototype.render = function (
+    this: PageWidget,
+    parent: Element,
+    nextSibling: Element | null,
+  ) {
+    this.parentDomNode = parent;
+    const container = document.createElement("div");
+    container.className = className;
+    parent.insertBefore(container, nextSibling);
+    this.domNodes.push(container);
+    this.agendaRoot = createRoot(container);
+    const navigate = (title: string) =>
+      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+    this.agendaRoot.render(createElement(component, { navigate }));
+  };
+  ReactPageWidget.prototype.refresh = () => false;
+  ReactPageWidget.prototype.destroy = function (this: PageWidget) {
+    this.agendaRoot?.unmount();
+    this.agendaRoot = null;
+  };
+  return ReactPageWidget;
+};
+
+exports["tiddly-org-agenda"] = reactWidget("tiddly-org-agenda", AgendaTab);
+exports["tiddly-org-today"] = reactWidget("tiddly-org-today", TodayTile);
+// ─── Cmd+K palette commands (tiddly-cmdk) ────────────────────────────────────
+
+const readSeq = () =>
+  readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
+
+const dateCommand = (id: string, label: string, field: string) => ({
+  id,
+  label,
+  placeholder: "Date: 2026-12-20 10:00 +1w, tomorrow, +3d…",
+  options: (title: string, query: string) => {
+    const current = $tw.wiki.getTiddler(title)?.fields[field];
+    return dateOptions(
+      query,
+      toFloating(new Date()).slice(0, 10),
+      typeof current === "string" ? current : "",
+    );
+  },
+  run: (title: string, value?: string) =>
+    writePatch($tw.wiki, title, () => ({ [field]: value || undefined })),
+});
+
+if ($tw.browser) {
+  registerPaletteCommands($tw as unknown as Record<string, unknown>, [
+    {
+      id: "org-set-state",
+      label: "Set task state…",
+      placeholder: "Task state",
+      options: (_title, query) => keywordOptions(readSeq(), query),
+      run: (title, value) =>
+        writePatch($tw.wiki, title, (fields) =>
+          nextTodoPatch(fields, readSeq(), toFloating(new Date()), value ?? ""),
+        ),
+    },
+    {
+      id: "org-cycle-priority",
+      label: "Cycle priority",
+      run: (title) => writePatch($tw.wiki, title, nextPriorityPatch),
+    },
+    dateCommand("org-schedule", "Schedule…", SCHEDULED_FIELD),
+    dateCommand("org-deadline", "Set deadline…", DEADLINE_FIELD),
+    {
+      id: "org-clear-task",
+      label: "Clear task",
+      run: (title) => writePatch($tw.wiki, title, clearTaskPatch),
+    },
+  ]);
+}
+
+function OrgCookieWidget(parseTreeNode: unknown, options: unknown) {
+  this.initialise(parseTreeNode, options);
+}
+OrgCookieWidget.prototype = new Widget(undefined, undefined);
+OrgCookieWidget.prototype.render = function (parent: Node, next: Node) {
+  this.parentDomNode = parent;
+  this.computeAttributes();
+  const title =
+    this.getAttribute("tiddler") ?? this.getVariable("currentTiddler") ?? "";
+  this.cookieTitle = title;
+  this.cookieChildren = this.wiki.filterTiddlers(
+    "[field:outline-parent<org-cookie-parent>]",
+    this.makeFakeWidgetWithVariables({ "org-cookie-parent": title }),
+  );
+  const text = this.wiki.getTiddlerText(title);
+  const seq = readTodoSequence(this.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
+  const children = this.cookieChildren.map(
+    (child) => this.wiki.getTiddler(child)?.fields ?? {},
+  );
+  const progress = progressFor(text, children, seq);
+  if (progress.total === 0 && this.getAttribute("empty") !== "show") return;
+  const kind = this.getAttribute("kind") ?? cookieKind(title, text);
+  const span = this.document.createElement("span");
+  span.className = ["tiddly-org-cookie", this.getAttribute("class")]
+    .filter(Boolean)
+    .join(" ");
+  span.textContent = formatCookie(progress, kind === "%" ? "%" : "/");
+  parent.insertBefore(span, next);
+  this.domNodes.push(span);
+};
+OrgCookieWidget.prototype.refresh = function (changed: object) {
+  const attributesChanged = Object.keys(this.computeAttributes()).length > 0;
+  const affected = Object.keys(changed).some(
+    (title) =>
+      title === this.cookieTitle ||
+      title === TODO_KEYWORDS_CONFIG ||
+      this.cookieChildren.includes(title) ||
+      this.wiki.getTiddler(title)?.fields["outline-parent"] === this.cookieTitle,
+  );
+  if (!attributesChanged && !affected) return false;
+  this.refreshSelf();
+  return true;
+};
+
+exports["org-cookie"] = OrgCookieWidget;

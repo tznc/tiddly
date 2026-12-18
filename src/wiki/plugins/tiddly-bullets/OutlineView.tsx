@@ -33,6 +33,8 @@ import {
   type BulletTree,
 } from "./bullets-core";
 import { stringifyTwList } from "../shared-tags";
+import { cookieKind, formatCookie, progressFor } from "../tiddly-org/cookies";
+import { readTodoSequence, TODO_KEYWORDS_CONFIG } from "../tiddly-org/todo-actions";
 import { TRASH_STORE_TITLE, parseStore, serializeStore, upsertItem } from "../tiddly-trash/trash-core";
 
 declare const $tw: {
@@ -54,6 +56,15 @@ declare const $tw: {
     removeEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
   };
 };
+
+/** Org progress cookie (`[1/3]`) for a bullet with checkboxes or task-state children. */
+function rowCookie(id: string, childIds: string[]): string | undefined {
+  const text = $tw.wiki.getTiddlerText(id, "");
+  const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG, ""));
+  const children = childIds.map((child) => $tw.wiki.getTiddler(child)?.fields ?? {});
+  const progress = progressFor(text, children, seq);
+  return progress.total > 0 ? formatCookie(progress, cookieKind(id, text)) : undefined;
+}
 
 function tiddlerFieldsToSerializable(fields: Record<string, unknown>): Record<string, string | undefined> {
   const out: Record<string, string | undefined> = {};
@@ -183,6 +194,7 @@ interface BulletRowProps {
   done: boolean;
   collapsed: boolean;
   hasChildren: boolean;
+  cookie?: string;
   registerInput: (id: string, el: HTMLInputElement | null) => void;
   onCommitRename: (id: string, nextTitle: string) => void;
   onKeyDown: (id: string, draft: string, commit: () => string, event: KeyboardEvent<HTMLInputElement>) => void;
@@ -192,7 +204,7 @@ interface BulletRowProps {
 }
 
 function BulletRow(props: BulletRowProps): ReactElement {
-  const { id, depth, done, collapsed, hasChildren, registerInput, onCommitRename, onKeyDown, onToggleCollapsed, onToggleDone, onOpen } = props;
+  const { id, depth, done, collapsed, hasChildren, cookie, registerInput, onCommitRename, onKeyDown, onToggleCollapsed, onToggleDone, onOpen } = props;
   const [draft, setDraft] = useState(id);
   const editingRef = useRef(false);
 
@@ -254,6 +266,7 @@ function BulletRow(props: BulletRowProps): ReactElement {
         placeholder="Untitled"
         spellCheck={false}
       />
+      {cookie && <span className="mt-[4px] shrink-0 text-[11px] tabular-nums text-muted-foreground">{cookie}</span>}
     </div>
   );
 }
@@ -451,6 +464,7 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
               done={node.done}
               collapsed={node.collapsed}
               hasChildren={node.children.length > 0}
+              cookie={rowCookie(row.id, node.children)}
               registerInput={registerInput}
               onCommitRename={handleCommitRename}
               onKeyDown={handleKeyDown}

@@ -169,6 +169,16 @@ const shift = (at: Date, value: number, unit: RepeatUnit): Date => {
   return next;
 };
 
+/** `YYYY-MM-DD` moved by `value` units, with the same overflow rules as repeaters. */
+export const shiftDate = (
+  date: string,
+  value: number,
+  unit: RepeatUnit,
+): string => {
+  const at = shift(toCalendar(date), value, unit);
+  return `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`;
+};
+
 const fromCalendar = (
   at: Date,
   base: Timestamp,
