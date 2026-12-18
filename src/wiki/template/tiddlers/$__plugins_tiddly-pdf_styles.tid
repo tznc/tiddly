@@ -49,8 +49,9 @@ html.dark .tiddly-pdf-canvas { filter: invert(0.9) hue-rotate(180deg); }
 .tiddly-pdf-highlight.is-region { mix-blend-mode: normal; opacity: 1; background: transparent; border: 2px solid var(--pdf-hl, #facc15); }
 .tiddly-pdf-snapshot { display: block; max-width: 100%; max-height: 320px; margin: 0.25em 0; border: 1px solid var(--border); border-radius: 4px; }
 .tiddly-pdf-quote-text { white-space: pre-line; }
-/* Search hits: the span is transparent text over the canvas, so tint its background. */
-.tiddly-pdf-page .textLayer span.tiddly-pdf-hit { background: rgb(250 204 21 / 0.45); border-radius: 2px; }
+/* Search hits: the matched characters, transparent text over the canvas, get a tinted background. */
+.tiddly-pdf-page .textLayer mark.tiddly-pdf-hit { color: transparent; background: rgb(250 204 21 / 0.45); border-radius: 2px; padding: 0; }
+.tiddly-pdf-page .textLayer mark.tiddly-pdf-hit.is-current { background: rgb(249 115 22 / 0.55); }
 /* Contents sidebar: outline and page thumbnails, left of the pages. */
 .tiddly-pdf-body { display: flex; min-height: 0; }
 .tiddly-pdf-body > .tiddly-pdf-scroll { flex: 1; min-width: 0; }

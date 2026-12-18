@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Editor as TiptapEditor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 
-import { filterSlashItems, isReadonlyEditor, nextSlashIndex, SLASH_ITEMS, WIKITEXT_SLASH_ITEMS } from "./Editor";
+import { canOpenSlashCommand, filterSlashItems, isReadonlyEditor, nextSlashIndex, SLASH_ITEMS, WIKITEXT_SLASH_ITEMS } from "./Editor";
 import { wikitextExtensions } from "./wikitext/extensions";
 import { isTableToolbarActive } from "./TableToolbar";
 
@@ -10,6 +10,12 @@ describe("tiddly-editor slash helpers", () => {
   it("filters slash items by case-insensitive contains", () => {
     const items = filterSlashItems("HEAd");
     expect(items.some((item) => item.title === "Heading 1")).toBe(true);
+  });
+
+  it("keeps the slash menu open while a query is typed, only at the start of a paragraph", () => {
+    const editor = new TiptapEditor({ extensions: [StarterKit], content: "<p>/todo</p><p>see /x</p>" });
+    expect(canOpenSlashCommand(editor.state, { from: 1 })).toBe(true);
+    expect(canOpenSlashCommand(editor.state, { from: 12 })).toBe(false);
   });
 
   it("wraps slash keyboard selection", () => {

@@ -97,6 +97,10 @@ pub enum Op {
         /// wire: a pulled change gets its `text` back before it is merged.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         asset: Option<AssetRef>,
+        /// A whole JSON `text` (a drawing) too large for a change row, moved to
+        /// asset storage as UTF-8. Older versions ignore it and keep their text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text_asset: Option<AssetRef>,
     },
     Delete,
 }
@@ -188,6 +192,17 @@ pub fn has_binary_text(fields: &TwFields) -> bool {
                 | "application/font-woff2"
                 | "application/x-font-ttf"
         )
+}
+
+/// Whether the tiddler's `text` syncs as one value, last writer wins, instead of merging
+/// as a CRDT: binary text (base64), and JSON documents such as drawings, which a character
+/// merge can turn into invalid JSON.
+pub fn has_whole_value_text(fields: &TwFields) -> bool {
+    let is_json = fields.get("type").is_some_and(|content_type| {
+        let content_type = content_type.trim().to_ascii_lowercase();
+        content_type == "application/json" || content_type.ends_with("+json")
+    });
+    is_json || has_binary_text(fields)
 }
 
 /// Per-device UI state and in-progress drafts stay local.
