@@ -103,7 +103,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-org/macro-widget.js",
-    browserExportKeys: ["org-macro"],
+    browserExportKeys: ["org-macro", "org-macro-value"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-bullets/bullets.js",
@@ -215,6 +215,16 @@ describe("bundler: tiddly-pdf", () => {
     new Function("exports", "$tw", gc)(gcExports, { browser: true });
     expect(gcExports.name).toBe("tiddly-pdf-snapshot-gc");
     expect(typeof gcExports.startup).toBe("function");
+  });
+});
+
+describe("bundler: tiddly-org macro library pack", () => {
+  it("ships the built-in Org macros as shadow tiddlers", async () => {
+    const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, "tiddly-org-macros.plugin.tid"), "utf8");
+    const { tiddlers } = JSON.parse(stripTidHeader(raw)) as { tiddlers: Record<string, Record<string, string>> };
+    for (const name of ["title", "author", "date", "time", "modification-time", "property", "keyword", "n"]) {
+      expect(tiddlers[`$:/org-macros/${name}`]?.tags).toBe("$:/tags/Macro/Org");
+    }
   });
 });
 

@@ -347,6 +347,7 @@ const generatedCiteStartupTid = path.join(tiddlersDir, "tiddly-cite-startup.tid"
 const generatedCiteBibliographyTid = path.join(tiddlersDir, "tiddly-cite-bibliography.tid");
 const generatedOrgMacroRuleTid = path.join(tiddlersDir, "tiddly-org-macro-rule.tid");
 const generatedOrgMacroWidgetTid = path.join(tiddlersDir, "tiddly-org-macro-widget.tid");
+const generatedOrgMacroLibraryTid = path.join(tiddlersDir, "tiddly-org-macros.plugin.tid");
 const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
 const generatedOrgTid = path.join(tiddlersDir, "tiddly-org.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
@@ -1182,6 +1183,11 @@ export function tiddlyBuildPlugin(): Plugin {
       generateSrsClozeRuleTiddler(),
       generateCiteTiddlers(),
       generateOrgMacroTiddlers(),
+      generatePluginPack({
+        sourceDir: path.join(orgSourceDir, "macros"),
+        outputTidPath: generatedOrgMacroLibraryTid,
+        tailwindSources: [],
+      }),
       generateBulletsTiddler(),
       generateTreeTiddler(),
       generateCanvasTiddler(),

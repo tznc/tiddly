@@ -49,7 +49,8 @@ export const orgMacroDefinitions = (wiki: MacroWiki): Record<string, string> =>
       const name = String(
         fields["macro-name"] ?? (title.startsWith(ORG_MACRO_PREFIX) ? title.slice(ORG_MACRO_PREFIX.length) : ""),
       );
-      if (isOrgMacroName(name)) macros[name] = String(fields.text ?? "");
+      // .tid files end in a newline; kept, it would put a space after every inline expansion.
+      if (isOrgMacroName(name)) macros[name] = String(fields.text ?? "").replace(/\n+$/, "");
     }
     return macros;
   });
