@@ -97,6 +97,10 @@ pub enum Op {
         /// wire: a pulled change gets its `text` back before it is merged.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         asset: Option<AssetRef>,
+        /// A whole JSON `text` (a drawing) too large for a change row, moved to
+        /// asset storage as UTF-8. Older versions ignore it and keep their text.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text_asset: Option<AssetRef>,
     },
     Delete,
 }

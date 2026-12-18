@@ -1,0 +1,4 @@
+title: $:/org-macros/time
+tags: $:/tags/Macro/Org
+
+<$org-macro-value kind="now" format="""$1"""/>

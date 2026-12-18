@@ -1,0 +1,149 @@
+title: $:/plugins/tiddly-org/styles
+tags: $:/tags/Stylesheet
+type: text/css
+
+/* Task chips need text, so they opt out of the theme's square 1.75rem icon buttons. */
+.tc-tiddler-controls .tc-btn-invisible.tiddly-org-chip,
+.tc-tiddler-controls .tiddly-org-chip.tiddly-org-cookie {
+  width: auto;
+  height: 1.375rem;
+  padding: 0 0.375rem;
+  margin: 0 0.125rem;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1;
+}
+.tc-tiddler-controls .tc-btn-invisible.tiddly-org-priority {
+  opacity: 0.6;
+}
+.tc-tiddler-controls .tiddly-org-chip.tiddly-org-cookie {
+  display: inline-flex;
+  align-items: center;
+  border-style: dashed;
+  opacity: 0.75;
+}
+
+/* Rendered text/x-org tiddlers: the same chips, inline in headings. */
+.tiddly-org-body .tiddly-org-chip {
+  display: inline-block;
+  padding: 0.0625rem 0.375rem;
+  border: 1px solid currentColor;
+  border-radius: 0.25rem;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  line-height: 1.25;
+  vertical-align: middle;
+}
+.tiddly-org-body .tiddly-org-priority,
+.tiddly-org-body .tiddly-org-done {
+  opacity: 0.6;
+}
+.tiddly-org-body .tiddly-org-tags {
+  float: right;
+  font-size: 0.75rem;
+  font-weight: 400;
+  opacity: 0.7;
+}
+.tiddly-org-body .tiddly-org-tag::before {
+  content: ":";
+}
+.tiddly-org-body .tiddly-org-tag:last-child::after {
+  content: ":";
+}
+.tiddly-org-body .tiddly-org-planning {
+  display: inline-block;
+  margin-right: 0.5rem;
+  padding: 0 0.375rem;
+  border-radius: 0.25rem;
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+.tiddly-org-body .tiddly-org-drawer {
+  font-size: 0.75rem;
+  opacity: 0.7;
+}
+.tiddly-org-body .tiddly-org-drawer > summary {
+  cursor: pointer;
+}
+.tiddly-org-body .tiddly-org-unresolved {
+  font-style: italic;
+}
+.tiddly-org-body .tiddly-org-footnote {
+  font-size: 0.875rem;
+}
+.tiddly-org-body .tiddly-org-footnote > p {
+  display: inline;
+}
+.tiddly-org-body li > input[type="checkbox"] {
+  margin-right: 0.375rem;
+}
+
+/* text/x-org bodies render through core, not the rich editor, so they need their own prose styles. */
+.tiddly-org-body h1 { font-size: 1.35rem; }
+.tiddly-org-body h2 { font-size: 1.15rem; }
+.tiddly-org-body h3 { font-size: 1rem; }
+.tiddly-org-body .tiddly-org-headline {
+  margin: 1rem 0 0.25rem;
+  font-weight: 600;
+}
+.tiddly-org-body p,
+.tiddly-org-body pre,
+.tiddly-org-body blockquote,
+.tiddly-org-body table {
+  margin: 0.5rem 0;
+}
+.tiddly-org-body ul,
+.tiddly-org-body ol {
+  margin: 0.25rem 0;
+  padding-left: 1.5rem;
+}
+.tiddly-org-body ul { list-style: disc; }
+.tiddly-org-body ol { list-style: decimal; }
+.tiddly-org-body pre {
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.375rem;
+  background: color-mix(in srgb, currentColor 6%, transparent);
+  overflow-x: auto;
+}
+.tiddly-org-body .tiddly-org-drawer pre {
+  margin: 0.25rem 0;
+}
+.tiddly-org-body blockquote {
+  padding-left: 0.75rem;
+  border-left: 3px solid color-mix(in srgb, currentColor 25%, transparent);
+  font-style: italic;
+}
+.tiddly-org-body th,
+.tiddly-org-body td {
+  padding: 0.25rem 0.75rem;
+  border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  text-align: left;
+}
+
+/* Org source editor: plain text, no wikitext toolbar. */
+textarea.tiddly-org-source {
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 0.375rem;
+  background: transparent;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  tab-size: 2;
+}
+div.tiddly-org-source .cm-editor {
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 0.375rem;
+  min-height: 240px;
+}
+div.tiddly-org-source .cm-scroller {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
