@@ -6,6 +6,7 @@ import { Input } from "../components/ui/input";
 import { HighlightLayer, type PageSelection, selectionOnPage } from "./highlights";
 import { ANNOTATION_COLORS, type Annotation, type NormRect } from "./pdf-core";
 import { RegionCapture, regionSnapshot, regionText } from "./region";
+import { PdfSidebar } from "./sidebar";
 import { findMatches, type Match, matchesSpan, pageText } from "./search-core";
 
 type PdfJsLib = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
@@ -51,6 +52,7 @@ export const PdfViewer = ({
   const [pending, setPending] = useState<(PageSelection & { left: number; top: number }) | null>(null);
   const [flash, setFlash] = useState<string | undefined>();
   const [regionMode, setRegionMode] = useState(false);
+  const [sidebar, setSidebar] = useState(false);
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState<{ query: string; matches: Match[]; at: number } | null>(null);
   const [searching, setSearching] = useState(false);
@@ -195,6 +197,16 @@ export const PdfViewer = ({
   return (
     <div className="tiddly-pdf-viewer flex flex-col">
       <div className="tiddly-pdf-toolbar flex flex-wrap items-center gap-1 border-b border-border p-1">
+        <Button
+          variant="ghost"
+          aria-label="Contents"
+          aria-pressed={sidebar}
+          className={sidebar ? "bg-accent" : undefined}
+          title="Outline and page thumbnails"
+          onClick={() => setSidebar((on) => !on)}
+        >
+          ☰
+        </Button>
         <Button variant="ghost" aria-label="Previous page" disabled={page <= 1} onClick={() => goTo(page - 1)}>
           ‹
         </Button>
@@ -267,6 +279,8 @@ export const PdfViewer = ({
           </>
         )}
       </div>
+      <div className="tiddly-pdf-body">
+      {sidebar && <PdfSidebar doc={state.doc} page={page} onGo={goTo} />}
       <div ref={scrollRef} className="tiddly-pdf-scroll" onMouseUp={captureSelection} onKeyUp={captureSelection}>
         {Array.from({ length: total }, (_, i) => (
           <PdfPage
@@ -284,6 +298,7 @@ export const PdfViewer = ({
             query={search?.matches.length ? search.query : ""}
           />
         ))}
+      </div>
       </div>
       {pending && (
         <div
