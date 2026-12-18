@@ -14,10 +14,10 @@ insert into public.usernames (user_id, username) values
 insert into public.wikis (id, created_by) values
   ('00000000-0000-0000-0000-00000000e001', '00000000-0000-0000-0000-0000000000d1'),
   ('00000000-0000-0000-0000-00000000e002', '00000000-0000-0000-0000-0000000000d1');
-insert into public.wiki_members (wiki_id, user_id, role, key_version, wrapped_key) values
-  ('00000000-0000-0000-0000-00000000e001', '00000000-0000-0000-0000-0000000000d1', 'owner', 1, '\x00'),
-  ('00000000-0000-0000-0000-00000000e002', '00000000-0000-0000-0000-0000000000d1', 'owner', 1, '\x00'),
-  ('00000000-0000-0000-0000-00000000e001', '00000000-0000-0000-0000-0000000000d2', 'viewer', 1, '\x00');
+insert into public.wiki_members (wiki_id, user_id, role) values
+  ('00000000-0000-0000-0000-00000000e001', '00000000-0000-0000-0000-0000000000d1', 'owner'),
+  ('00000000-0000-0000-0000-00000000e002', '00000000-0000-0000-0000-0000000000d1', 'owner'),
+  ('00000000-0000-0000-0000-00000000e001', '00000000-0000-0000-0000-0000000000d2', 'viewer');
 
 create function pg_temp.act_as(p_user uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
