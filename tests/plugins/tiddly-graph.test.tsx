@@ -57,6 +57,7 @@ describe("graph integration", () => {
     await twReloadWikiStore();
     await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
     await user.click(await iframeQueries.findByText("Atlas onboarding — guiding principles"));
+    await user.click(await iframeQueries.findByRole("button", { name: "Open" }));
     await user.click(await iframeQueries.findByText("Backlinks"));
 
     await iframeQueries.findByText("Feedback loops are the medium");
