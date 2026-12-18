@@ -28,7 +28,7 @@ as $$
       'share', 'shared', 'sign-in', 'sign-out', 'sign-up', 'signin',
       'signout', 'subscribe', 'team', 'teams', 'terms', 'trash', 'upgrade',
       'user', 'users', 'verify', 'webhooks', 'wiki', 'wikis',
-      'fonts', 'img', 'join', 'local', 'offline', 'releases', 'try',
+      'fonts', 'img', 'join', 'local', 'offline', 'releases', 'try', 'video',
       -- Platform and infrastructure paths.
       'favicon', 'functions', 'graphql', 'health', 'manifest', 'metrics',
       'null', 'org', 'orgs', 'realtime', 'rest', 'storage', 'undefined'
