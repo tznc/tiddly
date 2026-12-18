@@ -1,0 +1,67 @@
+# The platform-independent core of the app (wiki store, sync, history,
+# graph, search, workflows), built from the same files as the desktop crate
+# but without Tauri. The web app compiles it to WebAssembly.
+#
+# Keep dependency versions in step with ../Cargo.toml.
+[package]
+name = "tiddly-web-core"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "../src/core.rs"
+# cdylib: the .wasm the web app loads (scripts/release/build-web-core.sh).
+crate-type = ["cdylib", "rlib"]
+test = false
+doctest = false
+
+[dependencies]
+log = "0.4"
+chrono = { version = "0.4", features = ["clock"] }
+# SQLite on wasm32: rusqlite >= 0.39 builds on wasm32-unknown-unknown with
+# `sqlite-wasm-rs` in place of libsqlite3-sys (picked by rusqlite itself).
+# Chosen over a separate wasm SQLite binding because the core's rusqlite code
+# compiles unchanged. The desktop crate moves to 0.39 too: two
+# libsqlite3-sys versions cannot share one lockfile (`links = "sqlite3"`).
+# `fallible_uint` keeps the usize/u64 conversions that 0.32 had by default.
+# Build needs: clang that targets wasm32 (sqlite-wasm-rs compiles SQLite with
+# its own libc shim; ubuntu-24.04 runners have clang 18). No wasi-sdk.
+# Storage: in-memory databases for now (`Connection::open_in_memory`); the
+# web app will persist them through the Fs trait (IndexedDB) later, or move
+# to one of sqlite-wasm-rs's browser VFSes.
+rusqlite = { version = "0.39", features = ["bundled", "fallible_uint"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+walkdir = "2"
+uuid = { version = "1", features = ["v4", "serde"] }
+serde_yaml = "0.9"
+base64 = "0.22"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+chacha20poly1305 = "0.10"
+hkdf = "0.12"
+hmac = "0.12"
+sha2 = "0.10"
+crypto_box = { version = "0.9", features = ["seal", "getrandom"] }
+loro = "1.21"
+weavon = { version = "=0.3.1", default-features = false, features = ["citeproc", "format-html"] }
+ed25519-dalek = "2.2"
+ml-kem = { version = "0.3", features = ["hazmat", "zeroize"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+ureq = { version = "3", features = ["json"] }
+zstd = "0.13"
+
+# zstd-sys is C: Anki `.anki21b` collections are decoded with pure-Rust
+# ruzstd on the web (decode only; the format on disk does not change).
+# getrandom 0.2 (rand_core, loro) and uuid need their JS backends.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+ruzstd = "0.8"
+getrandom = { version = "0.2", features = ["js"] }
+uuid = { version = "1", features = ["js"] }
+
+# Smoke tests in a browser: see tests/wasm_smoke.rs for the command.
+[target.'cfg(target_arch = "wasm32")'.dev-dependencies]
+wasm-bindgen-test = "0.3"
+rusqlite = "0.39"

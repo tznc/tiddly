@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from "react";
 
 import { listen } from "@tauri-apps/api/event";
 
-import { pluginBootState, twPutTiddler } from "./lib/api";
+import { pluginBootState, twGetTiddler, twPutTiddler } from "./lib/api";
 import { Button } from "./components/button";
-import SettingsDialog from "./SettingsDialog";
+import SettingsDialog, { type ConvertedNotes } from "./SettingsDialog";
+import { applyUiTheme, installThemeStyles } from "./themes/apply";
+import { THEME_CONFIG_TITLE } from "./themes/first-party";
 import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
+import { PublishHost } from "./publish/PublishHost";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
 import { SyncProvider } from "./sync/SyncProvider";
 import {
@@ -31,7 +34,7 @@ function wikiIframeSrc(disabledPlugins: string[]): string {
   const base =
     typeof window !== "undefined" && window.__TIDDLY_WIKI_IFRAME_SRC__
       ? window.__TIDDLY_WIKI_IFRAME_SRC__
-      : "/wiki/index.html";
+      : `${import.meta.env.BASE_URL}wiki/index.html`;
   if (disabledPlugins.length === 0) return base;
   return `${base}?disabledPlugins=${encodeURIComponent(JSON.stringify(disabledPlugins))}`;
 }
@@ -50,6 +53,18 @@ function Wiki({ wikiId }: WikiProps) {
   // Packs pending review, passed along with agent tool calls (the iframe cannot tell).
   const pendingPlugins = useRef<string[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    // The shell shares the wiki's UI theme, read from the wiki's own config tiddler.
+    let cancelled = false;
+    installThemeStyles();
+    twGetTiddler(THEME_CONFIG_TITLE)
+      .then((fields) => !cancelled && applyUiTheme(fields.text))
+      .catch(() => !cancelled && applyUiTheme(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [wikiId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -161,6 +176,17 @@ function Wiki({ wikiId }: WikiProps) {
     iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:tiddlers-imported" }, "*");
   };
 
+  const convertExistingNotes = async (): Promise<ConvertedNotes> => {
+    const frame = iframeRef.current?.contentWindow as
+      | (Window & { __TIDDLY_CONVERT_TO_MARKDOWN__?: () => { converted: string[]; kept: string[] } })
+      | null
+      | undefined;
+    const convert = frame?.__TIDDLY_CONVERT_TO_MARKDOWN__;
+    if (!convert) throw new Error("The wiki is still loading. Try again in a moment.");
+    const { converted, kept } = convert();
+    return { converted: converted.length, kept: kept.length };
+  };
+
   return (
     <SyncProvider wikiId={wikiId} onPulled={reloadFromDisk}>
       <section className="relative min-h-0">
@@ -197,12 +223,15 @@ function Wiki({ wikiId }: WikiProps) {
         {pluginReview}
       </section>
       <SyncPanelHost />
+      <PublishHost />
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
         onPluginsChanged={() => setBootRequest((n) => n + 1)}
         onStorageChanged={reloadFromDisk}
+        onConvertExisting={convertExistingNotes}
         onOpenAdvanced={openAdvancedSettings}
+        onWikiChanged={reloadFromDisk}
       />
     </SyncProvider>
   );

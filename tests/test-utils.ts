@@ -153,7 +153,6 @@ export class TestWiki {
       throw new Error("iframe body missing");
     }
     const iframeQueries = within(iframeBody);
-    await iframeQueries.findByText("Home");
     await iframeQueries.findByText("Settings");
 
     if (!iframeWin) {

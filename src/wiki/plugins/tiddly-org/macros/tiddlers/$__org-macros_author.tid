@@ -1,0 +1,4 @@
+title: $:/org-macros/author
+tags: $:/tags/Macro/Org
+
+<$text text={{{ [<currentTiddler>get[author]] ~[<currentTiddler>get[creator]] }}}/>
