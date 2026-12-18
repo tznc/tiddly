@@ -139,6 +139,42 @@ mod tests {
         assert!(!dir.join("My Diagram.excalidraw.meta").exists());
     }
 
+    /// Obsidian vaults and Logseq graphs store drawings the same way, next to their notes.
+    fn round_trips_in(marker: &str, drawing_dir: &str) {
+        let temp = tempdir().unwrap();
+        let root = temp.path().join("wiki");
+        fs::create_dir_all(root.join(marker)).unwrap();
+        let mut store = WikiStore::new(root.clone()).unwrap();
+
+        store.save_tiddler("My Diagram", drawing_fields()).unwrap();
+
+        let dir = root.join(drawing_dir);
+        assert_eq!(fs::read_to_string(dir.join("My Diagram.excalidraw")).unwrap(), SCENE);
+        assert!(dir.join("My Diagram.excalidraw.meta").exists());
+        assert!(!dir.join("My Diagram.md").exists());
+
+        let reloaded = WikiStore::new(root).unwrap();
+        let fields = reloaded.get_tiddler("My Diagram").unwrap();
+        assert_eq!(fields.get("text").map(String::as_str), Some(SCENE));
+        assert_eq!(fields.get("tags").map(String::as_str), Some("Diagrams"));
+        assert_eq!(fields.get("type").map(String::as_str), Some(EXCALIDRAW_TYPE));
+
+        let mut reloaded = reloaded;
+        reloaded.delete_tiddler("My Diagram").unwrap();
+        assert!(!dir.join("My Diagram.excalidraw").exists());
+        assert!(!dir.join("My Diagram.excalidraw.meta").exists());
+    }
+
+    #[test]
+    fn obsidian_vaults_store_drawings_as_excalidraw_files_at_the_vault_root() {
+        round_trips_in(".obsidian", "");
+    }
+
+    #[test]
+    fn logseq_graphs_store_drawings_as_excalidraw_files_in_pages() {
+        round_trips_in("logseq", "pages");
+    }
+
     #[test]
     fn non_drawing_tiddlers_still_save_as_tid() {
         let temp = tempdir().unwrap();
