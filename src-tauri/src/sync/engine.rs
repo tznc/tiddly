@@ -153,6 +153,10 @@ pub enum SyncError {
     /// This member's identity key differs from the one this device
     /// remembers: compare safety numbers and confirm before changing keys.
     IdentityChanged(Uuid),
+    /// The key transparency log contradicts what this device knows: it was
+    /// rewritten, or it shows keys for an account that the account did not
+    /// publish.
+    KeyLogMismatch(String),
     Local(String),
 }
 

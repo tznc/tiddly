@@ -503,6 +503,7 @@ export type SyncErrorCode =
   | "corrupt"
   | "update_required"
   | "identity_changed"
+  | "key_log_mismatch"
   | "local";
 
 const SYNC_ERROR_CODES = new Set<string>([
@@ -516,6 +517,7 @@ const SYNC_ERROR_CODES = new Set<string>([
   "corrupt",
   "update_required",
   "identity_changed",
+  "key_log_mismatch",
   "local",
 ]);
 

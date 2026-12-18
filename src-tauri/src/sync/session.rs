@@ -20,6 +20,7 @@ use super::identity::{
     check_pin, safety_number, seal_to_device, wrap_for_device, DeviceCert, DeviceKeys, IdentityKey, LinkCode, Pin,
 };
 use super::engine::{OlderKey, SyncError, WikiCrypto};
+use super::keylog::{self, Head};
 use super::supabase::SupabaseRemote;
 
 pub trait SecretStore: Send + Sync {
@@ -97,6 +98,8 @@ const SECRET_PREFIX: &str = "sync-user-";
 /// Identity keys this device has seen, per account (not wiped on sign-out:
 /// they are public keys, kept so a later change is noticed).
 const PINS_PREFIX: &str = "identity-pins-";
+/// The key log head this device last verified, per account.
+const KEY_LOG_PREFIX: &str = "key-log-head-";
 const LINK_REQUEST: &[u8] = b"tiddly/identity/link-request/v1";
 const LINK_RESPONSE: &[u8] = b"tiddly/identity/link-response/v1";
 
@@ -505,6 +508,8 @@ impl SyncSession {
     fn add_signers(&mut self, secrets: &dyn SecretStore, crypto: &mut WikiCrypto) -> Result<(), SyncError> {
         let keys = self.local_keys(secrets)?;
         crypto.signer = Some((keys.device_id, Arc::new(keys.device.clone())));
+        let members = self.member_identities(secrets, crypto.wiki_id)?;
+        self.verify_key_log_for(secrets, &members)?;
         crypto.signers = self
             .certified_member_devices(secrets, crypto.wiki_id, true)?
             .into_iter()
@@ -512,6 +517,18 @@ impl SyncSession {
             .collect();
         crypto.signers_fresh = true;
         Ok(())
+    }
+
+    /// Every member's identity: this account's from this device, others'
+    /// as remembered (see [`Self::trusted_identity`]).
+    fn member_identities(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid) -> Result<Vec<(Uuid, [u8; KEY_LEN])>, SyncError> {
+        let me = self.user_id()?;
+        let own = self.local_keys(secrets)?.identity.public();
+        let mut out = Vec::new();
+        for member in self.remote()?.fetch_member_ids(wiki_id)? {
+            out.push((member, if member == me { own } else { self.trusted_identity(secrets, member)? }));
+        }
+        Ok(out)
     }
 
     fn certified_member_devices(
@@ -643,5 +660,45 @@ impl SyncSession {
             .fetch_identity(user_id)?
             .ok_or_else(|| SyncError::Corrupt(format!("account {user_id} has no identity")))?;
         Ok(safety_number((me, &keys.identity.public()), (user_id, &theirs)))
+    }
+
+    /// Checks the key log: it only grew since the head this device last
+    /// verified, and the newest leaf of this account and of every member in
+    /// `members` matches their identity and live devices as shown here.
+    pub fn verify_key_log(&mut self, secrets: &dyn SecretStore) -> Result<Head, SyncError> {
+        let me = self.user_id()?;
+        let identity = self.local_keys(secrets)?.identity.public();
+        self.verify_key_log_for(secrets, &[(me, identity)])
+    }
+
+    fn verify_key_log_for(&mut self, secrets: &dyn SecretStore, accounts: &[(Uuid, [u8; KEY_LEN])]) -> Result<Head, SyncError> {
+        let remote = self.remote()?;
+        let log = remote.fetch_key_log(0)?;
+        let leaves: Vec<keylog::Hash> = log.iter().map(|(_, _, leaf)| *leaf).collect();
+        let name = format!("{KEY_LOG_PREFIX}{}", self.user_id()?);
+        if let Some(head) = secrets.get(&name)?.as_deref().and_then(Head::from_bytes) {
+            if !head.consistent_with(&leaves) {
+                return Err(SyncError::KeyLogMismatch("the log was rewritten since this device last checked it".into()));
+            }
+        }
+        for (user_id, identity) in accounts {
+            let kinds = remote.fetch_device_kinds(*user_id)?;
+            let devices: Vec<_> = remote
+                .fetch_devices(*user_id)?
+                .into_iter()
+                .map(|cert| {
+                    let recovery = kinds.get(&cert.device_id).copied().unwrap_or(false);
+                    (cert, recovery)
+                })
+                .collect();
+            let expected = keylog::leaf(*user_id, identity, &devices);
+            let logged = log.iter().rev().find(|(_, user, _)| user == user_id).map(|(_, _, leaf)| *leaf);
+            if logged != Some(expected) {
+                return Err(SyncError::KeyLogMismatch(format!("the newest entry for {user_id} does not match its keys")));
+            }
+        }
+        let head = Head::of(&leaves);
+        secrets.set(&name, &head.to_bytes())?;
+        Ok(head)
     }
 }
