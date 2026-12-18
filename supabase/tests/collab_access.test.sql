@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(21);
+select plan(20);
 
 -- c1 owns the wiki and pays. c2 is a member with no subscription. c3 pays
 -- but is not a member.
@@ -64,8 +64,6 @@ select lives_ok(
   $$ insert into storage.objects (bucket_id, name, owner) values ('wiki-assets', (select id from t_wiki)::text || '/' || repeat('b', 64), auth.uid()) $$,
   'a free editor uploads an asset'
 );
-select throws_ok($$ select public.create_device_wiki(gen_random_uuid(), '{}', '{}') $$, 'PT402', null,
-  'a free member still cannot create a synced wiki of their own');
 
 -- Key material follows the same rule: a free member reads their device
 -- wraps and the key history, and may add wraps and rotate.

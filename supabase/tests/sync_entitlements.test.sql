@@ -45,11 +45,11 @@ select throws_ok(
   'users cannot change entitlements'
 );
 
--- Free user: cannot create a wiki, but syncs a paid owner's wiki
+-- Free user: on the free plan (free_sync_quota.test.sql), and syncs a paid owner's wiki
 -- (collab_access.test.sql covers this in full).
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000a3');
 select ok(not public.has_sync_entitlement(), 'no subscription is not entitled');
-select throws_ok($$ select public.create_device_wiki(gen_random_uuid(), '{}', '{}') $$, 'PT402', 'sync requires a paid subscription', 'free user cannot create a wiki');
+select is((select paid from public.sync_plan_usage()), false, 'free user is on the free plan');
 select lives_ok(
   $$ select * from public.push_changes((select id from t_wiki), gen_random_uuid(), 1, array[pg_temp.k(2)], array['\xbb'::bytea]) $$,
   'free member of a paid owner''s wiki can push'
