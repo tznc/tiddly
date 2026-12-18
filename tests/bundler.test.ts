@@ -86,6 +86,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
     browserExportKeys: ["tiddly-history-button"],
   },
   {
+    moduleTitle: "$:/plugins/tiddly-docs/docs.js",
+    browserExportKeys: ["tiddly-docs-export-button", "tiddly-docs-preview"],
+  },
+  {
     moduleTitle: "$:/plugins/tiddly-srs/review.js",
     browserExportKeys: ["tiddly-srs-review", "tiddly-srs-home"],
   },
@@ -119,6 +123,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
       "tiddly-zettelkasten-manager",
       "tiddly-zettelkasten-home-widget",
     ],
+  },
+  {
+    moduleTitle: "$:/plugins/tiddly-org/org.js",
+    browserExportKeys: ["action-settodo", "action-cyclepriority", "tiddly-org-agenda", "tiddly-org-today", "org-cookie"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-tree/tree.js",
@@ -202,6 +210,11 @@ describe("bundler: tiddly-pdf", () => {
     const lib: { exports: Record<string, unknown> } = { exports: {} };
     new Function("exports", "module", pdfLib)(lib.exports, lib);
     expect(typeof (lib.exports.PDFDocument as { load?: unknown })?.load).toBe("function");
+    const gc = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-pdf/snapshot-gc.js");
+    const gcExports: Record<string, unknown> = {};
+    new Function("exports", "$tw", gc)(gcExports, { browser: true });
+    expect(gcExports.name).toBe("tiddly-pdf-snapshot-gc");
+    expect(typeof gcExports.startup).toBe("function");
   });
 });
 
@@ -463,6 +476,9 @@ describe("bundler: tiddly-excalidraw editor library", () => {
   it("stays within its size budget (mermaid, font-subsetting wasm and extra locales stubbed)", () => {
     expect(body.length).toBeLessThan(2_500_000);
     expect(body).not.toContain("flowchart-v2");
+    // Font subsetting embeds ~1.7 MB of WebAssembly; pica's image-resizing modules are ~2 KB.
+    const wasmSizes = [...body.matchAll(/AGFzbQ[A-Za-z0-9+/=]*/g)].map((match) => match[0].length);
+    expect(wasmSizes.filter((size) => size > 50_000), "large WebAssembly (font subsetting) in the bundle").toEqual([]);
   });
 
   it("exports the editor and export entry points", () => {

@@ -132,6 +132,16 @@ describe("GraphPage + GraphInspector", () => {
     await screen.findByText(/Node A · degree/i, {}, { timeout: 1000 });
   });
 
+  it("inspector from a separate bundle sees selections made by the graph page", async () => {
+    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: vi.fn().mockResolvedValue(exampleDetail) });
+    vi.resetModules();
+    const shellBundle = await import("./graph");
+    render(React.createElement(shellBundle.GraphInspector, { navigate: vi.fn() }));
+
+    selectGraphNode("Node A");
+    await screen.findByText("project", {}, { timeout: 1000 });
+  });
+
   it("selection payload parser supports alternate graph click shapes", () => {
     expect(parseGraphSelectionTitle({ data: { name: "Node B" } })).toBe("Node B");
     expect(parseGraphSelectionTitle({ data: { id: "Node C" } })).toBe("Node C");

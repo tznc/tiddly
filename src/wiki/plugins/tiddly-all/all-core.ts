@@ -34,7 +34,7 @@ export function listAllNoteSummaries(wiki: AllWikiLike, syncerTitles: string[] =
   const liveTitles = wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]");
   const allTitles = dedupeTitles([...liveTitles, ...syncerTitles]);
   return allTitles
-    .filter((title) => !isProtectedTitle(title))
+    .filter((title) => !isProtectedTitle(title) && !!wiki.getTiddler(title))
     .map((title) => {
       const fields = wiki.getTiddler(title)?.fields ?? {};
       return {
