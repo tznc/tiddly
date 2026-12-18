@@ -19,6 +19,8 @@ import {
   ankiStatus as ipcAnkiStatus,
   calendarExportIcsFile as ipcCalendarExportIcsFile,
   calendarOpenUrl as ipcCalendarOpenUrl,
+  pdfExportAnnotated as ipcPdfExportAnnotated,
+  pdfSyncAnnotations as ipcPdfSyncAnnotations,
   importTiddlerFiles as ipcImportTiddlerFiles,
   openDirectory as ipcOpenDirectory,
   pickFolder as ipcPickFolder,
@@ -35,6 +37,7 @@ import {
   semanticSearch as ipcSemanticSearch,
   subwikiAdd as ipcSubwikiAdd,
   subwikiExport as ipcSubwikiExport,
+  exportDrawingScenes as ipcExportDrawingScenes,
   subwikiList as ipcSubwikiList,
   subwikiDelete as ipcSubwikiDelete,
   subwikiConfigure as ipcSubwikiConfigure,
@@ -84,6 +87,7 @@ import {
   type TwStatus,
   type WorkflowRunRecord,
 } from "../lib/api";
+import type { AnnotSpec } from "./plugins/tiddly-pdf/writeback-core";
 
 export type {
   AgentProvider,
@@ -179,6 +183,8 @@ export interface TauriBridge {
     newTitle?: string,
   ) => Promise<void>;
   subwiki_export: (request?: ExportSubwikiRequest) => Promise<ExportSubwikiResponse>;
+  /** Scene texts of the drawings an export would include, rendered to SVG before `subwiki_export`. */
+  export_drawing_scenes: (subwikiIds: string[]) => Promise<string[]>;
   pick_folder: () => Promise<string | null>;
   open_directory: (path: string) => Promise<void>;
   /** Imports `.tid` / `.json` / `.ics` files (e.g. from the calendar's "Import" button). */
@@ -189,6 +195,10 @@ export interface TauriBridge {
   calendar_open_url: (url: string) => Promise<void>;
   /** Writes a single-event `.ics` to a temp file and opens it with the OS default handler. */
   calendar_export_ics_file: (fileName: string, contents: string) => Promise<string>;
+  /** Saves a copy of a PDF tiddler with its annotations written in; null if the dialog is cancelled. */
+  pdf_export_annotated: (title: string, specs: AnnotSpec[]) => Promise<string | null>;
+  /** Writes the annotations into the stored PDF tiddler ("keep the PDF in sync" setting). */
+  pdf_sync_annotations: (title: string, specs: AnnotSpec[], stamp: string) => Promise<void>;
   terminal_spawn: (
     provider: AgentProvider,
     cwd: string,
@@ -385,12 +395,15 @@ export const bridge: TauriBridge = {
   subwiki_move_tiddler: (fromId, toId, title, newTitle) =>
     ipcSubwikiMoveTiddler(fromId, toId, title, newTitle),
   subwiki_export: (request) => ipcSubwikiExport(request),
+  export_drawing_scenes: (subwikiIds) => ipcExportDrawingScenes(subwikiIds),
   pick_folder: () => ipcPickFolder(),
   open_directory: (path) => ipcOpenDirectory(path),
   import_tiddler_files: (paths) => ipcImportTiddlerFiles(paths),
   pick_ics_files: () => ipcPickIcsFiles(),
   calendar_open_url: (url) => ipcCalendarOpenUrl(url),
   calendar_export_ics_file: (fileName, contents) => ipcCalendarExportIcsFile(fileName, contents),
+  pdf_export_annotated: (title, specs) => ipcPdfExportAnnotated(title, specs),
+  pdf_sync_annotations: (title, specs, stamp) => ipcPdfSyncAnnotations(title, specs, stamp),
   terminal_spawn: (provider, cwd, cols, rows) => ipcTerminalSpawn(provider, cwd, cols, rows),
   terminal_write: (sessionId, data) => ipcTerminalWrite(sessionId, data),
   terminal_resize: (sessionId, cols, rows) => ipcTerminalResize(sessionId, cols, rows),
