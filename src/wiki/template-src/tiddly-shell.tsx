@@ -9,6 +9,7 @@ import { ChevronDown } from "lucide-react";
 
 import { runPreview } from "./plugin-preview";
 import { Anchor } from "../plugins/components/anchor";
+import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
 import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
 import {
@@ -1129,11 +1130,13 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
       <ShadcnSidebar collapsible="none" className="border-r border-sidebar-border">
         <SidebarContent className="pt-1">
           <SidebarMenu>
-            <SidebarMenuItem data-tiddly-part="sidebar:home">
-              <SidebarMenuButton isActive={activeTiddler === HOME_VIEW_TITLE} onClick={navigateHome}>
-                <DocIcon /><span>Home</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
+            {hasView(HOME_VIEW_TITLE) && (
+              <SidebarMenuItem data-tiddly-part="sidebar:home">
+                <SidebarMenuButton isActive={activeTiddler === HOME_VIEW_TITLE} onClick={navigateHome}>
+                  <DocIcon /><span>Home</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
             {hasView(INBOX_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:inbox">
                 <SidebarMenuButton isActive={activeTiddler === INBOX_VIEW_TITLE} onClick={() => navigateOpenSolo(INBOX_VIEW_TITLE)}>
@@ -1758,7 +1761,7 @@ class ReactWidget extends BaseWidget {
     return false;
   }
 
-  destroy(): void {
+  onDestroy(): void {
     this._root?.unmount();
     this._root = null;
   }
@@ -1882,12 +1885,12 @@ class HeaderWidget extends ReactWidget {
     super.execute();
   }
 
-  destroy(): void {
+  onDestroy(): void {
     if (this.hasNavigateOpenSoloListener) {
       window.removeEventListener(NAVIGATE_OPEN_SOLO_EVENT, this.onNavigateOpenSolo as EventListener);
       this.hasNavigateOpenSoloListener = false;
     }
-    super.destroy();
+    super.onDestroy();
   }
 
   private openCmdk = (): void => {
@@ -2263,7 +2266,7 @@ class AiActionsWidget extends BaseWidget {
     return false;
   }
 
-  destroy(): void {
+  onDestroy(): void {
     this.root?.unmount();
     this.root = null;
   }
@@ -2283,6 +2286,7 @@ if ($tw.browser) {
   watchAgentBoard(installTiddlyAi($tw));
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
   installPluginTools(window, $tw as unknown as Parameters<typeof installPluginTools>[1]);
+  installMarkdownConvert(window, $tw as unknown as Parameters<typeof installMarkdownConvert>[1]);
   void runPreview(window, $tw as unknown as Parameters<typeof runPreview>[1]);
 }
 function normalizeValue(value: string): string {

@@ -1,15 +1,16 @@
-import { useEffect, useId, useState } from "react";
+import { PaletteIcon, PuzzleIcon } from "lucide-react";
+import { type ReactNode, useEffect, useId, useState } from "react";
 
+import AppearanceSettings from "./AppearanceSettings";
 import { Button } from "./components/button";
 import {
   Dialog,
   DialogContent,
   DialogDescription,
-  DialogFooter,
-  DialogHeader,
   DialogTitle,
 } from "./components/dialog";
 import { Switch } from "./components/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/tabs";
 import {
   exportPlugin,
   getMarkdownStorage,
@@ -29,7 +30,11 @@ interface PluginRow {
   title: string;
   name: string;
   description: string;
-  required: boolean;
+}
+
+export interface ConvertedNotes {
+  converted: number;
+  kept: number;
 }
 
 interface SettingsDialogProps {
@@ -39,14 +44,17 @@ interface SettingsDialogProps {
   onPluginsChanged: (disabled: string[]) => void;
   /** Called after the Markdown storage setting changes, so the open wiki can pick it up. */
   onStorageChanged: () => void;
+  /** Converts the open wiki's existing wikitext notes to Markdown where they look the same. */
+  onConvertExisting: () => Promise<ConvertedNotes>;
   onOpenAdvanced: () => void;
+  /** Called after a setting is saved as a wiki tiddler, so the wiki can sync it. */
+  onWikiChanged: () => void;
 }
 
 const firstPartyRows: PluginRow[] = FIRST_PARTY_PLUGINS.map((plugin) => ({
   title: pluginTitle(plugin.slug),
   name: plugin.name,
   description: plugin.description,
-  required: plugin.required ?? false,
 }));
 
 const installedRows = (list: PluginList): PluginRow[] => {
@@ -60,7 +68,6 @@ const installedRows = (list: PluginList): PluginRow[] => {
       title: plugin.title,
       name: plugin.name ?? plugin.title,
       description: plugin.description ?? plugin.title,
-      required: false,
     }));
 };
 
@@ -69,7 +76,9 @@ const SettingsDialog = ({
   onOpenChange,
   onPluginsChanged,
   onStorageChanged,
+  onConvertExisting,
   onOpenAdvanced,
+  onWikiChanged,
 }: SettingsDialogProps) => {
   const [list, setList] = useState<PluginList | null>(null);
   const [storage, setStorage] = useState<MarkdownStorageState | null>(null);
@@ -95,6 +104,21 @@ const SettingsDialog = ({
       .then(setStorage)
       .catch((err) => setError(String(err)));
   }, [open]);
+
+  const [conversion, setConversion] = useState<string | null>(null);
+
+  const convertExisting = async () => {
+    setPending(MARKDOWN_STORAGE_ID);
+    setError(null);
+    setConversion(null);
+    try {
+      setConversion(conversionSummary(await onConvertExisting()));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setPending(null);
+    }
+  };
 
   const toggleStorage = async (enabled: boolean) => {
     setPending(MARKDOWN_STORAGE_ID);
@@ -128,48 +152,84 @@ const SettingsDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[80vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Settings</DialogTitle>
-          <DialogDescription>
-            Settings for this wiki. Turning a plugin on or off reloads the
-            wiki.
-          </DialogDescription>
-        </DialogHeader>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
-        <StorageSection
-          storage={storage}
-          busy={!storage || pending !== null}
-          onToggle={toggleStorage}
-        />
-        <PluginSection
-          heading="Built-in plugins"
-          rows={firstPartyRows}
-          disabled={disabled}
-          pending={pending}
-          loading={!list}
-          onToggle={toggle}
-        />
-        {userRows.length > 0 && (
-          <PluginSection
-            heading="Installed plugins"
-            rows={userRows}
-            disabled={disabled}
-            pending={pending}
-            loading={false}
-            onToggle={toggle}
-            unapproved={unapproved}
-            onReview={setReviewing}
-            onExport={(title) => {
-              exportPlugin(title).catch((err) => setError(String(err)));
-            }}
-            onPublish={setPublishing}
-          />
-        )}
+      <DialogContent className="flex h-[min(80vh,640px)] gap-0 overflow-hidden p-0 sm:max-w-3xl">
+        <Tabs
+          orientation="vertical"
+          defaultValue="plugins"
+          className="flex min-h-0 flex-1 flex-row gap-0"
+        >
+          <aside className="flex w-48 shrink-0 flex-col gap-3 border-r border-border bg-muted/50 p-3">
+            <DialogTitle className="px-2 pt-1 text-sm">Settings</DialogTitle>
+            <DialogDescription className="sr-only">
+              Settings for this wiki.
+            </DialogDescription>
+            <TabsList className="w-full items-stretch gap-0.5 bg-transparent p-0">
+              <SettingsTab value="plugins" icon={<PuzzleIcon />}>
+                Plugins
+              </SettingsTab>
+              <SettingsTab value="appearance" icon={<PaletteIcon />}>
+                Appearance
+              </SettingsTab>
+            </TabsList>
+          </aside>
+          <TabsContent value="plugins" className={paneClass}>
+            <PaneHeader
+              title="Plugins"
+              description="Turn plugins on or off for this wiki. The wiki reloads to apply a change."
+            />
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <StorageSection
+              storage={storage}
+              busy={!storage || pending !== null}
+              onToggle={toggleStorage}
+              conversion={conversion}
+              onConvert={convertExisting}
+            />
+            <PluginSection
+              heading="Built-in plugins"
+              rows={firstPartyRows}
+              disabled={disabled}
+              pending={pending}
+              loading={!list}
+              onToggle={toggle}
+            />
+            {userRows.length > 0 && (
+              <PluginSection
+                heading="Installed plugins"
+                rows={userRows}
+                disabled={disabled}
+                pending={pending}
+                loading={false}
+                onToggle={toggle}
+                unapproved={unapproved}
+                onReview={setReviewing}
+                onExport={(title) => {
+                  exportPlugin(title).catch((err) => setError(String(err)));
+                }}
+                onPublish={setPublishing}
+              />
+            )}
+            <div className="flex justify-end gap-2">
+              <Button variant="outline" onClick={() => setBrowsing(true)}>
+                Browse plugins
+              </Button>
+              <Button variant="outline" onClick={onOpenAdvanced}>
+                Advanced settings
+              </Button>
+            </div>
+          </TabsContent>
+          <TabsContent value="appearance" className={paneClass}>
+            <PaneHeader
+              title="Appearance"
+              description="Choose the theme for this wiki and the app around it."
+            />
+            <AppearanceSettings onWikiChanged={onWikiChanged} />
+          </TabsContent>
+        </Tabs>
         <RegistryDialog
           open={browsing}
           onOpenChange={setBrowsing}
@@ -189,28 +249,61 @@ const SettingsDialog = ({
               .catch((err) => setError(String(err)));
           }}
         />
-        <DialogFooter>
-          <Button variant="outline" onClick={() => setBrowsing(true)}>
-            Browse plugins
-          </Button>
-          <Button variant="outline" onClick={onOpenAdvanced}>
-            Advanced settings
-          </Button>
-        </DialogFooter>
       </DialogContent>
     </Dialog>
   );
 };
 
+const paneClass = "flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-6";
+
+interface SettingsTabProps {
+  value: string;
+  icon: ReactNode;
+  children: ReactNode;
+}
+
+const SettingsTab = ({ value, icon, children }: SettingsTabProps) => (
+  <TabsTrigger
+    value={value}
+    className="h-auto flex-none justify-start gap-2 px-2 py-1.5 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-none dark:data-[state=active]:border-transparent dark:data-[state=active]:bg-primary dark:data-[state=active]:text-primary-foreground"
+  >
+    {icon}
+    {children}
+  </TabsTrigger>
+);
+
+const PaneHeader = ({
+  title,
+  description,
+}: {
+  title: string;
+  description: string;
+}) => (
+  <header className="flex flex-col gap-1 pr-8">
+    <h2 className="text-base font-semibold">{title}</h2>
+    <p className="text-sm text-muted-foreground">{description}</p>
+  </header>
+);
+
 const MARKDOWN_STORAGE_ID = "markdown-storage";
+
+const notes = (count: number) => `${count} note${count === 1 ? "" : "s"}`;
+
+const conversionSummary = ({ converted, kept }: ConvertedNotes) =>
+  `Converted ${notes(converted)}.` +
+  (kept > 0
+    ? ` ${notes(kept)} ${kept === 1 ? "stays a .tid file" : "stay .tid files"} because Markdown would change how ${kept === 1 ? "it looks" : "they look"}.`
+    : "");
 
 interface StorageSectionProps {
   storage: MarkdownStorageState | null;
   busy: boolean;
   onToggle: (enabled: boolean) => void;
+  conversion: string | null;
+  onConvert: () => void;
 }
 
-const StorageSection = ({ storage, busy, onToggle }: StorageSectionProps) => {
+const StorageSection = ({ storage, busy, onToggle, conversion, onConvert }: StorageSectionProps) => {
   const id = useId();
   const unsupported = storage !== null && !storage.supported;
   return (
@@ -236,6 +329,25 @@ const StorageSection = ({ storage, busy, onToggle }: StorageSectionProps) => {
           onCheckedChange={onToggle}
         />
       </div>
+      {storage?.enabled && (
+        <div className="flex items-center justify-between gap-4 py-2">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">Existing notes</p>
+            <p className="text-xs text-muted-foreground">
+              Notes saved before this was on stay .tid files until you edit them. Convert them now to save each one as
+              Markdown where it looks the same.
+            </p>
+            {conversion && (
+              <p role="status" className="mt-1 text-xs">
+                {conversion}
+              </p>
+            )}
+          </div>
+          <Button variant="outline" size="sm" disabled={busy} onClick={onConvert}>
+            Convert existing notes
+          </Button>
+        </div>
+      )}
     </section>
   );
 };
@@ -317,7 +429,7 @@ const PluginRowItem = ({
           {row.name}
         </label>
         <p className="text-xs text-muted-foreground">
-          {row.required ? `${row.description} Required.` : row.description}
+          {row.description}
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
@@ -345,7 +457,7 @@ const PluginRowItem = ({
           <Switch
             id={id}
             checked={enabled}
-            disabled={row.required || busy}
+            disabled={busy}
             onCheckedChange={(checked) => onToggle(row.title, checked)}
           />
         )}

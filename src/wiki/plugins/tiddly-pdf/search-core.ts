@@ -32,18 +32,43 @@ export const findMatches = (texts: string[], query: string): Match[] => {
   return out;
 };
 
+export type SpanRange = { span: number; start: number; end: number };
+
 /**
- * Whether a text-layer span is part of a hit: it contains the query, or (when the query runs over
- * several spans) it lies inside the query or overlaps its start or end by 3+ characters.
+ * The exact characters of each hit of `query` in a page's text-layer spans: one list of
+ * `[start, end)` ranges per hit, split where a hit runs across spans. Matching ignores case,
+ * treats whitespace runs as one space, and reads the gap between two spans as a space.
  */
-export const matchesSpan = (spanText: string, query: string): boolean => {
-  const span = fold(spanText).trim();
+export const hitRanges = (spans: string[], query: string): SpanRange[][] => {
   const needle = fold(query).trim();
-  if (!span || !needle) return false;
-  if (span.includes(needle) || (span.length >= 3 && needle.includes(span))) return true;
-  // The hit starts at the end of this span, or ends at the start of it.
-  for (let n = 3; n < needle.length; n += 1) {
-    if (span.endsWith(needle.slice(0, n)) || span.startsWith(needle.slice(-n))) return true;
+  if (!needle) return [];
+  // The page as one folded string, with the span and offset each character came from.
+  let hay = "";
+  const from: ({ span: number; offset: number } | null)[] = [];
+  spans.forEach((text, span) => {
+    if (hay && !hay.endsWith(" ")) {
+      hay += " ";
+      from.push(null);
+    }
+    for (let offset = 0; offset < text.length; offset += 1) {
+      const isSpace = /\s/.test(text[offset]);
+      if (isSpace && (hay === "" || hay.endsWith(" "))) continue;
+      for (const char of isSpace ? " " : text[offset].toLowerCase()) {
+        hay += char;
+        from.push({ span, offset });
+      }
+    }
+  });
+  const hits: SpanRange[][] = [];
+  for (let at = hay.indexOf(needle); at !== -1; at = hay.indexOf(needle, at + needle.length)) {
+    const ranges: SpanRange[] = [];
+    for (const source of from.slice(at, at + needle.length)) {
+      if (!source) continue;
+      const last = ranges[ranges.length - 1];
+      if (last?.span === source.span) last.end = source.offset + 1;
+      else ranges.push({ span: source.span, start: source.offset, end: source.offset + 1 });
+    }
+    hits.push(ranges);
   }
-  return false;
+  return hits;
 };
