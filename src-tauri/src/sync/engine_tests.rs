@@ -287,9 +287,9 @@ impl LocalSide for Recorder<'_> {
     fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
         Ok(store::record_skipped(&self.inner.conn, self.root, sync_id, reason)?)
     }
-    fn apply(&mut self, changes: &[(i64, Change)]) -> Result<(), SyncError> {
+    fn apply(&mut self, changes: &[(i64, Uuid, Change)]) -> Result<(), SyncError> {
         self.log.borrow_mut().push("apply");
-        if let Some((last, _)) = changes.last() {
+        if let Some((last, _, _)) = changes.last() {
             store::set_cursor(&self.inner.conn, self.root, *last)?;
         }
         Ok(())
