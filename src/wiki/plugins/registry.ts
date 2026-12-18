@@ -20,6 +20,7 @@ export const FIRST_PARTY_PLUGINS: FirstPartyPlugin[] = [
   { slug: "tiddly-canvas", name: "Canvas", description: "Canvas of tiddlers beside the story river." },
   { slug: "tiddly-calendar", name: "Calendar", description: "Calendar view and .ics import." },
   { slug: "tiddly-cmdk", name: "Command palette", description: "Keyboard command palette and quick search." },
+  { slug: "tiddly-docs", name: "Documents", description: "Export tiddlers and documents as PDF, Word, LaTeX and more." },
   { slug: "tiddly-graph", name: "Graph", description: "Graph of links between tiddlers." },
   { slug: "tiddly-history", name: "Version history", description: "Browse and restore earlier versions of a tiddler." },
   { slug: "tiddly-inbox", name: "Inbox", description: "Inbox, snooze and daily journal." },
