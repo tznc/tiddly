@@ -121,6 +121,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
     browserExportKeys: ["tiddly-pdf-viewer", "action-pdf-open-beside"],
   },
   {
+    moduleTitle: "$:/plugins/tiddly-excalidraw/excalidraw.js",
+    browserExportKeys: ["excalidraw"],
+  },
+  {
     moduleTitle: "$:/plugins/tiddly-workflows/workflows.js",
     browserExportKeys: ["tiddly-workflows-page"],
   },
@@ -363,5 +367,31 @@ describe("bundler: tiddly-excalidraw editor library", () => {
     const module = { exports: {} as Record<string, unknown> };
     new Function("module", "exports", "require", body)(module, module.exports, () => ({}));
     for (const key of ["mountEditor", "renderSvg", "renderPng"]) expect(typeof module.exports[key]).toBe("function");
+  });
+});
+
+describe("bundler: tiddly-excalidraw parser and templates", () => {
+  const type = "application/vnd.excalidraw+json";
+  let tiddlers: Record<string, Record<string, string>> = {};
+  beforeAll(async () => {
+    const pack = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-excalidraw");
+    tiddlers = (JSON.parse(pack) as { tiddlers: Record<string, Record<string, string>> }).tiddlers;
+  });
+
+  it("parses drawing tiddlers into an <$excalidraw> widget, so {{My Diagram}} renders the drawing", () => {
+    const parser = tiddlers["$:/plugins/tiddly-excalidraw/parser.js"];
+    expect(parser["module-type"]).toBe("parser");
+    const exports: Record<string, new (type: string, text: string) => { tree: unknown }> = {};
+    new Function("exports", parser.text)(exports);
+    expect(new exports[type](type, '{"elements":[]}').tree).toEqual([
+      { type: "excalidraw", attributes: { text: { type: "string", value: '{"elements":[]}' } } },
+    ]);
+  });
+
+  it("routes drawing drafts to the drawing editor instead of a JSON text area", () => {
+    const filter = tiddlers["$:/plugins/tiddly-excalidraw/EditTemplateBodyFilter"];
+    expect(filter.tags).toBe("$:/tags/EditTemplateBodyFilter");
+    expect(filter.text).toContain(`type[${type}]then[$:/plugins/tiddly-excalidraw/EditTemplateBody]`);
+    expect(tiddlers["$:/plugins/tiddly-excalidraw/EditTemplateBody"].text).toContain("<$excalidraw tiddler=<<currentTiddler>>");
   });
 });

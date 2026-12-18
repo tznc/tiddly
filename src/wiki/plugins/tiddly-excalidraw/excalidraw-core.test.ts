@@ -5,6 +5,7 @@ import {
   linkToTitle,
   newDrawingTitle,
   parseLibrary,
+  resolveSource,
   parseScene,
   serializeLibrary,
   serializeScene,
@@ -112,5 +113,22 @@ describe("library", () => {
 
   it("serializes items as an .excalidrawlib file", () => {
     expect(JSON.parse(serializeLibrary([item]))).toEqual({ type: "excalidrawlib", version: 2, source: "tiddly", libraryItems: [item] });
+  });
+});
+
+describe("resolveSource", () => {
+  it("shows the drawing tiddler's live text when no text attribute is given", () => {
+    expect(resolveSource(undefined, "live", undefined)).toEqual({ text: "live", follows: true });
+  });
+
+  it("follows the drawing tiddler once the parsed text matched it, so transclusions update after edits", () => {
+    const first = resolveSource("v1", "v1", undefined);
+    expect(first).toEqual({ text: "v1", follows: true });
+    expect(resolveSource("v1", "v2", first.follows)).toEqual({ text: "v2", follows: true });
+  });
+
+  it("shows the given text, read-only, when the current tiddler is not that drawing", () => {
+    expect(resolveSource("other", null, undefined)).toEqual({ text: "other", follows: false });
+    expect(resolveSource("other", "host drawing", undefined)).toEqual({ text: "other", follows: false });
   });
 });
