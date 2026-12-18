@@ -101,7 +101,9 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: tauriDispatch,
 }));
 
-const listenMock = vi.fn().mockResolvedValue(() => null);
+/** Handlers whose `unlisten` ran; `emitEvent` skips them like Tauri would. */
+const unlistened = new WeakSet<object>();
+const listenMock = vi.fn((_event: string, handler: object) => Promise.resolve(() => unlistened.add(handler)));
 vi.mock("@tauri-apps/api/event", () => ({
   listen: listenMock,
 }));
@@ -138,8 +140,8 @@ afterEach(() => {
 
 export const emitEvent = (eventName: string, payload: unknown) => {
   listenMock.mock.calls.map((call) => {
-    if (call[0] === eventName) {
-      call[1]({payload});
+    if (call[0] === eventName && !unlistened.has(call[1])) {
+      (call[1] as (event: { payload: unknown }) => void)({ payload });
     }
   });
 };
