@@ -1,6 +1,5 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
-import { listen } from "@tauri-apps/api/event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App";
 import { listPlugins, pluginBootState, twPutTiddler } from "../src/lib/api";
 import userEvent from "@testing-library/user-event";
@@ -11,10 +10,6 @@ import { TestWiki } from "./test-utils";
 /* The shell relays the app's plugin tool calls into the wiki iframe and its answers back. */
 describe("plugin tool relay", () => {
   let wiki: TestWiki | undefined;
-
-  beforeEach(() => {
-    vi.mocked(listen).mockClear();
-  });
 
   afterEach(() => {
     wiki?.disposeWikiShellIframe();
@@ -164,8 +159,45 @@ describe("plugin tool relay", () => {
       emitEvent("plugin-tool-request", { id: 8, name: "plugin_disable", arguments: { plugin: "$:/plugins/tiddly-graph", disabled: true } });
     });
 
-    await waitFor(() => expect(replies).toContainEqual({ id: 7, result: { disabled: true }, error: null }));
+    await waitFor(() => expect(replies).toHaveLength(2));
+    expect(replies).toContainEqual({ id: 7, result: { disabled: true }, error: null });
     expect(replies).toContainEqual({ id: 8, result: null, error: "Agents can only turn user plugins ($:/plugins/user/...) on or off." });
     expect((await listPlugins()).disabled).toEqual(["$:/plugins/user/today"]);
+  }, 30000);
+
+  it("previews a draft in a sandboxed frame and returns its screenshot", async () => {
+    const replies: unknown[] = [];
+    setCommandHandler("plugin_tool_reply", (args) => {
+      replies.push(args);
+    });
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+    await putPack("$:/plugins/user/today");
+
+    await act(async () => {
+      emitEvent("plugin-tool-request", {
+        id: 9,
+        name: "plugin_preview",
+        arguments: { plugin: "$:/plugins/user/today", open: "Today", seed: { Today: { title: "Today", text: "hi" } } },
+      });
+    });
+    const frame = (await screen.findByTitle("Plugin preview")) as HTMLIFrameElement;
+    expect(frame.getAttribute("sandbox")).toBe("allow-scripts");
+    const payload = JSON.parse(frame.name);
+    expect(payload).toMatchObject({ id: 9, open: "Today", seed: [{ title: "Today", text: "hi" }] });
+    expect(payload.packs[0].title).toBe("$:/plugins/user/today");
+
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          data: { type: "tiddly:preview-result", id: 9, png: "AAAA", errors: [], text: "hi" },
+          source: frame.contentWindow,
+        }),
+      );
+    });
+
+    await waitFor(() => expect(replies).toContainEqual({ id: 9, result: { png: "AAAA", errors: [], text: "hi" }, error: null }));
+    expect(screen.queryByTitle("Plugin preview")).toBeNull();
   }, 30000);
 });

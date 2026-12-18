@@ -1,12 +1,55 @@
 import { listen } from "@tauri-apps/api/event";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
-import { pluginToolReply, setPluginDisabled } from "./lib/api";
+import { pluginToolReply, setPluginDisabled, twGetTiddler } from "./lib/api";
 import PluginReviewDialog from "./PluginReviewDialog";
 
 type ToolArgs = Record<string, unknown>;
 
 const USER_NAMESPACE = "$:/plugins/user/";
+
+const PREVIEW_TIMEOUT_MS = 30000;
+
+/**
+ * Boots the wiki with a draft pack in a hidden sandboxed frame: `allow-scripts` without
+ * `allow-same-origin` gives it an opaque origin and no Tauri bridge, so the draft can run
+ * before approval but cannot reach disk or the app. Resolves with the frame's
+ * `tiddly:preview-result` (PNG, errors, visible text).
+ */
+export const runPluginPreview = (args: ToolArgs, id: number, iframeSrc: string) =>
+  new Promise<unknown>((resolve, reject) => {
+    const title = String(args.plugin ?? "");
+    twGetTiddler(title)
+      .then((pack) => {
+        const width = Number(args.width) || 1280;
+        const height = Number(args.height) || 800;
+        const frame = document.createElement("iframe");
+        frame.title = "Plugin preview";
+        frame.setAttribute("sandbox", "allow-scripts");
+        frame.setAttribute("aria-hidden", "true");
+        frame.style.cssText = `position:fixed;left:-20000px;top:0;width:${width}px;height:${height}px;border:0`;
+        frame.name = JSON.stringify({ id, open: args.open ?? null, packs: [pack], seed: Object.values(args.seed ?? {}) });
+        const finish = (action: () => void) => {
+          window.clearTimeout(timer);
+          window.removeEventListener("message", onMessage);
+          frame.remove();
+          action();
+        };
+        const onMessage = (event: MessageEvent) => {
+          if (event.source !== frame.contentWindow || event.data?.type !== "tiddly:preview-result") return;
+          const { png, errors, text } = event.data as { png: string | null; errors: string[]; text: string };
+          finish(() => resolve({ png, errors, text }));
+        };
+        const timer = window.setTimeout(
+          () => finish(() => reject(new Error("The preview did not finish rendering in time."))),
+          PREVIEW_TIMEOUT_MS,
+        );
+        window.addEventListener("message", onMessage);
+        frame.src = `${iframeSrc}${iframeSrc.includes("?") ? "&" : "?"}preview=1`;
+        document.body.append(frame);
+      })
+      .catch(reject);
+  });
 
 const reply = (id: number, result: unknown, error: string | null = null) =>
   pluginToolReply(id, result, error).catch((err) => console.error("[tiddly] failed to answer a plugin tool call", err));
@@ -40,6 +83,10 @@ export const usePluginTools = ({
         approved.current = false;
         reviewId.current = id;
         setReview({ id, title: String(args.plugin ?? "") });
+      },
+      plugin_preview: async (id, args) => {
+        const base = window.__TIDDLY_WIKI_IFRAME_SRC__ ?? "/wiki/index.html";
+        await reply(id, await runPluginPreview(args, id, base));
       },
       plugin_disable: async (id, args) => {
         const title = String(args.plugin ?? "");
