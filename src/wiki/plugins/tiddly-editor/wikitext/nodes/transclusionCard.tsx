@@ -2,6 +2,7 @@ import { useState, type ReactElement, type ReactNode } from "react";
 import { ChevronDown, ChevronRight, GripVertical, Pencil } from "lucide-react";
 
 import { Badge } from "../../../components/ui/badge";
+import { EXCALIDRAW_TYPE } from "../../../tiddly-excalidraw/excalidraw-core";
 
 const FORMATS: Record<string, string> = {
   "text/x-markdown": "Markdown",
@@ -38,12 +39,13 @@ export const cardSummary = (
 /**
  * Plain `{{Title}}` blocks are sections and fold to cards. A templated transclusion
  * (`{{Title||Template}}`, e.g. a PDF quote or an image) shows what its template
- * renders, so it stays inline.
+ * renders, so it stays inline. So does a drawing: its text is scene JSON, not a section.
  */
 export const showsAsCard = (attrs: {
   title: string;
   template: string | null;
-}): boolean => !attrs.template;
+  type?: unknown;
+}): boolean => !attrs.template && attrs.type !== EXCALIDRAW_TYPE;
 
 const iconButton =
   "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-foreground/5 hover:text-foreground";
