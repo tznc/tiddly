@@ -49,6 +49,7 @@ fn put_op(pairs: &[(&str, Option<&str>)]) -> Op {
             .collect(),
         text: None,
         asset: None,
+        text_asset: None,
     }
 }
 
