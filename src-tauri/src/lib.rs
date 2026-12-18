@@ -29,6 +29,7 @@ mod e2e;
 pub mod graph;
 pub mod history;
 mod ics;
+mod pdf_writeback;
 mod rag;
 pub mod sync;
 mod sync_commands;
