@@ -18,6 +18,8 @@ import type {
   GraphNodeDetailResponse,
   HistoryVersionSummary,
   ImportTiddlerFilesResult,
+  PluginBootState,
+  RegistryListing,
   PluginList,
   RagIndexStatus,
   RagReindexResponse,
@@ -30,6 +32,7 @@ import type {
   WorkflowRunRecord,
   ZoteroStatus,
 } from "./types";
+import type { AnnotSpec } from "../wiki/plugins/tiddly-pdf/writeback-core";
 
 export type * from "./types";
 
@@ -133,6 +136,33 @@ export const readCanvasFile = (path: string) => tauriInvoke<string>("read_canvas
 /** Plugin tiddlers in the wiki folder and every plugin title marked disabled. */
 export const listPlugins = () =>
   tauriInvoke<PluginList>("list_plugins", withWindowLabel({}));
+
+/** Approved packs to preload, pending packs, and titles to boot disabled. */
+export const pluginBootState = () =>
+  tauriInvoke<PluginBootState>("plugin_boot_state", withWindowLabel({}));
+
+/** Approves a plugin pack's current content. Applies the next time the wiki boots. */
+export const approvePlugin = (title: string) =>
+  tauriInvoke<void>("approve_plugin", withWindowLabel({ title }));
+
+/** Saves a plugin pack as a `.json` file the user picks. Resolves with the path, or null if cancelled. */
+export const exportPlugin = (title: string) =>
+  tauriInvoke<string | null>("export_plugin", withWindowLabel({ title }));
+
+/** Plugins in the registry, newest first; `query` matches name or description. Needs sign-in. */
+export const registrySearch = (query: string) => tauriInvoke<RegistryListing[]>("registry_search", { query });
+
+/** Downloads a registry plugin into the wiki; it waits for review. Resolves with its title. */
+export const registryInstall = (slug: string) =>
+  tauriInvoke<string>("registry_install", withWindowLabel({ slug }));
+
+/** Publishes a user plugin's current content to the registry. Confirm with the user first. */
+export const registryPublish = (title: string) =>
+  tauriInvoke<{ slug: string; version: string }>("registry_publish", withWindowLabel({ title }));
+
+/** Answers the app's agent tool call `id` (see `plugin-tool-request`). */
+export const pluginToolReply = (id: number, result: unknown, error: string | null) =>
+  tauriInvoke<void>("plugin_tool_reply", { id, result, error });
 
 /** Marks a plugin disabled or enabled. Applies the next time the wiki boots. */
 export const setPluginDisabled = (title: string, disabled: boolean) =>
@@ -269,8 +299,12 @@ export const subwikiExport = (request?: ExportSubwikiRequest) =>
       subwikiIds: request?.subwikiIds ?? [],
       mode: request?.mode ?? "singleHtml",
       theme: request?.theme ?? "tiddly-theme",
+      drawingSvgs: request?.drawingSvgs ?? {},
     }),
   );
+
+export const exportDrawingScenes = (subwikiIds: string[]) =>
+  tauriInvoke<string[]>("export_drawing_scenes", withWindowLabel({ subwikiIds }));
 
 export const pickFolder = () => tauriInvoke<string | null>("pick_folder");
 
@@ -289,6 +323,16 @@ export const calendarOpenUrl = (url: string) =>
 /** Writes a single-event `.ics` to a temp file and opens it with the OS default handler. */
 export const calendarExportIcsFile = (fileName: string, contents: string) =>
   tauriInvoke<string>("calendar_export_ics_file", { fileName, contents });
+
+/** --- PDF annotation write-back (`tiddly-pdf`; specs from `writeback-core.ts`) --- */
+
+/** Saves an annotated copy through a Save dialog; resolves to its path, or null if cancelled. */
+export const pdfExportAnnotated = (title: string, specs: AnnotSpec[]) =>
+  tauriInvoke<string | null>("pdf_export_annotated", { title, specs });
+
+/** Writes the annotations into the stored PDF tiddler, stamping `tiddly-pdf-written` with `stamp`. */
+export const pdfSyncAnnotations = (title: string, specs: AnnotSpec[], stamp: string) =>
+  tauriInvoke<void>("pdf_sync_annotations", { title, specs, stamp });
 
 /** --- Embedded AI agent terminals (portable-pty backed) ------------------------- */
 

@@ -1,7 +1,7 @@
 //! Subwikis stored as `tiddly.subwikis` in the main wiki's `tiddlywiki.info`.
 
 use std::{
-    collections::{btree_map::Entry, HashSet},
+    collections::{btree_map::Entry, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    exports::{export_wiki_root, ExportMode, ExportSubwikiResponse, ExportTheme, ExportWikiSpec},
+    exports::{drawing_scenes, export_wiki_root, ExportMode, ExportSubwikiResponse, ExportTheme, ExportWikiSpec},
     read_wiki_info_value,
     write_wiki_info_value,
     AppCore, AppResult, PlatformMode,
@@ -33,6 +33,13 @@ pub struct SubwikiListResponse {
     pub main_root_path: String,
     pub active_subwiki_id: Option<String>,
     pub subwikis: Vec<SubwikiRecord>,
+}
+
+struct ExportTarget {
+    id: String,
+    name: String,
+    root: PathBuf,
+    slug: String,
 }
 
 fn read_subwikis_for_main_root(main_root: &Path) -> AppResult<Vec<SubwikiRecord>> {
@@ -363,6 +370,23 @@ impl AppCore {
         Ok(())
     }
 
+    /// Scene texts of every drawing in the wikis `subwiki_export_for_window` would export.
+    pub(crate) fn export_drawing_scenes_for_window(
+        &self,
+        webview_label: &str,
+        subwiki_ids: Vec<String>,
+    ) -> AppResult<Vec<String>> {
+        let mut scenes = Vec::new();
+        for target in self.export_targets_for_window(webview_label, subwiki_ids)? {
+            for scene in drawing_scenes(&target.root)? {
+                if !scenes.contains(&scene) {
+                    scenes.push(scene);
+                }
+            }
+        }
+        Ok(scenes)
+    }
+
     pub(crate) fn subwiki_export_for_window(
         &mut self,
         webview_label: &str,
@@ -370,12 +394,30 @@ impl AppCore {
         subwiki_ids: Vec<String>,
         mode: ExportMode,
         theme: ExportTheme,
+        drawing_svgs: &HashMap<String, String>,
     ) -> AppResult<ExportSubwikiResponse> {
+        fs::create_dir_all(&output_dir).map_err(|error| error.to_string())?;
+        let mut exported = Vec::new();
+        for target in self.export_targets_for_window(webview_label, subwiki_ids)? {
+            let export_path = export_wiki_root(&target.root, &output_dir, &target.slug, mode, theme, drawing_svgs)?;
+            exported.push(ExportWikiSpec {
+                id: target.id,
+                name: target.name,
+                path: export_path.display().to_string(),
+            });
+        }
+        Ok(ExportSubwikiResponse {
+            exported,
+            output_dir: output_dir.display().to_string(),
+        })
+    }
+
+    /// The active main wiki or subwiki, plus the selected subwikis.
+    fn export_targets_for_window(&self, webview_label: &str, subwiki_ids: Vec<String>) -> AppResult<Vec<ExportTarget>> {
         let main_root = self.current_main_root_for_window(webview_label)?;
         let canonical_main = fs::canonicalize(&main_root).map_err(|error| error.to_string())?;
-        fs::create_dir_all(&output_dir).map_err(|error| error.to_string())?;
         let subwikis = read_subwikis_for_main_root(&main_root)?;
-        let mut exported = Vec::new();
+        let mut targets = Vec::new();
         let active_subwiki_id = self.current_subwiki_id_for_window(webview_label);
         let selected: HashSet<String> = subwiki_ids.into_iter().collect();
 
@@ -387,11 +429,11 @@ impl AppCore {
         let main_slug = slugify(&main_name);
         let export_active_main = active_subwiki_id.is_none();
         if export_active_main {
-            let export_path = export_wiki_root(&canonical_main, &output_dir, &main_slug, mode, theme)?;
-            exported.push(ExportWikiSpec {
+            targets.push(ExportTarget {
                 id: "main".to_string(),
                 name: main_name.clone(),
-                path: export_path.display().to_string(),
+                root: canonical_main.clone(),
+                slug: main_slug,
             });
         }
         for subwiki in subwikis {
@@ -403,17 +445,13 @@ impl AppCore {
             if !sub_root.starts_with(&canonical_main) {
                 continue;
             }
-            let wiki_slug = slugify(&subwiki.name);
-            let export_path = export_wiki_root(&sub_root, &output_dir, &wiki_slug, mode, theme)?;
-            exported.push(ExportWikiSpec {
+            targets.push(ExportTarget {
+                slug: slugify(&subwiki.name),
                 id: subwiki.id,
                 name: subwiki.name,
-                path: export_path.display().to_string(),
+                root: sub_root,
             });
         }
-        Ok(ExportSubwikiResponse {
-            exported,
-            output_dir: output_dir.display().to_string(),
-        })
+        Ok(targets)
     }
 }
