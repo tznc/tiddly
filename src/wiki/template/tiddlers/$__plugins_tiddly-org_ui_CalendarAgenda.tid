@@ -1,0 +1,6 @@
+title: $:/plugins/tiddly-org/ui/CalendarAgenda
+tags: $:/tags/tiddly/anchor/calendar-views
+caption: Agenda
+type: text/vnd.tiddlywiki
+
+<$tiddly-org-agenda/>

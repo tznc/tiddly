@@ -9,7 +9,7 @@ import { SyncPanel, type SyncPanelActions } from "../src/sync/SyncPanel";
 const base: SyncDriverState = { status: null, syncing: false, lastError: null, lastReport: null, lastSyncedAt: null };
 const withStatus = (status: Partial<SyncStatus>, extra: Partial<SyncDriverState> = {}): SyncDriverState => ({
   ...base,
-  status: { signedIn: true, keysReady: true, linkedWikiId: null, pending: 0, ...status },
+  status: { signedIn: true, keysReady: true, linkedWikiId: null, pending: 0, nextRoundAt: null, queuePosition: null, ...status },
   ...extra,
 });
 
@@ -202,5 +202,36 @@ describe("SyncPanel", () => {
     const { user } = renderPanel(withStatus({}), a);
     await user.click(await screen.findByRole("button", { name: "Turn on sync for this wiki" }));
     expect(await screen.findByRole("alert")).toHaveProperty("textContent", "network: offline");
+  });
+
+  it("shows the next free sync round and the wiki's place in line", async () => {
+    const next = new Date(Date.now() + 40 * 60_000);
+    const { a, user } = renderPanel(
+      withStatus(
+        { linkedWikiId: "w1", pending: 2, nextRoundAt: next.toISOString(), queuePosition: 2 },
+        { lastError: "rate_limited" },
+      ),
+    );
+    expect(screen.getByText("Waiting for the next free sync")).toBeTruthy();
+    const time = next.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    expect(
+      screen.getByText(`Free sync runs once an hour. 2 changes wait for ${time}; this wiki is 2nd in line.`),
+    ).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Upgrade for instant sync" }));
+    expect(a.openBilling).toHaveBeenCalledWith("checkout");
+  });
+
+  it("offers an upgrade when free storage is full", async () => {
+    const { a, user } = renderPanel(withStatus({ linkedWikiId: "w1" }, { lastError: "quota_exceeded" }));
+    expect(screen.getByText("Free sync storage is full")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Upgrade" }));
+    expect(a.openBilling).toHaveBeenCalledWith("checkout");
+  });
+
+  it("offers an upgrade when the free plan already syncs two wikis", async () => {
+    const { a, user } = renderPanel(withStatus({}, { lastError: "wiki_limit" }));
+    expect(screen.getByText("The free plan syncs 2 wikis")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Upgrade" }));
+    expect(a.openBilling).toHaveBeenCalledWith("checkout");
   });
 });

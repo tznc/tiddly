@@ -48,6 +48,7 @@ const PADDED_AAD: &[u8] = b"tiddly/sync/padded/v2";
 const PRESENCE_AAD: &[u8] = b"tiddly/collab/presence/v1";
 const MIN_PADDED_LEN: usize = 256;
 const HISTORY_INFO: &[u8] = b"tiddly/sync/key-history/v1";
+const METADATA_AAD: &[u8] = b"tiddly/sync/wiki-metadata/v1";
 
 #[derive(Clone)]
 pub struct WikiKey {
@@ -222,6 +223,16 @@ impl WikiKey {
             .expand(HISTORY_INFO, &mut key)
             .expect("32 bytes is a valid HKDF length");
         XChaCha20Poly1305::new(&key.into())
+    }
+
+    /// Encrypts the wiki's metadata (its name) for the dashboard.
+    pub fn seal_metadata(&self, wiki_id: &[u8; 16], plaintext: &[u8]) -> Vec<u8> {
+        self.seal_with_aad(&[METADATA_AAD, wiki_id.as_slice()].concat(), plaintext)
+    }
+
+    pub fn open_metadata(&self, wiki_id: &[u8; 16], payload: &[u8]) -> CryptoResult<Vec<u8>> {
+        self.open_with_aad(&[METADATA_AAD, wiki_id.as_slice()].concat(), payload)
+            .map_err(|_| "wiki metadata failed authentication".to_string())
     }
 
     fn seal_with_aad(&self, aad: &[u8], plaintext: &[u8]) -> Vec<u8> {

@@ -1,0 +1,4 @@
+title: $:/org-macros/date
+tags: $:/tags/Macro/Org
+
+<$org-macro-value kind="created" format="""$1"""/>

@@ -1,0 +1,11 @@
+// Serves published wikis from R2 on pub.tiddly.app. It reads only R2:
+//   routes/<username>/<slug>.json -> { wikiId, version, mode }  (written by the publish Edge Function)
+//   names/<old-username>.json     -> { redirectTo, expiresAt }  (written on username rename)
+//   w/<wikiId>/<version>/<path>   -> site files uploaded by the app
+{
+  "name": "pub-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-01",
+  "routes": [{ "pattern": "pub.tiddly.app", "custom_domain": true }],
+  "r2_buckets": [{ "binding": "PUB", "bucket_name": "tiddly-pub" }]
+}

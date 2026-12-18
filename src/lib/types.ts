@@ -234,6 +234,35 @@ export interface MarkdownStorageState {
   supported: boolean;
 }
 
+/** A heading of an `.org` file (`org_items`); `path` is the enclosing headings then its own, dates use the field form. */
+export interface OrgItem {
+  file: string;
+  path: string[];
+  start: number;
+  end: number;
+  level: number;
+  todo: string | null;
+  done: boolean;
+  priority: string | null;
+  scheduled: string | null;
+  deadline: string | null;
+  closed: string | null;
+  tags: string[];
+  id: string | null;
+}
+
+/** Changes to one heading (`org_item_update`): omit to keep, `""` removes; `now` is local `YYYY-MM-DDTHH:MM`. */
+export interface OrgItemUpdate {
+  file: string;
+  start: number;
+  heading: string;
+  todo?: string;
+  priority?: string;
+  scheduled?: string;
+  deadline?: string;
+  now: string;
+}
+
 export interface PluginList {
   installed: InstalledPlugin[];
   /** Titles of every plugin marked disabled, first-party ones included. */
