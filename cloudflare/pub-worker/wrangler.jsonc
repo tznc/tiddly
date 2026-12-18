@@ -2,10 +2,13 @@
 //   routes/<username>/<slug>.json -> { wikiId, version, mode }  (written by the publish Edge Function)
 //   names/<old-username>.json     -> { redirectTo, expiresAt }  (written on username rename)
 //   w/<wikiId>/<version>/<path>   -> site files uploaded by the app
+// The bucket and the pub.tiddly.app custom domain are managed with OpenTofu in
+// tznc/biz-tools (infra/cloudflare); `wrangler deploy` only uploads the script.
 {
   "name": "pub-worker",
   "main": "src/index.ts",
   "compatibility_date": "2026-08-01",
-  "routes": [{ "pattern": "pub.tiddly.app", "custom_domain": true }],
+  // Served only on its custom domain, not on *.workers.dev.
+  "workers_dev": false,
   "r2_buckets": [{ "binding": "PUB", "bucket_name": "tiddly-pub" }]
 }
