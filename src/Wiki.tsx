@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { listen } from "@tauri-apps/api/event";
 
-import { listPlugins, twPutTiddler } from "./lib/api";
+import { pluginBootState, twPutTiddler } from "./lib/api";
 import SettingsDialog from "./SettingsDialog";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
@@ -40,21 +40,30 @@ function wikiIframeSrc(disabledPlugins: string[]): string {
 function Wiki({ wikiId }: WikiProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [disabledPlugins, setDisabledPlugins] = useState<string[] | null>(null);
+  // Bumped when Settings changes a plugin, to re-read the boot state and reboot the wiki.
+  const [bootRequest, setBootRequest] = useState(0);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setDisabledPlugins(null);
-    listPlugins()
-      .then((list) => !cancelled && setDisabledPlugins(list.disabled))
+    pluginBootState()
+      .then((state) => {
+        if (cancelled) return;
+        // Read synchronously by user-plugins-preload in the iframe, before TiddlyWiki boots.
+        window.__TIDDLY_BOOT_PLUGINS__ = state.approved;
+        setDisabledPlugins(state.disabled);
+      })
       .catch((err) => {
         console.error("[tiddly] failed to read plugin settings", err);
-        if (!cancelled) setDisabledPlugins([]);
+        if (cancelled) return;
+        window.__TIDDLY_BOOT_PLUGINS__ = [];
+        setDisabledPlugins([]);
       });
     return () => {
       cancelled = true;
     };
-  }, [wikiId]);
+  }, [wikiId, bootRequest]);
 
   useEffect(() => {
     // Only opens the dialog. The message carries no data, and settings change only
@@ -156,7 +165,7 @@ function Wiki({ wikiId }: WikiProps) {
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
-        onPluginsChanged={setDisabledPlugins}
+        onPluginsChanged={() => setBootRequest((n) => n + 1)}
         onOpenAdvanced={openAdvancedSettings}
       />
     </SyncProvider>
