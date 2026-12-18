@@ -3,6 +3,11 @@ import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tip
 
 import { WikitextPreview } from "../WikitextPreview";
 import { focusBlock, useBlockFocus } from "../useBlockFocus";
+import { cardSummary, showsAsCard, TransclusionCard } from "./transclusionCard";
+
+declare const $tw: {
+  wiki: { getTiddler(title: string): { fields: Record<string, unknown> } | undefined };
+};
 
 function transclusionSource(title: string, template: string): string {
   return template ? `{{${title}||${template}}}` : `{{${title}}}`;
@@ -13,7 +18,7 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
   const title = String(node.attrs.title ?? "");
   const template = String(node.attrs.template ?? "");
 
-  if (!focused) {
+  if (!focused && !showsAsCard({ title, template })) {
     return (
       <NodeViewWrapper
         data-block="transcludeBlock"
@@ -21,6 +26,19 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
         className="cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
       >
         <WikitextPreview text={transclusionSource(title, template)} />
+      </NodeViewWrapper>
+    );
+  }
+
+  if (!focused) {
+    return (
+      <NodeViewWrapper data-block="transcludeBlock" className="outline-none">
+        <TransclusionCard
+          title={title}
+          summary={cardSummary($tw.wiki.getTiddler(title)?.fields)}
+          preview={<WikitextPreview text={transclusionSource(title, template)} />}
+          onEdit={() => focusBlock(editor, getPos)}
+        />
       </NodeViewWrapper>
     );
   }
@@ -56,6 +74,8 @@ export const TranscludeBlock = Node.create({
   name: "transcludeBlock",
   group: "block",
   atom: true,
+  // Plain transclusions show as cards that move by their drag handle (`data-drag-handle`).
+  draggable: true,
   addAttributes() {
     return {
       title: { default: "" },

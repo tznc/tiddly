@@ -3,6 +3,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { Command } from "cmdk";
 import { Search } from "lucide-react";
 import { findExistingUntitledTitle, getUntitledNoteTitle } from "./quick-capture";
+import { buildSearchEntries } from "./search-entries";
 import { toPlainSnippet } from "./snippet";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import type { TwRequire } from "../lib/tw-widget";
@@ -25,10 +26,6 @@ declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
-type SearchEntry = {
-  title: string;
-  text: string;
-};
 
 type SemanticSearchResult = {
   title: string;
@@ -43,13 +40,6 @@ function parseTags(value: unknown): string[] {
   return [];
 }
 
-function buildSearchEntries(): SearchEntry[] {
-  const titles = $tw.wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]");
-  return titles.map((title) => {
-    const text = String($tw.wiki.getTiddler(title)?.fields?.text ?? "");
-    return { title, text };
-  });
-}
 
 interface PaletteProps {
   navigate: (title: string) => void;
@@ -63,7 +53,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
   const [semanticResults, setSemanticResults] = useState<SemanticSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [semanticFailed, setSemanticFailed] = useState(false);
-  const entries = useMemo(buildSearchEntries, [open]);
+  const entries = useMemo(() => buildSearchEntries($tw.wiki), [open]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -320,7 +310,7 @@ class CmdkWidget extends BaseWidget {
     return false;
   }
 
-  destroy(): void {
+  onDestroy(): void {
     this.root?.unmount();
     this.root = null;
   }

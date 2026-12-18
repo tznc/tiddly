@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(21);
+select plan(20);
 
 -- c1 owns the wiki and pays. c2 is a member with no subscription. c3 pays
 -- but is not a member.
@@ -64,8 +64,6 @@ select lives_ok(
   $$ insert into storage.objects (bucket_id, name, owner) values ('wiki-assets', (select id from t_wiki)::text || '/' || repeat('b', 64), auth.uid()) $$,
   'a free editor uploads an asset'
 );
-select throws_ok($$ select public.create_device_wiki(gen_random_uuid(), '{}', '{}') $$, 'PT402', null,
-  'a free member still cannot create a synced wiki of their own');
 
 -- Key material follows the same rule: a free member reads their device
 -- wraps and the key history, and may add wraps and rotate.
@@ -92,7 +90,8 @@ select pg_temp.act_as('00000000-0000-0000-0000-0000000000c3', (select topic from
 select is(pg_temp.member_sees(), array[0, 0, 0, 0, 0]::bigint[],
   'a paying non-member reads nothing');
 
--- The owner's subscription lapses: every member loses access at once.
+-- The owner's subscription lapses: every member loses access at once; the
+-- owner keeps free sync (free_sync_rounds.test.sql).
 reset role;
 update public.entitlements set status = 'canceled'
   where user_id = '00000000-0000-0000-0000-0000000000c1';
@@ -112,12 +111,12 @@ select throws_ok(
 );
 
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000c1', (select topic from t_topic));
-select is(pg_temp.member_sees(), array[0, 0, 0, 0, 0]::bigint[],
-  'a lapsed owner reads nothing');
+select is(pg_temp.member_sees(), array[1, 2, 0, 0, 0]::bigint[],
+  'a lapsed owner falls back to free sync: metadata only outside a round');
 select throws_ok(
   $$ select * from public.push_changes((select id from t_wiki), gen_random_uuid(), 1, array[pg_temp.k(4)], array['\xdd'::bytea]) $$,
-  'PT402', null,
-  'a lapsed owner cannot push'
+  'PT429', null,
+  'a lapsed owner cannot push outside a round'
 );
 
 -- A member who pays does not keep access to a lapsed owner's wiki.
