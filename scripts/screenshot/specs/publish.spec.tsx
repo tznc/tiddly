@@ -1,7 +1,11 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { afterEach, it } from "vitest";
+import { afterEach, it, vi } from "vitest";
+
+import App from "../../../src/App";
+import { twPutTiddler } from "../../../src/lib/api";
+import { TestWiki } from "../../../tests/test-utils";
 
 import type { PublishOptions } from "../../../src/publish/client";
 import type { PublishedWiki } from "../../../src/publish/deps";
@@ -10,6 +14,21 @@ import { selectTiddlers } from "../../../src/publish/site";
 import { captureDocument } from "../capture";
 
 afterEach(cleanup);
+
+// A signed-in Supabase session with the username "alice" and nothing published.
+vi.mock("@tauri-apps/plugin-deep-link", () => ({ getCurrent: vi.fn(async () => null), onOpenUrl: vi.fn(async () => () => {}) }));
+vi.mock("../../../src/sync/auth", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  supabase: {
+    auth: { getSession: async () => ({ data: { session: {} } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) },
+    from: (name: string) => ({
+      select: () => ({
+        maybeSingle: async () => ({ data: name === "usernames" ? { username: "alice" } : null, error: null }),
+        order: async () => ({ data: [], error: null }),
+      }),
+    }),
+  },
+}));
 
 const TIDDLERS = [
   { title: "Home", text: "" },
@@ -97,3 +116,26 @@ it("captures claiming a username, previewing and publishing", async () => {
     ],
   });
 }, 60000);
+
+it("captures the Publish dialog over a real wiki", async () => {
+  render(<App />);
+  const wiki = new TestWiki();
+  await wiki.open();
+  await twPutTiddler("$:/SiteTitle", { title: "$:/SiteTitle", text: "Garden Notes" });
+  await twPutTiddler("Tomatoes", { title: "Tomatoes", text: "Stake them early." });
+  await twPutTiddler("Seed Budget", { title: "Seed Budget", text: "$40", tags: "private" });
+
+  window.postMessage({ type: "tiddly:open-publish" }, "*");
+  const dialog = await screen.findByRole("dialog", { name: "Publish to the web" });
+  await within(dialog).findByText("Tomatoes");
+  await userEvent.setup().click(within(dialog).getByText(/left out/));
+  await within(dialog).findByText(/Seed Budget/);
+  await captureDocument(document, {
+    name: "publish-05-real-wiki",
+    expectations: [
+      "The Publish dialog sits over the open wiki, with the address pub.tiddly.app/alice/garden-notes/.",
+      "'Tomatoes' is in the public list; the expanded 'left out' list shows 'Seed Budget — excluded tag: private' and system tiddlers.",
+    ],
+  });
+  wiki.disposeWikiShellIframe();
+}, 90000);

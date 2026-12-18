@@ -9,6 +9,7 @@ import { applyUiTheme, installThemeStyles } from "./themes/apply";
 import { THEME_CONFIG_TITLE } from "./themes/first-party";
 import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
+import { PublishHost } from "./publish/PublishHost";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
 import { SyncProvider } from "./sync/SyncProvider";
 import {
@@ -211,6 +212,7 @@ function Wiki({ wikiId }: WikiProps) {
         {pluginReview}
       </section>
       <SyncPanelHost />
+      <PublishHost />
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
