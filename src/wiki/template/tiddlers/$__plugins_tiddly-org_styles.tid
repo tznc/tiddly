@@ -130,3 +130,13 @@ textarea.tiddly-org-source {
   line-height: 1.5;
   tab-size: 2;
 }
+div.tiddly-org-source .cm-editor {
+  border: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+  border-radius: 0.375rem;
+  min-height: 240px;
+}
+div.tiddly-org-source .cm-scroller {
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
