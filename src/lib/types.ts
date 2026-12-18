@@ -144,6 +144,8 @@ export interface ExportSubwikiRequest {
   subwikiIds?: string[];
   mode?: ExportMode;
   theme?: ExportTheme;
+  /** Rendered drawings: Excalidraw scene text → SVG markup, written in place of the scene JSON. */
+  drawingSvgs?: Record<string, string>;
 }
 
 /** AnkiConnect, for decks that stay in the user's Anki collection. */
@@ -185,4 +187,24 @@ export interface PluginList {
   installed: InstalledPlugin[];
   /** Titles of every plugin marked disabled, first-party ones included. */
   disabled: string[];
+}
+
+/** What the wiki boots with (`plugin_boot_state`). */
+export interface PluginBootState {
+  /** Approved, enabled plugin packs (all fields), preloaded before TiddlyWiki boots. */
+  approved: Record<string, string>[];
+  /** Packs in the wiki folder with no valid approval for their current content. */
+  pending: string[];
+  /** Titles to boot disabled: user-disabled plugins plus every pending pack. */
+  disabled: string[];
+}
+
+/** A plugin in the Tiddly plugin registry (`registry_search`). */
+export interface RegistryListing {
+  slug: string;
+  name: string;
+  description: string;
+  latestVersion: string;
+  hasJavascript: boolean;
+  updatedAt: string;
 }
