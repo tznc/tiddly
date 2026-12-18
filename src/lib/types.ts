@@ -144,6 +144,8 @@ export interface ExportSubwikiRequest {
   subwikiIds?: string[];
   mode?: ExportMode;
   theme?: ExportTheme;
+  /** Rendered drawings: Excalidraw scene text → SVG markup, written in place of the scene JSON. */
+  drawingSvgs?: Record<string, string>;
 }
 
 /** AnkiConnect, for decks that stay in the user's Anki collection. */
