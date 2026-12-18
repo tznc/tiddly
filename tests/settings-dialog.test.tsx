@@ -2,7 +2,7 @@ import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
-import { listPlugins, twPutTiddler } from "../src/lib/api";
+import { listPlugins, pluginBootState, twPutTiddler } from "../src/lib/api";
 import { emitEvent } from "./setup";
 import { TestWiki } from "./test-utils";
 
@@ -62,7 +62,8 @@ describe("settings dialog plugin management", () => {
     expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
   }, 30000);
 
-  it("lists plugins installed in the wiki folder", async () => {
+  it("lists an installed plugin as needing review until it is approved", async () => {
+    const user = userEvent.setup();
     render(<App />);
     wiki = new TestWiki();
     await wiki.open();
@@ -71,14 +72,25 @@ describe("settings dialog plugin management", () => {
       "plugin-type": "plugin",
       name: "Kanban",
       description: "Boards for tiddlers",
-      text: '{"tiddlers":{}}',
+      text: JSON.stringify({
+        tiddlers: {
+          "$:/plugins/acme/kanban/board.js": { type: "application/javascript", "module-type": "widget" },
+          "$:/plugins/acme/kanban/styles": { type: "text/css" },
+        },
+      }),
     });
 
     const dialog = await openSettings();
+    expect(await within(dialog).findByText("Boards for tiddlers")).toBeTruthy();
+    expect(within(dialog).queryByRole("switch", { name: "Kanban" })).toBeNull();
+    await user.click(await within(dialog).findByRole("button", { name: "Review Kanban" }));
 
-    expect(
-      await within(dialog).findByRole("switch", { name: "Kanban" }),
-    ).toBeTruthy();
-    expect(within(dialog).getByText("Boards for tiddlers")).toBeTruthy();
+    const review = await screen.findByRole("alertdialog", { name: "Review Kanban" });
+    expect(within(review).getByText("$:/plugins/acme/kanban/board.js")).toBeTruthy();
+    expect(within(review).getByText(/can run code on your computer/i)).toBeTruthy();
+    await user.click(within(review).getByRole("button", { name: "Approve and reload" }));
+
+    await waitFor(async () => expect((await pluginBootState()).pending).toEqual([]));
+    expect(await within(dialog).findByRole("switch", { name: "Kanban" })).toBeTruthy();
   }, 30000);
 });
