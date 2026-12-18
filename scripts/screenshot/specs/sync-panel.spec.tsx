@@ -10,7 +10,7 @@ import { captureDocument } from "../capture";
 // The panel needs a Supabase session to reach most states, which the jsdom
 // harness has no server for, so each state is rendered from driver state.
 const state = (status: Partial<SyncStatus>, extra: Partial<SyncDriverState> = {}): SyncDriverState => ({
-  status: { signedIn: true, keysReady: true, linkedWikiId: null, pending: 0, ...status },
+  status: { signedIn: true, keysReady: true, linkedWikiId: null, pending: 0, nextRoundAt: null, queuePosition: null, ...status },
   syncing: false,
   lastError: null,
   lastReport: null,
@@ -179,5 +179,30 @@ it("captures enabling, subscribing and the linked status", async () => {
       "The step is titled 'Sync is on' and says '3 changes waiting to upload'.",
       "'Sync now' and 'Manage subscription' buttons sit side by side, with 'Sign out' in the footer.",
     ],
+  });
+}, 60000);
+
+it("captures free-plan limits", async () => {
+  const next = new Date(Date.now() + 40 * 60_000).toISOString();
+  const view = show(state({ linkedWikiId: "w1", pending: 2, nextRoundAt: next, queuePosition: 2 }, { lastError: "rate_limited" }));
+  await screen.findByText("Waiting for the next free sync");
+  await captureDocument(document, {
+    name: "sync-panel-20-free-next-round",
+    expectations: [
+      "A 'Waiting for the next free sync' step says free sync runs once an hour, 2 changes wait for a clock time, and this wiki is 2nd in line.",
+      "An 'Upgrade for instant sync' button sits under the text; the Devices list follows below.",
+    ],
+  });
+  view.rerender(<SyncPanel open onOpenChange={() => {}} state={state({ linkedWikiId: "w1" }, { lastError: "quota_exceeded" })} actions={actions} />);
+  await screen.findByText("Free sync storage is full");
+  await captureDocument(document, {
+    name: "sync-panel-21-free-quota-full",
+    expectations: ["A 'Free sync storage is full' step mentions the 10 MB free plan and shows an 'Upgrade' button."],
+  });
+  view.rerender(<SyncPanel open onOpenChange={() => {}} state={state({}, { lastError: "wiki_limit" })} actions={actions} />);
+  await screen.findByText("The free plan syncs 2 wikis");
+  await captureDocument(document, {
+    name: "sync-panel-22-free-wiki-limit",
+    expectations: ["A 'The free plan syncs 2 wikis' step says to upgrade to sync more wikis, with an 'Upgrade' button."],
   });
 }, 60000);
