@@ -40,6 +40,24 @@ const bootWiki = async (modules: object[] = []): Promise<Tw> => {
   return tw;
 };
 
+/** Stand-ins for `<$tiddly-cite>` (tiddly-cite) and `<$org-macro>` (#337) that print their attributes. */
+const stubWidget = (name: string) => ({
+  title: `$:/test/${name}.js`,
+  type: "application/javascript",
+  "module-type": "widget",
+  text: `var W = require("$:/core/modules/widgets/widget.js").widget;
+function S(n, o) { this.initialise(n, o); }
+S.prototype = new W();
+S.prototype.render = function (parent, next) {
+  this.computeAttributes();
+  var el = this.document.createElement("${name}-stub");
+  for (var k in this.attributes) el.setAttribute(k, this.attributes[k]);
+  parent.insertBefore(el, next);
+  this.domNodes.push(el);
+};
+exports["${name}"] = S;`,
+});
+
 const FIXTURE = `#+TITLE: Project notes
 * TODO [#A] Write the report :work:urgent:
 Some *bold*, /italic/, _under_, =verb=, ~code~ and +strike+ text.
@@ -156,5 +174,93 @@ describe("text/x-org parser", () => {
     expect(html).toContain(
       '<pre class="tiddly-org-raw">#+BEGIN_FOO\nsome *raw* text\n#+END_FOO</pre>',
     );
+  });
+
+  describe("blocks and widgets", () => {
+    let withWidgets: Tw;
+    let html: string;
+    beforeAll(async () => {
+      withWidgets = await bootWiki([
+        stubWidget("tiddly-cite"),
+        stubWidget("org-macro"),
+      ]);
+      html = render(
+        withWidgets,
+        `* TODO Report
+  SCHEDULED: <2026-12-20 Sun 09:00 +1w> DEADLINE: <2026-12-24 Thu>
+  :PROPERTIES:
+  :ID: abc
+  :END:
+Cite [cite:@smith2020; @doe p. 5], macro {{{greet(World, again)}}}, footnote[fn:1].
+#+BEGIN_SRC js
+const x = 1 < 2;
+#+END_SRC
+#+BEGIN_QUOTE
+Quoted *text*
+#+END_QUOTE
+#+BEGIN_EXAMPLE
+example text
+#+END_EXAMPLE
+| a | b |
+|---+---|
+| 1 | 2 |
+
+[fn:1] The footnote.
+`,
+      );
+    });
+
+    it("renders planning lines as badges", () => {
+      expect(html).toContain(
+        '<div class="tiddly-org-planning-line"><span class="tiddly-org-planning" data-keyword="SCHEDULED">SCHEDULED 2026-12-20 Sun 09:00 +1w</span><span class="tiddly-org-planning" data-keyword="DEADLINE">DEADLINE 2026-12-24 Thu</span></div>',
+      );
+    });
+
+    it("collapses drawers", () => {
+      expect(html).toMatch(
+        /<details class="tiddly-org-drawer"><summary>PROPERTIES<\/summary><pre>.*:ID: abc.*<\/pre><\/details>/s,
+      );
+    });
+
+    it("renders citations and Org macros with their widgets", () => {
+      expect(html).toContain(
+        '<tiddly-cite-stub items="[{&quot;key&quot;:&quot;smith2020&quot;},{&quot;key&quot;:&quot;doe&quot;,&quot;suffix&quot;:&quot; p. 5&quot;}]" source="[cite:@smith2020; @doe p. 5]"></tiddly-cite-stub>',
+      );
+      expect(html).toContain(
+        '<org-macro-stub args="[&quot;World&quot;,&quot;again&quot;]" name="greet"></org-macro-stub>',
+      );
+    });
+
+    it("falls back to literal text without the cite and macro widgets", () => {
+      const plain = render(tw, "Cite [cite:@smith2020] and {{{greet(x)}}}.");
+      expect(plain).toContain(
+        '<span class="tiddly-org-cite" data-cite-keys="smith2020">[cite:@smith2020]</span>',
+      );
+      expect(plain).toContain("{{{greet(x)}}}");
+    });
+
+    it("renders footnotes", () => {
+      expect(html).toContain('<sup class="tiddly-org-fnref">1</sup>');
+      expect(html).toMatch(
+        /<div class="tiddly-org-footnote"><sup>1<\/sup>.*The footnote\..*<\/div>/s,
+      );
+    });
+
+    it("renders src, quote and example blocks", () => {
+      // Core's codeblock widget; the highlight plugin, when present, uses the language.
+      expect(html).toContain("<pre><code>const x = 1 &lt; 2;</code></pre>");
+      expect(html).toMatch(
+        /<blockquote><p>Quoted <strong>text<\/strong>\s*<\/p><\/blockquote>/,
+      );
+      expect(html).toContain(
+        '<pre class="tiddly-org-example">example text</pre>',
+      );
+    });
+
+    it("renders tables with a header row", () => {
+      expect(html).toContain(
+        "<table><thead><tr><th>a</th><th>b</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>",
+      );
+    });
   });
 });
