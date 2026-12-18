@@ -1,13 +1,15 @@
 import type { DocRequest, DocSection } from "../../../lib/api";
 import { parseTwList } from "../shared-tags";
 
-/** A tiddler with this tag is a document whose `list` field orders its section tiddlers. */
-export const DOC_TAG = "$:/tags/tiddly/Document";
-
 /** The part of `$tw.wiki` that assembly needs. */
 export type DocWiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
-  renderTiddler(outputType: string, title: string): string;
+  renderText(
+    outputType: string,
+    textType: string,
+    text: string,
+    options?: { variables?: Record<string, string> },
+  ): string;
 };
 
 const SOURCE_FORMATS: Record<string, string> = {
@@ -20,53 +22,128 @@ const SOURCE_FORMATS: Record<string, string> = {
 };
 
 /**
- * The Weavon reader for a tiddler type. Source formats Weavon reads pass through;
- * everything else (wikitext above all) is rendered to HTML by TiddlyWiki first, so
- * transclusions, macros and widgets resolve exactly as they display.
+ * The Weavon reader for a tiddler type. Formats Weavon reads pass through as source;
+ * anything else (wikitext above all) is rendered to HTML by TiddlyWiki first.
  */
 export const sectionFormat = (type: unknown): string =>
   (typeof type === "string" && SOURCE_FORMATS[type]) || "html";
 
-const section = (
+export type Block =
+  | { kind: "text"; text: string }
+  | { kind: "transclude"; title: string; template: string | null };
+
+const TRANSCLUSION_LINE = /^\{\{([^{}|]+?)(?:\|\|([^{}]+?))?\}\}$/;
+
+/** Splits a body at lines that are only a transclusion (`{{Title}}` or `{{Title||Template}}`). */
+export const splitBlocks = (text: string): Block[] => {
+  const blocks: Block[] = [];
+  let pending: string[] = [];
+  const flush = () => {
+    const chunk = pending.join("\n").trim();
+    if (chunk) blocks.push({ kind: "text", text: chunk });
+    pending = [];
+  };
+  for (const line of text.split("\n")) {
+    const match = TRANSCLUSION_LINE.exec(line.trim());
+    if (!match) {
+      pending.push(line);
+      continue;
+    }
+    flush();
+    blocks.push({
+      kind: "transclude",
+      title: match[1].trim(),
+      template: match[2]?.trim() ?? null,
+    });
+  }
+  flush();
+  return blocks;
+};
+
+const MULTILINE_DEFINITION =
+  /^\\(define|procedure|function|widget)\s+\S+\([^)]*\)\s*$/;
+
+/** The pragma lines (`\define`, `\whitespace`, …) at the top of a wikitext body. */
+export const leadingPragmas = (text: string): string => {
+  const kept: string[] = [];
+  let inDefinition = false;
+  for (const line of text.split("\n")) {
+    if (inDefinition) {
+      kept.push(line);
+      if (line.trim() === "\\end") inDefinition = false;
+    } else if (line.startsWith("\\")) {
+      kept.push(line);
+      inDefinition = MULTILINE_DEFINITION.test(line.trim());
+    } else if (line.trim() !== "") {
+      break;
+    }
+  }
+  return kept.join("\n").trim();
+};
+
+const renderWikitext = (
   wiki: DocWiki,
-  title: string,
-  heading: string | null,
-): DocSection => {
+  owner: string,
+  text: string,
+): DocSection => ({
+  title: null,
+  format: "html",
+  source: wiki.renderText("text/html", "text/vnd.tiddlywiki", text, {
+    variables: { currentTiddler: owner },
+  }),
+});
+
+const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
   const tiddler = wiki.getTiddler(title);
-  if (!tiddler) throw new Error(`Tiddler not found: ${title}`);
+  if (!tiddler) {
+    throw new Error(
+      path.length
+        ? `Transcluded tiddler not found: ${title} (in ${path.at(-1)})`
+        : `Tiddler not found: ${title}`,
+    );
+  }
+  const body = String(tiddler.fields.text ?? "");
   const format = sectionFormat(tiddler.fields.type);
-  const source =
-    format === "html"
-      ? wiki.renderTiddler("text/html", title)
-      : String(tiddler.fields.text ?? "");
-  return { title: heading, format, source };
+  const pragmas = format === "html" ? leadingPragmas(body) : "";
+  return splitBlocks(body).flatMap((block): DocSection[] => {
+    if (block.kind === "transclude") {
+      if (block.template)
+        return [
+          renderWikitext(wiki, title, `{{${block.title}||${block.template}}}`),
+        ];
+      if ([...path, title].includes(block.title)) {
+        throw new Error(
+          `Circular transclusion: ${[...path, title, block.title].join(" → ")}`,
+        );
+      }
+      return expand(wiki, block.title, [...path, title]);
+    }
+    if (format !== "html") return [{ title: null, format, source: block.text }];
+    if (block.text === pragmas) return [];
+    const text =
+      pragmas && !block.text.startsWith(pragmas)
+        ? `${pragmas}\n${block.text}`
+        : block.text;
+    return [renderWikitext(wiki, title, text)];
+  });
 };
 
 /**
- * Builds the export request for a tiddler. A document tiddler (tagged {@link DOC_TAG})
- * yields its body, then each tiddler of its `list` in order, each under a heading
- * unless `doc-section-headings` is `no`. Any other tiddler is exported as is.
+ * Builds the export request for any tiddler: its body in order, split at block-level
+ * transclusions. Each transcluded tiddler is passed in its own format (expanded
+ * recursively) and the text between them in the host's format, so a Markdown
+ * document can hold LaTeX and Typst sections without flattening them.
  */
 export const buildDocRequest = (wiki: DocWiki, title: string): DocRequest => {
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) throw new Error(`Tiddler not found: ${title}`);
   const { fields } = tiddler;
-  const meta = {
+  return {
     title:
       typeof fields["doc-title"] === "string" && fields["doc-title"]
         ? fields["doc-title"]
         : title,
     authors: parseTwList(fields["doc-authors"]),
+    sections: expand(wiki, title, []),
   };
-  if (!parseTwList(fields.tags).includes(DOC_TAG)) {
-    return { ...meta, sections: [section(wiki, title, null)] };
-  }
-  const headings = fields["doc-section-headings"] !== "no";
-  const body = String(fields.text ?? "").trim()
-    ? [section(wiki, title, null)]
-    : [];
-  const parts = parseTwList(fields.list).map((part) =>
-    section(wiki, part, headings ? part : null),
-  );
-  return { ...meta, sections: [...body, ...parts] };
 };
