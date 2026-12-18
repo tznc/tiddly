@@ -35,11 +35,12 @@ it("captures browsing the plugin registry and confirming a publish", async () =>
   const settings = await screen.findByRole("dialog", { name: "Settings" });
   await shellUser.click(within(settings).getByRole("button", { name: "Browse plugins" }));
   const browse = await screen.findByRole("dialog", { name: "Plugin registry" });
+  await shellUser.type(within(browse).getByRole("textbox", { name: "Search plugins" }), "habit");
   await within(browse).findByText("Habit tracker with a weekly grid and streaks.");
   await captureDocument(document, {
     name: "plugin-registry-01-browse",
     expectations: [
-      "A 'Plugin registry' dialog with a search box lists 'Habits' and 'Edited today', each with its version, description and an Install button.",
+      "Searching 'habit' leaves only the 'Community' section, which lists 'Habits' and 'Edited today', each with its version, description and an Install button.",
       "Only 'Habits' carries a 'JavaScript' badge.",
     ],
   });
@@ -86,21 +87,35 @@ it("captures installing a theme from the pinned catalog", async () => {
   const settings = await screen.findByRole("dialog", { name: "Settings" });
   await shellUser.click(await within(settings).findByRole("button", { name: "Browse plugins" }));
   const browse = await screen.findByRole("dialog", { name: "Plugin registry" });
-  const catalog = await within(browse).findByRole("list", { name: "Tiddly catalog" });
+  await within(browse).findByRole("list", { name: "Built-in" });
   await within(browse).findByText("Sign in to use the plugin registry.");
   await captureDocument(document, {
-    name: "plugin-registry-03-catalog-signed-out",
+    name: "plugin-registry-03-trust-built-in",
     expectations: [
-      "The 'Plugin registry' dialog lists 'Dusk' and 'Kanban' from the catalog, each with its version, description and an Install button.",
-      "Only 'Dusk' carries a 'Theme' badge.",
-      "A red 'Sign in to use the plugin registry.' message shows, yet the catalog entries are still listed.",
+      "The 'Plugin registry' dialog opens on a 'Built-in' section noting the plugins ship with Tiddly.",
+      "Built-in plugins such as 'Home' and 'Editor' each show a greyed-out 'Enabled' button.",
     ],
   });
 
-  await shellUser.click(within(catalog).getByRole("button", { name: "Install Dusk" }));
+  const search = within(browse).getByRole("textbox", { name: "Search plugins" });
+  await shellUser.type(search, "board");
+  await within(browse).findByText("Boards built from tagged tiddlers.");
+  await captureDocument(document, {
+    name: "plugin-registry-04-trust-catalog-community",
+    expectations: [
+      "Searching 'board' leaves 'Agents' and 'Command palette' under 'Built-in' and 'Kanban' under a 'Tiddly catalog' section noted as picked by Tiddly and pinned to a checksum.",
+      "A 'Community' section below it is noted as shared by other users and not reviewed by Tiddly.",
+      "A red 'Sign in to use the plugin registry.' message shows while the built-in and catalog entries stay listed.",
+    ],
+  });
+
+  await shellUser.clear(search);
+  await shellUser.type(search, "dusk");
+  const catalog = await within(browse).findByRole("list", { name: "Tiddly catalog" });
+  await shellUser.click(await within(catalog).findByRole("button", { name: "Install Dusk" }));
   await screen.findByRole("alertdialog", { name: "Review Dusk" });
   await captureDocument(document, {
-    name: "plugin-registry-04-catalog-review",
+    name: "plugin-registry-05-catalog-review",
     expectations: ["A 'Review Dusk' dialog opens over Settings so the user can approve the installed theme."],
   });
 
