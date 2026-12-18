@@ -17,7 +17,9 @@ use uuid::Uuid;
 use super::crypto::{KdfParams, KeyBackup, KEY_LEN};
 use super::identity::{DeviceCert, DevicePublic};
 use super::engine::{Remote, RemoteRow, SyncError};
-use super::http::{Http, HttpRequest, HttpResponse, UreqHttp, MAX_BODY_BYTES};
+#[cfg(not(target_arch = "wasm32"))]
+use super::http::UreqHttp;
+use super::http::{Http, HttpRequest, HttpResponse, MAX_BODY_BYTES};
 
 /// Storage bucket for encrypted asset bodies (see supabase/migrations).
 const ASSET_BUCKET: &str = "wiki-assets";
@@ -34,6 +36,7 @@ pub struct SupabaseRemote {
 
 impl SupabaseRemote {
     /// `project_url` is the project root, e.g. `https://xyz.supabase.co`.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn new(project_url: &str, api_key: &str, access_token: &str) -> Self {
         Self::with_http(
             project_url,

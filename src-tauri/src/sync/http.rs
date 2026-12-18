@@ -29,10 +29,12 @@ pub trait Http: Send + Sync {
     fn send(&self, req: HttpRequest, max_body: u64) -> Result<HttpResponse, String>;
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub struct UreqHttp {
     agent: ureq::Agent,
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl UreqHttp {
     pub fn new() -> Self {
         let agent = ureq::Agent::config_builder()
@@ -44,12 +46,14 @@ impl UreqHttp {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Default for UreqHttp {
     fn default() -> Self {
         Self::new()
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 impl Http for UreqHttp {
     fn send(&self, req: HttpRequest, max_body: u64) -> Result<HttpResponse, String> {
         let mut builder = ureq::http::Request::builder()
