@@ -7,7 +7,7 @@ vi.mock("@tauri-apps/plugin-opener", () => ({ openUrl: vi.fn() }));
 vi.mock("../src/sync/auth", () => ({ supabase: {} }));
 vi.mock("../src/sync/SyncProvider", () => ({
   useSync: () => ({
-    state: { status: { signedIn: false, keysReady: false, linkedWikiId: null, pending: 0 }, syncing: false, lastError: null, lastReport: null, lastSyncedAt: null },
+    state: { status: { signedIn: false, keysReady: false, linkedWikiId: null, pending: 0, nextRoundAt: null, queuePosition: null }, syncing: false, lastError: null, lastReport: null, lastSyncedAt: null },
     driver: { noteError: vi.fn(), requestNow: vi.fn() },
   }),
 }));

@@ -9,6 +9,7 @@ import { ChevronDown } from "lucide-react";
 
 import { runPreview } from "./plugin-preview";
 import { Anchor } from "../plugins/components/anchor";
+import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
 import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
 import {
@@ -42,6 +43,7 @@ import {
   REMINDERS_STORE_TITLE,
   REMINDERS_VIEW_TITLE,
 } from "../plugins/tiddly-reminders/reminders-core";
+import { loadDeadlineWarnings } from "../plugins/tiddly-org/agenda-wiki";
 import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
 import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
 import { CANVAS_OPEN_STATE_TITLE, CANVAS_PANE_TITLE } from "../plugins/tiddly-canvas/canvas-core";
@@ -1760,7 +1762,7 @@ class ReactWidget extends BaseWidget {
     return false;
   }
 
-  destroy(): void {
+  onDestroy(): void {
     this._root?.unmount();
     this._root = null;
   }
@@ -1884,12 +1886,12 @@ class HeaderWidget extends ReactWidget {
     super.execute();
   }
 
-  destroy(): void {
+  onDestroy(): void {
     if (this.hasNavigateOpenSoloListener) {
       window.removeEventListener(NAVIGATE_OPEN_SOLO_EVENT, this.onNavigateOpenSolo as EventListener);
       this.hasNavigateOpenSoloListener = false;
     }
-    super.destroy();
+    super.onDestroy();
   }
 
   private openCmdk = (): void => {
@@ -2190,7 +2192,8 @@ class SidebarWidget extends ReactWidget {
     const journalMode = wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "").trim() === "yes";
     const inboxCount = listInboxTitles(wiki).length;
     const remindersStore = parseReminderStore(wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
-    const remindersCount = countActiveReminders(Object.values(remindersStore.items), new Date());
+    const remindersCount =
+      countActiveReminders(Object.values(remindersStore.items), new Date()) + loadDeadlineWarnings(wiki, new Date()).length;
     return (
       <Sidebar
         activeTiddler={activeTiddler}
@@ -2265,7 +2268,7 @@ class AiActionsWidget extends BaseWidget {
     return false;
   }
 
-  destroy(): void {
+  onDestroy(): void {
     this.root?.unmount();
     this.root = null;
   }
@@ -2285,6 +2288,7 @@ if ($tw.browser) {
   watchAgentBoard(installTiddlyAi($tw));
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
   installPluginTools(window, $tw as unknown as Parameters<typeof installPluginTools>[1]);
+  installMarkdownConvert(window, $tw as unknown as Parameters<typeof installMarkdownConvert>[1]);
   void runPreview(window, $tw as unknown as Parameters<typeof runPreview>[1]);
 }
 function normalizeValue(value: string): string {

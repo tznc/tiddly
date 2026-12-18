@@ -6,8 +6,11 @@
 //   commit    -> measure what landed in R2, go live, rewrite the route object,
 //                delete the replaced version
 //   unpublish -> delete the route object and every version
+//   rename    -> claim a new username and move the routes (see routes.ts)
 //
 // The serving Worker reads only routes/<username>/<slug>.json and w/....
+
+import { renameUser, type RoutesDb } from "./routes.ts";
 
 export const PUBLIC_ORIGIN = "https://pub.tiddly.app";
 const MAX_SIGN_BATCH = 1000;
@@ -62,12 +65,14 @@ const bad = (error: string, status = 400): PublishResult => ({ status, body: { e
 const STATUS_BY_CODE: Record<string, number> = {
   PT402: 402,
   PT413: 413,
+  PT429: 429,
   P0002: 404,
   "22023": 400,
+  "23505": 409,
 };
 
 // deno-lint-ignore no-explicit-any
-export const handlePublish = async (user: string, req: any, db: PublishDb, store: PublishStore): Promise<PublishResult> => {
+export const handlePublish = async (user: string, req: any, db: PublishDb & RoutesDb, store: PublishStore): Promise<PublishResult> => {
   try {
     switch (req?.action) {
       case "begin": {
@@ -107,6 +112,8 @@ export const handlePublish = async (user: string, req: any, db: PublishDb, store
         await store.deletePrefix(`w/${gone.wikiId}/`);
         return { status: 200, body: {} };
       }
+      case "rename":
+        return { status: 200, body: { username: await renameUser(db, store, user, String(req.username)) } };
       default:
         return bad("unknown action");
     }

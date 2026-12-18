@@ -6,6 +6,7 @@ import {
   newDrawingTitle,
   parseLibrary,
   resolveSource,
+  searchableText,
   parseScene,
   serializeLibrary,
   serializeScene,
@@ -130,5 +131,26 @@ describe("resolveSource", () => {
   it("shows the given text, read-only, when the current tiddler is not that drawing", () => {
     expect(resolveSource("other", null, undefined)).toEqual({ text: "other", follows: false });
     expect(resolveSource("other", "host drawing", undefined)).toEqual({ text: "other", follows: false });
+  });
+});
+
+describe("searchableText", () => {
+  const scene = JSON.stringify({
+    elements: [
+      { id: "r", type: "rectangle", strokeColor: "#1971c2", link: "#Sleep%20notes" },
+      { id: "t", type: "text", text: "Hippo\ncampus", originalText: "Hippocampus" },
+      { id: "f", type: "frame", name: "Memory" },
+      { id: "d", type: "text", text: "gone", isDeleted: true },
+    ],
+    files: { f1: { dataURL: "data:image/png;base64,iVBORw0KGgo" } },
+  });
+
+  it("reads a drawing as its labels, frame names and linked tiddler titles", () => {
+    expect(searchableText({ type: EXCALIDRAW_TYPE, text: scene })).toBe("Sleep notes\nHippocampus\nMemory");
+  });
+
+  it("leaves other tiddlers' text as it is", () => {
+    expect(searchableText({ type: "text/x-markdown", text: "rectangle notes" })).toBe("rectangle notes");
+    expect(searchableText({})).toBe("");
   });
 });
