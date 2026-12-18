@@ -128,6 +128,20 @@ const SRS_CLOZE_RULE_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const CITE_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-cite/cite.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const CITE_RULE_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-cite/cite-rule.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "wikirule",
+  ...TiddlerBuilder,
+};
+
 const BULLETS_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-bullets/bullets.js",
   type: ADAPTOR_TIDDLER.type,
@@ -249,6 +263,7 @@ const srsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-srs");
 const srsSourceFile = path.join(srsSourceDir, "index.tsx");
 const srsClozeRuleSourceFile = path.join(srsSourceDir, "cloze-rule.ts");
 const treeSourceFile = path.join(treeSourceDir, "index.tsx");
+const citeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cite");
 const sharedPluginSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-tags.ts");
 const pluginRegistrySourceFile = path.join(buildDir, "..", "wiki", "plugins", "registry.ts");
 const themeSourceDir = path.join(buildDir, "..", "wiki", "template-src", "themes", "tiddly-theme");
@@ -270,6 +285,8 @@ const generatedHistoryTid = path.join(tiddlersDir, "tiddly-history.tid");
 const generatedSrsTid = path.join(tiddlersDir, "tiddly-srs.tid");
 const generatedSrsClozeRuleTid = path.join(tiddlersDir, "tiddly-srs-cloze-rule.tid");
 const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
+const generatedCiteTid = path.join(tiddlersDir, "tiddly-cite.tid");
+const generatedCiteRuleTid = path.join(tiddlersDir, "tiddly-cite-rule.tid");
 const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
 const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
@@ -309,6 +326,7 @@ const watchTargets = [
   remindersSourceDir,
   historySourceDir,
   srsSourceDir,
+  citeSourceDir,
   bulletsSourceFile,
   treeSourceDir,
   canvasSourceDir,
@@ -740,6 +758,28 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedSrsClozeRuleTid, `${SRS_CLOZE_RULE_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  /** tiddly-cite: the citation widget and the wikirule that emits it (no React). */
+  async function generateCiteTiddlers() {
+    const outputs: [string, string, TiddlerHeader][] = [
+      ["index.ts", generatedCiteTid, CITE_TIDDLER],
+      ["cite-rule.ts", generatedCiteRuleTid, CITE_RULE_TIDDLER],
+    ];
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    for (const [entry, output, header] of outputs) {
+      const result = await esbuildBuild({
+        entryPoints: [path.join(citeSourceDir, entry)],
+        bundle: true,
+        format: "cjs",
+        platform: "browser",
+        target: "es2020",
+        legalComments: "none",
+        write: false,
+        external: ["$:/core/modules/widgets/widget.js"],
+      });
+      await fs.writeFile(output, `${header.toHeader()}\n\n${result.outputFiles[0].text}\n`, "utf8");
+    }
+  }
+
   async function generateSrsTiddler() {
     const result = await esbuildBuild({
       entryPoints: [srsSourceFile],
@@ -985,6 +1025,7 @@ export function tiddlyBuildPlugin(): Plugin {
       generateHistoryTiddler(),
       generateSrsTiddler(),
       generateSrsClozeRuleTiddler(),
+      generateCiteTiddlers(),
       generateBulletsTiddler(),
       generateTreeTiddler(),
       generateCanvasTiddler(),
@@ -1010,6 +1051,11 @@ export function tiddlyBuildPlugin(): Plugin {
             entryPoint: path.join(editorSourceDir, "widgets.tsx"),
             title: "$:/plugins/tiddly-editor/widgets",
             moduleType: "widget",
+          },
+          {
+            entryPoint: path.join(editorSourceDir, "markdown-storage.ts"),
+            title: "$:/plugins/tiddly-editor/markdown-storage.js",
+            moduleType: "tiddly-save-transform",
           },
         ],
         tailwindSources: [editorSourceDir],
