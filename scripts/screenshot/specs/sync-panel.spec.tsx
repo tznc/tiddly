@@ -26,6 +26,12 @@ const actions: SyncPanelActions = {
   requestLink: async () => "7KQ4-M2XD-9RTB",
   finishLink: async () => false,
   approveLink: noop,
+  listDevices: async () => [
+    { id: "d-this", kind: "device", createdAt: "2026-12-01T10:00:00Z", thisDevice: true },
+    { id: "d-recovery", kind: "recovery", createdAt: "2026-12-01T10:00:00Z", thisDevice: false },
+    { id: "d-old", kind: "device", createdAt: "2026-12-05T09:30:00Z", thisDevice: false },
+  ],
+  unlinkDevice: noop,
   enable: noop,
   listWikis: async () => [],
   join: noop,
@@ -101,15 +107,38 @@ it("captures key setup, the recovery key and restore", async () => {
   });
 }, 60000);
 
+it("captures the device list and unlinking", async () => {
+  show(state({ linkedWikiId: "w1" }, { lastSyncedAt: Date.now() }));
+  const user = userEvent.setup();
+  await screen.findByText("This device");
+  await captureDocument(document, {
+    name: "sync-panel-07a-devices",
+    expectations: [
+      "A 'Devices' section lists 'This device', 'Recovery key' and 'Device linked 5 Dec 2026' in a bordered list.",
+      "Only the 'Device linked 5 Dec 2026' row has an 'Unlink' button; a 'Link a new device' button sits below the list.",
+    ],
+  });
+  await user.click(screen.getByRole("button", { name: "Unlink" }));
+  await screen.findByText("Unlink this device?");
+  await captureDocument(document, {
+    name: "sync-panel-07b-unlink-confirm",
+    expectations: [
+      "A centered dialog titled 'Unlink this device?' explains the device can no longer read anything written afterwards.",
+      "The dialog has 'Cancel' and 'Unlink device' buttons.",
+    ],
+  });
+}, 60000);
+
 it("captures approving a new device", async () => {
   show(state({ linkedWikiId: "w1" }, { lastSyncedAt: Date.now() }));
   const user = userEvent.setup();
+  await screen.findByText("This device");
   await user.click(screen.getByRole("button", { name: "Link a new device" }));
   await user.type(screen.getByLabelText("Code shown on the new device"), "7KQ4-M2XD-9RTB");
   await captureDocument(document, {
     name: "sync-panel-07-approve-device",
     expectations: [
-      "Below the 'Sync is on' status, a 'Code shown on the new device' field holds 7KQ4-M2XD-9RTB in monospace.",
+      "Below the device list, a 'Code shown on the new device' field holds 7KQ4-M2XD-9RTB in monospace.",
       "An 'Approve' button sits under the field; 'Sign out' stays in the footer.",
     ],
   });
@@ -117,7 +146,7 @@ it("captures approving a new device", async () => {
   await screen.findByText("Device linked. It can now sync your wikis.");
   await captureDocument(document, {
     name: "sync-panel-08-device-approved",
-    expectations: ["The form is replaced by the text 'Device linked. It can now sync your wikis.'"],
+    expectations: ["Under the device list, the form is replaced by the text 'Device linked. It can now sync your wikis.'"],
   });
 }, 60000);
 

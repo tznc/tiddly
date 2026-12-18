@@ -367,6 +367,18 @@ impl SupabaseRemote {
         self.post_json("rpc/rotate_wiki_key", body, "return=minimal").map(|_| ())
     }
 
+    /// A user's live devices: id, kind and when they were linked.
+    pub fn fetch_device_list(&self, user_id: Uuid) -> Result<Vec<(Uuid, String, String)>, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            id: Uuid,
+            kind: String,
+            created_at: String,
+        }
+        let path = format!("devices?select=id,kind,created_at&user_id=eq.{user_id}&revoked_at=is.null&order=created_at");
+        Ok(self.get_rows::<Row>(&path)?.into_iter().map(|r| (r.id, r.kind, r.created_at)).collect())
+    }
+
     pub fn revoke_device(&self, device_id: Uuid) -> Result<(), SyncError> {
         self.post_json("rpc/revoke_device", json!({ "p_device_id": device_id }), "return=minimal").map(|_| ())
     }

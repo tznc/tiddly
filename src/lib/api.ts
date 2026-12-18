@@ -454,6 +454,20 @@ export const syncFinishLink = () => tauriInvoke<boolean>("sync_finish_link");
 /** Linked device: approves the new device showing `code`. */
 export const syncApproveLink = (code: string) => tauriInvoke<void>("sync_approve_link", { code });
 
+/** One of this account's linked devices (`DeviceInfo` in `sync/session.rs`). */
+export interface LinkedDevice {
+  id: string;
+  kind: "device" | "recovery";
+  createdAt: string;
+  thisDevice: boolean;
+}
+
+/** This account's linked devices, the recovery key included. */
+export const syncListDevices = () => tauriInvoke<LinkedDevice[]>("sync_list_devices");
+
+/** Unlinks a device and rotates the keys of every wiki it could read. */
+export const syncUnlinkDevice = (id: string) => tauriInvoke<void>("sync_unlink_device", { id });
+
 /** Creates a remote wiki for the open wiki and queues all its tiddlers. Returns its id. */
 export const syncEnable = () => tauriInvoke<string>("sync_enable", withWindowLabel());
 

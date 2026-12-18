@@ -99,6 +99,16 @@ fn secret_name(user_id: Uuid) -> String {
     format!("{SECRET_PREFIX}{user_id}")
 }
 
+/// One of this account's linked devices, as the Sync panel lists it.
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceInfo {
+    pub id: Uuid,
+    pub kind: String,
+    pub created_at: String,
+    pub this_device: bool,
+}
+
 /// The account identity and this device's keys, as kept on this device.
 pub struct LocalKeys {
     pub identity: IdentityKey,
@@ -528,5 +538,16 @@ impl SyncSession {
             self.rotate_wiki_key(secrets, wiki_id)?;
         }
         Ok(())
+    }
+
+    /// This account's linked devices, for the Sync panel.
+    pub fn list_devices(&mut self, secrets: &dyn SecretStore) -> Result<Vec<DeviceInfo>, SyncError> {
+        let keys = self.local_keys(secrets)?;
+        let remote = self.remote()?;
+        Ok(remote
+            .fetch_device_list(remote.user_id()?)?
+            .into_iter()
+            .map(|(id, kind, created_at)| DeviceInfo { this_device: id == keys.device_id, id, kind, created_at })
+            .collect())
     }
 }

@@ -9,10 +9,12 @@ import {
   syncErrorCode,
   syncFinishLink,
   syncJoin,
+  syncListDevices,
   syncRequestLink,
   syncRestoreKeys,
   syncSetupKeys,
   syncSignOut,
+  syncUnlinkDevice,
 } from "../lib/api";
 import { supabase } from "./auth";
 import { completeSignIn, startGoogleSignIn } from "./oauth";
@@ -89,6 +91,8 @@ export const SyncPanelHost = () => {
     // Refresh status only once linked, not on every poll.
     finishLink: async () => (await syncFinishLink()) && (await command(async () => true)),
     approveLink: (code) => command(() => syncApproveLink(code)),
+    listDevices: syncListDevices,
+    unlinkDevice: (id) => command(() => syncUnlinkDevice(id)),
     enable: async () => void (await command(syncEnable)),
     listWikis: async () => {
       const { data, error } = await client.from("wikis").select("id, created_at").order("created_at");

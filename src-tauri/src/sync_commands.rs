@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::app_core::{CoreLocal, SYNC_BATCH_SIZE};
 use crate::sync::change::Change;
 use crate::sync::engine::{run_round, LocalSide, PushBatch, SyncError, SyncReport, WikiCrypto};
-use crate::sync::session::Auth;
+use crate::sync::session::{Auth, DeviceInfo};
 use crate::sync::{local, store};
 use crate::{window_label_from_invoke, AppHost};
 
@@ -181,6 +181,20 @@ pub fn sync_approve_link(code: String, state: State<'_, AppHost>) -> CommandResu
     Ok(session.approve_link(&state.secrets, &code).map_err(SyncCommandError::from)?)
 }
 
+/// This account's linked devices.
+#[tauri::command]
+pub fn sync_list_devices(state: State<'_, AppHost>) -> CommandResult<Vec<DeviceInfo>> {
+    let mut session = lock(&state.sync)?;
+    Ok(session.list_devices(&state.secrets).map_err(SyncCommandError::from)?)
+}
+
+/// Unlinks a device and rotates the key of every wiki it could read.
+#[tauri::command]
+pub fn sync_unlink_device(id: Uuid, state: State<'_, AppHost>) -> CommandResult<()> {
+    let mut session = lock(&state.sync)?;
+    Ok(session.unlink_device(&state.secrets, id).map_err(SyncCommandError::from)?)
+}
+
 #[tauri::command]
 pub fn sync_enable(
     state: State<'_, AppHost>,
@@ -231,24 +245,23 @@ fn sync_round(state: &AppHost, label: &str) -> SyncResult<SyncReport> {
             .to_string();
         local::linked_wiki(&conn, &root)?.ok_or_else(not_linked)?
     };
+    match round_with_cached_key(state, label, wiki_id) {
+        // The key was rotated (a device or member removed): fetch it again, once.
+        Err(SyncError::StaleKey) => {
+            lock(&state.sync)?.forget_wiki_key(wiki_id);
+            Ok(round_with_cached_key(state, label, wiki_id)?)
+        }
+        result => Ok(result?),
+    }
+}
+
+fn round_with_cached_key(state: &AppHost, label: &str, wiki_id: Uuid) -> Result<SyncReport, SyncError> {
     let (remote, crypto) = {
-        let mut session = lock(&state.sync)?;
-        (
-            session.remote()?,
-            session.wiki_crypto(&state.secrets, wiki_id)?,
-        )
+        let mut session = lock(&state.sync).map_err(|e| SyncError::Local(e.message))?;
+        (session.remote()?, session.wiki_crypto(&state.secrets, wiki_id)?)
     };
-    let mut local_side = HostLocal {
-        host: state,
-        label,
-        wiki_id,
-    };
-    Ok(run_round(
-        &mut local_side,
-        &remote,
-        &crypto,
-        SYNC_BATCH_SIZE,
-    )?)
+    let mut local_side = HostLocal { host: state, label, wiki_id };
+    run_round(&mut local_side, &remote, &crypto, SYNC_BATCH_SIZE)
 }
 
 fn lock<T>(mutex: &std::sync::Mutex<T>) -> SyncResult<std::sync::MutexGuard<'_, T>> {
