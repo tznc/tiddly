@@ -275,6 +275,47 @@ describe("tiddly-editor integration", () => {
     });
   });
 
+  it("sets task fields from /todo, /deadline, /priority and Mod-Shift-T without touching the body", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeDoc, iframeWin, user } = await wiki.open();
+    await twPutTiddler("Org Slash Note", { text: "", type: "text/vnd.tiddlywiki" });
+    await waitForSyncedText(iframeWin, "Org Slash Note", "");
+    openTiddler(iframeWin, "Org Slash Note");
+    const fields = () =>
+      (iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields: Record<string, unknown> } } } }).$tw.wiki.getTiddler(
+        "Org Slash Note",
+      ).fields;
+    const editor = await waitFor(() => {
+      const el = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Org Slash Note"] .ProseMirror');
+      expect(el).toBeTruthy();
+      return el as HTMLElement;
+    }, { timeout: 15000 });
+
+    await user.click(editor);
+    await user.keyboard("/todo");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(fields().todo).toBe("TODO"));
+    await user.keyboard("/priority");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(fields().priority).toBe("A"));
+    await user.keyboard("/deadline");
+    await user.keyboard("{Enter}");
+    const dateInput = await waitFor(() => {
+      const el = iframeDoc.querySelector<HTMLInputElement>('input[aria-label="Deadline date"]');
+      expect(el).toBeTruthy();
+      return el as HTMLInputElement;
+    });
+    await user.clear(dateInput);
+    await user.type(dateInput, "2026-12-20");
+    await user.click(iframeDoc.querySelector('.tiddly-org-date-picker button[type="submit"]') as HTMLElement);
+    await waitFor(() => expect(fields().deadline).toBe("2026-12-20"));
+    expect(iframeDoc.querySelector(".tiddly-org-date-picker")).toBeNull();
+    await user.keyboard("{Control>}{Shift>}t{/Shift}{/Control}");
+    await waitFor(() => expect(fields().todo).toBe("NEXT"));
+    await waitFor(() => expect(String(fields().text ?? "").trim()).toBe(""));
+  });
+
   it("can write custom wikitext macros in the block editor that will get rendered correctly", async () => {
     render(<App />);
     wiki = new TestWiki();
