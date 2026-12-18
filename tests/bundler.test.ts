@@ -87,7 +87,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-collab/collab.js",
-    browserExportKeys: ["tiddly-collab-share"],
+    browserExportKeys: ["tiddly-collab-share", "tiddly-collab-presence", "tiddly-collab-editing"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-srs/review.js",
