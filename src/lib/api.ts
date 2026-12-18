@@ -139,6 +139,10 @@ export const pluginBootState = () =>
 export const approvePlugin = (title: string) =>
   tauriInvoke<void>("approve_plugin", withWindowLabel({ title }));
 
+/** Answers the app's agent tool call `id` (see `plugin-tool-request`). */
+export const pluginToolReply = (id: number, result: unknown, error: string | null) =>
+  tauriInvoke<void>("plugin_tool_reply", { id, result, error });
+
 /** Marks a plugin disabled or enabled. Applies the next time the wiki boots. */
 export const setPluginDisabled = (title: string, disabled: boolean) =>
   tauriInvoke<void>(

@@ -1,0 +1,142 @@
+import { describe, expect, it } from "vitest";
+import { installPluginTools, listPlugins, readPlugin, type ToolWiki } from "./plugin-tools";
+
+type Fields = Record<string, string>;
+
+const fakeWiki = (tiddlers: Fields[], registered: Record<string, { tiddlers: Record<string, Fields> }> = {}): ToolWiki => {
+  const byTitle = new Map(tiddlers.map((fields) => [fields.title, fields]));
+  return {
+    allTitles: () => [...byTitle.keys()],
+    getFields: (title) => byTitle.get(title),
+    getPluginInfo: (title) => registered[title],
+  };
+};
+
+const inbox = {
+  title: "$:/plugins/tiddly-inbox",
+  type: "application/json",
+  "plugin-type": "plugin",
+  name: "Inbox",
+  description: "Inbox, snooze and daily journal.",
+  text: "",
+};
+const inboxInfo = {
+  tiddlers: {
+    "$:/plugins/tiddly-inbox/inbox.js": { type: "application/javascript", "module-type": "widget", text: "x".repeat(30000) },
+    "$:/plugins/tiddly-inbox/styles.css": { type: "text/css", tags: "$:/tags/Stylesheet", text: ".row{}" },
+  },
+};
+const pending = {
+  title: "$:/plugins/user/habits",
+  type: "application/json",
+  "plugin-type": "plugin",
+  name: "Habits",
+  text: JSON.stringify({ tiddlers: { "$:/plugins/user/habits/page": { text: "<$habits/>" } } }),
+};
+
+/* Iframe side of the agent's plugin tools: answers from the booted wiki. */
+describe("plugin tools", () => {
+  const wiki = fakeWiki(
+    [inbox, pending, { title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-graph", text: "yes" }, { title: "Note", text: "hi" }],
+    { "$:/plugins/tiddly-inbox": inboxInfo },
+  );
+
+  it("lists plugin packs with status and whether they carry JavaScript", () => {
+    expect(listPlugins(wiki, { pending: ["$:/plugins/user/habits"] }, {})).toEqual([
+      {
+        title: "$:/plugins/tiddly-inbox",
+        name: "Inbox",
+        description: "Inbox, snooze and daily journal.",
+        version: null,
+        status: "enabled",
+        hasJavaScript: true,
+        tiddlerCount: 2,
+      },
+      {
+        title: "$:/plugins/user/habits",
+        name: "Habits",
+        description: null,
+        version: null,
+        status: "pending-review",
+        hasJavaScript: false,
+        tiddlerCount: 1,
+      },
+    ]);
+  });
+
+  it("filters the list by a query", () => {
+    expect(listPlugins(wiki, { pending: [] }, { query: "snooze" }).map((plugin) => plugin.title)).toEqual([
+      "$:/plugins/tiddly-inbox",
+    ]);
+  });
+
+  it("reads inner tiddlers by type and cuts long text unless asked for by title", () => {
+    const css = readPlugin(wiki, { plugin: "$:/plugins/tiddly-inbox", type: "text/css" });
+    expect(css.tiddlers).toEqual([
+      { title: "$:/plugins/tiddly-inbox/styles.css", type: "text/css", tags: "$:/tags/Stylesheet", text: ".row{}" },
+    ]);
+
+    const all = readPlugin(wiki, { plugin: "$:/plugins/tiddly-inbox" });
+    const js = all.tiddlers.find((tiddler) => tiddler.title.endsWith("inbox.js"));
+    expect(js?.text.length).toBeLessThan(21000);
+    expect(js?.text).toMatch(/cut at 20000 of 30000 characters/);
+
+    const asked = readPlugin(wiki, { plugin: "$:/plugins/tiddly-inbox", titles: ["$:/plugins/tiddly-inbox/inbox.js"] });
+    expect(asked.tiddlers[0].text).toHaveLength(30000);
+  });
+
+  it("reads a pack that is not registered from its JSON body", () => {
+    expect(readPlugin(wiki, { plugin: "$:/plugins/user/habits" }).tiddlers).toEqual([
+      { title: "$:/plugins/user/habits/page", text: "<$habits/>" },
+    ]);
+  });
+
+  it("refuses a title that is not a plugin", () => {
+    expect(() => readPlugin(wiki, { plugin: "Note" })).toThrow("Not a plugin: Note");
+  });
+});
+
+describe("installPluginTools", () => {
+  const fakeWindow = () => {
+    const posted: unknown[] = [];
+    const parent = { postMessage: (message: unknown) => posted.push(message) };
+    const listeners: ((event: MessageEvent) => void)[] = [];
+    const win = {
+      parent,
+      addEventListener: (_: string, listener: (event: MessageEvent) => void) => listeners.push(listener),
+    } as unknown as Window;
+    const send = (data: unknown, source: unknown) =>
+      listeners.forEach((listener) => listener({ data, source } as MessageEvent));
+    return { win, parent, posted, send };
+  };
+  const tw = {
+    wiki: {
+      allTitles: () => [inbox.title],
+      getTiddler: (title: string) => (title === inbox.title ? { fields: inbox } : undefined),
+      getPluginInfo: (title: string) => (title === inbox.title ? inboxInfo : undefined),
+    },
+  };
+
+  it("answers a tool call from the shell", () => {
+    const { win, parent, posted, send } = fakeWindow();
+    installPluginTools(win, tw);
+    send({ type: "tiddly:plugin-tool", id: 7, name: "plugin_list", arguments: {}, context: { pending: [] } }, parent);
+    expect(posted).toEqual([
+      { type: "tiddly:plugin-tool-result", id: 7, result: [expect.objectContaining({ title: inbox.title, status: "enabled" })] },
+    ]);
+  });
+
+  it("answers a failing call with its error", () => {
+    const { win, parent, posted, send } = fakeWindow();
+    installPluginTools(win, tw);
+    send({ type: "tiddly:plugin-tool", id: 8, name: "plugin_read", arguments: { plugin: "Nope" } }, parent);
+    expect(posted).toEqual([{ type: "tiddly:plugin-tool-result", id: 8, error: "Not a plugin: Nope" }]);
+  });
+
+  it("ignores tool calls from anything but the shell", () => {
+    const { win, posted, send } = fakeWindow();
+    installPluginTools(win, tw);
+    send({ type: "tiddly:plugin-tool", id: 9, name: "plugin_list", arguments: {} }, { postMessage() {} });
+    expect(posted).toEqual([]);
+  });
+});
