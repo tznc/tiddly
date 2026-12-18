@@ -460,6 +460,32 @@ describe("bundler: tiddly-cite reference sync", () => {
   });
 });
 
+describe("bundler: tiddly-org babel", () => {
+  it("hooks postRender on core's codeblock widget at startup", async () => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-org/babel.js");
+    const startup: Record<string, unknown> = {};
+    const codeblock = { prototype: {} as Record<string, unknown> };
+    const require = (path: string) => (path === "$:/core/modules/widgets/codeblock.js" ? { codeblock } : {});
+    new Function("exports", "require", "$tw", source)(startup, require, { browser: true });
+    expect(startup.name).toBe("tiddly-org-babel");
+    (startup.startup as () => void)();
+    expect(typeof codeblock.prototype.postRender).toBe("function");
+  });
+
+  it("parses ```lang :args fences in wikitext as code blocks", async () => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-org/babel-rule.js");
+    const rule: Record<string, unknown> = {};
+    new Function("exports", source)(rule);
+    const text = "```sh :results output\necho hi\n```\nafter";
+    const self = { parser: { pos: 0, source: text, sourceLength: text.length }, matchRegExp: /x/, match: [] as unknown as RegExpExecArray };
+    (rule.init as (parser: unknown) => void).call(self, self.parser);
+    self.match = self.matchRegExp.exec(text)!;
+    const [node] = (rule.parse as () => Array<Record<string, unknown>>).call(self);
+    expect(node).toMatchObject({ type: "codeblock", attributes: { code: { value: "echo hi" }, language: { value: "sh" } } });
+    expect(text.slice(self.parser.pos)).toBe("\nafter");
+  });
+});
+
 describe("bundler: tiddly-cite bibliography procedure", () => {
   it("ships <<bibliography>> as a global procedure inside the plugin", async () => {
     const macros = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/macros");
