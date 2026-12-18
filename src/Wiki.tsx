@@ -10,6 +10,7 @@ import { THEME_CONFIG_TITLE } from "./themes/first-party";
 import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
+import type { PresencePeer } from "./sync/realtime";
 import { SyncProvider } from "./sync/SyncProvider";
 import {
   applyThemeModeClass,
@@ -175,8 +176,12 @@ function Wiki({ wikiId }: WikiProps) {
     iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:tiddlers-imported" }, "*");
   };
 
+  const showPeers = (peers: PresencePeer[]) => {
+    iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:presence-peers", peers }, "*");
+  };
+
   return (
-    <SyncProvider wikiId={wikiId} onPulled={reloadFromDisk}>
+    <SyncProvider wikiId={wikiId} onPulled={reloadFromDisk} onPeers={showPeers}>
       <section className="relative min-h-0">
         {safeMode && (
           <div
