@@ -861,3 +861,35 @@ fn members_see_each_other_and_invitees_see_their_invites() {
     remote.cancel_invite(cancelled).unwrap();
     assert!(remote.fetch_wiki_invites(wiki).unwrap().is_empty());
 }
+
+#[test]
+fn members_open_each_others_presence_and_a_removed_member_cannot_post() {
+    let Some(stack) = stack() else { return };
+    let (owner, mut laptop, _desktop, wiki) = two_devices(&stack);
+    let friend = stack.free_user();
+    let mut phone = Device::new(&stack, &friend);
+    phone.session.setup_keys(&phone.secrets).unwrap();
+    let invite = laptop.session.remote().unwrap().invite_member(wiki, &friend.email, "editor").unwrap();
+    phone.session.remote().unwrap().accept_invite(invite).unwrap();
+    laptop.session.add_accepted_members(&laptop.secrets, wiki).unwrap();
+    let now = 1_800_000_000_000;
+
+    let from_owner = {
+        let crypto = laptop.session.wiki_crypto(&laptop.secrets, wiki).unwrap();
+        super::presence::seal(&crypto, br#"{"editing":"Plan"}"#, now).unwrap()
+    };
+    let seen = {
+        let crypto = phone.session.wiki_crypto(&phone.secrets, wiki).unwrap();
+        super::presence::open(&crypto, &from_owner, now).unwrap()
+    };
+    assert_eq!((seen.user_id, seen.state.as_slice()), (owner.id, br#"{"editing":"Plan"}"#.as_slice()));
+
+    let from_friend = {
+        let crypto = phone.session.wiki_crypto(&phone.secrets, wiki).unwrap();
+        super::presence::seal(&crypto, b"{}", now).unwrap()
+    };
+    laptop.session.remove_member(&laptop.secrets, wiki, friend.id).unwrap();
+    laptop.session.forget_wiki_key(wiki);
+    let crypto = laptop.session.wiki_crypto(&laptop.secrets, wiki).unwrap();
+    assert!(matches!(super::presence::open(&crypto, &from_friend, now), Err(SyncError::Corrupt(_))));
+}

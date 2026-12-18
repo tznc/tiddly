@@ -2,6 +2,7 @@
 //! commands, so no `tw_` prefix. The core lock is taken per local step and
 //! never held across a network request (see `sync::engine::LocalSide`).
 
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use serde::{Deserialize, Serialize};
 use tauri::State;
 use uuid::Uuid;
@@ -11,7 +12,7 @@ use crate::sync::change::Change;
 use crate::sync::engine::{run_round, LocalSide, PushBatch, SyncError, SyncReport, WikiCrypto};
 use crate::sync::session::{Auth, DeviceInfo};
 use crate::sync::supabase::{Member, MyInvite, WikiInvite};
-use crate::sync::{local, store};
+use crate::sync::{local, presence, store};
 use crate::{window_label_from_invoke, AppHost};
 
 /// Reaches the frontend as `"<code>: <message>"`; see `syncErrorCode` in
@@ -319,6 +320,64 @@ pub fn collab_my_invites(state: State<'_, AppHost>) -> CommandResult<Vec<MyInvit
 #[tauri::command]
 pub fn collab_accept_invite(id: Uuid, state: State<'_, AppHost>) -> CommandResult<()> {
     Ok(lock(&state.sync)?.remote().and_then(|r| r.accept_invite(id)).map_err(SyncCommandError::from)?)
+}
+
+/// Another member's presence, opened and checked.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresencePeer {
+    user_id: Uuid,
+    device_id: Uuid,
+    at_ms: i64,
+    /// The JSON the sender sealed.
+    state: String,
+}
+
+/// Seals this device's presence (JSON) for the open wiki's realtime channel.
+#[tauri::command]
+pub fn collab_seal_presence(state: State<'_, AppHost>, presence: String, window_label: Option<String>) -> CommandResult<String> {
+    let sealed = with_wiki_crypto(&state, &window_label_from_invoke(window_label), |crypto| {
+        presence::seal(crypto, presence.as_bytes(), now_ms())
+    })?;
+    Ok(B64.encode(sealed))
+}
+
+/// Opens a member's presence from the open wiki's realtime channel.
+#[tauri::command]
+pub fn collab_open_presence(state: State<'_, AppHost>, sealed: String, window_label: Option<String>) -> CommandResult<PresencePeer> {
+    let sealed = B64.decode(sealed).map_err(|e| SyncCommandError::from(SyncError::Corrupt(format!("presence: {e}"))))?;
+    let peer = with_wiki_crypto(&state, &window_label_from_invoke(window_label), |crypto| {
+        presence::open(crypto, &sealed, now_ms())
+    })?;
+    Ok(PresencePeer {
+        user_id: peer.user_id,
+        device_id: peer.device_id,
+        at_ms: peer.at_ms,
+        state: String::from_utf8(peer.state).map_err(|e| SyncCommandError::from(SyncError::Corrupt(format!("presence: {e}"))))?,
+    })
+}
+
+/// Runs `step` with the open wiki's key; after a rotation or a newly linked
+/// device, fetches the key and signers again, once.
+fn with_wiki_crypto<T>(state: &AppHost, label: &str, step: impl Fn(&WikiCrypto) -> Result<T, SyncError>) -> SyncResult<T> {
+    let wiki_id = linked_wiki_id(state, label)?;
+    let attempt = || -> Result<T, SyncError> {
+        let crypto = lock(&state.sync).map_err(|e| SyncError::Local(e.message))?.wiki_crypto(&state.secrets, wiki_id)?;
+        step(&crypto)
+    };
+    match attempt() {
+        Err(SyncError::StaleKey) => {
+            lock(&state.sync)?.forget_wiki_key(wiki_id);
+            Ok(attempt()?)
+        }
+        result => Ok(result?),
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
 }
 
 fn sync_round(state: &AppHost, label: &str) -> SyncResult<SyncReport> {

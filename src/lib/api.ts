@@ -607,6 +607,20 @@ export interface CollabMyInvite {
   accepted: boolean;
 }
 
+/** Another member's presence, opened and checked by `collab_open_presence`. */
+export interface CollabPresencePeer {
+  userId: string;
+  deviceId: string;
+  atMs: number;
+  /** The JSON the sender sealed. */
+  state: string;
+}
+
+/** Seals this device's presence JSON for the open wiki's realtime channel. */
+export const collabSealPresence = (presence: string) =>
+  tauriInvoke<string>("collab_seal_presence", withWindowLabel({ presence }));
+export const collabOpenPresence = (sealed: string) =>
+  tauriInvoke<CollabPresencePeer>("collab_open_presence", withWindowLabel({ sealed }));
 export const collabMembers = () => tauriInvoke<CollabMember[]>("collab_members", withWindowLabel());
 export const collabWikiInvites = () => tauriInvoke<CollabWikiInvite[]>("collab_wiki_invites", withWindowLabel());
 export const collabInvite = (email: string, role: "editor" | "viewer") =>
