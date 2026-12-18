@@ -424,6 +424,31 @@ impl SupabaseRemote {
         Ok(self.get_rows::<Row>(&path)?.into_iter().map(|r| (r.id, r.kind == "recovery")).collect())
     }
 
+    /// Removes a member and stores the rotated key (`remove_wiki_member`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn remove_member(
+        &self,
+        wiki_id: Uuid,
+        user_id: Uuid,
+        key_version: i32,
+        last_sync_id: i64,
+        device_ids: &[Uuid],
+        wrapped_keys: &[Vec<u8>],
+        prev_key_sealed: &[u8],
+    ) -> Result<(), SyncError> {
+        let wraps: Vec<String> = wrapped_keys.iter().map(|k| bytea(k)).collect();
+        let body = json!({
+            "p_wiki_id": wiki_id,
+            "p_user_id": user_id,
+            "p_key_version": key_version,
+            "p_last_sync_id": last_sync_id,
+            "p_device_ids": device_ids,
+            "p_wrapped_keys": wraps,
+            "p_prev_key_sealed": bytea(prev_key_sealed),
+        });
+        self.post_json("rpc/remove_wiki_member", body, "return=minimal").map(|_| ())
+    }
+
     pub fn revoke_device(&self, device_id: Uuid) -> Result<(), SyncError> {
         self.post_json("rpc/revoke_device", json!({ "p_device_id": device_id }), "return=minimal").map(|_| ())
     }

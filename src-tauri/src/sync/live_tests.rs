@@ -794,3 +794,40 @@ fn an_invite_needs_acceptance_and_counts_toward_the_limit() {
     let mut laptop = laptop;
     assert_eq!(laptop.session.add_accepted_members(&laptop.secrets, wiki).unwrap(), 0, "nobody accepted yet");
 }
+
+#[test]
+fn removing_a_member_rotates_the_key_for_everyone_else() {
+    let Some(stack) = stack() else { return };
+    let (_owner, mut laptop, _desktop, wiki) = two_devices(&stack);
+    let (friend, former) = (stack.free_user(), stack.free_user());
+    let mut phone = Device::new(&stack, &friend);
+    let friend_recovery = phone.session.setup_keys(&phone.secrets).unwrap();
+    let mut tablet = Device::new(&stack, &former);
+    tablet.session.setup_keys(&tablet.secrets).unwrap();
+    invite(&mut laptop, wiki, &friend, &mut phone, "editor");
+    invite(&mut laptop, wiki, &former, &mut tablet, "viewer");
+    phone.join(wiki);
+    tablet.join(wiki);
+    phone.save("Before", &[("text", "shared")]);
+    phone.sync(wiki).unwrap();
+    tablet.sync(wiki).unwrap();
+    assert_eq!(tablet.text("Before"), Some("shared"));
+
+    laptop.session.remove_member(&laptop.secrets, wiki, former.id).unwrap();
+    assert_eq!(laptop.crypto(wiki).unwrap().key_version, 2);
+    laptop.save("After", &[("text", "not for the former member")]);
+    laptop.sync(wiki).unwrap();
+
+    phone.sync(wiki).unwrap();
+    assert_eq!(phone.text("After"), Some("not for the former member"));
+    tablet.session.forget_wiki_key(wiki);
+    assert_eq!(tablet.crypto(wiki).err(), Some(SyncError::Unauthorized));
+
+    // A new device of the remaining member reads across the rotation.
+    let mut desk = Device::new(&stack, &friend);
+    desk.session.restore_keys(&desk.secrets, &friend_recovery).unwrap();
+    desk.join(wiki);
+    desk.sync(wiki).unwrap();
+    assert_eq!(desk.text("Existing"), Some("written before sync"));
+    assert_eq!(desk.text("After"), Some("not for the former member"));
+}
