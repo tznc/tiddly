@@ -2,9 +2,10 @@ import { useEffect, useRef, useState } from "react";
 
 import { listen } from "@tauri-apps/api/event";
 
-import { pluginBootState, pluginToolReply, twPutTiddler } from "./lib/api";
+import { pluginBootState, twPutTiddler } from "./lib/api";
 import { Button } from "./components/button";
 import SettingsDialog from "./SettingsDialog";
+import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
 import { SyncProvider } from "./sync/SyncProvider";
@@ -82,12 +83,6 @@ function Wiki({ wikiId }: WikiProps) {
     // check for the same reason.
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type === "tiddly:open-settings") setSettingsOpen(true);
-      if (event.data?.type === "tiddly:plugin-tool-result" && event.source === iframeRef.current?.contentWindow) {
-        const { id, result, error } = event.data as { id: number; result?: unknown; error?: string };
-        pluginToolReply(id, result ?? null, error ?? null).catch((err) =>
-          console.error("[tiddly] failed to answer a plugin tool call", err),
-        );
-      }
       if (event.data?.type === "tiddly:boot-error" && window.__TIDDLY_BOOT_PLUGINS__?.length) {
         console.error("[tiddly] a plugin broke boot; restarting in safe mode", event.data.message);
         setSafeMode(true);
@@ -97,24 +92,11 @@ function Wiki({ wikiId }: WikiProps) {
     return () => window.removeEventListener("message", onMessage);
   }, []);
 
-  useEffect(() => {
-    // Agent tool calls from the app (tool channel) run in the wiki iframe.
-    const unlisten = listen<{ id: number; name: string; arguments: unknown }>("plugin-tool-request", (event) => {
-      const { id, name, arguments: args } = event.payload;
-      const frame = iframeRef.current?.contentWindow;
-      if (!frame) {
-        pluginToolReply(id, null, "The wiki is not open.").catch(() => undefined);
-        return;
-      }
-      frame.postMessage(
-        { type: "tiddly:plugin-tool", id, name, arguments: args, context: { pending: pendingPlugins.current } },
-        "*",
-      );
-    });
-    return () => {
-      unlisten.then((fn) => fn());
-    };
-  }, []);
+  const pluginReview = usePluginTools({
+    iframeRef,
+    pending: pendingPlugins,
+    onPluginsChanged: () => setBootRequest((n) => n + 1),
+  });
 
   useEffect(() => {
     // Re-install in case a previous cleanup removed it (e.g. wiki switch).
@@ -212,6 +194,7 @@ function Wiki({ wikiId }: WikiProps) {
           />
         )}
         <TiddlerImportDropzone onImported={reloadFromDisk} />
+        {pluginReview}
       </section>
       <SyncPanelHost />
       <SettingsDialog
