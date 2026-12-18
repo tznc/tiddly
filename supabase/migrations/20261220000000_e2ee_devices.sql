@@ -103,8 +103,9 @@ begin
   if v_existing is null then
     insert into public.account_identities (user_id, identity_key) values (auth.uid(), p_identity_key);
   end if;
-  delete from public.devices d where d.user_id = auth.uid() and d.kind = 'recovery' and d.id <> p_recovery_id
-    and v_existing is null;
+  -- The backup and the recovery device always match: a retried setup that
+  -- brings a new backup replaces the recovery device (and its wraps).
+  delete from public.devices d where d.user_id = auth.uid() and d.kind = 'recovery' and d.id <> p_recovery_id;
   insert into public.devices (id, user_id, kind, x25519, kem, signing, cert_sig)
     values (p_recovery_id, auth.uid(), 'recovery', p_x25519, p_kem, p_signing, p_cert_sig)
     on conflict (id) do nothing;
@@ -138,7 +139,16 @@ begin
     raise exception 'only identity setup creates the recovery device' using errcode = '22023';
   end if;
   insert into public.devices (id, user_id, kind, x25519, kem, signing, cert_sig)
-    values (p_id, auth.uid(), 'device', p_x25519, p_kem, p_signing, p_cert_sig);
+    values (p_id, auth.uid(), 'device', p_x25519, p_kem, p_signing, p_cert_sig)
+    on conflict (id) do nothing;
+  -- A retry with the same keys is harmless; anything else keeps its id.
+  if not exists (
+    select 1 from public.devices d
+    where d.id = p_id and d.user_id = auth.uid() and d.x25519 = p_x25519 and d.kem = p_kem
+      and d.signing = p_signing and d.cert_sig = p_cert_sig
+  ) then
+    raise exception 'this device id is taken' using errcode = '23505';
+  end if;
 end;
 $$;
 

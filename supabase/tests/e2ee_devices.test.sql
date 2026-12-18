@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(21);
+select plan(24);
 
 -- e1 pays and owns a wiki; e2 is another account.
 insert into auth.users (id, email, email_confirmed_at) values
@@ -37,8 +37,20 @@ select throws_ok(
   '23505', 'an identity is already set up for this account', 'a second identity is refused');
 select is((select kind from public.devices where id = '00000000-0000-0000-0000-00000000aaa0'), 'recovery',
   'the recovery backup is a device of kind recovery');
+-- A retry after a lost response brings a new recovery device; it replaces the old one.
+select public.publish_identity(pg_temp.b(1, 32), '00000000-0000-0000-0000-00000000aab0',
+  pg_temp.b(12, 32), pg_temp.b(12, 1184), pg_temp.b(12, 32), pg_temp.b(12, 64), '\xcd', '{"alg":"recovery-key-v1"}');
+select results_eq(
+  $$ select id from public.devices where kind = 'recovery' and user_id = auth.uid() $$,
+  $$ values ('00000000-0000-0000-0000-00000000aab0'::uuid) $$,
+  'a retried setup replaces the recovery device to match the new backup');
+select public.publish_identity(pg_temp.b(1, 32), '00000000-0000-0000-0000-00000000aaa0',
+  pg_temp.b(2, 32), pg_temp.b(2, 1184), pg_temp.b(2, 32), pg_temp.b(2, 64), '\xcc', '{"alg":"recovery-key-v1"}');
 
 select lives_ok($$ select pg_temp.device('00000000-0000-0000-0000-00000000aaa1', 3) $$, 'a device registers itself');
+select lives_ok($$ select pg_temp.device('00000000-0000-0000-0000-00000000aaa1', 3) $$, 'registering again with the same keys is harmless');
+select throws_ok($$ select pg_temp.device('00000000-0000-0000-0000-00000000aaa1', 13) $$,
+  '23505', 'this device id is taken', 'another device cannot take a registered id');
 select throws_ok($$ select pg_temp.device('00000000-0000-0000-0000-00000000aaa2', 4, 'recovery') $$,
   '22023', null, 'only identity setup creates the recovery device');
 select throws_ok($$ select public.register_device('00000000-0000-0000-0000-00000000aaa3', 'device',
