@@ -1,0 +1,158 @@
+/**
+ * Pure agenda builder: buckets items with `scheduled` / `deadline` fields into
+ * days, following Org agenda rules. Overdue items and deadline warnings show
+ * on today only; repeating dates show on every occurrence in the range.
+ */
+import {
+  DEADLINE_FIELD,
+  effectiveTodo,
+  type Fields,
+  isDoneKeyword,
+  parseTimestamp,
+  PRIORITY_FIELD,
+  SCHEDULED_FIELD,
+  shiftDate,
+  type Timestamp,
+  type TodoSequence,
+} from "./org-core";
+
+export type AgendaKind =
+  | "scheduled"
+  | "deadline"
+  | "scheduled-overdue"
+  | "deadline-overdue"
+  | "deadline-upcoming";
+
+export type AgendaEntry = {
+  title: string;
+  kind: AgendaKind;
+  todo: string;
+  priority: string;
+  time?: string;
+  /** Days from the planning date to today (negative = overdue); 0 for on-date entries. */
+  daysDelta: number;
+};
+
+export type AgendaDay = { date: string; entries: AgendaEntry[] };
+
+export type AgendaOptions = {
+  start: string;
+  days: number;
+  today: string;
+  seq: TodoSequence;
+  /** Org's `org-deadline-warning-days`. */
+  warningDays?: number;
+};
+
+const DAY_MS = 86_400_000;
+const daysBetween = (from: string, to: string): number =>
+  Math.round(
+    (Date.parse(`${to}T00:00Z`) - Date.parse(`${from}T00:00Z`)) / DAY_MS,
+  );
+
+const WARNING_UNIT_DAYS = { h: 0, d: 1, w: 7, m: 30, y: 365 } as const;
+/** Steps a repeating date forward; bounded so a bad repeater can't loop forever. */
+const MAX_STEPS = 5000;
+
+/** Every date in [from, to] on which `ts` occurs. */
+const occurrences = (ts: Timestamp, from: string, to: string): string[] => {
+  const out: string[] = [];
+  let date = ts.date;
+  const rep = ts.repeater;
+  for (let i = 0; i < MAX_STEPS && date <= to; i++) {
+    if (date >= from) out.push(date);
+    if (!rep || rep.unit === "h" || rep.value <= 0) break;
+    date = shiftDate(date, rep.value, rep.unit);
+  }
+  return out;
+};
+
+const str = (value: unknown): string =>
+  typeof value === "string" ? value.trim() : "";
+
+export const buildAgenda = (
+  items: { title: string; fields: Fields }[],
+  opts: AgendaOptions,
+): AgendaDay[] => {
+  const dates = Array.from({ length: opts.days }, (_, i) =>
+    shiftDate(opts.start, i, "d"),
+  );
+  const end = dates[dates.length - 1] ?? opts.start;
+  const buckets = new Map<string, AgendaEntry[]>(dates.map((d) => [d, []]));
+  const todayInRange = buckets.has(opts.today);
+
+  for (const { title, fields } of items) {
+    const todo = effectiveTodo(fields);
+    if (isDoneKeyword(todo, opts.seq)) continue;
+    const base = { title, todo, priority: str(fields[PRIORITY_FIELD]) };
+    const add = (date: string, entry: Omit<AgendaEntry, keyof typeof base>) =>
+      buckets.get(date)?.push({ ...base, ...entry });
+
+    for (const [field, kind] of [
+      [SCHEDULED_FIELD, "scheduled"],
+      [DEADLINE_FIELD, "deadline"],
+    ] as const) {
+      const ts = parseTimestamp(str(fields[field]));
+      if (!ts) continue;
+      const hits = occurrences(ts, opts.start, end);
+      for (const date of hits) add(date, { kind, time: ts.time, daysDelta: 0 });
+      if (!todayInRange || hits.includes(opts.today)) continue;
+      const delta = daysBetween(opts.today, ts.date);
+      if (delta < 0) {
+        add(opts.today, { kind: `${kind}-overdue`, daysDelta: delta });
+      } else if (kind === "deadline" && delta > 0) {
+        const warn = ts.warning
+          ? ts.warning.value * WARNING_UNIT_DAYS[ts.warning.unit]
+          : (opts.warningDays ?? 14);
+        if (delta <= warn)
+          add(opts.today, { kind: "deadline-upcoming", daysDelta: delta });
+      }
+    }
+  }
+
+  // Most urgent first: overdue, then due on the day, then warnings.
+  const kindRank: Record<AgendaKind, number> = {
+    "deadline-overdue": 0,
+    "scheduled-overdue": 1,
+    deadline: 2,
+    scheduled: 3,
+    "deadline-upcoming": 4,
+  };
+  const rank = (e: AgendaEntry) =>
+    e.priority ? e.priority.charCodeAt(0) : 0x7f;
+  return dates.map((date) => ({
+    date,
+    entries: (buckets.get(date) ?? []).sort(
+      (a, b) =>
+        (a.time ? 0 : 1) - (b.time ? 0 : 1) ||
+        (a.time ?? "").localeCompare(b.time ?? "") ||
+        rank(a) - rank(b) ||
+        kindRank[a.kind] - kindRank[b.kind] ||
+        a.daysDelta - b.daysDelta ||
+        a.title.localeCompare(b.title),
+    ),
+  }));
+};
+
+/** Short label shown before an entry, in the spirit of Org's agenda leaders. */
+export const entryLabel = (entry: AgendaEntry): string => {
+  const days = Math.abs(entry.daysDelta);
+  switch (entry.kind) {
+    case "scheduled-overdue":
+      return `Sched. ${days} d. ago`;
+    case "deadline-overdue":
+      return `${days} d. ago`;
+    case "deadline-upcoming":
+      return `In ${days} d.`;
+    default:
+      return (
+        entry.time ?? (entry.kind === "deadline" ? "Deadline" : "Scheduled")
+      );
+  }
+};
+
+/** The Monday on or before `date` (Org's default `org-agenda-start-on-weekday`). */
+export const startOfWeek = (date: string): string => {
+  const weekday = new Date(`${date}T00:00Z`).getUTCDay();
+  return shiftDate(date, -((weekday + 6) % 7), "d");
+};
