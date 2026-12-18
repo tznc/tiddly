@@ -27,6 +27,13 @@ pub const PLUGIN_DISABLE: &str = "plugin_disable";
 pub const PLUGIN_HISTORY: &str = "plugin_history";
 pub const PLUGIN_REVERT: &str = "plugin_revert";
 pub const PLUGIN_PREVIEW: &str = "plugin_preview";
+pub const PLUGIN_GUIDE: &str = "plugin_guide";
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PluginGuide {
+    /// A topic or template name; leave out for the index of topics.
+    pub topic: Option<String>,
+}
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PluginPreview {
@@ -291,6 +298,16 @@ impl ChatTools {
     }
 
     #[tool(
+        description = "Read Tiddly's guide to building plugins: how packs work, widgets, filters, storing app data, theme tokens, safety, and templates for a sidebar panel, a page view, a toolbar button and a data app. Call it with no topic first."
+    )]
+    fn plugin_guide(&self, Parameters(request): Parameters<PluginGuide>) -> CallToolResult {
+        match crate::plugin_guide::guide(request.topic.as_deref()) {
+            Ok(text) => ok(text.to_string()),
+            Err(message) => error(&message),
+        }
+    }
+
+    #[tool(
         description = "List the wiki's plugins: built-in ones and installed ones (from the wiki folder), with status (enabled, disabled, or pending the user's review) and whether each has JavaScript."
     )]
     async fn plugin_list(&self, Parameters(request): Parameters<PluginList>) -> CallToolResult {
@@ -433,6 +450,7 @@ mod tests {
                 "add_task",
                 "open_chat",
                 "plugin_disable",
+                "plugin_guide",
                 "plugin_history",
                 "plugin_list",
                 "plugin_preview",
@@ -504,6 +522,13 @@ mod tests {
         let result = preview_result(&json!({"png": null, "errors": [], "text": ""}));
         assert_eq!(result.content.len(), 1);
         assert!(result.content[0].as_text().unwrap().text.starts_with("No errors"));
+    }
+
+    #[tokio::test]
+    async fn plugin_guide_works_without_the_app() {
+        let result = call_with_channel(None, PLUGIN_GUIDE, json!({"topic": "theme"})).await;
+        assert_ne!(result.is_error, Some(true));
+        assert!(text(&result).contains("--primary"));
     }
 
     #[tokio::test]
