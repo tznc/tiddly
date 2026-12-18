@@ -14,6 +14,7 @@ import type {
   GraphNodeDetailResponse,
   HistoryVersionSummary,
   ImportTiddlerFilesResult,
+  PluginBootState,
   PluginList,
   RagIndexStatus,
   RagReindexResponse,
@@ -128,6 +129,14 @@ export const readCanvasFile = (path: string) => tauriInvoke<string>("read_canvas
 /** Plugin tiddlers in the wiki folder and every plugin title marked disabled. */
 export const listPlugins = () =>
   tauriInvoke<PluginList>("list_plugins", withWindowLabel({}));
+
+/** Approved packs to preload, pending packs, and titles to boot disabled. */
+export const pluginBootState = () =>
+  tauriInvoke<PluginBootState>("plugin_boot_state", withWindowLabel({}));
+
+/** Approves a plugin pack's current content. Applies the next time the wiki boots. */
+export const approvePlugin = (title: string) =>
+  tauriInvoke<void>("approve_plugin", withWindowLabel({ title }));
 
 /** Marks a plugin disabled or enabled. Applies the next time the wiki boots. */
 export const setPluginDisabled = (title: string, disabled: boolean) =>

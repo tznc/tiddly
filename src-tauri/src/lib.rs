@@ -50,7 +50,7 @@ pub type TwFields = BTreeMap<String, String>;
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 pub(crate) use app_core::{
     tw_timestamp_now, AppResult, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, ExportMode,
-    ExportSubwikiResponse, ExportTheme, PluginList, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,
+    ExportSubwikiResponse, ExportTheme, approval_key, PluginBootState, PluginList, PLUGIN_APPROVAL_PREFIX, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,
     TwPutTiddlerResult, WikiSummary,
 };
 
@@ -1020,6 +1020,38 @@ fn set_plugin_disabled(
     Ok(())
 }
 
+/// Plugin packs to preload before boot, and titles to boot disabled (user-disabled or
+/// pending approval). Shell-only: the React shell reads it before mounting the iframe.
+#[tauri::command]
+fn plugin_boot_state(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<PluginBootState> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let store = core.wiki_store_for_invocation(label.as_str())?;
+    let key = approval_key(&state.secrets, &store.wiki_root().display().to_string())?;
+    Ok(store.plugin_boot_state(&key))
+}
+
+/// Approves a plugin pack's current content so it loads at the next boot. Shell-only:
+/// only the review dialog calls it, never the iframe or an agent tool.
+#[tauri::command]
+fn approve_plugin(title: String, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<()> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let approval_title = format!("{PLUGIN_APPROVAL_PREFIX}{title}");
+    let (wiki_root, before, after) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let wiki_root = store.wiki_root().display().to_string();
+        let key = approval_key(&state.secrets, &wiki_root)?;
+        let before = store.get_tiddler(&approval_title).ok();
+        store.approve_plugin(&key, &title)?;
+        (wiki_root, before, store.get_tiddler(&approval_title)?)
+    };
+    if let Ok(connection) = core.connection() {
+        record_sync_save(&connection, &wiki_root, &approval_title, before.as_ref(), &after);
+    }
+    Ok(())
+}
+
 /// Runs a blocking AnkiConnect call off the async runtime's worker threads.
 async fn anki_blocking<T: Send + 'static>(work: impl FnOnce(&str) -> AppResult<T> + Send + 'static) -> AppResult<T> {
     tauri::async_runtime::spawn_blocking(move || work(&anki::base_url()))
@@ -1662,6 +1694,8 @@ pub fn run() {
             read_canvas_file,
             list_plugins,
             set_plugin_disabled,
+            plugin_boot_state,
+            approve_plugin,
             anki_status,
             anki_decks,
             anki_due_cards,
