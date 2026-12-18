@@ -1129,11 +1129,13 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
       <ShadcnSidebar collapsible="none" className="border-r border-sidebar-border">
         <SidebarContent className="pt-1">
           <SidebarMenu>
-            <SidebarMenuItem data-tiddly-part="sidebar:home">
-              <SidebarMenuButton isActive={activeTiddler === HOME_VIEW_TITLE} onClick={navigateHome}>
-                <DocIcon /><span>Home</span>
-              </SidebarMenuButton>
-            </SidebarMenuItem>
+            {hasView(HOME_VIEW_TITLE) && (
+              <SidebarMenuItem data-tiddly-part="sidebar:home">
+                <SidebarMenuButton isActive={activeTiddler === HOME_VIEW_TITLE} onClick={navigateHome}>
+                  <DocIcon /><span>Home</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
             {hasView(INBOX_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:inbox">
                 <SidebarMenuButton isActive={activeTiddler === INBOX_VIEW_TITLE} onClick={() => navigateOpenSolo(INBOX_VIEW_TITLE)}>

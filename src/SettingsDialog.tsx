@@ -30,7 +30,6 @@ interface PluginRow {
   title: string;
   name: string;
   description: string;
-  required: boolean;
 }
 
 interface SettingsDialogProps {
@@ -49,7 +48,6 @@ const firstPartyRows: PluginRow[] = FIRST_PARTY_PLUGINS.map((plugin) => ({
   title: pluginTitle(plugin.slug),
   name: plugin.name,
   description: plugin.description,
-  required: plugin.required ?? false,
 }));
 
 const installedRows = (list: PluginList): PluginRow[] => {
@@ -63,7 +61,6 @@ const installedRows = (list: PluginList): PluginRow[] => {
       title: plugin.title,
       name: plugin.name ?? plugin.title,
       description: plugin.description ?? plugin.title,
-      required: false,
     }));
 };
 
@@ -378,7 +375,7 @@ const PluginRowItem = ({
           {row.name}
         </label>
         <p className="text-xs text-muted-foreground">
-          {row.required ? `${row.description} Required.` : row.description}
+          {row.description}
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
@@ -406,7 +403,7 @@ const PluginRowItem = ({
           <Switch
             id={id}
             checked={enabled}
-            disabled={row.required || busy}
+            disabled={busy}
             onCheckedChange={(checked) => onToggle(row.title, checked)}
           />
         )}

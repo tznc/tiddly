@@ -32,11 +32,11 @@ describe("settings dialog plugin management", () => {
     const dialog = await openSettings();
     const graph = await within(dialog).findByRole("switch", { name: "Graph" });
     expect(graph.getAttribute("aria-checked")).toBe("true");
-    expect(
-      within(dialog)
-        .getByRole("switch", { name: "Home" })
-        .hasAttribute("disabled"),
-    ).toBe(true);
+    for (const name of ["Home", "Editor"]) {
+      expect(
+        within(dialog).getByRole("switch", { name }).hasAttribute("disabled"),
+      ).toBe(false);
+    }
 
     await user.click(graph);
 
@@ -57,9 +57,13 @@ describe("settings dialog plugin management", () => {
     wiki = new TestWiki();
     const { iframeQueries, user } = await wiki.open();
 
-    await user.click(await iframeQueries.findByText("Settings", { selector: "button *" }));
+    await user.click(
+      await iframeQueries.findByText("Settings", { selector: "button *" }),
+    );
 
-    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
+    expect(
+      await screen.findByRole("dialog", { name: "Settings" }),
+    ).toBeTruthy();
   }, 30000);
 
   it("lists an installed plugin as needing review until it is approved", async () => {
