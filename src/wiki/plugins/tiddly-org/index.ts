@@ -16,6 +16,10 @@ declare const $tw: {
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
 };
 
+import { createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+import { AgendaPage } from "./agenda-ui";
 import type { FieldPatch, Fields } from "./org-core";
 import {
   nextPriorityPatch,
@@ -103,3 +107,44 @@ exports["action-settodo"] = defineAction((widget) => {
 exports["action-cyclepriority"] = defineAction((widget) => {
   writePatch(widget.wiki, widget.actionTiddler!, nextPriorityPatch);
 });
+
+// ─── tiddly-org-agenda: the Agenda page ──────────────────────────────────────
+
+interface PageWidget extends ActionWidget {
+  domNodes: Element[];
+  parentDomNode?: Element | null;
+  dispatchEvent(event: Record<string, unknown>): void;
+  agendaRoot?: Root | null;
+}
+
+function AgendaWidget(
+  this: PageWidget,
+  parseTreeNode: unknown,
+  options: unknown,
+) {
+  this.initialise(parseTreeNode, options);
+}
+AgendaWidget.prototype = new Widget(undefined, undefined);
+AgendaWidget.prototype.render = function (
+  this: PageWidget,
+  parent: Element,
+  nextSibling: Element | null,
+) {
+  this.parentDomNode = parent;
+  const container = document.createElement("div");
+  container.className = "tiddly-org-agenda";
+  parent.insertBefore(container, nextSibling);
+  this.domNodes.push(container);
+  this.agendaRoot = createRoot(container);
+  const navigate = (title: string) =>
+    this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+  this.agendaRoot.render(createElement(AgendaPage, { navigate }));
+};
+// The React page subscribes to wiki changes itself.
+AgendaWidget.prototype.refresh = () => false;
+AgendaWidget.prototype.destroy = function (this: PageWidget) {
+  this.agendaRoot?.unmount();
+  this.agendaRoot = null;
+};
+
+exports["tiddly-org-agenda"] = AgendaWidget;

@@ -1,0 +1,8 @@
+title: $:/plugins/tiddly-org/ui/AgendaView
+caption: Agenda
+type: text/vnd.tiddlywiki
+tiddly-editor-skip: yes
+
+Notes with a `scheduled` or `deadline` date, by day. Overdue items and upcoming deadlines show on today.
+
+<$tiddly-org-agenda/>

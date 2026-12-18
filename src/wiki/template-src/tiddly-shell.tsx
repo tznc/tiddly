@@ -42,6 +42,7 @@ import {
   REMINDERS_STORE_TITLE,
   REMINDERS_VIEW_TITLE,
 } from "../plugins/tiddly-reminders/reminders-core";
+import { AGENDA_VIEW_TITLE } from "../plugins/tiddly-org/agenda-core";
 import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
 import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
 import { CANVAS_OPEN_STATE_TITLE, CANVAS_PANE_TITLE } from "../plugins/tiddly-canvas/canvas-core";
@@ -1148,6 +1149,13 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
                   <DocIcon /><span>Reminders</span>
                 </SidebarMenuButton>
                 {remindersCount > 0 && <SidebarMenuBadge>{remindersCount}</SidebarMenuBadge>}
+              </SidebarMenuItem>
+            )}
+            {hasView(AGENDA_VIEW_TITLE) && (
+              <SidebarMenuItem data-tiddly-part="sidebar:agenda">
+                <SidebarMenuButton isActive={activeTiddler === AGENDA_VIEW_TITLE} onClick={() => navigateOpenSolo(AGENDA_VIEW_TITLE)}>
+                  <DocIcon /><span>Agenda</span>
+                </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(SRS_REVIEW_VIEW_TITLE) && (
