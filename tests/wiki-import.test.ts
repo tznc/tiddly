@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 
-import { basenameForDisplay, filterImportableTiddlerPaths, isImportableTiddlerPath } from "../src/wiki-import";
+import {
+  basenameForDisplay,
+  filterImportableTiddlerPaths,
+  importedPluginTitles,
+  isImportableTiddlerPath,
+} from "../src/wiki-import";
 
 describe("isImportableTiddlerPath", () => {
   it("accepts .tid and .json files case-insensitively", () => {
@@ -57,5 +62,14 @@ describe("basenameForDisplay", () => {
 
   it("returns the input unchanged when there is no separator", () => {
     expect(basenameForDisplay("MyNote.tid")).toBe("MyNote.tid");
+  });
+});
+
+describe("importedPluginTitles", () => {
+  it("picks the plugin packs out of imported titles", () => {
+    expect(importedPluginTitles(["Note", "$:/plugins/user/habits", "$:/plugins/acme/kanban/readme", "$:/plugins/acme/kanban"])).toEqual([
+      "$:/plugins/user/habits",
+      "$:/plugins/acme/kanban",
+    ]);
   });
 });

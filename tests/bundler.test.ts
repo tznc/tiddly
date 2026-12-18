@@ -186,6 +186,10 @@ describe("bundler: tiddly-pdf", () => {
     new Function("exports", "module", pdfjs)(module.exports, module);
     expect(typeof module.exports.getDocument).toBe("function");
     expect(await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-pdf/pdf.worker.js")).toContain("WorkerMessageHandler");
+    const pdfLib = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-pdf/pdf-lib.js");
+    const lib: { exports: Record<string, unknown> } = { exports: {} };
+    new Function("exports", "module", pdfLib)(lib.exports, lib);
+    expect(typeof (lib.exports.PDFDocument as { load?: unknown })?.load).toBe("function");
   });
 });
 

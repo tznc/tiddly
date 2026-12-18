@@ -14,3 +14,8 @@ export function basenameForDisplay(path: string): string {
   const segments = path.split(/[/\\]/);
   return segments[segments.length - 1] || path;
 }
+
+/** Imported titles that are plugin packs (`$:/plugins/<author>/<name>`): these wait for review. */
+export function importedPluginTitles(titles: string[]): string[] {
+  return titles.filter((title) => /^\$:\/plugins\/[^/]+\/[^/]+$/.test(title));
+}
