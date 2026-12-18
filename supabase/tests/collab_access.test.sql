@@ -92,7 +92,8 @@ select pg_temp.act_as('00000000-0000-0000-0000-0000000000c3', (select topic from
 select is(pg_temp.member_sees(), array[0, 0, 0, 0, 0]::bigint[],
   'a paying non-member reads nothing');
 
--- The owner's subscription lapses: every member loses access at once.
+-- The owner's subscription lapses: every member loses access at once; the
+-- owner keeps free sync (free_sync_rounds.test.sql).
 reset role;
 update public.entitlements set status = 'canceled'
   where user_id = '00000000-0000-0000-0000-0000000000c1';
@@ -112,12 +113,12 @@ select throws_ok(
 );
 
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000c1', (select topic from t_topic));
-select is(pg_temp.member_sees(), array[0, 0, 0, 0, 0]::bigint[],
-  'a lapsed owner reads nothing');
+select is(pg_temp.member_sees(), array[1, 2, 0, 0, 0]::bigint[],
+  'a lapsed owner falls back to free sync: metadata only outside a round');
 select throws_ok(
   $$ select * from public.push_changes((select id from t_wiki), gen_random_uuid(), 1, array[pg_temp.k(4)], array['\xdd'::bytea]) $$,
-  'PT402', null,
-  'a lapsed owner cannot push'
+  'PT429', null,
+  'a lapsed owner cannot push outside a round'
 );
 
 -- A member who pays does not keep access to a lapsed owner's wiki.
