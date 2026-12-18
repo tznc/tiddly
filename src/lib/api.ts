@@ -20,6 +20,7 @@ import type {
   ImportTiddlerFilesResult,
   MarkdownStorageState,
   PluginBootState,
+  CatalogEntry,
   RegistryListing,
   PluginList,
   RagIndexStatus,
@@ -131,6 +132,20 @@ export const importTiddlerFiles = (paths: string[]) =>
     withWindowLabel({ paths }),
   );
 
+/** Every tiddler of the active wiki with all fields, for building a pub.tiddly.app site. */
+export const publishTiddlers = () => tauriInvoke<TwFields[]>("publish_tiddlers", withWindowLabel({}));
+
+export interface PublishFile {
+  url: string;
+  body: string;
+  contentType: string;
+}
+
+/** PUTs a built site to presigned R2 URLs; poll {@link publishUploadProgress} meanwhile. */
+export const publishUpload = (files: PublishFile[]) => tauriInvoke<void>("publish_upload", { files });
+
+export const publishUploadProgress = () => tauriInvoke<{ done: number; total: number }>("publish_upload_progress");
+
 /** Reads a dropped Obsidian `.canvas` file's text; refuses any other kind of file. */
 export const readCanvasFile = (path: string) => tauriInvoke<string>("read_canvas_file", { path });
 
@@ -156,6 +171,12 @@ export const registrySearch = (query: string) => tauriInvoke<RegistryListing[]>(
 /** Downloads a registry plugin into the wiki; it waits for review. Resolves with its title. */
 export const registryInstall = (slug: string) =>
   tauriInvoke<string>("registry_install", withWindowLabel({ slug }));
+
+/** First-party plugins and themes from the pinned catalog. No sign-in needed. */
+export const catalogList = () => tauriInvoke<CatalogEntry[]>("catalog_list");
+
+/** Downloads a catalog pack, checks its SHA-256, and saves it pending review. Resolves with its title. */
+export const catalogInstall = (id: string) => tauriInvoke<string>("catalog_install", withWindowLabel({ id }));
 
 /** Publishes a user plugin's current content to the registry. Confirm with the user first. */
 export const registryPublish = (title: string) =>
@@ -346,6 +367,23 @@ export const pdfExportAnnotated = (title: string, specs: AnnotSpec[]) =>
 /** Writes the annotations into the stored PDF tiddler, stamping `tiddly-pdf-written` with `stamp`. */
 export const pdfSyncAnnotations = (title: string, specs: AnnotSpec[], stamp: string) =>
   tauriInvoke<void>("pdf_sync_annotations", { title, specs, stamp });
+/** --- Documents (tiddly-docs) ------------------------------------------- */
+
+/** One section of a document; `format` is a Weavon reader (`json` = Pandoc AST). */
+export type DocSection = { title?: string | null; format: string; source: string };
+export type DocRequest = { title?: string | null; authors?: string[]; sections: DocSection[] };
+export type DocTarget = { id: string; extension: string };
+export type DocExportResult = { target: string; path: string | null; error: string | null };
+
+export const docsFormats = () => tauriInvoke<DocTarget[]>("docs_formats");
+
+/** Renders a text target, e.g. `html` for the live preview. */
+export const docsRender = (request: DocRequest, target: string) =>
+  tauriInvoke<string>("docs_render", { request, target });
+
+/** Writes `<fileStem>.<ext>` per target into `folder`. Failed targets carry `error`. */
+export const docsExport = (request: DocRequest, targets: string[], folder: string, fileStem: string) =>
+  tauriInvoke<DocExportResult[]>("docs_export", { request, targets, folder, fileStem });
 
 /** --- Embedded AI agent terminals (portable-pty backed) ------------------------- */
 
@@ -474,6 +512,10 @@ export interface SyncStatus {
   linkedWikiId: string | null;
   /** Local changes not yet pushed. */
   pending: number;
+  /** Free plan: when the next hourly sync round may start (RFC 3339). */
+  nextRoundAt: string | null;
+  /** Free plan: this wiki's place among wikis waiting for a round (1 = next). */
+  queuePosition: number | null;
 }
 
 export interface SyncReport {
@@ -487,6 +529,9 @@ export interface SyncReport {
 
 export type SyncErrorCode =
   | "payment_required"
+  | "wiki_limit"
+  | "rate_limited"
+  | "quota_exceeded"
   | "stale_key"
   | "unauthorized"
   | "keys_missing"
@@ -495,10 +540,15 @@ export type SyncErrorCode =
   | "network"
   | "corrupt"
   | "update_required"
+  | "identity_changed"
+  | "key_log_mismatch"
   | "local";
 
 const SYNC_ERROR_CODES = new Set<string>([
   "payment_required",
+  "wiki_limit",
+  "rate_limited",
+  "quota_exceeded",
   "stale_key",
   "unauthorized",
   "keys_missing",
@@ -507,6 +557,8 @@ const SYNC_ERROR_CODES = new Set<string>([
   "network",
   "corrupt",
   "update_required",
+  "identity_changed",
+  "key_log_mismatch",
   "local",
 ]);
 
@@ -525,13 +577,41 @@ export const syncSignOut = () => tauriInvoke<void>("sync_sign_out");
 
 export const syncStatus = () => tauriInvoke<SyncStatus>("sync_status", withWindowLabel());
 
-/** First device: creates the user's keys, protected by a recovery passphrase. */
-export const syncSetupKeys = (passphrase: string) =>
-  tauriInvoke<void>("sync_setup_keys", { passphrase });
+/** First device: creates the user's keys. Resolves to the recovery key, to show once. */
+export const syncSetupKeys = () => tauriInvoke<string>("sync_setup_keys");
 
-/** Further devices: recovers the user's keys with the recovery passphrase. */
-export const syncRestoreKeys = (passphrase: string) =>
-  tauriInvoke<void>("sync_restore_keys", { passphrase });
+/** Further devices: recovers the user's keys with the recovery key. */
+export const syncRestoreKeys = (recoveryKey: string) =>
+  tauriInvoke<void>("sync_restore_keys", { recoveryKey });
+
+/** New device: asks to be linked by a device that already syncs. Resolves to the code to show. */
+export const syncRequestLink = () => tauriInvoke<string>("sync_request_link");
+
+/** New device: resolves to true once a linked device approved it. */
+export const syncFinishLink = () => tauriInvoke<boolean>("sync_finish_link");
+
+/** Linked device: approves the new device showing `code`. */
+export const syncApproveLink = (code: string) => tauriInvoke<void>("sync_approve_link", { code });
+
+/** One of this account's linked devices (`DeviceInfo` in `sync/session.rs`). */
+export interface LinkedDevice {
+  id: string;
+  kind: "device" | "recovery";
+  createdAt: string;
+  thisDevice: boolean;
+}
+
+/** This account's linked devices, the recovery key included. */
+export const syncListDevices = () => tauriInvoke<LinkedDevice[]>("sync_list_devices");
+
+/** Unlinks a device and rotates the keys of every wiki it could read. */
+export const syncUnlinkDevice = (id: string) => tauriInvoke<void>("sync_unlink_device", { id });
+
+/** The safety number to compare with another account, in person or over another channel. */
+export const syncSafetyNumber = (userId: string) => tauriInvoke<string>("sync_safety_number", { userId });
+
+/** Trusts another account's current identity after comparing safety numbers. */
+export const syncConfirmIdentity = (userId: string) => tauriInvoke<void>("sync_confirm_identity", { userId });
 
 /** Creates a remote wiki for the open wiki and queues all its tiddlers. Returns its id. */
 export const syncEnable = () => tauriInvoke<string>("sync_enable", withWindowLabel());

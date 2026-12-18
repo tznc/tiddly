@@ -9,6 +9,8 @@ export interface TwWidget {
   refresh(changedTiddlers: Record<string, boolean>): boolean;
   refreshSelf(): void;
   destroy?(): void;
+  /** Called by TiddlyWiki's base `destroy()`, which then removes the widget's DOM nodes. */
+  onDestroy?(): void;
   getAttribute(name: string, defaultText?: string): string;
   getVariable(name: string, options?: unknown): string;
   dispatchEvent(event: Record<string, unknown>): boolean;

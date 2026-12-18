@@ -73,23 +73,35 @@ const initialState: GraphStoreState = {
   selectedRelation: "all",
 };
 
-let state: GraphStoreState = { ...initialState };
-let networkPending = false;
-let detailRequestId = 0;
-const listeners = new Set<() => void>();
+type GraphStore = {
+  state: GraphStoreState;
+  networkPending: boolean;
+  detailRequestId: number;
+  listeners: Set<() => void>;
+};
+
+// The graph plugin and the shell (GraphInspector) are separate bundles, so each
+// gets its own copy of this module. Keep the store on window so both share it.
+const storeHost = globalThis as typeof globalThis & { __TIDDLY_GRAPH_STORE__?: GraphStore };
+const store: GraphStore = (storeHost.__TIDDLY_GRAPH_STORE__ ??= {
+  state: { ...initialState },
+  networkPending: false,
+  detailRequestId: 0,
+  listeners: new Set(),
+});
 
 const emit = (): void => {
-  listeners.forEach((listener) => listener());
+  store.listeners.forEach((listener) => listener());
 };
 
 const setState = (updater: (prev: GraphStoreState) => GraphStoreState): void => {
-  state = updater(state);
+  store.state = updater(store.state);
   emit();
 };
 
 const ensureNetworkLoaded = (): void => {
-  if (networkPending || state.network) return;
-  networkPending = true;
+  if (store.networkPending || store.state.network) return;
+  store.networkPending = true;
   setState((prev) => ({ ...prev, networkError: null }));
   void loadGraphNetwork()
     .then((network) => {
@@ -99,7 +111,7 @@ const ensureNetworkLoaded = (): void => {
       setState((prev) => ({ ...prev, network: null, networkError: graphErrorMessage("Failed to load graph network", error) }));
     })
     .finally(() => {
-      networkPending = false;
+      store.networkPending = false;
     });
 };
 
@@ -121,16 +133,16 @@ export const parseGraphSelectionTitle = (payload: unknown): string => {
 
 export const selectGraphNode = (title: string): void => {
   if (!title) return;
-  detailRequestId += 1;
-  const requestId = detailRequestId;
+  store.detailRequestId += 1;
+  const requestId = store.detailRequestId;
   setState((prev) => ({ ...prev, selectedTitle: title, detail: null, detailLoading: true, detailError: null }));
   void loadGraphNodeDetail(title)
     .then((detail) => {
-      if (requestId !== detailRequestId) return;
+      if (requestId !== store.detailRequestId) return;
       setState((prev) => ({ ...prev, detail, detailLoading: false }));
     })
     .catch((error) => {
-      if (requestId !== detailRequestId) return;
+      if (requestId !== store.detailRequestId) return;
       setState((prev) => ({
         ...prev,
         detail: null,
@@ -149,18 +161,18 @@ const setRelationFilter = (relation: "all" | "wikilink" | "tag"): void => {
 };
 
 const subscribe = (listener: () => void): (() => void) => {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
+  store.listeners.add(listener);
+  return () => store.listeners.delete(listener);
 };
 
-const getSnapshot = (): GraphStoreState => state;
+const getSnapshot = (): GraphStoreState => store.state;
 
 const useGraphStore = (): GraphStoreState => useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
 export const resetGraphStoreForTests = (): void => {
-  state = { ...initialState };
-  networkPending = false;
-  detailRequestId = 0;
+  store.state = { ...initialState };
+  store.networkPending = false;
+  store.detailRequestId = 0;
   emit();
 };
 
