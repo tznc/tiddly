@@ -164,9 +164,8 @@ class OrgSourceEditorWidget extends BaseWidget {
     return this.view ? false : this.refreshChildren(changedTiddlers);
   }
 
-  destroy(): void {
+  onDestroy(): void {
     this.view?.destroy();
-    super.destroy?.();
   }
 }
 
