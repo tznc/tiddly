@@ -200,4 +200,43 @@ describe("plugin tool relay", () => {
     await waitFor(() => expect(replies).toContainEqual({ id: 9, result: { png: "AAAA", errors: [], text: "hi" }, error: null }));
     expect(screen.queryByTitle("Plugin preview")).toBeNull();
   }, 30000);
+
+  it("searches and installs from the registry, and publishes only after the user confirms", async () => {
+    const user = userEvent.setup();
+    const replies: { id: number; result: unknown; error: unknown }[] = [];
+    setCommandHandler("plugin_tool_reply", (args) => {
+      replies.push(args as (typeof replies)[number]);
+    });
+    setCommandHandler("registry_search", () => [{ slug: "habits", name: "Habits" }]);
+    setCommandHandler("registry_install", () => "$:/plugins/registry/habits");
+    const published: unknown[] = [];
+    setCommandHandler("registry_publish", (args) => {
+      published.push(args);
+      return { slug: "today", version: "0.0.1" };
+    });
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+    await putPack("$:/plugins/user/today");
+
+    await act(async () => {
+      emitEvent("plugin-tool-request", { id: 21, name: "registry_search", arguments: { query: "habit" } });
+      emitEvent("plugin-tool-request", { id: 22, name: "registry_install", arguments: { slug: "habits" } });
+      emitEvent("plugin-tool-request", { id: 23, name: "plugin_publish", arguments: { plugin: "$:/plugins/user/today" } });
+    });
+    await waitFor(() => expect(replies).toHaveLength(2));
+    expect(replies).toContainEqual({ id: 21, result: [{ slug: "habits", name: "Habits" }], error: null });
+    expect(replies).toContainEqual({
+      id: 22,
+      result: { title: "$:/plugins/registry/habits", status: "pending-review" },
+      error: null,
+    });
+
+    const confirm = await screen.findByRole("alertdialog", { name: /^Publish Today/ });
+    expect(published).toEqual([]);
+    await user.click(within(confirm).getByRole("button", { name: "Publish" }));
+    await waitFor(() =>
+      expect(replies).toContainEqual({ id: 23, result: { published: true, slug: "today", version: "0.0.1" }, error: null }),
+    );
+  }, 30000);
 });
