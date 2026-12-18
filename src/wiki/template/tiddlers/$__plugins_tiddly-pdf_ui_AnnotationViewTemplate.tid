@@ -1,0 +1,10 @@
+title: $:/plugins/tiddly-pdf/ui/AnnotationViewTemplate
+tags: $:/tags/ViewTemplate
+list-before: $:/core/ui/ViewTemplate/body
+
+\whitespace trim
+<$list filter="[all[current]tag[pdf-annotation]has[pdf-source]]">
+<div class="tiddly-pdf-annotation-head">
+<$transclude tiddler="$:/plugins/tiddly-pdf/ui/QuoteTemplate"/>
+</div>
+</$list>
