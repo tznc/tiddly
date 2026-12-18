@@ -11,6 +11,12 @@ export interface SyncPanelActions {
   setupKeys: () => Promise<string>;
   /** Restores keys with the recovery key. */
   restoreKeys: (recoveryKey: string) => Promise<void>;
+  /** New device: asks to be linked; resolves to the code to show. */
+  requestLink: () => Promise<string>;
+  /** New device: resolves to true once a linked device approved it. */
+  finishLink: () => Promise<boolean>;
+  /** Linked device: approves the new device showing this code. */
+  approveLink: (code: string) => Promise<void>;
   enable: () => Promise<void>;
   /** Wikis this account already syncs, oldest first. */
   listWikis: () => Promise<RemoteWiki[]>;
@@ -96,6 +102,7 @@ export const SyncPanel = ({
         </SheetHeader>
         <div className="flex flex-col gap-4 px-4">
           {body}
+          {status?.keysReady && !recoveryKey && <LinkNewDevice busy={busy} run={run} actions={actions} />}
           {error && (
             <p role="alert" className="text-destructive">
               {error}
@@ -182,8 +189,22 @@ const Link = ({ busy, run, actions }: StepProps) => {
 };
 
 const Keys = ({ busy, run, actions, onCreated }: StepProps & { onCreated: (recoveryKey: string) => void }) => {
-  const [restoring, setRestoring] = useState(false);
+  const [mode, setMode] = useState<"create" | "link" | "recovery">("create");
   const [recoveryKey, setRecoveryKey] = useState("");
+  if (mode === "link") {
+    return (
+      <div className="flex flex-col gap-3">
+        <LinkThisDevice run={run} actions={actions} />
+        <Button type="button" variant="link" onClick={() => setMode("recovery")}>
+          Use my recovery key instead
+        </Button>
+        <Button type="button" variant="link" onClick={() => setMode("create")}>
+          This is my first device
+        </Button>
+      </div>
+    );
+  }
+  const restoring = mode === "recovery";
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (restoring) return void run(() => actions.restoreKeys(recoveryKey));
@@ -215,8 +236,88 @@ const Keys = ({ busy, run, actions, onCreated }: StepProps & { onCreated: (recov
       <Button type="submit" disabled={busy || (restoring && !recoveryKey.trim())}>
         {restoring ? "Restore keys" : "Create keys"}
       </Button>
-      <Button type="button" variant="link" onClick={() => setRestoring(!restoring)}>
+      <Button type="button" variant="link" onClick={() => setMode(restoring ? "create" : "link")}>
         {restoring ? "This is my first device" : "I already use sync on another device"}
+      </Button>
+    </form>
+  );
+};
+
+const LINK_POLL_MS = 1500;
+
+/** New device: shows a code to approve on a linked device, and waits. */
+const LinkThisDevice = ({ run, actions }: Pick<StepProps, "run" | "actions">) => {
+  const [code, setCode] = useState<string | null>(null);
+  const [linked, setLinked] = useState(false);
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      if (!live) return;
+      if (await actions.finishLink()) {
+        if (live) setLinked(true);
+        return;
+      }
+      timer = setTimeout(() => void run(poll), LINK_POLL_MS);
+    };
+    void run(async () => {
+      const shown = await actions.requestLink();
+      if (!live) return;
+      setCode(shown);
+      await poll();
+    });
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+    // Once per visit; the host rebuilds `actions` on every render.
+  }, []);
+  if (linked) return <Step title="Link this device" text="This device is linked." />;
+  return (
+    <Step
+      title="Link this device"
+      text="On a device that already syncs, open Sync, choose Link a new device and enter this code. Waiting for approval…"
+    >
+      {code && <code className="w-full rounded-md border bg-muted px-3 py-2 text-center font-mono text-lg">{code}</code>}
+    </Step>
+  );
+};
+
+/** Linked device: approves a new device by the code it shows. */
+const LinkNewDevice = ({ busy, run, actions }: StepProps) => {
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [done, setDone] = useState(false);
+  if (done) return <p className="text-muted-foreground">Device linked. It can now sync your wikis.</p>;
+  if (!open) {
+    return (
+      <Button variant="outline" onClick={() => setOpen(true)}>
+        Link a new device
+      </Button>
+    );
+  }
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      await actions.approveLink(code);
+      setDone(true);
+    });
+  };
+  return (
+    <form className="flex flex-col gap-3" onSubmit={submit}>
+      <Field label="Code shown on the new device">
+        <Input
+          id="sync-link-code"
+          className="font-mono"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="XXXX-XXXX-XXXX"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+        />
+      </Field>
+      <Button type="submit" disabled={busy || !code.trim()}>
+        Approve
       </Button>
     </form>
   );

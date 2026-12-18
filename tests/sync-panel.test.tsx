@@ -17,6 +17,9 @@ const actions = (): SyncPanelActions => ({
   signInWithGoogle: vi.fn(async () => {}),
   setupKeys: vi.fn(async () => "ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789"),
   restoreKeys: vi.fn(async () => {}),
+  requestLink: vi.fn(async () => "ABCD-EFGH-JKMN"),
+  finishLink: vi.fn(async () => false),
+  approveLink: vi.fn(async () => {}),
   enable: vi.fn(async () => {}),
   listWikis: vi.fn(async () => []),
   join: vi.fn(async () => {}),
@@ -80,12 +83,35 @@ describe("SyncPanel", () => {
     expect(screen.getByRole("button", { name: "Copied" })).toBeTruthy();
   });
 
+  it("links this device by showing a code a linked device approves", async () => {
+    const a = actions();
+    let approved = false;
+    a.finishLink = vi.fn(async () => approved);
+    const { user } = renderPanel(withStatus({ keysReady: false }), a);
+    await user.click(screen.getByRole("button", { name: "I already use sync on another device" }));
+    expect(await screen.findByText("ABCD-EFGH-JKMN")).toBeTruthy();
+    expect(screen.getByText(/Waiting for approval/)).toBeTruthy();
+    await vi.waitFor(() => expect(a.finishLink).toHaveBeenCalled());
+    approved = true;
+    await vi.waitFor(() => expect(screen.getByText("This device is linked.")).toBeTruthy(), { timeout: 4000 });
+  });
+
   it("restores keys on another device with the recovery key", async () => {
     const { a, user } = renderPanel(withStatus({ keysReady: false }));
     await user.click(screen.getByRole("button", { name: "I already use sync on another device" }));
+    await user.click(screen.getByRole("button", { name: "Use my recovery key instead" }));
     await user.type(screen.getByLabelText("Recovery key"), "abcd efgh jkmn pqrs tvwx yz01 2345 6789");
     await user.click(screen.getByRole("button", { name: "Restore keys" }));
     expect(a.restoreKeys).toHaveBeenCalledWith("abcd efgh jkmn pqrs tvwx yz01 2345 6789");
+  });
+
+  it("approves a new device with the code it shows", async () => {
+    const { a, user } = renderPanel(withStatus({ linkedWikiId: "w1" }));
+    await user.click(screen.getByRole("button", { name: "Link a new device" }));
+    await user.type(screen.getByLabelText("Code shown on the new device"), "abcd efgh jkmn");
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    expect(a.approveLink).toHaveBeenCalledWith("abcd efgh jkmn");
+    expect(await screen.findByText("Device linked. It can now sync your wikis.")).toBeTruthy();
   });
 
   it("turns sync on for the open wiki", async () => {
