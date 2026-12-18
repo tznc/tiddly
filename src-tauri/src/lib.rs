@@ -1074,7 +1074,19 @@ fn cite_status(
     root: &str,
     cache: &mut cite_sources::LibraryCache,
 ) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
-    Ok(cache.library(&cite_sources::source_paths(connection, root)?).1)
+    let paths = cite_sources::source_paths(connection, root)?;
+    let mut files = cache.library(&paths).1.into_iter();
+    // Keep the order the sources were added in; Zotero reports its own connection state.
+    Ok(paths
+        .iter()
+        .filter_map(|path| {
+            if path == cite_sources::ZOTERO_SOURCE {
+                let zotero = zotero::status(&zotero::base_url());
+                return Some(cite_sources::CiteSourceStatus { path: path.clone(), entries: 0, error: zotero.error });
+            }
+            files.next()
+        })
+        .collect())
 }
 
 #[tauri::command]
@@ -1131,7 +1143,14 @@ async fn cite_render(
             Some(path) => return Err(format!("A citation style must be a .csl file: {path}")),
             None => None,
         };
-        let (items, _) = cache.library(&cite_sources::source_paths(connection, root)?);
+        let paths = cite_sources::source_paths(connection, root)?;
+        let mut keys: Vec<String> = Vec::new();
+        for item in groups.iter().flatten() {
+            if !keys.contains(&item.key) {
+                keys.push(item.key.clone());
+            }
+        }
+        let items = cache.references(&paths, &keys, |missing| zotero::export(&zotero::base_url(), missing))?;
         cite::render(&groups, &items, style.as_deref())
     })
     .await

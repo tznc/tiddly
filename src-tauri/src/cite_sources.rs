@@ -41,12 +41,19 @@ pub struct CiteSourceStatus {
 
 /// Adds a library file to a wiki's sources. The file must exist and have a known extension.
 pub fn add_source(connection: &Connection, wiki_root: &str, path: &str) -> AppResult<()> {
+    if path == ZOTERO_SOURCE {
+        return insert_source(connection, wiki_root, path);
+    }
     if cite::format_for_path(Path::new(path)).is_none() {
         return Err(format!("Not a bibliography file (.bib, .bibtex, .ris or .json): {path}"));
     }
     if !Path::new(path).is_file() {
         return Err(format!("File not found: {path}"));
     }
+    insert_source(connection, wiki_root, path)
+}
+
+fn insert_source(connection: &Connection, wiki_root: &str, path: &str) -> AppResult<()> {
     connection
         .execute(
             "INSERT OR IGNORE INTO cite_sources (wiki_root, path) VALUES (?1, ?2)",
@@ -74,6 +81,9 @@ pub fn source_paths(connection: &Connection, wiki_root: &str) -> AppResult<Vec<S
     rows.collect::<Result<_, _>>().map_err(|error| error.to_string())
 }
 
+/// The source entry that stands for Zotero on this computer (through Better BibTeX).
+pub const ZOTERO_SOURCE: &str = "zotero";
+
 /// Parsed library files, keyed by path.
 #[derive(Default)]
 pub struct LibraryCache {
@@ -96,13 +106,35 @@ impl LibraryCache {
         Ok(self.files.get(path).map(|(_, items)| items.as_slice()).unwrap_or_default())
     }
 
+    /// The CSL items for `keys`: from library files first, then from Zotero (when it is one of
+    /// the sources) for the keys the files do not have. `zotero` exports keys from Zotero.
+    pub fn references(
+        &mut self,
+        paths: &[String],
+        keys: &[String],
+        zotero: impl FnOnce(&[String]) -> AppResult<Vec<Value>>,
+    ) -> AppResult<Vec<Value>> {
+        let (items, _) = self.library(paths);
+        let mut by_key: HashMap<String, Value> =
+            items.into_iter().filter_map(|item| Some((item["id"].as_str()?.to_owned(), item))).collect();
+        let missing: Vec<String> = keys.iter().filter(|key| !by_key.contains_key(*key)).cloned().collect();
+        if !missing.is_empty() && paths.iter().any(|path| path == ZOTERO_SOURCE) {
+            for item in zotero(&missing)? {
+                if let Some(id) = item["id"].as_str() {
+                    by_key.entry(id.to_owned()).or_insert(item);
+                }
+            }
+        }
+        Ok(keys.iter().filter_map(|key| by_key.remove(key)).collect())
+    }
+
     /// All items of the given sources, plus the status of each source. When two sources have
     /// the same citation key, the first source wins.
     pub fn library(&mut self, paths: &[String]) -> (Vec<Value>, Vec<CiteSourceStatus>) {
         let mut seen = HashSet::new();
         let mut items = Vec::new();
         let mut status = Vec::new();
-        for path in paths {
+        for path in paths.iter().filter(|path| *path != ZOTERO_SOURCE) {
             match self.items(Path::new(path)) {
                 Ok(found) => {
                     status.push(CiteSourceStatus { path: path.clone(), entries: found.len(), error: None });
@@ -222,5 +254,54 @@ mod tests {
         let later = SystemTime::now() + std::time::Duration::from_secs(5);
         fs::File::options().write(true).open(&json).unwrap().set_modified(later).unwrap();
         assert_eq!(cache.library(&paths).0.len(), 2);
+    }
+
+    #[test]
+    fn zotero_is_a_source_without_a_file() {
+        let connection = db();
+        add_source(&connection, "/w", ZOTERO_SOURCE).unwrap();
+        assert_eq!(source_paths(&connection, "/w").unwrap(), vec![ZOTERO_SOURCE.to_string()]);
+        let (items, status) = LibraryCache::default().library(&[ZOTERO_SOURCE.to_string()]);
+        assert!(items.is_empty() && status.is_empty(), "file listing leaves Zotero to its own status");
+    }
+
+    #[test]
+    fn references_ask_zotero_only_for_keys_the_files_lack() {
+        let dir = tempdir().unwrap();
+        let bib = dir.path().join("lib.bib");
+        fs::write(&bib, BIB).unwrap();
+        let paths = vec![bib.to_str().unwrap().to_string(), ZOTERO_SOURCE.to_string()];
+        let keys = ["lee2020", "smith2024"].map(String::from);
+        let asked = std::cell::RefCell::new(Vec::new());
+        let items = LibraryCache::default()
+            .references(&paths, &keys, |missing| {
+                asked.borrow_mut().extend_from_slice(missing);
+                Ok(vec![serde_json::json!({ "id": "smith2024", "type": "book" })])
+            })
+            .unwrap();
+        assert_eq!(asked.into_inner(), vec!["smith2024".to_string()]);
+        let ids: Vec<&str> = items.iter().filter_map(|item| item["id"].as_str()).collect();
+        assert_eq!(ids, vec!["lee2020", "smith2024"]);
+    }
+
+    #[test]
+    fn references_leave_zotero_alone_when_it_is_not_a_source() {
+        let mut called = false;
+        let items = LibraryCache::default()
+            .references(&[], &["x".to_string()], |_| {
+                called = true;
+                Ok(Vec::new())
+            })
+            .unwrap();
+        assert!(items.is_empty() && !called);
+    }
+
+    #[test]
+    fn references_report_a_closed_zotero() {
+        let paths = vec![ZOTERO_SOURCE.to_string()];
+        let error = LibraryCache::default()
+            .references(&paths, &["x".to_string()], |_| Err("Zotero is not running".into()))
+            .unwrap_err();
+        assert!(error.contains("Zotero is not running"));
     }
 }
