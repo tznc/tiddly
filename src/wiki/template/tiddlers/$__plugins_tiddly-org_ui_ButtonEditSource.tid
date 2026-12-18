@@ -1,0 +1,11 @@
+title: $:/plugins/tiddly-org/ui/ButtonEditSource
+tags: $:/tags/ViewToolbar
+caption: Edit Org source
+description: Edit this Org note as source text
+
+\whitespace trim
+<%if [<currentTiddler>type[text/x-org]] %>
+<$button message="tm-edit-tiddler" tooltip="Edit Org source" aria-label="Edit Org source" class="tc-btn-invisible">
+{{$:/core/images/edit-button}}
+</$button>
+<%endif%>

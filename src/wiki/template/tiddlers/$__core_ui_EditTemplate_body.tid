@@ -1,4 +1,8 @@
 title: $:/core/ui/EditTemplate/body
 tags: $:/tags/EditTemplate
 
+<%if [<currentTiddler>type[text/x-org]] %>
+<$transclude $tiddler="$:/plugins/tiddly-org/EditTemplateBody"/>
+<%else%>
 <$tiddly-editor tiddler=<<currentTiddler>> readonly={{!!editor.readonly}}/>
+<%endif%>

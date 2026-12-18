@@ -425,16 +425,19 @@ function OrgParser(
 ) {
   this.type = type;
   this.source = source;
-  // orga reads keywords only from settings: the file's own #+TODO: lines, else the wiki's.
-  const settings = getSettings(source);
-  settings.todo ??=
-    options?.wiki?.getTiddlerText(TODO_KEYWORDS_CONFIG) || "TODO | DONE";
-  const document = parse(source, { settings }) as unknown as OrgNode;
-  this.tree = [
-    el("div", new Converter(source).blocks(document.children), {
-      class: "tiddly-org-body",
-    }),
-  ];
+  let body: TwNode[];
+  try {
+    // orga reads keywords only from settings: the file's own #+TODO: lines, else the wiki's.
+    const settings = getSettings(source);
+    settings.todo ??=
+      options?.wiki?.getTiddlerText(TODO_KEYWORDS_CONFIG) || "TODO | DONE";
+    const document = parse(source, { settings }) as unknown as OrgNode;
+    body = new Converter(source).blocks(document.children);
+  } catch {
+    // orga 5.0.0 throws on some input, such as a heading holding only a keyword ("* TODO").
+    body = [el("pre", [text(source)], { class: "tiddly-org-raw" })];
+  }
+  this.tree = [el("div", body, { class: "tiddly-org-body" })];
 }
 
 exports["text/x-org"] = OrgParser;
