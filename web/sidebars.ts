@@ -4,7 +4,7 @@ const sidebars: SidebarsConfig = {
   docsSidebar: [
     {type: 'doc', id: 'intro', label: 'Overview'},
     {type: 'category', label: 'Getting started', collapsed: false, items: ['getting-started/installation']},
-    {type: 'category', label: 'Concepts', collapsed: false, items: ['concepts/wiki-folders']},
+    {type: 'category', label: 'Concepts', collapsed: false, items: ['concepts/wiki-folders', 'concepts/themes']},
   ],
 };
 
