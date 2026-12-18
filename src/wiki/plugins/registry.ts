@@ -7,18 +7,17 @@ export interface FirstPartyPlugin {
   slug: string;
   name: string;
   description: string;
-  /** The app cannot work without it, so Settings does not offer a toggle. */
-  required?: boolean;
 }
 
 export const FIRST_PARTY_PLUGINS: FirstPartyPlugin[] = [
-  { slug: "tiddly-home", name: "Home", description: "Home page and its widget grid.", required: true },
-  { slug: "tiddly-editor", name: "Editor", description: "Rich text editor for tiddlers.", required: true },
+  { slug: "tiddly-home", name: "Home", description: "Home page and its widget grid." },
+  { slug: "tiddly-editor", name: "Editor", description: "Rich text editor for tiddlers." },
   { slug: "tiddly-ai", name: "Agents", description: "Agent board and AI actions on tiddlers." },
   { slug: "tiddly-all", name: "All tiddlers", description: "List of every tiddler in the wiki." },
   { slug: "tiddly-bullets", name: "Bullets", description: "Outline editing for bullet lists." },
   { slug: "tiddly-canvas", name: "Canvas", description: "Canvas of tiddlers beside the story river." },
   { slug: "tiddly-calendar", name: "Calendar", description: "Calendar view and .ics import." },
+  { slug: "tiddly-cite", name: "Citations", description: "Pandoc citations from BibTeX, CSL-JSON and Zotero." },
   { slug: "tiddly-excalidraw", name: "Drawings", description: "Excalidraw drawings in tiddlers." },
   { slug: "tiddly-cmdk", name: "Command palette", description: "Keyboard command palette and quick search." },
   { slug: "tiddly-graph", name: "Graph", description: "Graph of links between tiddlers." },
