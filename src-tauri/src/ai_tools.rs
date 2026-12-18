@@ -29,6 +29,21 @@ pub const PLUGIN_REVERT: &str = "plugin_revert";
 pub const PLUGIN_PREVIEW: &str = "plugin_preview";
 pub const PLUGIN_GUIDE: &str = "plugin_guide";
 pub const PLUGIN_EXPORT: &str = "plugin_export";
+pub const PLUGIN_PUBLISH: &str = "plugin_publish";
+pub const REGISTRY_SEARCH: &str = "registry_search";
+pub const REGISTRY_INSTALL: &str = "registry_install";
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RegistrySearch {
+    /// Text to match in plugin names and descriptions; empty for the newest plugins.
+    pub query: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct RegistryInstall {
+    /// The plugin's slug from registry_search.
+    pub slug: String,
+}
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PluginGuide {
@@ -360,6 +375,27 @@ impl ChatTools {
         self.forward(PLUGIN_EXPORT, request).await
     }
 
+    #[tool(
+        description = "Publish a user plugin to the Tiddly plugin registry so other users can install it. Needs the user signed in. Shows the user a confirmation and waits; returns {published: true, slug, version} or {published: false}. Validate it first, and bump the version with plugin_write for an update."
+    )]
+    async fn plugin_publish(&self, Parameters(request): Parameters<PluginRef>) -> CallToolResult {
+        self.forward(PLUGIN_PUBLISH, request).await
+    }
+
+    #[tool(
+        description = "Search the Tiddly plugin registry (plugins shared by other users) by name or description. Needs the user signed in. Check here before building something that may already exist."
+    )]
+    async fn registry_search(&self, Parameters(request): Parameters<RegistrySearch>) -> CallToolResult {
+        self.forward(REGISTRY_SEARCH, request).await
+    }
+
+    #[tool(
+        description = "Install a plugin from the registry into this wiki as $:/plugins/registry/<slug>. It stays off until the user reviews it (plugin_request_enable)."
+    )]
+    async fn registry_install(&self, Parameters(request): Parameters<RegistryInstall>) -> CallToolResult {
+        self.forward(REGISTRY_INSTALL, request).await
+    }
+
     #[tool(description = "Turn a user plugin off or back on. The wiki reloads to apply it.")]
     async fn plugin_disable(&self, Parameters(request): Parameters<PluginDisable>) -> CallToolResult {
         self.forward(PLUGIN_DISABLE, request).await
@@ -524,11 +560,14 @@ mod tests {
                 "plugin_history",
                 "plugin_list",
                 "plugin_preview",
+                "plugin_publish",
                 "plugin_read",
                 "plugin_request_enable",
                 "plugin_revert",
                 "plugin_validate",
                 "plugin_write",
+                "registry_install",
+                "registry_search",
                 "send_message",
                 "update_task"
             ]
