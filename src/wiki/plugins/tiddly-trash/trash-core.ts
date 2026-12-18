@@ -1,3 +1,5 @@
+//@ lean-module trash-core
+
 /**
  * Pure JSON helpers for the TiddlyWiki trash store (`$:/TiddlyTrash`).
  * Kept free of `$tw` so it can be unit-tested in Node.
@@ -14,12 +16,14 @@ export const INBOX_LABEL = "inbox" as const;
 export const ARCHIVE_LABEL = "archive" as const;
 export const SNOOZE_UNTIL_FIELD = "inbox-snooze-until" as const;
 
+//@ skip
 export type TrashItemV1 = {
   /** Snapshot of tiddler fields at trash time (stringified values). */
   fields: Record<string, string | undefined>;
   trashedAt: string;
 };
 
+//@ skip
 export type TrashStoreV1 = {
   version: 1;
   items: Record<string, TrashItemV1>;
@@ -126,6 +130,8 @@ export function collectNewJournalTagsFromConfig(tagsText: string, tagsField: unk
 }
 
 export function isJournalByConfiguredTags(tiddlerTags: string[], journalTags: string[]): boolean {
+  //@ verify
+  //@ ensures \result <==> exists(t: string, journalTags.includes(t) && tiddlerTags.includes(t))
   if (!journalTags.length) return false;
   const set = new Set(tiddlerTags);
   return journalTags.some((t) => set.has(t));
