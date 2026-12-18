@@ -1,6 +1,13 @@
 import { type Annotation, mergeLineRects, type NormRect, normalizeRects } from "./pdf-core";
 
-export type PageSelection = { page: number; rects: NormRect[]; quote: string };
+export type PageSelection = {
+  page: number;
+  rects: NormRect[];
+  quote: string;
+  /** Set for a dragged box; `snapshot` is its PNG data URL. */
+  kind?: "region";
+  snapshot?: string;
+};
 
 const pageOf = (node: Node | null): HTMLElement | null =>
   (node instanceof Element ? node : node?.parentElement)?.closest<HTMLElement>("[data-page]") ?? null;
@@ -35,7 +42,7 @@ export const HighlightLayer = ({
         <button
           type="button"
           key={`${a.title}#${i}`}
-          className={`tiddly-pdf-highlight${a.title === flash ? " is-flashing" : ""}`}
+          className={`tiddly-pdf-highlight${a.kind === "region" ? " is-region" : ""}${a.title === flash ? " is-flashing" : ""}`}
           data-color={a.color}
           data-annotation={a.title}
           title={a.comment || a.quote}

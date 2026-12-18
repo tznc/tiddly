@@ -4,7 +4,8 @@ import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { HighlightLayer, type PageSelection, selectionOnPage } from "./highlights";
-import { ANNOTATION_COLORS, type Annotation } from "./pdf-core";
+import { ANNOTATION_COLORS, type Annotation, type NormRect } from "./pdf-core";
+import { RegionCapture, regionSnapshot, regionText } from "./region";
 
 type PdfJsLib = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 
@@ -48,6 +49,7 @@ export const PdfViewer = ({
   const scrollRef = useRef<HTMLDivElement>(null);
   const [pending, setPending] = useState<(PageSelection & { left: number; top: number }) | null>(null);
   const [flash, setFlash] = useState<string | undefined>();
+  const [regionMode, setRegionMode] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -104,6 +106,28 @@ export const PdfViewer = ({
     const box = selection.getRangeAt(0).getBoundingClientRect();
     setPending({ ...found, left: box.left, top: box.bottom + 6 });
   }, []);
+
+  // A box dragged in region mode: extract its text and a snapshot now, while the page is rendered.
+  const captureRegion = useCallback((n: number, rect: NormRect, pageEl: HTMLElement | null) => {
+    if (!pageEl) return;
+    const box = pageEl.getBoundingClientRect();
+    setPending({
+      page: n,
+      rects: [rect],
+      quote: regionText(pageEl, rect),
+      kind: "region",
+      snapshot: regionSnapshot(pageEl, rect),
+      left: box.left + rect.x * box.width,
+      top: box.top + (rect.y + rect.h) * box.height + 6,
+    });
+  }, []);
+
+  useEffect(() => {
+    if (!regionMode) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setRegionMode(false);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [regionMode]);
 
   // Track the page nearest the top of the scroll area.
   useEffect(() => {
@@ -170,6 +194,15 @@ export const PdfViewer = ({
         <Button variant="ghost" onClick={fitWidth}>
           Fit width
         </Button>
+        <Button
+          variant="ghost"
+          aria-pressed={regionMode}
+          className={regionMode ? "bg-accent" : undefined}
+          title="Drag a box on a page to annotate a figure or area (Esc to stop)"
+          onClick={() => setRegionMode((on) => !on)}
+        >
+          Region
+        </Button>
       </div>
       <div ref={scrollRef} className="tiddly-pdf-scroll" onMouseUp={captureSelection} onKeyUp={captureSelection}>
         {Array.from({ length: total }, (_, i) => (
@@ -184,15 +217,20 @@ export const PdfViewer = ({
             annotations={annotations.filter((a) => a.page === i + 1)}
             onOpenAnnotation={onOpenAnnotation}
             flash={flash}
+            onRegion={regionMode ? captureRegion : undefined}
           />
         ))}
       </div>
       {pending && (
         <div
           role="toolbar"
-          aria-label="Annotate selection"
+          aria-label={pending.kind === "region" ? "Annotate region" : "Annotate selection"}
           className="tiddly-pdf-popover flex items-center gap-1 rounded-md border border-border p-1 shadow-md"
-          style={{ left: pending.left, top: pending.top }}
+          // Keep the popover on screen when the selection or box ends near the window's edge.
+          style={{
+            left: Math.max(8, Math.min(pending.left, window.innerWidth - 280)),
+            top: Math.max(8, Math.min(pending.top, window.innerHeight - 56)),
+          }}
           onMouseDown={(e) => e.preventDefault()}
         >
           {ANNOTATION_COLORS.map((color) => (
@@ -238,10 +276,12 @@ type PdfPageProps = {
   annotations: Annotation[];
   onOpenAnnotation: (title: string) => void;
   flash?: string;
+  /** Set in region mode: a drag on the page reports a box instead of selecting text. */
+  onRegion?: (n: number, rect: NormRect, pageEl: HTMLElement | null) => void;
 };
 
 /** One page: a placeholder sized from page 1 until it scrolls near view, then a canvas + text layer. */
-const PdfPage = ({ pdfjs, doc, n, zoom, base, root, annotations, onOpenAnnotation, flash }: PdfPageProps) => {
+const PdfPage = ({ pdfjs, doc, n, zoom, base, root, annotations, onOpenAnnotation, flash, onRegion }: PdfPageProps) => {
   const ref = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(false);
@@ -322,6 +362,7 @@ const PdfPage = ({ pdfjs, doc, n, zoom, base, root, annotations, onOpenAnnotatio
     >
       <div ref={surfaceRef} className="tiddly-pdf-surface" />
       <HighlightLayer annotations={annotations} onOpen={onOpenAnnotation} flash={flash} />
+      {onRegion && <RegionCapture onRegion={(rect) => onRegion(n, rect, ref.current)} />}
     </div>
   );
 };
