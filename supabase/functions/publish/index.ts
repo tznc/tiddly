@@ -1,10 +1,14 @@
 // POST { action, ... } with the user's Supabase JWT; see handler.ts.
+// POST { action: "reconcile", user? } with the service role key re-syncs R2
+// routes with the database (stripe-webhook calls it on every entitlement
+// change; a scheduled call is the backstop).
 // Needs R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID and R2_SECRET_ACCESS_KEY
 // (an R2 API token scoped to the publish bucket).
 
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { s3Store, supabaseDb } from "./adapters.ts";
 import { handlePublish, type PublishDb, type PublishStore } from "./handler.ts";
+import { reconcileAll, type RoutesDb, syncUserRoutes } from "./routes.ts";
 
 const CORS = {
   "access-control-allow-origin": "*",
@@ -13,10 +17,21 @@ const CORS = {
 
 export const handleRequest = async (
   req: Request,
-  { getUser, db, store }: { getUser: (authorization: string) => Promise<string | null>; db: PublishDb; store: PublishStore },
+  { getUser, db, store, serviceKey }: {
+    getUser: (authorization: string) => Promise<string | null>;
+    db: PublishDb & RoutesDb;
+    store: PublishStore;
+    serviceKey: string;
+  },
 ): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   const authorization = req.headers.get("authorization");
+  if (serviceKey && authorization === `Bearer ${serviceKey}`) {
+    const { action, user } = await req.json().catch(() => ({}));
+    if (action !== "reconcile") return Response.json({ error: "unknown action" }, { status: 400 });
+    await (user ? syncUserRoutes(db, store, String(user)) : reconcileAll(db, store));
+    return Response.json({ ok: true });
+  }
   const user = authorization ? await getUser(authorization) : null;
   if (!user) return Response.json({ error: "sign in first" }, { status: 401, headers: CORS });
   const body = await req.json().catch(() => ({}));
@@ -45,5 +60,6 @@ if (import.meta.main) {
     const { data } = await client.auth.getUser();
     return data.user?.id ?? null;
   };
-  Deno.serve((req) => handleRequest(req, { getUser, db, store }));
+  const serviceKey = env("SUPABASE_SERVICE_ROLE_KEY");
+  Deno.serve((req) => handleRequest(req, { getUser, db, store, serviceKey }));
 }
