@@ -18,3 +18,10 @@ export const createDrawingTiddler = (tw: DrawingTw): string => {
 
 export const hideDrawingWhenUnavailable = <T extends { id: string }>(items: T[], tw: DrawingTw): T[] =>
   drawingsAvailable(tw) ? items : items.filter((item) => item.id !== "drawing");
+
+/** A live embed node when the editor has one (Markdown or wikitext), else `{{title}}` text. */
+export const drawingEmbedContent = (nodes: Record<string, unknown>, title: string) => {
+  if (nodes.embedBlock) return { type: "embedBlock", attrs: { title, syntax: "curly" } };
+  if (nodes.transcludeBlock) return { type: "transcludeBlock", attrs: { title, template: null } };
+  return `{{${title}}}`;
+};

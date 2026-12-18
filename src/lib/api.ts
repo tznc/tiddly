@@ -7,6 +7,10 @@ import type {
   AnkiDeck,
   AnkiRating,
   AnkiStatus,
+  CiteItem,
+  CiteRendered,
+  CiteSourceStatus,
+  CslItem,
   ExportSubwikiRequest,
   ExportSubwikiResponse,
   GraphIndexStatus,
@@ -14,6 +18,7 @@ import type {
   GraphNodeDetailResponse,
   HistoryVersionSummary,
   ImportTiddlerFilesResult,
+  MarkdownStorageState,
   PluginBootState,
   CatalogEntry,
   RegistryListing,
@@ -27,7 +32,9 @@ import type {
   TwPutTiddlerResult,
   TwStatus,
   WorkflowRunRecord,
+  ZoteroStatus,
 } from "./types";
+import type { AnnotSpec } from "../wiki/plugins/tiddly-pdf/writeback-core";
 
 export type * from "./types";
 
@@ -172,6 +179,14 @@ export const setPluginDisabled = (title: string, disabled: boolean) =>
     withWindowLabel({ title, disabled }),
   );
 
+/** Whether the open wiki stores notes as `.md` files when they convert cleanly. */
+export const getMarkdownStorage = () =>
+  tauriInvoke<MarkdownStorageState>("get_markdown_storage", withWindowLabel({}));
+
+/** Turns Markdown storage on or off. Notes change format the next time they are saved. */
+export const setMarkdownStorage = (enabled: boolean) =>
+  tauriInvoke<MarkdownStorageState>("set_markdown_storage", withWindowLabel({ enabled }));
+
 export const semanticSearch = (query: string, limit = 25, debug = false) =>
   tauriInvoke<SemanticSearchResponse>(
     "semantic_search",
@@ -190,6 +205,31 @@ export const ankiAnswer = (cardId: string, rating: AnkiRating, stateToken: strin
   tauriInvoke<void>("anki_answer", { cardId, rating, stateToken, elapsedMs });
 
 export const ankiMedia = (filename: string) => tauriInvoke<string>("anki_media", { filename });
+
+/** --- Citations (tiddly-cite; shell commands, not syncadaptor ones) --------- */
+
+export const citeSources = () => tauriInvoke<CiteSourceStatus[]>("cite_sources", withWindowLabel());
+
+export const citeAddSource = (path: string) =>
+  tauriInvoke<CiteSourceStatus[]>("cite_add_source", withWindowLabel({ path }));
+
+export const citeRemoveSource = (path: string) =>
+  tauriInvoke<CiteSourceStatus[]>("cite_remove_source", withWindowLabel({ path }));
+
+export const citeLibrary = () => tauriInvoke<CslItem[]>("cite_library", withWindowLabel());
+
+export const citeRender = (groups: CiteItem[][], stylePath?: string) =>
+  tauriInvoke<CiteRendered>("cite_render", withWindowLabel({ groups, stylePath: stylePath ?? null }));
+/** --- Zotero on this computer (tiddly-cite; local API + Better BibTeX) ------ */
+
+export const zoteroStatus = () => tauriInvoke<ZoteroStatus>("zotero_status");
+
+/** CSL-JSON items whose `id` is the citation key. */
+export const zoteroSearch = (query: string) =>
+  tauriInvoke<{ id: string; [field: string]: unknown }[]>("zotero_search", { query });
+
+/** Opens Zotero's picker; resolves to Pandoc citation text such as `[@a; @b]`, or "" if cancelled. */
+export const zoteroCayw = () => tauriInvoke<string>("zotero_cayw");
 
 export const ragIndexStatus = () =>
   tauriInvoke<RagIndexStatus>("rag_index_status", withWindowLabel());
@@ -279,6 +319,10 @@ export const subwikiExport = (request?: ExportSubwikiRequest) =>
     }),
   );
 
+/** Native Save dialog for a drawing's PNG/SVG export; resolves to the saved path, or null if cancelled. */
+export const saveDrawingExport = (fileName: string, format: "png" | "svg", dataBase64: string) =>
+  tauriInvoke<string | null>("save_drawing_export", { fileName, format, dataBase64 });
+
 export const exportDrawingScenes = (subwikiIds: string[]) =>
   tauriInvoke<string[]>("export_drawing_scenes", withWindowLabel({ subwikiIds }));
 
@@ -299,6 +343,16 @@ export const calendarOpenUrl = (url: string) =>
 /** Writes a single-event `.ics` to a temp file and opens it with the OS default handler. */
 export const calendarExportIcsFile = (fileName: string, contents: string) =>
   tauriInvoke<string>("calendar_export_ics_file", { fileName, contents });
+
+/** --- PDF annotation write-back (`tiddly-pdf`; specs from `writeback-core.ts`) --- */
+
+/** Saves an annotated copy through a Save dialog; resolves to its path, or null if cancelled. */
+export const pdfExportAnnotated = (title: string, specs: AnnotSpec[]) =>
+  tauriInvoke<string | null>("pdf_export_annotated", { title, specs });
+
+/** Writes the annotations into the stored PDF tiddler, stamping `tiddly-pdf-written` with `stamp`. */
+export const pdfSyncAnnotations = (title: string, specs: AnnotSpec[], stamp: string) =>
+  tauriInvoke<void>("pdf_sync_annotations", { title, specs, stamp });
 
 /** --- Embedded AI agent terminals (portable-pty backed) ------------------------- */
 

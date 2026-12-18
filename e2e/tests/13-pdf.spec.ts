@@ -5,7 +5,7 @@ import { capture } from "../capture.ts";
 import { button, wiki } from "../dom.ts";
 import { openNewWiki } from "../flows.ts";
 import { useApp } from "../harness.ts";
-import { refocus } from "../native.ts";
+import { refocus, saveFile } from "../native.ts";
 import { textPdf } from "../pdf-fixture.ts";
 
 const app = useApp("pdf");
@@ -142,5 +142,45 @@ test("reading beside notes quotes a highlight into the literature note", async (
   await capture(app.page, "pdf-03-beside-notes", [
     "The PDF is in a pane on the left with line 5 of page 1 highlighted.",
     "The 'Paper notes' tiddler on the right quotes 'Line 5 of page 1…' with a 'Paper.pdf, p. 1' link.",
+  ]);
+});
+
+test("Export saves a copy of the PDF with its annotations", async () => {
+  test.setTimeout(120_000);
+  const ui = wiki(app.page);
+  const target = join(app.folder("exports"), "Paper annotated.pdf");
+  await ui.click({ css: ".tiddly-pdf-slot .tiddly-pdf-toolbar button[aria-label='Export annotated PDF']" });
+  await saveFile(app.pid, target);
+  await expect.poll(() => existsSync(target), { message: "the copy is saved", ...POLL }).toBe(true);
+  const copy = readFileSync(target).toString("latin1");
+  expect(copy).toContain("/Highlight");
+  expect(copy).toMatch(/\(tiddly:\d+\)/);
+  expect(readFileSync(join(dir, "tiddlers", "Paper.pdf.tid"), "utf8")).not.toContain("tiddly-pdf-written");
+});
+
+test("with write-back on, the stored PDF keeps the annotations", async () => {
+  test.setTimeout(150_000);
+  // The setting is a config tiddler (Advanced settings > Settings > PDF).
+  writeFileSync(join(dir, "tiddlers", "$__config_tiddly-pdf_write-back.tid"), "title: $:/config/tiddly-pdf/write-back\n\nsync");
+  await refocus(app.pid);
+  const ui = wiki(app.page);
+  await expect
+    .poll(() => ui.eval<string>("return win.$tw.wiki.getTiddlerText('$:/config/tiddly-pdf/write-back', '');"), POLL)
+    .toBe("sync");
+  await selectLine(".tiddly-pdf-slot", "Line 9 of page 1");
+  await ui.click(button("Highlight yellow"));
+  const stored = join(dir, "tiddlers", "Paper.pdf.tid");
+  await expect
+    .poll(() => readFileSync(stored, "utf8"), { message: "the stored PDF is rewritten", ...POLL })
+    .toContain("tiddly-pdf-written: ");
+  const raw = readFileSync(stored, "utf8");
+  const pdf = Buffer.from(raw.slice(raw.indexOf("\n\n") + 2), "base64").toString("latin1");
+  expect(pdf.match(/\(tiddly:\d+\)/g)?.length).toBeGreaterThanOrEqual(2);
+  // Re-rendering the viewer (setting or PDF changes) replaces it rather than leaving empty copies.
+  expect(await ui.eval<number>("return doc.querySelectorAll('.tiddly-pdf-slot .tiddly-pdf').length;")).toBe(1);
+  // Drawn once, from the annotation tiddlers: the written copies are hidden.
+  await expect.poll(() => ui.count({ css: ".tiddly-pdf-slot .tiddly-pdf-highlight" })).toBeGreaterThanOrEqual(2);
+  await capture(app.page, "pdf-05-write-back", [
+    "Line 9 on page 1 has a yellow highlight, drawn once (not darker than the green one on line 3).",
   ]);
 });
