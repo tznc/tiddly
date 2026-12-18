@@ -58,10 +58,17 @@ describe("routing", () => {
   });
 
   it("redirects a renamed username, keeping the rest of the path", async () => {
-    await env.PUB.put("names/alice.json", JSON.stringify({ redirectTo: "alicia" }));
+    const expiresAt = new Date(Date.now() + 864e5).toISOString();
+    await env.PUB.put("names/alice.json", JSON.stringify({ redirectTo: "alicia", expiresAt }));
     const res = await get("/alice/notes/page/?q=1");
     expect(res.status).toBe(301);
     expect(res.headers.get("location")).toBe(`${BASE}/alicia/notes/page/?q=1`);
+  });
+
+  it("ignores an expired rename redirect", async () => {
+    const expiresAt = new Date(Date.now() - 1000).toISOString();
+    await env.PUB.put("names/alice.json", JSON.stringify({ redirectTo: "alicia", expiresAt }));
+    expect((await get("/alice/notes/")).status).toBe(404);
   });
 
   it("refuses path traversal", async () => {

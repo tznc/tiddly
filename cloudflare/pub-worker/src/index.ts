@@ -145,8 +145,9 @@ export default {
 
     const route = await readJson<Route>(env.PUB, `routes/${user}/${slug}.json`);
     if (!route) {
-      const renamed = await readJson<{ redirectTo: string }>(env.PUB, `names/${user}.json`);
-      if (renamed && NAME.test(renamed.redirectTo)) return redirect(url, `/${renamed.redirectTo}/${slug}${tail || "/"}`);
+      const renamed = await readJson<{ redirectTo: string; expiresAt: string }>(env.PUB, `names/${user}.json`);
+      const live = renamed && Date.parse(renamed.expiresAt) > Date.now() && NAME.test(renamed.redirectTo);
+      if (live) return redirect(url, `/${renamed.redirectTo}/${slug}${tail || "/"}`);
       return notFound();
     }
     if (segs.length === 2) return redirect(url, `/${user}/${slug}/`);
