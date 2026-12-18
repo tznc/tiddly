@@ -20,6 +20,13 @@ pub const ADD_TASK: &str = "add_task";
 pub const UPDATE_TASK: &str = "update_task";
 pub const PLUGIN_LIST: &str = "plugin_list";
 pub const PLUGIN_READ: &str = "plugin_read";
+pub const PLUGIN_VALIDATE: &str = "plugin_validate";
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PluginValidate {
+    /// Title of the plugin pack to check, e.g. "$:/plugins/user/habits".
+    pub plugin: String,
+}
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PluginList {
@@ -210,6 +217,13 @@ impl ChatTools {
     async fn plugin_read(&self, Parameters(request): Parameters<PluginRead>) -> CallToolResult {
         self.forward(PLUGIN_READ, request).await
     }
+
+    #[tool(
+        description = "Check a plugin pack without running it: JSON shape, namespace, protected overrides, JavaScript syntax, module types, and that every <$widget> its wikitext uses is exported. Also lists what its code can reach (risks), which the user sees at review. Fix every error before asking the user to enable the plugin."
+    )]
+    async fn plugin_validate(&self, Parameters(request): Parameters<PluginValidate>) -> CallToolResult {
+        self.forward(PLUGIN_VALIDATE, request).await
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -288,7 +302,7 @@ mod tests {
         names.sort();
         assert_eq!(
             names,
-            ["add_task", "open_chat", "plugin_list", "plugin_read", "send_message", "update_task"]
+            ["add_task", "open_chat", "plugin_list", "plugin_read", "plugin_validate", "send_message", "update_task"]
         );
         assert_eq!(
             schema(OPEN_CHAT).await["required"],

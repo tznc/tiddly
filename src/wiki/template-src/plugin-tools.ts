@@ -5,6 +5,8 @@
  * which knows the built-in plugin packs as well as the ones in the wiki folder.
  */
 
+import { validatePack } from "./plugin-validate";
+
 type Fields = Record<string, string>;
 
 /** The parts of `$tw.wiki` the tools read. */
@@ -12,6 +14,8 @@ export interface ToolWiki {
   allTitles: () => string[];
   getFields: (title: string) => Fields | undefined;
   getPluginInfo: (title: string) => { tiddlers: Record<string, Fields> } | undefined;
+  /** Names of every widget the booted wiki knows (`<$name>`). */
+  widgetNames: () => string[];
 }
 
 /** What the shell knows and the iframe does not. */
@@ -105,6 +109,7 @@ export const readPlugin = (
 };
 
 type TwLike = {
+  modules?: { types?: Record<string, Record<string, { exports?: Record<string, unknown> }>> };
   wiki: {
     allTitles: () => string[];
     getTiddler: (title: string) => { fields: Record<string, unknown> } | undefined;
@@ -127,6 +132,7 @@ export const toolWiki = (tw: TwLike): ToolWiki => ({
     return tiddler ? stringFields(tiddler.fields) : undefined;
   },
   getPluginInfo: (title) => tw.wiki.getPluginInfo(title),
+  widgetNames: () => Object.values(tw.modules?.types?.widget ?? {}).flatMap((module) => Object.keys(module.exports ?? {})),
 });
 
 export const runPluginTool = (wiki: ToolWiki, context: ToolContext, name: string, args: Record<string, unknown>) => {
@@ -135,6 +141,12 @@ export const runPluginTool = (wiki: ToolWiki, context: ToolContext, name: string
       return listPlugins(wiki, context, args as { query?: string });
     case "plugin_read":
       return readPlugin(wiki, args as { plugin: string; titles?: string[]; type?: string });
+    case "plugin_validate": {
+      const title = String(args.plugin ?? "");
+      const fields = wiki.getFields(title);
+      if (!fields) throw new Error(`No such plugin: ${title}`);
+      return validatePack(fields, wiki.widgetNames());
+    }
     default:
       throw new Error(`Unknown plugin tool: ${name}`);
   }
