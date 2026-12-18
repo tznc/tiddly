@@ -1,0 +1,5 @@
+title: $:/plugins/tiddly-pdf/ui/ViewTemplateBodyFilter
+tags: $:/tags/ViewTemplateBodyFilter
+list-before: $:/config/ViewTemplateBodyFilters/default
+
+[all[current]is[tiddler]type[application/pdf]then[$:/plugins/tiddly-pdf/ui/ViewTemplateBody]]
