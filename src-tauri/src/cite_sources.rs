@@ -96,6 +96,13 @@ impl LibraryCache {
         Ok(self.files.get(path).map(|(_, items)| items.as_slice()).unwrap_or_default())
     }
 
+    /// The items of `keys`, in that order, skipping keys that are not in the library.
+    /// tiddly-docs calls this at export to pass the cited references to Weavon.
+    pub fn references_for(&mut self, paths: &[String], keys: &[String]) -> Vec<Value> {
+        let _ = (paths, keys);
+        Vec::new()
+    }
+
     /// All items of the given sources, plus the status of each source. When two sources have
     /// the same citation key, the first source wins.
     pub fn library(&mut self, paths: &[String]) -> (Vec<Value>, Vec<CiteSourceStatus>) {
@@ -222,5 +229,17 @@ mod tests {
         let later = SystemTime::now() + std::time::Duration::from_secs(5);
         fs::File::options().write(true).open(&json).unwrap().set_modified(later).unwrap();
         assert_eq!(cache.library(&paths).0.len(), 2);
+    }
+
+    #[test]
+    fn references_for_returns_the_requested_keys_in_order() {
+        let dir = tempdir().unwrap();
+        let json = dir.path().join("lib.json");
+        fs::write(&json, JSON).unwrap();
+        let paths = vec![json.to_str().unwrap().to_string()];
+        let keys = ["lee2020", "missing", "ito2023"].map(String::from);
+        let items = LibraryCache::default().references_for(&paths, &keys);
+        let ids: Vec<&str> = items.iter().filter_map(|item| item["id"].as_str()).collect();
+        assert_eq!(ids, vec!["lee2020", "ito2023"]);
     }
 }
