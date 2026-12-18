@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App";
+import { pluginBootState } from "../src/lib/api";
 import { runPluginTool, toolWiki } from "../src/wiki/template-src/plugin-tools";
 import { emitEvent, resetTauriMocks, setCommandHandler } from "./setup";
 import { TestWiki } from "./test-utils";
@@ -66,13 +67,28 @@ describe("plugin tool relay", () => {
     const { iframeWin } = await wiki.open();
     const tw = toolWiki((iframeWin as unknown as { $tw: Parameters<typeof toolWiki>[0] }).$tw);
 
-    const inbox = (runPluginTool(tw, { pending: [] }, "plugin_list", { query: "inbox" }) as unknown as { title: string; hasJavaScript: boolean }[])
+    const inbox = ((await runPluginTool(tw, { pending: [] }, "plugin_list", { query: "inbox" })) as unknown as { title: string; hasJavaScript: boolean }[])
       .find((plugin) => plugin.title === "$:/plugins/tiddly-inbox");
     expect(inbox?.hasJavaScript).toBe(true);
-    const read = runPluginTool(tw, { pending: [] }, "plugin_read", { plugin: "$:/plugins/tiddly-inbox" }) as unknown as {
+    const read = (await runPluginTool(tw, { pending: [] }, "plugin_read", { plugin: "$:/plugins/tiddly-inbox" })) as unknown as {
       tiddlers: { title: string }[];
     };
     expect(read.tiddlers.length).toBeGreaterThan(0);
     expect(tw.widgetNames()).toEqual(expect.arrayContaining(["list", "transclude", "tiddly-sidebar"]));
+  }, 30000);
+
+  it("writes a pack through the bridge so it lands on disk pending review", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin } = await wiki.open();
+    const frame = iframeWin as unknown as {
+      $tw: Parameters<typeof toolWiki>[0];
+      __TW_TAURI_BRIDGE__: { tw_put_tiddler: Parameters<typeof toolWiki>[1] };
+    };
+    const tw = toolWiki(frame.$tw, frame.__TW_TAURI_BRIDGE__.tw_put_tiddler);
+
+    await runPluginTool(tw, { pending: [] }, "plugin_write", { slug: "today", tiddlers: { tab: { text: "hi" } } });
+
+    expect((await pluginBootState()).pending).toEqual(["$:/plugins/user/today"]);
   }, 30000);
 });

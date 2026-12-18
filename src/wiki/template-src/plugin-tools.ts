@@ -6,6 +6,7 @@
  */
 
 import { validatePack } from "./plugin-validate";
+import { buildPack, packTitle, type WriteArgs } from "./plugin-write";
 
 type Fields = Record<string, string>;
 
@@ -16,6 +17,8 @@ export interface ToolWiki {
   getPluginInfo: (title: string) => { tiddlers: Record<string, Fields> } | undefined;
   /** Names of every widget the booted wiki knows (`<$name>`). */
   widgetNames: () => string[];
+  /** Saves a tiddler to the wiki folder and syncs it into the wiki. */
+  writeTiddler: (fields: Fields) => Promise<void>;
 }
 
 /** What the shell knows and the iframe does not. */
@@ -109,6 +112,7 @@ export const readPlugin = (
 };
 
 type TwLike = {
+  syncer?: { syncFromServer?: () => void };
   modules?: { types?: Record<string, Record<string, { exports?: Record<string, unknown> }>> };
   wiki: {
     allTitles: () => string[];
@@ -125,7 +129,15 @@ const stringFields = (fields: Record<string, unknown>): Fields =>
     ]),
   );
 
-export const toolWiki = (tw: TwLike): ToolWiki => ({
+type PutTiddler = (title: string, fields: Fields) => Promise<unknown>;
+
+const bridgePut = (win: Window): PutTiddler | null => {
+  const holder = win as unknown as { __TW_TAURI_BRIDGE__?: { tw_put_tiddler?: PutTiddler } };
+  const bridge = holder.__TW_TAURI_BRIDGE__ ?? (win.parent as unknown as typeof holder).__TW_TAURI_BRIDGE__;
+  return bridge?.tw_put_tiddler ?? null;
+};
+
+export const toolWiki = (tw: TwLike, put: PutTiddler | null = null): ToolWiki => ({
   allTitles: () => tw.wiki.allTitles(),
   getFields: (title) => {
     const tiddler = tw.wiki.getTiddler(title);
@@ -133,10 +145,35 @@ export const toolWiki = (tw: TwLike): ToolWiki => ({
   },
   getPluginInfo: (title) => tw.wiki.getPluginInfo(title),
   widgetNames: () => Object.values(tw.modules?.types?.widget ?? {}).flatMap((module) => Object.keys(module.exports ?? {})),
+  writeTiddler: async (fields) => {
+    if (!put) throw new Error("The Tiddly bridge is unavailable, so the plugin cannot be saved.");
+    await put(fields.title, fields);
+    tw.syncer?.syncFromServer?.();
+  },
 });
 
-export const runPluginTool = (wiki: ToolWiki, context: ToolContext, name: string, args: Record<string, unknown>) => {
+const writePlugin = async (wiki: ToolWiki, args: WriteArgs) => {
+  const title = packTitle(args.slug);
+  const fields = buildPack(wiki.getFields(title), args);
+  await wiki.writeTiddler(fields);
+  return {
+    title,
+    version: fields.version,
+    status: "pending-review",
+    validation: validatePack(fields, wiki.widgetNames()),
+    next: "Fix any validation errors, then ask the user to review and approve the plugin in Settings.",
+  };
+};
+
+export const runPluginTool = async (
+  wiki: ToolWiki,
+  context: ToolContext,
+  name: string,
+  args: Record<string, unknown>,
+): Promise<unknown> => {
   switch (name) {
+    case "plugin_write":
+      return writePlugin(wiki, args as unknown as WriteArgs);
     case "plugin_list":
       return listPlugins(wiki, context, args as { query?: string });
     case "plugin_read":
@@ -154,13 +191,14 @@ export const runPluginTool = (wiki: ToolWiki, context: ToolContext, name: string
 
 /** Answers `tiddly:plugin-tool` messages from the shell (the parent window only). */
 export const installPluginTools = (win: Window, tw: TwLike) => {
-  win.addEventListener("message", (event: MessageEvent) => {
+  win.addEventListener("message", async (event: MessageEvent) => {
     const data = event.data;
     if (data?.type !== "tiddly:plugin-tool" || event.source !== win.parent) return;
     const reply = (body: { result?: unknown; error?: string }) =>
       win.parent.postMessage({ type: "tiddly:plugin-tool-result", id: data.id, ...body }, "*");
     try {
-      reply({ result: runPluginTool(toolWiki(tw), data.context ?? { pending: [] }, data.name, data.arguments ?? {}) });
+      const wiki = toolWiki(tw, bridgePut(win));
+      reply({ result: await runPluginTool(wiki, data.context ?? { pending: [] }, data.name, data.arguments ?? {}) });
     } catch (error) {
       reply({ error: error instanceof Error ? error.message : String(error) });
     }
