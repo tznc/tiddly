@@ -210,6 +210,71 @@ Use **Recommended layout: first-party plugin (this repo)** for where files live 
 - **[`tests/bundler.test.ts`](tests/bundler.test.ts)** — For standalone widget **`.tid`** outputs under `.generated/template/tiddlers/`, extend **`widgetBundleCases`** so the stripped bundle **`exports`** the expected **`module-type: widget`** keys under the stub **`$tw`**. For **`application/json` plugin packs**, add expectations like **`tiddly-editor`**: parsed **`tiddlers`** entries, **`module-type`**, and critical inner **`title`** fields.
 - **Colocated `*.test.ts`** — Prefer for pure helpers and algorithms that should not depend on evaluating the emitted widget bundle.
 
+## Drawings (`tiddly-excalidraw`)
+
+A drawing is a tiddler of type `application/vnd.excalidraw+json`. Its `text` is the Excalidraw scene JSON. The plugin lives in [`src/wiki/plugins/tiddly-excalidraw/`](src/wiki/plugins/tiddly-excalidraw/).
+
+### Storage
+
+`WikiStore` writes a drawing as `<title>.excalidraw` with a `<title>.excalidraw.meta` sidecar ([`app_core/excalidraw.rs`](src-tauri/src/app_core/excalidraw.rs)). The `.excalidraw` file holds only the scene JSON, so other Excalidraw tools can open it. The sidecar holds the other fields. Every wiki format uses this pair:
+
+- Native: in `tiddlers/`.
+- Obsidian vault: at the vault root.
+- Logseq graph: in `pages/`.
+
+A `.excalidraw` file without a sidecar loads under its file name. `$:/` tiddlers stay `.tid` files.
+
+### Modules
+
+The Vite plugin builds three tiddlers:
+
+| Tiddler | `module-type` | Role |
+|---|---|---|
+| `$:/plugins/tiddly-excalidraw/excalidraw.js` | `widget` | `<$excalidraw>`: SVG preview, "Edit drawing", `#Title` link clicks. |
+| `$:/plugins/tiddly-excalidraw/parser.js` | `parser` | Parses the type into `<$excalidraw>`, so `{{Drawing}}` renders the drawing. |
+| `$:/plugins/tiddly-excalidraw/editor.js` | `library` | React, Excalidraw and its CSS. TiddlyWiki runs it only when a drawing first renders. |
+
+The widget and parser stay small and never import `editor-lib.tsx`. [`excalidraw-bundle.ts`](src/build/excalidraw-bundle.ts) trims the library:
+
+- Fonts become `data:` URLs, so the editor works offline and calls no CDN.
+- The CJK font Xiaolai (13 MB) points at system fonts instead.
+- It stubs Mermaid import, font-subsetting WebAssembly and non-English locales.
+
+`src/build/excalidraw-bundle.test.ts` lists every lazy `import()` in the installed package. An Excalidraw upgrade that adds or renames one fails that test. Stub the new import or add it to `KEPT`.
+
+The widget mounts the full-screen editor on `document.body`, outside the widget tree. Autosave rewrites the drawing tiddler, which re-renders its transclusions and would destroy an editor owned by the widget. The editor saves 800 ms after the last change ([`drawing-session.ts`](src/wiki/plugins/tiddly-excalidraw/drawing-session.ts)).
+
+### Embeds
+
+- Wikitext: `{{Drawing}}` uses the parser.
+- Markdown: a line holding only `{{Title}}`, `![[Title]]` or `![[Title.excalidraw]]` is an `embedBlock` node ([`tiddly-editor/markdown-embed.tsx`](src/wiki/plugins/tiddly-editor/markdown-embed.tsx)). It saves back in the syntax it was written in.
+- The editor's "Drawing" slash command and toolbar button create a drawing tiddler and insert an embed.
+
+The widget listens to `$tw.wiki` change events itself. The tiddly-editor view does not refresh transcluded widgets.
+
+### Export
+
+`subwiki_export` cannot run Excalidraw. The shell first calls `export_drawing_scenes`, renders each scene with `renderSvg` from the library, and passes the result as `drawingSvgs` (scene text to SVG). The exporter writes the SVG in place of a drawing's JSON and of each embed of it ([`app_core/exports.rs`](src-tauri/src/app_core/exports.rs)). A publisher builds pages the same way.
+
+"Export PNG" and "Export SVG" in the editor menu call `save_drawing_export`, a native Save dialog. The webview ignores `<a download>`.
+
+### Sync
+
+Sync merges `text` as a Loro conflict-free replicated data type (CRDT), which can turn two JSON edits into invalid JSON. `has_whole_value_text` ([`sync/change.rs`](src-tauri/src/sync/change.rs)) makes `application/json` and `*+json` text sync as one value. The later edit wins. A change over the 10 MiB row limit moves its JSON to asset storage as UTF-8 (`text_asset`).
+
+### Search and the graph
+
+Search and the graph read a drawing as its text elements, frame names and a `[[Title]]` for each `#Title` element link. Rust uses `indexable_text` for RAG and the graph. The command palette uses `searchableText` in `excalidraw-core.ts`. Raise `RAG_VERSION` when indexed text changes, so stored search indexes rebuild.
+
+### Tests
+
+- `excalidraw-core.test.ts`, `drawing-session.test.ts`, `drawing-export.test.ts`: scene, link, autosave and export helpers.
+- `tests/bundler.test.ts`: module types, font inlining, the size budget and the parser.
+- `app_core/excalidraw.rs`, `exports.rs`, `sync/*_tests.rs`, `graph.rs`, `rag.rs`: storage, export, sync and indexing.
+- `e2e/tests/14-drawings.spec.ts`: the real app loads, renders, embeds and autosaves a drawing.
+
+jsdom has no canvas, so the vitest screenshots in `scripts/screenshot/` cannot render Excalidraw. Check drawing UI in Chromium against the built `public/wiki/index.html`, or with the e2e suite.
+
 ## Known Pitfalls
 
 ### Bridge race (fixed)
