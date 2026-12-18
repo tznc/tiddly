@@ -1,0 +1,58 @@
+name: pub-worker
+
+# Runs the pub.tiddly.app Worker's tests in workerd (Miniflare R2).
+on:
+  pull_request:
+    paths:
+      - "cloudflare/pub-worker/**"
+      - ".github/workflows/pub-worker.yml"
+  push:
+    branches: [main]
+    paths:
+      - "cloudflare/pub-worker/**"
+  # Deploys only when started by hand, after the R2 bucket and DNS exist.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: pub-worker tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: cloudflare/pub-worker
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: cloudflare/pub-worker/package-lock.json
+      - run: npm ci
+      - run: npm run -s typecheck
+      - run: npm test
+
+  deploy:
+    name: deploy pub-worker
+    if: github.event_name == 'workflow_dispatch'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: cloudflare/pub-worker
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: cloudflare/pub-worker/package-lock.json
+      - run: npm ci
+      - run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

@@ -1,5 +1,6 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import { handlePublish, type PublishDb, type PublishStore } from "./handler.ts";
+import type { RoutesDb } from "./routes.ts";
 
 const USER = "00000000-0000-0000-0000-0000000000d1";
 const WIKI = "11111111-1111-1111-1111-111111111111";
@@ -22,9 +23,13 @@ const fakeStore = () => {
   return { store, objects };
 };
 
-const fakeDb = (over: Partial<PublishDb> = {}) => {
+const fakeDb = (over: Partial<PublishDb & RoutesDb> = {}) => {
   const calls: unknown[][] = [];
-  const db: PublishDb = {
+  const db: PublishDb & RoutesDb = {
+    publishedRoutes: () => Promise.resolve([]),
+    activeRedirects: () => Promise.resolve([]),
+    currentUsername: () => Promise.resolve("pubber"),
+    claimUsernameAs: (_user, name) => Promise.resolve(name),
     beginPublish: (...a) => {
       calls.push(["begin", ...a]);
       return Promise.resolve({ wikiId: WIKI, version: "v2", previousVersion: "v1", abandonedVersion: "v0", username: "pubber" });
@@ -115,4 +120,16 @@ Deno.test("database errors map to their HTTP status", async () => {
   }).db;
   const res = await handlePublish(USER, { action: "begin", slug: "notes", mode: "static", size: 1, files: 1 }, db, fakeStore().store);
   assertEquals(res, { status: 413, body: { error: "over limit" } });
+});
+
+Deno.test("rename claims the name and maps a taken name to 409", async () => {
+  const { store } = fakeStore();
+  assertEquals(await handlePublish(USER, { action: "rename", username: "pubby" }, fakeDb().db, store), {
+    status: 200,
+    body: { username: "pubby" },
+  });
+  const taken = fakeDb({
+    claimUsernameAs: () => Promise.reject(Object.assign(new Error("username is taken"), { code: "23505" })),
+  }).db;
+  assertEquals((await handlePublish(USER, { action: "rename", username: "x-y" }, taken, store)).status, 409);
 });

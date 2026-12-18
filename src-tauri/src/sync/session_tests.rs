@@ -112,3 +112,17 @@ fn signing_out_after_the_session_lapsed_still_wipes_the_key() {
     session.sign_out(&secrets).unwrap();
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "no key file is left");
 }
+
+#[test]
+fn wiki_slug_candidates_follow_the_name_then_number() {
+    let slugs: Vec<String> = super::session::wiki_slug_candidates("My Thesis!").take(3).collect();
+    assert_eq!(slugs, ["my-thesis", "my-thesis-2", "my-thesis-3"]);
+    assert_eq!(super::session::wiki_slug_candidates("???").next().unwrap(), "wiki");
+    let long = super::session::wiki_slug_candidates(&"a".repeat(100)).nth(1).unwrap();
+    assert!(long.len() <= 64 && long.ends_with("-2"), "{long}");
+}
+
+#[test]
+fn wiki_metadata_is_json_with_the_name() {
+    assert_eq!(super::session::wiki_metadata_json("Thesis"), br#"{"name":"Thesis"}"#.to_vec());
+}

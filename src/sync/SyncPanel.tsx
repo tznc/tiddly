@@ -13,7 +13,7 @@ import {
 import { Button } from "../components/button";
 import { Input } from "../components/input";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "../components/sheet";
-import type { CollabMyInvite, LinkedDevice } from "../lib/api";
+import type { CollabMyInvite, LinkedDevice, SyncStatus } from "../lib/api";
 import type { SyncDriverState } from "./driver";
 
 export interface SyncPanelActions {
@@ -94,6 +94,29 @@ export const SyncPanel = ({
       <Step title="Sync needs a subscription" text="Subscribe to sync this wiki across your devices. Your notes stay on this device either way.">
         <Button disabled={busy} onClick={() => run(() => actions.openBilling("checkout"))}>
           Subscribe
+        </Button>
+      </Step>
+    );
+  } else if (state.lastError === "wiki_limit" || state.lastError === "quota_exceeded") {
+    body = (
+      <Step
+        title={state.lastError === "wiki_limit" ? "The free plan syncs 2 wikis" : "Free sync storage is full"}
+        text={
+          state.lastError === "wiki_limit"
+            ? "Upgrade to sync more wikis. This wiki stays on this device either way."
+            : "Your synced wikis use the free plan's 10 MB. Upgrade to keep syncing; changes wait on this device."
+        }
+      >
+        <Button disabled={busy} onClick={() => run(() => actions.openBilling("checkout"))}>
+          Upgrade
+        </Button>
+      </Step>
+    );
+  } else if (state.lastError === "rate_limited" && status.linkedWikiId) {
+    body = (
+      <Step title="Waiting for the next free sync" text={freeRoundText(status)}>
+        <Button disabled={busy} onClick={() => run(() => actions.openBilling("checkout"))}>
+          Upgrade for instant sync
         </Button>
       </Step>
     );
@@ -487,6 +510,21 @@ const Field = ({ label, children }: { label: string; children: ReactNode & { pro
     {children}
   </div>
 );
+
+const ordinal = (n: number) => {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+  return `${n}${suffix}`;
+};
+
+const freeRoundText = (status: SyncStatus) => {
+  const changes = `${status.pending} ${status.pending === 1 ? "change waits" : "changes wait"}`;
+  const time = status.nextRoundAt
+    ? new Date(status.nextRoundAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : "the next hour";
+  const line = status.queuePosition ? `; this wiki is ${ordinal(status.queuePosition)} in line` : "";
+  return `Free sync runs once an hour. ${changes} for ${time}${line}.`;
+};
 
 const statusTitle = (state: SyncDriverState) => {
   if (state.syncing) return "Syncing…";

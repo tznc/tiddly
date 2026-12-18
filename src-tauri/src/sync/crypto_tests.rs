@@ -167,3 +167,12 @@ fn a_sealed_previous_key_cannot_pass_as_a_change_payload() {
     let tk = [0u8; KEY_LEN];
     assert!(new.open(&WIKI_A, &tk, &sealed).is_err());
 }
+
+#[test]
+fn wiki_metadata_round_trips_and_is_bound_to_its_wiki() {
+    let key = WikiKey::generate();
+    let sealed = key.seal_metadata(&WIKI_A, b"{\"name\":\"Thesis\"}");
+    assert_eq!(key.open_metadata(&WIKI_A, &sealed).unwrap(), b"{\"name\":\"Thesis\"}");
+    assert!(key.open_metadata(&WIKI_B, &sealed).is_err());
+    assert!(WikiKey::generate().open_metadata(&WIKI_A, &sealed).is_err());
+}
