@@ -60,6 +60,9 @@ keyring = { version = "3", features = ["apple-native", "windows-native", "sync-s
 weavon = { version = "=0.3.1", default-features = false, features = ["citeproc", "format-html"] }
 rmcp = { version = "3.15", default-features = false, features = ["macros", "server", "client", "transport-io"] }
 tokio = { version = "1", features = ["rt", "io-std", "time"] }
+ed25519-dalek = "2.2"
+ml-kem = { version = "0.3", features = ["hazmat", "zeroize"] }
+x25519-dalek = { version = "2", features = ["static_secrets"] }
 lopdf = { version = "0.48", default-features = false }
 
 [dev-dependencies]
