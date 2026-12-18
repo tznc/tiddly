@@ -1,13 +1,14 @@
 //! Agent-facing docs and templates for building Tiddly plugins, served by the
 //! `plugin_guide` tool. Compiled into the binary so they match this app version.
 
-const TOPICS: [(&str, &str); 11] = [
+const TOPICS: [(&str, &str); 12] = [
     ("index", include_str!("plugin_guide/index.md")),
     ("structure", include_str!("plugin_guide/structure.md")),
     ("widgets", include_str!("plugin_guide/widgets.md")),
     ("filters-and-macros", include_str!("plugin_guide/filters-and-macros.md")),
     ("data", include_str!("plugin_guide/data.md")),
     ("theme", include_str!("plugin_guide/theme.md")),
+    ("anchors", include_str!("plugin_guide/anchors.md")),
     ("safety", include_str!("plugin_guide/safety.md")),
     ("template:panel", include_str!("plugin_guide/template-panel.md")),
     ("template:view", include_str!("plugin_guide/template-view.md")),

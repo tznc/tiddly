@@ -21,4 +21,5 @@ Example:
 
 Scope every selector under a class of your own (`.habits-...`) so you do not restyle other
 parts of the app by accident. To restyle a built-in plugin, read its stylesheet with
-`plugin_read {type: "text/css"}` and target its classes.
+`plugin_read {type: "text/css"}` and target its classes or its `data-tiddly-part` hooks
+(topic `anchors`).

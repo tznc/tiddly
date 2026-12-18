@@ -8,6 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { ChevronDown } from "lucide-react";
 
 import { runPreview } from "./plugin-preview";
+import { Anchor } from "../plugins/components/anchor";
 import { installPluginTools } from "./plugin-tools";
 import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
 import {
@@ -491,7 +492,8 @@ function Header({
         )}
       </nav>
       <div className="tb-spacer" />
-      <div className="tb-seg [-webkit-app-region:no-drag]" role="group" aria-label="Header controls">
+      <Anchor name="header-actions" className="tb-anchor [-webkit-app-region:no-drag]" />
+      <div className="tb-seg [-webkit-app-region:no-drag]" role="group" aria-label="Header controls" data-tiddly-part="header:controls">
         {hasView(GRAPH_VIEW_TITLE) && (
           <button
             className="tb-icon"
@@ -538,7 +540,7 @@ function Header({
           <span aria-hidden="true">{nextIsDarkMode ? "☾" : "☀"}</span>
         </Button>
       </div>
-      <button className="tb-search [-webkit-app-region:no-drag]" onClick={openCmdk} type="button" aria-label="Open command menu">
+      <button className="tb-search [-webkit-app-region:no-drag]" onClick={openCmdk} type="button" aria-label="Open command menu" data-tiddly-part="header:search">
         <span className="tb-search-ico" aria-hidden="true">⌕</span>
         <span>Search, jump, or run a command…</span>
         <span className="kbd">⌘K</span>
@@ -1127,13 +1129,13 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
       <ShadcnSidebar collapsible="none" className="border-r border-sidebar-border">
         <SidebarContent className="pt-1">
           <SidebarMenu>
-            <SidebarMenuItem>
+            <SidebarMenuItem data-tiddly-part="sidebar:home">
               <SidebarMenuButton isActive={activeTiddler === HOME_VIEW_TITLE} onClick={navigateHome}>
                 <DocIcon /><span>Home</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
             {hasView(INBOX_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:inbox">
                 <SidebarMenuButton isActive={activeTiddler === INBOX_VIEW_TITLE} onClick={() => navigateOpenSolo(INBOX_VIEW_TITLE)}>
                   <DocIcon /><span>Inbox</span>
                 </SidebarMenuButton>
@@ -1141,7 +1143,7 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
               </SidebarMenuItem>
             )}
             {hasView(REMINDERS_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:reminders">
                 <SidebarMenuButton isActive={activeTiddler === REMINDERS_VIEW_TITLE} onClick={() => navigateOpenSolo(REMINDERS_VIEW_TITLE)}>
                   <DocIcon /><span>Reminders</span>
                 </SidebarMenuButton>
@@ -1149,7 +1151,7 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
               </SidebarMenuItem>
             )}
             {hasView(SRS_REVIEW_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:review">
                 <SidebarMenuButton isActive={activeTiddler === SRS_REVIEW_VIEW_TITLE} aria-label="Review view" onClick={() => navigateOpenSolo(SRS_REVIEW_VIEW_TITLE)}>
                   <DocIcon /><span>Review</span>
                 </SidebarMenuButton>
@@ -1157,61 +1159,62 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
               </SidebarMenuItem>
             )}
             {hasView(JOURNAL_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:journal">
                 <SidebarMenuButton isActive={journalMode} onClick={onOpenJournal}>
                   <DocIcon /><span>Journal</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(ALL_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:all">
                 <SidebarMenuButton isActive={activeTiddler === ALL_VIEW_TITLE} onClick={() => navigateOpenSolo(ALL_VIEW_TITLE)}>
                   <DocIcon /><span>All</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(CALENDAR_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:calendar">
                 <SidebarMenuButton isActive={activeTiddler === CALENDAR_VIEW_TITLE} aria-label="Calendar view" onClick={() => navigateOpenSolo(CALENDAR_VIEW_TITLE)}>
                   <CalendarIcon /><span>Calendar</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(ZETTELKASTEN_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:zettelkasten">
                 <SidebarMenuButton isActive={activeTiddler === ZETTELKASTEN_VIEW_TITLE} onClick={() => navigateOpenSolo(ZETTELKASTEN_VIEW_TITLE)}>
                   <DocIcon /><span>Zettelkasten</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(TREE_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:trees">
                 <SidebarMenuButton isActive={activeTiddler === TREE_VIEW_TITLE} onClick={() => navigateOpenSolo(TREE_VIEW_TITLE)}>
                   <TreeIcon /><span>Trees</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(CANVAS_PANE_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:canvas">
                 <SidebarMenuButton isActive={wiki.getTiddlerText(CANVAS_OPEN_STATE_TITLE, "").trim() !== ""} onClick={openCanvasPane}>
                   <CanvasIcon /><span>Canvas</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(WORKFLOWS_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:workflows">
                 <SidebarMenuButton isActive={activeTiddler === WORKFLOWS_VIEW_TITLE} aria-label="Workflows view" onClick={() => navigateOpenSolo(WORKFLOWS_VIEW_TITLE)}>
                   <WorkflowIcon /><span>Workflows</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(BOARD_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:board">
                 <SidebarMenuButton isActive={activeTiddler === BOARD_VIEW_TITLE} aria-label="Agent board" onClick={() => navigateOpenSolo(BOARD_VIEW_TITLE)}>
                   <AgentsIcon /><span>Board</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
+            <Anchor name="sidebar-nav" as="li" />
           </SidebarMenu>
           <SidebarSeparator />
           <TagsGroup userTiddlers={userTiddlers} navigate={navigate} />
@@ -1219,14 +1222,15 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
         <SidebarFooter className="p-0">
           <SidebarSeparator className="mx-0 w-full" />
           <SidebarMenu className="p-1">
+            <Anchor name="sidebar-footer" as="li" />
             {hasView(TRASH_VIEW_TITLE) && (
-              <SidebarMenuItem>
+              <SidebarMenuItem data-tiddly-part="sidebar:trash">
                 <SidebarMenuButton isActive={activeTiddler === TRASH_VIEW_TITLE} aria-label="Trash view" onClick={() => navigateOpenSolo(TRASH_VIEW_TITLE)}>
                   <TrashIcon /><span>Trash</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
-            <SidebarMenuItem>
+            <SidebarMenuItem data-tiddly-part="sidebar:settings">
               <SidebarMenuButton onClick={() => window.parent.postMessage({ type: "tiddly:open-settings" }, "*")}>
                 <SettingsIcon /><span>Settings</span>
               </SidebarMenuButton>
