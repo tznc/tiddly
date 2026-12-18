@@ -9,7 +9,7 @@ import {
   openDesktopPath,
   twPutTiddler,
 } from "../../../src/lib/api";
-import { TestWiki } from "../../../tests/test-utils";
+import { TestWiki, Verifier } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
 const BIB = `@book{lee2020, author = {Lee, Ann}, title = {Writing with Sources}, publisher = {Example Press}, date = {2020}}
@@ -41,9 +41,7 @@ const openWikiWithCitations = async (search = "") => {
   const session = await wiki.open({ search });
   const { user, iframeQueries } = session;
   // Expand both notes inline in the All view, as a user would.
-  await user.click(
-    await iframeQueries.findByText("All", { selector: "button *" }),
-  );
+  await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
   await user.click(await iframeQueries.findByText("Wikitext note"));
   await user.click(await iframeQueries.findByText("Markdown note"));
   return { wiki, ...session };
@@ -68,7 +66,7 @@ it("captures raw citation text without the plugin", async () => {
 }, 60000);
 
 it("captures formatted citations in wikitext and Markdown tiddlers", async () => {
-  const { wiki, iframeDoc, iframeBody } = await openWikiWithCitations();
+  const { wiki, iframeDoc, iframeBody, iframeQueries, user } = await openWikiWithCitations();
   await waitFor(
     () =>
       expect(iframeBody.querySelectorAll(".tiddly-cite .citation").length).toBe(
@@ -90,6 +88,26 @@ it("captures formatted citations in wikitext and Markdown tiddlers", async () =>
       "The wikitext note reads '(Smith and Müller 2024)', 'As Lee (2020) argues' and '(Lee 2020, 12)' with no '@' markup left.",
       "The Markdown note reads 'Later work (2024) confirms it.'",
       "The unknown [@nope] citation shows as '(nope?)', Weavon's missing-key marker, not raw markup.",
+    ],
+  });
+
+  // Reference tiddlers appear for the cited sources that are in the library, and land on disk.
+  const references = expect.arrayContaining(["@lee2020.tid", "@smith2024.tid"]);
+  await waitFor(() => expect(wiki.listTidBasenames()).toEqual(references), { timeout: 15000 });
+  expect(wiki.listTidBasenames()).not.toContain("@nope.tid");
+  expect(
+    Verifier.tiddlerContains(
+      join(wiki.tiddlersDir, "@lee2020.tid"),
+      "cite-intext: (Lee 2020)",
+    ),
+  ).toBe(true);
+  await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
+  await iframeQueries.findByText("@smith2024");
+  await captureDocument(iframeDoc, {
+    name: "cite-render-03-references",
+    expectations: [
+      "The All list includes '@lee2020' and '@smith2024' entries next to the two notes.",
+      "There is no '@nope' entry.",
     ],
   });
   wiki.disposeWikiShellIframe();
