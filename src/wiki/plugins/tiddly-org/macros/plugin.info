@@ -1,0 +1,10 @@
+{
+  "title": "$:/plugins/tiddly-org-macros",
+  "name": "tiddly-org-macros",
+  "description": "Built-in Org macros: title, author, date, time, modification-time, property, keyword, n",
+  "author": "tiddly",
+  "version": "1.0.0",
+  "core-version": ">=5.3.0",
+  "plugin-type": "plugin",
+  "type": "application/json"
+}

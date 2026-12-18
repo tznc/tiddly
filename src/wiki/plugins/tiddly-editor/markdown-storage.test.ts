@@ -1,11 +1,12 @@
 import { createRequire } from "node:module";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { SETTING_TITLE, transform } from "./markdown-storage";
+import { convertExisting, SETTING_TITLE, transform } from "./markdown-storage";
 
 const require = createRequire(import.meta.url);
 
-type Wiki = Parameters<typeof transform>[2] & { addTiddler(fields: Record<string, string>): void };
+type Wiki = Parameters<typeof transform>[2] &
+  Parameters<typeof convertExisting>[0] & { addTiddler(fields: Record<string, string>): void };
 
 let wiki: Wiki;
 
@@ -32,5 +33,23 @@ describe("markdown-storage save transform", () => {
       type: "text/x-markdown",
     });
     expect(transform("Note", { title: "Note", text: "{{Other}}" }, wiki)).toBeNull();
+  });
+
+  it("converts existing wikitext notes that render the same, and keeps the rest", () => {
+    wiki.addTiddler({ title: "Old Plain", text: "''old''", tags: "[[Big Plans]]" });
+    wiki.addTiddler({ title: "Old Rich", text: "Intro {{Other}}" });
+    wiki.addTiddler({ title: "Already Md", text: "# hi", type: "text/x-markdown" });
+    wiki.addTiddler({ title: "$:/my/state", text: "''x''" });
+
+    const result = convertExisting(wiki);
+
+    expect(result.converted).toContain("Old Plain");
+    expect(result.kept).toEqual(["Old Rich"]);
+    expect(result.converted).not.toContain("Already Md");
+    expect(result.converted).not.toContain("$:/my/state");
+    expect(wiki.getTiddlerText("Old Plain")).toBe("**old**");
+    expect(wiki.getTiddler("Old Plain")?.fields.type).toBe("text/x-markdown");
+    expect(wiki.getTiddler("Old Plain")?.fields.tags).toEqual(["Big Plans"]);
+    expect(wiki.getTiddlerText("Old Rich")).toBe("Intro {{Other}}");
   });
 });
