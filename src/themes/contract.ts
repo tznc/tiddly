@@ -13,6 +13,10 @@ import { FIRST_PARTY_THEMES } from "./first-party";
 export const STYLE_TAG = "$:/tags/Tiddly/ThemeStyle";
 export const LAYOUT_TAG = "$:/tags/Layout";
 export const COLOR_SCHEMES_FIELD = "tiddly-color-schemes";
+/** The selected style's title; the selected theme is TiddlyWiki's own `$:/theme`. */
+export const STYLE_CONFIG_TITLE = "$:/config/tiddly/theme-style";
+/** Written by the wiki's theme startup: `light`, `dark` or `both`, from the active theme. */
+export const COLOR_SCHEME_TITLE = "$:/temp/tiddly/color-scheme";
 
 export type ColorScheme = "light" | "dark";
 
@@ -114,6 +118,28 @@ export const readThemePack = (fields: Fields): ThemeManifest | null => {
 
 export const tiddlyStyleTitle = (slug: string): string =>
   `${TIDDLY_THEME_TITLE}/styles/${slug}`;
+
+/**
+ * The first-party palette slug to apply, or "" for the default palette. Palettes belong to
+ * the Tiddly theme. A wiki saved before styles existed keeps its old slug in `legacy`.
+ */
+export const tiddlySlug = ({
+  theme,
+  style,
+  legacy,
+}: {
+  theme: string | undefined;
+  style: string | undefined;
+  legacy: string | undefined;
+}): string => {
+  if (theme?.trim() && theme.trim() !== TIDDLY_THEME_TITLE) return "";
+  const selected = style?.trim() ?? "";
+  if (!selected) return legacy?.trim() ?? "";
+  const prefix = tiddlyStyleTitle("");
+  if (!selected.startsWith(prefix)) return "";
+  const slug = selected.slice(prefix.length);
+  return slug === "default" ? "" : slug;
+};
 
 /** The built-in Tiddly theme: the default palette plus each first-party palette as a style. */
 export const TIDDLY_THEME: ThemeManifest = manifest(
