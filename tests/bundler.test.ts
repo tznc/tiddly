@@ -331,3 +331,37 @@ describe("bundler: tiddly-srs cloze wikirule", () => {
     });
   });
 });
+
+describe("bundler: tiddly-excalidraw editor library", () => {
+  const title = "$:/plugins/tiddly-excalidraw/editor.js";
+  let body = "";
+  let fields: Record<string, string> = {};
+  beforeAll(async () => {
+    body = await readGeneratedModuleFromLooseTidOrPack(title);
+    const pack = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-excalidraw").catch(() => "");
+    fields = pack ? (JSON.parse(pack) as { tiddlers: Record<string, Record<string, string>> }).tiddlers[title] : {};
+  });
+
+  it("is a library module, so TiddlyWiki only runs it when a drawing renders", () => {
+    expect(fields["module-type"]).toBe("library");
+  });
+
+  it("inlines Excalidraw's fonts, so drawing works offline with no CDN fetch", () => {
+    expect(body).not.toMatch(/["']\.\/fonts\//);
+    expect(body).toContain("data:font/woff2;base64,");
+  });
+
+  it("stays within its size budget (mermaid, font-subsetting wasm and extra locales stubbed)", () => {
+    expect(body.length).toBeLessThan(2_500_000);
+    expect(body).not.toContain("flowchart-v2");
+  });
+
+  it("exports the editor and export entry points", () => {
+    // jsdom has no canvas; Excalidraw measures text with a 2D context at load time.
+    const noop2d = new Proxy({}, { get: (_target, key) => (key === "measureText" ? () => ({ width: 0 }) : () => {}) });
+    HTMLCanvasElement.prototype.getContext = (() => noop2d) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    const module = { exports: {} as Record<string, unknown> };
+    new Function("module", "exports", "require", body)(module, module.exports, () => ({}));
+    for (const key of ["mountEditor", "renderSvg", "renderPng"]) expect(typeof module.exports[key]).toBe("function");
+  });
+});
