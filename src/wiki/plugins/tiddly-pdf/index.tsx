@@ -30,9 +30,18 @@ import {
 } from "./pdf-core";
 import { snapshotFields, snapshotTitle } from "./region-core";
 import { findBridge, getPdfjs, loadPdfBytes, type TextWiki } from "./pdf-loader";
+import { bytesToBase64 } from "./writeback";
+import { type AnnotSpec, WRITE_BACK_TITLE, WRITTEN_FIELD, writeBackMode } from "./writeback-core";
+import { PDFLIB_MODULE_TITLE, writeAnnotations } from "./writeback-pdflib";
 import { type AnnotateMode, PdfViewer } from "./viewer";
 
 const PANE_STATE_TITLE = "$:/state/tiddly-pdf/pane";
+
+/** The app's write-back commands (`lib.rs`); absent in published or browser wikis. */
+type WriteBridge = {
+  pdf_export_annotated?: (title: string, specs: AnnotSpec[]) => Promise<string | null>;
+  pdf_sync_annotations?: (title: string, specs: AnnotSpec[], stamp: string) => Promise<void>;
+};
 
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
@@ -40,6 +49,9 @@ const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 class PdfViewerWidget extends BaseWidget {
   private root: Root | null = null;
   private title = "";
+  /** Stamps of the write-backs this viewer made, so their arrival does not reload the document. */
+  private ownStamps = new Set<string>();
+  private pendingStamp = "";
   private note = "";
   private loadDocument: (() => ReturnType<Parameters<typeof PdfViewer>[0]["loadDocument"]>) | null = null;
 
@@ -77,9 +89,53 @@ class PdfViewerWidget extends BaseWidget {
         onOpenAnnotation={(annotation) => this.dispatchEvent({ type: "tm-navigate", navigateTo: annotation })}
         target={$tw.wiki.getTiddlerText(stateTitle, "") || undefined}
         onTargetShown={() => $tw.wiki.deleteTiddler(stateTitle)}
+        onExport={this.exportAnnotated}
+        writeBack={writeBackMode($tw.wiki.getTiddlerText(WRITE_BACK_TITLE, ""))}
+        writtenStamp={this.pendingStamp || this.storedStamp()}
+        onSync={this.syncAnnotations}
       />,
     );
   }
+
+  private storedStamp(): string {
+    return String($tw.wiki.getTiddler(this.title)?.fields[WRITTEN_FIELD] ?? "");
+  }
+
+  /** The stored PDF with `specs` written in by pdf-lib (wikis without the app). */
+  private async writeWithPdfLib(specs: AnnotSpec[]): Promise<Uint8Array> {
+    const lib = require(PDFLIB_MODULE_TITLE) as unknown as Parameters<typeof writeAnnotations>[0];
+    return writeAnnotations(lib, await loadPdfBytes(this.title, undefined, $tw.wiki), specs);
+  }
+
+  private exportAnnotated = async (specs: AnnotSpec[]): Promise<void> => {
+    const bridge = findBridge(window) as WriteBridge | undefined;
+    if (bridge?.pdf_export_annotated) {
+      await bridge.pdf_export_annotated(this.title, specs);
+      return;
+    }
+    const bytes = await this.writeWithPdfLib(specs);
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+    link.download = `${this.title.replace(/\.pdf$/i, "")} (annotated).pdf`;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  };
+
+  private syncAnnotations = (specs: AnnotSpec[], stamp: string): void => {
+    this.pendingStamp = stamp;
+    this.ownStamps.add(stamp);
+    const bridge = findBridge(window) as WriteBridge | undefined;
+    const done = bridge?.pdf_sync_annotations
+      ? bridge.pdf_sync_annotations(this.title, specs, stamp)
+      : this.writeWithPdfLib(specs).then((bytes) => {
+          const fields = $tw.wiki.getTiddler(this.title)?.fields ?? { title: this.title };
+          $tw.wiki.addTiddler(new $tw.Tiddler(fields, { text: bytesToBase64(bytes), [WRITTEN_FIELD]: stamp }));
+        });
+    done.catch((error: unknown) => {
+      this.pendingStamp = "";
+      console.error("tiddly-pdf: could not write annotations into", this.title, error);
+    });
+  };
 
   private createAnnotation(selection: PageSelection, color: string, mode: AnnotateMode): void {
     const existing = new Set(listAnnotations($tw.wiki, this.title).map((a) => a.title.split("/annotation/").pop() ?? ""));
@@ -111,7 +167,9 @@ class PdfViewerWidget extends BaseWidget {
 
   refresh(changedTiddlers: Record<string, boolean>): boolean {
     const changed = this.computeAttributes();
-    if (changed.tiddler || changed.note || changedTiddlers[this.title]) {
+    // The stored PDF changing because of this viewer's own write-back needs no reload.
+    const ownWrite = changedTiddlers[this.title] && this.ownStamps.has(this.storedStamp());
+    if (changed.tiddler || changed.note || (changedTiddlers[this.title] && !ownWrite)) {
       this.refreshSelf();
       return true;
     }
@@ -119,6 +177,8 @@ class PdfViewerWidget extends BaseWidget {
     const relevant = Object.keys(changedTiddlers).some(
       (t) =>
         t === stateTitle ||
+        t === this.title ||
+        t === WRITE_BACK_TITLE ||
         t.startsWith(`${this.title}/annotation/`) ||
         $tw.wiki.getTiddler(t)?.fields["pdf-source"] === this.title,
     );
@@ -126,7 +186,9 @@ class PdfViewerWidget extends BaseWidget {
     return false;
   }
 
-  destroy(): void {
+  // TiddlyWiki's own `destroy` removes this widget's DOM nodes (also on `refreshSelf`); this hook
+  // only adds the React cleanup. Overriding `destroy` instead left an empty container per re-render.
+  onDestroy(): void {
     this.root?.unmount();
     this.root = null;
   }

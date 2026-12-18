@@ -18,7 +18,14 @@ import {
   ankiMedia as ipcAnkiMedia,
   ankiStatus as ipcAnkiStatus,
   calendarExportIcsFile as ipcCalendarExportIcsFile,
+  citeAddSource as ipcCiteAddSource,
+  citeLibrary as ipcCiteLibrary,
+  citeRemoveSource as ipcCiteRemoveSource,
+  citeRender as ipcCiteRender,
+  citeSources as ipcCiteSources,
   calendarOpenUrl as ipcCalendarOpenUrl,
+  pdfExportAnnotated as ipcPdfExportAnnotated,
+  pdfSyncAnnotations as ipcPdfSyncAnnotations,
   importTiddlerFiles as ipcImportTiddlerFiles,
   openDirectory as ipcOpenDirectory,
   pickFolder as ipcPickFolder,
@@ -56,6 +63,9 @@ import {
   twRenameTiddler as ipcTwRenameTiddler,
   workflowHistory as ipcWorkflowHistory,
   workflowRunNow as ipcWorkflowRunNow,
+  zoteroCayw as ipcZoteroCayw,
+  zoteroSearch as ipcZoteroSearch,
+  zoteroStatus as ipcZoteroStatus,
   type AgentProvider,
   type AiProvider,
   type AiProviderStatus,
@@ -68,6 +78,10 @@ import {
   type AnkiDeck,
   type AnkiRating,
   type AnkiStatus,
+  type CiteItem,
+  type CiteRendered,
+  type CiteSourceStatus,
+  type CslItem,
   type ExportSubwikiRequest,
   type ExportSubwikiResponse,
   type GraphIndexStatus,
@@ -85,7 +99,9 @@ import {
   type TwPutTiddlerResult,
   type TwStatus,
   type WorkflowRunRecord,
+  type ZoteroStatus,
 } from "../lib/api";
+import type { AnnotSpec } from "./plugins/tiddly-pdf/writeback-core";
 
 export type {
   AgentProvider,
@@ -93,6 +109,10 @@ export type {
   AnkiDeck,
   AnkiRating,
   AnkiStatus,
+  CiteItem,
+  CiteRendered,
+  CiteSourceStatus,
+  CslItem,
   ExportMode,
   ExportSubwikiRequest,
   ExportSubwikiResponse,
@@ -113,6 +133,7 @@ export type {
   TwPutTiddlerResult,
   TwStatus,
   WorkflowRunRecord,
+  ZoteroStatus,
 } from "../lib/api";
 
 export interface TerminalOutputPayload {
@@ -148,6 +169,16 @@ export interface TauriBridge {
   anki_answer: (cardId: string, rating: AnkiRating, stateToken: string, elapsedMs: number) => Promise<void>;
   /** A collection media file as a `data:` URL. */
   anki_media: (filename: string) => Promise<string>;
+  /** tiddly-cite (shell commands, not syncadaptor ones): bibliography sources and CSL formatting. */
+  cite_sources: () => Promise<CiteSourceStatus[]>;
+  cite_add_source: (path: string) => Promise<CiteSourceStatus[]>;
+  cite_remove_source: (path: string) => Promise<CiteSourceStatus[]>;
+  cite_library: () => Promise<CslItem[]>;
+  cite_render: (groups: CiteItem[][], stylePath?: string) => Promise<CiteRendered>;
+  /** Zotero on this computer (shell commands, not syncadaptor ones): status, Better BibTeX search, picker. */
+  zotero_status: () => Promise<ZoteroStatus>;
+  zotero_search: (query: string) => Promise<{ id: string; [field: string]: unknown }[]>;
+  zotero_cayw: () => Promise<string>;
   rag_index_status: () => Promise<RagIndexStatus>;
   rag_reindex: (full?: boolean) => Promise<RagReindexResponse>;
   graph_index_status: () => Promise<GraphIndexStatus>;
@@ -195,6 +226,10 @@ export interface TauriBridge {
   calendar_open_url: (url: string) => Promise<void>;
   /** Writes a single-event `.ics` to a temp file and opens it with the OS default handler. */
   calendar_export_ics_file: (fileName: string, contents: string) => Promise<string>;
+  /** Saves a copy of a PDF tiddler with its annotations written in; null if the dialog is cancelled. */
+  pdf_export_annotated: (title: string, specs: AnnotSpec[]) => Promise<string | null>;
+  /** Writes the annotations into the stored PDF tiddler ("keep the PDF in sync" setting). */
+  pdf_sync_annotations: (title: string, specs: AnnotSpec[], stamp: string) => Promise<void>;
   terminal_spawn: (
     provider: AgentProvider,
     cwd: string,
@@ -354,6 +389,14 @@ export const bridge: TauriBridge = {
   anki_card: (cardId) => ipcAnkiCard(cardId),
   anki_answer: (cardId, rating, stateToken, elapsedMs) => ipcAnkiAnswer(cardId, rating, stateToken, elapsedMs),
   anki_media: (filename) => ipcAnkiMedia(filename),
+  cite_sources: () => ipcCiteSources(),
+  cite_add_source: (path) => ipcCiteAddSource(path),
+  cite_remove_source: (path) => ipcCiteRemoveSource(path),
+  cite_library: () => ipcCiteLibrary(),
+  cite_render: (groups, stylePath) => ipcCiteRender(groups, stylePath),
+  zotero_status: () => ipcZoteroStatus(),
+  zotero_search: (query) => ipcZoteroSearch(query),
+  zotero_cayw: () => ipcZoteroCayw(),
   rag_index_status: () => ipcRagIndexStatus(),
   rag_reindex: (full = true) => ipcRagReindex(full),
   graph_index_status: () => ipcGraphIndexStatus(),
@@ -399,6 +442,8 @@ export const bridge: TauriBridge = {
   pick_ics_files: () => ipcPickIcsFiles(),
   calendar_open_url: (url) => ipcCalendarOpenUrl(url),
   calendar_export_ics_file: (fileName, contents) => ipcCalendarExportIcsFile(fileName, contents),
+  pdf_export_annotated: (title, specs) => ipcPdfExportAnnotated(title, specs),
+  pdf_sync_annotations: (title, specs, stamp) => ipcPdfSyncAnnotations(title, specs, stamp),
   terminal_spawn: (provider, cwd, cols, rows) => ipcTerminalSpawn(provider, cwd, cols, rows),
   terminal_write: (sessionId, data) => ipcTerminalWrite(sessionId, data),
   terminal_resize: (sessionId, cols, rows) => ipcTerminalResize(sessionId, cols, rows),

@@ -35,6 +35,10 @@ pub(crate) fn codex_args(request: &AiRunRequest) -> Vec<String> {
             "-c".to_string(),
             format!("mcp_servers.{SERVER_NAME}.args=[\"{SERVER_FLAG}\"]"),
         ]);
+        for (name, value) in &request.tool_env {
+            args.push("-c".to_string());
+            args.push(format!("mcp_servers.{SERVER_NAME}.env.{name}={}", Value::String(value.clone())));
+        }
     }
     if let Some(id) = resume {
         args.push(id.to_string());
@@ -190,6 +194,7 @@ mod tests {
             system_prompt: None,
             chat_tools: false,
             tool_server: None,
+            tool_env: Vec::new(),
         }
     }
 
@@ -204,6 +209,17 @@ mod tests {
             args.join(" "),
             r#"exec --json --skip-git-repo-check --sandbox workspace-write -c mcp_servers.tiddly.command="/app/tiddly" -c mcp_servers.tiddly.args=["--mcp-server"] -"#
         );
+    }
+
+    #[test]
+    fn chat_tools_pass_the_tool_channel_env_to_the_tool_server() {
+        let args = codex_args(&AiRunRequest {
+            chat_tools: true,
+            tool_server: Some("/app/tiddly".into()),
+            tool_env: vec![("TIDDLY_TOOL_URL".into(), "http://127.0.0.1:9/tool".into())],
+            ..request()
+        });
+        assert!(args.join(" ").contains(r#"-c mcp_servers.tiddly.env.TIDDLY_TOOL_URL="http://127.0.0.1:9/tool""#));
     }
 
     #[test]
