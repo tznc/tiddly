@@ -8,11 +8,16 @@ import { ANNOTATION_COLORS, type Annotation } from "./pdf-core";
 
 type PdfJsLib = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 
+export type AnnotateMode = "highlight" | "comment" | "quote";
+
 export type PdfViewerProps = {
   title: string;
   loadDocument: () => Promise<{ pdfjs: PdfJsLib; doc: PDFDocumentProxy }>;
   annotations: Annotation[];
-  onCreate: (selection: PageSelection, color: string, openAfter: boolean) => void;
+  /** `comment` opens the new annotation; `quote` also quotes it into the open note. */
+  onCreate: (selection: PageSelection, color: string, mode: AnnotateMode) => void;
+  /** Offer "Quote into note" (a note is open beside the PDF). */
+  canQuote?: boolean;
   onOpenAnnotation: (title: string) => void;
   /** Annotation title to scroll to; `onTargetShown` fires once it is in view. */
   target?: string;
@@ -30,6 +35,7 @@ export const PdfViewer = ({
   loadDocument,
   annotations,
   onCreate,
+  canQuote,
   onOpenAnnotation,
   target,
   onTargetShown,
@@ -66,6 +72,12 @@ export const PdfViewer = ({
   }, []);
 
   useEffect(() => setPageInput(String(page)), [page]);
+
+  // Start no wider than the viewer (e.g. in the side pane or on a phone).
+  useEffect(() => {
+    const width = scrollRef.current?.clientWidth;
+    if (state && width && width - 32 < state.base.width) setZoom(Math.max(0.25, (width - 32) / state.base.width));
+  }, [state]);
 
   // Scroll a requested annotation into view and flash it.
   useEffect(() => {
@@ -191,22 +203,25 @@ export const PdfViewer = ({
               data-color={color}
               aria-label={`Highlight ${color}`}
               onClick={() => {
-                onCreate(pending, color, false);
+                onCreate(pending, color, "highlight");
                 setPending(null);
                 window.getSelection()?.removeAllRanges();
               }}
             />
           ))}
-          <Button
-            variant="ghost"
-            onClick={() => {
-              onCreate(pending, ANNOTATION_COLORS[0], true);
-              setPending(null);
-              window.getSelection()?.removeAllRanges();
-            }}
-          >
-            Comment
-          </Button>
+          {(canQuote ? (["comment", "quote"] as const) : (["comment"] as const)).map((mode) => (
+            <Button
+              key={mode}
+              variant="ghost"
+              onClick={() => {
+                onCreate(pending, ANNOTATION_COLORS[0], mode);
+                setPending(null);
+                window.getSelection()?.removeAllRanges();
+              }}
+            >
+              {mode === "quote" ? "Quote into note" : "Comment"}
+            </Button>
+          ))}
         </div>
       )}
     </div>

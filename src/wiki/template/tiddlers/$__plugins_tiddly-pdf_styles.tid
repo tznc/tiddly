@@ -31,3 +31,15 @@ html.dark .tiddly-pdf-canvas { filter: invert(0.9) hue-rotate(180deg); }
 .tiddly-pdf-open { text-decoration: underline; cursor: pointer; }
 .tiddly-pdf-annotations { margin-top: 1em; }
 .tiddly-pdf-annotations > summary { cursor: pointer; font-weight: 600; }
+/* Side pane: the PDF beside the story river, which holds the note. */
+.tiddly-pdf-slot { flex: 1 1 0; min-width: 360px; height: 100%; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--card); }
+.tiddly-pdf-slot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); font-weight: 600; }
+.tiddly-pdf-slot-head svg { width: 16px; height: 16px; fill: currentColor; }
+.tiddly-pdf-slot .tiddly-pdf { flex: 1; min-height: 0; }
+.tiddly-pdf-slot .tiddly-pdf-viewer { height: 100%; }
+.tiddly-pdf-slot .tiddly-pdf-scroll { flex: 1; height: auto; min-height: 0; }
+/* Phones: the pane becomes a bottom sheet over the note. */
+@media (max-width: 768px) {
+  .tiddly-pdf-slot { position: fixed; left: 0; right: 0; bottom: 0; height: 55vh; min-width: 0; z-index: 30; border-right: 0; border-top: 1px solid var(--border); }
+  .tiddly-pdf-scroll { height: 60vh; padding: 8px; }
+}

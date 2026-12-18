@@ -118,7 +118,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-pdf/viewer.js",
-    browserExportKeys: ["tiddly-pdf-viewer"],
+    browserExportKeys: ["tiddly-pdf-viewer", "action-pdf-open-beside"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-workflows/workflows.js",
