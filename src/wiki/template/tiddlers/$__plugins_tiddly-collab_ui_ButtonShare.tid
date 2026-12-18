@@ -1,0 +1,7 @@
+title: $:/plugins/tiddly-collab/ui/ButtonShare
+tags: $:/tags/PageControls
+caption: Share
+description: Invite people to this wiki and manage members
+
+\whitespace trim
+<$tiddly-collab-share/>
