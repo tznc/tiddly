@@ -68,7 +68,7 @@ describe("sync commands", () => {
     await syncSetAuth({ projectUrl: SUPABASE_URL!, apiKey: ANON_KEY, accessToken: await signUp(true) });
     expect(await errorCodeOf(syncEnable())).toBe("keys_missing");
 
-    await syncSetupKeys("recovery words");
+    await syncSetupKeys();
     const wikiId = await syncEnable();
     const status = await syncStatus();
     expect(status).toMatchObject({ signedIn: true, keysReady: true, linkedWikiId: wikiId });
@@ -87,7 +87,7 @@ describe("sync commands", () => {
     wiki = new TestWiki();
     await openDesktopPath(wiki.rootPath);
     await syncSetAuth({ projectUrl: SUPABASE_URL!, apiKey: ANON_KEY, accessToken: await signUp(false) });
-    await syncSetupKeys("recovery words");
+    await syncSetupKeys();
     expect(await errorCodeOf(syncEnable())).toBe("payment_required");
   });
 });

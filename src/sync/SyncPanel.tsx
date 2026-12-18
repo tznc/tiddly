@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 import { Button } from "../components/button";
 import { Input } from "../components/input";
@@ -7,8 +7,10 @@ import type { SyncDriverState } from "./driver";
 
 export interface SyncPanelActions {
   signInWithGoogle: () => Promise<void>;
-  setupKeys: (passphrase: string) => Promise<void>;
-  restoreKeys: (passphrase: string) => Promise<void>;
+  /** Creates keys and resolves to the recovery key, shown once. */
+  setupKeys: () => Promise<string>;
+  /** Restores keys with the recovery key (or an older account's passphrase). */
+  restoreKeys: (recoveryKey: string) => Promise<void>;
   enable: () => Promise<void>;
   /** Wikis this account already syncs, oldest first. */
   listWikis: () => Promise<RemoteWiki[]>;
@@ -24,8 +26,6 @@ export interface RemoteWiki {
   createdAt: string;
 }
 
-const MIN_PASSPHRASE_LENGTH = 12;
-
 /** Sync setup and status for the open wiki: sign in, keys, enable, status. */
 export const SyncPanel = ({
   open,
@@ -40,6 +40,8 @@ export const SyncPanel = ({
 }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Set right after key setup; shown until the user confirms saving it. */
+  const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
 
   /** Runs an action, showing its error in the panel. */
   const run = async (action: () => Promise<void>) => {
@@ -56,10 +58,12 @@ export const SyncPanel = ({
 
   const status = state.status;
   let body: ReactNode;
-  if (!status || !status.signedIn) {
+  if (recoveryKey) {
+    body = <SaveRecoveryKey recoveryKey={recoveryKey} onSaved={() => setRecoveryKey(null)} />;
+  } else if (!status || !status.signedIn) {
     body = <SignIn busy={busy} run={run} actions={actions} />;
   } else if (!status.keysReady) {
-    body = <Keys busy={busy} run={run} actions={actions} />;
+    body = <Keys busy={busy} run={run} actions={actions} onCreated={setRecoveryKey} />;
   } else if (state.lastError === "payment_required") {
     body = (
       <Step title="Sync needs a subscription" text="Subscribe to sync this wiki across your devices. Your notes stay on this device either way.">
@@ -177,45 +181,77 @@ const Link = ({ busy, run, actions }: StepProps) => {
   );
 };
 
-const Keys = ({ busy, run, actions }: StepProps) => {
+const Keys = ({ busy, run, actions, onCreated }: StepProps & { onCreated: (recoveryKey: string) => void }) => {
   const [restoring, setRestoring] = useState(false);
-  const [passphrase, setPassphrase] = useState("");
-  const [repeat, setRepeat] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
+  const [recoveryKey, setRecoveryKey] = useState("");
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (restoring) return void run(() => actions.restoreKeys(passphrase));
-    if (passphrase.length < MIN_PASSPHRASE_LENGTH) return setProblem(`Use at least ${MIN_PASSPHRASE_LENGTH} characters.`);
-    if (passphrase !== repeat) return setProblem("The passphrases do not match.");
-    setProblem(null);
-    void run(() => actions.setupKeys(passphrase));
+    if (restoring) return void run(() => actions.restoreKeys(recoveryKey));
+    void run(async () => onCreated(await actions.setupKeys()));
   };
   return (
     <form className="flex flex-col gap-3" onSubmit={submit}>
       {restoring ? (
-        <Step title="Restore your keys" text="Enter the recovery passphrase you chose on your first device." />
+        <Step title="Restore your keys" text="Enter the recovery key you saved when you set up sync. Accounts set up before recovery keys use their recovery passphrase here." />
       ) : (
         <Step
           title="Create your encryption keys"
-          text="Your notes are encrypted before they leave this device. Choose a recovery passphrase to unlock them on your other devices. We cannot recover it for you."
+          text="Your notes are encrypted on this device before they leave it. Next you get a recovery key: you need it to add other devices, and we cannot recover it for you."
         />
       )}
-      <Field label="Recovery passphrase">
-        <Input id="sync-passphrase" type="password" autoComplete={restoring ? "current-password" : "new-password"} value={passphrase} onChange={(e) => setPassphrase(e.target.value)} />
-      </Field>
-      {!restoring && (
-        <Field label="Repeat passphrase">
-          <Input id="sync-passphrase-repeat" type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+      {restoring && (
+        <Field label="Recovery key">
+          <Input
+            id="sync-recovery-key"
+            className="font-mono"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+            value={recoveryKey}
+            onChange={(e) => setRecoveryKey(e.target.value)}
+          />
         </Field>
       )}
-      {problem && <p className="text-destructive">{problem}</p>}
-      <Button type="submit" disabled={busy}>
+      <Button type="submit" disabled={busy || (restoring && !recoveryKey.trim())}>
         {restoring ? "Restore keys" : "Create keys"}
       </Button>
       <Button type="button" variant="link" onClick={() => setRestoring(!restoring)}>
         {restoring ? "This is my first device" : "I already use sync on another device"}
       </Button>
     </form>
+  );
+};
+
+/** Shows the new recovery key once, until the user confirms they saved it. */
+const SaveRecoveryKey = ({ recoveryKey, onSaved }: { recoveryKey: string; onSaved: () => void }) => {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    await navigator.clipboard.writeText(recoveryKey);
+    setCopied(true);
+  };
+  return (
+    <Step
+      title="Save your recovery key"
+      text="Store it in a password manager or write it down. You need it to add another device, and nobody, including us, can recover it for you."
+    >
+      {/* Wraps only between groups, never inside one. */}
+      <code className="w-full rounded-md border bg-muted px-3 py-2 text-center font-mono text-sm select-all">
+        {recoveryKey.split("-").map((group, i) => (
+          <Fragment key={i}>
+            {i > 0 && (
+              <>
+                -<wbr />
+              </>
+            )}
+            {group}
+          </Fragment>
+        ))}
+      </code>
+      <Button variant="outline" onClick={copy}>
+        {copied ? "Copied" : "Copy"}
+      </Button>
+      <Button onClick={onSaved}>I saved my recovery key</Button>
+    </Step>
   );
 };
 

@@ -145,18 +145,19 @@ fn status(state: &AppHost, label: &str) -> SyncResult<SyncStatus> {
 }
 
 #[tauri::command]
-pub fn sync_setup_keys(passphrase: String, state: State<'_, AppHost>) -> CommandResult<()> {
+/// Returns the recovery key, to show the user once.
+pub fn sync_setup_keys(state: State<'_, AppHost>) -> CommandResult<String> {
     let mut session = lock(&state.sync)?;
     Ok(session
-        .setup_keys(&state.secrets, &passphrase)
+        .setup_keys(&state.secrets)
         .map_err(SyncCommandError::from)?)
 }
 
 #[tauri::command]
-pub fn sync_restore_keys(passphrase: String, state: State<'_, AppHost>) -> CommandResult<()> {
+pub fn sync_restore_keys(recovery_key: String, state: State<'_, AppHost>) -> CommandResult<()> {
     let mut session = lock(&state.sync)?;
     Ok(session
-        .restore_keys(&state.secrets, &passphrase)
+        .restore_keys(&state.secrets, &recovery_key)
         .map_err(SyncCommandError::from)?)
 }
 

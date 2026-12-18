@@ -11,8 +11,10 @@
 //!   [`UserKeypair`] public key.
 //! - Change and asset plaintexts are padded (Padmé, minimum 256 bytes)
 //!   before sealing, so the server learns only a rough size.
-//! - A user's secret key is backed up under an Argon2id passphrase key, so a
-//!   new device can recover it.
+//! - A user's secret key is backed up under a generated 128-bit
+//!   [`RecoveryKey`], so a new device can recover it. The server holds the
+//!   backup, so a key the user chose could be guessed offline; a generated
+//!   one cannot. Older backups under an Argon2id passphrase still restore.
 
 use argon2::{Algorithm, Argon2, Params, Version};
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
@@ -35,6 +37,9 @@ pub const NONCE_LEN: usize = 24;
 const ENC_INFO: &[u8] = b"tiddly/sync/enc/v1";
 const MAC_INFO: &[u8] = b"tiddly/sync/tiddler-key/v1";
 const BACKUP_AAD: &[u8] = b"tiddly/sync/key-backup/v1";
+const RECOVERY_INFO: &[u8] = b"tiddly/sync/recovery-key/v1";
+const RECOVERY_ALG: &str = "recovery-key-v1";
+const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const ASSET_AAD: &[u8] = b"tiddly/sync/asset/v1";
 const ASSET_NAME_INFO: &[u8] = b"tiddly/sync/asset-name/v1";
 const PADDED_AAD: &[u8] = b"tiddly/sync/padded/v2";
@@ -274,6 +279,13 @@ impl UserKeypair {
         })
     }
 
+    pub fn backup_with_recovery_key(&self, key: &RecoveryKey) -> KeyBackup {
+        self.backup(&key.to_string(), KdfParams::for_recovery_key())
+            .expect("a recovery key always derives a backup key")
+    }
+
+    /// Restores from a backup with its recovery key, or with the passphrase
+    /// of an older backup.
     pub fn restore(passphrase: &str, backup: &KeyBackup) -> CryptoResult<Self> {
         if backup.ciphertext.len() < NONCE_LEN {
             return Err("key backup is shorter than a nonce".into());
@@ -331,7 +343,25 @@ impl KdfParams {
         }
     }
 
+    fn for_recovery_key() -> Self {
+        Self {
+            alg: RECOVERY_ALG.into(),
+            ..Self::with_cost(0, 0, 0)
+        }
+    }
+
     fn derive(&self, passphrase: &str) -> CryptoResult<[u8; KEY_LEN]> {
+        if self.alg == RECOVERY_ALG {
+            let key = RecoveryKey::parse(passphrase)?;
+            let salt = B64
+                .decode(&self.salt)
+                .map_err(|e| format!("invalid key backup salt: {e}"))?;
+            let mut out = [0u8; KEY_LEN];
+            Hkdf::<Sha256>::new(Some(&salt), &key.0)
+                .expand(RECOVERY_INFO, &mut out)
+                .expect("32 bytes is a valid HKDF length");
+            return Ok(out);
+        }
         if self.alg != "argon2id" {
             return Err(format!("unsupported key backup KDF: {}", self.alg));
         }
@@ -351,4 +381,77 @@ impl KdfParams {
 pub struct KeyBackup {
     pub ciphertext: Vec<u8>,
     pub kdf_params: KdfParams,
+}
+
+/// 128 random bits the user writes down at setup. Shown as 32 Crockford
+/// base32 characters in groups of four: the key and a 32-bit checksum that
+/// catches typos before a restore is attempted.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecoveryKey([u8; 16]);
+
+impl RecoveryKey {
+    pub fn generate() -> Self {
+        let mut raw = [0u8; 16];
+        OsRng.fill_bytes(&mut raw);
+        Self(raw)
+    }
+
+    /// Accepts any case, spaces or dashes, and O, I or L for 0, 1, 1.
+    pub fn parse(text: &str) -> CryptoResult<Self> {
+        let mut bits: u64 = 0;
+        let mut n_bits = 0;
+        let mut bytes = Vec::with_capacity(20);
+        for c in text.chars().filter(|c| !c.is_whitespace() && *c != '-') {
+            let c = match c.to_ascii_uppercase() {
+                'O' => '0',
+                'I' | 'L' => '1',
+                c => c,
+            };
+            let value = CROCKFORD
+                .iter()
+                .position(|&a| a as char == c)
+                .ok_or("a recovery key uses only letters and digits")?;
+            bits = (bits << 5) | value as u64;
+            n_bits += 5;
+            if n_bits >= 8 {
+                n_bits -= 8;
+                bytes.push((bits >> n_bits) as u8);
+            }
+        }
+        if bytes.len() != 20 || n_bits != 0 {
+            return Err("a recovery key has 32 characters".into());
+        }
+        let raw: [u8; 16] = bytes[..16].try_into().expect("checked length");
+        if bytes[16..] != recovery_checksum(&raw) {
+            return Err("this recovery key has a typo".into());
+        }
+        Ok(Self(raw))
+    }
+}
+
+impl std::fmt::Display for RecoveryKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let data = [self.0.as_slice(), &recovery_checksum(&self.0)].concat();
+        let mut bits: u64 = 0;
+        let mut n_bits = 0;
+        let mut chars = String::with_capacity(39);
+        for byte in data {
+            bits = (bits << 8) | byte as u64;
+            n_bits += 8;
+            while n_bits >= 5 {
+                n_bits -= 5;
+                if !chars.is_empty() && chars.len() % 5 == 4 {
+                    chars.push('-');
+                }
+                chars.push(CROCKFORD[((bits >> n_bits) & 31) as usize] as char);
+            }
+        }
+        f.write_str(&chars)
+    }
+}
+
+fn recovery_checksum(raw: &[u8; 16]) -> [u8; 4] {
+    use sha2::Digest;
+    let digest = Sha256::new().chain_update(RECOVERY_INFO).chain_update(raw).finalize();
+    digest[..4].try_into().expect("SHA-256 is longer than 4 bytes")
 }
