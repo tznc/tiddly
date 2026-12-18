@@ -208,6 +208,7 @@ impl Device {
     /// One round, refetching the wiki key once after a rotation or a newly
     /// linked device, as `sync_now` does.
     fn sync(&mut self, wiki: Uuid) -> Result<SyncReport, SyncError> {
+        self.session.begin_round(wiki)?;
         match self.sync_once(wiki) {
             Err(SyncError::StaleKey) => {
                 self.session.forget_wiki_key(wiki);
@@ -398,16 +399,43 @@ fn a_shared_member_syncs_with_the_owner() {
 }
 
 #[test]
-fn a_lapsed_subscription_stops_sync_and_keeps_the_outbox() {
+fn a_lapsed_owner_falls_back_to_hourly_free_sync() {
     let Some(stack) = stack() else { return };
     let (user, mut laptop, _desktop, wiki) = two_devices(&stack);
     stack.set_entitlement(user.id, "2000-01-01T00:00:00Z");
     laptop.save("While Lapsed", &[("text", "kept")]);
-    assert_eq!(laptop.sync(wiki).err(), Some(SyncError::PaymentRequired));
+    assert_eq!(laptop.sync(wiki).unwrap().pushed, 1, "the hour's round");
+
+    // Half an hour later: the round's window closed, the next hour has not begun.
+    let half_hour_ago = (chrono::Utc::now() - chrono::Duration::minutes(30)).to_rfc3339();
+    stack.patch("sync_rounds", &format!("user_id=eq.{}", user.id), json!({ "started_at": half_hour_ago }));
+    laptop.save("Next Hour", &[("text", "waits")]);
+    assert!(matches!(laptop.sync(wiki), Err(SyncError::RateLimited(Some(_)))));
     assert_eq!(store::outbox_len(&laptop.conn, ROOT).unwrap(), 1);
 
     stack.set_entitlement(user.id, "2099-01-01T00:00:00Z");
+    laptop.session.forget_round_limit();
     assert_eq!(laptop.sync(wiki).unwrap().pushed, 1);
+}
+
+#[test]
+fn free_users_sync_two_wikis_one_round_per_hour() {
+    let Some(stack) = stack() else { return };
+    let user = stack.free_user();
+    let mut laptop = Device::new(&stack, &user);
+    laptop.save("First", &[("text", "one")]);
+    let first = laptop.enable();
+    assert_eq!(laptop.sync(first).unwrap().pushed, 1);
+    let second = laptop.session.create_remote_wiki(&laptop.secrets).unwrap();
+    assert_eq!(laptop.session.create_remote_wiki(&laptop.secrets).err(), Some(SyncError::WikiLimit));
+
+    let Err(SyncError::RateLimited(Some(next_at))) = laptop.sync(second) else {
+        panic!("the second wiki waits for the next hour")
+    };
+    let wait = next_at - chrono::Utc::now();
+    assert!(wait > chrono::Duration::minutes(59) && wait <= chrono::Duration::minutes(60));
+    assert_eq!(laptop.session.round_status(second), (Some(next_at), Some(1)));
+    assert!(laptop.sync(first).is_ok(), "the open round's wiki keeps syncing");
 }
 
 #[test]
