@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { installPluginTools, listPlugins, readPlugin, runPluginTool, type ToolWiki } from "./plugin-tools";
 
 type Fields = Record<string, string>;
@@ -10,6 +10,9 @@ const fakeWiki = (tiddlers: Fields[], registered: Record<string, { tiddlers: Rec
     getFields: (title) => byTitle.get(title),
     getPluginInfo: (title) => registered[title],
     widgetNames: () => ["list", "link"],
+    writeTiddler: async (fields) => {
+      byTitle.set(fields.title, fields);
+    },
   };
 };
 
@@ -92,8 +95,19 @@ describe("plugin tools", () => {
     ]);
   });
 
-  it("validates a pack by title", () => {
-    expect(runPluginTool(wiki, { pending: [] }, "plugin_validate", { plugin: "$:/plugins/user/habits" })).toEqual({
+  it("writes a pending pack and returns its validation", async () => {
+    const scratch = fakeWiki([]);
+    const result = await runPluginTool(scratch, { pending: [] }, "plugin_write", {
+      slug: "today",
+      tiddlers: { tab: { tags: "$:/tags/SideBar", text: "<$list/>" } },
+    });
+    expect(result).toMatchObject({ title: "$:/plugins/user/today", version: "0.0.1", status: "pending-review" });
+    expect((result as { validation: { ok: boolean } }).validation.ok).toBe(true);
+    expect(scratch.getFields("$:/plugins/user/today")?.["plugin-type"]).toBe("plugin");
+  });
+
+  it("validates a pack by title", async () => {
+    expect(await runPluginTool(wiki, { pending: [] }, "plugin_validate", { plugin: "$:/plugins/user/habits" })).toEqual({
       ok: false,
       errors: [{ tiddler: "$:/plugins/user/habits/page", message: 'Uses <$habits>, but no widget module exports "habits".' }],
       warnings: [],
@@ -127,19 +141,21 @@ describe("installPluginTools", () => {
     },
   };
 
-  it("answers a tool call from the shell", () => {
+  it("answers a tool call from the shell", async () => {
     const { win, parent, posted, send } = fakeWindow();
     installPluginTools(win, tw);
     send({ type: "tiddly:plugin-tool", id: 7, name: "plugin_list", arguments: {}, context: { pending: [] } }, parent);
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
     expect(posted).toEqual([
       { type: "tiddly:plugin-tool-result", id: 7, result: [expect.objectContaining({ title: inbox.title, status: "enabled" })] },
     ]);
   });
 
-  it("answers a failing call with its error", () => {
+  it("answers a failing call with its error", async () => {
     const { win, parent, posted, send } = fakeWindow();
     installPluginTools(win, tw);
     send({ type: "tiddly:plugin-tool", id: 8, name: "plugin_read", arguments: { plugin: "Nope" } }, parent);
+    await vi.waitFor(() => expect(posted).toHaveLength(1));
     expect(posted).toEqual([{ type: "tiddly:plugin-tool-result", id: 8, error: "Not a plugin: Nope" }]);
   });
 

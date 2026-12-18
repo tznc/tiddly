@@ -21,6 +21,25 @@ pub const UPDATE_TASK: &str = "update_task";
 pub const PLUGIN_LIST: &str = "plugin_list";
 pub const PLUGIN_READ: &str = "plugin_read";
 pub const PLUGIN_VALIDATE: &str = "plugin_validate";
+pub const PLUGIN_WRITE: &str = "plugin_write";
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct PluginWrite {
+    /// The plugin is "$:/plugins/user/<slug>". Lower-case letters, digits and dashes.
+    pub slug: String,
+    /// Display name shown in Settings and at review.
+    pub name: Option<String>,
+    /// One line on what the plugin does, shown at review.
+    pub description: Option<String>,
+    /// Inner tiddlers to add or replace, keyed by title. A title without "$:/" is relative to
+    /// the plugin ("page" becomes "$:/plugins/user/<slug>/page"). A title outside the plugin
+    /// overrides that tiddler (for example a built-in plugin's stylesheet).
+    pub tiddlers: Option<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>>,
+    /// Inner tiddler titles to remove.
+    pub remove: Option<Vec<String>>,
+    /// Start from an empty plugin instead of patching the existing one.
+    pub replace: Option<bool>,
+}
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PluginValidate {
@@ -224,6 +243,13 @@ impl ChatTools {
     async fn plugin_validate(&self, Parameters(request): Parameters<PluginValidate>) -> CallToolResult {
         self.forward(PLUGIN_VALIDATE, request).await
     }
+
+    #[tool(
+        description = "Create or patch a user plugin, saved as one JSON plugin tiddler \"$:/plugins/user/<slug>\" in the wiki folder. It stays pending, and does not run, until the user reviews and approves it. Returns the new version and its validation."
+    )]
+    async fn plugin_write(&self, Parameters(request): Parameters<PluginWrite>) -> CallToolResult {
+        self.forward(PLUGIN_WRITE, request).await
+    }
 }
 
 #[tool_handler(router = self.tool_router)]
@@ -302,7 +328,7 @@ mod tests {
         names.sort();
         assert_eq!(
             names,
-            ["add_task", "open_chat", "plugin_list", "plugin_read", "plugin_validate", "send_message", "update_task"]
+            ["add_task", "open_chat", "plugin_list", "plugin_read", "plugin_validate", "plugin_write", "send_message", "update_task"]
         );
         assert_eq!(
             schema(OPEN_CHAT).await["required"],
