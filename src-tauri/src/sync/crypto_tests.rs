@@ -55,23 +55,8 @@ fn open_rejects_wrong_key_and_tampering() {
 }
 
 #[test]
-fn wiki_key_wraps_for_a_member_and_only_they_can_unwrap() {
-    let owner = UserKeypair::generate();
-    let member = UserKeypair::generate();
-    let key = WikiKey::generate();
-    let wrapped = owner_wraps(&key, &member);
-    let unwrapped = member.unwrap_wiki_key(&wrapped).unwrap();
-    assert_eq!(unwrapped.tiddler_key("t"), key.tiddler_key("t"));
-    assert!(owner.unwrap_wiki_key(&wrapped).is_err());
-}
-
-fn owner_wraps(key: &WikiKey, member: &UserKeypair) -> Vec<u8> {
-    wrap_wiki_key(&member.public_key(), key)
-}
-
-#[test]
 fn kdf_params_serialize_for_the_server() {
-    let backup = UserKeypair::generate().backup_with_recovery_key(&RecoveryKey::generate());
+    let backup = seal_backup(&RecoveryKey::generate(), b"secrets");
     let json = serde_json::to_value(&backup.kdf_params).unwrap();
     assert_eq!(json["alg"], "recovery-key-v1");
     let back: KdfParams = serde_json::from_value(json).unwrap();
@@ -141,19 +126,6 @@ fn a_mistyped_recovery_key_is_caught_by_its_checksum() {
     let typo: String = chars.into_iter().collect();
     assert!(RecoveryKey::parse(&typo).is_err());
     assert!(RecoveryKey::parse(&shown[..shown.len() - 5]).is_err(), "too short");
-}
-
-#[test]
-fn a_recovery_key_backup_restores_with_that_key_only() {
-    let user = UserKeypair::generate();
-    let key = RecoveryKey::generate();
-    let backup = user.backup_with_recovery_key(&key);
-    assert_eq!(backup.kdf_params.alg, "recovery-key-v1");
-    let restored = UserKeypair::restore(&key.to_string(), &backup).unwrap();
-    assert_eq!(restored.public_key(), user.public_key());
-    let other = RecoveryKey::generate().to_string();
-    assert!(UserKeypair::restore(&other, &backup).is_err());
-    assert!(UserKeypair::restore("not a key", &backup).is_err());
 }
 
 #[test]

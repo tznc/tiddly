@@ -7,12 +7,12 @@
 //!   device, so concurrent offline creates converge.
 //! - Each change payload is `nonce || ciphertext`. The AAD binds it to its
 //!   wiki id and tiddler key, so the server cannot move it elsewhere.
-//! - The wiki key reaches members as an X25519 sealed box to their
-//!   [`UserKeypair`] public key.
+//! - The wiki key reaches each device through a hybrid wrap (see
+//!   [`super::identity`]).
 //! - Change and asset plaintexts are padded (Padmé, minimum 256 bytes)
 //!   before sealing, so the server learns only a rough size.
-//! - A user's secret key is backed up under a generated 128-bit
-//!   [`RecoveryKey`], so a new device can recover it. The server holds the
+//! - The identity key and recovery device are backed up under a generated
+//!   128-bit [`RecoveryKey`], so a new device can recover them. The server holds the
 //!   backup, so a key the user chose could be guessed offline; a generated
 //!   one cannot.
 
@@ -22,7 +22,6 @@ use chacha20poly1305::{
     XChaCha20Poly1305, XNonce,
 };
 use crypto_box::aead::{rand_core::RngCore, OsRng};
-use crypto_box::{PublicKey, SecretKey};
 use hkdf::Hkdf;
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
@@ -217,100 +216,6 @@ fn payload_aad(wiki_id: &[u8; 16], tiddler_key: &[u8; KEY_LEN]) -> [u8; 16 + KEY
     aad[..16].copy_from_slice(wiki_id);
     aad[16..].copy_from_slice(tiddler_key);
     aad
-}
-
-/// Seals a wiki key to a member's X25519 public key.
-pub fn wrap_wiki_key(recipient: &[u8; KEY_LEN], key: &WikiKey) -> Vec<u8> {
-    PublicKey::from(*recipient)
-        .seal(&mut OsRng, &key.raw)
-        .expect("sealed box encryption does not fail for in-memory input")
-}
-
-pub struct UserKeypair {
-    secret: SecretKey,
-}
-
-impl UserKeypair {
-    pub fn generate() -> Self {
-        Self {
-            secret: SecretKey::generate(&mut OsRng),
-        }
-    }
-
-    pub fn public_key(&self) -> [u8; KEY_LEN] {
-        *self.secret.public_key().as_bytes()
-    }
-
-    /// The raw X25519 secret key, for the device's secret store.
-    pub fn secret_bytes(&self) -> [u8; KEY_LEN] {
-        self.secret.to_bytes()
-    }
-
-    pub fn from_secret_bytes(secret: [u8; KEY_LEN]) -> Self {
-        Self {
-            secret: SecretKey::from(secret),
-        }
-    }
-
-    pub fn unwrap_wiki_key(&self, wrapped: &[u8]) -> CryptoResult<WikiKey> {
-        let raw = self
-            .secret
-            .unseal(wrapped)
-            .map_err(|_| "wrapped wiki key failed authentication".to_string())?;
-        let raw: [u8; KEY_LEN] = raw
-            .try_into()
-            .map_err(|_| "wrapped wiki key has the wrong length".to_string())?;
-        Ok(WikiKey::from_bytes(raw))
-    }
-
-    /// Encrypts the secret key under the recovery key.
-    pub fn backup_with_recovery_key(&self, key: &RecoveryKey) -> KeyBackup {
-        let kdf_params = KdfParams::new();
-        let cipher = XChaCha20Poly1305::new(&kdf_params.derive(key).into());
-        let mut nonce = [0u8; NONCE_LEN];
-        OsRng.fill_bytes(&mut nonce);
-        let ciphertext = cipher
-            .encrypt(
-                XNonce::from_slice(&nonce),
-                Payload {
-                    msg: &self.secret.to_bytes(),
-                    aad: BACKUP_AAD,
-                },
-            )
-            .expect("XChaCha20-Poly1305 encryption does not fail for in-memory input");
-        KeyBackup {
-            ciphertext: [nonce.as_slice(), &ciphertext].concat(),
-            kdf_params,
-        }
-    }
-
-    /// Restores from a backup with the recovery key as the user typed it.
-    pub fn restore(recovery_key: &str, backup: &KeyBackup) -> CryptoResult<Self> {
-        let key = RecoveryKey::parse(recovery_key)?;
-        if backup.kdf_params.alg != RECOVERY_ALG {
-            return Err(format!("unsupported key backup: {}", backup.kdf_params.alg));
-        }
-        if backup.ciphertext.len() < NONCE_LEN {
-            return Err("key backup is shorter than a nonce".into());
-        }
-        let cipher = XChaCha20Poly1305::new(&backup.kdf_params.derive(&key).into());
-        let (nonce, ciphertext) = backup.ciphertext.split_at(NONCE_LEN);
-        let secret = cipher
-            .decrypt(
-                XNonce::from_slice(nonce),
-                Payload {
-                    msg: ciphertext,
-                    aad: BACKUP_AAD,
-                },
-            )
-            .map_err(|_| "this recovery key does not match your account".to_string())?;
-        let secret: [u8; KEY_LEN] = secret
-            .try_into()
-            .map_err(|_| "key backup has the wrong length".to_string())?;
-        Ok(Self {
-            secret: SecretKey::from(secret),
-        })
-    }
 }
 
 /// Encrypts `secrets` (the identity and recovery device keys) under the
