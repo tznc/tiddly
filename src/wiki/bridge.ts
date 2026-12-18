@@ -12,6 +12,10 @@ import {
   aiHostedModels as ipcAiHostedModels,
   aiUsage as ipcAiUsage,
   ankiAnswer as ipcAnkiAnswer,
+  babelRun as ipcBabelRun,
+  babelSettingsGet as ipcBabelSettingsGet,
+  babelTrustCheck as ipcBabelTrustCheck,
+  babelTrustGrant as ipcBabelTrustGrant,
   ankiCard as ipcAnkiCard,
   ankiDecks as ipcAnkiDecks,
   ankiDueCards as ipcAnkiDueCards,
@@ -78,6 +82,11 @@ import {
   type AnkiDeck,
   type AnkiRating,
   type AnkiStatus,
+  type BabelBlockRef,
+  type BabelRunRequest,
+  type BabelRunResponse,
+  type BabelSettings,
+  type BabelTrust,
   type CiteItem,
   type CiteRendered,
   type CiteSourceStatus,
@@ -152,6 +161,12 @@ export interface WorkflowRunEventPayload {
 }
 
 export interface TauriBridge {
+  /** Babel: whether code blocks may run on this device. Read-only here; the switch is in shell Settings. */
+  babel_settings_get: () => Promise<BabelSettings>;
+  babel_trust_check: (block: BabelBlockRef) => Promise<BabelTrust>;
+  babel_trust_grant: (block: BabelBlockRef) => Promise<BabelTrust>;
+  /** Runs a code block; only ever called from a user's Run click. */
+  babel_run: (request: BabelRunRequest) => Promise<BabelRunResponse>;
   tw_get_status: () => Promise<TwStatus>;
   tw_get_skinny_tiddlers: () => Promise<TwFields[]>;
   /** Rescan the wiki `tiddlers/` folder so sync sees external file changes. */
@@ -313,6 +328,10 @@ const notifyLocalChange = () => {
 };
 
 export const bridge: TauriBridge = {
+  babel_settings_get: () => ipcBabelSettingsGet(),
+  babel_trust_check: (block) => ipcBabelTrustCheck(block),
+  babel_trust_grant: (block) => ipcBabelTrustGrant(block),
+  babel_run: (request) => ipcBabelRun(request),
   tw_get_status: async () => {
     console.info("[tiddly] tw_get_status →");
     try {

@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from "./components/dialog";
 import { Switch } from "./components/switch";
+import { BabelSettingsSection } from "./BabelSettingsSection";
 import {
   exportPlugin,
   getMarkdownStorage,
@@ -146,6 +147,7 @@ const SettingsDialog = ({
           busy={!storage || pending !== null}
           onToggle={toggleStorage}
         />
+        <BabelSettingsSection open={open} onError={setError} />
         <PluginSection
           heading="Built-in plugins"
           rows={firstPartyRows}
