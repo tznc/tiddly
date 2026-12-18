@@ -7,6 +7,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "build:web": "tsc && vite build --mode web",
+    "build:pages": "node scripts/merge-pages.mjs",
     "preview": "vite preview",
     "tauri": "tauri",
     "pretest": "(cd src-tauri && unset CARGO_BUILD_TARGET && cargo build --lib --features vitest && cargo test --lib --no-run) && cp src-tauri/target/index.js src-tauri/target/index.cjs",
