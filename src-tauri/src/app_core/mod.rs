@@ -22,6 +22,9 @@ mod exports;
 mod logseq;
 mod markdown;
 mod obsidian;
+// Used by the Org store, which lands in the next change of this stack.
+#[allow(dead_code)]
+mod org;
 mod plugin_approvals;
 mod plugins;
 mod subwikis;
