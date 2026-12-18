@@ -19,6 +19,7 @@ const complete = (v: string) => [
   `tiddly_${v}_amd64.deb`,
   `tiddly-${v}-1.x86_64.rpm`,
   `tiddly_${v}_universal.apk`,
+  `tiddly-web_${v}.tar.gz`,
 ];
 
 describe("verify-release-assets.sh", () => {
@@ -43,6 +44,12 @@ describe("verify-release-assets.sh", () => {
     const r = verify("0.1.0", complete("0.1.0").filter((a) => !a.endsWith(".apk")));
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("tiddly_0.1.0_universal.apk\n");
+  });
+
+  it("fails when the web app is missing", () => {
+    const r = verify("0.1.0", complete("0.1.0").filter((a) => !a.startsWith("tiddly-web_")));
+    expect(r.status).toBe(1);
+    expect(r.stdout).toBe("tiddly-web_0.1.0.tar.gz\n");
   });
 
   it("fails when the assets are from another version", () => {
