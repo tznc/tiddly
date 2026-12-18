@@ -170,3 +170,27 @@ fn conflict_files(dir: &Path) -> Vec<String> {
         .filter(|name| name.contains(".conflict-"))
         .collect()
 }
+
+fn write_keeping_mtime(path: &Path, text: &str) {
+    let before = fs::metadata(path).unwrap().modified().unwrap();
+    fs::write(path, text).unwrap();
+    fs::File::options().write(true).open(path).unwrap().set_modified(before).unwrap();
+}
+
+#[test]
+fn an_external_edit_is_detected_even_when_the_mtime_did_not_change() {
+    let temp = tempdir().unwrap();
+    let (mut store, dir) = wiki(&temp, &[("roam.org", ROAM)]);
+    let path = dir.join("roam.org");
+    let fields = store.get_tiddler("Gardening").unwrap();
+    let external = format!("{ROAM}* TODO Added in Emacs\n");
+    write_keeping_mtime(&path, &external);
+    store.save_tiddler("Gardening", with(fields, &[("tags", "hobby")])).unwrap();
+    assert_eq!(read(&path), external.replace(":hobby:outdoors:", ":hobby:"));
+    let fields = with(store.get_tiddler("Gardening").unwrap(), &[("text", "Edited in Tiddly.\n")]);
+    let again = format!("{}* TODO Second Emacs edit\n", read(&path));
+    write_keeping_mtime(&path, &again);
+    store.save_tiddler("Gardening", fields).unwrap();
+    assert_eq!(read(&path), again);
+    assert_eq!(conflict_files(&dir).len(), 1);
+}

@@ -22,28 +22,22 @@ const CONFLICT_MARK: &str = ".conflict-";
 /// Fields that come from the file or the store, never from drawer properties.
 const RESERVED: &[&str] = &["title", "text", "type", "tags", "created", "modified", "revision", "bag"];
 
-/// What the store last read or wrote at a path, to notice edits made outside Tiddly.
+/// Hash of the file as last read or written; writes compare it, never the (coarse) mtime.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct FileStamp {
-    mtime: Option<SystemTime>,
     hash: u64,
 }
 
 impl FileStamp {
-    fn new(path: &Path, text: &str) -> Self {
-        Self { mtime: mtime(path), hash: hash(text) }
+    fn new(text: &str) -> Self {
+        let mut hasher = DefaultHasher::new();
+        text.hash(&mut hasher);
+        Self { hash: hasher.finish() }
     }
 
-    /// Changed when both the modification time and the contents differ.
-    fn changed(&self, path: &Path, text: &str) -> bool {
-        self.mtime != mtime(path) && self.hash != hash(text)
+    fn changed(&self, text: &str) -> bool {
+        *self != Self::new(text)
     }
-}
-
-fn hash(text: &str) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    text.hash(&mut hasher);
-    hasher.finish()
 }
 
 fn mtime(path: &Path) -> Option<SystemTime> {
@@ -175,7 +169,7 @@ impl WikiStore {
     /// timestamps from the file system.
     pub(crate) fn read_org_file(&mut self, path: &Path) -> AppResult<TwFields> {
         let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
-        self.org_stamps.insert(path.to_path_buf(), FileStamp::new(path, &text));
+        self.org_stamps.insert(path.to_path_buf(), FileStamp::new(&text));
         let mut fields = derive_fields(path, &text);
         if let Some(time) = mtime(path) {
             fields.entry("created".into()).or_insert_with(|| tw_time_of(time));
@@ -203,7 +197,7 @@ impl WikiStore {
         let disk = previous.and(fs::read_to_string(path).ok());
         let stamp = self.org_stamps.get(path).cloned();
         let base = match (previous, disk) {
-            (Some(old), Some(disk)) if stamp.as_ref().is_some_and(|stamp| stamp.changed(path, &disk)) => {
+            (Some(old), Some(disk)) if stamp.as_ref().is_some_and(|stamp| stamp.changed(&disk)) => {
                 let on_disk = derive_fields(path, &disk);
                 if body_edited || changed.iter().any(|name| on_disk.get(name) != old.get(name)) {
                     let conflict = conflict_path(path);
@@ -222,7 +216,7 @@ impl WikiStore {
         if previous.map(text_of).as_deref() != Some(text.as_str()) || !path.exists() {
             write_atomic(path, &text)?;
         }
-        self.org_stamps.insert(path.to_path_buf(), FileStamp::new(path, &text));
+        self.org_stamps.insert(path.to_path_buf(), FileStamp::new(&text));
         let mut stored = derive_fields(path, &text);
         if let Some(created) = fields.get("created") {
             stored.entry("created".into()).or_insert_with(|| created.clone());
