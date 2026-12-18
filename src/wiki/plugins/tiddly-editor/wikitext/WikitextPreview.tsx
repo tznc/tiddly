@@ -22,9 +22,11 @@ interface WikitextPreviewProps {
   type?: string;
   inline?: boolean;
   className?: string;
+  /** Tiddler the text belongs to, set as `currentTiddler` so `{{!!field}}` and Org macros resolve. */
+  title?: string;
 }
 
-export function WikitextPreview({ text, type = "text/vnd.tiddlywiki", inline = false, className }: WikitextPreviewProps) {
+export function WikitextPreview({ text, type = "text/vnd.tiddlywiki", inline = false, className, title }: WikitextPreviewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetRef = useRef<{ render(parent: Element, nextSibling: Element | null): void; destroy(): void } | null>(null);
 
@@ -40,6 +42,7 @@ export function WikitextPreview({ text, type = "text/vnd.tiddlywiki", inline = f
       const widgetNode = $tw.wiki.makeWidget(parser, {
         document,
         parentWidget: $tw.rootWidget,
+        variables: title === undefined ? undefined : { currentTiddler: title },
       });
       widgetNode.render(container, null);
       widgetRef.current = widgetNode;
@@ -53,7 +56,7 @@ export function WikitextPreview({ text, type = "text/vnd.tiddlywiki", inline = f
       widgetRef.current?.destroy();
       widgetRef.current = null;
     };
-  }, [text, type, inline]);
+  }, [text, type, inline, title]);
 
   return <div ref={containerRef} className={className} data-testid="wikitext-preview" />;
 }

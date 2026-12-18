@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
 import { Badge } from "./components/badge";
 import { Button } from "./components/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./components/dialog";
 import { Input } from "./components/input";
-import { registryInstall, registrySearch } from "./lib/api";
-import type { RegistryListing } from "./lib/types";
+import { catalogInstall, catalogList, registryInstall, registrySearch } from "./lib/api";
+import type { CatalogEntry, RegistryListing } from "./lib/types";
 
 interface RegistryDialogProps {
   open: boolean;
@@ -14,12 +14,52 @@ interface RegistryDialogProps {
   onInstalled: (title: string) => void;
 }
 
-/** Browse the Tiddly plugin registry and install a plugin into this wiki. */
+interface PluginRowProps {
+  name: string;
+  version: string;
+  description: string;
+  badge?: ReactNode;
+  disabled: boolean;
+  onInstall: () => void;
+}
+
+const PluginRow = ({ name, version, description, badge, disabled, onInstall }: PluginRowProps) => (
+  <li className="flex items-center justify-between gap-4 py-2">
+    <div className="min-w-0">
+      <p className="flex items-center gap-2 text-sm font-medium">
+        {name}
+        <span className="text-xs font-normal text-muted-foreground">{version}</span>
+        {badge}
+      </p>
+      <p className="text-xs text-muted-foreground">{description}</p>
+    </div>
+    <Button aria-label={`Install ${name}`} disabled={disabled} onClick={onInstall} size="sm" variant="outline">
+      Install
+    </Button>
+  </li>
+);
+
+const matches = (entry: CatalogEntry, query: string) =>
+  `${entry.name} ${entry.description}`.toLowerCase().includes(query.trim().toLowerCase());
+
+/** Browse the pinned Tiddly catalog and the plugin registry, and install a plugin into this wiki. */
 const RegistryDialog = ({ open, onOpenChange, onInstalled }: RegistryDialogProps) => {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<RegistryListing[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [installing, setInstalling] = useState<string | null>(null);
+  const [catalog, setCatalog] = useState<CatalogEntry[]>([]);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    catalogList()
+      .then((entries) => !cancelled && setCatalog(entries))
+      .catch((err) => !cancelled && setError(String(err)));
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -35,10 +75,10 @@ const RegistryDialog = ({ open, onOpenChange, onInstalled }: RegistryDialogProps
     };
   }, [open, query]);
 
-  const install = async (plugin: RegistryListing) => {
-    setInstalling(plugin.slug);
+  const install = async (key: string, run: () => Promise<string>) => {
+    setInstalling(key);
     try {
-      const title = await registryInstall(plugin.slug);
+      const title = await run();
       onOpenChange(false);
       onInstalled(title);
     } catch (err) {
@@ -54,7 +94,8 @@ const RegistryDialog = ({ open, onOpenChange, onInstalled }: RegistryDialogProps
         <DialogHeader>
           <DialogTitle>Plugin registry</DialogTitle>
           <DialogDescription>
-            Plugins shared by other Tiddly users. An installed plugin stays off until you review it.
+            Checksum-pinned plugins and themes from Tiddly, and plugins shared by other Tiddly users. An installed
+            plugin stays off until you review it.
           </DialogDescription>
         </DialogHeader>
         <Input aria-label="Search plugins" onChange={(e) => setQuery(e.target.value)} placeholder="Search plugins" value={query} />
@@ -63,28 +104,35 @@ const RegistryDialog = ({ open, onOpenChange, onInstalled }: RegistryDialogProps
             {error}
           </p>
         )}
+        {catalog.some((entry) => matches(entry, query)) && (
+          <ul aria-label="Tiddly catalog" className="flex flex-col divide-y divide-border">
+            {catalog
+              .filter((entry) => matches(entry, query))
+              .map((entry) => (
+                <PluginRow
+                  badge={entry.kind === "theme" && <Badge variant="outline">Theme</Badge>}
+                  description={entry.description}
+                  disabled={installing !== null}
+                  key={entry.id}
+                  name={entry.name}
+                  onInstall={() => install(entry.id, () => catalogInstall(entry.id))}
+                  version={entry.version}
+                />
+              ))}
+          </ul>
+        )}
         {results?.length === 0 && <p className="text-sm text-muted-foreground">No plugins found.</p>}
-        <ul className="flex flex-col divide-y divide-border">
+        <ul aria-label="Community plugins" className="flex flex-col divide-y divide-border">
           {results?.map((plugin) => (
-            <li key={plugin.slug} className="flex items-center justify-between gap-4 py-2">
-              <div className="min-w-0">
-                <p className="flex items-center gap-2 text-sm font-medium">
-                  {plugin.name}
-                  <span className="text-xs font-normal text-muted-foreground">{plugin.latestVersion}</span>
-                  {plugin.hasJavascript && <Badge variant="outline">JavaScript</Badge>}
-                </p>
-                <p className="text-xs text-muted-foreground">{plugin.description}</p>
-              </div>
-              <Button
-                aria-label={`Install ${plugin.name}`}
-                disabled={installing !== null}
-                onClick={() => install(plugin)}
-                size="sm"
-                variant="outline"
-              >
-                Install
-              </Button>
-            </li>
+            <PluginRow
+              badge={plugin.hasJavascript && <Badge variant="outline">JavaScript</Badge>}
+              description={plugin.description}
+              disabled={installing !== null}
+              key={plugin.slug}
+              name={plugin.name}
+              onInstall={() => install(plugin.slug, () => registryInstall(plugin.slug))}
+              version={plugin.latestVersion}
+            />
           ))}
         </ul>
       </DialogContent>
