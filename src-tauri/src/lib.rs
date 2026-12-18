@@ -565,8 +565,6 @@ fn calendar_export_ics_file(file_name: String, contents: String, app: tauri::App
 
 /// tiddly-docs (shell commands, not syncadaptor ones). Rendering can take
 /// seconds for a long PDF, so it runs off the main thread.
-const DOCS_EXPORT_PROGRESS_EVENT: &str = "docs-export-progress";
-
 #[tauri::command]
 fn docs_formats() -> Vec<docs::DocTarget> {
     docs::targets()
@@ -583,19 +581,17 @@ async fn docs_render(request: docs::DocRequest, target: String) -> AppResult<Str
     .map_err(|error| error.to_string())?
 }
 
-/// Writes each target into `folder`; emits `docs-export-progress` before each one.
+/// Writes each target into `folder`. Callers that show progress export one
+/// target per call.
 #[tauri::command]
 async fn docs_export(
-    app: tauri::AppHandle,
     request: docs::DocRequest,
     targets: Vec<String>,
     folder: String,
     file_stem: String,
 ) -> AppResult<Vec<docs::ExportResult>> {
     tauri::async_runtime::spawn_blocking(move || {
-        docs::export_to_dir(&request, &targets, Path::new(&folder), &file_stem, |event| {
-            let _ = app.emit(DOCS_EXPORT_PROGRESS_EVENT, event);
-        })
+        docs::export_to_dir(&request, &targets, Path::new(&folder), &file_stem, |_| {})
     })
     .await
     .map_err(|error| error.to_string())
