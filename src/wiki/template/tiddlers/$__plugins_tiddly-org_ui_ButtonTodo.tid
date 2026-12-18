@@ -4,6 +4,7 @@ caption: Task state
 description: Cycle this note's task state (none → TODO → NEXT → WAIT → DONE → CANCELLED)
 
 \whitespace trim
+<%if [<currentTiddler>!is[system]] %>
 <%if [<currentTiddler>has[todo]] %>
 <$button tooltip="Cycle task state" aria-label="Cycle task state" class="tc-btn-invisible tiddly-org-chip">
 <$action-settodo $tiddler=<<currentTiddler>>/>
@@ -18,4 +19,5 @@ description: Cycle this note's task state (none → TODO → NEXT → WAIT → D
 <$action-settodo $tiddler=<<currentTiddler>>/>
 {{$:/plugins/tiddly-org/images/task}}
 </$button>
+<%endif%>
 <%endif%>
