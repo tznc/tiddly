@@ -448,3 +448,15 @@ describe("bundler: tiddly-excalidraw parser and templates", () => {
     expect(tiddlers["$:/plugins/tiddly-excalidraw/EditTemplateBody"].text).toContain("<$excalidraw tiddler=<<currentTiddler>>");
   });
 });
+
+describe("bundler: tiddly-org parser", () => {
+  it("emits a text/x-org parser module that registers the .org extension", async () => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-org/org-parser.js");
+    const exports: Record<string, new (type: string, text: string) => { tree: Array<{ children: unknown[] }> }> = {};
+    const registered: unknown[][] = [];
+    const $tw = { utils: { registerFileType: (...args: unknown[]) => registered.push(args) } };
+    new Function("exports", "require", "$tw", source)(exports, stubWidgetRequire(), $tw);
+    expect(registered).toEqual([["text/x-org", "utf8", ".org"]]);
+    expect(new exports["text/x-org"]("text/x-org", "* Heading").tree[0].children).toHaveLength(1);
+  });
+});
