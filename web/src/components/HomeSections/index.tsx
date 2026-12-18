@@ -192,10 +192,10 @@ export function Agents(): ReactNode {
 
 const QUESTIONS = [
   ['Which devices does Tiddly run on?', 'macOS, Windows and Linux on desktop, and iOS and Android on phones and tablets. The wiki format is the same on all of them.'],
-  ['Is my wiki still a normal TiddlyWiki?', 'Yes. Each wiki is a standard TiddlyWiki folder that TiddlyWiki on Node.js can open.'],
+  ['Is my wiki still a normal TiddlyWiki?', 'You can open a TiddlyWiki folder on desktop. Check server plugins and custom templates before switching.'],
   ['Does Tiddly work with Markdown and Obsidian?', 'Yes. Tiddly is fully Markdown compatible. On a computer, open an Obsidian vault and Tiddly reads and writes its notes in place, with frontmatter, tags, links and attachments.'],
-  ['Do I need an account?', 'No. There is no account and no cloud. Notes are files on your device.'],
-  ['Does Tiddly sync between devices?', 'Not yet. On a computer, a wiki is a plain folder, so any tool that syncs folders can carry it. On a phone, Tiddly keeps each wiki inside the app.'],
+  ['Do I need an account?', 'You can use a local wiki without an account. Notes are files on your device.'],
+  ['Does Tiddly sync between devices?', 'Check File → Sync on desktop for availability in your build. For a local wiki, you can also use a folder sync tool. Avoid simultaneous edits.'],
   ['Can I import tiddlers from another wiki?', 'On desktop, drop tiddlers exported from another TiddlyWiki on the window. Tiddly lists them and imports them after you confirm.'],
 ];
 
@@ -205,7 +205,7 @@ export function Questions(): ReactNode {
       <div className={styles.split}>
         <div className={styles.splitText}>
           <h2>Questions about Tiddly</h2>
-          <p>Short answers. The rest is in the folder: open it and look.</p>
+          <p>See <Link to="/docs/guides/open-tiddlywiki-folder/">how to open a wiki folder</Link> or <Link to="/docs/guides/import-tiddlers/">import selected tiddlers</Link>.</p>
         </div>
         <dl className={styles.faqList}>
           {QUESTIONS.map(([q, a]) => (

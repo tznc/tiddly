@@ -1,0 +1,29 @@
+---
+description: "Embed an Excalidraw scene as an SVG preview with an editor."
+title: "Drawings plugin API for TiddlyWiki"
+sidebar_label: "Drawings"
+---
+
+# Drawings
+
+Embed an Excalidraw scene as an SVG preview with an editor.
+
+**Plugin**  `$:/plugins/tiddly-excalidraw`
+
+## excalidraw
+
+`tiddler` defaults to `currentTiddler`. Set it to an existing drawing title when embedding a scene elsewhere. The optional `text` attribute supplies scene source. Omit it to follow the stored drawing directly.
+
+## Drawing data
+
+The parser handles `application/vnd.excalidraw+json`. Preserve the full JSON scene when moving a drawing. An SVG preview alone cannot reconstruct the editable elements. The editor library loads on first render. The shared library lives at `$:/config/tiddly-excalidraw/library`.
+
+## Example
+
+```text
+<$excalidraw tiddler="Floor plan"/>
+```
+
+Use the name of a drawing in this wiki. The preview shows the scene and offers Edit.
+
+[Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

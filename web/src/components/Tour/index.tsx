@@ -74,7 +74,7 @@ const CHAPTERS = [
   },
   {
     title: 'Compares and restores versions',
-    text: 'Every save is kept. Pick two versions to see what changed, then restore one. The restore becomes the newest version.',
+    text: 'Compare a saved version with the one before it. Restoring a version makes it the newest save.',
     figure: <DiffFigure />,
   },
 ];

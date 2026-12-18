@@ -130,7 +130,7 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
 
 test("docs: the overview page", async ({ page }, info) => {
   await page.goto("/docs/");
-  await expect(page.getByRole("heading", { level: 1, name: "Tiddly" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Use your TiddlyWiki in Tiddly" })).toBeVisible();
   await capture(page, {
     name: `docs-01-overview-${info.project.name}`,
     expectations: [
@@ -228,4 +228,17 @@ test.describe("download: an Android visitor", () => {
       ],
     });
   });
+});
+
+test("docs: find a widget and follow its plugin link", async ({ page }) => {
+  await page.goto("/docs/");
+  await page.locator("article").getByRole("link", { name: "built-in plugin API reference" }).click();
+  const search = page.getByRole("searchbox", { name: "Filter plugins and symbols" });
+  const results = page.getByRole("list", { name: "Plugin reference" });
+  await search.fill("missing-widget-name");
+  await expect(page.getByText("No matches.", { exact: false })).toBeVisible();
+  await search.fill("<$action-settodo/>");
+  await expect(results.getByRole("listitem")).toHaveCount(1);
+  await results.getByRole("link", { name: "Tasks" }).click();
+  await expect(page.getByRole("heading", { name: "action-settodo" })).toBeVisible();
 });

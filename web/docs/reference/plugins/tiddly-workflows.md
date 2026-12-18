@@ -1,0 +1,52 @@
+---
+description: "Define a workflow with trigger fields and a JSON list of actions that Tiddly runs in order."
+title: "Workflows plugin API for TiddlyWiki"
+sidebar_label: "Workflows"
+---
+
+# Workflows
+
+Define a workflow with trigger fields and a JSON list of actions that Tiddly runs in order.
+
+**Plugin**  `$:/plugins/tiddly-workflows`
+
+## Definition
+
+`<$tiddly-workflows-page/>` renders the workflow manager. The scheduler reads tiddlers tagged `$:/tags/Workflow` with type `application/json`. Set `workflow-enabled` to `yes` or `no`. The UI reads the following `workflow-trigger` values.
+
+| Trigger | Additional fields |
+| --- | --- |
+| `manual` | No timer. Also the editor fallback for unknown values. |
+| `interval` | `workflow-interval-minutes`, positive whole minutes, default 60 |
+| `daily` | `workflow-daily-time`, default `09:00` |
+| `onSave` | `workflow-onsave-filter` selects saves of interest |
+
+## Action objects
+
+Each entry needs `type` and a target `title`. Use strings for the following additional properties.
+
+| Type | Additional inputs |
+| --- | --- |
+| `createTiddler` | Optional `text` and `tags` |
+| `appendText` | `text` and optional `separator` |
+| `setField` | `field` and `value` |
+| `addTag` | `tag` |
+| `deleteTiddler` | Deletes the target. Do not assume it passes through the Trash widget. |
+
+Use `{{date}}`, `{{time}}` or `{{datetime}}` for date and time substitution. Inspect `workflow-last-run`, `workflow-last-status` and `workflow-last-message` for run results. A standalone HTML export has no Tiddly scheduler.
+
+## Example
+
+```text
+title: Label practice note
+type: application/json
+tags: $:/tags/Workflow
+workflow-enabled: no
+workflow-trigger: manual
+
+{"actions":[{"type":"addTag","title":"Practice note","tag":"Reviewed"}]}
+```
+
+This definition starts disabled. In a test wiki, create Practice note first and review the target before enabling and running it manually. Check for the Reviewed tag.
+
+[Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

@@ -1,0 +1,23 @@
+---
+description: "Find TiddlyWiki widgets, actions, tags and fields by plugin name or symbol in Tiddly."
+slug: /reference/plugins/
+sidebar_label: Plugin index
+---
+
+# Built-in plugin API reference
+
+import PluginIndex from '@site/src/components/PluginIndex';
+
+Find a widget, action or field by name. Select its plugin for parameters, examples and side effects.
+
+**For plugin authors** · [UI anchors](../plugin-api/anchors.md) · [Pack format](../plugin-api/plugin-packs.md) · [Modules](../plugin-api/modules.md) · [Data and events](../plugin-api/data-and-events.md) · [Theme hooks](../plugin-api/themes.md)
+
+<PluginIndex />
+
+## How to read these entries
+
+The [anchor tags](../plugin-api/anchors.md) are intended for extensions. The widget names and data formats below describe the current build and can change with the plugin. Try them in a copy of your wiki with the relevant plugin enabled. A missing widget can mean the pack is disabled or absent from an export. Native services require the Tiddly app.
+
+The Settings list covers 23 first-party plugins. This index also includes the Org macro library, upstream Markdown plugin and standalone collaboration module. In wikitext, write widget names with a dollar sign, for example `<$org-cookie/>`. Keep the exact attribute spelling, including any leading dollar sign.
+
+[Build your first Home card](../../tutorials/home-card.md) · [Review an imported plugin](../../guides/review-plugins.md)
