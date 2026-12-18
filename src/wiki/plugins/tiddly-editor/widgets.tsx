@@ -101,7 +101,7 @@ class TiddlyTitleEditorWidget extends BaseWidget {
     return false;
   }
 
-  destroy(): void {
+  onDestroy(): void {
     this.root?.unmount();
   }
 }
