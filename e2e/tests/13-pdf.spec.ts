@@ -16,8 +16,19 @@ const POLL = { timeout: 75_000, intervals: [1_000] };
  * Selects one text-layer line as a mouse drag would leave it, then releases the mouse there.
  * The e2e plugin cannot drag, so the selection is set directly; the viewer reacts to the mouseup.
  */
-const selectLine = (scope: string, line: string) =>
-  wiki(app.page).eval(
+const selectLine = async (scope: string, line: string) => {
+  // The text layer is drawn after the canvas, so wait for the line's span first.
+  await expect
+    .poll(
+      () =>
+        wiki(app.page).eval<boolean>(
+          `return Array.from(doc.querySelectorAll(${JSON.stringify(`${scope} .textLayer span`)}))
+             .some(function (s) { return s.textContent.indexOf(${JSON.stringify(line)}) === 0; });`,
+        ),
+      { message: `the text layer shows "${line}"`, ...POLL },
+    )
+    .toBe(true);
+  await wiki(app.page).eval(
     `var span = Array.from(doc.querySelectorAll(${JSON.stringify(`${scope} .textLayer span`)}))
        .find(function (s) { return s.textContent.indexOf(${JSON.stringify(line)}) === 0; });
      if (!span) throw new Error('no text span for ${line}');
@@ -27,6 +38,7 @@ const selectLine = (scope: string, line: string) =>
      span.dispatchEvent(new win.MouseEvent('mouseup', { bubbles: true, clientX: box.right, clientY: box.bottom }));
      return null;`,
   );
+};
 
 const tiddlerFiles = () => readdirSync(join(dir, "tiddlers"));
 
