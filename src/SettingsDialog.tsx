@@ -12,6 +12,8 @@ import {
 import { Switch } from "./components/switch";
 import { exportPlugin, listPlugins, pluginBootState, type PluginList, setPluginDisabled } from "./lib/api";
 import PluginReviewDialog from "./PluginReviewDialog";
+import PublishPluginDialog from "./PublishPluginDialog";
+import RegistryDialog from "./RegistryDialog";
 import { FIRST_PARTY_PLUGINS, pluginTitle } from "./wiki/plugins/registry";
 
 interface PluginRow {
@@ -62,6 +64,8 @@ const SettingsDialog = ({
   const [pending, setPending] = useState<string | null>(null);
   const [unapproved, setUnapproved] = useState<Set<string>>(new Set());
   const [reviewing, setReviewing] = useState<string | null>(null);
+  const [browsing, setBrowsing] = useState(false);
+  const [publishing, setPublishing] = useState<string | null>(null);
 
   const load = () =>
     Promise.all([listPlugins(), pluginBootState()]).then(([next, boot]) => {
@@ -129,8 +133,19 @@ const SettingsDialog = ({
             onExport={(title) => {
               exportPlugin(title).catch((err) => setError(String(err)));
             }}
+            onPublish={setPublishing}
           />
         )}
+        <RegistryDialog
+          open={browsing}
+          onOpenChange={setBrowsing}
+          onInstalled={(title) => {
+            load()
+              .then(() => setReviewing(title))
+              .catch((err) => setError(String(err)));
+          }}
+        />
+        <PublishPluginDialog title={publishing} onDone={() => setPublishing(null)} />
         <PluginReviewDialog
           title={reviewing}
           onClose={() => setReviewing(null)}
@@ -141,6 +156,9 @@ const SettingsDialog = ({
           }}
         />
         <DialogFooter>
+          <Button variant="outline" onClick={() => setBrowsing(true)}>
+            Browse plugins
+          </Button>
           <Button variant="outline" onClick={onOpenAdvanced}>
             Advanced settings
           </Button>
@@ -162,6 +180,8 @@ interface PluginSectionProps {
   onReview?: (title: string) => void;
   /** Installed packs can be saved as a `.json` file to share. */
   onExport?: (title: string) => void;
+  /** User plugins ($:/plugins/user/*) can be published to the registry. */
+  onPublish?: (title: string) => void;
 }
 
 const PluginSection = ({
@@ -174,6 +194,7 @@ const PluginSection = ({
   unapproved,
   onReview,
   onExport,
+  onPublish,
 }: PluginSectionProps) => (
   <section className="flex flex-col gap-1">
     <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -189,6 +210,7 @@ const PluginSection = ({
           onToggle={onToggle}
           onReview={unapproved?.has(row.title) ? onReview : undefined}
           onExport={onExport}
+          onPublish={row.title.startsWith("$:/plugins/user/") ? onPublish : undefined}
         />
       ))}
     </ul>
@@ -203,6 +225,7 @@ interface PluginRowItemProps {
   /** Set when the pack needs review before it can load. */
   onReview?: (title: string) => void;
   onExport?: (title: string) => void;
+  onPublish?: (title: string) => void;
 }
 
 const PluginRowItem = ({
@@ -212,6 +235,7 @@ const PluginRowItem = ({
   onToggle,
   onReview,
   onExport,
+  onPublish,
 }: PluginRowItemProps) => {
   const id = useId();
   return (
@@ -225,6 +249,11 @@ const PluginRowItem = ({
         </p>
       </div>
       <div className="flex shrink-0 items-center gap-2">
+        {onPublish && (
+          <Button size="sm" variant="ghost" aria-label={`Publish ${row.name}`} onClick={() => onPublish(row.title)}>
+            Publish
+          </Button>
+        )}
         {onExport && (
           <Button size="sm" variant="ghost" aria-label={`Export ${row.name}`} onClick={() => onExport(row.title)}>
             Export
