@@ -210,6 +210,17 @@ Use **Recommended layout: first-party plugin (this repo)** for where files live 
 - **[`tests/bundler.test.ts`](tests/bundler.test.ts)** — For standalone widget **`.tid`** outputs under `.generated/template/tiddlers/`, extend **`widgetBundleCases`** so the stripped bundle **`exports`** the expected **`module-type: widget`** keys under the stub **`$tw`**. For **`application/json` plugin packs**, add expectations like **`tiddly-editor`**: parsed **`tiddlers`** entries, **`module-type`**, and critical inner **`title`** fields.
 - **Colocated `*.test.ts`** — Prefer for pure helpers and algorithms that should not depend on evaluating the emitted widget bundle.
 
+## Formal verification (LemmaScript, Lean backend)
+
+[LemmaScript](https://github.com/midspiral/LemmaScript) translates `//@`-annotated TypeScript into Lean 4 ([Velvet 2](https://github.com/namin/velvet)), so pure plugin logic can carry machine-checked proofs.
+
+- **Setup** — install [elan](https://github.com/leanprover/elan), then clone the Lean dependencies as siblings of this repo:
+  `git clone https://github.com/midspiral/LemmaScript.git ../LemmaScript` and `git clone --branch lemma2 https://github.com/namin/velvet.git ../velvet`. Run `lake exe cache get` once to download prebuilt Mathlib.
+- **Run** — `npm run verify` regenerates Lean from every file in `LemmaScript-files.txt` (`npm run verify:gen`), then runs `lake build`. CI runs the same check in `.github/workflows/lemmascript.yml` and fails if a committed generated file is stale.
+- **Files** — for `foo.ts` with `//@ lean-module <plugin>-<file>`: `<m>.types.lean` and `<m>.def.lean` are generated (commit them, never edit); `<m>.spec.lean` (ghost definitions, lemmas) and `<m>.proof.lean` (`prove_correct`) are hand-written. Lean module names are global, so always set `//@ lean-module` with a plugin prefix.
+- **Add a module** — mark the function `//@ verify`, add the file to `LemmaScript-files.txt`, and add a `lean_lib` with its `types` / `spec` / `def` / `proof` roots to `lakefile.lean`. Wrap code outside the supported subset (nested `Array.from`, regex, `$tw`) in an `//@ extern` helper rather than verifying it. Do not add `//@ ensures` to an extern unless needed: it becomes a trusted axiom.
+- **Pin** — the `lemmascript@` version in `package.json` and `ls-ref` in the workflow must match, or generated files differ between local runs and CI.
+
 ## Known Pitfalls
 
 ### Bridge race (fixed)

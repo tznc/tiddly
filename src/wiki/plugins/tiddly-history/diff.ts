@@ -1,3 +1,5 @@
+//@ lean-module history-diff
+
 export type DiffOp = "equal" | "insert" | "delete";
 
 export interface DiffToken {
@@ -15,29 +17,67 @@ export type CharDiffToken = DiffToken;
  */
 const MAX_DIFF_CELLS = 500_000;
 
-/** Classic LCS dynamic-programming token alignment, shared by the line- and word-level diffs. */
-function diffTokens(a: string[], b: string[]): DiffToken[] {
+/**
+ * LCS suffix-length table: `dp[i][j]` is the LCS length of `a[i..]` and `b[j..]`.
+ * Out of the verification model (nested `Array.from` / `fill`): `diffTokens`'s proof does
+ * not depend on the table's values, only on how it walks `a` and `b`.
+ */
+//@ extern
+function lcsTable(a: string[], b: string[]): number[][] {
   const n = a.length;
   const m = b.length;
-
-  if (n * m > MAX_DIFF_CELLS) {
-    const tokens: DiffToken[] = [];
-    for (const text of a) tokens.push({ op: "delete", text });
-    for (const text of b) tokens.push({ op: "insert", text });
-    return tokens;
-  }
-
   const dp: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
   for (let i = n - 1; i >= 0; i--) {
     for (let j = m - 1; j >= 0; j--) {
       dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
     }
   }
+  return dp;
+}
+
+/** Classic LCS dynamic-programming token alignment, shared by the line- and word-level diffs. */
+function diffTokens(a: string[], b: string[]): DiffToken[] {
+  //@ verify
+  //@ ensures beforeSide(\result) === a
+  //@ ensures afterSide(\result) === b
+  //@ type i nat
+  //@ type j nat
+  const n = a.length;
+  const m = b.length;
+
+  if (n * m > MAX_DIFF_CELLS) {
+    const tokens: DiffToken[] = [];
+    let i = 0;
+    while (i < n) {
+      //@ invariant i <= n
+      //@ invariant beforeSide(tokens) === a.slice(0, i)
+      //@ invariant afterSide(tokens) === []
+      //@ decreases n - i
+      tokens.push({ op: "delete", text: a[i] });
+      i += 1;
+    }
+    let j = 0;
+    while (j < m) {
+      //@ invariant j <= m
+      //@ invariant beforeSide(tokens) === a
+      //@ invariant afterSide(tokens) === b.slice(0, j)
+      //@ decreases m - j
+      tokens.push({ op: "insert", text: b[j] });
+      j += 1;
+    }
+    return tokens;
+  }
+
+  const dp = lcsTable(a, b);
 
   const tokens: DiffToken[] = [];
   let i = 0;
   let j = 0;
   while (i < n && j < m) {
+    //@ invariant i <= n && j <= m
+    //@ invariant beforeSide(tokens) === a.slice(0, i)
+    //@ invariant afterSide(tokens) === b.slice(0, j)
+    //@ decreases n + m - i - j
     if (a[i] === b[j]) {
       tokens.push({ op: "equal", text: a[i] });
       i += 1;
@@ -51,10 +91,18 @@ function diffTokens(a: string[], b: string[]): DiffToken[] {
     }
   }
   while (i < n) {
+    //@ invariant i <= n && j <= m
+    //@ invariant beforeSide(tokens) === a.slice(0, i)
+    //@ invariant afterSide(tokens) === b.slice(0, j)
+    //@ decreases n - i
     tokens.push({ op: "delete", text: a[i] });
     i += 1;
   }
   while (j < m) {
+    //@ invariant i === n && j <= m
+    //@ invariant beforeSide(tokens) === a
+    //@ invariant afterSide(tokens) === b.slice(0, j)
+    //@ decreases m - j
     tokens.push({ op: "insert", text: b[j] });
     j += 1;
   }
