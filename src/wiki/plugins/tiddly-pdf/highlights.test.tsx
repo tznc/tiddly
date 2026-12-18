@@ -12,6 +12,8 @@ const annotation = (title: string, page: number): Annotation => ({
   quote: "quoted",
   color: "green",
   comment: "",
+  kind: "text",
+  snapshot: "",
 });
 
 describe("HighlightLayer", () => {
