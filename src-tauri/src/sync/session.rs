@@ -16,7 +16,9 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::crypto::{open_backup, seal_backup, RecoveryKey, WikiKey, KEY_LEN};
-use super::identity::{seal_to_device, wrap_for_device, DeviceCert, DeviceKeys, IdentityKey, LinkCode};
+use super::identity::{
+    check_pin, safety_number, seal_to_device, wrap_for_device, DeviceCert, DeviceKeys, IdentityKey, LinkCode, Pin,
+};
 use super::engine::{OlderKey, SyncError, WikiCrypto};
 use super::supabase::SupabaseRemote;
 
@@ -92,6 +94,9 @@ impl SecretStore for FileSecretStore {
 }
 
 const SECRET_PREFIX: &str = "sync-user-";
+/// Identity keys this device has seen, per account (not wiped on sign-out:
+/// they are public keys, kept so a later change is noticed).
+const PINS_PREFIX: &str = "identity-pins-";
 const LINK_REQUEST: &[u8] = b"tiddly/identity/link-request/v1";
 const LINK_RESPONSE: &[u8] = b"tiddly/identity/link-response/v1";
 
@@ -520,11 +525,7 @@ impl SyncSession {
         let me = remote.user_id()?;
         let mut devices = Vec::new();
         for member in remote.fetch_member_ids(wiki_id)? {
-            let identity = if member == me {
-                keys.identity.public()
-            } else {
-                remote.fetch_identity(member)?.ok_or_else(|| SyncError::Corrupt(format!("member {member} has no identity")))?
-            };
+            let identity = if member == me { keys.identity.public() } else { self.trusted_identity(secrets, member)? };
             let certs = if include_unlinked { remote.fetch_all_devices(member)? } else { remote.fetch_devices(member)? };
             for cert in certs {
                 cert.verify(&identity).map_err(|e| {
@@ -584,5 +585,63 @@ impl SyncSession {
             .into_iter()
             .map(|(id, kind, created_at)| DeviceInfo { this_device: id == keys.device_id, id, kind, created_at })
             .collect())
+    }
+
+    fn pins(&self, secrets: &dyn SecretStore) -> Result<HashMap<Uuid, [u8; KEY_LEN]>, SyncError> {
+        let name = format!("{PINS_PREFIX}{}", self.user_id()?);
+        Ok(match secrets.get(&name)? {
+            Some(bytes) => serde_json::from_slice::<HashMap<Uuid, Vec<u8>>>(&bytes)
+                .map_err(|e| SyncError::Local(format!("remembered identities are corrupt: {e}")))?
+                .into_iter()
+                .filter_map(|(user, key)| Some((user, key.try_into().ok()?)))
+                .collect(),
+            None => HashMap::new(),
+        })
+    }
+
+    fn pin(&self, secrets: &dyn SecretStore, user_id: Uuid, identity: [u8; KEY_LEN]) -> Result<(), SyncError> {
+        let mut pins: HashMap<Uuid, Vec<u8>> = self.pins(secrets)?.into_iter().map(|(u, k)| (u, k.to_vec())).collect();
+        pins.insert(user_id, identity.to_vec());
+        let bytes = serde_json::to_vec(&pins).expect("a map of ids to bytes serializes");
+        Ok(secrets.set(&format!("{PINS_PREFIX}{}", self.user_id()?), &bytes)?)
+    }
+
+    /// Another account's identity key, as long as it matches the one this
+    /// device remembers (or is seen for the first time, and then remembered).
+    pub fn trusted_identity(&mut self, secrets: &dyn SecretStore, user_id: Uuid) -> Result<[u8; KEY_LEN], SyncError> {
+        let current = self
+            .remote()?
+            .fetch_identity(user_id)?
+            .ok_or_else(|| SyncError::Corrupt(format!("account {user_id} has no identity")))?;
+        match check_pin(self.pins(secrets)?.get(&user_id), &current) {
+            Pin::Same => Ok(current),
+            Pin::FirstUse => {
+                self.pin(secrets, user_id, current)?;
+                Ok(current)
+            }
+            Pin::Changed => Err(SyncError::IdentityChanged(user_id)),
+        }
+    }
+
+    /// Trusts the identity the server now shows for `user_id`, after the
+    /// user compared safety numbers.
+    pub fn confirm_identity(&mut self, secrets: &dyn SecretStore, user_id: Uuid) -> Result<(), SyncError> {
+        let current = self
+            .remote()?
+            .fetch_identity(user_id)?
+            .ok_or_else(|| SyncError::Corrupt(format!("account {user_id} has no identity")))?;
+        self.pin(secrets, user_id, current)
+    }
+
+    /// The safety number between this account and `user_id`, from the
+    /// identity the server shows now.
+    pub fn safety_number(&mut self, secrets: &dyn SecretStore, user_id: Uuid) -> Result<String, SyncError> {
+        let keys = self.local_keys(secrets)?;
+        let me = self.user_id()?;
+        let theirs = self
+            .remote()?
+            .fetch_identity(user_id)?
+            .ok_or_else(|| SyncError::Corrupt(format!("account {user_id} has no identity")))?;
+        Ok(safety_number((me, &keys.identity.public()), (user_id, &theirs)))
     }
 }

@@ -56,6 +56,10 @@ impl From<SyncError> for SyncCommandError {
                 "update_required",
                 "This wiki has changes from a newer version of Tiddly. Update the app to keep syncing.".into(),
             ),
+            SyncError::IdentityChanged(user) => (
+                "identity_changed",
+                format!("The safety number with {user} changed. Compare it before sharing or removing devices."),
+            ),
             SyncError::Local(m) => ("local", m),
         };
         Self { code, message }
@@ -193,6 +197,20 @@ pub fn sync_list_devices(state: State<'_, AppHost>) -> CommandResult<Vec<DeviceI
 pub fn sync_unlink_device(id: Uuid, state: State<'_, AppHost>) -> CommandResult<()> {
     let mut session = lock(&state.sync)?;
     Ok(session.unlink_device(&state.secrets, id).map_err(SyncCommandError::from)?)
+}
+
+/// The safety number to compare with another account.
+#[tauri::command]
+pub fn sync_safety_number(user_id: Uuid, state: State<'_, AppHost>) -> CommandResult<String> {
+    let mut session = lock(&state.sync)?;
+    Ok(session.safety_number(&state.secrets, user_id).map_err(SyncCommandError::from)?)
+}
+
+/// Trusts another account's current identity after comparing safety numbers.
+#[tauri::command]
+pub fn sync_confirm_identity(user_id: Uuid, state: State<'_, AppHost>) -> CommandResult<()> {
+    let mut session = lock(&state.sync)?;
+    Ok(session.confirm_identity(&state.secrets, user_id).map_err(SyncCommandError::from)?)
 }
 
 #[tauri::command]

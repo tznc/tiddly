@@ -345,3 +345,55 @@ impl std::fmt::Display for LinkCode {
         Ok(())
     }
 }
+
+const SAFETY_ITERATIONS: usize = 5200;
+const SAFETY_VERSION: &[u8] = b"tiddly/identity/safety-number/v1";
+
+/// The 60-digit number two members compare in person or over another
+/// channel (Signal's construction): 30 digits per side from iterated SHA-512
+/// over the identity key and account id, sorted so both sides show the same.
+pub fn safety_number(a: (Uuid, &[u8; KEY_LEN]), b: (Uuid, &[u8; KEY_LEN])) -> String {
+    let mut halves = [half_safety_number(a.0, a.1), half_safety_number(b.0, b.1)];
+    halves.sort();
+    let digits = halves.concat();
+    digits
+        .as_bytes()
+        .chunks(5)
+        .map(|c| std::str::from_utf8(c).expect("ASCII digits"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn half_safety_number(user_id: Uuid, identity: &[u8; KEY_LEN]) -> String {
+    use sha2::Sha512;
+    let mut hash = Sha512::new().chain_update(SAFETY_VERSION).chain_update(identity).chain_update(user_id.as_bytes()).finalize();
+    for _ in 1..SAFETY_ITERATIONS {
+        hash = Sha512::new().chain_update(hash).chain_update(identity).finalize();
+    }
+    hash[..30]
+        .chunks(5)
+        .map(|c| {
+            let n = c.iter().fold(0u64, |acc, &b| (acc << 8) | b as u64);
+            format!("{:05}", n % 100_000)
+        })
+        .collect()
+}
+
+/// What a remembered identity says about the one the server shows now.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Pin {
+    /// Never seen: remember it (trust on first use).
+    FirstUse,
+    Same,
+    /// Different from the remembered one: warn, and block key changes until
+    /// the user compares safety numbers and confirms.
+    Changed,
+}
+
+pub fn check_pin(remembered: Option<&[u8; KEY_LEN]>, current: &[u8; KEY_LEN]) -> Pin {
+    match remembered {
+        None => Pin::FirstUse,
+        Some(pin) if pin == current => Pin::Same,
+        Some(_) => Pin::Changed,
+    }
+}

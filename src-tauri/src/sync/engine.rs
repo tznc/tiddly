@@ -150,6 +150,9 @@ pub enum SyncError {
     Corrupt(String),
     /// A pulled row is authentic but in a format from a newer app version.
     UpdateRequired(String),
+    /// This member's identity key differs from the one this device
+    /// remembers: compare safety numbers and confirm before changing keys.
+    IdentityChanged(Uuid),
     Local(String),
 }
 

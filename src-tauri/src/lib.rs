@@ -2137,6 +2137,8 @@ pub fn run() {
             sync_commands::sync_approve_link,
             sync_commands::sync_list_devices,
             sync_commands::sync_unlink_device,
+            sync_commands::sync_safety_number,
+            sync_commands::sync_confirm_identity,
             sync_commands::sync_enable,
             sync_commands::sync_join,
             sync_commands::sync_now,

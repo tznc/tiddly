@@ -693,3 +693,36 @@ fn a_device_holding_an_old_key_is_told_to_fetch_it_again() {
     laptop.sync(wiki).unwrap();
     assert_eq!(laptop.text("Queued"), Some("written under key 1"));
 }
+
+#[test]
+fn a_changed_member_identity_blocks_key_changes_until_confirmed() {
+    let Some(stack) = stack() else { return };
+    let (_owner, mut laptop, _desktop, wiki) = two_devices(&stack);
+    let friend = stack.paid_user();
+    let mut phone = Device::new(&stack, &friend);
+    phone.session.setup_keys(&phone.secrets).unwrap();
+    let owner = laptop.session.remote().unwrap();
+    owner.add_member(wiki, friend.id, "editor", &[]).unwrap();
+
+    // First use: the friend's identity is remembered.
+    laptop.session.rotate_wiki_key(&laptop.secrets, wiki).unwrap();
+    let before = laptop.session.safety_number(&laptop.secrets, friend.id).unwrap();
+    assert_eq!(before, phone.session.safety_number(&phone.secrets, laptop_user(&mut laptop)).unwrap());
+
+    // The server presents another identity for the friend.
+    let forged = super::identity::IdentityKey::generate().public();
+    stack.patch("account_identities", &format!("user_id=eq.{}", friend.id), json!({ "identity_key": super::supabase::bytea(&forged) }));
+    assert_eq!(
+        laptop.session.rotate_wiki_key(&laptop.secrets, wiki).err(),
+        Some(SyncError::IdentityChanged(friend.id))
+    );
+    assert_ne!(laptop.session.safety_number(&laptop.secrets, friend.id).unwrap(), before);
+
+    // Confirming the new number trusts it; its devices must still be certified by it.
+    laptop.session.confirm_identity(&laptop.secrets, friend.id).unwrap();
+    assert!(matches!(laptop.session.rotate_wiki_key(&laptop.secrets, wiki), Err(SyncError::Corrupt(_))));
+}
+
+fn laptop_user(device: &mut Device) -> Uuid {
+    device.session.remote().unwrap().user_id().unwrap()
+}
