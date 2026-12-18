@@ -13,6 +13,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::crypto::{open_backup, seal_backup, RecoveryKey, WikiKey, KEY_LEN};
@@ -21,6 +22,7 @@ use super::identity::{
 };
 use super::engine::{OlderKey, SyncError, WikiCrypto};
 use super::keylog::{self, Head};
+use super::rounds::{Admit, RoundQueue};
 use super::supabase::SupabaseRemote;
 
 pub trait SecretStore: Send + Sync {
@@ -191,6 +193,7 @@ pub struct SyncSession {
     /// This device's keys and code while it waits to be linked.
     pending_link: Option<(Uuid, DeviceKeys, LinkCode)>,
     wiki_keys: HashMap<Uuid, Arc<WikiCrypto>>,
+    rounds: RoundQueue,
 }
 
 impl SyncSession {
@@ -203,6 +206,7 @@ impl SyncSession {
             self.user = user;
             self.local_keys = None;
             self.wiki_keys.clear();
+            self.rounds = RoundQueue::default();
         }
     }
 
@@ -227,8 +231,48 @@ impl SyncSession {
         Some((&auth.project_url, &auth.api_key, &auth.access_token))
     }
 
+    /// Asks the server for the free plan's hourly round on the wiki before a
+    /// sync round, unless this device already knows the round is spent.
+    /// Paid wikis always pass. Call it outside any stale-key retry.
+    pub fn begin_round(&mut self, wiki_id: Uuid) -> Result<(), SyncError> {
+        if let Admit::Wait { next_at, .. } = self.rounds.admit(wiki_id, Utc::now()) {
+            return Err(SyncError::RateLimited(Some(next_at)));
+        }
+        match self.remote()?.begin_round(wiki_id) {
+            Ok(open_until) => {
+                self.rounds.started(wiki_id, open_until);
+                Ok(())
+            }
+            Err(SyncError::RateLimited(next_at)) => {
+                if let Some(at) = next_at {
+                    self.rounds.limited(at);
+                }
+                Err(SyncError::RateLimited(next_at))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Drops what this device knows about free rounds (after an upgrade).
+    pub fn forget_round_limit(&mut self) {
+        self.rounds = RoundQueue::default();
+    }
+
+    /// The next free round and the wiki's place in this device's queue.
+    pub fn round_status(&self, wiki_id: Uuid) -> (Option<DateTime<Utc>>, Option<usize>) {
+        self.rounds.status(wiki_id)
+    }
+
     pub fn remote(&self) -> Result<SupabaseRemote, SyncError> {
         let auth = self.auth.as_ref().ok_or(SyncError::Unauthorized)?;
+        // ureq does not build for wasm32; the web worker's XHR transport
+        // (an `Http` impl) is not written yet.
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = auth;
+            return Err(SyncError::Network("no HTTP transport on wasm32 yet".into()));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
         Ok(SupabaseRemote::new(
             &auth.project_url,
             &auth.api_key,
@@ -386,6 +430,30 @@ impl SyncSession {
         self.add_signers(secrets, &mut crypto)?;
         self.wiki_keys.insert(wiki_id, Arc::new(crypto));
         Ok(wiki_id)
+    }
+
+    /// Gives a remote wiki a slug from `name` (the first free one of
+    /// [`wiki_slug_candidates`]) and stores `name` sealed with the wiki key,
+    /// so it shows on the tiddly.app dashboard. Returns the slug.
+    pub fn set_wiki_name(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+        name: &str,
+    ) -> Result<String, SyncError> {
+        let crypto = self.wiki_crypto(secrets, wiki_id)?;
+        let remote = self.remote()?;
+        let sealed = crypto
+            .key
+            .seal_metadata(wiki_id.as_bytes(), &wiki_metadata_json(name));
+        remote.set_wiki_metadata(wiki_id, crypto.key_version, &sealed)?;
+        for slug in wiki_slug_candidates(name).take(20) {
+            match remote.rename_wiki(wiki_id, &slug) {
+                Err(SyncError::Conflict) => continue,
+                result => return result,
+            }
+        }
+        Err(SyncError::Conflict)
     }
 
     /// The wiki key wrapped to this device, fetched and unwrapped once per
@@ -783,4 +851,31 @@ impl SyncSession {
         self.forget_wiki_key(wiki_id);
         Ok(accepted.len())
     }
+}
+
+/// Slugs for a wiki named `name`: its slug form, then `-2`, `-3`, … Each is
+/// at most 64 characters, as the server requires.
+pub fn wiki_slug_candidates(name: &str) -> impl Iterator<Item = String> {
+    let mut base = String::new();
+    for character in name.chars() {
+        if character.is_ascii_alphanumeric() {
+            base.push(character.to_ascii_lowercase());
+        } else if !base.ends_with('-') {
+            base.push('-');
+        }
+    }
+    let base = match base.trim_matches('-') {
+        "" => "wiki".to_string(),
+        trimmed => trimmed.to_string(),
+    };
+    (1..).map(move |n| {
+        let suffix = if n == 1 { String::new() } else { format!("-{n}") };
+        let head = base[..base.len().min(64 - suffix.len())].trim_end_matches('-');
+        format!("{head}{suffix}")
+    })
+}
+
+/// The plaintext of a wiki's sealed metadata.
+pub fn wiki_metadata_json(name: &str) -> Vec<u8> {
+    serde_json::to_vec(&serde_json::json!({ "name": name })).expect("JSON of a string")
 }

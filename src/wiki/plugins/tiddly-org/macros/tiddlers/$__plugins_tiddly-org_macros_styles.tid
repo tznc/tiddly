@@ -1,0 +1,12 @@
+title: $:/plugins/tiddly-org/macros/styles
+tags: $:/tags/Stylesheet
+type: text/css
+
+.tiddly-org-macro-unsupported {
+  display: inline-block;
+  padding: 0 0.375em;
+  border: 1px dashed currentColor;
+  border-radius: 0.25rem;
+  font-size: 0.8em;
+  opacity: 0.7;
+}

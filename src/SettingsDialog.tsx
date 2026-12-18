@@ -11,6 +11,7 @@ import {
 } from "./components/dialog";
 import { Switch } from "./components/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/tabs";
+import { BabelSettingsSection } from "./BabelSettingsSection";
 import {
   exportPlugin,
   getMarkdownStorage,
@@ -32,6 +33,11 @@ interface PluginRow {
   description: string;
 }
 
+export interface ConvertedNotes {
+  converted: number;
+  kept: number;
+}
+
 interface SettingsDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -39,6 +45,8 @@ interface SettingsDialogProps {
   onPluginsChanged: (disabled: string[]) => void;
   /** Called after the Markdown storage setting changes, so the open wiki can pick it up. */
   onStorageChanged: () => void;
+  /** Converts the open wiki's existing wikitext notes to Markdown where they look the same. */
+  onConvertExisting: () => Promise<ConvertedNotes>;
   onOpenAdvanced: () => void;
   /** Called after a setting is saved as a wiki tiddler, so the wiki can sync it. */
   onWikiChanged: () => void;
@@ -69,6 +77,7 @@ const SettingsDialog = ({
   onOpenChange,
   onPluginsChanged,
   onStorageChanged,
+  onConvertExisting,
   onOpenAdvanced,
   onWikiChanged,
 }: SettingsDialogProps) => {
@@ -96,6 +105,21 @@ const SettingsDialog = ({
       .then(setStorage)
       .catch((err) => setError(String(err)));
   }, [open]);
+
+  const [conversion, setConversion] = useState<string | null>(null);
+
+  const convertExisting = async () => {
+    setPending(MARKDOWN_STORAGE_ID);
+    setError(null);
+    setConversion(null);
+    try {
+      setConversion(conversionSummary(await onConvertExisting()));
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setPending(null);
+    }
+  };
 
   const toggleStorage = async (enabled: boolean) => {
     setPending(MARKDOWN_STORAGE_ID);
@@ -163,7 +187,10 @@ const SettingsDialog = ({
               storage={storage}
               busy={!storage || pending !== null}
               onToggle={toggleStorage}
+              conversion={conversion}
+              onConvert={convertExisting}
             />
+            <BabelSettingsSection open={open} onError={setError} />
             <PluginSection
               heading="Built-in plugins"
               rows={firstPartyRows}
@@ -262,13 +289,23 @@ const PaneHeader = ({
 
 const MARKDOWN_STORAGE_ID = "markdown-storage";
 
+const notes = (count: number) => `${count} note${count === 1 ? "" : "s"}`;
+
+const conversionSummary = ({ converted, kept }: ConvertedNotes) =>
+  `Converted ${notes(converted)}.` +
+  (kept > 0
+    ? ` ${notes(kept)} ${kept === 1 ? "stays a .tid file" : "stay .tid files"} because Markdown would change how ${kept === 1 ? "it looks" : "they look"}.`
+    : "");
+
 interface StorageSectionProps {
   storage: MarkdownStorageState | null;
   busy: boolean;
   onToggle: (enabled: boolean) => void;
+  conversion: string | null;
+  onConvert: () => void;
 }
 
-const StorageSection = ({ storage, busy, onToggle }: StorageSectionProps) => {
+const StorageSection = ({ storage, busy, onToggle, conversion, onConvert }: StorageSectionProps) => {
   const id = useId();
   const unsupported = storage !== null && !storage.supported;
   return (
@@ -294,6 +331,25 @@ const StorageSection = ({ storage, busy, onToggle }: StorageSectionProps) => {
           onCheckedChange={onToggle}
         />
       </div>
+      {storage?.enabled && (
+        <div className="flex items-center justify-between gap-4 py-2">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">Existing notes</p>
+            <p className="text-xs text-muted-foreground">
+              Notes saved before this was on stay .tid files until you edit them. Convert them now to save each one as
+              Markdown where it looks the same.
+            </p>
+            {conversion && (
+              <p role="status" className="mt-1 text-xs">
+                {conversion}
+              </p>
+            )}
+          </div>
+          <Button variant="outline" size="sm" disabled={busy} onClick={onConvert}>
+            Convert existing notes
+          </Button>
+        </div>
+      )}
     </section>
   );
 };

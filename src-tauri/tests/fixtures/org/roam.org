@@ -1,0 +1,21 @@
+:PROPERTIES:
+:ID:       5b8c4a1e-2f3d-4c6b-9a7e-1d2c3b4a5f60
+:ROAM_ALIASES: "Garden"
+:CREATED:  [2026-03-02 Mon 08:30]
+:END:
+#+title: Gardening
+#+filetags: :hobby:outdoors:
+
+Notes about the garden, linked from [[id:0c1d2e3f-4a5b-6c7d-8e9f-a0b1c2d3e4f5][the roses]].
+
+* TODO [#B] Prune the roses                                          :garden:
+SCHEDULED: <2026-12-20 Sun 09:00 +1w>
+:PROPERTIES:
+:ID:       0c1d2e3f-4a5b-6c7d-8e9f-a0b1c2d3e4f5
+:LAST_REPEAT: [2026-12-13 Sun 09:12]
+:END:
+Use the sharp shears.
+* DONE Order seeds
+CLOSED: [2026-12-01 Tue 10:15]
+** Notes
+Tomatoes, beans.
