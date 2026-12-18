@@ -85,6 +85,15 @@ impl Stack {
         );
     }
 
+    /// Updates rows past RLS, as a malicious server could.
+    fn patch(&self, table: &str, filter: &str, body: Value) {
+        ureq::patch(&format!("{}/rest/v1/{table}?{filter}", self.url))
+            .header("apikey", &self.service)
+            .header("authorization", &format!("Bearer {}", self.service))
+            .send_json(body)
+            .unwrap();
+    }
+
     /// Every stored row of a table for one column filter, read past RLS.
     fn rows(&self, table: &str, filter: &str) -> Vec<Value> {
         let mut response = ureq::get(&format!("{}/rest/v1/{table}?{filter}", self.url))
@@ -581,4 +590,46 @@ fn a_restored_device_gets_its_own_wraps_and_keeps_no_recovery_keys() {
     assert_eq!(stored.len(), 1, "{stored:?}");
     let devices = remote.fetch_devices(user.id).unwrap();
     assert_eq!(devices.len(), 3, "recovery, laptop and desktop");
+}
+
+#[test]
+fn a_new_device_links_by_approval_from_a_linked_one() {
+    let Some(stack) = stack() else { return };
+    let user = stack.paid_user();
+    let mut laptop = Device::new(&stack, &user);
+    laptop.save("Existing", &[("text", "before linking")]);
+    let wiki = laptop.enable();
+    laptop.sync(wiki).unwrap();
+
+    let mut desktop = Device::new(&stack, &user);
+    let code = desktop.session.request_link().unwrap();
+    assert!(!desktop.session.finish_link(&desktop.secrets).unwrap(), "not approved yet");
+    assert!(laptop.session.approve_link(&laptop.secrets, "AAAA-AAAA-AAAA").is_err(), "a wrong code");
+    laptop.session.approve_link(&laptop.secrets, &code).unwrap();
+    assert!(desktop.session.finish_link(&desktop.secrets).unwrap());
+
+    desktop.join(wiki);
+    desktop.sync(wiki).unwrap();
+    assert_eq!(desktop.text("Existing"), Some("before linking"));
+    let identity = laptop.session.local_keys(&laptop.secrets).unwrap().identity.public();
+    assert_eq!(desktop.session.local_keys(&desktop.secrets).unwrap().identity.public(), identity);
+    assert!(stack.rows("device_link_requests", &format!("user_id=eq.{}", user.id)).is_empty(), "the request is removed");
+}
+
+#[test]
+fn approval_refuses_keys_the_server_swapped() {
+    let Some(stack) = stack() else { return };
+    let user = stack.paid_user();
+    let mut laptop = Device::new(&stack, &user);
+    laptop.enable();
+    let mut desktop = Device::new(&stack, &user);
+    let code = desktop.session.request_link().unwrap();
+    let swapped = super::identity::DeviceKeys::generate().public();
+    stack.patch(
+        "device_link_requests",
+        &format!("user_id=eq.{}", user.id),
+        json!({ "x25519": super::supabase::bytea(&swapped.x25519) }),
+    );
+    assert!(laptop.session.approve_link(&laptop.secrets, &code).is_err());
+    assert_eq!(stack.rows("devices", &format!("user_id=eq.{}", user.id)).len(), 2, "no device was added");
 }

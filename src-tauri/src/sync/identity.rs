@@ -19,6 +19,7 @@ use chacha20poly1305::{
 use crypto_box::aead::{rand_core::RngCore, OsRng};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use hkdf::Hkdf;
+use hmac::{Hmac, Mac};
 use ml_kem::{ml_kem_768, Decapsulate, KeyExport};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -155,32 +156,51 @@ impl DeviceKeys {
 
     /// Opens a wiki key wrapped to this device for `version` of the wiki.
     pub fn unwrap(&self, wrapped: &[u8], wiki_id: &[u8; 16], version: i32) -> CryptoResult<WikiKey> {
-        let header = 1 + KEY_LEN + KEM_CIPHERTEXT_LEN;
-        if wrapped.len() < header + NONCE_LEN || wrapped[0] != WRAP_FORMAT {
-            return Err("wrapped wiki key has an unknown format".into());
-        }
-        let ephemeral: [u8; KEY_LEN] = wrapped[1..1 + KEY_LEN].try_into().expect("checked length");
-        let kem_ct = &wrapped[1 + KEY_LEN..header];
-        let ct = ml_kem_768::Ciphertext::try_from(kem_ct).map_err(|_| "bad KEM ciphertext")?;
-        let dh = self.x25519.diffie_hellman(&XPublic::from(ephemeral));
-        let kem_secret = self.kem.decapsulate(&ct);
-        let cipher = wrap_cipher(dh.as_bytes(), &kem_secret, &ephemeral, kem_ct, &self.public());
-        let (nonce, sealed) = wrapped[header..].split_at(NONCE_LEN);
-        let raw = cipher
-            .decrypt(XNonce::from_slice(nonce), Payload { msg: sealed, aad: &wrap_aad(wiki_id, version) })
+        let raw = self
+            .open_sealed(WRAP_INFO, &wrap_context(wiki_id, version), wrapped)
             .map_err(|_| format!("wrapped wiki key is not for version {version} of this wiki"))?;
         let raw: [u8; KEY_LEN] = raw.try_into().map_err(|_| "wrapped wiki key has the wrong length")?;
         Ok(WikiKey::from_bytes(raw))
     }
+
+    /// Opens what [`seal_to_device`] sealed to this device for `domain` and
+    /// `context`.
+    pub fn open_sealed(&self, domain: &[u8], context: &[u8], sealed: &[u8]) -> CryptoResult<Vec<u8>> {
+        let header = 1 + KEY_LEN + KEM_CIPHERTEXT_LEN;
+        if sealed.len() < header + NONCE_LEN || sealed[0] != WRAP_FORMAT {
+            return Err("sealed data has an unknown format".into());
+        }
+        let ephemeral: [u8; KEY_LEN] = sealed[1..1 + KEY_LEN].try_into().expect("checked length");
+        let kem_ct = &sealed[1 + KEY_LEN..header];
+        let ct = ml_kem_768::Ciphertext::try_from(kem_ct).map_err(|_| "bad KEM ciphertext")?;
+        let dh = self.x25519.diffie_hellman(&XPublic::from(ephemeral));
+        let kem_secret = self.kem.decapsulate(&ct);
+        let cipher = hybrid_cipher(domain, dh.as_bytes(), &kem_secret, &ephemeral, kem_ct, &self.public());
+        let (nonce, body) = sealed[header..].split_at(NONCE_LEN);
+        cipher
+            .decrypt(XNonce::from_slice(nonce), Payload { msg: body, aad: &[domain, context].concat() })
+            .map_err(|_| "sealed data failed authentication".to_string())
+    }
 }
 
-/// Wraps a wiki key to one device: `3 || ephemeral X25519 || ML-KEM
-/// ciphertext || nonce || XChaCha20-Poly1305(key)`.
+/// Wraps a wiki key to one device for `version` of the wiki.
 pub fn wrap_for_device(
     recipient: &DevicePublic,
     wiki_id: &[u8; 16],
     version: i32,
     key: &WikiKey,
+) -> CryptoResult<Vec<u8>> {
+    seal_to_device(recipient, WRAP_INFO, &wrap_context(wiki_id, version), key.raw())
+}
+
+/// Seals `plaintext` to one device: `3 || ephemeral X25519 || ML-KEM
+/// ciphertext || nonce || XChaCha20-Poly1305(plaintext)`. `domain` names the
+/// purpose and `context` what it is bound to; both must match to open it.
+pub fn seal_to_device(
+    recipient: &DevicePublic,
+    domain: &[u8],
+    context: &[u8],
+    plaintext: &[u8],
 ) -> CryptoResult<Vec<u8>> {
     let ephemeral = StaticSecret::from(random::<KEY_LEN>());
     let ephemeral_public = XPublic::from(&ephemeral).to_bytes();
@@ -189,17 +209,18 @@ pub fn wrap_for_device(
         .map_err(|_| "device KEM key has the wrong length")?;
     let ek = ml_kem_768::EncapsulationKey::new(&ek_bytes).map_err(|_| "invalid device KEM key")?;
     let (kem_ct, kem_secret) = ek.encapsulate_deterministic(&random::<KEY_LEN>().into());
-    let cipher = wrap_cipher(dh.as_bytes(), &kem_secret, &ephemeral_public, kem_ct.as_slice(), recipient);
+    let cipher = hybrid_cipher(domain, dh.as_bytes(), &kem_secret, &ephemeral_public, kem_ct.as_slice(), recipient);
     let nonce: [u8; NONCE_LEN] = random();
-    let sealed = cipher
-        .encrypt(XNonce::from_slice(&nonce), Payload { msg: key.raw(), aad: &wrap_aad(wiki_id, version) })
+    let body = cipher
+        .encrypt(XNonce::from_slice(&nonce), Payload { msg: plaintext, aad: &[domain, context].concat() })
         .expect("XChaCha20-Poly1305 encryption does not fail for in-memory input");
-    Ok([&[WRAP_FORMAT][..], &ephemeral_public, kem_ct.as_slice(), &nonce, &sealed].concat())
+    Ok([&[WRAP_FORMAT][..], &ephemeral_public, kem_ct.as_slice(), &nonce, &body].concat())
 }
 
 /// Both shared secrets and the whole transcript feed the key, so neither
 /// exchange can be swapped out on its own.
-fn wrap_cipher(
+fn hybrid_cipher(
+    domain: &[u8],
     dh: &[u8; KEY_LEN],
     kem_secret: &[u8],
     ephemeral: &[u8; KEY_LEN],
@@ -214,13 +235,13 @@ fn wrap_cipher(
         .finalize();
     let mut key = [0u8; KEY_LEN];
     Hkdf::<Sha256>::new(Some(&transcript), &[dh.as_slice(), kem_secret].concat())
-        .expand(WRAP_INFO, &mut key)
+        .expand(domain, &mut key)
         .expect("32 bytes is a valid HKDF length");
     XChaCha20Poly1305::new(&key.into())
 }
 
-fn wrap_aad(wiki_id: &[u8; 16], version: i32) -> Vec<u8> {
-    [WRAP_INFO, wiki_id.as_slice(), &version.to_be_bytes()].concat()
+fn wrap_context(wiki_id: &[u8; 16], version: i32) -> Vec<u8> {
+    [wiki_id.as_slice(), &version.to_be_bytes()].concat()
 }
 
 /// The identity key's statement that a device belongs to an account.
@@ -247,5 +268,79 @@ impl DeviceCert {
 
     pub fn verify(&self, identity: &[u8; KEY_LEN]) -> CryptoResult<()> {
         verify(identity, CERT_DOMAIN, &self.signed_fields(), &self.signature)
+    }
+}
+
+const LINK_INFO: &[u8] = b"tiddly/identity/link-code/v1";
+const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+
+/// 60 random bits shown on a new device and typed into a linked one. Both
+/// sides MAC what they send under it, so the server, which never sees it,
+/// cannot swap the new device's keys or the answer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LinkCode(u64);
+
+impl LinkCode {
+    pub fn generate() -> Self {
+        Self(u64::from_be_bytes(random()) >> 4)
+    }
+
+    /// Accepts any case, spaces or dashes, and O, I or L for 0, 1, 1.
+    pub fn parse(text: &str) -> CryptoResult<Self> {
+        let mut value: u64 = 0;
+        let mut count = 0;
+        for c in text.chars().filter(|c| !c.is_whitespace() && *c != '-') {
+            let c = match c.to_ascii_uppercase() {
+                'O' => '0',
+                'I' | 'L' => '1',
+                c => c,
+            };
+            let digit = CROCKFORD.iter().position(|&a| a as char == c).ok_or("a link code uses only letters and digits")?;
+            value = (value << 5) | digit as u64;
+            count += 1;
+        }
+        if count != 12 {
+            return Err("a link code has 12 characters".into());
+        }
+        Ok(Self(value))
+    }
+
+    fn hmac(&self) -> Hmac<Sha256> {
+        let mut key = [0u8; KEY_LEN];
+        Hkdf::<Sha256>::new(None, &self.0.to_be_bytes())
+            .expand(LINK_INFO, &mut key)
+            .expect("32 bytes is a valid HKDF length");
+        <Hmac<Sha256> as Mac>::new_from_slice(&key).expect("HMAC takes any key length")
+    }
+
+    fn keyed(&self, purpose: &[u8], fields: &[&[u8]]) -> Hmac<Sha256> {
+        let mut mac = self.hmac();
+        mac.update(purpose);
+        for field in fields {
+            mac.update(&(field.len() as u32).to_be_bytes());
+            mac.update(field);
+        }
+        mac
+    }
+
+    pub fn mac(&self, purpose: &[u8], fields: &[&[u8]]) -> [u8; KEY_LEN] {
+        self.keyed(purpose, fields).finalize().into_bytes().into()
+    }
+
+    pub fn verify(&self, purpose: &[u8], fields: &[&[u8]], mac: &[u8]) -> bool {
+        self.keyed(purpose, fields).verify_slice(mac).is_ok()
+    }
+}
+
+impl std::fmt::Display for LinkCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for i in 0..12 {
+            if i > 0 && i % 4 == 0 {
+                f.write_str("-")?;
+            }
+            let digit = (self.0 >> (5 * (11 - i))) & 31;
+            write!(f, "{}", CROCKFORD[digit as usize] as char)?;
+        }
+        Ok(())
     }
 }
