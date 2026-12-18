@@ -60,7 +60,7 @@ pub(crate) fn call(base: &str, method: &str, params: Value) -> AppResult<Value> 
     Ok(reply.get("result").cloned().unwrap_or(Value::Null))
 }
 
-fn dechunk(mut data: &[u8]) -> AppResult<Vec<u8>> {
+pub(crate) fn dechunk(mut data: &[u8]) -> AppResult<Vec<u8>> {
     let mut out = Vec::new();
     loop {
         let line_end = data.windows(2).position(|w| w == b"\r\n").ok_or("bad chunked body")?;
