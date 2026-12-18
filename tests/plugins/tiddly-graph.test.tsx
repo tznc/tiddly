@@ -32,7 +32,7 @@ describe("graph integration", () => {
 
     await user.click(await iframeQueries.findByText("Graph", { selector: "button *" }));
     await iframeQueries.findByText("Graph · all tiddlers");
-    await iframeQueries.findByText(/\d+ nodes · \d+ edges/);
+    await iframeQueries.findByText(/\d+ visible \/ \d+ total nodes · \d+ visible \/ \d+ total edges/);
     await iframeQueries.findByText("Graph canvas unavailable in this environment.");
 
     await act(async () => {
