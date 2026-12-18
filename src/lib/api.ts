@@ -481,6 +481,10 @@ export interface SyncStatus {
   linkedWikiId: string | null;
   /** Local changes not yet pushed. */
   pending: number;
+  /** Free plan: when the next hourly sync round may start (RFC 3339). */
+  nextRoundAt: string | null;
+  /** Free plan: this wiki's place among wikis waiting for a round (1 = next). */
+  queuePosition: number | null;
 }
 
 export interface SyncReport {
@@ -494,6 +498,9 @@ export interface SyncReport {
 
 export type SyncErrorCode =
   | "payment_required"
+  | "wiki_limit"
+  | "rate_limited"
+  | "quota_exceeded"
   | "stale_key"
   | "unauthorized"
   | "keys_missing"
@@ -508,6 +515,9 @@ export type SyncErrorCode =
 
 const SYNC_ERROR_CODES = new Set<string>([
   "payment_required",
+  "wiki_limit",
+  "rate_limited",
+  "quota_exceeded",
   "stale_key",
   "unauthorized",
   "keys_missing",
