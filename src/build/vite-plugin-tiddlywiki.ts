@@ -208,6 +208,13 @@ const EXCALIDRAW_WIDGET_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const PDF_SNAPSHOT_GC_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-pdf/snapshot-gc.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "startup",
+  ...TiddlerBuilder,
+};
+
 const PDFLIB_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-pdf/pdf-lib.js",
   type: ADAPTOR_TIDDLER.type,
@@ -311,6 +318,7 @@ const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
 const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
 const generatedExcalidrawLibTid = path.join(tiddlersDir, "tiddly-excalidraw-editor.tid");
 const generatedPdfTid = path.join(tiddlersDir, "tiddly-pdf.tid");
+const generatedPdfSnapshotGcTid = path.join(tiddlersDir, "tiddly-pdf-snapshot-gc.tid");
 const generatedPdfLibTid = path.join(tiddlersDir, "tiddly-pdf-pdf-lib.tid");
 const generatedPdfjsTid = path.join(tiddlersDir, "tiddly-pdf-pdfjs.tid");
 const generatedPdfWorkerTid = path.join(tiddlersDir, "tiddly-pdf-worker.tid");
@@ -956,7 +964,7 @@ export function tiddlyBuildPlugin(): Plugin {
       write: false,
       define: { "process.env.NODE_ENV": '"production"' },
     } as const;
-    const [viewer, pdfjs, worker, pdfLib] = await Promise.all([
+    const [viewer, pdfjs, worker, pdfLib, snapshotGc] = await Promise.all([
       esbuildBuild({
         ...common,
         entryPoints: [path.join(pdfSourceDir, "index.tsx")],
@@ -969,10 +977,12 @@ export function tiddlyBuildPlugin(): Plugin {
       esbuildBuild({ ...common, entryPoints: [pdfjsWorkerFile], format: "iife", globalName: "pdfjsWorker", minify: true }),
       // Annotation write-back without the app (published wikis); required only when used.
       esbuildBuild({ ...common, entryPoints: [path.join(pdfSourceDir, "pdflib.ts")], minify: true }),
+      esbuildBuild({ ...common, entryPoints: [path.join(pdfSourceDir, "snapshot-gc-startup.ts")] }),
     ]);
     await fs.mkdir(tiddlersDir, { recursive: true });
     await Promise.all([
       fs.writeFile(generatedPdfTid, `${PDF_TIDDLER.toHeader()}\n\n${viewer.outputFiles[0].text}\n`, "utf8"),
+      fs.writeFile(generatedPdfSnapshotGcTid, `${PDF_SNAPSHOT_GC_TIDDLER.toHeader()}\n\n${snapshotGc.outputFiles[0].text}\n`, "utf8"),
       fs.writeFile(generatedPdfLibTid, `${PDFLIB_TIDDLER.toHeader()}\n\n${pdfLib.outputFiles[0].text}\n`, "utf8"),
       fs.writeFile(generatedPdfjsTid, `${PDFJS_TIDDLER.toHeader()}\n\n${pdfjs.outputFiles[0].text}\n`, "utf8"),
       fs.writeFile(generatedPdfWorkerTid, `title: $:/plugins/tiddly-pdf/pdf.worker.js\ntype: text/plain\n\n${worker.outputFiles[0].text}\n`, "utf8"),

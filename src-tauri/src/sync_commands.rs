@@ -40,6 +40,21 @@ impl From<SyncError> for SyncCommandError {
                 "payment_required",
                 "Sync requires a paid subscription.".into(),
             ),
+            SyncError::WikiLimit => (
+                "wiki_limit",
+                "The free plan syncs up to 2 wikis. Upgrade to sync more.".into(),
+            ),
+            SyncError::RateLimited(next_at) => (
+                "rate_limited",
+                match next_at {
+                    Some(at) => format!("Free sync runs once an hour. Next sync after {}.", at.to_rfc3339()),
+                    None => "Free sync runs once an hour. Sync again later.".into(),
+                },
+            ),
+            SyncError::QuotaExceeded => (
+                "quota_exceeded",
+                "Free sync storage (10 MB) is full. Upgrade or delete data to keep syncing.".into(),
+            ),
             SyncError::StaleKey => ("stale_key", "The wiki key changed; sync again.".into()),
             SyncError::Unauthorized => ("unauthorized", "Sign in to sync.".into()),
             SyncError::KeysMissing => (
@@ -102,6 +117,10 @@ pub struct SyncStatus {
     keys_ready: bool,
     linked_wiki_id: Option<String>,
     pending: usize,
+    /// Free plan: when the next hourly round may start (RFC 3339).
+    next_round_at: Option<String>,
+    /// Free plan: this wiki's place among the wikis waiting for a round.
+    queue_position: Option<usize>,
 }
 
 #[tauri::command]
@@ -144,11 +163,14 @@ fn status(state: &AppHost, label: &str) -> SyncResult<SyncStatus> {
     let mut session = lock(&state.sync)?;
     let signed_in = session.remote().is_ok();
     let keys_ready = signed_in && session.local_keys(&state.secrets).is_ok();
+    let (next_round_at, queue_position) = linked_wiki_id.map(|id| session.round_status(id)).unwrap_or_default();
     Ok(SyncStatus {
         signed_in,
         keys_ready,
         linked_wiki_id: linked_wiki_id.map(|id| id.to_string()),
         pending,
+        next_round_at: next_round_at.map(|at| at.to_rfc3339()),
+        queue_position,
     })
 }
 
@@ -267,6 +289,7 @@ fn sync_round(state: &AppHost, label: &str) -> SyncResult<SyncReport> {
             .to_string();
         local::linked_wiki(&conn, &root)?.ok_or_else(not_linked)?
     };
+    lock(&state.sync)?.begin_round(wiki_id)?;
     match round_with_cached_key(state, label, wiki_id) {
         // The key was rotated (a device or member removed): fetch it again, once.
         Err(SyncError::StaleKey) => {

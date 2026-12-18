@@ -198,6 +198,11 @@ describe("bundler: tiddly-pdf", () => {
     const lib: { exports: Record<string, unknown> } = { exports: {} };
     new Function("exports", "module", pdfLib)(lib.exports, lib);
     expect(typeof (lib.exports.PDFDocument as { load?: unknown })?.load).toBe("function");
+    const gc = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-pdf/snapshot-gc.js");
+    const gcExports: Record<string, unknown> = {};
+    new Function("exports", "$tw", gc)(gcExports, { browser: true });
+    expect(gcExports.name).toBe("tiddly-pdf-snapshot-gc");
+    expect(typeof gcExports.startup).toBe("function");
   });
 });
 

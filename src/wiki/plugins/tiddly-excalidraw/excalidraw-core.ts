@@ -87,3 +87,21 @@ export const resolveSource = (
   const nowFollows = follows ?? (liveText !== null && attrText === liveText);
   return nowFollows && liveText !== null ? { text: liveText, follows: true } : { text: attrText, follows: false };
 };
+
+/**
+ * The text a tiddler is searched by. A drawing's text is scene JSON, so it is read as its
+ * labels, frame names and linked tiddler titles (mirrors `indexable_text` in Rust).
+ */
+export const searchableText = (fields: Record<string, unknown>): string => {
+  const text = String(fields.text ?? "");
+  if (fields.type !== EXCALIDRAW_TYPE) return text;
+  const parts: string[] = [];
+  for (const element of parseScene(text).elements) {
+    if (element.isDeleted) continue;
+    const linked = linkToTitle(element.link);
+    if (linked) parts.push(linked);
+    const words = element.originalText || element.text || element.name;
+    if (typeof words === "string" && words) parts.push(words);
+  }
+  return parts.join("\n");
+};

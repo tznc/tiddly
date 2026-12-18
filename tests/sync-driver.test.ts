@@ -8,6 +8,8 @@ const linked: SyncStatus = {
   keysReady: true,
   linkedWikiId: "w1",
   pending: 0,
+  nextRoundAt: null,
+  queuePosition: null,
 };
 const unlinked: SyncStatus = { ...linked, linkedWikiId: null };
 
@@ -122,5 +124,26 @@ describe("SyncDriver", () => {
     expect(driver.state.lastError).toBeNull();
     expect(seen).toContain("payment_required");
     driver.stop();
+  });
+
+  it("re-reads status after a free-plan wait so the panel shows the next round", async () => {
+    const waiting: SyncStatus = { ...linked, pending: 2, nextRoundAt: "2026-12-18T10:00:00Z", queuePosition: 1 };
+    const { driver, syncStatus } = setup(linked, [new Error("rate_limited: Free sync runs once an hour.")]);
+    syncStatus.mockResolvedValueOnce(linked).mockResolvedValueOnce(waiting);
+    driver.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(driver.state.lastError).toBe("rate_limited");
+    expect(driver.state.status).toEqual(waiting);
+    driver.stop();
+  });
+
+  it("keeps trying after a rate limit but stops on quota and wiki-limit errors", async () => {
+    for (const [code, calls] of [["rate_limited", 4], ["quota_exceeded", 1], ["wiki_limit", 1]] as const) {
+      const { driver, syncNow } = setup(linked, [new Error(`${code}: x`), new Error(`${code}: x`), new Error(`${code}: x`), new Error(`${code}: x`)]);
+      driver.start();
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(syncNow, code).toHaveBeenCalledTimes(calls);
+      driver.stop();
+    }
   });
 });
