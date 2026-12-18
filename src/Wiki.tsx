@@ -29,7 +29,7 @@ function wikiIframeSrc(disabledPlugins: string[]): string {
   const base =
     typeof window !== "undefined" && window.__TIDDLY_WIKI_IFRAME_SRC__
       ? window.__TIDDLY_WIKI_IFRAME_SRC__
-      : "/wiki/index.html";
+      : `${import.meta.env.BASE_URL}wiki/index.html`;
   if (disabledPlugins.length === 0) return base;
   return `${base}?disabledPlugins=${encodeURIComponent(JSON.stringify(disabledPlugins))}`;
 }
