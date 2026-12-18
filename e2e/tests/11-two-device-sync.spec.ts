@@ -2,6 +2,7 @@
 // data, signed in to the same account on the local Supabase stack. Needs the
 // sync build (README.md, "Sync specs") and a 2600x880 Xvfb screen.
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { deflateSync, crc32 } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
@@ -12,7 +13,7 @@ import type { App } from "../harness.ts";
 import { useApps } from "../harness.ts";
 import { menu } from "../native.ts";
 import { captureScreen, record, sideBySide } from "../screen.ts";
-import { paidUser, supabaseUrl, type TestSession } from "../supabase.ts";
+import { paidUser, storedAssets, supabaseUrl, type TestSession } from "../supabase.ts";
 
 test.skip(!supabaseUrl, "needs TIDDLY_SUPABASE_URL and the local Supabase stack");
 
@@ -180,5 +181,67 @@ test("an edit on the desktop appears in the laptop's open note", async () => {
   await captureScreen("two-device-04-desktop-to-laptop", [
     "Both windows show the 'Shopping list' note.",
     "Both note bodies read 'Buy oat milk and bread'.",
+  ]);
+});
+
+/** A small striped PNG, so the synced image is easy to recognise on screen. */
+function testCard(width: number, height: number): Buffer {
+  const colors = [[0xe6, 0x39, 0x46], [0xf4, 0xa2, 0x61], [0x2a, 0x9d, 0x8f], [0x26, 0x46, 0x53]];
+  const rows = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const [r, g, b] = colors[Math.floor((x / width) * colors.length)] as number[];
+      rows.set([r as number, g as number, b as number], y * (width * 3 + 1) + 1 + x * 3);
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const out = Buffer.alloc(12 + data.length);
+    out.writeUInt32BE(data.length, 0);
+    body.copy(out, 4);
+    out.writeUInt32BE(crc32(body), 8 + data.length);
+    return out;
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(width, 0);
+  header.writeUInt32BE(height, 4);
+  header.set([8, 2, 0, 0, 0], 8);
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk("IHDR", header),
+    chunk("IDAT", deflateSync(rows)),
+    chunk("IEND", Buffer.alloc(0)),
+  ]);
+}
+
+test("an image added on the laptop reaches the desktop as an encrypted asset", async () => {
+  const png = testCard(480, 160);
+  const laptopDir = dirs.get(laptop) as string;
+  // Another program drops an image tiddler into the laptop's wiki folder.
+  writeFileSync(join(laptopDir, "tiddlers", "Test card.tid"), `title: Test card\ntype: image/png\n\n${png.toString("base64")}\n`);
+  await laptop.page.evaluate(`document.querySelector("iframe").contentWindow.postMessage({ type: "tiddly:window-focused" }, "*")`);
+
+  await expect
+    .poll(() => tidFiles(dirs.get(desktop) as string).get("Test card")?.fields.type ?? "", {
+      message: "the image reaches the desktop's folder",
+      timeout: 90_000,
+      intervals: [500],
+    })
+    .toBe("image/png");
+  expect(tidFiles(dirs.get(desktop) as string).get("Test card")?.text.trim()).toBe(png.toString("base64"));
+
+  // The server holds the bytes only as ciphertext.
+  const stored = await storedAssets();
+  expect(stored.length).toBeGreaterThan(0);
+  for (const object of stored) {
+    expect(object.includes(Buffer.from("IHDR")), "no PNG structure in Storage").toBe(false);
+  }
+
+  await openTiddler(laptop, "Test card");
+  await openTiddler(desktop, "Test card");
+  await expect.poll(() => wiki(desktop.page).count({ css: `${frame("Test card")} .tc-tiddler-body img` })).toBe(1);
+  await captureScreen("two-device-05-image", [
+    "Both windows show an open tiddler titled 'Test card'.",
+    "Both show the same image: four vertical colour stripes (red, orange, teal, dark blue).",
   ]);
 });

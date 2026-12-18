@@ -143,21 +143,25 @@ fn rejected_push_keeps_the_outbox() {
 }
 
 #[test]
-fn a_row_under_another_title_or_key_is_rejected() {
+fn a_row_that_fails_authentication_is_skipped_and_recorded() {
     let remote = FakeRemote::default();
     let key = wiki_key();
     let mut a = Device::new();
     a.save("Note", "hi", 10);
+    a.save("Later", "still arrives", 11);
     a.sync(&remote, &key).unwrap();
     // The server swaps the tiddler key of a row: the payload no longer authenticates.
     remote.rows.borrow_mut()[0].tiddler_key = key.key.tiddler_key("Other").to_vec();
     let mut b = Device::new();
-    assert!(matches!(b.sync(&remote, &key), Err(SyncError::Corrupt(_))));
-    assert_eq!(
-        store::cursor(&b.conn, ROOT).unwrap(),
-        0,
-        "cursor does not move past a bad row"
-    );
+    let report = b.sync(&remote, &key).unwrap();
+    assert_eq!((report.pulled, report.skipped), (1, 1));
+    assert_eq!(b.text("Note"), None, "the bad row is not applied");
+    assert_eq!(b.text("Later"), Some("still arrives"), "later rows still arrive");
+    assert_eq!(store::cursor(&b.conn, ROOT).unwrap(), 2);
+    let skipped = store::skipped(&b.conn, ROOT).unwrap();
+    assert_eq!(skipped.len(), 1);
+    assert_eq!(skipped[0].0, 1);
+    assert_eq!(b.sync(&remote, &key).unwrap().skipped, 0, "a skipped row is not retried");
 }
 
 /// Records every local step and network call, to check their interleaving.
@@ -186,6 +190,9 @@ impl LocalSide for Recorder<'_> {
     fn cursor(&mut self) -> Result<i64, SyncError> {
         self.log.borrow_mut().push("cursor");
         Ok(store::cursor(&self.inner.conn, self.root)?)
+    }
+    fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
+        Ok(store::record_skipped(&self.inner.conn, self.root, sync_id, reason)?)
     }
     fn apply(&mut self, changes: &[(i64, Change)]) -> Result<(), SyncError> {
         self.log.borrow_mut().push("apply");
@@ -216,6 +223,12 @@ impl Remote for LoggingRemote<'_> {
         self.log.borrow_mut().push("PULL");
         self.inner.pull(w, after, limit)
     }
+    fn upload_asset(&self, w: Uuid, object: &str, ciphertext: &[u8]) -> Result<(), SyncError> {
+        self.inner.upload_asset(w, object, ciphertext)
+    }
+    fn download_asset(&self, w: Uuid, object: &str) -> Result<Vec<u8>, SyncError> {
+        self.inner.download_asset(w, object)
+    }
 }
 
 #[test]
@@ -243,4 +256,115 @@ fn local_steps_and_network_calls_alternate() {
             "apply", "cursor", "PULL", "apply"
         ]
     );
+}
+
+#[test]
+fn binary_tiddlers_travel_as_encrypted_assets_outside_the_change_row() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let bytes: Vec<u8> = (0..=255u8).cycle().take(4096).collect();
+    let encoded = STANDARD.encode(&bytes);
+    let png: TwFields = [
+        ("title".to_string(), "Pic".to_string()),
+        ("type".to_string(), "image/png".to_string()),
+        ("text".to_string(), encoded.clone()),
+    ]
+    .into();
+    let mut a = Device::new();
+    local::record_save(&a.conn, ROOT, "Pic", None, &png, 10).unwrap();
+    a.sync(&remote, &key).unwrap();
+
+    let assets = remote.assets.borrow();
+    assert_eq!(assets.len(), 1, "the bytes went to asset storage");
+    let (object, stored) = assets.iter().next().unwrap();
+    let (wiki, name) = object.split_once('/').unwrap();
+    assert_eq!(wiki, WIKI.to_string());
+    assert!(name.len() == 64 && name.chars().all(|c| c.is_ascii_hexdigit()));
+    assert!(!stored.windows(64).any(|w| w == &bytes[..64]), "stored encrypted");
+    let row = &remote.rows.borrow()[0];
+    assert!(row.payload.len() < 1024, "the change row only names the asset");
+    drop(assets);
+
+    let mut b = Device::new();
+    b.sync(&remote, &key).unwrap();
+    assert_eq!(b.disk["Pic"]["text"], encoded);
+    assert_eq!(b.disk["Pic"]["type"], "image/png");
+
+    // A retried upload after a lost response does not fail.
+    let ciphertext = remote.assets.borrow().values().next().unwrap().clone();
+    let object = remote.assets.borrow().keys().next().unwrap().clone();
+    remote.upload_asset(WIKI, &object, &ciphertext).unwrap();
+}
+
+#[test]
+fn an_asset_moved_to_another_object_fails_authentication() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let png: TwFields = [
+        ("title".to_string(), "Pic".to_string()),
+        ("type".to_string(), "image/png".to_string()),
+        ("text".to_string(), "AAECAw==".to_string()),
+    ]
+    .into();
+    let mut a = Device::new();
+    local::record_save(&a.conn, ROOT, "Pic", None, &png, 10).unwrap();
+    a.sync(&remote, &key).unwrap();
+    // The server serves another object's ciphertext under this name.
+    let object = remote.assets.borrow().keys().next().unwrap().clone();
+    let other = key.key.seal_asset(WIKI.as_bytes(), &format!("{WIKI}/{}", "0".repeat(64)), b"\x00\x01");
+    remote.assets.borrow_mut().insert(object, other);
+    let mut b = Device::new();
+    let report = b.sync(&remote, &key).unwrap();
+    assert_eq!((report.pulled, report.skipped), (0, 1));
+    assert!(!b.disk.contains_key("Pic"), "the swapped bytes are never written");
+    assert_eq!(store::skipped(&b.conn, ROOT).unwrap().len(), 1);
+}
+
+#[test]
+fn a_change_from_a_newer_app_version_pauses_sync_instead_of_being_skipped() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    // Authentic, but in a format this version cannot read.
+    let tiddler_key = key.key.tiddler_key("Note");
+    let payload = key.key.seal(
+        WIKI.as_bytes(),
+        &tiddler_key,
+        br#"{"title":"Note","hlc":{"wall_ms":1,"counter":0,"device":"00000000-0000-0000-0000-000000000001"},"op":{"kind":"rename","to":"New"}}"#,
+    );
+    Remote::push(&remote, WIKI, Uuid::nil(), 1, &[(tiddler_key.to_vec(), payload)]).unwrap();
+
+    let mut b = Device::new();
+    assert!(matches!(b.sync(&remote, &key), Err(SyncError::UpdateRequired(_))));
+    assert_eq!(store::cursor(&b.conn, ROOT).unwrap(), 0, "kept for after the update");
+    assert!(store::skipped(&b.conn, ROOT).unwrap().is_empty());
+}
+
+#[test]
+fn a_change_over_the_server_limit_is_set_aside_and_later_changes_still_upload() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let mut a = Device::new();
+    let big: TwFields = [
+        ("title".to_string(), "Big".to_string()),
+        ("caption".to_string(), "x".repeat(MAX_PAYLOAD_BYTES + 1)),
+    ]
+    .into();
+    local::record_save(&a.conn, ROOT, "Big", None, &big, 10).unwrap();
+    a.save("Small", "fits", 11);
+
+    let report = a.sync(&remote, &key).unwrap();
+    assert_eq!((report.pushed, report.rejected), (1, 1));
+    assert_eq!(remote.rows.borrow().len(), 1);
+    assert!(store::outbox(&a.conn, ROOT, 10).unwrap().is_empty());
+    assert_eq!(store::too_large(&a.conn, ROOT).unwrap(), vec!["Big".to_string()]);
+
+    let smaller: TwFields = [
+        ("title".to_string(), "Big".to_string()),
+        ("caption".to_string(), "now small".to_string()),
+    ]
+    .into();
+    local::record_save(&a.conn, ROOT, "Big", Some(&big), &smaller, 12).unwrap();
+    assert_eq!(a.sync(&remote, &key).unwrap().pushed, 1);
+    assert!(store::too_large(&a.conn, ROOT).unwrap().is_empty());
 }

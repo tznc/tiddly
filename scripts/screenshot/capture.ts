@@ -60,6 +60,23 @@ function getBrowser(): Promise<Browser> {
   return browserPromise;
 }
 
+/** The shared headless Chromium, for specs that drive a page themselves. */
+export const screenshotBrowser = (): Promise<Browser> => getBrowser();
+
+/** Writes a PNG a spec produced itself, with its expectations manifest, next to the captures. */
+export function writeCapture(name: string, png: Buffer, expectations: string[]): void {
+  if (expectations.length === 0 || expectations.length > 3) {
+    throw new Error(`writeCapture("${name}"): give 1 to 3 expectations`);
+  }
+  mkdirSync(outputDir, { recursive: true });
+  writeFileSync(join(outputDir, `${name}.png`), png);
+  writeFileSync(
+    join(outputDir, `${name}.json`),
+    JSON.stringify({ name, expectations, capturedAt: new Date().toISOString() }, null, 2),
+    "utf8",
+  );
+}
+
 /** Closes the shared browser instance. Call once from a suite's `afterAll`. */
 export async function closeScreenshotBrowser(): Promise<void> {
   if (browserPromise) {

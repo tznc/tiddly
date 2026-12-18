@@ -12,17 +12,44 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "./components/alert-dialog";
+import { importCanvasFile, isCanvasPath } from "./canvas-import";
 import { importTiddlerFiles } from "./lib/api";
-import { basenameForDisplay, filterImportableTiddlerPaths } from "./wiki-import";
+import { basenameForDisplay, filterImportableTiddlerPaths, importedPluginTitles } from "./wiki-import";
 
 interface TiddlerImportDropzoneProps {
   /** Called after at least one dropped tiddler was saved to disk. */
   onImported?: () => void;
+  /** Called with imported plugin packs: they load only after the user reviews them. */
+  onReviewPlugins?: () => void;
 }
 
-async function runImport(paths: string[], onImported: () => void) {
+async function importAll(paths: string[]) {
+  const tiddlerPaths = paths.filter((path) => !isCanvasPath(path));
+  const result =
+    tiddlerPaths.length > 0 ? await importTiddlerFiles(tiddlerPaths) : { imported: [] as string[], errors: [] };
+  for (const path of paths.filter(isCanvasPath)) {
+    try {
+      result.imported.push(...(await importCanvasFile(path)));
+    } catch (error) {
+      result.errors.push({ path, message: String(error) });
+    }
+  }
+  return result;
+}
+
+async function runImport(paths: string[], onImported: () => void, onReviewPlugins: () => void) {
   try {
-    const result = await importTiddlerFiles(paths);
+    const result = await importAll(paths);
+    const plugins = importedPluginTitles(result.imported);
+    if (plugins.length > 0) {
+      toast.info(
+        plugins.length === 1 ? `"${plugins[0]}" is a plugin` : `${plugins.length} plugins imported`,
+        {
+          description: "Plugins stay off until you review them in Settings.",
+          action: { label: "Review", onClick: onReviewPlugins },
+        },
+      );
+    }
     if (result.imported.length > 0) {
       toast.success(
         result.imported.length === 1
@@ -42,19 +69,22 @@ async function runImport(paths: string[], onImported: () => void) {
 }
 
 /**
- * Full-window overlay that imports `.tid` / `.json` / `.ics` / `.apkg` files dropped onto the app —
+ * Full-window overlay that imports `.tid` / `.md` / `.json` / `.ics` / `.apkg` / `.canvas` / `.pdf` files dropped onto the app —
  * including a tiddler dragged in from a TiddlyWiki open in a real browser tab, which
  * browsers hand off to the OS as a real file drop. Dropped content isn't trusted: a `.tid`
  * can carry wikitext macros, embedded HTML/scripts, or (via a JSON plugin-shaped export) a
  * `$:/plugins/...` tiddler that runs arbitrary JS the next time the wiki loads — so importing
  * always goes through a confirmation dialog naming what's about to be written to disk. `.ics`
- * calendar files are imported the same way (one tiddler per event, see tiddly-calendar).
+ * calendar files are imported the same way (one tiddler per event, see tiddly-calendar). Obsidian
+ * `.canvas` files become a tiddly-canvas (see `canvas-import.ts`).
  */
-function TiddlerImportDropzone({ onImported }: TiddlerImportDropzoneProps) {
+function TiddlerImportDropzone({ onImported, onReviewPlugins }: TiddlerImportDropzoneProps) {
   const [isDragging, setIsDragging] = useState(false);
   const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
   const onImportedRef = useRef(onImported);
   onImportedRef.current = onImported;
+  const onReviewPluginsRef = useRef(onReviewPlugins);
+  onReviewPluginsRef.current = onReviewPlugins;
 
   useEffect(() => {
     let cancelled = false;
@@ -84,7 +114,7 @@ function TiddlerImportDropzone({ onImported }: TiddlerImportDropzoneProps) {
         const paths = filterImportableTiddlerPaths(payload.paths);
         if (paths.length === 0) {
           toast.error("Nothing to import", {
-            description: "Drop a .tid, .json, .ics, or .apkg file.",
+            description: "Drop a .tid, .md, .json, .ics, .apkg, Obsidian .canvas or .pdf file.",
           });
           return;
         }
@@ -118,7 +148,7 @@ function TiddlerImportDropzone({ onImported }: TiddlerImportDropzoneProps) {
             <p className="m-0 text-xs font-bold uppercase tracking-[0.16em] text-primary">
               Drop to import
             </p>
-            <p className="mt-1 text-sm text-muted-foreground">.tid, .json, .ics, or Anki .apkg files</p>
+            <p className="mt-1 text-sm text-muted-foreground">.tid, .md, .json, .ics, Anki .apkg, Obsidian .canvas or .pdf files</p>
           </div>
         </div>
       ) : null}
@@ -157,7 +187,11 @@ function TiddlerImportDropzone({ onImported }: TiddlerImportDropzoneProps) {
                 if (!pendingPaths) return;
                 const paths = pendingPaths;
                 setPendingPaths(null);
-                void runImport(paths, () => onImportedRef.current?.());
+                void runImport(
+                  paths,
+                  () => onImportedRef.current?.(),
+                  () => onReviewPluginsRef.current?.(),
+                );
               }}
             >
               Import

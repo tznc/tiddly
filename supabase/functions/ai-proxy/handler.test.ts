@@ -1,0 +1,125 @@
+import { assertEquals } from "jsr:@std/assert@1";
+import { handleProxy, type ProxyDeps, QuotaError } from "./handler.ts";
+
+const KEYS = { anthropic: "k", openai: "k", openrouter: "k" };
+const BODY = { model: "luna", messages: [{ role: "user", content: "hello there" }], max_tokens: 100 };
+
+const upstreamOk = () =>
+  new Response(
+    [
+      { type: "message_start", message: { usage: { input_tokens: 9, output_tokens: 0 } } },
+      { type: "content_block_delta", delta: { type: "text_delta", text: "Hi" } },
+      { type: "message_delta", usage: { output_tokens: 4 } },
+    ].map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""),
+  );
+
+const fakeDeps = (over: Partial<ProxyDeps> = {}) => {
+  const calls: string[] = [];
+  const deps: ProxyDeps = {
+    model: (id) => Promise.resolve(id === "luna" ? { provider: "anthropic", upstream_model: "up-luna" } : null),
+    reserve: (user, model, estimate) => {
+      calls.push(`reserve:${user}:${model}:${estimate}`);
+      return Promise.resolve({ usageId: 7, plan: "free", remaining: 1000 });
+    },
+    settle: (id, input, output) => {
+      calls.push(`settle:${id}:${input}:${output}`);
+      return Promise.resolve(987);
+    },
+    fetch: () => Promise.resolve(upstreamOk()),
+    ...over,
+  };
+  return { deps, calls };
+};
+
+const events = async (res: Response) =>
+  (await res.text()).split("\n\n").filter(Boolean).map((l) => JSON.parse(l.replace(/^data: /, "")));
+
+Deno.test("rejects malformed bodies", async () => {
+  const { deps } = fakeDeps();
+  assertEquals((await handleProxy({ model: "luna" }, "u1", deps, KEYS)).status, 400);
+  assertEquals((await handleProxy({ model: 1, messages: [] }, "u1", deps, KEYS)).status, 400);
+});
+
+Deno.test("unknown models are 404", async () => {
+  const { deps } = fakeDeps();
+  assertEquals((await handleProxy({ ...BODY, model: "nope" }, "u1", deps, KEYS)).status, 404);
+});
+
+Deno.test("quota refusals become 402 with an upgrade hint", async () => {
+  const { deps } = fakeDeps({ reserve: () => Promise.reject(new QuotaError(402, "monthly AI token budget exhausted")) });
+  const res = await handleProxy(BODY, "u1", deps, KEYS);
+  assertEquals(res.status, 402);
+  assertEquals(await res.json(), { error: "monthly AI token budget exhausted", upgrade: true });
+});
+
+Deno.test("streams text, settles actual usage and reports remaining quota", async () => {
+  const { deps, calls } = fakeDeps();
+  const res = await handleProxy(BODY, "u1", deps, KEYS);
+  assertEquals(res.status, 200);
+  assertEquals(res.headers.get("content-type"), "text/event-stream");
+  assertEquals(res.headers.get("x-tiddly-plan"), "free");
+  assertEquals(res.headers.get("x-tiddly-quota-remaining"), "1000");
+  assertEquals(await events(res), [
+    { type: "text", text: "Hi" },
+    { type: "done", input_tokens: 9, output_tokens: 4, remaining: 987 },
+  ]);
+  // Estimate: ceil(11 chars / 4) input + 100 max output.
+  assertEquals(calls, ["reserve:u1:luna:103", "settle:7:9:4"]);
+});
+
+Deno.test("paid plans have no remaining header", async () => {
+  const { deps } = fakeDeps({ reserve: () => Promise.resolve({ usageId: 1, plan: "paid", remaining: null }) });
+  const res = await handleProxy(BODY, "u1", deps, KEYS);
+  assertEquals(res.headers.get("x-tiddly-quota-remaining"), null);
+  await res.body?.cancel();
+});
+
+Deno.test("upstream failure releases the reservation", async () => {
+  const { deps, calls } = fakeDeps({ fetch: () => Promise.resolve(new Response("overloaded", { status: 529 })) });
+  const res = await handleProxy(BODY, "u1", deps, KEYS);
+  assertEquals(res.status, 502);
+  assertEquals(calls.at(-1), "settle:7:0:0");
+});
+
+Deno.test("passes tool turns and tools upstream and streams tool calls back", async () => {
+  let sent: Record<string, unknown> = {};
+  const upstream = [
+    { type: "message_start", message: { usage: { input_tokens: 9, output_tokens: 0 } } },
+    { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "t2", name: "plugin_guide" } },
+    { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: "{}" } },
+    { type: "message_delta", usage: { output_tokens: 4 } },
+  ].map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
+  const { deps } = fakeDeps({
+    fetch: async (req) => {
+      sent = await req.json();
+      return new Response(upstream);
+    },
+  });
+  const body = {
+    model: "luna",
+    messages: [
+      { role: "user", content: "hi" },
+      { role: "assistant", content: "", tool_calls: [{ id: "t1", name: "plugin_list", input: {} }] },
+      { role: "tool", content: "", results: [{ id: "t1", text: "[]", image_png: null, is_error: false }] },
+    ],
+    tools: [{ name: "plugin_guide", description: "Guide", schema: { type: "object" } }],
+  };
+  const res = await handleProxy(body, "u1", deps, KEYS);
+  assertEquals(res.status, 200);
+  assertEquals((sent.tools as unknown[]).length, 1);
+  assertEquals((sent.messages as unknown[]).length, 3);
+  assertEquals(await events(res), [
+    { type: "tool_call", id: "t2", name: "plugin_guide", input: {} },
+    { type: "done", input_tokens: 9, output_tokens: 4, remaining: 987 },
+  ]);
+});
+
+Deno.test("rejects malformed tool turns and tools", async () => {
+  const { deps } = fakeDeps();
+  const bad = [
+    { ...BODY, messages: [{ role: "tool", content: "", results: "nope" }] },
+    { ...BODY, messages: [{ role: "assistant", content: "", tool_calls: [{ id: 1 }] }] },
+    { ...BODY, tools: [{ name: "x" }] },
+  ];
+  for (const body of bad) assertEquals((await handleProxy(body, "u1", deps, KEYS)).status, 400);
+});
