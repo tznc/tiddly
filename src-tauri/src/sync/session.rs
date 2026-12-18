@@ -107,6 +107,17 @@ fn secret_name(user_id: Uuid) -> String {
     format!("{SECRET_PREFIX}{user_id}")
 }
 
+/// A new wiki key, wrapped and ready to store.
+struct Rotation {
+    current: Arc<WikiCrypto>,
+    key: WikiKey,
+    version: i32,
+    last_sync_id: i64,
+    device_ids: Vec<Uuid>,
+    wraps: Vec<Vec<u8>>,
+    sealed: Vec<u8>,
+}
+
 /// One of this account's linked devices, as the Sync panel lists it.
 #[derive(Clone, Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -558,29 +569,52 @@ impl SyncSession {
     /// every member, and seals the previous key under it with the point the
     /// new key takes over.
     pub fn rotate_wiki_key(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid) -> Result<(), SyncError> {
+        let rotation = self.prepare_rotation(secrets, wiki_id, None)?;
+        let r = &rotation;
+        self.remote()?.rotate_wiki_key(wiki_id, r.version, r.last_sync_id, &r.device_ids, &r.wraps, &r.sealed)?;
+        self.finish_rotation(rotation);
+        Ok(())
+    }
+
+    /// Owner: removes a member and, in the same transaction, rotates the key
+    /// to the remaining members' devices.
+    pub fn remove_member(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid, user_id: Uuid) -> Result<(), SyncError> {
+        let rotation = self.prepare_rotation(secrets, wiki_id, Some(user_id))?;
+        let r = &rotation;
+        self.remote()?
+            .remove_member(wiki_id, user_id, r.version, r.last_sync_id, &r.device_ids, &r.wraps, &r.sealed)?;
+        self.finish_rotation(rotation);
+        Ok(())
+    }
+
+    fn prepare_rotation(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid, without: Option<Uuid>) -> Result<Rotation, SyncError> {
         self.forget_wiki_key(wiki_id);
         let current = self.wiki_crypto(secrets, wiki_id)?;
-        let devices = self.member_devices(secrets, wiki_id)?;
-        let remote = self.remote()?;
+        let devices: Vec<DeviceCert> = self
+            .member_devices(secrets, wiki_id)?
+            .into_iter()
+            .filter(|cert| Some(cert.user_id) != without)
+            .collect();
         let (key, version) = (WikiKey::generate(), current.key_version + 1);
         let wraps = devices
             .iter()
             .map(|cert| wrap_for_device(&cert.public, wiki_id.as_bytes(), version, &key))
             .collect::<Result<Vec<_>, _>>()
             .map_err(SyncError::Corrupt)?;
-        let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
-        let last_sync_id = remote.fetch_last_sync_id(wiki_id)?;
+        let last_sync_id = self.remote()?.fetch_last_sync_id(wiki_id)?;
         let sealed = key.seal_previous(wiki_id.as_bytes(), version, last_sync_id, &current.key);
-        remote.rotate_wiki_key(wiki_id, version, last_sync_id, &ids, &wraps, &sealed)?;
+        Ok(Rotation { current, key, version, last_sync_id, device_ids: devices.iter().map(|c| c.device_id).collect(), wraps, sealed })
+    }
 
-        let mut next = WikiCrypto::new(wiki_id, key, version);
-        next.older = current.older.clone();
-        next.older.insert(current.key_version, OlderKey { key: current.key.clone(), last_sync_id });
-        next.signer = current.signer.clone();
-        next.signers = current.signers.clone();
-        next.key_log_head = current.key_log_head;
+    fn finish_rotation(&mut self, r: Rotation) {
+        let wiki_id = r.current.wiki_id;
+        let mut next = WikiCrypto::new(wiki_id, r.key, r.version);
+        next.older = r.current.older.clone();
+        next.older.insert(r.current.key_version, OlderKey { key: r.current.key.clone(), last_sync_id: r.last_sync_id });
+        next.signer = r.current.signer.clone();
+        next.signers = r.current.signers.clone();
+        next.key_log_head = r.current.key_log_head;
         self.wiki_keys.insert(wiki_id, Arc::new(next));
-        Ok(())
     }
 
     /// Unlinks one of this account's devices and rotates the key of every
