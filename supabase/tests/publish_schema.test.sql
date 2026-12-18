@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(26);
+select plan(23);
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000b1', 'alice@test.local'),
@@ -60,17 +60,6 @@ select throws_ok(
   '42501', null, 'owners cannot change publish state directly'
 );
 
--- Resolution for the serving Worker (anon).
-set local role anon;
-select is(
-  (select current_version from public.resolve_published('alice', 'notes')),
-  'v1', 'anon resolves a published wiki'
-);
-select is(
-  (select count(*) from public.resolve_published('bob', 'notes')),
-  0::bigint, 'a wiki with no live version does not resolve'
-);
-
 -- Rename: once per 30 days, old name redirects for 90 days and stays reserved.
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000b1');
 reset role;
@@ -80,10 +69,10 @@ select pg_temp.act_as('00000000-0000-0000-0000-0000000000b1');
 select lives_ok($$ select public.claim_username('alicia') $$, 'rename after 30 days');
 select throws_ok($$ select public.claim_username('alyssa') $$, 'PT429', null, 'second rename within 30 days is refused');
 
-set local role anon;
+reset role;
 select is(
-  (select redirect_to from public.resolve_published('alice', 'notes')),
-  'alicia', 'old name redirects to the new one'
+  (select user_id from public.username_redirects where old_username = 'alice'),
+  '00000000-0000-0000-0000-0000000000b1'::uuid, 'old name redirects to its owner'
 );
 
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000b2');
@@ -97,15 +86,6 @@ reset role;
 update public.username_redirects set expires_at = now() - interval '1 second';
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000b2');
 select lives_ok($$ select public.claim_username('alice') $$, 'expired redirect frees the name');
-
--- A lapsed subscription takes the site offline.
-reset role;
-update public.entitlements set status = 'canceled' where user_id = '00000000-0000-0000-0000-0000000000b1';
-set local role anon;
-select is(
-  (select count(*) from public.resolve_published('alicia', 'notes')),
-  0::bigint, 'a lapsed owner''s wiki does not resolve'
-);
 
 select * from finish();
 rollback;

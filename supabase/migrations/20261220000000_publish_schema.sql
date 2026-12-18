@@ -1,8 +1,9 @@
 -- Public wiki publishing on pub.tiddly.app.
 --
 -- Usernames are the public namespace. R2 objects are keyed by the published
--- wiki's id, not by username, so a rename changes no objects: the serving
--- Worker resolves <username>/<slug> through resolve_published().
+-- wiki's id, not by username, so a rename changes no content objects. The
+-- database is the source of truth; the publish Edge Function mirrors it into
+-- R2 route objects (routes/<username>/<slug>.json) that the Worker reads.
 
 create function public.is_valid_username(p_username text)
 returns boolean
@@ -39,8 +40,8 @@ create table public.published_wikis (
   owner_id uuid not null references auth.users (id) on delete cascade,
   slug text not null check (slug ~ '^[a-z0-9]+(-[a-z0-9]+)*$' and length(slug) between 1 and 64),
   mode text not null check (mode in ('static', 'interactive')),
-  -- R2 prefix of the live version (w/<id>/<version>/); null until the first
-  -- publish commits. Flipping it is the atomic publish step.
+  -- Live version under w/<id>/<version>/; null until the first publish
+  -- commits. Mirrored into the wiki's R2 route object.
   current_version text,
   size_bytes bigint not null default 0,
   file_count integer not null default 0,
@@ -118,32 +119,5 @@ exception
 end;
 $$;
 
--- Called by the serving Worker with the anon key. Returns no row for an
--- unknown name or slug, an unpublished wiki, or a lapsed subscription.
-create function public.resolve_published(p_username text, p_slug text)
-returns table (wiki_id uuid, mode text, current_version text, redirect_to text)
-language sql
-stable
-security definer
-set search_path = ''
-as $$
-  select null::uuid, null::text, null::text, u.username
-    from public.username_redirects r
-    join public.usernames u on u.user_id = r.user_id
-    where r.old_username = lower(p_username) and r.expires_at > now()
-  union all
-  select w.id, w.mode, w.current_version, null
-    from public.usernames u
-    join public.published_wikis w on w.owner_id = u.user_id
-    join public.entitlements e on e.user_id = u.user_id
-    where u.username = lower(p_username)
-      and w.slug = lower(p_slug)
-      and w.current_version is not null
-      and e.status in ('active', 'trialing')
-      and e.current_period_end > now()
-$$;
-
 revoke all on function public.claim_username(text) from public, anon;
 grant execute on function public.claim_username(text) to authenticated;
-revoke all on function public.resolve_published(text, text) from public;
-grant execute on function public.resolve_published(text, text) to anon, authenticated;
