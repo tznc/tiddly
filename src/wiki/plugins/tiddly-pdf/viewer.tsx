@@ -1,0 +1,327 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { PDFDocumentProxy } from "pdfjs-dist/legacy/build/pdf.mjs";
+
+import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
+import { HighlightLayer, type PageSelection, selectionOnPage } from "./highlights";
+import { ANNOTATION_COLORS, type Annotation } from "./pdf-core";
+
+type PdfJsLib = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
+
+export type AnnotateMode = "highlight" | "comment" | "quote";
+
+export type PdfViewerProps = {
+  title: string;
+  loadDocument: () => Promise<{ pdfjs: PdfJsLib; doc: PDFDocumentProxy }>;
+  annotations: Annotation[];
+  /** `comment` opens the new annotation; `quote` also quotes it into the open note. */
+  onCreate: (selection: PageSelection, color: string, mode: AnnotateMode) => void;
+  /** Offer "Quote into note" (a note is open beside the PDF). */
+  canQuote?: boolean;
+  onOpenAnnotation: (title: string) => void;
+  /** Annotation title to scroll to; `onTargetShown` fires once it is in view. */
+  target?: string;
+  onTargetShown: () => void;
+};
+
+const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2, 3];
+/** Pages within this many viewport heights of the visible area stay rendered. */
+const RENDER_MARGIN = "150% 0px";
+
+type PageSize = { width: number; height: number };
+
+export const PdfViewer = ({
+  title,
+  loadDocument,
+  annotations,
+  onCreate,
+  canQuote,
+  onOpenAnnotation,
+  target,
+  onTargetShown,
+}: PdfViewerProps) => {
+  const [state, setState] = useState<{ pdfjs: PdfJsLib; doc: PDFDocumentProxy; base: PageSize } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [zoom, setZoom] = useState(1);
+  const [page, setPage] = useState(1);
+  const [pageInput, setPageInput] = useState("1");
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [pending, setPending] = useState<(PageSelection & { left: number; top: number }) | null>(null);
+  const [flash, setFlash] = useState<string | undefined>();
+
+  useEffect(() => {
+    let cancelled = false;
+    let loaded: PDFDocumentProxy | null = null;
+    loadDocument()
+      .then(async ({ pdfjs, doc }) => {
+        loaded = doc;
+        const first = await doc.getPage(1);
+        const { width, height } = first.getViewport({ scale: 1 });
+        if (!cancelled) setState({ pdfjs, doc, base: { width, height } });
+      })
+      .catch((e: unknown) => !cancelled && setError(e instanceof Error ? e.message : String(e)));
+    return () => {
+      cancelled = true;
+      void loaded?.loadingTask.destroy();
+    };
+  }, [loadDocument]);
+
+  const goTo = useCallback((n: number) => {
+    const el = scrollRef.current?.querySelector<HTMLElement>(`[data-page="${n}"]`);
+    el?.scrollIntoView({ block: "start" });
+  }, []);
+
+  useEffect(() => setPageInput(String(page)), [page]);
+
+  // Start no wider than the viewer (e.g. in the side pane or on a phone).
+  useEffect(() => {
+    const width = scrollRef.current?.clientWidth;
+    if (state && width && width - 32 < state.base.width) setZoom(Math.max(0.25, (width - 32) / state.base.width));
+  }, [state]);
+
+  // Scroll a requested annotation into view and flash it.
+  useEffect(() => {
+    const root = scrollRef.current;
+    const wanted = target && annotations.find((a) => a.title === target);
+    if (!root || !state || !wanted) return;
+    const el = root.querySelector<HTMLElement>(`[data-page="${wanted.page}"]`);
+    if (!el) return;
+    root.scrollTop = el.offsetTop + (wanted.rects[0]?.y ?? 0) * el.offsetHeight - 48;
+    setFlash(wanted.title);
+    onTargetShown();
+  }, [target, annotations, state, onTargetShown]);
+
+  useEffect(() => {
+    if (!flash) return;
+    const timer = setTimeout(() => setFlash(undefined), 1600);
+    return () => clearTimeout(timer);
+  }, [flash]);
+
+  const captureSelection = useCallback(() => {
+    const selection = window.getSelection();
+    const found = selectionOnPage(selection);
+    if (!found || !selection) return setPending(null);
+    const box = selection.getRangeAt(0).getBoundingClientRect();
+    setPending({ ...found, left: box.left, top: box.bottom + 6 });
+  }, []);
+
+  // Track the page nearest the top of the scroll area.
+  useEffect(() => {
+    const root = scrollRef.current;
+    if (!root || !state) return;
+    const onScroll = () => {
+      const top = root.getBoundingClientRect().top;
+      let best = 1;
+      for (const el of root.querySelectorAll<HTMLElement>("[data-page]")) {
+        if (el.getBoundingClientRect().top - top <= root.clientHeight / 3) best = Number(el.dataset.page);
+        else break;
+      }
+      setPage(best);
+    };
+    const onScrollAll = () => {
+      onScroll();
+      setPending(null);
+    };
+    root.addEventListener("scroll", onScrollAll, { passive: true });
+    return () => root.removeEventListener("scroll", onScrollAll);
+  }, [state]);
+
+  if (error) return <div className="tiddly-pdf-error p-3 text-sm">Could not open {title}: {error}</div>;
+  if (!state) return <div className="tiddly-pdf-loading p-3 text-sm">Loading {title}…</div>;
+
+  const total = state.doc.numPages;
+  const stepZoom = (dir: 1 | -1) => {
+    const i = ZOOM_STEPS.findIndex((z) => z >= zoom);
+    setZoom(ZOOM_STEPS[Math.min(ZOOM_STEPS.length - 1, Math.max(0, (i === -1 ? ZOOM_STEPS.length : i) + dir))]);
+  };
+  const fitWidth = () => {
+    const width = scrollRef.current?.clientWidth ?? state.base.width;
+    setZoom(Math.max(0.25, (width - 32) / state.base.width));
+  };
+
+  return (
+    <div className="tiddly-pdf-viewer flex flex-col">
+      <div className="tiddly-pdf-toolbar flex flex-wrap items-center gap-1 border-b border-border p-1">
+        <Button variant="ghost" aria-label="Previous page" disabled={page <= 1} onClick={() => goTo(page - 1)}>
+          ‹
+        </Button>
+        <Input
+          aria-label="Page number"
+          className="w-14 text-center"
+          value={pageInput}
+          onChange={(e) => setPageInput(e.target.value)}
+          onKeyDown={(e) => {
+            const n = Number(pageInput);
+            if (e.key === "Enter" && Number.isInteger(n) && n >= 1 && n <= total) goTo(n);
+          }}
+        />
+        <span className="text-sm text-muted-foreground">/ {total}</span>
+        <Button variant="ghost" aria-label="Next page" disabled={page >= total} onClick={() => goTo(page + 1)}>
+          ›
+        </Button>
+        <span className="mx-1" />
+        <Button variant="ghost" aria-label="Zoom out" onClick={() => stepZoom(-1)}>
+          −
+        </Button>
+        <span className="w-12 text-center text-sm">{Math.round(zoom * 100)}%</span>
+        <Button variant="ghost" aria-label="Zoom in" onClick={() => stepZoom(1)}>
+          +
+        </Button>
+        <Button variant="ghost" onClick={fitWidth}>
+          Fit width
+        </Button>
+      </div>
+      <div ref={scrollRef} className="tiddly-pdf-scroll" onMouseUp={captureSelection} onKeyUp={captureSelection}>
+        {Array.from({ length: total }, (_, i) => (
+          <PdfPage
+            key={i + 1}
+            pdfjs={state.pdfjs}
+            doc={state.doc}
+            n={i + 1}
+            zoom={zoom}
+            base={state.base}
+            root={scrollRef}
+            annotations={annotations.filter((a) => a.page === i + 1)}
+            onOpenAnnotation={onOpenAnnotation}
+            flash={flash}
+          />
+        ))}
+      </div>
+      {pending && (
+        <div
+          role="toolbar"
+          aria-label="Annotate selection"
+          className="tiddly-pdf-popover flex items-center gap-1 rounded-md border border-border p-1 shadow-md"
+          style={{ left: pending.left, top: pending.top }}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {ANNOTATION_COLORS.map((color) => (
+            <button
+              type="button"
+              key={color}
+              className="tiddly-pdf-swatch"
+              data-color={color}
+              aria-label={`Highlight ${color}`}
+              onClick={() => {
+                onCreate(pending, color, "highlight");
+                setPending(null);
+                window.getSelection()?.removeAllRanges();
+              }}
+            />
+          ))}
+          {(canQuote ? (["comment", "quote"] as const) : (["comment"] as const)).map((mode) => (
+            <Button
+              key={mode}
+              variant="ghost"
+              onClick={() => {
+                onCreate(pending, ANNOTATION_COLORS[0], mode);
+                setPending(null);
+                window.getSelection()?.removeAllRanges();
+              }}
+            >
+              {mode === "quote" ? "Quote into note" : "Comment"}
+            </Button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};
+
+type PdfPageProps = {
+  pdfjs: PdfJsLib;
+  doc: PDFDocumentProxy;
+  n: number;
+  zoom: number;
+  base: PageSize;
+  root: React.RefObject<HTMLDivElement>;
+  annotations: Annotation[];
+  onOpenAnnotation: (title: string) => void;
+  flash?: string;
+};
+
+/** One page: a placeholder sized from page 1 until it scrolls near view, then a canvas + text layer. */
+const PdfPage = ({ pdfjs, doc, n, zoom, base, root, annotations, onOpenAnnotation, flash }: PdfPageProps) => {
+  const ref = useRef<HTMLDivElement>(null);
+  const surfaceRef = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  const [size, setSize] = useState<PageSize>({ width: base.width * zoom, height: base.height * zoom });
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || typeof IntersectionObserver === "undefined") return setVisible(true);
+    const io = new IntersectionObserver(([entry]) => setVisible(entry.isIntersecting), {
+      root: root.current,
+      rootMargin: RENDER_MARGIN,
+    });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [root]);
+
+  useEffect(() => {
+    const el = surfaceRef.current;
+    if (!el) return;
+    if (!visible) {
+      el.replaceChildren();
+      // Keep this page's own aspect ratio (known once rendered) at the new zoom.
+      setSize((s) => ({ width: base.width * zoom, height: (s.height / s.width) * base.width * zoom }));
+      return;
+    }
+    let cancelled = false;
+    let cancelRender: (() => void) | undefined;
+    (async () => {
+      const page = await doc.getPage(n);
+      if (cancelled) return;
+      const viewport = page.getViewport({ scale: zoom });
+      const ratio = window.devicePixelRatio || 1;
+      const canvas = document.createElement("canvas");
+      canvas.className = "tiddly-pdf-canvas";
+      canvas.width = Math.floor(viewport.width * ratio);
+      canvas.height = Math.floor(viewport.height * ratio);
+      const textLayer = document.createElement("div");
+      textLayer.className = "textLayer";
+      const task = page.render({
+        canvas,
+        canvasContext: canvas.getContext("2d") as CanvasRenderingContext2D,
+        viewport,
+        transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0],
+      });
+      cancelRender = () => task.cancel();
+      setSize({ width: viewport.width, height: viewport.height });
+      ref.current?.style.setProperty("--scale-factor", String(zoom));
+      ref.current?.style.setProperty("--total-scale-factor", String(zoom));
+      el.replaceChildren(canvas, textLayer);
+      await task.promise;
+      if (cancelled) return;
+      await new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: textLayer, viewport }).render();
+    })().catch((e: unknown) => {
+      if ((e as { name?: string })?.name !== "RenderingCancelledException") console.warn("tiddly-pdf: page", n, e);
+    });
+    return () => {
+      cancelled = true;
+      cancelRender?.();
+    };
+  }, [visible, zoom, doc, n, pdfjs, base]);
+
+  return (
+    <div
+      ref={ref}
+      data-page={n}
+      className="tiddly-pdf-page"
+      style={{ width: size.width, height: size.height }}
+      aria-label={`Page ${n}`}
+      onClick={(e) => {
+        // Highlights ignore the pointer so text under them stays selectable; hit-test clicks here.
+        if (!window.getSelection()?.isCollapsed) return;
+        const box = e.currentTarget.getBoundingClientRect();
+        const x = (e.clientX - box.left) / box.width;
+        const y = (e.clientY - box.top) / box.height;
+        const hit = annotations.find((a) => a.rects.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h));
+        if (hit) onOpenAnnotation(hit.title);
+      }}
+    >
+      <div ref={surfaceRef} className="tiddly-pdf-surface" />
+      <HighlightLayer annotations={annotations} onOpen={onOpenAnnotation} flash={flash} />
+    </div>
+  );
+};
