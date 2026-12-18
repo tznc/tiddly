@@ -23,6 +23,7 @@ pub mod ai_http;
 pub mod ai_keys;
 pub mod ai_tools;
 mod anki;
+mod babel;
 mod cite;
 mod cite_sources;
 mod zotero;
@@ -1327,6 +1328,24 @@ async fn export_plugin(title: String, app: AppHandle, window_label: Option<Strin
     Ok(Some(path.display().to_string()))
 }
 
+/// Runs a code block through a local interpreter in the invoking window's wiki root.
+/// Shell-only; desktop only.
+#[tauri::command]
+async fn babel_run(
+    request: babel::BabelRequest,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<babel::BabelResponse> {
+    let root = {
+        let core = state.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        core.wiki_store_for_invocation(label.as_str())?.wiki_root().to_path_buf()
+    };
+    tauri::async_runtime::spawn_blocking(move || babel::run(&root, request))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 fn registry_auth(state: &AppHost) -> AppResult<ai_hosted::HostedAuth> {
     ai::hosted_auth(state)?.ok_or_else(|| "Sign in to use the plugin registry.".to_string())
 }
@@ -2260,6 +2279,7 @@ pub fn run() {
             plugin_tool_reply,
             export_plugin,
             registry_search,
+            babel_run,
             registry_install,
             catalog_list,
             catalog_install,
