@@ -138,6 +138,10 @@ export const pluginBootState = () =>
 export const approvePlugin = (title: string) =>
   tauriInvoke<void>("approve_plugin", withWindowLabel({ title }));
 
+/** Saves a plugin pack as a `.json` file the user picks. Resolves with the path, or null if cancelled. */
+export const exportPlugin = (title: string) =>
+  tauriInvoke<string | null>("export_plugin", withWindowLabel({ title }));
+
 /** Answers the app's agent tool call `id` (see `plugin-tool-request`). */
 export const pluginToolReply = (id: number, result: unknown, error: string | null) =>
   tauriInvoke<void>("plugin_tool_reply", { id, result, error });

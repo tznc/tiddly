@@ -10,7 +10,7 @@ import {
   DialogTitle,
 } from "./components/dialog";
 import { Switch } from "./components/switch";
-import { listPlugins, pluginBootState, type PluginList, setPluginDisabled } from "./lib/api";
+import { exportPlugin, listPlugins, pluginBootState, type PluginList, setPluginDisabled } from "./lib/api";
 import PluginReviewDialog from "./PluginReviewDialog";
 import { FIRST_PARTY_PLUGINS, pluginTitle } from "./wiki/plugins/registry";
 
@@ -126,6 +126,9 @@ const SettingsDialog = ({
             onToggle={toggle}
             unapproved={unapproved}
             onReview={setReviewing}
+            onExport={(title) => {
+              exportPlugin(title).catch((err) => setError(String(err)));
+            }}
           />
         )}
         <PluginReviewDialog
@@ -157,6 +160,8 @@ interface PluginSectionProps {
   /** Packs whose current content is not approved: they show a Review button, not a switch. */
   unapproved?: Set<string>;
   onReview?: (title: string) => void;
+  /** Installed packs can be saved as a `.json` file to share. */
+  onExport?: (title: string) => void;
 }
 
 const PluginSection = ({
@@ -168,6 +173,7 @@ const PluginSection = ({
   onToggle,
   unapproved,
   onReview,
+  onExport,
 }: PluginSectionProps) => (
   <section className="flex flex-col gap-1">
     <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -182,6 +188,7 @@ const PluginSection = ({
           busy={loading || pending !== null}
           onToggle={onToggle}
           onReview={unapproved?.has(row.title) ? onReview : undefined}
+          onExport={onExport}
         />
       ))}
     </ul>
@@ -195,6 +202,7 @@ interface PluginRowItemProps {
   onToggle: (title: string, enabled: boolean) => void;
   /** Set when the pack needs review before it can load. */
   onReview?: (title: string) => void;
+  onExport?: (title: string) => void;
 }
 
 const PluginRowItem = ({
@@ -203,6 +211,7 @@ const PluginRowItem = ({
   busy,
   onToggle,
   onReview,
+  onExport,
 }: PluginRowItemProps) => {
   const id = useId();
   return (
@@ -215,24 +224,31 @@ const PluginRowItem = ({
           {row.required ? `${row.description} Required.` : row.description}
         </p>
       </div>
-      {onReview ? (
-        <Button
-          size="sm"
-          variant="outline"
-          aria-label={`Review ${row.name}`}
-          disabled={busy}
-          onClick={() => onReview(row.title)}
-        >
-          Review
-        </Button>
-      ) : (
-        <Switch
-          id={id}
-          checked={enabled}
-          disabled={row.required || busy}
-          onCheckedChange={(checked) => onToggle(row.title, checked)}
-        />
-      )}
+      <div className="flex shrink-0 items-center gap-2">
+        {onExport && (
+          <Button size="sm" variant="ghost" aria-label={`Export ${row.name}`} onClick={() => onExport(row.title)}>
+            Export
+          </Button>
+        )}
+        {onReview ? (
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label={`Review ${row.name}`}
+            disabled={busy}
+            onClick={() => onReview(row.title)}
+          >
+            Review
+          </Button>
+        ) : (
+          <Switch
+            id={id}
+            checked={enabled}
+            disabled={row.required || busy}
+            onCheckedChange={(checked) => onToggle(row.title, checked)}
+          />
+        )}
+      </div>
     </li>
   );
 };

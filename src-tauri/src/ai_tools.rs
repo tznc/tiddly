@@ -28,6 +28,7 @@ pub const PLUGIN_HISTORY: &str = "plugin_history";
 pub const PLUGIN_REVERT: &str = "plugin_revert";
 pub const PLUGIN_PREVIEW: &str = "plugin_preview";
 pub const PLUGIN_GUIDE: &str = "plugin_guide";
+pub const PLUGIN_EXPORT: &str = "plugin_export";
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct PluginGuide {
@@ -352,6 +353,13 @@ impl ChatTools {
         }
     }
 
+    #[tool(
+        description = "Export a plugin as a TiddlyWiki JSON file to share. Returns a file name and the JSON; anyone can drag the file into Tiddly to import it, and it stays off until they review it."
+    )]
+    async fn plugin_export(&self, Parameters(request): Parameters<PluginRef>) -> CallToolResult {
+        self.forward(PLUGIN_EXPORT, request).await
+    }
+
     #[tool(description = "Turn a user plugin off or back on. The wiki reloads to apply it.")]
     async fn plugin_disable(&self, Parameters(request): Parameters<PluginDisable>) -> CallToolResult {
         self.forward(PLUGIN_DISABLE, request).await
@@ -511,6 +519,7 @@ mod tests {
                 "add_task",
                 "open_chat",
                 "plugin_disable",
+                "plugin_export",
                 "plugin_guide",
                 "plugin_history",
                 "plugin_list",
