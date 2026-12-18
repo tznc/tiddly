@@ -43,7 +43,17 @@ pub(crate) fn read_notes(path: &Path) -> AppResult<Vec<AnkiNote>> {
         .and_then(|mut entry| entry.read_to_end(&mut bytes).map_err(Into::into))
         .map_err(|error| error.to_string())?;
     if name.ends_with("21b") {
-        bytes = zstd::decode_all(bytes.as_slice()).map_err(|error| error.to_string())?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let decoded = zstd::decode_all(bytes.as_slice());
+        // zstd-sys is C; the web build decodes with pure-Rust ruzstd.
+        #[cfg(target_arch = "wasm32")]
+        let decoded = ruzstd::decoding::StreamingDecoder::new(bytes.as_slice())
+            .map_err(|error| error.to_string())
+            .and_then(|mut decoder| {
+                let mut out = Vec::new();
+                decoder.read_to_end(&mut out).map(|_| out).map_err(|error| error.to_string())
+            });
+        bytes = decoded.map_err(|error| error.to_string())?;
     }
 
     let db_path = std::env::temp_dir().join(format!("tiddly-apkg-{}.sqlite", uuid::Uuid::new_v4()));

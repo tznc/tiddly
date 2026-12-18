@@ -4,7 +4,10 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use super::change::Change;
+use std::sync::Arc;
+
 use super::crypto::WikiKey;
+use super::identity::DeviceKeys;
 use super::engine::memory::MemoryRemote as FakeRemote;
 use super::engine::*;
 use super::local::{self, Merge};
@@ -66,12 +69,102 @@ impl Device {
     }
 }
 
+/// A key with one signing device, which also verifies.
 fn wiki_key() -> WikiCrypto {
-    WikiCrypto {
-        wiki_id: WIKI,
-        key: WikiKey::generate(),
-        key_version: 1,
-    }
+    signed_by(WikiCrypto::new(WIKI, WikiKey::generate(), 1), Uuid::from_u128(7))
+}
+
+fn signed_by(mut crypto: WikiCrypto, device_id: Uuid) -> WikiCrypto {
+    let device = Arc::new(DeviceKeys::generate());
+    crypto.signers.insert(device_id, (Uuid::from_u128(1), device.public().signing));
+    crypto.signer = Some((device_id, device));
+    crypto.signers_fresh = true;
+    crypto
+}
+
+fn share_signers(to: &mut WikiCrypto, from: &WikiCrypto) {
+    to.signers.extend(from.signers.clone());
+}
+
+/// `old` rotated to a new key at the next version once the wiki reached
+/// `rotated_at` sync ids, keeping `old` for history.
+fn rotated(old: &WikiCrypto, rotated_at: i64) -> WikiCrypto {
+    let mut next = WikiCrypto::new(WIKI, WikiKey::generate(), old.key_version + 1);
+    next.signer = old.signer.clone();
+    next.signers = old.signers.clone();
+    next.signers_fresh = true;
+    next.older = old.older.clone();
+    next.older.insert(old.key_version, OlderKey { key: old.key.clone(), last_sync_id: rotated_at });
+    next
+}
+
+#[test]
+fn rows_under_older_keys_still_open_after_rotations() {
+    let remote = FakeRemote::default();
+    let v1 = wiki_key();
+    let v2 = rotated(&v1, 1);
+    let v3 = rotated(&v2, 2);
+    let (mut phone, mut tablet, mut laptop) = (Device::new(), Device::new(), Device::new());
+    phone.save("Under v1", "one", 10);
+    phone.sync(&remote, &v1).unwrap();
+    tablet.save("Under v2", "two", 20);
+    tablet.sync(&remote, &v2).unwrap();
+
+    // A device joining at v3, like a new member or a new device, reads it all.
+    laptop.save("Under v3", "three", 30);
+    let report = laptop.sync(&remote, &v3).unwrap();
+    assert_eq!((report.pushed, report.pulled, report.skipped), (1, 3, 0));
+    assert_eq!(laptop.text("Under v1"), Some("one"));
+    assert_eq!(laptop.text("Under v2"), Some("two"));
+}
+
+#[test]
+fn a_device_behind_the_current_key_stops_at_the_first_newer_row() {
+    let remote = FakeRemote::default();
+    let v1 = wiki_key();
+    let v2 = rotated(&v1, 1);
+    let (mut phone, mut laptop) = (Device::new(), Device::new());
+    laptop.save("Before", "old", 10);
+    laptop.sync(&remote, &v1).unwrap();
+    laptop.save("After", "new", 20);
+    laptop.sync(&remote, &v2).unwrap();
+
+    assert_eq!(phone.sync(&remote, &v1).err(), Some(SyncError::StaleKey));
+    assert_eq!(phone.text("Before"), Some("old"), "rows before the newer one apply");
+    assert_eq!(phone.text("After"), None);
+    phone.sync(&remote, &v2).unwrap();
+    assert_eq!(phone.text("After"), Some("new"));
+}
+
+#[test]
+fn a_row_under_a_version_missing_from_the_keyring_waits_for_the_key() {
+    let remote = FakeRemote::default();
+    let v1 = wiki_key();
+    let (mut phone, mut laptop) = (Device::new(), Device::new());
+    phone.save("Later", "x", 10);
+    phone.sync(&remote, &v1).unwrap();
+    let v2 = signed_by(WikiCrypto::new(WIKI, WikiKey::generate(), 2), Uuid::from_u128(8));
+    assert_eq!(laptop.sync(&remote, &v2).err(), Some(SyncError::StaleKey));
+    assert_eq!(store::cursor(&laptop.conn, ROOT).unwrap(), 0, "the row is not skipped");
+}
+
+#[test]
+fn an_old_key_row_after_the_rotation_point_is_refused() {
+    // A removed member still holds v1; with the server's help they file a
+    // change under v1 after the rotation.
+    let remote = FakeRemote::default();
+    let v1 = wiki_key();
+    let (mut owner, mut former, mut friend) = (Device::new(), Device::new(), Device::new());
+    owner.save("Before", "shared", 10);
+    owner.sync(&remote, &v1).unwrap();
+    let v2 = rotated(&v1, 1);
+    former.save("Forged", "injected later", 20);
+    former.sync(&remote, &v1).unwrap();
+
+    let report = friend.sync(&remote, &v2).unwrap();
+    assert_eq!((report.pulled, report.skipped), (1, 1));
+    assert_eq!(friend.text("Before"), Some("shared"));
+    assert_eq!(friend.text("Forged"), None);
 }
 
 #[test]
@@ -322,16 +415,47 @@ fn an_asset_moved_to_another_object_fails_authentication() {
 }
 
 #[test]
+fn a_drawing_over_the_row_limit_travels_as_a_text_asset() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let scene = format!(
+        r#"{{"type":"excalidraw","elements":[],"files":{{"f1":{{"dataURL":"data:image/png;base64,{}"}}}}}}"#,
+        "A".repeat(MAX_PAYLOAD_BYTES + 1)
+    );
+    let drawing: TwFields = [
+        ("title".to_string(), "Big drawing".to_string()),
+        ("type".to_string(), "application/vnd.excalidraw+json".to_string()),
+        ("text".to_string(), scene.clone()),
+    ]
+    .into();
+    let mut a = Device::new();
+    local::record_save(&a.conn, ROOT, "Big drawing", None, &drawing, 10).unwrap();
+
+    let report = a.sync(&remote, &key).unwrap();
+    assert_eq!((report.pushed, report.rejected), (1, 0));
+    assert!(store::too_large(&a.conn, ROOT).unwrap().is_empty());
+    assert_eq!(remote.assets.borrow().len(), 1, "the scene went to asset storage");
+    assert!(remote.rows.borrow()[0].payload.len() < 4096, "the row only names the asset");
+
+    let mut b = Device::new();
+    b.sync(&remote, &key).unwrap();
+    assert_eq!(b.disk["Big drawing"]["text"], scene);
+    assert_eq!(b.disk["Big drawing"]["type"], "application/vnd.excalidraw+json");
+}
+
+#[test]
 fn a_change_from_a_newer_app_version_pauses_sync_instead_of_being_skipped() {
     let remote = FakeRemote::default();
     let key = wiki_key();
     // Authentic, but in a format this version cannot read.
     let tiddler_key = key.key.tiddler_key("Note");
-    let payload = key.key.seal(
-        WIKI.as_bytes(),
-        &tiddler_key,
-        br#"{"title":"Note","hlc":{"wall_ms":1,"counter":0,"device":"00000000-0000-0000-0000-000000000001"},"op":{"kind":"rename","to":"New"}}"#,
-    );
+    let signed = key
+        .sign(
+            &tiddler_key,
+            br#"{"title":"Note","hlc":{"wall_ms":1,"counter":0,"device":"00000000-0000-0000-0000-000000000001"},"op":{"kind":"rename","to":"New"}}"#,
+        )
+        .unwrap();
+    let payload = key.key.seal(WIKI.as_bytes(), &tiddler_key, &signed);
     Remote::push(&remote, WIKI, Uuid::nil(), 1, &[(tiddler_key.to_vec(), payload)]).unwrap();
 
     let mut b = Device::new();
@@ -367,4 +491,70 @@ fn a_change_over_the_server_limit_is_set_aside_and_later_changes_still_upload() 
     local::record_save(&a.conn, ROOT, "Big", Some(&big), &smaller, 12).unwrap();
     assert_eq!(a.sync(&remote, &key).unwrap().pushed, 1);
     assert!(store::too_large(&a.conn, ROOT).unwrap().is_empty());
+}
+
+#[test]
+fn changes_carry_the_signature_of_the_device_that_wrote_them() {
+    let remote = FakeRemote::default();
+    let laptop_key = wiki_key();
+    let mut phone_key = signed_by(WikiCrypto::new(WIKI, laptop_key.key.clone(), 1), Uuid::from_u128(9));
+    share_signers(&mut phone_key, &laptop_key);
+    let mut laptop_view = signed_by(WikiCrypto::new(WIKI, laptop_key.key.clone(), 1), Uuid::from_u128(7));
+    laptop_view.signer = laptop_key.signer.clone();
+    share_signers(&mut laptop_view, &phone_key);
+
+    let (mut laptop, mut phone) = (Device::new(), Device::new());
+    laptop.save("From laptop", "a", 10);
+    laptop.sync(&remote, &laptop_view).unwrap();
+    phone.save("From phone", "b", 20);
+    phone.sync(&remote, &phone_key).unwrap();
+    laptop.sync(&remote, &laptop_view).unwrap();
+    assert_eq!(laptop.text("From phone"), Some("b"));
+    assert_eq!(phone.text("From laptop"), Some("a"));
+}
+
+#[test]
+fn a_change_from_a_device_not_yet_known_asks_for_a_refresh_then_is_refused() {
+    let remote = FakeRemote::default();
+    let writer = wiki_key();
+    let (mut a, mut b) = (Device::new(), Device::new());
+    a.save("Note", "from an unknown device", 10);
+    a.sync(&remote, &writer).unwrap();
+
+    // Same wiki key, but the writer's device is not among the known signers.
+    let mut reader = signed_by(WikiCrypto::new(WIKI, writer.key.clone(), 1), Uuid::from_u128(8));
+    reader.signers_fresh = false;
+    assert_eq!(b.sync(&remote, &reader).err(), Some(SyncError::StaleKey), "cached signers may be out of date");
+    reader.signers_fresh = true;
+    let report = b.sync(&remote, &reader).unwrap();
+    assert_eq!((report.pulled, report.skipped), (0, 1), "fresh signers still do not know it");
+    assert_eq!(b.text("Note"), None);
+}
+
+#[test]
+fn a_change_signed_by_another_key_is_refused() {
+    let remote = FakeRemote::default();
+    let honest = wiki_key();
+    // A member with the wiki key claims to be the honest device.
+    let mut forger = signed_by(WikiCrypto::new(WIKI, honest.key.clone(), 1), Uuid::from_u128(8));
+    let (id, _) = honest.signer.clone().unwrap();
+    forger.signer = Some((id, Arc::new(DeviceKeys::generate())));
+    let (mut a, mut b) = (Device::new(), Device::new());
+    a.save("Note", "forged", 10);
+    a.sync(&remote, &forger).unwrap();
+    let report = b.sync(&remote, &honest).unwrap();
+    assert_eq!((report.pulled, report.skipped), (0, 1));
+}
+
+#[test]
+fn each_change_carries_the_writer_s_key_log_head() {
+    use super::keylog::Head;
+    let remote = FakeRemote::default();
+    let mut writer = wiki_key();
+    writer.key_log_head = Head { size: 7, root: [7; 32] };
+    let (mut a, mut b) = (Device::new(), Device::new());
+    a.save("Note", "x", 10);
+    a.sync(&remote, &writer).unwrap();
+    let report = b.sync(&remote, &writer).unwrap();
+    assert_eq!(report.peer_heads, vec![Head { size: 7, root: [7; 32] }]);
 }
