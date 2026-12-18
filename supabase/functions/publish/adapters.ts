@@ -1,9 +1,10 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { AwsClient } from "npm:aws4fetch@1";
 import type { PublishDb, PublishStore } from "./handler.ts";
+import type { RoutesDb } from "./routes.ts";
 
 // Calls the service-role RPCs from 20261222000000_publish_rpcs.sql.
-export const supabaseDb = (db: SupabaseClient): PublishDb => {
+export const supabaseDb = (db: SupabaseClient): PublishDb & RoutesDb => {
   const rpc = async <T>(fn: string, args: Record<string, unknown>): Promise<T[]> => {
     const { data, error } = await db.rpc(fn, args);
     if (error) throw Object.assign(new Error(error.message), { code: error.code });
@@ -30,6 +31,26 @@ export const supabaseDb = (db: SupabaseClient): PublishDb => {
       });
       return { replacedVersion: r.replaced_version, username: r.username!, slug: r.slug!, mode: r.mode! };
     },
+    publishedRoutes: async (user) => {
+      const rows = await rpc<Record<string, string | boolean>>("published_routes", user ? { p_user: user } : {});
+      return rows.map((r) => ({
+        ownerId: r.owner_id as string, username: r.username as string, slug: r.slug as string,
+        wikiId: r.wiki_id as string, version: r.version as string, mode: r.mode as string, entitled: r.entitled as boolean,
+      }));
+    },
+    activeRedirects: async () =>
+      (await rpc<Record<string, string>>("active_username_redirects", {})).map((r) => ({
+        oldUsername: r.old_username, redirectTo: r.redirect_to, expiresAt: new Date(r.expires_at).toISOString(),
+      })),
+    currentUsername: async (user) => {
+      const { data } = await db.from("usernames").select("username").eq("user_id", user).maybeSingle();
+      return data?.username ?? null;
+    },
+    claimUsernameAs: async (user, name) =>
+      (await db.rpc("claim_username_as", { p_user: user, p_username: name }).then(({ data, error }) => {
+        if (error) throw Object.assign(new Error(error.message), { code: error.code });
+        return data;
+      })) as string,
     unpublish: async (user, slug) => {
       const [r] = await rpc<Record<string, string | null>>("unpublish", { p_user: user, p_slug: slug });
       if (!r) return null;

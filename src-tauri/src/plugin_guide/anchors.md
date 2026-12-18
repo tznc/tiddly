@@ -16,8 +16,9 @@ live, in tag order (set the order with the tag's `list` field or `list-before`/`
 | `inbox-bottom` | Inbox view, below the inbox list. |
 | `board-top` | Agent board view, above the board. |
 | `board-columns` | Agent board, after the built-in columns. Each top-level element is one more column. |
+| `calendar-views` | Calendar page, as tabs after Events. Each tagged tiddler is one tab, named by its `caption` field. |
 
-Anchors in wikitext views (`inbox-*`, `board-top`) render block wikitext; the others
+Anchors in wikitext views (`inbox-*`, `board-top`) and `calendar-views` tabs render block wikitext; the others
 render inline, so keep them to links, buttons and spans.
 
 Home page cards are a separate hook: tag a tiddler `$:/tags/HomeWidget` (with a `caption`
