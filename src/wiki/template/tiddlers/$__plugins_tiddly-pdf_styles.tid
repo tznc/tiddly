@@ -1,0 +1,45 @@
+title: $:/plugins/tiddly-pdf/styles
+tags: $:/tags/Stylesheet
+type: text/css
+
+.tiddly-pdf-toolbar { position: sticky; top: 0; z-index: 2; background: var(--card); }
+.tiddly-pdf-scroll { height: 80vh; overflow: auto; padding: 16px; background: var(--muted); }
+.tiddly-pdf-page { position: relative; margin: 0 auto 16px; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.2); }
+.tiddly-pdf-canvas { display: block; width: 100%; height: 100%; }
+html.dark .tiddly-pdf-page { background: #222; }
+html.dark .tiddly-pdf-canvas { filter: invert(0.9) hue-rotate(180deg); }
+.tiddly-pdf-page .textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; transform-origin: 0 0; z-index: 1;
+  --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+.tiddly-pdf-page .textLayer span, .tiddly-pdf-page .textLayer br { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; -webkit-user-select: text; }
+.tiddly-pdf-page .textLayer > :not(.markedContent), .tiddly-pdf-page .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv)); }
+.tiddly-pdf-page .textLayer .markedContent { display: contents; }
+.tiddly-pdf-page .textLayer ::selection { background: rgb(0 0 255 / 0.25); }
+.tiddly-pdf-scroll { position: relative; }
+.tiddly-pdf-surface { position: absolute; inset: 0; }
+.tiddly-pdf-highlights { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.tiddly-pdf-highlight { position: absolute; padding: 0; border: 0; border-radius: 2px; mix-blend-mode: multiply; opacity: 0.4; pointer-events: none; }
+.tiddly-pdf-highlight.is-flashing { outline: 2px solid currentColor; opacity: 0.7; }
+.tiddly-pdf-page { cursor: text; }
+.tiddly-pdf-popover { position: fixed; z-index: 50; background: var(--card); }
+.tiddly-pdf-swatch { width: 22px; height: 22px; border-radius: 9999px; border: 1px solid var(--border); cursor: pointer; }
+[data-color="yellow"] { --pdf-hl: #facc15; } [data-color="green"] { --pdf-hl: #4ade80; } [data-color="blue"] { --pdf-hl: #60a5fa; } [data-color="pink"] { --pdf-hl: #f472b6; }
+.tiddly-pdf-highlight, .tiddly-pdf-swatch { background: var(--pdf-hl, #facc15); }
+.tiddly-pdf-quote { margin: 0.5em 0; padding: 0.25em 0.75em; border-left: 4px solid var(--pdf-hl, #facc15); }
+.tiddly-pdf-quote-source { font-size: 0.85em; color: var(--muted-foreground); }
+.tiddly-pdf-open { text-decoration: underline; cursor: pointer; }
+.tiddly-pdf-annotations { margin-top: 1em; }
+.tiddly-pdf-annotations > summary { cursor: pointer; font-weight: 600; }
+/* Side pane: the PDF beside the story river, which holds the note. */
+.tiddly-pdf-slot { flex: 1 1 0; min-width: 360px; height: 100%; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--card); }
+.tiddly-pdf-slot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); font-weight: 600; }
+.tiddly-pdf-slot-head svg { width: 16px; height: 16px; fill: currentColor; }
+.tiddly-pdf-slot .tiddly-pdf { flex: 1; min-height: 0; }
+.tiddly-pdf-slot .tiddly-pdf-viewer { height: 100%; }
+.tiddly-pdf-slot .tiddly-pdf-scroll { flex: 1; height: auto; min-height: 0; }
+/* Phones: the pane becomes a bottom sheet over the note. */
+@media (max-width: 768px) {
+  .tiddly-pdf-slot { position: fixed; left: 0; right: 0; bottom: 0; height: 55vh; min-width: 0; z-index: 30; border-right: 0; border-top: 1px solid var(--border); }
+  .tiddly-pdf-scroll { height: 60vh; padding: 8px; }
+}
