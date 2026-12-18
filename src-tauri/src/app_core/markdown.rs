@@ -9,7 +9,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::app_core::{parse_tid_content, AppResult};
+use serde::Serialize;
+
+use crate::app_core::{parse_tid_content, AppResult, WikiFormat, WikiStore};
 use crate::TwFields;
 
 pub(crate) const SETTING_TITLE: &str = "$:/config/tiddly/MarkdownStorage";
@@ -87,6 +89,32 @@ pub(crate) fn remove_files(path: &Path) -> AppResult<()> {
         }
     }
     Ok(())
+}
+
+/// The Markdown storage setting as the Settings dialog shows it. Obsidian vaults and Logseq
+/// graphs always store notes as Markdown, so the setting does not apply to them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct MarkdownStorageState {
+    pub(crate) enabled: bool,
+    pub(crate) supported: bool,
+}
+
+impl WikiStore {
+    pub(crate) fn markdown_storage(&self) -> MarkdownStorageState {
+        let supported = self.format == WikiFormat::Native;
+        let setting = self.tiddlers.get(SETTING_TITLE).map(|stored| &stored.fields);
+        MarkdownStorageState { enabled: supported && is_enabled(setting), supported }
+    }
+
+    /// Turns the setting on or off. Existing notes keep their format until they are next saved.
+    pub(crate) fn set_markdown_storage(&mut self, enabled: bool) -> AppResult<()> {
+        if self.format != WikiFormat::Native {
+            return Err("Obsidian and Logseq folders always store notes as Markdown".to_string());
+        }
+        let mut fields = TwFields::new();
+        fields.insert("text".to_string(), if enabled { "yes" } else { "no" }.to_string());
+        self.save_tiddler(SETTING_TITLE, fields).map(|_| ())
+    }
 }
 
 fn write_atomic(path: &Path, contents: &str) -> AppResult<()> {
@@ -292,6 +320,29 @@ mod tests {
     }
 
     #[test]
+    fn the_setting_is_read_and_written_through_its_config_tiddler() {
+        let temp = tempdir().unwrap();
+        let mut store = open(&temp);
+        assert_eq!(store.markdown_storage(), MarkdownStorageState { enabled: false, supported: true });
+
+        store.set_markdown_storage(true).unwrap();
+        assert_eq!(store.get_tiddler(SETTING_TITLE).unwrap().get("text").map(String::as_str), Some("yes"));
+        assert!(store.markdown_storage().enabled);
+
+        store.set_markdown_storage(false).unwrap();
+        assert!(!store.markdown_storage().enabled);
+    }
+
+    #[test]
+    fn obsidian_vaults_do_not_support_the_setting() {
+        let temp = tempdir().unwrap();
+        fs::create_dir_all(temp.path().join("wiki/.obsidian")).unwrap();
+        let mut store = open(&temp);
+        assert_eq!(store.markdown_storage(), MarkdownStorageState { enabled: false, supported: false });
+        assert!(store.set_markdown_storage(true).is_err());
+    }
+
+#[test]
     fn imports_a_dropped_md_file() {
         let temp = tempdir().unwrap();
         let mut store = open(&temp);

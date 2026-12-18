@@ -29,6 +29,7 @@ mod sync;
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 #[cfg(test)]
 pub(crate) use exports::export_static_site_dir;
+pub(crate) use markdown::{MarkdownStorageState, SETTING_TITLE as MARKDOWN_STORAGE_SETTING};
 pub(crate) use plugins::{PluginList, DISABLED_PREFIX as PLUGIN_DISABLED_PREFIX};
 pub(crate) use subwikis::{SubwikiListResponse, SubwikiRecord};
 pub(crate) use sync::{CoreLocal, SYNC_BATCH_SIZE};

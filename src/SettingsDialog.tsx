@@ -10,7 +10,14 @@ import {
   DialogTitle,
 } from "./components/dialog";
 import { Switch } from "./components/switch";
-import { listPlugins, type PluginList, setPluginDisabled } from "./lib/api";
+import {
+  getMarkdownStorage,
+  listPlugins,
+  type MarkdownStorageState,
+  type PluginList,
+  setMarkdownStorage,
+  setPluginDisabled,
+} from "./lib/api";
 import { FIRST_PARTY_PLUGINS, pluginTitle } from "./wiki/plugins/registry";
 
 interface PluginRow {
@@ -25,6 +32,8 @@ interface SettingsDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Called with the new disabled set after a toggle; the wiki must reload to apply it. */
   onPluginsChanged: (disabled: string[]) => void;
+  /** Called after the Markdown storage setting changes, so the open wiki can pick it up. */
+  onStorageChanged: () => void;
   onOpenAdvanced: () => void;
 }
 
@@ -54,9 +63,11 @@ const SettingsDialog = ({
   open,
   onOpenChange,
   onPluginsChanged,
+  onStorageChanged,
   onOpenAdvanced,
 }: SettingsDialogProps) => {
   const [list, setList] = useState<PluginList | null>(null);
+  const [storage, setStorage] = useState<MarkdownStorageState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
 
@@ -66,7 +77,23 @@ const SettingsDialog = ({
     listPlugins()
       .then(setList)
       .catch((err) => setError(String(err)));
+    getMarkdownStorage()
+      .then(setStorage)
+      .catch((err) => setError(String(err)));
   }, [open]);
+
+  const toggleStorage = async (enabled: boolean) => {
+    setPending(MARKDOWN_STORAGE_ID);
+    setError(null);
+    try {
+      setStorage(await setMarkdownStorage(enabled));
+      onStorageChanged();
+    } catch (err) {
+      setError(String(err));
+    } finally {
+      setPending(null);
+    }
+  };
 
   const toggle = async (title: string, enabled: boolean) => {
     setPending(title);
@@ -92,8 +119,8 @@ const SettingsDialog = ({
         <DialogHeader>
           <DialogTitle>Settings</DialogTitle>
           <DialogDescription>
-            Turn plugins on or off for this wiki. The wiki reloads to apply a
-            change.
+            Settings for this wiki. Turning a plugin on or off reloads the
+            wiki.
           </DialogDescription>
         </DialogHeader>
         {error && (
@@ -101,6 +128,11 @@ const SettingsDialog = ({
             {error}
           </p>
         )}
+        <StorageSection
+          storage={storage}
+          busy={!storage || pending !== null}
+          onToggle={toggleStorage}
+        />
         <PluginSection
           heading="Built-in plugins"
           rows={firstPartyRows}
@@ -126,6 +158,44 @@ const SettingsDialog = ({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  );
+};
+
+const MARKDOWN_STORAGE_ID = "markdown-storage";
+
+interface StorageSectionProps {
+  storage: MarkdownStorageState | null;
+  busy: boolean;
+  onToggle: (enabled: boolean) => void;
+}
+
+const StorageSection = ({ storage, busy, onToggle }: StorageSectionProps) => {
+  const id = useId();
+  const unsupported = storage !== null && !storage.supported;
+  return (
+    <section className="flex flex-col gap-1">
+      <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        Storage
+      </h3>
+      <div className="flex items-center justify-between gap-4 py-2">
+        <div className="min-w-0">
+          <label htmlFor={id} className="text-sm font-medium">
+            Store notes as Markdown
+          </label>
+          <p className="text-xs text-muted-foreground">
+            {unsupported
+              ? "This folder is an Obsidian vault or Logseq graph, so notes are always Markdown."
+              : "Saves a note as a .md file when Markdown can show it exactly as it looks now. Other notes stay .tid files. Notes change format the next time you save them."}
+          </p>
+        </div>
+        <Switch
+          id={id}
+          checked={storage?.enabled ?? false}
+          disabled={busy || unsupported}
+          onCheckedChange={onToggle}
+        />
+      </div>
+    </section>
   );
 };
 
