@@ -1,6 +1,6 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(18);
+select plan(21);
 
 -- c1 owns the wiki and pays. c2 is a member with no subscription. c3 pays
 -- but is not a member.
@@ -58,6 +58,26 @@ select lives_ok(
 );
 select throws_ok($$ select public.create_wiki('\x01') $$, 'PT402', null,
   'a free member still cannot create a synced wiki of their own');
+
+-- Key material follows the same rule: a free member reads their device
+-- wraps and the key history, and may add wraps and rotate.
+reset role;
+insert into public.devices (id, user_id, kind, x25519, kem, signing, cert_sig)
+  values ('00000000-0000-0000-0000-0000000000d2', '00000000-0000-0000-0000-0000000000c2', 'device',
+          pg_temp.k(5), decode(repeat('05', 1184), 'hex'), pg_temp.k(5), decode(repeat('05', 64), 'hex'));
+insert into public.wiki_device_keys (wiki_id, device_id, key_version, wrapped_key)
+  select id, '00000000-0000-0000-0000-0000000000d2', 1, '\x55' from t_wiki;
+insert into public.wiki_key_history (wiki_id, key_version, rotated_at_sync_id, prev_key_sealed)
+  select id, 9, 0, '\x66' from t_wiki;
+select pg_temp.act_as('00000000-0000-0000-0000-0000000000c2');
+select is(array[(select count(*) from public.wiki_device_keys), (select count(*) from public.wiki_key_history)],
+  array[1, 1]::bigint[], 'a free member reads their wraps and the key history');
+select throws_ok(
+  $$ select public.add_device_wraps((select id from t_wiki), 1, array['00000000-0000-0000-0000-0000000000d2']::uuid[], array['\x56']::bytea[]) $$,
+  '23505', null, 'a free member passes the subscription check when adding wraps (the wrap exists)');
+select throws_ok(
+  $$ select public.rotate_wiki_key((select id from t_wiki), 2, 0, array[]::uuid[], array[]::bytea[], '\x00') $$,
+  '40001', null, 'a free member passes the subscription check when rotating');
 
 -- A paying non-member sees nothing.
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000c3', (select topic from t_topic));
