@@ -1,5 +1,5 @@
 {
-  "title": "$:/plugins/tiddly-org/macros",
+  "title": "$:/plugins/tiddly-org-macros",
   "name": "tiddly-org-macros",
   "description": "Built-in Org macros: title, author, date, time, modification-time, property, keyword, n",
   "author": "tiddly",
