@@ -12,10 +12,10 @@ use tempfile::TempDir;
 use uuid::Uuid;
 
 use super::change::Change;
-use super::crypto::wrap_wiki_key;
+use super::identity::wrap_for_device;
 use super::engine::{sync_wiki, SyncError, SyncReport, WikiCrypto};
 use super::local::{self, Merge};
-use super::session::{Auth, FileSecretStore, SyncSession};
+use super::session::{Auth, FileSecretStore, SecretStore, SyncSession};
 use super::store;
 use super::supabase::from_bytea;
 use crate::TwFields;
@@ -150,6 +150,10 @@ impl Device {
             disk: BTreeMap::new(),
             recovery: None,
         }
+    }
+
+    fn session_device_id(&mut self) -> Uuid {
+        self.session.local_keys(&self.secrets).unwrap().device_id
     }
 
     fn crypto(&mut self, wiki: Uuid) -> Result<Arc<WikiCrypto>, SyncError> {
@@ -349,11 +353,20 @@ fn a_shared_member_syncs_with_the_owner() {
     phone.session.setup_keys(&phone.secrets).unwrap();
 
     let owner = laptop.session.remote().unwrap();
-    let friend_key = owner.fetch_public_key(friend.id).unwrap().unwrap();
+    owner.add_member(wiki, friend.id, "editor", &[]).unwrap();
+    // The owner wraps the wiki key to every device the friend's identity certified.
+    let identity = owner.fetch_identity(friend.id).unwrap().unwrap();
     let crypto = laptop.crypto(wiki).unwrap();
-    owner
-        .add_member(wiki, friend.id, "editor", &wrap_wiki_key(&friend_key, &crypto.key))
-        .unwrap();
+    let devices = owner.fetch_devices(friend.id).unwrap();
+    let wraps: Vec<Vec<u8>> = devices
+        .iter()
+        .map(|cert| {
+            cert.verify(&identity).unwrap();
+            wrap_for_device(&cert.public, wiki.as_bytes(), crypto.key_version, &crypto.key).unwrap()
+        })
+        .collect();
+    let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
+    owner.add_device_wraps(wiki, crypto.key_version, &ids, &wraps).unwrap();
 
     phone.join(wiki);
     phone.sync(wiki).unwrap();
@@ -452,19 +465,22 @@ fn key_setup_can_be_retried_after_a_lost_response() {
     let user = stack.paid_user();
     let mut laptop = Device::new(&stack, &user);
     let lost = laptop.session.setup_keys(&laptop.secrets).unwrap();
-    let published = laptop.session.remote().unwrap().fetch_public_key(user.id).unwrap();
+    let published = laptop.session.remote().unwrap().fetch_identity(user.id).unwrap();
     // The response was lost, so the app asks again and shows a new recovery key.
     let shown = laptop.session.setup_keys(&laptop.secrets).unwrap();
-    let after_retry = laptop.session.remote().unwrap().fetch_public_key(user.id).unwrap();
+    let after_retry = laptop.session.remote().unwrap().fetch_identity(user.id).unwrap();
     assert_eq!(published, after_retry);
+    let devices = laptop.session.remote().unwrap().fetch_devices(user.id).unwrap();
+    assert_eq!(devices.len(), 2, "this device and one recovery device");
 
     let mut desktop = Device::new(&stack, &user);
     assert!(desktop.session.restore_keys(&desktop.secrets, &lost).is_err(), "the unseen key is replaced");
     desktop.session.restore_keys(&desktop.secrets, &shown).unwrap();
-    let laptop_key = laptop.session.user_keys(&laptop.secrets).unwrap().public_key();
-    let desktop_key = desktop.session.user_keys(&desktop.secrets).unwrap().public_key();
-    assert_eq!(laptop_key, desktop_key);
-    assert_eq!(Some(laptop_key), published);
+    let laptop_keys = laptop.session.local_keys(&laptop.secrets).unwrap();
+    let desktop_keys = desktop.session.local_keys(&desktop.secrets).unwrap();
+    assert_eq!(laptop_keys.identity.public(), desktop_keys.identity.public());
+    assert_eq!(Some(laptop_keys.identity.public()), published);
+    assert_ne!(laptop_keys.device_id, desktop_keys.device_id, "each device has its own keys");
 }
 
 #[test]
@@ -500,7 +516,7 @@ fn setting_up_keys_again_on_another_device_asks_for_restore() {
         Some(SyncError::KeysExist)
     );
     assert_eq!(
-        desktop.session.user_keys(&desktop.secrets).err(),
+        desktop.session.local_keys(&desktop.secrets).err(),
         Some(SyncError::KeysMissing),
         "no unpublished key is left behind, so the app still offers restore"
     );
@@ -551,4 +567,18 @@ fn devices_publish_and_receive_wiki_keys_through_the_server() {
     let (wrapped, _) = remote.fetch_device_wrap(wiki, phone_id).unwrap().unwrap();
     assert!(phone.unwrap(&wrapped, wiki.as_bytes(), 1).is_ok());
     assert_eq!(remote.fetch_my_wiki_ids().unwrap(), vec![wiki]);
+}
+
+#[test]
+fn a_restored_device_gets_its_own_wraps_and_keeps_no_recovery_keys() {
+    let Some(stack) = stack() else { return };
+    let (user, _laptop, mut desktop, wiki) = two_devices(&stack);
+    let desktop_id = desktop.session_device_id();
+    let remote = desktop.session.remote().unwrap();
+    assert!(remote.fetch_device_wrap(wiki, desktop_id).unwrap().is_some(), "restore wrapped the key for this device");
+    // Only this device's own keys stay on it; the recovery keys are gone.
+    let stored: Vec<String> = desktop.secrets.names().unwrap();
+    assert_eq!(stored.len(), 1, "{stored:?}");
+    let devices = remote.fetch_devices(user.id).unwrap();
+    assert_eq!(devices.len(), 3, "recovery, laptop and desktop");
 }
