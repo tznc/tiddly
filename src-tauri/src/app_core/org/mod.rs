@@ -6,7 +6,12 @@
 
 use std::ops::Range;
 
+mod patch;
 mod timestamp;
+#[allow(unused_imports)] // Used by the Org store in the next change of this stack.
+pub(crate) use patch::{
+    set_file_property, set_heading_property, set_keyword, set_planning, set_priority, set_todo, Edit,
+};
 pub(crate) use timestamp::Timestamp;
 
 /// TODO keywords: the not-done states, then the done states.
