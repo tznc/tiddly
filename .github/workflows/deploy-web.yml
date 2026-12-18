@@ -3,7 +3,10 @@ name: Deploy Web
 on:
   # A manual run on main redeploys production, for example after the secrets change.
   workflow_dispatch:
-  # Only the Docusaurus site and the design tokens and icons it reads.
+  # Ships the new release's web app (see "Fetch the web app" below).
+  release:
+    types: [published]
+  # The Docusaurus site, the design tokens and icons it reads, and the app's routing.
   push:
     branches:
       - main
@@ -11,6 +14,11 @@ on:
       - "web/**"
       - "design/**"
       - "e2e/demo/**"
+      # The middleware that routes to the release's web app.
+      - "functions/**"
+      - "src/web/**"
+      - "scripts/merge-pages.mjs"
+      - "scripts/release/fetch-web-app.sh"
       - ".github/workflows/deploy-web.yml"
   pull_request:
     branches:
@@ -45,6 +53,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # A release event checks out the tag; record main instead.
+          ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || '' }}
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
@@ -128,13 +139,18 @@ jobs:
       run:
         shell: bash
         working-directory: web
-    # A pull_request run has ref refs/pull/<n>/merge, so only push and manual runs on main reach production.
+    # A pull_request run has ref refs/pull/<n>/merge, so only push, release and
+    # manual runs on main reach production.
     environment:
-      name: ${{ github.ref == 'refs/heads/main' && 'production' || 'preview' }}
-      url: ${{ github.ref == 'refs/heads/main' && 'https://tiddly.app' || steps.preview.outputs.pages-deployment-alias-url }}
+      name: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'release') && 'production' || 'preview' }}
+      url: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'release') && 'https://tiddly.app' || steps.preview.outputs.pages-deployment-alias-url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          # A release event checks out the tag; deploy main instead so an older
+          # tag never rolls the site back. The app comes from the release.
+          ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || '' }}
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
@@ -155,14 +171,30 @@ jobs:
           path: web/static/video
       - name: Build docs
         run: npm run build
+      # The web app ships from the latest published release, never from this
+      # checkout. With no release, the site deploys alone, without the app
+      # or its middleware (functions/).
+      - name: Fetch the web app from the latest release
+        id: app
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(bash scripts/release/fetch-web-app.sh "$GITHUB_REPOSITORY" dist-web)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Merge the web app into the site
+        if: steps.app.outputs.tag != ''
+        working-directory: ${{ github.workspace }}
+        run: node scripts/merge-pages.mjs web/build dist-web dist-pages
       - name: Publish to Production
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' || github.event_name == 'release'
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy build --project-name=tiddly --branch=main
-          workingDirectory: web
+          # Run from the repository root, wrangler also deploys functions/.
+          command: pages deploy ${{ steps.app.outputs.tag && 'dist-pages' || 'build' }} --project-name=tiddly --branch=main
+          workingDirectory: ${{ steps.app.outputs.tag && '.' || 'web' }}
       # A fork PR gets no secrets, so it builds and typechecks but skips the preview.
       - name: Publish Preview
         id: preview
@@ -171,5 +203,5 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy build --project-name=tiddly --branch=preview-${{ github.event.pull_request.number }}
-          workingDirectory: web
+          command: pages deploy ${{ steps.app.outputs.tag && 'dist-pages' || 'build' }} --project-name=tiddly --branch=preview-${{ github.event.pull_request.number }}
+          workingDirectory: ${{ steps.app.outputs.tag && '.' || 'web' }}

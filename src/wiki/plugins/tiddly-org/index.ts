@@ -4,6 +4,7 @@
  *
  *   <$action-settodo $tiddler=<<currentTiddler>> [$state="DONE"]/>  cycles, or sets $state
  *   <$action-cyclepriority $tiddler=<<currentTiddler>>/>            A → B → C → none
+ *   <$tiddly-org-agenda/>, <$tiddly-org-today/>                     Agenda page, Home tile
  *
  * Also registers Cmd+K palette commands for the current tiddler.
  */
@@ -20,6 +21,11 @@ declare const $tw: {
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
 };
 
+import { createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+
+import { TodayTile } from "./today-tile";
+import { AgendaTab } from "./todo-board-ui";
 import { registerPaletteCommands } from "../tiddly-cmdk/commands";
 import {
   clearTaskPatch,
@@ -119,6 +125,53 @@ exports["action-cyclepriority"] = defineAction((widget) => {
   writePatch(widget.wiki, widget.actionTiddler!, nextPriorityPatch);
 });
 
+// ─── React pages: the Agenda page and the Home "Today" tile ────────────────
+
+interface PageWidget extends ActionWidget {
+  domNodes: Element[];
+  parentDomNode?: Element | null;
+  dispatchEvent(event: Record<string, unknown>): void;
+  agendaRoot?: Root | null;
+}
+
+/** A widget that mounts a React component taking `navigate`; it subscribes to wiki changes itself. */
+const reactWidget = (
+  className: string,
+  component: (props: { navigate: (title: string) => void }) => unknown,
+) => {
+  function ReactPageWidget(
+    this: PageWidget,
+    parseTreeNode: unknown,
+    options: unknown,
+  ) {
+    this.initialise(parseTreeNode, options);
+  }
+  ReactPageWidget.prototype = new Widget(undefined, undefined);
+  ReactPageWidget.prototype.render = function (
+    this: PageWidget,
+    parent: Element,
+    nextSibling: Element | null,
+  ) {
+    this.parentDomNode = parent;
+    const container = document.createElement("div");
+    container.className = className;
+    parent.insertBefore(container, nextSibling);
+    this.domNodes.push(container);
+    this.agendaRoot = createRoot(container);
+    const navigate = (title: string) =>
+      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+    this.agendaRoot.render(createElement(component, { navigate }));
+  };
+  ReactPageWidget.prototype.refresh = () => false;
+  ReactPageWidget.prototype.destroy = function (this: PageWidget) {
+    this.agendaRoot?.unmount();
+    this.agendaRoot = null;
+  };
+  return ReactPageWidget;
+};
+
+exports["tiddly-org-agenda"] = reactWidget("tiddly-org-agenda", AgendaTab);
+exports["tiddly-org-today"] = reactWidget("tiddly-org-today", TodayTile);
 // ─── Cmd+K palette commands (tiddly-cmdk) ────────────────────────────────────
 
 const readSeq = () =>
