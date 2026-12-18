@@ -8,6 +8,7 @@
     "build": "docusaurus build",
     "serve": "docusaurus serve",
     "clear": "docusaurus clear",
+    "build:plugins-catalog": "node scripts/fetch-plugins-catalog.mts",
     "typecheck": "tsc",
     "qa": "playwright test",
     "qa:gallery": "node ../scripts/qa-gallery/build.mjs qa/.shots",
