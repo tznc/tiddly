@@ -6,6 +6,7 @@
 import {
   type ChatMessage,
   type ChatRequest,
+  type ToolSpec,
   DEFAULT_MAX_TOKENS,
   parseStream,
   type Provider,
@@ -36,9 +37,22 @@ export const CORS = {
 
 const json = (body: unknown, status: number) => Response.json(body, { status, headers: CORS });
 
-const isMessage = (m: unknown): m is ChatMessage =>
-  !!m && typeof m === "object" &&
-  ["user", "assistant"].includes((m as ChatMessage).role) && typeof (m as ChatMessage).content === "string";
+// deno-lint-ignore no-explicit-any
+const isObject = (v: unknown): v is Record<string, any> => !!v && typeof v === "object" && !Array.isArray(v);
+
+const isToolCall = (c: unknown) => isObject(c) && typeof c.id === "string" && typeof c.name === "string" && isObject(c.input);
+const isToolResult = (r: unknown) => isObject(r) && typeof r.id === "string" && typeof r.text === "string";
+
+const isMessage = (m: unknown): m is ChatMessage => {
+  if (!isObject(m) || typeof m.content !== "string") return false;
+  if (m.role === "user") return true;
+  if (m.role === "assistant") return m.tool_calls === undefined || (Array.isArray(m.tool_calls) && m.tool_calls.every(isToolCall));
+  if (m.role === "tool") return Array.isArray(m.results) && m.results.every(isToolResult);
+  return false;
+};
+
+const isToolSpec = (t: unknown): t is ToolSpec =>
+  isObject(t) && typeof t.name === "string" && typeof t.description === "string" && isObject(t.schema);
 
 const parseChat = (body: unknown): ChatRequest | null => {
   const b = body as Partial<ChatRequest> | null;
@@ -46,19 +60,22 @@ const parseChat = (body: unknown): ChatRequest | null => {
   if (!b.messages.every(isMessage)) return null;
   if (b.system !== undefined && typeof b.system !== "string") return null;
   if (b.max_tokens !== undefined && !(Number.isInteger(b.max_tokens) && b.max_tokens > 0)) return null;
-  return { model: b.model, system: b.system, messages: b.messages, max_tokens: b.max_tokens };
+  if (b.tools !== undefined && !(Array.isArray(b.tools) && b.tools.every(isToolSpec))) return null;
+  return { model: b.model, system: b.system, messages: b.messages, max_tokens: b.max_tokens, tools: b.tools };
 };
 
 // Rough upper bound (about 4 characters per token) used only to hold budget;
 // the call is billed on the provider's reported usage.
 const estimateTokens = (chat: ChatRequest) => {
-  const chars = (chat.system ?? "").length + chat.messages.reduce((n, m) => n + m.content.length, 0);
+  const chars = (chat.system ?? "").length + (chat.tools ? JSON.stringify(chat.tools).length : 0) +
+    chat.messages.reduce((n, m) => n + m.content.length + (m.role === "tool" ? JSON.stringify(m.results).length : 0) +
+      (m.role === "assistant" && m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0);
   return Math.ceil(chars / 4) + (chat.max_tokens ?? DEFAULT_MAX_TOKENS);
 };
 
 export const handleProxy = async (body: unknown, userId: string, deps: ProxyDeps, keys: ProviderKeys) => {
   const chat = parseChat(body);
-  if (!chat) return json({ error: "expected { model, messages: [{ role, content }], system?, max_tokens? }" }, 400);
+  if (!chat) return json({ error: "expected { model, messages: [{ role, content }], system?, max_tokens?, tools? }" }, 400);
   const model = await deps.model(chat.model);
   if (!model) return json({ error: "unknown model" }, 404);
 
@@ -88,8 +105,8 @@ export const handleProxy = async (body: unknown, userId: string, deps: ProxyDeps
       let output = 0;
       try {
         for await (const e of parseStream(model.provider, upstream.body!)) {
-          if (e.type === "text") send(c, e);
-          else [input, output] = [e.input, e.output];
+          if (e.type === "usage") [input, output] = [e.input, e.output];
+          else send(c, e);
         }
       } finally {
         // Settles on success, upstream errors and client cancellation alike.
