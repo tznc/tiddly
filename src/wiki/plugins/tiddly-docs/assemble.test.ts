@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   buildDocRequest,
+  docTitles,
   leadingPragmas,
   sectionFormat,
   splitBlocks,
@@ -146,5 +147,23 @@ describe("buildDocRequest", () => {
     ).toThrow(/Missing section/);
     const loop = fakeWiki({ A: { text: "{{B}}" }, B: { text: "{{A}}" } });
     expect(() => buildDocRequest(loop, "A")).toThrow(/A → B → A/);
+  });
+});
+
+describe("docTitles", () => {
+  it("lists the tiddler and every tiddler it transcludes, without rendering", () => {
+    const wiki = fakeWiki({
+      Book: { text: "{{Chapter}}\n{{Fig||Tpl}}\n{{Gone}}" },
+      Chapter: { text: "{{Book}}\n{{Section}}" },
+      Section: { text: "x" },
+    });
+    expect(docTitles(wiki, "Book")).toEqual([
+      "Book",
+      "Chapter",
+      "Section",
+      "Fig",
+      "Tpl",
+      "Gone",
+    ]);
   });
 });

@@ -87,7 +87,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-docs/docs.js",
-    browserExportKeys: ["tiddly-docs-export-button"],
+    browserExportKeys: ["tiddly-docs-export-button", "tiddly-docs-preview"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-srs/review.js",

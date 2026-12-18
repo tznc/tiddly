@@ -147,3 +147,26 @@ export const buildDocRequest = (wiki: DocWiki, title: string): DocRequest => {
     sections: expand(wiki, title, []),
   };
 };
+
+/**
+ * Every title a tiddler's export depends on: itself and, depth first, each tiddler
+ * (and template) it transcludes at block level. No rendering, so cheap enough to
+ * decide on each wiki change whether a preview needs refreshing.
+ */
+export const docTitles = (
+  wiki: DocWiki,
+  title: string,
+  seen: string[] = [],
+): string[] => {
+  if (seen.includes(title)) return seen;
+  seen.push(title);
+  for (const block of splitBlocks(
+    String(wiki.getTiddler(title)?.fields.text ?? ""),
+  )) {
+    if (block.kind !== "transclude") continue;
+    docTitles(wiki, block.title, seen);
+    if (block.template && !seen.includes(block.template))
+      seen.push(block.template);
+  }
+  return seen;
+};
