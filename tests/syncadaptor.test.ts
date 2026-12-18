@@ -73,9 +73,17 @@ function makeBridge(overrides: Partial<MockBridge> = {}): MockBridge {
   };
 }
 
-function makeStubTw() {
+type SaveTransform = (title: string, fields: Record<string, string>, wiki: unknown) => Record<string, string> | null;
+
+function makeStubTw(saveTransforms: SaveTransform[] = []) {
   return {
     browser: true,
+    modules: {
+      forEachModuleOfType(moduleType: string, callback: (title: string, module: { transform: SaveTransform }) => void) {
+        if (moduleType !== "tiddly-save-transform") return;
+        saveTransforms.forEach((transform, index) => callback(`transform-${index}`, { transform }));
+      },
+    },
     utils: {
       each<T>(
         collection: Record<string, T> | T[] | null | undefined,
@@ -125,10 +133,10 @@ beforeAll(async () => {
   adaptorSource = stripTidHeader(raw);
 });
 
-function evalAdaptor(bridge: MockBridge, windowStub?: WindowStub): AdaptorClass {
+function evalAdaptor(bridge: MockBridge, windowStub?: WindowStub, saveTransforms: SaveTransform[] = []): AdaptorClass {
   const exports: Record<string, unknown> = {};
   const stubWindow = windowStub ?? makeWindowStub(bridge);
-  const $tw = makeStubTw();
+  const $tw = makeStubTw(saveTransforms);
   const runner = new Function("exports", "$tw", "window", "src", "eval(src);");
   runner(exports, $tw, stubWindow, adaptorSource);
   return exports.adaptorClass as AdaptorClass;
@@ -270,6 +278,24 @@ describe("syncadaptor saveTiddler", () => {
     expect(settle).not.toBeNull();
     expect((settle!.adaptorInfo as { bag: string }).bag).toBe("default");
     expect(settle!.revision).toBe("1");
+    vi.useRealTimers();
+  });
+
+  it("sends the fields a tiddly-save-transform module returns, and the original fields when it returns null", async () => {
+    vi.useFakeTimers();
+    const bridge = makeBridge();
+    const toMarkdown: SaveTransform = (title, fields) =>
+      title === "Note" ? { ...fields, text: "**b**", type: "text/x-markdown" } : null;
+    const AdaptorClass = evalAdaptor(bridge, undefined, [toMarkdown]);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    adaptor.saveTiddler({ fields: { title: "Note", text: "''b''" } }, () => {});
+    adaptor.saveTiddler({ fields: { title: "Other", text: "''b''" } }, () => {});
+    await vi.advanceTimersByTimeAsync(800);
+
+    const saved = Object.fromEntries(bridge.tw_put_tiddler.mock.calls as [string, Record<string, string>][]);
+    expect(saved.Note).toMatchObject({ text: "**b**", type: "text/x-markdown" });
+    expect(saved.Other).toMatchObject({ text: "''b''" });
     vi.useRealTimers();
   });
 
