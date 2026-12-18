@@ -162,6 +162,8 @@ pub enum SyncError {
     /// them with the recovery passphrase instead.
     KeysExist,
     Network(String),
+    /// A unique value, such as a wiki slug, is already taken (errcode 23505).
+    Conflict,
     /// A pulled row failed authentication.
     Corrupt(String),
     /// A pulled row is authentic but in a format from a newer app version.

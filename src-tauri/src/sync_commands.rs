@@ -66,6 +66,7 @@ impl From<SyncError> for SyncCommandError {
                 "Sync keys are already set up for this account. Choose Restore and enter your recovery passphrase.".into(),
             ),
             SyncError::Network(m) => ("network", m),
+            SyncError::Conflict => ("conflict", "That name is already taken.".into()),
             SyncError::Corrupt(m) => ("corrupt", m),
             SyncError::UpdateRequired(_) => (
                 "update_required",
@@ -248,7 +249,20 @@ pub fn sync_enable(
     let wiki_id = lock(&state.sync)?
         .create_remote_wiki(&state.secrets)
         .map_err(SyncCommandError::from)?;
-    lock(&state.core)?.link_wiki_for_window(&label, wiki_id)?;
+    let name = {
+        let mut core = lock(&state.core)?;
+        core.link_wiki_for_window(&label, wiki_id)?;
+        core.shared_app_state_for_window(&label, false)?
+            .current_wiki
+            .map(|wiki| wiki.display_name)
+    };
+    // The dashboard falls back to the default slug when this fails, so a
+    // failure does not undo enabling sync.
+    if let Some(name) = name {
+        if let Err(error) = lock(&state.sync)?.set_wiki_name(&state.secrets, wiki_id, &name) {
+            log::warn!("sync_enable: could not set the wiki name: {error:?}");
+        }
+    }
     Ok(wiki_id.to_string())
 }
 
