@@ -35,6 +35,16 @@ export const cardSummary = (
   };
 };
 
+/**
+ * Plain `{{Title}}` blocks are sections and fold to cards. A templated transclusion
+ * (`{{Title||Template}}`, e.g. a PDF quote or an image) shows what its template
+ * renders, so it stays inline.
+ */
+export const showsAsCard = (attrs: {
+  title: string;
+  template: string | null;
+}): boolean => !attrs.template;
+
 const iconButton =
   "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-foreground/5 hover:text-foreground";
 

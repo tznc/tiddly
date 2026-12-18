@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TranscludeBlock } from "./transcludeBlock";
-import { cardSummary, TransclusionCard } from "./transclusionCard";
+import { cardSummary, showsAsCard, TransclusionCard } from "./transclusionCard";
 
 afterEach(cleanup);
 
@@ -89,6 +89,19 @@ describe("TransclusionCard", () => {
       />,
     );
     expect(screen.getByText("Missing tiddler")).toBeTruthy();
+  });
+});
+
+describe("showsAsCard", () => {
+  it("folds plain transclusions but keeps templated ones (quotes, images) inline", () => {
+    expect(showsAsCard({ title: "Introduction", template: null })).toBe(true);
+    expect(showsAsCard({ title: "Introduction", template: "" })).toBe(true);
+    expect(
+      showsAsCard({
+        title: "Paper.pdf/annotation/1",
+        template: "$:/plugins/tiddly-pdf/ui/QuoteTemplate",
+      }),
+    ).toBe(false);
   });
 });
 
