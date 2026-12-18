@@ -1,12 +1,18 @@
 //! Approval gate for plugin packs in the wiki folder.
 //!
-//! A disk plugin pack loads at boot only when `$:/config/Tiddly/PluginApprovals/<title>`
+//! A disk plugin pack loads at boot only when `$:/config/Tiddly/PluginApprovals/<key id>/<title>`
 //! holds an HMAC of the pack's current content hash. The HMAC key is not in the wiki
 //! folder, so an agent, a text editor or an import can write a pack but cannot approve it.
 //! Packs without a valid approval are "pending": the shell boots the wiki with them disabled.
+//!
+//! A signed-in user's key is derived from their sync secret key, so their approvals sync
+//! and verify on each of their devices. Without sign-in, a random per-wiki key is kept in
+//! the app's secret store. Each key writes its own approval tiddler (by key id), so
+//! collaborators on a shared wiki never overwrite, or count for, each other's approvals.
 
-use hmac::{Hmac, Mac};
 use crypto_box::aead::{rand_core::RngCore, OsRng};
+use hkdf::Hkdf;
+use hmac::{Hmac, Mac};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -16,6 +22,7 @@ use crate::TwFields;
 
 pub(crate) const APPROVAL_PREFIX: &str = "$:/config/Tiddly/PluginApprovals/";
 const VERSION: &str = "v1";
+const USER_KEY_INFO: &[u8] = b"tiddly/plugins/approval/v1";
 /// Fields that change on every save without changing what the plugin does.
 const VOLATILE_FIELDS: [&str; 4] = ["bag", "created", "modified", "revision"];
 
@@ -70,8 +77,28 @@ pub(crate) fn verify(key: &ApprovalKey, title: &str, fields: &TwFields, approval
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
-/// The approval key for a wiki: read from the app's secret store (outside the wiki
-/// folder), or created on first use.
+/// The approval key for a signed-in user, derived from their sync secret key.
+pub(crate) fn user_approval_key(user_secret: &[u8; 32]) -> ApprovalKey {
+    let mut key = [0u8; 32];
+    Hkdf::<Sha256>::new(None, user_secret)
+        .expand(USER_KEY_INFO, &mut key)
+        .expect("32 bytes is a valid HKDF length");
+    key
+}
+
+/// A short public id for a key, used in approval titles. Reveals nothing about the key.
+pub(crate) fn key_id(key: &ApprovalKey) -> String {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("HMAC takes any key length");
+    mac.update(b"key-id");
+    to_hex(&mac.finalize().into_bytes()[..8])
+}
+
+fn approval_title(key: &ApprovalKey, title: &str) -> String {
+    format!("{APPROVAL_PREFIX}{}/{title}", key_id(key))
+}
+
+/// The local approval key for a wiki: read from the app's secret store (outside the
+/// wiki folder), or created on first use.
 pub(crate) fn approval_key(secrets: &dyn SecretStore, wiki_root: &str) -> AppResult<ApprovalKey> {
     let name = format!("plugin-approval-{}", &to_hex(&Sha256::digest(wiki_root.as_bytes()))[..32]);
     if let Some(stored) = secrets.get(&name)? {
@@ -86,7 +113,8 @@ pub(crate) fn approval_key(secrets: &dyn SecretStore, wiki_root: &str) -> AppRes
 }
 
 impl WikiStore {
-    pub(crate) fn plugin_boot_state(&self, key: &ApprovalKey) -> PluginBootState {
+    /// A pack is approved when any of `keys` (the user's own keys) approves its content.
+    pub(crate) fn plugin_boot_state(&self, keys: &[ApprovalKey]) -> PluginBootState {
         let list = self.list_plugins();
         let mut state = PluginBootState {
             disabled: list.disabled.clone(),
@@ -96,12 +124,13 @@ impl WikiStore {
             let Ok(fields) = self.get_tiddler(&plugin.title) else {
                 continue;
             };
-            let approval = self
-                .get_tiddler(&format!("{APPROVAL_PREFIX}{}", plugin.title))
-                .ok()
-                .and_then(|approval| approval.get("text").cloned())
-                .unwrap_or_default();
-            if !verify(key, &plugin.title, &fields, &approval) {
+            let approved = keys.iter().any(|key| {
+                self.get_tiddler(&approval_title(key, &plugin.title))
+                    .ok()
+                    .and_then(|approval| approval.get("text").cloned())
+                    .is_some_and(|approval| verify(key, &plugin.title, &fields, &approval))
+            });
+            if !approved {
                 state.pending.push(plugin.title.clone());
                 if !state.disabled.contains(&plugin.title) {
                     state.disabled.push(plugin.title.clone());
@@ -113,16 +142,22 @@ impl WikiStore {
         state
     }
 
-    /// Approves the pack's current content.
-    pub(crate) fn approve_plugin(&mut self, key: &ApprovalKey, title: &str) -> AppResult<()> {
+    /// The current approval tiddler `key` holds for `title`, if any (for sync bookkeeping).
+    pub(crate) fn approval_for(&self, key: &ApprovalKey, title: &str) -> Option<TwFields> {
+        self.get_tiddler(&approval_title(key, title)).ok()
+    }
+
+    /// Approves the pack's current content with `key`. Returns the approval tiddler's title.
+    pub(crate) fn approve_plugin(&mut self, key: &ApprovalKey, title: &str) -> AppResult<String> {
         let fields = self.get_tiddler(title)?;
         if !fields.contains_key("plugin-type") {
             return Err(format!("Not a plugin: {title}"));
         }
         let mut approval = TwFields::new();
         approval.insert("text".to_string(), sign(key, title, &content_hash(&fields)));
-        self.save_tiddler(&format!("{APPROVAL_PREFIX}{title}"), approval)?;
-        Ok(())
+        let approval_title = approval_title(key, title);
+        self.save_tiddler(&approval_title, approval)?;
+        Ok(approval_title)
     }
 }
 
@@ -171,7 +206,7 @@ mod tests {
     #[test]
     fn unapproved_pack_is_pending_and_booted_disabled() {
         let temp = tempdir().expect("temp");
-        let state = store_with_pack(&temp).plugin_boot_state(&KEY);
+        let state = store_with_pack(&temp).plugin_boot_state(&[KEY]);
         assert!(state.approved.is_empty());
         assert_eq!(state.pending, vec![TITLE.to_string()]);
         assert_eq!(state.disabled, vec![TITLE.to_string()]);
@@ -183,13 +218,13 @@ mod tests {
         let mut store = store_with_pack(&temp);
         store.approve_plugin(&KEY, TITLE).expect("approve");
 
-        let state = store.plugin_boot_state(&KEY);
+        let state = store.plugin_boot_state(&[KEY]);
         assert_eq!(state.approved.len(), 1);
         assert_eq!(state.approved[0].get("title").map(String::as_str), Some(TITLE));
         assert!(state.pending.is_empty() && state.disabled.is_empty());
 
         store.save_tiddler(TITLE, pack(r#"{"tiddlers":{"a":{}}}"#)).expect("edit");
-        assert_eq!(store.plugin_boot_state(&KEY).pending, vec![TITLE.to_string()]);
+        assert_eq!(store.plugin_boot_state(&[KEY]).pending, vec![TITLE.to_string()]);
     }
 
     #[test]
@@ -197,7 +232,7 @@ mod tests {
         let temp = tempdir().expect("temp");
         let mut store = store_with_pack(&temp);
         store.approve_plugin(&[9u8; 32], TITLE).expect("approve");
-        assert_eq!(store.plugin_boot_state(&KEY).pending, vec![TITLE.to_string()]);
+        assert_eq!(store.plugin_boot_state(&[KEY]).pending, vec![TITLE.to_string()]);
     }
 
     #[test]
@@ -206,7 +241,7 @@ mod tests {
         let mut store = store_with_pack(&temp);
         store.approve_plugin(&KEY, TITLE).expect("approve");
         store.set_plugin_disabled(TITLE, true).expect("disable");
-        let state = store.plugin_boot_state(&KEY);
+        let state = store.plugin_boot_state(&[KEY]);
         assert!(state.approved.is_empty() && state.pending.is_empty());
         assert_eq!(state.disabled, vec![TITLE.to_string()]);
     }
@@ -217,6 +252,34 @@ mod tests {
         let mut store = store_with_pack(&temp);
         store.save_tiddler("Note", TwFields::new()).expect("save");
         assert!(store.approve_plugin(&KEY, "Note").is_err());
+    }
+
+    #[test]
+    fn approval_from_any_held_key_counts() {
+        let temp = tempdir().expect("temp");
+        let mut store = store_with_pack(&temp);
+        store.approve_plugin(&KEY, TITLE).expect("approve");
+        assert!(store.plugin_boot_state(&[[9u8; 32], KEY]).pending.is_empty());
+    }
+
+    #[test]
+    fn each_key_writes_its_own_approval_tiddler() {
+        let temp = tempdir().expect("temp");
+        let mut store = store_with_pack(&temp);
+        let mine = store.approve_plugin(&KEY, TITLE).expect("approve");
+        let theirs = store.approve_plugin(&[9u8; 32], TITLE).expect("approve");
+        assert_ne!(mine, theirs);
+        assert!(mine.starts_with(APPROVAL_PREFIX) && mine.ends_with(TITLE));
+        assert!(store.plugin_boot_state(&[KEY]).pending.is_empty());
+    }
+
+    #[test]
+    fn user_key_is_stable_per_secret_and_not_the_secret() {
+        let secret = [3u8; 32];
+        assert_eq!(user_approval_key(&secret), user_approval_key(&secret));
+        assert_ne!(user_approval_key(&secret), secret);
+        assert_ne!(user_approval_key(&secret), user_approval_key(&[4u8; 32]));
+        assert_eq!(key_id(&KEY).len(), 16);
     }
 
     #[test]

@@ -51,7 +51,7 @@ pub type TwFields = BTreeMap<String, String>;
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 pub(crate) use app_core::{
     tw_timestamp_now, AppResult, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, ExportMode,
-    ExportSubwikiResponse, ExportTheme, approval_key, PluginBootState, PluginList, PLUGIN_APPROVAL_PREFIX, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,
+    ExportSubwikiResponse, ExportTheme, approval_key, user_approval_key, ApprovalKey, PluginBootState, PluginList, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,
     TwPutTiddlerResult, WikiSummary,
 };
 
@@ -1077,31 +1077,51 @@ fn set_plugin_disabled(
     Ok(())
 }
 
+/// The keys whose approvals count for this user: the signed-in user's key (derived from
+/// their sync secret, so it is the same on each of their devices) first, then this wiki's
+/// local key. Takes the sync lock alone, never under the core lock.
+fn plugin_approval_keys(state: &AppHost, wiki_root: &str) -> AppResult<Vec<ApprovalKey>> {
+    let user_secret = state
+        .sync
+        .lock()
+        .map_err(|error| error.to_string())?
+        .user_keys(&state.secrets)
+        .ok()
+        .map(|keys| keys.secret_bytes());
+    let mut keys: Vec<ApprovalKey> = user_secret.iter().map(user_approval_key).collect();
+    keys.push(approval_key(&state.secrets, wiki_root)?);
+    Ok(keys)
+}
+
+fn invocation_wiki_root(state: &AppHost, label: &str) -> AppResult<String> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    Ok(core.wiki_store_for_invocation(label)?.wiki_root().display().to_string())
+}
+
 /// Plugin packs to preload before boot, and titles to boot disabled (user-disabled or
 /// pending approval). Shell-only: the React shell reads it before mounting the iframe.
 #[tauri::command]
 fn plugin_boot_state(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<PluginBootState> {
-    let core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let store = core.wiki_store_for_invocation(label.as_str())?;
-    let key = approval_key(&state.secrets, &store.wiki_root().display().to_string())?;
-    Ok(store.plugin_boot_state(&key))
+    let keys = plugin_approval_keys(&state, &invocation_wiki_root(&state, &label)?)?;
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    Ok(core.wiki_store_for_invocation(label.as_str())?.plugin_boot_state(&keys))
 }
 
 /// Approves a plugin pack's current content so it loads at the next boot. Shell-only:
 /// only the review dialog calls it, never the iframe or an agent tool.
 #[tauri::command]
 fn approve_plugin(title: String, state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<()> {
-    let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let approval_title = format!("{PLUGIN_APPROVAL_PREFIX}{title}");
-    let (wiki_root, before, after) = {
+    let wiki_root = invocation_wiki_root(&state, &label)?;
+    let key = plugin_approval_keys(&state, &wiki_root)?[0];
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let (approval_title, before, after) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-        let wiki_root = store.wiki_root().display().to_string();
-        let key = approval_key(&state.secrets, &wiki_root)?;
-        let before = store.get_tiddler(&approval_title).ok();
-        store.approve_plugin(&key, &title)?;
-        (wiki_root, before, store.get_tiddler(&approval_title)?)
+        let before = store.approval_for(&key, &title);
+        let approval_title = store.approve_plugin(&key, &title)?;
+        let after = store.get_tiddler(&approval_title)?;
+        (approval_title, before, after)
     };
     if let Ok(connection) = core.connection() {
         record_sync_save(&connection, &wiki_root, &approval_title, before.as_ref(), &after);
