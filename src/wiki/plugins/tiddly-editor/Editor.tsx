@@ -20,6 +20,7 @@ import { createCitationExtension, keepCitations } from "./citation-picker";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
 import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { EmbedBlock } from "./markdown-embed";
+import { BabelCodeBlock } from "./babel-codeblock-view";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -393,7 +394,8 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
     editable: !readonly,
     extensions: markdown
       ? [
-          StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
+          StarterKit.configure({ codeBlock: false, link: { openOnClick: false, autolink: true } }),
+          BabelCodeBlock.configure({ title: tiddlerTitle }),
           TaskList,
           TaskItem.configure({ nested: true }),
           Image,
@@ -406,7 +408,8 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
           createCitationExtension(),
         ]
       : [
-          StarterKit.configure({ link: { openOnClick: false, autolink: true } }),
+          StarterKit.configure({ codeBlock: false, link: { openOnClick: false, autolink: true } }),
+          BabelCodeBlock.configure({ title: tiddlerTitle }),
           TaskList,
           TaskItem.configure({ nested: true }),
           Image,
