@@ -128,6 +128,20 @@ const SRS_CLOZE_RULE_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const BABEL_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-org/babel.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "startup",
+  ...TiddlerBuilder,
+};
+
+const BABEL_RULE_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-org/babel-rule.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "wikirule",
+  ...TiddlerBuilder,
+};
+
 const CITE_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-cite/cite.js",
   type: ADAPTOR_TIDDLER.type,
@@ -276,6 +290,7 @@ const historySourceFile = path.join(historySourceDir, "index.tsx");
 const srsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-srs");
 const srsSourceFile = path.join(srsSourceDir, "index.tsx");
 const srsClozeRuleSourceFile = path.join(srsSourceDir, "cloze-rule.ts");
+const babelSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-org");
 const treeSourceFile = path.join(treeSourceDir, "index.tsx");
 const citeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cite");
 const sharedPluginSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-tags.ts");
@@ -298,6 +313,8 @@ const generatedRemindersTid = path.join(tiddlersDir, "tiddly-reminders.tid");
 const generatedHistoryTid = path.join(tiddlersDir, "tiddly-history.tid");
 const generatedSrsTid = path.join(tiddlersDir, "tiddly-srs.tid");
 const generatedSrsClozeRuleTid = path.join(tiddlersDir, "tiddly-srs-cloze-rule.tid");
+const generatedBabelTid = path.join(tiddlersDir, "tiddly-org-babel.tid");
+const generatedBabelRuleTid = path.join(tiddlersDir, "tiddly-org-babel-rule.tid");
 const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
 const generatedCiteTid = path.join(tiddlersDir, "tiddly-cite.tid");
 const generatedCiteRuleTid = path.join(tiddlersDir, "tiddly-cite-rule.tid");
@@ -342,6 +359,7 @@ const watchTargets = [
   remindersSourceDir,
   historySourceDir,
   srsSourceDir,
+  babelSourceDir,
   citeSourceDir,
   bulletsSourceFile,
   treeSourceDir,
@@ -758,6 +776,31 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedRemindersTid, `${REMINDERS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateBabelTiddlers() {
+    const build = (entry: string, extra: Record<string, unknown> = {}) =>
+      esbuildBuild({
+        entryPoints: [path.join(babelSourceDir, entry)],
+        bundle: true,
+        format: "cjs",
+        platform: "browser",
+        target: "es2020",
+        legalComments: "none",
+        write: false,
+        ...extra,
+      });
+    const [babel, rule] = await Promise.all([
+      build("babel.ts", {
+        external: ["$:/core/modules/widgets/codeblock.js"],
+        jsx: "automatic",
+        define: { "process.env.NODE_ENV": '"production"' },
+      }),
+      build("babel-rule.ts"),
+    ]);
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedBabelTid, `${BABEL_TIDDLER.toHeader()}\n\n${babel.outputFiles[0].text}\n`, "utf8");
+    await fs.writeFile(generatedBabelRuleTid, `${BABEL_RULE_TIDDLER.toHeader()}\n\n${rule.outputFiles[0].text}\n`, "utf8");
+  }
+
   async function generateSrsClozeRuleTiddler() {
     const result = await esbuildBuild({
       entryPoints: [srsClozeRuleSourceFile],
@@ -1043,6 +1086,7 @@ export function tiddlyBuildPlugin(): Plugin {
       generateHistoryTiddler(),
       generateSrsTiddler(),
       generateSrsClozeRuleTiddler(),
+      generateBabelTiddlers(),
       generateCiteTiddlers(),
       generateBulletsTiddler(),
       generateTreeTiddler(),
