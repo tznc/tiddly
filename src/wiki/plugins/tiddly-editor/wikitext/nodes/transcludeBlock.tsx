@@ -3,6 +3,11 @@ import { NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tip
 
 import { WikitextPreview } from "../WikitextPreview";
 import { focusBlock, useBlockFocus } from "../useBlockFocus";
+import { cardSummary, TransclusionCard } from "./transclusionCard";
+
+declare const $tw: {
+  wiki: { getTiddler(title: string): { fields: Record<string, unknown> } | undefined };
+};
 
 function transclusionSource(title: string, template: string): string {
   return template ? `{{${title}||${template}}}` : `{{${title}}}`;
@@ -15,12 +20,13 @@ function TranscludeBlockView({ node, updateAttributes, editor, getPos }: NodeVie
 
   if (!focused) {
     return (
-      <NodeViewWrapper
-        data-block="transcludeBlock"
-        onClick={() => focusBlock(editor, getPos)}
-        className="cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
-      >
-        <WikitextPreview text={transclusionSource(title, template)} />
+      <NodeViewWrapper data-block="transcludeBlock" className="outline-none">
+        <TransclusionCard
+          title={template ? `${title} || ${template}` : title}
+          summary={cardSummary($tw.wiki.getTiddler(title)?.fields)}
+          preview={<WikitextPreview text={transclusionSource(title, template)} />}
+          onEdit={() => focusBlock(editor, getPos)}
+        />
       </NodeViewWrapper>
     );
   }
@@ -56,6 +62,8 @@ export const TranscludeBlock = Node.create({
   name: "transcludeBlock",
   group: "block",
   atom: true,
+  // Cards move by their drag handle (`data-drag-handle` in TransclusionCard).
+  draggable: true,
   addAttributes() {
     return {
       title: { default: "" },
