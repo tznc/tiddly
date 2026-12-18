@@ -20,7 +20,9 @@ use uuid::Uuid;
 
 use crate::ai_codex::{codex_args, codex_prompt, CodexParser};
 use crate::ai_hosted::{self, AiUsage, HostedAuth, HostedModel};
-use crate::ai_http::{self, ChatMessage, SseParser};
+use crate::ai_http::{self, SseParser};
+use crate::ai_loop;
+use crate::ai_turns::{ToolSpec, Turn};
 use crate::ai_keys::{self, ByokProvider, Keychain};
 use crate::ai_tools::{SERVER_FLAG, SERVER_NAME};
 use crate::app_core::AppResult;
@@ -115,6 +117,9 @@ pub struct AiRunRequest {
     /// Path of the program that serves the chat tools, set by [`ai_run`] when `chat_tools` is on.
     #[serde(skip)]
     pub tool_server: Option<String>,
+    /// Environment for the tool server: the app's tool channel URL and this run's token.
+    #[serde(skip)]
+    pub tool_env: Vec<(String, String)>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -180,8 +185,13 @@ fn claude_args(request: &AiRunRequest) -> Vec<String> {
     .map(|arg| arg.to_string())
     .collect();
     if let Some(server) = tool_server(request) {
+        let env: serde_json::Map<String, Value> = request
+            .tool_env
+            .iter()
+            .map(|(name, value)| (name.clone(), Value::String(value.clone())))
+            .collect();
         let config = serde_json::json!({
-            "mcpServers": { SERVER_NAME: { "command": server, "args": [SERVER_FLAG] } }
+            "mcpServers": { SERVER_NAME: { "command": server, "args": [SERVER_FLAG], "env": env } }
         });
         args.push(format!("--mcp-config={config}"));
         args.push(format!("--allowedTools=mcp__{SERVER_NAME}"));
@@ -292,17 +302,40 @@ pub struct AiState {
     http_runs: Mutex<HashMap<String, Arc<AtomicBool>>>,
     /// Message history of direct-API chats, by the session id handed out in
     /// `Started`. In memory only: a chat resumed after a restart starts fresh.
-    chats: Mutex<HashMap<String, Vec<ChatMessage>>>,
+    chats: Mutex<HashMap<String, Vec<Turn>>>,
 }
 
 /// The history for `session_id` plus the new user prompt.
-fn next_messages(chats: &HashMap<String, Vec<ChatMessage>>, session_id: &str, prompt: &str) -> Vec<ChatMessage> {
-    let mut messages = chats.get(session_id).cloned().unwrap_or_default();
-    messages.push(ChatMessage { role: "user".into(), content: prompt.into() });
-    messages
+fn next_messages(chats: &HashMap<String, Vec<Turn>>, session_id: &str, prompt: &str) -> Vec<Turn> {
+    let mut turns = chats.get(session_id).cloned().unwrap_or_default();
+    turns.push(Turn::User(prompt.into()));
+    turns
 }
 
-fn run_http(app: AppHandle, ai_state: &AiState, request: AiRunRequest, hosted: Option<HostedAuth>) -> AppResult<AiRunInfo> {
+/// How a direct-API or hosted run reaches its model.
+enum HttpTarget {
+    Byok(ai_keys::ByokProvider, ai_keys::ProviderCredentials),
+    Hosted(HostedAuth),
+}
+
+impl HttpTarget {
+    fn call(&self, model: &str, system: Option<&str>, turns: &[Turn], tools: &[ToolSpec]) -> (ai_http::HttpCall, SseParser) {
+        match self {
+            Self::Byok(provider, creds) => {
+                (ai_http::chat_call(*provider, creds, model, system, turns, tools), SseParser::new(*provider))
+            }
+            Self::Hosted(auth) => (ai_hosted::chat_call(auth, model, system, turns, tools), SseParser::hosted()),
+        }
+    }
+}
+
+fn run_http(
+    app: AppHandle,
+    ai_state: &AiState,
+    request: AiRunRequest,
+    hosted: Option<HostedAuth>,
+    window_label: Option<String>,
+) -> AppResult<AiRunInfo> {
     let model = request
         .model
         .clone()
@@ -314,17 +347,28 @@ fn run_http(app: AppHandle, ai_state: &AiState, request: AiRunRequest, hosted: O
         .filter(|id| !id.is_empty())
         .unwrap_or_else(|| Uuid::new_v4().to_string());
     let mut messages = next_messages(&*ai_state.chats.lock().map_err(|e| e.to_string())?, &session_id, &request.prompt);
-    let system = request.system_prompt.as_deref();
-    let (call, mut parser) = match (request.provider.byok(), hosted) {
-        (Some(provider), _) => {
-            let creds = ai_keys::credentials(&Keychain, provider)?
-                .ok_or("No API key saved for this provider. Add one in the AI settings.")?;
-            (ai_http::chat_call(provider, &creds, &model, system, &messages), SseParser::new(provider))
-        }
-        (None, Some(auth)) => (ai_hosted::chat_call(&auth, &model, system, &messages), SseParser::hosted()),
+    let system = request.system_prompt.clone();
+    let target = match (request.provider.byok(), hosted) {
+        (Some(provider), _) => HttpTarget::Byok(
+            provider,
+            ai_keys::credentials(&Keychain, provider)?
+                .ok_or("No API key saved for this provider. Add one in the AI settings.")?,
+        ),
+        (None, Some(auth)) => HttpTarget::Hosted(auth),
         (None, None) => return Err("Sign in to use hosted models.".into()),
     };
     let is_hosted = request.provider == AiProvider::Hosted;
+    // The same tools the CLIs get, run in this process; plugin tools reach the wiki window
+    // that started the run through the tool channel.
+    let tools = if request.chat_tools { crate::ai_tools::tool_specs() } else { Vec::new() };
+    let channel = request
+        .chat_tools
+        .then(|| app.try_state::<crate::ToolChannelState>())
+        .flatten()
+        .map(|channel| {
+            let token = channel.0.issue_token(&crate::window_label_from_invoke(window_label));
+            (channel.0.url().to_string(), token)
+        });
 
     let run_id = Uuid::new_v4().to_string();
     let cancelled = Arc::new(AtomicBool::new(false));
@@ -339,33 +383,45 @@ fn run_http(app: AppHandle, ai_state: &AiState, request: AiRunRequest, hosted: O
         let emit = |event| {
             let _ = app.emit(AI_EVENT, AiEventPayload { run_id: &thread_run_id, event });
         };
-        emit(AiEvent::Started { provider_session_id: session_id.clone(), model: Some(model) });
-        let error = match ai_http::send(&call) {
-            Ok(reader) => {
-                ai_http::stream(reader, &mut parser, &cancelled, emit);
-                if let Some(remaining) = parser.remaining {
-                    emit(AiEvent::Quota { remaining, upgrade_required: false });
+        emit(AiEvent::Started { provider_session_id: session_id.clone(), model: Some(model.clone()) });
+        let ask = |turns: &[Turn]| {
+            let (call, mut parser) = target.call(&model, system.as_deref(), turns, &tools);
+            match ai_http::send(&call) {
+                Ok(reader) => {
+                    ai_http::stream(reader, &mut parser, &cancelled, emit);
+                    if let Some(remaining) = parser.remaining {
+                        emit(AiEvent::Quota { remaining, upgrade_required: false });
+                    }
+                    ai_loop::Round { text: parser.text.clone(), calls: parser.tool_calls(), error: parser.error.clone() }
                 }
-                parser.error.clone()
-            }
-            Err(error) if is_hosted => {
-                let (message, upgrade_required) = ai_hosted::describe_error(&error);
-                if upgrade_required {
-                    emit(AiEvent::Quota { remaining: Some(0), upgrade_required });
+                Err(error) if is_hosted => {
+                    let (message, upgrade_required) = ai_hosted::describe_error(&error);
+                    if upgrade_required {
+                        emit(AiEvent::Quota { remaining: Some(0), upgrade_required });
+                    }
+                    ai_loop::Round { error: Some(message), ..ai_loop::Round::default() }
                 }
-                Some(message)
+                Err(error) => ai_loop::Round { error: Some(error), ..ai_loop::Round::default() },
             }
-            Err(error) => Some(error),
         };
+        let (text, error) = ai_loop::converse(
+            &mut messages,
+            &cancelled,
+            ask,
+            |call| crate::ai_tools::call_tool_blocking(channel.clone(), call),
+            emit,
+        );
+        if let (Some((_, token)), Some(state)) = (&channel, app.try_state::<crate::ToolChannelState>()) {
+            state.0.revoke_token(token);
+        }
         let state = app.state::<AiState>();
         if error.is_none() && !cancelled.load(Ordering::Relaxed) {
-            messages.push(ChatMessage { role: "assistant".into(), content: parser.text.clone() });
             if let Ok(mut chats) = state.chats.lock() {
                 chats.insert(session_id.clone(), messages);
             }
         }
         emit(AiEvent::Done {
-            result: parser.text,
+            result: text,
             is_error: error.is_some(),
             provider_session_id: Some(session_id),
             cost_usd: None,
@@ -409,14 +465,24 @@ pub fn ai_run(
     ai_state: State<'_, AiState>,
     host: State<'_, crate::AppHost>,
     mut request: AiRunRequest,
+    window_label: Option<String>,
 ) -> AppResult<AiRunInfo> {
     if !request.provider.is_cli() {
-        return run_http(app, &ai_state, request, hosted_auth(&host)?);
+        return run_http(app, &ai_state, request, hosted_auth(&host)?, window_label);
     }
+    let mut tool_token = None;
     if request.chat_tools {
         request.tool_server = std::env::current_exe()
             .ok()
             .map(|path| path.to_string_lossy().into_owned());
+        if let Some(channel) = app.try_state::<crate::ToolChannelState>() {
+            let token = channel.0.issue_token(&crate::window_label_from_invoke(window_label));
+            request.tool_env = vec![
+                (crate::tool_channel::URL_ENV.to_string(), channel.0.url().to_string()),
+                (crate::tool_channel::TOKEN_ENV.to_string(), token.clone()),
+            ];
+            tool_token = Some(token);
+        }
     }
     let provider = request.provider;
     let program = provider.program();
@@ -461,6 +527,9 @@ pub fn ai_run(
             );
         });
         let stderr_text = stderr_reader.join().unwrap_or_default();
+        if let (Some(token), Some(channel)) = (&tool_token, app.try_state::<crate::ToolChannelState>()) {
+            channel.0.revoke_token(token);
+        }
         // A cancelled run was already removed (and killed) by `ai_cancel`.
         let child = app
             .state::<AiState>()
@@ -547,7 +616,7 @@ pub fn ai_provider_status(provider: AiProvider) -> AiProviderStatus {
     }
 }
 
-fn hosted_auth(host: &crate::AppHost) -> AppResult<Option<HostedAuth>> {
+pub(crate) fn hosted_auth(host: &crate::AppHost) -> AppResult<Option<HostedAuth>> {
     let session = host.sync.lock().map_err(|e| e.to_string())?;
     Ok(session.auth().map(|(project_url, api_key, access_token)| HostedAuth {
         project_url: project_url.into(),
@@ -612,6 +681,7 @@ mod tests {
             system_prompt: None,
             chat_tools: false,
             tool_server: None,
+            tool_env: Vec::new(),
         }
     }
 
@@ -628,17 +698,14 @@ mod tests {
     #[test]
     fn next_messages_appends_the_prompt_to_the_session_history() {
         let mut chats = HashMap::new();
-        assert_eq!(next_messages(&chats, "s1", "hi"), vec![ChatMessage { role: "user".into(), content: "hi".into() }]);
+        assert_eq!(next_messages(&chats, "s1", "hi"), vec![Turn::User("hi".into())]);
         chats.insert(
             "s1".to_string(),
-            vec![
-                ChatMessage { role: "user".into(), content: "hi".into() },
-                ChatMessage { role: "assistant".into(), content: "hello".into() },
-            ],
+            vec![Turn::User("hi".into()), Turn::Assistant { text: "hello".into(), calls: vec![] }],
         );
         let next = next_messages(&chats, "s1", "more");
         assert_eq!(next.len(), 3);
-        assert_eq!(next[2], ChatMessage { role: "user".into(), content: "more".into() });
+        assert_eq!(next[2], Turn::User("more".into()));
     }
 
     #[test]
@@ -651,10 +718,30 @@ mod tests {
         assert_eq!(
             args[7..],
             [
-                r#"--mcp-config={"mcpServers":{"tiddly":{"args":["--mcp-server"],"command":"/app/tiddly"}}}"#,
+                r#"--mcp-config={"mcpServers":{"tiddly":{"args":["--mcp-server"],"command":"/app/tiddly","env":{}}}}"#,
                 "--allowedTools=mcp__tiddly",
             ]
         );
+    }
+
+    #[test]
+    fn claude_args_pass_the_tool_channel_to_the_tool_server() {
+        let args = claude_args(&AiRunRequest {
+            chat_tools: true,
+            tool_server: Some("/app/tiddly".into()),
+            tool_env: vec![("TIDDLY_TOOL_TOKEN".into(), "t0k".into())],
+            ..request()
+        });
+        assert!(args[7].contains(r#""env":{"TIDDLY_TOOL_TOKEN":"t0k"}"#), "{}", args[7]);
+    }
+
+    #[test]
+    fn request_never_reads_the_tool_env() {
+        let request: AiRunRequest = serde_json::from_value(json!({
+            "provider": "claude", "cwd": "/wiki", "prompt": "hi", "toolEnv": [["A", "B"]]
+        }))
+        .unwrap();
+        assert!(request.tool_env.is_empty());
     }
 
     #[test]
