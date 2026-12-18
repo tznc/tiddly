@@ -2,7 +2,11 @@ title: $:/core/ui/EditTemplate/body
 tags: $:/tags/EditTemplate
 
 <%if [<currentTiddler>type[text/x-org]] %>
+<%if [[$:/plugins/tiddly-org/EditTemplateBody]has[title]] %>
 <$transclude $tiddler="$:/plugins/tiddly-org/EditTemplateBody"/>
+<%else%>
+<$edit-text tiddler=<<currentTiddler>> tag="textarea" class="tc-edit-texteditor" autoHeight="yes" minHeight="240px"/>
+<%endif%>
 <%else%>
 <$tiddly-editor tiddler=<<currentTiddler>> readonly={{!!editor.readonly}}/>
 <%endif%>

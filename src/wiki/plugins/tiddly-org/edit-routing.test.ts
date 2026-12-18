@@ -29,19 +29,44 @@ const templateTiddler = (file: string): Record<string, string> => {
   return fields;
 };
 
+/**
+ * Boots TiddlyWiki with the org templates inside a `$:/plugins/tiddly-org` pack, so they are
+ * shadows as in the built wiki. Settings disables a first-party pack with TiddlyWiki's own
+ * `$:/config/Plugins/Disabled/` switch, so a disabled pack's shadows never load.
+ */
+const bootWithOrgPack = async (disabled: boolean): Promise<Tw> => {
+  const pack = "$:/plugins/tiddly-org";
+  const tiddlers = Object.fromEntries(
+    [
+      "$__plugins_tiddly-org_EditTemplateBody.tid",
+      "$__plugins_tiddly-org_ui_ButtonEditSource.tid",
+    ].map((file) => {
+      const fields = templateTiddler(file);
+      return [fields.title, fields];
+    }),
+  );
+  const tw = require("tiddlywiki").TiddlyWiki() as Tw;
+  (tw as Tw & { preloadTiddlers: object[] }).preloadTiddlers = [
+    {
+      title: pack,
+      type: "application/json",
+      "plugin-type": "plugin",
+      text: JSON.stringify({ tiddlers }),
+    },
+    ...(disabled
+      ? [{ title: `$:/config/Plugins/Disabled/${pack}`, text: "yes" }]
+      : []),
+  ];
+  tw.boot.argv = ["--version"];
+  await new Promise<void>((resolve) => tw.boot.boot(resolve));
+  tw.wiki.addTiddler(templateTiddler("$__core_ui_EditTemplate_body.tid"));
+  return tw;
+};
+
 describe("edit template routing for text/x-org", () => {
   let tw: Tw;
   beforeAll(async () => {
-    tw = require("tiddlywiki").TiddlyWiki() as Tw;
-    tw.boot.argv = ["--version"];
-    await new Promise<void>((resolve) => tw.boot.boot(resolve));
-    tw.wiki.addTiddler(templateTiddler("$__core_ui_EditTemplate_body.tid"));
-    tw.wiki.addTiddler(
-      templateTiddler("$__plugins_tiddly-org_EditTemplateBody.tid"),
-    );
-    tw.wiki.addTiddler(
-      templateTiddler("$__plugins_tiddly-org_ui_ButtonEditSource.tid"),
-    );
+    tw = await bootWithOrgPack(false);
   });
 
   const editBody = (fields: Record<string, string>) => {
@@ -81,5 +106,32 @@ describe("edit template routing for text/x-org", () => {
     expect(button({ type: "text/vnd.tiddlywiki", text: "A" })).not.toContain(
       "<button",
     );
+  });
+});
+
+describe("edit template routing with tiddly-org disabled in Settings", () => {
+  let tw: Tw;
+  beforeAll(async () => {
+    tw = await bootWithOrgPack(true);
+  });
+
+  it("still edits Org drafts as plain source text", () => {
+    tw.wiki.addTiddler({
+      title: "Draft of 'Doc'",
+      "draft.of": "Doc",
+      type: "text/x-org",
+      text: "* TODO Plan",
+    });
+    const html = tw.wiki.renderTiddler(
+      "text/html",
+      "$:/core/ui/EditTemplate/body",
+      {
+        variables: { currentTiddler: "Draft of 'Doc'" },
+      },
+    );
+    expect(html).toMatch(
+      /<textarea[^>]*class="tc-edit-texteditor"[^>]*>\* TODO Plan<\/textarea>/,
+    );
+    expect(html).not.toContain("tiddly-editor");
   });
 });
