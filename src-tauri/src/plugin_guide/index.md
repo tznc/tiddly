@@ -13,5 +13,5 @@ Loop:
 5. `plugin_request_enable` asks the user to approve. Tell them what the plugin does first.
 6. If the user wants it back, `plugin_history` + `plugin_revert`; `plugin_disable` turns it off.
 
-Topics: structure, widgets, filters-and-macros, data, theme, safety.
+Topics: structure, widgets, filters-and-macros, data, theme, anchors, safety.
 Templates: template:panel, template:view, template:toolbar-button, template:data-app.

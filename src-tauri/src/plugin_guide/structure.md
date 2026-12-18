@@ -25,7 +25,7 @@ Kinds of inner tiddler:
 
 Overriding a built-in tiddler: include an inner tiddler with the built-in's exact title (for
 example a built-in plugin's template or stylesheet). `plugin-priority: 100` makes your shadow
-win over the built-in pack. Prefer CSS over replacing whole
+win over the built-in pack. Prefer anchors and CSS hooks (topic `anchors`) over replacing whole
 templates: a replaced template stops getting fixes from app upgrades.
 
 You cannot override `$:/core/modules/*`, `$:/boot/*`, `$:/plugins/tauri-shim/*`, approval
