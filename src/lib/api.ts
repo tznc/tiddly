@@ -132,6 +132,20 @@ export const importTiddlerFiles = (paths: string[]) =>
     withWindowLabel({ paths }),
   );
 
+/** Every tiddler of the active wiki with all fields, for building a pub.tiddly.app site. */
+export const publishTiddlers = () => tauriInvoke<TwFields[]>("publish_tiddlers", withWindowLabel({}));
+
+export interface PublishFile {
+  url: string;
+  body: string;
+  contentType: string;
+}
+
+/** PUTs a built site to presigned R2 URLs; poll {@link publishUploadProgress} meanwhile. */
+export const publishUpload = (files: PublishFile[]) => tauriInvoke<void>("publish_upload", { files });
+
+export const publishUploadProgress = () => tauriInvoke<{ done: number; total: number }>("publish_upload_progress");
+
 /** Reads a dropped Obsidian `.canvas` file's text; refuses any other kind of file. */
 export const readCanvasFile = (path: string) => tauriInvoke<string>("read_canvas_file", { path });
 
