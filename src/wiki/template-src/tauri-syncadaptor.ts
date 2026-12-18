@@ -16,7 +16,7 @@ declare const $tw: {
   modules?: {
     forEachModuleOfType(
       moduleType: string,
-      callback: (title: string, module: { adaptorClass?: unknown }) => void,
+      callback: (title: string, module: { adaptorClass?: unknown; transform?: SaveTransform }) => void,
     ): void;
   };
   syncer?: {
@@ -26,6 +26,8 @@ declare const $tw: {
     };
   };
 };
+
+type SaveTransform = (title: string, fields: Record<string, string>, wiki: unknown) => Record<string, string> | null;
 
 interface Tiddler {
   fields: Record<string, unknown>;
@@ -205,6 +207,15 @@ type PendingSaveEntry = {
       if (typeof name === "string" && value !== undefined) {
         result[name] = normalizeFieldValue(value);
       }
+    });
+    return result;
+  }
+
+  /** Applies each `tiddly-save-transform` module (e.g. Markdown storage) to the fields sent to disk. */
+  function applySaveTransforms(title: string, fields: TwFields, wiki: Wiki): TwFields {
+    let result = fields;
+    $tw.modules?.forEachModuleOfType("tiddly-save-transform", (_moduleTitle, mod) => {
+      result = mod.transform?.(title, result, wiki) ?? result;
     });
     return result;
   }
@@ -510,7 +521,7 @@ type PendingSaveEntry = {
       return;
     }
     const bag = String(fields.bag ?? options?.tiddlerInfo?.adaptorInfo?.bag ?? DEFAULT_BAG);
-    queuePendingSave(this, title, fields, bag, callback);
+    queuePendingSave(this, title, applySaveTransforms(title, fields, this.wiki), bag, callback);
     scheduleDebouncedFlush(this);
     this.logger.log("saveTiddler: queued", title, {
       pending: Object.keys(this.pendingSaveQueue).length,
