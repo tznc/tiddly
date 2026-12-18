@@ -1,6 +1,6 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 
 import App from "../../../src/App";
 import type { CollabMember, CollabWikiInvite } from "../../../src/lib/api";
@@ -121,3 +121,44 @@ it("captures an invite in the invitee's Sync panel", async () => {
     expectations: ["The invite row now says it was accepted and the wiki appears once olive@example.com's app shares it; no Accept button."],
   });
 }, 60000);
+
+it("captures presence: who is here and who edits this tiddler", async () => {
+  render(<App />);
+  const wiki = new TestWiki();
+  const { iframeDoc, iframeWin, iframeBody, iframeQueries, user } = await wiki.open();
+  const bridge = (window as unknown as { __TW_TAURI_BRIDGE__: Record<string, unknown> }).__TW_TAURI_BRIDGE__;
+  Object.assign(bridge, { collab_members: async () => members });
+
+  // The real editor reports what this window edits to the shell.
+  const reported: unknown[] = [];
+  const onMessage = (event: MessageEvent) => event.data?.type === "tiddly:presence-state" && reported.push(event.data.editing);
+  window.addEventListener("message", onMessage);
+  const frame = await waitFor(() => {
+    const el = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="GettingStarted"] .ProseMirror');
+    expect(el).toBeTruthy();
+    return el as HTMLElement;
+  }, { timeout: 15000 });
+  await user.click(frame);
+  await waitFor(() => expect(reported).toContain("GettingStarted"));
+  window.removeEventListener("message", onMessage);
+
+  // What the shell posts once it has opened the peers' sealed presence.
+  const state = (editing: string | null) => JSON.stringify({ editing });
+  iframeWin.postMessage({
+    type: "tiddly:presence-peers",
+    peers: [
+      { key: "k1", userId: "u-gina", deviceId: "d1", state: state("GettingStarted") },
+      { key: "k2", userId: "u-vic", deviceId: "d2", state: state(null) },
+    ],
+  }, "*");
+  await iframeQueries.findByRole("group", { name: "Also here: Gina Google, vic@example.com" });
+  await iframeQueries.findByText(/Gina Google is editing this/);
+  await captureDocument(iframeDoc, {
+    name: "collab-share-06-presence",
+    expectations: [
+      "The top bar shows two small round avatars, 'GG' and 'V', just left of the Share (people) icon.",
+      "Above the GettingStarted body, a muted rounded strip reads 'Gina Google is editing this. Changes merge, but you may overwrite each other's wording.'",
+    ],
+  });
+  wiki.disposeWikiShellIframe();
+}, 120000);
