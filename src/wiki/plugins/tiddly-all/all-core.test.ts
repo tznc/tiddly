@@ -22,6 +22,12 @@ describe("all-core", () => {
     expect(notes[1].tags).toEqual(["foo", "bar"]);
   });
 
+  it("listAllNoteSummaries drops syncer titles that are no longer in the wiki", () => {
+    const wiki = makeWiki({ Alpha: { created: "20250101000000000" } });
+    const notes = listAllNoteSummaries(wiki, ["Alpha", "Deleted"]);
+    expect(notes.map((n) => n.title)).toEqual(["Alpha"]);
+  });
+
   it("collectAllTags returns distinct sorted tags", () => {
     const notes = listAllNoteSummaries(
       makeWiki({
