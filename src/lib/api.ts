@@ -360,8 +360,6 @@ export type DocSection = { title?: string | null; format: string; source: string
 export type DocRequest = { title?: string | null; authors?: string[]; sections: DocSection[] };
 export type DocTarget = { id: string; extension: string };
 export type DocExportResult = { target: string; path: string | null; error: string | null };
-/** `docs-export-progress` payload: sent before `target` renders. */
-export type DocExportProgress = { target: string; done: number; total: number };
 
 export const docsFormats = () => tauriInvoke<DocTarget[]>("docs_formats");
 

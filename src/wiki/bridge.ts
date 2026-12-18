@@ -85,7 +85,6 @@ import {
   type CiteRendered,
   type CiteSourceStatus,
   type CslItem,
-  type DocExportProgress,
   type DocExportResult,
   type DocRequest,
   type DocTarget,
@@ -120,7 +119,6 @@ export type {
   CiteRendered,
   CiteSourceStatus,
   CslItem,
-  DocExportProgress,
   DocExportResult,
   DocRequest,
   DocTarget,
@@ -245,8 +243,6 @@ export interface TauriBridge {
   docs_formats: () => Promise<DocTarget[]>;
   docs_render: (request: DocRequest, target: string) => Promise<string>;
   docs_export: (request: DocRequest, targets: string[], folder: string, fileStem: string) => Promise<DocExportResult[]>;
-  /** Proxies the shell's `docs-export-progress` listener, like {@link workflow_subscribe}. Returns an unsubscribe function. */
-  docs_export_subscribe: (onProgress: (payload: DocExportProgress) => void) => () => void;
   terminal_spawn: (
     provider: AgentProvider,
     cwd: string,
@@ -321,16 +317,6 @@ function ensureWorkflowListener(): void {
   if (workflowListenerReady) return;
   workflowListenerReady = listen<WorkflowRunEventPayload>("workflow-run-completed", (event) => {
     workflowRunHandlers.forEach((handler) => handler(event.payload));
-  }).then(() => undefined);
-}
-
-const docsExportHandlers = new Set<(payload: DocExportProgress) => void>();
-let docsExportListenerReady: Promise<void> | null = null;
-
-function ensureDocsExportListener(): void {
-  if (docsExportListenerReady) return;
-  docsExportListenerReady = listen<DocExportProgress>("docs-export-progress", (event) => {
-    docsExportHandlers.forEach((handler) => handler(event.payload));
   }).then(() => undefined);
 }
 
@@ -474,13 +460,6 @@ export const bridge: TauriBridge = {
   docs_formats: () => ipcDocsFormats(),
   docs_render: (request, target) => ipcDocsRender(request, target),
   docs_export: (request, targets, folder, fileStem) => ipcDocsExport(request, targets, folder, fileStem),
-  docs_export_subscribe: (onProgress) => {
-    ensureDocsExportListener();
-    docsExportHandlers.add(onProgress);
-    return () => {
-      docsExportHandlers.delete(onProgress);
-    };
-  },
   terminal_spawn: (provider, cwd, cols, rows) => ipcTerminalSpawn(provider, cwd, cols, rows),
   terminal_write: (sessionId, data) => ipcTerminalWrite(sessionId, data),
   terminal_resize: (sessionId, cols, rows) => ipcTerminalResize(sessionId, cols, rows),
