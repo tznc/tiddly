@@ -11,6 +11,8 @@ publish = false
 
 [lib]
 path = "../src/core.rs"
+# cdylib: the .wasm the web app loads (scripts/release/build-web-core.sh).
+crate-type = ["cdylib", "rlib"]
 test = false
 doctest = false
 
