@@ -831,3 +831,33 @@ fn removing_a_member_rotates_the_key_for_everyone_else() {
     assert_eq!(desk.text("Existing"), Some("written before sync"));
     assert_eq!(desk.text("After"), Some("not for the former member"));
 }
+
+#[test]
+fn members_see_each_other_and_invitees_see_their_invites() {
+    let Some(stack) = stack() else { return };
+    let (owner, mut laptop, _desktop, wiki) = two_devices(&stack);
+    let friend = stack.free_user();
+    let mut phone = Device::new(&stack, &friend);
+    phone.session.setup_keys(&phone.secrets).unwrap();
+    let remote = laptop.session.remote().unwrap();
+    let invite_id = remote.invite_member(wiki, &friend.email, "viewer").unwrap();
+
+    let open = remote.fetch_wiki_invites(wiki).unwrap();
+    assert_eq!(open.len(), 1);
+    assert_eq!((open[0].email.as_str(), open[0].role.as_str(), open[0].accepted), (friend.email.as_str(), "viewer", false));
+    let mine = phone.session.remote().unwrap().fetch_my_invites().unwrap();
+    assert_eq!(mine.len(), 1);
+    assert_eq!((mine[0].id, mine[0].wiki_id, mine[0].role.as_str()), (invite_id, wiki, "viewer"));
+
+    phone.session.remote().unwrap().accept_invite(invite_id).unwrap();
+    laptop.session.add_accepted_members(&laptop.secrets, wiki).unwrap();
+    let members = phone.session.remote().unwrap().fetch_member_directory(wiki).unwrap();
+    assert_eq!(members.len(), 2);
+    let me = members.iter().find(|m| m.is_me).unwrap();
+    assert_eq!((me.user_id, me.role.as_str(), me.display_name.as_str()), (friend.id, "viewer", friend.email.as_str()));
+    assert!(members.iter().any(|m| m.user_id == owner.id && m.role == "owner"));
+
+    let cancelled = remote.invite_member(wiki, "nobody@test.local", "editor").unwrap();
+    remote.cancel_invite(cancelled).unwrap();
+    assert!(remote.fetch_wiki_invites(wiki).unwrap().is_empty());
+}

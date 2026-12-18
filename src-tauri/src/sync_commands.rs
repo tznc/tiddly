@@ -10,6 +10,7 @@ use crate::app_core::{CoreLocal, SYNC_BATCH_SIZE};
 use crate::sync::change::Change;
 use crate::sync::engine::{run_round, LocalSide, PushBatch, SyncError, SyncReport, WikiCrypto};
 use crate::sync::session::{Auth, DeviceInfo};
+use crate::sync::supabase::{Member, MyInvite, WikiInvite};
 use crate::sync::{local, store};
 use crate::{window_label_from_invoke, AppHost};
 
@@ -256,17 +257,72 @@ pub fn sync_now(
     sync_round(&state, &window_label_from_invoke(window_label)).map_err(String::from)
 }
 
+/// The remote wiki the window's open wiki syncs with.
+fn linked_wiki_id(state: &AppHost, label: &str) -> SyncResult<Uuid> {
+    let mut core = lock(&state.core)?;
+    let conn = core.connection()?;
+    let root = core.wiki_store_for_invocation_mut(label)?.wiki_root().display().to_string();
+    Ok(local::linked_wiki(&conn, &root)?.ok_or_else(not_linked)?)
+}
+
+/// Members of the open wiki, as members see each other.
+#[tauri::command]
+pub fn collab_members(state: State<'_, AppHost>, window_label: Option<String>) -> CommandResult<Vec<Member>> {
+    let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
+    Ok(lock(&state.sync)?.remote().and_then(|r| r.fetch_member_directory(wiki_id)).map_err(SyncCommandError::from)?)
+}
+
+/// Open invites to the open wiki (owner only).
+#[tauri::command]
+pub fn collab_wiki_invites(state: State<'_, AppHost>, window_label: Option<String>) -> CommandResult<Vec<WikiInvite>> {
+    let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
+    Ok(lock(&state.sync)?.remote().and_then(|r| r.fetch_wiki_invites(wiki_id)).map_err(SyncCommandError::from)?)
+}
+
+/// Invites an email address to the open wiki as an editor or viewer.
+#[tauri::command]
+pub fn collab_invite(email: String, role: String, state: State<'_, AppHost>, window_label: Option<String>) -> CommandResult<Uuid> {
+    let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
+    Ok(lock(&state.sync)?.remote().and_then(|r| r.invite_member(wiki_id, &email, &role)).map_err(SyncCommandError::from)?)
+}
+
+/// The owner cancels an invite, or the invitee declines one.
+#[tauri::command]
+pub fn collab_cancel_invite(id: Uuid, state: State<'_, AppHost>) -> CommandResult<()> {
+    Ok(lock(&state.sync)?.remote().and_then(|r| r.cancel_invite(id)).map_err(SyncCommandError::from)?)
+}
+
+/// Owner: adds everyone who accepted an invite to the open wiki, wrapping
+/// the key to their devices. Returns how many were added.
+#[tauri::command]
+pub fn collab_add_accepted(state: State<'_, AppHost>, window_label: Option<String>) -> CommandResult<usize> {
+    let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
+    let mut session = lock(&state.sync)?;
+    Ok(session.add_accepted_members(&state.secrets, wiki_id).map_err(SyncCommandError::from)?)
+}
+
+/// Owner: removes a member from the open wiki and rotates its key.
+#[tauri::command]
+pub fn collab_remove_member(user_id: Uuid, state: State<'_, AppHost>, window_label: Option<String>) -> CommandResult<()> {
+    let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
+    let mut session = lock(&state.sync)?;
+    Ok(session.remove_member(&state.secrets, wiki_id, user_id).map_err(SyncCommandError::from)?)
+}
+
+/// Invites addressed to the signed-in account.
+#[tauri::command]
+pub fn collab_my_invites(state: State<'_, AppHost>) -> CommandResult<Vec<MyInvite>> {
+    Ok(lock(&state.sync)?.remote().and_then(|r| r.fetch_my_invites()).map_err(SyncCommandError::from)?)
+}
+
+/// Accepts an invite; the owner's app then shares the wiki key.
+#[tauri::command]
+pub fn collab_accept_invite(id: Uuid, state: State<'_, AppHost>) -> CommandResult<()> {
+    Ok(lock(&state.sync)?.remote().and_then(|r| r.accept_invite(id)).map_err(SyncCommandError::from)?)
+}
+
 fn sync_round(state: &AppHost, label: &str) -> SyncResult<SyncReport> {
-    let wiki_id = {
-        let mut core = lock(&state.core)?;
-        let conn = core.connection()?;
-        let root = core
-            .wiki_store_for_invocation_mut(label)?
-            .wiki_root()
-            .display()
-            .to_string();
-        local::linked_wiki(&conn, &root)?.ok_or_else(not_linked)?
-    };
+    let wiki_id = linked_wiki_id(state, label)?;
     match round_with_cached_key(state, label, wiki_id) {
         // The key was rotated (a device or member removed): fetch it again, once.
         Err(SyncError::StaleKey) => {

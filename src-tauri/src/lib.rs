@@ -50,6 +50,8 @@ use sync_commands::{SyncAuthArgs, SyncStatus};
 #[cfg(feature = "vitest")]
 use sync::session::DeviceInfo;
 #[cfg(feature = "vitest")]
+use sync::supabase::{Member, MyInvite, WikiInvite};
+#[cfg(feature = "vitest")]
 use uuid::Uuid;
 mod terminal;
 mod workflows;
@@ -2139,6 +2141,14 @@ pub fn run() {
             sync_commands::sync_unlink_device,
             sync_commands::sync_safety_number,
             sync_commands::sync_confirm_identity,
+            sync_commands::collab_members,
+            sync_commands::collab_wiki_invites,
+            sync_commands::collab_invite,
+            sync_commands::collab_cancel_invite,
+            sync_commands::collab_add_accepted,
+            sync_commands::collab_remove_member,
+            sync_commands::collab_my_invites,
+            sync_commands::collab_accept_invite,
             sync_commands::sync_enable,
             sync_commands::sync_join,
             sync_commands::sync_now,
