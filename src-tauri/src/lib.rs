@@ -552,6 +552,62 @@ async fn pick_ics_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
         .collect()
 }
 
+/// Saves a copy of a PDF tiddler with its annotations written in (`specs` from
+/// `writeback-core.ts`), through a Save dialog. Returns the saved path, or `None` if the user
+/// cancels. Reached from the wiki iframe: the stored PDF is not changed.
+#[tauri::command]
+async fn pdf_export_annotated(
+    title: String,
+    specs: Vec<pdf_writeback::AnnotSpec>,
+    app: tauri::AppHandle,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Option<String>> {
+    let fields = {
+        let mut core = state.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        core.wiki_store_for_invocation_mut(label.as_str())?.get_tiddler(&title)?
+    };
+    let annotated = pdf_writeback::annotated_fields(fields, &specs, "")?;
+    let bytes = {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        STANDARD.decode(annotated.get("text").cloned().unwrap_or_default()).map_err(|error| error.to_string())?
+    };
+    let stem = title.strip_suffix(".pdf").or_else(|| title.strip_suffix(".PDF")).unwrap_or(&title);
+    let (sender, mut receiver) = channel(1);
+    app.dialog()
+        .file()
+        .add_filter("PDF", &["pdf"])
+        .set_file_name(format!("{} (annotated).pdf", stem.replace(['/', '\\'], "_")))
+        .save_file(move |path| {
+            let _ = sender.try_send(path);
+        });
+    let Some(path) = receiver.recv().await.flatten() else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    fs::write(&path, bytes).map_err(|error| error.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Rewrites a stored PDF tiddler with its annotations written in (the "keep the PDF in sync"
+/// setting), stamping `tiddly-pdf-written` so the viewer can tell its own write apart.
+#[tauri::command]
+fn pdf_sync_annotations(
+    title: String,
+    specs: Vec<pdf_writeback::AnnotSpec>,
+    stamp: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+    let fields = pdf_writeback::annotated_fields(store.get_tiddler(&title)?, &specs, &stamp)?;
+    store.save_tiddler(&title, fields)?;
+    Ok(())
+}
+
 /// Opens an `https://` URL in the system browser (used to hand a calendar event
 /// off to Google Calendar's "quick add" page). Restricted to `https` since this
 /// command is reachable from the wiki iframe.
@@ -1643,6 +1699,8 @@ pub fn run() {
             pick_ics_files,
             calendar_open_url,
             calendar_export_ics_file,
+            pdf_export_annotated,
+            pdf_sync_annotations,
             subwiki_list,
             subwiki_add,
             subwiki_rename,

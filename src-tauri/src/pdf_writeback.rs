@@ -3,9 +3,6 @@
 //! space. Annotations this app wrote carry `/NM (tiddly:<id>)`, so each write replaces them;
 //! every other annotation in the file is kept.
 
-// Called by the `pdf_*_annotations` commands in the next change.
-#![cfg_attr(not(test), allow(dead_code))]
-
 use lopdf::{dictionary, Dictionary, Document, Object, ObjectId, Stream};
 use serde::Deserialize;
 
@@ -58,6 +55,26 @@ pub fn write_annotations(pdf: &[u8], specs: &[AnnotSpec]) -> Result<Vec<u8>, Str
     let mut out = Vec::new();
     doc.save_to(&mut out).map_err(|error| error.to_string())?;
     Ok(out)
+}
+
+/// Field on the PDF tiddler naming its last write-back (`WRITTEN_FIELD` in `writeback-core.ts`).
+pub const WRITTEN_FIELD: &str = "tiddly-pdf-written";
+
+/// The PDF tiddler's fields with `specs` written into its base64 `text`, stamped with `stamp`.
+pub fn annotated_fields(
+    mut fields: crate::TwFields,
+    specs: &[AnnotSpec],
+    stamp: &str,
+) -> Result<crate::TwFields, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let text = fields.get("text").map(String::as_str).unwrap_or_default();
+    let pdf = STANDARD
+        .decode(text.split_whitespace().collect::<String>())
+        .map_err(|_| "This tiddler holds no PDF data".to_string())?;
+    let written = write_annotations(&pdf, specs)?;
+    fields.insert("text".into(), STANDARD.encode(written));
+    fields.insert(WRITTEN_FIELD.into(), stamp.into());
+    Ok(fields)
 }
 
 /// The page's `/Annots` entries, whether the array is inline or an indirect object.
@@ -290,6 +307,29 @@ mod tests {
                 .flat_map(u16::to_be_bytes),
         );
         assert_eq!(found[0].2, expected);
+    }
+
+    #[test]
+    fn annotated_fields_rewrite_the_pdf_tiddler_and_stamp_it() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        let mut fields = crate::TwFields::new();
+        fields.insert("title".into(), "Paper.pdf".into());
+        fields.insert("type".into(), "application/pdf".into());
+        fields.insert("text".into(), STANDARD.encode(sample_pdf()));
+
+        let out = annotated_fields(fields, &[highlight("1", 0)], "abc123").unwrap();
+
+        assert_eq!(out.get(WRITTEN_FIELD).map(String::as_str), Some("abc123"));
+        assert_eq!(out.get("title").map(String::as_str), Some("Paper.pdf"));
+        let bytes = STANDARD.decode(out.get("text").unwrap()).unwrap();
+        assert_eq!(annots(&bytes, 0).len(), 2);
+    }
+
+    #[test]
+    fn annotated_fields_refuse_a_tiddler_without_pdf_data() {
+        let mut fields = crate::TwFields::new();
+        fields.insert("text".into(), "not base64 !".into());
+        assert!(annotated_fields(fields, &[], "x").is_err());
     }
 
     #[test]
