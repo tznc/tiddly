@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,6 +7,7 @@ import { approvePlugin, openDesktopPath, pluginBootState, twPutTiddler } from ".
 import { STYLE_CONFIG_TITLE, STYLE_TAG, tiddlyStyleTitle } from "../src/themes/contract";
 import { THEME_CONFIG_TITLE } from "../src/themes/first-party";
 import { THEME_MODE_STORAGE_KEY } from "../src/wiki/theme-mode";
+import { emitEvent } from "./setup";
 import { TestWiki } from "./test-utils";
 
 const DUSK = "$:/themes/user/dusk";
@@ -30,6 +31,7 @@ describe("ui theme", () => {
   let wiki: TestWiki | undefined;
 
   afterEach(() => {
+    cleanup();
     wiki?.disposeWikiShellIframe();
     wiki = undefined;
     delete document.documentElement.dataset.tiddlyTheme;
@@ -97,5 +99,9 @@ describe("ui theme", () => {
     expect(toggle(iframeDoc)).toBeNull();
     const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddlerText: (title: string) => string } } }).$tw;
     expect(tw.wiki.getTiddlerText("$:/theme")).toBe(DUSK);
+
+    emitEvent("toggle-theme", true);
+    expect(iframeDoc.documentElement.classList.contains("dark")).toBe(true);
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
   }, 30000);
 });
