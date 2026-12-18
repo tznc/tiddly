@@ -951,6 +951,21 @@ export function tiddlyBuildPlugin(): Plugin {
     const code = result.outputFiles[0].text;
     await fs.mkdir(tiddlersDir, { recursive: true });
     await fs.writeFile(generatedOrgTid, `${ORG_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+
+    const rule = await esbuildBuild({
+      entryPoints: [path.join(orgSourceDir, "cookie-rule.ts")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+    });
+    await fs.writeFile(
+      path.join(tiddlersDir, "tiddly-org-cookie-rule.tid"),
+      `title: $:/plugins/tiddly-org/cookie-rule.js\ntype: application/javascript\nmodule-type: wikirule\n\n${rule.outputFiles[0].text}\n`,
+      "utf8",
+    );
   }
 
   async function generateTreeTiddler() {
