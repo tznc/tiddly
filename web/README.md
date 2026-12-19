@@ -26,6 +26,12 @@ The hosted service and plugin authoring guides use separate sidebars in `sidebar
 
 The three downloadable packs in `static/examples/` accompany `docs/authoring/`. Keep the examples and their source snippets in sync. Run `npm test -- tests/plugin-doc-examples.test.ts` from the repository root to validate and boot them with TiddlyWiki. The website tests check symbol links and download navigation.
 
+Keep the four records in `static/examples/field-notes.json` aligned with the expected results in `docs/advanced/`. Run `npm test -- tests/advanced-docs.test.ts` from the repository root after changing the examples. The test renders code blocks from those pages in TiddlyWiki and runs the dashboard actions.
+
+The search route builds its index from listed docs with `docs-search-plugin.ts`. It loads the text on the search page and matches queries in the browser. Add field and widget names to the owning page and to the catalog if they need direct section links.
+
+When updating built-in APIs, pin the Implementation and Related tests links to the same reviewed commit. Check the version and verification section in `docs/reference/compatibility.md` and document any change in runtime requirements.
+
 ## After a documentation release
 
 Check the live canonical links and redirects on the overview, hosted service, authoring and plugin catalog pages. Verify that the [sitemap](https://tiddly.app/sitemap.xml) includes the new public docs, then inspect representative URLs in Search Console. Keep private app routes and preview deployments out of search results.
