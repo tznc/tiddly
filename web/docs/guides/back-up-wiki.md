@@ -12,6 +12,8 @@ Keep an independent copy before opening a wiki in another application, importing
 2. Copy the **whole wiki root** to a separate location outside the original tree. Include `tiddlywiki.info`, nested directories, hidden files, attachments and `.meta` files. Copy external assets and separately referenced wikis too.
 3. Keep one copy untouched. Make a second working copy for testing. If you use Git, check untracked and ignored files before relying on a commit as your only copy.
 
+For versioned snapshots, see [back up with Git](./git-backups.md).
+
 ## Prove you can restore it
 
 Open the working copy with your original tools. Look up a recent edit, a custom field and an attachment. Check a template or transclusion with a known result. Confirm that paths to assets resolve independently of the original folder.

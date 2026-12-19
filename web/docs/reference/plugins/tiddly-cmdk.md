@@ -10,6 +10,8 @@ Inspect the current-tiddler command contract used by built-in plugins.
 
 **Plugin**  `$:/plugins/tiddly-cmdk`
 
+**Internal registration** · A missing palette cannot invoke commands. Provide a separate button for essential actions.
+
 ## Command records
 
 `<$tiddly-cmdk/>` provides the command menu. The bundled plugins share an array at `$tw.tiddlyCmdkCommands`. This is a build-specific JavaScript integration. The source helper `registerPaletteCommands` is bundled into its callers and has no standalone module path for user packs.
@@ -31,5 +33,13 @@ In a JavaScript module running inside the wiki, list the registered IDs with the
 ```
 
 For a visible action that also works without the palette, add a [header button](../plugin-api/anchors.md). A palette action needs a current target.
+
+## Handle repeated registration
+
+Run the inspection twice across a plugin reload. Expect one entry for your ID. If your command displaced another, change the ID before registering again. Prepare option data before opening the menu because the picker expects an array immediately. Recheck that the target exists in `run`.
+
+Widget module in this build — `$:/plugins/tiddly-cmdk/cmdk.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-cmdk/commands.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-cmdk/commands.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

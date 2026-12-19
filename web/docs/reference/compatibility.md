@@ -29,3 +29,13 @@ Tiddly runs a bundled TiddlyWiki 5 core. Start with the format of your wiki and 
 | Native service | Test separately in Tiddly and an [HTML export](../guides/export-wiki.md). Local history, agent processes and scheduled workflows require host services. |
 
 See [how Tiddly runs TiddlyWiki](../concepts/tiddly-and-tiddlywiki.md) and the [built-in plugin index](./plugins/index.md). For general syntax, consult [TiddlyWiki](https://tiddlywiki.com/).
+
+## Version and verification
+
+The plugin references describe Tiddly 0.1.0 with TiddlyWiki 5.4.1 at [source revision 6aa7b4f](https://github.com/tznc/tiddly/tree/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce). Each page links to implementation details and related tests for that revision.
+
+- **Core syntax** — The [advanced examples](../advanced/index.md) include automated checks against the Node.js TiddlyWiki engine. It can evaluate filters without the desktop shell.
+- **Desktop** — Use [documented anchors](./plugin-api/anchors.md) for contributions. Module titles identify bundled code for inspection. Recheck widget exports and internal JavaScript helpers when upgrading. The linked tests cover individual behaviors or bundle registration.
+- **Phone and exported HTML** — Test each integration on the target device or in the exported file. The reference does not establish feature parity. A widget can load while a native service it calls is unavailable.
+
+[Compare read, edit, save and export by platform](./platforms.md) with a reproducible four-note check.

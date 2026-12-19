@@ -10,6 +10,8 @@ Use the All view to browse notes or reproduce its initial selection in a custom 
 
 **Plugin**  `$:/plugins/tiddly-all`
 
+**Current build** · Without the manager, use the live-title filter below. It cannot discover titles known only to the syncer.
+
 ## tiddly-all-manager
 
 `<$tiddly-all-manager/>` mounts the interactive list in `$:/plugins/tiddly-all/ui/AllView`. The manager reads title, tags, creation time and modification time. It combines live titles with titles known to the syncer and removes duplicates.
@@ -25,5 +27,13 @@ The live query excludes system tiddlers and drafts. The manager also checks that
 ```
 
 This lists live notes alphabetically. It omits the manager's syncer lookup and interactive controls.
+
+## Reproduce a search
+
+The title search ignores case and matches substrings. The note must also carry every selected tag. In the [sample notebook](../../advanced/index.md), selecting Survey and Field notes corresponds to `[tag[Survey]tag[Field notes]]`. Searching for `reed` then leaves Reed bed, even though Estuary mentions it in the body.
+
+Widget module in this build — `$:/plugins/tiddly-all/all.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-all/all-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-all/all-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

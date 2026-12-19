@@ -17,14 +17,29 @@ Start with a copy of your wiki. Check the templates, filters and plugins you rel
 | Exported JSON or individual files | [Import selected tiddlers](./guides/import-tiddlers.md) |
 | Custom widgets, macros or themes | [Check TiddlyWiki compatibility](./reference/compatibility.md) |
 
+For phone storage, browser output and other folder types, [compare platforms](./reference/platforms.md) or [check an Obsidian vault or Logseq graph](./guides/markdown-folders.md).
+
 For a guided trial, [test a customized wiki](./tutorials/test-an-existing-wiki.md) with two sample tiddlers and a filter.
 
+## Customize your wiki
+
+[Explore advanced TiddlyWiki guides](./advanced/index.md) or [search the documentation](/search/) for a field, widget or task.
+
+## Use the hosted service
+
+[Compare sync, sharing and public hosting](./service/index.md). Keep a wiki on [multiple devices](./service/sync.md), [invite an editor](./service/share.md) or [publish a browser copy](./service/publish.md).
+
 ## Build a plugin
+
+[Follow the plugin authoring guides](./authoring/index.md) to package a reading queue, add a Calendar tab and write your own filter and widget.
 
 Find widgets, action attributes and data fields in the [built-in plugin API reference](./reference/plugins/index.md). [Build a Home card](./tutorials/home-card.md) with wikitext or [add content to the sidebar](./reference/plugin-api/anchors.md). For an existing pack, [review and enable it](./guides/review-plugins.md).
 
 ## Keep control of your files
 
+- [Organize collections with subwikis](./guides/subwikis.md)
+- [Record a private Git snapshot](./guides/git-backups.md)
+- [Build a workflow that flags edits](./tutorials/build-a-workflow.md)
 - [Back up the wiki and test the copy](./guides/back-up-wiki.md)
 - [Check changes from an external editor](./guides/external-edits.md)
 - [Recover deleted tiddlers and previous versions](./guides/restore-tiddlers.md)

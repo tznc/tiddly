@@ -10,9 +10,15 @@ Extend the agent board with a header or a column that queries task tiddlers.
 
 **Plugin**  `$:/plugins/tiddly-ai`
 
+**Documented anchors** · Without the board view, tagged contributions have no board placement. A core filter can still list task notes.
+
 ## Board contributions
 
 Use `$:/tags/tiddly/anchor/board-top` for block content above the board. Each top-level element contributed to `$:/tags/tiddly/anchor/board-columns` becomes a column after the built-in columns. Wrap multiple cards in one section.
+
+## Shell widgets
+
+The shell registers `tiddly-agent-board` for the board, `tiddly-agent-dock` for the dock and `tiddly-ai-actions` for the built-in action menu. These are internal view components. Use the tagged contributions above to add a column. The [agent tools](../plugin-api/agent-tools.md) that inspect packs run separately.
 
 ## Task data
 
@@ -28,5 +34,13 @@ tags: $:/tags/tiddly/anchor/board-columns
 ```
 
 This produces one column. Tasks lacking the `review` label stay out of the list.
+
+## Check column membership
+
+Give one task the `agent-labels` value `[[needs review]] review` and another just `[[needs review]]`. Only the first should appear above. A substring search would include both. Use the board anchors for layout and leave execution to the host.
+
+Widget module in this build — `$:/plugins/tiddly-shell/widgets`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-ai/board.tsx) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-ai/board.test.tsx) · [Version and scope](../compatibility.md#version-and-verification)
 
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

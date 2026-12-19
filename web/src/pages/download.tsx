@@ -84,6 +84,7 @@ export default function DownloadPage(): ReactNode {
             Tiddly runs on macOS, Windows, Linux, iOS and Android.
           </p>
           <p className={styles.links}>
+            <Link to="/docs/">Open an existing wiki</Link>
             <Link to="/docs/getting-started/installation/">Build it from source</Link>
             <a href={RELEASES_HREF} target="_blank" rel="noopener noreferrer">
               See every file on GitHub

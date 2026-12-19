@@ -10,6 +10,8 @@ Snooze or archive Inbox items and contribute content above or below the list.
 
 **Plugin**  `$:/plugins/tiddly-inbox`
 
+**Documented anchors** · Without Inbox, its top and bottom contributions have no placement. Keep triage actions out of the fallback view.
+
 ## action-markdone
 
 :::danger[Check the selection first]
@@ -33,5 +35,13 @@ Both actions combine `$filter` results with `$tiddler`, remove duplicate titles 
 ```
 
 Place on an Inbox test note. Clicking the button closes it and sets its snooze time.
+
+## Predict eligibility
+
+An absent or empty `tag` list defaults to Inbox. The separate `tags` list excludes agent tasks, canvases and references. The snooze check compares strings against the current ISO timestamp. Use UTC strings from `new Date().toISOString()` consistently to avoid sorting offsets incorrectly.
+
+Widget module in this build — `$:/plugins/tiddly-inbox/inbox.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-inbox/inbox-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-inbox/inbox-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

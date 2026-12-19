@@ -4,7 +4,7 @@ description: "Choose an interactive or static desktop export, select a theme and
 
 # Export a wiki as HTML or a static site
 
-Use **File → Export Wiki…** on desktop. For an editable backup, [copy the source folder](./back-up-wiki.md) as well.
+To get a public URL hosted by Tiddly, [publish to the web](../service/publish.md). To generate local files, use **File → Export Wiki…** on desktop. For an editable backup, [copy the source folder](./back-up-wiki.md) as well.
 
 1. Choose **Interactive single HTML** for a self-contained wiki interface or **Static site output** for a directory of rendered pages.
 2. Choose **tiddly-theme** or **vanilla**. Under **Include subwikis**, select only the sources intended for this audience.
@@ -16,3 +16,5 @@ Use **File → Export Wiki…** on desktop. For an editable backup, [copy the so
 Search the output files for a private test phrase, hidden notes and attachment names. Hiding a tiddler in the interface does not remove it from an HTML file. Inspect embedded data as well as visible pages.
 
 Test without Tiddly running. Widgets that need local services, such as [Graph](../reference/plugins/tiddly-graph.md) and [Version history](../reference/plugins/tiddly-history.md), cannot rely on the desktop host. For a printable selection see [Documents](../reference/plugins/tiddly-docs.md).
+
+To bring notes back from interactive HTML, [transfer selected tiddlers](./single-file-tiddlywiki.md). A rendered static page cannot reproduce the complete source record.

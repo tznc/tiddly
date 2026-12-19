@@ -10,6 +10,8 @@ Embed a title or body editor and control how wikitext reaches disk.
 
 **Plugin**  `$:/plugins/tiddly-editor`
 
+**Current build** · The rich editor and its save transform ship together. Use a backed-up source file to inspect content if the editor is unavailable.
+
 ## Widgets
 
 | Widget | Inputs | Result |
@@ -28,5 +30,13 @@ When `$:/config/tiddly/MarkdownStorage` contains `yes`, a `tiddly-save-transform
 ```
 
 Displays Reading list in another tiddler. Avoid embedding an editor inside its own content.
+
+## Check conversion eligibility
+
+The converter skips system titles, plugin records, drafts and non-wikitext formats. It compares normalized HTML before accepting a conversion. A mismatch keeps the wikitext. [Compare the stored files](../../advanced/storage.md) with a simple heading and a note that depends on a widget.
+
+Widget module in this build — `$:/plugins/tiddly-editor/widgets`. Save transform module — `$:/plugins/tiddly-editor/markdown-storage.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-editor/wikitext/toMarkdown.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-editor/wikitext/toMarkdown.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

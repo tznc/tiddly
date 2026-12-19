@@ -10,6 +10,8 @@ Create linked notes, advance their stage and navigate to a random zettel.
 
 **Plugin**  `$:/plugins/tiddly-zettelkasten`
 
+**Current build** · Without the manager, use `[tag[Zettel]] [has[zettel-id]]` to find existing notes.
+
 ## Action widgets
 
 | Name | Inputs and effects |
@@ -32,5 +34,13 @@ New and random accept `story`, default `$:/StoryList`. The collection recognizes
 ```
 
 Click once and inspect the new note's stage. For PDF-specific note creation see [PDF](./tiddly-pdf.md).
+
+## Check an existing identity
+
+Record `zettel-id` before invoking `action-addtozettelkasten` on a practice note. The action fills in a missing ID and preserves an existing one. Check the resulting `note-stage` too. An unsupported stage falls back to `fleeting`.
+
+Widget module in this build — `$:/plugins/tiddly-zettelkasten/zettelkasten.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-zettelkasten/index.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-zettelkasten/zettel-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

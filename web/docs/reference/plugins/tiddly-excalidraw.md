@@ -10,6 +10,8 @@ Embed an Excalidraw scene as an SVG preview with an editor.
 
 **Plugin**  `$:/plugins/tiddly-excalidraw`
 
+**Current build** · Without the drawing parser and editor, retain the original scene and supply an SVG preview separately.
+
 ## excalidraw
 
 `tiddler` defaults to `currentTiddler`. Set it to an existing drawing title when embedding a scene elsewhere. The optional `text` attribute supplies scene source. Omit it to follow the stored drawing directly.
@@ -25,5 +27,15 @@ The parser handles `application/vnd.excalidraw+json`. Preserve the full JSON sce
 ```
 
 Use the name of a drawing in this wiki. The preview shows the scene and offers Edit.
+
+## Check a scene round trip
+
+Save a drawing with an image and a custom background. Reopen it and verify both. Serialization drops deleted elements and unreferenced files. Preserve the original JSON before opening a damaged drawing because malformed scenes can appear empty.
+
+Widget module in this build — `$:/plugins/tiddly-excalidraw/excalidraw.js`.
+
+Additional bundled modules for inspection — `$:/plugins/tiddly-excalidraw/editor.js` (library), `$:/plugins/tiddly-excalidraw/parser.js` (parser).
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-excalidraw/excalidraw-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-excalidraw/excalidraw-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

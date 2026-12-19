@@ -190,13 +190,13 @@ export function Agents(): ReactNode {
   );
 }
 
-const QUESTIONS = [
+const QUESTIONS: [string, string, string?, string?][] = [
   ['Which devices does Tiddly run on?', 'macOS, Windows and Linux on desktop, and iOS and Android on phones and tablets. The wiki format is the same on all of them.'],
-  ['Is my wiki still a normal TiddlyWiki?', 'You can open a TiddlyWiki folder on desktop. Check server plugins and custom templates before switching.'],
+  ['Is my wiki still a normal TiddlyWiki?', 'You can open a TiddlyWiki folder on desktop. Check server plugins and custom templates before switching.', '/docs/reference/compatibility/', 'Check TiddlyWiki compatibility'],
   ['Does Tiddly work with Markdown and Obsidian?', 'Yes. Tiddly is fully Markdown compatible. On a computer, open an Obsidian vault and Tiddly reads and writes its notes in place, with frontmatter, tags, links and attachments.'],
   ['Do I need an account?', 'You can use a local wiki without an account. Notes are files on your device.'],
-  ['Does Tiddly sync between devices?', 'Check File → Sync on desktop for availability in your build. For a local wiki, you can also use a folder sync tool. Avoid simultaneous edits.'],
-  ['Can I import tiddlers from another wiki?', 'On desktop, drop tiddlers exported from another TiddlyWiki on the window. Tiddly lists them and imports them after you confirm.'],
+  ['Does Tiddly sync between devices?', 'Check File → Sync on desktop for availability in your build. For a local wiki, you can also use a folder sync tool. Avoid simultaneous edits.', '/docs/service/sync/', 'Set up device sync'],
+  ['Can I import tiddlers from another wiki?', 'On desktop, drop tiddlers exported from another TiddlyWiki on the window. Tiddly lists them and imports them after you confirm.', '/docs/guides/import-tiddlers/', 'Import selected tiddlers'],
 ];
 
 export function Questions(): ReactNode {
@@ -205,11 +205,11 @@ export function Questions(): ReactNode {
       <div className={styles.split}>
         <div className={styles.splitText}>
           <h2>Questions about Tiddly</h2>
-          <p>See <Link to="/docs/guides/open-tiddlywiki-folder/">how to open a wiki folder</Link> or <Link to="/docs/guides/import-tiddlers/">import selected tiddlers</Link>.</p>
+          <p>Explore the <Link to="/docs/service/">hosted service</Link>, <Link to="/docs/guides/open-tiddlywiki-folder/">open an existing folder</Link> or browse the <Link to="/docs/reference/plugins/">plugin API reference</Link>.</p>
         </div>
         <dl className={styles.faqList}>
-          {QUESTIONS.map(([q, a]) => (
-            <div key={q}><dt>{q}</dt><dd>{a}</dd></div>
+          {QUESTIONS.map(([q, a, href, label]) => (
+            <div key={q}><dt>{q}</dt><dd>{a}{href && <> <Link to={href}>{label}</Link></>}</dd></div>
           ))}
         </dl>
       </div>
