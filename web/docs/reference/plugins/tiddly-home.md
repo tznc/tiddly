@@ -36,4 +36,12 @@ home-widget-priority: 20
 
 Tag a note `Reading` to make it appear in the card. Remove the HomeWidget tag to withdraw the card.
 
+## Check overrides
+
+Create two cards with the same numeric priority and different titles. Swapping their captions should leave their relative order unchanged. To hide a bundled card, add the hidden tag to a local copy. [Remove the override](../../advanced/shadows.md) to recover the bundled definition.
+
+Widget module in this build — `$:/plugins/tiddly-home/home.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-home/index.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/tests/bundler.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
+
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

@@ -30,4 +30,12 @@ A transclusion on a line of its own, such as `{{Results}}` or `{{Results||Summar
 
 Save the body as Report and preview it from another tiddler. For an entire wiki use [Export Wiki](../../guides/export-wiki.md).
 
+## Set export metadata
+
+On Report set `doc-title` to `Quarterly report` and `doc-authors` to `[[Alex Chen]] Morgan`. The request should have two authors and keep Report as the source title. Clearing `doc-title` restores the source title as the heading. A missing source fails assembly.
+
+Widget module in this build — `$:/plugins/tiddly-docs/docs.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-docs/assemble.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-docs/assemble.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
+
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

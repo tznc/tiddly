@@ -28,4 +28,12 @@ Network and node detail queries need the Tiddly host. The widgets cannot reconst
 
 The list shows incoming links to the current title. It works independently of graph layout.
 
+## Handle navigation
+
+`tiddly-graph-manager` creates an empty container. Use `tiddly-graph-page` for the interactive page. Selecting a destination through the page dispatches `tm-navigate` with the title in `navigateTo`. Check that a navigator handles the event when embedding the page in your own layout.
+
+Widget module in this build — `$:/plugins/tiddly-graph/graph.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-graph/index.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-graph/graph.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
+
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

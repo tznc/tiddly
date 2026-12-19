@@ -49,4 +49,12 @@ workflow-trigger: manual
 
 This definition starts disabled. In a test wiki, create Practice note first and review the target before enabling and running it manually. Check for the Reviewed tag.
 
+## Test the trigger boundary
+
+In a practice wiki set an on-save filter to `tag:Survey` and use a separate untagged target for the action. Save a tagged note and check the last-run fields. Save an untagged note and check that the timestamp stays unchanged. The core filter `[tag[Survey]]` would be interpreted as a title here.
+
+Widget module in this build — `$:/plugins/tiddly-workflows/workflows.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-workflows/shared.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src-tauri/src/workflows.rs) · [Version and scope](../compatibility.md#version-and-verification)
+
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

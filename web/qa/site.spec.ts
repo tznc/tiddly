@@ -267,3 +267,18 @@ test("docs: authoring paths and downloadable plugin", async ({ page }) => {
   await expect(page).toHaveURL(/tiddly-org\/#action-cyclepriority$/);
   await expect(page.locator("#action-cyclepriority")).toBeVisible();
 });
+
+test("docs: search fields, service guides and widget names", async ({ page }) => {
+  await page.goto("/search/");
+  const query = page.getByRole("searchbox", { name: "Find a task, widget or field" });
+  const matches = page.getByRole("list", { name: "Search results" });
+  await query.fill("action-cyclepriority");
+  await expect(matches.getByRole("link", { name: "Tasks plugin API for TiddlyWiki" })).toBeVisible();
+  await query.fill("recovery key");
+  await expect(matches.locator('a[href*="/docs/service/"]').first()).toBeVisible();
+  await query.fill("no_matching_symbol");
+  await expect(page.getByRole("status").filter({ hasText: "No results" })).toBeVisible();
+  await query.fill("field:review");
+  await matches.getByRole("link", { name: "Combine filter runs" }).click();
+  await expect(page.locator("article h1")).toHaveText("Combine filter runs");
+});

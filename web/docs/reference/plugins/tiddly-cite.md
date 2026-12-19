@@ -32,4 +32,12 @@ See [@smith2020].
 
 Use a key from your own library in place of `smith2020`. Inspect the exported wiki separately if readers need offline citations.
 
+## Check the offline bibliography
+
+Cite the same key in two chapters and select both with the chapter filter. The cached bibliography deduplicates the key and orders entries by `cite-authors` and `cite-year`. If an entry disappears offline, inspect `cite-entry` on the corresponding `@key` tiddler.
+
+Widget modules in this build — `$:/plugins/tiddly-cite/cite.js`, `$:/plugins/tiddly-cite/bibliography.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-cite/bibliography.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-cite/bibliography.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
+
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

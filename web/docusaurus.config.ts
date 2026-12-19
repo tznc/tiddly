@@ -1,3 +1,4 @@
+import docsSearch from './docs-search-plugin';
 import {themes as prismThemes} from 'prism-react-renderer';
 import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
@@ -34,6 +35,7 @@ const config: Config = {
   // PostCSS searches for a config from each CSS file's folder upward. For ../design/tokens.css it
   // finds the app's Tailwind config at the repo root, which fails without the root dependencies.
   plugins: [
+    docsSearch,
     () => ({
       name: 'web-postcss-config',
       configurePostCss: (options) => ({...options, config: require.resolve('./postcss.config.cjs')}),
@@ -73,6 +75,7 @@ const config: Config = {
         {type: 'docSidebar', sidebarId: 'authoringSidebar', label: 'Plugin guides', position: 'left'},
         {to: '/docs/reference/compatibility/', label: 'Compatibility', position: 'left'},
         {to: '/docs/reference/plugins/', label: 'Plugin API', position: 'left'},
+        {to: '/search/', label: 'Search', position: 'right'},
         {to: '/download/', label: 'Download', position: 'right'},
         {href: 'https://github.com/tznc/tiddly', label: 'GitHub', position: 'right'},
       ],

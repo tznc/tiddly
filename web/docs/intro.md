@@ -19,6 +19,10 @@ Start with a copy of your wiki. Check the templates, filters and plugins you rel
 
 For a guided trial, [test a customized wiki](./tutorials/test-an-existing-wiki.md) with two sample tiddlers and a filter.
 
+## Customize your wiki
+
+[Explore advanced TiddlyWiki guides](./advanced/index.md) or [search the documentation](/search/) for a field, widget or task.
+
 ## Use the hosted service
 
 [Compare sync, sharing and public hosting](./service/index.md). Keep a wiki on [multiple devices](./service/sync.md), [invite an editor](./service/share.md) or [publish a browser copy](./service/publish.md).

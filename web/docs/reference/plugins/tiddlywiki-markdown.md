@@ -31,4 +31,10 @@ See [[Travel receipts]].
 
 Check the heading and the link to Travel receipts after reload. Compare the source in your external editor.
 
+## Isolate rendering changes
+
+Inspect the [bundled pragma](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/template/tiddlers/%24__config_markdown_renderWikiTextPragma.tid) and compare it with any local override. If a heading renders but a wiki link stays literal, check the active rules before changing storage settings. The source and tests below cover Tiddly’s storage integration.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-editor/markdown-storage.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-editor/markdown-storage.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
+
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

@@ -25,3 +25,14 @@ test('the anchor reference includes all extension points', () => {
   const page = readFileSync('docs/reference/plugin-api/anchors.md', 'utf8');
   for (const {name} of ANCHORS) assert.ok(page.includes(name), name);
 });
+
+test('plugin references pin implementation and test links to reviewed files', () => {
+  for (const [, slug] of entries) {
+    const page = readFileSync(`docs/reference/plugins/${slug}.md`, 'utf8');
+    const sources = [...page.matchAll(/\[(Implementation|Related tests)\]\(https:\/\/github\.com\/tznc\/tiddly\/blob\/([a-f0-9]{40})\/([^)]+)\)/g)];
+    assert.deepEqual(sources.map(match => match[1]), ['Implementation', 'Related tests'], slug);
+    assert.equal(new Set(sources.map(match => match[2])).size, 1, slug);
+    for (const [, , , path] of sources) assert.ok(readFileSync('../' + path, 'utf8').length, slug);
+    assert.ok(page.includes('../compatibility.md#version-and-verification'), slug);
+  }
+});

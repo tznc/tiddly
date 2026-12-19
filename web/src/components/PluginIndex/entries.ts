@@ -13,15 +13,16 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
   }],
   ["Calendar", "tiddly-calendar", {
     "calendar-views": ["calendar-views"],
-    "event-fields": ["tiddly-calendar-page", "CalendarEvent", "calendar-start", "calendar-end"],
+    "event-fields": ["tiddly-calendar-page", "CalendarEvent", "calendar-start", "calendar-end", "calendar-all-day", "calendar-uid", "calendar-source", "calendar-rrule", "calendar-status", "calendar-location", "calendar-organizer"],
   }],
   ["Canvas", "tiddly-canvas", {
-    "layout-and-links": ["$:/tags/Canvas"],
+    "layout-and-links": ["$:/tags/Canvas", "tiddly-canvas-links"],
     "tiddly-canvas-pane": ["tiddly-canvas-pane"],
   }],
   ["Citations", "tiddly-cite", {
+    "check-the-offline-bibliography": ["cite-authors", "cite-year"],
     "tiddly-cite": ["tiddly-cite"],
-    "tiddly-bibliography": ["tiddly-bibliography", "$:/tags/Reference"],
+    "tiddly-bibliography": ["tiddly-bibliography", "$:/tags/Reference", "cite-entry"],
   }],
   ["Collaboration", "tiddly-collab", {
     "runtime-widgets": ["tiddly-collab-share", "tiddly-collab-presence", "tiddly-collab-editing"],
@@ -30,15 +31,16 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     "command-records": ["tiddly-cmdk", "tiddlyCmdkCommands"],
   }],
   ["Documents", "tiddly-docs", {
+    "set-export-metadata": ["doc-title", "doc-authors"],
     "widgets": ["tiddly-docs-preview", "tiddly-docs-export-button"],
   }],
   ["Drawings", "tiddly-excalidraw", {
     "excalidraw": ["excalidraw"],
-    "drawing-data": ["application/vnd.excalidraw+json"],
+    "drawing-data": ["application/vnd.excalidraw+json", "$:/config/tiddly-excalidraw/library"],
   }],
   ["Editor", "tiddly-editor", {
     "widgets": ["tiddly-editor", "tiddly-title-editor"],
-    "storage": ["tiddly-save-transform"],
+    "storage": ["tiddly-save-transform", "MarkdownStorage"],
   }],
   ["Flashcards", "tiddly-srs", {
     "card-sources": ["flashcard"],
@@ -48,11 +50,11 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     "graph-view": ["tiddly-graph-manager", "tiddly-graph-page"],
   }],
   ["Home", "tiddly-home", {
-    "card-fields": ["$:/tags/HomeWidget"],
+    "card-fields": ["$:/tags/HomeWidget", "$:/tags/HomeWidgetHidden", "home-widget-priority"],
     "grid-widgets": ["tiddly-home-grid", "tiddly-notes-home-widget"],
   }],
   ["Inbox", "tiddly-inbox", {
-    "action-markdone": ["action-markdone"],
+    "action-markdone": ["action-markdone", "inbox-snooze-until"],
     "action-snoozeinbox": ["action-snoozeinbox"],
     "views": ["tiddly-inbox-manager", "tiddly-inbox-home-widget", "inbox-top", "inbox-bottom"],
   }],
@@ -65,6 +67,7 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     "widget-interface": ["org-macro", "org-macro-value"],
   }],
   ["PDF", "tiddly-pdf", {
+    "query-annotation-records": ["pdf-source", "pdf-page", "pdf-rects", "pdf-quote", "pdf-kind", "pdf-snapshot"],
     "tiddly-pdf-viewer": ["tiddly-pdf-viewer"],
     "action-pdf-open-beside": ["action-pdf-open-beside"],
     "persistence": ["pdf-annotation"],
@@ -77,7 +80,7 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     "tiddly-tag-editor": ["tiddly-tag-editor"],
   }],
   ["Tasks", "tiddly-org", {
-    "action-settodo": ["action-settodo"],
+    "action-settodo": ["action-settodo", "scheduled", "deadline", "closed", "last-repeat"],
     "action-cyclepriority": ["action-cyclepriority"],
     "org-cookie": ["org-cookie"],
     "other-widgets": ["tiddly-org-agenda", "tiddly-org-today", "org-source-editor"],
@@ -93,10 +96,11 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     "tiddly-history-button": ["tiddly-history-button"],
   }],
   ["Workflows", "tiddly-workflows", {
-    "definition": ["tiddly-workflows-page", "$:/tags/Workflow", "workflow-trigger", "workflow-enabled"],
+    "action-objects": ["workflow-last-run", "workflow-last-status", "workflow-last-message"],
+    "definition": ["tiddly-workflows-page", "$:/tags/Workflow", "workflow-trigger", "workflow-enabled", "workflow-onsave-filter", "workflow-interval-minutes", "workflow-daily-time"],
   }],
   ["Zettelkasten", "tiddly-zettelkasten", {
-    "action-widgets": ["action-newzettel", "action-addtozettelkasten", "action-cyclezetteltype", "action-randomzettel"],
+    "action-widgets": ["action-newzettel", "action-addtozettelkasten", "action-cyclezetteltype", "action-randomzettel", "note-stage", "zettel-id", "zettel-source"],
     "views": ["tiddly-zettelkasten-manager", "tiddly-zettelkasten-home-widget"],
   }],
 ];

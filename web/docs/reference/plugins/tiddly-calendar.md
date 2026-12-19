@@ -41,4 +41,12 @@ caption: Reading
 
 The Reading tab lists every note tagged `Reading` regardless of the selected date. Remove the anchor tag to remove the tab.
 
+## Handle incomplete events
+
+An event without `calendar-start` is skipped. With a start but no end, expect an hour for a timed event or the next day for an all-day event. Set `calendar-all-day` to `yes` or `no` explicitly. A list filtered only by tag can include records the calendar skips.
+
+Widget module in this build — `$:/plugins/tiddly-calendar/calendar.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-calendar/calendar-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-calendar/calendar-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
+
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

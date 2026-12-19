@@ -33,4 +33,12 @@ The {{c1::Seine}} runs through {{c2::Paris}}.
 
 This produces two prompts. Reusing c1 for both blanks would hide them together.
 
+## Preserve review identity
+
+After reviewing an inline card once, edit its answer while keeping the trailing marker. Confirm the card retains its schedule. To make an independent copy, copy only the question and answer. For a whole-note copy omit `srs-id` and let the first review assign a new identity.
+
+Widget module in this build — `$:/plugins/tiddly-srs/review.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-srs/cards.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-srs/cards.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
+
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

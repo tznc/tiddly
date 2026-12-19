@@ -30,4 +30,12 @@ Moving a branch between trees requires updating root references throughout the b
 
 Lists only top-level Thesis cards. Remove the parent constraint to select all descendants. See also [Bullets](./tiddly-bullets.md).
 
+## Audit a moved branch
+
+After moving a card with children, filter the old and new roots separately. The moved card and its descendants should appear only under the new root. Compare `tree-parent` within that result to check nesting. Numeric sorting can collapse distinct fractional order keys.
+
+Widget module in this build — `$:/plugins/tiddly-tree/tree.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-tree/tree-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-tree/tree-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
+
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)
