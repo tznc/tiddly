@@ -10,6 +10,8 @@ Change Org task state and priority, render progress and inspect agenda fields.
 
 **Plugin**  `$:/plugins/tiddly-org`
 
+**Current build** · Without Tasks, read the stored fields through core widgets. Hide actions that would need its state transitions.
+
 ## action-settodo
 
 `<$action-settodo $tiddler=<<currentTiddler>> $state="NEXT"/>` requests a specific state. Omit `$state` to cycle. The sequence comes from `$:/config/tiddly-org/todo-keywords`. Defaults are TODO, NEXT and WAIT for active tasks and DONE and CANCELLED for terminal states.
@@ -44,6 +46,8 @@ On a disposable task with no priority, four clicks return the field to its origi
 For an item with `outline-parent` or an existing `outline-done` field, a task state change also updates the outline completion flag. Test a nonrepeating item in [Bullets](./tiddly-bullets.md) by switching to DONE and back to TODO. Check both the checkbox and the `todo` field.
 
 Widget modules in this build — `$:/plugins/tiddly-org/macro-widget.js`, `$:/plugins/tiddly-org/org.js`, `$:/plugins/tiddly-org/org-editor.js`.
+
+Additional bundled modules for inspection — `$:/plugins/tiddly-org/babel-rule.js` (wikirule), `$:/plugins/tiddly-org/babel.js` (startup), `$:/plugins/tiddly-org/cookie-rule.js` (wikirule), `$:/plugins/tiddly-org/macro-rule.js` (wikirule), `$:/plugins/tiddly-org/org-parser.js` (parser).
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-org/todo-actions.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-org/todo-actions.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

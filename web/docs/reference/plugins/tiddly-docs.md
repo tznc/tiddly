@@ -10,6 +10,8 @@ Assemble sections from transclusions and expose document preview and export cont
 
 **Plugin**  `$:/plugins/tiddly-docs`
 
+**Host service** · Without conversion services, core transclusions can still assemble a reading view. Check mixed formats separately.
+
 ## Widgets
 
 Pass `tiddler` explicitly to both widgets. `<$tiddly-docs-preview tiddler="Report"/>` mounts a preview. `<$tiddly-docs-export-button tiddler="Report"/>` opens the document export controls. File conversion needs the app's export service.

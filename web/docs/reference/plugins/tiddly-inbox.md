@@ -10,6 +10,8 @@ Snooze or archive Inbox items and contribute content above or below the list.
 
 **Plugin**  `$:/plugins/tiddly-inbox`
 
+**Documented anchors** · Without Inbox, its top and bottom contributions have no placement. Keep triage actions out of the fallback view.
+
 ## action-markdone
 
 :::danger[Check the selection first]

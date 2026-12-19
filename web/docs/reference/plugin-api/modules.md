@@ -29,7 +29,15 @@ exports.transform = function(title, fields, wiki) {
 }
 ```
 
-This build-specific example changes the copy sent to disk. Inspect Transform demo after saving and reopening a disposable wiki. The live tiddler may differ until reload. [Editor](../plugins/tiddly-editor.md) uses this mechanism for Markdown storage.
+[Try the downloadable transform](../../authoring/save-transform.md) with a control note. This build-specific example changes the copy sent to disk. Inspect Transform demo after saving and reopening a disposable wiki. The live tiddler may differ until reload. [Editor](../plugins/tiddly-editor.md) uses this mechanism for Markdown storage.
 
+
+## Boot and validation
+
+The loader unpacks enabled shadows and registers modules by type. Startup modules export a unique `name`, a `startup` function and a `synchronous` flag. Use `before` and `after` arrays of startup names for ordering. A synchronous module must finish its work before returning. Check a [save hook example](../../authoring/save-hook.md) and a [macro with parameters](../../authoring/macro.md).
+
+The review validator checks syntax without running the module. Errors include protected overrides, invalid JavaScript and unrecognized widget references. Unknown module types generate warnings. The custom `tiddly-save-transform` type can trigger this warning even when the adaptor understands it. Recognition by the validator cannot provide missing server facilities such as Node.js routes.
+
+Review risk findings for network calls, the parent window, the app bridge and dynamic evaluation. A clean report still requires source review. See [agent tools](./agent-tools.md) for sandbox previews.
 
 [Built-in plugin API reference](../plugins/index.md)

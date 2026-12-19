@@ -10,6 +10,8 @@ Inspect the current-tiddler command contract used by built-in plugins.
 
 **Plugin**  `$:/plugins/tiddly-cmdk`
 
+**Internal registration** · A missing palette cannot invoke commands. Provide a separate button for essential actions.
+
 ## Command records
 
 `<$tiddly-cmdk/>` provides the command menu. The bundled plugins share an array at `$tw.tiddlyCmdkCommands`. This is a build-specific JavaScript integration. The source helper `registerPaletteCommands` is bundled into its callers and has no standalone module path for user packs.

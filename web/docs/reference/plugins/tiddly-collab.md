@@ -10,6 +10,8 @@ Display sharing and presence controls in builds with a connected collaboration s
 
 **Module namespace**  `$:/plugins/tiddly-collab`
 
+**Host service** · Use a connected sharing session. The presence widgets cannot provide membership checks in a standalone wiki.
+
 For invitations and roles, see [share a private wiki](../../service/share.md).
 
 ## Runtime widgets

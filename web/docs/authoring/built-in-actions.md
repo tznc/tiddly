@@ -48,3 +48,5 @@ For an optional button, check the registered widget before rendering its action.
 A module check cannot guarantee a particular export across releases. Static plugin review can also flag unknown widgets before a conditional runs. If the pack needs a missing widget, enable that dependency or provide a separate optional pack.
 
 Avoid using broad actions as generic callbacks. For example, [Inbox](../reference/plugins/tiddly-inbox.md#action-markdone) can archive the entire Inbox when no target matches.
+
+[Run the same view with Tasks enabled and disabled](./dependencies.md).

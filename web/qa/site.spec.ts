@@ -282,3 +282,30 @@ test("docs: search fields, service guides and widget names", async ({ page }) =>
   await matches.getByRole("link", { name: "Combine filter runs" }).click();
   await expect(page.locator("article h1")).toHaveText("Combine filter runs");
 });
+
+test("docs: follow a sync problem to recovery advice", async ({ page }) => {
+  await page.goto("/docs/service/");
+  const article = page.locator("article");
+  await article.getByRole("link", { name: "Find a missing update" }).click();
+  await expect(article).toContainText("Signing out removes the local sync secret key");
+  await article.getByRole("link", { name: "status message" }).click();
+  await expect(article).toContainText("update_required");
+});
+
+test("docs: download the full anchor lab from the author guide", async ({ page }) => {
+  await page.goto("/docs/authoring/");
+  const article = page.locator("article");
+  await article.getByRole("link", { name: "Test all eight anchors" }).click();
+  const link = article.getByRole("link", { name: "Download reading-anchors.tid" });
+  const response = await page.request.get((await link.getAttribute("href"))!);
+  expect(response.ok()).toBe(true);
+  expect(await response.text()).toContain("$:/tags/tiddly/anchor/board-columns");
+});
+
+test("docs: shared tool symbols point to their own reference", async ({ page }) => {
+  await page.goto("/docs/reference/plugins/");
+  await page.getByRole("searchbox", { name: "Filter plugins and symbols" }).fill("plugin_preview");
+  await page.getByRole("link", { name: "plugin_preview", exact: true }).click();
+  await expect(page).toHaveURL(/agent-tools\/#preview-and-approval$/);
+  await expect(page.locator("#preview-and-approval")).toBeVisible();
+});

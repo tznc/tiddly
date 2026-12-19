@@ -24,13 +24,15 @@ Run `npm test` to check registry and anchor coverage, then `npm run build`, `npm
 
 The hosted service and plugin authoring guides use separate sidebars in `sidebars.ts`. Link between them and the main docs with relative Markdown paths. Keep hosted features scoped to the clients that support them. Recheck plan messages and public/private boundaries when service behavior changes.
 
-The three downloadable packs in `static/examples/` accompany `docs/authoring/`. Keep the examples and their source snippets in sync. Run `npm test -- tests/plugin-doc-examples.test.ts` from the repository root to validate and boot them with TiddlyWiki. The website tests check symbol links and download navigation.
+The seven downloadable packs in `static/examples/` accompany `docs/authoring/`. Keep the examples and their source snippets in sync. Run `npm test -- tests/plugin-doc-examples.test.ts tests/docs-integrations.test.ts` from the repository root to validate and boot them with TiddlyWiki. The integration tests use the generated Tasks pack from the wiki build. The website tests check symbol links and download navigation.
 
 Keep the four records in `static/examples/field-notes.json` aligned with the expected results in `docs/advanced/`. Run `npm test -- tests/advanced-docs.test.ts` from the repository root after changing the examples. The test renders code blocks from those pages in TiddlyWiki and runs the dashboard actions.
 
 The search route builds its index from listed docs with `docs-search-plugin.ts`. It loads the text on the search page and matches queries in the browser. Add field and widget names to the owning page and to the catalog if they need direct section links.
 
 When updating built-in APIs, pin the Implementation and Related tests links to the same reviewed commit. Check the version and verification section in `docs/reference/compatibility.md` and document any change in runtime requirements.
+
+After building, run `python3 scripts/check-docs.py` in `web/`. The deployment workflow uses this check for canonical URLs, unique headings, titles and descriptions, sitemap and search coverage, example downloads and internal documentation fragments. Pull request builds set the robots metadata to `noindex`. The app shell sets its own HTTP header.
 
 ## After a documentation release
 

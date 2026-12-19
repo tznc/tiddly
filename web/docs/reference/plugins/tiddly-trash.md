@@ -10,6 +10,8 @@ Move notes to Trash, restore them or permanently remove stored copies.
 
 **Plugin**  `$:/plugins/tiddly-trash`
 
+**Current build** · Without the manager, use a backup for recovery. Do not substitute a permanent deletion for the move action.
+
 ## Targets
 
 :::danger[An empty move selection can move a different note]

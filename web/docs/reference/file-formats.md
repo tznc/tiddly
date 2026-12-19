@@ -21,3 +21,5 @@ Tiddly scans the `tiddlers/` tree for `.tid`, Markdown, Org, PDF and Excalidraw 
 | `.pdf` | PDF tiddler | Keeps the extension. A duplicate becomes `Paper (2).pdf`. |
 
 For the confirmation and error flow see [import tiddlers](../guides/import-tiddlers.md). Use [JSON transfer](../guides/single-file-tiddlywiki.md) for an HTML wiki. [Whole-wiki export](../guides/export-wiki.md) produces interactive HTML or a static site.
+
+For in-place Markdown editing see [vault and graph folder handling](../guides/markdown-folders.md). For read, save and export checks see [platforms](./platforms.md).

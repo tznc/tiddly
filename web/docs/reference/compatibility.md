@@ -37,3 +37,5 @@ The plugin references describe Tiddly 0.1.0 with TiddlyWiki 5.4.1 at [source rev
 - **Core syntax** — The [advanced examples](../advanced/index.md) include automated checks against the Node.js TiddlyWiki engine. It can evaluate filters without the desktop shell.
 - **Desktop** — Use [documented anchors](./plugin-api/anchors.md) for contributions. Module titles identify bundled code for inspection. Recheck widget exports and internal JavaScript helpers when upgrading. The linked tests cover individual behaviors or bundle registration.
 - **Phone and exported HTML** — Test each integration on the target device or in the exported file. The reference does not establish feature parity. A widget can load while a native service it calls is unavailable.
+
+[Compare read, edit, save and export by platform](./platforms.md) with a reproducible four-note check.

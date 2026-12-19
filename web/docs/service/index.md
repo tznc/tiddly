@@ -28,8 +28,13 @@ For example, a research group can sync its working wiki, invite two editors and 
 These instructions use a desktop release with hosted services enabled. Look for **File → Sync…** and **File → Publish to the Web…**. If your build lacks these services you can still use [local files](../concepts/wiki-folders.md) and export HTML. Browser readers need only the publisher’s link.
 
 - [Rehearse publication with two sample notes](./publication-rehearsal.md)
+- [Manage sign-in, billing and sign-out](./account.md)
 - [Link, recover or remove a device](./devices.md)
 - [Check sync status and plan limits](./status.md)
 - [Understand what the service stores](./privacy.md)
 - [Browse the plugin registry](./registry.md)
 - [Choose an AI provider and check usage](./ai.md)
+
+## Troubleshooting
+
+[Find a missing update](./troubleshoot-sync.md) · [Resolve an invitation or access problem](./troubleshoot-sharing.md) · [Check a failed publication](./troubleshoot-publishing.md) · [Look up public URLs and metadata](./published-pages.md)

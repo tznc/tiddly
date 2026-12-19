@@ -10,6 +10,8 @@ The bundled TiddlyWiki Markdown plugin renders Markdown notes with selected wiki
 
 **Plugin**  `$:/plugins/tiddlywiki/markdown`
 
+**Upstream** · The upstream parser must be loaded to render Markdown. Keep source text available to readers without the parser.
+
 ## Rendering
 
 The bundled configuration sets `$:/config/markdown/renderWikiText` to `true`. `$:/config/markdown/renderWikiTextPragma` selects rules including wiki links, macro calls, transclusions and Org macros. Check the actual pragma if a construct behaves differently from a wikitext tiddler.

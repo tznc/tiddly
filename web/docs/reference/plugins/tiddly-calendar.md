@@ -10,6 +10,8 @@ Add calendar tabs and query event tiddlers by their calendar fields.
 
 **Plugin**  `$:/plugins/tiddly-calendar`
 
+**Documented anchor** · Without Calendar, its tabs disappear. Keep a standalone link to your report for readers without the view.
+
 [Add a Calendar tab and sidebar link](../../authoring/extend-views.md) with a downloadable example pack.
 
 ## calendar-views

@@ -30,4 +30,15 @@ Use `--card` and `--card-foreground` for panels, `--primary` and `--primary-fore
 Set `class="reading-link"` on your [sidebar contribution](./anchors.md). Check both light and dark themes and keyboard focus. Hiding a control with CSS leaves the underlying feature enabled.
 
 
+## Additional named parts
+
+| Part | Available suffixes or values |
+| --- | --- |
+| `sidebar:` | `home`, `inbox`, `reminders`, `review`, `journal`, `all`, `calendar`, `zettelkasten`, `trees`, `canvas`, `workflows`, `board`, `trash`, `settings` |
+| `header:` | `controls`, `search` |
+| `inbox:` | `tabs`, `count`, `list`, `item` |
+| `board:column:` | `todo`, `running`, `needs-input`, `done` |
+
+Combine the prefix and one suffix, for example `[data-tiddly-part="board:column:running"]`. Check the rendered view with its plugin enabled. To order stylesheets, use `list-after` with the full title of the earlier stylesheet and inspect the winning rule in both themes. Inline properties on Inbox items can take precedence. Prefer a scoped selector and inspect the cascade before using `!important`. A [shadow override](../../advanced/shadows.md) can mask future style fixes.
+
 [Built-in plugin API reference](../plugins/index.md)

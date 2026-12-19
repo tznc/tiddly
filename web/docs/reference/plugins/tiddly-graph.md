@@ -10,6 +10,8 @@ Display links between tiddlers using the app’s graph service.
 
 **Plugin**  `$:/plugins/tiddly-graph`
 
+**Host service** · Use the backlink list below when the graph service is unavailable.
+
 ## Graph view
 
 The view title is `$:/plugins/tiddly-graph/ui/GraphView`. The widget module supplies `tiddly-graph-manager` and `tiddly-graph-page`. Use the view link below to reuse the built-in page. The React page and inspector exports are internal components.

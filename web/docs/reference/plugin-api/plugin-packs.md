@@ -27,5 +27,4 @@ A real tiddler overrides a matching shadow. `plugin-priority` controls ordering 
 
 [Review the pack](../../guides/review-plugins.md) after import. Approval applies to its exact content. JavaScript modules load at boot. Changing a pack requires a fresh review and reload. Avoid dependencies on another pack's private files.
 
-
 [Built-in plugin API reference](../plugins/index.md)

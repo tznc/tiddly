@@ -10,6 +10,8 @@ Read positions from a canvas data tiddler and trace links back to their source n
 
 **Plugin**  `$:/plugins/tiddly-canvas`
 
+**Current build** · Without the pane, inspect the layout as JSON and use ordinary backlinks to follow edges.
+
 ## Layout and links
 
 A canvas has tag `$:/tags/Canvas` and type `application/json`. Its text maps member titles to coordinate strings, for example `{"Plan":"12,30","Draft":"-8,20"}`. The filter `[[Thesis map]getindex[Plan]]` returns `12,30` for that layout.

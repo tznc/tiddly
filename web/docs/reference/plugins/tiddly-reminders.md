@@ -10,6 +10,8 @@ Create a tomorrow-morning reminder linked to a tiddler.
 
 **Plugin**  `$:/plugins/tiddly-reminders`
 
+**Current build** · Without the manager and creation widget, offer a plain link to the note. Never report a reminder as scheduled from the link alone.
+
 ## action-createreminder
 
 Supply `$tiddler` explicitly. The action builds the label `Follow up: <title>` and uses the tomorrow preset relative to the local clock. An empty target is a no-op. The action returns true in either case. Repeated invocations can create additional reminders.

@@ -171,6 +171,8 @@ jobs:
           path: web/static/video
       - name: Build docs
         run: npm run build
+      - name: Check documentation metadata, links and downloads
+        run: python3 scripts/check-docs.py
       # The web app ships from the latest published release, never from this
       # checkout. With no release, the site deploys alone, without the app
       # or its middleware (functions/).

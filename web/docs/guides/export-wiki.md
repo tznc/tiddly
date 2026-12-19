@@ -16,3 +16,5 @@ To get a public URL hosted by Tiddly, [publish to the web](../service/publish.md
 Search the output files for a private test phrase, hidden notes and attachment names. Hiding a tiddler in the interface does not remove it from an HTML file. Inspect embedded data as well as visible pages.
 
 Test without Tiddly running. Widgets that need local services, such as [Graph](../reference/plugins/tiddly-graph.md) and [Version history](../reference/plugins/tiddly-history.md), cannot rely on the desktop host. For a printable selection see [Documents](../reference/plugins/tiddly-docs.md).
+
+To bring notes back from interactive HTML, [transfer selected tiddlers](./single-file-tiddlywiki.md). A rendered static page cannot reproduce the complete source record.

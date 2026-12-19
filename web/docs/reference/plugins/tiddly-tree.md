@@ -10,6 +10,8 @@ Query a tree by root, identify immediate children and preserve sibling order.
 
 **Plugin**  `$:/plugins/tiddly-tree`
 
+**Current build** · Without the tree view, the root and parent fields remain queryable with core filters.
+
 ## Structure
 
 `<$tiddly-tree-page/>` mounts the view. Roots carry `$:/tags/TreeRoot`. The active title is stored in `$:/state/tiddly-tree/active-root`.

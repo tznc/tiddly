@@ -10,6 +10,8 @@ Read a nested outline as a collection of tiddlers, one per bullet.
 
 **Plugin**  `$:/plugins/tiddly-bullets`
 
+**Current build** · The underlying notes and child lists remain usable without the outline widget. Read them in list order.
+
 ## tiddly-bullets-outline
 
 `<$tiddly-bullets-outline/>` reads `currentTiddler` for the root. Set the variable in the enclosing widget when embedding another outline. A bullet's title is its identity. Renaming the bullet renames a page.

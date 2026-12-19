@@ -4,9 +4,13 @@ const sidebars: SidebarsConfig = {
   serviceSidebar: [
     {type: 'doc', id: 'service/index', label: 'Service overview'},
     {type: 'category', label: 'How-to guides', collapsed: false, items: [
-      'service/read', 'service/sync', 'service/devices', 'service/share', 'service/publish',
+      'service/read', 'service/account', 'service/sync', 'service/devices', 'service/share', 'service/publish',
       'service/registry', 'service/ai',
     ]},
+    {type: 'category', label: 'Troubleshooting', items: [
+      'service/troubleshoot-sync', 'service/troubleshoot-sharing', 'service/troubleshoot-publishing',
+    ]},
+    {type: 'doc', id: 'service/published-pages', label: 'Reference · Public pages'},
     {type: 'doc', id: 'service/publication-rehearsal', label: 'Tutorial · Preview a publication'},
     {type: 'doc', id: 'service/status', label: 'Reference · Sync and plans'},
     {type: 'doc', id: 'service/privacy', label: 'Explanation · Data and privacy'},
@@ -15,11 +19,13 @@ const sidebars: SidebarsConfig = {
     {type: 'doc', id: 'authoring/index', label: 'Plugin authoring'},
     {type: 'category', label: 'Build a plugin', collapsed: false, items: [
       'authoring/first-plugin', 'authoring/extend-views', 'authoring/filter-operator', 'authoring/widget',
+      'authoring/anchor-lab', 'authoring/macro', 'authoring/save-hook',
     ]},
     {type: 'category', label: 'How-to guides', collapsed: false, items: [
-      'authoring/built-in-actions', 'authoring/port-plugin', 'authoring/release',
+      'authoring/built-in-actions', 'authoring/dependencies', 'authoring/save-transform', 'authoring/port-plugin', 'authoring/release',
     ]},
     'authoring/architecture',
+    {type: 'ref', id: 'reference/plugin-api/agent-tools', label: 'Agent tools'},
     {type: 'ref', id: 'reference/plugins/index', label: 'Plugin API reference'},
     {type: 'ref', id: 'reference/plugin-api/anchors', label: 'UI anchors'},
   ],
@@ -30,18 +36,16 @@ const sidebars: SidebarsConfig = {
       label: 'How-to guides',
       collapsed: false,
       items: [
-        'getting-started/installation',
-        'guides/back-up-wiki',
-        'guides/git-backups',
-        'guides/subwikis',
-        'guides/open-tiddlywiki-folder',
-        'guides/single-file-tiddlywiki',
-        'guides/import-tiddlers',
-        'guides/review-plugins',
-        'guides/edit-wikitext',
-        'guides/external-edits',
-        'guides/restore-tiddlers',
-        'guides/export-wiki',
+        {type: 'category', label: 'Install and migrate', collapsed: false, items: [
+          'getting-started/installation', 'guides/open-tiddlywiki-folder', 'guides/single-file-tiddlywiki',
+          'guides/import-tiddlers', 'guides/markdown-folders',
+        ]},
+        {type: 'category', label: 'Customize and edit', items: [
+          'guides/review-plugins', 'guides/edit-wikitext', 'guides/external-edits', 'guides/subwikis',
+        ]},
+        {type: 'category', label: 'Protect and publish', items: [
+          'guides/back-up-wiki', 'guides/git-backups', 'guides/restore-tiddlers', 'guides/export-wiki',
+        ]},
       ],
     },
     {
@@ -55,6 +59,7 @@ const sidebars: SidebarsConfig = {
       collapsed: false,
       items: [
         'reference/compatibility',
+        'reference/platforms',
         'concepts/wiki-folders',
         'reference/file-formats',
         {

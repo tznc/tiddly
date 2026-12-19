@@ -23,3 +23,5 @@ If you have neither a linked device nor the recovery key, Tiddly cannot recover 
 On another linked device, open **Sync → Devices**. Check the linked date carefully. Choose **Unlink** beside the lost device, then **Unlink device**. Other devices may take a moment to catch up while the wiki keys change.
 
 Unlinking cuts off future updates. It cannot erase files or copies the device already holds. For someone else’s account, [remove their membership](./share.md#withdraw-access) instead.
+
+**Before signing out**, confirm another trusted device or your recovery key is available. Signing out clears this device’s local sync secret key. Preserve pending edits with a [separate backup](../guides/back-up-wiki.md).

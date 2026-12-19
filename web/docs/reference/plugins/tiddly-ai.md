@@ -10,9 +10,15 @@ Extend the agent board with a header or a column that queries task tiddlers.
 
 **Plugin**  `$:/plugins/tiddly-ai`
 
+**Documented anchors** · Without the board view, tagged contributions have no board placement. A core filter can still list task notes.
+
 ## Board contributions
 
 Use `$:/tags/tiddly/anchor/board-top` for block content above the board. Each top-level element contributed to `$:/tags/tiddly/anchor/board-columns` becomes a column after the built-in columns. Wrap multiple cards in one section.
+
+## Shell widgets
+
+The shell registers `tiddly-agent-board` for the board, `tiddly-agent-dock` for the dock and `tiddly-ai-actions` for the built-in action menu. These are internal view components. Use the tagged contributions above to add a column. The [agent tools](../plugin-api/agent-tools.md) that inspect packs run separately.
 
 ## Task data
 

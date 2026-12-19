@@ -10,6 +10,8 @@ Add a card to the Home grid with a tagged tiddler. The grid includes both ordina
 
 **Plugin**  `$:/plugins/tiddly-home`
 
+**Documented card tag** · The grid needs Home. Transclude the card body in an ordinary tiddler to test its content independently.
+
 ## Card fields
 
 | Field | Value |

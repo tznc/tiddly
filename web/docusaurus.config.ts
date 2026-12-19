@@ -66,6 +66,7 @@ const config: Config = {
 
   themeConfig: {
     colorMode: {respectPrefersColorScheme: true},
+    metadata: process.env.GITHUB_EVENT_NAME === 'pull_request' ? [{name: 'robots', content: 'noindex'}] : [],
     navbar: {
       title: 'tiddly',
       logo: {alt: 'Tiddly icon', src: 'logo-light.png', srcDark: 'logo-dark.png'},

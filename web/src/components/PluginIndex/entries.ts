@@ -2,6 +2,7 @@
 export const entries: [name: string, slug: string, sections: Record<string, string[]>][] = [
   ["Agents", "tiddly-ai", {
     "board-contributions": ["board-top", "board-columns"],
+    "shell-widgets": ["tiddly-agent-board", "tiddly-agent-dock", "tiddly-ai-actions"],
     "task-data": ["$:/tags/AgentTask", "agent-labels"],
   }],
   ["All tiddlers", "tiddly-all", {
@@ -22,7 +23,7 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
   ["Citations", "tiddly-cite", {
     "check-the-offline-bibliography": ["cite-authors", "cite-year"],
     "tiddly-cite": ["tiddly-cite"],
-    "tiddly-bibliography": ["tiddly-bibliography", "$:/tags/Reference", "cite-entry"],
+    "tiddly-bibliography": ["tiddly-bibliography", "bibliography", "$:/tags/Reference", "cite-entry"],
   }],
   ["Collaboration", "tiddly-collab", {
     "runtime-widgets": ["tiddly-collab-share", "tiddly-collab-presence", "tiddly-collab-editing"],
@@ -104,3 +105,27 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     "views": ["tiddly-zettelkasten-manager", "tiddly-zettelkasten-home-widget"],
   }],
 ];
+
+export const shared: typeof entries = [
+  ['Shell', 'shell', {
+    'shell-widgets': ['tiddly-header', 'tiddly-river-header', 'tiddly-sidebar', 'tiddly-inspector', 'tiddly-journal-manager'],
+    'story-and-history': ['$:/StoryList', '$:/HistoryList'],
+  }],
+  ['UI anchors', 'anchors', {
+    'anchor-names': ['sidebar-nav', 'sidebar-footer', 'header-actions'],
+  }],
+  ['Messages', 'data-and-events', {
+    messages: ['tm-navigate', 'tm-close-tiddler', 'tm-auto-save-wiki'],
+  }],
+  ['Modules', 'modules', {
+    'boot-and-validation': ['startup', 'synchronous', 'before', 'after'],
+  }],
+  ['Agent tools', 'agent-tools', {
+    'inspect-and-edit': ['plugin_guide', 'plugin_list', 'plugin_read', 'plugin_write', 'plugin_validate'],
+    'preview-and-approval': ['plugin_preview', 'plugin_request_enable', 'plugin_disable', 'plugin_history', 'plugin_revert', 'plugin_export', 'registry_search', 'registry_install', 'plugin_publish'],
+  }],
+];
+
+export function packTitle(slug: string) {
+  return slug === 'tiddlywiki-markdown' ? '$:/plugins/tiddlywiki/markdown' : '$:/plugins/' + slug;
+}

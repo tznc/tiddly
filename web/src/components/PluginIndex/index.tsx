@@ -1,15 +1,24 @@
 import Link from '@docusaurus/Link';
 import {useState} from 'react';
-import {entries} from './entries';
+import {entries, packTitle, shared} from './entries';
 import styles from './styles.module.css';
+
+const groups = [
+  {label: 'Plugin reference', path: 'plugins', rows: entries},
+  {label: 'Shared APIs and agent tools', path: 'plugin-api', rows: shared},
+];
 
 export default function PluginIndex() {
   const [query, setQuery] = useState('');
   const term = query.trim().toLowerCase().replace(/^<\$|^\$(?!:)/, '').replace(/\s*\/?>$/, '');
-  const matches = entries.filter(([name, slug, sections]) =>
-    [name, slug, slug === 'tiddlywiki-markdown' ? '$:/plugins/tiddlywiki/markdown' : '$:/plugins/' + slug, ...Object.values(sections).flat()]
-      .some(value => value.toLowerCase().includes(term)),
-  );
+  const filtered = groups.map(group => ({
+    ...group,
+    rows: group.rows.filter(([name, slug, sections]) =>
+      [name, slug, group.path === 'plugins' ? packTitle(slug) : '', ...Object.values(sections).flat()]
+        .some(value => value.toLowerCase().includes(term)),
+    ),
+  }));
+  const count = filtered.reduce((sum, group) => sum + group.rows.length, 0);
 
   return (
     <div className={styles.catalog}>
@@ -22,23 +31,34 @@ export default function PluginIndex() {
         onChange={event => setQuery(event.target.value)}
       />
       <div role="status" className={styles.count}>
-        {matches.length === 0 ? 'No matches. Try part of a name or clear the search.' :
-          matches.length === 1 ? '1 plugin' : matches.length + ' plugins'}
+        {count === 0 ? 'No matches. Try part of a name or clear the search.' :
+          count === 1 ? '1 reference' : count + ' references'}
       </div>
-      <ul aria-label="Plugin reference">
-        {matches.map(([name, slug, sections]) => (
-          <li key={slug}>
-            <Link to={'/docs/reference/plugins/' + slug + '/'}>{name}</Link>
-            <div>
-              {Object.entries(sections).flatMap(([anchor, symbols]) => symbols.map(symbol => (
-                <Link key={symbol} to={'/docs/reference/plugins/' + slug + '/#' + anchor}>
-                  <code>{symbol}</code>
-                </Link>
-              )))}
-            </div>
-          </li>
-        ))}
-      </ul>
+      {filtered.map(({label, path, rows}) => rows.length > 0 && (
+        <section key={path}>
+          <h2>{label}</h2>
+          <ul aria-label={label}>
+            {rows.map(([name, slug, sections]) => {
+              const url = '/docs/reference/' + path + '/' + slug + '/';
+              return (
+                <li key={slug}>
+                  <span>
+                    <Link to={url}>{name}</Link>
+                    {path === 'plugins' && <small>{packTitle(slug)}</small>}
+                  </span>
+                  <div>
+                    {Object.entries(sections).flatMap(([anchor, symbols]) => symbols.map(symbol => (
+                      <Link key={symbol} to={url + '#' + anchor}>
+                        <code>{symbol}</code>
+                      </Link>
+                    )))}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }

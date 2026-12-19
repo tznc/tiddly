@@ -10,6 +10,8 @@ Define a workflow with trigger fields and a JSON list of actions that Tiddly run
 
 **Plugin**  `$:/plugins/tiddly-workflows`
 
+**Host service** · A workflow definition in a wiki is data. Without the scheduler, use a manual checklist for time-sensitive work.
+
 ## Definition
 
 `<$tiddly-workflows-page/>` renders the workflow manager. The scheduler reads tiddlers tagged `$:/tags/Workflow` with type `application/json`. Set `workflow-enabled` to `yes` or `no`. The UI reads the following `workflow-trigger` values.

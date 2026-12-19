@@ -10,6 +10,8 @@ Embed the tag picker for a specific tiddler and preserve multiword tags.
 
 **Plugin**  `$:/plugins/tiddly-tag-editor`
 
+**Current build** · A core list can still read the saved tags when the picker is unavailable.
+
 ## tiddly-tag-editor
 
 Set `tiddler` to the target title. The picker reads its `tags` field as a TiddlyWiki list and builds choices from `[tags[]]`. Nested entries display a hierarchy while the selected value retains the full path.

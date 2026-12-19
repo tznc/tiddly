@@ -30,3 +30,5 @@ Presence indicators show connected peers. An editing notice means another member
 ## Withdraw access
 
 Use **Cancel** for a pending invite. For an existing member, choose **Remove** and confirm the name. The wiki gets a new key for subsequent changes. Previously downloaded data remains with that person. A public copy has its own [unpublish control](./publish.md#update-or-remove-a-site).
+
+[Resolve a missing invitation or access problem](./troubleshoot-sharing.md).

@@ -16,3 +16,5 @@ A public page is a snapshot. If the author recently edited a note, ask whether t
 ## If a link stops working
 
 Try the site root, such as `https://pub.tiddly.app/river-lab/field-notes/`, using the actual username and address. A renamed tiddler can have a new page URL. A title appearing as plain text may refer to an excluded note. If the root also fails, check the link with the author. They may have unpublished or moved the site.
+
+For the publisher’s checks see [troubleshoot a published wiki](./troubleshoot-publishing.md).

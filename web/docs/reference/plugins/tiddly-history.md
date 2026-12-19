@@ -10,6 +10,8 @@ Open a tiddler’s saved versions, inspect changes and restore a snapshot.
 
 **Plugin**  `$:/plugins/tiddly-history`
 
+**Host service** · Without the local database, use an independent folder backup or Git snapshot for recovery.
+
 ## tiddly-history-button
 
 Pass `tiddler` explicitly. The button opens a dialog scoped to that title in the current wiki. Entries show Saved or Deleted, time and revision where available. **Preview** shows the selected snapshot. **Changes** compares it to the preceding snapshot.

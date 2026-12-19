@@ -10,6 +10,8 @@ Use the All view to browse notes or reproduce its initial selection in a custom 
 
 **Plugin**  `$:/plugins/tiddly-all`
 
+**Current build** · Without the manager, use the live-title filter below. It cannot discover titles known only to the syncer.
+
 ## tiddly-all-manager
 
 `<$tiddly-all-manager/>` mounts the interactive list in `$:/plugins/tiddly-all/ui/AllView`. The manager reads title, tags, creation time and modification time. It combines live titles with titles known to the syncer and removes duplicates.

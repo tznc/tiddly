@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {entries} from '../src/components/PluginIndex/entries.ts';
+import {entries, shared, packTitle} from '../src/components/PluginIndex/entries.ts';
 import {FIRST_PARTY_PLUGINS} from '../../src/wiki/plugins/registry.ts';
 import {ANCHORS} from '../../src/wiki/plugins/anchors.ts';
 
@@ -9,9 +9,14 @@ test('every built-in plugin has one searchable reference page', () => {
   const slugs = new Set(entries.map(([, slug]) => slug));
   assert.equal(slugs.size, entries.length);
   for (const {slug} of FIRST_PARTY_PLUGINS) assert.ok(slugs.has(slug), slug);
-  for (const [name, slug, sections] of entries) {
+  for (const [name, slug] of entries) {
     const page = readFileSync(`docs/reference/plugins/${slug}.md`, 'utf8');
+    assert.ok(page.includes(packTitle(slug)), slug);
     assert.ok(page.includes(`# ${name}\n`), slug);
+  }
+  for (const [, slug, sections] of [...entries, ...shared]) {
+    const dir = slugs.has(slug) ? 'plugins' : 'plugin-api';
+    const page = readFileSync(`docs/reference/${dir}/${slug}.md`, 'utf8');
     const headings = page.split(/^## /m).slice(1);
     for (const [anchor, symbols] of Object.entries(sections)) {
       const section = headings.find(text => text.split('\n')[0]?.toLowerCase().replaceAll(' ', '-') === anchor);

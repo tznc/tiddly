@@ -15,3 +15,5 @@ On desktop, choose the directory that contains `tiddlywiki.info` and `tiddlers/`
 ## If you see GettingStarted instead
 
 Check the selected path before writing more notes. A new empty wiki receives starter tiddlers. Inspect the [folder layout](../concepts/wiki-folders.md) and confirm the expected files are in a supported format. If only a custom view is missing, check [plugin dependencies](../reference/compatibility.md) separately.
+
+For a folder containing `.obsidian/` or `logseq/`, follow the [Markdown folder guide](./markdown-folders.md).

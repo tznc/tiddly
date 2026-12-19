@@ -17,6 +17,8 @@ Start with a copy of your wiki. Check the templates, filters and plugins you rel
 | Exported JSON or individual files | [Import selected tiddlers](./guides/import-tiddlers.md) |
 | Custom widgets, macros or themes | [Check TiddlyWiki compatibility](./reference/compatibility.md) |
 
+For phone storage, browser output and other folder types, [compare platforms](./reference/platforms.md) or [check an Obsidian vault or Logseq graph](./guides/markdown-folders.md).
+
 For a guided trial, [test a customized wiki](./tutorials/test-an-existing-wiki.md) with two sample tiddlers and a filter.
 
 ## Customize your wiki

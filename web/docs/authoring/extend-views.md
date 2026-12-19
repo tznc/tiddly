@@ -48,3 +48,5 @@ Scope styling to your contribution. Other sidebar links should keep their existi
 Import and [approve](../guides/review-plugins.md) the pack. Open **Calendar → Books** and then **Unread books** in the sidebar. Compare their results. Use the Home card to finish a book, then reopen both views. If the tab is missing, check the exact anchor tag and Calendar’s enabled state. If the tab is empty, inspect the notes' tags and `reading-status`.
 
 Upstream references include [SystemTags](https://tiddlywiki.com/#SystemTags), [Filters](https://tiddlywiki.com/#Filters) and [ShadowTiddlers](https://tiddlywiki.com/#ShadowTiddlers).
+
+[Try every anchor](./anchor-lab.md) in one practice wiki.
