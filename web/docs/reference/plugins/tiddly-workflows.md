@@ -19,7 +19,7 @@ Define a workflow with trigger fields and a JSON list of actions that Tiddly run
 | `manual` | No timer. Also the editor fallback for unknown values. |
 | `interval` | `workflow-interval-minutes`, positive whole minutes, default 60 |
 | `daily` | `workflow-daily-time`, default `09:00` |
-| `onSave` | `workflow-onsave-filter` selects saves of interest |
+| `onSave` | `workflow-onsave-filter` accepts an exact title or `tag:Name`. An empty filter matches nothing. [Build a workflow](../../tutorials/build-a-workflow.md) |
 
 ## Action objects
 

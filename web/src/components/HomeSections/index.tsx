@@ -205,7 +205,7 @@ export function Questions(): ReactNode {
       <div className={styles.split}>
         <div className={styles.splitText}>
           <h2>Questions about Tiddly</h2>
-          <p>See <Link to="/docs/guides/open-tiddlywiki-folder/">how to open a wiki folder</Link> or <Link to="/docs/guides/import-tiddlers/">import selected tiddlers</Link>.</p>
+          <p>Explore the <Link to="/docs/service/">hosted service</Link>, <Link to="/docs/guides/open-tiddlywiki-folder/">how to open a wiki folder</Link> or <Link to="/docs/guides/import-tiddlers/">import selected tiddlers</Link>.</p>
         </div>
         <dl className={styles.faqList}>
           {QUESTIONS.map(([q, a]) => (

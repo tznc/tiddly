@@ -19,3 +19,15 @@ The user guides live in `docs/`. Choose a tutorial for a guided exercise, a how-
 For a new built-in plugin, add a page in `docs/reference/plugins/` and an entry in `src/components/PluginIndex/entries.ts`. The sidebar discovers the page automatically. Include the pack title, callable symbols, defaults, side effects, host requirements and a small example. Distinguish author hooks from build-specific integrations. Check against both the registry and the generated plugin packs, including modules outside Settings.
 
 Run `npm test` to check registry and anchor coverage, then `npm run build`, `npm run typecheck` and `npm run qa -- -g 'docs:'` to check the site and the desktop and phone navigation paths.
+
+## Hosted service and plugin guides
+
+The hosted service and plugin authoring guides use separate sidebars in `sidebars.ts`. Link between them and the main docs with relative Markdown paths. Keep hosted features scoped to the clients that support them. Recheck plan messages and public/private boundaries when service behavior changes.
+
+The three downloadable packs in `static/examples/` accompany `docs/authoring/`. Keep the examples and their source snippets in sync. Run `npm test -- tests/plugin-doc-examples.test.ts` from the repository root to validate and boot them with TiddlyWiki. The website tests check symbol links and download navigation.
+
+## After a documentation release
+
+Check the live canonical links and redirects on the overview, hosted service, authoring and plugin catalog pages. Verify that the [sitemap](https://tiddly.app/sitemap.xml) includes the new public docs, then inspect representative URLs in Search Console. Keep private app routes and preview deployments out of search results.
+
+Record impressions, clicks and the selected canonical for the main landing pages. Compare equivalent 28-day periods once the new pages have been indexed. Group queries by the user’s goal, such as transferring a single-file wiki, publishing a wiki or developing a widget. Use overlapping queries to find duplicate answers and recurring support questions to identify gaps.

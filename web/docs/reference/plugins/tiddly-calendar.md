@@ -10,6 +10,8 @@ Add calendar tabs and query event tiddlers by their calendar fields.
 
 **Plugin**  `$:/plugins/tiddly-calendar`
 
+[Add a Calendar tab and sidebar link](../../authoring/extend-views.md) with a downloadable example pack.
+
 ## calendar-views
 
 Tag a tiddler `$:/tags/tiddly/anchor/calendar-views`. Each contribution adds a tab after Events, ordered by tag order. Drafts are excluded. The tab uses `caption` or the tiddler title and renders the body as block wikitext.

@@ -9,10 +9,15 @@ test('every built-in plugin has one searchable reference page', () => {
   const slugs = new Set(entries.map(([, slug]) => slug));
   assert.equal(slugs.size, entries.length);
   for (const {slug} of FIRST_PARTY_PLUGINS) assert.ok(slugs.has(slug), slug);
-  for (const [name, slug, symbols] of entries) {
+  for (const [name, slug, sections] of entries) {
     const page = readFileSync(`docs/reference/plugins/${slug}.md`, 'utf8');
     assert.ok(page.includes(`# ${name}\n`), slug);
-    for (const symbol of symbols) assert.ok(page.includes(symbol), `${slug} missing ${symbol}`);
+    const headings = page.split(/^## /m).slice(1);
+    for (const [anchor, symbols] of Object.entries(sections)) {
+      const section = headings.find(text => text.split('\n')[0]?.toLowerCase().replaceAll(' ', '-') === anchor);
+      assert.ok(section, `${slug} missing #${anchor}`);
+      for (const symbol of symbols) assert.ok(section.includes(symbol), `${slug} missing ${symbol}`);
+    }
   }
 });
 

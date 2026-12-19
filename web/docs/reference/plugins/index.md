@@ -8,7 +8,7 @@ sidebar_label: Plugin index
 
 import PluginIndex from '@site/src/components/PluginIndex';
 
-Find a widget, action or field by name. Select its plugin for parameters, examples and side effects.
+[Write a plugin](../../authoring/index.md) or [call an existing action](../../authoring/built-in-actions.md). Find a widget, action or field by name. Select a symbol to jump to its definition, or a plugin name to see all its examples.
 
 **For plugin authors** · [UI anchors](../plugin-api/anchors.md) · [Pack format](../plugin-api/plugin-packs.md) · [Modules](../plugin-api/modules.md) · [Data and events](../plugin-api/data-and-events.md) · [Theme hooks](../plugin-api/themes.md)
 

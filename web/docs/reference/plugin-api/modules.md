@@ -14,7 +14,9 @@ A JavaScript tiddler has `type: application/javascript` and a `module-type`. Use
 | `startup` | Initialization during wiki boot. Declare ordering dependencies explicitly. |
 | `library` | Require by full module title from another module. |
 
-See [TiddlyWiki JavaScript modules](https://tiddlywiki.com/#JavaScript%20Modules) for the core loader. Review any code that requests network, native bridge or parent-window access before installing it.
+See [TiddlyWiki JavaScript modules](https://tiddlywiki.com/#Modules) for the core loader. Review any code that requests network, native bridge or parent-window access before installing it.
+
+[Write a filter operator](../../authoring/filter-operator.md) or [build a widget](../../authoring/widget.md) with a working example.
 
 ## tiddly-save-transform
 

@@ -69,6 +69,8 @@ const config: Config = {
       logo: {alt: 'Tiddly icon', src: 'logo-light.png', srcDark: 'logo-dark.png'},
       items: [
         {type: 'docSidebar', sidebarId: 'docsSidebar', label: 'Docs', position: 'left'},
+        {type: 'docSidebar', sidebarId: 'serviceSidebar', label: 'Hosted service', position: 'left'},
+        {type: 'docSidebar', sidebarId: 'authoringSidebar', label: 'Plugin guides', position: 'left'},
         {to: '/docs/reference/compatibility/', label: 'Compatibility', position: 'left'},
         {to: '/docs/reference/plugins/', label: 'Plugin API', position: 'left'},
         {to: '/download/', label: 'Download', position: 'right'},
@@ -82,6 +84,9 @@ const config: Config = {
           title: 'Docs',
           items: [
             {label: 'Overview', to: '/docs/'},
+            {label: 'Hosted service', to: '/docs/service/'},
+            {label: 'Plugin authoring', to: '/docs/authoring/'},
+            {label: 'Compatibility', to: '/docs/reference/compatibility/'},
             {label: 'Install', to: '/docs/getting-started/installation/'},
             {label: 'Backups', to: '/docs/guides/back-up-wiki/'},
             {label: 'Wiki folders', to: '/docs/concepts/wiki-folders/'},

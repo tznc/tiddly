@@ -242,3 +242,28 @@ test("docs: find a widget and follow its plugin link", async ({ page }) => {
   await results.getByRole("link", { name: "Tasks" }).click();
   await expect(page.getByRole("heading", { name: "action-settodo" })).toBeVisible();
 });
+
+test("docs: service guides keep publishing separate from private sharing", async ({ page }) => {
+  await page.goto("/docs/");
+  const article = page.locator("article");
+  await article.getByRole("link", { name: "Compare sync, sharing and public hosting" }).click();
+  await expect(page).toHaveURL(/\/docs\/service\/$/);
+  await article.getByRole("link", { name: "Publish to the web", exact: true }).click();
+  await expect(article).toContainText("Search engines may index it");
+  await article.getByRole("link", { name: "private sharing" }).click();
+  await expect(article.getByRole("heading", { level: 1 })).toHaveText("Share a private wiki");
+});
+
+test("docs: authoring paths and downloadable plugin", async ({ page }) => {
+  await page.goto("/docs/authoring/");
+  const article = page.locator("article");
+  await article.getByRole("link", { name: "Package a reading queue" }).click();
+  const link = article.getByRole("link", { name: "Download reading-queue.tid" });
+  const example = await page.request.get((await link.getAttribute("href"))!);
+  expect(example.ok()).toBe(true);
+  expect(await example.text()).toContain("title: $:/plugins/user/reading-queue");
+  await page.goto("/docs/reference/plugins/");
+  await page.getByRole("list", { name: "Plugin reference" }).getByRole("link", { name: "action-cyclepriority", exact: true }).click();
+  await expect(page).toHaveURL(/tiddly-org\/#action-cyclepriority$/);
+  await expect(page.locator("#action-cyclepriority")).toBeVisible();
+});

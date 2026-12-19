@@ -1,6 +1,28 @@
 import type {SidebarsConfig} from '@docusaurus/plugin-content-docs';
 
 const sidebars: SidebarsConfig = {
+  serviceSidebar: [
+    {type: 'doc', id: 'service/index', label: 'Service overview'},
+    {type: 'category', label: 'How-to guides', collapsed: false, items: [
+      'service/read', 'service/sync', 'service/devices', 'service/share', 'service/publish',
+      'service/registry', 'service/ai',
+    ]},
+    {type: 'doc', id: 'service/publication-rehearsal', label: 'Tutorial · Preview a publication'},
+    {type: 'doc', id: 'service/status', label: 'Reference · Sync and plans'},
+    {type: 'doc', id: 'service/privacy', label: 'Explanation · Data and privacy'},
+  ],
+  authoringSidebar: [
+    {type: 'doc', id: 'authoring/index', label: 'Plugin authoring'},
+    {type: 'category', label: 'Build a plugin', collapsed: false, items: [
+      'authoring/first-plugin', 'authoring/extend-views', 'authoring/filter-operator', 'authoring/widget',
+    ]},
+    {type: 'category', label: 'How-to guides', collapsed: false, items: [
+      'authoring/built-in-actions', 'authoring/port-plugin', 'authoring/release',
+    ]},
+    'authoring/architecture',
+    {type: 'ref', id: 'reference/plugins/index', label: 'Plugin API reference'},
+    {type: 'ref', id: 'reference/plugin-api/anchors', label: 'UI anchors'},
+  ],
   docsSidebar: [
     {type: 'doc', id: 'intro', label: 'Overview'},
     {
@@ -10,6 +32,8 @@ const sidebars: SidebarsConfig = {
       items: [
         'getting-started/installation',
         'guides/back-up-wiki',
+        'guides/git-backups',
+        'guides/subwikis',
         'guides/open-tiddlywiki-folder',
         'guides/single-file-tiddlywiki',
         'guides/import-tiddlers',
@@ -41,7 +65,7 @@ const sidebars: SidebarsConfig = {
       ],
     },
     {type: 'category', label: 'Explanation', items: ['concepts/tiddly-and-tiddlywiki']},
-    {type: 'category', label: 'Tutorials', items: ['tutorials/test-an-existing-wiki', 'tutorials/home-card', 'tutorials/first-wiki']},
+    {type: 'category', label: 'Tutorials', items: ['tutorials/test-an-existing-wiki', 'tutorials/home-card', 'tutorials/build-a-workflow', 'tutorials/first-wiki']},
   ],
 };
 

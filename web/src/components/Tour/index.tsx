@@ -1,3 +1,4 @@
+import Link from '@docusaurus/Link';
 import clsx from 'clsx';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import {activeChapter} from '../../lib/tour';
@@ -127,7 +128,7 @@ export default function Tour(): ReactNode {
             <div key={title} className={clsx(styles.chap, (!pinned || i === active) && styles.isOn)}>
               <div className={styles.text}>
                 <h3>{title}</h3>
-                <p>{text}</p>
+                <p>{text} {i === 2 && <Link to="/docs/guides/restore-tiddlers/">Restore a version</Link>}</p>
               </div>
               {figure}
             </div>

@@ -4,7 +4,7 @@ description: "Choose an interactive or static desktop export, select a theme and
 
 # Export a wiki as HTML or a static site
 
-Use **File → Export Wiki…** on desktop. For an editable backup, [copy the source folder](./back-up-wiki.md) as well.
+To get a public URL hosted by Tiddly, [publish to the web](../service/publish.md). To generate local files, use **File → Export Wiki…** on desktop. For an editable backup, [copy the source folder](./back-up-wiki.md) as well.
 
 1. Choose **Interactive single HTML** for a self-contained wiki interface or **Static site output** for a directory of rendered pages.
 2. Choose **tiddly-theme** or **vanilla**. Under **Include subwikis**, select only the sources intended for this audience.

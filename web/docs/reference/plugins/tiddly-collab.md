@@ -10,6 +10,8 @@ Display sharing and presence controls in builds with a connected collaboration s
 
 **Module namespace**  `$:/plugins/tiddly-collab`
 
+For invitations and roles, see [share a private wiki](../../service/share.md).
+
 ## Runtime widgets
 
 These ship as a standalone module. Availability depends on the host session. They have no separate Settings pack.

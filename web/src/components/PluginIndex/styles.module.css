@@ -33,7 +33,7 @@
   border-top: 1px solid var(--color-line);
 }
 
-.catalog a {
+.catalog li > a {
   font-weight: var(--weight-strong);
 }
 

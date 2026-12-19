@@ -6,8 +6,8 @@ import styles from './styles.module.css';
 export default function PluginIndex() {
   const [query, setQuery] = useState('');
   const term = query.trim().toLowerCase().replace(/^<\$|^\$(?!:)/, '').replace(/\s*\/?>$/, '');
-  const matches = entries.filter(([name, slug, symbols]) =>
-    [name, slug, slug === 'tiddlywiki-markdown' ? '$:/plugins/tiddlywiki/markdown' : '$:/plugins/' + slug, ...symbols]
+  const matches = entries.filter(([name, slug, sections]) =>
+    [name, slug, slug === 'tiddlywiki-markdown' ? '$:/plugins/tiddlywiki/markdown' : '$:/plugins/' + slug, ...Object.values(sections).flat()]
       .some(value => value.toLowerCase().includes(term)),
   );
 
@@ -26,10 +26,16 @@ export default function PluginIndex() {
           matches.length === 1 ? '1 plugin' : matches.length + ' plugins'}
       </div>
       <ul aria-label="Plugin reference">
-        {matches.map(([name, slug, symbols]) => (
+        {matches.map(([name, slug, sections]) => (
           <li key={slug}>
             <Link to={'/docs/reference/plugins/' + slug + '/'}>{name}</Link>
-            <div>{symbols.map(symbol => <code key={symbol}>{symbol}</code>)}</div>
+            <div>
+              {Object.entries(sections).flatMap(([anchor, symbols]) => symbols.map(symbol => (
+                <Link key={symbol} to={'/docs/reference/plugins/' + slug + '/#' + anchor}>
+                  <code>{symbol}</code>
+                </Link>
+              )))}
+            </div>
           </li>
         ))}
       </ul>
