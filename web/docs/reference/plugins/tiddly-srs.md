@@ -1,0 +1,36 @@
+---
+description: "Create review cards from inline pairs, definition lists, cloze deletions or whole notes."
+title: "Flashcards plugin API for TiddlyWiki"
+sidebar_label: "Flashcards"
+---
+
+# Flashcards
+
+Create review cards from inline pairs, definition lists, cloze deletions or whole notes.
+
+**Plugin**  `$:/plugins/tiddly-srs`
+
+## Card sources
+
+| Input | Result |
+| --- | --- |
+| `Question :: Answer` | Inline pair. Include whitespace on both sides of `::`. |
+| A `; question` line followed by `: answer` lines | Definition card |
+| `{{c1::hidden}}` | One card per distinct cloze number on a line |
+| `flashcard` field set to `yes` | Title as question and body as answer |
+
+## Identity and review
+
+`<$tiddly-srs-review/>` opens the review interface. `<$tiddly-srs-home/>` supplies the Home tile. Decks use `$:/tags/tiddly-srs/Deck`.
+
+The first review replaces provisional identity with a durable ID. Preserve the trailing `<!--srs:id-->` marker or the whole-note `srs-id` field when editing. Copying the marker into a new card can conflate schedules.
+
+## Example
+
+```text
+The {{c1::Seine}} runs through {{c2::Paris}}.
+```
+
+This produces two prompts. Reusing c1 for both blanks would hide them together.
+
+[Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

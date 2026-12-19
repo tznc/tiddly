@@ -1,0 +1,42 @@
+---
+description: "Change Org task state and priority, render progress and inspect agenda fields."
+title: "Tasks plugin API for TiddlyWiki"
+sidebar_label: "Tasks"
+---
+
+# Tasks
+
+Change Org task state and priority, render progress and inspect agenda fields.
+
+**Plugin**  `$:/plugins/tiddly-org`
+
+## action-settodo
+
+`<$action-settodo $tiddler=<<currentTiddler>> $state="NEXT"/>` requests a specific state. Omit `$state` to cycle. The sequence comes from `$:/config/tiddly-org/todo-keywords`. Defaults are TODO, NEXT and WAIT for active tasks and DONE and CANCELLED for terminal states.
+
+Inspect `todo`, `scheduled`, `deadline`, `closed` and `last-repeat` after completion. A repeating task can advance its dates and return to an active state. Writing `todo` directly bypasses that logic.
+
+## action-cyclepriority
+
+`$tiddler` is the target title for both actions. Empty and missing targets leave the wiki unchanged. Both handlers return true even then. For an existing target, the action updates the tiddler and sends `tm-auto-save-wiki`.
+
+An unset or unrecognized `priority` becomes A. Further clicks advance to B, then C, then remove the field.
+
+```text
+<$button>
+  <$action-cyclepriority $tiddler=<<currentTiddler>>/>
+  Cycle priority
+</$button>
+```
+
+On a disposable task with no priority, four clicks return the field to its original state.
+
+## org-cookie
+
+`<$org-cookie kind="%" empty="show"/>` renders progress. `tiddler` defaults to the current title. Use `kind="/"` for a fraction. Omit `kind` to infer it. Without `empty="show"` a zero total hides the cookie. `class` appends CSS classes.
+
+## Other widgets
+
+`tiddly-org-agenda` and `tiddly-org-today` mount the agenda and Today card. The `text/x-org` parser and `org-source-editor` handle Org documents. See [Org macros](./tiddly-org-macros.md) for substitutions. Review executable source blocks before granting execution access.
+
+[Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

@@ -1,0 +1,35 @@
+---
+description: "Display sharing and presence controls in builds with a connected collaboration service."
+title: "Collaboration plugin API for TiddlyWiki"
+sidebar_label: "Collaboration"
+---
+
+# Collaboration
+
+Display sharing and presence controls in builds with a connected collaboration service.
+
+**Module namespace**  `$:/plugins/tiddly-collab`
+
+## Runtime widgets
+
+These ship as a standalone module. Availability depends on the host session. They have no separate Settings pack.
+
+| Widget | Effect |
+| --- | --- |
+| `<$tiddly-collab-share/>` | Shows sharing controls and opens selected notes through the story |
+| `<$tiddly-collab-presence/>` | Displays peer avatars from the host |
+| `tiddly-collab-editing` | Reads `tiddler` and resolves a draft to its original title for editing notices |
+
+## Limits
+
+The shell owns the channel and keys. An editing notice is advisory. Its absence cannot guarantee that the tiddler is safe to overwrite.
+
+## Example
+
+```text
+<$tiddly-collab-editing tiddler=<<currentTiddler>>/>
+```
+
+Use in a view template. Check with a second connected editor on the same title. With no matching peer there may be no notice.
+
+[Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

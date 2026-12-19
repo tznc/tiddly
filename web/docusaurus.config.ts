@@ -46,7 +46,7 @@ const config: Config = {
       {
         docs: {
           sidebarPath: './sidebars.ts',
-          editUrl: 'https://github.com/Ziinc/tiddly/tree/main/web/',
+          editUrl: 'https://github.com/tznc/tiddly/edit/main/web/',
         },
         blog: false,
         theme: {
@@ -69,8 +69,10 @@ const config: Config = {
       logo: {alt: 'Tiddly icon', src: 'logo-light.png', srcDark: 'logo-dark.png'},
       items: [
         {type: 'docSidebar', sidebarId: 'docsSidebar', label: 'Docs', position: 'left'},
+        {to: '/docs/reference/compatibility/', label: 'Compatibility', position: 'left'},
+        {to: '/docs/reference/plugins/', label: 'Plugin API', position: 'left'},
         {to: '/download/', label: 'Download', position: 'right'},
-        {href: 'https://github.com/Ziinc/tiddly', label: 'GitHub', position: 'right'},
+        {href: 'https://github.com/tznc/tiddly', label: 'GitHub', position: 'right'},
       ],
     },
     footer: {
@@ -81,12 +83,13 @@ const config: Config = {
           items: [
             {label: 'Overview', to: '/docs/'},
             {label: 'Install', to: '/docs/getting-started/installation/'},
+            {label: 'Backups', to: '/docs/guides/back-up-wiki/'},
             {label: 'Wiki folders', to: '/docs/concepts/wiki-folders/'},
           ],
         },
         {
           title: 'Project',
-          items: [{label: 'GitHub', href: 'https://github.com/Ziinc/tiddly'}],
+          items: [{label: 'GitHub', href: 'https://github.com/tznc/tiddly'}],
         },
       ],
       copyright: `© ${new Date().getFullYear()} Tiddly`,

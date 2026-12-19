@@ -1,0 +1,31 @@
+---
+description: "Read positions from a canvas data tiddler and trace links back to their source notes."
+title: "Canvas plugin API for TiddlyWiki"
+sidebar_label: "Canvas"
+---
+
+# Canvas
+
+Read positions from a canvas data tiddler and trace links back to their source notes.
+
+**Plugin**  `$:/plugins/tiddly-canvas`
+
+## Layout and links
+
+A canvas has tag `$:/tags/Canvas` and type `application/json`. Its text maps member titles to coordinate strings, for example `{"Plan":"12,30","Draft":"-8,20"}`. The filter `[[Thesis map]getindex[Plan]]` returns `12,30` for that layout.
+
+Drawing an edge changes the source note's text. The links live in a `div` with class `tiddly-canvas-links` and a `data-canvas` attribute naming the canvas. Preserve these blocks when rewriting text so backlinks remain intact.
+
+## tiddly-canvas-pane
+
+`<$tiddly-canvas-pane/>` uses `$:/state/tiddly-canvas/open` for the open canvas title. Empty text means closed. The pane consumes a card title from `$:/state/tiddly-canvas/locate`, pans to it and clears the value.
+
+## Example
+
+```text
+<$list filter="[[Thesis map]indexes[]]"><$link/><br/></$list>
+```
+
+Lists the members of Thesis map. Membership comes from the JSON keys, independently of drawn edges.
+
+[Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)
