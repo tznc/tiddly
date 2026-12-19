@@ -88,6 +88,7 @@ const config: Config = {
           title: 'Docs',
           items: [
             {label: 'Overview', to: '/docs/'},
+            {label: 'Advanced TiddlyWiki', to: '/docs/advanced/'},
             {label: 'Hosted service', to: '/docs/service/'},
             {label: 'Plugin authoring', to: '/docs/authoring/'},
             {label: 'Compatibility', to: '/docs/reference/compatibility/'},

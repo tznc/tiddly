@@ -32,7 +32,7 @@ The search route builds its index from listed docs with `docs-search-plugin.ts`.
 
 When updating built-in APIs, pin the Implementation and Related tests links to the same reviewed commit. Check the version and verification section in `docs/reference/compatibility.md` and document any change in runtime requirements.
 
-After building, run `python3 scripts/check-docs.py` in `web/`. The deployment workflow uses this check for canonical URLs, unique headings, titles and descriptions, sitemap and search coverage, example downloads and internal documentation fragments. Pull request builds set the robots metadata to `noindex`. The app shell sets its own HTTP header.
+After building, run `python3 scripts/check-docs.py` in `web/`. The deployment workflow uses this check for navigation within two static links of the homepage, canonical URLs, unique headings, titles and descriptions, sitemap and search coverage, example downloads and internal documentation fragments. Pull request builds set the robots metadata to `noindex`. The app shell sets its own HTTP header.
 
 ## After a documentation release
 
