@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { build as esbuildBuild } from "esbuild";
+import { type BuildOptions, build as esbuildRawBuild } from "esbuild";
 import postcss from "postcss";
 import tailwindcss from "@tailwindcss/postcss";
 import autoprefixer from "autoprefixer";
@@ -17,6 +17,11 @@ import { FIRST_PARTY_PLUGINS } from "../wiki/plugins/registry";
 import { foldIntoPluginPacks } from "./first-party-packs";
 import { excalidrawBundlePlugin } from "./excalidraw-bundle";
 import { inlineFontsourceCss } from "./font-faces";
+
+// TIDDLY_MINIFY_WIKI=1 minifies every bundle. The site build (web/plugins/app-shell.ts)
+// sets it: Cloudflare Pages serves files up to 25 MiB. The desktop build stays readable.
+const esbuildBuild = <T extends BuildOptions>(options: T) =>
+  esbuildRawBuild({ ...options, minify: options.minify || process.env.TIDDLY_MINIFY_WIKI === "1" });
 
 const execFileAsync = promisify(execFile);
 
