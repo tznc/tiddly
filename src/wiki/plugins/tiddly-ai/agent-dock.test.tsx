@@ -186,7 +186,7 @@ describe("AgentDock", () => {
     const config = within(await screen.findByRole("dialog"));
     await user.selectOptions(config.getByRole("combobox", { name: "Provider" }), "Tiddly AI");
     const model = (await config.findByRole("combobox", { name: "Model" })) as HTMLSelectElement;
-    expect((config.getByRole("option", { name: "big · upgrade" }) as HTMLOptionElement).disabled).toBe(true);
+    expect((config.getByRole("option", { name: "big · Pro" }) as HTMLOptionElement).disabled).toBe(true);
     await user.selectOptions(model, "luna");
     await user.keyboard("{Escape}");
     await user.type(chat.getByPlaceholderText(/ask the agent/i), "hi");
@@ -222,16 +222,18 @@ describe("AgentDock", () => {
     await user.click(chat.getByRole("button", { name: "Send" }));
     expect(chat.queryByRole("button", { name: "Upgrade" })).toBeNull();
     act(() => runs[0].options.onEvent?.({ kind: "quota", remaining: 0, upgradeRequired: true }));
+    expect(chat.getByText("This needs the Sync or Pro plan.")).toBeTruthy();
     await user.click(chat.getByRole("button", { name: "Upgrade" }));
-    expect(post).toHaveBeenCalledWith({ type: "tiddly:open-sync" }, "*");
+    expect(post).toHaveBeenCalledWith({ type: "tiddly:open-settings", tab: "ai" }, "*");
   });
 
-  it("opens AI providers from Agent settings", async () => {
+  it("opens the AI tab of Settings from Agent settings", async () => {
     const { user } = setup();
+    const post = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
     await expandDock(user);
     await user.click(screen.getByRole("button", { name: "Agent settings" }));
     await user.click(screen.getByRole("button", { name: "AI providers…" }));
-    expect(await screen.findByRole("dialog", { name: "AI providers" })).toBeTruthy();
+    expect(post).toHaveBeenCalledWith({ type: "tiddly:open-settings", tab: "ai" }, "*");
   });
 
   it("shows an options card from the reply and sends the chosen answer as the next turn", async () => {

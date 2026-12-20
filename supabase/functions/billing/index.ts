@@ -1,7 +1,7 @@
 // POST { "action": "checkout", "plan": "sync" | "pro", "interval": "month" | "year" }
 // or { "action": "portal" } with the user's Supabase JWT. Returns { url } to
 // open in the browser. Needs STRIPE_SECRET_KEY and BILLING_RETURN_URL (the
-// web dashboard).
+// web account page). Test accounts get the admin_config test_coupon.
 
 import Stripe from "npm:stripe@18";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -29,17 +29,20 @@ export const handleRequest = async (
  * The plan and metered AI on one subscription. Flexible billing mode lets a
  * yearly plan price and the monthly ai_usage price share it, so AI bills
  * monthly either way. The stripe-webhook function adds the $10 billing
- * threshold after creation, since Checkout cannot set it.
+ * threshold after creation, since Checkout cannot set it. A test account's
+ * coupon (100% off) leaves nothing due, so Checkout asks for no card.
  */
 export const checkoutSessionParams = (
-  { customer, userId, priceId, usagePriceId, returnUrl }:
-    { customer: string; userId: string; priceId: string; usagePriceId: string; returnUrl: string },
+  { customer, userId, priceId, usagePriceId, returnUrl, couponId }:
+    { customer: string; userId: string; priceId: string; usagePriceId: string; returnUrl: string; couponId?: string },
 ): Stripe.Checkout.SessionCreateParams => ({
   mode: "subscription",
   customer,
   client_reference_id: userId,
   line_items: [{ price: priceId, quantity: 1 }, { price: usagePriceId }],
   subscription_data: { metadata: { user_id: userId }, billing_mode: { type: "flexible" } },
+  payment_method_collection: "if_required",
+  ...(couponId ? { discounts: [{ coupon: couponId }] } : {}),
   success_url: `${returnUrl}?checkout=success`,
   cancel_url: `${returnUrl}?checkout=cancel`,
 });
@@ -53,7 +56,15 @@ const env = (name: string) => {
 if (import.meta.main) {
   const stripe = new Stripe(env("STRIPE_SECRET_KEY"));
   const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"));
-  const config: BillingConfig = { returnUrl: env("BILLING_RETURN_URL") };
+  const returnUrl = env("BILLING_RETURN_URL");
+  // admin_config key test_coupon ({emails, coupon_id}) gives those accounts a
+  // coupon at checkout. Read per request, so a dashboard edit applies at once.
+  const loadConfig = async (): Promise<BillingConfig> => {
+    const { data, error } = await db.rpc("admin_config_get", { p_key: "test_coupon" });
+    // A failed read only drops the test coupon; real checkouts go ahead.
+    if (error) console.error("[billing] test_coupon read failed:", error.message);
+    return { returnUrl, testCoupon: { emails: data?.emails ?? [], couponId: data?.coupon_id ?? "" } };
+  };
   const deps: BillingDeps = {
     findCustomer: async (userId) => {
       const { data } = await db.from("entitlements").select("stripe_customer_id").eq("user_id", userId).maybeSingle();
@@ -78,5 +89,5 @@ if (import.meta.main) {
     const { data } = await client.auth.getUser();
     return data.user ? { id: data.user.id, email: data.user.email } : null;
   };
-  Deno.serve((req) => handleRequest(req, { getUser, config, deps }));
+  Deno.serve(async (req) => handleRequest(req, { getUser, config: await loadConfig(), deps }));
 }
