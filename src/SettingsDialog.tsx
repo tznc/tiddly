@@ -3,6 +3,7 @@ import { type ReactNode, useEffect, useId, useState } from "react";
 
 import { AiSettings } from "./AiSettings";
 import AppearanceSettings from "./AppearanceSettings";
+import { Badge } from "./components/badge";
 import { Button } from "./components/button";
 import {
   Dialog,
@@ -23,6 +24,12 @@ import {
   setMarkdownStorage,
   setPluginDisabled,
 } from "./lib/api";
+import {
+  isFeatureEnabled,
+  PREVIEW_FEATURES,
+  type PreviewFeatureId,
+  setFeatureEnabled,
+} from "./lib/feature-flags";
 import PluginReviewDialog from "./PluginReviewDialog";
 import PublishPluginDialog from "./PublishPluginDialog";
 import RegistryDialog from "./RegistryDialog";
@@ -32,6 +39,8 @@ interface PluginRow {
   title: string;
   name: string;
   description: string;
+  /** Set on preview plugins: their switch turns the feature preview on or off on this device. */
+  preview?: PreviewFeatureId;
 }
 
 export interface ConvertedNotes {
@@ -55,10 +64,15 @@ interface SettingsDialogProps {
   onWikiChanged: () => void;
 }
 
+const previewOf = new Map<string, PreviewFeatureId>(
+  PREVIEW_FEATURES.flatMap((feature) => feature.plugins.map((slug) => [pluginTitle(slug), feature.id] as const)),
+);
+
 const firstPartyRows: PluginRow[] = FIRST_PARTY_PLUGINS.map((plugin) => ({
   title: pluginTitle(plugin.slug),
   name: plugin.name,
   description: plugin.description,
+  preview: previewOf.get(pluginTitle(plugin.slug)),
 }));
 
 /** User plugins, plus themes still waiting for review; approved themes live in Appearance. */
@@ -152,7 +166,10 @@ const SettingsDialog = ({
     setPending(title);
     setError(null);
     try {
-      await setPluginDisabled(title, !enabled);
+      const preview = previewOf.get(title);
+      if (preview) setFeatureEnabled(preview, enabled);
+      // A preview plugin switched on must also be on in the wiki's own settings.
+      if (!preview || (enabled && list?.disabled.includes(title))) await setPluginDisabled(title, !enabled);
       const next = await load();
       onPluginsChanged(next.disabled);
     } catch (err) {
@@ -418,7 +435,7 @@ const PluginSection = ({
         <PluginRowItem
           key={row.title}
           row={row}
-          enabled={!disabled.has(row.title)}
+          enabled={!disabled.has(row.title) && (!row.preview || isFeatureEnabled(row.preview))}
           busy={loading || pending !== null}
           onToggle={onToggle}
           onReview={unapproved?.has(row.title) ? onReview : undefined}
@@ -457,6 +474,11 @@ const PluginRowItem = ({
         <label htmlFor={id} className="text-sm font-medium">
           {row.name}
         </label>
+        {row.preview && (
+          <Badge variant="secondary" className="ml-2">
+            Preview
+          </Badge>
+        )}
         <p className="text-xs text-muted-foreground">
           {row.description}
         </p>
