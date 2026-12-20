@@ -33,15 +33,34 @@ test("account: signed out", async ({ page }, info) => {
 test("account: free plan", async ({ page }, info) => {
   await signIn(page);
   await page.goto("/account/");
+  await expect(page.getByRole("tab", { name: "Plan and billing" })).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("heading", { name: "Plan: Free" })).toBeVisible();
   await expect(page.getByRole("link", { name: "See plans" })).toHaveAttribute("href", "/pricing/");
-  await expect(page.getByRole("heading", { name: "Hosted AI" })).toHaveCount(0);
   await capture(page, {
     name: `account-02-free-${info.project.name}`,
     expectations: [
-      "The signed-in email and a Sign out link sit under the heading.",
-      "One card, Plan: Free, says Sync and hosted AI need the Sync or Pro plan, with a See plans button. No Hosted AI card.",
+      "Vertical tabs on the left (a row on phones): Profile, Plan and billing (selected), Hosted AI.",
+      "The panel shows Plan: Free, saying Sync and hosted AI need the Sync or Pro plan, with a See plans button.",
     ],
+  });
+
+  await page.getByRole("tab", { name: "Hosted AI" }).click();
+  await expect(page.getByText("Hosted AI needs the Sync or Pro plan.")).toBeVisible();
+  await expect(page).toHaveURL(/#ai$/);
+  await capture(page, {
+    name: `account-03-free-ai-${info.project.name}`,
+    expectations: ["The Hosted AI tab is selected; its panel says hosted AI needs Sync or Pro, own keys work, with a See plans button."],
+  });
+});
+
+test("account: profile tab", async ({ page }, info) => {
+  await signIn(page);
+  await page.goto("/account/#profile");
+  await expect(page.getByRole("tab", { name: "Profile" })).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByText(/Signed in as qa-.*@test\.local/)).toBeVisible();
+  await capture(page, {
+    name: `account-04-profile-${info.project.name}`,
+    expectations: ["The Profile tab is selected; its panel shows the signed-in email and a Sign out button."],
   });
 });
 
@@ -51,12 +70,17 @@ test("account: Sync plan with AI spend", async ({ page }, info) => {
   await bill(userId, 3.4);
   await page.goto("/account/");
   await expect(page.getByRole("heading", { name: "Plan: Sync" })).toBeVisible();
+  await capture(page, {
+    name: `account-05-sync-${info.project.name}`,
+    expectations: ["Plan and billing is selected; the panel shows Plan: Sync with a Manage billing button."],
+  });
+
+  await page.getByRole("tab", { name: "Hosted AI" }).click();
   await expect(page.getByText("$3.40 of $10.00 this month")).toBeVisible();
   await capture(page, {
-    name: `account-03-sync-${info.project.name}`,
+    name: `account-06-sync-ai-${info.project.name}`,
     expectations: [
-      "Plan: Sync card with a Manage billing button.",
-      "Hosted AI card reads $3.40 of $10.00 this month with a reset date, and a progress bar about a third full.",
+      "Hosted AI is selected; the panel reads $3.40 of $10.00 this month with a reset date and a progress bar about a third full.",
       "A Monthly limit (USD) field with placeholder 10 and a Save button, and a grey hint about tax, $0 and the $10 default.",
     ],
   });
@@ -66,7 +90,7 @@ test("account: Sync plan with AI spend", async ({ page }, info) => {
   await expect(page.getByText("$3.40 of $3.00 this month")).toBeVisible();
   await expect(page.getByText("You reached your limit.")).toBeVisible();
   await capture(page, {
-    name: `account-04-limit-reached-${info.project.name}`,
+    name: `account-07-limit-reached-${info.project.name}`,
     fullPage: true,
     expectations: [
       "Hosted AI reads $3.40 of $3.00 this month with a full progress bar.",

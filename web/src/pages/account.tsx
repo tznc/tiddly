@@ -101,8 +101,23 @@ const AiCard = ({client, summary, onSaved}: {client: SupabaseClient; summary: Ai
   );
 };
 
+const TABS = [
+  ['profile', 'Profile'],
+  ['billing', 'Plan and billing'],
+  ['ai', 'Hosted AI'],
+] as const;
+type Tab = (typeof TABS)[number][0];
+const tabFromHash = (hash: string): Tab =>
+  TABS.find(([id]) => `#${id}` === hash)?.[0] ?? 'billing';
+
 const Account = ({client}: {client: SupabaseClient}): ReactNode => {
   const session = useSession(client);
+  // The tab lives in the hash, so /account/#ai links straight to it.
+  const [tab, setTab] = useState<Tab>(() => tabFromHash(window.location.hash));
+  const select = (next: Tab) => {
+    setTab(next);
+    window.history.replaceState(null, '', `#${next}`);
+  };
   const [summary, setSummary] = useState<AiSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const returned = checkoutReturn(window.location.search);
@@ -122,21 +137,52 @@ const Account = ({client}: {client: SupabaseClient}): ReactNode => {
 
   if (session === undefined) return null;
   if (!session) return <SignIn client={client} />;
-  return (
-    <>
-      <p className={styles.who}>
-        <span>{session.user.email}</span>
-        <button type="button" className={styles.link} onClick={() => void client.auth.signOut()}>
+  const panels: Record<Tab, ReactNode> = {
+    profile: (
+      <section className={styles.card}>
+        <h2>Profile</h2>
+        <p>Signed in as {session.user.email}.</p>
+        <button type="button" className="button button--secondary" onClick={() => void client.auth.signOut()}>
           Sign out
         </button>
-      </p>
-      {returned === 'success' ? (
-        <p className={styles.notice}>Thanks. Your plan updates here in a few seconds.</p>
-      ) : null}
-      {error ? <p className={styles.error}>{error}</p> : null}
-      {summary ? <PlanCard client={client} summary={summary} /> : null}
-      {summary && summary.plan !== 'free' ? <AiCard client={client} summary={summary} onSaved={reload} /> : null}
-    </>
+      </section>
+    ),
+    billing: summary ? <PlanCard client={client} summary={summary} /> : null,
+    ai: !summary ? null : summary.plan === 'free' ? (
+      <section className={styles.card}>
+        <h2>Hosted AI</h2>
+        <p>Hosted AI needs the Sync or Pro plan. Your own API keys work on any plan.</p>
+        <Link className="button button--primary" to="/pricing/">See plans</Link>
+      </section>
+    ) : (
+      <AiCard client={client} summary={summary} onSaved={reload} />
+    ),
+  };
+  return (
+    <div className={styles.settings}>
+      <div className={styles.tabs} role="tablist" aria-label="Account settings" aria-orientation="vertical">
+        {TABS.map(([id, label]) => (
+          <button
+            key={id}
+            id={`tab-${id}`}
+            type="button"
+            role="tab"
+            aria-selected={tab === id}
+            aria-controls={`panel-${id}`}
+            className={tab === id ? `${styles.tab} ${styles.tabActive}` : styles.tab}
+            onClick={() => select(id)}>
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className={styles.panel} id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
+        {returned === 'success' ? (
+          <p className={styles.notice}>Thanks. Your plan updates here in a few seconds.</p>
+        ) : null}
+        {error ? <p className={styles.error}>{error}</p> : null}
+        {panels[tab]}
+      </div>
+    </div>
   );
 };
 
@@ -149,7 +195,7 @@ const AccountGate = (): ReactNode => {
 export default function AccountPage(): ReactNode {
   return (
     <Layout title="Account" description="Your Tiddly plan, billing and hosted AI spend." noFooter>
-      <main className={styles.page}>
+      <main className={`${styles.page} ${styles.pageWide}`}>
         <h1 className={styles.title}>Account</h1>
         <BrowserOnly>{() => <AccountGate />}</BrowserOnly>
       </main>
