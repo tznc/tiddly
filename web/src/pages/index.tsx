@@ -5,7 +5,8 @@ import Layout from '@theme/Layout';
 import ThemedImage from '@theme/ThemedImage';
 import type {ReactNode} from 'react';
 import AppWindow, {PhoneWindow} from '../components/AppWindow';
-import {Agents, Close, Questions, Workflows} from '../components/HomeSections';
+import {Agents, Close, Demo, Questions, Workflows} from '../components/HomeSections';
+import type {DemoVideo} from '../lib/demo-video';
 import Tour from '../components/Tour';
 import styles from './index.module.css';
 
@@ -14,6 +15,7 @@ const PLATFORMS = ['macOS', 'Windows', 'Linux', 'iOS', 'Android'];
 // Layout F: the centred night layout on the light paper theme.
 export default function Home(): ReactNode {
   const {siteConfig} = useDocusaurusContext();
+  const video = siteConfig.customFields?.demoVideo as DemoVideo | null;
   return (
     <Layout title="TiddlyWiki for desktop and mobile" description={siteConfig.tagline}>
       <main>
@@ -52,6 +54,7 @@ export default function Home(): ReactNode {
             </div>
           </div>
         </div>
+        {video && <Demo video={video} />}
         <Tour />
         <Workflows />
         <Agents />

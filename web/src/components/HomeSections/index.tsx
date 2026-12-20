@@ -1,5 +1,6 @@
 import Link from '@docusaurus/Link';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
+import type {DemoVideo} from '../../lib/demo-video';
 import Section from '../Section';
 import styles from './styles.module.css';
 import {DISCORD_INVITE_URL} from '@site/src/discord';
@@ -41,6 +42,25 @@ const FLOWS: {id: string; className?: string; box: string; lines: string[]; node
     ],
   },
 ];
+
+// The recorded demo (web/demo), shown only when Deploy Web rendered it.
+export function Demo({video}: {video: DemoVideo}): ReactNode {
+  return (
+    <Section id="demo" className={styles.demo}>
+      <h2>See Tiddly at work</h2>
+      <video
+        className={styles.demoVideo}
+        src={video.src}
+        poster={video.poster ?? undefined}
+        aria-label="Demo of Tiddly: writing a note, asking an agent, a task on the board and the command palette"
+        controls
+        muted
+        playsInline
+        preload="metadata"
+      />
+    </Section>
+  );
+}
 
 export function Workflows(): ReactNode {
   const box = useRef<HTMLDivElement>(null);

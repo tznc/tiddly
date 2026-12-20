@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { existsSync } from "node:fs";
 import { capture } from "./capture";
 import { DISCORD_INVITE_URL } from "../src/discord";
 
@@ -35,6 +36,28 @@ test("home: the hero", async ({ page }, info) => {
       "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: two buttons, then the five platforms.",
       "The phone app overlaps the desktop window on wide screens and stands alone on a phone. Both fade out below.",
     ],
+  });
+});
+
+test("home: the demo video, when Deploy Web rendered it", async ({ page }, info) => {
+  await page.goto("/");
+  const video = page.locator("#demo video");
+  if (!existsSync("build/video/demo.mp4")) {
+    await expect(video).toHaveCount(0);
+    return;
+  }
+  await video.scrollIntoViewIfNeeded();
+  await expect(page.locator("#demo").getByRole("heading", { level: 2 })).toHaveText("See Tiddly at work");
+  await expect(video).toBeVisible();
+  await expect(video).toHaveAttribute("src", "/video/demo.mp4");
+  await expect(video).toHaveAttribute("poster", "/video/demo-poster.jpg");
+  expect(await video.evaluate((v: HTMLVideoElement) => v.muted && v.controls)).toBe(true);
+  // The full cut runs about 70 seconds (web/demo/src/timeline.ts).
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.duration || 0)).toBeGreaterThan(55);
+  expect((await page.request.get("/video/demo.mp4")).status()).toBe(200);
+  await capture(page, {
+    name: `home-02-demo-${info.project.name}`,
+    expectations: ["Under the hero, a 'See Tiddly at work' heading over the demo video with its poster frame and play controls, not clipped."],
   });
 });
 
