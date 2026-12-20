@@ -1,0 +1,20 @@
+name: LemmaScript
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify-lean:
+    uses: midspiral/LemmaScript/.github/workflows/verify.yml@main
+    with:
+      backend: lean
+      # Keep in step with the `lemmascript@…` pin in package.json's verify:gen script.
+      ls-ref: v0.6.22
+      # tiddly has no `typecheck` script; tsc runs in the regular build.
+      typecheck: false

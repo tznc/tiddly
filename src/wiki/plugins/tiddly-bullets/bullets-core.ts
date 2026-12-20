@@ -1,3 +1,5 @@
+//@ lean-module bullets-core
+
 /**
  * Pure tree logic for outline-mode blocks (Workflowy-style nested bullets where every
  * bullet is a first-class tiddler/page). No $tw / DOM dependency so this stays
@@ -139,24 +141,37 @@ export function outdentNode(tree: BulletTree, id: string): BulletTree {
   return next;
 }
 
+/** A copy of `list` with the entries at `index` and `index + 1` swapped; an unchanged copy when either is out of range. */
+export function swapAdjacent(list: string[], index: number): string[] {
+  //@ verify
+  //@ ensures \result.length === list.length
+  //@ ensures 0 <= index && index + 1 < list.length ==> \result[index] === list[index + 1] && \result[index + 1] === list[index]
+  //@ ensures forall(k: nat, k < list.length && k !== index && k !== index + 1 ==> \result[k] === list[k])
+  //@ ensures !(0 <= index && index + 1 < list.length) ==> \result === list
+  const next = [...list];
+  if (index < 0 || index + 1 >= next.length) return next;
+  const first = next[index];
+  next[index] = next[index + 1];
+  next[index + 1] = first;
+  return next;
+}
+
 export function moveNodeUp(tree: BulletTree, id: string): BulletTree {
   const node = tree[id];
   if (!node) return tree;
-  const siblings = [...getChildren(tree, node.parent)];
+  const siblings = getChildren(tree, node.parent);
   const index = siblings.indexOf(id);
   if (index <= 0) return tree;
-  [siblings[index - 1], siblings[index]] = [siblings[index], siblings[index - 1]];
-  return setChildren(tree, node.parent, siblings);
+  return setChildren(tree, node.parent, swapAdjacent(siblings, index - 1));
 }
 
 export function moveNodeDown(tree: BulletTree, id: string): BulletTree {
   const node = tree[id];
   if (!node) return tree;
-  const siblings = [...getChildren(tree, node.parent)];
+  const siblings = getChildren(tree, node.parent);
   const index = siblings.indexOf(id);
   if (index === -1 || index >= siblings.length - 1) return tree;
-  [siblings[index + 1], siblings[index]] = [siblings[index], siblings[index + 1]];
-  return setChildren(tree, node.parent, siblings);
+  return setChildren(tree, node.parent, swapAdjacent(siblings, index));
 }
 
 export function setCollapsed(tree: BulletTree, id: string, collapsed: boolean): BulletTree {
