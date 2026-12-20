@@ -15,10 +15,12 @@ import {
   syncSetupKeys,
   syncSignOut,
   syncUnlinkDevice,
+  webMoveToAccount,
   collabAcceptInvite,
   collabMyInvites,
 } from "../lib/api";
 import { supabase } from "./auth";
+import { switchToAccountWiki } from "../web/open-wiki";
 import { completeSignIn, startGoogleSignIn } from "./oauth";
 import { SyncPanel, type SyncPanelActions } from "./SyncPanel";
 import { useSync } from "./SyncProvider";
@@ -106,7 +108,14 @@ export const SyncPanelHost = () => {
     unlinkDevice: (id) => command(() => syncUnlinkDevice(id)),
     listInvites: collabMyInvites,
     acceptInvite: collabAcceptInvite,
-    enable: async () => void (await command(syncEnable)),
+    enable: async () => {
+      const saved: unknown = await command(syncEnable);
+      // On the web the unsaved wiki becomes the account wiki: reopen on its address.
+      if (isWeb) {
+        const { wikiId } = saved as { wikiId: string };
+        await switchToAccountWiki(wikiId, webMoveToAccount, client, async (url) => window.location.assign(url));
+      }
+    },
     listWikis: async () => {
       const { data, error } = await client.from("wikis").select("id, created_at").order("created_at");
       if (error) throw error;
