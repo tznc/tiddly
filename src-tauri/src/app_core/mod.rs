@@ -973,7 +973,7 @@ impl WikiStore {
         }
 
         let pages_dir = self.root_dir.join(logseq::PAGES_DIR);
-        for path in self.fs.walk_files(&pages_dir, &|_| true) {
+        for path in logseq::shallow_first(self.fs.walk_files(&pages_dir, &|_| true)) {
             if excalidraw::is_excalidraw_path(&path) {
                 let Ok(fields) = excalidraw::read_file(&path) else {
                     continue;
@@ -1005,7 +1005,7 @@ impl WikiStore {
 
         let journals_dir = self.root_dir.join(logseq::JOURNALS_DIR);
         let journal_formats = logseq::read_journal_formats(&self.root_dir);
-        for path in self.fs.walk_files(&journals_dir, &|_| true) {
+        for path in logseq::shallow_first(self.fs.walk_files(&journals_dir, &|_| true)) {
             if path
                 .extension()
                 .and_then(|ext| ext.to_str())
@@ -1032,7 +1032,7 @@ impl WikiStore {
         }
 
         let assets_dir = self.root_dir.join(logseq::ASSETS_DIR);
-        for path in self.fs.walk_files(&assets_dir, &|_| true) {
+        for path in logseq::shallow_first(self.fs.walk_files(&assets_dir, &|_| true)) {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
             };
@@ -1991,8 +1991,11 @@ fn slugify(value: &str) -> String {
     }
 }
 
+/// The timestamp keeps ids readable and roughly ordered; the random suffix keeps
+/// two records made in the same millisecond apart.
 fn make_record_id(prefix: &str) -> String {
-    format!("{prefix}-{}", tw_timestamp_now())
+    let suffix = uuid::Uuid::new_v4().simple().to_string();
+    format!("{prefix}-{}-{}", tw_timestamp_now(), &suffix[..8])
 }
 
 fn row_to_record(row: &rusqlite::Row<'_>) -> rusqlite::Result<WikiRecord> {
@@ -2020,6 +2023,23 @@ pub(crate) fn btree_map<const N: usize>(pairs: [(&str, &str); N]) -> TwFields {
         .into_iter()
         .map(|(name, value)| (name.to_string(), value.to_string()))
         .collect()
+}
+
+#[cfg(test)]
+mod record_id_tests {
+    use super::make_record_id;
+
+    #[test]
+    fn ids_made_in_the_same_millisecond_differ() {
+        let ids: std::collections::HashSet<String> =
+            (0..100).map(|_| make_record_id("subwiki")).collect();
+        assert_eq!(ids.len(), 100);
+    }
+
+    #[test]
+    fn ids_keep_their_prefix() {
+        assert!(make_record_id("desktop").starts_with("desktop-"));
+    }
 }
 
 #[cfg(test)]
