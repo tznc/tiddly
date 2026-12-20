@@ -39,6 +39,18 @@ export const PREVIEW_FEATURES = [
     description: "Pandoc citations from BibTeX, CSL-JSON and Zotero.",
     plugins: ["tiddly-cite"],
   },
+  {
+    id: "canvas",
+    name: "Canvas",
+    description: "Canvas of tiddlers beside the story river.",
+    plugins: ["tiddly-canvas"],
+  },
+  {
+    id: "srs",
+    name: "Flashcards",
+    description: "Spaced-repetition review and cloze cards.",
+    plugins: ["tiddly-srs"],
+  },
 ] as const satisfies readonly {
   id: string;
   name: string;

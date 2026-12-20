@@ -9,6 +9,7 @@ import App from "../src/App";
 import { babelSettingsGet, listPlugins, pluginBootState, setPluginDisabled, twPutTiddler } from "../src/lib/api";
 import { emitEvent, resetTauriMocks, setCommandHandler } from "./setup";
 import { TestWiki } from "./test-utils";
+import { FIRST_PARTY_PLUGINS } from "../src/wiki/plugins/registry";
 
 /* The Settings dialog lives in the React shell, outside the wiki iframe. It toggles
  * plugins through Rust and reloads the wiki with the new disabled set in its URL. */
@@ -63,6 +64,7 @@ describe("settings dialog plugin management", () => {
     await wiki.open();
 
     const dialog = await openSettings();
+    await user.click(within(dialog).getByRole("tab", { name: "Behaviour" }));
     const allow = await within(dialog).findByRole("switch", { name: "Allow code blocks to run on this device" });
     await waitFor(() => expect(allow.hasAttribute("disabled")).toBe(false));
     expect(allow.getAttribute("aria-checked")).toBe("false");
@@ -273,5 +275,64 @@ describe("settings dialog plugin management", () => {
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
     expect(within(dialog).getByRole("tab", { name: "AI" }).getAttribute("aria-selected")).toBe("true");
     expect(await within(dialog).findByRole("group", { name: "Anthropic" })).toBeTruthy();
+  }, 30000);
+});
+
+/* Behaviour holds wiki and device settings that are not plugins, each labelled with the
+ * plugin it needs. The Plugins tab lists only plugins. */
+describe("settings dialog behaviour tab", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  it("moves Storage and Code blocks to Behaviour and names the plugin each needs", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+    await act(async () => {
+      emitEvent("open-settings", null);
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    await within(dialog).findByRole("switch", { name: "Graph" });
+    expect(within(dialog).queryByRole("switch", { name: "Store notes as Markdown" })).toBeNull();
+    expect(within(dialog).queryByRole("switch", { name: "Allow code blocks to run on this device" })).toBeNull();
+
+    await user.click(within(dialog).getByRole("tab", { name: "Behaviour" }));
+
+    const storage = await within(dialog).findByRole("switch", { name: "Store notes as Markdown" });
+    const code = within(dialog).getByRole("switch", { name: "Allow code blocks to run on this device" });
+    expect(within(storage.parentElement as HTMLElement).getByText("Requires Editor plugin")).toBeTruthy();
+    expect(within(code.parentElement as HTMLElement).getByText("Requires Tasks plugin")).toBeTruthy();
+  }, 30000);
+});
+
+/* Each built-in plugin card links to its page in the web docs. */
+describe("settings dialog plugin docs links", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  it("links every built-in plugin to its reference page", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+    await act(async () => {
+      emitEvent("open-settings", null);
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    await within(dialog).findByRole("switch", { name: "Graph" });
+
+    for (const plugin of FIRST_PARTY_PLUGINS) {
+      const link = within(dialog).getByRole("link", { name: `${plugin.name} docs` });
+      expect(link.getAttribute("href")).toBe(`https://tiddly.app/docs/reference/plugins/${plugin.slug}/`);
+      expect(link.getAttribute("target")).toBe("_blank");
+    }
   }, 30000);
 });

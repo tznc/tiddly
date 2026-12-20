@@ -9,7 +9,9 @@
     "tree": false,
     "org": false,
     "collab": false,
-    "cite": false
+    "cite": false,
+    "canvas": false,
+    "srs": false
   },
   "scripts": {
     "dev": "vite",

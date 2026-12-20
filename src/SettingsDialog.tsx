@@ -1,9 +1,11 @@
-import { PaletteIcon, PuzzleIcon, SparklesIcon } from "lucide-react";
+import { PaletteIcon, PuzzleIcon, SlidersHorizontalIcon, SparklesIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 
 import { AiSettings } from "./AiSettings";
 import AppearanceSettings from "./AppearanceSettings";
+import { Badge } from "./components/badge";
 import { Button } from "./components/button";
+import { Card, CardContent } from "./components/card";
 import {
   Dialog,
   DialogContent,
@@ -23,8 +25,15 @@ import {
   setMarkdownStorage,
   setPluginDisabled,
 } from "./lib/api";
+import {
+  isFeatureEnabled,
+  PREVIEW_FEATURES,
+  type PreviewFeatureId,
+  setFeatureEnabled,
+} from "./lib/feature-flags";
 import PluginReviewDialog from "./PluginReviewDialog";
 import PublishPluginDialog from "./PublishPluginDialog";
+import { RequiresPlugin } from "./RequiresPlugin";
 import RegistryDialog from "./RegistryDialog";
 import { FIRST_PARTY_PLUGINS, pluginTitle } from "./wiki/plugins/registry";
 
@@ -32,6 +41,10 @@ interface PluginRow {
   title: string;
   name: string;
   description: string;
+  /** Set on preview plugins: their switch turns the feature preview on or off on this device. */
+  preview?: PreviewFeatureId;
+  /** Built-in plugins link to their reference page in the web docs. */
+  docsUrl?: string;
 }
 
 export interface ConvertedNotes {
@@ -55,10 +68,16 @@ interface SettingsDialogProps {
   onWikiChanged: () => void;
 }
 
+const previewOf = new Map<string, PreviewFeatureId>(
+  PREVIEW_FEATURES.flatMap((feature) => feature.plugins.map((slug) => [pluginTitle(slug), feature.id] as const)),
+);
+
 const firstPartyRows: PluginRow[] = FIRST_PARTY_PLUGINS.map((plugin) => ({
   title: pluginTitle(plugin.slug),
   name: plugin.name,
   description: plugin.description,
+  preview: previewOf.get(pluginTitle(plugin.slug)),
+  docsUrl: `https://tiddly.app/docs/reference/plugins/${plugin.slug}/`,
 }));
 
 /** User plugins, plus themes still waiting for review; approved themes live in Appearance. */
@@ -152,7 +171,10 @@ const SettingsDialog = ({
     setPending(title);
     setError(null);
     try {
-      await setPluginDisabled(title, !enabled);
+      const preview = previewOf.get(title);
+      if (preview) setFeatureEnabled(preview, enabled);
+      // A preview plugin switched on must also be on in the wiki's own settings.
+      if (!preview || (enabled && list?.disabled.includes(title))) await setPluginDisabled(title, !enabled);
       const next = await load();
       onPluginsChanged(next.disabled);
     } catch (err) {
@@ -167,7 +189,7 @@ const SettingsDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[min(80vh,640px)] gap-0 overflow-hidden p-0 sm:max-w-3xl">
+      <DialogContent className="flex h-[min(80vh,640px)] gap-0 overflow-hidden p-0 sm:max-w-5xl">
         <Tabs
           orientation="vertical"
           value={current}
@@ -182,6 +204,9 @@ const SettingsDialog = ({
             <TabsList className="w-full items-stretch gap-0.5 bg-transparent p-0">
               <SettingsTab value="plugins" icon={<PuzzleIcon />}>
                 Plugins
+              </SettingsTab>
+              <SettingsTab value="behaviour" icon={<SlidersHorizontalIcon />}>
+                Behaviour
               </SettingsTab>
               <SettingsTab value="appearance" icon={<PaletteIcon />}>
                 Appearance
@@ -201,14 +226,6 @@ const SettingsDialog = ({
                 {error}
               </p>
             )}
-            <StorageSection
-              storage={storage}
-              busy={!storage || pending !== null}
-              onToggle={toggleStorage}
-              conversion={conversion}
-              onConvert={convertExisting}
-            />
-            <BabelSettingsSection open={open} onError={setError} />
             <PluginSection
               heading="Built-in plugins"
               rows={firstPartyRows}
@@ -241,6 +258,25 @@ const SettingsDialog = ({
                 Advanced settings
               </Button>
             </div>
+          </TabsContent>
+          <TabsContent value="behaviour" className={paneClass}>
+            <PaneHeader
+              title="Behaviour"
+              description="How this wiki stores notes and what this device may run."
+            />
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <StorageSection
+              storage={storage}
+              busy={!storage || pending !== null}
+              onToggle={toggleStorage}
+              conversion={conversion}
+              onConvert={convertExisting}
+            />
+            <BabelSettingsSection open={open} onError={setError} />
           </TabsContent>
           <TabsContent value="appearance" className={paneClass}>
             <PaneHeader
@@ -345,6 +381,7 @@ const StorageSection = ({ storage, busy, onToggle, conversion, onConvert }: Stor
           <label htmlFor={id} className="text-sm font-medium">
             Store notes as Markdown
           </label>
+          <RequiresPlugin slug="tiddly-editor" />
           <p className="text-xs text-muted-foreground">
             {unsupported
               ? "This folder is an Obsidian vault or Logseq graph, so notes are always Markdown."
@@ -413,12 +450,12 @@ const PluginSection = ({
     <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
       {heading}
     </h3>
-    <ul className="flex flex-col divide-y divide-border">
+    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {rows.map((row) => (
         <PluginRowItem
           key={row.title}
           row={row}
-          enabled={!disabled.has(row.title)}
+          enabled={!disabled.has(row.title) && (!row.preview || isFeatureEnabled(row.preview))}
           busy={loading || pending !== null}
           onToggle={onToggle}
           onReview={unapproved?.has(row.title) ? onReview : undefined}
@@ -452,45 +489,61 @@ const PluginRowItem = ({
 }: PluginRowItemProps) => {
   const id = useId();
   return (
-    <li className="flex items-center justify-between gap-4 py-2">
-      <div className="min-w-0">
-        <label htmlFor={id} className="text-sm font-medium">
-          {row.name}
-        </label>
-        <p className="text-xs text-muted-foreground">
-          {row.description}
-        </p>
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        {onPublish && (
-          <Button size="sm" variant="ghost" aria-label={`Publish ${row.name}`} onClick={() => onPublish(row.title)}>
-            Publish
-          </Button>
-        )}
-        {onExport && (
-          <Button size="sm" variant="ghost" aria-label={`Export ${row.name}`} onClick={() => onExport(row.title)}>
-            Export
-          </Button>
-        )}
-        {onReview ? (
-          <Button
-            size="sm"
-            variant="outline"
-            aria-label={`Review ${row.name}`}
-            disabled={busy}
-            onClick={() => onReview(row.title)}
-          >
-            Review
-          </Button>
-        ) : (
-          <Switch
-            id={id}
-            checked={enabled}
-            disabled={busy}
-            onCheckedChange={(checked) => onToggle(row.title, checked)}
-          />
-        )}
-      </div>
+    <li>
+      <Card size="sm" className="h-full">
+        <CardContent className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <label htmlFor={id} className="text-sm font-medium">
+              {row.name}
+            </label>
+            {row.preview && (
+              <Badge variant="secondary" className="ml-2">
+                Preview
+              </Badge>
+            )}
+            <p className="text-xs text-muted-foreground">
+              {row.description}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {row.docsUrl && (
+              <Button size="sm" variant="link" className="h-auto px-0" asChild>
+                <a href={row.docsUrl} target="_blank" rel="noreferrer" aria-label={`${row.name} docs`}>
+                  Docs
+                </a>
+              </Button>
+            )}
+            {onPublish && (
+              <Button size="sm" variant="ghost" aria-label={`Publish ${row.name}`} onClick={() => onPublish(row.title)}>
+                Publish
+              </Button>
+            )}
+            {onExport && (
+              <Button size="sm" variant="ghost" aria-label={`Export ${row.name}`} onClick={() => onExport(row.title)}>
+                Export
+              </Button>
+            )}
+            {onReview ? (
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label={`Review ${row.name}`}
+                disabled={busy}
+                onClick={() => onReview(row.title)}
+              >
+                Review
+              </Button>
+            ) : (
+              <Switch
+                id={id}
+                checked={enabled}
+                disabled={busy}
+                onCheckedChange={(checked) => onToggle(row.title, checked)}
+              />
+            )}
+          </div>
+        </CardContent>
+      </Card>
     </li>
   );
 };

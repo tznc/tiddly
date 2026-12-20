@@ -18,13 +18,14 @@ it("captures turning on Markdown storage from the Settings dialog", async () => 
 
   await user.click(await iframeQueries.findByText("Settings", { selector: "button *" }));
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
+  await shellUser.click(within(dialog).getByRole("tab", { name: "Behaviour" }));
   const toggle = await within(dialog).findByRole("switch", { name: "Store notes as Markdown" });
   await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false));
   expect(toggle.getAttribute("aria-checked")).toBe("false");
   await captureDocument(document, {
     name: "markdown-storage-01-off-by-default",
     expectations: [
-      "The Settings dialog starts with a 'Storage' section above 'Built-in plugins'.",
+      "The Behaviour tab is selected and shows a 'Storage' section above 'Code blocks'; 'Store notes as Markdown' has a 'Requires Editor plugin' badge.",
       "The 'Store notes as Markdown' row explains that notes become .md files only when Markdown shows them exactly as they look now.",
       "The 'Store notes as Markdown' switch is off, and there is no 'Convert existing notes' button.",
     ],
@@ -36,7 +37,7 @@ it("captures turning on Markdown storage from the Settings dialog", async () => 
   await captureDocument(document, {
     name: "markdown-storage-02-on",
     expectations: [
-      "The 'Store notes as Markdown' switch is on; the plugin switches are unchanged.",
+      "The 'Store notes as Markdown' switch is on; the Code blocks switch is unchanged.",
       "A new 'Existing notes' row with a 'Convert existing notes' button appears under the switch.",
     ],
   });
