@@ -30,7 +30,7 @@ export const handleRequest = async (
  * yearly plan price and the monthly ai_usage price share it, so AI bills
  * monthly either way. The stripe-webhook function adds the $10 billing
  * threshold after creation, since Checkout cannot set it. A test account's
- * coupon (100% off) leaves nothing due, so Checkout asks for no card.
+ * coupon (100% off) bills $0, but Checkout still collects a card.
  */
 export const checkoutSessionParams = (
   { customer, userId, priceId, usagePriceId, returnUrl, couponId }:
@@ -41,7 +41,7 @@ export const checkoutSessionParams = (
   client_reference_id: userId,
   line_items: [{ price: priceId, quantity: 1 }, { price: usagePriceId }],
   subscription_data: { metadata: { user_id: userId }, billing_mode: { type: "flexible" } },
-  payment_method_collection: "if_required",
+  payment_method_collection: "always",
   ...(couponId ? { discounts: [{ coupon: couponId }] } : {}),
   success_url: `${returnUrl}?checkout=success`,
   cancel_url: `${returnUrl}?checkout=cancel`,

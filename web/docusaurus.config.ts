@@ -1,8 +1,10 @@
 import appShell, {APP_SHELL_STATIC_DIR} from './plugins/app-shell';
+import {supabaseConfig} from './src/lib/app-shell';
 import docsSearch from './docs-search-plugin';
 import {themes as prismThemes} from 'prism-react-renderer';
 import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
+import {DISCORD_INVITE_URL} from './src/discord';
 
 // Runs in Node.js: no browser APIs or JSX here.
 
@@ -32,11 +34,11 @@ const config: Config = {
   staticDirectories: ['../design/brand', 'static', APP_SHELL_STATIC_DIR],
 
   // The app version names the release files on the download page. The Supabase project backs
-  // sign-in and billing on /account/ and /pricing/; without it those pages say accounts are off.
+  // sign-in and billing on /account/ and /pricing/.
   customFields: {
     appVersion: require('../src-tauri/tauri.conf.json').version,
-    supabaseUrl: process.env.SUPABASE_URL ?? '',
-    supabaseAnonKey: process.env.SUPABASE_ANON_KEY ?? '',
+    supabaseUrl: supabaseConfig(process.env).url,
+    supabaseAnonKey: supabaseConfig(process.env).anonKey,
   },
 
   // PostCSS searches for a config from each CSS file's folder upward. For ../design/tokens.css it
@@ -96,6 +98,7 @@ const config: Config = {
           title: 'Docs',
           items: [
             {label: 'Overview', to: '/docs/'},
+            {label: 'Advanced TiddlyWiki', to: '/docs/advanced/'},
             {label: 'Hosted service', to: '/docs/service/'},
             {label: 'Plugin authoring', to: '/docs/authoring/'},
             {label: 'Compatibility', to: '/docs/reference/compatibility/'},
@@ -106,7 +109,10 @@ const config: Config = {
         },
         {
           title: 'Project',
-          items: [{label: 'GitHub', href: 'https://github.com/tznc/tiddly'}],
+          items: [
+            {label: 'GitHub', href: 'https://github.com/tznc/tiddly'},
+            {label: 'Discord', href: DISCORD_INVITE_URL},
+          ],
         },
       ],
       copyright: `© ${new Date().getFullYear()} Tiddly`,
