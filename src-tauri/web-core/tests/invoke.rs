@@ -205,6 +205,15 @@ fn exports_and_reloads_the_sync_database() {
 }
 
 #[test]
+fn welcomes_the_user_to_a_wiki_in_this_browser() {
+    let mut core = WebCore::new().unwrap();
+    let welcome = call(&mut core, "tw_get_tiddler", json!({ "title": "GettingStarted" }));
+    let text = welcome["text"].as_str().unwrap();
+    assert!(text.contains("in this browser"), "{text}");
+    assert!(!text.contains("folder"), "{text}");
+}
+
+#[test]
 fn names_the_wiki_after_its_site_title() {
     let mut core = WebCore::new().unwrap();
     let fields = json!({ "title": "$:/SiteTitle", "text": "Field notes" });
