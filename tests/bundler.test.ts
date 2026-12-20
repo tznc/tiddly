@@ -585,3 +585,19 @@ describe("bundler: tiddly-org parser", () => {
     expect(new exports["text/x-org"]("text/x-org", "* Heading").tree[0].children).toHaveLength(1);
   });
 });
+
+describe("bundler: tiddly-cite settings", () => {
+  it("registers a Citation settings palette command and opens on the settings event", async () => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/settings.js");
+    const startup: Record<string, unknown> = {};
+    const tw: Record<string, unknown> = { browser: true };
+    const listened: string[] = [];
+    const win = { addEventListener: (type: string) => listened.push(type) };
+    new Function("exports", "$tw", "window", source)(startup, tw, win);
+    expect(startup.name).toBe("tiddly-cite-settings");
+    (startup.startup as () => void)();
+    const commands = tw.tiddlyCmdkCommands as { id: string; label: string }[];
+    expect(commands.map((command) => command.label)).toContain("Citation settings");
+    expect(listened).toContain("tiddly-cite:open-settings");
+  });
+});

@@ -194,6 +194,13 @@ const CITE_BIBLIOGRAPHY_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const CITE_SETTINGS_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-cite/settings.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "startup",
+  ...TiddlerBuilder,
+};
+
 const CITE_STARTUP_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-cite/startup.js",
   type: ADAPTOR_TIDDLER.type,
@@ -386,6 +393,7 @@ const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
 const generatedCiteTid = path.join(tiddlersDir, "tiddly-cite.tid");
 const generatedCiteRuleTid = path.join(tiddlersDir, "tiddly-cite-rule.tid");
 const generatedCiteStartupTid = path.join(tiddlersDir, "tiddly-cite-startup.tid");
+const generatedCiteSettingsTid = path.join(tiddlersDir, "tiddly-cite-settings.tid");
 const generatedCiteBibliographyTid = path.join(tiddlersDir, "tiddly-cite-bibliography.tid");
 const generatedOrgMacroRuleTid = path.join(tiddlersDir, "tiddly-org-macro-rule.tid");
 const generatedOrgMacroWidgetTid = path.join(tiddlersDir, "tiddly-org-macro-widget.tid");
@@ -925,6 +933,7 @@ export function tiddlyBuildPlugin(): Plugin {
       ["index.ts", generatedCiteTid, CITE_TIDDLER],
       ["cite-rule.ts", generatedCiteRuleTid, CITE_RULE_TIDDLER],
       ["startup.ts", generatedCiteStartupTid, CITE_STARTUP_TIDDLER],
+      ["settings-startup.tsx", generatedCiteSettingsTid, CITE_SETTINGS_TIDDLER],
       ["bibliography-widget.ts", generatedCiteBibliographyTid, CITE_BIBLIOGRAPHY_TIDDLER],
     ];
     await fs.mkdir(tiddlersDir, { recursive: true });
@@ -938,6 +947,8 @@ export function tiddlyBuildPlugin(): Plugin {
         legalComments: "none",
         write: false,
         external: ["$:/core/modules/widgets/widget.js"],
+        jsx: "automatic",
+        define: { "process.env.NODE_ENV": '"production"' },
       });
       await fs.writeFile(output, `${header.toHeader()}\n\n${result.outputFiles[0].text}\n`, "utf8");
     }

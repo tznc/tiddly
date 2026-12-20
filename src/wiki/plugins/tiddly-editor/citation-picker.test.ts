@@ -1,7 +1,7 @@
 import { Editor as TiptapEditor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 import { Markdown } from "tiptap-markdown";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   citationText,
@@ -9,8 +9,10 @@ import {
   insertCitation,
   itemLabel,
   keepCitations,
+  openCitationSettings,
   rankItems,
 } from "./citation-picker";
+import { OPEN_SETTINGS_EVENT } from "../tiddly-cite/config";
 import { createSlashExtension } from "./Editor";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
@@ -120,5 +122,15 @@ describe("createCitationExtension", () => {
     });
     expect(editor.isDestroyed).toBe(false);
     editor.destroy();
+  });
+});
+
+describe("openCitationSettings", () => {
+  it("asks tiddly-cite to open its settings dialog", () => {
+    const listener = vi.fn();
+    window.addEventListener(OPEN_SETTINGS_EVENT, listener);
+    openCitationSettings();
+    window.removeEventListener(OPEN_SETTINGS_EVENT, listener);
+    expect(listener).toHaveBeenCalledTimes(1);
   });
 });
