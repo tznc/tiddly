@@ -30,7 +30,7 @@ const config: Config = {
   staticDirectories: ['../design/brand', 'static'],
 
   // The app version names the release files on the download page. The Supabase project backs
-  // sign-in and billing on /dashboard/ and /pricing/; without it those pages say accounts are off.
+  // sign-in and billing on /account/ and /pricing/; without it those pages say accounts are off.
   customFields: {
     appVersion: require('../src-tauri/tauri.conf.json').version,
     supabaseUrl: process.env.SUPABASE_URL ?? '',

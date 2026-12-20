@@ -2,7 +2,7 @@
  * tiddly.app serves the Docusaurus site at the root and the web app beside it.
  * The app's static files live under APP_BASE (Vite `base` in `--mode web`);
  * the paths in APP_ROUTES serve the app shell, without a trailing slash.
- * The account dashboard (/dashboard/) and /pricing/ are Docusaurus pages.
+ * /dashboard/, /account/ and /pricing/ are Docusaurus pages.
  */
 export const APP_BASE = "/_app/";
 export const APP_SHELL = `${APP_BASE}index.html`;
