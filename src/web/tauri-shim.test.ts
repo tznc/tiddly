@@ -5,7 +5,9 @@ import { type WebCore, installTauriShim } from "./tauri-shim";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Loose = Record<string, any>;
 
-const fakeCore = (answer: (cmd: string, args: unknown) => unknown): WebCore => ({
+const fakeCore = (
+  answer: (cmd: string, args: unknown) => unknown,
+): WebCore => ({
   invoke: (cmd, args) => {
     const result = answer(cmd, JSON.parse(args));
     if (result instanceof Error) throw result;
@@ -13,10 +15,13 @@ const fakeCore = (answer: (cmd: string, args: unknown) => unknown): WebCore => (
   },
 });
 
-const setup = (answer: (cmd: string, args: unknown) => unknown = () => null) => {
+const setup = (
+  answer: (cmd: string, args: unknown) => unknown = () => null,
+  onChange: (core: WebCore) => void = () => {},
+) => {
   const target: Loose = {};
   const loadCore = vi.fn(async () => fakeCore(answer));
-  installTauriShim(target, loadCore);
+  installTauriShim(target, loadCore, onChange);
   return { internals: target.__TAURI_INTERNALS__, target, loadCore };
 };
 
@@ -27,7 +32,9 @@ describe("installTauriShim", () => {
       text: "hi",
     }));
     const { internals } = setup(answer);
-    await expect(internals.invoke("tw_get_tiddler", { title: "A" })).resolves.toEqual({
+    await expect(
+      internals.invoke("tw_get_tiddler", { title: "A" }),
+    ).resolves.toEqual({
       title: "A",
       text: "hi",
     });
@@ -43,7 +50,9 @@ describe("installTauriShim", () => {
   });
 
   it("rejects when the core refuses a command", async () => {
-    const { internals } = setup(() => new Error("save_wiki is not available on the web"));
+    const { internals } = setup(
+      () => new Error("save_wiki is not available on the web"),
+    );
     await expect(internals.invoke("save_wiki", {})).rejects.toBe(
       "save_wiki is not available on the web",
     );
@@ -52,18 +61,24 @@ describe("installTauriShim", () => {
   it("answers event listen/unlisten without the core", async () => {
     const { internals, target, loadCore } = setup();
     const first = await internals.invoke("plugin:event|listen", { event: "a" });
-    const second = await internals.invoke("plugin:event|listen", { event: "b" });
+    const second = await internals.invoke("plugin:event|listen", {
+      event: "b",
+    });
     expect(second).not.toBe(first);
-    await expect(internals.invoke("plugin:event|unlisten", {})).resolves.toBeNull();
-    expect(() => target.__TAURI_EVENT_PLUGIN_INTERNALS__.unregisterListener("a", first)).not.toThrow();
+    await expect(
+      internals.invoke("plugin:event|unlisten", {}),
+    ).resolves.toBeNull();
+    expect(() =>
+      target.__TAURI_EVENT_PLUGIN_INTERNALS__.unregisterListener("a", first),
+    ).not.toThrow();
     expect(loadCore).not.toHaveBeenCalled();
   });
 
   it("rejects other plugin commands", async () => {
     const { internals } = setup();
-    await expect(internals.invoke("plugin:deep-link|get_current", {})).rejects.toMatch(
-      /not available on the web/,
-    );
+    await expect(
+      internals.invoke("plugin:deep-link|get_current", {}),
+    ).rejects.toMatch(/not available on the web/);
   });
 
   it("registers callbacks under ids and drops them on unregister", () => {
@@ -80,5 +95,15 @@ describe("installTauriShim", () => {
     const { internals } = setup();
     expect(internals.metadata.currentWindow.label).toBe("main");
     expect(internals.metadata.currentWebview.label).toBe("main");
+  });
+
+  it("reports changes after a save or delete, not after a read", async () => {
+    const onChange = vi.fn();
+    const { internals } = setup(() => null, onChange);
+    await internals.invoke("tw_get_tiddler", { title: "A" });
+    expect(onChange).not.toHaveBeenCalled();
+    await internals.invoke("tw_put_tiddler", { title: "A", fields: {} });
+    await internals.invoke("tw_delete_tiddler", { title: "A" });
+    expect(onChange).toHaveBeenCalledTimes(2);
   });
 });

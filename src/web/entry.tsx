@@ -5,10 +5,20 @@ import App from "../App";
 import { followThemePreference } from "../wiki/theme-mode";
 import { loadWebCore } from "./load-core";
 import { installTauriShim } from "./tauri-shim";
+import { loadSavedWiki, saveWiki } from "./wiki-storage";
 
-// App commands go to the wasm core instead of a Tauri backend.
-installTauriShim(window as unknown as Record<string, unknown>, () =>
-  loadWebCore(import.meta.env.BASE_URL),
+// App commands go to the wasm core instead of a Tauri backend; each save is
+// kept in IndexedDB.
+installTauriShim(
+  window as unknown as Record<string, unknown>,
+  () => loadWebCore(import.meta.env.BASE_URL, loadSavedWiki),
+  (core) => {
+    const files = core.exportFiles?.();
+    if (files)
+      saveWiki(files).catch((error) =>
+        console.error("[tiddly] could not save the wiki", error),
+      );
+  },
 );
 followThemePreference();
 
