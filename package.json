@@ -8,6 +8,7 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "build:web": "tsc && vite build --mode web",
+    "build:wiki": "vite-node scripts/build-wiki.ts",
     "build:pages": "node scripts/merge-pages.mjs",
     "preview": "vite preview",
     "tauri": "tauri",
@@ -102,6 +103,7 @@
     "tailwindcss-animate": "^1.0.7",
     "typescript": "~5.6.2",
     "vite": "^6.0.3",
+    "vite-node": "3.2.4",
     "vitest": "^3.2.4"
   },
   "overrides": {
