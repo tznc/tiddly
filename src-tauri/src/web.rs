@@ -22,7 +22,8 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use crate::app_core::{MemFs, VfsFs, WikiLocal, WikiStore, SYNC_BATCH_SIZE};
-use crate::sync::engine::run_round;
+use crate::sync::engine::{run_round, SyncReport};
+use crate::sync::store as sync_store;
 use crate::sync::local;
 use crate::sync::command_error::SyncCommandError;
 use crate::sync::engine::SyncError;
@@ -92,6 +93,8 @@ struct EnableArgs {
 struct RestoreArgs {
     recovery_key: String,
 }
+
+const NOT_LINKED: &str = "not_linked: Sync is not enabled for this wiki.";
 
 /// A sync failure as the shell expects it: `"<code>: <message>"`.
 fn sync_error(error: SyncError) -> String {
@@ -195,7 +198,7 @@ impl WebCore {
     /// and `sync_now` do.
     fn enable_sync(&mut self, name: &str) -> Result<Value, SyncError> {
         let wiki_id: Uuid = self.sync.create_remote_wiki(&self.secrets)?;
-        let wiki_root = self.store.wiki_root().display().to_string();
+        let wiki_root = self.wiki_root();
         let tiddlers: Vec<(String, TwFields)> = self
             .store
             .get_skinny_tiddlers()
@@ -208,12 +211,69 @@ impl WebCore {
         let wall_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
         local::link_wiki(&self.db, &wiki_root, wiki_id, &tiddlers, wall_ms)?;
         let slug = self.sync.set_wiki_name(&self.secrets, wiki_id, name)?;
+        self.sync_round(wiki_id)?;
+        Ok(json!({ "wikiId": wiki_id, "slug": slug }))
+    }
+
+    /// One sync round (push, then pull), as desktop's `sync_now`.
+    fn sync_round(&mut self, wiki_id: Uuid) -> Result<SyncReport, SyncError> {
         self.sync.begin_round(wiki_id)?;
+        match self.round_with_cached_key(wiki_id) {
+            // The key was rotated (a device or member removed): fetch it again, once.
+            Err(SyncError::StaleKey) => {
+                self.sync.forget_wiki_key(wiki_id);
+                self.round_with_cached_key(wiki_id)
+            }
+            result => result,
+        }
+    }
+
+    fn round_with_cached_key(&mut self, wiki_id: Uuid) -> Result<SyncReport, SyncError> {
         let (remote, crypto) = (self.sync.remote()?, self.sync.wiki_crypto(&self.secrets, wiki_id)?);
+        let wiki_root = self.wiki_root();
         let mut wiki = WikiLocal { conn: &self.db, store: &mut self.store, wiki_root };
         let report = run_round(&mut wiki, &remote, &crypto, SYNC_BATCH_SIZE)?;
         self.sync.check_peer_heads(&report.peer_heads)?;
-        Ok(json!({ "wikiId": wiki_id, "slug": slug }))
+        Ok(report)
+    }
+
+    fn wiki_root(&self) -> String {
+        self.store.wiki_root().display().to_string()
+    }
+
+    /// The hosted wiki this browser's wiki is saved to, if any.
+    fn linked_wiki(&self) -> Result<Option<Uuid>, SyncError> {
+        Ok(local::linked_wiki(&self.db, &self.wiki_root())?)
+    }
+
+    fn sync_status(&mut self) -> Result<Value, SyncError> {
+        let linked = self.linked_wiki()?;
+        let pending = sync_store::outbox_len(&self.db, &self.wiki_root())?;
+        let signed_in = self.sync.remote().is_ok();
+        let keys_ready = signed_in && self.sync.local_keys(&self.secrets).is_ok();
+        let (next_round_at, queue_position) = linked.map(|id| self.sync.round_status(id)).unwrap_or_default();
+        Ok(json!({
+            "signedIn": signed_in,
+            "keysReady": keys_ready,
+            "linkedWikiId": linked,
+            "pending": pending,
+            "nextRoundAt": next_round_at.map(|at| at.to_rfc3339()),
+            "queuePosition": queue_position,
+        }))
+    }
+
+    /// Queues a save or delete for upload once the wiki is saved to an
+    /// account. Best-effort, as on desktop: a failure never fails the save.
+    fn record_sync_change(&self, title: &str, old: Option<&TwFields>, new: Option<&TwFields>) {
+        let wall_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        let root = self.wiki_root();
+        let result = match new {
+            Some(new) => local::record_save(&self.db, &root, title, old, new, wall_ms).map(|_| ()),
+            None => local::record_delete(&self.db, &root, title, wall_ms).map(|_| ()),
+        };
+        if let Err(error) = result {
+            eprintln!("[tiddly] sync: could not queue {title:?}: {error}");
+        }
     }
 
     fn dispatch(&mut self, cmd: &str, raw: &Value) -> Result<Value, String> {
@@ -237,6 +297,11 @@ impl WebCore {
                 let EnableArgs { name } = if raw.is_null() { EnableArgs::default() } else { args(cmd, raw)? };
                 self.enable_sync(name.as_deref().unwrap_or(WIKI_NAME)).map_err(sync_error)
             }
+            "sync_status" => self.sync_status().map_err(sync_error),
+            "sync_now" => {
+                let wiki_id = self.linked_wiki().map_err(sync_error)?.ok_or(NOT_LINKED)?;
+                to_json(self.sync_round(wiki_id).map_err(sync_error)?)
+            }
             "sync_request_link" => to_json(self.sync.request_link().map_err(sync_error)?),
             "sync_finish_link" => to_json(self.sync.finish_link(&self.secrets).map_err(sync_error)?),
             "tw_get_status" => Ok(json!({
@@ -254,11 +319,18 @@ impl WebCore {
             }
             "tw_put_tiddler" => {
                 let PutArgs { title, fields } = args(cmd, raw)?;
-                to_json(self.store.save_tiddler(&title, fields)?)
+                let old = self.store.get_tiddler(&title).ok();
+                let saved = self.store.save_tiddler(&title, fields)?;
+                if let Ok(new) = self.store.get_tiddler(&title) {
+                    self.record_sync_change(&title, old.as_ref(), Some(&new));
+                }
+                to_json(saved)
             }
             "tw_delete_tiddler" => {
                 let TitleArgs { title } = args(cmd, raw)?;
-                self.store.delete_tiddler(&title).map(|()| Value::Null)
+                self.store.delete_tiddler(&title)?;
+                self.record_sync_change(&title, None, None);
+                Ok(Value::Null)
             }
             // No approval keys on the web (no keychain), so no third-party
             // plugin pack counts as approved and none loads.

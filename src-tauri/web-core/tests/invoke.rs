@@ -173,3 +173,21 @@ fn saving_to_an_account_needs_device_keys() {
     let error = core.invoke("sync_enable", "{}").unwrap_err();
     assert!(error.starts_with("keys_missing: "), "{error}");
 }
+
+#[test]
+fn reports_sync_status_before_sign_in() {
+    let mut core = WebCore::new().unwrap();
+    call(&mut core, "tw_put_tiddler", json!({ "title": "A", "fields": { "title": "A", "text": "hi" } }));
+    let status = call(&mut core, "sync_status", json!({}));
+    assert_eq!(
+        status,
+        json!({ "signedIn": false, "keysReady": false, "linkedWikiId": null, "pending": 0, "nextRoundAt": null, "queuePosition": null })
+    );
+}
+
+#[test]
+fn sync_now_needs_a_saved_wiki() {
+    let mut core = WebCore::new().unwrap();
+    let error = core.invoke("sync_now", "{}").unwrap_err();
+    assert!(error.starts_with("not_linked: "), "{error}");
+}
