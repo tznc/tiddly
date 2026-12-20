@@ -1,21 +1,57 @@
 ---
-description: Check hosted Tiddly AI usage and choose between hosted models and a separately configured API provider.
+description: Use hosted Tiddly AI on the Sync or Pro plan, check model prices and your monthly spend limit, or add your own API key.
 ---
 
 # Choose an AI provider
 
-In a desktop build with Agents enabled, expand the agent dock and open **Agent settings → AI providers…**. The dialog separates hosted usage from your own provider credentials.
+Open **File → Settings...** and choose the **AI** tab. In the agent dock, **Agent settings → AI providers…** opens the same tab. The tab has three parts: your hosted AI spend, the model prices, and your own API keys.
 
-## Tiddly AI
+## Hosted Tiddly AI
 
-Sign in if prompted. Under **Tiddly AI**, check the number of tokens used this month and the allowance shown for your account. In a chat that offers model selection, choose **Tiddly AI** and an available model. Locked models and a depleted free budget can require an upgrade. Check billing terms before switching plans.
+Hosted AI needs the Sync or Pro plan. On the Free plan, the **AI** tab shows **See plans**, which opens [tiddly.app/pricing](https://tiddly.app/pricing/). Your own API keys work on every plan.
+
+| Plan | Hosted models |
+| --- | --- |
+| Sync | Haiku 5.5, Sonnet 5.5, Opus 5.5, GPT-6 Luna, GPT-6.1 Terra, GPT-6.2 Sol |
+| Pro | Every Sync model, plus Fable 5.2 and GPT-6.3 Astra |
+
+In the agent dock, a model that needs a higher plan shows **· Pro** or **· Sync** after its name.
+
+## Hosted AI billing
+
+Tiddly bills hosted AI per token, at the provider's list price plus 10%. Each call adds up its input, output and cache tokens, then rounds up once to the next millionth of a dollar. Tiddly invoices usage monthly, also on a yearly plan. It invoices early when unbilled usage reaches $10.
+
+Prices in US dollars per million tokens, before tax:
+
+| Model | Input | Output | Cache write | Cache read |
+| --- | ---: | ---: | ---: | ---: |
+| Haiku 5.5 | 0.11 | 0.55 | 0.1375 | 0.011 |
+| Sonnet 5.5 | 2.20 | 11.00 | 2.75 | 0.11 |
+| Opus 5.5 | 4.40 | 22.00 | 5.50 | 0.22 |
+| Fable 5.2 | 8.80 | 44.00 | 11.00 | 0.22 |
+| GPT-6 Luna | 0.11 | 0.55 | none | 0.011 |
+| GPT-6.1 Terra | 1.10 | 5.50 | none | 0.055 |
+| GPT-6.2 Sol | 2.20 | 11.00 | none | 0.11 |
+| GPT-6.3 Astra | 8.80 | 44.00 | none | 0.44 |
+
+The **Model prices** table in the **AI** tab always shows the current prices. Haiku 5.5 accepts up to 100,000 input tokens per request. The GPT models accept up to 272,000. Tiddly refuses a longer prompt before it reaches the provider.
+
+## Monthly spend limit
+
+Your hosted AI spend has a monthly limit. The default is $10 before tax. The **AI** tab shows your spend this month, the limit and the reset date.
+
+When you reach the limit, hosted calls stop until the next billing date. Your own API keys keep working. To change the limit:
+
+1. Choose **Manage billing** in the **AI** tab, or open [tiddly.app/account](https://tiddly.app/account/).
+2. Open the **Hosted AI** tab.
+3. Enter a new **Monthly limit (USD)** and choose **Save**. Enter 0 to turn hosted AI off. Leave the field empty to return to the $10 default.
 
 ## Your own provider
 
-Under **Your API keys**, choose the provider. Enter the key, or the base URL and any required key for a custom endpoint. Choose **Save**, then **Test** to check the model list. Keys are held in this device’s keychain. **Remove** clears the saved configuration on this device. To invalidate a credential, revoke it with the issuer.
+Under **Your API keys**, choose the provider. Enter the key, or the base URL and any required key for a custom endpoint. Choose **Save**, then **Test** to check the model list. Tiddly keeps keys in this device's keychain. **Remove** clears the saved configuration on this device. To invalidate a key, revoke it with the issuer.
 
 ## What leaves the device
 
-A hosted request sends the prompt and included context through Tiddly’s service to the model provider. A provider you configure separately receives requests under its own terms. Review any note text included in the request before sending it. [Encrypted wiki sync](./privacy.md) does not extend to content you submit for model processing.
+A hosted request sends the prompt and its context through Tiddly's service to the model provider. A provider you configure yourself receives requests under its own terms. Review any note text in a request before you send it. [Encrypted wiki sync](./privacy.md) does not cover content you send for model processing.
 
 For plugin authors, see [Agents board extension points](../reference/plugins/tiddly-ai.md).

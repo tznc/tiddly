@@ -1,5 +1,5 @@
 ---
-description: Sign in to Tiddly desktop, check the active sync account, review subscription controls and prepare to sign out safely.
+description: Sign in to Tiddly desktop, manage your plan and billing on tiddly.app, open synced wikis from the dashboard and prepare to sign out safely.
 ---
 
 # Manage your Tiddly service account
@@ -14,11 +14,26 @@ You can work on local wiki folders without signing in. In a desktop build with h
 
 If the app is still asking you to finish sign-in, check that you returned to the device where you began. If you expected existing wikis but see only **Turn on sync for this wiki**, pause. A failed list request can look like an empty account. Check connectivity and reopen Sync before creating another collection.
 
-## Review a subscription
+## Choose or change a plan
 
-For a linked wiki, **Manage subscription** opens the account’s billing portal. A [plan limit](./status.md) can show **Subscribe** or **Upgrade** instead. Check the signed-in account and the terms shown there before confirming a change. If the portal fails to open, check the connection and any existing confirmation before trying again.
+Plans and billing live on tiddly.app, not in the app. The plans are Free, Sync and Pro. See [tiddly.app/pricing](https://tiddly.app/pricing/) for prices and features.
 
-Signing out of the client does not cancel billing. An AI provider configured with your own key has its own account and [usage terms](./ai.md).
+1. In the Sync panel, choose **Subscribe** or **Upgrade**. The app opens the pricing page in your browser.
+2. Choose monthly or yearly, then **Choose Sync** or **Choose Pro**. Sign in with the same Google account as the app.
+3. Pay in Stripe Checkout. The page returns to your account, and the plan updates within a few seconds.
+
+To change plans, update your card, see invoices or cancel, choose **Manage billing** in the Sync panel. The app opens [tiddly.app/account](https://tiddly.app/account/). The **Plan and billing** tab opens Stripe's billing portal. The **Hosted AI** tab sets your [monthly AI spend limit](./ai.md#monthly-spend-limit). The **Profile** tab shows the signed-in email.
+
+Signing out of the app does not cancel billing. An AI provider configured with your own key has its own account and [usage terms](./ai.md).
+
+## Open a synced wiki from the dashboard
+
+[tiddly.app/dashboard](https://tiddly.app/dashboard/) lists the wikis you own or that others share with you. Each row shows the wiki name, your role and the last sync.
+
+- **Open in app** opens the wiki's folder in Tiddly on this computer. If the wiki is not on this computer yet, the app says so. Open a folder, then [join the wiki](./sync.md#join-from-the-second-computer) from the Sync panel.
+- **Open in web** opens the wiki in the browser. It appears once the owner has a username.
+
+Tiddly stores the wiki name on the server so the dashboard can show it. The wiki content stays end-to-end encrypted.
 
 ## Before switching accounts
 
