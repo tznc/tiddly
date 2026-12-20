@@ -14,7 +14,8 @@ export type ChatRequest = { model: string; system?: string; messages: ChatMessag
 export type StreamEvent =
   | { type: "text"; text: string }
   | { type: "tool_call"; id: string; name: string; input: Record<string, unknown> }
-  | { type: "usage"; input: number; output: number };
+  /** `input` excludes cached tokens, which are counted as cache writes or reads. */
+  | { type: "usage"; input: number; output: number; cacheWrite: number; cacheRead: number };
 
 export const DEFAULT_MAX_TOKENS = 4096;
 
@@ -76,7 +77,8 @@ export const upstreamRequest = (provider: Provider, upstreamModel: string, chat:
       headers: { "content-type": "application/json", "x-api-key": keys.anthropic, "anthropic-version": "2023-06-01" },
       body: JSON.stringify({
         model: upstreamModel,
-        system: chat.system,
+        // A cache breakpoint with no TTL uses the 5-minute cache; the 1-hour TTL is priced higher.
+        system: chat.system ? [{ type: "text", text: chat.system, cache_control: { type: "ephemeral" } }] : undefined,
         messages: anthropicMessages(chat.messages),
         max_tokens: maxTokens,
         stream: true,
@@ -131,6 +133,8 @@ const parseInput = (json: string): Record<string, unknown> => {
 export async function* parseStream(provider: Provider, body: ReadableStream<Uint8Array>): AsyncGenerator<StreamEvent> {
   let input = 0;
   let output = 0;
+  let cacheWrite = 0;
+  let cacheRead = 0;
   let sawUsage = false;
   // Tool calls arrive in pieces, by content block (Anthropic) or tool_calls index (OpenAI).
   const calls = new Map<number, { id: string; name: string; json: string }>();
@@ -144,8 +148,11 @@ export async function* parseStream(provider: Provider, body: ReadableStream<Uint
     const e: any = JSON.parse(data);
     if (provider === "anthropic") {
       if (e.type === "message_start") {
-        input = e.message?.usage?.input_tokens ?? 0;
-        output = e.message?.usage?.output_tokens ?? 0;
+        const usage = e.message?.usage ?? {};
+        input = usage.input_tokens ?? 0;
+        output = usage.output_tokens ?? 0;
+        cacheWrite = usage.cache_creation_input_tokens ?? 0;
+        cacheRead = usage.cache_read_input_tokens ?? 0;
         sawUsage = true;
       } else if (e.type === "content_block_delta" && e.delta?.type === "text_delta") {
         yield { type: "text", text: e.delta.text };
@@ -166,7 +173,9 @@ export async function* parseStream(provider: Provider, body: ReadableStream<Uint
         if (delta.function?.arguments) entry.json += delta.function.arguments;
       }
       if (e.usage) {
-        input = e.usage.prompt_tokens ?? 0;
+        // OpenAI counts cached tokens inside prompt_tokens.
+        cacheRead = e.usage.prompt_tokens_details?.cached_tokens ?? 0;
+        input = (e.usage.prompt_tokens ?? 0) - cacheRead;
         output = e.usage.completion_tokens ?? 0;
         sawUsage = true;
       }
@@ -175,5 +184,5 @@ export async function* parseStream(provider: Provider, body: ReadableStream<Uint
   for (const [index, c] of [...calls.entries()].sort(([a], [b]) => a - b)) {
     if (c.name) yield { type: "tool_call", id: c.id || `call_${index}`, name: c.name, input: parseInput(c.json) };
   }
-  if (sawUsage) yield { type: "usage", input, output };
+  if (sawUsage) yield { type: "usage", input, output, cacheWrite, cacheRead };
 }
