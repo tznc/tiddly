@@ -904,7 +904,7 @@ impl WikiStore {
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| !name.starts_with('.'))
         };
-        for path in self.fs.walk_files(&self.root_dir, &not_hidden) {
+        for path in vfs::shallow_first(self.fs.walk_files(&self.root_dir, &not_hidden)) {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
             };
@@ -973,7 +973,7 @@ impl WikiStore {
         }
 
         let pages_dir = self.root_dir.join(logseq::PAGES_DIR);
-        for path in logseq::shallow_first(self.fs.walk_files(&pages_dir, &|_| true)) {
+        for path in vfs::shallow_first(self.fs.walk_files(&pages_dir, &|_| true)) {
             if excalidraw::is_excalidraw_path(&path) {
                 let Ok(fields) = excalidraw::read_file(&path) else {
                     continue;
@@ -1005,7 +1005,7 @@ impl WikiStore {
 
         let journals_dir = self.root_dir.join(logseq::JOURNALS_DIR);
         let journal_formats = logseq::read_journal_formats(&self.root_dir);
-        for path in logseq::shallow_first(self.fs.walk_files(&journals_dir, &|_| true)) {
+        for path in vfs::shallow_first(self.fs.walk_files(&journals_dir, &|_| true)) {
             if path
                 .extension()
                 .and_then(|ext| ext.to_str())
@@ -1032,7 +1032,7 @@ impl WikiStore {
         }
 
         let assets_dir = self.root_dir.join(logseq::ASSETS_DIR);
-        for path in logseq::shallow_first(self.fs.walk_files(&assets_dir, &|_| true)) {
+        for path in vfs::shallow_first(self.fs.walk_files(&assets_dir, &|_| true)) {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
             };

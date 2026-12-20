@@ -264,15 +264,6 @@ fn percent_decode(input: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Orders walked files so shallower paths come first, then by path. Titles are
-/// claimed first come, first served, so a root-level page keeps its basename and
-/// a nested page with the same basename is folder-qualified, whatever order the
-/// filesystem lists them in.
-pub(crate) fn shallow_first(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
-    paths.sort_by(|a, b| (a.components().count(), a).cmp(&(b.components().count(), b)));
-    paths
-}
-
 /// Title for a `pages/` note already on disk: percent-decoded basename by
 /// default (so `[[Namespace/Page]]` links, stored on disk as
 /// `Namespace%2FPage.md`, resolve directly against tiddler titles),
@@ -590,23 +581,6 @@ pub(crate) fn write_attachment_file(path: &Path, fields: &TwFields) -> AppResult
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn shallow_first_orders_by_depth_then_path() {
-        let paths = vec![
-            PathBuf::from("/g/pages/Personal/Ideas.md"),
-            PathBuf::from("/g/pages/b.md"),
-            PathBuf::from("/g/pages/Ideas.md"),
-        ];
-        assert_eq!(
-            shallow_first(paths),
-            vec![
-                PathBuf::from("/g/pages/Ideas.md"),
-                PathBuf::from("/g/pages/b.md"),
-                PathBuf::from("/g/pages/Personal/Ideas.md"),
-            ]
-        );
-    }
 
     fn fields<const N: usize>(pairs: [(&str, &str); N]) -> TwFields {
         pairs
