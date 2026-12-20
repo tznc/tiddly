@@ -11,6 +11,7 @@ import tailwindcss from "@tailwindcss/postcss";
 import autoprefixer from "autoprefixer";
 import { type Plugin, transformWithEsbuild } from "vite";
 import { themeCss } from "../themes/css";
+import { COLOR_SCHEMES_FIELD, STYLE_TAG, TIDDLY_THEME } from "../themes/contract";
 import { FIRST_PARTY_THEMES } from "../themes/first-party";
 import { FIRST_PARTY_PLUGINS } from "../wiki/plugins/registry";
 import { foldIntoPluginPacks } from "./first-party-packs";
@@ -503,6 +504,18 @@ function firstPartyThemesTiddler(): Record<string, string> {
   };
 }
 
+// The Tiddly theme's styles; theme-startup maps the selected one to html[data-tiddly-theme].
+function themeStyleTiddlers(): Record<string, string>[] {
+  return TIDDLY_THEME.styles.map((style) => ({
+    title: style.title,
+    type: "text/css",
+    tags: STYLE_TAG,
+    caption: style.caption,
+    description: style.description,
+    text: "",
+  }));
+}
+
 function assertThemeCssMeta(cssMetaPath: string, fields: Record<string, string>): void {
   const missing: string[] = [];
   if (!fields.title) missing.push("title");
@@ -629,6 +642,8 @@ async function generatePluginPack(config: PluginPackConfig): Promise<void> {
     `plugin-type: ${pluginInfo["plugin-type"]}`,
     "type: application/json",
   ];
+  const colorSchemes = pluginInfo[COLOR_SCHEMES_FIELD];
+  if (typeof colorSchemes === "string") headerLines.push(`${COLOR_SCHEMES_FIELD}: ${colorSchemes}`);
   const dependents = pluginInfo["dependents"];
   if (Array.isArray(dependents) && dependents.length > 0) {
     headerLines.push(`dependents: ${dependents.map((d) => `[[${d}]]`).join(" ")}`);
@@ -1310,7 +1325,7 @@ export function tiddlyBuildPlugin(): Plugin {
       generatePluginPack({
         sourceDir: themeSourceDir,
         outputTidPath: generatedThemeTid,
-        extraTiddlers: [themeFontsTiddler(), firstPartyThemesTiddler()],
+        extraTiddlers: [themeFontsTiddler(), firstPartyThemesTiddler(), ...themeStyleTiddlers()],
         tailwindSources: [
           path.join(themeSourceDir, twSourceGlob),
           path.join(buildDir, "..", "wiki", "template-src", twSourceGlob),

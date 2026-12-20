@@ -4,6 +4,7 @@ import {
   TIDDLY_THEME,
   parseTwList,
   readThemePack,
+  tiddlySlug,
   tiddlyStyleTitle,
 } from "./contract";
 
@@ -148,5 +149,14 @@ describe("theme contract", () => {
     expect(TIDDLY_THEME.styles[1]?.title).toBe(
       tiddlyStyleTitle(FIRST_PARTY_THEMES[0]?.slug ?? ""),
     );
+  });
+
+  it("picks the Tiddly palette from the selected style, the old slug, or the default", () => {
+    const tiddly = TIDDLY_THEME.title;
+    expect(tiddlySlug({ theme: tiddly, style: tiddlyStyleTitle("nord"), legacy: "sepia" })).toBe("nord");
+    expect(tiddlySlug({ theme: tiddly, style: tiddlyStyleTitle("default"), legacy: "sepia" })).toBe("");
+    expect(tiddlySlug({ theme: undefined, style: undefined, legacy: " mono " })).toBe("mono");
+    expect(tiddlySlug({ theme: tiddly, style: "$:/themes/acme/dusk/styles/ember", legacy: "mono" })).toBe("");
+    expect(tiddlySlug({ theme: "$:/themes/acme/dusk", style: tiddlyStyleTitle("nord"), legacy: "mono" })).toBe("");
   });
 });

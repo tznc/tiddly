@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { STYLE_TAG, TIDDLY_THEME } from "../src/themes/contract";
 
 const GENERATED_TIDDLERS = path.join(process.cwd(), "src/wiki/.generated/template/tiddlers");
 const PUBLIC_WIKI_INDEX = path.join(process.cwd(), "public/wiki/index.html");
@@ -296,9 +297,11 @@ describe("bundler: built wiki html includes tiddly-editor runtime assets", () =>
 
 describe("bundler: tiddly-theme plugin pack", () => {
   let tiddlers: Record<string, Record<string, string>> = {};
+  let header = "";
 
   beforeAll(async () => {
     const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, "tiddly-theme.tid"), "utf8");
+    header = raw.slice(0, raw.indexOf("\n\n"));
     const body = stripTidHeader(raw);
     const parsed = JSON.parse(body) as { tiddlers: Record<string, Record<string, string>> };
     tiddlers = parsed.tiddlers;
@@ -321,6 +324,16 @@ describe("bundler: tiddly-theme plugin pack", () => {
     }
     expect(fonts.text).toContain("url(data:font/woff2;base64,");
     expect(fonts.text).not.toContain("./files/");
+  });
+
+  it("declares both color schemes and ships each Tiddly style as a theme style tiddler", () => {
+    expect(header).toContain("tiddly-color-schemes: light dark");
+    for (const style of TIDDLY_THEME.styles) {
+      const tiddler = tiddlers[style.title];
+      expect(tiddler).toBeDefined();
+      expect(tiddler.tags).toBe(STYLE_TAG);
+      expect(tiddler.caption).toBe(style.caption);
+    }
   });
 
   it("imports TiddlyWiki's global macros in the page template, so $:/ControlPanel can render its tabs", () => {

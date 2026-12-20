@@ -2,10 +2,11 @@ import { useEffect, useRef, useState } from "react";
 
 import { listen } from "@tauri-apps/api/event";
 
-import { pluginBootState, twGetTiddler, twPutTiddler } from "./lib/api";
+import { pluginBootState, twGetTiddler } from "./lib/api";
 import { Button } from "./components/button";
 import SettingsDialog, { type ConvertedNotes } from "./SettingsDialog";
 import { applyUiTheme, installThemeStyles } from "./themes/apply";
+import { STYLE_CONFIG_TITLE, tiddlySlug } from "./themes/contract";
 import { THEME_CONFIG_TITLE } from "./themes/first-party";
 import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
@@ -17,7 +18,6 @@ import {
   applyThemeModeClass,
   THEME_MODE_STORAGE_KEY,
   THEME_TIDDLER_TITLE,
-  TIDDLY_THEME_TITLE,
 } from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
 
@@ -59,9 +59,10 @@ function Wiki({ wikiId }: WikiProps) {
     // The shell shares the wiki's UI theme, read from the wiki's own config tiddler.
     let cancelled = false;
     installThemeStyles();
-    twGetTiddler(THEME_CONFIG_TITLE)
-      .then((fields) => !cancelled && applyUiTheme(fields.text))
-      .catch(() => !cancelled && applyUiTheme(null));
+    const text = (title: string) => twGetTiddler(title).then((fields) => fields.text, () => undefined);
+    Promise.all([text(THEME_TIDDLER_TITLE), text(STYLE_CONFIG_TITLE), text(THEME_CONFIG_TITLE)]).then(
+      ([theme, style, legacy]) => !cancelled && applyUiTheme(tiddlySlug({ theme, style, legacy })),
+    );
     return () => {
       cancelled = true;
     };
@@ -123,17 +124,12 @@ function Wiki({ wikiId }: WikiProps) {
   }, [wikiId]);
 
   useEffect(() => {
-    const unlisten = listen<boolean>("toggle-theme", async (event) => {
+    const unlisten = listen<boolean>("toggle-theme", (event) => {
       const isDark = !event.payload;
       localStorage.setItem(THEME_MODE_STORAGE_KEY, String(!isDark));
       applyThemeModeClass(isDark);
       if (iframeRef.current?.contentDocument) {
         applyThemeModeClass(isDark, iframeRef.current.contentDocument);
-      }
-      try {
-        await twPutTiddler(THEME_TIDDLER_TITLE, { title: THEME_TIDDLER_TITLE, text: TIDDLY_THEME_TITLE });
-      } catch (err) {
-        console.error("[tiddly] failed to save theme preference", err);
       }
     });
     return () => { unlisten.then((fn) => fn()); };
