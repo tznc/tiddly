@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 const srcDir = path.join(process.cwd(), "src");
 // Canvas edges are drawn lines, not icons.
 const INLINE_SVG_ALLOWED = new Set(["wiki/plugins/tiddly-canvas/canvas-surface.tsx"]);
-const GLYPHS = "‹›↑↓←→−+×✕⋯…☰▶▸▾⚙";
+const GLYPHS = "‹›↑↓←→−+×✕⋯…☰▶▸▾⚙☾☀⌕";
 
 const sources = (dir: string): string[] =>
   fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -31,9 +31,12 @@ describe("React icons", () => {
     const glyphOnlyLine = new RegExp(`^\\s*[${GLYPHS}]\\s*$`, "m");
     // A label that is a glyph and nothing else, or textContent that starts with one ("⚙ Customize").
     const glyphLabel = new RegExp(`label\\s*=\\s*["'][${GLYPHS}]["']|textContent\\s*=\\s*["'][${GLYPHS}]`);
+    // A glyph alone in an element or a string literal: `>⌕<`, `? "☾" : "☀"`.
+    const glyphElement = new RegExp(`>[${GLYPHS}]<|\\? ["'][${GLYPHS}]["'] :`);
     for (const { name, text } of files) {
       expect(text, name).not.toMatch(glyphOnlyLine);
       expect(text, name).not.toMatch(glyphLabel);
+      expect(text, name).not.toMatch(glyphElement);
     }
   });
 });
