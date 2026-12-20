@@ -30,7 +30,8 @@ export const PREVIEW_FEATURES = [
     id: "collab",
     name: "Collaboration",
     description: "Share button, presence and editing notices.",
-    plugins: [],
+    // Not a plugin pack: the collab widgets read this disabled title themselves.
+    plugins: ["tiddly-collab"],
   },
   {
     id: "cite",

@@ -65,6 +65,11 @@ describe("feature flags", () => {
     expect(isFeatureEnabled("tree", dev)).toBe(true);
   });
 
+  it("passes collab to the iframe as a disabled title, read by the collab widgets", () => {
+    setFeatureEnabled("collab", false);
+    expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-collab"]);
+  });
+
   it("disables the canvas plugin while the canvas preview is off", () => {
     setFeatureEnabled("canvas", false);
     expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-canvas"]);
