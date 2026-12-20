@@ -2,6 +2,7 @@ import appShell, {APP_SHELL_STATIC_DIR} from './plugins/app-shell';
 import {supabaseConfig} from './src/lib/app-shell';
 import docsSearch from './docs-search-plugin';
 import {demoVideo} from './src/lib/demo-video';
+import {gtagOptions} from './src/lib/analytics';
 import {themes as prismThemes} from 'prism-react-renderer';
 import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
@@ -64,6 +65,7 @@ const config: Config = {
           editUrl: 'https://github.com/tznc/tiddly/edit/main/web/',
         },
         blog: false,
+        gtag: gtagOptions(process.env),
         theme: {
           customCss: [
             require.resolve('@fontsource-variable/figtree'),
