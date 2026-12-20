@@ -4,7 +4,7 @@ on:
   # A manual run on main redeploys production, for example after the secrets change.
   workflow_dispatch:
   # The Docusaurus site, the design tokens and icons it reads, and the web app
-  # it hosts: the app's sources, its Rust core and the middleware.
+  # it hosts: the app's sources and its Rust core.
   push:
     branches:
       - main
@@ -12,7 +12,6 @@ on:
       - "web/**"
       - "design/**"
       - "e2e/demo/**"
-      - "functions/**"
       - "src/**"
       - "src-tauri/**"
       - "scripts/build-wiki.ts"
@@ -197,7 +196,7 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          # Run from the repository root, wrangler also deploys functions/.
+          # The site is static: _redirects and _headers come from the build.
           command: pages deploy web/build --project-name=tiddly --branch=main
       # A fork PR gets no secrets, so it builds and typechecks but skips the preview.
       - name: Publish Preview
@@ -207,5 +206,5 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          # Run from the repository root, wrangler also deploys functions/.
+          # The site is static: _redirects and _headers come from the build.
           command: pages deploy web/build --project-name=tiddly --branch=preview-${{ github.event.pull_request.number }}
