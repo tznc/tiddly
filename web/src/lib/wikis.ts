@@ -40,7 +40,7 @@ const toWiki = (row: Row): SyncedWiki => ({
   owner: row.owner_username,
   lastChangeAt: row.last_change_at ? new Date(row.last_change_at) : null,
   appUrl: `tiddly://wiki/${row.wiki_id}`,
-  webUrl: row.owner_username ? `/${row.owner_username}/${row.slug}` : null,
+  webUrl: row.owner_username ? `/app/?wiki=${row.owner_username}/${row.slug}` : null,
 });
 
 const time = (wiki: SyncedWiki) => wiki.lastChangeAt?.getTime() ?? -Infinity;

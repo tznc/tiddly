@@ -32,3 +32,14 @@ test("app-shell: docs keep the site styles after visiting the app", async ({ pag
     expectations: ["The docs page with the site navbar, sidebar and Infima styles, no Tailwind reset."],
   });
 });
+
+// The dashboard's "Open in web" link. Plain static hosting: no middleware.
+test("app-shell: a synced wiki opens at /app/?wiki=", async ({ page }, info) => {
+  await page.goto("/app/?wiki=alice/thesis");
+  await expect(page.getByRole("heading", { name: "Preparing your workspace" })).toBeVisible();
+  await expect(page.locator(".navbar")).toHaveCount(0);
+  await capture(page, {
+    name: `app-shell-05-wiki-query-${info.project.name}`,
+    expectations: ["The app's starting card at /app/?wiki=alice/thesis, with no site navbar."],
+  });
+});

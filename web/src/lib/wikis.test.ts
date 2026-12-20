@@ -28,7 +28,7 @@ test("loadWikis reads my_wikis with app and web links", async () => {
     owner: "alice",
     lastChangeAt: new Date("2026-12-02T10:00:00Z"),
     appUrl: "tiddly://wiki/11111111-1111-1111-1111-111111111111",
-    webUrl: "/alice/thesis",
+    webUrl: "/app/?wiki=alice/thesis",
   });
 });
 
