@@ -30,7 +30,7 @@ mod sync;
 mod vfs;
 use vfs::{Fs, StdFs};
 #[allow(unused_imports)] // The web core (web.rs) keeps its wiki in memory.
-pub(crate) use vfs::MemFs;
+pub(crate) use vfs::{Fs as VfsFs, MemFs};
 
 pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 pub(crate) use excalidraw::indexable_text;

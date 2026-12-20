@@ -71,3 +71,24 @@ fn rejects_bad_arguments() {
     assert!(core.invoke("tw_get_tiddler", "{}").is_err());
     assert!(core.invoke("tw_get_tiddler", "not json").is_err());
 }
+
+#[test]
+fn exports_the_wiki_folder_and_reopens_it() {
+    let mut core = WebCore::new().unwrap();
+    call(&mut core, "tw_put_tiddler", json!({ "title": "A", "fields": { "title": "A", "text": "hi" } }));
+    call(&mut core, "tw_delete_tiddler", json!({ "title": "GettingStarted" }));
+    let files: Value = serde_json::from_str(&core.export_files().unwrap()).unwrap();
+    assert!(files["tiddlers/A.tid"].as_str().unwrap().contains("hi"), "{files}");
+
+    let mut reopened = WebCore::from_files(&files.to_string()).unwrap();
+    assert_eq!(call(&mut reopened, "tw_get_tiddler", json!({ "title": "A" }))["text"], "hi");
+    // A non-empty folder is not seeded again.
+    let titles = call(&mut reopened, "tw_get_skinny_tiddlers", json!({}));
+    assert!(!titles.to_string().contains("\"GettingStarted\""), "{titles}");
+}
+
+#[test]
+fn refuses_files_outside_the_wiki_folder() {
+    assert!(WebCore::from_files(r#"{"../etc/passwd":"x"}"#).is_err());
+    assert!(WebCore::from_files(r#"{"/abs.tid":"x"}"#).is_err());
+}

@@ -6,12 +6,16 @@
 //!
 //! Only the web core (core.rs) declares this module.
 
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    collections::BTreeMap,
+    path::{Component, Path, PathBuf},
+    sync::Arc,
+};
 
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 
-use crate::app_core::{MemFs, WikiStore};
+use crate::app_core::{MemFs, VfsFs, WikiStore};
 use crate::{SharedAppState, TwFields, WikiSummary, DEFAULT_RECIPE};
 
 const WIKI_ID: &str = "web";
@@ -21,6 +25,7 @@ const PLATFORM: &str = "web";
 
 pub struct WebCore {
     store: WikiStore,
+    fs: Arc<MemFs>,
 }
 
 #[derive(Deserialize)]
@@ -45,8 +50,44 @@ fn to_json<T: serde::Serialize>(value: T) -> Result<Value, String> {
 impl WebCore {
     /// A fresh in-memory wiki, seeded like an empty folder on the desktop.
     pub fn new() -> Result<Self, String> {
-        let store = WikiStore::with_fs(PathBuf::from(WIKI_ROOT), Arc::new(MemFs::default()))?;
-        Ok(Self { store })
+        Self::open(Arc::new(MemFs::default()))
+    }
+
+    /// Reopens a wiki folder that `export_files` saved: JSON `{ "<path under
+    /// the wiki root>": "<file text>" }`.
+    pub fn from_files(files_json: &str) -> Result<Self, String> {
+        let files: BTreeMap<String, String> =
+            serde_json::from_str(files_json).map_err(|error| format!("wiki files are not JSON: {error}"))?;
+        let fs = Arc::new(MemFs::default());
+        for (relative, text) in files {
+            let relative = Path::new(&relative);
+            if !relative.components().all(|part| matches!(part, Component::Normal(_))) {
+                return Err(format!("{} is outside the wiki folder", relative.display()));
+            }
+            let path = Path::new(WIKI_ROOT).join(relative);
+            if let Some(dir) = path.parent() {
+                fs.create_dir_all(dir).map_err(|error| error.to_string())?;
+            }
+            fs.write(&path, text.as_bytes()).map_err(|error| error.to_string())?;
+        }
+        Self::open(fs)
+    }
+
+    fn open(fs: Arc<MemFs>) -> Result<Self, String> {
+        let store = WikiStore::with_fs(PathBuf::from(WIKI_ROOT), fs.clone())?;
+        Ok(Self { store, fs })
+    }
+
+    /// Every file in the wiki folder, as JSON for `from_files`.
+    pub fn export_files(&self) -> Result<String, String> {
+        let root = Path::new(WIKI_ROOT);
+        let mut files = BTreeMap::new();
+        for path in self.fs.walk_files(root, &|_| true) {
+            let text = self.fs.read_to_string(&path).map_err(|error| error.to_string())?;
+            let relative = path.strip_prefix(root).map_err(|error| error.to_string())?;
+            files.insert(relative.to_string_lossy().into_owned(), text);
+        }
+        serde_json::to_string(&files).map_err(|error| error.to_string())
     }
 
     /// Runs one command. `args` and the result are JSON text.
@@ -116,6 +157,18 @@ mod bindings {
         #[wasm_bindgen(constructor)]
         pub fn new() -> Result<JsWebCore, JsError> {
             super::WebCore::new().map(JsWebCore).map_err(|error| JsError::new(&error))
+        }
+
+        /// `WebCore.fromFiles(json)`: reopens a saved wiki folder.
+        #[wasm_bindgen(js_name = fromFiles)]
+        pub fn from_files(files_json: &str) -> Result<JsWebCore, JsError> {
+            super::WebCore::from_files(files_json).map(JsWebCore).map_err(|error| JsError::new(&error))
+        }
+
+        /// `core.exportFiles()`: the wiki folder as JSON, for `fromFiles`.
+        #[wasm_bindgen(js_name = exportFiles)]
+        pub fn export_files(&self) -> Result<String, JsError> {
+            self.0.export_files().map_err(|error| JsError::new(&error))
         }
 
         /// Resolves to the command's JSON result; throws its error message.
