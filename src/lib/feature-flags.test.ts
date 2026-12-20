@@ -14,13 +14,14 @@ const dev = { dev: true };
 describe("feature flags", () => {
   afterEach(() => localStorage.clear());
 
-  it("lists boards, tree, org, collab and cite as previews, each with a package.json flag", () => {
+  it("lists boards, tree, org, collab, cite and canvas as previews, each with a package.json flag", () => {
     expect(PREVIEW_FEATURES.map((feature) => feature.id)).toEqual([
       "boards",
       "tree",
       "org",
       "collab",
       "cite",
+      "canvas",
     ]);
     for (const feature of PREVIEW_FEATURES) {
       expect(
@@ -52,6 +53,11 @@ describe("feature flags", () => {
   it("ignores a stored value that is not true or false", () => {
     localStorage.setItem("tiddly.featurePreview.tree", "maybe");
     expect(isFeatureEnabled("tree", dev)).toBe(true);
+  });
+
+  it("disables the canvas plugin while the canvas preview is off", () => {
+    setFeatureEnabled("canvas", false);
+    expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-canvas"]);
   });
 
   it("disables the plugins of previews that are off", () => {
