@@ -108,3 +108,50 @@ fn names_the_browser_wiki_unsaved() {
     let title = call(&mut core, "tw_get_tiddler", json!({ "title": "$:/SiteTitle" }));
     assert_eq!(title["text"], "Unsaved wiki");
 }
+
+#[test]
+fn key_setup_needs_a_signed_in_user() {
+    let mut core = WebCore::new().unwrap();
+    let error = core.invoke("sync_setup_keys", "{}").unwrap_err();
+    assert!(error.starts_with("unauthorized: "), "{error}");
+    let error = core.invoke("sync_request_link", "{}").unwrap_err();
+    assert!(error.starts_with("unauthorized: "), "{error}");
+}
+
+fn base64_url(bytes: &[u8]) -> String {
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+#[test]
+fn takes_and_clears_the_sign_in() {
+    let mut core = WebCore::new().unwrap();
+    // The user id comes from the token's `sub` claim; the signature is not checked here.
+    let claims = r#"{"sub":"00000000-0000-4000-8000-000000000001"}"#;
+    let token = format!("e30.{}.sig", base64_url(claims.as_bytes()));
+    let auth = json!({ "auth": { "projectUrl": "http://127.0.0.1:9", "apiKey": "anon", "accessToken": token } });
+    assert_eq!(call(&mut core, "sync_set_auth", auth), Value::Null);
+    // Signed in now, so the refusal is about the unreachable server, not the sign-in.
+    let error = core.invoke("sync_setup_keys", "{}").unwrap_err();
+    assert!(error.starts_with("network: "), "{error}");
+    assert_eq!(call(&mut core, "sync_set_auth", json!({ "auth": null })), Value::Null);
+    assert!(core.invoke("sync_setup_keys", "{}").unwrap_err().starts_with("unauthorized: "));
+}
+
+#[test]
+fn finishing_a_link_needs_a_request_first() {
+    let mut core = WebCore::new().unwrap();
+    let error = core.invoke("sync_finish_link", "{}").unwrap_err();
+    assert!(error.starts_with("keys_missing: "), "{error}");
+}
+
+#[test]
+fn exports_and_reloads_the_device_keys() {
+    let core = WebCore::new().unwrap();
+    assert_eq!(core.export_secrets().unwrap(), "{}");
+    let mut reopened = WebCore::new().unwrap();
+    reopened.import_secrets(r#"{"device-key":"AAEC"}"#).unwrap();
+    assert_eq!(reopened.export_secrets().unwrap(), r#"{"device-key":"AAEC"}"#);
+    assert!(reopened.import_secrets("not json").is_err());
+    assert!(reopened.import_secrets(r#"{"k":"not base64!"}"#).is_err());
+}

@@ -1,6 +1,7 @@
 //! Cross-device, multi-user sync. See supabase/migrations for the server side.
 
 pub mod change;
+pub mod command_error;
 pub mod crypto;
 pub mod engine;
 pub mod http;
