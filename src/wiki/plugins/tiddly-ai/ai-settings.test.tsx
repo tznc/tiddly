@@ -50,7 +50,7 @@ describe("AiSettingsDialog", () => {
   });
 
   it("shows paid usage as metered with no ceiling and no upgrade", async () => {
-    fakeApi({ plan: "paid", usedTokens: 1234567, limitTokens: null });
+    fakeApi({ plan: "pro", usedTokens: 1234567, limitTokens: null });
     expect(await screen.findByText("1,234,567 tokens this month · no limit")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Upgrade" })).toBeNull();
   });

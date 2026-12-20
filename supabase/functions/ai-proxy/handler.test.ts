@@ -19,7 +19,7 @@ const fakeDeps = (over: Partial<ProxyDeps> = {}) => {
     model: (id) => Promise.resolve(id === "luna" ? { provider: "anthropic", upstream_model: "up-luna" } : null),
     reserve: (user, model, estimate) => {
       calls.push(`reserve:${user}:${model}:${estimate}`);
-      return Promise.resolve({ usageId: 7, plan: "free", remaining: 1000 });
+      return Promise.resolve({ usageId: 7, plan: "sync", remaining: 1000 });
     },
     settle: (id, input, output) => {
       calls.push(`settle:${id}:${input}:${output}`);
@@ -46,10 +46,10 @@ Deno.test("unknown models are 404", async () => {
 });
 
 Deno.test("quota refusals become 402 with an upgrade hint", async () => {
-  const { deps } = fakeDeps({ reserve: () => Promise.reject(new QuotaError(402, "monthly AI token budget exhausted")) });
+  const { deps } = fakeDeps({ reserve: () => Promise.reject(new QuotaError(402, "hosted AI requires the Sync or Pro plan")) });
   const res = await handleProxy(BODY, "u1", deps, KEYS);
   assertEquals(res.status, 402);
-  assertEquals(await res.json(), { error: "monthly AI token budget exhausted", upgrade: true });
+  assertEquals(await res.json(), { error: "hosted AI requires the Sync or Pro plan", upgrade: true });
 });
 
 Deno.test("streams text, settles actual usage and reports remaining quota", async () => {
@@ -57,7 +57,7 @@ Deno.test("streams text, settles actual usage and reports remaining quota", asyn
   const res = await handleProxy(BODY, "u1", deps, KEYS);
   assertEquals(res.status, 200);
   assertEquals(res.headers.get("content-type"), "text/event-stream");
-  assertEquals(res.headers.get("x-tiddly-plan"), "free");
+  assertEquals(res.headers.get("x-tiddly-plan"), "sync");
   assertEquals(res.headers.get("x-tiddly-quota-remaining"), "1000");
   assertEquals(await events(res), [
     { type: "text", text: "Hi" },
@@ -67,8 +67,8 @@ Deno.test("streams text, settles actual usage and reports remaining quota", asyn
   assertEquals(calls, ["reserve:u1:luna:103", "settle:7:9:4"]);
 });
 
-Deno.test("paid plans have no remaining header", async () => {
-  const { deps } = fakeDeps({ reserve: () => Promise.resolve({ usageId: 1, plan: "paid", remaining: null }) });
+Deno.test("sync and pro plans have no remaining header", async () => {
+  const { deps } = fakeDeps({ reserve: () => Promise.resolve({ usageId: 1, plan: "pro", remaining: null }) });
   const res = await handleProxy(BODY, "u1", deps, KEYS);
   assertEquals(res.headers.get("x-tiddly-quota-remaining"), null);
   await res.body?.cancel();

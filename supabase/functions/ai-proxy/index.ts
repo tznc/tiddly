@@ -3,7 +3,7 @@
 // OPENROUTER_API_KEY (an unset key only breaks that provider's models).
 
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { CORS, handleProxy, type ProxyDeps, QuotaError } from "./handler.ts";
+import { CORS, handleProxy, type ProxyDeps, QuotaError, type Reservation } from "./handler.ts";
 import type { ProviderKeys } from "./providers.ts";
 
 export const handleRequest = async (
@@ -27,7 +27,7 @@ export const dbDeps = (db: SupabaseClient, fetchFn: typeof fetch = fetch): Proxy
   reserve: async (userId, modelId, estimate) => {
     const { data, error } = await db
       .rpc("ai_reserve", { p_user: userId, p_model: modelId, p_estimate: estimate })
-      .single<{ usage_id: number; plan: "free" | "paid"; remaining: number | null }>();
+      .single<{ usage_id: number; plan: Reservation["plan"]; remaining: number | null }>();
     if (error?.code === "PT402") throw new QuotaError(402, error.message);
     if (error?.code === "PT404") throw new QuotaError(404, error.message);
     if (error || !data) throw new Error(error?.message ?? "ai_reserve returned nothing");

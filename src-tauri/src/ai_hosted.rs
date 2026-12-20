@@ -69,7 +69,7 @@ pub struct HostedModel {
     pub id: String,
     pub provider: String,
     pub tier: String,
-    /// A paid model the free plan cannot use.
+    /// A model the user's plan cannot use: every model on the free plan, `pro` models on Sync.
     pub locked: bool,
 }
 
@@ -91,7 +91,7 @@ pub fn parse_models(body: &Value, plan: &str) -> Vec<HostedModel> {
             Some(HostedModel {
                 id: m["id"].as_str()?.into(),
                 provider: m["provider"].as_str().unwrap_or_default().into(),
-                locked: tier == "paid" && plan != "paid",
+                locked: !(plan == "pro" || (plan == "sync" && tier == "sync")),
                 tier,
             })
         })
@@ -99,7 +99,7 @@ pub fn parse_models(body: &Value, plan: &str) -> Vec<HostedModel> {
 }
 
 /// Maps an `ai_http::send` error to a message and whether it needs an upgrade
-/// (HTTP 402: paid model on the free plan, or the free budget is used up).
+/// (HTTP 402: hosted AI needs Sync or Pro, or the model needs Pro).
 pub fn describe_error(error: &str) -> (String, bool) {
     let Some(rest) = error.strip_prefix("HTTP ") else {
         return (error.to_string(), false);
@@ -141,18 +141,19 @@ mod tests {
     }
 
     #[test]
-    fn free_plans_see_paid_models_locked() {
-        let rows = json!([{ "id": "luna", "provider": "anthropic", "tier": "free" }, { "id": "big", "provider": "openai", "tier": "paid" }]);
-        let free = parse_models(&rows, "free");
-        assert_eq!((free[0].locked, free[1].locked), (false, true));
-        assert!(parse_models(&rows, "paid").iter().all(|m| !m.locked));
+    fn models_unlock_by_plan() {
+        let rows = json!([{ "id": "luna", "provider": "anthropic", "tier": "sync" }, { "id": "big", "provider": "openai", "tier": "pro" }]);
+        assert!(parse_models(&rows, "free").iter().all(|m| m.locked));
+        let sync = parse_models(&rows, "sync");
+        assert_eq!((sync[0].locked, sync[1].locked), (false, true));
+        assert!(parse_models(&rows, "pro").iter().all(|m| !m.locked));
     }
 
     #[test]
     fn parses_usage_with_and_without_a_ceiling() {
         let free = parse_usage(&json!([{ "plan": "free", "used_tokens": 10, "limit_tokens": 200000 }])).unwrap();
         assert_eq!(free, AiUsage { plan: "free".into(), used_tokens: 10, limit_tokens: Some(200000) });
-        let paid = parse_usage(&json!([{ "plan": "paid", "used_tokens": 10, "limit_tokens": null }])).unwrap();
+        let paid = parse_usage(&json!([{ "plan": "pro", "used_tokens": 10, "limit_tokens": null }])).unwrap();
         assert_eq!(paid.limit_tokens, None);
     }
 
@@ -181,7 +182,7 @@ mod tests {
         let token = fetch_json(&signup).unwrap()["access_token"].as_str().unwrap().to_string();
         let auth = HostedAuth { project_url: url, api_key: anon, access_token: token };
         let usage = parse_usage(&fetch_json(&usage_call(&auth)).unwrap()).unwrap();
-        assert_eq!(usage, AiUsage { plan: "free".into(), used_tokens: 0, limit_tokens: Some(200000) });
+        assert_eq!(usage, AiUsage { plan: "free".into(), used_tokens: 0, limit_tokens: None });
         assert!(fetch_json(&models_call(&auth)).unwrap().is_array());
     }
 }

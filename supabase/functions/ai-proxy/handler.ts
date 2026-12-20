@@ -1,7 +1,7 @@
 // Hosted model access. Reserves quota for the call, streams the upstream reply
 // to the client as `data: {type: "text" | "done"}` events, then records the
-// provider's reported usage. Free plans have a monthly budget; paid plans are
-// metered with no ceiling.
+// provider's reported usage. Only the Sync and Pro plans may use hosted
+// models; they are metered with no token ceiling.
 
 import {
   type ChatMessage,
@@ -20,7 +20,7 @@ export class QuotaError extends Error {
   }
 }
 
-export type Reservation = { usageId: number; plan: "free" | "paid"; remaining: number | null };
+export type Reservation = { usageId: number; plan: "sync" | "pro"; remaining: number | null };
 
 export type ProxyDeps = {
   model: (id: string) => Promise<{ provider: Provider; upstream_model: string } | null>;

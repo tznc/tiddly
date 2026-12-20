@@ -26,9 +26,9 @@ it("captures AI providers: usage meter, own keys, hosted model picker and the up
   });
   setCommandHandler("ai_test_connection", () => ["claude-haiku-4-5", "claude-sonnet-4-5"]);
   setCommandHandler("ai_hosted_models", () => [
-    { id: "luna", provider: "anthropic", tier: "free", locked: false },
-    { id: "claude-opus", provider: "anthropic", tier: "paid", locked: true },
-    { id: "gpt-large", provider: "openai", tier: "paid", locked: true },
+    { id: "luna", provider: "anthropic", tier: "sync", locked: false },
+    { id: "claude-opus", provider: "anthropic", tier: "pro", locked: true },
+    { id: "gpt-large", provider: "openai", tier: "pro", locked: true },
   ]);
 
   render(<App />);

@@ -568,7 +568,7 @@ export const aiTestConnection = (provider: ByokProvider) => tauriInvoke<string[]
 
 /** Hosted models via the `ai-proxy` Edge Function; needs the Supabase sign-in. */
 export interface AiUsage {
-  plan: "free" | "paid";
+  plan: "free" | "sync" | "pro";
   usedTokens: number;
   /** `null` when the plan has no ceiling. */
   limitTokens: number | null;
@@ -577,8 +577,9 @@ export interface AiUsage {
 export interface HostedModel {
   id: string;
   provider: string;
-  tier: "free" | "paid";
-  /** A paid model the free plan cannot use. */
+  /** The lowest plan that may use the model. */
+  tier: "sync" | "pro";
+  /** The user's plan cannot use it: every model on the free plan, `pro` models on Sync. */
   locked: boolean;
 }
 
