@@ -2,6 +2,7 @@ import Link from '@docusaurus/Link';
 import {useEffect, useRef, useState, type ReactNode} from 'react';
 import Section from '../Section';
 import styles from './styles.module.css';
+import {DISCORD_INVITE_URL} from '@site/src/discord';
 
 const FLOW_LABEL =
   'A workflow: on save of notes tagged meeting, the workflow Meeting follow-up adds a tag, appends to the Inbox and sets a field';
@@ -225,7 +226,10 @@ export function Close(): ReactNode {
           <h2>Get Tiddly on every device</h2>
           <p>One app for macOS, Windows, Linux, iOS and Android.</p>
         </div>
-        <Link className={`button button--primary ${styles.xl}`} to="/download/">Download Tiddly</Link>
+        <div className={styles.closeActions}>
+          <Link className={`button button--primary ${styles.xl}`} to="/download/">Download Tiddly</Link>
+          <Link className={styles.community} href={DISCORD_INVITE_URL}>Join the Discord</Link>
+        </div>
       </div>
       <p className={styles.name} aria-hidden="true">tiddly</p>
     </Section>
