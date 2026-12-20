@@ -21,6 +21,21 @@ export const appShellRoutes = (appRoutes: readonly string[]): AppShellRoute[] =>
     return { path: path.endsWith("/") ? path : `${path}/`, exact };
   });
 
+/**
+ * The Supabase project behind sign-in, sync and billing on the site. Both values
+ * are public: they ship in the browser bundle. A build can point elsewhere, such
+ * as the local QA stack, with SUPABASE_URL and SUPABASE_ANON_KEY.
+ */
+const PRODUCTION_SUPABASE = {
+  url: "https://pqoldiiespnalbzbjlzy.supabase.co",
+  anonKey: "sb_publishable_dXGkX8LVNRvBmRwrTSUH6g_sijoL8RM",
+};
+
+export const supabaseConfig = (env: Record<string, string | undefined>) => ({
+  url: env.SUPABASE_URL || PRODUCTION_SUPABASE.url,
+  anonKey: env.SUPABASE_ANON_KEY || PRODUCTION_SUPABASE.anonKey,
+});
+
 /** What Vite would put in `import.meta.env` for the shell's web build. */
 export const importMetaEnv = (env: Record<string, string | undefined>) => ({
   BASE_URL: APP_SHELL_BASE,
@@ -28,8 +43,8 @@ export const importMetaEnv = (env: Record<string, string | undefined>) => ({
   DEV: false,
   PROD: true,
   SSR: false,
-  VITE_SUPABASE_URL: env.SUPABASE_URL || undefined,
-  VITE_SUPABASE_ANON_KEY: env.SUPABASE_ANON_KEY || undefined,
+  VITE_SUPABASE_URL: supabaseConfig(env).url,
+  VITE_SUPABASE_ANON_KEY: supabaseConfig(env).anonKey,
 });
 
 /**
