@@ -46,11 +46,11 @@ Deno.test("checkout sells the plan and metered AI on one flexible-mode subscript
   assertEquals(params.success_url, "https://tiddly.app/account?checkout=success");
 });
 
-Deno.test("checkout applies the test coupon and skips the card when nothing is due", () => {
+Deno.test("checkout applies the test coupon and still collects a card", () => {
   const base = { customer: "cus_1", userId: "u1", priceId: "price_1", usagePriceId: "price_ai", returnUrl: "https://tiddly.app/account" };
   const params = checkoutSessionParams({ ...base, couponId: "coupon_free" });
   assertEquals(params.discounts, [{ coupon: "coupon_free" }]);
-  assertEquals(params.payment_method_collection, "if_required");
+  assertEquals(params.payment_method_collection, "always");
     assertEquals(params.success_url, "https://tiddly.app/account?checkout=success");
   assertEquals(checkoutSessionParams(base).discounts, undefined);
 });
