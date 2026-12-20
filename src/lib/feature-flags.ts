@@ -1,0 +1,89 @@
+import pkg from "../../package.json";
+import { pluginTitle } from "../wiki/plugins/registry";
+
+/**
+ * Feature previews. `featureFlags` in package.json sets each one's default for
+ * release builds; dev builds turn every preview on. A user can override the
+ * default from Settings > Feature preview; the override is kept per device in
+ * localStorage.
+ */
+export const PREVIEW_FEATURES = [
+  {
+    id: "boards",
+    name: "Agent board",
+    description: "Agent board and AI actions on tiddlers.",
+    plugins: ["tiddly-ai"],
+  },
+  {
+    id: "tree",
+    name: "Trees",
+    description: "Tree view of tiddler hierarchies.",
+    plugins: ["tiddly-tree"],
+  },
+  {
+    id: "org",
+    name: "Tasks",
+    description: "Org-style task states, priorities and repeating dates.",
+    plugins: ["tiddly-org"],
+  },
+  {
+    id: "collab",
+    name: "Collaboration",
+    description: "Share button, presence and editing notices.",
+    plugins: [],
+  },
+  {
+    id: "cite",
+    name: "Citations",
+    description: "Pandoc citations from BibTeX, CSL-JSON and Zotero.",
+    plugins: ["tiddly-cite"],
+  },
+] as const satisfies readonly {
+  id: string;
+  name: string;
+  description: string;
+  plugins: readonly string[];
+}[];
+
+export type PreviewFeatureId = (typeof PREVIEW_FEATURES)[number]["id"];
+
+export interface FlagEnv {
+  dev: boolean;
+}
+
+const buildEnv: FlagEnv = { dev: Boolean(import.meta.env?.DEV) };
+
+const storageKey = (id: PreviewFeatureId) => `tiddly.featurePreview.${id}`;
+
+const packageFlags =
+  (pkg as { featureFlags?: Record<string, unknown> }).featureFlags ?? {};
+
+export const featureDefault = (
+  id: PreviewFeatureId,
+  env: FlagEnv = buildEnv,
+): boolean => env.dev || packageFlags[id] === true;
+
+const featureOverride = (id: PreviewFeatureId): boolean | null => {
+  try {
+    const value = localStorage.getItem(storageKey(id));
+    return value === "true" ? true : value === "false" ? false : null;
+  } catch {
+    return null;
+  }
+};
+
+export const isFeatureEnabled = (
+  id: PreviewFeatureId,
+  env: FlagEnv = buildEnv,
+): boolean => featureOverride(id) ?? featureDefault(id, env);
+
+export const setFeatureEnabled = (
+  id: PreviewFeatureId,
+  enabled: boolean,
+): void => localStorage.setItem(storageKey(id), String(enabled));
+
+/** Plugin titles to keep off at boot because their preview is off. */
+export const previewDisabledPlugins = (env: FlagEnv = buildEnv): string[] =>
+  PREVIEW_FEATURES.filter(
+    (feature) => !isFeatureEnabled(feature.id, env),
+  ).flatMap((feature) => feature.plugins.map(pluginTitle));

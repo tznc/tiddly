@@ -1,0 +1,65 @@
+import { afterEach, describe, expect, it } from "vitest";
+import pkg from "../../package.json";
+import {
+  PREVIEW_FEATURES,
+  featureDefault,
+  isFeatureEnabled,
+  previewDisabledPlugins,
+  setFeatureEnabled,
+} from "./feature-flags";
+
+const release = { dev: false };
+const dev = { dev: true };
+
+describe("feature flags", () => {
+  afterEach(() => localStorage.clear());
+
+  it("lists boards, tree, org, collab and cite as previews, each with a package.json flag", () => {
+    expect(PREVIEW_FEATURES.map((feature) => feature.id)).toEqual([
+      "boards",
+      "tree",
+      "org",
+      "collab",
+      "cite",
+    ]);
+    for (const feature of PREVIEW_FEATURES) {
+      expect(
+        typeof (pkg.featureFlags as Record<string, unknown>)[feature.id],
+      ).toBe("boolean");
+    }
+  });
+
+  it("takes release defaults from package.json featureFlags", () => {
+    for (const feature of PREVIEW_FEATURES) {
+      expect(featureDefault(feature.id, release)).toBe(
+        (pkg.featureFlags as Record<string, boolean>)[feature.id],
+      );
+    }
+  });
+
+  it("turns every preview on in dev builds", () => {
+    for (const feature of PREVIEW_FEATURES)
+      expect(featureDefault(feature.id, dev)).toBe(true);
+  });
+
+  it("lets a user override the default either way", () => {
+    setFeatureEnabled("tree", true);
+    expect(isFeatureEnabled("tree", release)).toBe(true);
+    setFeatureEnabled("tree", false);
+    expect(isFeatureEnabled("tree", dev)).toBe(false);
+  });
+
+  it("ignores a stored value that is not true or false", () => {
+    localStorage.setItem("tiddly.featurePreview.tree", "maybe");
+    expect(isFeatureEnabled("tree", dev)).toBe(true);
+  });
+
+  it("disables the plugins of previews that are off", () => {
+    setFeatureEnabled("boards", false);
+    setFeatureEnabled("cite", false);
+    expect(previewDisabledPlugins(dev)).toEqual([
+      "$:/plugins/tiddly-ai",
+      "$:/plugins/tiddly-cite",
+    ]);
+  });
+});

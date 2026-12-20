@@ -4,6 +4,13 @@
   "version": "0.1.0",
   "license": "Apache-2.0",
   "type": "module",
+  "featureFlags": {
+    "boards": false,
+    "tree": false,
+    "org": false,
+    "collab": false,
+    "cite": false
+  },
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
