@@ -6,7 +6,7 @@ import { pluginBootState, twGetTiddler } from "./lib/api";
 import { Button } from "./components/button";
 import SettingsDialog, { type ConvertedNotes } from "./SettingsDialog";
 import { applyUiTheme, installThemeStyles } from "./themes/apply";
-import { STYLE_CONFIG_TITLE, tiddlySlug } from "./themes/contract";
+import { COLOR_SCHEME_TITLE, STYLE_CONFIG_TITLE, tiddlySlug } from "./themes/contract";
 import { THEME_CONFIG_TITLE } from "./themes/first-party";
 import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
@@ -25,6 +25,8 @@ import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
 // is already set before any iframe element is created. This prevents a race where
 // TiddlyWiki's boot calls getStatus() before the onLoad handler fires.
 installTauriBridge();
+
+type IframeTw = Window & { $tw?: { wiki?: { getTiddlerText: (title: string) => string | undefined } } };
 
 interface WikiProps {
   wikiId: string;
@@ -125,6 +127,10 @@ function Wiki({ wikiId }: WikiProps) {
 
   useEffect(() => {
     const unlisten = listen<boolean>("toggle-theme", (event) => {
+      // A theme with a single color scheme has no light/dark toggle.
+      const tw = (iframeRef.current?.contentWindow as IframeTw | null | undefined)?.$tw;
+      const scheme = tw?.wiki?.getTiddlerText(COLOR_SCHEME_TITLE);
+      if (scheme && scheme !== "both") return;
       const isDark = !event.payload;
       localStorage.setItem(THEME_MODE_STORAGE_KEY, String(!isDark));
       applyThemeModeClass(isDark);
