@@ -42,7 +42,7 @@ pub(crate) use markdown::{MarkdownStorageState, SETTING_TITLE as MARKDOWN_STORAG
 pub(crate) use plugin_approvals::{approval_key, user_approval_key, ApprovalKey, PluginBootState};
 pub(crate) use plugins::{PluginList, DISABLED_PREFIX as PLUGIN_DISABLED_PREFIX};
 pub(crate) use subwikis::{SubwikiListResponse, SubwikiRecord};
-pub(crate) use sync::{CoreLocal, SYNC_BATCH_SIZE};
+pub(crate) use sync::{CoreLocal, WikiLocal, SYNC_BATCH_SIZE};
 
 /// Which foreign-app-compatible on-disk layout (if any) a wiki root uses.
 /// Detection is structural (a marker directory), never content-sniffed, so

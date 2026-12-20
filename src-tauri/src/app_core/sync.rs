@@ -170,61 +170,83 @@ impl CoreLocal<'_> {
     }
 }
 
+impl CoreLocal<'_> {
+    /// Runs one local step on the window's wiki once it is checked to still be linked.
+    fn with<T>(&mut self, step: impl FnOnce(&mut WikiLocal<'_>) -> Result<T, SyncError>) -> Result<T, SyncError> {
+        let conn = self.core.connection()?;
+        let wiki_root = self.linked_root(&conn)?;
+        let store = self.core.wiki_store_for_invocation_mut(self.webview_label)?;
+        step(&mut WikiLocal { conn: &conn, store, wiki_root })
+    }
+}
+
 impl LocalSide for CoreLocal<'_> {
     fn device_id(&mut self) -> Result<Uuid, SyncError> {
         Ok(local::device_id(&self.core.connection()?)?)
     }
+    fn next_push_batch(&mut self, crypto: &WikiCrypto, limit: usize) -> Result<Option<PushBatch>, SyncError> {
+        self.with(|wiki| wiki.next_push_batch(crypto, limit))
+    }
+    fn ack(&mut self, last_outbox_id: i64) -> Result<(), SyncError> {
+        self.with(|wiki| wiki.ack(last_outbox_id))
+    }
+    fn cursor(&mut self) -> Result<i64, SyncError> {
+        self.with(|wiki| wiki.cursor())
+    }
+    fn apply(&mut self, changes: &[(i64, Uuid, Change)]) -> Result<(), SyncError> {
+        self.with(|wiki| wiki.apply(changes))
+    }
+    fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
+        self.with(|wiki| wiki.skip(sync_id, reason))
+    }
+}
 
-    fn next_push_batch(
-        &mut self,
-        crypto: &WikiCrypto,
-        limit: usize,
-    ) -> Result<Option<PushBatch>, SyncError> {
-        let conn = self.core.connection()?;
-        let wiki_root = self.linked_root(&conn)?;
-        encrypt_outbox(&conn, &wiki_root, crypto, limit)
+/// The local steps of a round against one linked wiki: its store and the sync
+/// database. The desktop reaches it through [`CoreLocal`]; the web core uses it directly.
+pub(crate) struct WikiLocal<'a> {
+    pub(crate) conn: &'a Connection,
+    pub(crate) store: &'a mut WikiStore,
+    pub(crate) wiki_root: String,
+}
+
+impl LocalSide for WikiLocal<'_> {
+    fn device_id(&mut self) -> Result<Uuid, SyncError> {
+        Ok(local::device_id(self.conn)?)
+    }
+
+    fn next_push_batch(&mut self, crypto: &WikiCrypto, limit: usize) -> Result<Option<PushBatch>, SyncError> {
+        encrypt_outbox(self.conn, &self.wiki_root, crypto, limit)
     }
 
     fn ack(&mut self, last_outbox_id: i64) -> Result<(), SyncError> {
-        let conn = self.core.connection()?;
-        let wiki_root = self.linked_root(&conn)?;
-        Ok(store::ack(&conn, &wiki_root, last_outbox_id)?)
+        Ok(store::ack(self.conn, &self.wiki_root, last_outbox_id)?)
     }
 
     fn cursor(&mut self) -> Result<i64, SyncError> {
-        let conn = self.core.connection()?;
-        let wiki_root = self.linked_root(&conn)?;
-        Ok(store::cursor(&conn, &wiki_root)?)
+        Ok(store::cursor(self.conn, &self.wiki_root)?)
     }
 
     fn apply(&mut self, changes: &[(i64, Uuid, Change)]) -> Result<(), SyncError> {
-        let conn = self.core.connection()?;
-        let wiki_root = self.linked_root(&conn)?;
-        let store = self
-            .core
-            .wiki_store_for_invocation_mut(self.webview_label)?;
         for (sync_id, author, change) in changes {
-            let before = store.get_tiddler(&change.title).ok();
-            let merge = store.apply_remote_change(&conn, change)?;
+            let before = self.store.get_tiddler(&change.title).ok();
+            let merge = self.store.apply_remote_change(self.conn, change)?;
             reindex(
-                &conn,
-                store,
-                &wiki_root,
+                self.conn,
+                self.store,
+                &self.wiki_root,
                 &change.title,
                 &merge,
                 before.as_ref(),
                 &author.to_string(),
             );
-            store::set_cursor(&conn, &wiki_root, *sync_id)?;
+            store::set_cursor(self.conn, &self.wiki_root, *sync_id)?;
         }
         Ok(())
     }
 
     fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
-        let conn = self.core.connection()?;
-        let wiki_root = self.linked_root(&conn)?;
         eprintln!("[tiddly] sync: skipped server row {sync_id}: {reason}");
-        Ok(store::record_skipped(&conn, &wiki_root, sync_id, reason)?)
+        Ok(store::record_skipped(self.conn, &self.wiki_root, sync_id, reason)?)
     }
 }
 
