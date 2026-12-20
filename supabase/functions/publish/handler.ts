@@ -10,7 +10,7 @@
 //
 // The serving Worker reads only routes/<username>/<slug>.json and w/....
 
-import { renameUser, type RoutesDb } from "./routes.ts";
+import { checkUserRoutes, type DriftWarning, renameUser, type RoutesDb } from "./routes.ts";
 
 export const PUBLIC_ORIGIN = "https://pub.tiddly.app";
 const MAX_SIGN_BATCH = 1000;
@@ -62,6 +62,12 @@ const isSafePath = (path: unknown): path is string =>
 
 const bad = (error: string, status = 400): PublishResult => ({ status, body: { error } });
 
+// After an action changes routes, report any drift; never fail the request for it.
+const check = (db: RoutesDb, store: PublishStore, user: string, warn?: (w: DriftWarning) => void) =>
+  checkUserRoutes(db, store, user, warn).catch((error) =>
+    console.warn(JSON.stringify({ event: "publish_routes_check_failed", user, error: String(error) })),
+  );
+
 const STATUS_BY_CODE: Record<string, number> = {
   PT402: 402,
   PT413: 413,
@@ -71,8 +77,14 @@ const STATUS_BY_CODE: Record<string, number> = {
   "23505": 409,
 };
 
-// deno-lint-ignore no-explicit-any
-export const handlePublish = async (user: string, req: any, db: PublishDb & RoutesDb, store: PublishStore): Promise<PublishResult> => {
+export const handlePublish = async (
+  user: string,
+  // deno-lint-ignore no-explicit-any
+  req: any,
+  db: PublishDb & RoutesDb,
+  store: PublishStore,
+  warn?: (warning: DriftWarning) => void,
+): Promise<PublishResult> => {
   try {
     switch (req?.action) {
       case "begin": {
@@ -103,6 +115,7 @@ export const handlePublish = async (user: string, req: any, db: PublishDb & Rout
           "application/json",
         );
         if (done.replacedVersion) await store.deletePrefix(versionPrefix(req.wikiId, done.replacedVersion));
+        await check(db, store, user, warn);
         return { status: 200, body: { url: `${PUBLIC_ORIGIN}/${done.username}/${done.slug}/` } };
       }
       case "unpublish": {
@@ -110,10 +123,14 @@ export const handlePublish = async (user: string, req: any, db: PublishDb & Rout
         if (!gone) return bad("not published", 404);
         await store.deletePrefix(routeKey(gone.username, gone.slug));
         await store.deletePrefix(`w/${gone.wikiId}/`);
+        await check(db, store, user, warn);
         return { status: 200, body: {} };
       }
-      case "rename":
-        return { status: 200, body: { username: await renameUser(db, store, user, String(req.username)) } };
+      case "rename": {
+        const username = await renameUser(db, store, user, String(req.username));
+        await check(db, store, user, warn);
+        return { status: 200, body: { username } };
+      }
       default:
         return bad("unknown action");
     }

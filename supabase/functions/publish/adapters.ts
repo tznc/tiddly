@@ -38,10 +38,6 @@ export const supabaseDb = (db: SupabaseClient): PublishDb & RoutesDb => {
         wikiId: r.wiki_id as string, version: r.version as string, mode: r.mode as string, entitled: r.entitled as boolean,
       }));
     },
-    activeRedirects: async () =>
-      (await rpc<Record<string, string>>("active_username_redirects", {})).map((r) => ({
-        oldUsername: r.old_username, redirectTo: r.redirect_to, expiresAt: new Date(r.expires_at).toISOString(),
-      })),
     currentUsername: async (user) => {
       const { data } = await db.from("usernames").select("username").eq("user_id", user).maybeSingle();
       return data?.username ?? null;
