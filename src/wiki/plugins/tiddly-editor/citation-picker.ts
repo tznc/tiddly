@@ -13,6 +13,7 @@ import { PluginKey } from "@tiptap/pm/state";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 
 import type { TauriBridge } from "../../bridge";
+import { OPEN_SETTINGS_EVENT } from "../tiddly-cite/config";
 
 export type PickerItem = { id: string; [field: string]: unknown };
 
@@ -31,10 +32,16 @@ type Entry =
   | { kind: "item"; item: PickerItem }
   | { kind: "zotero-pick" }
   | { kind: "enable-zotero" }
+  | { kind: "settings" }
   | { kind: "note"; text: string };
 
 const MAX_ITEMS = 12;
 const ZOTERO_SOURCE = "zotero";
+
+/** Asks tiddly-cite to open its settings dialog. */
+export const openCitationSettings = (): void => {
+  window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT));
+};
 
 export const citationText = (keys: string[]): string =>
   `[${keys.map((key) => `@${key}`).join("; ")}]`;
@@ -135,6 +142,7 @@ const searchEntries = async (
   if (items.length === 0 && !zoteroError)
     entries.push({ kind: "note", text: "No matching sources" });
   entries.push(zoteroOn ? { kind: "zotero-pick" } : { kind: "enable-zotero" });
+  entries.push({ kind: "settings" });
   return entries;
 };
 
@@ -142,6 +150,7 @@ const entryText = (entry: Entry): string => {
   if (entry.kind === "item") return itemLabel(entry.item);
   if (entry.kind === "zotero-pick") return "Pick in Zotero…";
   if (entry.kind === "enable-zotero") return "Use Zotero on this computer";
+  if (entry.kind === "settings") return "Citation settings…";
   return entry.text;
 };
 
@@ -151,6 +160,7 @@ const runEntry = async (
   range: Range,
   entry: Entry,
 ) => {
+  if (entry.kind === "settings") openCitationSettings();
   if (entry.kind === "item")
     insertCitation(editor, range, citationText([entry.item.id]));
   if (entry.kind === "zotero-pick")

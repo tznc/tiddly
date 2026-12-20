@@ -68,7 +68,7 @@ it("captures citing a Zotero source from the editor with [@", async () => {
     name: "cite-picker-02-search",
     expectations: [
       "The menu lists 'Smith 2024 · Spaced Repetition at Scale' found in Zotero, highlighted as the first row.",
-      "The last row reads 'Pick in Zotero…'.",
+      "Below the results are 'Pick in Zotero…' and 'Citation settings…'.",
     ],
   });
 
