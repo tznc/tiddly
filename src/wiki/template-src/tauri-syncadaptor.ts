@@ -159,6 +159,8 @@ type LocalAdaptorInstance = SyncAdaptor & {
   flushTimer: ReturnType<typeof setTimeout> | null;
   flushInProgress: Promise<void> | null;
   hasPendingEdits: boolean;
+  /** Full fields fetched by `getUpdatedTiddlers`, used once by `loadTiddler`. */
+  prefetched: Map<string, TwFields>;
 };
 
 type PendingSaveEntry = {
@@ -186,6 +188,22 @@ type PendingSaveEntry = {
       throw new Error("Missing Tauri bridge in host application");
     }
     return bridge;
+  }
+
+  /** Fills `instance.prefetched`. A failed fetch is skipped: `loadTiddler` retries it. */
+  function prefetchTiddlers(instance: LocalAdaptorInstance, titles: string[]): Promise<void> {
+    const bridge = getBridge();
+    instance.prefetched.clear();
+    return Promise.all(
+      titles.map((title) =>
+        bridge.tw_get_tiddler(title).then(
+          (fields) => {
+            instance.prefetched.set(title, fields);
+          },
+          () => undefined,
+        ),
+      ),
+    ).then(() => undefined);
   }
 
   function normalizeFieldValue(value: unknown): string {
@@ -342,6 +360,7 @@ type PendingSaveEntry = {
     this.flushTimer = null;
     this.flushInProgress = null;
     this.hasPendingEdits = false;
+    this.prefetched = new Map();
     this.logger.log("constructed LocalTauriAdaptor");
     if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
       const flushOnUnload = () => {
@@ -478,7 +497,10 @@ type PendingSaveEntry = {
           modificationTitles: modifications,
           deletionTitles: deletions,
         });
-        callback(null, { modifications, deletions });
+        // The syncer loads each modification as its own task. If each load waits on IPC, TW
+        // dispatches a "change" event and refreshes the page once per tiddler, which freezes
+        // the UI on startup. Fetch them all now so `loadTiddler` can answer from memory.
+        return prefetchTiddlers(this, modifications).then(() => callback(null, { modifications, deletions }));
       })
       .catch((error) => {
         const err = toError(error);
@@ -533,6 +555,15 @@ type PendingSaveEntry = {
     title: string,
     callback: LoadTiddlerCallback,
   ) {
+    const prefetched = this.prefetched.get(title);
+    if (prefetched) {
+      this.prefetched.delete(title);
+      // A microtask, not a direct call: the syncer chains the next load from this callback,
+      // and a direct call would recurse once per tiddler. Microtasks still finish before TW's
+      // setTimeout-based change dispatch, so all loads land in one change event.
+      queueMicrotask(() => callback(null, prefetched));
+      return;
+    }
     this.logger.log("loadTiddler: tw_get_tiddler", title);
     getBridge()
       .tw_get_tiddler(title)
