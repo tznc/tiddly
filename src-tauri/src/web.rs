@@ -35,6 +35,7 @@ const WIKI_ID: &str = "web";
 /// folder. Its folder name is also its `$:/SiteTitle`.
 const WIKI_NAME: &str = "Unsaved wiki";
 const WIKI_ROOT: &str = "/Unsaved wiki";
+const SITE_TITLE: &str = "$:/SiteTitle";
 const PLATFORM: &str = "web";
 
 pub struct WebCore {
@@ -80,6 +81,22 @@ struct AuthArgs {
 #[derive(Deserialize)]
 struct SetAuthArgs {
     auth: Option<AuthArgs>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JoinArgs {
+    remote_wiki_id: String,
+}
+
+/// The name a wiki is saved to the account under: the one asked for, else its
+/// title, unless that is still the placeholder for a wiki never saved.
+pub fn account_name(title: &str, requested: Option<&str>) -> String {
+    match requested.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) => name.to_string(),
+        None if title == WIKI_NAME => "My wiki".to_string(),
+        None => title.to_string(),
+    }
 }
 
 #[derive(Deserialize, Default)]
@@ -226,6 +243,14 @@ impl WebCore {
     /// and `sync_now` do.
     fn enable_sync(&mut self, name: &str) -> Result<Value, SyncError> {
         let wiki_id: Uuid = self.sync.create_remote_wiki(&self.secrets)?;
+        // The title goes up with the other tiddlers, so every device shows the name.
+        if self.site_title() != name {
+            let fields = TwFields::from([
+                ("title".to_string(), SITE_TITLE.to_string()),
+                ("text".to_string(), name.to_string()),
+            ]);
+            self.store.save_tiddler(SITE_TITLE, fields).map_err(SyncError::Local)?;
+        }
         let wiki_root = self.wiki_root();
         let tiddlers: Vec<(String, TwFields)> = self
             .store
@@ -263,6 +288,11 @@ impl WebCore {
         let report = run_round(&mut wiki, &remote, &crypto, SYNC_BATCH_SIZE)?;
         self.sync.check_peer_heads(&report.peer_heads)?;
         Ok(report)
+    }
+
+    fn site_title(&self) -> String {
+        let title = self.store.get_tiddler(SITE_TITLE).ok();
+        title.and_then(|fields| fields.get("text").cloned()).unwrap_or_else(|| WIKI_NAME.into())
     }
 
     fn wiki_root(&self) -> String {
@@ -323,7 +353,16 @@ impl WebCore {
             // device (the desktop app) approves it.
             "sync_enable" => {
                 let EnableArgs { name } = if raw.is_null() { EnableArgs::default() } else { args(cmd, raw)? };
-                self.enable_sync(name.as_deref().unwrap_or(WIKI_NAME)).map_err(sync_error)
+                let name = account_name(&self.site_title(), name.as_deref());
+                self.enable_sync(&name).map_err(sync_error)
+            }
+            "sync_join" => {
+                let JoinArgs { remote_wiki_id } = args(cmd, raw)?;
+                let wiki_id: Uuid = remote_wiki_id.parse().map_err(|e| format!("local: invalid wiki id: {e}"))?;
+                // Fails before linking if this device cannot decrypt the wiki.
+                self.sync.wiki_crypto(&self.secrets, wiki_id).map_err(sync_error)?;
+                local::link_wiki(&self.db, &self.wiki_root(), wiki_id, &[], 0)?;
+                Ok(Value::Null)
             }
             "sync_status" => self.sync_status().map_err(sync_error),
             "sync_now" => {
@@ -385,7 +424,7 @@ impl WebCore {
     fn shared_app_state(&self) -> SharedAppState {
         let wiki = WikiSummary {
             id: WIKI_ID.to_string(),
-            display_name: WIKI_NAME.to_string(),
+            display_name: self.site_title(),
             root_path: WIKI_ROOT.to_string(),
             platform: PLATFORM.to_string(),
         };
@@ -458,3 +497,4 @@ mod bindings {
         }
     }
 }
+

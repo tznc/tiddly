@@ -3,7 +3,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 
 use serde_json::{json, Value};
-use tiddly_web_core::WebCore;
+use tiddly_web_core::{account_name, WebCore};
 
 fn call(core: &mut WebCore, cmd: &str, args: Value) -> Value {
     let out = core.invoke(cmd, &args.to_string()).unwrap_or_else(|error| panic!("{cmd}: {error}"));
@@ -202,6 +202,37 @@ fn exports_and_reloads_the_sync_database() {
     assert_eq!(reopened.export_db().unwrap(), saved);
     assert_eq!(call(&mut reopened, "sync_status", json!({}))["pending"], 0);
     assert!(WebCore::new().unwrap().import_db(b"not a database").is_err());
+}
+
+#[test]
+fn names_the_wiki_after_its_site_title() {
+    let mut core = WebCore::new().unwrap();
+    let fields = json!({ "title": "$:/SiteTitle", "text": "Field notes" });
+    call(&mut core, "tw_put_tiddler", json!({ "title": "$:/SiteTitle", "fields": fields }));
+    let state = call(&mut core, "get_shared_app_state", json!({}));
+    assert_eq!(state["currentWiki"]["displayName"], "Field notes");
+}
+
+#[test]
+fn joining_an_account_wiki_needs_device_keys() {
+    let mut core = WebCore::new().unwrap();
+    let claims = r#"{"sub":"00000000-0000-4000-8000-000000000001"}"#;
+    let token = format!("e30.{}.sig", base64_url(claims.as_bytes()));
+    let auth = json!({ "auth": { "projectUrl": "http://127.0.0.1:9", "apiKey": "anon", "accessToken": token } });
+    call(&mut core, "sync_set_auth", auth);
+    let id = r#"{"remoteWikiId":"00000000-0000-4000-8000-000000000003"}"#;
+    let error = core.invoke("sync_join", id).unwrap_err();
+    assert!(error.starts_with("keys_missing: "), "{error}");
+    assert!(core.invoke("sync_join", r#"{"remoteWikiId":"nope"}"#).is_err());
+    assert_eq!(call(&mut core, "sync_status", json!({}))["linkedWikiId"], Value::Null);
+}
+
+#[test]
+fn names_a_saved_wiki() {
+    assert_eq!(account_name("Unsaved wiki", None), "My wiki");
+    assert_eq!(account_name("Field notes", None), "Field notes");
+    assert_eq!(account_name("Unsaved wiki", Some("Garden")), "Garden");
+    assert_eq!(account_name("Field notes", Some("  ")), "Field notes");
 }
 
 #[test]
