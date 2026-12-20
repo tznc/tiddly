@@ -31,7 +31,11 @@ describe("loadWebCore", () => {
     }
     const importModule = async () => ({ default: async () => {}, WebCore });
     await expect(
-      loadWebCore("/app/", async () => saved, importModule),
+      loadWebCore(
+        "/app/",
+        async (key) => (key === "files" ? saved : undefined),
+        importModule,
+      ),
     ).resolves.toBe(reopened);
     expect(WebCore.fromFiles).toHaveBeenCalledWith(saved);
   });
@@ -47,7 +51,29 @@ describe("loadWebCore", () => {
     }
     const importModule = async () => ({ default: async () => {}, WebCore });
     await expect(
-      loadWebCore("/app/", async () => "{}", importModule),
+      loadWebCore(
+        "/app/",
+        async (key) => (key === "files" ? "{}" : undefined),
+        importModule,
+      ),
     ).resolves.toBeInstanceOf(WebCore);
+  });
+
+  it("restores the saved device keys and sync database", async () => {
+    const importSecrets = vi.fn();
+    const importDb = vi.fn();
+    class WebCore {
+      static fromFiles = () =>
+        Object.assign(new WebCore(), { importSecrets, importDb });
+      invoke() {
+        return "null";
+      }
+    }
+    const db = new Uint8Array([1]);
+    const saved = { files: "{}", secrets: '{"k":"AA"}', db };
+    const importModule = async () => ({ default: async () => {}, WebCore });
+    await loadWebCore("/app/", async (key) => saved[key], importModule);
+    expect(importSecrets).toHaveBeenCalledWith('{"k":"AA"}');
+    expect(importDb).toHaveBeenCalledWith(db);
   });
 });

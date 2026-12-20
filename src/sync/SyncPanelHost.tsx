@@ -26,6 +26,12 @@ import { useSync } from "./SyncProvider";
 /** Emitted by the native File > Sync… menu item. */
 export const OPEN_SYNC_EVENT = "open-sync";
 
+const isWeb = import.meta.env.MODE === "web";
+
+/** On the web, Google sign-in leaves the page and comes back to it with a
+ * `?code=` that supabase-js exchanges (detectSessionInUrl); reopen the panel. */
+const returnedFromSignIn = isWeb && new URLSearchParams(window.location.search).has("code");
+
 /** Sync errors arrive as "<code>: <message>"; the panel shows the message. */
 const readable = (error: unknown) => {
   const text = error instanceof Error ? error.message : String(error);
@@ -35,7 +41,7 @@ const readable = (error: unknown) => {
 /** Binds the sync panel to supabase-js, the sync commands and the driver. */
 export const SyncPanelHost = () => {
   const sync = useSync();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(returnedFromSignIn);
 
   useEffect(() => {
     const unlisten = listen(OPEN_SYNC_EVENT, () => setOpen(true));
@@ -86,7 +92,10 @@ export const SyncPanelHost = () => {
   };
 
   const actions: SyncPanelActions = {
-    signInWithGoogle: () => startGoogleSignIn(client, openUrl),
+    signInWithGoogle: () =>
+      isWeb
+        ? startGoogleSignIn(client, async (url) => window.location.assign(url), window.location.href)
+        : startGoogleSignIn(client, openUrl),
     setupKeys: () => command(syncSetupKeys),
     restoreKeys: (recoveryKey) => command(() => syncRestoreKeys(recoveryKey)),
     requestLink: syncRequestLink,
@@ -105,7 +114,10 @@ export const SyncPanelHost = () => {
     },
     join: async (wikiId) => void (await command(() => syncJoin(wikiId))),
     syncNow: driver.requestNow,
-    openWeb: (page) => openUrl(`https://tiddly.app/${page}/`),
+    openWeb: async (page) => {
+      if (isWeb) window.open(`/${page}/`, "_blank", "noopener");
+      else await openUrl(`https://tiddly.app/${page}/`);
+    },
     signOut: async () => {
       // Wipe the key first: a failed server sign-out must not leave it behind.
       await syncSignOut();
