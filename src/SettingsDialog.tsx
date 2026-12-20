@@ -72,7 +72,11 @@ const previewOf = new Map<string, PreviewFeatureId>(
   PREVIEW_FEATURES.flatMap((feature) => feature.plugins.map((slug) => [pluginTitle(slug), feature.id] as const)),
 );
 
-const firstPartyRows: PluginRow[] = FIRST_PARTY_PLUGINS.map((plugin) => ({
+/** Built-in plugin packs, plus collab: its widgets are not a pack but follow the same switch. */
+const firstPartyRows: PluginRow[] = [
+  ...FIRST_PARTY_PLUGINS,
+  { slug: "tiddly-collab", name: "Collaboration", description: "Share button, presence and editing notices." },
+].map((plugin) => ({
   title: pluginTitle(plugin.slug),
   name: plugin.name,
   description: plugin.description,

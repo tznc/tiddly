@@ -15,6 +15,7 @@ const PREVIEW_ROWS = [
   "Agents",
   "Trees",
   "Tasks",
+  "Collaboration",
   "Citations",
   "Canvas",
   "Flashcards",
