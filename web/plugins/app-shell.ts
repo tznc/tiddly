@@ -14,7 +14,12 @@ export const APP_SHELL_STATIC_DIR = path.join(__dirname, '..', '.app-shell');
 // Streams the build's output: it is long, and the site build log should show it.
 const run = (script: string, out: string) =>
   new Promise<void>((resolve, reject) => {
-    spawn('npm', ['run', '-s', script, '--', out], {cwd: repoRoot, stdio: 'inherit'})
+    // Minified: Cloudflare Pages serves files up to 25 MiB (see build:wiki).
+    spawn('npm', ['run', '-s', script, '--', out], {
+      cwd: repoRoot,
+      stdio: 'inherit',
+      env: {...process.env, TIDDLY_MINIFY_WIKI: '1'},
+    })
       .on('error', reject)
       .on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`npm run ${script} exited with ${code}`))));
   });
