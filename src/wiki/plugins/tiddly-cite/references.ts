@@ -78,7 +78,8 @@ export interface ReferenceWiki {
 
 export interface SyncDeps {
   wiki: ReferenceWiki;
-  library: () => Promise<CslItem[]>;
+  /** CSL items for the given keys, from every source of the wiki. */
+  library: (keys: string[]) => Promise<CslItem[]>;
   render: (groups: CiteItem[][]) => Promise<CiteRendered>;
   style: string;
 }
@@ -89,7 +90,7 @@ export const syncReferences = async (
   { wiki, library, render, style }: SyncDeps,
 ): Promise<void> => {
   if (keys.length === 0) return;
-  const byKey = new Map((await library()).map((item) => [item.id, item]));
+  const byKey = new Map((await library(keys)).map((item) => [item.id, item]));
   const known = keys.filter((key) => byKey.has(key));
   if (known.length === 0) return;
   const rendered = await render(known.map((key) => [{ key }]));
@@ -129,3 +130,20 @@ export const cachedIntext = (
     return null;
   return field(referenceTitle(item.key)) || null;
 };
+
+/**
+ * The CSL items saved in the `@key` tiddlers of `keys`, so citations still format when a source
+ * (Zotero, usually) is not available. `field` reads a tiddler's `cite-csl` field.
+ */
+export const savedReferences = (
+  keys: string[],
+  field: (title: string) => string | undefined,
+): CslItem[] =>
+  [...new Set(keys)].flatMap((key) => {
+    try {
+      const item = JSON.parse(field(referenceTitle(key)) ?? "") as CslItem;
+      return item?.id === key ? [item] : [];
+    } catch {
+      return [];
+    }
+  });

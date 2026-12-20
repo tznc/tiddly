@@ -49,11 +49,12 @@ exports.startup = () => {
   const sync = (keys: string[]) => {
     // Looked up per sync: the bridge can arrive after boot (see the syncadaptor).
     const api = citeBridge();
-    if (!api?.cite_render || !api.cite_library) return;
+    if (!api?.cite_render || !api.cite_references) return;
     const style = (wiki.getTiddlerText(STYLE_CONFIG, "") ?? "").trim();
     syncReferences(keys, {
       wiki: referenceWiki,
-      library: () => api.cite_library!(),
+      library: (keys) =>
+        api.cite_references!(keys).then((found) => found.items),
       render: (groups) => api.cite_render!(groups, style || undefined),
       style,
     }).catch((error: unknown) =>

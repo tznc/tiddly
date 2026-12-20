@@ -8,7 +8,7 @@ import type { CiteItem, TauriBridge } from "../../bridge";
 import type { TwRequire } from "../lib/tw-widget";
 import { citeBridge } from "./bridge";
 import { STYLE_CONFIG } from "./config";
-import { cachedIntext } from "./references";
+import { cachedIntext, savedReferences } from "./references";
 import { createCiteQueue } from "./render-queue";
 
 type CiteBridge = Pick<TauriBridge, "cite_render">;
@@ -21,12 +21,16 @@ const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 const queues = new Map<string, ReturnType<typeof createCiteQueue>>();
 
-const queueFor = (api: CiteBridge, style: string) => {
+type FieldReader = (title: string, field: string) => string | undefined;
+
+const queueFor = (api: CiteBridge, style: string, field: FieldReader) => {
   let queue = queues.get(style);
   if (!queue) {
-    queue = createCiteQueue((groups) =>
-      api.cite_render(groups, style || undefined),
-    );
+    queue = createCiteQueue((groups) => {
+      const keys = groups.flat().map((item) => item.key);
+      const saved = savedReferences(keys, (title) => field(title, "cite-csl"));
+      return api.cite_render(groups, style || undefined, saved);
+    });
     queues.set(style, queue);
   }
   return queue;
@@ -68,9 +72,15 @@ class CiteWidget extends BaseWidget {
     }
     if (items.length === 0) return;
     const style = wiki.getTiddlerText(STYLE_CONFIG, "").trim();
-    queueFor(api as CiteBridge, style)
+    const field: FieldReader = (title, name) =>
+      wiki.getTiddler(title)?.fields[name] as string | undefined;
+    queueFor(api as CiteBridge, style, field)
       .request(this.getVariable("currentTiddler"), items)
-      .then(({ html, missing }) => {
+      .then(({ html, missing, warning }) => {
+        if (warning) {
+          span.classList.add("tiddly-cite-saved");
+          span.title = warning;
+        }
         if (missing.length > 0) {
           span.classList.add("tiddly-cite-missing");
           span.title = `Not in your library: ${missing.join(", ")}`;

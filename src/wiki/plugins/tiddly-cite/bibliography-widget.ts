@@ -7,6 +7,7 @@
  */
 import type { TwRequire } from "../lib/tw-widget";
 import { bibliographyGroups, cachedEntries } from "./bibliography";
+import { savedReferences } from "./references";
 import { citeBridge } from "./bridge";
 import { STYLE_CONFIG } from "./config";
 
@@ -70,7 +71,15 @@ class BibliographyWidget extends BaseWidget {
     }
     const style = (wiki.getTiddlerText(STYLE_CONFIG, "") ?? "").trim();
     api
-      .cite_render(groups, style || undefined)
+      .cite_render(
+        groups,
+        style || undefined,
+        savedReferences(
+          groups.flat().map((item) => item.key),
+          (title) =>
+            wiki.getTiddler(title)?.fields["cite-csl"] as string | undefined,
+        ),
+      )
       .then(({ bibliography }) => {
         // Weavon's HTML writer escapes library text, so its output is safe to insert.
         container.innerHTML = bibliography

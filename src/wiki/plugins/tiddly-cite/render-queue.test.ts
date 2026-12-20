@@ -12,6 +12,9 @@ const rendered = (groups: CiteItem[][]): CiteRendered => ({
     .flat()
     .filter((item) => item.key === "nope")
     .map((item) => item.key),
+  warning: groups.flat().some((item) => item.key === "saved")
+    ? "Zotero is not running"
+    : null,
 });
 
 describe("createCiteQueue", () => {
@@ -20,8 +23,12 @@ describe("createCiteQueue", () => {
     const queue = createCiteQueue(render);
     const first = queue.request("Note", [{ key: "a" }]);
     const second = queue.request("Note", [{ key: "b" }, { key: "nope" }]);
-    expect(await first).toEqual({ html: "<a>", missing: [] });
-    expect(await second).toEqual({ html: "<b><nope>", missing: ["nope"] });
+    expect(await first).toEqual({ html: "<a>", missing: [], warning: null });
+    expect(await second).toEqual({
+      html: "<b><nope>",
+      missing: ["nope"],
+      warning: null,
+    });
     expect(render).toHaveBeenCalledTimes(1);
     expect(render).toHaveBeenCalledWith([
       [{ key: "a" }],
@@ -50,6 +57,18 @@ describe("createCiteQueue", () => {
     expect(results.map((result) => result.status)).toEqual([
       "rejected",
       "rejected",
+    ]);
+  });
+
+  it("passes a Zotero warning to every citation of the call", async () => {
+    const queue = createCiteQueue(async (groups) => rendered(groups));
+    const [one, two] = await Promise.all([
+      queue.request("Note", [{ key: "saved" }]),
+      queue.request("Note", [{ key: "a" }]),
+    ]);
+    expect([one.warning, two.warning]).toEqual([
+      "Zotero is not running",
+      "Zotero is not running",
     ]);
   });
 });

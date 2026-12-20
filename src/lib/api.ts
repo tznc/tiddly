@@ -8,6 +8,7 @@ import type {
   AnkiRating,
   AnkiStatus,
   CiteItem,
+  CiteReferences,
   CiteRendered,
   CiteSourceStatus,
   CiteStyle,
@@ -307,9 +308,15 @@ export const citeRemoveSource = (path: string) =>
 
 export const citeLibrary = () => tauriInvoke<CslItem[]>("cite_library", withWindowLabel());
 
-/** `style` is a bundled style id (see `citeStyles`) or a `.csl` file path; APA 7 when omitted. */
-export const citeRender = (groups: CiteItem[][], style?: string) =>
-  tauriInvoke<CiteRendered>("cite_render", withWindowLabel({ groups, style: style ?? null }));
+/**
+ * `style` is a bundled style id (see `citeStyles`) or a `.csl` file path; APA 7 when omitted.
+ * `saved` are CSL items kept in `@key` tiddlers, used for keys no source can supply right now.
+ */
+export const citeRender = (groups: CiteItem[][], style?: string, saved?: CslItem[]) =>
+  tauriInvoke<CiteRendered>("cite_render", withWindowLabel({ groups, style: style ?? null, saved: saved ?? null }));
+
+export const citeReferences = (keys: string[]) =>
+  tauriInvoke<CiteReferences>("cite_references", withWindowLabel({ keys }));
 
 export const citeStyles = () => tauriInvoke<CiteStyle[]>("cite_styles");
 /** --- Zotero on this computer (tiddly-cite; local API + Better BibTeX) ------ */

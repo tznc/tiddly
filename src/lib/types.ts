@@ -207,6 +207,14 @@ export interface CiteRendered {
   citations: string[];
   bibliography: { key: string; html: string }[];
   missing: string[];
+  /** Set when Zotero could not be asked and saved copies were used instead. */
+  warning: string | null;
+}
+
+/** `cite_references`: CSL items for citation keys, and a warning when Zotero could not be asked. */
+export interface CiteReferences {
+  items: CslItem[];
+  warning: string | null;
 }
 
 /** `zotero_status`: what Zotero on this computer offers right now. */

@@ -104,6 +104,8 @@ pub(crate) struct Rendered {
     pub bibliography: Vec<BibEntry>,
     /// Cited keys that are not in the library.
     pub missing: Vec<String>,
+    /// Set when Zotero could not be asked and saved copies were used instead.
+    pub warning: Option<String>,
 }
 
 /// Formats citation groups and their bibliography with a CSL style.
