@@ -3,6 +3,7 @@ import pkg from "../../package.json";
 import {
   PREVIEW_FEATURES,
   featureDefault,
+  flagEnvFrom,
   isFeatureEnabled,
   previewDisabledPlugins,
   setFeatureEnabled,
@@ -42,6 +43,14 @@ describe("feature flags", () => {
   it("turns every preview on in dev builds", () => {
     for (const feature of PREVIEW_FEATURES)
       expect(featureDefault(feature.id, dev)).toBe(true);
+  });
+
+  it("treats dev builds and VITE_FEATURE_PREVIEWS=on builds as all-previews-on", () => {
+    expect(flagEnvFrom({ DEV: true })).toEqual({ dev: true });
+    expect(flagEnvFrom({ DEV: false, VITE_FEATURE_PREVIEWS: "on" })).toEqual({
+      dev: true,
+    });
+    expect(flagEnvFrom({ DEV: false })).toEqual({ dev: false });
   });
 
   it("lets a user override the default either way", () => {
