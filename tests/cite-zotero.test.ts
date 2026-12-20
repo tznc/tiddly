@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import {
+  citeReferences,
   citeAddSource,
   citeRender,
   citeSources,
@@ -73,5 +74,28 @@ describe("cite commands with Zotero", () => {
     const [status] = await citeSources();
     expect(status.path).toBe("zotero");
     expect(status.error).toMatch(/Zotero is not running/);
+  });
+
+  it("lists references from Zotero for the keys asked", async () => {
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+    await citeAddSource("zotero");
+    expect(await citeReferences(["smith2024", "nope"])).toEqual({
+      items: [expect.objectContaining({ id: "smith2024" })],
+      warning: null,
+    });
+  });
+
+  it("formats from saved copies, with a warning, when Zotero is closed", async () => {
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+    await citeAddSource("zotero");
+    await zotero.close();
+    const rendered = await citeRender([[{ key: "smith2024" }]], undefined, [
+      SMITH,
+    ]);
+    expect(rendered.citations[0]).toContain("Smith");
+    expect(rendered.missing).toEqual([]);
+    expect(rendered.warning).toMatch(/Zotero is not running/);
   });
 });

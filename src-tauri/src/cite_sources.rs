@@ -84,6 +84,13 @@ pub fn source_paths(connection: &Connection, wiki_root: &str) -> AppResult<Vec<S
 /// The source entry that stands for Zotero on this computer (through Better BibTeX).
 pub const ZOTERO_SOURCE: &str = "zotero";
 
+/// The CSL items found for some keys, and a warning when Zotero could not be asked.
+#[derive(Debug, Default, Serialize)]
+pub struct Found {
+    pub items: Vec<Value>,
+    pub warning: Option<String>,
+}
+
 /// Parsed library files, keyed by path.
 #[derive(Default)]
 pub struct LibraryCache {
@@ -106,26 +113,40 @@ impl LibraryCache {
         Ok(self.files.get(path).map(|(_, items)| items.as_slice()).unwrap_or_default())
     }
 
-    /// The CSL items for `keys`: from library files first, then from Zotero (when it is one of
-    /// the sources) for the keys the files do not have. `zotero` exports keys from Zotero.
+    /// The CSL items for `keys`, in that order: from library files first, then from Zotero (when it
+    /// is one of the sources) for the keys the files do not have, then from `saved` copies (the
+    /// `@key` tiddlers' CSL-JSON). If Zotero cannot be asked, the warning says so and the saved
+    /// copies stand in, so citations still format offline.
     pub fn references(
         &mut self,
         paths: &[String],
         keys: &[String],
+        saved: &[Value],
         zotero: impl FnOnce(&[String]) -> AppResult<Vec<Value>>,
-    ) -> AppResult<Vec<Value>> {
+    ) -> Found {
         let (items, _) = self.library(paths);
         let mut by_key: HashMap<String, Value> =
             items.into_iter().filter_map(|item| Some((item["id"].as_str()?.to_owned(), item))).collect();
         let missing: Vec<String> = keys.iter().filter(|key| !by_key.contains_key(*key)).cloned().collect();
+        let mut warning = None;
         if !missing.is_empty() && paths.iter().any(|path| path == ZOTERO_SOURCE) {
-            for item in zotero(&missing)? {
-                if let Some(id) = item["id"].as_str() {
-                    by_key.entry(id.to_owned()).or_insert(item);
+            match zotero(&missing) {
+                Ok(found) => {
+                    for item in found {
+                        if let Some(id) = item["id"].as_str() {
+                            by_key.entry(id.to_owned()).or_insert(item);
+                        }
+                    }
                 }
+                Err(error) => warning = Some(format!("{error}; using saved copies of your sources")),
             }
         }
-        Ok(keys.iter().filter_map(|key| by_key.remove(key)).collect())
+        for item in saved {
+            if let Some(id) = item["id"].as_str() {
+                by_key.entry(id.to_owned()).or_insert_with(|| item.clone());
+            }
+        }
+        Found { items: keys.iter().filter_map(|key| by_key.remove(key)).collect(), warning }
     }
 
     /// All items of the given sources, plus the status of each source. When two sources have
@@ -265,6 +286,10 @@ mod tests {
         assert!(items.is_empty() && status.is_empty(), "file listing leaves Zotero to its own status");
     }
 
+    fn ids(items: &[Value]) -> Vec<&str> {
+        items.iter().filter_map(|item| item["id"].as_str()).collect()
+    }
+
     #[test]
     fn references_ask_zotero_only_for_keys_the_files_lack() {
         let dir = tempdir().unwrap();
@@ -273,35 +298,42 @@ mod tests {
         let paths = vec![bib.to_str().unwrap().to_string(), ZOTERO_SOURCE.to_string()];
         let keys = ["lee2020", "smith2024"].map(String::from);
         let asked = std::cell::RefCell::new(Vec::new());
-        let items = LibraryCache::default()
-            .references(&paths, &keys, |missing| {
-                asked.borrow_mut().extend_from_slice(missing);
-                Ok(vec![serde_json::json!({ "id": "smith2024", "type": "book" })])
-            })
-            .unwrap();
+        let found = LibraryCache::default().references(&paths, &keys, &[], |missing| {
+            asked.borrow_mut().extend_from_slice(missing);
+            Ok(vec![serde_json::json!({ "id": "smith2024", "type": "book" })])
+        });
         assert_eq!(asked.into_inner(), vec!["smith2024".to_string()]);
-        let ids: Vec<&str> = items.iter().filter_map(|item| item["id"].as_str()).collect();
-        assert_eq!(ids, vec!["lee2020", "smith2024"]);
+        assert_eq!(ids(&found.items), vec!["lee2020", "smith2024"]);
+        assert_eq!(found.warning, None);
     }
 
     #[test]
     fn references_leave_zotero_alone_when_it_is_not_a_source() {
         let mut called = false;
-        let items = LibraryCache::default()
-            .references(&[], &["x".to_string()], |_| {
-                called = true;
-                Ok(Vec::new())
-            })
-            .unwrap();
-        assert!(items.is_empty() && !called);
+        let found = LibraryCache::default().references(&[], &["x".to_string()], &[], |_| {
+            called = true;
+            Ok(Vec::new())
+        });
+        assert!(found.items.is_empty() && !called);
     }
 
     #[test]
-    fn references_report_a_closed_zotero() {
+    fn a_closed_zotero_falls_back_to_saved_copies_with_a_warning() {
         let paths = vec![ZOTERO_SOURCE.to_string()];
-        let error = LibraryCache::default()
-            .references(&paths, &["x".to_string()], |_| Err("Zotero is not running".into()))
-            .unwrap_err();
-        assert!(error.contains("Zotero is not running"));
+        let saved = vec![serde_json::json!({ "id": "x", "type": "book", "title": "Saved" })];
+        let found = LibraryCache::default()
+            .references(&paths, &["x".to_string(), "y".to_string()], &saved, |_| Err("Zotero is not running".into()));
+        assert_eq!(ids(&found.items), vec!["x"]);
+        assert!(found.warning.unwrap().contains("Zotero is not running"));
+    }
+
+    #[test]
+    fn saved_copies_never_override_live_data() {
+        let paths = vec![ZOTERO_SOURCE.to_string()];
+        let saved = vec![serde_json::json!({ "id": "x", "type": "book", "title": "Old" })];
+        let found = LibraryCache::default().references(&paths, &["x".to_string()], &saved, |_| {
+            Ok(vec![serde_json::json!({ "id": "x", "type": "book", "title": "New" })])
+        });
+        assert_eq!(found.items[0]["title"], "New");
     }
 }

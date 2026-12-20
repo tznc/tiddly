@@ -1,6 +1,6 @@
 import type { TauriBridge } from "../../bridge";
 
-type CiteBridge = Partial<Pick<TauriBridge, "cite_render" | "cite_library">>;
+type CiteBridge = Partial<Pick<TauriBridge, "cite_render" | "cite_references">>;
 type BridgeHost = { __TW_TAURI_BRIDGE__?: CiteBridge };
 
 /** The Tauri bridge, looked up when needed: like the syncadaptor, fall back to the parent window. */

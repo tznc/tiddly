@@ -1717,6 +1717,7 @@ fn cite_styles() -> Vec<cite::BundledStyle> {
 async fn cite_render(
     groups: Vec<Vec<cite::CiteItem>>,
     style: Option<String>,
+    saved: Option<Vec<serde_json::Value>>,
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<cite::Rendered> {
@@ -1729,8 +1730,25 @@ async fn cite_render(
                 keys.push(item.key.clone());
             }
         }
-        let items = cache.references(&paths, &keys, |missing| zotero::export(&zotero::base_url(), missing))?;
-        cite::render(&groups, &items, Some(&style))
+        let saved = saved.unwrap_or_default();
+        let found = cache.references(&paths, &keys, &saved, |missing| zotero::export(&zotero::base_url(), missing));
+        let mut rendered = cite::render(&groups, &found.items, Some(&style))?;
+        rendered.warning = found.warning;
+        Ok(rendered)
+    })
+    .await
+}
+
+/// CSL items for citation keys: library files first, then Zotero when it is a source.
+#[tauri::command]
+async fn cite_references(
+    keys: Vec<String>,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<cite_sources::Found> {
+    cite_blocking(state, window_label, move |connection, root, cache| {
+        let paths = cite_sources::source_paths(connection, root)?;
+        Ok(cache.references(&paths, &keys, &[], |missing| zotero::export(&zotero::base_url(), missing)))
     })
     .await
 }
@@ -2470,6 +2488,7 @@ pub fn run() {
             cite_remove_source,
             cite_library,
             cite_render,
+            cite_references,
             cite_styles,
             zotero_status,
             zotero_search,

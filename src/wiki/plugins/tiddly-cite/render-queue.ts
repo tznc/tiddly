@@ -7,6 +7,8 @@ import type { CiteItem, CiteRendered } from "../../bridge";
 export interface RenderedCitation {
   html: string;
   missing: string[];
+  /** Set when Zotero could not be asked and saved copies were used instead. */
+  warning: string | null;
 }
 
 interface Waiting {
@@ -32,6 +34,7 @@ export const createCiteQueue = (
           missing: entry.items
             .map((item) => item.key)
             .filter((key) => missing.has(key)),
+          warning: result.warning ?? null,
         }),
       );
     } catch (error) {

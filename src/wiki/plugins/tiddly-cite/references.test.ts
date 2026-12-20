@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { CiteItem, CslItem } from "../../bridge";
 import {
   cachedIntext,
+  savedReferences,
   citedKeys,
   REFERENCE_TAG,
   referenceFields,
@@ -89,6 +90,7 @@ const render = vi.fn(async (groups: CiteItem[][]) => ({
     html: `<p>${group[0].key}</p>`,
   })),
   missing: [],
+  warning: null,
 }));
 
 describe("syncReferences", () => {
@@ -96,7 +98,8 @@ describe("syncReferences", () => {
     const { wiki, tiddlers } = fakeWiki();
     await syncReferences(["smith2024", "nope"], {
       wiki,
-      library: async () => [smith],
+      library: async (keys: string[]) =>
+        [smith].filter((item) => keys.includes(item.id)),
       render,
       style: "",
     });
@@ -107,7 +110,13 @@ describe("syncReferences", () => {
 
   it("keeps the user's notes and only writes when something changed", async () => {
     const { wiki, tiddlers } = fakeWiki();
-    const deps = { wiki, library: async () => [smith], render, style: "" };
+    const deps = {
+      wiki,
+      library: async (keys: string[]) =>
+        [smith].filter((item) => keys.includes(item.id)),
+      render,
+      style: "",
+    };
     await syncReferences(["smith2024"], deps);
     tiddlers.set("@smith2024", {
       ...tiddlers.get("@smith2024")!,
@@ -129,7 +138,7 @@ describe("syncReferences", () => {
   });
 
   it("does nothing without keys", async () => {
-    const library = vi.fn(async () => [smith]);
+    const library = vi.fn(async (_keys: string[]) => [smith]);
     await syncReferences([], {
       wiki: fakeWiki().wiki,
       library,
@@ -157,5 +166,21 @@ describe("cachedIntext", () => {
     ).toBeNull();
     expect(cachedIntext([{ key: "lee2020" }, { key: "x" }], field)).toBeNull();
     expect(cachedIntext([{ key: "unknown" }], field)).toBeNull();
+  });
+});
+
+describe("savedReferences", () => {
+  const tiddlers: Record<string, string> = {
+    "@smith2024": JSON.stringify({ id: "smith2024", type: "book" }),
+    "@broken": "{not json",
+  };
+
+  it("reads the CSL-JSON saved in @key tiddlers", () => {
+    expect(
+      savedReferences(
+        ["smith2024", "broken", "unknown"],
+        (title) => tiddlers[title],
+      ),
+    ).toEqual([{ id: "smith2024", type: "book" }]);
   });
 });
