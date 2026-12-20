@@ -5,6 +5,7 @@ import { AiSettings } from "./AiSettings";
 import AppearanceSettings from "./AppearanceSettings";
 import { Badge } from "./components/badge";
 import { Button } from "./components/button";
+import { Card, CardContent } from "./components/card";
 import {
   Dialog,
   DialogContent,
@@ -184,7 +185,7 @@ const SettingsDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[min(80vh,640px)] gap-0 overflow-hidden p-0 sm:max-w-3xl">
+      <DialogContent className="flex h-[min(80vh,640px)] gap-0 overflow-hidden p-0 sm:max-w-5xl">
         <Tabs
           orientation="vertical"
           value={current}
@@ -430,7 +431,7 @@ const PluginSection = ({
     <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
       {heading}
     </h3>
-    <ul className="flex flex-col divide-y divide-border">
+    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
       {rows.map((row) => (
         <PluginRowItem
           key={row.title}
@@ -469,50 +470,54 @@ const PluginRowItem = ({
 }: PluginRowItemProps) => {
   const id = useId();
   return (
-    <li className="flex items-center justify-between gap-4 py-2">
-      <div className="min-w-0">
-        <label htmlFor={id} className="text-sm font-medium">
-          {row.name}
-        </label>
-        {row.preview && (
-          <Badge variant="secondary" className="ml-2">
-            Preview
-          </Badge>
-        )}
-        <p className="text-xs text-muted-foreground">
-          {row.description}
-        </p>
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        {onPublish && (
-          <Button size="sm" variant="ghost" aria-label={`Publish ${row.name}`} onClick={() => onPublish(row.title)}>
-            Publish
-          </Button>
-        )}
-        {onExport && (
-          <Button size="sm" variant="ghost" aria-label={`Export ${row.name}`} onClick={() => onExport(row.title)}>
-            Export
-          </Button>
-        )}
-        {onReview ? (
-          <Button
-            size="sm"
-            variant="outline"
-            aria-label={`Review ${row.name}`}
-            disabled={busy}
-            onClick={() => onReview(row.title)}
-          >
-            Review
-          </Button>
-        ) : (
-          <Switch
-            id={id}
-            checked={enabled}
-            disabled={busy}
-            onCheckedChange={(checked) => onToggle(row.title, checked)}
-          />
-        )}
-      </div>
+    <li>
+      <Card size="sm" className="h-full">
+        <CardContent className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <label htmlFor={id} className="text-sm font-medium">
+              {row.name}
+            </label>
+            {row.preview && (
+              <Badge variant="secondary" className="ml-2">
+                Preview
+              </Badge>
+            )}
+            <p className="text-xs text-muted-foreground">
+              {row.description}
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {onPublish && (
+              <Button size="sm" variant="ghost" aria-label={`Publish ${row.name}`} onClick={() => onPublish(row.title)}>
+                Publish
+              </Button>
+            )}
+            {onExport && (
+              <Button size="sm" variant="ghost" aria-label={`Export ${row.name}`} onClick={() => onExport(row.title)}>
+                Export
+              </Button>
+            )}
+            {onReview ? (
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label={`Review ${row.name}`}
+                disabled={busy}
+                onClick={() => onReview(row.title)}
+              >
+                Review
+              </Button>
+            ) : (
+              <Switch
+                id={id}
+                checked={enabled}
+                disabled={busy}
+                onCheckedChange={(checked) => onToggle(row.title, checked)}
+              />
+            )}
+          </div>
+        </CardContent>
+      </Card>
     </li>
   );
 };
