@@ -26,6 +26,9 @@ on:
     paths:
       - "web/**"
       - "design/**"
+      - "src/web/**"
+      - "scripts/build-wiki.ts"
+      - "scripts/build-app-css.ts"
       - ".github/workflows/deploy-web.yml"
 
 # Production deploys queue behind each other. PR previews get a group per PR,
@@ -156,7 +159,13 @@ jobs:
         with:
           node-version: "24.3"
           cache: npm
-          cache-dependency-path: "web/package-lock.json"
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      # The site builds the web app's wiki iframe and stylesheet from the root.
+      - name: Install the app's dependencies
+        working-directory: ${{ github.workspace }}
+        run: npm ci
       - name: Install dependencies
         run: npm ci
       - name: Typecheck
