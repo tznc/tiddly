@@ -119,8 +119,9 @@ fn vault_root_never_gets_native_wiki_bookkeeping_files() {
 
     // $:/-prefixed TW state must land under the hidden state dir, never as a
     // loose file next to the user's own notes.
-    let hidden_state_dir = vault_root.join(".obsidian").join("tiddly");
+    let hidden_state_dir = vault_root.join(".tiddly").join("tiddlers");
     assert!(hidden_state_dir.is_dir());
+    assert!(!vault_root.join(".obsidian").join("tiddly").exists(), "Obsidian's config dir is left alone");
     let state_files: Vec<_> = fs::read_dir(&hidden_state_dir)
         .unwrap()
         .filter_map(|entry| entry.ok())
