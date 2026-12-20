@@ -341,6 +341,13 @@ describe("bundler: tiddly-theme plugin pack", () => {
     expect(pageTemplate).toBeDefined();
     expect(pageTemplate.text).toContain("\\import [subfilter{$:/core/config/GlobalImportFilter}]");
   });
+
+  it("overrides TiddlyWiki's core images with lucide icons", () => {
+    const edit = tiddlers["$:/core/images/edit-button"];
+    expect(edit).toBeDefined();
+    expect(edit.tags).toBe("$:/tags/Image");
+    expect(edit.text).toContain("tc-image-lucide");
+  });
 });
 
 describe("bundler: Tiddly palette", () => {

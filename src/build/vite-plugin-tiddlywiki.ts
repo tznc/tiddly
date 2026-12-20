@@ -17,6 +17,7 @@ import { FIRST_PARTY_PLUGINS } from "../wiki/plugins/registry";
 import { foldIntoPluginPacks } from "./first-party-packs";
 import { excalidrawBundlePlugin } from "./excalidraw-bundle";
 import { inlineFontsourceCss } from "./font-faces";
+import { lucideCoreImageTiddlers } from "./lucide-core-images";
 
 // TIDDLY_MINIFY_WIKI=1 minifies every bundle. The site build (web/plugins/app-shell.ts)
 // sets it: Cloudflare Pages serves files up to 25 MiB. The desktop build stays readable.
@@ -1348,7 +1349,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       generatePluginPack({
         sourceDir: themeSourceDir,
         outputTidPath: generatedThemeTid,
-        extraTiddlers: [themeFontsTiddler(), firstPartyThemesTiddler(), ...themeStyleTiddlers()],
+        extraTiddlers: [themeFontsTiddler(), firstPartyThemesTiddler(), ...themeStyleTiddlers(), ...lucideCoreImageTiddlers()],
         tailwindSources: [
           path.join(themeSourceDir, twSourceGlob),
           path.join(buildDir, "..", "wiki", "template-src", twSourceGlob),
