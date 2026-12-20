@@ -36,6 +36,7 @@ import {
   citeLibrary as ipcCiteLibrary,
   citeRemoveSource as ipcCiteRemoveSource,
   citeRender as ipcCiteRender,
+  citeStyles as ipcCiteStyles,
   citeSources as ipcCiteSources,
   calendarOpenUrl as ipcCalendarOpenUrl,
   pdfExportAnnotated as ipcPdfExportAnnotated,
@@ -104,6 +105,7 @@ import {
   type CiteItem,
   type CiteRendered,
   type CiteSourceStatus,
+  type CiteStyle,
   type CslItem,
   type DocExportResult,
   type DocRequest,
@@ -139,6 +141,7 @@ export type {
   CiteItem,
   CiteRendered,
   CiteSourceStatus,
+  CiteStyle,
   CslItem,
   DocExportResult,
   DocRequest,
@@ -210,7 +213,8 @@ export interface TauriBridge {
   cite_add_source: (path: string) => Promise<CiteSourceStatus[]>;
   cite_remove_source: (path: string) => Promise<CiteSourceStatus[]>;
   cite_library: () => Promise<CslItem[]>;
-  cite_render: (groups: CiteItem[][], stylePath?: string) => Promise<CiteRendered>;
+  cite_render: (groups: CiteItem[][], style?: string) => Promise<CiteRendered>;
+  cite_styles: () => Promise<CiteStyle[]>;
   /** Zotero on this computer (shell commands, not syncadaptor ones): status, Better BibTeX search, picker. */
   zotero_status: () => Promise<ZoteroStatus>;
   zotero_search: (query: string) => Promise<{ id: string; [field: string]: unknown }[]>;
@@ -448,7 +452,8 @@ export const bridge: TauriBridge = {
   cite_add_source: (path) => ipcCiteAddSource(path),
   cite_remove_source: (path) => ipcCiteRemoveSource(path),
   cite_library: () => ipcCiteLibrary(),
-  cite_render: (groups, stylePath) => ipcCiteRender(groups, stylePath),
+  cite_render: (groups, style) => ipcCiteRender(groups, style),
+  cite_styles: () => ipcCiteStyles(),
   zotero_status: () => ipcZoteroStatus(),
   zotero_search: (query) => ipcZoteroSearch(query),
   zotero_cayw: () => ipcZoteroCayw(),

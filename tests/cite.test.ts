@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
 import {
+  citeStyles,
   citeAddSource,
   citeLibrary,
   citeRemoveSource,
@@ -83,10 +84,32 @@ describe("cite commands", () => {
     const rendered = await citeRender([[{ key: "lee2020" }]], style);
     expect(rendered.citations[0]).toContain("[1]");
     expect(await failure(citeRender([[{ key: "lee2020" }]], bib))).toMatch(
-      /\.csl/,
+      /Unknown citation style/,
     );
     expect(await failure(citeAddSource(join(dir, "missing.bib")))).toMatch(
       /not found/,
     );
+  });
+
+  it("lists the bundled styles and formats with APA 7 by default", async () => {
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+    dir = mkdtempSync(join(tmpdir(), "tiddly-cite-"));
+    const bib = join(dir, "library.bib");
+    writeFileSync(bib, BIB);
+    await citeAddSource(bib);
+
+    const styles = await citeStyles();
+    expect(styles.map((style) => style.id)).toEqual([
+      "apa",
+      "chicago-author-date",
+      "harvard-cite-them-right",
+      "ieee",
+      "nlm-citation-sequence",
+    ]);
+    const apa = await citeRender([[{ key: "lee2020", suffix: ", p. 12" }]]);
+    expect(apa.citations[0]).toContain("(Lee, 2020, p. 12)");
+    const ieee = await citeRender([[{ key: "lee2020" }]], "ieee");
+    expect(ieee.citations[0]).toContain("[1]");
   });
 });

@@ -10,6 +10,7 @@ import type {
   CiteItem,
   CiteRendered,
   CiteSourceStatus,
+  CiteStyle,
   CslItem,
   ExportSubwikiRequest,
   ExportSubwikiResponse,
@@ -306,8 +307,11 @@ export const citeRemoveSource = (path: string) =>
 
 export const citeLibrary = () => tauriInvoke<CslItem[]>("cite_library", withWindowLabel());
 
-export const citeRender = (groups: CiteItem[][], stylePath?: string) =>
-  tauriInvoke<CiteRendered>("cite_render", withWindowLabel({ groups, stylePath: stylePath ?? null }));
+/** `style` is a bundled style id (see `citeStyles`) or a `.csl` file path; APA 7 when omitted. */
+export const citeRender = (groups: CiteItem[][], style?: string) =>
+  tauriInvoke<CiteRendered>("cite_render", withWindowLabel({ groups, style: style ?? null }));
+
+export const citeStyles = () => tauriInvoke<CiteStyle[]>("cite_styles");
 /** --- Zotero on this computer (tiddly-cite; local API + Better BibTeX) ------ */
 
 export const zoteroStatus = () => tauriInvoke<ZoteroStatus>("zotero_status");

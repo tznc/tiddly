@@ -215,6 +215,49 @@ pub(crate) fn render(groups: &[Vec<CiteItem>], references: &[Value], style: Opti
     Ok(rendered)
 }
 
+/// A CSL style that ships with the app (`src-tauri/styles/`, vendored from the CSL project).
+#[derive(Debug, Clone, Copy, Serialize)]
+pub(crate) struct BundledStyle {
+    pub id: &'static str,
+    pub title: &'static str,
+    #[serde(skip)]
+    pub text: &'static str,
+}
+
+pub(crate) const DEFAULT_STYLE: &str = "apa";
+
+pub(crate) const BUNDLED_STYLES: &[BundledStyle] = &[
+    BundledStyle { id: "apa", title: "APA 7th edition", text: include_str!("../styles/apa.csl") },
+    BundledStyle {
+        id: "chicago-author-date",
+        title: "Chicago (author-date)",
+        text: include_str!("../styles/chicago-author-date.csl"),
+    },
+    BundledStyle {
+        id: "harvard-cite-them-right",
+        title: "Harvard (Cite Them Right)",
+        text: include_str!("../styles/harvard-cite-them-right.csl"),
+    },
+    BundledStyle { id: "ieee", title: "IEEE", text: include_str!("../styles/ieee.csl") },
+    BundledStyle {
+        id: "nlm-citation-sequence",
+        title: "Vancouver (NLM)",
+        text: include_str!("../styles/nlm-citation-sequence.csl"),
+    },
+];
+
+/// The CSL text for a style setting: a bundled style id, a `.csl` file path, or nothing for APA 7.
+pub(crate) fn resolve_style(style: Option<&str>) -> AppResult<String> {
+    let style = style.map(str::trim).filter(|style| !style.is_empty()).unwrap_or(DEFAULT_STYLE);
+    if let Some(bundled) = BUNDLED_STYLES.iter().find(|bundled| bundled.id == style) {
+        return Ok(bundled.text.to_owned());
+    }
+    if style.to_ascii_lowercase().ends_with(".csl") {
+        return std::fs::read_to_string(style).map_err(|error| format!("Cannot read style {style}: {error}"));
+    }
+    Err(format!("Unknown citation style: {style}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -355,5 +398,32 @@ mod tests {
     #[test]
     fn empty_bib_file_gives_no_items() {
         assert_eq!(parse_library("", BibFormat::BibLaTeX).unwrap(), Vec::<Value>::new());
+    }
+
+    #[test]
+    fn every_bundled_style_formats_a_citation_and_an_entry() {
+        assert_eq!(BUNDLED_STYLES.len(), 5);
+        for style in BUNDLED_STYLES {
+            let out = render(&[vec![cite("lee2020")]], &library(), Some(style.text)).unwrap();
+            assert!(!out.citations[0].is_empty(), "{}", style.id);
+            assert_eq!(out.bibliography.len(), 1, "{}", style.id);
+        }
+    }
+
+    #[test]
+    fn apa_is_the_default_style() {
+        let apa = resolve_style(None).unwrap();
+        let out = render(&[vec![CiteItem { suffix: ", p. 12".into(), ..cite("lee2020") }]], &library(), Some(&apa)).unwrap();
+        assert!(out.citations[0].contains("(Lee, 2020, p. 12)"), "{:?}", out.citations);
+        assert_eq!(resolve_style(Some("")).unwrap(), apa);
+    }
+
+    #[test]
+    fn styles_resolve_by_bundled_id_or_csl_path() {
+        assert!(resolve_style(Some("ieee")).unwrap().contains("IEEE"));
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cite/numeric.csl");
+        assert!(resolve_style(path.to_str()).unwrap().contains("Tiddly test numeric"));
+        assert!(resolve_style(Some("no-such-style")).unwrap_err().contains("Unknown citation style"));
+        assert!(resolve_style(Some("/tmp/missing.csl")).unwrap_err().contains("Cannot read style"));
     }
 }
