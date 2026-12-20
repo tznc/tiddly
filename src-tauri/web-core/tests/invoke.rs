@@ -203,3 +203,33 @@ fn exports_and_reloads_the_sync_database() {
     assert_eq!(call(&mut reopened, "sync_status", json!({}))["pending"], 0);
     assert!(WebCore::new().unwrap().import_db(b"not a database").is_err());
 }
+
+#[test]
+fn signing_out_forgets_the_user_and_their_keys() {
+    let mut core = WebCore::new().unwrap();
+    call(&mut core, "sync_set_auth", signed_in());
+    core.import_secrets(r#"{"sync-user-identity":"AAEC","other":"AAEC"}"#).unwrap();
+    assert_eq!(call(&mut core, "sync_sign_out", json!({})), Value::Null);
+    assert_eq!(core.export_secrets().unwrap(), r#"{"other":"AAEC"}"#);
+    assert_eq!(call(&mut core, "sync_status", json!({}))["signedIn"], false);
+}
+
+#[test]
+fn device_commands_need_this_devices_keys() {
+    let mut core = WebCore::new().unwrap();
+    call(&mut core, "sync_set_auth", signed_in());
+    let error = core.invoke("sync_list_devices", "{}").unwrap_err();
+    assert!(error.starts_with("keys_missing: "), "{error}");
+    let error = core.invoke("sync_approve_link", r#"{"code":"ABCD-EFGH-JKMN"}"#).unwrap_err();
+    assert!(error.starts_with("keys_missing: "), "{error}");
+    // Unlinking only needs the account: the server is unreachable here.
+    let id = r#"{"id":"00000000-0000-4000-8000-000000000002"}"#;
+    assert!(core.invoke("sync_unlink_device", id).unwrap_err().starts_with("network: "));
+    assert!(core.invoke("sync_unlink_device", r#"{"id":"nope"}"#).is_err());
+}
+
+fn signed_in() -> Value {
+    let claims = r#"{"sub":"00000000-0000-4000-8000-000000000001"}"#;
+    let token = format!("e30.{}.sig", base64_url(claims.as_bytes()));
+    json!({ "auth": { "projectUrl": "http://127.0.0.1:9", "apiKey": "anon", "accessToken": token } })
+}

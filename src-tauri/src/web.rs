@@ -94,6 +94,16 @@ struct RestoreArgs {
     recovery_key: String,
 }
 
+#[derive(Deserialize)]
+struct CodeArgs {
+    code: String,
+}
+
+#[derive(Deserialize)]
+struct DeviceArgs {
+    id: Uuid,
+}
+
 const NOT_LINKED: &str = "not_linked: Sync is not enabled for this wiki.";
 
 /// A sync failure as the shell expects it: `"<code>: <message>"`.
@@ -322,6 +332,21 @@ impl WebCore {
             }
             "sync_request_link" => to_json(self.sync.request_link().map_err(sync_error)?),
             "sync_finish_link" => to_json(self.sync.finish_link(&self.secrets).map_err(sync_error)?),
+            "sync_approve_link" => {
+                let CodeArgs { code } = args(cmd, raw)?;
+                self.sync.approve_link(&self.secrets, &code).map_err(sync_error)?;
+                Ok(Value::Null)
+            }
+            "sync_list_devices" => to_json(self.sync.list_devices(&self.secrets).map_err(sync_error)?),
+            "sync_unlink_device" => {
+                let DeviceArgs { id } = args(cmd, raw)?;
+                self.sync.unlink_device(&self.secrets, id).map_err(sync_error)?;
+                Ok(Value::Null)
+            }
+            "sync_sign_out" => {
+                self.sync.sign_out(&self.secrets).map_err(sync_error)?;
+                Ok(Value::Null)
+            }
             "tw_get_status" => Ok(json!({
                 "username": "local",
                 "anonymous": false,
