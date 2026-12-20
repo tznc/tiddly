@@ -1,6 +1,5 @@
-import {execFile} from 'node:child_process';
+import {spawn} from 'node:child_process';
 import path from 'node:path';
-import {promisify} from 'node:util';
 import type {LoadContext, Plugin} from '@docusaurus/types';
 import {APP_ROUTES} from '../../src/web/routes';
 import {APP_SHELL_BASE, APP_SHELL_CSS, appShellRoutes, importMetaEnv} from '../src/lib/app-shell';
@@ -12,8 +11,13 @@ const repoRoot = path.resolve(__dirname, '..', '..');
 /** Gitignored. docusaurus.config.ts serves it as a static directory. */
 export const APP_SHELL_STATIC_DIR = path.join(__dirname, '..', '.app-shell');
 
+// Streams the build's output: it is long, and the site build log should show it.
 const run = (script: string, out: string) =>
-  promisify(execFile)('npm', ['run', '-s', script, '--', out], {cwd: repoRoot});
+  new Promise<void>((resolve, reject) => {
+    spawn('npm', ['run', '-s', script, '--', out], {cwd: repoRoot, stdio: 'inherit'})
+      .on('error', reject)
+      .on('exit', (code) => (code === 0 ? resolve() : reject(new Error(`npm run ${script} exited with ${code}`))));
+  });
 
 const webPackage = (name: string) => path.dirname(require.resolve(`${name}/package.json`, {paths: [__dirname]}));
 
