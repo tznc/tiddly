@@ -101,6 +101,10 @@ export const createMobileWiki = (name: string) =>
 export const switchWiki = (id: string) =>
   tauriInvoke<SharedAppState>("switch_wiki", withWindowLabel({ id }));
 
+/** Opens the local folder synced to a remote wiki (tiddly://wiki/<id>). */
+export const openSyncedWiki = (remoteWikiId: string) =>
+  tauriInvoke<SharedAppState>("open_synced_wiki", withWindowLabel({ remoteWikiId }));
+
 /** --- TiddlyWiki sync / host bridge IPC -------------------------------- */
 
 export const twGetStatus = () =>
