@@ -16,6 +16,7 @@ import { wikitextExtensions } from "./wikitext/extensions";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
 import { isMarkdownTiddlerType } from "../shared-utils";
+import { createCitationChipsExtension } from "./citation-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
 import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
@@ -406,6 +407,7 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
           createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
           createOrgShortcutExtension(tiddlerTitle),
           createCitationExtension(),
+          createCitationChipsExtension(),
         ]
       : [
           StarterKit.configure({ codeBlock: false, link: { openOnClick: false, autolink: true } }),
@@ -419,6 +421,7 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
           createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
           createOrgShortcutExtension(tiddlerTitle),
           createCitationExtension(),
+          createCitationChipsExtension(),
         ],
     content: markdown ? initialText : (parseWikitextToDoc(initialText) as JSONContent),
     onUpdate: ({ editor: nextEditor }) => {
