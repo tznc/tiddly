@@ -52,6 +52,8 @@ test("home: the demo video, when Deploy Web rendered it", async ({ page }, info)
   await expect(video).toHaveAttribute("src", "/video/demo.mp4");
   await expect(video).toHaveAttribute("poster", "/video/demo-poster.jpg");
   expect(await video.evaluate((v: HTMLVideoElement) => v.muted && v.controls)).toBe(true);
+  // The full cut runs about 70 seconds (web/demo/src/timeline.ts).
+  await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.duration || 0)).toBeGreaterThan(55);
   expect((await page.request.get("/video/demo.mp4")).status()).toBe(200);
   await capture(page, {
     name: `home-02-demo-${info.project.name}`,

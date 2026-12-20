@@ -92,6 +92,8 @@
   .tall { display: block !important; max-width: 340px; margin-inline: auto; }
   .pause { top: 12px; right: 12px; }
   .agents, .faq { --hm: 2; }
+  /* The video is short on a phone: the section fits it, not a whole screen. */
+  section.demo { height: auto; }
   .dockScene { height: 460px; padding: 16px 12px 0; }
   .window { display: none; }
   .dock { flex-basis: 100%; height: 440px; }
