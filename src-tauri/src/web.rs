@@ -155,6 +155,24 @@ impl WebCore {
         Ok(Self { store, fs, sync: SyncSession::default(), secrets: MemSecrets::default(), db })
     }
 
+    /// The sync database (device id, link, outbox, cursor) as SQLite bytes, for IndexedDB.
+    pub fn export_db(&self) -> Result<Vec<u8>, String> {
+        let data = self.db.serialize(rusqlite::MAIN_DB).map_err(|e| e.to_string())?;
+        Ok(data.to_vec())
+    }
+
+    /// Loads a sync database that `export_db` saved.
+    pub fn import_db(&mut self, bytes: &[u8]) -> Result<(), String> {
+        let mut db = Connection::open_in_memory().map_err(|e| e.to_string())?;
+        db.deserialize_read_exact(rusqlite::MAIN_DB, bytes, bytes.len(), false)
+            .map_err(|e| format!("saved sync database: {e}"))?;
+        // Reading it proves it is a database; sqlite only checks lazily.
+        db.query_row("SELECT count(*) FROM sqlite_master", [], |row| row.get::<_, i64>(0))
+            .map_err(|e| format!("saved sync database: {e}"))?;
+        self.db = db;
+        Ok(())
+    }
+
     /// This browser's device keys as JSON (`{ name: base64 }`), for IndexedDB.
     pub fn export_secrets(&self) -> Result<String, String> {
         let secrets = self.secrets.0.lock().map_err(|e| e.to_string())?;
@@ -383,6 +401,18 @@ mod bindings {
         #[wasm_bindgen(js_name = exportFiles)]
         pub fn export_files(&self) -> Result<String, JsError> {
             self.0.export_files().map_err(|error| JsError::new(&error))
+        }
+
+        /// `core.exportDb()`: the sync database, for IndexedDB.
+        #[wasm_bindgen(js_name = exportDb)]
+        pub fn export_db(&self) -> Result<Vec<u8>, JsError> {
+            self.0.export_db().map_err(|error| JsError::new(&error))
+        }
+
+        /// `core.importDb(bytes)`: loads a sync database `exportDb` saved.
+        #[wasm_bindgen(js_name = importDb)]
+        pub fn import_db(&mut self, bytes: &[u8]) -> Result<(), JsError> {
+            self.0.import_db(bytes).map_err(|error| JsError::new(&error))
         }
 
         /// `core.exportSecrets()`: this browser's device keys, for IndexedDB.

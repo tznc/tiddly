@@ -191,3 +191,15 @@ fn sync_now_needs_a_saved_wiki() {
     let error = core.invoke("sync_now", "{}").unwrap_err();
     assert!(error.starts_with("not_linked: "), "{error}");
 }
+
+#[test]
+fn exports_and_reloads_the_sync_database() {
+    let core = WebCore::new().unwrap();
+    let saved = core.export_db().unwrap();
+    assert!(saved.starts_with(b"SQLite format 3\0"));
+    let mut reopened = WebCore::new().unwrap();
+    reopened.import_db(&saved).unwrap();
+    assert_eq!(reopened.export_db().unwrap(), saved);
+    assert_eq!(call(&mut reopened, "sync_status", json!({}))["pending"], 0);
+    assert!(WebCore::new().unwrap().import_db(b"not a database").is_err());
+}

@@ -30,7 +30,8 @@ chrono = { version = "0.4", features = ["clock"] }
 # Storage: in-memory databases for now (`Connection::open_in_memory`); the
 # web app will persist them through the Fs trait (IndexedDB) later, or move
 # to one of sqlite-wasm-rs's browser VFSes.
-rusqlite = { version = "0.39", features = ["bundled", "fallible_uint"] }
+# `serialize`: the web core keeps its sync database in IndexedDB (src/web.rs).
+rusqlite = { version = "0.39", features = ["bundled", "fallible_uint", "serialize"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 walkdir = "2"
