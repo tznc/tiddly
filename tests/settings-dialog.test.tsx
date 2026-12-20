@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
-import { babelSettingsGet, listPlugins, pluginBootState, twPutTiddler } from "../src/lib/api";
+import { babelSettingsGet, listPlugins, pluginBootState, setPluginDisabled, twPutTiddler } from "../src/lib/api";
 import { emitEvent, resetTauriMocks, setCommandHandler } from "./setup";
 import { TestWiki } from "./test-utils";
 
@@ -170,6 +170,28 @@ describe("settings dialog plugin management", () => {
 
     expect(await screen.findByRole("alertdialog", { name: "Review Habits" })).toBeTruthy();
     expect((await pluginBootState()).pending).toEqual(["$:/plugins/registry/habits"]);
+    resetTauriMocks();
+  }, 30000);
+
+  it("lists built-in plugins in the catalog and enables a disabled one", async () => {
+    const user = userEvent.setup();
+    setCommandHandler("registry_search", () => []);
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+    await setPluginDisabled("$:/plugins/tiddly-calendar", true);
+
+    const dialog = await openSettings();
+    await user.click(within(dialog).getByRole("button", { name: "Browse plugins" }));
+    const browse = await screen.findByRole("dialog", { name: "Plugin registry" });
+    const builtIn = await within(browse).findByRole("list", { name: "Built-in" });
+    expect(within(browse).getByText(/Ships with Tiddly/)).toBeTruthy();
+    expect(within(browse).getByText(/not reviewed by Tiddly/)).toBeTruthy();
+    expect(within(builtIn).getByRole("button", { name: "Home enabled" }).hasAttribute("disabled")).toBe(true);
+
+    await user.click(within(builtIn).getByRole("button", { name: "Enable Calendar" }));
+    await waitFor(async () => expect((await listPlugins()).disabled).not.toContain("$:/plugins/tiddly-calendar"));
+    expect(await within(builtIn).findByRole("button", { name: "Calendar enabled" })).toBeTruthy();
     resetTauriMocks();
   }, 30000);
 
