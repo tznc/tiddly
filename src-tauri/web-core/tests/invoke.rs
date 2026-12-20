@@ -91,7 +91,9 @@ fn exports_the_wiki_folder_and_reopens_it() {
 fn refuses_files_outside_the_wiki_folder() {
     assert!(WebCore::from_files(r#"{"../etc/passwd":"x"}"#).is_err());
     assert!(WebCore::from_files(r#"{"/abs.tid":"x"}"#).is_err());
+}
 
+#[test]
 fn boots_with_no_third_party_plugins_approved() {
     let mut core = WebCore::new().unwrap();
     let state = call(&mut core, "plugin_boot_state", json!({}));
