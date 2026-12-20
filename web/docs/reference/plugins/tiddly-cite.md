@@ -1,47 +1,115 @@
 ---
-description: "Render citation keys and build a bibliography from reference tiddlers."
+description: "Cite sources from Zotero or library files, format them in a citation style and build a bibliography."
 title: "Citations plugin API for TiddlyWiki"
 sidebar_label: "Citations"
 ---
 
 # Citations
 
-Render citation keys and build a bibliography from reference tiddlers.
+Cite sources from Zotero or library files, format them in a citation style and build a bibliography.
 
 **Plugin**  `$:/plugins/tiddly-cite`
 
-**Current build** · The citation syntax needs the parser. Keep the original keys when moving notes to a wiki without it.
+**Current build** · The citation syntax needs the parser. Keep the original keys when you move notes to a wiki without it.
+
+For setup steps, see [cite sources with Zotero](../../guides/cite-with-zotero.md).
 
 ## tiddly-cite
 
-Use Pandoc citation syntax in wikitext. The parser generates `<$tiddly-cite>` with `source` (original text, default empty) and `items` (a JSON array of parsed citations, default `[]`). Prefer the syntax below so the parser constructs the array. Tiddly batches citations from one tiddler for native rendering.
+Use Pandoc citation syntax in wikitext and in the editor:
 
-Without the native renderer, a single plain key can use cached in-text citation data from its reference. More complex expressions retain the source text.
+| Write | Result in APA |
+| --- | --- |
+| `[@smith2024]` | (Smith, 2024) |
+| `[@lee2020, p. 12]` | (Lee, 2020, p. 12) |
+| `[@lee2020; @smith2024]` | (Lee, 2020; Smith, 2024) |
+| `[-@smith2024]` | (2024) |
+| `@smith2024 shows` | Smith (2024) shows |
+
+The parser generates `<$tiddly-cite>` with `source` (the original text, default empty) and `items` (a JSON array of parsed citations, default `[]`). Prefer the syntax above so the parser builds the array. Tiddly formats all citations in one tiddler in one batch.
+
+A bare `@word` that no source knows stays plain text. This keeps email addresses and handles readable.
+
+## Sources
+
+Tiddly looks up a citation key in this order:
+
+1. Library files: BibTeX, BibLaTeX, RIS or CSL JSON files that you add in the settings.
+2. Zotero, when **Use Zotero on this computer** is on. Zotero must be running with the Better BibTeX add-on.
+3. Saved copies: the CSL JSON on each `@key` reference tiddler.
+
+When Zotero is closed, Tiddly formats citations from saved copies. A citation formatted this way gets the `tiddly-cite-saved` class and a tooltip that says why. The source list belongs to each wiki.
+
+## Reference tiddlers
+
+The first time a note cites a key, Tiddly creates a reference tiddler with the title `@key` and the tag `$:/tags/Reference`. Its fields:
+
+| Field | Value |
+| --- | --- |
+| `cite-key` | The citation key |
+| `cite-csl` | The CSL JSON of the source, used as the saved copy |
+| `cite-entry`, `cite-intext`, `cite-style` | The formatted reference, the in-text citation and the style that made them |
+| `cite-authors`, `cite-year`, `cite-title` | Author, year and title. The offline bibliography sorts by author and year |
+| `cite-doi`, `cite-url` | Present when the source has them |
+| `zotero-key` | Present when the source came from Zotero |
+| `cite-pdf` | Optional. The title of the PDF tiddler for this source |
+
+Reference tiddlers do not appear in the inbox.
+
+## Source panel
+
+Each reference tiddler shows a **Source** panel under its body:
+
+- **Source**: the formatted reference.
+- **PDF**: the tiddler named in `cite-pdf`, or else `<citekey>.pdf` if it exists. **Read beside notes** opens it with `<$action-pdf-open-beside>` from the [PDF plugin](./tiddly-pdf.md). Without a PDF, a list lets you link one of the wiki's PDF tiddlers.
+- **Annotations**: the PDF's `pdf-annotation` tiddlers in page order.
+- **Literature notes**: tiddlers whose `zettel-source` is the PDF or the reference.
+- **Notes that cite this source**: non-system tiddlers whose text contains `@citekey`.
 
 ## tiddly-bibliography
 
-The global procedure `<<bibliography "[tag[Chapter]]">>` wraps the widget. The optional `filter` selects **notes containing citations**. Omit it to collect citations from the current tiddler. To combine citations from several chapters, use `<$tiddly-bibliography filter="[tag[Chapter]]"/>`.
+The global procedure `<<bibliography "[tag[Chapter]]">>` wraps the widget. The optional `filter` selects **notes that contain citations**. Omit it to collect citations from the current tiddler. To combine citations from several chapters, use `<$tiddly-bibliography filter="[tag[Chapter]]"/>`. The procedure also renders in the editor preview.
 
-Reference tiddlers use titles such as `@smith2020` and the tag `$:/tags/Reference`. Without the native renderer, the bibliography uses their cached `cite-entry` fields. An empty `$:/config/tiddly-cite/style-path` selects the default author-date style.
+Without the native renderer, the bibliography uses the cached `cite-entry` fields.
+
+## Editor
+
+- Type `[@` to open the citation picker. It searches your library files and Zotero. **Pick in Zotero…** opens the Zotero citation dialog. **Citation settings…** opens the settings.
+- The editor shows each citation as a chip with its formatted text. Put the cursor on the chip to edit the source.
+
+## Settings
+
+Open **Citation settings** from the command palette or from the picker. The dialog has three sections:
+
+- **Zotero**: the **Use Zotero on this computer** switch and the Zotero status.
+- **Library files**: the files Tiddly reads. **Add library file…** adds one.
+- **Formatting**: the citation style and **List references at the end of notes**.
+
+| Config tiddler | Value |
+| --- | --- |
+| `$:/config/tiddly-cite/style` | A bundled style id, or the path of a `.csl` file. Empty means `apa`. |
+| `$:/config/tiddly-cite/auto-bibliography` | `yes` lists the references under every note that cites a source. |
+
+Bundled styles: `apa` (APA 7th edition), `chicago-author-date`, `harvard-cite-them-right`, `ieee` and `nlm-citation-sequence` (Vancouver).
 
 ## Example
 
 ```text
-See [@smith2020].
+Spacing works [@smith2024], but see @lee2020.
 
-<$tiddly-bibliography/>
+<<bibliography>>
 ```
 
-Use a key from your own library in place of `smith2020`. Inspect the exported wiki separately if readers need offline citations.
+Use keys from your own library in place of `smith2024` and `lee2020`.
 
 ## Check the offline bibliography
 
-Cite the same key in two chapters and select both with the chapter filter. The cached bibliography deduplicates the key and orders entries by `cite-authors` and `cite-year`. If an entry disappears offline, inspect `cite-entry` on the corresponding `@key` tiddler.
+Cite the same key in two chapters and select both with the chapter filter. The cached bibliography removes duplicate keys and orders entries by `cite-authors` and `cite-year`. If an entry disappears offline, inspect `cite-entry` on the `@key` tiddler.
 
 Widget modules in this build — `$:/plugins/tiddly-cite/cite.js`, `$:/plugins/tiddly-cite/bibliography.js`.
 
-Additional bundled modules for inspection — `$:/plugins/tiddly-cite/cite-rule.js` (wikirule), `$:/plugins/tiddly-cite/startup.js` (startup).
+Additional bundled modules for inspection — `$:/plugins/tiddly-cite/cite-rule.js` (wikirule), `$:/plugins/tiddly-cite/startup.js` (startup), `$:/plugins/tiddly-cite/settings.js` (startup).
 
-[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-cite/bibliography.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-cite/bibliography.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
+[Implementation](https://github.com/tznc/tiddly/tree/main/src/wiki/plugins/tiddly-cite) · [Related tests](https://github.com/tznc/tiddly/blob/main/tests/cite.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

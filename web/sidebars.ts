@@ -41,7 +41,7 @@ const sidebars: SidebarsConfig = {
           'guides/import-tiddlers', 'guides/markdown-folders',
         ]},
         {type: 'category', label: 'Customize and edit', items: [
-          'guides/review-plugins', 'concepts/themes', 'guides/edit-wikitext', 'guides/external-edits', 'guides/subwikis',
+          'guides/review-plugins', 'concepts/themes', 'guides/edit-wikitext', 'guides/cite-with-zotero', 'guides/external-edits', 'guides/subwikis',
         ]},
         {type: 'category', label: 'Protect and publish', items: [
           'guides/back-up-wiki', 'guides/git-backups', 'guides/restore-tiddlers', 'guides/export-wiki',
