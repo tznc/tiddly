@@ -1,4 +1,5 @@
 import appShell, {APP_SHELL_STATIC_DIR} from './plugins/app-shell';
+import {supabaseConfig} from './src/lib/app-shell';
 import docsSearch from './docs-search-plugin';
 import {themes as prismThemes} from 'prism-react-renderer';
 import type {Config} from '@docusaurus/types';
@@ -32,11 +33,11 @@ const config: Config = {
   staticDirectories: ['../design/brand', 'static', APP_SHELL_STATIC_DIR],
 
   // The app version names the release files on the download page. The Supabase project backs
-  // sign-in and billing on /account/ and /pricing/; without it those pages say accounts are off.
+  // sign-in and billing on /account/ and /pricing/.
   customFields: {
     appVersion: require('../src-tauri/tauri.conf.json').version,
-    supabaseUrl: process.env.SUPABASE_URL ?? '',
-    supabaseAnonKey: process.env.SUPABASE_ANON_KEY ?? '',
+    supabaseUrl: supabaseConfig(process.env).url,
+    supabaseAnonKey: supabaseConfig(process.env).anonKey,
   },
 
   // PostCSS searches for a config from each CSS file's folder upward. For ../design/tokens.css it
