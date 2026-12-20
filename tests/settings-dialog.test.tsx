@@ -38,22 +38,18 @@ describe("settings dialog plugin management", () => {
     const graph = await within(dialog).findByRole("switch", { name: "Graph" });
     expect(graph.getAttribute("aria-checked")).toBe("true");
     for (const name of ["Home", "Editor"]) {
-      expect(
-        within(dialog).getByRole("switch", { name }).hasAttribute("disabled"),
-      ).toBe(false);
+      expect(within(dialog).getByRole("switch", { name }).hasAttribute("disabled")).toBe(false);
     }
 
     await user.click(graph);
 
-    await waitFor(() =>
-      expect(graph.getAttribute("aria-checked")).toBe("false"),
-    );
+    await waitFor(() => expect(graph.getAttribute("aria-checked")).toBe("false"));
     expect((await listPlugins()).disabled).toEqual(["$:/plugins/tiddly-graph"]);
     await waitFor(() => {
       const src = screen.getByTitle("TiddlyWiki").getAttribute("src") ?? "";
-      expect(
-        new URL(src, "http://localhost").searchParams.get("disabledPlugins"),
-      ).toBe(JSON.stringify(["$:/plugins/tiddly-graph"]));
+      expect(new URL(src, "http://localhost").searchParams.get("disabledPlugins")).toBe(
+        JSON.stringify(["$:/plugins/tiddly-graph"]),
+      );
     });
   }, 30000);
 
@@ -80,13 +76,9 @@ describe("settings dialog plugin management", () => {
     wiki = new TestWiki();
     const { iframeQueries, user } = await wiki.open();
 
-    await user.click(
-      await iframeQueries.findByText("Settings", { selector: "button *" }),
-    );
+    await user.click(await iframeQueries.findByText("Settings", { selector: "button *" }));
 
-    expect(
-      await screen.findByRole("dialog", { name: "Settings" }),
-    ).toBeTruthy();
+    expect(await screen.findByRole("dialog", { name: "Settings" })).toBeTruthy();
   }, 30000);
 
   it("lists an installed plugin as needing review until it is approved", async () => {
@@ -148,7 +140,14 @@ describe("settings dialog plugin management", () => {
   it("browses the registry and installs a plugin, which then waits for review", async () => {
     const user = userEvent.setup();
     setCommandHandler("registry_search", () => [
-      { slug: "habits", name: "Habits", description: "Habit tracker", latestVersion: "0.0.3", hasJavascript: true, updatedAt: "2026-12-18" },
+      {
+        slug: "habits",
+        name: "Habits",
+        description: "Habit tracker",
+        latestVersion: "0.0.3",
+        hasJavascript: true,
+        updatedAt: "2026-12-18",
+      },
     ]);
     setCommandHandler("registry_install", async () => {
       await twPutTiddler("$:/plugins/registry/habits", {
@@ -200,7 +199,13 @@ describe("settings dialog plugin management", () => {
   it("lists catalog themes without sign-in and installs one pending review", async () => {
     const user = userEvent.setup();
     const pack = JSON.stringify([
-      { title: "$:/themes/acme/dusk", type: "application/json", "plugin-type": "theme", name: "Dusk", text: '{"tiddlers":{}}' },
+      {
+        title: "$:/themes/acme/dusk",
+        type: "application/json",
+        "plugin-type": "theme",
+        name: "Dusk",
+        text: '{"tiddlers":{}}',
+      },
     ]);
     const dir = mkdtempSync(join(tmpdir(), "tiddly-catalog-"));
     writeFileSync(join(dir, "dusk.json"), pack);

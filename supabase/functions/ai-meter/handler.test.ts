@@ -54,7 +54,9 @@ Deno.test("a duplicate identifier counts as already sent", async () => {
 });
 
 Deno.test("a failed call stays unmarked; others still go", async () => {
-  const { deps, marked } = fakeDeps([call(1), call(2)], (id) => (id === "ai_usage_1" ? stripeError("rate_limit") : null));
+  const { deps, marked } = fakeDeps([call(1), call(2)], (id) =>
+    id === "ai_usage_1" ? stripeError("rate_limit") : null,
+  );
   assertEquals(await reportUsage(deps), { reported: 1, failed: 1 });
   assertEquals(marked, [2]);
 });
@@ -79,13 +81,15 @@ Deno.test("meterCall sends and marks one pending call", async () => {
   const { deps, sent, marked, asked } = callDeps(call(7, 500));
   assertEquals(await meterCall(deps, 7), true);
   assertEquals(asked, [7]);
-  assertEquals(sent, [{
-    eventName: "tiddly_ai_usage",
-    identifier: "ai_usage_7",
-    customer: "cus_7",
-    value: 500,
-    timestamp: Date.parse("2026-12-20T08:00:00Z") / 1000,
-  }]);
+  assertEquals(sent, [
+    {
+      eventName: "tiddly_ai_usage",
+      identifier: "ai_usage_7",
+      customer: "cus_7",
+      value: 500,
+      timestamp: Date.parse("2026-12-20T08:00:00Z") / 1000,
+    },
+  ]);
   assertEquals(marked, [7]);
 });
 

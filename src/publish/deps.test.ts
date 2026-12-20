@@ -14,7 +14,11 @@ describe.skipIf(!configured)("supabasePublishDeps (local Supabase)", () => {
   it("claims a username, reads it back and lists the user's published wikis", async () => {
     const admin = createClient(env.API_URL!, env.SERVICE_ROLE_KEY!);
     const email = `pub-${crypto.randomUUID().slice(0, 8)}@test.local`;
-    const { data: created } = await admin.auth.admin.createUser({ email, password: "pass-word-123", email_confirm: true });
+    const { data: created } = await admin.auth.admin.createUser({
+      email,
+      password: "pass-word-123",
+      email_confirm: true,
+    });
     const userId = created.user!.id;
     try {
       const user = createClient(env.API_URL!, env.ANON_KEY!, { auth: { persistSession: false } });
@@ -29,7 +33,14 @@ describe.skipIf(!configured)("supabasePublishDeps (local Supabase)", () => {
 
       // One insert each: a bulk insert sends null for columns a row leaves out.
       for (const row of <Record<string, unknown>[]>[
-        { owner_id: userId, slug: "notes", mode: "static", current_version: "v1", size_bytes: 10, published_at: new Date().toISOString() },
+        {
+          owner_id: userId,
+          slug: "notes",
+          mode: "static",
+          current_version: "v1",
+          size_bytes: 10,
+          published_at: new Date().toISOString(),
+        },
         { owner_id: userId, slug: "draft", mode: "interactive" },
       ]) {
         expect((await admin.from("published_wikis").insert(row)).error).toBeNull();

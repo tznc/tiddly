@@ -57,7 +57,9 @@ test("home: the demo video, when Deploy Web rendered it", async ({ page }, info)
   expect((await page.request.get("/video/demo.mp4")).status()).toBe(200);
   await capture(page, {
     name: `home-02-demo-${info.project.name}`,
-    expectations: ["Under the hero, a 'See Tiddly at work' heading over the demo video with its poster frame and play controls, not clipped."],
+    expectations: [
+      "Under the hero, a 'See Tiddly at work' heading over the demo video with its poster frame and play controls, not clipped.",
+    ],
   });
 });
 
@@ -118,7 +120,10 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
   await show("agents");
   const ag = page.locator("#agents");
   await expect(ag.getByRole("heading", { level: 2 })).toHaveText("Agents in a dock, beside your notes");
-  await expect(ag.getByRole("list", { name: /^Agent command-line tools/ }).locator("code")).toHaveText(["claude", "codex"]);
+  await expect(ag.getByRole("list", { name: /^Agent command-line tools/ }).locator("code")).toHaveText([
+    "claude",
+    "codex",
+  ]);
   await expect(ag.getByRole("img", { name: /^The agent dock/ })).toBeVisible();
   await expect(ag.getByText(/terminal|cursor/i)).toHaveCount(0);
   await capture(page, {
@@ -136,7 +141,9 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
   await expect(page.locator("#faq dt").first()).toHaveText("Which devices does Tiddly run on?");
   await capture(page, {
     name: `home-06-faq-${info.project.name}`,
-    expectations: ["Six questions, the first naming desktop and mobile and the third Markdown and Obsidian, each split by a hairline."],
+    expectations: [
+      "Six questions, the first naming desktop and mobile and the third Markdown and Obsidian, each split by a hairline.",
+    ],
   });
 
   await show("get");
@@ -145,7 +152,10 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
   await expect(close.getByRole("link", { name: "Download Tiddly" })).toHaveAttribute("href", "/download/");
   expect(DISCORD_INVITE_URL).toMatch(/^https:\/\/discord\.gg\/[A-Za-z0-9-]+$/);
   await expect(close.getByRole("link", { name: "Join the Discord" })).toHaveAttribute("href", DISCORD_INVITE_URL);
-  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Discord" })).toHaveAttribute("href", DISCORD_INVITE_URL);
+  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Discord" })).toHaveAttribute(
+    "href",
+    DISCORD_INVITE_URL,
+  );
   await capture(page, {
     name: `home-07-close-${info.project.name}`,
     expectations: [
@@ -175,8 +185,10 @@ test("docs: the overview page", async ({ page }, info) => {
 const UA = {
   mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
   linux: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
-  iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
-  android: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+  iphone:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+  android:
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
 };
 
 test.describe("download: a macOS visitor", () => {
@@ -295,7 +307,10 @@ test("docs: authoring paths and downloadable plugin", async ({ page }) => {
   expect(example.ok()).toBe(true);
   expect(await example.text()).toContain("title: $:/plugins/user/reading-queue");
   await page.goto("/docs/reference/plugins/");
-  await page.getByRole("list", { name: "Plugin reference" }).getByRole("link", { name: "action-cyclepriority", exact: true }).click();
+  await page
+    .getByRole("list", { name: "Plugin reference" })
+    .getByRole("link", { name: "action-cyclepriority", exact: true })
+    .click();
   await expect(page).toHaveURL(/tiddly-org\/#action-cyclepriority$/);
   await expect(page.locator("#action-cyclepriority")).toBeVisible();
 });

@@ -20,9 +20,7 @@ it("captures preview plugins badged in Settings > Plugins, and one turned off", 
       }),
     );
   });
-  const dialog = within(
-    await screen.findByRole("dialog", { name: "Settings" }),
-  );
+  const dialog = within(await screen.findByRole("dialog", { name: "Settings" }));
   const agents = await dialog.findByRole("switch", { name: "Agents" });
   await waitFor(() => expect(agents.hasAttribute("disabled")).toBe(false));
 
@@ -36,14 +34,10 @@ it("captures preview plugins badged in Settings > Plugins, and one turned off", 
   });
 
   await user.click(agents);
-  await waitFor(() =>
-    expect(agents.getAttribute("aria-checked")).toBe("false"),
-  );
+  await waitFor(() => expect(agents.getAttribute("aria-checked")).toBe("false"));
   await captureDocument(document, {
     name: "settings-feature-preview-02-agents-off",
-    expectations: [
-      "The Agents row keeps its Preview badge and its switch is now off.",
-    ],
+    expectations: ["The Agents row keeps its Preview badge and its switch is now off."],
   });
 
   wiki.disposeWikiShellIframe();

@@ -16,11 +16,7 @@ import { SaveToAccount } from "./sync/SaveToAccountBanner";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
 import type { PresencePeer } from "./sync/realtime";
 import { SyncProvider } from "./sync/SyncProvider";
-import {
-  applyThemeModeClass,
-  THEME_MODE_STORAGE_KEY,
-  THEME_TIDDLER_TITLE,
-} from "./wiki/theme-mode";
+import { applyThemeModeClass, THEME_MODE_STORAGE_KEY, THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
 
 // Install the bridge on the parent window eagerly so window.parent.__TW_TAURI_BRIDGE__
@@ -68,7 +64,11 @@ function Wiki({ wikiId }: WikiProps) {
     // The shell shares the wiki's UI theme, read from the wiki's own config tiddler.
     let cancelled = false;
     installThemeStyles();
-    const text = (title: string) => twGetTiddler(title).then((fields) => fields.text, () => undefined);
+    const text = (title: string) =>
+      twGetTiddler(title).then(
+        (fields) => fields.text,
+        () => undefined,
+      );
     Promise.all([text(THEME_TIDDLER_TITLE), text(STYLE_CONFIG_TITLE), text(THEME_CONFIG_TITLE)]).then(
       ([theme, style, legacy]) => !cancelled && applyUiTheme(tiddlySlug({ theme, style, legacy })),
     );
@@ -87,7 +87,9 @@ function Wiki({ wikiId }: WikiProps) {
         const approved = safeMode ? [] : state.approved;
         // Read synchronously by user-plugins-preload in the iframe, before TiddlyWiki boots.
         window.__TIDDLY_BOOT_PLUGINS__ = approved;
-        const disabled = safeMode ? [...state.disabled, ...state.approved.map((fields) => fields.title)] : state.disabled;
+        const disabled = safeMode
+          ? [...state.disabled, ...state.approved.map((fields) => fields.title)]
+          : state.disabled;
         setDisabledPlugins([...new Set([...disabled, ...previewDisabledPlugins()])]);
       })
       .catch((err) => {
@@ -146,7 +148,9 @@ function Wiki({ wikiId }: WikiProps) {
         applyThemeModeClass(isDark, iframeRef.current.contentDocument);
       }
     });
-    return () => { unlisten.then((fn) => fn()); };
+    return () => {
+      unlisten.then((fn) => fn());
+    };
   }, []);
 
   useEffect(() => {
@@ -177,10 +181,7 @@ function Wiki({ wikiId }: WikiProps) {
 
   const openAdvancedSettings = () => {
     setSettingsOpen(false);
-    iframeRef.current?.contentWindow?.postMessage(
-      { type: "tiddly:navigate-open-solo", title: "$:/ControlPanel" },
-      "*",
-    );
+    iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:navigate-open-solo", title: "$:/ControlPanel" }, "*");
   };
 
   const reloadFromDisk = () => {

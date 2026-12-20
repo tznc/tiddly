@@ -18,7 +18,9 @@ export function clozeNumbers(line: string): number[] {
 }
 
 const replace = (line: string, fn: (n: number, text: string, hint: string | undefined) => string) =>
-  line.replace(new RegExp(CLOZE_PATTERN.source, "g"), (_all, n: string, text: string, hint?: string) => fn(Number(n), text, hint));
+  line.replace(new RegExp(CLOZE_PATTERN.source, "g"), (_all, n: string, text: string, hint?: string) =>
+    fn(Number(n), text, hint),
+  );
 
 export function stripCloze(line: string): string {
   return replace(line, (_n, text) => text);

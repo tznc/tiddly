@@ -37,13 +37,9 @@ it("shows today's agenda on Home and deadline warnings on the Reminders page", a
   await twReloadWikiStore();
   await waitForTiddlerSynced(iframeWin, "Thesis draft");
 
-  await user.click(
-    await iframeQueries.findByText("Home", { selector: "button *" }),
-  );
+  await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
   const tile = () => {
-    const el = iframeDoc.querySelector(
-      '[data-tiddly-part="org-today"]',
-    ) as HTMLElement | null;
+    const el = iframeDoc.querySelector('[data-tiddly-part="org-today"]') as HTMLElement | null;
     if (!el) throw new Error("Today tile not mounted");
     return within(el);
   };
@@ -66,17 +62,11 @@ it("shows today's agenda on Home and deadline warnings on the Reminders page", a
       ) as HTMLElement,
     );
   await user.click(grant().getByTitle("Cycle task state"));
-  await waitFor(() =>
-    expect(grant().getByTitle("Cycle task state").textContent).toBe("NEXT"),
-  );
+  await waitFor(() => expect(grant().getByTitle("Cycle task state").textContent).toBe("NEXT"));
 
-  await user.click(
-    await iframeQueries.findByText("Reminders", { selector: "button *" }),
-  );
+  await user.click(await iframeQueries.findByText("Reminders", { selector: "button *" }));
   const deadlines = await waitFor(() => {
-    const el = iframeDoc.querySelector(
-      '[data-tiddly-part="reminders:deadlines"]',
-    ) as HTMLElement | null;
+    const el = iframeDoc.querySelector('[data-tiddly-part="reminders:deadlines"]') as HTMLElement | null;
     if (!el) throw new Error("deadlines section not mounted");
     return within(el);
   });

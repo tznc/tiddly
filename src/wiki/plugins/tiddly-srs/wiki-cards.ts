@@ -72,7 +72,9 @@ export function listDecks(): Deck[] {
 
 export function saveDeck(name: string, filter: string): Deck {
   const title = deckTitleForName(name, $tw.wiki.filterTiddlers(`[tag[${DECK_TAG}]]`));
-  $tw.wiki.addTiddler(new $tw.Tiddler({ title, tags: DECK_TAG, caption: name.trim(), filter: filter.trim(), text: "" }));
+  $tw.wiki.addTiddler(
+    new $tw.Tiddler({ title, tags: DECK_TAG, caption: name.trim(), filter: filter.trim(), text: "" }),
+  );
   return { title, name: name.trim(), filter: filter.trim() };
 }
 
@@ -102,4 +104,3 @@ export function saveReview(item: QueueItem, grade: SrsGrade, now: Date): void {
   $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(title), { title, type: "text/plain", text }));
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
 }
-

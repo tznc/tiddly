@@ -18,10 +18,7 @@ const open = () =>
     request.onerror = () => reject(request.error);
   });
 
-const run = async <T>(
-  mode: IDBTransactionMode,
-  body: (store: IDBObjectStore) => IDBRequest<T>,
-) => {
+const run = async <T>(mode: IDBTransactionMode, body: (store: IDBObjectStore) => IDBRequest<T>) => {
   const db = await open();
   return new Promise<T>((resolve, reject) => {
     const request = body(db.transaction(STORE, mode).objectStore(STORE));
@@ -45,18 +42,13 @@ export const loadSaved =
   (wiki: string) =>
   async <K extends keyof SavedWiki>(key: K) => {
     const record = await idbStorage.get(storageKey(wiki, key));
-    return (
-      key === "secrets" ? await openSecrets(record, idbStorage) : record
-    ) as SavedWiki[K] | undefined;
+    return (key === "secrets" ? await openSecrets(record, idbStorage) : record) as SavedWiki[K] | undefined;
   };
 
 export const saveWiki = (wiki: string) => async (saved: SavedWiki) => {
   for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) continue;
-    const record =
-      key === "secrets"
-        ? await sealSecrets(value as string, idbStorage)
-        : value;
+    const record = key === "secrets" ? await sealSecrets(value as string, idbStorage) : value;
     await idbStorage.put(storageKey(wiki, key as keyof SavedWiki), record);
   }
 };

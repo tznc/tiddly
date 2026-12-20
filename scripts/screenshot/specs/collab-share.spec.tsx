@@ -96,7 +96,16 @@ it("captures an invite in the invitee's Sync panel", async () => {
     },
     syncNow: () => {},
   } as unknown as SyncPanelActions;
-  for (const key of ["signInWithGoogle", "restoreKeys", "approveLink", "unlinkDevice", "enable", "join", "openBilling", "signOut"])
+  for (const key of [
+    "signInWithGoogle",
+    "restoreKeys",
+    "approveLink",
+    "unlinkDevice",
+    "enable",
+    "join",
+    "openBilling",
+    "signOut",
+  ])
     (actions as unknown as Record<string, unknown>)[key] = noop;
   const state: SyncDriverState = {
     status: { signedIn: true, keysReady: true, linkedWikiId: null, pending: 0 },
@@ -119,7 +128,9 @@ it("captures an invite in the invitee's Sync panel", async () => {
   await screen.findByText(/Accepted. The wiki appears here/);
   await captureDocument(document, {
     name: "collab-share-05-invitee-accepted",
-    expectations: ["The invite row now says it was accepted and the wiki appears once olive@example.com's app shares it; no Accept button."],
+    expectations: [
+      "The invite row now says it was accepted and the wiki appears once olive@example.com's app shares it; no Accept button.",
+    ],
   });
 }, 60000);
 
@@ -132,26 +143,33 @@ it("captures presence: who is here and who edits this tiddler", async () => {
 
   // The real editor reports what this window edits to the shell.
   const reported: unknown[] = [];
-  const onMessage = (event: MessageEvent) => event.data?.type === "tiddly:presence-state" && reported.push(event.data.editing);
+  const onMessage = (event: MessageEvent) =>
+    event.data?.type === "tiddly:presence-state" && reported.push(event.data.editing);
   window.addEventListener("message", onMessage);
-  const frame = await waitFor(() => {
-    const el = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="GettingStarted"] .ProseMirror');
-    expect(el).toBeTruthy();
-    return el as HTMLElement;
-  }, { timeout: 15000 });
+  const frame = await waitFor(
+    () => {
+      const el = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="GettingStarted"] .ProseMirror');
+      expect(el).toBeTruthy();
+      return el as HTMLElement;
+    },
+    { timeout: 15000 },
+  );
   await user.click(frame);
   await waitFor(() => expect(reported).toContain("GettingStarted"));
   window.removeEventListener("message", onMessage);
 
   // What the shell posts once it has opened the peers' sealed presence.
   const state = (editing: string | null) => JSON.stringify({ editing });
-  iframeWin.postMessage({
-    type: "tiddly:presence-peers",
-    peers: [
-      { key: "k1", userId: "u-gina", deviceId: "d1", state: state("GettingStarted") },
-      { key: "k2", userId: "u-vic", deviceId: "d2", state: state(null) },
-    ],
-  }, "*");
+  iframeWin.postMessage(
+    {
+      type: "tiddly:presence-peers",
+      peers: [
+        { key: "k1", userId: "u-gina", deviceId: "d1", state: state("GettingStarted") },
+        { key: "k2", userId: "u-vic", deviceId: "d2", state: state(null) },
+      ],
+    },
+    "*",
+  );
   await iframeQueries.findByRole("group", { name: "Also here: Gina Google, vic@example.com" });
   await iframeQueries.findByText(/Gina Google is editing this/);
   await captureDocument(iframeDoc, {

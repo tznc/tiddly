@@ -32,7 +32,9 @@ const duskPack = () => ({
 
 const writeDuskPack = (wiki: TestWiki) => {
   const { text, ...fields } = duskPack();
-  const header = Object.entries(fields).map(([key, value]) => `${key}: ${value}`).join("\n");
+  const header = Object.entries(fields)
+    .map(([key, value]) => `${key}: ${value}`)
+    .join("\n");
   writeFileSync(join(wiki.tiddlersDir, "$__themes_user_dusk.tid"), `${header}\n\n${text}\n`);
 };
 
@@ -70,11 +72,7 @@ describe("settings appearance", () => {
         .getAllByRole("tab")
         .map((tab) => tab.textContent),
     ).toEqual(["Plugins", "Appearance"]);
-    expect(
-      within(tabs)
-        .getByRole("tab", { name: "Plugins" })
-        .getAttribute("aria-selected"),
-    ).toBe("true");
+    expect(within(tabs).getByRole("tab", { name: "Plugins" }).getAttribute("aria-selected")).toBe("true");
   }, 30000);
 
   it("applies the chosen style of the Tiddly theme to the shell and the wiki", async () => {
@@ -85,17 +83,11 @@ describe("settings appearance", () => {
 
     const dialog = await openSettings();
     await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
-    await user.click(
-      await within(dialog).findByRole("radio", { name: /Nord/ }),
-    );
+    await user.click(await within(dialog).findByRole("radio", { name: /Nord/ }));
 
-    await waitFor(() =>
-      expect(document.documentElement.dataset.tiddlyTheme).toBe("nord"),
-    );
+    await waitFor(() => expect(document.documentElement.dataset.tiddlyTheme).toBe("nord"));
     expect(await textOf(STYLE_CONFIG_TITLE)).toBe(tiddlyStyleTitle("nord"));
-    await waitFor(() =>
-      expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe("nord"),
-    );
+    await waitFor(() => expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe("nord"));
   }, 30000);
 
   it("returns to the default theme", async () => {
@@ -109,17 +101,11 @@ describe("settings appearance", () => {
     const dialog = await openSettings();
     await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
     const sepia = await within(dialog).findByRole("radio", { name: /Sepia/ });
-    await waitFor(() =>
-      expect(sepia.getAttribute("aria-checked")).toBe("true"),
-    );
+    await waitFor(() => expect(sepia.getAttribute("aria-checked")).toBe("true"));
     await user.click(within(dialog).getByRole("radio", { name: /Default/ }));
 
-    await waitFor(() =>
-      expect(document.documentElement.dataset.tiddlyTheme).toBeUndefined(),
-    );
-    await waitFor(() =>
-      expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBeUndefined(),
-    );
+    await waitFor(() => expect(document.documentElement.dataset.tiddlyTheme).toBeUndefined());
+    await waitFor(() => expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBeUndefined());
   }, 30000);
 
   it("lists an approved custom theme and switches to it, its styles and its layouts", async () => {
@@ -136,7 +122,11 @@ describe("settings appearance", () => {
     await user.click(within(dialog).getByRole("tab", { name: "Appearance" }));
     const themes = await within(dialog).findByRole("radiogroup", { name: "Theme" });
     const dusk = await within(themes).findByRole("radio", { name: /^Dusk/ });
-    expect(within(themes).getByRole("radio", { name: /^Tiddly/ }).getAttribute("aria-checked")).toBe("true");
+    expect(
+      within(themes)
+        .getByRole("radio", { name: /^Tiddly/ })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
     expect(within(themes).getByText("Dark only")).toBeTruthy();
     expect(within(themes).getByText("Light and dark")).toBeTruthy();
 

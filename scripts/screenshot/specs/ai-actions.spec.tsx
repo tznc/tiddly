@@ -37,11 +37,22 @@ it("captures summarizing a tiddler from the AI actions toolbar menu", async () =
   });
 
   act(() => {
-    emitEvent("ai-event", { runId: "r1", event: { kind: "done", result: "An intro to this local wiki.", isError: false, providerSessionId: "s1", costUsd: null } });
+    emitEvent("ai-event", {
+      runId: "r1",
+      event: {
+        kind: "done",
+        result: "An intro to this local wiki.",
+        isError: false,
+        providerSessionId: "s1",
+        costUsd: null,
+      },
+    });
     emitEvent("ai-exit", { runId: "r1", exitCode: 0, error: null });
   });
   const file = path.join(wiki.tiddlersDir, "GettingStarted.tid");
-  await waitFor(() => expect(Verifier.tiddlerContains(file, "summary: An intro to this local wiki.")).toBe(true), { timeout: 15000 });
+  await waitFor(() => expect(Verifier.tiddlerContains(file, "summary: An intro to this local wiki.")).toBe(true), {
+    timeout: 15000,
+  });
   await captureDocument(iframeDoc, {
     name: "ai-actions-03-saved",
     expectations: ["The popover has closed and the tiddler is shown as before."],

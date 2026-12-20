@@ -3,12 +3,9 @@ import { APP_ROUTES } from "./routes";
 import { isValidSlug, isValidUsername } from "./names";
 
 describe("isValidUsername", () => {
-  it.each(["alice", "bob-smith", "a1b", "x".repeat(30), "abc-123-def"])(
-    "accepts %s",
-    (name) => {
-      expect(isValidUsername(name)).toBe(true);
-    },
-  );
+  it.each(["alice", "bob-smith", "a1b", "x".repeat(30), "abc-123-def"])("accepts %s", (name) => {
+    expect(isValidUsername(name)).toBe(true);
+  });
 
   it.each([
     "ab",
@@ -30,19 +27,13 @@ describe("isValidUsername", () => {
 });
 
 describe("isValidSlug", () => {
-  it.each(["a", "notes", "my-notes-2", "x".repeat(64)])(
-    "accepts %s",
-    (slug) => {
-      expect(isValidSlug(slug)).toBe(true);
-    },
-  );
+  it.each(["a", "notes", "my-notes-2", "x".repeat(64)])("accepts %s", (slug) => {
+    expect(isValidSlug(slug)).toBe(true);
+  });
 
-  it.each(["", "x".repeat(65), "Notes", "-a", "a-", "a--b", "a_b", "a.html"])(
-    "rejects %s",
-    (slug) => {
-      expect(isValidSlug(slug)).toBe(false);
-    },
-  );
+  it.each(["", "x".repeat(65), "Notes", "-a", "a-", "a--b", "a_b", "a.html"])("rejects %s", (slug) => {
+    expect(isValidSlug(slug)).toBe(false);
+  });
 });
 
 // Top-level entries of a Docusaurus build (`ls web/build`), plus /img/. app/
@@ -67,10 +58,7 @@ const SITE_BUILD_ENTRIES = [
 describe("route names are not usernames", () => {
   const firstSegments = APP_ROUTES.map((route) => route.split("/")[1]);
 
-  it.each([...firstSegments, ...SITE_BUILD_ENTRIES])(
-    "%s is not a valid username",
-    (name) => {
-      expect(isValidUsername(name)).toBe(false);
-    },
-  );
+  it.each([...firstSegments, ...SITE_BUILD_ENTRIES])("%s is not a valid username", (name) => {
+    expect(isValidUsername(name)).toBe(false);
+  });
 });

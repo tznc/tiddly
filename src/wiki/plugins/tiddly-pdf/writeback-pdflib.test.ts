@@ -27,7 +27,12 @@ const annots = async (bytes: Uint8Array, page: number) => {
       const value = dict.get(PDFLib.PDFName.of(key));
       return value instanceof PDFLib.PDFString || value instanceof PDFLib.PDFHexString ? value.decodeText() : "";
     };
-    return [String(dict.get(PDFLib.PDFName.of("Subtype"))), text("NM"), text("Contents"), Boolean(dict.get(PDFLib.PDFName.of("AP")))];
+    return [
+      String(dict.get(PDFLib.PDFName.of("Subtype"))),
+      text("NM"),
+      text("Contents"),
+      Boolean(dict.get(PDFLib.PDFName.of("AP"))),
+    ];
   });
 };
 
@@ -40,11 +45,18 @@ describe("writeAnnotations (pdf-lib)", () => {
   it("replaces this app's earlier annotations and keeps a reader's own", async () => {
     const doc = await PDFLib.PDFDocument.load(new Uint8Array(textPdf(2)));
     const foreign = doc.context.register(
-      doc.context.obj({ Type: "Annot", Subtype: "Text", Rect: [10, 10, 20, 20], NM: PDFLib.PDFString.of("reader-note") }),
+      doc.context.obj({
+        Type: "Annot",
+        Subtype: "Text",
+        Rect: [10, 10, 20, 20],
+        NM: PDFLib.PDFString.of("reader-note"),
+      }),
     );
     doc.getPage(0).node.set(PDFLib.PDFName.of("Annots"), doc.context.obj([foreign]));
     const once = await writeAnnotations(PDFLib, await doc.save(), [spec("1"), spec("2", { page: 1 })]);
-    const twice = await writeAnnotations(PDFLib, once, [spec("3", { subtype: "Square", quadPoints: [], contents: "Figure — résumé" })]);
+    const twice = await writeAnnotations(PDFLib, once, [
+      spec("3", { subtype: "Square", quadPoints: [], contents: "Figure — résumé" }),
+    ]);
     expect((await annots(twice, 0)).map((a) => a.slice(0, 3))).toEqual([
       ["/Text", "reader-note", ""],
       ["/Square", "tiddly:3", "Figure — résumé"],
@@ -53,6 +65,8 @@ describe("writeAnnotations (pdf-lib)", () => {
   });
 
   it("rejects pages that do not exist", async () => {
-    await expect(writeAnnotations(PDFLib, new Uint8Array(textPdf(1)), [spec("x", { page: 4 })])).rejects.toThrow("page 5");
+    await expect(writeAnnotations(PDFLib, new Uint8Array(textPdf(1)), [spec("x", { page: 4 })])).rejects.toThrow(
+      "page 5",
+    );
   });
 });

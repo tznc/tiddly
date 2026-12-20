@@ -9,7 +9,7 @@ const b64 = (rel: string) => Buffer.from(`font:${rel}`).toString("base64");
 
 describe("inlineExcalidrawFonts", () => {
   it("inlines font paths in JS string literals as woff2 data URLs", () => {
-    const js = 'a("./fonts/Excalifont/Excalifont-Regular-abc.woff2"),b(\'./fonts/Virgil/Virgil-Regular.woff2\')';
+    const js = "a(\"./fonts/Excalifont/Excalifont-Regular-abc.woff2\"),b('./fonts/Virgil/Virgil-Regular.woff2')";
     expect(inlineExcalidrawFonts(js, read)).toBe(
       `a("data:font/woff2;base64,${b64("Excalifont/Excalifont-Regular-abc.woff2")}"),b('data:font/woff2;base64,${b64("Virgil/Virgil-Regular.woff2")}')`,
     );
@@ -48,7 +48,9 @@ describe("font-subset stub", () => {
   it("returns the whole font as a woff2 data URL, like Excalidraw's own toBase64", async () => {
     const stub = await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(STUBS["subset-shared"])}`);
     const font = new Uint8Array([1, 2, 3]).buffer;
-    expect(await stub.subsetToBase64(font, [65])).toBe(`data:font/woff2;base64,${Buffer.from([1, 2, 3]).toString("base64")}`);
+    expect(await stub.subsetToBase64(font, [65])).toBe(
+      `data:font/woff2;base64,${Buffer.from([1, 2, 3]).toString("base64")}`,
+    );
   });
 });
 
@@ -58,13 +60,21 @@ describe("Excalidraw package layout (guards upgrades)", () => {
     ...new Set(
       readdirSync(dist)
         .filter((name) => name.endsWith(".js"))
-        .flatMap((name) => [...readFileSync(path.join(dist, name), "utf8").matchAll(/import\("([^"]+)"\)/g)].map((m) => m[1]))
+        .flatMap((name) =>
+          [...readFileSync(path.join(dist, name), "utf8").matchAll(/import\("([^"]+)"\)/g)].map((m) => m[1]),
+        )
         // `import("./locales/**/*.json")` is a glob in a comment, not an import.
         .filter((spec) => !spec.includes("*")),
     ),
   ];
   // Lazy imports we keep in the bundle on purpose: small, and needed for images.
-  const KEPT = [/^\.\/data\/image-[\w-]+\.js$/, /^\.\/locales\/(en|percentages)-[\w-]+\.js$/, /^canvas-roundrect-polyfill$/, /^image-blob-reduce$/, /^pica$/];
+  const KEPT = [
+    /^\.\/data\/image-[\w-]+\.js$/,
+    /^\.\/locales\/(en|percentages)-[\w-]+\.js$/,
+    /^canvas-roundrect-polyfill$/,
+    /^image-blob-reduce$/,
+    /^pica$/,
+  ];
 
   it("every lazy import is either stubbed or known to be small", () => {
     const unknown = imports.filter((spec) => !isStubbedExcalidrawImport(spec) && !KEPT.some((re) => re.test(spec)));
@@ -74,6 +84,8 @@ describe("Excalidraw package layout (guards upgrades)", () => {
   it("each stub still matches something, so a renamed chunk cannot slip back in", () => {
     expect(imports).toContain("@excalidraw/mermaid-to-excalidraw");
     expect(imports.filter((spec) => isStubbedExcalidrawImport(spec) === "subset")).toHaveLength(2);
-    expect(imports.filter((spec) => /\/locales\//.test(spec) && isStubbedExcalidrawImport(spec) === true).length).toBeGreaterThan(10);
+    expect(
+      imports.filter((spec) => /\/locales\//.test(spec) && isStubbedExcalidrawImport(spec) === true).length,
+    ).toBeGreaterThan(10);
   });
 });

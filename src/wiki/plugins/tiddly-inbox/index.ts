@@ -6,11 +6,12 @@
 
 declare const require: (path: string) => { widget: new (a?: unknown, b?: unknown) => unknown };
 declare const exports: Record<string, unknown>;
-declare const window: Window & typeof globalThis & {
-  __TW_TAURI_BRIDGE__?: {
-    tw_put_tiddler?: (title: string, fields: Record<string, unknown>) => Promise<unknown>;
+declare const window: Window &
+  typeof globalThis & {
+    __TW_TAURI_BRIDGE__?: {
+      tw_put_tiddler?: (title: string, fields: Record<string, unknown>) => Promise<unknown>;
+    };
   };
-};
 declare const $tw: {
   browser?: boolean;
   Tiddler: new (...args: unknown[]) => unknown;
@@ -151,7 +152,11 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[]): vo
 
 function excerpt(text: unknown): string {
   const value = typeof text === "string" ? text : "";
-  const lines = value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 3);
+  const lines = value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 3);
   return lines.join(" ").slice(0, 220);
 }
 
@@ -174,7 +179,8 @@ function openTagPicker(wiki: Wiki, title: string, anchor: HTMLElement, onSaved: 
   const allTags = listSelectableTags(wiki, title);
   const pop = document.createElement("div");
   pop.className = "tiddly-inbox-tag-popover";
-  pop.style.cssText = "position:fixed;z-index:1000;min-width:220px;max-width:280px;max-height:260px;overflow:auto;background:var(--popover);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-lg);padding:8px;";
+  pop.style.cssText =
+    "position:fixed;z-index:1000;min-width:220px;max-width:280px;max-height:260px;overflow:auto;background:var(--popover);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-lg);padding:8px;";
   const rect = anchor.getBoundingClientRect();
   pop.style.left = `${Math.max(8, rect.left)}px`;
   pop.style.top = `${rect.bottom + 6}px`;
@@ -183,7 +189,8 @@ function openTagPicker(wiki: Wiki, title: string, anchor: HTMLElement, onSaved: 
   list.style.cssText = "display:flex;flex-direction:column;gap:6px;";
   for (const tag of allTags) {
     const row = document.createElement("label");
-    row.style.cssText = "display:flex;gap:8px;align-items:center;cursor:pointer;font-size:12.5px;color:var(--foreground);";
+    row.style.cssText =
+      "display:flex;gap:8px;align-items:center;cursor:pointer;font-size:12.5px;color:var(--foreground);";
     const input = document.createElement("input");
     input.type = "checkbox";
     input.checked = selected.has(tag);
@@ -316,9 +323,10 @@ MarkDoneWidget.prototype.invokeAction = function (this: WidgetInstance & DoneAtt
   const wiki = this.wiki;
   const requested = [...new Set(collectActionTitles(wiki, this, this.actionFilter, this.actionTiddler))];
   const inboxSet = new Set(listInboxTitles(wiki));
-  const titles = (requested.filter((title) => inboxSet.has(title)).length > 0
-    ? requested.filter((title) => inboxSet.has(title))
-    : listInboxTitles(wiki));
+  const titles =
+    requested.filter((title) => inboxSet.has(title)).length > 0
+      ? requested.filter((title) => inboxSet.has(title))
+      : listInboxTitles(wiki);
   for (const title of titles) {
     if (isProtectedTitle(title)) continue;
     const archivedFields = triageToArchive(wiki, title);
@@ -544,7 +552,8 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
       for (const tag of currentTags) {
         const chip = document.createElement("span");
         chip.textContent = tag;
-        chip.style.cssText = "display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:4px;background:var(--muted);font-size:10.5px;color:var(--foreground);";
+        chip.style.cssText =
+          "display:inline-flex;align-items:center;height:18px;padding:0 7px;border-radius:4px;background:var(--muted);font-size:10.5px;color:var(--foreground);";
         chips.appendChild(chip);
       }
       item.appendChild(chips);
@@ -597,7 +606,8 @@ InboxHomeWidget.prototype.renderSummary = function (this: InboxHomeInstance, con
   container.appendChild(heading);
 
   const count = document.createElement("p");
-  count.textContent = titles.length === 0 ? "Inbox is empty." : `${titles.length} item${titles.length === 1 ? "" : "s"} waiting`;
+  count.textContent =
+    titles.length === 0 ? "Inbox is empty." : `${titles.length} item${titles.length === 1 ? "" : "s"} waiting`;
   count.style.cssText = "margin:0 0 10px;color:var(--foreground);font-size:12.5px;";
   container.appendChild(count);
 
@@ -638,19 +648,13 @@ if (typeof $tw !== "undefined" && $tw.browser) {
       }
       const journalModeRaw = $tw.wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "");
       if (journalModeRaw.trim() === "yes") {
-        const journalSet = new Set(
-          listJournalTitles($tw.wiki, $tw.utils.formatDateString.bind($tw.utils)),
-        );
+        const journalSet = new Set(listJournalTitles($tw.wiki, $tw.utils.formatDateString.bind($tw.utils)));
         if (!shouldStayInJournalMode(event.navigateTo, journalSet, (t) => $tw.wiki.getTiddler(t))) {
           const prevMode = $tw.wiki.getTiddler(JOURNAL_MODE_STATE_TITLE);
           $tw.wiki.addTiddler(new $tw.Tiddler(prevMode, { title: JOURNAL_MODE_STATE_TITLE, text: "" }));
         }
       }
-      if (
-        !event.navigateTo ||
-        event.navigateTo === INBOX_VIEW_TITLE ||
-        event.navigateTo === JOURNAL_VIEW_TITLE
-      ) {
+      if (!event.navigateTo || event.navigateTo === INBOX_VIEW_TITLE || event.navigateTo === JOURNAL_VIEW_TITLE) {
         return event;
       }
       removeTitleFromStoryList($tw.wiki, "$:/StoryList", INBOX_VIEW_TITLE);

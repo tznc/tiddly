@@ -1,17 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { FIRST_PARTY_THEMES } from "./first-party";
-import {
-  TIDDLY_THEME,
-  parseTwList,
-  readThemePack,
-  tiddlySlug,
-  tiddlyStyleTitle,
-} from "./contract";
+import { TIDDLY_THEME, parseTwList, readThemePack, tiddlySlug, tiddlyStyleTitle } from "./contract";
 
-const pack = (
-  fields: Record<string, string>,
-  tiddlers: Record<string, Record<string, string>>,
-) => ({
+const pack = (fields: Record<string, string>, tiddlers: Record<string, Record<string, string>>) => ({
   "plugin-type": "theme",
   type: "application/json",
   text: JSON.stringify({ tiddlers }),
@@ -74,9 +65,7 @@ describe("theme contract", () => {
   });
 
   it("treats a theme without the contract as one light scheme with no styles or layouts", () => {
-    const plain = readThemePack(
-      pack({ title: "$:/themes/tiddlywiki/vanilla" }, {}),
-    );
+    const plain = readThemePack(pack({ title: "$:/themes/tiddlywiki/vanilla" }, {}));
     expect(plain?.name).toBe("vanilla");
     expect(plain?.styles).toEqual([]);
     expect(plain?.layouts).toEqual([]);
@@ -85,12 +74,7 @@ describe("theme contract", () => {
   });
 
   it("keeps a dark-only theme from offering the light/dark toggle", () => {
-    const night = readThemePack(
-      pack(
-        { title: "$:/themes/acme/night", "tiddly-color-schemes": "dark bogus" },
-        {},
-      ),
-    );
+    const night = readThemePack(pack({ title: "$:/themes/acme/night", "tiddly-color-schemes": "dark bogus" }, {}));
     expect(night?.colorSchemes).toEqual(["dark"]);
     expect(night?.canToggleColorScheme).toBe(false);
   });
@@ -146,9 +130,7 @@ describe("theme contract", () => {
       "Default",
       ...FIRST_PARTY_THEMES.map((theme) => theme.name),
     ]);
-    expect(TIDDLY_THEME.styles[1]?.title).toBe(
-      tiddlyStyleTitle(FIRST_PARTY_THEMES[0]?.slug ?? ""),
-    );
+    expect(TIDDLY_THEME.styles[1]?.title).toBe(tiddlyStyleTitle(FIRST_PARTY_THEMES[0]?.slug ?? ""));
   });
 
   it("picks the Tiddly palette from the selected style, the old slug, or the default", () => {

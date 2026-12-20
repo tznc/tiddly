@@ -92,7 +92,10 @@ export const SyncPanel = ({
     body = <Keys busy={busy} run={run} actions={actions} onCreated={setRecoveryKey} />;
   } else if (state.lastError === "payment_required") {
     body = (
-      <Step title="Sync needs a subscription" text="Subscribe to sync this wiki across your devices. Your notes stay on this device either way.">
+      <Step
+        title="Sync needs a subscription"
+        text="Subscribe to sync this wiki across your devices. Your notes stay on this device either way."
+      >
         <Button disabled={busy} onClick={() => run(() => actions.openWeb("pricing"))}>
           Subscribe
         </Button>
@@ -177,7 +180,11 @@ const SignIn = ({ busy, run, actions }: StepProps) => {
   return (
     <Step
       title="Sign in"
-      text={started ? "Finish signing in in your browser, then come back here." : "Sign in with your Google account to sync."}
+      text={
+        started
+          ? "Finish signing in in your browser, then come back here."
+          : "Sign in with your Google account to sync."
+      }
     >
       <Button disabled={busy} onClick={start}>
         Continue with Google
@@ -206,7 +213,10 @@ const Link = ({ busy, run, actions }: StepProps) => {
   if (wikis === null) return <Step title="Sync this wiki" text="Looking for wikis you already sync…" />;
   if (wikis.length === 0) {
     return (
-      <Step title="Sync this wiki" text="Uploads this wiki, encrypted on this device. Only you and people you share it with can read it.">
+      <Step
+        title="Sync this wiki"
+        text="Uploads this wiki, encrypted on this device. Only you and people you share it with can read it."
+      >
         <Button disabled={busy} onClick={() => run(actions.enable)}>
           Turn on sync for this wiki
         </Button>
@@ -322,7 +332,9 @@ const LinkThisDevice = ({ run, actions }: Pick<StepProps, "run" | "actions">) =>
       title="Link this device"
       text="On a device that already syncs, open Sync, choose Link a new device and enter this code. Waiting for approval…"
     >
-      {code && <code className="w-full rounded-md border bg-muted px-3 py-2 text-center font-mono text-lg">{code}</code>}
+      {code && (
+        <code className="w-full rounded-md border bg-muted px-3 py-2 text-center font-mono text-lg">{code}</code>
+      )}
     </Step>
   );
 };

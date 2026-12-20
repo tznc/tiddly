@@ -18,9 +18,7 @@ describe("collab feature preview", () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeQueries } = await wiki.open();
-    expect(
-      await iframeQueries.findByRole("button", { name: "Share" }),
-    ).toBeTruthy();
+    expect(await iframeQueries.findByRole("button", { name: "Share" })).toBeTruthy();
   }, 30000);
 
   it("hides the Share button and avoids an undefined-widget error while collab is off", async () => {

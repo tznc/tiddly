@@ -2,10 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-const ADAPTOR_TID = path.join(
-  process.cwd(),
-  "src/wiki/.generated/template/tiddlers/tauri-syncadaptor.tid",
-);
+const ADAPTOR_TID = path.join(process.cwd(), "src/wiki/.generated/template/tiddlers/tauri-syncadaptor.tid");
 
 function stripTidHeader(source: string): string {
   const blank = source.indexOf("\n\n");
@@ -215,7 +212,10 @@ describe("syncadaptor getStatus", () => {
 
 describe("syncadaptor getSkinnyTiddlers", () => {
   it("returns tiddler list from bridge via callback", async () => {
-    const skinny = [{ title: "Note1", bag: "default" }, { title: "Note2", bag: "default" }];
+    const skinny = [
+      { title: "Note1", bag: "default" },
+      { title: "Note2", bag: "default" },
+    ];
     const bridge = makeBridge({ tw_get_skinny_tiddlers: vi.fn().mockResolvedValue(skinny) });
     const AdaptorClass = evalAdaptor(bridge);
     const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
@@ -381,7 +381,10 @@ describe("syncadaptor saveTiddler", () => {
     const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
 
     await new Promise<void>((resolve, reject) => {
-      adaptor.getStatus((err) => { if (err) reject(err); else resolve(); });
+      adaptor.getStatus((err) => {
+        if (err) reject(err);
+        else resolve();
+      });
     });
 
     const tiddler = { fields: { title: "Test", text: "x" } };
@@ -408,7 +411,10 @@ describe("syncadaptor deleteTiddler", () => {
     await new Promise<void>((resolve) => {
       adaptor.deleteTiddler(
         "ToDelete",
-        (err) => { expect(err).toBeNull(); resolve(); },
+        (err) => {
+          expect(err).toBeNull();
+          resolve();
+        },
         { tiddlerInfo: { adaptorInfo: { bag: "default" } } },
       );
     });
@@ -426,7 +432,10 @@ describe("syncadaptor deleteTiddler", () => {
     await new Promise<void>((resolve) => {
       adaptor.deleteTiddler(
         "NeverOnServer",
-        (err) => { expect(err).toBeNull(); resolve(); },
+        (err) => {
+          expect(err).toBeNull();
+          resolve();
+        },
         { tiddlerInfo: { adaptorInfo: {} } },
       );
     });
@@ -474,14 +483,12 @@ describe("syncadaptor getUpdatedTiddlers", () => {
       },
     };
 
-    const updates = await new Promise<{ modifications: string[]; deletions: string[] }>(
-      (resolve, reject) => {
-        adaptor.getUpdatedTiddlers(syncer, (err, updates) => {
-          if (err) reject(err);
-          else resolve(updates!);
-        });
-      },
-    );
+    const updates = await new Promise<{ modifications: string[]; deletions: string[] }>((resolve, reject) => {
+      adaptor.getUpdatedTiddlers(syncer, (err, updates) => {
+        if (err) reject(err);
+        else resolve(updates!);
+      });
+    });
 
     expect(updates.modifications).toContain("Changed");
     expect(updates.modifications).toContain("New");

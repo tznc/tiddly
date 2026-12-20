@@ -65,7 +65,10 @@ export async function storedAssets(): Promise<Buffer[]> {
   const objects: Buffer[] = [];
   for (const folder of await list("")) {
     for (const object of await list(folder.name)) {
-      const res = await fetch(`${supabaseUrl}/storage/v1/object/authenticated/wiki-assets/${folder.name}/${object.name}`, { headers });
+      const res = await fetch(
+        `${supabaseUrl}/storage/v1/object/authenticated/wiki-assets/${folder.name}/${object.name}`,
+        { headers },
+      );
       objects.push(Buffer.from(await res.arrayBuffer()));
     }
   }

@@ -1,11 +1,7 @@
 import { render, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import App from "../../../src/App";
-import {
-  openDesktopPath,
-  twGetTiddler,
-  twPutTiddler,
-} from "../../../src/lib/api";
+import { openDesktopPath, twGetTiddler, twPutTiddler } from "../../../src/lib/api";
 import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
@@ -17,8 +13,7 @@ type TwStub = {
   Tiddler: new (...parts: unknown[]) => unknown;
 };
 
-const SCRIPT =
-  "Run this:\n\n```sh :results output\necho hello from babel\n```\n";
+const SCRIPT = "Run this:\n\n```sh :results output\necho hello from babel\n```\n";
 
 it("captures the babel Run flow: off message, confirm dialog, results", async () => {
   render(<App />);
@@ -30,23 +25,18 @@ it("captures the babel Run flow: off message, confirm dialog, results", async ()
     type: "text/x-markdown",
     "tiddly-editor-skip": "yes",
   });
-  const { iframeDoc, iframeBody, iframeQueries, iframeWin, user } =
-    await wiki.open();
+  const { iframeDoc, iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
   // Open the note in the story river (setup, as in tiddly-bullets.spec).
   const tw = (iframeWin as unknown as { $tw: TwStub }).$tw;
   await waitFor(() => expect(tw.wiki.getTiddler("Script")).toBeTruthy(), {
     timeout: 15000,
   });
-  tw.wiki.addTiddler(
-    new tw.Tiddler(tw.wiki.getTiddler("$:/StoryList"), { list: "[[Script]]" }),
-  );
+  tw.wiki.addTiddler(new tw.Tiddler(tw.wiki.getTiddler("$:/StoryList"), { list: "[[Script]]" }));
 
   const run = await iframeQueries.findByRole("button", { name: "Run" });
   await captureDocument(iframeDoc, {
     name: "babel-blocks-00-run-button",
-    expectations: [
-      "The Script note shows the sh code block with a small Run button at its right.",
-    ],
+    expectations: ["The Script note shows the sh code block with a small Run button at its right."],
   });
   await user.click(run);
   const off = await iframeQueries.findByRole("dialog", {
@@ -60,9 +50,7 @@ it("captures the babel Run flow: off message, confirm dialog, results", async ()
   });
   await user.click(within(off).getByRole("button", { name: "OK" }));
 
-  await user.click(
-    await iframeQueries.findByText("Settings", { selector: "button *" }),
-  );
+  await user.click(await iframeQueries.findByText("Settings", { selector: "button *" }));
   const { findByRole } = within(document.body);
   const settings = await findByRole("dialog", { name: "Settings" });
   await user.click(within(settings).getByRole("tab", { name: "Behaviour" }));
@@ -94,18 +82,11 @@ it("captures the babel Run flow: off message, confirm dialog, results", async ()
       "Buttons 'Cancel', 'Run once' and 'Trust this block' are visible.",
     ],
   });
-  await user.click(
-    within(confirm).getByRole("button", { name: "Trust this block" }),
-  );
+  await user.click(within(confirm).getByRole("button", { name: "Trust this block" }));
 
-  await waitFor(() =>
-    expect(iframeBody.querySelectorAll("pre").length).toBeGreaterThanOrEqual(2),
-  );
+  await waitFor(() => expect(iframeBody.querySelectorAll("pre").length).toBeGreaterThanOrEqual(2));
   await waitFor(
-    async () =>
-      expect((await twGetTiddler("Script")).text).toContain(
-        "```results\nhello from babel\n```",
-      ),
+    async () => expect((await twGetTiddler("Script")).text).toContain("```results\nhello from babel\n```"),
     { timeout: 15000 },
   );
   await captureDocument(iframeDoc, {

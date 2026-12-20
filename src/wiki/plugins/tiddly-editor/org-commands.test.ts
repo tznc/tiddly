@@ -9,9 +9,7 @@ const now = "2026-12-18T10:00";
 describe("orgCommandPatch", () => {
   it("/todo sets the first active keyword, even from another state", () => {
     expect(orgCommandPatch("todo", {}, seq, now)).toEqual({ todo: "TODO" });
-    expect(
-      orgCommandPatch("todo", { todo: "DONE", closed: now }, seq, now),
-    ).toEqual({
+    expect(orgCommandPatch("todo", { todo: "DONE", closed: now }, seq, now)).toEqual({
       todo: "TODO",
       closed: undefined,
     });
@@ -42,32 +40,14 @@ describe("orgCommandPatch", () => {
   });
 
   it("keeps an existing time and repeater when only the date changes", () => {
-    expect(
-      orgCommandPatch(
-        "scheduled",
-        { scheduled: "2026-12-20T09:00 +1w" },
-        seq,
-        now,
-        "2026-12-27",
-      ),
-    ).toEqual({
+    expect(orgCommandPatch("scheduled", { scheduled: "2026-12-20T09:00 +1w" }, seq, now, "2026-12-27")).toEqual({
       scheduled: "2026-12-27T09:00 +1w",
     });
   });
 
   it("clears the field for an empty date and ignores malformed dates", () => {
-    expect(
-      orgCommandPatch("deadline", { deadline: "2026-12-24" }, seq, now, ""),
-    ).toEqual({ deadline: undefined });
-    expect(
-      orgCommandPatch(
-        "deadline",
-        { deadline: "2026-12-24" },
-        seq,
-        now,
-        "24/12/2026",
-      ),
-    ).toEqual({});
+    expect(orgCommandPatch("deadline", { deadline: "2026-12-24" }, seq, now, "")).toEqual({ deadline: undefined });
+    expect(orgCommandPatch("deadline", { deadline: "2026-12-24" }, seq, now, "24/12/2026")).toEqual({});
   });
 });
 

@@ -35,14 +35,10 @@ it("captures citing a Zotero source from the editor with [@", async () => {
   await openDesktopPath(wiki.rootPath);
   const { iframeDoc, iframeBody, iframeQueries, user } = await wiki.open();
 
-  await user.click(
-    await iframeQueries.findByRole("button", { name: "New note" }),
-  );
+  await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
   const editor = await waitFor(
     () => {
-      const element = iframeBody.querySelector(
-        ".ProseMirror",
-      ) as HTMLElement | null;
+      const element = iframeBody.querySelector(".ProseMirror") as HTMLElement | null;
       expect(element).toBeTruthy();
       return element as HTMLElement;
     },
@@ -73,31 +69,20 @@ it("captures citing a Zotero source from the editor with [@", async () => {
   });
 
   await user.keyboard("{Enter}");
-  await waitFor(() =>
-    expect(editor.textContent).toBe("Spacing helps [@smith2024]"),
-  );
-  await waitFor(() =>
-    expect(iframeDoc.querySelector(".tiddly-citation-picker")).toBeNull(),
-  );
+  await waitFor(() => expect(editor.textContent).toBe("Spacing helps [@smith2024]"));
+  await waitFor(() => expect(iframeDoc.querySelector(".tiddly-citation-picker")).toBeNull());
   await waitFor(
     () => {
       const saved = wiki
         .listTidBasenames()
-        .some((name) =>
-          Verifier.tiddlerContains(
-            join(wiki.tiddlersDir, name),
-            "[@smith2024]",
-          ),
-        );
+        .some((name) => Verifier.tiddlerContains(join(wiki.tiddlersDir, name), "[@smith2024]"));
       expect(saved).toBe(true);
     },
     { timeout: 10000 },
   );
   await captureDocument(iframeDoc, {
     name: "cite-picker-03-inserted",
-    expectations: [
-      "The note reads 'Spacing helps [@smith2024]' and the menu is closed.",
-    ],
+    expectations: ["The note reads 'Spacing helps [@smith2024]' and the menu is closed."],
   });
   wiki.disposeWikiShellIframe();
 }, 60000);

@@ -30,13 +30,9 @@ it("captures the live document preview of a tiddler built from transclusions", a
     type: "text/x-markdown",
   });
   const tw = (iframeWin as unknown as { $tw: TwHandle }).$tw;
-  await waitFor(
-    () =>
-      expect(tw.wiki.getTiddler("Field study")?.fields.type).toBe(
-        "text/x-markdown",
-      ),
-    { timeout: 15000 },
-  );
+  await waitFor(() => expect(tw.wiki.getTiddler("Field study")?.fields.type).toBe("text/x-markdown"), {
+    timeout: 15000,
+  });
   tw.wiki.addTiddler(
     new tw.Tiddler(tw.wiki.getTiddler("$:/StoryList"), {
       list: "[[Field study]]",
@@ -48,16 +44,12 @@ it("captures the live document preview of a tiddler built from transclusions", a
       const element = iframeBody.querySelector(
         '.tc-tiddler-frame[data-tiddler-title="Field study"]',
       ) as HTMLElement | null;
-      expect(
-        element?.querySelector('button[aria-label="Preview"]'),
-      ).toBeTruthy();
+      expect(element?.querySelector('button[aria-label="Preview"]')).toBeTruthy();
       return element as HTMLElement;
     },
     { timeout: 15000 },
   );
-  await user.click(
-    frame.querySelector('button[aria-label="Preview"]') as HTMLButtonElement,
-  );
+  await user.click(frame.querySelector('button[aria-label="Preview"]') as HTMLButtonElement);
   const preview = await waitFor(
     () => {
       const element = frame.querySelector('iframe[title="Document preview"]');
@@ -82,19 +74,10 @@ it("captures the live document preview of a tiddler built from transclusions", a
       text: "# Introduction\n\nWhy we surveyed, revised.",
     }),
   );
-  await waitFor(
-    () => expect(preview.getAttribute("srcdoc")).toContain("revised"),
-    { timeout: 15000 },
-  );
+  await waitFor(() => expect(preview.getAttribute("srcdoc")).toContain("revised"), { timeout: 15000 });
 
-  await user.click(
-    frame.querySelector(
-      'button[aria-label="Hide preview"]',
-    ) as HTMLButtonElement,
-  );
-  await waitFor(() =>
-    expect(frame.querySelector('iframe[title="Document preview"]')).toBeNull(),
-  );
+  await user.click(frame.querySelector('button[aria-label="Hide preview"]') as HTMLButtonElement);
+  await waitFor(() => expect(frame.querySelector('iframe[title="Document preview"]')).toBeNull());
 
   wiki.disposeWikiShellIframe();
 }, 120000);

@@ -1,20 +1,13 @@
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_TODO_SEQUENCE } from "./org-core";
-import {
-  childProgress,
-  cookieKind,
-  countCheckboxes,
-  formatCookie,
-  progressFor,
-} from "./cookies";
+import { childProgress, cookieKind, countCheckboxes, formatCookie, progressFor } from "./cookies";
 
 const seq = DEFAULT_TODO_SEQUENCE;
 
 describe("countCheckboxes", () => {
   it("counts Markdown task items the editor writes", () => {
-    const text =
-      "- [ ] buy milk\n- [x] call mum\n  - [X] nested done\n- plain item";
+    const text = "- [ ] buy milk\n- [x] call mum\n  - [X] nested done\n- plain item";
     expect(countCheckboxes(text)).toEqual({ done: 2, total: 3 });
   });
 
@@ -35,13 +28,7 @@ describe("countCheckboxes", () => {
 
 describe("childProgress", () => {
   it("counts every outline child, done by the sequence", () => {
-    const children = [
-      { todo: "TODO" },
-      { todo: "DONE" },
-      { todo: "CANCELLED" },
-      { "outline-done": "yes" },
-      {},
-    ];
+    const children = [{ todo: "TODO" }, { todo: "DONE" }, { todo: "CANCELLED" }, { "outline-done": "yes" }, {}];
     expect(childProgress(children, seq)).toEqual({ done: 3, total: 5 });
   });
 
@@ -53,12 +40,8 @@ describe("childProgress", () => {
 describe("progressFor", () => {
   it("prefers checkboxes and falls back to children", () => {
     const one = { done: 1, total: 2 };
-    expect(progressFor("- [x] a\n- [ ] b", [{ todo: "DONE" }], seq)).toEqual(
-      one,
-    );
-    expect(progressFor("", [{ todo: "DONE" }, { todo: "TODO" }], seq)).toEqual(
-      one,
-    );
+    expect(progressFor("- [x] a\n- [ ] b", [{ todo: "DONE" }], seq)).toEqual(one);
+    expect(progressFor("", [{ todo: "DONE" }, { todo: "TODO" }], seq)).toEqual(one);
   });
 });
 

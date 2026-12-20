@@ -12,7 +12,12 @@ const collect = async (gen: AsyncIterable<StreamEvent>) => {
 };
 
 const KEYS = { anthropic: "sk-ant", openai: "sk-oai", openrouter: "sk-or" };
-const CHAT = { model: "luna", system: "be brief", messages: [{ role: "user" as const, content: "hi" }], max_tokens: 50 };
+const CHAT = {
+  model: "luna",
+  system: "be brief",
+  messages: [{ role: "user" as const, content: "hi" }],
+  max_tokens: 50,
+};
 
 Deno.test("anthropic request uses the messages API with the upstream model", async () => {
   const req = upstreamRequest("anthropic", "claude-x", CHAT, KEYS);
@@ -30,17 +35,38 @@ Deno.test("anthropic requests without a system prompt send none", async () => {
 });
 
 Deno.test("parses anthropic cache writes and reads", async () => {
-  const events = await collect(parseStream("anthropic", sse(
-    { type: "message_start", message: { usage: { input_tokens: 12, output_tokens: 1, cache_creation_input_tokens: 300, cache_read_input_tokens: 900 } } },
-    { type: "message_delta", usage: { output_tokens: 7 } },
-  )));
+  const events = await collect(
+    parseStream(
+      "anthropic",
+      sse(
+        {
+          type: "message_start",
+          message: {
+            usage: {
+              input_tokens: 12,
+              output_tokens: 1,
+              cache_creation_input_tokens: 300,
+              cache_read_input_tokens: 900,
+            },
+          },
+        },
+        { type: "message_delta", usage: { output_tokens: 7 } },
+      ),
+    ),
+  );
   assertEquals(events, [{ type: "usage", input: 12, output: 7, cacheWrite: 300, cacheRead: 900 }]);
 });
 
 Deno.test("openai cached tokens are billed as cache reads, not input", async () => {
-  const events = await collect(parseStream("openai", sse(
-    { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 3, prompt_tokens_details: { cached_tokens: 800 } } },
-  )));
+  const events = await collect(
+    parseStream(
+      "openai",
+      sse({
+        choices: [],
+        usage: { prompt_tokens: 1000, completion_tokens: 3, prompt_tokens_details: { cached_tokens: 800 } },
+      }),
+    ),
+  );
   assertEquals(events, [{ type: "usage", input: 200, output: 3, cacheWrite: 0, cacheRead: 800 }]);
 });
 
@@ -55,13 +81,18 @@ Deno.test("openai-compatible requests ask for usage in the stream", async () => 
 });
 
 Deno.test("parses anthropic text and usage", async () => {
-  const events = await collect(parseStream("anthropic", sse(
-    { type: "message_start", message: { usage: { input_tokens: 12, output_tokens: 1 } } },
-    { type: "content_block_delta", delta: { type: "text_delta", text: "Hel" } },
-    { type: "content_block_delta", delta: { type: "text_delta", text: "lo" } },
-    { type: "message_delta", usage: { output_tokens: 7 } },
-    { type: "message_stop" },
-  )));
+  const events = await collect(
+    parseStream(
+      "anthropic",
+      sse(
+        { type: "message_start", message: { usage: { input_tokens: 12, output_tokens: 1 } } },
+        { type: "content_block_delta", delta: { type: "text_delta", text: "Hel" } },
+        { type: "content_block_delta", delta: { type: "text_delta", text: "lo" } },
+        { type: "message_delta", usage: { output_tokens: 7 } },
+        { type: "message_stop" },
+      ),
+    ),
+  );
   assertEquals(events, [
     { type: "text", text: "Hel" },
     { type: "text", text: "lo" },
@@ -70,12 +101,20 @@ Deno.test("parses anthropic text and usage", async () => {
 });
 
 Deno.test("parses openai text and the final usage chunk", async () => {
-  const events = await collect(parseStream("openai", sse(
-    { choices: [{ delta: { content: "Hi" } }], usage: null },
-    { choices: [], usage: { prompt_tokens: 5, completion_tokens: 3 } },
-    "[DONE]",
-  )));
-  assertEquals(events, [{ type: "text", text: "Hi" }, { type: "usage", input: 5, output: 3, cacheWrite: 0, cacheRead: 0 }]);
+  const events = await collect(
+    parseStream(
+      "openai",
+      sse(
+        { choices: [{ delta: { content: "Hi" } }], usage: null },
+        { choices: [], usage: { prompt_tokens: 5, completion_tokens: 3 } },
+        "[DONE]",
+      ),
+    ),
+  );
+  assertEquals(events, [
+    { type: "text", text: "Hi" },
+    { type: "usage", input: 5, output: 3, cacheWrite: 0, cacheRead: 0 },
+  ]);
 });
 
 Deno.test("handles events split across chunks", async () => {
@@ -106,21 +145,26 @@ Deno.test("anthropic requests carry tools, tool_use and tool_result blocks", asy
   assertEquals(body.messages[1].content, [{ type: "tool_use", id: "t1", name: "plugin_list", input: { query: "x" } }]);
   assertEquals(body.messages[2], {
     role: "user",
-    content: [{
-      type: "tool_result",
-      tool_use_id: "t1",
-      is_error: false,
-      content: [
-        { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } },
-        { type: "text", text: "[]" },
-      ],
-    }],
+    content: [
+      {
+        type: "tool_result",
+        tool_use_id: "t1",
+        is_error: false,
+        content: [
+          { type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } },
+          { type: "text", text: "[]" },
+        ],
+      },
+    ],
   });
 });
 
 Deno.test("openai requests carry function tools, tool_calls and tool messages", async () => {
   const body = await upstreamRequest("openai", "gpt-x", TOOL_CHAT, KEYS).json();
-  assertEquals(body.tools[0], { type: "function", function: { name: "plugin_list", description: "List plugins", parameters: { type: "object" } } });
+  assertEquals(body.tools[0], {
+    type: "function",
+    function: { name: "plugin_list", description: "List plugins", parameters: { type: "object" } },
+  });
   assertEquals(body.messages[1].tool_calls, [
     { id: "t1", type: "function", function: { name: "plugin_list", arguments: '{"query":"x"}' } },
   ]);
@@ -133,13 +177,18 @@ Deno.test("plain chats send no tools", async () => {
 });
 
 Deno.test("parses anthropic tool calls streamed in pieces", async () => {
-  const events = await collect(parseStream("anthropic", sse(
-    { type: "message_start", message: { usage: { input_tokens: 2, output_tokens: 1 } } },
-    { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "t1", name: "plugin_list" } },
-    { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"query":' } },
-    { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '"x"}' } },
-    { type: "message_delta", usage: { output_tokens: 4 } },
-  )));
+  const events = await collect(
+    parseStream(
+      "anthropic",
+      sse(
+        { type: "message_start", message: { usage: { input_tokens: 2, output_tokens: 1 } } },
+        { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "t1", name: "plugin_list" } },
+        { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '{"query":' } },
+        { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: '"x"}' } },
+        { type: "message_delta", usage: { output_tokens: 4 } },
+      ),
+    ),
+  );
   assertEquals(events, [
     { type: "tool_call", id: "t1", name: "plugin_list", input: { query: "x" } },
     { type: "usage", input: 2, output: 4, cacheWrite: 0, cacheRead: 0 },
@@ -147,12 +196,21 @@ Deno.test("parses anthropic tool calls streamed in pieces", async () => {
 });
 
 Deno.test("parses openai tool calls streamed in pieces", async () => {
-  const events = await collect(parseStream("openai", sse(
-    { choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", function: { name: "plugin_list", arguments: "" } }] } }] },
-    { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: "{}" } }] } }] },
-    { choices: [], usage: { prompt_tokens: 5, completion_tokens: 3 } },
-    "[DONE]",
-  )));
+  const events = await collect(
+    parseStream(
+      "openai",
+      sse(
+        {
+          choices: [
+            { delta: { tool_calls: [{ index: 0, id: "c1", function: { name: "plugin_list", arguments: "" } }] } },
+          ],
+        },
+        { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: "{}" } }] } }] },
+        { choices: [], usage: { prompt_tokens: 5, completion_tokens: 3 } },
+        "[DONE]",
+      ),
+    ),
+  );
   assertEquals(events, [
     { type: "tool_call", id: "c1", name: "plugin_list", input: {} },
     { type: "usage", input: 5, output: 3, cacheWrite: 0, cacheRead: 0 },

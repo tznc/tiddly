@@ -24,7 +24,11 @@ Deno.test("rejects requests without a valid user", async () => {
 });
 
 Deno.test("answers CORS preflight", async () => {
-  const res = await handleRequest(new Request("http://localhost/ai-proxy", { method: "OPTIONS" }), { getUserId, deps: noDb, keys: KEYS });
+  const res = await handleRequest(new Request("http://localhost/ai-proxy", { method: "OPTIONS" }), {
+    getUserId,
+    deps: noDb,
+    keys: KEYS,
+  });
   assertEquals(res.status, 200);
 });
 
@@ -45,17 +49,25 @@ Deno.test({
     const userId = created.user!.id;
     const modelId = `test-${crypto.randomUUID()}`;
     await db.from("ai_models").insert({
-      id: modelId, provider: "anthropic", upstream_model: "fake", tier: "sync",
-      input_usd_per_mtok: 1, output_usd_per_mtok: 5,
+      id: modelId,
+      provider: "anthropic",
+      upstream_model: "fake",
+      tier: "sync",
+      input_usd_per_mtok: 1,
+      output_usd_per_mtok: 5,
     });
     const upstream = () =>
-      Promise.resolve(new Response(
-        [
-          { type: "message_start", message: { usage: { input_tokens: 50000, output_tokens: 0 } } },
-          { type: "content_block_delta", delta: { type: "text_delta", text: "ok" } },
-          { type: "message_delta", usage: { output_tokens: 100000 } },
-        ].map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""),
-      ));
+      Promise.resolve(
+        new Response(
+          [
+            { type: "message_start", message: { usage: { input_tokens: 50000, output_tokens: 0 } } },
+            { type: "content_block_delta", delta: { type: "text_delta", text: "ok" } },
+            { type: "message_delta", usage: { output_tokens: 100000 } },
+          ]
+            .map((e) => `data: ${JSON.stringify(e)}\n\n`)
+            .join(""),
+        ),
+      );
     const deps = { ...dbDeps(db), fetch: upstream };
     const getUser = () => Promise.resolve(userId);
     const chat = { model: modelId, messages: [{ role: "user", content: "hi" }], max_tokens: 1000 };
@@ -66,13 +78,19 @@ Deno.test({
       assertEquals(await refused.json(), { error: "hosted AI requires the Sync or Pro plan", upgrade: true });
 
       await db.from("entitlements").insert({
-        user_id: userId, status: "active", plan: "sync",
+        user_id: userId,
+        status: "active",
+        plan: "sync",
         current_period_end: new Date(Date.now() + 86_400_000).toISOString(),
       });
       const first = await handleRequest(post(chat, "Bearer x"), { getUserId: getUser, deps, keys: KEYS });
       assertEquals(first.status, 200);
       assertEquals(first.headers.get("x-tiddly-plan"), "sync");
-      const done = (await first.text()).trim().split("\n\n").map((l) => JSON.parse(l.slice(6))).at(-1);
+      const done = (await first.text())
+        .trim()
+        .split("\n\n")
+        .map((l) => JSON.parse(l.slice(6)))
+        .at(-1);
       assertEquals(done, { type: "done", input_tokens: 50000, output_tokens: 100000, remaining: null });
 
       await db.from("ai_spend_limits").insert({ user_id: userId, limit_usd: 0.5 });

@@ -58,7 +58,9 @@ async function waitForText(app: App, text: string | RegExp, scope = shell(app.pa
   try {
     await expect.poll(() => scope.count({ text }), { timeout: 20_000 }).toBeGreaterThan(0);
   } catch {
-    const panel = await scope.eval<string>("return Array.from(doc.querySelectorAll('[role=dialog]')).map(function (d) { return d.textContent; }).join(' / ');");
+    const panel = await scope.eval<string>(
+      "return Array.from(doc.querySelectorAll('[role=dialog]')).map(function (d) { return d.textContent; }).join(' / ');",
+    );
     throw new Error(`"${text}" did not show; the panel reads: ${panel}`);
   }
 }
@@ -91,7 +93,8 @@ test("Continue with Google opens Google sign-in in the browser", async () => {
   await waitForText(laptop, "Sign in with your Google account to sync.");
   await shell(laptop.page).click(button("Continue with Google"));
   await waitForText(laptop, "Finish signing in in your browser, then come back here.");
-  await expect.poll(() => (existsSync(opened) ? readFileSync(opened, "utf8") : ""), { message: "a URL is opened" })
+  await expect
+    .poll(() => (existsSync(opened) ? readFileSync(opened, "utf8") : ""), { message: "a URL is opened" })
     .toContain("/auth/v1/authorize?provider=google");
   const url = new URL(readFileSync(opened, "utf8").trim());
   expect(url.searchParams.get("redirect_to")).toBe("tiddly://auth/callback");
@@ -131,7 +134,9 @@ test("the desktop shows a code, the laptop approves it, and the desktop joins th
   await waitForText(desktop, "Link this device");
   let code = "";
   await expect
-    .poll(async () => (code = (await ui.text({ css: "[role=dialog] code" })).trim()), { message: "the desktop shows a link code" })
+    .poll(async () => (code = (await ui.text({ css: "[role=dialog] code" })).trim()), {
+      message: "the desktop shows a link code",
+    })
     .toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
 
   const approver = shell(laptop.page);
@@ -190,7 +195,11 @@ test("an edit on the desktop appears in the laptop's open note", async () => {
 
   const typed = Date.now();
   await expect
-    .poll(bodyOf(laptop, "Shopping list"), { message: "the laptop's open note updates", timeout: 30_000, intervals: [100] })
+    .poll(bodyOf(laptop, "Shopping list"), {
+      message: "the laptop's open note updates",
+      timeout: 30_000,
+      intervals: [100],
+    })
     .toContain("Buy oat milk and bread");
   console.log(`[two-device] desktop → laptop open note: ${Date.now() - typed} ms after typing`);
   await captureScreen("two-device-05-desktop-to-laptop", [
@@ -201,7 +210,12 @@ test("an edit on the desktop appears in the laptop's open note", async () => {
 
 /** A small striped PNG, so the synced image is easy to recognise on screen. */
 function testCard(width: number, height: number): Buffer {
-  const colors = [[0xe6, 0x39, 0x46], [0xf4, 0xa2, 0x61], [0x2a, 0x9d, 0x8f], [0x26, 0x46, 0x53]];
+  const colors = [
+    [0xe6, 0x39, 0x46],
+    [0xf4, 0xa2, 0x61],
+    [0x2a, 0x9d, 0x8f],
+    [0x26, 0x46, 0x53],
+  ];
   const rows = Buffer.alloc((width * 3 + 1) * height);
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -233,8 +247,13 @@ test("an image added on the laptop reaches the desktop as an encrypted asset", a
   const png = testCard(480, 160);
   const laptopDir = dirs.get(laptop) as string;
   // Another program drops an image tiddler into the laptop's wiki folder.
-  writeFileSync(join(laptopDir, "tiddlers", "Test card.tid"), `title: Test card\ntype: image/png\n\n${png.toString("base64")}\n`);
-  await laptop.page.evaluate(`document.querySelector("iframe").contentWindow.postMessage({ type: "tiddly:window-focused" }, "*")`);
+  writeFileSync(
+    join(laptopDir, "tiddlers", "Test card.tid"),
+    `title: Test card\ntype: image/png\n\n${png.toString("base64")}\n`,
+  );
+  await laptop.page.evaluate(
+    `document.querySelector("iframe").contentWindow.postMessage({ type: "tiddly:window-focused" }, "*")`,
+  );
 
   await expect
     .poll(() => tidFiles(dirs.get(desktop) as string).get("Test card")?.fields.type ?? "", {
@@ -243,7 +262,11 @@ test("an image added on the laptop reaches the desktop as an encrypted asset", a
       intervals: [500],
     })
     .toBe("image/png");
-  expect(tidFiles(dirs.get(desktop) as string).get("Test card")?.text.trim()).toBe(png.toString("base64"));
+  expect(
+    tidFiles(dirs.get(desktop) as string)
+      .get("Test card")
+      ?.text.trim(),
+  ).toBe(png.toString("base64"));
 
   // The server holds the bytes only as ciphertext.
   const stored = await storedAssets();

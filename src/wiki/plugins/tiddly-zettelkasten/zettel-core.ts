@@ -22,7 +22,9 @@ const ZETTEL_TYPE_SET: ReadonlySet<string> = new Set(ZETTEL_TYPES);
 
 /** Normalizes an arbitrary field value into a known note stage, or `undefined`. */
 export function normalizeZettelType(raw: unknown): ZettelType | undefined {
-  const value = String(raw ?? "").trim().toLowerCase();
+  const value = String(raw ?? "")
+    .trim()
+    .toLowerCase();
   return ZETTEL_TYPE_SET.has(value) ? (value as ZettelType) : undefined;
 }
 

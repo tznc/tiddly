@@ -21,7 +21,13 @@ const savedKeys = (page: Page) =>
   );
 const panel = (page: Page) => page.getByRole("dialog", { name: "Sync" });
 
-test("save-to-account: an unsaved wiki moves to a free account", async ({ browser, page, baseURL, colorScheme, viewport }, info) => {
+test("save-to-account: an unsaved wiki moves to a free account", async ({
+  browser,
+  page,
+  baseURL,
+  colorScheme,
+  viewport,
+}, info) => {
   // The phone layout hides the story river (known issue).
   test.skip(info.project.name === "phone", "the wiki has no phone layout yet");
   const email = `qa-${crypto.randomUUID()}@test.local`;
@@ -53,7 +59,7 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({ browse
     name: `save-to-account-02-recovery-key-${info.project.name}`,
     expectations: [
       "A Sync sheet on the right shows a one-time recovery key in groups of four characters.",
-      "Below it are Copy and \"I saved my recovery key\" buttons.",
+      'Below it are Copy and "I saved my recovery key" buttons.',
     ],
   });
 
@@ -69,13 +75,18 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({ browse
   expect(await savedKeys(page)).toEqual(expect.arrayContaining([`${id}/files`, `${id}/db`, "secrets"]));
   expect(await savedKeys(page)).not.toContain("files");
   // The device keys are stored encrypted, not as plain JSON.
-  expect(await page.evaluate(() => new Promise<string>((resolve) => {
-    const open = indexedDB.open("tiddly-web");
-    open.onsuccess = () => {
-      const get = open.result.transaction("wiki").objectStore("wiki").get("secrets");
-      get.onsuccess = () => resolve(typeof get.result);
-    };
-  }))).toBe("object");
+  expect(
+    await page.evaluate(
+      () =>
+        new Promise<string>((resolve) => {
+          const open = indexedDB.open("tiddly-web");
+          open.onsuccess = () => {
+            const get = open.result.transaction("wiki").objectStore("wiki").get("secrets");
+            get.onsuccess = () => resolve(typeof get.result);
+          };
+        }),
+    ),
+  ).toBe("object");
   await capture(page, {
     name: `save-to-account-03-account-wiki-${info.project.name}`,
     expectations: [

@@ -27,7 +27,9 @@ for (const [name, title] of views) {
     await ui.click(button(name));
     const frame = `.tc-tiddler-frame[data-tiddler-title="${title}"]`;
     // Views ship as plugin shadows, so they render as wikitext, not in the block editor.
-    await expect.poll(() => ui.count({ css: `${frame} .tc-tiddler-body > *` }), { message: "the view renders" }).toBeGreaterThan(0);
+    await expect
+      .poll(() => ui.count({ css: `${frame} .tc-tiddler-body > *` }), { message: "the view renders" })
+      .toBeGreaterThan(0);
     const editable = await ui.eval<number>(
       `return Array.prototype.filter.call(doc.querySelectorAll(${JSON.stringify(`${frame} .ProseMirror[contenteditable="true"]`)}),
          function (el) { return !el.parentElement.closest('.ProseMirror'); }).length;`,

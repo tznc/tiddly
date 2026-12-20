@@ -179,9 +179,15 @@ describe("tree-core", () => {
       A2: { parent: "A", order: 2000 },
     });
     expect(columnsForSelection(nodes, ROOT, [])).toEqual([["A", "B"]]);
-    expect(columnsForSelection(nodes, ROOT, ["A"])).toEqual([["A", "B"], ["A1", "A2"]]);
+    expect(columnsForSelection(nodes, ROOT, ["A"])).toEqual([
+      ["A", "B"],
+      ["A1", "A2"],
+    ]);
     expect(columnsForSelection(nodes, ROOT, ["B"])).toEqual([["A", "B"]]);
-    expect(columnsForSelection(nodes, ROOT, ["A", "A1"])).toEqual([["A", "B"], ["A1", "A2"]]);
+    expect(columnsForSelection(nodes, ROOT, ["A", "A1"])).toEqual([
+      ["A", "B"],
+      ["A1", "A2"],
+    ]);
   });
 
   it("nextCardTitle skips already-used titles", () => {

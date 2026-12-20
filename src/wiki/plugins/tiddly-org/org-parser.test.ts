@@ -92,12 +92,8 @@ describe("text/x-org parser", () => {
 
     it("renders headings with TODO, priority and tag chips", () => {
       expect(html).toMatch(/<h1[^>]*>.*Write the report.*<\/h1>/s);
-      expect(html).toContain(
-        '<span class="tiddly-org-chip tiddly-org-todo" data-keyword="TODO">TODO</span>',
-      );
-      expect(html).toContain(
-        '<span class="tiddly-org-chip tiddly-org-priority">#A</span>',
-      );
+      expect(html).toContain('<span class="tiddly-org-chip tiddly-org-todo" data-keyword="TODO">TODO</span>');
+      expect(html).toContain('<span class="tiddly-org-chip tiddly-org-priority">#A</span>');
       expect(html).toContain(
         '<span class="tiddly-org-tags"><span class="tiddly-org-tag">work</span><span class="tiddly-org-tag">urgent</span></span>',
       );
@@ -120,27 +116,19 @@ describe("text/x-org parser", () => {
     });
 
     it("renders links", () => {
-      expect(html).toMatch(
-        /<a class="tc-tiddlylink[^"]*" href="#Other%20Tiddler">Other Tiddler<\/a>/,
-      );
-      expect(html).toMatch(
-        /<a class="tc-tiddlylink[^"]*" href="#notes">the notes<\/a>/,
-      );
+      expect(html).toMatch(/<a class="tc-tiddlylink[^"]*" href="#Other%20Tiddler">Other Tiddler<\/a>/);
+      expect(html).toMatch(/<a class="tc-tiddlylink[^"]*" href="#notes">the notes<\/a>/);
       expect(html).toContain(
         '<a class="tc-tiddlylink tiddly-org-unresolved" data-org-link-target="1234" data-org-link-type="id">by id</a>',
       );
       expect(html).toContain(
         '<a class="tc-tiddlylink tiddly-org-unresolved" data-org-link-target="20240101T000000" data-org-link-type="denote">denote:20240101T000000</a>',
       );
-      expect(html).toMatch(
-        /<a class="tc-tiddlylink-external" href="https:\/\/example.com"[^>]*>web<\/a>/,
-      );
+      expect(html).toMatch(/<a class="tc-tiddlylink-external" href="https:\/\/example.com"[^>]*>web<\/a>/);
     });
 
     it("renders lists with checkboxes and nesting", () => {
-      expect(html).toMatch(
-        /<ul><li>one<\/li><li><input disabled="true" type="checkbox"\/?>unchecked<\/li>/,
-      );
+      expect(html).toMatch(/<ul><li>one<\/li><li><input disabled="true" type="checkbox"\/?>unchecked<\/li>/);
       expect(html).toMatch(
         /<input checked="true" disabled="true" type="checkbox"\/?>checked<ol><li>nested<\/li><\/ol><\/li><\/ul>/,
       );
@@ -156,13 +144,8 @@ describe("text/x-org parser", () => {
       title: "$:/config/tiddly-org/todo-keywords",
       text: "TODO NEXT | DONE",
     });
-    expect(render(tw, "* NEXT Run it\n")).toContain(
-      'data-keyword="NEXT">NEXT</span>',
-    );
-    const own = render(
-      tw,
-      "#+TODO: WAITING | FIXED\n* FIXED Bug\n* NEXT Plain\n",
-    );
+    expect(render(tw, "* NEXT Run it\n")).toContain('data-keyword="NEXT">NEXT</span>');
+    const own = render(tw, "#+TODO: WAITING | FIXED\n* FIXED Bug\n* NEXT Plain\n");
     expect(own).toContain(
       '<span class="tiddly-org-chip tiddly-org-todo tiddly-org-done" data-keyword="FIXED">FIXED</span>',
     );
@@ -177,19 +160,14 @@ describe("text/x-org parser", () => {
 
   it("keeps unknown elements as raw source", () => {
     const html = render(tw, "#+BEGIN_FOO\nsome *raw* text\n#+END_FOO\n");
-    expect(html).toContain(
-      '<pre class="tiddly-org-raw">#+BEGIN_FOO\nsome *raw* text\n#+END_FOO</pre>',
-    );
+    expect(html).toContain('<pre class="tiddly-org-raw">#+BEGIN_FOO\nsome *raw* text\n#+END_FOO</pre>');
   });
 
   describe("blocks and widgets", () => {
     let withWidgets: Tw;
     let html: string;
     beforeAll(async () => {
-      withWidgets = await bootWiki([
-        stubWidget("tiddly-cite"),
-        stubWidget("org-macro"),
-      ]);
+      withWidgets = await bootWiki([stubWidget("tiddly-cite"), stubWidget("org-macro")]);
       html = render(
         withWidgets,
         `* TODO Report
@@ -239,28 +217,20 @@ example text
 
     it("falls back to literal text without the cite and macro widgets", () => {
       const plain = render(tw, "Cite [cite:@smith2020] and {{{greet(x)}}}.");
-      expect(plain).toContain(
-        '<span class="tiddly-org-cite" data-cite-keys="smith2020">[cite:@smith2020]</span>',
-      );
+      expect(plain).toContain('<span class="tiddly-org-cite" data-cite-keys="smith2020">[cite:@smith2020]</span>');
       expect(plain).toContain("{{{greet(x)}}}");
     });
 
     it("renders footnotes", () => {
       expect(html).toContain('<sup class="tiddly-org-fnref">1</sup>');
-      expect(html).toMatch(
-        /<div class="tiddly-org-footnote"><sup>1<\/sup>.*The footnote\..*<\/div>/s,
-      );
+      expect(html).toMatch(/<div class="tiddly-org-footnote"><sup>1<\/sup>.*The footnote\..*<\/div>/s);
     });
 
     it("renders src, quote and example blocks", () => {
       // Core's codeblock widget; the highlight plugin, when present, uses the language.
       expect(html).toContain("<pre><code>const x = 1 &lt; 2;</code></pre>");
-      expect(html).toMatch(
-        /<blockquote><p>Quoted <strong>text<\/strong>\s*<\/p><\/blockquote>/,
-      );
-      expect(html).toContain(
-        '<pre class="tiddly-org-example">example text</pre>',
-      );
+      expect(html).toMatch(/<blockquote><p>Quoted <strong>text<\/strong>\s*<\/p><\/blockquote>/);
+      expect(html).toContain('<pre class="tiddly-org-example">example text</pre>');
     });
 
     it("renders tables with a header row", () => {

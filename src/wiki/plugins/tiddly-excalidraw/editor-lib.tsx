@@ -54,12 +54,25 @@ export interface EditorProps {
   onClose(): void;
 }
 
-const DrawingEditor = ({ scene, dark, libraryItems, onChange, onLibraryChange, onOpenTiddler, onExport, onClose }: EditorProps) => {
+const DrawingEditor = ({
+  scene,
+  dark,
+  libraryItems,
+  onChange,
+  onLibraryChange,
+  onOpenTiddler,
+  onExport,
+  onClose,
+}: EditorProps) => {
   const api = useRef<ExcalidrawImperativeAPI | null>(null);
   const exportCurrent = (format: "png" | "svg") => {
     if (!api.current) return;
     // biome-ignore lint/suspicious/noExplicitAny: see exportInput.
-    const current = { elements: api.current.getSceneElements(), appState: api.current.getAppState(), files: api.current.getFiles() } as any;
+    const current = {
+      elements: api.current.getSceneElements(),
+      appState: api.current.getAppState(),
+      files: api.current.getFiles(),
+    } as any;
     onExport(format, current);
   };
   return (
@@ -69,10 +82,16 @@ const DrawingEditor = ({ scene, dark, libraryItems, onChange, onLibraryChange, o
           api.current = instance;
         }}
         // biome-ignore lint/suspicious/noExplicitAny: see exportInput.
-        initialData={{ ...(scene as any), libraryItems: libraryItems as unknown as LibraryItems, scrollToContent: true }}
+        initialData={{
+          ...(scene as any),
+          libraryItems: libraryItems as unknown as LibraryItems,
+          scrollToContent: true,
+        }}
         theme={dark ? "dark" : "light"}
         // biome-ignore lint/suspicious/noExplicitAny: see exportInput.
-        onChange={(elements, appState, files) => onChange({ elements: elements as any, appState: appState as any, files: files as any })}
+        onChange={(elements, appState, files) =>
+          onChange({ elements: elements as any, appState: appState as any, files: files as any })
+        }
         onLibraryChange={(items) => onLibraryChange(items as unknown as LibraryItem[])}
         onLinkOpen={(element, event) => {
           const title = linkToTitle(element.link);

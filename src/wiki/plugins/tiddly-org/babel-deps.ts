@@ -25,8 +25,7 @@ declare const window: Window & {
 };
 
 const bridge = (): TauriBridge => {
-  const found =
-    window.__TW_TAURI_BRIDGE__ ?? window.parent?.__TW_TAURI_BRIDGE__;
+  const found = window.__TW_TAURI_BRIDGE__ ?? window.parent?.__TW_TAURI_BRIDGE__;
   if (!found) throw new Error("Code blocks need the desktop app");
   return found;
 };
@@ -37,19 +36,9 @@ const deps: RunnerDeps = {
     const value = $tw.wiki.getTiddler(title)?.fields[field];
     return value === undefined ? undefined : String(value);
   },
-  filter: (filter, vars) =>
-    $tw.wiki.filterTiddlers(
-      filter,
-      $tw.rootWidget.makeFakeWidgetWithVariables(vars),
-    ),
+  filter: (filter, vars) => $tw.wiki.filterTiddlers(filter, $tw.rootWidget.makeFakeWidgetWithVariables(vars)),
   setText: (title, text) => {
-    $tw.wiki.addTiddler(
-      new $tw.Tiddler(
-        $tw.wiki.getTiddler(title),
-        { text },
-        $tw.wiki.getModificationFields(),
-      ),
-    );
+    $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(title), { text }, $tw.wiki.getModificationFields()));
   },
   settings: () => bridge().babel_settings_get(),
   trustCheck: (block) => bridge().babel_trust_check(block),
@@ -68,9 +57,7 @@ const OFF_MESSAGE =
 /** Runs the block and shows a dialog when it is off on this device or fails. */
 export const runAndReport = async (title: string, index: number) => {
   const outcome = await runBlock(title, index, deps);
-  if (outcome.status === "disabled")
-    await showMessage("Code blocks are off", OFF_MESSAGE);
-  if (outcome.status === "error")
-    await showMessage("Code block failed", outcome.message);
+  if (outcome.status === "disabled") await showMessage("Code blocks are off", OFF_MESSAGE);
+  if (outcome.status === "error") await showMessage("Code block failed", outcome.message);
   return outcome;
 };

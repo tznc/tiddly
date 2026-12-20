@@ -178,7 +178,11 @@ test("they edit the same note, see each other, and the owner sees the friend in 
   await friendUi.caretAtEnd({ css: `${frame("Meeting notes")} .ProseMirror` });
   await friendUi.type(" and actions");
   await expect
-    .poll(bodyOf(owner, "Meeting notes"), { message: "the owner's open note updates", timeout: 30_000, intervals: [200] })
+    .poll(bodyOf(owner, "Meeting notes"), {
+      message: "the owner's open note updates",
+      timeout: 30_000,
+      intervals: [200],
+    })
     .toContain("Agenda and actions");
 
   // The friend's editor still has focus: the owner sees who is editing.

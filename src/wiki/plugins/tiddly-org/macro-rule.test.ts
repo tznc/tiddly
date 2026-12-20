@@ -140,7 +140,9 @@ describe("tiddly-org macro rule", () => {
     });
 
     it("reads properties, inherited or from a target, and keywords", () => {
-      expect(expand("{{{property(venue)}}} {{{property(budget)}}} {{{property(budget,Trips)}}}")).toBe("Lisbon 900 900");
+      expect(expand("{{{property(venue)}}} {{{property(budget)}}} {{{property(budget,Trips)}}}")).toBe(
+        "Lisbon 900 900",
+      );
       expect(expand("{{{keyword(venue)}}}|{{{keyword(budget)}}}|")).toBe("Lisbon||");
     });
 

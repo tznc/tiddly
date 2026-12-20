@@ -18,10 +18,7 @@ declare const $tw: {
   Tiddler: new (...args: unknown[]) => unknown;
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
   hooks?: {
-    addHook: (
-      name: string,
-      fn: (event: Record<string, unknown>) => Record<string, unknown>
-    ) => void;
+    addHook: (name: string, fn: (event: Record<string, unknown>) => Record<string, unknown>) => void;
   };
   wiki?: Wiki;
 };
@@ -48,7 +45,10 @@ type Wiki = {
   deleteTiddler?(title: string): void;
   filterTiddlers(filter: string, widgetCtx?: unknown): string[];
   getTiddlerList(title: string, field?: string): string[];
-  makeTranscludeWidget(title: string, options?: Record<string, unknown>): {
+  makeTranscludeWidget(
+    title: string,
+    options?: Record<string, unknown>,
+  ): {
     render(parent: Element, nextSibling: Element | null): void;
     destroy?(): void;
   };
@@ -89,7 +89,11 @@ function trashedTitleSet(wiki: Wiki): Set<string> {
 
 function excerpt(text: unknown): string {
   const value = typeof text === "string" ? text : "";
-  const lines = value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 3);
+  const lines = value
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 3);
   return lines.join(" ").slice(0, 200);
 }
 
@@ -212,19 +216,22 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
   if (pinned.length > 0) {
     const pinnedHeading = document.createElement("p");
     pinnedHeading.textContent = "Pinned";
-    pinnedHeading.style.cssText = "margin:0 0 6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted-foreground);";
+    pinnedHeading.style.cssText =
+      "margin:0 0 6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted-foreground);";
     container.appendChild(pinnedHeading);
 
     const pinnedGrid = document.createElement("div");
     pinnedGrid.className = "home-note-grid home-note-grid-pinned";
-    pinnedGrid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fill, minmax(200px, 1fr));gap:10px;margin-bottom:16px;";
+    pinnedGrid.style.cssText =
+      "display:grid;grid-template-columns:repeat(auto-fill, minmax(200px, 1fr));gap:10px;margin-bottom:16px;";
     for (const title of pinned) pinnedGrid.appendChild(mkCard(title, true));
     container.appendChild(pinnedGrid);
   }
 
   const recentHeading = document.createElement("p");
   recentHeading.textContent = "Recent";
-  recentHeading.style.cssText = "margin:0 0 6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted-foreground);";
+  recentHeading.style.cssText =
+    "margin:0 0 6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted-foreground);";
   container.appendChild(recentHeading);
 
   if (recent.length === 0 && pinned.length === 0) {
@@ -360,7 +367,8 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
     "display:none;position:absolute;right:0;top:calc(100% + 6px);z-index:20;min-width:220px;background:var(--popover);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-lg);padding:10px;";
   const panelHeading = document.createElement("p");
   panelHeading.textContent = "Show on Home";
-  panelHeading.style.cssText = "margin:0 0 8px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted-foreground);";
+  panelHeading.style.cssText =
+    "margin:0 0 8px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted-foreground);";
   panel.appendChild(panelHeading);
 
   for (const widget of widgets) {
@@ -398,15 +406,15 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
 
   const body = document.createElement("div");
   body.className = "home-grid-body";
-  body.style.cssText = "display:grid;grid-template-columns:repeat(auto-fill, minmax(280px, 1fr));gap:16px;align-items:start;";
+  body.style.cssText =
+    "display:grid;grid-template-columns:repeat(auto-fill, minmax(280px, 1fr));gap:16px;align-items:start;";
   container.appendChild(body);
 
   for (const widget of widgets) {
     if (widget.hidden) continue;
     const card = document.createElement("div");
     card.className = "home-widget-card";
-    card.style.cssText =
-      "border:1px solid var(--border);border-radius:10px;padding:14px 16px;background:var(--card);";
+    card.style.cssText = "border:1px solid var(--border);border-radius:10px;padding:14px 16px;background:var(--card);";
     body.appendChild(card);
     const childWidget = wiki.makeTranscludeWidget(widget.title, {
       parentWidget: this,

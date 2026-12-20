@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_TODO_SEQUENCE } from "./org-core";
-import {
-  nextPriorityPatch,
-  nextTodoPatch,
-  readTodoSequence,
-  toFloating,
-} from "./todo-actions";
+import { nextPriorityPatch, nextTodoPatch, readTodoSequence, toFloating } from "./todo-actions";
 
 const now = "2026-12-18T10:00";
 
@@ -44,9 +39,7 @@ describe("nextTodoPatch", () => {
   });
 
   it("keeps the bullets done flag in sync for outline items", () => {
-    expect(
-      nextTodoPatch({ "outline-parent": "P", todo: "WAIT" }, seq, now),
-    ).toEqual({
+    expect(nextTodoPatch({ "outline-parent": "P", todo: "WAIT" }, seq, now)).toEqual({
       todo: "DONE",
       closed: now,
       "outline-done": "yes",
@@ -55,29 +48,18 @@ describe("nextTodoPatch", () => {
       todo: "CANCELLED",
       "outline-done": "yes",
     });
-    expect(
-      nextTodoPatch({ "outline-done": "yes", todo: "CANCELLED" }, seq, now),
-    ).toEqual({
+    expect(nextTodoPatch({ "outline-done": "yes", todo: "CANCELLED" }, seq, now)).toEqual({
       todo: undefined,
       "outline-done": undefined,
     });
   });
 
   it("leaves the bullets flag alone on non-outline tiddlers", () => {
-    expect(
-      nextTodoPatch({ todo: "NEXT" }, seq, now, "DONE"),
-    ).not.toHaveProperty("outline-done");
+    expect(nextTodoPatch({ todo: "NEXT" }, seq, now, "DONE")).not.toHaveProperty("outline-done");
   });
 
   it("repeats a recurring task instead of closing it", () => {
-    expect(
-      nextTodoPatch(
-        { todo: "TODO", scheduled: "2026-12-18 +1d" },
-        seq,
-        now,
-        "DONE",
-      ),
-    ).toEqual({
+    expect(nextTodoPatch({ todo: "TODO", scheduled: "2026-12-18 +1d" }, seq, now, "DONE")).toEqual({
       todo: "TODO",
       scheduled: "2026-12-19 +1d",
       "last-repeat": now,

@@ -6,13 +6,25 @@ import { setCommandHandler } from "../../../tests/setup";
 import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
-const price = (input: number, output: number, cacheWrite: number | null, cacheRead: number | null) => ({ input, output, cacheWrite, cacheRead });
+const price = (input: number, output: number, cacheWrite: number | null, cacheRead: number | null) => ({
+  input,
+  output,
+  cacheWrite,
+  cacheRead,
+});
 const markup = (p: ReturnType<typeof price>) => ({
-  input: p.input * 1.1, output: p.output * 1.1,
-  cacheWrite: p.cacheWrite === null ? null : p.cacheWrite * 1.1, cacheRead: p.cacheRead === null ? null : p.cacheRead * 1.1,
+  input: p.input * 1.1,
+  output: p.output * 1.1,
+  cacheWrite: p.cacheWrite === null ? null : p.cacheWrite * 1.1,
+  cacheRead: p.cacheRead === null ? null : p.cacheRead * 1.1,
 });
 const model = (id: string, provider: string, tier: string, locked: boolean, list: ReturnType<typeof price>) => ({
-  id, provider, tier, locked, list, tiddly: markup(list),
+  id,
+  provider,
+  tier,
+  locked,
+  list,
+  tiddly: markup(list),
 });
 const MODELS = [
   model("claude-haiku-5-5", "anthropic", "sync", false, price(0.1, 0.5, 0.125, 0.01)),
@@ -28,11 +40,22 @@ const MODELS = [
 // The keychain and signed-in Supabase calls are not available in the harness, so the AI
 // commands are stubbed. The Settings dialog is shell chrome, so the outer document is captured.
 it("captures the Settings AI tab: free plan, Sync spend meter, price table and keys", async () => {
-  let usage: Record<string, unknown> = { plan: "free", usedTokens: 0, billedUsd: 0, spendLimitUsd: null, includedUsd: 0, resetsAt: null };
+  let usage: Record<string, unknown> = {
+    plan: "free",
+    usedTokens: 0,
+    billedUsd: 0,
+    spendLimitUsd: null,
+    includedUsd: 0,
+    resetsAt: null,
+  };
   setCommandHandler("ai_usage", () => usage);
   setCommandHandler("ai_hosted_models", () => MODELS);
   setCommandHandler("ai_key_status", () =>
-    ["anthropic", "openai", "openrouter", "custom"].map((provider) => ({ provider, configured: provider === "anthropic", baseUrl: null })),
+    ["anthropic", "openai", "openrouter", "custom"].map((provider) => ({
+      provider,
+      configured: provider === "anthropic",
+      baseUrl: null,
+    })),
   );
 
   render(<App />);
@@ -59,7 +82,14 @@ it("captures the Settings AI tab: free plan, Sync spend meter, price table and k
   });
   await user.keyboard("{Escape}");
 
-  usage = { ...usage, plan: "sync", usedTokens: 812000, billedUsd: 3.25, spendLimitUsd: 10, resetsAt: "2027-01-05T00:00:00+00:00" };
+  usage = {
+    ...usage,
+    plan: "sync",
+    usedTokens: 812000,
+    billedUsd: 3.25,
+    spendLimitUsd: 10,
+    resetsAt: "2027-01-05T00:00:00+00:00",
+  };
   dialog = await openAi();
   await dialog.findByText("$3.25 of $10.00 this month · resets Jan 5");
   await captureDocument(document, {
@@ -80,7 +110,9 @@ it("captures the Settings AI tab: free plan, Sync spend meter, price table and k
   pane.style.overflow = "visible";
   await captureDocument(document, {
     name: "settings-ai-03-keys",
-    expectations: ["The bottom of the AI pane: the last price rows, then Your API keys lists Anthropic with a Saved badge and Test and Remove buttons, and OpenAI, OpenRouter and Custom endpoint as Not set."],
+    expectations: [
+      "The bottom of the AI pane: the last price rows, then Your API keys lists Anthropic with a Saved badge and Test and Remove buttons, and OpenAI, OpenRouter and Custom endpoint as Not set.",
+    ],
   });
 
   wiki.disposeWikiShellIframe();

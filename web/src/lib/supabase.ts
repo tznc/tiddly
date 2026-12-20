@@ -11,8 +11,9 @@ export const useSupabase = (): SupabaseClient | null => {
   const { siteConfig } = useDocusaurusContext();
   if (client !== undefined) return client;
   const { supabaseUrl, supabaseAnonKey } = siteConfig.customFields as Record<string, string>;
-  client = supabaseUrl && supabaseAnonKey
-    ? createClient(supabaseUrl, supabaseAnonKey, { auth: { flowType: "pkce", detectSessionInUrl: true } })
-    : null;
+  client =
+    supabaseUrl && supabaseAnonKey
+      ? createClient(supabaseUrl, supabaseAnonKey, { auth: { flowType: "pkce", detectSessionInUrl: true } })
+      : null;
   return client;
 };

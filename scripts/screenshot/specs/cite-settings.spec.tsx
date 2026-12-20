@@ -20,10 +20,7 @@ type IframeTw = {
 it("captures the citation settings dialog opened from the command palette", async () => {
   const zotero = await startFakeZotero([]);
   process.env.TIDDLY_ZOTERO_URL = zotero.url;
-  const bib = join(
-    mkdtempSync(join(tmpdir(), "tiddly-cite-qa-")),
-    "library.bib",
-  );
+  const bib = join(mkdtempSync(join(tmpdir(), "tiddly-cite-qa-")), "library.bib");
   writeFileSync(bib, BIB);
   // The native file dialog cannot open here; everything else is the real Rust side.
   setCommandHandler("pick_bibliography_files", () => [bib]);
@@ -31,26 +28,13 @@ it("captures the citation settings dialog opened from the command palette", asyn
   render(<App />);
   const wiki = new TestWiki();
   await openDesktopPath(wiki.rootPath);
-  const { iframeDoc, iframeBody, iframeQueries, iframeWin, user } =
-    await wiki.open();
-  await user.click(
-    await iframeQueries.findByRole("button", { name: "New note" }),
-  );
-  await waitFor(
-    () => expect(iframeBody.querySelector(".ProseMirror")).toBeTruthy(),
-    { timeout: 15000 },
-  );
+  const { iframeDoc, iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+  await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+  await waitFor(() => expect(iframeBody.querySelector(".ProseMirror")).toBeTruthy(), { timeout: 15000 });
 
   await user.keyboard("{Meta>}k{/Meta}");
-  await user.type(
-    await iframeQueries.findByPlaceholderText(
-      "Search, jump, or run a command…",
-    ),
-    "citation",
-  );
-  await user.click(
-    await iframeQueries.findByRole("option", { name: /Citation settings/ }),
-  );
+  await user.type(await iframeQueries.findByPlaceholderText("Search, jump, or run a command…"), "citation");
+  await user.click(await iframeQueries.findByRole("option", { name: /Citation settings/ }));
   const dialog = await iframeQueries.findByRole("dialog", {
     name: "Citations",
   });
@@ -63,31 +47,18 @@ it("captures the citation settings dialog opened from the command palette", asyn
     ],
   });
 
-  await user.click(
-    within(dialog).getByRole("button", { name: "Add library file…" }),
-  );
+  await user.click(within(dialog).getByRole("button", { name: "Add library file…" }));
   await within(dialog).findByText("2 sources");
-  await user.click(
-    within(dialog).getByRole("switch", { name: "Use Zotero on this computer" }),
-  );
+  await user.click(within(dialog).getByRole("switch", { name: "Use Zotero on this computer" }));
   await waitFor(() =>
     expect(
-      within(dialog)
-        .getByRole("switch", { name: "Use Zotero on this computer" })
-        .getAttribute("aria-checked"),
+      within(dialog).getByRole("switch", { name: "Use Zotero on this computer" }).getAttribute("aria-checked"),
     ).toBe("true"),
   );
-  const style = within(dialog).getByLabelText(
-    "Citation style",
-  ) as HTMLSelectElement;
+  const style = within(dialog).getByLabelText("Citation style") as HTMLSelectElement;
   await user.selectOptions(style, "ieee");
   expect(style.value).toBe("ieee");
-  expect(
-    (iframeWin as unknown as IframeTw).$tw.wiki.getTiddlerText(
-      "$:/config/tiddly-cite/style",
-      "",
-    ),
-  ).toBe("ieee");
+  expect((iframeWin as unknown as IframeTw).$tw.wiki.getTiddlerText("$:/config/tiddly-cite/style", "")).toBe("ieee");
   await captureDocument(iframeDoc, {
     name: "cite-settings-02-configured",
     expectations: [

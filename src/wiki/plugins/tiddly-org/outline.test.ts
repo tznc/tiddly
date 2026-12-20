@@ -35,11 +35,7 @@ describe("moveSubtree", () => {
 
   it("keeps the document's final newline at the end", () => {
     const doc = ["* A", "* B", ""];
-    expect(apply(doc, moveSubtree(doc, 1, -1))?.lines).toEqual([
-      "* B",
-      "* A",
-      "",
-    ]);
+    expect(apply(doc, moveSubtree(doc, 1, -1))?.lines).toEqual(["* B", "* A", ""]);
   });
 
   it("ignores text before the first heading", () => {

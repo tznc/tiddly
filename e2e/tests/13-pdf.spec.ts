@@ -56,13 +56,18 @@ test("a PDF tiddler written to the wiki folder opens in the viewer", async () =>
   await refocus(app.pid);
   const ui = wiki(app.page);
   await expect
-    .poll(() => ui.eval<boolean>("return win.$tw.wiki.tiddlerExists('Paper.pdf');"), { message: "the PDF loads", ...POLL })
+    .poll(() => ui.eval<boolean>("return win.$tw.wiki.tiddlerExists('Paper.pdf');"), {
+      message: "the PDF loads",
+      ...POLL,
+    })
     .toBe(true);
 
   await ui.click(button("Open command menu"));
   await ui.fill({ css: "[cmdk-input]" }, "Paper.pdf");
   await ui.click({ role: "option", name: /^Paper\.pdf/ });
-  await expect.poll(() => ui.count({ css: ".tiddly-pdf-page canvas" }), { message: "pages render", ...POLL }).toBeGreaterThan(0);
+  await expect
+    .poll(() => ui.count({ css: ".tiddly-pdf-page canvas" }), { message: "pages render", ...POLL })
+    .toBeGreaterThan(0);
   await expect.poll(() => ui.text({ css: ".tiddly-pdf-toolbar" })).toContain("/ 40");
   expect(await ui.count({ css: ".tiddly-pdf-page canvas" })).toBeLessThan(10);
   await capture(app.page, "pdf-01-viewer", [
@@ -76,7 +81,10 @@ test("highlighting text saves an annotation tiddler", async () => {
   await selectLine(".tc-story-river", "Line 3 of page 1");
   await ui.click(button("Highlight green"));
   await expect
-    .poll(() => tiddlerFiles().find((name) => name.startsWith("Paper.pdf_annotation_")), { message: "saved to disk", ...POLL })
+    .poll(() => tiddlerFiles().find((name) => name.startsWith("Paper.pdf_annotation_")), {
+      message: "saved to disk",
+      ...POLL,
+    })
     .toBeTruthy();
   const file = tiddlerFiles().find((name) => name.startsWith("Paper.pdf_annotation_")) as string;
   const saved = readFileSync(join(dir, "tiddlers", file), "utf8");
@@ -84,9 +92,7 @@ test("highlighting text saves an annotation tiddler", async () => {
   expect(saved).toContain("pdf-page: 1");
   expect(saved).toMatch(/^tags: (\[\[)?Paper\.pdf(\]\])? pdf-annotation$/m);
   await expect.poll(() => ui.count({ css: ".tiddly-pdf-highlight" })).toBe(1);
-  await capture(app.page, "pdf-02-highlight", [
-    "Line 3 on page 1 of the PDF has a green highlight.",
-  ]);
+  await capture(app.page, "pdf-02-highlight", ["Line 3 on page 1 of the PDF has a green highlight."]);
 });
 
 test("a region annotation keeps the text under the box and a snapshot", async () => {
@@ -107,19 +113,22 @@ test("a region annotation keeps the text under the box and a snapshot", async ()
   await ui.click(button("Highlight blue"));
   await ui.click(button("Region"));
   const isRegion = (name: string) =>
-    name.startsWith("Paper.pdf_annotation_") && readFileSync(join(dir, "tiddlers", name), "utf8").includes("pdf-kind: region");
+    name.startsWith("Paper.pdf_annotation_") &&
+    readFileSync(join(dir, "tiddlers", name), "utf8").includes("pdf-kind: region");
   await expect.poll(() => tiddlerFiles().find(isRegion), { message: "the region is saved", ...POLL }).toBeTruthy();
   const saved = readFileSync(join(dir, "tiddlers", tiddlerFiles().find(isRegion) as string), "utf8");
   expect(saved).toContain("pdf-quote: Figure 1. A blue box.");
   const snapshot = /^pdf-snapshot: (.+)$/m.exec(saved)?.[1] ?? "";
   expect(snapshot).toMatch(/^Paper\.pdf\/annotation\/\d+\/snapshot\.png$/);
   await expect
-    .poll(() => ui.eval<string>(`return (win.$tw.wiki.getTiddler(${JSON.stringify(snapshot)}) || {fields: {}}).fields.type || "";`))
+    .poll(() =>
+      ui.eval<string>(
+        `return (win.$tw.wiki.getTiddler(${JSON.stringify(snapshot)}) || {fields: {}}).fields.type || "";`,
+      ),
+    )
     .toBe("image/png");
   await expect.poll(() => ui.count({ css: ".tiddly-pdf-highlight.is-region" })).toBe(1);
-  await capture(app.page, "pdf-04-region", [
-    "A blue outline surrounds the blue box near the bottom of page 1.",
-  ]);
+  await capture(app.page, "pdf-04-region", ["A blue outline surrounds the blue box near the bottom of page 1."]);
 });
 
 test("reading beside notes quotes a highlight into the literature note", async () => {
@@ -161,7 +170,10 @@ test("Export saves a copy of the PDF with its annotations", async () => {
 test("with write-back on, the stored PDF keeps the annotations", async () => {
   test.setTimeout(150_000);
   // The setting is a config tiddler (Advanced settings > Settings > PDF).
-  writeFileSync(join(dir, "tiddlers", "$__config_tiddly-pdf_write-back.tid"), "title: $:/config/tiddly-pdf/write-back\n\nsync");
+  writeFileSync(
+    join(dir, "tiddlers", "$__config_tiddly-pdf_write-back.tid"),
+    "title: $:/config/tiddly-pdf/write-back\n\nsync",
+  );
   await refocus(app.pid);
   const ui = wiki(app.page);
   await expect

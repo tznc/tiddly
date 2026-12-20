@@ -17,9 +17,7 @@ interface Waiting {
   reject: (reason: unknown) => void;
 }
 
-export const createCiteQueue = (
-  render: (groups: CiteItem[][]) => Promise<CiteRendered>,
-) => {
+export const createCiteQueue = (render: (groups: CiteItem[][]) => Promise<CiteRendered>) => {
   const pending = new Map<string, Waiting[]>();
 
   const flush = async (scope: string) => {
@@ -31,9 +29,7 @@ export const createCiteQueue = (
       waiting.forEach((entry, index) =>
         entry.resolve({
           html: result.citations[index] ?? "",
-          missing: entry.items
-            .map((item) => item.key)
-            .filter((key) => missing.has(key)),
+          missing: entry.items.map((item) => item.key).filter((key) => missing.has(key)),
           warning: result.warning ?? null,
         }),
       );

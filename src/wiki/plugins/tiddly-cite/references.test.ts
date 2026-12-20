@@ -27,9 +27,7 @@ const smith: CslItem = {
 
 describe("citedKeys", () => {
   it("lists each cited key once, in order", () => {
-    expect(
-      citedKeys("See [@b; @a, p. 2] and again [-@b]; mail x@y.com"),
-    ).toEqual(["b", "a"]);
+    expect(citedKeys("See [@b; @a, p. 2] and again [-@b]; mail x@y.com")).toEqual(["b", "a"]);
   });
 });
 
@@ -59,12 +57,7 @@ describe("referenceFields", () => {
   });
 
   it("leaves out fields the item does not have", () => {
-    const fields = referenceFields(
-      { id: "x", type: "book", title: "T" },
-      "(x)",
-      "",
-      "",
-    );
+    const fields = referenceFields({ id: "x", type: "book", title: "T" }, "(x)", "", "");
     expect(Object.keys(fields)).not.toContain("cite-doi");
     expect(Object.keys(fields)).not.toContain("zotero-key");
     expect(fields["cite-year"]).toBe("");
@@ -75,10 +68,7 @@ const fakeWiki = (existing: Record<string, Record<string, string>> = {}) => {
   const tiddlers = new Map(Object.entries(existing));
   const wiki: ReferenceWiki = {
     getFields: (title) => tiddlers.get(title),
-    putFields: vi.fn(
-      (fields: Record<string, string>) =>
-        void tiddlers.set(fields.title, fields),
-    ),
+    putFields: vi.fn((fields: Record<string, string>) => void tiddlers.set(fields.title, fields)),
   };
   return { wiki, tiddlers };
 };
@@ -98,8 +88,7 @@ describe("syncReferences", () => {
     const { wiki, tiddlers } = fakeWiki();
     await syncReferences(["smith2024", "nope"], {
       wiki,
-      library: async (keys: string[]) =>
-        [smith].filter((item) => keys.includes(item.id)),
+      library: async (keys: string[]) => [smith].filter((item) => keys.includes(item.id)),
       render,
       style: "",
     });
@@ -112,8 +101,7 @@ describe("syncReferences", () => {
     const { wiki, tiddlers } = fakeWiki();
     const deps = {
       wiki,
-      library: async (keys: string[]) =>
-        [smith].filter((item) => keys.includes(item.id)),
+      library: async (keys: string[]) => [smith].filter((item) => keys.includes(item.id)),
       render,
       style: "",
     };
@@ -158,12 +146,8 @@ describe("cachedIntext", () => {
   });
 
   it("gives up when the cache cannot express the citation", () => {
-    expect(
-      cachedIntext([{ key: "lee2020", suffix: ", p. 2" }], field),
-    ).toBeNull();
-    expect(
-      cachedIntext([{ key: "lee2020", suppressAuthor: true }], field),
-    ).toBeNull();
+    expect(cachedIntext([{ key: "lee2020", suffix: ", p. 2" }], field)).toBeNull();
+    expect(cachedIntext([{ key: "lee2020", suppressAuthor: true }], field)).toBeNull();
     expect(cachedIntext([{ key: "lee2020" }, { key: "x" }], field)).toBeNull();
     expect(cachedIntext([{ key: "unknown" }], field)).toBeNull();
   });
@@ -176,11 +160,8 @@ describe("savedReferences", () => {
   };
 
   it("reads the CSL-JSON saved in @key tiddlers", () => {
-    expect(
-      savedReferences(
-        ["smith2024", "broken", "unknown"],
-        (title) => tiddlers[title],
-      ),
-    ).toEqual([{ id: "smith2024", type: "book" }]);
+    expect(savedReferences(["smith2024", "broken", "unknown"], (title) => tiddlers[title])).toEqual([
+      { id: "smith2024", type: "book" },
+    ]);
   });
 });

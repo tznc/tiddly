@@ -61,7 +61,14 @@ describe("selectTiddlers", () => {
 describe("pageSlugs", () => {
   it("makes readable, unique, path-safe slugs", () => {
     const slugs = pageSlugs(["Getting Started", "getting-started", "Ünïcode Title", "a/b", "...", "index"]);
-    expect([...slugs.values()]).toEqual(["getting-started", "getting-started-2", "ünïcode-title", "a-b", "page", "index-2"]);
+    expect([...slugs.values()]).toEqual([
+      "getting-started",
+      "getting-started-2",
+      "ünïcode-title",
+      "a-b",
+      "page",
+      "index-2",
+    ]);
   });
 });
 

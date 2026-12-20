@@ -6,8 +6,7 @@ import { describe, expect, it } from "vitest";
 
 const SCRIPT = join(import.meta.dirname, "../../scripts/ci/changed.sh");
 
-const git = (cwd: string, ...args: string[]) =>
-  spawnSync("git", args, { cwd, encoding: "utf8" }).stdout.trim();
+const git = (cwd: string, ...args: string[]) => spawnSync("git", args, { cwd, encoding: "utf8" }).stdout.trim();
 
 const commitFiles = (root: string, files: string[]) => {
   for (const file of files) {

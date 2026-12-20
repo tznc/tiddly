@@ -20,7 +20,11 @@ export const FIRST_PARTY_PLUGINS: FirstPartyPlugin[] = [
   { slug: "tiddly-cite", name: "Citations", description: "Pandoc citations from BibTeX, CSL-JSON and Zotero." },
   { slug: "tiddly-excalidraw", name: "Drawings", description: "Excalidraw drawings in tiddlers." },
   { slug: "tiddly-cmdk", name: "Command palette", description: "Keyboard command palette and quick search." },
-  { slug: "tiddly-docs", name: "Documents", description: "Export tiddlers and documents as PDF, Word, LaTeX and more." },
+  {
+    slug: "tiddly-docs",
+    name: "Documents",
+    description: "Export tiddlers and documents as PDF, Word, LaTeX and more.",
+  },
   { slug: "tiddly-graph", name: "Graph", description: "Graph of links between tiddlers." },
   { slug: "tiddly-history", name: "Version history", description: "Browse and restore earlier versions of a tiddler." },
   { slug: "tiddly-inbox", name: "Inbox", description: "Inbox, snooze and daily journal." },

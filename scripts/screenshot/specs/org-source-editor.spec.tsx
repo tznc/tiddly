@@ -37,16 +37,12 @@ it("captures editing a text/x-org tiddler as Org source", async () => {
   );
 
   const frame = (title: string) => {
-    const el = iframeDoc.querySelector(
-      `.tc-tiddler-frame[data-tiddler-title="${title}"]`,
-    ) as HTMLElement | null;
+    const el = iframeDoc.querySelector(`.tc-tiddler-frame[data-tiddler-title="${title}"]`) as HTMLElement | null;
     if (!el) throw new Error(`${title} not mounted yet`);
     return within(el);
   };
   await waitFor(() => frame(TITLE));
-  await user.click(
-    await frame(TITLE).findByTitle("Edit Org source", { selector: "button" }),
-  );
+  await user.click(await frame(TITLE).findByTitle("Edit Org source", { selector: "button" }));
 
   // TW names drafts after the user: "Draft of 'X' by <username>".
   const draft = `Draft of '${TITLE}' by local`;
@@ -60,11 +56,7 @@ it("captures editing a text/x-org tiddler as Org source", async () => {
   })) as HTMLElement;
   const draftText = () => String(tw.wiki.getTiddler(draft)?.fields.text);
   expect(editor.textContent).toContain("* TODO [#B] Plan next week :review:");
-  expect(
-    iframeDoc.querySelector(
-      `.tc-tiddler-frame[data-tiddler-title="${draft}"] .ProseMirror`,
-    ),
-  ).toBeNull();
+  expect(iframeDoc.querySelector(`.tc-tiddler-frame[data-tiddler-title="${draft}"] .ProseMirror`)).toBeNull();
   await captureDocument(iframeDoc, {
     name: "org-source-editor-01-editing",
     expectations: [
@@ -78,17 +70,12 @@ it("captures editing a text/x-org tiddler as Org source", async () => {
   await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
   await waitFor(() =>
     expect(draftText()).toBe(
-      `* WAIT Hear back from facilities\n${ORG.replace("* WAIT Hear back from facilities\n", "")}`.trimEnd() +
-        "\n",
+      `* WAIT Hear back from facilities\n${ORG.replace("* WAIT Hear back from facilities\n", "")}`.trimEnd() + "\n",
     ),
   );
   // TAB folds the subtree; M-Right demotes the heading under its new sibling.
   await user.keyboard("{Tab}");
-  await waitFor(() =>
-    expect(
-      editor.parentElement?.querySelector(".cm-foldPlaceholder"),
-    ).not.toBeNull(),
-  );
+  await waitFor(() => expect(editor.parentElement?.querySelector(".cm-foldPlaceholder")).not.toBeNull());
   await captureDocument(iframeDoc, {
     name: "org-source-editor-02-moved-folded",
     expectations: [
@@ -97,22 +84,16 @@ it("captures editing a text/x-org tiddler as Org source", async () => {
     ],
   });
   await user.keyboard("{Alt>}{ArrowRight}{/Alt}");
-  await waitFor(() =>
-    expect(draftText()).toContain("\n** TODO [#B] Plan next week :review:"),
-  );
+  await waitFor(() => expect(draftText()).toContain("\n** TODO [#B] Plan next week :review:"));
 
-  await user.click(
-    await frame(draft).findByTitle(/Confirm changes/i, { selector: "button" }),
-  );
+  await user.click(await frame(draft).findByTitle(/Confirm changes/i, { selector: "button" }));
   await waitFor(() =>
     expect(String(tw.wiki.getTiddler(TITLE)?.fields.text)).toMatch(
       /^\* WAIT Hear back from facilities\n\*\* TODO \[#B\] Plan next week/,
     ),
   );
   expect(tw.wiki.getTiddler(TITLE)?.fields.type).toBe("text/x-org");
-  await waitFor(() =>
-    expect(frame(TITLE).getByText("Hear back from facilities")).toBeTruthy(),
-  );
+  await waitFor(() => expect(frame(TITLE).getByText("Hear back from facilities")).toBeTruthy());
   await captureDocument(iframeDoc, {
     name: "org-source-editor-03-saved",
     expectations: [

@@ -5,11 +5,18 @@ import { startFakeAnki } from "../../../tests/fake-anki";
 import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
-const RED_SQUARE = "iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAAN0lEQVR4nO3OQQ0AMAgEMIQhAv+ZmLngeDSpgNabPqXiAyEhIaH0QEhISCg9EBISEkoPhISEln1NkXB533lWMgAAAABJRU5ErkJggg==";
+const RED_SQUARE =
+  "iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAAN0lEQVR4nO3OQQ0AMAgEMIQhAv+ZmLngeDSpgNabPqXiAyEhIaH0QEhISCg9EBISEkoPhISEln1NkXB533lWMgAAAABJRU5ErkJggg==";
 
 const anki = await startFakeAnki(
   [
-    { id: "10", deck: "Spanish", question: "<div style='font-size:28px;text-align:center'>la bandera</div>", answer: "<div style='text-align:center'>the flag<br><img src=\"flag.png\"></div>", queue: "review" },
+    {
+      id: "10",
+      deck: "Spanish",
+      question: "<div style='font-size:28px;text-align:center'>la bandera</div>",
+      answer: "<div style='text-align:center'>the flag<br><img src=\"flag.png\"></div>",
+      queue: "review",
+    },
     { id: "11", deck: "Spanish", question: "gato", answer: "cat", queue: "new" },
     { id: "12", deck: "Japanese", question: "犬", answer: "dog", queue: "new" },
   ],
@@ -39,7 +46,9 @@ it("captures reviewing an Anki deck through AnkiConnect", async () => {
   });
 
   await user.keyboard(" ");
-  await waitFor(() => expect(iframeQueries.getByTitle("Anki card answer").getAttribute("srcdoc")).toContain("data:image/png"));
+  await waitFor(() =>
+    expect(iframeQueries.getByTitle("Anki card answer").getAttribute("srcdoc")).toContain("data:image/png"),
+  );
   await captureDocument(iframeDoc, {
     name: "srs-anki-02-answer",
     expectations: [

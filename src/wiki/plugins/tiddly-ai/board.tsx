@@ -48,7 +48,12 @@ interface CardActions {
   onFields: (fields: Record<string, unknown>) => void;
 }
 
-function CardMenu({ task, onMove, onArchive, onFields }: { task: TaskCard } & Pick<CardActions, "onMove" | "onArchive" | "onFields">): ReactElement {
+function CardMenu({
+  task,
+  onMove,
+  onArchive,
+  onFields,
+}: { task: TaskCard } & Pick<CardActions, "onMove" | "onArchive" | "onFields">): ReactElement {
   const [open, setOpen] = useState(false);
   const [labels, setLabels] = useState(task.labels.join(", "));
   const item = "w-full justify-start px-2 py-1 text-xs";
@@ -59,7 +64,12 @@ function CardMenu({ task, onMove, onArchive, onFields }: { task: TaskCard } & Pi
   return (
     <Popover onOpenChange={setOpen} open={open}>
       <PopoverTrigger asChild>
-        <Button aria-label={`Card actions for ${task.title}`} className="px-1 py-0 text-xs" type="button" variant="ghost">
+        <Button
+          aria-label={`Card actions for ${task.title}`}
+          className="px-1 py-0 text-xs"
+          type="button"
+          variant="ghost"
+        >
           ⋯
         </Button>
       </PopoverTrigger>
@@ -83,7 +93,14 @@ function CardMenu({ task, onMove, onArchive, onFields }: { task: TaskCard } & Pi
           onKeyDown={(e) => {
             if (e.key !== "Enter") return;
             e.preventDefault();
-            onFields({ "agent-labels": stringifyTwList(labels.split(",").map((label) => label.trim()).filter(Boolean)) });
+            onFields({
+              "agent-labels": stringifyTwList(
+                labels
+                  .split(",")
+                  .map((label) => label.trim())
+                  .filter(Boolean),
+              ),
+            });
           }}
           placeholder="Labels, comma separated"
           value={labels}
@@ -96,7 +113,13 @@ function CardMenu({ task, onMove, onArchive, onFields }: { task: TaskCard } & Pi
           value={task.due}
         />
         {COLUMNS.filter((column) => column.dropStatus && !column.statuses.includes(task.status)).map((column) => (
-          <Button className={item} key={column.name} onClick={act(() => onMove(column.dropStatus!))} type="button" variant="ghost">
+          <Button
+            className={item}
+            key={column.name}
+            onClick={act(() => onMove(column.dropStatus!))}
+            type="button"
+            variant="ghost"
+          >
             Move to {column.name}
           </Button>
         ))}
@@ -119,7 +142,13 @@ function CardThread({ task, replies }: { task: TaskCard; replies: CardReply[] })
   if (replies.length === 0) return null;
   return (
     <div>
-      <Button aria-expanded={open} className="px-1.5 py-0 text-[11px]" onClick={() => setOpen(!open)} type="button" variant="ghost">
+      <Button
+        aria-expanded={open}
+        className="px-1.5 py-0 text-[11px]"
+        onClick={() => setOpen(!open)}
+        type="button"
+        variant="ghost"
+      >
         Thread ({replies.length})
       </Button>
       {open && (
@@ -156,7 +185,11 @@ function TaskCardView({
     >
       <CardContent className="space-y-1 p-2.5">
         <div className="flex items-center gap-1.5">
-          <button className="min-w-0 flex-1 truncate text-left font-medium hover:underline" onClick={onOpen} type="button">
+          <button
+            className="min-w-0 flex-1 truncate text-left font-medium hover:underline"
+            onClick={onOpen}
+            type="button"
+          >
             {task.title}
           </button>
           <CardMenu onArchive={onArchive} onFields={onFields} onMove={onMove} task={task} />
@@ -169,23 +202,29 @@ function TaskCardView({
           ) : (
             <Badge>{task.provider === "codex" ? "Codex" : "Claude"}</Badge>
           )}
-            {task.priority && <Badge className={cn(task.priority === "urgent" && "text-destructive")}>{PRIORITY_NAMES[task.priority]}</Badge>}
-            {task.labels.map((label) => (
-              <Badge className="bg-muted" key={label}>
-                {label}
-              </Badge>
-            ))}
-            {task.due && (
-              <span className={cn("text-[11px] text-muted-foreground", overdue && "text-destructive")}>
-                {overdue ? "Overdue" : "Due"} {task.due}
-              </span>
-            )}
+          {task.priority && (
+            <Badge className={cn(task.priority === "urgent" && "text-destructive")}>
+              {PRIORITY_NAMES[task.priority]}
+            </Badge>
+          )}
+          {task.labels.map((label) => (
+            <Badge className="bg-muted" key={label}>
+              {label}
+            </Badge>
+          ))}
+          {task.due && (
+            <span className={cn("text-[11px] text-muted-foreground", overdue && "text-destructive")}>
+              {overdue ? "Overdue" : "Due"} {task.due}
+            </span>
+          )}
         </div>
         {task.status === "todo" && blocked.length > 0 && (
           <p className="text-[11px] text-muted-foreground">Waiting on {blocked.join(", ")}</p>
         )}
         {detail && (
-          <p className={cn("line-clamp-3 text-muted-foreground", task.status === "failed" && "text-destructive")}>{detail}</p>
+          <p className={cn("line-clamp-3 text-muted-foreground", task.status === "failed" && "text-destructive")}>
+            {detail}
+          </p>
         )}
         <CardThread replies={replies} task={task} />
         {task.status === "failed" && (
@@ -235,7 +274,12 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
   return (
     <div className="space-y-3">
       <form className="flex flex-wrap items-center gap-2" onSubmit={addTask}>
-        <Input className="h-8 w-48 text-xs" onChange={(e) => setTitle(e.target.value)} placeholder="Task title" value={title} />
+        <Input
+          className="h-8 w-48 text-xs"
+          onChange={(e) => setTitle(e.target.value)}
+          placeholder="Task title"
+          value={title}
+        />
         <Input
           className="h-8 min-w-[16rem] flex-1 text-xs"
           onChange={(e) => setBrief(e.target.value)}

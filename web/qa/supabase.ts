@@ -9,7 +9,12 @@ const service = process.env.QA_SUPABASE_SERVICE_KEY;
 export const admin = (path: string, init: RequestInit = {}) =>
   fetch(`${url}${path}`, {
     ...init,
-    headers: { apikey: service!, authorization: `Bearer ${service}`, "content-type": "application/json", ...init.headers },
+    headers: {
+      apikey: service!,
+      authorization: `Bearer ${service}`,
+      "content-type": "application/json",
+      ...init.headers,
+    },
   }).then(async (res) => {
     if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
     const text = await res.text();
@@ -38,4 +43,3 @@ export const signInAs = async (page: Page, email: string, password: string) => {
   const key = `sb-${new URL(url!).hostname.split(".")[0]}-auth-token`;
   await page.addInitScript(([k, v]) => localStorage.setItem(k!, v!), [key, JSON.stringify(session)] as const);
 };
-

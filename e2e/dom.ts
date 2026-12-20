@@ -231,9 +231,11 @@ export class Surface {
 
   /** The text of the one element that matches `q`. */
   text(q: Query): Promise<string> {
-    return this.retry(`text of ${label(q)}`, `var f = __one(${JSON.stringify(this.scope)}, ${encode(q)}); return f.el ? { ok: __norm(f.el.innerText) } : f;`);
+    return this.retry(
+      `text of ${label(q)}`,
+      `var f = __one(${JSON.stringify(this.scope)}, ${encode(q)}); return f.el ? { ok: __norm(f.el.innerText) } : f;`,
+    );
   }
-
 }
 
 export const shell = (page: TauriPage) => new Surface(page, "app");

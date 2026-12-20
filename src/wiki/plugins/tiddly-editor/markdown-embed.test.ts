@@ -14,7 +14,8 @@ const load = (markdown: string) => {
   });
   return editor;
 };
-const markdownOf = (e: Editor) => (e.storage as unknown as { markdown: { getMarkdown(): string } }).markdown.getMarkdown();
+const markdownOf = (e: Editor) =>
+  (e.storage as unknown as { markdown: { getMarkdown(): string } }).markdown.getMarkdown();
 
 describe("Markdown embeds", () => {
   it("parses a line holding {{Title}} or ![[Title]] into an embed of that tiddler", () => {

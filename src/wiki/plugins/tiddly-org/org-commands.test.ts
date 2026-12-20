@@ -1,12 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { DEFAULT_TODO_SEQUENCE } from "./org-core";
-import {
-  clearTaskPatch,
-  dateOptions,
-  keywordOptions,
-  resolveDateInput,
-} from "./org-commands";
+import { clearTaskPatch, dateOptions, keywordOptions, resolveDateInput } from "./org-commands";
 
 const today = "2026-12-18";
 
@@ -40,21 +35,22 @@ describe("dateOptions", () => {
   });
 
   it("offers the typed date once it parses", () => {
-    expect(dateOptions("+3d", today, "")).toEqual([
-      { label: "Set to 2026-12-21", value: "2026-12-21" },
-    ]);
+    expect(dateOptions("+3d", today, "")).toEqual([{ label: "Set to 2026-12-21", value: "2026-12-21" }]);
     expect(dateOptions("nonsense", today, "")).toEqual([]);
   });
 });
 
 describe("keywordOptions", () => {
   it("lists the keyword sequence plus none, filtered by prefix", () => {
-    expect(
-      keywordOptions(DEFAULT_TODO_SEQUENCE, "").map((o) => o.value),
-    ).toEqual(["TODO", "NEXT", "WAIT", "DONE", "CANCELLED", ""]);
-    expect(
-      keywordOptions(DEFAULT_TODO_SEQUENCE, "n").map((o) => o.label),
-    ).toEqual(["NEXT", "None"]);
+    expect(keywordOptions(DEFAULT_TODO_SEQUENCE, "").map((o) => o.value)).toEqual([
+      "TODO",
+      "NEXT",
+      "WAIT",
+      "DONE",
+      "CANCELLED",
+      "",
+    ]);
+    expect(keywordOptions(DEFAULT_TODO_SEQUENCE, "n").map((o) => o.label)).toEqual(["NEXT", "None"]);
   });
 });
 

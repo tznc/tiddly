@@ -26,7 +26,16 @@ function Rules({ width, height }: { width: number; height: number }) {
   return (
     <svg width={width} height={height} style={{ position: "absolute" }}>
       {Array.from({ length: rows }, (_, i) => (
-        <line key={i} x1={0} x2={width} y1={(i + 1) * gap} y2={(i + 1) * gap} stroke={C.fg} strokeOpacity={0.05} strokeWidth={2} />
+        <line
+          key={i}
+          x1={0}
+          x2={width}
+          y1={(i + 1) * gap}
+          y2={(i + 1) * gap}
+          stroke={C.fg}
+          strokeOpacity={0.05}
+          strokeWidth={2}
+        />
       ))}
       <line x1={180} x2={180} y1={0} y2={height} stroke={C.brand} strokeOpacity={0.6} strokeWidth={3} />
     </svg>

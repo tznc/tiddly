@@ -58,7 +58,10 @@ it("captures the agent chat dock: orchestrator, chats it opens, minimise, delete
   await orchestrator.findByRole("button", { name: "Stop" });
   expect(runRequests[0]).toMatchObject({ provider: "claude", prompt: "Add a tiddler listing my open questions" });
   act(() => {
-    emitEvent("ai-event", { runId: "r1", event: { kind: "toolUse", id: "t1", name: "Write", input: { file_path: "/w/tiddlers/Open questions.tid" } } });
+    emitEvent("ai-event", {
+      runId: "r1",
+      event: { kind: "toolUse", id: "t1", name: "Write", input: { file_path: "/w/tiddlers/Open questions.tid" } },
+    });
     emitEvent("ai-event", { runId: "r1", event: { kind: "textDelta", text: "I created Open questions with " } });
   });
   await orchestrator.findByText("Write Open questions.tid");
@@ -71,14 +74,26 @@ it("captures the agent chat dock: orchestrator, chats it opens, minimise, delete
   });
 
   act(() => {
-    emitEvent("ai-event", { runId: "r1", event: { kind: "done", result: "I created Open questions with three items.", isError: false, providerSessionId: "s1", costUsd: 0.01 } });
+    emitEvent("ai-event", {
+      runId: "r1",
+      event: {
+        kind: "done",
+        result: "I created Open questions with three items.",
+        isError: false,
+        providerSessionId: "s1",
+        costUsd: 0.01,
+      },
+    });
     emitEvent("ai-exit", { runId: "r1", exitCode: 0, error: null });
   });
   await orchestrator.findByText("I created Open questions with three items.");
   const historyFile = path.join(wiki.tiddlersDir, "$__agents_orchestrator_history.tid");
-  await waitFor(() => expect(Verifier.tiddlerContains(historyFile, "I created Open questions with three items.")).toBe(true), {
-    timeout: 15000,
-  });
+  await waitFor(
+    () => expect(Verifier.tiddlerContains(historyFile, "I created Open questions with three items.")).toBe(true),
+    {
+      timeout: 15000,
+    },
+  );
 
   expect(iframeQueries.queryByRole("textbox", { name: "New chat" })).toBeNull();
   await user.type(orchestrator.getByPlaceholderText(/ask the agent/i), "Start a reading list in its own chat{Enter}");
@@ -87,7 +102,12 @@ it("captures the agent chat dock: orchestrator, chats it opens, minimise, delete
   act(() => {
     emitEvent("ai-event", {
       runId: "r2",
-      event: { kind: "toolUse", id: "t2", name: "mcp__tiddly__open_chat", input: { title: "Reading list", prompt: "Draft a reading list" } },
+      event: {
+        kind: "toolUse",
+        id: "t2",
+        name: "mcp__tiddly__open_chat",
+        input: { title: "Reading list", prompt: "Draft a reading list" },
+      },
     });
   });
   const chat = within(await iframeQueries.findByRole("region", { name: "Reading list" }));
@@ -95,9 +115,21 @@ it("captures the agent chat dock: orchestrator, chats it opens, minimise, delete
   await waitFor(() => expect(runRequests[2]).toMatchObject({ prompt: "Draft a reading list" }));
   expect(runRequests[2]).toMatchObject({ chatTools: true });
   act(() => {
-    emitEvent("ai-event", { runId: "r2", event: { kind: "done", result: "Opened a Reading list chat.", isError: false, providerSessionId: "s1", costUsd: null } });
+    emitEvent("ai-event", {
+      runId: "r2",
+      event: {
+        kind: "done",
+        result: "Opened a Reading list chat.",
+        isError: false,
+        providerSessionId: "s1",
+        costUsd: null,
+      },
+    });
     emitEvent("ai-exit", { runId: "r2", exitCode: 0, error: null });
-    emitEvent("ai-event", { runId: "r3", event: { kind: "done", result: "Here is a list.", isError: false, providerSessionId: "s3", costUsd: null } });
+    emitEvent("ai-event", {
+      runId: "r3",
+      event: { kind: "done", result: "Here is a list.", isError: false, providerSessionId: "s3", costUsd: null },
+    });
     emitEvent("ai-exit", { runId: "r3", exitCode: 0, error: null });
   });
   await orchestrator.findByText("Opened chat Reading list");
@@ -142,7 +174,9 @@ it("captures the agent chat dock: orchestrator, chats it opens, minimise, delete
 
   await user.click(iframeQueries.getByRole("button", { name: "Agent settings" }));
   await user.selectOptions(iframeQueries.getByRole("combobox", { name: "Orchestrator provider" }), "Codex");
-  expect((iframeQueries.getByRole("combobox", { name: "Orchestrator provider" }) as HTMLSelectElement).value).toBe("codex");
+  expect((iframeQueries.getByRole("combobox", { name: "Orchestrator provider" }) as HTMLSelectElement).value).toBe(
+    "codex",
+  );
   const configFile = path.join(wiki.tiddlersDir, "$__config_tiddly-ai_orchestrator-provider.tid");
   await waitFor(() => expect(Verifier.tiddlerContains(configFile, "codex")).toBe(true), { timeout: 15000 });
   await orchestrator.findByText(/codex-cli 0\.177\.4/);
