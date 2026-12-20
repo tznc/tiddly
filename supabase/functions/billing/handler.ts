@@ -7,7 +7,21 @@
 
 export type User = { id: string; email?: string };
 
-export type BillingConfig = { returnUrl: string };
+export type BillingConfig = {
+  returnUrl: string;
+  /**
+   * Internal test accounts (admin_config key test_coupon). When the caller's
+   * email equals one of `emails` exactly, checkout applies `couponId` (a
+   * 100%-off coupon) so plans can be tested without a real card.
+   */
+  testCoupon?: { emails: string[]; couponId: string };
+};
+
+const testCouponFor = (user: User, config: BillingConfig): string | undefined => {
+  const t = config.testCoupon;
+  if (!t?.couponId || !user.email) return undefined;
+  return t.emails.includes(user.email) ? t.couponId : undefined;
+};
 
 export type BillingRequest = { action?: unknown; plan?: unknown; interval?: unknown };
 
@@ -29,6 +43,7 @@ export type BillingDeps = {
     priceId: string;
     usagePriceId: string;
     returnUrl: string;
+    couponId?: string;
   }) => Promise<string>;
   createPortal: (args: { customer: string; returnUrl: string }) => Promise<string>;
 };
@@ -74,6 +89,7 @@ export const handleBilling = async (
     priceId,
     usagePriceId,
     returnUrl: config.returnUrl,
+    couponId: testCouponFor(user, config),
   });
   return { status: 200, url };
 };

@@ -42,7 +42,8 @@ export interface SyncPanelActions {
   /** Links the open wiki to an existing synced wiki. */
   join: (wikiId: string) => Promise<void>;
   syncNow: () => void;
-  openBilling: (action: "checkout" | "portal") => Promise<void>;
+  /** Opens tiddly.app: plans are bought on /pricing/ and managed on /account/. */
+  openWeb: (page: "pricing" | "account") => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -92,7 +93,7 @@ export const SyncPanel = ({
   } else if (state.lastError === "payment_required") {
     body = (
       <Step title="Sync needs a subscription" text="Subscribe to sync this wiki across your devices. Your notes stay on this device either way.">
-        <Button disabled={busy} onClick={() => run(() => actions.openBilling("checkout"))}>
+        <Button disabled={busy} onClick={() => run(() => actions.openWeb("pricing"))}>
           Subscribe
         </Button>
       </Step>
@@ -107,7 +108,7 @@ export const SyncPanel = ({
             : "Your synced wikis use the free plan's 10 MB. Upgrade to keep syncing; changes wait on this device."
         }
       >
-        <Button disabled={busy} onClick={() => run(() => actions.openBilling("checkout"))}>
+        <Button disabled={busy} onClick={() => run(() => actions.openWeb("pricing"))}>
           Upgrade
         </Button>
       </Step>
@@ -115,7 +116,7 @@ export const SyncPanel = ({
   } else if (state.lastError === "rate_limited" && status.linkedWikiId) {
     body = (
       <Step title="Waiting for the next free sync" text={freeRoundText(status)}>
-        <Button disabled={busy} onClick={() => run(() => actions.openBilling("checkout"))}>
+        <Button disabled={busy} onClick={() => run(() => actions.openWeb("pricing"))}>
           Upgrade for instant sync
         </Button>
       </Step>
@@ -128,8 +129,8 @@ export const SyncPanel = ({
         <Button disabled={state.syncing} onClick={actions.syncNow}>
           Sync now
         </Button>
-        <Button variant="outline" disabled={busy} onClick={() => run(() => actions.openBilling("portal"))}>
-          Manage subscription
+        <Button variant="outline" disabled={busy} onClick={() => run(() => actions.openWeb("account"))}>
+          Manage billing
         </Button>
       </Step>
     );
