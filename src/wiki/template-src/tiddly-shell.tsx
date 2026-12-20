@@ -15,11 +15,14 @@ import {
   Info,
   Link,
   List,
+  Moon,
   Network,
   Plus,
   Rows3,
+  Search,
   Settings,
   SquareTerminal,
+  Sun,
   Trash2,
   Workflow,
   Zap,
@@ -550,7 +553,7 @@ function Header({
               setIsDarkMode(nextIsDarkMode);
             }}
           >
-            <span aria-hidden="true">{nextIsDarkMode ? "☾" : "☀"}</span>
+            {nextIsDarkMode ? <Moon aria-hidden size={13} /> : <Sun aria-hidden size={13} />}
           </Button>
         )}
       </div>
@@ -561,9 +564,7 @@ function Header({
         aria-label="Open command menu"
         data-tiddly-part="header:search"
       >
-        <span className="tb-search-ico" aria-hidden="true">
-          ⌕
-        </span>
+        <Search aria-hidden className="tb-search-ico" size={13} />
         <span>Search, jump, or run a command…</span>
         <span className="kbd">⌘K</span>
       </button>
