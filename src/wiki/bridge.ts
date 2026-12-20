@@ -48,6 +48,7 @@ import {
   importTiddlerFiles as ipcImportTiddlerFiles,
   openDirectory as ipcOpenDirectory,
   pickFolder as ipcPickFolder,
+  pickBibliographyFiles as ipcPickBibliographyFiles,
   pickIcsFiles as ipcPickIcsFiles,
   graphIndexStatus as ipcGraphIndexStatus,
   graphNetwork as ipcGraphNetwork,
@@ -277,6 +278,8 @@ export interface TauriBridge {
   import_tiddler_files: (paths: string[]) => Promise<ImportTiddlerFilesResult>;
   /** Native multi-file picker filtered to `.ics`. Empty array if cancelled. */
   pick_ics_files: () => Promise<string[]>;
+  /** tiddly-cite: choose library files (BibTeX, BibLaTeX, RIS, CSL-JSON). */
+  pick_bibliography_files: () => Promise<string[]>;
   /** Opens an `https://` URL in the system browser. */
   calendar_open_url: (url: string) => Promise<void>;
   /** Writes a single-event `.ics` to a temp file and opens it with the OS default handler. */
@@ -514,6 +517,7 @@ export const bridge: TauriBridge = {
   open_directory: (path) => ipcOpenDirectory(path),
   import_tiddler_files: (paths) => ipcImportTiddlerFiles(paths),
   pick_ics_files: () => ipcPickIcsFiles(),
+  pick_bibliography_files: () => ipcPickBibliographyFiles(),
   calendar_open_url: (url) => ipcCalendarOpenUrl(url),
   calendar_export_ics_file: (fileName, contents) => ipcCalendarExportIcsFile(fileName, contents),
   pdf_export_annotated: (title, specs) => ipcPdfExportAnnotated(title, specs),
