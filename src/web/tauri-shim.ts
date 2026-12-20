@@ -3,14 +3,12 @@
 // compiled to wasm (`WebCore` in src-tauri/src/web.rs) instead of a native
 // backend. Events never fire on the web, so listen/unlisten are no-ops.
 
-/** The wasm `WebCore`: takes and returns JSON, throws on refusal. */
+/** The wasm `WebCore`, or the worker that hosts it: takes and returns JSON,
+ * throws (or rejects) on refusal. */
 export type WebCore = {
-  invoke: (cmd: string, args: string) => string;
+  invoke: (cmd: string, args: string) => string | Promise<string>;
   exportFiles?: () => string;
 };
-
-/** Commands that change the wiki folder. */
-const WRITES = new Set(["tw_put_tiddler", "tw_delete_tiddler"]);
 
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
@@ -18,7 +16,6 @@ const message = (error: unknown) =>
 export const installTauriShim = (
   target: Record<string, unknown>,
   loadCore: () => Promise<WebCore>,
-  onChange: (core: WebCore) => void = () => {},
 ) => {
   let core: Promise<WebCore> | undefined;
   let nextId = 1;
@@ -28,15 +25,11 @@ export const installTauriShim = (
     if (cmd.startsWith("plugin:event|")) return null;
     if (cmd.startsWith("plugin:")) throw `${cmd} is not available on the web`;
     core ??= loadCore();
-    const loaded = await core;
-    let result: unknown;
     try {
-      result = JSON.parse(loaded.invoke(cmd, JSON.stringify(args)));
+      return JSON.parse(await (await core).invoke(cmd, JSON.stringify(args)));
     } catch (error) {
       throw message(error);
     }
-    if (WRITES.has(cmd)) onChange(loaded);
-    return result;
   };
 
   const transformCallback = (

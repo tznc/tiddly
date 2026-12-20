@@ -17,11 +17,10 @@ const fakeCore = (
 
 const setup = (
   answer: (cmd: string, args: unknown) => unknown = () => null,
-  onChange: (core: WebCore) => void = () => {},
 ) => {
   const target: Loose = {};
   const loadCore = vi.fn(async () => fakeCore(answer));
-  installTauriShim(target, loadCore, onChange);
+  installTauriShim(target, loadCore);
   return { internals: target.__TAURI_INTERNALS__, target, loadCore };
 };
 
@@ -97,13 +96,11 @@ describe("installTauriShim", () => {
     expect(internals.metadata.currentWebview.label).toBe("main");
   });
 
-  it("reports changes after a save or delete, not after a read", async () => {
-    const onChange = vi.fn();
-    const { internals } = setup(() => null, onChange);
-    await internals.invoke("tw_get_tiddler", { title: "A" });
-    expect(onChange).not.toHaveBeenCalled();
-    await internals.invoke("tw_put_tiddler", { title: "A", fields: {} });
-    await internals.invoke("tw_delete_tiddler", { title: "A" });
-    expect(onChange).toHaveBeenCalledTimes(2);
+  it("waits for a core that answers asynchronously, like the worker", async () => {
+    const target: Loose = {};
+    installTauriShim(target, async () => ({ invoke: async () => '{"a":1}' }));
+    await expect(
+      target.__TAURI_INTERNALS__.invoke("tw_get_status", {}),
+    ).resolves.toEqual({ a: 1 });
   });
 });
