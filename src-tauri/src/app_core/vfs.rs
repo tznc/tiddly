@@ -70,18 +70,26 @@ impl Fs for StdFs {
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> { std::fs::rename(from, to) }
 }
 
-#[cfg(test)]
+// The web core (web.rs) keeps its wiki here; the desktop crate uses it in tests.
+#[allow(unused_imports)]
 pub(crate) use mem::MemFs;
-#[cfg(test)]
+#[allow(dead_code)]
 mod mem {
     use super::*;
     use std::{collections::BTreeMap, io::ErrorKind, sync::Mutex};
 
     type Nodes = BTreeMap<PathBuf, (Option<Vec<u8>>, SystemTime)>;
 
-    /// An in-memory file system for tests: path -> (bytes, or `None` for a dir; mtime). `/` always exists.
+    /// An in-memory file system, for the web core and tests: path -> (bytes, or `None` for a dir; mtime). `/` always exists.
     #[derive(Default)]
     pub(crate) struct MemFs(Mutex<Nodes>);
+
+    /// The wall clock via chrono, which reads `Date.now()` on wasm, where
+    /// `SystemTime::now` panics.
+    fn now() -> SystemTime {
+        let ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        SystemTime::UNIX_EPOCH + std::time::Duration::from_millis(ms)
+    }
 
     fn fail<T>(kind: ErrorKind, path: &Path) -> io::Result<T> {
         Err(io::Error::new(kind, path.display().to_string()))
@@ -112,7 +120,7 @@ mod mem {
             if !has_parent_dir(&nodes, path) || is_dir(&nodes, path) {
                 return fail(ErrorKind::NotFound, path);
             }
-            nodes.insert(path.to_path_buf(), (Some(contents.to_vec()), SystemTime::now()));
+            nodes.insert(path.to_path_buf(), (Some(contents.to_vec()), now()));
             Ok(())
         }
         fn create_dir_all(&self, path: &Path) -> io::Result<()> {
@@ -121,7 +129,7 @@ mod mem {
                 if let Some((Some(_), _)) = nodes.get(dir) {
                     return fail(ErrorKind::AlreadyExists, dir);
                 }
-                nodes.entry(dir.to_path_buf()).or_insert((None, SystemTime::now()));
+                nodes.entry(dir.to_path_buf()).or_insert((None, now()));
             }
             Ok(())
         }

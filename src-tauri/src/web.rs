@@ -1,0 +1,129 @@
+//! The web app's stand-in for Tauri's IPC. `WebCore::invoke` takes a Tauri
+//! command name and its JSON arguments, as the shell's `invoke` sends them,
+//! and answers with the same JSON the desktop command returns. The wiki lives
+//! in memory (`MemFs`). Commands that need the desktop (folders, terminal,
+//! keychain) fail with "not available on the web".
+//!
+//! Only the web core (core.rs) declares this module.
+
+use std::{path::PathBuf, sync::Arc};
+
+use serde::{de::DeserializeOwned, Deserialize};
+use serde_json::{json, Value};
+
+use crate::app_core::{MemFs, WikiStore};
+use crate::{SharedAppState, TwFields, WikiSummary, DEFAULT_RECIPE};
+
+const WIKI_ID: &str = "web";
+const WIKI_NAME: &str = "Try Tiddly";
+const WIKI_ROOT: &str = "/wiki";
+const PLATFORM: &str = "web";
+
+pub struct WebCore {
+    store: WikiStore,
+}
+
+#[derive(Deserialize)]
+struct TitleArgs {
+    title: String,
+}
+
+#[derive(Deserialize)]
+struct PutArgs {
+    title: String,
+    fields: TwFields,
+}
+
+fn args<T: DeserializeOwned>(cmd: &str, raw: &Value) -> Result<T, String> {
+    serde_json::from_value(raw.clone()).map_err(|error| format!("{cmd}: bad arguments: {error}"))
+}
+
+fn to_json<T: serde::Serialize>(value: T) -> Result<Value, String> {
+    serde_json::to_value(value).map_err(|error| error.to_string())
+}
+
+impl WebCore {
+    /// A fresh in-memory wiki, seeded like an empty folder on the desktop.
+    pub fn new() -> Result<Self, String> {
+        let store = WikiStore::with_fs(PathBuf::from(WIKI_ROOT), Arc::new(MemFs::default()))?;
+        Ok(Self { store })
+    }
+
+    /// Runs one command. `args` and the result are JSON text.
+    pub fn invoke(&mut self, cmd: &str, args_json: &str) -> Result<String, String> {
+        let raw: Value = serde_json::from_str(args_json).map_err(|error| format!("{cmd}: arguments are not JSON: {error}"))?;
+        let out = self.dispatch(cmd, &raw)?;
+        serde_json::to_string(&out).map_err(|error| error.to_string())
+    }
+
+    fn dispatch(&mut self, cmd: &str, raw: &Value) -> Result<Value, String> {
+        match cmd {
+            "get_shared_app_state" => to_json(self.shared_app_state()),
+            "tw_get_status" => Ok(json!({
+                "username": "local",
+                "anonymous": false,
+                "readOnly": false,
+                "space": { "recipe": DEFAULT_RECIPE },
+                "wikiRootPath": WIKI_ROOT,
+            })),
+            "tw_get_skinny_tiddlers" => to_json(self.store.get_skinny_tiddlers()),
+            "tw_reload_wiki_store" => self.store.reload_from_disk().map(|()| Value::Null),
+            "tw_get_tiddler" => {
+                let TitleArgs { title } = args(cmd, raw)?;
+                to_json(self.store.get_tiddler(&title)?)
+            }
+            "tw_put_tiddler" => {
+                let PutArgs { title, fields } = args(cmd, raw)?;
+                to_json(self.store.save_tiddler(&title, fields)?)
+            }
+            "tw_delete_tiddler" => {
+                let TitleArgs { title } = args(cmd, raw)?;
+                self.store.delete_tiddler(&title).map(|()| Value::Null)
+            }
+            // No approval keys on the web (no keychain), so no third-party
+            // plugin pack counts as approved and none loads.
+            "plugin_boot_state" => to_json(self.store.plugin_boot_state(&[])),
+            _ => Err(format!("{cmd} is not available on the web")),
+        }
+    }
+
+    fn shared_app_state(&self) -> SharedAppState {
+        let wiki = WikiSummary {
+            id: WIKI_ID.to_string(),
+            display_name: WIKI_NAME.to_string(),
+            root_path: WIKI_ROOT.to_string(),
+            platform: PLATFORM.to_string(),
+        };
+        SharedAppState {
+            theme_enabled: true,
+            data_root: "/".to_string(),
+            platform: PLATFORM.to_string(),
+            onboarding: false,
+            current_wiki: Some(wiki.clone()),
+            recent_wikis: vec![wiki],
+            mobile_wikis: Vec::new(),
+        }
+    }
+}
+
+/// `new WebCore()` and `core.invoke(cmd, argsJson)` for the web app's worker.
+#[cfg(target_arch = "wasm32")]
+mod bindings {
+    use wasm_bindgen::prelude::*;
+
+    #[wasm_bindgen(js_name = WebCore)]
+    pub struct JsWebCore(super::WebCore);
+
+    #[wasm_bindgen(js_class = WebCore)]
+    impl JsWebCore {
+        #[wasm_bindgen(constructor)]
+        pub fn new() -> Result<JsWebCore, JsError> {
+            super::WebCore::new().map(JsWebCore).map_err(|error| JsError::new(&error))
+        }
+
+        /// Resolves to the command's JSON result; throws its error message.
+        pub fn invoke(&mut self, cmd: &str, args_json: &str) -> Result<String, JsError> {
+            self.0.invoke(cmd, args_json).map_err(|error| JsError::new(&error))
+        }
+    }
+}
