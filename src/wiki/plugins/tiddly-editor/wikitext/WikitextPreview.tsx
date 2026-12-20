@@ -7,7 +7,7 @@ import { useEffect, useRef } from "react";
 declare const $tw: {
   rootWidget: unknown;
   wiki: {
-    parseText(type: string, text: string, options?: Record<string, unknown>): unknown;
+    parseText(type: string, text: string, options?: Record<string, unknown>): { tree: unknown[] };
     makeWidget(parser: unknown, options?: Record<string, unknown>): {
       render(parent: Element, nextSibling: Element | null): void;
       destroy(): void;
@@ -39,6 +39,15 @@ export function WikitextPreview({ text, type = "text/vnd.tiddlywiki", inline = f
 
     try {
       const parser = $tw.wiki.parseText(type, text, { parseAsInline: inline });
+      // Import global procedures and macros, as the page template does, so calls such as
+      // <<bibliography>> or <<tag>> work here too.
+      parser.tree = [
+        {
+          type: "importvariables",
+          attributes: { filter: { type: "indirect", textReference: "$:/core/config/GlobalImportFilter" } },
+          children: parser.tree,
+        },
+      ];
       const widgetNode = $tw.wiki.makeWidget(parser, {
         document,
         parentWidget: $tw.rootWidget,

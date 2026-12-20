@@ -19,7 +19,7 @@ export function wikitextExtensions(tiddlerTitle: string) {
     Highlight,
     HtmlBlock,
     WidgetBlock,
-    MacroCallBlock,
+    MacroCallBlock.configure({ tiddlerTitle }),
     TranscludeBlock,
     PragmaBlock,
     OutlineBlock.configure({ tiddlerTitle }),
