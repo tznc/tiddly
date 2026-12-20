@@ -617,6 +617,13 @@ impl SupabaseRemote {
             .map(|_| ())
     }
 
+    /// Stores the wiki's plaintext name for the tiddly.app dashboard.
+    pub fn set_wiki_name(&self, wiki_id: Uuid, name: &str) -> Result<(), SyncError> {
+        let body = json!({ "p_wiki_id": wiki_id, "p_name": name });
+        self.post_json("rpc/set_wiki_name", body, "return=minimal")
+            .map(|_| ())
+    }
+
     /// Adds a member who accepted an invite, with the wiki key of
     /// `key_version` wrapped to each of their live devices.
     pub fn add_member(
