@@ -176,9 +176,10 @@ describe("AgentDock", () => {
 
   it("picks a hosted model; paid models are locked on the free plan", async () => {
     const { api, runs, user } = setup();
+    const prices = { input: 1, output: 5, cacheWrite: null, cacheRead: null };
     api.hostedModels = vi.fn(async () => [
-      { id: "luna", provider: "anthropic", tier: "sync" as const, locked: false },
-      { id: "big", provider: "openai", tier: "pro" as const, locked: true },
+      { id: "luna", provider: "anthropic", tier: "sync" as const, locked: false, list: prices, tiddly: prices },
+      { id: "big", provider: "openai", tier: "pro" as const, locked: true, list: prices, tiddly: prices },
     ]);
     const chat = await newChat(user);
     await user.click(chat.getByRole("button", { name: "Configure" }));

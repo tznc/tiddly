@@ -16,7 +16,7 @@ it("captures AI providers: usage meter, own keys, hosted model picker and the up
     runRequests.push(args?.request);
     return { runId: `r${runRequests.length}` };
   });
-  setCommandHandler("ai_usage", () => ({ plan: "free", usedTokens: 172400, limitTokens: 200000 }));
+  setCommandHandler("ai_usage", () => ({ plan: "free", usedTokens: 0, billedUsd: 0, spendLimitUsd: null, includedUsd: 0, resetsAt: null }));
   setCommandHandler("ai_key_status", () =>
     ["anthropic", "openai", "openrouter", "custom"].map((provider) => ({ provider, configured: saved.has(provider), baseUrl: null })),
   );

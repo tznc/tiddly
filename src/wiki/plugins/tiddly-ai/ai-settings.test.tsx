@@ -32,6 +32,8 @@ const fakeApi = (usage: AiUsage | Error, configured: string[] = []) => {
   return { api, user: userEvent.setup() };
 };
 
+const FREE: AiUsage = { plan: "free", usedTokens: 0, billedUsd: 0, spendLimitUsd: null, includedUsd: 0, resetsAt: null };
+
 const row = (name: string) => within(screen.getByRole("group", { name }));
 
 afterEach(() => {
@@ -40,18 +42,18 @@ afterEach(() => {
 });
 
 describe("AiSettingsDialog", () => {
-  it("meters free usage and offers an upgrade near the budget", async () => {
+  it("tells free users hosted AI needs a paid plan", async () => {
     const post = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
-    const { user } = fakeApi({ plan: "free", usedTokens: 180000, limitTokens: 200000 });
-    expect(await screen.findByText("180,000 of 200,000 tokens this month")).toBeTruthy();
-    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("90");
+    const { user } = fakeApi(FREE);
+    expect(await screen.findByText("Hosted AI needs the Sync or Pro plan. Your own keys below still work.")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Upgrade" }));
     expect(post).toHaveBeenCalledWith({ type: "tiddly:open-sync" }, "*");
   });
 
-  it("shows paid usage as metered with no ceiling and no upgrade", async () => {
-    fakeApi({ plan: "pro", usedTokens: 1234567, limitTokens: null });
-    expect(await screen.findByText("1,234,567 tokens this month · no limit")).toBeTruthy();
+  it("meters paid spend against the monthly limit", async () => {
+    fakeApi({ ...FREE, plan: "sync", billedUsd: 3.25, spendLimitUsd: 10, resetsAt: "2027-01-05T00:00:00+00:00" });
+    expect(await screen.findByText("$3.25 of $10.00 this month")).toBeTruthy();
+    expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("33");
     expect(screen.queryByRole("button", { name: "Upgrade" })).toBeNull();
   });
 
@@ -63,7 +65,7 @@ describe("AiSettingsDialog", () => {
   });
 
   it("saves a key, then shows it as saved without revealing it", async () => {
-    const { api, user } = fakeApi({ plan: "free", usedTokens: 0, limitTokens: 200000 });
+    const { api, user } = fakeApi(FREE);
     const openai = row("OpenAI");
     expect(await openai.findByText("Not set")).toBeTruthy();
     vi.mocked(api.keys!.status).mockResolvedValue(keyRows(["openai"]));
@@ -75,7 +77,7 @@ describe("AiSettingsDialog", () => {
   });
 
   it("saves a custom endpoint with its base URL and an optional key", async () => {
-    const { api, user } = fakeApi({ plan: "free", usedTokens: 0, limitTokens: 200000 });
+    const { api, user } = fakeApi(FREE);
     const custom = row("Custom endpoint");
     await user.type(await custom.findByLabelText("Custom endpoint base URL"), "http://localhost:11434/v1");
     await user.click(custom.getByRole("button", { name: "Save" }));
@@ -83,7 +85,7 @@ describe("AiSettingsDialog", () => {
   });
 
   it("tests and removes a saved key", async () => {
-    const { api, user } = fakeApi({ plan: "free", usedTokens: 0, limitTokens: 200000 }, ["anthropic"]);
+    const { api, user } = fakeApi(FREE, ["anthropic"]);
     const anthropic = row("Anthropic");
     await user.click(await anthropic.findByRole("button", { name: "Test" }));
     expect(await anthropic.findByText("Connected · 2 models")).toBeTruthy();

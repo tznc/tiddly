@@ -14,14 +14,11 @@ const KEY_PROVIDERS: { id: ByokProvider; label: string; placeholder: string }[] 
   { id: "custom", label: "Custom endpoint", placeholder: "Optional" },
 ];
 
-/** Upgrade prompt shows from this share of the free budget. */
-const NEAR_LIMIT = 0.8;
-
 /** Opens the Sync panel in the shell: sign-in and the subscription. */
 const openSync = () => window.parent.postMessage({ type: "tiddly:open-sync" }, "*");
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const count = (n: number) => n.toLocaleString("en-US");
+const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 
 function UsageMeter({ api }: { api: TiddlyAiApi }): ReactElement {
   const [usage, setUsage] = useState<AiUsage | null>(null);
@@ -48,26 +45,26 @@ function UsageMeter({ api }: { api: TiddlyAiApi }): ReactElement {
     );
   }
   if (!usage) return <p className="text-sm text-muted-foreground">Loading usage…</p>;
-  if (usage.limitTokens === null) {
-    return <p className="text-sm">{count(usage.usedTokens)} tokens this month · no limit</p>;
+  if (usage.plan === "free") {
+    return (
+      <div className="flex items-center justify-between gap-2 text-sm">
+        <span>Hosted AI needs the Sync or Pro plan. Your own keys below still work.</span>
+        <Button onClick={openSync} className="h-7 px-2.5 text-xs" type="button">
+          Upgrade
+        </Button>
+      </div>
+    );
   }
-  const share = usage.limitTokens > 0 ? Math.min(1, usage.usedTokens / usage.limitTokens) : 1;
+  const limit = usage.spendLimitUsd ?? 0;
+  const spent = Math.max(0, usage.billedUsd - usage.includedUsd);
+  const share = limit > 0 ? Math.min(1, spent / limit) : 1;
   return (
     <div className="space-y-2">
-      <Progress aria-label="Tiddly AI usage" value={Math.round(share * 100)} />
-      <div className="flex items-center justify-between gap-2 text-sm">
-        <span>
-          {count(usage.usedTokens)} of {count(usage.limitTokens)} tokens this month
-        </span>
-        {share >= NEAR_LIMIT && (
-          <Button onClick={openSync} className="h-7 px-2.5 text-xs" type="button">
-            Upgrade
-          </Button>
-        )}
-      </div>
-      <p className="text-xs text-muted-foreground">
-        {share >= 1 ? "Free budget used up. " : ""}Upgrade for every model, metered with no monthly limit.
+      <Progress aria-label="Tiddly AI spend" value={Math.round(share * 100)} />
+      <p className="text-sm">
+        {usd(spent)} of {usd(limit)} this month
       </p>
+      <p className="text-xs text-muted-foreground">Change your limit at tiddly.app/dashboard.</p>
     </div>
   );
 }
