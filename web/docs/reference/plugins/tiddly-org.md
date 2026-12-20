@@ -1,10 +1,10 @@
 ---
 description: "Change Org task state and priority, render progress and inspect agenda fields."
-title: "Tasks plugin API for TiddlyWiki"
-sidebar_label: "Tasks"
+title: "Org-mode plugin API for TiddlyWiki"
+sidebar_label: "Org-mode"
 ---
 
-# Tasks
+# Org-mode
 
 Change Org task state and priority, render progress and inspect agenda fields.
 

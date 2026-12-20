@@ -9,8 +9,8 @@ import { pluginTitle } from "../wiki/plugins/registry";
  */
 export const PREVIEW_FEATURES = [
   {
-    id: "boards",
-    name: "Agent board",
+    id: "ai",
+    name: "AI Agents",
     description: "Agent board and AI actions on tiddlers.",
     plugins: ["tiddly-ai"],
   },
@@ -22,7 +22,7 @@ export const PREVIEW_FEATURES = [
   },
   {
     id: "org",
-    name: "Tasks",
+    name: "Org-mode",
     description: "Org-style task states, priorities and repeating dates.",
     plugins: ["tiddly-org"],
   },

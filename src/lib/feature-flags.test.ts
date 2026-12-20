@@ -15,9 +15,9 @@ const dev = { dev: true };
 describe("feature flags", () => {
   afterEach(() => localStorage.clear());
 
-  it("lists boards, tree, org, collab, cite, canvas and srs as previews, each with a package.json flag", () => {
+  it("lists ai, tree, org, collab, cite, canvas and srs as previews, each with a package.json flag", () => {
     expect(PREVIEW_FEATURES.map((feature) => feature.id)).toEqual([
-      "boards",
+      "ai",
       "tree",
       "org",
       "collab",
@@ -76,7 +76,7 @@ describe("feature flags", () => {
   });
 
   it("disables the plugins of previews that are off", () => {
-    setFeatureEnabled("boards", false);
+    setFeatureEnabled("ai", false);
     setFeatureEnabled("cite", false);
     expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-ai", "$:/plugins/tiddly-cite"]);
   });

@@ -4,7 +4,7 @@ description: Test a TiddlyWiki plugin with a missing Tiddly module, provide a co
 
 # Make a plugin work without optional modules
 
-A reading dashboard can still show books when the Tasks plugin is off. Put the basic query in a core-only view and add task controls separately. A user who installs only the view can then read the same data.
+A reading dashboard can still show books when the Org-mode plugin is off. Put the basic query in a core-only view and add task controls separately. A user who installs only the view can then read the same data.
 
 ## Start with a portable view
 

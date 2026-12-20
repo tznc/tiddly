@@ -1,10 +1,10 @@
 ---
 description: "Embed an Excalidraw scene as an SVG preview with an editor."
-title: "Drawings plugin API for TiddlyWiki"
-sidebar_label: "Drawings"
+title: "Excalidraw plugin API for TiddlyWiki"
+sidebar_label: "Excalidraw"
 ---
 
-# Drawings
+# Excalidraw
 
 Embed an Excalidraw scene as an SVG preview with an editor.
 

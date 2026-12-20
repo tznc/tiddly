@@ -14,7 +14,7 @@ Expand Org-style triple-brace expressions in the context of the current tiddler.
 
 ## Library
 
-The library supplies tiddlers under `$:/org-macros/` tagged `$:/tags/Macro/Org`. [Tasks](./tiddly-org.md) supplies the parser rule and widgets.
+The library supplies tiddlers under `$:/org-macros/` tagged `$:/tags/Macro/Org`. [Org-mode](./tiddly-org.md) supplies the parser rule and widgets.
 
 | Expression | Source |
 | --- | --- |
