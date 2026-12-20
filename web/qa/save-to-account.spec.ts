@@ -68,6 +68,14 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({ browse
   await expect(banner).toBeHidden();
   expect(await savedKeys(page)).toEqual(expect.arrayContaining([`${id}/files`, `${id}/db`, "secrets"]));
   expect(await savedKeys(page)).not.toContain("files");
+  // The device keys are stored encrypted, not as plain JSON.
+  expect(await page.evaluate(() => new Promise<string>((resolve) => {
+    const open = indexedDB.open("tiddly-web");
+    open.onsuccess = () => {
+      const get = open.result.transaction("wiki").objectStore("wiki").get("secrets");
+      get.onsuccess = () => resolve(typeof get.result);
+    };
+  }))).toBe("object");
   await capture(page, {
     name: `save-to-account-03-account-wiki-${info.project.name}`,
     expectations: [
