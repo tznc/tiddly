@@ -31,7 +31,7 @@ it("captures preview plugins badged in Settings > Plugins, and one turned off", 
     expectations: [
       "The dialog is wide (about 1024px) and Built-in plugins show as a two-column grid of bordered cards; no Feature preview tab in the left rail.",
       "Agents and Canvas show a small 'Preview' badge beside their name; Home, Editor, All tiddlers and Bullets do not.",
-      "Every switch is on (dev build default).",
+      "Every switch is on (dev build default), with a 'Docs' link just left of it on each card.",
     ],
   });
 

@@ -43,6 +43,8 @@ interface PluginRow {
   description: string;
   /** Set on preview plugins: their switch turns the feature preview on or off on this device. */
   preview?: PreviewFeatureId;
+  /** Built-in plugins link to their reference page in the web docs. */
+  docsUrl?: string;
 }
 
 export interface ConvertedNotes {
@@ -75,6 +77,7 @@ const firstPartyRows: PluginRow[] = FIRST_PARTY_PLUGINS.map((plugin) => ({
   name: plugin.name,
   description: plugin.description,
   preview: previewOf.get(pluginTitle(plugin.slug)),
+  docsUrl: `https://tiddly.app/docs/reference/plugins/${plugin.slug}/`,
 }));
 
 /** User plugins, plus themes still waiting for review; approved themes live in Appearance. */
@@ -503,6 +506,13 @@ const PluginRowItem = ({
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-2">
+            {row.docsUrl && (
+              <Button size="sm" variant="link" className="h-auto px-0" asChild>
+                <a href={row.docsUrl} target="_blank" rel="noreferrer" aria-label={`${row.name} docs`}>
+                  Docs
+                </a>
+              </Button>
+            )}
             {onPublish && (
               <Button size="sm" variant="ghost" aria-label={`Publish ${row.name}`} onClick={() => onPublish(row.title)}>
                 Publish
