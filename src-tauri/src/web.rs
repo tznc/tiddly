@@ -19,8 +19,10 @@ use crate::app_core::{MemFs, VfsFs, WikiStore};
 use crate::{SharedAppState, TwFields, WikiSummary, DEFAULT_RECIPE};
 
 const WIKI_ID: &str = "web";
-const WIKI_NAME: &str = "Try Tiddly";
-const WIKI_ROOT: &str = "/wiki";
+/// The browser-only wiki at /try: kept in IndexedDB, never in an account or
+/// folder. Its folder name is also its `$:/SiteTitle`.
+const WIKI_NAME: &str = "Unsaved wiki";
+const WIKI_ROOT: &str = "/Unsaved wiki";
 const PLATFORM: &str = "web";
 
 pub struct WebCore {

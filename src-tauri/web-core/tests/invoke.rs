@@ -99,3 +99,12 @@ fn boots_with_no_third_party_plugins_approved() {
     let state = call(&mut core, "plugin_boot_state", json!({}));
     assert!(state.is_object(), "{state}");
 }
+
+#[test]
+fn names_the_browser_wiki_unsaved() {
+    let mut core = WebCore::new().unwrap();
+    let state = call(&mut core, "get_shared_app_state", json!({}));
+    assert_eq!(state["currentWiki"]["displayName"], "Unsaved wiki");
+    let title = call(&mut core, "tw_get_tiddler", json!({ "title": "$:/SiteTitle" }));
+    assert_eq!(title["text"], "Unsaved wiki");
+}
