@@ -32,7 +32,7 @@ const signIn = async (page: Page) => {
     body: JSON.stringify({ email, password }),
   }).then((res) => res.json());
   const key = `sb-${new URL(url!).hostname.split(".")[0]}-auth-token`;
-  await page.addInitScript(([k, v]) => localStorage.setItem(k, v), [key, JSON.stringify(session)]);
+  await page.addInitScript(([k, v]) => localStorage.setItem(k!, v!), [key, JSON.stringify(session)] as const);
   return user.id as string;
 };
 
