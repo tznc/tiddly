@@ -1,3 +1,5 @@
+//@ lean-module tree-core
+
 /**
  * Pure data-model helpers for tiddly-tree, a Gingko Writer-style fan-out card
  * tree (https://gingkowriter.com/). Kept free of `$tw` so it can be unit
@@ -51,6 +53,7 @@ export function buildNodeMap(tiddlers: readonly NodeTiddlerLike[]): TreeNodeMap 
   return nodes;
 }
 
+//@ extern
 export function childrenOf(nodes: TreeNodeMap, parentTitle: string): string[] {
   return Object.keys(nodes)
     .filter((title) => nodes[title].parent === parentTitle)
@@ -141,12 +144,15 @@ export function computeMoveDown(nodes: TreeNodeMap, title: string): Placement | 
   return { parent: node.parent, order: orderBetween(nodes[nextTitle].order, after) };
 }
 
-/** All descendants of `title`, breadth-first. */
+/** All descendants of `title`, breadth-first. Each card is listed once, even under a `tree-parent` cycle. */
 export function descendantsOf(nodes: TreeNodeMap, title: string): string[] {
   const out: string[] = [];
+  const seen = new Set<string>([title]);
   const queue = [...childrenOf(nodes, title)];
   while (queue.length) {
     const next = queue.shift() as string;
+    if (seen.has(next)) continue;
+    seen.add(next);
     out.push(next);
     queue.push(...childrenOf(nodes, next));
   }
@@ -166,11 +172,13 @@ export function nextSelectionAfterDelete(nodes: TreeNodeMap, title: string): str
   return null;
 }
 
-/** Ancestor chain from the outermost card down to (excluding) `title`. */
+/** Ancestor chain from the outermost card down to (excluding) `title`. Stops at a `tree-parent` cycle. */
 export function pathToRoot(nodes: TreeNodeMap, rootTitle: string, title: string): string[] {
   const path: string[] = [];
+  const seen = new Set<string>([title]);
   let current = nodes[title]?.parent ?? "";
-  while (current && current !== rootTitle) {
+  while (current && current !== rootTitle && !seen.has(current)) {
+    seen.add(current);
     path.unshift(current);
     current = nodes[current]?.parent ?? "";
   }
@@ -188,15 +196,27 @@ export function columnsForSelection(
   rootTitle: string,
   selectedPath: readonly string[],
 ): string[][] {
+  //@ verify
+  //@ ensures \result.length <= selectedPath.length + 1
+  //@ ensures forall(k: nat, k < \result.length ==> \result[k].length > 0)
+  //@ type depth nat
   const columns: string[][] = [];
-  let parent = rootTitle;
-  for (let depth = 0; ; depth += 1) {
-    const kids = childrenOf(nodes, parent);
-    if (kids.length === 0) break;
+  let depth = 0;
+  let kids = childrenOf(nodes, rootTitle);
+  while (kids.length > 0) {
+    //@ invariant depth <= selectedPath.length
+    //@ invariant columns.length <= depth + 1
+    //@ invariant kids.length > 0 ==> columns.length === depth
+    //@ invariant forall(k: nat, k < columns.length ==> columns[k].length > 0)
+    //@ decreases selectedPath.length - depth + (kids.length > 0 ? 1 : 0)
     columns.push(kids);
     const selected = selectedPath[depth];
-    if (!selected || !kids.includes(selected)) break;
-    parent = selected;
+    if (!selected || !kids.includes(selected)) {
+      kids = [];
+    } else {
+      depth += 1;
+      kids = childrenOf(nodes, selected);
+    }
   }
   return columns;
 }
