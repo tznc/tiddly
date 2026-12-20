@@ -11,3 +11,5 @@ files:
 rule:
   kind: comment
   regex: ^//
+  not:
+    regex: ^// @vitest-environment \S+$
