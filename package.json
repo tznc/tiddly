@@ -10,7 +10,8 @@
     "org": false,
     "collab": false,
     "cite": false,
-    "canvas": false
+    "canvas": false,
+    "srs": false
   },
   "scripts": {
     "dev": "vite",
