@@ -80,6 +80,9 @@ impl WebCore {
                 let TitleArgs { title } = args(cmd, raw)?;
                 self.store.delete_tiddler(&title).map(|()| Value::Null)
             }
+            // No approval keys on the web (no keychain), so no third-party
+            // plugin pack counts as approved and none loads.
+            "plugin_boot_state" => to_json(self.store.plugin_boot_state(&[])),
             _ => Err(format!("{cmd} is not available on the web")),
         }
     }

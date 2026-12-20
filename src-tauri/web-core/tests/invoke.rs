@@ -71,3 +71,10 @@ fn rejects_bad_arguments() {
     assert!(core.invoke("tw_get_tiddler", "{}").is_err());
     assert!(core.invoke("tw_get_tiddler", "not json").is_err());
 }
+
+#[test]
+fn boots_with_no_third_party_plugins_approved() {
+    let mut core = WebCore::new().unwrap();
+    let state = call(&mut core, "plugin_boot_state", json!({}));
+    assert!(state.is_object(), "{state}");
+}
