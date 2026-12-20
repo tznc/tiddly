@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { emitEvent } from "./setup";
@@ -23,7 +24,9 @@ describe("markdown storage setting", () => {
     await act(async () => {
       emitEvent("open-settings", null);
     });
-    return screen.findByRole("dialog", { name: "Settings" });
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Behaviour" }));
+    return dialog;
   };
 
   it("is off by default and, once on, saves convertible notes as .md and the rest as .tid", async () => {
