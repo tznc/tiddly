@@ -176,16 +176,17 @@ describe("AgentDock", () => {
 
   it("picks a hosted model; paid models are locked on the free plan", async () => {
     const { api, runs, user } = setup();
+    const prices = { input: 1, output: 5, cacheWrite: null, cacheRead: null };
     api.hostedModels = vi.fn(async () => [
-      { id: "luna", provider: "anthropic", tier: "free" as const, locked: false },
-      { id: "big", provider: "openai", tier: "paid" as const, locked: true },
+      { id: "luna", provider: "anthropic", tier: "sync" as const, locked: false, list: prices, tiddly: prices },
+      { id: "big", provider: "openai", tier: "pro" as const, locked: true, list: prices, tiddly: prices },
     ]);
     const chat = await newChat(user);
     await user.click(chat.getByRole("button", { name: "Configure" }));
     const config = within(await screen.findByRole("dialog"));
     await user.selectOptions(config.getByRole("combobox", { name: "Provider" }), "Tiddly AI");
     const model = (await config.findByRole("combobox", { name: "Model" })) as HTMLSelectElement;
-    expect((config.getByRole("option", { name: "big · upgrade" }) as HTMLOptionElement).disabled).toBe(true);
+    expect((config.getByRole("option", { name: "big · Pro" }) as HTMLOptionElement).disabled).toBe(true);
     await user.selectOptions(model, "luna");
     await user.keyboard("{Escape}");
     await user.type(chat.getByPlaceholderText(/ask the agent/i), "hi");
@@ -221,16 +222,18 @@ describe("AgentDock", () => {
     await user.click(chat.getByRole("button", { name: "Send" }));
     expect(chat.queryByRole("button", { name: "Upgrade" })).toBeNull();
     act(() => runs[0].options.onEvent?.({ kind: "quota", remaining: 0, upgradeRequired: true }));
+    expect(chat.getByText("This needs the Sync or Pro plan.")).toBeTruthy();
     await user.click(chat.getByRole("button", { name: "Upgrade" }));
-    expect(post).toHaveBeenCalledWith({ type: "tiddly:open-sync" }, "*");
+    expect(post).toHaveBeenCalledWith({ type: "tiddly:open-settings", tab: "ai" }, "*");
   });
 
-  it("opens AI providers from Agent settings", async () => {
+  it("opens the AI tab of Settings from Agent settings", async () => {
     const { user } = setup();
+    const post = vi.spyOn(window.parent, "postMessage").mockImplementation(() => {});
     await expandDock(user);
     await user.click(screen.getByRole("button", { name: "Agent settings" }));
     await user.click(screen.getByRole("button", { name: "AI providers…" }));
-    expect(await screen.findByRole("dialog", { name: "AI providers" })).toBeTruthy();
+    expect(post).toHaveBeenCalledWith({ type: "tiddly:open-settings", tab: "ai" }, "*");
   });
 
   it("shows an options card from the reply and sends the chosen answer as the next turn", async () => {

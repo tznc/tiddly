@@ -1,7 +1,7 @@
 // Hosted model access. Reserves quota for the call, streams the upstream reply
 // to the client as `data: {type: "text" | "done"}` events, then records the
-// provider's reported usage. Free plans have a monthly budget; paid plans are
-// metered with no ceiling.
+// provider's reported usage. Only the Sync and Pro plans may use hosted
+// models; they are metered with no token ceiling.
 
 import {
   type ChatMessage,
@@ -15,17 +15,17 @@ import {
 } from "./providers.ts";
 
 export class QuotaError extends Error {
-  constructor(readonly status: 402 | 404, message: string) {
+  constructor(readonly status: 402 | 404 | 429, message: string) {
     super(message);
   }
 }
 
-export type Reservation = { usageId: number; plan: "free" | "paid"; remaining: number | null };
+export type Reservation = { usageId: number; plan: "sync" | "pro"; remaining: number | null };
 
 export type ProxyDeps = {
-  model: (id: string) => Promise<{ provider: Provider; upstream_model: string } | null>;
+  model: (id: string) => Promise<{ provider: Provider; upstream_model: string; max_input_tokens: number | null } | null>;
   reserve: (userId: string, modelId: string, estimate: number) => Promise<Reservation>;
-  settle: (usageId: number, input: number, output: number) => Promise<number | null>;
+  settle: (usageId: number, input: number, output: number, cacheWrite: number, cacheRead: number) => Promise<number | null>;
   fetch: (req: Request) => Promise<Response>;
 };
 
@@ -64,13 +64,14 @@ const parseChat = (body: unknown): ChatRequest | null => {
   return { model: b.model, system: b.system, messages: b.messages, max_tokens: b.max_tokens, tools: b.tools };
 };
 
-// Rough upper bound (about 4 characters per token) used only to hold budget;
-// the call is billed on the provider's reported usage.
-const estimateTokens = (chat: ChatRequest) => {
+// Rough estimate (about 4 characters per token) of the prompt size, used for
+// the model's input cap and the reservation. The call is billed on the
+// provider's reported usage.
+const estimateInputTokens = (chat: ChatRequest) => {
   const chars = (chat.system ?? "").length + (chat.tools ? JSON.stringify(chat.tools).length : 0) +
     chat.messages.reduce((n, m) => n + m.content.length + (m.role === "tool" ? JSON.stringify(m.results).length : 0) +
       (m.role === "assistant" && m.tool_calls ? JSON.stringify(m.tool_calls).length : 0), 0);
-  return Math.ceil(chars / 4) + (chat.max_tokens ?? DEFAULT_MAX_TOKENS);
+  return Math.ceil(chars / 4);
 };
 
 export const handleProxy = async (body: unknown, userId: string, deps: ProxyDeps, keys: ProviderKeys) => {
@@ -78,13 +79,18 @@ export const handleProxy = async (body: unknown, userId: string, deps: ProxyDeps
   if (!chat) return json({ error: "expected { model, messages: [{ role, content }], system?, max_tokens?, tools? }" }, 400);
   const model = await deps.model(chat.model);
   if (!model) return json({ error: "unknown model" }, 404);
+  const inputTokens = estimateInputTokens(chat);
+  if (model.max_input_tokens !== null && inputTokens > model.max_input_tokens) {
+    return json({ error: `prompt is over this model's ${model.max_input_tokens}-token input limit` }, 413);
+  }
 
   let reservation: Reservation;
   try {
-    reservation = await deps.reserve(userId, chat.model, estimateTokens(chat));
+    reservation = await deps.reserve(userId, chat.model, inputTokens + (chat.max_tokens ?? DEFAULT_MAX_TOKENS));
   } catch (e) {
     if (e instanceof QuotaError) {
-      return json(e.status === 402 ? { error: e.message, upgrade: true } : { error: e.message }, e.status);
+      const hint = e.status === 402 ? { upgrade: true } : e.status === 429 ? { spendLimit: true } : {};
+      return json({ error: e.message, ...hint }, e.status);
     }
     throw e;
   }
@@ -92,7 +98,7 @@ export const handleProxy = async (body: unknown, userId: string, deps: ProxyDeps
   const upstream = await deps.fetch(upstreamRequest(model.provider, model.upstream_model, chat, keys)).catch(() => null);
   if (!upstream?.ok || !upstream.body) {
     await upstream?.body?.cancel();
-    await deps.settle(reservation.usageId, 0, 0);
+    await deps.settle(reservation.usageId, 0, 0, 0, 0);
     return json({ error: `upstream ${model.provider} request failed (${upstream?.status ?? "network"})` }, 502);
   }
 
@@ -103,14 +109,16 @@ export const handleProxy = async (body: unknown, userId: string, deps: ProxyDeps
     async start(c) {
       let input = 0;
       let output = 0;
+      let cacheWrite = 0;
+      let cacheRead = 0;
       try {
         for await (const e of parseStream(model.provider, upstream.body!)) {
-          if (e.type === "usage") [input, output] = [e.input, e.output];
+          if (e.type === "usage") [input, output, cacheWrite, cacheRead] = [e.input, e.output, e.cacheWrite, e.cacheRead];
           else send(c, e);
         }
       } finally {
         // Settles on success, upstream errors and client cancellation alike.
-        const remaining = await deps.settle(reservation.usageId, input, output);
+        const remaining = await deps.settle(reservation.usageId, input, output, cacheWrite, cacheRead);
         try {
           send(c, { type: "done", input_tokens: input, output_tokens: output, remaining });
           c.close();

@@ -35,7 +35,7 @@ const url = Deno.env.get("SUPABASE_URL");
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 
 Deno.test({
-  name: "local stack: free user is metered, then refused when the budget runs out",
+  name: "local stack: a free user is refused; a Sync user is metered up to the spend limit",
   ignore: !url || !serviceKey,
   sanitizeOps: false,
   sanitizeResources: false,
@@ -45,7 +45,7 @@ Deno.test({
     const userId = created.user!.id;
     const modelId = `test-${crypto.randomUUID()}`;
     await db.from("ai_models").insert({
-      id: modelId, provider: "anthropic", upstream_model: "fake", tier: "free",
+      id: modelId, provider: "anthropic", upstream_model: "fake", tier: "sync",
       input_usd_per_mtok: 1, output_usd_per_mtok: 5,
     });
     const upstream = () =>
@@ -61,16 +61,24 @@ Deno.test({
     const chat = { model: modelId, messages: [{ role: "user", content: "hi" }], max_tokens: 1000 };
 
     try {
+      const refused = await handleRequest(post(chat, "Bearer x"), { getUserId: getUser, deps, keys: KEYS });
+      assertEquals(refused.status, 402);
+      assertEquals(await refused.json(), { error: "hosted AI requires the Sync or Pro plan", upgrade: true });
+
+      await db.from("entitlements").insert({
+        user_id: userId, status: "active", plan: "sync",
+        current_period_end: new Date(Date.now() + 86_400_000).toISOString(),
+      });
       const first = await handleRequest(post(chat, "Bearer x"), { getUserId: getUser, deps, keys: KEYS });
       assertEquals(first.status, 200);
-      assertEquals(first.headers.get("x-tiddly-plan"), "free");
+      assertEquals(first.headers.get("x-tiddly-plan"), "sync");
       const done = (await first.text()).trim().split("\n\n").map((l) => JSON.parse(l.slice(6))).at(-1);
-      assertEquals(done, { type: "done", input_tokens: 50000, output_tokens: 100000, remaining: 50000 });
+      assertEquals(done, { type: "done", input_tokens: 50000, output_tokens: 100000, remaining: null });
 
-      // 150k of the 200k free budget is used; a 60k reservation does not fit.
-      const refused = await handleRequest(post({ ...chat, max_tokens: 60000 }, "Bearer x"), { getUserId: getUser, deps, keys: KEYS });
-      assertEquals(refused.status, 402);
-      assertEquals((await refused.json()).upgrade, true);
+      await db.from("ai_spend_limits").insert({ user_id: userId, limit_usd: 0.5 });
+      const capped = await handleRequest(post(chat, "Bearer x"), { getUserId: getUser, deps, keys: KEYS });
+      assertEquals(capped.status, 429);
+      assertEquals(await capped.json(), { error: "monthly AI spend limit reached", spendLimit: true });
     } finally {
       await db.from("ai_usage").delete().eq("user_id", userId);
       await db.from("ai_models").delete().eq("id", modelId);

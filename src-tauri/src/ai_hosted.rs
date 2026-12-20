@@ -41,36 +41,63 @@ pub fn chat_call(auth: &HostedAuth, model: &str, system: Option<&str>, turns: &[
     HttpCall { method: "POST", url: auth.url("functions/v1/ai-proxy"), headers: auth.headers(), body: Some(body) }
 }
 
+/// The enabled models with list and Tiddly prices per million tokens.
 pub fn models_call(auth: &HostedAuth) -> HttpCall {
-    HttpCall {
-        method: "GET",
-        url: auth.url("rest/v1/ai_models?select=id,provider,tier&enabled=eq.true&order=tier,id"),
-        headers: auth.headers(),
-        body: None,
-    }
+    HttpCall { method: "POST", url: auth.url("rest/v1/rpc/ai_price_list"), headers: auth.headers(), body: Some(json!({})) }
 }
 
 pub fn usage_call(auth: &HostedAuth) -> HttpCall {
     HttpCall { method: "POST", url: auth.url("rest/v1/rpc/ai_usage_summary"), headers: auth.headers(), body: Some(json!({})) }
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+/// This billing month's hosted AI. Billing is managed on tiddly.app/account.
+#[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AiUsage {
     pub plan: String,
     pub used_tokens: u64,
-    /// `None` when the plan has no ceiling.
-    pub limit_tokens: Option<u64>,
+    /// Charged this month, before included credit and tax.
+    pub billed_usd: f64,
+    /// `None` on the free plan.
+    pub spend_limit_usd: Option<f64>,
+    pub included_usd: f64,
+    /// The next billing date (RFC 3339); `None` on the free plan.
+    pub resets_at: Option<String>,
 }
 
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+/// USD per million tokens. A cache price is `None` when the provider does not charge it.
+#[derive(Debug, Clone, Serialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct TokenPrices {
+    pub input: f64,
+    pub output: f64,
+    pub cache_write: Option<f64>,
+    pub cache_read: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct HostedModel {
     pub id: String,
     pub provider: String,
     pub tier: String,
-    /// A paid model the free plan cannot use.
+    /// A model the user's plan cannot use: every model on the free plan, `pro` models on Sync.
     pub locked: bool,
+    /// The provider's list price.
+    pub list: TokenPrices,
+    /// What Tiddly bills: the list price with the markup.
+    pub tiddly: TokenPrices,
+}
+
+fn prices(row: &Value, prefix: &str) -> TokenPrices {
+    let get = |name: &str| row[format!("{prefix}{name}_usd_per_mtok")].as_f64();
+    let charged = |name: &str| get(name).filter(|p| *p > 0.0);
+    TokenPrices {
+        input: get("input").unwrap_or_default(),
+        output: get("output").unwrap_or_default(),
+        cache_write: charged("cache_write"),
+        cache_read: charged("cache_read"),
+    }
 }
 
 pub fn parse_usage(body: &Value) -> Result<AiUsage, String> {
@@ -78,7 +105,10 @@ pub fn parse_usage(body: &Value) -> Result<AiUsage, String> {
     Ok(AiUsage {
         plan: row["plan"].as_str().ok_or("usage summary has no plan")?.to_string(),
         used_tokens: row["used_tokens"].as_u64().unwrap_or(0),
-        limit_tokens: row["limit_tokens"].as_u64(),
+        billed_usd: row["billed_usd"].as_f64().unwrap_or(0.0),
+        spend_limit_usd: row["spend_limit_usd"].as_f64(),
+        included_usd: row["included_usd"].as_f64().unwrap_or(0.0),
+        resets_at: row["resets_at"].as_str().map(str::to_string),
     })
 }
 
@@ -89,17 +119,19 @@ pub fn parse_models(body: &Value, plan: &str) -> Vec<HostedModel> {
         .filter_map(|m| {
             let tier = m["tier"].as_str()?.to_string();
             Some(HostedModel {
-                id: m["id"].as_str()?.into(),
+                id: m["model_id"].as_str()?.into(),
                 provider: m["provider"].as_str().unwrap_or_default().into(),
-                locked: tier == "paid" && plan != "paid",
+                locked: !(plan == "pro" || (plan == "sync" && tier == "sync")),
                 tier,
+                list: prices(m, ""),
+                tiddly: prices(m, "tiddly_"),
             })
         })
         .collect()
 }
 
 /// Maps an `ai_http::send` error to a message and whether it needs an upgrade
-/// (HTTP 402: paid model on the free plan, or the free budget is used up).
+/// (HTTP 402: hosted AI needs Sync or Pro, or the model needs Pro).
 pub fn describe_error(error: &str) -> (String, bool) {
     let Some(rest) = error.strip_prefix("HTTP ") else {
         return (error.to_string(), false);
@@ -112,6 +144,7 @@ pub fn describe_error(error: &str) -> (String, bool) {
     match status {
         "402" => (message, true),
         "401" => ("Sign in to use hosted models.".into(), false),
+        "429" => ("Monthly AI spend limit reached. Raise it at tiddly.app/account.".into(), false),
         _ => (message, false),
     }
 }
@@ -141,19 +174,42 @@ mod tests {
     }
 
     #[test]
-    fn free_plans_see_paid_models_locked() {
-        let rows = json!([{ "id": "luna", "provider": "anthropic", "tier": "free" }, { "id": "big", "provider": "openai", "tier": "paid" }]);
-        let free = parse_models(&rows, "free");
-        assert_eq!((free[0].locked, free[1].locked), (false, true));
-        assert!(parse_models(&rows, "paid").iter().all(|m| !m.locked));
+    fn models_come_from_the_price_list_with_list_and_tiddly_prices() {
+        let call = models_call(&auth("https://x.supabase.co", "jwt"));
+        assert_eq!((call.method, call.url.as_str()), ("POST", "https://x.supabase.co/rest/v1/rpc/ai_price_list"));
+        let rows = json!([{
+            "model_id": "gpt-6-luna", "provider": "openai", "tier": "sync",
+            "input_usd_per_mtok": 0.1, "output_usd_per_mtok": 0.5, "cache_write_usd_per_mtok": 0, "cache_read_usd_per_mtok": 0.01,
+            "tiddly_input_usd_per_mtok": 0.11, "tiddly_output_usd_per_mtok": 0.55,
+            "tiddly_cache_write_usd_per_mtok": 0, "tiddly_cache_read_usd_per_mtok": 0.011
+        }]);
+        let luna = &parse_models(&rows, "sync")[0];
+        assert_eq!((luna.id.as_str(), luna.locked), ("gpt-6-luna", false));
+        assert_eq!(luna.list, TokenPrices { input: 0.1, output: 0.5, cache_write: None, cache_read: Some(0.01) });
+        assert_eq!(luna.tiddly, TokenPrices { input: 0.11, output: 0.55, cache_write: None, cache_read: Some(0.011) });
     }
 
     #[test]
-    fn parses_usage_with_and_without_a_ceiling() {
-        let free = parse_usage(&json!([{ "plan": "free", "used_tokens": 10, "limit_tokens": 200000 }])).unwrap();
-        assert_eq!(free, AiUsage { plan: "free".into(), used_tokens: 10, limit_tokens: Some(200000) });
-        let paid = parse_usage(&json!([{ "plan": "paid", "used_tokens": 10, "limit_tokens": null }])).unwrap();
-        assert_eq!(paid.limit_tokens, None);
+    fn models_unlock_by_plan() {
+        let rows = json!([{ "model_id": "luna", "provider": "anthropic", "tier": "sync" }, { "model_id": "big", "provider": "openai", "tier": "pro" }]);
+        assert!(parse_models(&rows, "free").iter().all(|m| m.locked));
+        let sync = parse_models(&rows, "sync");
+        assert_eq!((sync[0].locked, sync[1].locked), (false, true));
+        assert!(parse_models(&rows, "pro").iter().all(|m| !m.locked));
+    }
+
+    #[test]
+    fn parses_usage_on_free_and_paid_plans() {
+        let free = parse_usage(&json!([{ "plan": "free", "used_tokens": 0, "billed_usd": 0, "spend_limit_usd": null, "included_usd": null, "resets_at": null }])).unwrap();
+        assert_eq!(free, AiUsage { plan: "free".into(), used_tokens: 0, billed_usd: 0.0, spend_limit_usd: None, included_usd: 0.0, resets_at: None });
+        let sync = parse_usage(&json!([{
+            "plan": "sync", "used_tokens": 1200, "billed_usd": 3.25, "spend_limit_usd": 10,
+            "included_usd": 0, "resets_at": "2027-01-05T00:00:00+00:00"
+        }])).unwrap();
+        assert_eq!(sync, AiUsage {
+            plan: "sync".into(), used_tokens: 1200, billed_usd: 3.25, spend_limit_usd: Some(10.0),
+            included_usd: 0.0, resets_at: Some("2027-01-05T00:00:00+00:00".into()),
+        });
     }
 
     #[test]
@@ -162,6 +218,15 @@ mod tests {
         assert_eq!(describe_error(body), ("monthly AI token budget exhausted".into(), true));
         assert_eq!(describe_error("HTTP 401: {}").1, false);
         assert_eq!(describe_error("Request failed").0, "Request failed");
+    }
+
+    #[test]
+    fn a_reached_spend_limit_points_to_the_account_page() {
+        let body = r#"HTTP 429: {"error":"monthly AI spend limit reached","spendLimit":true}"#;
+        assert_eq!(
+            describe_error(body),
+            ("Monthly AI spend limit reached. Raise it at tiddly.app/account.".into(), false)
+        );
     }
 
     /// Against the local stack (`npx supabase start`): set SUPABASE_TEST_URL
@@ -181,7 +246,10 @@ mod tests {
         let token = fetch_json(&signup).unwrap()["access_token"].as_str().unwrap().to_string();
         let auth = HostedAuth { project_url: url, api_key: anon, access_token: token };
         let usage = parse_usage(&fetch_json(&usage_call(&auth)).unwrap()).unwrap();
-        assert_eq!(usage, AiUsage { plan: "free".into(), used_tokens: 0, limit_tokens: Some(200000) });
-        assert!(fetch_json(&models_call(&auth)).unwrap().is_array());
+        assert_eq!(usage, AiUsage { plan: "free".into(), used_tokens: 0, billed_usd: 0.0, spend_limit_usd: None, included_usd: 0.0, resets_at: None });
+        let models = parse_models(&fetch_json(&models_call(&auth)).unwrap(), &usage.plan);
+        let sonnet = models.iter().find(|m| m.id == "claude-sonnet-5-5").unwrap();
+        assert!(sonnet.locked);
+        assert!((sonnet.tiddly.input - 2.2).abs() < 1e-9);
     }
 }

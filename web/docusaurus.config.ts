@@ -29,8 +29,13 @@ const config: Config = {
   // gitignored demo video (web/demo), which Deploy Web renders; it may be absent.
   staticDirectories: ['../design/brand', 'static'],
 
-  // The app version names the release files on the download page.
-  customFields: {appVersion: require('../src-tauri/tauri.conf.json').version},
+  // The app version names the release files on the download page. The Supabase project backs
+  // sign-in and billing on /account/ and /pricing/; without it those pages say accounts are off.
+  customFields: {
+    appVersion: require('../src-tauri/tauri.conf.json').version,
+    supabaseUrl: process.env.SUPABASE_URL ?? '',
+    supabaseAnonKey: process.env.SUPABASE_ANON_KEY ?? '',
+  },
 
   // PostCSS searches for a config from each CSS file's folder upward. For ../design/tokens.css it
   // finds the app's Tailwind config at the repo root, which fails without the root dependencies.

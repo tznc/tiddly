@@ -3,7 +3,7 @@
 // OPENROUTER_API_KEY (an unset key only breaks that provider's models).
 
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { CORS, handleProxy, type ProxyDeps, QuotaError } from "./handler.ts";
+import { CORS, handleProxy, type ProxyDeps, QuotaError, type Reservation } from "./handler.ts";
 import type { ProviderKeys } from "./providers.ts";
 
 export const handleRequest = async (
@@ -21,21 +21,22 @@ export const handleRequest = async (
 // Reserve and settle are service-role-only RPCs (see the ai_quota migration).
 export const dbDeps = (db: SupabaseClient, fetchFn: typeof fetch = fetch): ProxyDeps => ({
   model: async (id) => {
-    const { data } = await db.from("ai_models").select("provider, upstream_model").eq("id", id).eq("enabled", true).maybeSingle();
+    const { data } = await db.from("ai_models").select("provider, upstream_model, max_input_tokens").eq("id", id).eq("enabled", true).maybeSingle();
     return data;
   },
   reserve: async (userId, modelId, estimate) => {
     const { data, error } = await db
       .rpc("ai_reserve", { p_user: userId, p_model: modelId, p_estimate: estimate })
-      .single<{ usage_id: number; plan: "free" | "paid"; remaining: number | null }>();
+      .single<{ usage_id: number; plan: Reservation["plan"]; remaining: number | null }>();
     if (error?.code === "PT402") throw new QuotaError(402, error.message);
     if (error?.code === "PT404") throw new QuotaError(404, error.message);
+    if (error?.code === "PT429") throw new QuotaError(429, error.message);
     if (error || !data) throw new Error(error?.message ?? "ai_reserve returned nothing");
     return { usageId: data.usage_id, plan: data.plan, remaining: data.remaining };
   },
-  settle: async (usageId, input, output) => {
+  settle: async (usageId, input, output, cacheWrite, cacheRead) => {
     const { data, error } = await db
-      .rpc("ai_settle", { p_usage_id: usageId, p_input: input, p_output: output })
+      .rpc("ai_settle", { p_usage_id: usageId, p_input: input, p_output: output, p_cache_write: cacheWrite, p_cache_read: cacheRead })
       .single<{ remaining: number | null }>();
     if (error) throw new Error(error.message);
     return data?.remaining ?? null;

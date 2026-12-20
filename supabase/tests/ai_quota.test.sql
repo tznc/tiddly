@@ -1,19 +1,16 @@
 begin;
 create extension if not exists pgtap with schema extensions;
-select plan(16);
+select plan(10);
 
 insert into auth.users (id, email) values
   ('00000000-0000-0000-0000-0000000000b1', 'paid@test.local'),
   ('00000000-0000-0000-0000-0000000000b2', 'free@test.local');
 
-insert into public.entitlements (user_id, status, current_period_end) values
-  ('00000000-0000-0000-0000-0000000000b1', 'active', now() + interval '30 days');
+insert into public.entitlements (user_id, status, current_period_end, plan) values
+  ('00000000-0000-0000-0000-0000000000b1', 'active', now() + interval '30 days', 'pro');
 
 insert into public.ai_models (id, provider, upstream_model, tier, input_usd_per_mtok, output_usd_per_mtok) values
-  ('test-cheap', 'anthropic', 'cheap-upstream', 'free', 1, 5),
-  ('test-big', 'anthropic', 'big-upstream', 'paid', 15, 75);
-
-update public.ai_plan_limits set monthly_tokens = 1000 where plan = 'free';
+  ('test-cheap', 'anthropic', 'cheap-upstream', 'sync', 1, 5);
 
 create function pg_temp.act_as(p_user uuid) returns void language sql as $$
   select set_config('request.jwt.claims', json_build_object('sub', p_user, 'role', 'authenticated')::text, true);
@@ -21,35 +18,19 @@ create function pg_temp.act_as(p_user uuid) returns void language sql as $$
 $$;
 
 -- Reserve and settle run as the service role (the ai-proxy function).
-select ok(public.ai_plan('00000000-0000-0000-0000-0000000000b1') = 'paid', 'active subscription is the paid plan');
-select ok(public.ai_plan('00000000-0000-0000-0000-0000000000b2') = 'free', 'no subscription is the free plan');
-
 select throws_ok(
-  $$ select public.ai_reserve('00000000-0000-0000-0000-0000000000b2', 'test-big', 10) $$,
-  'PT402', 'model requires a paid plan',
-  'free users cannot reserve a paid model'
-);
-select throws_ok(
-  $$ select public.ai_reserve('00000000-0000-0000-0000-0000000000b2', 'nope', 10) $$,
+  $$ select public.ai_reserve('00000000-0000-0000-0000-0000000000b1', 'nope', 10) $$,
   'PT404', 'unknown model',
   'unknown models are rejected'
 );
 
 create temp table t_res as
-  select * from public.ai_reserve('00000000-0000-0000-0000-0000000000b2', 'test-cheap', 600);
+  select * from public.ai_reserve('00000000-0000-0000-0000-0000000000b1', 'test-cheap', 600);
 grant select on t_res to authenticated;
-select is((select remaining from t_res), 400::bigint, 'reservation holds the estimate');
-
-select throws_ok(
-  $$ select public.ai_reserve('00000000-0000-0000-0000-0000000000b2', 'test-cheap', 500) $$,
-  'PT402', 'monthly AI token budget exhausted',
-  'open reservations count against the budget'
-);
-
 select is(
   (select remaining from public.ai_settle((select usage_id from t_res), 100, 200)),
-  700::bigint,
-  'settle replaces the estimate with actual usage'
+  null::bigint,
+  'paid plans have no token ceiling'
 );
 select is(
   (select cost_usd from public.ai_usage where id = (select usage_id from t_res)),
@@ -62,26 +43,9 @@ select throws_ok(
   'a reservation settles once'
 );
 
--- Abandoned reservations stop counting after 15 minutes.
-insert into public.ai_usage (user_id, model_id, reserved_tokens, status, created_at)
-values ('00000000-0000-0000-0000-0000000000b2', 'test-cheap', 700, 'reserved', now() - interval '20 minutes');
-select lives_ok(
-  $$ select public.ai_reserve('00000000-0000-0000-0000-0000000000b2', 'test-cheap', 700) $$,
-  'stale reservations are ignored'
-);
-
--- Paid plan: metered, no ceiling.
-insert into public.ai_usage (user_id, model_id, input_tokens, output_tokens, status)
-values ('00000000-0000-0000-0000-0000000000b1', 'test-big', 90000000, 9000000, 'settled');
-select is(
-  (select remaining from public.ai_reserve('00000000-0000-0000-0000-0000000000b1', 'test-big', 4000)),
-  null::bigint,
-  'paid users have no token ceiling'
-);
-
--- Last month's usage does not count.
-insert into public.ai_usage (user_id, model_id, input_tokens, output_tokens, status, created_at)
-values ('00000000-0000-0000-0000-0000000000b2', 'test-cheap', 900, 0, 'settled', date_trunc('month', now()) - interval '1 day');
+-- Free users keep usage recorded before hosted AI became paid-only.
+insert into public.ai_usage (user_id, model_id, input_tokens, output_tokens, status) values
+  ('00000000-0000-0000-0000-0000000000b2', 'test-cheap', 400, 600, 'settled');
 
 -- Signed-in users: read-only, own rows only.
 select pg_temp.act_as('00000000-0000-0000-0000-0000000000b2');
@@ -90,11 +54,11 @@ select is(
   0::bigint,
   'users read only their own usage'
 );
-select ok((select count(*) from public.ai_models) >= 2, 'users read the model catalogue');
+select ok((select count(*) from public.ai_models) >= 1, 'users read the model catalogue');
 select results_eq(
   $$ select plan, used_tokens, limit_tokens from public.ai_usage_summary() $$,
-  $$ values ('free'::text, 1000::bigint, 1000::bigint) $$,
-  'summary reports plan, used and limit for the caller'
+  $$ values ('free'::text, 1000::bigint, null::bigint) $$,
+  'summary reports the plan and this month''s tokens for the caller'
 );
 select throws_ok(
   $$ select public.ai_reserve('00000000-0000-0000-0000-0000000000b2', 'test-cheap', 1) $$,
@@ -106,6 +70,8 @@ select throws_ok(
   '42501', null,
   'users cannot settle their own usage'
 );
+reset role;
+select hasnt_table('public', 'ai_plan_limits', 'the free token budget is gone');
 
 select * from finish();
 rollback;

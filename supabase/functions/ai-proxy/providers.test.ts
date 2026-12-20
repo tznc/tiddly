@@ -19,7 +19,29 @@ Deno.test("anthropic request uses the messages API with the upstream model", asy
   assertEquals(req.url, "https://api.anthropic.com/v1/messages");
   assertEquals(req.headers.get("x-api-key"), "sk-ant");
   const body = await req.json();
-  assertEquals([body.model, body.system, body.stream, body.max_tokens], ["claude-x", "be brief", true, 50]);
+  assertEquals([body.model, body.stream, body.max_tokens], ["claude-x", true, 50]);
+  // The system prompt is a 5-minute cache breakpoint; a TTL would select the 1-hour price.
+  assertEquals(body.system, [{ type: "text", text: "be brief", cache_control: { type: "ephemeral" } }]);
+});
+
+Deno.test("anthropic requests without a system prompt send none", async () => {
+  const body = await upstreamRequest("anthropic", "claude-x", { ...CHAT, system: undefined }, KEYS).json();
+  assertEquals(body.system, undefined);
+});
+
+Deno.test("parses anthropic cache writes and reads", async () => {
+  const events = await collect(parseStream("anthropic", sse(
+    { type: "message_start", message: { usage: { input_tokens: 12, output_tokens: 1, cache_creation_input_tokens: 300, cache_read_input_tokens: 900 } } },
+    { type: "message_delta", usage: { output_tokens: 7 } },
+  )));
+  assertEquals(events, [{ type: "usage", input: 12, output: 7, cacheWrite: 300, cacheRead: 900 }]);
+});
+
+Deno.test("openai cached tokens are billed as cache reads, not input", async () => {
+  const events = await collect(parseStream("openai", sse(
+    { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 3, prompt_tokens_details: { cached_tokens: 800 } } },
+  )));
+  assertEquals(events, [{ type: "usage", input: 200, output: 3, cacheWrite: 0, cacheRead: 800 }]);
 });
 
 Deno.test("openai-compatible requests ask for usage in the stream", async () => {
@@ -43,7 +65,7 @@ Deno.test("parses anthropic text and usage", async () => {
   assertEquals(events, [
     { type: "text", text: "Hel" },
     { type: "text", text: "lo" },
-    { type: "usage", input: 12, output: 7 },
+    { type: "usage", input: 12, output: 7, cacheWrite: 0, cacheRead: 0 },
   ]);
 });
 
@@ -53,7 +75,7 @@ Deno.test("parses openai text and the final usage chunk", async () => {
     { choices: [], usage: { prompt_tokens: 5, completion_tokens: 3 } },
     "[DONE]",
   )));
-  assertEquals(events, [{ type: "text", text: "Hi" }, { type: "usage", input: 5, output: 3 }]);
+  assertEquals(events, [{ type: "text", text: "Hi" }, { type: "usage", input: 5, output: 3, cacheWrite: 0, cacheRead: 0 }]);
 });
 
 Deno.test("handles events split across chunks", async () => {
@@ -120,7 +142,7 @@ Deno.test("parses anthropic tool calls streamed in pieces", async () => {
   )));
   assertEquals(events, [
     { type: "tool_call", id: "t1", name: "plugin_list", input: { query: "x" } },
-    { type: "usage", input: 2, output: 4 },
+    { type: "usage", input: 2, output: 4, cacheWrite: 0, cacheRead: 0 },
   ]);
 });
 
@@ -133,6 +155,6 @@ Deno.test("parses openai tool calls streamed in pieces", async () => {
   )));
   assertEquals(events, [
     { type: "tool_call", id: "c1", name: "plugin_list", input: {} },
-    { type: "usage", input: 5, output: 3 },
+    { type: "usage", input: 5, output: 3, cacheWrite: 0, cacheRead: 0 },
   ]);
 });

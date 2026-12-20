@@ -101,6 +101,10 @@ export const createMobileWiki = (name: string) =>
 export const switchWiki = (id: string) =>
   tauriInvoke<SharedAppState>("switch_wiki", withWindowLabel({ id }));
 
+/** Opens the local folder synced to a remote wiki (tiddly://wiki/<id>). */
+export const openSyncedWiki = (remoteWikiId: string) =>
+  tauriInvoke<SharedAppState>("open_synced_wiki", withWindowLabel({ remoteWikiId }));
+
 /** --- TiddlyWiki sync / host bridge IPC -------------------------------- */
 
 export const twGetStatus = () =>
@@ -567,19 +571,38 @@ export const aiKeyStatus = () => tauriInvoke<AiKeyStatus[]>("ai_key_status");
 export const aiTestConnection = (provider: ByokProvider) => tauriInvoke<string[]>("ai_test_connection", { provider });
 
 /** Hosted models via the `ai-proxy` Edge Function; needs the Supabase sign-in. */
+/** This billing month's hosted AI; billing is managed on the web dashboard. */
 export interface AiUsage {
-  plan: "free" | "paid";
+  plan: "free" | "sync" | "pro";
   usedTokens: number;
-  /** `null` when the plan has no ceiling. */
-  limitTokens: number | null;
+  /** Charged this month, before included credit and tax. */
+  billedUsd: number;
+  /** `null` on the free plan. */
+  spendLimitUsd: number | null;
+  includedUsd: number;
+  /** The next billing date (RFC 3339); `null` on the free plan. */
+  resetsAt: string | null;
+}
+
+/** USD per million tokens; a cache price is `null` when the provider does not charge it. */
+export interface TokenPrices {
+  input: number;
+  output: number;
+  cacheWrite: number | null;
+  cacheRead: number | null;
 }
 
 export interface HostedModel {
   id: string;
   provider: string;
-  tier: "free" | "paid";
-  /** A paid model the free plan cannot use. */
+  /** The lowest plan that may use the model. */
+  tier: "sync" | "pro";
+  /** The user's plan cannot use it: every model on the free plan, `pro` models on Sync. */
   locked: boolean;
+  /** The provider's list price. */
+  list: TokenPrices;
+  /** What Tiddly bills: the list price with the markup. */
+  tiddly: TokenPrices;
 }
 
 export const aiUsage = () => tauriInvoke<AiUsage>("ai_usage");
