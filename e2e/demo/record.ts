@@ -204,7 +204,7 @@ async function record(app: App): Promise<void> {
       // Clears the field the way React sees typing, then types it again.
       await ui.eval(
         `var el = doc.querySelector(${JSON.stringify(css)}); el.focus();
-         Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value").set.call(el, "");
+         Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, "");
          el.dispatchEvent(new win.Event("input", { bubbles: true })); return null;`,
       );
       await expect.poll(value).toBe("");
@@ -257,33 +257,29 @@ async function record(app: App): Promise<void> {
   await sleep(1500);
   await r.stop();
 
-  // The agent, asked from the dock.
+  // The agent, asked from the dock: the orchestrator's chat sits in the expanded panel.
   await show(ui, "Reading list");
   await r.start("agent");
   await sleep(1000);
   await r.click(on(ui, { css: "button[aria-expanded]", text: "Agents" }));
-  await r.click(btn("New chat"));
-  const chat = on(ui, { css: "section[aria-label='Chat 1']" });
-  const input = on(ui, { css: "section[aria-label='Chat 1'] input" });
-  await r.click(input, { ms: 800 });
-  await r.focus(chat, 160);
+  const orchestrator = "[role=group][aria-label=Orchestrator]";
+  const input = `${orchestrator} textarea`;
+  await r.click(on(ui, { css: input }), { ms: 800 });
+  await r.focus(on(ui, { css: orchestrator }), 160);
   await sleep(500);
-  await typeInto("section[aria-label='Chat 1'] input", ASK, 60);
-  await r.click(btn("Send", "section[aria-label='Chat 1']"), { ms: 700 });
+  await typeInto(input, ASK, 60);
+  await r.click(btn("Send", orchestrator), { ms: 700 });
   await r.move([560, 420], 1400);
   await landed("Week 50");
   // The reply streams in after the last write.
   await expect
-    .poll(() => ui.eval<boolean>(`return !doc.querySelector("section[aria-label='Chat 1'] header").textContent.includes("working");`), {
-      timeout: 120_000,
-    })
-    .toBe(true);
+    .poll(() => ui.count({ css: `${orchestrator} [aria-label=Working]` }), { timeout: 120_000 })
+    .toBe(0);
   await sleep(3000);
   await r.stop();
 
   // The board: a task card that Tiddly hands to its own agent.
   await ui.click({ css: "button[aria-expanded=true]", text: "Agents" });
-  await ui.click({ role: "button", name: "Close chat" });
   await show(ui, "Reading list");
   await r.start("board");
   await sleep(800);
@@ -363,7 +359,8 @@ try {
   const failure = resolve(here, "../test-results/demo/failure.png");
   mkdirSync(dirname(failure), { recursive: true });
   try {
-    execFileSync("import", ["-window", "root", failure]);
+    // ffmpeg is on the runner already (the clips use it); ImageMagick is not.
+    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "x11grab", "-i", `${process.env.DISPLAY}+0,0`, "-frames:v", "1", failure]);
   } catch (shotError) {
     console.error("failure screenshot failed:", shotError);
   }
