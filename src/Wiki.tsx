@@ -204,7 +204,8 @@ function Wiki({ wikiId }: WikiProps) {
 
   return (
     <SyncProvider wikiId={wikiId} onPulled={reloadFromDisk} onPeers={showPeers}>
-      <section className="relative min-h-0">
+      {/* One screen tall: a bar above the wiki shrinks the wiki instead of scrolling the page. */}
+      <section className="relative flex h-screen min-h-0 flex-col">
         {safeMode && (
           <div
             role="status"
@@ -219,7 +220,7 @@ function Wiki({ wikiId }: WikiProps) {
         <SaveToAccount />
         {disabledPlugins && (
           <iframe
-            className="block min-h-screen w-full border-0 bg-background"
+            className="block min-h-0 w-full flex-1 border-0 bg-background"
             key={`${wikiId}:${disabledPlugins.join("\n")}`}
             ref={iframeRef}
             onLoad={(event) => {

@@ -203,3 +203,12 @@ fn exports_and_reloads_the_sync_database() {
     assert_eq!(call(&mut reopened, "sync_status", json!({}))["pending"], 0);
     assert!(WebCore::new().unwrap().import_db(b"not a database").is_err());
 }
+
+#[test]
+fn welcomes_the_user_to_a_wiki_in_this_browser() {
+    let mut core = WebCore::new().unwrap();
+    let welcome = call(&mut core, "tw_get_tiddler", json!({ "title": "GettingStarted" }));
+    let text = welcome["text"].as_str().unwrap();
+    assert!(text.contains("in this browser"), "{text}");
+    assert!(!text.contains("folder"), "{text}");
+}

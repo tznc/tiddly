@@ -35,6 +35,9 @@ const WIKI_ID: &str = "web";
 /// folder. Its folder name is also its `$:/SiteTitle`.
 const WIKI_NAME: &str = "Unsaved wiki";
 const WIKI_ROOT: &str = "/Unsaved wiki";
+const WELCOME: &str = "GettingStarted";
+const WELCOME_TEXT: &str = "Welcome to Tiddly.\n\nThis wiki is kept in this browser. \
+Use Save to account to keep it safe and open it on your other devices.";
 const PLATFORM: &str = "web";
 
 pub struct WebCore {
@@ -121,9 +124,14 @@ fn to_json<T: serde::Serialize>(value: T) -> Result<Value, String> {
 }
 
 impl WebCore {
-    /// A fresh in-memory wiki, seeded like an empty folder on the desktop.
+    /// A fresh in-memory wiki, seeded like an empty folder on the desktop,
+    /// with a welcome that says where this one is kept.
     pub fn new() -> Result<Self, String> {
-        Self::open(Arc::new(MemFs::default()))
+        let mut core = Self::open(Arc::new(MemFs::default()))?;
+        let mut welcome = core.store.get_tiddler(WELCOME)?;
+        welcome.insert("text".into(), WELCOME_TEXT.into());
+        core.store.save_tiddler(WELCOME, welcome)?;
+        Ok(core)
     }
 
     /// Reopens a wiki folder that `export_files` saved: JSON `{ "<path under
