@@ -8,6 +8,7 @@
 
 mod anki;
 mod app_core;
+mod babel_trust;
 mod cite;
 mod cite_sources;
 pub mod graph;
