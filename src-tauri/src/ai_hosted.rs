@@ -50,7 +50,7 @@ pub fn usage_call(auth: &HostedAuth) -> HttpCall {
     HttpCall { method: "POST", url: auth.url("rest/v1/rpc/ai_usage_summary"), headers: auth.headers(), body: Some(json!({})) }
 }
 
-/// This billing month's hosted AI. Billing is managed on the web dashboard.
+/// This billing month's hosted AI. Billing is managed on tiddly.app/account.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct AiUsage {
@@ -144,7 +144,7 @@ pub fn describe_error(error: &str) -> (String, bool) {
     match status {
         "402" => (message, true),
         "401" => ("Sign in to use hosted models.".into(), false),
-        "429" => ("Monthly AI spend limit reached. Raise it at tiddly.app/dashboard.".into(), false),
+        "429" => ("Monthly AI spend limit reached. Raise it at tiddly.app/account.".into(), false),
         _ => (message, false),
     }
 }
@@ -221,11 +221,11 @@ mod tests {
     }
 
     #[test]
-    fn a_reached_spend_limit_points_to_the_dashboard() {
+    fn a_reached_spend_limit_points_to_the_account_page() {
         let body = r#"HTTP 429: {"error":"monthly AI spend limit reached","spendLimit":true}"#;
         assert_eq!(
             describe_error(body),
-            ("Monthly AI spend limit reached. Raise it at tiddly.app/dashboard.".into(), false)
+            ("Monthly AI spend limit reached. Raise it at tiddly.app/account.".into(), false)
         );
     }
 
