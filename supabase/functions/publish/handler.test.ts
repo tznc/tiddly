@@ -27,7 +27,6 @@ const fakeDb = (over: Partial<PublishDb & RoutesDb> = {}) => {
   const calls: unknown[][] = [];
   const db: PublishDb & RoutesDb = {
     publishedRoutes: () => Promise.resolve([]),
-    activeRedirects: () => Promise.resolve([]),
     currentUsername: () => Promise.resolve("pubber"),
     claimUsernameAs: (_user, name) => Promise.resolve(name),
     beginPublish: (...a) => {
@@ -132,4 +131,20 @@ Deno.test("rename claims the name and maps a taken name to 409", async () => {
     claimUsernameAs: () => Promise.reject(Object.assign(new Error("username is taken"), { code: "23505" })),
   }).db;
   assertEquals((await handlePublish(USER, { action: "rename", username: "x-y" }, taken, store)).status, 409);
+});
+
+Deno.test("an action that leaves routes out of step logs a warning", async () => {
+  const { store, objects } = fakeStore();
+  objects.set(`w/${WIKI}/v2/index.html`, 1);
+  objects.set("routes/pubber/stray.json", 1);
+  const warnings: unknown[] = [];
+  const res = await handlePublish(USER, { action: "commit", wikiId: WIKI, version: "v2" }, fakeDb().db, store, (w) => warnings.push(w));
+  assertEquals(res.status, 200);
+  assertEquals(warnings, [{
+    event: "publish_routes_out_of_sync",
+    user: USER,
+    username: "pubber",
+    missing: [],
+    unexpected: ["routes/pubber/notes.json", "routes/pubber/stray.json"],
+  }]);
 });

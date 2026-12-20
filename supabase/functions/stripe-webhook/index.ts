@@ -1,9 +1,6 @@
 // Stripe webhook: verifies the signature, then hands the event to handler.ts.
 // Needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET; SUPABASE_URL and
 // SUPABASE_SERVICE_ROLE_KEY are provided by the Edge Functions runtime.
-// After each entitlement change it asks the publish function to re-sync the
-// user's pub.tiddly.app routes, so a lapsed subscription takes their wikis
-// offline and a renewal brings them back.
 
 import Stripe from "npm:stripe@18";
 import { createClient } from "npm:@supabase/supabase-js@2";
@@ -46,12 +43,6 @@ if (import.meta.main) {
     upsertEntitlement: async (row) => {
       const { error } = await db.from("entitlements").upsert({ ...row, updated_at: new Date().toISOString() });
       if (error) throw error;
-      // Best effort: the scheduled reconcile catches anything missed here.
-      await fetch(`${env("SUPABASE_URL")}/functions/v1/publish`, {
-        method: "POST",
-        headers: { authorization: `Bearer ${env("SUPABASE_SERVICE_ROLE_KEY")}`, "content-type": "application/json" },
-        body: JSON.stringify({ action: "reconcile", user: row.user_id }),
-      }).catch((e) => console.error("publish reconcile failed", e));
     },
   };
   const secret = env("STRIPE_WEBHOOK_SECRET");

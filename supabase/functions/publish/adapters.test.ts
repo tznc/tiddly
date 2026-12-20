@@ -6,7 +6,7 @@ import { assertEquals } from "jsr:@std/assert@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { s3Store, supabaseDb } from "./adapters.ts";
 import { handlePublish } from "./handler.ts";
-import { reconcileAll, syncUserRoutes } from "./routes.ts";
+import { checkUserRoutes } from "./routes.ts";
 
 const env = (name: string) => Deno.env.get(name) ?? "";
 const configured = ["API_URL", "SERVICE_ROLE_KEY", "STORAGE_S3_URL", "S3_PROTOCOL_ACCESS_KEY_ID"].every(env);
@@ -65,7 +65,7 @@ Deno.test({
 });
 
 Deno.test({
-  name: "rename moves routes and a lapsed subscription takes the wiki offline",
+  name: "rename moves routes, and a lapsed subscription is reported as drift",
   ignore: !configured,
   sanitizeResources: false,
   sanitizeOps: false,
@@ -98,12 +98,17 @@ Deno.test({
       assertEquals(renamed.body, { username: `${name}-b` });
       assertEquals(await keys(), [`names/${name}.json`, `routes/${name}-b/notes.json`]);
 
+      // A lapse leaves the route in place; the check reports it and changes nothing.
       await admin.from("entitlements").update({ status: "canceled" }).eq("user_id", user);
-      await reconcileAll(db, store);
-      assertEquals(await keys(), [`names/${name}.json`]);
-
-      await admin.from("entitlements").update({ status: "active" }).eq("user_id", user);
-      await syncUserRoutes(db, store, user);
+      const warnings: unknown[] = [];
+      await checkUserRoutes(db, store, user, (w) => warnings.push(w));
+      assertEquals(warnings, [{
+        event: "publish_routes_out_of_sync",
+        user,
+        username: `${name}-b`,
+        missing: [],
+        unexpected: [`routes/${name}-b/notes.json`],
+      }]);
       assertEquals(await keys(), [`names/${name}.json`, `routes/${name}-b/notes.json`]);
     } finally {
       await admin.auth.admin.deleteUser(user);

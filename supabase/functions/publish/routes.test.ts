@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { reconcileAll, renameUser, type RouteRow, type RoutesDb, syncUserRoutes } from "./routes.ts";
+import { checkUserRoutes, renameUser, type RouteRow, type RoutesDb } from "./routes.ts";
 import type { PublishStore } from "./handler.ts";
 
 const fakeStore = (initial: Record<string, string> = {}) => {
@@ -26,28 +26,12 @@ const row = (o: Partial<RouteRow>): RouteRow => ({
 
 const fakeDb = (rows: RouteRow[], over: Partial<RoutesDb> = {}): RoutesDb => ({
   publishedRoutes: (user) => Promise.resolve(rows.filter((r) => !user || r.ownerId === user)),
-  activeRedirects: () => Promise.resolve([]),
   currentUsername: () => Promise.resolve("alice"),
   claimUsernameAs: (_user, name) => Promise.resolve(name),
   ...over,
 });
 
 const route = (r: RouteRow) => JSON.stringify({ wikiId: r.wikiId, version: r.version, mode: r.mode });
-
-Deno.test("syncing a user writes routes for entitled wikis and drops the rest", async () => {
-  const { store, objects } = fakeStore({ "routes/alice/gone.json": "{}", "routes/alicia/keep.json": "{}" });
-  const notes = row({});
-  await syncUserRoutes(fakeDb([notes, row({ slug: "unpaid", entitled: false })]), store, "u1");
-  assertEquals(Object.fromEntries(objects), { "routes/alice/notes.json": route(notes), "routes/alicia/keep.json": "{}" });
-});
-
-Deno.test("a lapsed owner's routes are removed and come back on renewal", async () => {
-  const { store, objects } = fakeStore();
-  await syncUserRoutes(fakeDb([row({ entitled: false })]), store, "u1");
-  assertEquals(objects.size, 0);
-  await syncUserRoutes(fakeDb([row({ entitled: true })]), store, "u1");
-  assertEquals([...objects.keys()], ["routes/alice/notes.json"]);
-});
 
 Deno.test("renaming moves routes and leaves an expiring redirect at the old name", async () => {
   const { store, objects } = fakeStore({ "routes/alice/notes.json": "{}", "names/alicia.json": "{}" });
@@ -67,21 +51,25 @@ Deno.test("a first claim writes no redirect", async () => {
   assertEquals(objects.size, 0);
 });
 
-Deno.test("reconciling everything matches R2 to the database", async () => {
-  const { store, objects } = fakeStore({
-    "routes/bob/stale.json": "{}",
-    "routes/alice/notes.json": "old",
-    "names/old-name.json": "{}",
-    "w/w1/v1/index.html": "<p>",
-  });
-  const notes = row({});
-  const db = fakeDb([notes, row({ ownerId: "u2", username: "carol", slug: "lapsed", entitled: false })], {
-    activeRedirects: () => Promise.resolve([{ oldUsername: "al", redirectTo: "alice", expiresAt: "2027-01-01T00:00:00.000Z" }]),
-  });
-  await reconcileAll(db, store);
-  assertEquals(Object.fromEntries(objects), {
-    "routes/alice/notes.json": route(notes),
-    "names/al.json": JSON.stringify({ redirectTo: "alice", expiresAt: "2027-01-01T00:00:00.000Z" }),
-    "w/w1/v1/index.html": "<p>",
-  });
+Deno.test("checking routes logs drift and changes nothing", async () => {
+  const initial = { "routes/alice/gone.json": "{}", "routes/alicia/other.json": "{}" };
+  const { store, objects } = fakeStore(initial);
+  const warnings: unknown[] = [];
+  const db = fakeDb([row({}), row({ slug: "unpaid", entitled: false })]);
+  await checkUserRoutes(db, store, "u1", (w) => warnings.push(w));
+  assertEquals(warnings, [{
+    event: "publish_routes_out_of_sync",
+    user: "u1",
+    username: "alice",
+    missing: ["routes/alice/notes.json"],
+    unexpected: ["routes/alice/gone.json"],
+  }]);
+  assertEquals(Object.fromEntries(objects), initial);
+});
+
+Deno.test("checking routes in step logs nothing", async () => {
+  const { store } = fakeStore({ "routes/alice/notes.json": "{}" });
+  const warnings: unknown[] = [];
+  await checkUserRoutes(fakeDb([row({})]), store, "u1", (w) => warnings.push(w));
+  assertEquals(warnings, []);
 });
