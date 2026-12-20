@@ -25,6 +25,8 @@ For a guided trial, [test a customized wiki](./tutorials/test-an-existing-wiki.m
 
 [Explore advanced TiddlyWiki guides](./advanced/index.md) or [search the documentation](/search/) for a field, widget or task.
 
+[Write a theme](./concepts/themes.md) with your own styles and color schemes, or [cite sources with Zotero](./guides/cite-with-zotero.md).
+
 ## Use the hosted service
 
 [Compare sync, sharing and public hosting](./service/index.md). Keep a wiki on [multiple devices](./service/sync.md), [invite an editor](./service/share.md) or [publish a browser copy](./service/publish.md).
