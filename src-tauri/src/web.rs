@@ -8,6 +8,7 @@
 
 use std::{
     collections::BTreeMap,
+    sync::Mutex,
     path::{Component, Path, PathBuf},
     sync::Arc,
 };
@@ -15,7 +16,12 @@ use std::{
 use serde::{de::DeserializeOwned, Deserialize};
 use serde_json::{json, Value};
 
+use base64::{engine::general_purpose::STANDARD as B64, Engine};
+
 use crate::app_core::{MemFs, VfsFs, WikiStore};
+use crate::sync::command_error::SyncCommandError;
+use crate::sync::engine::SyncError;
+use crate::sync::session::{Auth, SecretStore, SyncSession};
 use crate::{SharedAppState, TwFields, WikiSummary, DEFAULT_RECIPE};
 
 const WIKI_ID: &str = "web";
@@ -28,6 +34,54 @@ const PLATFORM: &str = "web";
 pub struct WebCore {
     store: WikiStore,
     fs: Arc<MemFs>,
+    sync: SyncSession,
+    secrets: MemSecrets,
+}
+
+/// This browser's device keys. They live in memory; the worker saves
+/// `export_secrets` to IndexedDB, unencrypted, like the desktop's file store.
+#[derive(Default)]
+struct MemSecrets(Mutex<BTreeMap<String, Vec<u8>>>);
+
+impl SecretStore for MemSecrets {
+    fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
+        Ok(self.0.lock().map_err(|e| e.to_string())?.get(name).cloned())
+    }
+    fn set(&self, name: &str, value: &[u8]) -> Result<(), String> {
+        self.0.lock().map_err(|e| e.to_string())?.insert(name.into(), value.to_vec());
+        Ok(())
+    }
+    fn delete(&self, name: &str) -> Result<(), String> {
+        self.0.lock().map_err(|e| e.to_string())?.remove(name);
+        Ok(())
+    }
+    fn names(&self) -> Result<Vec<String>, String> {
+        Ok(self.0.lock().map_err(|e| e.to_string())?.keys().cloned().collect())
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AuthArgs {
+    project_url: String,
+    api_key: String,
+    access_token: String,
+}
+
+#[derive(Deserialize)]
+struct SetAuthArgs {
+    auth: Option<AuthArgs>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RestoreArgs {
+    recovery_key: String,
+}
+
+/// A sync failure as the shell expects it: `"<code>: <message>"`.
+fn sync_error(error: SyncError) -> String {
+    SyncCommandError::from(error).to_string()
 }
 
 #[derive(Deserialize)]
@@ -77,7 +131,26 @@ impl WebCore {
 
     fn open(fs: Arc<MemFs>) -> Result<Self, String> {
         let store = WikiStore::with_fs(PathBuf::from(WIKI_ROOT), fs.clone())?;
-        Ok(Self { store, fs })
+        Ok(Self { store, fs, sync: SyncSession::default(), secrets: MemSecrets::default() })
+    }
+
+    /// This browser's device keys as JSON (`{ name: base64 }`), for IndexedDB.
+    pub fn export_secrets(&self) -> Result<String, String> {
+        let secrets = self.secrets.0.lock().map_err(|e| e.to_string())?;
+        let encoded: BTreeMap<&String, String> = secrets.iter().map(|(name, value)| (name, B64.encode(value))).collect();
+        serde_json::to_string(&encoded).map_err(|e| e.to_string())
+    }
+
+    /// Loads keys that `export_secrets` saved.
+    pub fn import_secrets(&mut self, secrets_json: &str) -> Result<(), String> {
+        let encoded: BTreeMap<String, String> =
+            serde_json::from_str(secrets_json).map_err(|e| format!("saved keys are not JSON: {e}"))?;
+        let mut secrets = BTreeMap::new();
+        for (name, value) in encoded {
+            secrets.insert(name, B64.decode(value).map_err(|e| format!("saved key is not base64: {e}"))?);
+        }
+        *self.secrets.0.lock().map_err(|e| e.to_string())? = secrets;
+        Ok(())
     }
 
     /// Every file in the wiki folder, as JSON for `from_files`.
@@ -102,6 +175,22 @@ impl WebCore {
     fn dispatch(&mut self, cmd: &str, raw: &Value) -> Result<Value, String> {
         match cmd {
             "get_shared_app_state" => to_json(self.shared_app_state()),
+            "sync_set_auth" => {
+                let SetAuthArgs { auth } = args(cmd, raw)?;
+                let auth = auth.map(|a| Auth::new(&a.project_url, &a.api_key, &a.access_token));
+                self.sync.set_auth(auth);
+                Ok(Value::Null)
+            }
+            "sync_setup_keys" => to_json(self.sync.setup_keys(&self.secrets).map_err(sync_error)?),
+            "sync_restore_keys" => {
+                let RestoreArgs { recovery_key } = args(cmd, raw)?;
+                self.sync.restore_keys(&self.secrets, &recovery_key).map_err(sync_error)?;
+                Ok(Value::Null)
+            }
+            // A new device asks to be linked and shows the code; a linked
+            // device (the desktop app) approves it.
+            "sync_request_link" => to_json(self.sync.request_link().map_err(sync_error)?),
+            "sync_finish_link" => to_json(self.sync.finish_link(&self.secrets).map_err(sync_error)?),
             "tw_get_status" => Ok(json!({
                 "username": "local",
                 "anonymous": false,
@@ -174,6 +263,18 @@ mod bindings {
         #[wasm_bindgen(js_name = exportFiles)]
         pub fn export_files(&self) -> Result<String, JsError> {
             self.0.export_files().map_err(|error| JsError::new(&error))
+        }
+
+        /// `core.exportSecrets()`: this browser's device keys, for IndexedDB.
+        #[wasm_bindgen(js_name = exportSecrets)]
+        pub fn export_secrets(&self) -> Result<String, JsError> {
+            self.0.export_secrets().map_err(|error| JsError::new(&error))
+        }
+
+        /// `core.importSecrets(json)`: loads keys `exportSecrets` saved.
+        #[wasm_bindgen(js_name = importSecrets)]
+        pub fn import_secrets(&mut self, secrets_json: &str) -> Result<(), JsError> {
+            self.0.import_secrets(secrets_json).map_err(|error| JsError::new(&error))
         }
 
         /// Resolves to the command's JSON result; throws its error message.
