@@ -1,6 +1,6 @@
 // Writes static/plugins/catalog.json from the sources below, each fetched at the commit
 // pinned in plugins.lock.json. `--update` first pins every source to its branch head; the
-// "Update Plugin Catalog" workflow runs it weekly and commits the result to main.
+// "Update Plugin Catalog" workflow runs it on demand and commits the result to main.
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
