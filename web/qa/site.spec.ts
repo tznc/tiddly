@@ -130,6 +130,11 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
       "The wordmark is at most 208px, about a third of the content width, and is not clipped.",
     ],
   });
+  await page.getByRole("contentinfo").scrollIntoViewIfNeeded();
+  await capture(page, {
+    name: `home-08-footer-${info.project.name}`,
+    expectations: ["The footer's Project column lists GitHub then Discord, both with the external-link mark."],
+  });
 });
 
 test("docs: the overview page", async ({ page }, info) => {
