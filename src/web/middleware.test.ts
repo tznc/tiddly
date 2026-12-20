@@ -25,7 +25,7 @@ const call = (path: string) => {
 
 describe("Pages middleware", () => {
   it("serves the app shell with CSP and noindex", async () => {
-    const res = await call("/dashboard");
+    const res = await call("/try");
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("app shell");
     expect(res.headers.get("Content-Security-Policy")).toBe(
@@ -35,9 +35,9 @@ describe("Pages middleware", () => {
   });
 
   it("redirects a trailing slash and keeps the query", async () => {
-    const res = await call("/dashboard/?tab=wikis");
+    const res = await call("/settings/?tab=wikis");
     expect(res.status).toBe(308);
-    expect(res.headers.get("Location")).toBe("/dashboard?tab=wikis");
+    expect(res.headers.get("Location")).toBe("/settings?tab=wikis");
   });
 
   it("caches hashed app files", async () => {
