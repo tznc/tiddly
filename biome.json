@@ -19,7 +19,8 @@
     "includes": [
       "README.md",
       "**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,css,json,jsonc}"
-    ]
+    ],
+    "lineWidth": 120
   },
   "css": {
     "parser": {
