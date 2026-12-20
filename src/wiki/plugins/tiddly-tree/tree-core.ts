@@ -144,12 +144,15 @@ export function computeMoveDown(nodes: TreeNodeMap, title: string): Placement | 
   return { parent: node.parent, order: orderBetween(nodes[nextTitle].order, after) };
 }
 
-/** All descendants of `title`, breadth-first. */
+/** All descendants of `title`, breadth-first. Each card is listed once, even under a `tree-parent` cycle. */
 export function descendantsOf(nodes: TreeNodeMap, title: string): string[] {
   const out: string[] = [];
+  const seen = new Set<string>([title]);
   const queue = [...childrenOf(nodes, title)];
   while (queue.length) {
     const next = queue.shift() as string;
+    if (seen.has(next)) continue;
+    seen.add(next);
     out.push(next);
     queue.push(...childrenOf(nodes, next));
   }
@@ -169,11 +172,13 @@ export function nextSelectionAfterDelete(nodes: TreeNodeMap, title: string): str
   return null;
 }
 
-/** Ancestor chain from the outermost card down to (excluding) `title`. */
+/** Ancestor chain from the outermost card down to (excluding) `title`. Stops at a `tree-parent` cycle. */
 export function pathToRoot(nodes: TreeNodeMap, rootTitle: string, title: string): string[] {
   const path: string[] = [];
+  const seen = new Set<string>([title]);
   let current = nodes[title]?.parent ?? "";
-  while (current && current !== rootTitle) {
+  while (current && current !== rootTitle && !seen.has(current)) {
+    seen.add(current);
     path.unshift(current);
     current = nodes[current]?.parent ?? "";
   }
