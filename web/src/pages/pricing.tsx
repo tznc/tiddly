@@ -40,8 +40,8 @@ const Choose = ({plan, interval, account}: {plan: PlanInfo; interval: Interval; 
     return <Link className="button button--secondary" to="/download/">Download</Link>;
   }
   if (account.plan === 'sync' || account.plan === 'pro') {
-    const label = account.plan === plan.id ? 'Your plan' : 'Change in dashboard';
-    return <Link className="button button--secondary" to="/dashboard/">{label}</Link>;
+    const label = account.plan === plan.id ? 'Your plan' : 'Change plan';
+    return <Link className="button button--secondary" to="/account/">{label}</Link>;
   }
   const choose = async () => {
     const {client, session} = account;
@@ -120,7 +120,7 @@ export default function PricingPage(): ReactNode {
         <p className={styles.note}>
           Prices are in USD before tax. Hosted AI is billed monthly per token at the provider's
           price plus 10%, up to a $10 monthly limit you can change in the{' '}
-          <Link to="/dashboard/">dashboard</Link>. See the{' '}
+          <Link to="/account/">account settings</Link>. See the{' '}
           <Link to="/docs/service/ai/">model prices</Link>.
         </p>
       </main>
