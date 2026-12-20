@@ -18,8 +18,6 @@ required=(
   "tiddly_${v}_amd64.deb"
   "tiddly-${v}-1.x86_64.rpm"
   "tiddly_${v}_universal.apk"
-  # The web app the Pages deploy serves under /_app/ (fetch-web-app.sh).
-  "tiddly-web_${v}.tar.gz"
 )
 
 attached=$(cat)

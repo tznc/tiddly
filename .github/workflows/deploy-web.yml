@@ -3,33 +3,28 @@ name: Deploy Web
 on:
   # A manual run on main redeploys production, for example after the secrets change.
   workflow_dispatch:
-  # Ships the new release's web app (see "Fetch the web app" below).
-  release:
-    types: [published]
-  # The Docusaurus site, the design tokens and icons it reads, and the app's routing.
+  # The Docusaurus site, the design tokens and icons it reads, and the web app
+  # it hosts: the app's sources and its Rust core.
   push:
     branches:
       - main
-    paths:
+    paths: &paths
       - "web/**"
       - "design/**"
       - "e2e/demo/**"
-      # The middleware that routes to the release's web app.
-      - "functions/**"
-      - "src/web/**"
-      - "scripts/merge-pages.mjs"
-      - "scripts/release/fetch-web-app.sh"
+      - "src/**"
+      - "src-tauri/**"
+      - "scripts/build-wiki.ts"
+      - "scripts/build-app-css.ts"
+      - "scripts/vite-node.config.ts"
+      - "scripts/release/build-web-core.sh"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/deploy-web.yml"
   pull_request:
     branches:
       - main
-    paths:
-      - "web/**"
-      - "design/**"
-      - "src/web/**"
-      - "scripts/build-wiki.ts"
-      - "scripts/build-app-css.ts"
-      - ".github/workflows/deploy-web.yml"
+    paths: *paths
 
 # Production deploys queue behind each other. PR previews get a group per PR,
 # so one PR's preview never cancels another's pending run.
@@ -56,9 +51,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          # A release event checks out the tag; record main instead.
-          ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || '' }}
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
@@ -133,7 +125,8 @@ jobs:
           retention-days: 7
 
   build:
-    timeout-minutes: 15
+    # A cold build of the wasm core takes about 15 minutes.
+    timeout-minutes: 40
     runs-on: ubuntu-latest
     needs: demo-video
     # A skipped or failed recording still deploys the site, without the video.
@@ -142,18 +135,14 @@ jobs:
       run:
         shell: bash
         working-directory: web
-    # A pull_request run has ref refs/pull/<n>/merge, so only push, release and
+    # A pull_request run has ref refs/pull/<n>/merge, so only push and
     # manual runs on main reach production.
     environment:
-      name: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'release') && 'production' || 'preview' }}
-      url: ${{ (github.ref == 'refs/heads/main' || github.event_name == 'release') && 'https://tiddly.app' || steps.preview.outputs.pages-deployment-alias-url }}
+      name: ${{ github.ref == 'refs/heads/main' && 'production' || 'preview' }}
+      url: ${{ github.ref == 'refs/heads/main' && 'https://tiddly.app' || steps.preview.outputs.pages-deployment-alias-url }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
-        with:
-          # A release event checks out the tag; deploy main instead so an older
-          # tag never rolls the site back. The app comes from the release.
-          ref: ${{ github.event_name == 'release' && github.event.repository.default_branch || '' }}
       - name: Setup Node
         uses: actions/setup-node@v7
         with:
@@ -186,30 +175,29 @@ jobs:
           SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
       - name: Check documentation metadata, links and downloads
         run: python3 scripts/check-docs.py
-      # The web app ships from the latest published release, never from this
-      # checkout. With no release, the site deploys alone, without the app
-      # or its middleware (functions/).
-      - name: Fetch the web app from the latest release
-        id: app
+      # The web app's Rust core as wasm, served at /app/core/.
+      # sqlite-wasm-rs compiles SQLite with the runner's clang.
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.94.1"
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+          key: web
+          workspaces: "src-tauri -> target"
+      - name: Build the wasm core
         working-directory: ${{ github.workspace }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          tag=$(bash scripts/release/fetch-web-app.sh "$GITHUB_REPOSITORY" dist-web)
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
-      - name: Merge the web app into the site
-        if: steps.app.outputs.tag != ''
-        working-directory: ${{ github.workspace }}
-        run: node scripts/merge-pages.mjs web/build dist-web dist-pages
+        run: bash scripts/release/build-web-core.sh web/build/app/core
       - name: Publish to Production
-        if: github.ref == 'refs/heads/main' || github.event_name == 'release'
+        if: github.ref == 'refs/heads/main'
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          # Run from the repository root, wrangler also deploys functions/.
-          command: pages deploy ${{ steps.app.outputs.tag && 'dist-pages' || 'build' }} --project-name=tiddly --branch=main
-          workingDirectory: ${{ steps.app.outputs.tag && '.' || 'web' }}
+          # The site is static: _redirects and _headers come from the build.
+          command: pages deploy web/build --project-name=tiddly --branch=main
       # A fork PR gets no secrets, so it builds and typechecks but skips the preview.
       - name: Publish Preview
         id: preview
@@ -218,5 +206,5 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy ${{ steps.app.outputs.tag && 'dist-pages' || 'build' }} --project-name=tiddly --branch=preview-${{ github.event.pull_request.number }}
-          workingDirectory: ${{ steps.app.outputs.tag && '.' || 'web' }}
+          # The site is static: _redirects and _headers come from the build.
+          command: pages deploy web/build --project-name=tiddly --branch=preview-${{ github.event.pull_request.number }}
