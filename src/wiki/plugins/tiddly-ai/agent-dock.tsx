@@ -10,7 +10,6 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../com
 import { cn } from "../lib/utils";
 import type { AgentChat, AgentStore } from "./agent-store";
 import type { AiProvider, AiProviderStatus, ByokProvider, TiddlyAiApi } from "./client";
-import { AiSettingsDialog } from "./ai-settings";
 import { OptionsCard } from "./options-card";
 import { parseOptionsBlock } from "./options";
 
@@ -44,8 +43,8 @@ const PROVIDERS: ProviderEntry[] = [
 
 const needsModel = (provider: AiProvider) => !CLI_PROVIDERS.some((entry) => entry.id === provider);
 
-/** Opens the Sync panel in the shell: sign-in and the subscription that unlocks paid models. */
-const openUpgrade = () => window.parent.postMessage({ type: "tiddly:open-sync" }, "*");
+/** Opens the AI tab of Settings in the shell: hosted plan, prices and your own keys. */
+const openAiSettings = () => window.parent.postMessage({ type: "tiddly:open-settings", tab: "ai" }, "*");
 
 const CHAT_MIME = "text/x-tiddly-chat";
 
@@ -110,7 +109,7 @@ function ProviderSelect({
 
 /** Model choice for providers that need one; locked hosted models are shown but disabled. */
 function ModelSelect({ api, chat, store }: { api: TiddlyAiApi; chat: AgentChat; store: AgentStore }): ReactElement | null {
-  const [models, setModels] = useState<{ id: string; locked: boolean }[] | null>(null);
+  const [models, setModels] = useState<{ id: string; locked: boolean; tier?: string }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const provider = chat.provider;
   useEffect(() => {
@@ -120,7 +119,7 @@ function ModelSelect({ api, chat, store }: { api: TiddlyAiApi; chat: AgentChat; 
     setError(null);
     const load =
       provider === "hosted"
-        ? api.hostedModels?.().then((list) => list.map(({ id, locked }) => ({ id, locked })))
+        ? api.hostedModels?.().then((list) => list.map(({ id, locked, tier }) => ({ id, locked, tier })))
         : api.listModels?.(provider as ByokProvider).then((ids) => ids.map((id) => ({ id, locked: false })));
     (load ?? Promise.reject(new Error("Model list is unavailable."))).then(
       (list) => !cancelled && setModels(list),
@@ -143,7 +142,7 @@ function ModelSelect({ api, chat, store }: { api: TiddlyAiApi; chat: AgentChat; 
         </NativeSelectOption>
         {models.map((model) => (
           <NativeSelectOption disabled={model.locked} key={model.id} value={model.id}>
-            {model.locked ? `${model.id} · upgrade` : model.id}
+            {model.locked ? `${model.id} · ${model.tier === "pro" ? "Pro" : "Sync"}` : model.id}
           </NativeSelectOption>
         ))}
       </NativeSelect>
@@ -226,8 +225,8 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
         )}
         {chat.upgradeRequired && (
           <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5">
-            <span>This model or usage needs a paid plan.</span>
-            <Button className="h-6 px-2 text-xs" onClick={openUpgrade} type="button">
+            <span>This needs the Sync or Pro plan.</span>
+            <Button className="h-6 px-2 text-xs" onClick={openAiSettings} type="button">
               Upgrade
             </Button>
           </div>
@@ -379,7 +378,6 @@ export function AgentDock({
   const chats = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [expanded, setExpanded] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [showProviders, setShowProviders] = useState(false);
   const working = chats.filter((chat) => chat.running).length;
   const orchestrator = chats.find((chat) => chat.kind === "orchestrator");
   const orchestratorProvider = orchestrator?.provider;
@@ -438,13 +436,12 @@ export function AgentDock({
                 <p className="mt-1 text-[11px] text-muted-foreground">Switching starts a new session; the transcript stays.</p>
                 <Button
                   className="mt-2 h-7 w-full justify-center border border-border text-xs"
-                  onClick={() => setShowProviders(true)}
+                  onClick={openAiSettings}
                   type="button"
                   variant="ghost"
                 >
                   AI providers…
                 </Button>
-                <AiSettingsDialog api={api} onOpenChange={setShowProviders} open={showProviders} />
               </div>
             )}
             <ul aria-label="Agent chats" className="max-h-40 shrink-0 overflow-y-auto border-t border-border py-1 text-xs empty:hidden">

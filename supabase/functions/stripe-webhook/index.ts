@@ -37,6 +37,9 @@ if (import.meta.main) {
   const stripe = new Stripe(env("STRIPE_SECRET_KEY"));
   const db = createClient(env("SUPABASE_URL"), env("SUPABASE_SERVICE_ROLE_KEY"));
   const deps: Deps = {
+    setBillingThreshold: async (id, amountGte) => {
+      await stripe.subscriptions.update(id, { billing_thresholds: { amount_gte: amountGte } });
+    },
     retrieveSubscription: async (id) => (await stripe.subscriptions.retrieve(id)) as unknown as Subscription,
     currentEntitlement: async (userId) => {
       const { data, error } = await db.from("entitlements").select().eq("user_id", userId).maybeSingle();

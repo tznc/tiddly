@@ -171,6 +171,10 @@ jobs:
           path: web/static/video
       - name: Build docs
         run: npm run build
+        env:
+          # Public project URL and anon key, for sign-in and billing pages.
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
       - name: Check documentation metadata, links and downloads
         run: python3 scripts/check-docs.py
       # The web app ships from the latest published release, never from this
