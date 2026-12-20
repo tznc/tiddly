@@ -54,7 +54,6 @@ it("shows today's agenda on Home and deadline warnings on the Reminders page", a
     ],
   });
 
-  // The Home grid re-renders its tiles on wiki changes, so look the row up afresh each time.
   const grant = () =>
     within(
       iframeDoc.querySelector(

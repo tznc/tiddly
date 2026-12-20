@@ -25,7 +25,6 @@ const annotation = (over: Partial<Annotation> = {}): Annotation => ({
   ...over,
 });
 
-// A 600×800 page with no rotation: display (0,0) is the top-left, PDF (0,0) the bottom-left.
 const upright = (x: number, y: number): [number, number] => [x * 600, 800 - y * 800];
 
 describe("toAnnotSpec", () => {
@@ -54,7 +53,6 @@ describe("toAnnotSpec", () => {
   });
 
   it("follows the converter on a rotated page", () => {
-    // Rotated 90°: display x runs down the PDF's y axis, display y along its x axis.
     const rotated = (x: number, y: number): [number, number] => [y * 600, x * 800];
     const spec = toAnnotSpec(annotation({ rects: [{ x: 0.5, y: 0.25, w: 0.25, h: 0.5 }] }), rotated);
     expect(spec.rect).toEqual([150, 400, 450, 600]);

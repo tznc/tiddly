@@ -70,8 +70,6 @@ it("captures a text/x-org tiddler rendered in the story river", async () => {
   const body = within(frameEl().querySelector(".tiddly-org-body") as HTMLElement);
   expect((await body.findByText("TODO")).classList.contains("tiddly-org-chip")).toBe(true);
   expect(body.getByText("Literature review").tagName).toBe("A");
-  // The parse tree holds <$tiddly-cite> from the first render; the widget shows the source text
-  // until its async cite_render call (Rust, via the bridge) answers, then swaps in the result.
   const cite = frameEl().querySelector("span.tiddly-cite") as HTMLElement;
   expect(cite.textContent).toBe("[cite:@smith2020]");
   await waitFor(() => expect(cite.textContent).not.toBe("[cite:@smith2020]"));

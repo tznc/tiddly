@@ -3,8 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { TestWiki } from "./test-utils";
 
-/* The collab widgets are not a plugin pack, so they read the shell's disabled list
- * from $:/config/Plugins/Disabled/$:/plugins/tiddly-collab and render nothing when off. */
+/* Collab widgets render nothing when $:/plugins/tiddly-collab is in the shell's disabled list. */
 describe("collab feature preview", () => {
   let wiki: TestWiki | undefined;
 

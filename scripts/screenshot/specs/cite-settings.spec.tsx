@@ -22,7 +22,6 @@ it("captures the citation settings dialog opened from the command palette", asyn
   process.env.TIDDLY_ZOTERO_URL = zotero.url;
   const bib = join(mkdtempSync(join(tmpdir(), "tiddly-cite-qa-")), "library.bib");
   writeFileSync(bib, BIB);
-  // The native file dialog cannot open here; everything else is the real Rust side.
   setCommandHandler("pick_bibliography_files", () => [bib]);
 
   render(<App />);

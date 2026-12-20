@@ -29,7 +29,6 @@ const parserModule = {
   }).outputFiles[0].text,
 };
 
-/** Boots a real TiddlyWiki with the parser and any extra module tiddlers. */
 const bootWiki = async (modules: object[] = []): Promise<Tw> => {
   const tw = require("tiddlywiki").TiddlyWiki() as Tw & {
     preloadTiddlers: object[];
@@ -40,7 +39,6 @@ const bootWiki = async (modules: object[] = []): Promise<Tw> => {
   return tw;
 };
 
-/** Stand-ins for `<$tiddly-cite>` (tiddly-cite) and `<$org-macro>` (#337) that print their attributes. */
 const stubWidget = (name: string) => ({
   title: `$:/test/${name}.js`,
   type: "application/javascript",
@@ -227,7 +225,6 @@ example text
     });
 
     it("renders src, quote and example blocks", () => {
-      // Core's codeblock widget; the highlight plugin, when present, uses the language.
       expect(html).toContain("<pre><code>const x = 1 &lt; 2;</code></pre>");
       expect(html).toMatch(/<blockquote><p>Quoted <strong>text<\/strong>\s*<\/p><\/blockquote>/);
       expect(html).toContain('<pre class="tiddly-org-example">example text</pre>');

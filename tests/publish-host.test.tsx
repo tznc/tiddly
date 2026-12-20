@@ -7,10 +7,7 @@ import { twPutTiddler } from "../src/lib/api";
 import { resetTauriMocks, setCommandHandler } from "./setup";
 import { TestWiki } from "./test-utils";
 
-// Supabase stands in for the hosted project; everything else is real: the
-// Rust commands, and the wiki iframe's TiddlyWiki building the site.
 const calls: Record<string, unknown>[] = [];
-// A Supabase client also switches on the sync panel's Google sign-in link handler.
 vi.mock("@tauri-apps/plugin-deep-link", () => ({
   getCurrent: vi.fn(async () => null),
   onOpenUrl: vi.fn(async () => () => {}),

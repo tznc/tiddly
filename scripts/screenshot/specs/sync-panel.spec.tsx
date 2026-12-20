@@ -7,8 +7,6 @@ import type { SyncDriverState } from "../../../src/sync/driver";
 import { SyncPanel, type SyncPanelActions } from "../../../src/sync/SyncPanel";
 import { captureDocument } from "../capture";
 
-// The panel needs a Supabase session to reach most states, which the jsdom
-// harness has no server for, so each state is rendered from driver state.
 const state = (status: Partial<SyncStatus>, extra: Partial<SyncDriverState> = {}): SyncDriverState => ({
   status: {
     signedIn: true,

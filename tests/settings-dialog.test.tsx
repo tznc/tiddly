@@ -11,8 +11,7 @@ import { emitEvent, resetTauriMocks, setCommandHandler } from "./setup";
 import { TestWiki } from "./test-utils";
 import { FIRST_PARTY_PLUGINS } from "../src/wiki/plugins/registry";
 
-/* The Settings dialog lives in the React shell, outside the wiki iframe. It toggles
- * plugins through Rust and reloads the wiki with the new disabled set in its URL. */
+/* The shell's Settings dialog toggles plugins through Rust and reloads the wiki with them disabled. */
 describe("settings dialog plugin management", () => {
   let wiki: TestWiki | undefined;
 
@@ -283,8 +282,7 @@ describe("settings dialog plugin management", () => {
   }, 30000);
 });
 
-/* Behaviour holds wiki and device settings that are not plugins, each labelled with the
- * plugin it needs. The Plugins tab lists only plugins. */
+/* Behaviour holds non-plugin settings, each labelled with the plugin it needs; Plugins lists only plugins. */
 describe("settings dialog behaviour tab", () => {
   let wiki: TestWiki | undefined;
 

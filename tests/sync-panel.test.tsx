@@ -83,7 +83,6 @@ describe("SyncPanel", () => {
     await user.click(screen.getByRole("button", { name: "Create keys" }));
     expect(a.setupKeys).toHaveBeenCalledWith();
 
-    // Keys are ready now, but the key stays on screen until confirmed.
     view.rerender(<SyncPanel open onOpenChange={onOpenChange} state={withStatus({ keysReady: true })} actions={a} />);
     expect(screen.getByText("ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "I saved my recovery key" }));

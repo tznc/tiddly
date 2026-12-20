@@ -9,7 +9,6 @@ import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
 const BIB = `@article{smith2024, author = {Smith, Jane}, title = {Spaced Repetition at Scale}, journaltitle = {Nature}, date = {2024}, doi = {10.1000/xyz123}}`;
-// The smallest valid PDF; the source panel only needs the tiddler to exist.
 const PDF = Buffer.from("%PDF-1.1\n1 0 obj<<>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF").toString("base64");
 
 it("captures an @key source linked to its PDF, annotations and notes", async () => {
@@ -37,7 +36,6 @@ it("captures an @key source linked to its PDF, annotations and notes", async () 
   await twPutTiddler("Essay", { text: "Spacing works [@smith2024]." });
   const { iframeDoc, iframeBody, iframeQueries, user } = await wiki.open();
 
-  // Opening the essay creates the @smith2024 reference tiddler; then open that.
   await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
   await user.click(await iframeQueries.findByText("Essay"));
   await user.click(await iframeQueries.findByText("All", { selector: "button *" }));

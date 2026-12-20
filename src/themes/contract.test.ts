@@ -9,8 +9,7 @@ const pack = (fields: Record<string, string>, tiddlers: Record<string, Record<st
   ...fields,
 });
 
-/* The theme contract: a theme pack lists its styles and layouts as tagged inner tiddlers,
- * and says which colour schemes it supports in a field. */
+/* A theme pack lists styles and layouts as tagged inner tiddlers and its colour schemes in a field. */
 describe("theme contract", () => {
   it("reads styles, layouts and colour schemes from a theme pack", () => {
     const dusk = pack(

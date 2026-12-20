@@ -2,9 +2,6 @@ import { expect, type Page, test } from "@playwright/test";
 import { capture } from "./capture";
 import { admin, signInAs } from "./supabase";
 
-// /try → free account: a signed-in user saves the browser's "Unsaved wiki" to
-// their account (src/sync/SaveToAccountBanner.tsx → the sync panel). Needs a
-// local Supabase stack (see supabase.ts) and the wasm core at build/app/core/.
 test.skip(!process.env.QA_SUPABASE_SERVICE_KEY, "needs a local Supabase stack");
 
 const wiki = (page: Page) => page.frameLocator('iframe[src*="/app/wiki/"]');
@@ -28,7 +25,6 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
   colorScheme,
   viewport,
 }, info) => {
-  // The phone layout hides the story river (known issue).
   test.skip(info.project.name === "phone", "the wiki has no phone layout yet");
   const email = `qa-${crypto.randomUUID()}@test.local`;
   const password = crypto.randomUUID();
@@ -65,7 +61,6 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
 
   await panel(page).getByRole("button", { name: "I saved my recovery key" }).click();
   await panel(page).getByRole("button", { name: "Turn on sync for this wiki" }).click();
-  // Saved: the page reopens on the account wiki, under its new name.
   await page.waitForURL(/\/app\/\?wiki=/, { timeout: 30_000 });
   const [{ id }] = await admin(`/rest/v1/wikis?select=id&created_by=eq.${userId}`);
   expect(page.url()).toContain(`/app/?wiki=${id}`);
@@ -74,7 +69,6 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
   await expect(banner).toBeHidden();
   expect(await savedKeys(page)).toEqual(expect.arrayContaining([`${id}/files`, `${id}/db`, "secrets"]));
   expect(await savedKeys(page)).not.toContain("files");
-  // The device keys are stored encrypted, not as plain JSON.
   expect(
     await page.evaluate(
       () =>
@@ -100,7 +94,6 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
   await page.waitForTimeout(3_000);
   await expect(banner).toBeHidden();
 
-  // The browser's unsaved wiki was cleared: /try starts a new one.
   await page.goto("/try/");
   await expect(wiki(page).getByText("Unsaved wiki").first()).toBeVisible({ timeout: 30_000 });
   await expect(banner).toBeVisible();
@@ -109,8 +102,6 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
     expectations: ['/try opens a new "Unsaved wiki" with the "saved in this browser only" bar again.'],
   });
 
-  // A second browser opens the account wiki with the recovery key, and the
-  // wiki's name arrives by sync.
   const other = await browser.newPage({ baseURL, colorScheme, viewport, deviceScaleFactor: 1 });
   await signInAs(other, email, password);
   await other.goto(`/app/?wiki=${id}`);

@@ -29,7 +29,6 @@ it("captures <<bibliography>> rendered inside the editor", async () => {
     selector: "button, button *",
   });
   await user.click(openButtons[openButtons.length - 1]);
-  // The automatic list at the foot of notes is off, so these entries come from the macro itself.
   const block = await waitFor(
     () => {
       const element = iframeBody.querySelector(

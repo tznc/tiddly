@@ -19,14 +19,12 @@ it("captures the babel Run flow: off message, confirm dialog, results", async ()
   render(<App />);
   const wiki = new TestWiki();
   await openDesktopPath(wiki.rootPath);
-  // tiddly-editor-skip: TW renders the body (with core's codeblock widget) instead of TipTap.
   await twPutTiddler("Script", {
     text: SCRIPT,
     type: "text/x-markdown",
     "tiddly-editor-skip": "yes",
   });
   const { iframeDoc, iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
-  // Open the note in the story river (setup, as in tiddly-bullets.spec).
   const tw = (iframeWin as unknown as { $tw: TwStub }).$tw;
   await waitFor(() => expect(tw.wiki.getTiddler("Script")).toBeTruthy(), {
     timeout: 15000,

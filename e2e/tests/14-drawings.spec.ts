@@ -58,7 +58,6 @@ test.beforeAll(async () => {
 
 test("a .excalidraw file in the wiki folder shows as a drawing", async () => {
   test.setTimeout(150_000);
-  // Another Excalidraw tool saves a drawing into the wiki folder.
   writeFileSync(join(dir, "tiddlers", "Architecture.excalidraw"), SCENE);
   await refocus(app.pid);
   const ui = wiki(app.page);
@@ -117,10 +116,8 @@ test("editing the drawing saves the scene back to the .excalidraw file", async (
     "The full-screen Excalidraw editor covers the wiki and shows the drawing, with a Done button at the top right.",
   ]);
 
-  // Clear the canvas from the editor's menu, as a user would.
   await ui.click({ css: '.tiddly-excalidraw-overlay [data-testid="main-menu-trigger"]' });
   await ui.click({ text: "Reset the canvas", in: ".tiddly-excalidraw-overlay" });
-  // Excalidraw renders its confirm dialog in a portal on <body>.
   await ui.click(button("Confirm"));
   const file = join(dir, "tiddlers", "Architecture.excalidraw");
   await expect

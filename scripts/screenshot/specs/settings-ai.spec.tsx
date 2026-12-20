@@ -37,8 +37,6 @@ const MODELS = [
   model("gpt-6.3-astra", "openai", "pro", true, price(8, 40, null, 0.4)),
 ];
 
-// The keychain and signed-in Supabase calls are not available in the harness, so the AI
-// commands are stubbed. The Settings dialog is shell chrome, so the outer document is captured.
 it("captures the Settings AI tab: free plan, Sync spend meter, price table and keys", async () => {
   let usage: Record<string, unknown> = {
     plan: "free",
@@ -100,7 +98,6 @@ it("captures the Settings AI tab: free plan, Sync spend meter, price table and k
     ],
   });
 
-  // The capture serializes the DOM, which drops scroll offsets: grow the dialog upward to show the pane's end.
   const pane = dialog.getByRole("tabpanel");
   const content = pane.closest<HTMLElement>("[role=dialog]")!;
   content.style.height = "auto";

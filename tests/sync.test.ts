@@ -12,9 +12,6 @@ import {
 } from "../src/lib/api";
 import { TestWiki } from "./test-utils";
 
-// Network cases need the local Supabase stack (`npx supabase start`) and
-// TIDDLY_SUPABASE_URL=http://127.0.0.1:54321. Keys default to the CLI's
-// well-known local demo keys.
 const SUPABASE_URL = process.env.TIDDLY_SUPABASE_URL;
 const ANON_KEY =
   process.env.TIDDLY_SUPABASE_ANON_KEY ??

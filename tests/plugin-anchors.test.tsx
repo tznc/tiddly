@@ -7,8 +7,7 @@ import { twPutTiddler } from "../src/lib/api";
 import { ANCHORS, anchorTag } from "../src/wiki/plugins/anchors";
 import { TestWiki, waitForTiddlerSynced } from "./test-utils";
 
-/* Built-in UI exposes anchors that render tiddlers user plugins tag for them, and stable
- * data-tiddly-part hooks so plugins can restyle or hide parts with CSS. */
+/* Built-in anchors render tiddlers tagged by user plugins, and data-tiddly-part hooks allow restyling. */
 describe("plugin anchors", () => {
   let wiki: TestWiki | undefined;
 

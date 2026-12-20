@@ -15,8 +15,7 @@ const iframeDisabledPlugins = (): string[] => {
 
 const rowOf = (toggle: HTMLElement) => toggle.closest("li") as HTMLElement;
 
-/* Settings > Plugins marks preview plugins with a Preview badge. Their switch turns the
- * preview on or off on this device; off keeps the plugin from booting. */
+/* Preview plugins carry a badge; their switch turns the preview on or off on this device. */
 describe("preview plugins in Settings > Plugins", () => {
   let wiki: TestWiki | undefined;
 

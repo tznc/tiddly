@@ -25,7 +25,6 @@ Deno.test("anthropic request uses the messages API with the upstream model", asy
   assertEquals(req.headers.get("x-api-key"), "sk-ant");
   const body = await req.json();
   assertEquals([body.model, body.stream, body.max_tokens], ["claude-x", true, 50]);
-  // The system prompt is a 5-minute cache breakpoint; a TTL would select the 1-hour price.
   assertEquals(body.system, [{ type: "text", text: "be brief", cache_control: { type: "ephemeral" } }]);
 });
 

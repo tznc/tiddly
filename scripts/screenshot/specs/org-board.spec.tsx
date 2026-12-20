@@ -55,7 +55,6 @@ it("shows the TODO board inside the Agenda tab and moves a card by dragging it",
     ],
   });
 
-  // userEvent has no HTML5 drag-and-drop, so the drag itself is dispatched as DOM drag events.
   const drag = (title: string, keyword: string) => {
     const data = new Map<string, string>();
     const dataTransfer = {

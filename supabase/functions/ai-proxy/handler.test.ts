@@ -118,7 +118,6 @@ Deno.test("streams text, settles actual usage and reports remaining quota", asyn
     { type: "text", text: "Hi" },
     { type: "done", input_tokens: 9, output_tokens: 4, remaining: 987 },
   ]);
-  // Estimate: ceil(11 chars / 4) input + 100 max output.
   assertEquals(calls, ["reserve:u1:luna:103", "settle:7:9:4:0:0"]);
 });
 

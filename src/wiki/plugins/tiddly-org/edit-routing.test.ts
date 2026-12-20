@@ -15,7 +15,6 @@ type Tw = {
   };
 };
 
-/** Reads a template `.tid` (header lines, blank line, body) into tiddler fields. */
 const templateTiddler = (file: string): Record<string, string> => {
   const raw = readFileSync(path.join(__dirname, "../../template/tiddlers", file), "utf8");
   const split = raw.indexOf("\n\n");
@@ -27,11 +26,6 @@ const templateTiddler = (file: string): Record<string, string> => {
   return fields;
 };
 
-/**
- * Boots TiddlyWiki with the org templates inside a `$:/plugins/tiddly-org` pack, so they are
- * shadows as in the built wiki. Settings disables a first-party pack with TiddlyWiki's own
- * `$:/config/Plugins/Disabled/` switch, so a disabled pack's shadows never load.
- */
 const bootWithOrgPack = async (disabled: boolean): Promise<Tw> => {
   const pack = "$:/plugins/tiddly-org";
   const tiddlers = Object.fromEntries(
@@ -40,7 +34,6 @@ const bootWithOrgPack = async (disabled: boolean): Promise<Tw> => {
       return [fields.title, fields];
     }),
   );
-  // Outside a browser the CodeMirror widget renders its <$edit-text> fallback.
   tiddlers["$:/plugins/tiddly-org/org-editor.js"] = {
     title: "$:/plugins/tiddly-org/org-editor.js",
     type: "application/javascript",

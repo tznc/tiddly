@@ -141,8 +141,7 @@ function evalAdaptor(bridge: MockBridge, windowStub?: WindowStub, saveTransforms
 
 const stubWiki = { getTiddler: (_title: string) => undefined };
 
-/* Runs the compiled syncadaptor .tid in a sandbox with stub $tw, exports and bridge.
-   This checks the adaptor contracts without booting TiddlyWiki. */
+/* Checks the compiled syncadaptor's contracts in a sandbox with stub $tw, exports and bridge. */
 describe("compiled syncadaptor module shape", () => {
   it("exports adaptorClass as a constructor — regression for esbuild CommonJS wrapping fix", () => {
     const AdaptorClass = evalAdaptor(makeBridge());

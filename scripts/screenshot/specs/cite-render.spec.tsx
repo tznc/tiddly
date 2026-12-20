@@ -15,7 +15,6 @@ const BIB = `@book{lee2020, author = {Lee, Ann}, title = {Writing with Sources},
 const WIKITEXT = "Spacing beats cramming [@smith2024]. As @lee2020 argues, sources need context [@lee2020, p. 12].";
 const MARKDOWN = "Later work [-@smith2024] confirms it. An unknown source [@nope] is flagged.";
 
-/** Two notes with citations and a .bib library added through cite_add_source, both expanded in All. */
 const openWikiWithCitations = async (search = "") => {
   render(<App />);
   const wiki = new TestWiki();
@@ -34,7 +33,6 @@ const openWikiWithCitations = async (search = "") => {
   });
   const session = await wiki.open({ search });
   const { user, iframeQueries } = session;
-  // Expand both notes inline in the All view, as a user would.
   await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
   await user.click(await iframeQueries.findByText("Wikitext note"));
   await user.click(await iframeQueries.findByText("Markdown note"));
@@ -73,7 +71,6 @@ it("captures formatted citations in wikitext and Markdown tiddlers", async () =>
     ],
   });
 
-  // Reference tiddlers appear for the cited sources that are in the library, and land on disk.
   const references = expect.arrayContaining(["@lee2020.tid", "@smith2024.tid"]);
   await waitFor(() => expect(wiki.listTidBasenames()).toEqual(references), { timeout: 15000 });
   expect(wiki.listTidBasenames()).not.toContain("@nope.tid");

@@ -68,7 +68,6 @@ it("captures the live document preview of a tiddler built from transclusions", a
     ],
   });
 
-  // An edit inside the wiki (as the editor makes) refreshes the preview.
   tw.wiki.addTiddler(
     new tw.Tiddler(tw.wiki.getTiddler("Introduction"), {
       text: "# Introduction\n\nWhy we surveyed, revised.",

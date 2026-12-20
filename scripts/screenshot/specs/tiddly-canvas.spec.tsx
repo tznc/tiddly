@@ -92,7 +92,6 @@ it("captures cards on a canvas", async () => {
     ],
   });
 
-  // Select another card, then locate Sleep spindles from its toolbar in the river.
   await user.click(iframeQueries.getByRole("button", { name: /Walker 2017/ }));
   await waitFor(() => expect(riverFrame("Walker 2017")).toBeTruthy());
   await user.click(
@@ -103,10 +102,8 @@ it("captures cards on a canvas", async () => {
   );
   expect(iframeQueries.getByRole("button", { name: /Walker 2017/ }).getAttribute("aria-pressed")).toBe("false");
 
-  // The river offers a drag handle while a canvas is open.
   expect(within(riverFrame("Sleep spindles") as HTMLElement).getByRole("img", { name: "Drag to canvas" })).toBeTruthy();
 
-  // Move the Walker card with the pointer, then remove it from the canvas.
   const twWiki = (
     iframeWin as unknown as { $tw: { wiki: { getTiddlerText(t: string): string; tiddlerExists(t: string): boolean } } }
   ).$tw.wiki;

@@ -128,7 +128,6 @@ describe("tree-core", () => {
   });
 
   it("descendantsOf terminates on a tree-parent cycle, listing each card once", () => {
-    // Hand-edited fields can make cards each other's parents; neither reaches the root.
     const nodes = tree({
       X: { parent: "Y", order: 1000 },
       Y: { parent: "X", order: 1000 },

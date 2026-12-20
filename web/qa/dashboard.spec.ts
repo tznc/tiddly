@@ -12,7 +12,6 @@ const username = (userId: string, prefix: string) =>
     () => `${prefix}${userId.slice(0, 6)}`,
   );
 
-/** A wiki owned by `owner`, shared with `members`, last synced at `syncedAt`. */
 const wiki = async (
   owner: string,
   slug: string,

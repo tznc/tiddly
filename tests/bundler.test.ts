@@ -571,7 +571,6 @@ describe("bundler: tiddly-excalidraw editor library", () => {
   it("stays within its size budget (mermaid, font-subsetting wasm and extra locales stubbed)", () => {
     expect(body.length).toBeLessThan(2_500_000);
     expect(body).not.toContain("flowchart-v2");
-    // Font subsetting embeds ~1.7 MB of WebAssembly; pica's image-resizing modules are ~2 KB.
     const wasmSizes = [...body.matchAll(/AGFzbQ[A-Za-z0-9+/=]*/g)].map((match) => match[0].length);
     expect(
       wasmSizes.filter((size) => size > 50_000),
@@ -580,7 +579,6 @@ describe("bundler: tiddly-excalidraw editor library", () => {
   });
 
   it("exports the editor and export entry points", () => {
-    // jsdom has no canvas; Excalidraw measures text with a 2D context at load time.
     const noop2d = new Proxy({}, { get: (_target, key) => (key === "measureText" ? () => ({ width: 0 }) : () => {}) });
     HTMLCanvasElement.prototype.getContext = (() => noop2d) as unknown as typeof HTMLCanvasElement.prototype.getContext;
     const module = { exports: {} as Record<string, unknown> };

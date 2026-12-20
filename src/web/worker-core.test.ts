@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import type { CoreRequest, CoreResponse } from "./core-host";
 import { connectWorkerCore } from "./worker-core";
 
-/** A worker whose other end answers each request with `answer`. */
 const fakeWorker = (answer: (request: CoreRequest) => Omit<CoreResponse, "id">) => {
   const worker = new EventTarget() as EventTarget & {
     postMessage: (request: CoreRequest) => void;

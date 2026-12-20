@@ -1,7 +1,3 @@
-// Full publish round trip against the local Supabase stack: real RPCs, and
-// Supabase Storage's S3 endpoint standing in for R2. Run with the output of
-// `supabase status -o env` in the environment; skipped otherwise.
-
 import { assertEquals } from "jsr:@std/assert@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { s3Store, supabaseDb } from "./adapters.ts";
@@ -90,7 +86,6 @@ Deno.test({
     await admin
       .from("entitlements")
       .insert({ user_id: user, status: "active", current_period_end: new Date(Date.now() + 864e5).toISOString() });
-    // Old enough that the 30-day rename limit does not apply.
     await admin.from("usernames").insert({ user_id: user, username: name, changed_at: "2026-01-01T00:00:00Z" });
     const db = supabaseDb(admin);
     const store = s3Store({
@@ -120,7 +115,6 @@ Deno.test({
       assertEquals(renamed.body, { username: `${name}-b` });
       assertEquals(await keys(), [`names/${name}.json`, `routes/${name}-b/notes.json`]);
 
-      // A lapse leaves the route in place; the check reports it and changes nothing.
       await admin.from("entitlements").update({ status: "canceled" }).eq("user_id", user);
       const warnings: unknown[] = [];
       await checkUserRoutes(db, store, user, (w) => warnings.push(w));

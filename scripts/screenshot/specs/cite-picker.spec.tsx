@@ -45,7 +45,6 @@ it("captures citing a Zotero source from the editor with [@", async () => {
     { timeout: 15000 },
   );
   await user.click(editor);
-  // userEvent reads "[" as a key descriptor, so "[[" types one bracket.
   await user.keyboard("Spacing helps [[@");
   const enable = await iframeQueries.findByText("Use Zotero on this computer");
   await captureDocument(iframeDoc, {

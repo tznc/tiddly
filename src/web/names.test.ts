@@ -36,8 +36,6 @@ describe("isValidSlug", () => {
   });
 });
 
-// Top-level entries of a Docusaurus build (`ls web/build`), plus /img/. app/
-// holds the web app shell (web/plugins/app-shell.ts).
 const SITE_BUILD_ENTRIES = [
   "404.html",
   "app",
@@ -53,8 +51,6 @@ const SITE_BUILD_ENTRIES = [
   "video",
 ];
 
-// TODO: run the same names through public.is_valid_username() against the
-// local Supabase stack, so the mirror cannot drift from the database.
 describe("route names are not usernames", () => {
   const firstSegments = APP_ROUTES.map((route) => route.split("/")[1]);
 

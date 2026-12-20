@@ -1,10 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { capture } from "./capture";
 
-// /try keeps an "Unsaved wiki" in this browser's IndexedDB (src/web/wiki-storage.ts):
-// a note survives a reload without an account. Needs the wasm core at
-// build/app/core/ (`bash ../scripts/release/build-web-core.sh build/app/core`).
-
 const NOTE = "Kept in this browser";
 
 const wiki = (page: Page) => page.frameLocator('iframe[src*="/app/wiki/"]');
@@ -25,7 +21,6 @@ const savedFiles = (page: Page) =>
   );
 
 test("try-storage: an unsaved wiki survives a reload", async ({ page }, info) => {
-  // The phone layout hides the story river (known issue), so the note cannot be shown there.
   test.skip(info.project.name === "phone", "the wiki has no phone layout yet");
 
   await page.goto("/try/");
@@ -40,7 +35,6 @@ test("try-storage: an unsaved wiki survives a reload", async ({ page }, info) =>
   });
 
   await wiki(page).getByRole("button", { name: "New note" }).click();
-  // The new note opens first in the river; its body is the first editor.
   await wiki(page).getByRole("textbox").first().click();
   await page.keyboard.type(NOTE);
   await expect.poll(() => savedFiles(page), { timeout: 15_000 }).toContain(NOTE);
@@ -57,7 +51,6 @@ test("try-storage: an unsaved wiki survives a reload", async ({ page }, info) =>
   await wiki(page).getByRole("button", { name: "All", exact: true }).click();
   await wiki(page).getByText("Untitled", { exact: true }).first().click();
   await expect(wiki(page).getByText(NOTE).first()).toBeVisible();
-  // Let the story river's navigation animation finish before the capture.
   await page.waitForTimeout(1_500);
   await capture(page, {
     name: `try-storage-03-note-after-reload-${info.project.name}`,

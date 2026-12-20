@@ -12,12 +12,7 @@ const app = useApp("pdf");
 let dir = "";
 const POLL = { timeout: 75_000, intervals: [1_000] };
 
-/**
- * Selects one text-layer line as a mouse drag would leave it, then releases the mouse there.
- * The e2e plugin cannot drag, so the selection is set directly; the viewer reacts to the mouseup.
- */
 const selectLine = async (scope: string, line: string) => {
-  // The text layer is drawn after the canvas, so wait for the line's span first.
   await expect
     .poll(
       () =>
@@ -48,7 +43,6 @@ test.beforeAll(async () => {
 
 test("a PDF tiddler written to the wiki folder opens in the viewer", async () => {
   test.setTimeout(150_000);
-  // Another program writes a PDF tiddler (base64 text, as TiddlyWiki stores binary tiddlers).
   writeFileSync(
     join(dir, "tiddlers", "Paper.pdf.tid"),
     `title: Paper.pdf\ntype: application/pdf\n\n${textPdf(40).toString("base64")}`,
@@ -98,7 +92,6 @@ test("highlighting text saves an annotation tiddler", async () => {
 test("a region annotation keeps the text under the box and a snapshot", async () => {
   const ui = wiki(app.page);
   await ui.click(button("Region"));
-  // The e2e plugin cannot drag: send the pointer events a drag sends, around Figure 1 on page 1.
   await ui.eval(
     `var overlay = doc.querySelector('.tc-story-river .tiddly-pdf-page[data-page="1"] .tiddly-pdf-region-capture');
      if (!overlay) throw new Error('no region overlay');
@@ -169,7 +162,6 @@ test("Export saves a copy of the PDF with its annotations", async () => {
 
 test("with write-back on, the stored PDF keeps the annotations", async () => {
   test.setTimeout(150_000);
-  // The setting is a config tiddler (Advanced settings > Settings > PDF).
   writeFileSync(
     join(dir, "tiddlers", "$__config_tiddly-pdf_write-back.tid"),
     "title: $:/config/tiddly-pdf/write-back\n\nsync",
@@ -188,9 +180,7 @@ test("with write-back on, the stored PDF keeps the annotations", async () => {
   const raw = readFileSync(stored, "utf8");
   const pdf = Buffer.from(raw.slice(raw.indexOf("\n\n") + 2), "base64").toString("latin1");
   expect(pdf.match(/\(tiddly:\d+\)/g)?.length).toBeGreaterThanOrEqual(2);
-  // Re-rendering the viewer (setting or PDF changes) replaces it rather than leaving empty copies.
   expect(await ui.eval<number>("return doc.querySelectorAll('.tiddly-pdf-slot .tiddly-pdf').length;")).toBe(1);
-  // Drawn once, from the annotation tiddlers: the written copies are hidden.
   await expect.poll(() => ui.count({ css: ".tiddly-pdf-slot .tiddly-pdf-highlight" })).toBeGreaterThanOrEqual(2);
   await capture(app.page, "pdf-05-write-back", [
     "Line 9 on page 1 has a yellow highlight, drawn once (not darker than the green one on line 3).",

@@ -1,9 +1,17 @@
 import { describe, expect, it, vi } from "vitest";
 import { type WebCore, installTauriShim } from "./tauri-shim";
 
-// The test reaches into the untyped globals the shim installs.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Loose = Record<string, any>;
+type Internals = {
+  invoke: (cmd: string, args: unknown) => Promise<unknown>;
+  transformCallback: (callback: (response: unknown) => void) => number;
+  unregisterCallback: (id: number) => void;
+  metadata: { currentWindow: { label: string }; currentWebview: { label: string } };
+};
+
+type Loose = Record<string, unknown> & {
+  __TAURI_INTERNALS__: Internals;
+  __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: (event: string, id: unknown) => void };
+} & Record<`_${number}`, (response: unknown) => void>;
 
 const fakeCore = (answer: (cmd: string, args: unknown) => unknown): WebCore => ({
   invoke: (cmd, args) => {
@@ -14,7 +22,7 @@ const fakeCore = (answer: (cmd: string, args: unknown) => unknown): WebCore => (
 });
 
 const setup = (answer: (cmd: string, args: unknown) => unknown = () => null) => {
-  const target: Loose = {};
+  const target = {} as Loose;
   const loadCore = vi.fn(async () => fakeCore(answer));
   installTauriShim(target, loadCore);
   return { internals: target.__TAURI_INTERNALS__, target, loadCore };
@@ -81,7 +89,7 @@ describe("installTauriShim", () => {
   });
 
   it("waits for a core that answers asynchronously, like the worker", async () => {
-    const target: Loose = {};
+    const target = {} as Loose;
     installTauriShim(target, async () => ({ invoke: async () => '{"a":1}' }));
     await expect(target.__TAURI_INTERNALS__.invoke("tw_get_status", {})).resolves.toEqual({ a: 1 });
   });

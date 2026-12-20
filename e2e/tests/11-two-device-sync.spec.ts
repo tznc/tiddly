@@ -1,6 +1,3 @@
-// Two devices, side by side: two real apps, each with its own home and app
-// data, signed in to the same account on the local Supabase stack. Needs the
-// sync build (README.md, "Sync specs") and a 2600x880 Xvfb screen.
 import { chmodSync, existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { deflateSync, crc32 } from "node:zlib";
 import { tmpdir } from "node:os";
@@ -17,8 +14,6 @@ import { paidUser, storedAssets, supabaseUrl, type TestSession } from "../supaba
 
 test.skip(!supabaseUrl, "needs TIDDLY_SUPABASE_URL and the local Supabase stack");
 
-// The apps open links with xdg-open. A stand-in records the URL instead of
-// starting a browser, so the spec can check where Google sign-in goes.
 const bin = mkdtempSync(join(tmpdir(), "tiddly-e2e-bin-"));
 const opened = join(bin, "opened.txt");
 writeFileSync(join(bin, "xdg-open"), `#!/bin/sh\nprintf '%s\\n' "$1" >> "${opened}"\n`);
@@ -31,7 +26,6 @@ const dirs = new Map<App, string>();
 let session: TestSession;
 let stopRecording: () => Promise<void> = async () => {};
 
-/** Google cannot be driven in a test: hand the app a session for the test account. */
 async function signIn(app: App) {
   const ok = await app.page.evaluate<boolean>(
     `(function () {
@@ -45,7 +39,7 @@ async function signIn(app: App) {
 }
 
 async function openSyncPanel(app: App) {
-  await menu(app.pid, 1, 4); // File > Sync…
+  await menu(app.pid, 1, 4);
   await expect.poll(() => shell(app.page).count({ role: "dialog", name: "Sync" })).toBe(1);
 }
 
@@ -65,7 +59,6 @@ async function waitForText(app: App, text: string | RegExp, scope = shell(app.pa
   }
 }
 
-/** Opens a tiddler through the command menu, as a user looking for it would. */
 async function openTiddler(app: App, title: string) {
   const ui = wiki(app.page);
   await ui.press("Control+k");
@@ -208,7 +201,6 @@ test("an edit on the desktop appears in the laptop's open note", async () => {
   ]);
 });
 
-/** A small striped PNG, so the synced image is easy to recognise on screen. */
 function testCard(width: number, height: number): Buffer {
   const colors = [
     [0xe6, 0x39, 0x46],
@@ -246,7 +238,6 @@ function testCard(width: number, height: number): Buffer {
 test("an image added on the laptop reaches the desktop as an encrypted asset", async () => {
   const png = testCard(480, 160);
   const laptopDir = dirs.get(laptop) as string;
-  // Another program drops an image tiddler into the laptop's wiki folder.
   writeFileSync(
     join(laptopDir, "tiddlers", "Test card.tid"),
     `title: Test card\ntype: image/png\n\n${png.toString("base64")}\n`,
@@ -268,7 +259,6 @@ test("an image added on the laptop reaches the desktop as an encrypted asset", a
       ?.text.trim(),
   ).toBe(png.toString("base64"));
 
-  // The server holds the bytes only as ciphertext.
   const stored = await storedAssets();
   expect(stored.length).toBeGreaterThan(0);
   for (const object of stored) {

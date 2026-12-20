@@ -10,8 +10,7 @@ type BootedTw = {
 
 const twOf = (iframeWin: Window): BootedTw => (iframeWin as unknown as { $tw: BootedTw }).$tw;
 
-/* The shell passes the disabled plugin titles in the iframe URL, read before TiddlyWiki boots, so a
- * disabled first-party plugin never registers and its sidebar entry is hidden. */
+/* A plugin disabled via the iframe URL never registers, and its sidebar entry is hidden. */
 describe("disabled first-party plugins", () => {
   let wiki: TestWiki | undefined;
 

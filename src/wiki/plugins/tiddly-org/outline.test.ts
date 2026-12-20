@@ -3,7 +3,6 @@ import { type OutlineEdit, moveSubtree, shiftHeading } from "./outline";
 
 const DOC = ["* A", "text a", "** A1", "* B", "** B1", "b1 text", "* C"];
 
-/** Applies an edit to a copy of `lines`. */
 const apply = (lines: string[], edit: OutlineEdit | null) => {
   if (!edit) return null;
   const out = [...lines];

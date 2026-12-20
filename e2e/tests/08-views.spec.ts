@@ -26,7 +26,6 @@ for (const [name, title] of views) {
     const ui = wiki(app.page);
     await ui.click(button(name));
     const frame = `.tc-tiddler-frame[data-tiddler-title="${title}"]`;
-    // Views ship as plugin shadows, so they render as wikitext, not in the block editor.
     await expect
       .poll(() => ui.count({ css: `${frame} .tc-tiddler-body > *` }), { message: "the view renders" })
       .toBeGreaterThan(0);

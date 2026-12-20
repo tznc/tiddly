@@ -7,7 +7,6 @@ import { test } from "node:test";
 
 const script = resolve("scripts/check-migration-order.sh");
 
-/** A repo whose `main` has `mainFiles`; returns helpers to branch and run the check. */
 const repo = (mainFiles) => {
   const dir = mkdtempSync(join(tmpdir(), "migration-order-"));
   const git = (...args) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });

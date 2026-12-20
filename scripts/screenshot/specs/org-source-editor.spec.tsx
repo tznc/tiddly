@@ -44,7 +44,6 @@ it("captures editing a text/x-org tiddler as Org source", async () => {
   await waitFor(() => frame(TITLE));
   await user.click(await frame(TITLE).findByTitle("Edit Org source", { selector: "button" }));
 
-  // TW names drafts after the user: "Draft of 'X' by <username>".
   const draft = `Draft of '${TITLE}' by local`;
   await waitFor(() => frame(draft));
   const editor = (await waitFor(() => {
@@ -65,7 +64,6 @@ it("captures editing a text/x-org tiddler as Org source", async () => {
     ],
   });
 
-  // The cursor starts on the first heading. M-Down moves its whole subtree below its sibling.
   await user.click(editor);
   await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
   await waitFor(() =>
@@ -73,7 +71,6 @@ it("captures editing a text/x-org tiddler as Org source", async () => {
       `* WAIT Hear back from facilities\n${ORG.replace("* WAIT Hear back from facilities\n", "")}`.trimEnd() + "\n",
     ),
   );
-  // TAB folds the subtree; M-Right demotes the heading under its new sibling.
   await user.keyboard("{Tab}");
   await waitFor(() => expect(editor.parentElement?.querySelector(".cm-foldPlaceholder")).not.toBeNull());
   await captureDocument(iframeDoc, {

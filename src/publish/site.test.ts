@@ -13,7 +13,6 @@ beforeAll(
       const $tw = require("tiddlywiki").TiddlyWiki();
       $tw.boot.argv = ["--version"];
       $tw.boot.boot(() => {
-        // The app's wiki ships the Markdown plugin (src/wiki/template/tiddlywiki.info).
         $tw.wiki.addTiddler($tw.loadPluginFolder(`${$tw.boot.corePath}/../plugins/tiddlywiki/markdown`));
         $tw.wiki.addTiddler($tw.loadPluginFolder(`${$tw.boot.corePath}/../themes/tiddlywiki/vanilla`));
         tw = $tw;

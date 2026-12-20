@@ -32,9 +32,6 @@ Deno.test("answers CORS preflight", async () => {
   assertEquals(res.status, 200);
 });
 
-// Runs against the local stack (`npx supabase start`):
-//   SUPABASE_URL=http://127.0.0.1:54321 SUPABASE_SERVICE_ROLE_KEY=... deno test -A
-// The provider is faked; reserve, settle and quota checks hit real Postgres.
 const url = Deno.env.get("SUPABASE_URL");
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 

@@ -22,7 +22,6 @@ it("captures the editor code block header line, Run and results", async () => {
   await babelSettingsSet(true);
   await twPutTiddler("Editor script", { text: NOTE, type: "text/x-markdown" });
   const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
-  // Open the note in the story river (setup, as in tiddly-bullets.spec).
   const tw = (iframeWin as unknown as { $tw: TwStub }).$tw;
   await waitFor(() => expect(tw.wiki.getTiddler("Editor script")).toBeTruthy(), { timeout: 15000 });
   tw.wiki.addTiddler(

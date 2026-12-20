@@ -30,7 +30,6 @@ it("captures a Zotero citation that still formats after Zotero closes", async ()
   await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
   await user.click(await iframeQueries.findByText("Reading note"));
   await waitFor(() => expect(iframeBody.textContent).toContain("(Smith, 2024)"), { timeout: 15000 });
-  // The reference tiddler comes from Zotero, so the note can still be formatted offline later.
   await waitFor(
     () =>
       expect(Verifier.tiddlerContains(join(wiki.tiddlersDir, "@smith2024.tid"), '"Spaced Repetition at Scale"')).toBe(
@@ -44,7 +43,6 @@ it("captures a Zotero citation that still formats after Zotero closes", async ()
   });
 
   await zotero.close();
-  // Collapse and expand the note again: its citation renders afresh, with Zotero closed now.
   await user.click(await iframeQueries.findByText("Reading note"));
   await user.click(await iframeQueries.findByText("Reading note"));
   const saved = await waitFor(

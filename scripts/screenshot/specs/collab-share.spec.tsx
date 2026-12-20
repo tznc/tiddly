@@ -10,8 +10,6 @@ import { twPutTiddler } from "../../../src/lib/api";
 import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
-// The jsdom harness has no Supabase server, so the collab bridge calls answer
-// from fixtures; the wiki, the page control and the dialog are the real ones.
 const members: CollabMember[] = [
   { userId: "u-olive", role: "owner", displayName: "Olive Owner", email: "olive@example.com", isMe: true },
   { userId: "u-gina", role: "editor", displayName: "Gina Google", email: "gina@example.com", isMe: false },
@@ -141,7 +139,6 @@ it("captures presence: who is here and who edits this tiddler", async () => {
   const bridge = (window as unknown as { __TW_TAURI_BRIDGE__: Record<string, unknown> }).__TW_TAURI_BRIDGE__;
   Object.assign(bridge, { collab_members: async () => members });
 
-  // The real editor reports what this window edits to the shell.
   const reported: unknown[] = [];
   const onMessage = (event: MessageEvent) =>
     event.data?.type === "tiddly:presence-state" && reported.push(event.data.editing);
@@ -158,7 +155,6 @@ it("captures presence: who is here and who edits this tiddler", async () => {
   await waitFor(() => expect(reported).toContain("GettingStarted"));
   window.removeEventListener("message", onMessage);
 
-  // What the shell posts once it has opened the peers' sealed presence.
   const state = (editing: string | null) => JSON.stringify({ editing });
   iframeWin.postMessage(
     {
@@ -187,7 +183,6 @@ it("captures the activity feed and opens a tiddler from it", async () => {
   const wiki = new TestWiki();
   const { iframeDoc, iframeBody, iframeQueries, user } = await wiki.open();
   const bridge = (window as unknown as { __TW_TAURI_BRIDGE__: Record<string, unknown> }).__TW_TAURI_BRIDGE__;
-  // Members come from the server; the activity is the real version history of this wiki.
   Object.assign(bridge, { collab_members: async () => members, collab_wiki_invites: async () => [] });
   await twPutTiddler("Launch plan", { text: "Ship it." });
   await twPutTiddler("Launch plan", { text: "Ship it on Friday." });

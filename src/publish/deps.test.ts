@@ -1,6 +1,4 @@
 // @vitest-environment node
-// Against the local Supabase stack: run with `supabase status -o env` in the
-// environment (API_URL, ANON_KEY, SERVICE_ROLE_KEY); skipped otherwise.
 import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it } from "vitest";
 
@@ -31,7 +29,6 @@ describe.skipIf(!configured)("supabasePublishDeps (local Supabase)", () => {
       expect(await deps.username()).toBe(name);
       await expect(deps.claim("admin")).rejects.toThrow("invalid or reserved username");
 
-      // One insert each: a bulk insert sends null for columns a row leaves out.
       for (const row of <Record<string, unknown>[]>[
         {
           owner_id: userId,

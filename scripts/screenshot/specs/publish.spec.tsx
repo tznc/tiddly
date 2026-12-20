@@ -15,7 +15,6 @@ import { captureDocument } from "../capture";
 
 afterEach(cleanup);
 
-// A signed-in Supabase session with the username "alice" and nothing published.
 vi.mock("@tauri-apps/plugin-deep-link", () => ({
   getCurrent: vi.fn(async () => null),
   onOpenUrl: vi.fn(async () => () => {}),
@@ -45,7 +44,6 @@ const TIDDLERS = [
   { title: "$:/StoryList", text: "" },
 ];
 
-// The dialog with in-memory state standing in for the publish client.
 const Harness = ({ gate }: { gate: Promise<void> }) => {
   const [username, setUsername] = useState<string | null>(null);
   const [selection, setSelection] = useState(selectTiddlers(TIDDLERS, ["private"]));

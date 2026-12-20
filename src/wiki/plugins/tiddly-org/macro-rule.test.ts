@@ -30,7 +30,6 @@ const moduleTiddler = (file: string, title: string, moduleType: string) => ({
   }).outputFiles[0].text,
 });
 
-/** Boots a real TiddlyWiki, with or without the Org macro modules. */
 const bootWiki = async (withOrgMacros: boolean): Promise<Tw> => {
   const tw = require("tiddlywiki").TiddlyWiki() as Tw & { preloadTiddlers: object[] };
   tw.preloadTiddlers = withOrgMacros
@@ -44,14 +43,12 @@ const bootWiki = async (withOrgMacros: boolean): Promise<Tw> => {
   await new Promise<void>((resolve) => tw.boot.boot(resolve));
   tw.wiki.addTiddler({ title: "$:/org-macros/greet", tags: "$:/tags/Macro/Org", text: "Hello, ''$1''!" });
   tw.wiki.addTiddler({ title: "Loop", tags: "$:/tags/Macro/Org", "macro-name": "loop", text: "x{{{loop}}}" });
-  // The shipped Org macro library, as plain tiddlers (the build packs them as shadows).
   const libraryDir = path.join(__dirname, "macros/tiddlers");
   for (const file of readdirSync(libraryDir)) {
     const [header, text = ""] = readFileSync(path.join(libraryDir, file), "utf8").split(/\n\n/, 2);
     const fields = Object.fromEntries(header.split("\n").map((line) => line.split(/: (.*)/s, 2)));
     tw.wiki.addTiddler({ ...fields, text });
   }
-  // The app's own Markdown config, so this test fails if the pragma drops the rule.
   for (const name of ["renderWikiText", "renderWikiTextPragma"]) {
     const file = path.join(__dirname, `../../template/tiddlers/$__config_markdown_${name}.tid`);
     const [header, text] = readFileSync(file, "utf8").split(/\n\n/, 2);

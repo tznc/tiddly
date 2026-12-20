@@ -7,7 +7,6 @@ import { captureDocument } from "../capture";
 
 afterEach(() => localStorage.clear());
 
-// The Settings dialog is shell chrome, so the outer document is captured.
 it("captures preview plugins badged in Settings > Plugins, and one turned off", async () => {
   render(<App />);
   const wiki = new TestWiki();

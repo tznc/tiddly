@@ -40,8 +40,7 @@ const writeDuskPack = (wiki: TestWiki) => {
 
 const textOf = async (title: string) => (await twGetTiddler(title)).text;
 
-/* Settings groups its sections as vertical tabs on the left. The Appearance tab saves the
- * wiki's UI theme and applies it to the shell and the wiki iframe at once. */
+/* The Appearance tab saves the UI theme and applies it to the shell and the wiki iframe at once. */
 describe("settings appearance", () => {
   let wiki: TestWiki | undefined;
 

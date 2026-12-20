@@ -40,7 +40,6 @@ test("supabaseConfig falls back to the production project when the build sets no
     anonKey: "sb_publishable_dXGkX8LVNRvBmRwrTSUH6g_sijoL8RM",
   };
   assert.deepEqual(supabaseConfig({}), prod);
-  // An unset GitHub Actions variable arrives as an empty string.
   assert.deepEqual(supabaseConfig({ SUPABASE_URL: "", SUPABASE_ANON_KEY: "" }), prod);
   assert.equal(importMetaEnv({}).VITE_SUPABASE_URL, prod.url);
 });

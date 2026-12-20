@@ -16,7 +16,6 @@ const spec = (id: string, over: Partial<AnnotSpec> = {}): AnnotSpec => ({
   ...over,
 });
 
-/** [Subtype, NM, Contents] of each annotation on a 0-based page. */
 const annots = async (bytes: Uint8Array, page: number) => {
   const doc = await PDFLib.PDFDocument.load(bytes);
   const list = doc.getPage(page).node.Annots();

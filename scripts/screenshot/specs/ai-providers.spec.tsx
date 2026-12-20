@@ -7,8 +7,6 @@ import { emitEvent, setCommandHandler } from "../../../tests/setup";
 import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
-// The OS keychain and the signed-in Supabase calls are not available in the
-// test harness, so the key, usage and catalogue commands are stubbed here.
 it("captures the hosted model picker and the upgrade prompt", async () => {
   const runRequests: unknown[] = [];
   setCommandHandler("ai_provider_status", () => ({ available: true, version: "2.1.346 (Claude Code)", error: null }));

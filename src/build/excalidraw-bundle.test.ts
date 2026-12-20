@@ -63,11 +63,9 @@ describe("Excalidraw package layout (guards upgrades)", () => {
         .flatMap((name) =>
           [...readFileSync(path.join(dist, name), "utf8").matchAll(/import\("([^"]+)"\)/g)].map((m) => m[1]),
         )
-        // `import("./locales/**/*.json")` is a glob in a comment, not an import.
         .filter((spec) => !spec.includes("*")),
     ),
   ];
-  // Lazy imports we keep in the bundle on purpose: small, and needed for images.
   const KEPT = [
     /^\.\/data\/image-[\w-]+\.js$/,
     /^\.\/locales\/(en|percentages)-[\w-]+\.js$/,

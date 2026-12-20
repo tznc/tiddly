@@ -1,7 +1,3 @@
-// Two people, side by side: an owner with a subscription shares a wiki with a
-// friend on the free plan. Each runs their own app, signed in to their own
-// account on the local Supabase stack. Needs the sync build (README.md,
-// "Sync specs") and a 2600x880 Xvfb screen.
 import { expect, test } from "@playwright/test";
 import { tidFiles } from "../disk.ts";
 import { button, shell, wiki } from "../dom.ts";
@@ -20,7 +16,6 @@ const dirs = new Map<App, string>();
 let friendEmail = "";
 let stopRecording: () => Promise<void> = async () => {};
 
-/** Google cannot be driven in a test: hand the app a session for the test account. */
 async function signIn(app: App, session: TestSession) {
   const ok = await app.page.evaluate<boolean>(
     `(function () {
@@ -45,7 +40,7 @@ async function waitFor(scope: ReturnType<typeof shell>, text: string | RegExp, t
 }
 
 async function openSyncPanel(app: App) {
-  await menu(app.pid, 1, 4); // File > Sync…
+  await menu(app.pid, 1, 4);
   await expect.poll(() => shell(app.page).count({ role: "dialog", name: "Sync" })).toBe(1);
 }
 
@@ -54,7 +49,6 @@ async function closeSyncPanel(app: App) {
   await expect.poll(() => shell(app.page).count({ role: "dialog", name: "Sync" })).toBe(0);
 }
 
-/** First run of sync on this device: create keys and acknowledge the recovery key. */
 async function createKeys(app: App) {
   const ui = shell(app.page);
   await waitFor(ui, "Create your encryption keys");
@@ -185,7 +179,6 @@ test("they edit the same note, see each other, and the owner sees the friend in 
     })
     .toContain("Agenda and actions");
 
-  // The friend's editor still has focus: the owner sees who is editing.
   await expect
     .poll(() => ownerUi.count({ text: new RegExp(`^${escape(friendEmail)} is editing this`) }), {
       message: "the owner sees the editing notice",

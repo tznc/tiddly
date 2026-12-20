@@ -4,7 +4,6 @@ import { describe, expect, it, vi } from "vitest";
 
 import { watchWiki, type RealtimeClient } from "../src/sync/realtime";
 
-// Stack cases need `npx supabase start` and TIDDLY_SUPABASE_URL.
 const SUPABASE_URL = process.env.TIDDLY_SUPABASE_URL;
 const ANON_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0";
