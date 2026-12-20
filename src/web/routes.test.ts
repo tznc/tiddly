@@ -10,11 +10,8 @@ describe("app route table", () => {
   it("lists the app routes", () => {
     expect(APP_ROUTES).toEqual([
       "/try",
-      "/sign-in",
-      "/sign-up",
       "/sign-out",
       "/auth/callback",
-      "/dashboard",
       "/settings/*",
       "/invite/*",
     ]);
@@ -22,11 +19,8 @@ describe("app route table", () => {
 
   it.each([
     "/try",
-    "/sign-in",
-    "/sign-up",
     "/sign-out",
     "/auth/callback",
-    "/dashboard",
     "/settings",
     "/settings/profile",
     "/settings/a/b",
@@ -37,6 +31,9 @@ describe("app route table", () => {
 
   it.each([
     "/",
+    "/dashboard",
+    "/sign-in",
+    "/sign-up",
     "/dashboard/",
     "/try/",
     "/settings/",

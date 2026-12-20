@@ -45,6 +45,17 @@ pub fn linked_wiki(conn: &Connection, wiki_root: &str) -> StoreResult<Option<Uui
         .transpose()
 }
 
+/// The local folder linked to `remote_wiki_id` on this device, if any.
+pub fn wiki_root_for_remote(conn: &Connection, remote_wiki_id: Uuid) -> StoreResult<Option<String>> {
+    conn.query_row(
+        "SELECT wiki_root FROM sync_links WHERE remote_wiki_id = ?1 LIMIT 1",
+        params![remote_wiki_id.to_string()],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(|e| e.to_string())
+}
+
 /// Links a local wiki to a remote one and queues every synced tiddler for
 /// upload. Returns the number queued.
 pub fn link_wiki(

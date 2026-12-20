@@ -94,6 +94,16 @@ impl AppCore {
         local::link_wiki(&conn, &wiki_root, wiki_id, &[], 0).map(|_| ())
     }
 
+    /// Opens the local folder linked to the remote wiki `wiki_id`, for a
+    /// tiddly://wiki/<id> link from the tiddly.app dashboard.
+    pub(crate) fn open_synced_wiki_for_window(&mut self, wiki_id: Uuid, webview_label: &str) -> AppResult<()> {
+        let conn = self.connection()?;
+        let root = local::wiki_root_for_remote(&conn, wiki_id)?.ok_or_else(|| {
+            "This wiki is not on this device yet. Open a folder, then join it from the Sync panel.".to_string()
+        })?;
+        self.open_desktop_path_for_window(root.into(), webview_label)
+    }
+
     /// Links the wiki open in `webview_label` to a remote wiki and queues
     /// every synced tiddler for upload. Returns the number queued.
     pub(crate) fn link_wiki_for_window(
@@ -536,6 +546,20 @@ mod round_tests {
         crypto.signer = Some((Uuid::from_u128(6), device));
         crypto.signers_fresh = true;
         (temp, core, root, crypto)
+    }
+
+    #[test]
+    fn a_synced_wiki_opens_by_its_remote_id() {
+        let (temp, mut core, root, crypto) = setup();
+        core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+        core.open_desktop_path(temp.path().join("other")).unwrap();
+
+        core.open_synced_wiki_for_window(crypto.wiki_id, LABEL).unwrap();
+        let open = core.wiki_store_for_invocation(LABEL).unwrap().wiki_root().display().to_string();
+        assert_eq!(open, root);
+
+        let missing = core.open_synced_wiki_for_window(Uuid::from_u128(99), LABEL).unwrap_err();
+        assert!(missing.contains("not on this device"), "{missing}");
     }
 
     #[test]

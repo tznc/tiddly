@@ -105,11 +105,7 @@ export const SyncPanelHost = () => {
     },
     join: async (wikiId) => void (await command(() => syncJoin(wikiId))),
     syncNow: driver.requestNow,
-    openBilling: async (action) => {
-      const { data, error } = await client.functions.invoke<{ url: string }>("billing", { body: { action } });
-      if (error || !data?.url) throw error ?? new Error("Billing is unavailable right now.");
-      await openUrl(data.url);
-    },
+    openWeb: (page) => openUrl(`https://tiddly.app/${page}/`),
     signOut: async () => {
       // Wipe the key first: a failed server sign-out must not leave it behind.
       await syncSignOut();
