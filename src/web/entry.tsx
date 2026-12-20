@@ -3,22 +3,19 @@
 // site links App.css itself, built by `npm run build:app-css`.
 import App from "../App";
 import { followThemePreference } from "../wiki/theme-mode";
-import { loadWebCore } from "./load-core";
 import { installTauriShim } from "./tauri-shim";
-import { loadSavedWiki, saveWiki } from "./wiki-storage";
+import { connectWorkerCore } from "./worker-core";
 
-// App commands go to the wasm core instead of a Tauri backend; each save is
-// kept in IndexedDB.
-installTauriShim(
-  window as unknown as Record<string, unknown>,
-  () => loadWebCore(import.meta.env.BASE_URL, loadSavedWiki),
-  (core) => {
-    const files = core.exportFiles?.();
-    if (files)
-      saveWiki(files).catch((error) =>
-        console.error("[tiddly] could not save the wiki", error),
-      );
-  },
+// App commands go to the wasm core in a worker (core-worker.ts), which also
+// keeps the wiki in IndexedDB.
+// The bundler only builds a worker written inline as below; the site's base
+// (e.g. /app/) goes to the worker as its name.
+installTauriShim(window as unknown as Record<string, unknown>, async () =>
+  connectWorkerCore(
+    new Worker(new URL("./core-worker.ts", import.meta.url), {
+      name: import.meta.env.BASE_URL,
+    }),
+  ),
 );
 followThemePreference();
 

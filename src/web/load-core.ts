@@ -1,10 +1,14 @@
 // Loads the Rust core compiled to wasm (scripts/release/build-web-core.sh),
 // which the site serves at <base>core/. The bundler must not touch the URL.
-import type { WebCore } from "./tauri-shim";
+/** The wasm-bindgen `WebCore` (src-tauri/src/web.rs). */
+export type WasmCore = {
+  invoke: (cmd: string, args: string) => string;
+  exportFiles?: () => string;
+};
 
 type CoreModule = {
   default: () => Promise<unknown>;
-  WebCore: { new (): WebCore; fromFiles?: (files: string) => WebCore };
+  WebCore: { new (): WasmCore; fromFiles?: (files: string) => WasmCore };
 };
 
 const importAtRuntime = (url: string): Promise<CoreModule> =>
@@ -15,7 +19,7 @@ export const loadWebCore = async (
   base: string,
   loadSaved: () => Promise<string | undefined>,
   importModule: (url: string) => Promise<CoreModule> = importAtRuntime,
-): Promise<WebCore> => {
+): Promise<WasmCore> => {
   const core = await importModule(`${base}core/tiddly_web_core.js`);
   await core.default();
   const saved = await loadSaved().catch(() => undefined);
