@@ -54,7 +54,7 @@ test("dashboard: synced wikis", async ({ page }, info) => {
   await expect(list.getByRole("heading")).toHaveText(["My Thesis", "Family recipes", "scratch"]);
   const thesis = list.getByRole("listitem").first();
   await expect(thesis.getByRole("link", { name: "Open in app" })).toHaveAttribute("href", /^tiddly:\/\/wiki\/[0-9a-f-]{36}$/);
-  await expect(thesis.getByRole("link", { name: "Open in web" })).toHaveAttribute("href", /^\/me[0-9a-f]{6}\/thesis$/);
+  await expect(thesis.getByRole("link", { name: "Open in web" })).toHaveAttribute("href", /^\/app\/\?wiki=me[0-9a-f]{6}\/thesis$/);
   await expect(list.getByText(`Editor · shared by ${friendName}`, { exact: false })).toBeVisible();
   await capture(page, {
     name: `dashboard-02-wikis-${info.project.name}`,
