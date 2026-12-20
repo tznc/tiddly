@@ -29,7 +29,7 @@ it("captures preview plugins badged in Settings > Plugins, and one turned off", 
   await captureDocument(document, {
     name: "settings-feature-preview-01-badges",
     expectations: [
-      "The Plugins tab has no separate Feature preview tab in the left rail.",
+      "The dialog is wide (about 1024px) and Built-in plugins show as a two-column grid of bordered cards; no Feature preview tab in the left rail.",
       "Agents and Canvas show a small 'Preview' badge beside their name; Home, Editor, All tiddlers and Bullets do not.",
       "Every switch is on (dev build default).",
     ],
