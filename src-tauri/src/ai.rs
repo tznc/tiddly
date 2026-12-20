@@ -46,6 +46,9 @@ pub enum AiProvider {
     Hosted,
 }
 
+/// Maps one stdout line to events, keeping state across lines when needed.
+type LineParser = Box<dyn FnMut(&str) -> Vec<AiEvent> + Send>;
+
 impl AiProvider {
     /// The BYOK provider behind a direct-API variant; `None` for CLI providers.
     pub fn byok(self) -> Option<ByokProvider> {
@@ -87,7 +90,7 @@ impl AiProvider {
     }
 
     /// Maps one stdout line to events; Codex's parser keeps state across lines.
-    fn line_parser(self) -> Box<dyn FnMut(&str) -> Vec<AiEvent> + Send> {
+    fn line_parser(self) -> LineParser {
         match self {
             AiProvider::Codex => {
                 let mut parser = CodexParser::default();

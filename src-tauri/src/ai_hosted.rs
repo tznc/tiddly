@@ -302,7 +302,7 @@ mod tests {
             describe_error(body),
             ("monthly AI token budget exhausted".into(), true)
         );
-        assert_eq!(describe_error("HTTP 401: {}").1, false);
+        assert!(!describe_error("HTTP 401: {}").1);
         assert_eq!(describe_error("Request failed").0, "Request failed");
     }
 

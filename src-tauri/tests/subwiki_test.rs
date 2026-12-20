@@ -8,7 +8,6 @@ use tiddly_lib::{AppCore, PlatformMode, TwFields};
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct SubwikiRecord {
-    id: String,
     name: String,
     path: String,
 }

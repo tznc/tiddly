@@ -26,6 +26,9 @@ const ASSET_BUCKET: &str = "wiki-assets";
 /// Largest asset body read back; the bucket's own limit is 50 MiB.
 const MAX_ASSET_BYTES: u64 = 64 * 1024 * 1024;
 
+/// A linked device's answer to a link request: two raw byte payloads.
+pub type LinkAnswer = (Vec<u8>, Vec<u8>);
+
 pub struct SupabaseRemote {
     rest_url: String,
     storage_url: String,
@@ -388,7 +391,7 @@ impl SupabaseRemote {
     }
 
     /// The answer to this device's link request, once a linked device gave it.
-    pub fn fetch_link_answer(&self, id: Uuid) -> Result<Option<(Vec<u8>, Vec<u8>)>, SyncError> {
+    pub fn fetch_link_answer(&self, id: Uuid) -> Result<Option<LinkAnswer>, SyncError> {
         #[derive(Deserialize)]
         struct Row {
             response: Option<String>,

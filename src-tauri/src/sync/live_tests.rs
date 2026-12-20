@@ -247,7 +247,7 @@ impl Device {
     fn sync_with(&mut self, _wiki: Uuid, crypto: &WikiCrypto) -> Result<SyncReport, SyncError> {
         let remote = self.session.remote()?;
         let Self { conn, disk, .. } = self;
-        sync_wiki(conn, ROOT, &remote, &crypto, 200, &mut |change: &Change| {
+        sync_wiki(conn, ROOT, &remote, crypto, 200, &mut |change: &Change| {
             match local::merge_remote(conn, ROOT, change, disk.get(&change.title))? {
                 Merge::Unchanged => {}
                 Merge::Write(fields) => {

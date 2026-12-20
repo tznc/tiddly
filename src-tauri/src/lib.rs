@@ -118,7 +118,7 @@ const FILE_NEW_WINDOW_MENU_ID: &str = "file-new-window";
 #[cfg_attr(feature = "vitest", tauri_test::setup(init = init_test_state, state = AppHost))]
 pub struct App;
 
-struct AppHost {
+pub struct AppHost {
     core: Mutex<AppCore>,
     theme_enabled: Mutex<bool>,
     sync: Mutex<sync::session::SyncSession>,
@@ -3043,6 +3043,7 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(
             true,
             None::<&str>,
         )?;
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
         let mut b = SubmenuBuilder::new(manager, "File").text(OPEN_WIKI_MENU_ID, "Open...");
         #[cfg(target_os = "macos")]
         {
@@ -3097,6 +3098,7 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(
             true,
             None::<&str>,
         )?;
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
         let mut builder = SubmenuBuilder::new(manager, "Go")
             .item(&go_back)
             .item(&go_forward)

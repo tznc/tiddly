@@ -42,7 +42,10 @@ pub(crate) use org::{OrgItem, OrgItemUpdate};
 pub(crate) use plugin_approvals::{approval_key, user_approval_key, ApprovalKey, PluginBootState};
 pub(crate) use plugins::{PluginList, DISABLED_PREFIX as PLUGIN_DISABLED_PREFIX};
 pub(crate) use subwikis::{SubwikiListResponse, SubwikiRecord};
-pub(crate) use sync::{CoreLocal, WikiLocal, SYNC_BATCH_SIZE};
+pub(crate) use sync::{CoreLocal, SYNC_BATCH_SIZE};
+// Only web.rs uses it, and only the web-core crate compiles web.rs.
+#[allow(unused_imports)]
+pub(crate) use sync::WikiLocal;
 
 /// Which foreign-app-compatible on-disk layout (if any) a wiki root uses.
 /// Detection is structural (a marker directory), never content-sniffed, so
@@ -222,7 +225,7 @@ impl AppCore {
         let onboarding =
             self.platform == PlatformMode::Desktop && !self.window_wiki.contains_key(window);
         let current_wiki = if let Some(id) = self.window_wiki.get(window) {
-            self.find_record_by_id(id)?.map(|r| r.to_summary())
+            self.find_record_by_id(id)?.map(|r| r.into_summary())
         } else {
             None
         };
@@ -753,7 +756,7 @@ impl AppCore {
             }
             let key = record.root_path.display().to_string();
             if seen.insert(key) {
-                records.push(record.to_summary());
+                records.push(record.into_summary());
             }
             if records.len() == DESKTOP_RECENTS_LIMIT {
                 break;
@@ -765,11 +768,11 @@ impl AppCore {
 
     fn mobile_wiki_summaries(&self) -> AppResult<Vec<WikiSummary>> {
         self.list_records(PlatformMode::Mobile)
-            .map(|records| records.into_iter().map(WikiRecord::to_summary).collect())
+            .map(|records| records.into_iter().map(WikiRecord::into_summary).collect())
     }
 }
 impl WikiRecord {
-    fn to_summary(self) -> WikiSummary {
+    fn into_summary(self) -> WikiSummary {
         WikiSummary {
             id: self.id,
             display_name: self.display_name,

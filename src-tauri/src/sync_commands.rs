@@ -242,7 +242,7 @@ fn linked_wiki_id(state: &AppHost, label: &str) -> SyncResult<Uuid> {
         .wiki_root()
         .display()
         .to_string();
-    Ok(local::linked_wiki(&conn, &root)?.ok_or_else(not_linked)?)
+    local::linked_wiki(&conn, &root)?.ok_or_else(not_linked)
 }
 
 /// Members of the open wiki, as members see each other.

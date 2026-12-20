@@ -147,8 +147,8 @@ fn apply_in(tx: &Connection, wiki_root: &str, change: &Change) -> StoreResult<Ap
                 set_clock(tx, wiki_root, &change.title, name, change.hlc)?;
             }
             if won.contains_key("text") {
-                set_clock(&tx, wiki_root, &change.title, WHOLE_TEXT, change.hlc)?;
-                text::remove(&tx, wiki_root, &change.title)?;
+                set_clock(tx, wiki_root, &change.title, WHOLE_TEXT, change.hlc)?;
+                text::remove(tx, wiki_root, &change.title)?;
             }
             let whole_text = clocks.get(WHOLE_TEXT).copied();
             // Text edits merge whatever their order, so only a newer delete

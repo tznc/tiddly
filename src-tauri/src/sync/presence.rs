@@ -54,7 +54,7 @@ pub fn open(crypto: &WikiCrypto, sealed: &[u8], now_ms: i64) -> Result<Presence,
     let inner = crypto
         .key
         .open_presence(crypto.wiki_id.as_bytes(), sealed)
-        .map_err(|e| SyncError::Corrupt(e))?;
+        .map_err(SyncError::Corrupt)?;
     if inner.len() < 16 + SIGNATURE_LEN + 8 {
         return Err(corrupt("is too short"));
     }

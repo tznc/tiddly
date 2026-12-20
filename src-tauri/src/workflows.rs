@@ -727,7 +727,7 @@ mod tests {
             workflow.get(FIELD_LAST_STATUS).map(String::as_str),
             Some("success")
         );
-        assert!(workflow.get(FIELD_LAST_RUN).is_some());
+        assert!(workflow.contains_key(FIELD_LAST_RUN));
     }
 
     #[test]

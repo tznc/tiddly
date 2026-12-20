@@ -339,7 +339,7 @@ fn parse_planning(line: &Line) -> Option<Planning> {
         });
         rest = after[stop..].trim_start();
     }
-    (!entries.is_empty()).then(|| Planning {
+    (!entries.is_empty()).then_some(Planning {
         line: line.start..line.end,
         entries,
     })

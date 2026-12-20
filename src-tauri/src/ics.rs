@@ -366,8 +366,10 @@ END:VCALENDAR\r\n";
 
     #[test]
     fn to_fields_includes_calendar_event_tag_and_body_text() {
-        let mut event = IcsEvent::default();
-        event.description = Some("Notes".to_string());
+        let event = IcsEvent {
+            description: Some("Notes".to_string()),
+            ..IcsEvent::default()
+        };
         let fields = event.to_fields();
         assert_eq!(
             fields.get("tags").map(String::as_str),

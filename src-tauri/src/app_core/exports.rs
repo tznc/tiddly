@@ -86,7 +86,7 @@ fn user_notes(root: &Path) -> AppResult<Vec<(String, TwFields)>> {
     let mut store = WikiStore::new(root.to_path_buf())?;
     store.reload_from_disk()?;
     let mut notes = store.note_snapshot();
-    notes.sort_by(|(a, _), (b, _)| a.to_lowercase().cmp(&b.to_lowercase()));
+    notes.sort_by_key(|(a, _)| a.to_lowercase());
     Ok(notes
         .into_iter()
         .filter(|(title, _)| !title.starts_with("$:/"))

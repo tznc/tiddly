@@ -196,7 +196,7 @@ fn changed_fields(fields: &TwFields, old: Option<&TwFields>) -> Vec<String> {
         .filter(|name| {
             matches!(name.as_str(), "title" | "tags") || !RESERVED.contains(&name.as_str())
         })
-        .filter(|name| old.map_or(true, |old| old.get(*name) != fields.get(*name)))
+        .filter(|name| old.is_none_or(|old| old.get(*name) != fields.get(*name)))
         .cloned()
         .collect();
     changed.sort_by_key(|name| match name.as_str() {
@@ -263,7 +263,7 @@ impl WikiStore {
     ) -> AppResult<TwFields> {
         let text_of = |fields: &TwFields| fields.get("text").cloned().unwrap_or_default();
         let changed = changed_fields(fields, previous);
-        let body_edited = previous.map_or(true, |old| text_of(old) != text_of(fields));
+        let body_edited = previous.is_none_or(|old| text_of(old) != text_of(fields));
         let mine = apply_fields(&text_of(fields), fields, &changed);
 
         let disk = previous.and(fs::read_to_string(path).ok());
