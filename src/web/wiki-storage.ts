@@ -1,8 +1,11 @@
-// Keeps the web wiki's folder (WebCore.exportFiles) in IndexedDB, so /try
-// survives a reload. One record: the folder as JSON text.
+// Keeps the web wiki in IndexedDB, so /try survives a reload. Records:
+// `files` (WebCore.exportFiles), `secrets` (device keys, exportSecrets) and
+// `db` (the sync database, exportDb). The keys are stored unencrypted, like
+// the desktop's file secret store.
 const DB = "tiddly-web";
 const STORE = "wiki";
-const KEY = "files";
+
+export type SavedWiki = { files?: string; secrets?: string; db?: Uint8Array };
 
 const open = () =>
   new Promise<IDBDatabase>((resolve, reject) => {
@@ -24,8 +27,12 @@ const run = async <T>(
   }).finally(() => db.close());
 };
 
-export const loadSavedWiki = () =>
-  run<string | undefined>("readonly", (store) => store.get(KEY));
+export const loadSaved = <K extends keyof SavedWiki>(key: K) =>
+  run<SavedWiki[K] | undefined>("readonly", (store) => store.get(key));
 
-export const saveWiki = (files: string) =>
-  run("readwrite", (store) => store.put(files, KEY));
+export const saveWiki = async (saved: SavedWiki) => {
+  for (const [key, value] of Object.entries(saved)) {
+    if (value !== undefined)
+      await run("readwrite", (store) => store.put(value, key));
+  }
+};

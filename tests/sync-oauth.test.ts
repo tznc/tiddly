@@ -23,6 +23,17 @@ describe("Google sign-in", () => {
     expect(open).toHaveBeenCalledWith("https://accounts.example/authorize");
   });
 
+  it("on the web, returns to the page it started from", async () => {
+    const client = fakeClient();
+    const open = vi.fn(async () => {});
+    await startGoogleSignIn(client, open, "https://tiddly.app/try/");
+    expect(client.auth.signInWithOAuth).toHaveBeenCalledWith({
+      provider: "google",
+      options: { redirectTo: "https://tiddly.app/try/", skipBrowserRedirect: true },
+    });
+    expect(open).toHaveBeenCalledWith("https://accounts.example/authorize");
+  });
+
   it("fails when Supabase cannot start the flow", async () => {
     const client = fakeClient({
       signInWithOAuth: vi.fn(async () => ({ data: { url: null }, error: new Error("provider is not enabled") })),

@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { serveCore } from "./core-host";
 
+const DB = new Uint8Array([1, 2, 3]);
+
 const core = (answer: (cmd: string) => string = () => "null") => ({
   invoke: vi.fn((cmd: string, _args: string) => answer(cmd)),
   exportFiles: vi.fn(() => '{"tiddlers/A.tid":"x"}'),
+  exportSecrets: vi.fn(() => '{"device-key":"AAEC"}'),
+  exportDb: vi.fn(() => DB),
 });
 
 describe("serveCore", () => {
@@ -41,7 +45,10 @@ describe("serveCore", () => {
     await handle({ id: 2, cmd: "tw_put_tiddler", args: "{}" });
     await handle({ id: 3, cmd: "tw_delete_tiddler", args: "{}" });
     expect(save).toHaveBeenCalledTimes(2);
-    expect(save).toHaveBeenCalledWith('{"tiddlers/A.tid":"x"}');
+    expect(save).toHaveBeenCalledWith({
+      files: '{"tiddlers/A.tid":"x"}',
+      db: DB,
+    });
   });
 
   it("loads the core once", async () => {
@@ -52,5 +59,29 @@ describe("serveCore", () => {
       handle({ id: 2, cmd: "b", args: "{}" }),
     ]);
     expect(load).toHaveBeenCalledOnce();
+  });
+
+  it("saves the keys too after a sync command, so a saved wiki stays linked", async () => {
+    const save = vi.fn(async () => {});
+    const handle = serveCore(async () => core(), save);
+    await handle({ id: 1, cmd: "sync_enable", args: "{}" });
+    expect(save).toHaveBeenCalledWith({
+      files: '{"tiddlers/A.tid":"x"}',
+      secrets: '{"device-key":"AAEC"}',
+      db: DB,
+    });
+  });
+
+  it("does not save after a failed command", async () => {
+    const save = vi.fn(async () => {});
+    const handle = serveCore(
+      async () =>
+        core(() => {
+          throw new Error("wiki_limit: no");
+        }),
+      save,
+    );
+    await handle({ id: 1, cmd: "sync_enable", args: "{}" });
+    expect(save).not.toHaveBeenCalled();
   });
 });

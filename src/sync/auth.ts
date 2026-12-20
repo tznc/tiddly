@@ -27,8 +27,9 @@ export const supabaseConfig: SupabaseConfig | null =
 
 export const supabase: SupabaseClient | null = supabaseConfig
   ? createClient(supabaseConfig.projectUrl, supabaseConfig.apiKey, {
-      // PKCE: Google sign-in returns through a deep link (see oauth.ts).
-      auth: { flowType: "pkce", detectSessionInUrl: false },
+      // PKCE: Google sign-in returns through a deep link on the desktop
+      // (see oauth.ts), and to the page's own URL on the web.
+      auth: { flowType: "pkce", detectSessionInUrl: env.MODE === "web" },
     })
   : null;
 

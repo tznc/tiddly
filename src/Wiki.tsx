@@ -11,6 +11,7 @@ import { THEME_CONFIG_TITLE } from "./themes/first-party";
 import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
 import { PublishHost } from "./publish/PublishHost";
+import { SaveToAccount } from "./sync/SaveToAccountBanner";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
 import type { PresencePeer } from "./sync/realtime";
 import { SyncProvider } from "./sync/SyncProvider";
@@ -215,6 +216,7 @@ function Wiki({ wikiId }: WikiProps) {
             </Button>
           </div>
         )}
+        <SaveToAccount />
         {disabledPlugins && (
           <iframe
             className="block min-h-screen w-full border-0 bg-background"
