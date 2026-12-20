@@ -38,6 +38,7 @@ const WIKI_ROOT: &str = "/Unsaved wiki";
 const WELCOME: &str = "GettingStarted";
 const WELCOME_TEXT: &str = "Welcome to Tiddly.\n\nThis wiki is kept in this browser. \
 Use Save to account to keep it safe and open it on your other devices.";
+const SITE_TITLE: &str = "$:/SiteTitle";
 const PLATFORM: &str = "web";
 
 pub struct WebCore {
@@ -85,6 +86,22 @@ struct SetAuthArgs {
     auth: Option<AuthArgs>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JoinArgs {
+    remote_wiki_id: String,
+}
+
+/// The name a wiki is saved to the account under: the one asked for, else its
+/// title, unless that is still the placeholder for a wiki never saved.
+pub fn account_name(title: &str, requested: Option<&str>) -> String {
+    match requested.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) => name.to_string(),
+        None if title == WIKI_NAME => "My wiki".to_string(),
+        None => title.to_string(),
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct EnableArgs {
     /// The hosted wiki's name; the dashboard and its URL slug use it.
@@ -95,6 +112,16 @@ struct EnableArgs {
 #[serde(rename_all = "camelCase")]
 struct RestoreArgs {
     recovery_key: String,
+}
+
+#[derive(Deserialize)]
+struct CodeArgs {
+    code: String,
+}
+
+#[derive(Deserialize)]
+struct DeviceArgs {
+    id: Uuid,
 }
 
 const NOT_LINKED: &str = "not_linked: Sync is not enabled for this wiki.";
@@ -224,6 +251,14 @@ impl WebCore {
     /// and `sync_now` do.
     fn enable_sync(&mut self, name: &str) -> Result<Value, SyncError> {
         let wiki_id: Uuid = self.sync.create_remote_wiki(&self.secrets)?;
+        // The title goes up with the other tiddlers, so every device shows the name.
+        if self.site_title() != name {
+            let fields = TwFields::from([
+                ("title".to_string(), SITE_TITLE.to_string()),
+                ("text".to_string(), name.to_string()),
+            ]);
+            self.store.save_tiddler(SITE_TITLE, fields).map_err(SyncError::Local)?;
+        }
         let wiki_root = self.wiki_root();
         let tiddlers: Vec<(String, TwFields)> = self
             .store
@@ -261,6 +296,11 @@ impl WebCore {
         let report = run_round(&mut wiki, &remote, &crypto, SYNC_BATCH_SIZE)?;
         self.sync.check_peer_heads(&report.peer_heads)?;
         Ok(report)
+    }
+
+    fn site_title(&self) -> String {
+        let title = self.store.get_tiddler(SITE_TITLE).ok();
+        title.and_then(|fields| fields.get("text").cloned()).unwrap_or_else(|| WIKI_NAME.into())
     }
 
     fn wiki_root(&self) -> String {
@@ -321,7 +361,16 @@ impl WebCore {
             // device (the desktop app) approves it.
             "sync_enable" => {
                 let EnableArgs { name } = if raw.is_null() { EnableArgs::default() } else { args(cmd, raw)? };
-                self.enable_sync(name.as_deref().unwrap_or(WIKI_NAME)).map_err(sync_error)
+                let name = account_name(&self.site_title(), name.as_deref());
+                self.enable_sync(&name).map_err(sync_error)
+            }
+            "sync_join" => {
+                let JoinArgs { remote_wiki_id } = args(cmd, raw)?;
+                let wiki_id: Uuid = remote_wiki_id.parse().map_err(|e| format!("local: invalid wiki id: {e}"))?;
+                // Fails before linking if this device cannot decrypt the wiki.
+                self.sync.wiki_crypto(&self.secrets, wiki_id).map_err(sync_error)?;
+                local::link_wiki(&self.db, &self.wiki_root(), wiki_id, &[], 0)?;
+                Ok(Value::Null)
             }
             "sync_status" => self.sync_status().map_err(sync_error),
             "sync_now" => {
@@ -330,6 +379,21 @@ impl WebCore {
             }
             "sync_request_link" => to_json(self.sync.request_link().map_err(sync_error)?),
             "sync_finish_link" => to_json(self.sync.finish_link(&self.secrets).map_err(sync_error)?),
+            "sync_approve_link" => {
+                let CodeArgs { code } = args(cmd, raw)?;
+                self.sync.approve_link(&self.secrets, &code).map_err(sync_error)?;
+                Ok(Value::Null)
+            }
+            "sync_list_devices" => to_json(self.sync.list_devices(&self.secrets).map_err(sync_error)?),
+            "sync_unlink_device" => {
+                let DeviceArgs { id } = args(cmd, raw)?;
+                self.sync.unlink_device(&self.secrets, id).map_err(sync_error)?;
+                Ok(Value::Null)
+            }
+            "sync_sign_out" => {
+                self.sync.sign_out(&self.secrets).map_err(sync_error)?;
+                Ok(Value::Null)
+            }
             "tw_get_status" => Ok(json!({
                 "username": "local",
                 "anonymous": false,
@@ -368,7 +432,7 @@ impl WebCore {
     fn shared_app_state(&self) -> SharedAppState {
         let wiki = WikiSummary {
             id: WIKI_ID.to_string(),
-            display_name: WIKI_NAME.to_string(),
+            display_name: self.site_title(),
             root_path: WIKI_ROOT.to_string(),
             platform: PLATFORM.to_string(),
         };
@@ -441,3 +505,4 @@ mod bindings {
         }
     }
 }
+

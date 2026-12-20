@@ -24,6 +24,12 @@ export const signIn = async (page: Page) => {
     method: "POST",
     body: JSON.stringify({ email, password, email_confirm: true }),
   });
+  await signInAs(page, email, password);
+  return user.id as string;
+};
+
+/** A session for an existing user in the page's storage, e.g. a second device. */
+export const signInAs = async (page: Page, email: string, password: string) => {
   const session = await fetch(`${url}/auth/v1/token?grant_type=password`, {
     method: "POST",
     headers: { apikey: anon!, "content-type": "application/json" },
@@ -31,6 +37,5 @@ export const signIn = async (page: Page) => {
   }).then((res) => res.json());
   const key = `sb-${new URL(url!).hostname.split(".")[0]}-auth-token`;
   await page.addInitScript(([k, v]) => localStorage.setItem(k!, v!), [key, JSON.stringify(session)] as const);
-  return user.id as string;
 };
 

@@ -7,7 +7,8 @@ import json
 import os
 
 SITE = "https://tiddly.app"
-BUILD = Path(__file__).resolve().parents[1] / "build"
+WEB = Path(__file__).resolve().parents[1]
+BUILD = WEB / "build"
 
 
 class Page(HTMLParser):
@@ -62,8 +63,20 @@ def check():
         sitemap = {item.text for item in ElementTree.parse(BUILD / "sitemap.xml").findall(".//{*}loc")}
         indexed = {url for url in sitemap if url.startswith(SITE + "/docs/")}
         assert indexed == {SITE + path for path in pages}, "Docs and sitemap disagree"
-    search = json.loads((BUILD.parent / ".docusaurus/tiddly-docs-search/default/docs.json").read_text())
+    search = json.loads((WEB / ".docusaurus/tiddly-docs-search/default/docs.json").read_text())
     assert {doc["path"].rstrip("/") + "/" for doc in search} == pages.keys(), "Search index is incomplete"
+
+    # Check static links so navigation still works before JavaScript loads.
+    home = Page((BUILD / "index.html").read_text(encoding="utf8"))
+    direct = {urlsplit(link).path for link in home.links if link.startswith("/docs/")}
+    reachable = direct | {
+        urlsplit(link).path
+        for path in direct
+        for link in pages[path].links
+        if link.startswith("/docs/")
+    }
+    missing = pages.keys() - reachable
+    assert not missing, f"More than two links from the homepage: {sorted(missing)}"
 
     seen = {}
     for path, page in pages.items():
@@ -85,7 +98,7 @@ def check():
                 assert target.path in pages, (path, link)
                 if target.fragment:
                     assert unquote(target.fragment) in pages[target.path].ids, (path, link)
-    print(f"Checked metadata, indexing rules, search, downloads and internal links for {len(pages)} docs pages.")
+    print(f"Checked navigation depth, metadata, indexing rules, search, downloads and internal links for {len(pages)} docs pages.")
 
 
 if __name__ == "__main__":

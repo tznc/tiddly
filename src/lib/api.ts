@@ -792,5 +792,8 @@ export const syncEnable = () => tauriInvoke<string>("sync_enable", withWindowLab
 export const syncJoin = (remoteWikiId: string) =>
   tauriInvoke<void>("sync_join", withWindowLabel({ remoteWikiId }));
 
+/** Web only: after Save to account, keeps the browser's records under the account wiki `wikiId`. */
+export const webMoveToAccount = (wikiId: string) => tauriInvoke<void>("web_move_to_account", { wikiId });
+
 /** Runs one push/pull round for the open wiki. */
 export const syncNow = () => tauriInvoke<SyncReport>("sync_now", withWindowLabel());
