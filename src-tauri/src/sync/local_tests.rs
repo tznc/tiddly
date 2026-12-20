@@ -63,6 +63,16 @@ fn unlinked_wikis_record_nothing() {
 }
 
 #[test]
+fn a_remote_wiki_finds_its_local_folder() {
+    let conn = conn();
+    let remote_id = Uuid::from_u128(7);
+    assert_eq!(wiki_root_for_remote(&conn, remote_id).unwrap(), None);
+    link_wiki(&conn, ROOT, remote_id, &[], 10).unwrap();
+    assert_eq!(wiki_root_for_remote(&conn, remote_id).unwrap().as_deref(), Some(ROOT));
+    assert_eq!(wiki_root_for_remote(&conn, Uuid::from_u128(8)).unwrap(), None);
+}
+
+#[test]
 fn linking_queues_every_synced_tiddler() {
     let conn = conn();
     let remote_id = Uuid::from_u128(7);
