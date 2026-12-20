@@ -27,6 +27,8 @@ export type ProxyDeps = {
   reserve: (userId: string, modelId: string, estimate: number) => Promise<Reservation>;
   settle: (usageId: number, input: number, output: number, cacheWrite: number, cacheRead: number) => Promise<number | null>;
   fetch: (req: Request) => Promise<Response>;
+  /** Sends the settled call to Stripe in the background; must not throw. */
+  meter?: (usageId: number) => void;
 };
 
 export const CORS = {
@@ -119,6 +121,7 @@ export const handleProxy = async (body: unknown, userId: string, deps: ProxyDeps
       } finally {
         // Settles on success, upstream errors and client cancellation alike.
         const remaining = await deps.settle(reservation.usageId, input, output, cacheWrite, cacheRead);
+        deps.meter?.(reservation.usageId);
         try {
           send(c, { type: "done", input_tokens: input, output_tokens: output, remaining });
           c.close();

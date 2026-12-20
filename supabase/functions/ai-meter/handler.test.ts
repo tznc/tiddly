@@ -1,5 +1,5 @@
 import { assertEquals } from "jsr:@std/assert@1";
-import { type MeterDeps, type PendingCall, reportUsage } from "./handler.ts";
+import { meterCall, type MeterDeps, type PendingCall, reportUsage } from "./handler.ts";
 
 const call = (id: number, microdollars = 1234): PendingCall => ({
   usage_id: id,
@@ -63,4 +63,53 @@ Deno.test("passes the batch size through as a call limit", async () => {
   const { deps, asked } = fakeDeps([]);
   await reportUsage(deps, { batch: 7 });
   assertEquals(asked(), 7);
+});
+
+const callDeps = (row: PendingCall | null, fail?: (identifier: string) => Error | null) => {
+  const { deps, sent, marked } = fakeDeps([], fail);
+  const asked: number[] = [];
+  const call = (id: number) => {
+    asked.push(id);
+    return Promise.resolve(row);
+  };
+  return { deps: { ...deps, call }, sent, marked, asked };
+};
+
+Deno.test("meterCall sends and marks one pending call", async () => {
+  const { deps, sent, marked, asked } = callDeps(call(7, 500));
+  assertEquals(await meterCall(deps, 7), true);
+  assertEquals(asked, [7]);
+  assertEquals(sent, [{
+    eventName: "tiddly_ai_usage",
+    identifier: "ai_usage_7",
+    customer: "cus_7",
+    value: 500,
+    timestamp: Date.parse("2026-12-20T08:00:00Z") / 1000,
+  }]);
+  assertEquals(marked, [7]);
+});
+
+Deno.test("meterCall skips a call that is not pending", async () => {
+  const { deps, sent, marked } = callDeps(null);
+  assertEquals(await meterCall(deps, 7), false);
+  assertEquals(sent, []);
+  assertEquals(marked, []);
+});
+
+Deno.test("meterCall leaves a failed call unmarked for the backstop", async () => {
+  const { deps, marked } = callDeps(call(7), () => stripeError("rate_limit"));
+  assertEquals(await meterCall(deps, 7), false);
+  assertEquals(marked, []);
+});
+
+Deno.test("meterCall counts a duplicate as sent", async () => {
+  const { deps, marked } = callDeps(call(7), () => stripeError("duplicate_meter_event"));
+  assertEquals(await meterCall(deps, 7), true);
+  assertEquals(marked, [7]);
+});
+
+Deno.test("meterCall never throws", async () => {
+  const { deps } = callDeps(call(7));
+  const broken = { ...deps, call: () => Promise.reject(new Error("db down")) };
+  assertEquals(await meterCall(broken, 7), false);
 });

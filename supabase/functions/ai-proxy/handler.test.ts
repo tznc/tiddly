@@ -118,6 +118,31 @@ Deno.test("upstream failure releases the reservation", async () => {
   assertEquals(calls.at(-1), "settle:7:0:0:0:0");
 });
 
+Deno.test("meters the call once it is settled", async () => {
+  const metered: number[] = [];
+  const { deps, calls } = fakeDeps({ meter: (id) => void metered.push(id) });
+  await (await handleProxy(BODY, "u1", deps, KEYS)).text();
+  assertEquals(calls.at(-1), "settle:7:9:4:0:0");
+  assertEquals(metered, [7]);
+});
+
+Deno.test("a failed upstream call bills nothing, so it is not metered", async () => {
+  const metered: number[] = [];
+  const { deps } = fakeDeps({
+    fetch: () => Promise.resolve(new Response("overloaded", { status: 529 })),
+    meter: (id) => void metered.push(id),
+  });
+  assertEquals((await handleProxy(BODY, "u1", deps, KEYS)).status, 502);
+  assertEquals(metered, []);
+});
+
+Deno.test("a failed settle is not metered", async () => {
+  const metered: number[] = [];
+  const { deps } = fakeDeps({ settle: () => Promise.reject(new Error("db down")), meter: (id) => void metered.push(id) });
+  await (await handleProxy(BODY, "u1", deps, KEYS)).text().catch(() => {});
+  assertEquals(metered, []);
+});
+
 Deno.test("passes tool turns and tools upstream and streams tool calls back", async () => {
   let sent: Record<string, unknown> = {};
   const upstream = [
