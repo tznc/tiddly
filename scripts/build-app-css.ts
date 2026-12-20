@@ -6,12 +6,26 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import tailwindcss from "@tailwindcss/postcss";
 import autoprefixer from "autoprefixer";
-import postcss from "postcss";
+import postcss, { type Plugin } from "postcss";
+
+// The site's CSS is in cascade layers (Docusaurus future.v4), and layers
+// declared first lose. Unlayered, the app's CSS wins whichever stylesheet the
+// page loads first. Tailwind writes its layers in priority order, so the
+// unwrapped rules keep it.
+const unlayer: Plugin = {
+  postcssPlugin: "unlayer",
+  OnceExit(root) {
+    root.walkAtRules("layer", (rule) => {
+      if (rule.nodes) rule.replaceWith(rule.nodes);
+      else rule.remove();
+    });
+  },
+};
 
 const to = process.argv[2];
 if (!to) throw new Error("usage: npm run build:app-css -- OUT_FILE");
 const from = path.resolve("src/App.css");
-const result = await postcss([tailwindcss({ base: process.cwd() }), autoprefixer]).process(
+const result = await postcss([tailwindcss({ base: process.cwd() }), autoprefixer, unlayer]).process(
   await fs.readFile(from, "utf8"),
   { from, to: path.resolve(to) },
 );
