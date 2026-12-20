@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture";
+import { DISCORD_INVITE_URL } from "../src/discord";
 
 test("home: the hero", async ({ page }, info) => {
   await page.goto("/");
@@ -119,10 +120,13 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
   const close = page.locator("#get");
   await expect(close.getByRole("heading", { level: 2 })).toHaveText("Get Tiddly on every device");
   await expect(close.getByRole("link", { name: "Download Tiddly" })).toHaveAttribute("href", "/download/");
+  expect(DISCORD_INVITE_URL).toMatch(/^https:\/\/discord\.gg\/[A-Za-z0-9-]+$/);
+  await expect(close.getByRole("link", { name: "Join the Discord" })).toHaveAttribute("href", DISCORD_INVITE_URL);
+  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Discord" })).toHaveAttribute("href", DISCORD_INVITE_URL);
   await capture(page, {
     name: `home-07-close-${info.project.name}`,
     expectations: [
-      "The heading and the plum button sit above the tiddly wordmark, with no empty band between them.",
+      "The heading and the plum button, with a Join the Discord link beside or under it, sit above the tiddly wordmark, with no empty band between them.",
       "The wordmark is at most 208px, about a third of the content width, and is not clipped.",
     ],
   });

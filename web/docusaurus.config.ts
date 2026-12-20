@@ -2,6 +2,7 @@ import docsSearch from './docs-search-plugin';
 import {themes as prismThemes} from 'prism-react-renderer';
 import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
+import {DISCORD_INVITE_URL} from './src/discord';
 
 // Runs in Node.js: no browser APIs or JSX here.
 
@@ -98,7 +99,10 @@ const config: Config = {
         },
         {
           title: 'Project',
-          items: [{label: 'GitHub', href: 'https://github.com/tznc/tiddly'}],
+          items: [
+            {label: 'GitHub', href: 'https://github.com/tznc/tiddly'},
+            {label: 'Discord', href: DISCORD_INVITE_URL},
+          ],
         },
       ],
       copyright: `© ${new Date().getFullYear()} Tiddly`,
