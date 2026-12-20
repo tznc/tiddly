@@ -243,6 +243,17 @@ fn rename_wiki_reports_a_taken_slug() {
 }
 
 #[test]
+fn set_wiki_name_posts_the_plaintext_name() {
+    let id = Uuid::from_u128(7);
+    let (remote, http) = fake_remote(reply(204, ""));
+    remote.set_wiki_name(id, "My Thesis").unwrap();
+    let (req, _) = only_request(&http);
+    assert_eq!(req.url, "https://x.supabase.co/rest/v1/rpc/set_wiki_name");
+    let body: serde_json::Value = serde_json::from_slice(&req.body).unwrap();
+    assert_eq!(body, serde_json::json!({ "p_wiki_id": id, "p_name": "My Thesis" }));
+}
+
+#[test]
 fn set_wiki_metadata_posts_hex_ciphertext() {
     let id = Uuid::from_u128(7);
     let (remote, http) = fake_remote(reply(204, ""));

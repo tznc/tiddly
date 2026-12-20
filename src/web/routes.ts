@@ -2,6 +2,7 @@
  * tiddly.app serves the Docusaurus site at the root and the web app beside it.
  * The app's static files live under APP_BASE (Vite `base` in `--mode web`);
  * the paths in APP_ROUTES serve the app shell, without a trailing slash.
+ * /dashboard/, /account/ and /pricing/ are Docusaurus pages.
  */
 export const APP_BASE = "/_app/";
 export const APP_SHELL = `${APP_BASE}index.html`;
@@ -9,11 +10,8 @@ export const APP_SHELL = `${APP_BASE}index.html`;
 /** A trailing `/*` matches the prefix itself and any path below it. */
 export const APP_ROUTES = [
   "/try",
-  "/sign-in",
-  "/sign-up",
   "/sign-out",
   "/auth/callback",
-  "/dashboard",
   "/settings/*",
   "/invite/*",
 ] as const;

@@ -262,4 +262,16 @@ describe("settings dialog plugin management", () => {
     await waitFor(() => expect(published).toEqual([expect.objectContaining({ title: "$:/plugins/user/today" })]));
     resetTauriMocks();
   }, 30000);
+
+  it("opens on the AI tab when the wiki asks for it", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+    await act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { data: { type: "tiddly:open-settings", tab: "ai" } }));
+    });
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    expect(within(dialog).getByRole("tab", { name: "AI" }).getAttribute("aria-selected")).toBe("true");
+    expect(await within(dialog).findByRole("group", { name: "Anthropic" })).toBeTruthy();
+  }, 30000);
 });

@@ -1,0 +1,30 @@
+name: AI meter
+
+# Sends billed hosted-AI tokens to Stripe Billing Meters (supabase/functions/ai-meter).
+# Each event is keyed by its ai_usage id and token type, so overlapping runs are safe.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    name: report AI usage to Stripe
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_PROJECT_REF: pqoldiiespnalbzbjlzy
+    steps:
+      - name: Run the reporter
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          key=$(curl -fsS -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/api-keys?reveal=true" \
+            | jq -r '.[] | select(.name == "service_role") | .api_key')
+          echo "::add-mask::$key"
+          curl -fsS -X POST "https://$SUPABASE_PROJECT_REF.supabase.co/functions/v1/ai-meter" \
+            -H "Authorization: Bearer $key"

@@ -406,6 +406,25 @@ fn switch_wiki(
     host.snapshot_for_window(&label)
 }
 
+/// Opens the local folder synced to a remote wiki, for a tiddly://wiki/<id>
+/// link from the tiddly.app dashboard.
+#[tauri::command]
+fn open_synced_wiki(
+    remote_wiki_id: String,
+    host: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<SharedAppState> {
+    let label = window_label_from_invoke(window_label);
+    let wiki_id: uuid::Uuid = remote_wiki_id
+        .parse()
+        .map_err(|e| format!("invalid wiki id: {e}"))?;
+    {
+        let mut core = host.core.lock().map_err(|error| error.to_string())?;
+        core.open_synced_wiki_for_window(wiki_id, label.as_str())?;
+    }
+    host.snapshot_for_window(&label)
+}
+
 #[tauri::command]
 fn subwiki_list(
     state: State<'_, AppHost>,
@@ -2434,6 +2453,7 @@ pub fn run() {
             sync_commands::collab_open_presence,
             sync_commands::sync_enable,
             sync_commands::sync_join,
+            open_synced_wiki,
             sync_commands::sync_now,
             get_shared_app_state,
             open_desktop_wiki,

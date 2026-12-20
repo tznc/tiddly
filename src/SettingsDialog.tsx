@@ -1,6 +1,7 @@
-import { PaletteIcon, PuzzleIcon } from "lucide-react";
+import { PaletteIcon, PuzzleIcon, SparklesIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 
+import { AiSettings } from "./AiSettings";
 import AppearanceSettings from "./AppearanceSettings";
 import { Button } from "./components/button";
 import {
@@ -40,6 +41,8 @@ export interface ConvertedNotes {
 
 interface SettingsDialogProps {
   open: boolean;
+  /** The tab to show when the dialog opens; Plugins by default. */
+  tab?: string;
   onOpenChange: (open: boolean) => void;
   /** Called with the new disabled set after a toggle; the wiki must reload to apply it. */
   onPluginsChanged: (disabled: string[]) => void;
@@ -80,6 +83,7 @@ const installedRows = (
 
 const SettingsDialog = ({
   open,
+  tab = "plugins",
   onOpenChange,
   onPluginsChanged,
   onStorageChanged,
@@ -95,6 +99,10 @@ const SettingsDialog = ({
   const [reviewing, setReviewing] = useState<string | null>(null);
   const [browsing, setBrowsing] = useState(false);
   const [publishing, setPublishing] = useState<string | null>(null);
+  const [current, setCurrent] = useState(tab);
+  useEffect(() => {
+    if (open) setCurrent(tab);
+  }, [open, tab]);
 
   const load = () =>
     Promise.all([listPlugins(), pluginBootState()]).then(([next, boot]) => {
@@ -162,7 +170,8 @@ const SettingsDialog = ({
       <DialogContent className="flex h-[min(80vh,640px)] gap-0 overflow-hidden p-0 sm:max-w-3xl">
         <Tabs
           orientation="vertical"
-          defaultValue="plugins"
+          value={current}
+          onValueChange={setCurrent}
           className="flex min-h-0 flex-1 flex-row gap-0"
         >
           <aside className="flex w-48 shrink-0 flex-col gap-3 border-r border-border bg-muted/50 p-3">
@@ -176,6 +185,9 @@ const SettingsDialog = ({
               </SettingsTab>
               <SettingsTab value="appearance" icon={<PaletteIcon />}>
                 Appearance
+              </SettingsTab>
+              <SettingsTab value="ai" icon={<SparklesIcon />}>
+                AI
               </SettingsTab>
             </TabsList>
           </aside>
@@ -236,6 +248,13 @@ const SettingsDialog = ({
               description="Choose the theme for this wiki and the app around it."
             />
             <AppearanceSettings onWikiChanged={onWikiChanged} />
+          </TabsContent>
+          <TabsContent value="ai" className={paneClass}>
+            <PaneHeader
+              title="AI"
+              description="Tiddly AI hosted models, or your own API keys."
+            />
+            {open && current === "ai" && <AiSettings />}
           </TabsContent>
         </Tabs>
         <RegistryDialog
