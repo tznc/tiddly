@@ -315,7 +315,7 @@ const WORKFLOWS_TIDDLER: TiddlerHeader = {
 };
 
 const buildDir = path.dirname(fileURLToPath(import.meta.url));
-const outputDir = path.join(buildDir, "..", "..", "public", "wiki");
+const defaultOutputDir = path.join(buildDir, "..", "..", "public", "wiki");
 const templateDir = path.join(buildDir, "..", "wiki", "template");
 const generatedTemplateDir = path.join(buildDir, "..", "wiki", ".generated", "template");
 const adaptorSourceFile = path.join(buildDir, "..", "wiki", "template-src", "tauri-syncadaptor.ts");
@@ -662,7 +662,14 @@ async function generatePluginPack(config: PluginPackConfig): Promise<void> {
   await fs.writeFile(config.outputTidPath, `${headerLines.join("\n")}\n\n${body}\n`, "utf8");
 }
 
-export function tiddlyBuildPlugin(): Plugin {
+/**
+ * Builds the wiki iframe (TiddlyWiki core plus the first-party plugins) into
+ * `outDir`, without Vite. The Docusaurus site calls it to host the web app.
+ */
+export const buildWikiTemplate = (outDir: string): Promise<void> =>
+  (tiddlyBuildPlugin({ outputDir: outDir }).api as { build: () => Promise<void> }).build();
+
+export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?: string } = {}): Plugin {
   let generationPromise: Promise<void> | null = null;
 
   async function ensureDirClean(dir: string) {
@@ -1386,6 +1393,7 @@ export function tiddlyBuildPlugin(): Plugin {
 
   return {
     name: "tiddlywiki-build",
+    api: { build: queueBuild },
     async buildStart() {
       watchTargets.forEach((target) => {
         this.addWatchFile(target);
