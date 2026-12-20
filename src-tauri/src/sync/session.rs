@@ -433,8 +433,8 @@ impl SyncSession {
     }
 
     /// Gives a remote wiki a slug from `name` (the first free one of
-    /// [`wiki_slug_candidates`]) and stores `name` sealed with the wiki key,
-    /// so it shows on the tiddly.app dashboard. Returns the slug.
+    /// [`wiki_slug_candidates`]) and stores `name`, in plaintext for the
+    /// tiddly.app dashboard and sealed with the wiki key. Returns the slug.
     pub fn set_wiki_name(
         &mut self,
         secrets: &dyn SecretStore,
@@ -447,6 +447,7 @@ impl SyncSession {
             .key
             .seal_metadata(wiki_id.as_bytes(), &wiki_metadata_json(name));
         remote.set_wiki_metadata(wiki_id, crypto.key_version, &sealed)?;
+        remote.set_wiki_name(wiki_id, name)?;
         for slug in wiki_slug_candidates(name).take(20) {
             match remote.rename_wiki(wiki_id, &slug) {
                 Err(SyncError::Conflict) => continue,

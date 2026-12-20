@@ -85,3 +85,14 @@ Deno.test("checkout fails clearly when Stripe has no ai_usage price", async () =
   const missing = { ...deps, priceForLookupKey: (key: string) => Promise.resolve(key === "ai_usage" ? null : `price_${key}`) };
   assertEquals(await handleBilling(SYNC_MONTHLY, USER, CONFIG, missing), { status: 404, error: "no price for ai_usage" });
 });
+
+Deno.test("a listed test account gets the coupon at checkout", async () => {
+  const seen: (string | undefined)[] = [];
+  const deps = { ...fakeDeps("cus_1").deps, createCheckout: (args: { couponId?: string }) => (seen.push(args.couponId), Promise.resolve("u")) };
+  const config = { ...CONFIG, testCoupon: { emails: ["a@test.local"], couponId: "coupon_free" } };
+  await handleBilling(SYNC_MONTHLY, USER, config, deps);
+  await handleBilling(SYNC_MONTHLY, { ...USER, email: "other@test.local" }, config, deps);
+  await handleBilling(SYNC_MONTHLY, USER, { ...config, testCoupon: { emails: ["a@test.local"], couponId: "" } }, deps);
+  await handleBilling(SYNC_MONTHLY, { id: USER.id }, config, deps);
+  assertEquals(seen, ["coupon_free", undefined, undefined, undefined]);
+});

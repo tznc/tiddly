@@ -36,7 +36,7 @@ const actions: SyncPanelActions = {
   listWikis: async () => [],
   join: noop,
   syncNow: () => {},
-  openBilling: noop,
+  openWeb: noop,
   signOut: noop,
 };
 
