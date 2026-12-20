@@ -187,6 +187,12 @@ export interface CiteSourceStatus {
 /** A CSL-JSON item; `id` is the citation key. */
 export type CslItem = { id: string; [field: string]: unknown };
 
+/** A citation style that ships with the app (`cite_styles`). */
+export interface CiteStyle {
+  id: string;
+  title: string;
+}
+
 /** One cited source inside a citation group, e.g. `@key, p. 12`. */
 export interface CiteItem {
   key: string;

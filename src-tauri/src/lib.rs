@@ -1707,21 +1707,21 @@ async fn cite_library(state: State<'_, AppHost>, window_label: Option<String>) -
     .await
 }
 
+/// The citation styles that ship with the app; the first is the default.
+#[tauri::command]
+fn cite_styles() -> Vec<cite::BundledStyle> {
+    cite::BUNDLED_STYLES.to_vec()
+}
+
 #[tauri::command]
 async fn cite_render(
     groups: Vec<Vec<cite::CiteItem>>,
-    style_path: Option<String>,
+    style: Option<String>,
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<cite::Rendered> {
     cite_blocking(state, window_label, move |connection, root, cache| {
-        let style = match style_path {
-            Some(path) if path.to_ascii_lowercase().ends_with(".csl") => {
-                Some(fs::read_to_string(&path).map_err(|error| format!("Cannot read style {path}: {error}"))?)
-            }
-            Some(path) => return Err(format!("A citation style must be a .csl file: {path}")),
-            None => None,
-        };
+        let style = cite::resolve_style(style.as_deref())?;
         let paths = cite_sources::source_paths(connection, root)?;
         let mut keys: Vec<String> = Vec::new();
         for item in groups.iter().flatten() {
@@ -1730,7 +1730,7 @@ async fn cite_render(
             }
         }
         let items = cache.references(&paths, &keys, |missing| zotero::export(&zotero::base_url(), missing))?;
-        cite::render(&groups, &items, style.as_deref())
+        cite::render(&groups, &items, Some(&style))
     })
     .await
 }
@@ -2470,6 +2470,7 @@ pub fn run() {
             cite_remove_source,
             cite_library,
             cite_render,
+            cite_styles,
             zotero_status,
             zotero_search,
             zotero_cayw,
