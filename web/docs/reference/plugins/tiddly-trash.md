@@ -1,0 +1,49 @@
+---
+description: "Move notes to Trash, restore them or permanently remove stored copies."
+title: "Trash plugin API for TiddlyWiki"
+sidebar_label: "Trash"
+---
+
+# Trash
+
+Move notes to Trash, restore them or permanently remove stored copies.
+
+**Plugin**  `$:/plugins/tiddly-trash`
+
+**Current build** · Without the manager, use a backup for recovery. Do not substitute a permanent deletion for the move action.
+
+## Targets
+
+:::danger[An empty move selection can move a different note]
+If no requested title exists and passes protection checks, `action-movetotrash` tries the first eligible story title, then another wiki title. It can even retry while the wiki loads. Never invoke it with an unchecked filter, missing title or protected target.
+:::
+
+Supply `$tiddler` for one exact title or `$filter` for a selection. The actions combine both inputs and remove duplicates. Inspect a filter in a list before applying it. Move and restore also accept `story`, defaulting to `$:/StoryList`.
+
+| Action | Effect |
+| --- | --- |
+| `action-movetotrash` | Stores a copy in `$:/TiddlyTrash` and removes the live note |
+| `action-restorefromtrash` | Reinstates a stored copy. Title collisions can produce a `(from trash)` suffix with a number if needed. |
+| `action-deleteforeverfromtrash` | Removes the stored copy from Trash. Require explicit confirmation in your own UI before invoking this action. |
+
+## Manager
+
+`<$tiddly-trash-manager/>` lists trashed titles. Prefer its controls for interactive [recovery](../../guides/restore-tiddlers.md). Deleting a file outside Tiddly bypasses the move action.
+
+## Example
+
+```text
+<$button><$action-restorefromtrash $tiddler="Practice note"/>Restore practice note</$button>
+```
+
+Use after moving Practice note to Trash. Search for the restored title and check its body.
+
+## Guard the move action
+
+Recheck the requested titles when the button is clicked. If none is eligible, skip the action entirely. For a batch operation show the resolved list for confirmation and test a stale selection in a disposable wiki. The fallback applies to move. Restore and permanent deletion operate on stored copies.
+
+Widget module in this build — `$:/plugins/tiddly-trash/trash.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-trash/index.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-trash/trash-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
+
+[Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

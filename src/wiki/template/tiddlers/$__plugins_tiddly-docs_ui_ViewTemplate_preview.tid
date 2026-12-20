@@ -1,0 +1,9 @@
+title: $:/plugins/tiddly-docs/ui/ViewTemplate/preview
+tags: $:/tags/ViewTemplate
+list-after: $:/core/ui/ViewTemplate/body
+
+\whitespace trim
+\define state() $:/state/tiddly-docs/preview/$(currentTiddler)$
+<$reveal type="match" state=<<state>> text="show">
+<$tiddly-docs-preview tiddler=<<currentTiddler>>/>
+</$reveal>

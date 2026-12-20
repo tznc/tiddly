@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
-import { listPlugins, pluginBootState, twPutTiddler } from "../src/lib/api";
+import { babelSettingsGet, listPlugins, pluginBootState, twPutTiddler } from "../src/lib/api";
 import { emitEvent, resetTauriMocks, setCommandHandler } from "./setup";
 import { TestWiki } from "./test-utils";
 
@@ -54,6 +54,23 @@ describe("settings dialog plugin management", () => {
         new URL(src, "http://localhost").searchParams.get("disabledPlugins"),
       ).toBe(JSON.stringify(["$:/plugins/tiddly-graph"]));
     });
+  }, 30000);
+
+  it("turns code blocks on for this device; they start off", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+
+    const dialog = await openSettings();
+    const allow = await within(dialog).findByRole("switch", { name: "Allow code blocks to run on this device" });
+    await waitFor(() => expect(allow.hasAttribute("disabled")).toBe(false));
+    expect(allow.getAttribute("aria-checked")).toBe("false");
+
+    await user.click(allow);
+
+    await waitFor(() => expect(allow.getAttribute("aria-checked")).toBe("true"));
+    expect(await babelSettingsGet()).toEqual({ enabled: true });
   }, 30000);
 
   it("opens from the wiki sidebar's Settings button", async () => {

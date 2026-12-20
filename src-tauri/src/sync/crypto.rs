@@ -45,8 +45,10 @@ const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 const ASSET_AAD: &[u8] = b"tiddly/sync/asset/v1";
 const ASSET_NAME_INFO: &[u8] = b"tiddly/sync/asset-name/v1";
 const PADDED_AAD: &[u8] = b"tiddly/sync/padded/v2";
+const PRESENCE_AAD: &[u8] = b"tiddly/collab/presence/v1";
 const MIN_PADDED_LEN: usize = 256;
 const HISTORY_INFO: &[u8] = b"tiddly/sync/key-history/v1";
+const METADATA_AAD: &[u8] = b"tiddly/sync/wiki-metadata/v1";
 
 #[derive(Clone)]
 pub struct WikiKey {
@@ -150,6 +152,17 @@ impl WikiKey {
             .map_err(|_| "asset failed authentication".to_string())
     }
 
+    /// Encrypts a presence payload, bound to its wiki and padded so the
+    /// length does not tell titles apart.
+    pub fn seal_presence(&self, wiki_id: &[u8; 16], plaintext: &[u8]) -> Vec<u8> {
+        self.seal_padded(&[PRESENCE_AAD, wiki_id].concat(), plaintext)
+    }
+
+    pub fn open_presence(&self, wiki_id: &[u8; 16], payload: &[u8]) -> CryptoResult<Vec<u8>> {
+        self.open_padded(&[PRESENCE_AAD, wiki_id].concat(), payload)
+            .map_err(|_| "presence failed authentication".to_string())
+    }
+
     /// Seals `previous` (the key of version `version - 1`) under this key,
     /// which is version `version` and took over after sync id `rotated_at`.
     /// Uses its own subkey and binds the wiki, version and rotation point, so
@@ -210,6 +223,16 @@ impl WikiKey {
             .expand(HISTORY_INFO, &mut key)
             .expect("32 bytes is a valid HKDF length");
         XChaCha20Poly1305::new(&key.into())
+    }
+
+    /// Encrypts the wiki's metadata (its name) for the dashboard.
+    pub fn seal_metadata(&self, wiki_id: &[u8; 16], plaintext: &[u8]) -> Vec<u8> {
+        self.seal_with_aad(&[METADATA_AAD, wiki_id.as_slice()].concat(), plaintext)
+    }
+
+    pub fn open_metadata(&self, wiki_id: &[u8; 16], payload: &[u8]) -> CryptoResult<Vec<u8>> {
+        self.open_with_aad(&[METADATA_AAD, wiki_id.as_slice()].concat(), payload)
+            .map_err(|_| "wiki metadata failed authentication".to_string())
     }
 
     fn seal_with_aad(&self, aad: &[u8], plaintext: &[u8]) -> Vec<u8> {

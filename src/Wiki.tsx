@@ -10,7 +10,9 @@ import { COLOR_SCHEME_TITLE, STYLE_CONFIG_TITLE, tiddlySlug } from "./themes/con
 import { THEME_CONFIG_TITLE } from "./themes/first-party";
 import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
+import { PublishHost } from "./publish/PublishHost";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
+import type { PresencePeer } from "./sync/realtime";
 import { SyncProvider } from "./sync/SyncProvider";
 import {
   applyThemeModeClass,
@@ -177,6 +179,10 @@ function Wiki({ wikiId }: WikiProps) {
     iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:tiddlers-imported" }, "*");
   };
 
+  const showPeers = (peers: PresencePeer[]) => {
+    iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:presence-peers", peers }, "*");
+  };
+
   const convertExistingNotes = async (): Promise<ConvertedNotes> => {
     const frame = iframeRef.current?.contentWindow as
       | (Window & { __TIDDLY_CONVERT_TO_MARKDOWN__?: () => { converted: string[]; kept: string[] } })
@@ -189,7 +195,7 @@ function Wiki({ wikiId }: WikiProps) {
   };
 
   return (
-    <SyncProvider wikiId={wikiId} onPulled={reloadFromDisk}>
+    <SyncProvider wikiId={wikiId} onPulled={reloadFromDisk} onPeers={showPeers}>
       <section className="relative min-h-0">
         {safeMode && (
           <div
@@ -224,6 +230,7 @@ function Wiki({ wikiId }: WikiProps) {
         {pluginReview}
       </section>
       <SyncPanelHost />
+      <PublishHost />
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}

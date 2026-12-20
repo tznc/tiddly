@@ -106,6 +106,18 @@ export interface HistoryVersionSummary {
   changeType: "save" | "delete";
   snapshotAt: string;
   revision: string | null;
+  /** The member whose signed change this was; `null` when made on this device. */
+  author: string | null;
+}
+
+/** One version in the wiki-wide activity feed (`history_recent_activity`). */
+export interface HistoryActivityEntry {
+  id: number;
+  title: string;
+  changeType: "save" | "delete";
+  snapshotAt: string;
+  /** The member whose signed change this was; `null` when made on this device. */
+  author: string | null;
 }
 
 export interface WorkflowRunRecord {
@@ -220,6 +232,35 @@ export interface MarkdownStorageState {
   enabled: boolean;
   /** False for Obsidian vaults and Logseq graphs, which always store notes as Markdown. */
   supported: boolean;
+}
+
+/** A heading of an `.org` file (`org_items`); `path` is the enclosing headings then its own, dates use the field form. */
+export interface OrgItem {
+  file: string;
+  path: string[];
+  start: number;
+  end: number;
+  level: number;
+  todo: string | null;
+  done: boolean;
+  priority: string | null;
+  scheduled: string | null;
+  deadline: string | null;
+  closed: string | null;
+  tags: string[];
+  id: string | null;
+}
+
+/** Changes to one heading (`org_item_update`): omit to keep, `""` removes; `now` is local `YYYY-MM-DDTHH:MM`. */
+export interface OrgItemUpdate {
+  file: string;
+  start: number;
+  heading: string;
+  todo?: string;
+  priority?: string;
+  scheduled?: string;
+  deadline?: string;
+  now: string;
 }
 
 export interface PluginList {

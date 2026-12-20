@@ -38,8 +38,8 @@ describe("graph integration", () => {
     await act(async () => {
       dispatchGraphNodeSelect(iframeWin, "Atlas onboarding — guiding principles");
     });
-    await iframeQueries.findByText("project");
-    await iframeQueries.findByText("research");
+    await iframeQueries.findByText("project", { selector: "aside button.tag" });
+    await iframeQueries.findByText("research", { selector: "aside button.tag" });
   }, 10000);
 
   it("lists backlinks with title and contextual snippet", async () => {

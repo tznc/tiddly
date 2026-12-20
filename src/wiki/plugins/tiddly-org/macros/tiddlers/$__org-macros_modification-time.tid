@@ -1,0 +1,4 @@
+title: $:/org-macros/modification-time
+tags: $:/tags/Macro/Org
+
+<$org-macro-value kind="modified" format="""$1"""/>

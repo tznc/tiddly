@@ -187,13 +187,13 @@ impl LocalSide for CoreLocal<'_> {
         Ok(store::cursor(&conn, &wiki_root)?)
     }
 
-    fn apply(&mut self, changes: &[(i64, Change)]) -> Result<(), SyncError> {
+    fn apply(&mut self, changes: &[(i64, Uuid, Change)]) -> Result<(), SyncError> {
         let conn = self.core.connection()?;
         let wiki_root = self.linked_root(&conn)?;
         let store = self
             .core
             .wiki_store_for_invocation_mut(self.webview_label)?;
-        for (sync_id, change) in changes {
+        for (sync_id, author, change) in changes {
             let before = store.get_tiddler(&change.title).ok();
             let merge = store.apply_remote_change(&conn, change)?;
             reindex(
@@ -203,6 +203,7 @@ impl LocalSide for CoreLocal<'_> {
                 &change.title,
                 &merge,
                 before.as_ref(),
+                &author.to_string(),
             );
             store::set_cursor(&conn, &wiki_root, *sync_id)?;
         }
@@ -225,6 +226,7 @@ fn reindex(
     title: &str,
     merge: &Merge,
     before: Option<&TwFields>,
+    author: &str,
 ) {
     let now = tw_timestamp_now();
     match merge {
@@ -232,26 +234,28 @@ fn reindex(
         Merge::Write(fields) => {
             let _ = rag::incremental_upsert(store.wiki_root(), title, fields, &now);
             let _ = graph::incremental_upsert(conn, wiki_root, title, fields, &now);
-            let _ = history::record_snapshot(
+            let _ = history::record_remote_snapshot(
                 conn,
                 wiki_root,
                 title,
                 fields,
                 history::CHANGE_TYPE_SAVE,
                 &now,
+                author,
             );
         }
         Merge::Delete => {
             let _ = rag::incremental_delete(store.wiki_root(), title, &now);
             let _ = graph::incremental_delete(conn, wiki_root, title, &now);
             if let Some(before) = before {
-                let _ = history::record_snapshot(
+                let _ = history::record_remote_snapshot(
                     conn,
                     wiki_root,
                     title,
                     before,
                     history::CHANGE_TYPE_DELETE,
                     &now,
+                    author,
                 );
             }
         }
@@ -331,7 +335,7 @@ impl WikiStore {
         let (path, replaced_path) = self.path_for_write(title, &fields);
         self.write_tiddler_file(title, &path, &fields)?;
         if let Some(old) = replaced_path {
-            super::remove_note_files(&old)?;
+            super::remove_note_files(self.fs.as_ref(), &old)?;
         }
         self.tiddlers
             .insert(title.to_string(), StoredTiddler { fields, path });
@@ -570,6 +574,8 @@ mod round_tests {
             1,
             "remote writes are kept in version history"
         );
+        let author = Uuid::from_u128(1).to_string();
+        assert_eq!(versions[0].author.as_deref(), Some(author.as_str()), "by the account that signed them");
     }
     #[test]
     fn external_tid_edits_reach_other_devices() {

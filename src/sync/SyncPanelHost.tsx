@@ -15,6 +15,8 @@ import {
   syncSetupKeys,
   syncSignOut,
   syncUnlinkDevice,
+  collabAcceptInvite,
+  collabMyInvites,
 } from "../lib/api";
 import { supabase } from "./auth";
 import { completeSignIn, startGoogleSignIn } from "./oauth";
@@ -93,6 +95,8 @@ export const SyncPanelHost = () => {
     approveLink: (code) => command(() => syncApproveLink(code)),
     listDevices: syncListDevices,
     unlinkDevice: (id) => command(() => syncUnlinkDevice(id)),
+    listInvites: collabMyInvites,
+    acceptInvite: collabAcceptInvite,
     enable: async () => void (await command(syncEnable)),
     listWikis: async () => {
       const { data, error } = await client.from("wikis").select("id, created_at").order("created_at");

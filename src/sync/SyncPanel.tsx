@@ -13,7 +13,7 @@ import {
 import { Button } from "../components/button";
 import { Input } from "../components/input";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "../components/sheet";
-import type { LinkedDevice, SyncStatus } from "../lib/api";
+import type { CollabMyInvite, LinkedDevice, SyncStatus } from "../lib/api";
 import type { SyncDriverState } from "./driver";
 
 export interface SyncPanelActions {
@@ -32,6 +32,10 @@ export interface SyncPanelActions {
   listDevices: () => Promise<LinkedDevice[]>;
   /** Unlinks a device and rotates the keys of every wiki it could read. */
   unlinkDevice: (id: string) => Promise<void>;
+  /** Invites to other people's wikis, addressed to this account. */
+  listInvites: () => Promise<CollabMyInvite[]>;
+  /** Accepts an invite; the owner's app then shares the wiki. */
+  acceptInvite: (id: string) => Promise<void>;
   enable: () => Promise<void>;
   /** Wikis this account already syncs, oldest first. */
   listWikis: () => Promise<RemoteWiki[]>;
@@ -140,6 +144,7 @@ export const SyncPanel = ({
         </SheetHeader>
         <div className="flex flex-col gap-4 px-4">
           {body}
+          {status?.keysReady && !recoveryKey && <Invites busy={busy} run={run} actions={actions} />}
           {status?.keysReady && !recoveryKey && <Devices busy={busy} run={run} actions={actions} />}
           {error && (
             <p role="alert" className="text-destructive">
@@ -330,6 +335,42 @@ const deviceName = (device: LinkedDevice) => {
 };
 
 /** This account's devices: unlink one, or link a new one. */
+/** Invites to other people's wikis; hidden when there are none. */
+const Invites = ({ busy, run, actions }: StepProps) => {
+  const [invites, setInvites] = useState<CollabMyInvite[]>([]);
+  useEffect(() => {
+    void run(async () => setInvites(await actions.listInvites()));
+    // Once per visit; the host rebuilds `actions` on every render.
+  }, []);
+  if (invites.length === 0) return null;
+  const accept = (id: string) =>
+    run(async () => {
+      await actions.acceptInvite(id);
+      setInvites(await actions.listInvites());
+    });
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="font-medium">Invites</h3>
+      <ul className="flex flex-col divide-y rounded-md border">
+        {invites.map((invite) => (
+          <li key={invite.id} className="flex items-center justify-between gap-2 px-3 py-2">
+            <span>
+              {invite.accepted
+                ? `Accepted. The wiki appears here once ${invite.invitedByEmail}'s app shares it.`
+                : `${invite.invitedByEmail} invited you to ${invite.role === "viewer" ? "view" : "edit"} a wiki.`}
+            </span>
+            {!invite.accepted && (
+              <Button size="sm" disabled={busy} onClick={() => accept(invite.id)}>
+                Accept
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
+
 const Devices = ({ busy, run, actions }: StepProps) => {
   const [devices, setDevices] = useState<LinkedDevice[] | null>(null);
   const [unlinking, setUnlinking] = useState<LinkedDevice | null>(null);

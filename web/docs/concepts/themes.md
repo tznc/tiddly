@@ -1,5 +1,4 @@
 ---
-sidebar_position: 2
 description: "How Tiddly themes work, and how to write one with styles, layouts and light or dark color schemes."
 ---
 

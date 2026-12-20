@@ -1,0 +1,8 @@
+title: $:/plugins/tiddly-collab/ui/Presence
+tags: $:/tags/tiddly/anchor/header-actions
+list-before: $:/plugins/tiddly-collab/ui/ButtonShare
+caption: Who else is here
+description: Shows the other people who have this wiki open
+
+\whitespace trim
+<$tiddly-collab-presence/>

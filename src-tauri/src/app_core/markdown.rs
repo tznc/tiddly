@@ -117,7 +117,7 @@ impl WikiStore {
     }
 }
 
-fn write_atomic(path: &Path, contents: &str) -> AppResult<()> {
+pub(super) fn write_atomic(path: &Path, contents: &str) -> AppResult<()> {
     let mut temp_name = path.as_os_str().to_owned();
     temp_name.push(".tmp");
     let temp = PathBuf::from(temp_name);

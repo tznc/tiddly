@@ -11,6 +11,7 @@ import {
 } from "./components/dialog";
 import { Switch } from "./components/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/tabs";
+import { BabelSettingsSection } from "./BabelSettingsSection";
 import {
   exportPlugin,
   getMarkdownStorage,
@@ -195,6 +196,7 @@ const SettingsDialog = ({
               conversion={conversion}
               onConvert={convertExisting}
             />
+            <BabelSettingsSection open={open} onError={setError} />
             <PluginSection
               heading="Built-in plugins"
               rows={firstPartyRows}

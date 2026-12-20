@@ -130,7 +130,7 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
 
 test("docs: the overview page", async ({ page }, info) => {
   await page.goto("/docs/");
-  await expect(page.getByRole("heading", { level: 1, name: "Tiddly" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Use your TiddlyWiki in Tiddly" })).toBeVisible();
   await capture(page, {
     name: `docs-01-overview-${info.project.name}`,
     expectations: [
@@ -228,4 +228,84 @@ test.describe("download: an Android visitor", () => {
       ],
     });
   });
+});
+
+test("docs: find a widget and follow its plugin link", async ({ page }) => {
+  await page.goto("/docs/");
+  await page.locator("article").getByRole("link", { name: "built-in plugin API reference" }).click();
+  const search = page.getByRole("searchbox", { name: "Filter plugins and symbols" });
+  const results = page.getByRole("list", { name: "Plugin reference" });
+  await search.fill("missing-widget-name");
+  await expect(page.getByText("No matches.", { exact: false })).toBeVisible();
+  await search.fill("<$action-settodo/>");
+  await expect(results.getByRole("listitem")).toHaveCount(1);
+  await results.getByRole("link", { name: "Tasks" }).click();
+  await expect(page.getByRole("heading", { name: "action-settodo" })).toBeVisible();
+});
+
+test("docs: service guides keep publishing separate from private sharing", async ({ page }) => {
+  await page.goto("/docs/");
+  const article = page.locator("article");
+  await article.getByRole("link", { name: "Compare sync, sharing and public hosting" }).click();
+  await expect(page).toHaveURL(/\/docs\/service\/$/);
+  await article.getByRole("link", { name: "Publish to the web", exact: true }).click();
+  await expect(article).toContainText("Search engines may index it");
+  await article.getByRole("link", { name: "private sharing" }).click();
+  await expect(article.getByRole("heading", { level: 1 })).toHaveText("Share a private wiki");
+});
+
+test("docs: authoring paths and downloadable plugin", async ({ page }) => {
+  await page.goto("/docs/authoring/");
+  const article = page.locator("article");
+  await article.getByRole("link", { name: "Package a reading queue" }).click();
+  const link = article.getByRole("link", { name: "Download reading-queue.tid" });
+  const example = await page.request.get((await link.getAttribute("href"))!);
+  expect(example.ok()).toBe(true);
+  expect(await example.text()).toContain("title: $:/plugins/user/reading-queue");
+  await page.goto("/docs/reference/plugins/");
+  await page.getByRole("list", { name: "Plugin reference" }).getByRole("link", { name: "action-cyclepriority", exact: true }).click();
+  await expect(page).toHaveURL(/tiddly-org\/#action-cyclepriority$/);
+  await expect(page.locator("#action-cyclepriority")).toBeVisible();
+});
+
+test("docs: search fields, service guides and widget names", async ({ page }) => {
+  await page.goto("/search/");
+  const query = page.getByRole("searchbox", { name: "Find a task, widget or field" });
+  const matches = page.getByRole("list", { name: "Search results" });
+  await query.fill("action-cyclepriority");
+  await expect(matches.getByRole("link", { name: "Tasks plugin API for TiddlyWiki" })).toBeVisible();
+  await query.fill("recovery key");
+  await expect(matches.locator('a[href*="/docs/service/"]').first()).toBeVisible();
+  await query.fill("no_matching_symbol");
+  await expect(page.getByRole("status").filter({ hasText: "No results" })).toBeVisible();
+  await query.fill("field:review");
+  await matches.getByRole("link", { name: "Combine filter runs" }).click();
+  await expect(page.locator("article h1")).toHaveText("Combine filter runs");
+});
+
+test("docs: follow a sync problem to recovery advice", async ({ page }) => {
+  await page.goto("/docs/service/");
+  const article = page.locator("article");
+  await article.getByRole("link", { name: "Find a missing update" }).click();
+  await expect(article).toContainText("Signing out removes the local sync secret key");
+  await article.getByRole("link", { name: "status message" }).click();
+  await expect(article).toContainText("update_required");
+});
+
+test("docs: download the full anchor lab from the author guide", async ({ page }) => {
+  await page.goto("/docs/authoring/");
+  const article = page.locator("article");
+  await article.getByRole("link", { name: "Test all eight anchors" }).click();
+  const link = article.getByRole("link", { name: "Download reading-anchors.tid" });
+  const response = await page.request.get((await link.getAttribute("href"))!);
+  expect(response.ok()).toBe(true);
+  expect(await response.text()).toContain("$:/tags/tiddly/anchor/board-columns");
+});
+
+test("docs: shared tool symbols point to their own reference", async ({ page }) => {
+  await page.goto("/docs/reference/plugins/");
+  await page.getByRole("searchbox", { name: "Filter plugins and symbols" }).fill("plugin_preview");
+  await page.getByRole("link", { name: "plugin_preview", exact: true }).click();
+  await expect(page).toHaveURL(/agent-tools\/#preview-and-approval$/);
+  await expect(page.locator("#preview-and-approval")).toBeVisible();
 });

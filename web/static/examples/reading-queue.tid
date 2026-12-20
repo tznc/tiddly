@@ -1,0 +1,16 @@
+title: $:/plugins/user/reading-queue
+name: Reading queue
+version: 1.0.0
+type: application/json
+plugin-type: plugin
+
+{
+  "tiddlers": {
+    "$:/plugins/user/reading-queue/card": {
+      "title": "$:/plugins/user/reading-queue/card",
+      "tags": "$:/tags/HomeWidget",
+      "caption": "Reading queue",
+      "text": "<$list filter=\"[tag[Reading]!field:reading-status[read]sort[title]]\" emptyMessage=\"All caught up\">\n  <$link/> <$button>Finished<$action-setfield $tiddler=<<currentTiddler>> reading-status=\"read\"/></$button><br/>\n</$list>"
+    }
+  }
+}
