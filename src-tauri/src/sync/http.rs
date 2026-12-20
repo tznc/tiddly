@@ -83,3 +83,32 @@ impl Http for UreqHttp {
         Ok(HttpResponse { status, body })
     }
 }
+
+/// The web worker's transport: a synchronous `XMLHttpRequest`. Browsers allow
+/// a synchronous request with a binary response only in a worker, so the web
+/// app runs the core there.
+#[cfg(target_arch = "wasm32")]
+pub struct XhrHttp;
+
+#[cfg(target_arch = "wasm32")]
+impl Http for XhrHttp {
+    fn send(&self, req: HttpRequest, max_body: u64) -> Result<HttpResponse, String> {
+        use web_sys::{XmlHttpRequest, XmlHttpRequestResponseType};
+        let js = |error: wasm_bindgen::JsValue| format!("{error:?}");
+        let xhr = XmlHttpRequest::new().map_err(js)?;
+        xhr.open_with_async(req.method, &req.url, false).map_err(js)?;
+        xhr.set_response_type(XmlHttpRequestResponseType::Arraybuffer);
+        for (name, value) in &req.headers {
+            xhr.set_request_header(name, value).map_err(js)?;
+        }
+        let mut body = req.body;
+        if body.is_empty() { xhr.send() } else { xhr.send_with_opt_u8_array(Some(&mut body)) }
+            .map_err(|error| format!("{} {}: {error:?}", req.method, req.url))?;
+        let status = xhr.status().map_err(js)?;
+        let bytes = js_sys::Uint8Array::new(&xhr.response().map_err(js)?);
+        if u64::from(bytes.length()) > max_body {
+            return Err(format!("response body is over {max_body} bytes"));
+        }
+        Ok(HttpResponse { status, body: bytes.to_vec() })
+    }
+}

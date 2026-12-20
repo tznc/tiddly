@@ -61,6 +61,9 @@ ruzstd = "0.8"
 getrandom = { version = "0.2", features = ["js"] }
 # `WebCore` for JavaScript (src/web.rs). Matches Cargo.lock's version.
 wasm-bindgen = "0.2"
+# `XhrHttp` (src/sync/http.rs): synchronous XHR in the web worker.
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["XmlHttpRequest", "XmlHttpRequestResponseType"] }
 uuid = { version = "1", features = ["js"] }
 
 # Smoke tests in a browser: see tests/wasm_smoke.rs for the command.
