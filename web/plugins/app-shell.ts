@@ -1,8 +1,17 @@
 import {spawn} from 'node:child_process';
+import {readFile, writeFile} from 'node:fs/promises';
 import path from 'node:path';
 import type {LoadContext, Plugin} from '@docusaurus/types';
 import {APP_ROUTES} from '../../src/web/routes';
-import {APP_SHELL_BASE, APP_SHELL_CSS, appShellRoutes, importMetaEnv} from '../src/lib/app-shell';
+import {
+  APP_SHELL_BASE,
+  APP_SHELL_CSS,
+  appShellRoutes,
+  importMetaEnv,
+  inlineScriptHashes,
+  pagesHeaders,
+  pagesRedirects,
+} from '../src/lib/app-shell';
 
 // Runs in Node.js. Hosts the web app (../src/App.tsx) on the app routes.
 
@@ -42,6 +51,14 @@ export default function appShell(_context: LoadContext): Plugin {
       for (const route of appShellRoutes(APP_ROUTES)) {
         actions.addRoute({...route, component: '@site/src/components/AppShell'});
       }
+    },
+    // Cloudflare Pages reads these from the build. No middleware runs on the
+    // site: _redirects serves /settings/* and /invite/* subpaths their page,
+    // and _headers sets the app pages' CSP (with the page's inline script hash).
+    async postBuild({outDir}) {
+      const shell = await readFile(path.join(outDir, APP_SHELL_BASE, 'index.html'), 'utf8');
+      await writeFile(path.join(outDir, '_redirects'), pagesRedirects(APP_ROUTES));
+      await writeFile(path.join(outDir, '_headers'), pagesHeaders(APP_ROUTES, await inlineScriptHashes(shell)));
     },
     configureWebpack(_config, _isServer, {currentBundler}) {
       return {

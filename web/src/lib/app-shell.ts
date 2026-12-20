@@ -31,3 +31,59 @@ export const importMetaEnv = (env: Record<string, string | undefined>) => ({
   VITE_SUPABASE_URL: env.SUPABASE_URL || undefined,
   VITE_SUPABASE_ANON_KEY: env.SUPABASE_ANON_KEY || undefined,
 });
+
+/**
+ * Cloudflare Pages `_redirects`: a wildcard app route (`/invite/*`) serves its
+ * page for every path below it, with status 200. No middleware runs on the site.
+ */
+export const pagesRedirects = (appRoutes: readonly string[]): string =>
+  appRoutes
+    .filter((route) => route.endsWith("/*"))
+    .map((route) => `${route} ${route.slice(0, -1)} 200\n`)
+    .join("");
+
+/**
+ * CSP for the app pages. Inline scripts run only by hash: each Docusaurus page
+ * has one, which sets the colour mode. The wiki iframe (/app/wiki/index.html)
+ * does not get it: TiddlyWiki boots from inline scripts and evaluates its modules.
+ */
+export const contentSecurityPolicy = (scriptHashes: readonly string[]): string =>
+  [
+    "default-src 'self'",
+    ["script-src 'self' 'wasm-unsafe-eval'", ...scriptHashes].join(" "),
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self' https://*.supabase.co wss://*.supabase.co",
+    "frame-src 'self'",
+    "worker-src 'self' blob:",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join("; ");
+
+/** CSP sources ('sha256-…') for each inline <script> in `html`. */
+export const inlineScriptHashes = async (html: string): Promise<string[]> => {
+  const bodies = [...html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script>/gi)]
+    .filter(([, attrs = ""]) => !/\ssrc\s*=/i.test(` ${attrs}`))
+    .map(([, , body = ""]) => body);
+  return Promise.all(
+    bodies.map(async (body) => {
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+      return `'sha256-${btoa(String.fromCharCode(...new Uint8Array(digest)))}'`;
+    }),
+  );
+};
+
+/**
+ * Cloudflare Pages `_headers`: the CSP and noindex on each app page. Paths are
+ * exact, so the files below /app/ (the wiki iframe) keep the site defaults.
+ */
+export const pagesHeaders = (appRoutes: readonly string[], scriptHashes: readonly string[]): string =>
+  [APP_SHELL_BASE, ...appRoutes.map((route) => (route.endsWith("/*") ? route : `${route}/`))]
+    .map(
+      (path) =>
+        `${path}\n  Content-Security-Policy: ${contentSecurityPolicy(scriptHashes)}\n  X-Robots-Tag: noindex\n`,
+    )
+    .join("");
