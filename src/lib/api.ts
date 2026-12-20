@@ -16,9 +16,12 @@ import type {
   GraphIndexStatus,
   GraphNetworkResponse,
   GraphNodeDetailResponse,
+  HistoryActivityEntry,
   HistoryVersionSummary,
   ImportTiddlerFilesResult,
   MarkdownStorageState,
+  OrgItem,
+  OrgItemUpdate,
   PluginBootState,
   CatalogEntry,
   RegistryListing,
@@ -132,6 +135,20 @@ export const importTiddlerFiles = (paths: string[]) =>
     withWindowLabel({ paths }),
   );
 
+/** Every tiddler of the active wiki with all fields, for building a pub.tiddly.app site. */
+export const publishTiddlers = () => tauriInvoke<TwFields[]>("publish_tiddlers", withWindowLabel({}));
+
+export interface PublishFile {
+  url: string;
+  body: string;
+  contentType: string;
+}
+
+/** PUTs a built site to presigned R2 URLs; poll {@link publishUploadProgress} meanwhile. */
+export const publishUpload = (files: PublishFile[]) => tauriInvoke<void>("publish_upload", { files });
+
+export const publishUploadProgress = () => tauriInvoke<{ done: number; total: number }>("publish_upload_progress");
+
 /** Reads a dropped Obsidian `.canvas` file's text; refuses any other kind of file. */
 export const readCanvasFile = (path: string) => tauriInvoke<string>("read_canvas_file", { path });
 
@@ -150,6 +167,66 @@ export const approvePlugin = (title: string) =>
 /** Saves a plugin pack as a `.json` file the user picks. Resolves with the path, or null if cancelled. */
 export const exportPlugin = (title: string) =>
   tauriInvoke<string | null>("export_plugin", withWindowLabel({ title }));
+
+export type BabelLang = "sh" | "bash" | "python" | "node";
+
+export type BabelRunRequest = {
+  /** Tiddler holding the block (run log). */
+  title: string;
+  lang: BabelLang;
+  /** Raw header args; part of the trust hash. */
+  headerArgs: string;
+  /** Code with `:var` values already expanded. */
+  code: string;
+  dir?: string;
+  timeoutMs?: number;
+};
+
+export type BabelRunResponse = {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  timedOut: boolean;
+  truncated: boolean;
+  durationMs: number;
+};
+
+/** Runs a code block with a local interpreter in the wiki folder. Desktop only; refused unless allowed on this device. */
+export const babelRun = (request: BabelRunRequest) =>
+  tauriInvoke<BabelRunResponse>("babel_run", withWindowLabel({ request }));
+
+export type BabelSettings = { enabled: boolean };
+
+/** Whether code blocks may run on this device (off by default, never synced). */
+export const babelSettingsGet = () => tauriInvoke<BabelSettings>("babel_settings_get");
+
+export const babelSettingsSet = (enabled: boolean) => tauriInvoke<BabelSettings>("babel_settings_set", { enabled });
+
+export type BabelBlockRef = { title: string; lang: string; headerArgs: string; code: string };
+
+export type BabelTrust = { hash: string; trusted: boolean };
+
+/** Whether this device trusts the block as written; the hash is computed in Rust. */
+export const babelTrustCheck = (block: BabelBlockRef) =>
+  tauriInvoke<BabelTrust>("babel_trust_check", withWindowLabel({ block }));
+
+/** Trusts the block as written; any edit asks again. */
+export const babelTrustGrant = (block: BabelBlockRef) =>
+  tauriInvoke<BabelTrust>("babel_trust_grant", withWindowLabel({ block }));
+
+export type BabelRunRecord = {
+  title: string;
+  hash: string;
+  lang: string;
+  exitCode: number | null;
+  timedOut: boolean;
+  durationMs: number;
+  ranAt: string;
+};
+
+/** Run log for the current wiki, newest first. */
+export const babelRunsList = (title?: string, limit?: number) =>
+  tauriInvoke<BabelRunRecord[]>("babel_runs_list", withWindowLabel({ title, limit }));
 
 /** Plugins in the registry, newest first; `query` matches name or description. Needs sign-in. */
 export const registrySearch = (query: string) => tauriInvoke<RegistryListing[]>("registry_search", { query });
@@ -186,6 +263,17 @@ export const getMarkdownStorage = () =>
 /** Turns Markdown storage on or off. Notes change format the next time they are saved. */
 export const setMarkdownStorage = (enabled: boolean) =>
   tauriInvoke<MarkdownStorageState>("set_markdown_storage", withWindowLabel({ enabled }));
+
+/** Every heading of every `.org` file in the open wiki. */
+export const orgItems = () => tauriInvoke<OrgItem[]>("org_items", withWindowLabel({}));
+
+/** Sets a heading's TODO keyword, priority or planning dates by patching its `.org` file. */
+export const orgItemUpdate = (update: OrgItemUpdate) =>
+  tauriInvoke<OrgItem>("org_item_update", withWindowLabel({ update }));
+
+/** Resolves an Org `id:` or `denote:` link to `Title` or `Title#Heading`; null when unknown. */
+export const orgResolveLink = (link: string) =>
+  tauriInvoke<string | null>("org_resolve_link", withWindowLabel({ link }));
 
 export const semanticSearch = (query: string, limit = 25, debug = false) =>
   tauriInvoke<SemanticSearchResponse>(
@@ -251,6 +339,8 @@ export const graphNodeDetail = (title: string) =>
 
 /** --- Version history (SQLite tiddler snapshots) ----------------------- */
 
+export const historyRecentActivity = (limit: number) =>
+  tauriInvoke<HistoryActivityEntry[]>("history_recent_activity", withWindowLabel({ limit }));
 export const historyListVersions = (title: string) =>
   tauriInvoke<HistoryVersionSummary[]>("history_list_versions", withWindowLabel({ title }));
 
@@ -353,6 +443,23 @@ export const pdfExportAnnotated = (title: string, specs: AnnotSpec[]) =>
 /** Writes the annotations into the stored PDF tiddler, stamping `tiddly-pdf-written` with `stamp`. */
 export const pdfSyncAnnotations = (title: string, specs: AnnotSpec[], stamp: string) =>
   tauriInvoke<void>("pdf_sync_annotations", { title, specs, stamp });
+/** --- Documents (tiddly-docs) ------------------------------------------- */
+
+/** One section of a document; `format` is a Weavon reader (`json` = Pandoc AST). */
+export type DocSection = { title?: string | null; format: string; source: string };
+export type DocRequest = { title?: string | null; authors?: string[]; sections: DocSection[] };
+export type DocTarget = { id: string; extension: string };
+export type DocExportResult = { target: string; path: string | null; error: string | null };
+
+export const docsFormats = () => tauriInvoke<DocTarget[]>("docs_formats");
+
+/** Renders a text target, e.g. `html` for the live preview. */
+export const docsRender = (request: DocRequest, target: string) =>
+  tauriInvoke<string>("docs_render", { request, target });
+
+/** Writes `<fileStem>.<ext>` per target into `folder`. Failed targets carry `error`. */
+export const docsExport = (request: DocRequest, targets: string[], folder: string, fileStem: string) =>
+  tauriInvoke<DocExportResult[]>("docs_export", { request, targets, folder, fileStem });
 
 /** --- Embedded AI agent terminals (portable-pty backed) ------------------------- */
 
@@ -481,6 +588,10 @@ export interface SyncStatus {
   linkedWikiId: string | null;
   /** Local changes not yet pushed. */
   pending: number;
+  /** Free plan: when the next hourly sync round may start (RFC 3339). */
+  nextRoundAt: string | null;
+  /** Free plan: this wiki's place among wikis waiting for a round (1 = next). */
+  queuePosition: number | null;
 }
 
 export interface SyncReport {
@@ -494,6 +605,9 @@ export interface SyncReport {
 
 export type SyncErrorCode =
   | "payment_required"
+  | "wiki_limit"
+  | "rate_limited"
+  | "quota_exceeded"
   | "stale_key"
   | "unauthorized"
   | "keys_missing"
@@ -508,6 +622,9 @@ export type SyncErrorCode =
 
 const SYNC_ERROR_CODES = new Set<string>([
   "payment_required",
+  "wiki_limit",
+  "rate_limited",
+  "quota_exceeded",
   "stale_key",
   "unauthorized",
   "keys_missing",
@@ -571,6 +688,65 @@ export const syncSafetyNumber = (userId: string) => tauriInvoke<string>("sync_sa
 
 /** Trusts another account's current identity after comparing safety numbers. */
 export const syncConfirmIdentity = (userId: string) => tauriInvoke<void>("sync_confirm_identity", { userId });
+
+/** --- Collaboration (shell commands; `collab_*` in `src-tauri/src/sync_commands.rs`) --- */
+
+export type CollabRole = "owner" | "editor" | "viewer";
+
+/** A member of the open wiki, as members see each other (`wiki_member_directory`). */
+export interface CollabMember {
+  userId: string;
+  role: CollabRole;
+  /** The sign-in provider's name, or the email when it gave none. */
+  displayName: string;
+  email: string;
+  isMe: boolean;
+}
+
+/** An open invite to the open wiki. */
+export interface CollabWikiInvite {
+  id: string;
+  email: string;
+  role: CollabRole;
+  /** Accepted, waiting for the owner's app to share the key. */
+  accepted: boolean;
+}
+
+/** An invite addressed to the signed-in account. */
+export interface CollabMyInvite {
+  id: string;
+  wikiId: string;
+  role: CollabRole;
+  invitedByEmail: string;
+  accepted: boolean;
+}
+
+/** Another member's presence, opened and checked by `collab_open_presence`. */
+export interface CollabPresencePeer {
+  userId: string;
+  deviceId: string;
+  atMs: number;
+  /** The JSON the sender sealed. */
+  state: string;
+}
+
+/** Seals this device's presence JSON for the open wiki's realtime channel. */
+export const collabSealPresence = (presence: string) =>
+  tauriInvoke<string>("collab_seal_presence", withWindowLabel({ presence }));
+export const collabOpenPresence = (sealed: string) =>
+  tauriInvoke<CollabPresencePeer>("collab_open_presence", withWindowLabel({ sealed }));
+export const collabMembers = () => tauriInvoke<CollabMember[]>("collab_members", withWindowLabel());
+export const collabWikiInvites = () => tauriInvoke<CollabWikiInvite[]>("collab_wiki_invites", withWindowLabel());
+export const collabInvite = (email: string, role: "editor" | "viewer") =>
+  tauriInvoke<string>("collab_invite", withWindowLabel({ email, role }));
+export const collabCancelInvite = (id: string) => tauriInvoke<void>("collab_cancel_invite", { id });
+/** Owner: shares the key with everyone who accepted. Resolves to how many were added. */
+export const collabAddAccepted = () => tauriInvoke<number>("collab_add_accepted", withWindowLabel());
+/** Owner: removes a member and rotates the wiki key. */
+export const collabRemoveMember = (userId: string) =>
+  tauriInvoke<void>("collab_remove_member", withWindowLabel({ userId }));
+export const collabMyInvites = () => tauriInvoke<CollabMyInvite[]>("collab_my_invites");
+export const collabAcceptInvite = (id: string) => tauriInvoke<void>("collab_accept_invite", { id });
 
 /** Creates a remote wiki for the open wiki and queues all its tiddlers. Returns its id. */
 export const syncEnable = () => tauriInvoke<string>("sync_enable", withWindowLabel());

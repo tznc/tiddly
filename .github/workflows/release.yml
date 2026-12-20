@@ -394,6 +394,53 @@ jobs:
 
   # Attaches the APK to the draft release, which the release job recreates.
   # Still runs if a desktop target fails: the draft exists either way.
+  # The web app for tiddly.app/_app/: the Vite build plus the Rust core as
+  # wasm. The Pages deploy serves the latest published release's copy.
+  web:
+    name: build the web app
+    needs: prepare
+    if: needs.prepare.outputs.should_run == 'true'
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24.3"
+          cache: "npm"
+
+      # sqlite-wasm-rs compiles SQLite with the runner's clang.
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.94.1"
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+          key: web
+          workspaces: "src-tauri -> target"
+
+      - run: npm ci
+      - run: npm run build:web
+      - name: Build the wasm core
+        run: bash scripts/release/build-web-core.sh dist-web/core
+
+      - name: Attach to the draft release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          tar -czf "tiddly-web_${VERSION}.tar.gz" -C dist-web .
+          gh release upload "v${VERSION}" "tiddly-web_${VERSION}.tar.gz" \
+            --clobber --repo "${{ github.repository }}"
+
   mobile-assets:
     name: attach mobile builds
     needs: [prepare, release, android]
@@ -419,7 +466,7 @@ jobs:
   # when an earlier job failed or the run was cancelled.
   verify-assets:
     name: verify release assets
-    needs: [prepare, release, mobile-assets]
+    needs: [prepare, release, mobile-assets, web]
     if: ${{ always() && needs.prepare.outputs.should_run == 'true' }}
     permissions:
       contents: write

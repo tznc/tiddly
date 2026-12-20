@@ -26,7 +26,6 @@ chmodSync(join(bin, "xdg-open"), 0o755);
 process.env.PATH = `${bin}:${process.env.PATH}`;
 
 const [laptop, desktop] = useApps(["laptop", "desktop"]) as [App, App];
-const PASSPHRASE = "correct horse battery staple";
 const frame = (title: string) => `.tc-tiddler-frame[data-tiddler-title="${title}"]`;
 const dirs = new Map<App, string>();
 let session: TestSession;
@@ -104,33 +103,49 @@ test("Continue with Google opens Google sign-in in the browser", async () => {
   await closeSyncPanel(laptop);
 });
 
-test("the laptop creates keys and turns on sync", async () => {
+test("the laptop creates keys, shows its recovery key once and turns on sync", async () => {
   await signIn(laptop);
   await openSyncPanel(laptop);
   await waitForText(laptop, "Create your encryption keys");
   const ui = shell(laptop.page);
-  await ui.fill({ css: "#sync-passphrase" }, PASSPHRASE);
-  await ui.fill({ css: "#sync-passphrase-repeat" }, PASSPHRASE);
   await ui.click(button("Create keys"));
+  await waitForText(laptop, "Save your recovery key");
+  const recoveryKey = (await ui.text({ css: "[role=dialog] code" })).replace(/\s+/g, "");
+  expect(recoveryKey).toMatch(/^[0-9A-Z]{4}(-[0-9A-Z]{4}){7}$/);
+  await captureScreen("two-device-01-recovery-key", [
+    "The left window's Sync panel reads 'Save your recovery key' above a monospace key in eight groups of four characters.",
+    "It offers a copy button and 'I saved my recovery key'.",
+  ]);
+  await ui.click(button("I saved my recovery key"));
   await ui.click(button("Turn on sync for this wiki"));
   await waitForText(laptop, "Sync is on");
   await waitForText(laptop, /Up to date/);
-  await captureScreen("two-device-01-laptop-on", [
-    "Two app windows sit side by side; the left one (laptop) shows the Sync panel titled 'Sync is on'.",
-    "The right window (desktop) shows its own wiki with no Sync panel.",
-  ]);
 });
 
-test("the desktop restores the keys and joins the same wiki", async () => {
+test("the desktop shows a code, the laptop approves it, and the desktop joins the same wiki", async () => {
   await signIn(desktop);
   await openSyncPanel(desktop);
   await waitForText(desktop, "Create your encryption keys");
   const ui = shell(desktop.page);
   await ui.click(button("I already use sync on another device"));
-  await ui.fill({ css: "#sync-passphrase" }, PASSPHRASE);
-  await ui.click(button("Restore keys"));
+  await waitForText(desktop, "Link this device");
+  let code = "";
+  await expect
+    .poll(async () => (code = (await ui.text({ css: "[role=dialog] code" })).trim()), { message: "the desktop shows a link code" })
+    .toMatch(/^[0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4}$/);
+
+  const approver = shell(laptop.page);
+  await approver.click(button("Link a new device"));
+  await approver.fill({ css: "#sync-link-code" }, code);
+  await captureScreen("two-device-02-link-code", [
+    "The right window (desktop) shows 'Link this device' with a code in three groups of four characters.",
+    "The left window (laptop) has the same code typed into 'Code shown on the new device' above an 'Approve' button.",
+  ]);
+  await approver.click(button("Approve"));
+  await waitForText(laptop, "Device linked. It can now sync your wikis.");
+
   await waitForText(desktop, /You already sync these wikis/);
-  await captureScreen("two-device-02-desktop-picks", [
+  await captureScreen("two-device-03-desktop-picks", [
     "The right window's Sync panel lists one 'Synced wiki created …' button.",
     "It also offers 'Upload as a new synced wiki'.",
   ]);
@@ -162,7 +177,7 @@ test("a note written on the laptop appears on the desktop", async () => {
 
   await openTiddler(desktop, "Shopping list");
   await expect.poll(bodyOf(desktop, "Shopping list")).toContain("Buy oat milk");
-  await captureScreen("two-device-03-laptop-to-desktop", [
+  await captureScreen("two-device-04-laptop-to-desktop", [
     "Both windows show an open note titled 'Shopping list'.",
     "Both note bodies read 'Buy oat milk'.",
   ]);
@@ -178,7 +193,7 @@ test("an edit on the desktop appears in the laptop's open note", async () => {
     .poll(bodyOf(laptop, "Shopping list"), { message: "the laptop's open note updates", timeout: 30_000, intervals: [100] })
     .toContain("Buy oat milk and bread");
   console.log(`[two-device] desktop → laptop open note: ${Date.now() - typed} ms after typing`);
-  await captureScreen("two-device-04-desktop-to-laptop", [
+  await captureScreen("two-device-05-desktop-to-laptop", [
     "Both windows show the 'Shopping list' note.",
     "Both note bodies read 'Buy oat milk and bread'.",
   ]);
@@ -240,7 +255,7 @@ test("an image added on the laptop reaches the desktop as an encrypted asset", a
   await openTiddler(laptop, "Test card");
   await openTiddler(desktop, "Test card");
   await expect.poll(() => wiki(desktop.page).count({ css: `${frame("Test card")} .tc-tiddler-body img` })).toBe(1);
-  await captureScreen("two-device-05-image", [
+  await captureScreen("two-device-06-image", [
     "Both windows show an open tiddler titled 'Test card'.",
     "Both show the same image: four vertical colour stripes (red, orange, teal, dark blue).",
   ]);

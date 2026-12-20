@@ -20,6 +20,8 @@ pub struct HistoryVersionSummary {
     pub change_type: String,
     pub snapshot_at: String,
     pub revision: Option<String>,
+    /// The member whose signed change this was; `None` when made here.
+    pub author: Option<String>,
 }
 
 pub fn init_schema(connection: &Connection) -> Result<(), String> {
@@ -39,6 +41,22 @@ pub fn init_schema(connection: &Connection) -> Result<(), String> {
                 ON tiddler_history (wiki_root, title, id DESC);
             ",
         )
+        .map_err(|error| error.to_string())?;
+    add_author_column(connection)
+}
+
+/// Tables from before attribution lack `author`.
+fn add_author_column(connection: &Connection) -> Result<(), String> {
+    let has_author = connection
+        .prepare("SELECT 1 FROM pragma_table_info('tiddler_history') WHERE name = 'author'")
+        .and_then(|mut statement| statement.exists([]))
+        .map_err(|error| error.to_string())?;
+    if has_author {
+        return Ok(());
+    }
+    connection
+        .execute("ALTER TABLE tiddler_history ADD COLUMN author TEXT", [])
+        .map(|_| ())
         .map_err(|error| error.to_string())
 }
 
@@ -53,15 +71,40 @@ pub fn record_snapshot(
     change_type: &str,
     timestamp: &str,
 ) -> Result<(), String> {
+    insert_snapshot(connection, wiki_root, title, fields, change_type, timestamp, None)
+}
+
+/// As [`record_snapshot`], for a change pulled from `author`'s device.
+pub fn record_remote_snapshot(
+    connection: &Connection,
+    wiki_root: &str,
+    title: &str,
+    fields: &TwFields,
+    change_type: &str,
+    timestamp: &str,
+    author: &str,
+) -> Result<(), String> {
+    insert_snapshot(connection, wiki_root, title, fields, change_type, timestamp, Some(author))
+}
+
+fn insert_snapshot(
+    connection: &Connection,
+    wiki_root: &str,
+    title: &str,
+    fields: &TwFields,
+    change_type: &str,
+    timestamp: &str,
+    author: Option<&str>,
+) -> Result<(), String> {
     let revision = fields.get("revision").cloned();
     let fields_json = serde_json::to_string(fields).map_err(|error| error.to_string())?;
     connection
         .execute(
             "
-            INSERT INTO tiddler_history (wiki_root, title, revision, change_type, snapshot_at, fields_json)
-            VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+            INSERT INTO tiddler_history (wiki_root, title, revision, change_type, snapshot_at, fields_json, author)
+            VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
             ",
-            params![wiki_root, title, revision, change_type, timestamp, fields_json],
+            params![wiki_root, title, revision, change_type, timestamp, fields_json, author],
         )
         .map_err(|error| error.to_string())?;
     prune_old_versions(connection, wiki_root, title)
@@ -93,7 +136,7 @@ pub fn list_versions(
     let mut statement = connection
         .prepare(
             "
-            SELECT id, change_type, snapshot_at, revision
+            SELECT id, change_type, snapshot_at, revision, author
             FROM tiddler_history
             WHERE wiki_root = ?1 AND title = ?2
             ORDER BY id DESC
@@ -107,6 +150,45 @@ pub fn list_versions(
                 change_type: row.get(1)?,
                 snapshot_at: row.get(2)?,
                 revision: row.get(3)?,
+                author: row.get(4)?,
+            })
+        })
+        .map_err(|error| error.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())
+}
+
+/// One version in the wiki-wide activity feed.
+#[derive(Clone, Debug)]
+pub struct ActivityEntry {
+    pub id: i64,
+    pub title: String,
+    pub change_type: String,
+    pub snapshot_at: String,
+    pub author: Option<String>,
+}
+
+/// The newest `limit` versions of the wiki's own tiddlers (not `$:/`
+/// system tiddlers), across titles.
+pub fn recent_activity(connection: &Connection, wiki_root: &str, limit: i64) -> Result<Vec<ActivityEntry>, String> {
+    let mut statement = connection
+        .prepare(
+            "
+            SELECT id, title, change_type, snapshot_at, author
+            FROM tiddler_history
+            WHERE wiki_root = ?1 AND substr(title, 1, 2) <> '$:'
+            ORDER BY id DESC
+            LIMIT ?2
+            ",
+        )
+        .map_err(|error| error.to_string())?;
+    let rows = statement
+        .query_map(params![wiki_root, limit], |row| {
+            Ok(ActivityEntry {
+                id: row.get(0)?,
+                title: row.get(1)?,
+                change_type: row.get(2)?,
+                snapshot_at: row.get(3)?,
+                author: row.get(4)?,
             })
         })
         .map_err(|error| error.to_string())?;
@@ -155,6 +237,55 @@ mod tests {
         assert_eq!(versions.len(), 2);
         assert_eq!(versions[0].revision.as_deref(), Some("2"));
         assert_eq!(versions[1].revision.as_deref(), Some("1"));
+    }
+
+    #[test]
+    fn remote_versions_name_their_author_and_local_ones_do_not() {
+        let connection = memory_connection();
+        let fields = btree_map([("title", "Note"), ("text", "a")]);
+        record_snapshot(&connection, "/wiki", "Note", &fields, CHANGE_TYPE_SAVE, "2026-01-01").unwrap();
+        record_remote_snapshot(&connection, "/wiki", "Note", &fields, CHANGE_TYPE_SAVE, "2026-01-02", "u-gina").unwrap();
+
+        let versions = list_versions(&connection, "/wiki", "Note").unwrap();
+        assert_eq!(versions[0].author.as_deref(), Some("u-gina"));
+        assert_eq!(versions[1].author, None);
+    }
+
+    #[test]
+    fn recent_activity_lists_user_tiddlers_across_titles_newest_first() {
+        let connection = memory_connection();
+        let note = btree_map([("title", "Note"), ("text", "a")]);
+        let plan = btree_map([("title", "Plan"), ("text", "b")]);
+        let story = btree_map([("title", "$:/StoryList"), ("text", "")]);
+        record_snapshot(&connection, "/wiki", "Note", &note, CHANGE_TYPE_SAVE, "20260101000000000").unwrap();
+        record_snapshot(&connection, "/wiki", "$:/StoryList", &story, CHANGE_TYPE_SAVE, "20260101000001000").unwrap();
+        record_remote_snapshot(&connection, "/wiki", "Plan", &plan, CHANGE_TYPE_DELETE, "20260101000002000", "u-gina").unwrap();
+        record_snapshot(&connection, "/other", "Elsewhere", &note, CHANGE_TYPE_SAVE, "20260101000003000").unwrap();
+
+        let activity = recent_activity(&connection, "/wiki", 10).unwrap();
+        let rows: Vec<_> = activity
+            .iter()
+            .map(|a| (a.title.as_str(), a.change_type.as_str(), a.author.as_deref()))
+            .collect();
+        assert_eq!(rows, [("Plan", "delete", Some("u-gina")), ("Note", "save", None)]);
+        assert_eq!(recent_activity(&connection, "/wiki", 1).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_history_table_from_before_authors_gains_the_column() {
+        let connection = Connection::open_in_memory().unwrap();
+        connection
+            .execute_batch(
+                "CREATE TABLE tiddler_history (id INTEGER PRIMARY KEY AUTOINCREMENT, wiki_root TEXT NOT NULL,
+                 title TEXT NOT NULL, revision TEXT, change_type TEXT NOT NULL, snapshot_at TEXT NOT NULL,
+                 fields_json TEXT NOT NULL);
+                 INSERT INTO tiddler_history (wiki_root, title, change_type, snapshot_at, fields_json)
+                 VALUES ('/wiki', 'Old', 'save', '2025-01-01', '{}');",
+            )
+            .unwrap();
+        init_schema(&connection).unwrap();
+        init_schema(&connection).unwrap();
+        assert_eq!(list_versions(&connection, "/wiki", "Old").unwrap()[0].author, None);
     }
 
     #[test]

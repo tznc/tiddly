@@ -208,6 +208,7 @@ impl Device {
     /// One round, refetching the wiki key once after a rotation or a newly
     /// linked device, as `sync_now` does.
     fn sync(&mut self, wiki: Uuid) -> Result<SyncReport, SyncError> {
+        self.session.begin_round(wiki)?;
         match self.sync_once(wiki) {
             Err(SyncError::StaleKey) => {
                 self.session.forget_wiki_key(wiki);
@@ -398,16 +399,43 @@ fn a_shared_member_syncs_with_the_owner() {
 }
 
 #[test]
-fn a_lapsed_subscription_stops_sync_and_keeps_the_outbox() {
+fn a_lapsed_owner_falls_back_to_hourly_free_sync() {
     let Some(stack) = stack() else { return };
     let (user, mut laptop, _desktop, wiki) = two_devices(&stack);
     stack.set_entitlement(user.id, "2000-01-01T00:00:00Z");
     laptop.save("While Lapsed", &[("text", "kept")]);
-    assert_eq!(laptop.sync(wiki).err(), Some(SyncError::PaymentRequired));
+    assert_eq!(laptop.sync(wiki).unwrap().pushed, 1, "the hour's round");
+
+    // Half an hour later: the round's window closed, the next hour has not begun.
+    let half_hour_ago = (chrono::Utc::now() - chrono::Duration::minutes(30)).to_rfc3339();
+    stack.patch("sync_rounds", &format!("user_id=eq.{}", user.id), json!({ "started_at": half_hour_ago }));
+    laptop.save("Next Hour", &[("text", "waits")]);
+    assert!(matches!(laptop.sync(wiki), Err(SyncError::RateLimited(Some(_)))));
     assert_eq!(store::outbox_len(&laptop.conn, ROOT).unwrap(), 1);
 
     stack.set_entitlement(user.id, "2099-01-01T00:00:00Z");
+    laptop.session.forget_round_limit();
     assert_eq!(laptop.sync(wiki).unwrap().pushed, 1);
+}
+
+#[test]
+fn free_users_sync_two_wikis_one_round_per_hour() {
+    let Some(stack) = stack() else { return };
+    let user = stack.free_user();
+    let mut laptop = Device::new(&stack, &user);
+    laptop.save("First", &[("text", "one")]);
+    let first = laptop.enable();
+    assert_eq!(laptop.sync(first).unwrap().pushed, 1);
+    let second = laptop.session.create_remote_wiki(&laptop.secrets).unwrap();
+    assert_eq!(laptop.session.create_remote_wiki(&laptop.secrets).err(), Some(SyncError::WikiLimit));
+
+    let Err(SyncError::RateLimited(Some(next_at))) = laptop.sync(second) else {
+        panic!("the second wiki waits for the next hour")
+    };
+    let wait = next_at - chrono::Utc::now();
+    assert!(wait > chrono::Duration::minutes(59) && wait <= chrono::Duration::minutes(60));
+    assert_eq!(laptop.session.round_status(second), (Some(next_at), Some(1)));
+    assert!(laptop.sync(first).is_ok(), "the open round's wiki keeps syncing");
 }
 
 #[test]
@@ -830,4 +858,93 @@ fn removing_a_member_rotates_the_key_for_everyone_else() {
     desk.sync(wiki).unwrap();
     assert_eq!(desk.text("Existing"), Some("written before sync"));
     assert_eq!(desk.text("After"), Some("not for the former member"));
+}
+
+#[test]
+fn members_see_each_other_and_invitees_see_their_invites() {
+    let Some(stack) = stack() else { return };
+    let (owner, mut laptop, _desktop, wiki) = two_devices(&stack);
+    let friend = stack.free_user();
+    let mut phone = Device::new(&stack, &friend);
+    phone.session.setup_keys(&phone.secrets).unwrap();
+    let remote = laptop.session.remote().unwrap();
+    let invite_id = remote.invite_member(wiki, &friend.email, "viewer").unwrap();
+
+    let open = remote.fetch_wiki_invites(wiki).unwrap();
+    assert_eq!(open.len(), 1);
+    assert_eq!((open[0].email.as_str(), open[0].role.as_str(), open[0].accepted), (friend.email.as_str(), "viewer", false));
+    let mine = phone.session.remote().unwrap().fetch_my_invites().unwrap();
+    assert_eq!(mine.len(), 1);
+    assert_eq!((mine[0].id, mine[0].wiki_id, mine[0].role.as_str()), (invite_id, wiki, "viewer"));
+
+    phone.session.remote().unwrap().accept_invite(invite_id).unwrap();
+    laptop.session.add_accepted_members(&laptop.secrets, wiki).unwrap();
+    let members = phone.session.remote().unwrap().fetch_member_directory(wiki).unwrap();
+    assert_eq!(members.len(), 2);
+    let me = members.iter().find(|m| m.is_me).unwrap();
+    assert_eq!((me.user_id, me.role.as_str(), me.display_name.as_str()), (friend.id, "viewer", friend.email.as_str()));
+    assert!(members.iter().any(|m| m.user_id == owner.id && m.role == "owner"));
+
+    let cancelled = remote.invite_member(wiki, "nobody@test.local", "editor").unwrap();
+    remote.cancel_invite(cancelled).unwrap();
+    assert!(remote.fetch_wiki_invites(wiki).unwrap().is_empty());
+}
+
+#[test]
+fn members_open_each_others_presence_and_a_removed_member_cannot_post() {
+    let Some(stack) = stack() else { return };
+    let (owner, mut laptop, _desktop, wiki) = two_devices(&stack);
+    let friend = stack.free_user();
+    let mut phone = Device::new(&stack, &friend);
+    phone.session.setup_keys(&phone.secrets).unwrap();
+    let invite = laptop.session.remote().unwrap().invite_member(wiki, &friend.email, "editor").unwrap();
+    phone.session.remote().unwrap().accept_invite(invite).unwrap();
+    laptop.session.add_accepted_members(&laptop.secrets, wiki).unwrap();
+    let now = 1_800_000_000_000;
+
+    let from_owner = {
+        let crypto = laptop.session.wiki_crypto(&laptop.secrets, wiki).unwrap();
+        super::presence::seal(&crypto, br#"{"editing":"Plan"}"#, now).unwrap()
+    };
+    let seen = {
+        let crypto = phone.session.wiki_crypto(&phone.secrets, wiki).unwrap();
+        super::presence::open(&crypto, &from_owner, now).unwrap()
+    };
+    assert_eq!((seen.user_id, seen.state.as_slice()), (owner.id, br#"{"editing":"Plan"}"#.as_slice()));
+
+    let from_friend = {
+        let crypto = phone.session.wiki_crypto(&phone.secrets, wiki).unwrap();
+        super::presence::seal(&crypto, b"{}", now).unwrap()
+    };
+    laptop.session.remove_member(&laptop.secrets, wiki, friend.id).unwrap();
+    laptop.session.forget_wiki_key(wiki);
+    let crypto = laptop.session.wiki_crypto(&laptop.secrets, wiki).unwrap();
+    assert!(matches!(super::presence::open(&crypto, &from_friend, now), Err(SyncError::Corrupt(_))));
+}
+
+#[test]
+fn a_new_synced_wiki_gets_its_slug_and_sealed_name() {
+    let Some(stack) = stack() else { return };
+    let user = stack.paid_user();
+    let mut laptop = Device::new(&stack, &user);
+    let first = laptop.enable();
+    assert_eq!(
+        laptop.session.set_wiki_name(&laptop.secrets, first, "My Thesis").unwrap(),
+        "my-thesis"
+    );
+    let second = laptop.session.create_remote_wiki(&laptop.secrets).unwrap();
+    assert_eq!(
+        laptop.session.set_wiki_name(&laptop.secrets, second, "My thesis").unwrap(),
+        "my-thesis-2",
+        "a taken slug moves on to the next candidate"
+    );
+
+    let row = &stack.rows("wiki_metadata", &format!("wiki_id=eq.{first}"))[0];
+    let sealed = super::supabase::from_bytea(row["ciphertext"].as_str().unwrap()).unwrap();
+    let crypto = laptop.crypto(first).unwrap();
+    assert_eq!(
+        crypto.key.open_metadata(first.as_bytes(), &sealed).unwrap(),
+        br#"{"name":"My Thesis"}"#
+    );
+    assert!(!String::from_utf8_lossy(&sealed).contains("Thesis"), "the server holds no plaintext name");
 }

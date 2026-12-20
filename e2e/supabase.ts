@@ -14,20 +14,40 @@ export interface TestSession {
 
 /** A new account with an active subscription, as Stripe's webhook would leave it. */
 export async function paidUser(): Promise<TestSession> {
+  const { session, userId } = await signUp();
+  await grantSubscription(userId);
+  return session;
+}
+
+/** A new account without a subscription, and its email. */
+export async function freeUser(): Promise<{ session: TestSession; email: string }> {
+  const { session, email } = await signUp();
+  return { session, email };
+}
+
+async function signUp(): Promise<{ session: TestSession; userId: string; email: string }> {
+  const email = `e2e-${crypto.randomUUID()}@test.local`;
   const res = await fetch(`${supabaseUrl}/auth/v1/signup`, {
     method: "POST",
     headers: { apikey: ANON_KEY, "content-type": "application/json" },
-    body: JSON.stringify({ email: `e2e-${crypto.randomUUID()}@test.local`, password: "password123" }),
+    body: JSON.stringify({ email, password: "password123" }),
   });
   if (!res.ok) throw new Error(`sign-up failed: ${res.status} ${await res.text()}`);
   const session = await res.json();
+  return {
+    session: { access_token: session.access_token, refresh_token: session.refresh_token },
+    userId: session.user.id,
+    email,
+  };
+}
+
+async function grantSubscription(userId: string): Promise<void> {
   const grant = await fetch(`${supabaseUrl}/rest/v1/entitlements`, {
     method: "POST",
     headers: { apikey: SERVICE_KEY, authorization: `Bearer ${SERVICE_KEY}`, "content-type": "application/json" },
-    body: JSON.stringify({ user_id: session.user.id, status: "active", current_period_end: "2099-01-01T00:00:00Z" }),
+    body: JSON.stringify({ user_id: userId, status: "active", current_period_end: "2099-01-01T00:00:00Z" }),
   });
   if (!grant.ok) throw new Error(`entitlement failed: ${grant.status} ${await grant.text()}`);
-  return { access_token: session.access_token, refresh_token: session.refresh_token };
 }
 
 /** Every object in the sync asset bucket, downloaded with the service key. */

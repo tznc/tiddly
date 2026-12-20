@@ -1,0 +1,9 @@
+title: $:/tiddly/theme-style
+tags: $:/tags/Stylesheet
+
+\whitespace trim
+<$let prefix={{{ [{$:/theme}addsuffix[/]] }}}>
+<$list filter="[{$:/config/tiddly/theme-style}] :filter[prefix<prefix>]" variable="style">
+<$transclude tiddler=<<style>> mode="block"/>
+</$list>
+</$let>

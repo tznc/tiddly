@@ -7,7 +7,7 @@
 //! - Encrypted asset bodies go to the private `wiki-assets` Storage bucket.
 
 use std::collections::HashMap;
-use std::time::Duration;
+use std::sync::Arc;
 
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde::Deserialize;
@@ -17,6 +17,9 @@ use uuid::Uuid;
 use super::crypto::{KdfParams, KeyBackup, KEY_LEN};
 use super::identity::{DeviceCert, DevicePublic};
 use super::engine::{Remote, RemoteRow, SyncError};
+#[cfg(not(target_arch = "wasm32"))]
+use super::http::UreqHttp;
+use super::http::{Http, HttpRequest, HttpResponse, MAX_BODY_BYTES};
 
 /// Storage bucket for encrypted asset bodies (see supabase/migrations).
 const ASSET_BUCKET: &str = "wiki-assets";
@@ -28,71 +31,101 @@ pub struct SupabaseRemote {
     storage_url: String,
     api_key: String,
     access_token: String,
-    agent: ureq::Agent,
+    http: Arc<dyn Http>,
 }
 
 impl SupabaseRemote {
     /// `project_url` is the project root, e.g. `https://xyz.supabase.co`.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn new(project_url: &str, api_key: &str, access_token: &str) -> Self {
-        let agent = ureq::Agent::config_builder()
-            .http_status_as_error(false)
-            .timeout_global(Some(Duration::from_secs(30)))
-            .build()
-            .into();
+        Self::with_http(
+            project_url,
+            api_key,
+            access_token,
+            Arc::new(UreqHttp::new()),
+        )
+    }
+
+    /// Like [`Self::new`], with another HTTP transport.
+    pub fn with_http(
+        project_url: &str,
+        api_key: &str,
+        access_token: &str,
+        http: Arc<dyn Http>,
+    ) -> Self {
         Self {
             rest_url: format!("{}/rest/v1", project_url.trim_end_matches('/')),
             storage_url: format!("{}/storage/v1", project_url.trim_end_matches('/')),
             api_key: api_key.into(),
             access_token: access_token.into(),
-            agent,
+            http,
         }
     }
 
-    fn send(
-        &self,
-        request: Result<ureq::http::Response<ureq::Body>, ureq::Error>,
-    ) -> Result<String, SyncError> {
-        let mut response = request.map_err(|e| SyncError::Network(e.to_string()))?;
-        let status = response.status().as_u16();
-        let body = response
-            .body_mut()
-            .read_to_string()
-            .map_err(|e| SyncError::Network(e.to_string()))?;
+    /// A request with the API key and access token headers.
+    fn request(&self, method: &'static str, url: String) -> HttpRequest {
+        HttpRequest {
+            method,
+            url,
+            headers: vec![
+                ("apikey".into(), self.api_key.clone()),
+                (
+                    "authorization".into(),
+                    format!("Bearer {}", self.access_token),
+                ),
+            ],
+            body: Vec::new(),
+        }
+    }
+
+    fn send(&self, request: HttpRequest) -> Result<String, SyncError> {
+        let response = self
+            .http
+            .send(request, MAX_BODY_BYTES)
+            .map_err(SyncError::Network)?;
+        let status = response.status;
+        let body = String::from_utf8_lossy(&response.body).into_owned();
         if (200..300).contains(&status) {
             return Ok(body);
         }
-        let code = serde_json::from_str::<Value>(&body)
-            .ok()
-            .and_then(|v| v["code"].as_str().map(str::to_string))
-            .unwrap_or_default();
-        Err(match (status, code.as_str()) {
-            (402, _) | (_, "PT402") => SyncError::PaymentRequired,
-            (_, "40001") => SyncError::StaleKey,
-            (401, _) | (403, _) | (_, "42501") => SyncError::Unauthorized,
-            _ => SyncError::Network(format!("HTTP {status}: {body}")),
-        })
+        Err(error_from_response(status, &body))
     }
+}
+
+/// Maps a PostgREST error response to a sync error.
+pub(crate) fn error_from_response(status: u16, body: &str) -> SyncError {
+    let json = serde_json::from_str::<Value>(body).unwrap_or_default();
+    let field = |name: &str| json[name].as_str().unwrap_or_default().to_string();
+    match (status, field("code").as_str()) {
+        (_, "PT402") if field("hint") == "wiki_limit" => SyncError::WikiLimit,
+        (429, _) | (_, "PT429") => SyncError::RateLimited(parse_time(&field("details"))),
+        (_, "PT413") => SyncError::QuotaExceeded,
+        (402, _) | (_, "PT402") => SyncError::PaymentRequired,
+        (_, "40001") => SyncError::StaleKey,
+        (_, "23505") => SyncError::Conflict,
+        (401, _) | (403, _) | (_, "42501") => SyncError::Unauthorized,
+        _ => SyncError::Network(format!("HTTP {status}: {body}")),
+    }
+}
+
+fn parse_time(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
+    chrono::DateTime::parse_from_rfc3339(text).ok().map(|t| t.with_timezone(&chrono::Utc))
 }
 
 impl SupabaseRemote {
     fn post_json(&self, path: &str, body: Value, prefer: &str) -> Result<String, SyncError> {
-        let request = self
-            .agent
-            .post(&format!("{}/{path}", self.rest_url))
-            .header("apikey", &self.api_key)
-            .header("authorization", &format!("Bearer {}", self.access_token))
-            .header("prefer", prefer)
-            .send_json(body);
+        let mut request = self.request("POST", format!("{}/{path}", self.rest_url));
+        request.headers.push(("prefer".into(), prefer.into()));
+        request.headers.push((
+            "content-type".into(),
+            "application/json; charset=utf-8".into(),
+        ));
+        request.body = serde_json::to_vec(&body).map_err(|e| SyncError::Network(e.to_string()))?;
         self.send(request)
     }
 
     fn get_rows<T: for<'de> Deserialize<'de>>(&self, path: &str) -> Result<Vec<T>, SyncError> {
-        let request = self
-            .agent
-            .get(&format!("{}/{path}", self.rest_url))
-            .header("apikey", &self.api_key)
-            .header("authorization", &format!("Bearer {}", self.access_token))
-            .call();
+        let request = self.request("GET", format!("{}/{path}", self.rest_url));
         let body = self.send(request)?;
         serde_json::from_str(&body)
             .map_err(|e| SyncError::Network(format!("bad response from {path}: {e}")))
@@ -212,6 +245,18 @@ impl SupabaseRemote {
         let body = self.post_json("rpc/create_device_wiki", body, "return=representation")?;
         serde_json::from_str::<Uuid>(&body)
             .map_err(|e| SyncError::Network(format!("bad create_device_wiki response: {e}")))
+    }
+
+    /// Starts or continues the free plan's hourly round on the wiki
+    /// (`sync_round_begin`). Returns when the round's window closes, or
+    /// `None` when the owner pays and no round is needed.
+    pub fn begin_round(&self, wiki_id: Uuid) -> Result<Option<chrono::DateTime<chrono::Utc>>, SyncError> {
+        let body = self.post_json("rpc/sync_round_begin", json!({ "p_wiki_id": wiki_id }), "return=representation")?;
+        match serde_json::from_str::<Option<String>>(&body) {
+            Ok(None) => Ok(None),
+            Ok(Some(at)) => parse_time(&at).map(Some).ok_or_else(|| SyncError::Network(format!("bad sync_round_begin time: {at}"))),
+            Err(e) => Err(SyncError::Network(format!("bad sync_round_begin response: {e}"))),
+        }
     }
 
     /// The newest wiki key wrapped to `device_id`, with its version.
@@ -500,6 +545,40 @@ impl SupabaseRemote {
             .map(|_| ())
     }
 
+    /// Members of a wiki as members see each other.
+    pub fn fetch_member_directory(&self, wiki_id: Uuid) -> Result<Vec<Member>, SyncError> {
+        let body = self.post_json("rpc/wiki_member_directory", json!({ "p_wiki_id": wiki_id }), "return=representation")?;
+        serde_json::from_str(&body).map_err(|e| SyncError::Network(format!("bad member directory: {e}")))
+    }
+
+    /// Open invites of a wiki the signed-in user owns.
+    pub fn fetch_wiki_invites(&self, wiki_id: Uuid) -> Result<Vec<WikiInvite>, SyncError> {
+        #[derive(Deserialize)]
+        struct Row {
+            id: Uuid,
+            email: String,
+            role: String,
+            accepted_by: Option<Uuid>,
+        }
+        let path = format!("wiki_invites?select=id,email,role,accepted_by&wiki_id=eq.{wiki_id}&order=created_at");
+        Ok(self
+            .get_rows::<Row>(&path)?
+            .into_iter()
+            .map(|r| WikiInvite { id: r.id, email: r.email, role: r.role, accepted: r.accepted_by.is_some() })
+            .collect())
+    }
+
+    /// Invites addressed to the signed-in user's confirmed email.
+    pub fn fetch_my_invites(&self) -> Result<Vec<MyInvite>, SyncError> {
+        let body = self.post_json("rpc/my_wiki_invites", json!({}), "return=representation")?;
+        serde_json::from_str(&body).map_err(|e| SyncError::Network(format!("bad invites: {e}")))
+    }
+
+    /// The owner cancels an invite, or the invitee declines it.
+    pub fn cancel_invite(&self, invite_id: Uuid) -> Result<(), SyncError> {
+        self.post_json("rpc/cancel_wiki_invite", json!({ "p_invite_id": invite_id }), "return=minimal").map(|_| ())
+    }
+
     /// Accepted invites of a wiki the signed-in user owns: (invitee, role).
     pub fn fetch_accepted_invites(&self, wiki_id: Uuid) -> Result<Vec<(Uuid, String)>, SyncError> {
         #[derive(Deserialize)]
@@ -509,6 +588,33 @@ impl SupabaseRemote {
         }
         let path = format!("wiki_invites?select=accepted_by,role&wiki_id=eq.{wiki_id}&accepted_by=not.is.null");
         Ok(self.get_rows::<Row>(&path)?.into_iter().map(|r| (r.accepted_by, r.role)).collect())
+    }
+
+    /// Sets the wiki's slug in tiddly.app/:username/:slug (owner or editor).
+    pub fn rename_wiki(&self, wiki_id: Uuid, slug: &str) -> Result<String, SyncError> {
+        let body = self.post_json(
+            "rpc/rename_wiki",
+            json!({ "p_wiki_id": wiki_id, "p_slug": slug }),
+            "return=representation",
+        )?;
+        serde_json::from_str::<String>(&body)
+            .map_err(|e| SyncError::Network(format!("bad rename_wiki response: {e}")))
+    }
+
+    /// Stores the wiki's metadata (its name), sealed with the wiki key.
+    pub fn set_wiki_metadata(
+        &self,
+        wiki_id: Uuid,
+        key_version: i32,
+        ciphertext: &[u8],
+    ) -> Result<(), SyncError> {
+        let body = json!({
+            "p_wiki_id": wiki_id,
+            "p_key_version": key_version,
+            "p_ciphertext": bytea(ciphertext),
+        });
+        self.post_json("rpc/set_wiki_metadata", body, "return=minimal")
+            .map(|_| ())
     }
 
     /// Adds a member who accepted an invite, with the wiki key of
@@ -581,14 +687,15 @@ impl Remote for SupabaseRemote {
     }
 
     fn upload_asset(&self, _wiki_id: Uuid, object: &str, ciphertext: &[u8]) -> Result<(), SyncError> {
-        let request = self
-            .agent
-            .post(&format!("{}/object/{ASSET_BUCKET}/{object}", self.storage_url))
-            .header("apikey", &self.api_key)
-            .header("authorization", &format!("Bearer {}", self.access_token))
-            .header("content-type", "application/octet-stream")
-            .header("x-upsert", "false")
-            .send(ciphertext);
+        let mut request = self.request(
+            "POST",
+            format!("{}/object/{ASSET_BUCKET}/{object}", self.storage_url),
+        );
+        request
+            .headers
+            .push(("content-type".into(), "application/octet-stream".into()));
+        request.headers.push(("x-upsert".into(), "false".into()));
+        request.body = ciphertext.to_vec();
         match self.send(request) {
             Ok(_) => Ok(()),
             // Already uploaded by an earlier attempt: objects never change.
@@ -598,27 +705,25 @@ impl Remote for SupabaseRemote {
     }
 
     fn download_asset(&self, _wiki_id: Uuid, object: &str) -> Result<Vec<u8>, SyncError> {
-        let mut response = self
-            .agent
-            .get(&format!("{}/object/authenticated/{ASSET_BUCKET}/{object}", self.storage_url))
-            .header("apikey", &self.api_key)
-            .header("authorization", &format!("Bearer {}", self.access_token))
-            .call()
-            .map_err(|e| SyncError::Network(e.to_string()))?;
-        let status = response.status().as_u16();
+        let request = self.request(
+            "GET",
+            format!(
+                "{}/object/authenticated/{ASSET_BUCKET}/{object}",
+                self.storage_url
+            ),
+        );
+        let HttpResponse { status, body } = self
+            .http
+            .send(request, MAX_ASSET_BYTES)
+            .map_err(SyncError::Network)?;
         if !(200..300).contains(&status) {
-            let body = response.body_mut().read_to_string().unwrap_or_default();
+            let body = String::from_utf8_lossy(&body);
             return Err(match status {
                 401 | 403 => SyncError::Unauthorized,
                 _ => SyncError::Network(format!("HTTP {status}: {body}")),
             });
         }
-        response
-            .body_mut()
-            .with_config()
-            .limit(MAX_ASSET_BYTES)
-            .read_to_vec()
-            .map_err(|e| SyncError::Network(e.to_string()))
+        Ok(body)
     }
 }
 
@@ -629,6 +734,38 @@ fn is_duplicate(message: &str) -> bool {
 }
 
 /// Postgres hex `bytea` literal.
+/// A member of a shared wiki, as `wiki_member_directory` returns it.
+#[derive(Clone, Debug, Deserialize, serde::Serialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct Member {
+    pub user_id: Uuid,
+    pub role: String,
+    pub display_name: String,
+    pub email: String,
+    pub is_me: bool,
+}
+
+/// An open invite to a wiki the signed-in user owns.
+#[derive(Clone, Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WikiInvite {
+    pub id: Uuid,
+    pub email: String,
+    pub role: String,
+    pub accepted: bool,
+}
+
+/// An invite addressed to the signed-in user (`my_wiki_invites`).
+#[derive(Clone, Debug, Deserialize, serde::Serialize)]
+#[serde(rename_all(serialize = "camelCase"))]
+pub struct MyInvite {
+    pub id: Uuid,
+    pub wiki_id: Uuid,
+    pub role: String,
+    pub invited_by_email: String,
+    pub accepted: bool,
+}
+
 /// A fixed-length bytea column.
 fn fixed<const N: usize>(text: &str) -> Result<[u8; N], SyncError> {
     from_bytea(text)
@@ -671,5 +808,22 @@ mod tests {
         assert!(from_bytea("0001").is_err());
         assert!(from_bytea("\\x0").is_err());
         assert!(from_bytea("\\xzz").is_err());
+    }
+
+    #[test]
+    fn free_plan_errors_map_from_postgrest() {
+        let body = |code: &str, details: &str, hint: &str| {
+            json!({ "code": code, "details": details, "hint": hint, "message": "m" }).to_string()
+        };
+        assert_eq!(
+            error_from_response(429, &body("PT429", "2026-12-18T10:00:00Z", "")),
+            SyncError::RateLimited(parse_time("2026-12-18T10:00:00Z"))
+        );
+        assert!(parse_time("2026-12-18T10:00:00Z").is_some());
+        assert_eq!(error_from_response(429, &body("PT429", "", "")), SyncError::RateLimited(None));
+        assert_eq!(error_from_response(413, &body("PT413", "", "quota")), SyncError::QuotaExceeded);
+        assert_eq!(error_from_response(402, &body("PT402", "", "wiki_limit")), SyncError::WikiLimit);
+        assert_eq!(error_from_response(402, &body("PT402", "", "")), SyncError::PaymentRequired);
+        assert!(matches!(error_from_response(413, "too big"), SyncError::Network(_)));
     }
 }

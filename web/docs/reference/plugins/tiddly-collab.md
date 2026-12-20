@@ -1,0 +1,47 @@
+---
+description: "Display sharing and presence controls in builds with a connected collaboration service."
+title: "Collaboration plugin API for TiddlyWiki"
+sidebar_label: "Collaboration"
+---
+
+# Collaboration
+
+Display sharing and presence controls in builds with a connected collaboration service.
+
+**Module namespace**  `$:/plugins/tiddly-collab`
+
+**Host service** · Use a connected sharing session. The presence widgets cannot provide membership checks in a standalone wiki.
+
+For invitations and roles, see [share a private wiki](../../service/share.md).
+
+## Runtime widgets
+
+These ship as a standalone module. Availability depends on the host session. They have no separate Settings pack.
+
+| Widget | Effect |
+| --- | --- |
+| `<$tiddly-collab-share/>` | Shows sharing controls and opens selected notes through the story |
+| `<$tiddly-collab-presence/>` | Displays peer avatars from the host |
+| `tiddly-collab-editing` | Reads `tiddler` and resolves a draft to its original title for editing notices |
+
+## Limits
+
+The shell owns the channel and keys. An editing notice is advisory. Its absence cannot guarantee that the tiddler is safe to overwrite.
+
+## Example
+
+```text
+<$tiddly-collab-editing tiddler=<<currentTiddler>>/>
+```
+
+Use in a view template. Check with a second connected editor on the same title. With no matching peer there may be no notice.
+
+## Check drafts and presence
+
+Open a saved note on one device and edit it on another. The editing widget uses the draft’s `draft.of` field to match the title seen by the first device. Keep access decisions in the sharing service even if you display your own presence badge.
+
+Widget module in this build — `$:/plugins/tiddly-collab/collab.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-collab/index.tsx) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-collab/presence.test.tsx) · [Version and scope](../compatibility.md#version-and-verification)
+
+[Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

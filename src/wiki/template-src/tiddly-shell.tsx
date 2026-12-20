@@ -9,6 +9,7 @@ import { ChevronDown } from "lucide-react";
 
 import { runPreview } from "./plugin-preview";
 import { Anchor } from "../plugins/components/anchor";
+import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
 import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
 import {
@@ -18,10 +19,9 @@ import {
   storedThemeExplicit,
   subscribeSystemDarkMode,
   THEME_MODE_STORAGE_KEY,
-  THEME_TIDDLER_TITLE,
-  TIDDLY_THEME_TITLE,
 } from "../theme-mode";
 import { siteTitleBrandMark } from "../site-title-mark";
+import { COLOR_SCHEME_TITLE } from "../../themes/contract";
 import {
   ARCHIVE_LABEL,
   INBOX_LABEL,
@@ -42,6 +42,7 @@ import {
   REMINDERS_STORE_TITLE,
   REMINDERS_VIEW_TITLE,
 } from "../plugins/tiddly-reminders/reminders-core";
+import { loadDeadlineWarnings } from "../plugins/tiddly-org/agenda-wiki";
 import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
 import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
 import { CANVAS_OPEN_STATE_TITLE, CANVAS_PANE_TITLE } from "../plugins/tiddly-canvas/canvas-core";
@@ -378,11 +379,15 @@ function Header({
   const activeSubwiki = subwikis.find((entry) => entry.id === activeSubwikiId);
   const heading = activeSubwiki ? activeSubwiki?.name : siteTitle;
   const brandMark = siteTitleBrandMark(siteTitle);
+  // theme-startup writes the active theme's color schemes; a single scheme hides the toggle.
+  const colorScheme = $tw.wiki.getTiddlerText(COLOR_SCHEME_TITLE, "both");
+  const canToggleColorScheme = colorScheme === "both";
+  const effectiveDarkMode = canToggleColorScheme ? isDarkMode : colorScheme === "dark";
   const nextIsDarkMode = !isDarkMode;
 
   useEffect(() => {
-    applyThemeMode(isDarkMode);
-  }, [isDarkMode]);
+    applyThemeMode(effectiveDarkMode);
+  }, [effectiveDarkMode]);
 
   useEffect(() => {
     if (!$tw.browser) return;
@@ -506,39 +511,22 @@ function Header({
             <span>Graph</span>
           </button>
         )}
-        <Button
-          variant="ghost"
-          className="tb-icon tb-icon-only"
-          type="button"
-          aria-label={nextIsDarkMode ? "Switch to dark" : "Switch to light"}
-          title={nextIsDarkMode ? "Switch to dark" : "Switch to light"}
-          onClick={() => {
-            const bridge =
-              (window as typeof window & {
-                __TW_TAURI_BRIDGE__?: { tw_put_tiddler?: (title: string, fields: Record<string, unknown>) => Promise<unknown> };
-              }).__TW_TAURI_BRIDGE__;
-            localStorage.setItem(THEME_MODE_STORAGE_KEY, String(!nextIsDarkMode));
-            applyThemeModeClass(nextIsDarkMode);
-            const applyTheme = async () => {
-              if (bridge?.tw_put_tiddler) {
-                await bridge.tw_put_tiddler(THEME_TIDDLER_TITLE, { title: THEME_TIDDLER_TITLE, text: TIDDLY_THEME_TITLE });
-              } else {
-                $tw.wiki.addTiddler(new $tw.Tiddler({ title: THEME_TIDDLER_TITLE, text: TIDDLY_THEME_TITLE }));
-              }
-            };
-            void applyTheme()
-              .then(() => {
-                setIsDarkMode(nextIsDarkMode);
-              })
-              .catch(() => {
-                // Fall back to in-memory write if bridge save fails.
-                $tw.wiki.addTiddler(new $tw.Tiddler({ title: THEME_TIDDLER_TITLE, text: TIDDLY_THEME_TITLE }));
-                setIsDarkMode(nextIsDarkMode);
-              });
-          }}
-        >
-          <span aria-hidden="true">{nextIsDarkMode ? "☾" : "☀"}</span>
-        </Button>
+        {canToggleColorScheme && (
+          <Button
+            variant="ghost"
+            className="tb-icon tb-icon-only"
+            type="button"
+            aria-label={nextIsDarkMode ? "Switch to dark" : "Switch to light"}
+            title={nextIsDarkMode ? "Switch to dark" : "Switch to light"}
+            onClick={() => {
+              localStorage.setItem(THEME_MODE_STORAGE_KEY, String(!nextIsDarkMode));
+              applyThemeModeClass(nextIsDarkMode);
+              setIsDarkMode(nextIsDarkMode);
+            }}
+          >
+            <span aria-hidden="true">{nextIsDarkMode ? "☾" : "☀"}</span>
+          </Button>
+        )}
       </div>
       <button className="tb-search [-webkit-app-region:no-drag]" onClick={openCmdk} type="button" aria-label="Open command menu" data-tiddly-part="header:search">
         <span className="tb-search-ico" aria-hidden="true">⌕</span>
@@ -2190,7 +2178,8 @@ class SidebarWidget extends ReactWidget {
     const journalMode = wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "").trim() === "yes";
     const inboxCount = listInboxTitles(wiki).length;
     const remindersStore = parseReminderStore(wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
-    const remindersCount = countActiveReminders(Object.values(remindersStore.items), new Date());
+    const remindersCount =
+      countActiveReminders(Object.values(remindersStore.items), new Date()) + loadDeadlineWarnings(wiki, new Date()).length;
     return (
       <Sidebar
         activeTiddler={activeTiddler}
@@ -2285,6 +2274,7 @@ if ($tw.browser) {
   watchAgentBoard(installTiddlyAi($tw));
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
   installPluginTools(window, $tw as unknown as Parameters<typeof installPluginTools>[1]);
+  installMarkdownConvert(window, $tw as unknown as Parameters<typeof installMarkdownConvert>[1]);
   void runPreview(window, $tw as unknown as Parameters<typeof runPreview>[1]);
 }
 function normalizeValue(value: string): string {

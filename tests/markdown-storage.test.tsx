@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { emitEvent } from "./setup";
@@ -16,6 +16,7 @@ describe("markdown storage setting", () => {
   afterEach(() => {
     wiki?.disposeWikiShellIframe();
     wiki = undefined;
+    cleanup();
   });
 
   const openSettings = async () => {
@@ -52,5 +53,41 @@ describe("markdown storage setting", () => {
     expect(existsSync(join(dir, "Plain.tid"))).toBe(false);
     await waitFor(() => expect(existsSync(join(dir, "Rich.tid"))).toBe(true));
     expect(existsSync(join(dir, "Rich.md"))).toBe(false);
+  }, 30000);
+
+  it("offers to convert existing notes only once Markdown storage is on", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin, user } = await wiki.open();
+    const tw = (iframeWin as unknown as IframeTw).$tw;
+    const dir = wiki.tiddlersDir;
+
+    act(() => {
+      tw.wiki.addTiddler({ title: "Plain", text: "''bold''" });
+      tw.wiki.addTiddler({ title: "Rich", text: "Intro {{Other}}" });
+    });
+    await waitFor(() => expect(existsSync(join(dir, "Plain.tid"))).toBe(true), { timeout: 10000 });
+
+    const dialog = await openSettings();
+    const toggle = await within(dialog).findByRole("switch", { name: "Store notes as Markdown" });
+    await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false));
+    expect(within(dialog).queryByRole("button", { name: "Convert existing notes" })).toBeNull();
+
+    await user.click(toggle);
+    await waitFor(() => expect(tw.wiki.getTiddlerText("$:/config/tiddly/MarkdownStorage")).toBe("yes"));
+    await user.click(await within(dialog).findByRole("button", { name: "Convert existing notes" }));
+
+    await waitFor(
+      () =>
+        expect(within(dialog).getByRole("status").textContent).toBe(
+          "Converted 2 notes. 1 note stays a .tid file because Markdown would change how it looks.",
+        ),
+      { timeout: 10000 },
+    );
+    await waitFor(() => expect(existsSync(join(dir, "Plain.md"))).toBe(true), { timeout: 10000 });
+    expect(readFileSync(join(dir, "Plain.md"), "utf8")).toBe("**bold**");
+    expect(existsSync(join(dir, "Plain.tid"))).toBe(false);
+    expect(existsSync(join(dir, "Rich.tid"))).toBe(true);
+    await waitFor(() => expect(existsSync(join(dir, "GettingStarted.md"))).toBe(true));
   }, 30000);
 });

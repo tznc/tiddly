@@ -287,9 +287,9 @@ impl LocalSide for Recorder<'_> {
     fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
         Ok(store::record_skipped(&self.inner.conn, self.root, sync_id, reason)?)
     }
-    fn apply(&mut self, changes: &[(i64, Change)]) -> Result<(), SyncError> {
+    fn apply(&mut self, changes: &[(i64, Uuid, Change)]) -> Result<(), SyncError> {
         self.log.borrow_mut().push("apply");
-        if let Some((last, _)) = changes.last() {
+        if let Some((last, _, _)) = changes.last() {
             store::set_cursor(&self.inner.conn, self.root, *last)?;
         }
         Ok(())
@@ -412,6 +412,35 @@ fn an_asset_moved_to_another_object_fails_authentication() {
     assert_eq!((report.pulled, report.skipped), (0, 1));
     assert!(!b.disk.contains_key("Pic"), "the swapped bytes are never written");
     assert_eq!(store::skipped(&b.conn, ROOT).unwrap().len(), 1);
+}
+
+#[test]
+fn a_drawing_over_the_row_limit_travels_as_a_text_asset() {
+    let remote = FakeRemote::default();
+    let key = wiki_key();
+    let scene = format!(
+        r#"{{"type":"excalidraw","elements":[],"files":{{"f1":{{"dataURL":"data:image/png;base64,{}"}}}}}}"#,
+        "A".repeat(MAX_PAYLOAD_BYTES + 1)
+    );
+    let drawing: TwFields = [
+        ("title".to_string(), "Big drawing".to_string()),
+        ("type".to_string(), "application/vnd.excalidraw+json".to_string()),
+        ("text".to_string(), scene.clone()),
+    ]
+    .into();
+    let mut a = Device::new();
+    local::record_save(&a.conn, ROOT, "Big drawing", None, &drawing, 10).unwrap();
+
+    let report = a.sync(&remote, &key).unwrap();
+    assert_eq!((report.pushed, report.rejected), (1, 0));
+    assert!(store::too_large(&a.conn, ROOT).unwrap().is_empty());
+    assert_eq!(remote.assets.borrow().len(), 1, "the scene went to asset storage");
+    assert!(remote.rows.borrow()[0].payload.len() < 4096, "the row only names the asset");
+
+    let mut b = Device::new();
+    b.sync(&remote, &key).unwrap();
+    assert_eq!(b.disk["Big drawing"]["text"], scene);
+    assert_eq!(b.disk["Big drawing"]["type"], "application/vnd.excalidraw+json");
 }
 
 #[test]

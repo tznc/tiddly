@@ -2,20 +2,22 @@ import { useEffect, useRef, useState } from "react";
 
 import { listen } from "@tauri-apps/api/event";
 
-import { pluginBootState, twGetTiddler, twPutTiddler } from "./lib/api";
+import { pluginBootState, twGetTiddler } from "./lib/api";
 import { Button } from "./components/button";
-import SettingsDialog from "./SettingsDialog";
+import SettingsDialog, { type ConvertedNotes } from "./SettingsDialog";
 import { applyUiTheme, installThemeStyles } from "./themes/apply";
+import { COLOR_SCHEME_TITLE, STYLE_CONFIG_TITLE, tiddlySlug } from "./themes/contract";
 import { THEME_CONFIG_TITLE } from "./themes/first-party";
 import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
+import { PublishHost } from "./publish/PublishHost";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
+import type { PresencePeer } from "./sync/realtime";
 import { SyncProvider } from "./sync/SyncProvider";
 import {
   applyThemeModeClass,
   THEME_MODE_STORAGE_KEY,
   THEME_TIDDLER_TITLE,
-  TIDDLY_THEME_TITLE,
 } from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
 
@@ -23,6 +25,8 @@ import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
 // is already set before any iframe element is created. This prevents a race where
 // TiddlyWiki's boot calls getStatus() before the onLoad handler fires.
 installTauriBridge();
+
+type IframeTw = Window & { $tw?: { wiki?: { getTiddlerText: (title: string) => string | undefined } } };
 
 interface WikiProps {
   wikiId: string;
@@ -57,9 +61,10 @@ function Wiki({ wikiId }: WikiProps) {
     // The shell shares the wiki's UI theme, read from the wiki's own config tiddler.
     let cancelled = false;
     installThemeStyles();
-    twGetTiddler(THEME_CONFIG_TITLE)
-      .then((fields) => !cancelled && applyUiTheme(fields.text))
-      .catch(() => !cancelled && applyUiTheme(null));
+    const text = (title: string) => twGetTiddler(title).then((fields) => fields.text, () => undefined);
+    Promise.all([text(THEME_TIDDLER_TITLE), text(STYLE_CONFIG_TITLE), text(THEME_CONFIG_TITLE)]).then(
+      ([theme, style, legacy]) => !cancelled && applyUiTheme(tiddlySlug({ theme, style, legacy })),
+    );
     return () => {
       cancelled = true;
     };
@@ -121,17 +126,16 @@ function Wiki({ wikiId }: WikiProps) {
   }, [wikiId]);
 
   useEffect(() => {
-    const unlisten = listen<boolean>("toggle-theme", async (event) => {
+    const unlisten = listen<boolean>("toggle-theme", (event) => {
+      // A theme with a single color scheme has no light/dark toggle.
+      const tw = (iframeRef.current?.contentWindow as IframeTw | null | undefined)?.$tw;
+      const scheme = tw?.wiki?.getTiddlerText(COLOR_SCHEME_TITLE);
+      if (scheme && scheme !== "both") return;
       const isDark = !event.payload;
       localStorage.setItem(THEME_MODE_STORAGE_KEY, String(!isDark));
       applyThemeModeClass(isDark);
       if (iframeRef.current?.contentDocument) {
         applyThemeModeClass(isDark, iframeRef.current.contentDocument);
-      }
-      try {
-        await twPutTiddler(THEME_TIDDLER_TITLE, { title: THEME_TIDDLER_TITLE, text: TIDDLY_THEME_TITLE });
-      } catch (err) {
-        console.error("[tiddly] failed to save theme preference", err);
       }
     });
     return () => { unlisten.then((fn) => fn()); };
@@ -175,8 +179,23 @@ function Wiki({ wikiId }: WikiProps) {
     iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:tiddlers-imported" }, "*");
   };
 
+  const showPeers = (peers: PresencePeer[]) => {
+    iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:presence-peers", peers }, "*");
+  };
+
+  const convertExistingNotes = async (): Promise<ConvertedNotes> => {
+    const frame = iframeRef.current?.contentWindow as
+      | (Window & { __TIDDLY_CONVERT_TO_MARKDOWN__?: () => { converted: string[]; kept: string[] } })
+      | null
+      | undefined;
+    const convert = frame?.__TIDDLY_CONVERT_TO_MARKDOWN__;
+    if (!convert) throw new Error("The wiki is still loading. Try again in a moment.");
+    const { converted, kept } = convert();
+    return { converted: converted.length, kept: kept.length };
+  };
+
   return (
-    <SyncProvider wikiId={wikiId} onPulled={reloadFromDisk}>
+    <SyncProvider wikiId={wikiId} onPulled={reloadFromDisk} onPeers={showPeers}>
       <section className="relative min-h-0">
         {safeMode && (
           <div
@@ -211,11 +230,13 @@ function Wiki({ wikiId }: WikiProps) {
         {pluginReview}
       </section>
       <SyncPanelHost />
+      <PublishHost />
       <SettingsDialog
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
         onPluginsChanged={() => setBootRequest((n) => n + 1)}
         onStorageChanged={reloadFromDisk}
+        onConvertExisting={convertExistingNotes}
         onOpenAdvanced={openAdvancedSettings}
         onWikiChanged={reloadFromDisk}
       />

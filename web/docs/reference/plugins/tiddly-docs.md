@@ -1,0 +1,43 @@
+---
+description: "Assemble sections from transclusions and expose document preview and export controls."
+title: "Documents plugin API for TiddlyWiki"
+sidebar_label: "Documents"
+---
+
+# Documents
+
+Assemble sections from transclusions and expose document preview and export controls.
+
+**Plugin**  `$:/plugins/tiddly-docs`
+
+**Host service** · Without conversion services, core transclusions can still assemble a reading view. Check mixed formats separately.
+
+## Widgets
+
+Pass `tiddler` explicitly to both widgets. `<$tiddly-docs-preview tiddler="Report"/>` mounts a preview. `<$tiddly-docs-export-button tiddler="Report"/>` opens the document export controls. File conversion needs the app's export service.
+
+## Assembly
+
+A transclusion on a line of its own, such as `{{Results}}` or `{{Results||Summary}}`, separates sections. Inline transclusions stay in the surrounding text. Markdown, LaTeX, Typst and Org sections can pass through in source format. TiddlyWiki renders wikitext sections to HTML first.
+
+## Example
+
+```text
+! Quarterly report
+
+{{Results}}
+
+{{Outlook}}
+```
+
+Save the body as Report and preview it from another tiddler. For an entire wiki use [Export Wiki](../../guides/export-wiki.md).
+
+## Set export metadata
+
+On Report set `doc-title` to `Quarterly report` and `doc-authors` to `[[Alex Chen]] Morgan`. The request should have two authors and keep Report as the source title. Clearing `doc-title` restores the source title as the heading. A missing source fails assembly.
+
+Widget module in this build — `$:/plugins/tiddly-docs/docs.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-docs/assemble.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-docs/assemble.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
+
+[Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

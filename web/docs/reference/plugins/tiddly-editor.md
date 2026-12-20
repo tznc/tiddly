@@ -1,0 +1,42 @@
+---
+description: "Embed a title or body editor and control how wikitext reaches disk."
+title: "Editor plugin API for TiddlyWiki"
+sidebar_label: "Editor"
+---
+
+# Editor
+
+Embed a title or body editor and control how wikitext reaches disk.
+
+**Plugin**  `$:/plugins/tiddly-editor`
+
+**Current build** · The rich editor and its save transform ship together. Use a backed-up source file to inspect content if the editor is unavailable.
+
+## Widgets
+
+| Widget | Inputs | Result |
+| --- | --- | --- |
+| `tiddly-editor` | `tiddler` defaults to `currentTiddler`. Set `readonly="yes"` for display. | Mounts the body editor |
+| `tiddly-title-editor` | `tiddler` defaults to `currentTiddler` | Edits the title. Confirming a rename can move the file. |
+
+## Storage
+
+When `$:/config/tiddly/MarkdownStorage` contains `yes`, a `tiddly-save-transform` module converts eligible wikitext to Markdown for disk. The open tiddler can still contain wikitext until reload. Inspect the disk copy before relying on a source format. See [Markdown](./tiddlywiki-markdown.md) and [save transforms](../plugin-api/modules.md).
+
+## Example
+
+```text
+<$tiddly-editor tiddler="Reading list" readonly="yes"/>
+```
+
+Displays Reading list in another tiddler. Avoid embedding an editor inside its own content.
+
+## Check conversion eligibility
+
+The converter skips system titles, plugin records, drafts and non-wikitext formats. It compares normalized HTML before accepting a conversion. A mismatch keeps the wikitext. [Compare the stored files](../../advanced/storage.md) with a simple heading and a note that depends on a widget.
+
+Widget module in this build — `$:/plugins/tiddly-editor/widgets`. Save transform module — `$:/plugins/tiddly-editor/markdown-storage.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-editor/wikitext/toMarkdown.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-editor/wikitext/toMarkdown.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
+
+[Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

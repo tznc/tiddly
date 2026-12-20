@@ -13,7 +13,7 @@ import {
 import { Button } from "../components/button";
 import { Input } from "../components/input";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "../components/sheet";
-import type { LinkedDevice } from "../lib/api";
+import type { CollabMyInvite, LinkedDevice, SyncStatus } from "../lib/api";
 import type { SyncDriverState } from "./driver";
 
 export interface SyncPanelActions {
@@ -32,6 +32,10 @@ export interface SyncPanelActions {
   listDevices: () => Promise<LinkedDevice[]>;
   /** Unlinks a device and rotates the keys of every wiki it could read. */
   unlinkDevice: (id: string) => Promise<void>;
+  /** Invites to other people's wikis, addressed to this account. */
+  listInvites: () => Promise<CollabMyInvite[]>;
+  /** Accepts an invite; the owner's app then shares the wiki. */
+  acceptInvite: (id: string) => Promise<void>;
   enable: () => Promise<void>;
   /** Wikis this account already syncs, oldest first. */
   listWikis: () => Promise<RemoteWiki[]>;
@@ -93,6 +97,29 @@ export const SyncPanel = ({
         </Button>
       </Step>
     );
+  } else if (state.lastError === "wiki_limit" || state.lastError === "quota_exceeded") {
+    body = (
+      <Step
+        title={state.lastError === "wiki_limit" ? "The free plan syncs 2 wikis" : "Free sync storage is full"}
+        text={
+          state.lastError === "wiki_limit"
+            ? "Upgrade to sync more wikis. This wiki stays on this device either way."
+            : "Your synced wikis use the free plan's 10 MB. Upgrade to keep syncing; changes wait on this device."
+        }
+      >
+        <Button disabled={busy} onClick={() => run(() => actions.openBilling("checkout"))}>
+          Upgrade
+        </Button>
+      </Step>
+    );
+  } else if (state.lastError === "rate_limited" && status.linkedWikiId) {
+    body = (
+      <Step title="Waiting for the next free sync" text={freeRoundText(status)}>
+        <Button disabled={busy} onClick={() => run(() => actions.openBilling("checkout"))}>
+          Upgrade for instant sync
+        </Button>
+      </Step>
+    );
   } else if (!status.linkedWikiId) {
     body = <Link busy={busy} run={run} actions={actions} />;
   } else {
@@ -117,6 +144,7 @@ export const SyncPanel = ({
         </SheetHeader>
         <div className="flex flex-col gap-4 px-4">
           {body}
+          {status?.keysReady && !recoveryKey && <Invites busy={busy} run={run} actions={actions} />}
           {status?.keysReady && !recoveryKey && <Devices busy={busy} run={run} actions={actions} />}
           {error && (
             <p role="alert" className="text-destructive">
@@ -307,6 +335,42 @@ const deviceName = (device: LinkedDevice) => {
 };
 
 /** This account's devices: unlink one, or link a new one. */
+/** Invites to other people's wikis; hidden when there are none. */
+const Invites = ({ busy, run, actions }: StepProps) => {
+  const [invites, setInvites] = useState<CollabMyInvite[]>([]);
+  useEffect(() => {
+    void run(async () => setInvites(await actions.listInvites()));
+    // Once per visit; the host rebuilds `actions` on every render.
+  }, []);
+  if (invites.length === 0) return null;
+  const accept = (id: string) =>
+    run(async () => {
+      await actions.acceptInvite(id);
+      setInvites(await actions.listInvites());
+    });
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="font-medium">Invites</h3>
+      <ul className="flex flex-col divide-y rounded-md border">
+        {invites.map((invite) => (
+          <li key={invite.id} className="flex items-center justify-between gap-2 px-3 py-2">
+            <span>
+              {invite.accepted
+                ? `Accepted. The wiki appears here once ${invite.invitedByEmail}'s app shares it.`
+                : `${invite.invitedByEmail} invited you to ${invite.role === "viewer" ? "view" : "edit"} a wiki.`}
+            </span>
+            {!invite.accepted && (
+              <Button size="sm" disabled={busy} onClick={() => accept(invite.id)}>
+                Accept
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
+
 const Devices = ({ busy, run, actions }: StepProps) => {
   const [devices, setDevices] = useState<LinkedDevice[] | null>(null);
   const [unlinking, setUnlinking] = useState<LinkedDevice | null>(null);
@@ -446,6 +510,21 @@ const Field = ({ label, children }: { label: string; children: ReactNode & { pro
     {children}
   </div>
 );
+
+const ordinal = (n: number) => {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+  return `${n}${suffix}`;
+};
+
+const freeRoundText = (status: SyncStatus) => {
+  const changes = `${status.pending} ${status.pending === 1 ? "change waits" : "changes wait"}`;
+  const time = status.nextRoundAt
+    ? new Date(status.nextRoundAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : "the next hour";
+  const line = status.queuePosition ? `; this wiki is ${ordinal(status.queuePosition)} in line` : "";
+  return `Free sync runs once an hour. ${changes} for ${time}${line}.`;
+};
 
 const statusTitle = (state: SyncDriverState) => {
   if (state.syncing) return "Syncing…";

@@ -19,7 +19,8 @@ export const inlineExcalidrawFonts = (source: string, readFont: (rel: string) =>
     return `${quote}data:font/woff2;base64,${readFont(`${family}/${file}`).toString("base64")}${quote}`;
   });
 
-const LOCALE_CHUNK = /\/locales\/[a-z]+-[A-Za-z]+-[A-Z0-9]+\.js$/;
+// Every locale chunk except English and the small translation-progress table.
+const LOCALE_CHUNK = /\/locales\/(?!en-|percentages-)[\w-]+\.js$/;
 const SUBSET_CHUNK = /subset-(shared|worker)\.chunk\.js$/;
 
 /** `"subset"` for the font-subsetting chunks, `true` for other stubbed imports. */

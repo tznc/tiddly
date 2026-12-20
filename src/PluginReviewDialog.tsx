@@ -10,7 +10,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "./components/alert-dialog";
-import { approvePlugin, twGetTiddler } from "./lib/api";
+import { approvePlugin, twGetTiddler, twPutTiddler } from "./lib/api";
+import { THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { type PackSummary, summarizePack } from "./lib/plugin-review";
 import { type Finding, validatePack } from "./wiki/template-src/plugin-validate";
 
@@ -41,10 +42,12 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
   const [summary, setSummary] = useState<PackSummary | null>(null);
   const [risks, setRisks] = useState<Finding[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [isTheme, setIsTheme] = useState(false);
 
   useEffect(() => {
     setSummary(null);
     setRisks([]);
+    setIsTheme(false);
     setError(null);
     if (!title) return;
     let cancelled = false;
@@ -52,6 +55,7 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
       .then((fields) => {
         if (cancelled) return;
         setSummary(summarizePack(fields));
+        setIsTheme(fields["plugin-type"] === "theme");
         setRisks(validatePack(fields, []).risks);
       })
       .catch((err) => !cancelled && setError(String(err)));
@@ -66,6 +70,8 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
     if (!title) return;
     try {
       await approvePlugin(title);
+      // An approved theme is used at once, so the reload shows it.
+      if (isTheme) await twPutTiddler(THEME_TIDDLER_TITLE, { title: THEME_TIDDLER_TITLE, text: title });
       onApproved();
       onClose();
     } catch (err) {
