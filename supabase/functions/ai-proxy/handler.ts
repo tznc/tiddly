@@ -15,7 +15,7 @@ import {
 } from "./providers.ts";
 
 export class QuotaError extends Error {
-  constructor(readonly status: 402 | 404, message: string) {
+  constructor(readonly status: 402 | 404 | 429, message: string) {
     super(message);
   }
 }
@@ -89,7 +89,8 @@ export const handleProxy = async (body: unknown, userId: string, deps: ProxyDeps
     reservation = await deps.reserve(userId, chat.model, inputTokens + (chat.max_tokens ?? DEFAULT_MAX_TOKENS));
   } catch (e) {
     if (e instanceof QuotaError) {
-      return json(e.status === 402 ? { error: e.message, upgrade: true } : { error: e.message }, e.status);
+      const hint = e.status === 402 ? { upgrade: true } : e.status === 429 ? { spendLimit: true } : {};
+      return json({ error: e.message, ...hint }, e.status);
     }
     throw e;
   }

@@ -35,7 +35,7 @@ const url = Deno.env.get("SUPABASE_URL");
 const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
 
 Deno.test({
-  name: "local stack: a free user is refused; a Sync user is metered",
+  name: "local stack: a free user is refused; a Sync user is metered up to the spend limit",
   ignore: !url || !serviceKey,
   sanitizeOps: false,
   sanitizeResources: false,
@@ -74,6 +74,11 @@ Deno.test({
       assertEquals(first.headers.get("x-tiddly-plan"), "sync");
       const done = (await first.text()).trim().split("\n\n").map((l) => JSON.parse(l.slice(6))).at(-1);
       assertEquals(done, { type: "done", input_tokens: 50000, output_tokens: 100000, remaining: null });
+
+      await db.from("ai_spend_limits").insert({ user_id: userId, limit_usd: 0.5 });
+      const capped = await handleRequest(post(chat, "Bearer x"), { getUserId: getUser, deps, keys: KEYS });
+      assertEquals(capped.status, 429);
+      assertEquals(await capped.json(), { error: "monthly AI spend limit reached", spendLimit: true });
     } finally {
       await db.from("ai_usage").delete().eq("user_id", userId);
       await db.from("ai_models").delete().eq("id", modelId);
