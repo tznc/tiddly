@@ -65,6 +65,7 @@ it("captures the babel Run flow: off message, confirm dialog, results", async ()
   );
   const { findByRole } = within(document.body);
   const settings = await findByRole("dialog", { name: "Settings" });
+  await user.click(within(settings).getByRole("tab", { name: "Behaviour" }));
   const allow = await within(settings).findByRole("switch", {
     name: "Allow code blocks to run on this device",
   });
@@ -74,7 +75,7 @@ it("captures the babel Run flow: off message, confirm dialog, results", async ()
   await captureDocument(document, {
     name: "babel-blocks-02-settings",
     expectations: [
-      "The Settings dialog has a 'Code blocks' section whose switch is on.",
+      "The Behaviour tab has a 'Code blocks' section whose switch is on, with a 'Requires Tasks plugin' badge.",
       "The red 'Internal JavaScript Error' panel at the left is a known shell-capture artifact (also in settings-plugins-01).",
     ],
   });

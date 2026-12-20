@@ -1,4 +1,4 @@
-import { PaletteIcon, PuzzleIcon, SparklesIcon } from "lucide-react";
+import { PaletteIcon, PuzzleIcon, SlidersHorizontalIcon, SparklesIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 
 import { AiSettings } from "./AiSettings";
@@ -33,6 +33,7 @@ import {
 } from "./lib/feature-flags";
 import PluginReviewDialog from "./PluginReviewDialog";
 import PublishPluginDialog from "./PublishPluginDialog";
+import { RequiresPlugin } from "./RequiresPlugin";
 import RegistryDialog from "./RegistryDialog";
 import { FIRST_PARTY_PLUGINS, pluginTitle } from "./wiki/plugins/registry";
 
@@ -201,6 +202,9 @@ const SettingsDialog = ({
               <SettingsTab value="plugins" icon={<PuzzleIcon />}>
                 Plugins
               </SettingsTab>
+              <SettingsTab value="behaviour" icon={<SlidersHorizontalIcon />}>
+                Behaviour
+              </SettingsTab>
               <SettingsTab value="appearance" icon={<PaletteIcon />}>
                 Appearance
               </SettingsTab>
@@ -219,14 +223,6 @@ const SettingsDialog = ({
                 {error}
               </p>
             )}
-            <StorageSection
-              storage={storage}
-              busy={!storage || pending !== null}
-              onToggle={toggleStorage}
-              conversion={conversion}
-              onConvert={convertExisting}
-            />
-            <BabelSettingsSection open={open} onError={setError} />
             <PluginSection
               heading="Built-in plugins"
               rows={firstPartyRows}
@@ -259,6 +255,25 @@ const SettingsDialog = ({
                 Advanced settings
               </Button>
             </div>
+          </TabsContent>
+          <TabsContent value="behaviour" className={paneClass}>
+            <PaneHeader
+              title="Behaviour"
+              description="How this wiki stores notes and what this device may run."
+            />
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <StorageSection
+              storage={storage}
+              busy={!storage || pending !== null}
+              onToggle={toggleStorage}
+              conversion={conversion}
+              onConvert={convertExisting}
+            />
+            <BabelSettingsSection open={open} onError={setError} />
           </TabsContent>
           <TabsContent value="appearance" className={paneClass}>
             <PaneHeader
@@ -363,6 +378,7 @@ const StorageSection = ({ storage, busy, onToggle, conversion, onConvert }: Stor
           <label htmlFor={id} className="text-sm font-medium">
             Store notes as Markdown
           </label>
+          <RequiresPlugin slug="tiddly-editor" />
           <p className="text-xs text-muted-foreground">
             {unsupported
               ? "This folder is an Obsidian vault or Logseq graph, so notes are always Markdown."

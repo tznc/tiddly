@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from "react";
 
 import { Switch } from "./components/switch";
 import { babelSettingsGet, babelSettingsSet } from "./lib/api";
+import { RequiresPlugin } from "./RequiresPlugin";
 
 /** Device switch for running code blocks. Stored in the app database, never synced. */
 export const BabelSettingsSection = ({
@@ -38,6 +39,7 @@ export const BabelSettingsSection = ({
           <label htmlFor={id} className="text-sm font-medium">
             Allow code blocks to run on this device
           </label>
+          <RequiresPlugin slug="tiddly-org" />
           <p className="text-xs text-muted-foreground">
             Shows a Run button on sh, bash, python and node code blocks. Code
             runs only when you click Run, and each new or edited block asks
