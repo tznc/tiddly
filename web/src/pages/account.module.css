@@ -1,4 +1,4 @@
-/* The account dashboard: sign-in, the plan, and hosted AI spend. */
+/* The account page: sign-in, the plan, and hosted AI spend. */
 
 .page {
   width: min(100% - 2 * var(--s-5), 720px);

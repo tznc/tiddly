@@ -18,7 +18,7 @@ const admin = (path: string, init: RequestInit = {}) =>
     return text ? JSON.parse(text) : null;
   });
 
-/** A new user with a session in the page's storage, so the dashboard opens signed in. */
+/** A new user with a session in the page's storage, so the account page opens signed in. */
 const signIn = async (page: Page) => {
   const email = `qa-${crypto.randomUUID()}@test.local`;
   const password = crypto.randomUUID();
@@ -53,23 +53,23 @@ const bill = (userId: string, usd: number) =>
     body: JSON.stringify({ user_id: userId, model_id: "claude-sonnet-5-5", status: "settled", plan: "sync", billed_usd: usd }),
   });
 
-test("dashboard: signed out", async ({ page }, info) => {
-  await page.goto("/dashboard/");
+test("account: signed out", async ({ page }, info) => {
+  await page.goto("/account/");
   await expect(page.getByRole("button", { name: "Continue with Google" })).toBeVisible();
   await capture(page, {
-    name: `dashboard-01-signed-out-${info.project.name}`,
-    expectations: ["A Dashboard heading over one card titled Sign in, with a primary Continue with Google button."],
+    name: `account-01-signed-out-${info.project.name}`,
+    expectations: ["An Account heading over one card titled Sign in, with a primary Continue with Google button."],
   });
 });
 
-test("dashboard: free plan", async ({ page }, info) => {
+test("account: free plan", async ({ page }, info) => {
   await signIn(page);
-  await page.goto("/dashboard/");
+  await page.goto("/account/");
   await expect(page.getByRole("heading", { name: "Plan: Free" })).toBeVisible();
   await expect(page.getByRole("link", { name: "See plans" })).toHaveAttribute("href", "/pricing/");
   await expect(page.getByRole("heading", { name: "Hosted AI" })).toHaveCount(0);
   await capture(page, {
-    name: `dashboard-02-free-${info.project.name}`,
+    name: `account-02-free-${info.project.name}`,
     expectations: [
       "The signed-in email and a Sign out link sit under the heading.",
       "One card, Plan: Free, says Sync and hosted AI need the Sync or Pro plan, with a See plans button. No Hosted AI card.",
@@ -77,15 +77,15 @@ test("dashboard: free plan", async ({ page }, info) => {
   });
 });
 
-test("dashboard: Sync plan with AI spend", async ({ page }, info) => {
+test("account: Sync plan with AI spend", async ({ page }, info) => {
   const userId = await signIn(page);
   await subscribe(userId, "sync");
   await bill(userId, 3.4);
-  await page.goto("/dashboard/");
+  await page.goto("/account/");
   await expect(page.getByRole("heading", { name: "Plan: Sync" })).toBeVisible();
   await expect(page.getByText("$3.40 of $10.00 this month")).toBeVisible();
   await capture(page, {
-    name: `dashboard-03-sync-${info.project.name}`,
+    name: `account-03-sync-${info.project.name}`,
     expectations: [
       "Plan: Sync card with a Manage billing button.",
       "Hosted AI card reads $3.40 of $10.00 this month with a reset date, and a progress bar about a third full.",
@@ -98,7 +98,7 @@ test("dashboard: Sync plan with AI spend", async ({ page }, info) => {
   await expect(page.getByText("$3.40 of $3.00 this month")).toBeVisible();
   await expect(page.getByText("You reached your limit.")).toBeVisible();
   await capture(page, {
-    name: `dashboard-04-limit-reached-${info.project.name}`,
+    name: `account-04-limit-reached-${info.project.name}`,
     fullPage: true,
     expectations: [
       "Hosted AI reads $3.40 of $3.00 this month with a full progress bar.",

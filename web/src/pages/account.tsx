@@ -11,7 +11,7 @@ import {
   saveSpendLimit,
 } from '@site/src/lib/account';
 import {useSupabase} from '@site/src/lib/supabase';
-import styles from './dashboard.module.css';
+import styles from './account.module.css';
 
 const PLAN_NAMES = {free: 'Free', sync: 'Sync', pro: 'Pro'} as const;
 const usd = (n: number) => n.toLocaleString('en-US', {style: 'currency', currency: 'USD'});
@@ -166,18 +166,18 @@ const Account = ({client}: {client: SupabaseClient}): ReactNode => {
   );
 };
 
-const Dashboard = (): ReactNode => {
+const AccountGate = (): ReactNode => {
   const client = useSupabase();
   if (!client) return <p>Accounts are not available on this build.</p>;
   return <Account client={client} />;
 };
 
-export default function DashboardPage(): ReactNode {
+export default function AccountPage(): ReactNode {
   return (
-    <Layout title="Dashboard" description="Your Tiddly plan, billing and hosted AI spend." noFooter>
+    <Layout title="Account" description="Your Tiddly plan, billing and hosted AI spend." noFooter>
       <main className={styles.page}>
-        <h1 className={styles.title}>Dashboard</h1>
-        <BrowserOnly>{() => <Dashboard />}</BrowserOnly>
+        <h1 className={styles.title}>Account</h1>
+        <BrowserOnly>{() => <AccountGate />}</BrowserOnly>
       </main>
     </Layout>
   );

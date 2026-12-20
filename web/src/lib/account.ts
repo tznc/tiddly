@@ -1,5 +1,5 @@
 /**
- * Account and billing calls for the web dashboard and pricing page. Checkout
+ * Account and billing calls for the account and pricing pages. Checkout
  * and the customer portal are Stripe-hosted pages; the billing Edge Function
  * returns their URLs. The AI spend limit and usage come from Postgres RPCs.
  */
@@ -78,7 +78,7 @@ export const saveSpendLimit = async (client: AccountClient, input: string): Prom
   if (error) throw new Error((error as { message?: string }).message ?? "Could not save the spend limit");
 };
 
-/** Stripe Checkout returns to the dashboard with ?checkout=success or ?checkout=cancel. */
+/** Stripe Checkout returns to the account page with ?checkout=success or ?checkout=cancel. */
 export const checkoutReturn = (search: string): "success" | "cancel" | null => {
   const value = new URLSearchParams(search).get("checkout");
   return value === "success" || value === "cancel" ? value : null;
