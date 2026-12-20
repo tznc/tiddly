@@ -32,7 +32,7 @@ const actions = (): SyncPanelActions => ({
   listWikis: vi.fn(async () => []),
   join: vi.fn(async () => {}),
   syncNow: vi.fn(),
-  openBilling: vi.fn(async () => {}),
+  openWeb: vi.fn(async () => {}),
   signOut: vi.fn(async () => {}),
 });
 
@@ -182,7 +182,7 @@ describe("SyncPanel", () => {
     const { a, user } = renderPanel(withStatus({ linkedWikiId: "w1" }, { lastError: "payment_required" }));
     expect(screen.getByText(/Sync needs a subscription/)).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Subscribe" }));
-    expect(a.openBilling).toHaveBeenCalledWith("checkout");
+    expect(a.openWeb).toHaveBeenCalledWith("pricing");
   });
 
   it("shows status for a linked wiki and syncs on demand", async () => {
@@ -190,8 +190,8 @@ describe("SyncPanel", () => {
     expect(screen.getByText("3 changes waiting to upload")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Sync now" }));
     expect(a.syncNow).toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Manage subscription" }));
-    expect(a.openBilling).toHaveBeenCalledWith("portal");
+    await user.click(screen.getByRole("button", { name: "Manage billing" }));
+    expect(a.openWeb).toHaveBeenCalledWith("account");
   });
 
   it("shows an action's error", async () => {
@@ -218,20 +218,20 @@ describe("SyncPanel", () => {
       screen.getByText(`Free sync runs once an hour. 2 changes wait for ${time}; this wiki is 2nd in line.`),
     ).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Upgrade for instant sync" }));
-    expect(a.openBilling).toHaveBeenCalledWith("checkout");
+    expect(a.openWeb).toHaveBeenCalledWith("pricing");
   });
 
   it("offers an upgrade when free storage is full", async () => {
     const { a, user } = renderPanel(withStatus({ linkedWikiId: "w1" }, { lastError: "quota_exceeded" }));
     expect(screen.getByText("Free sync storage is full")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Upgrade" }));
-    expect(a.openBilling).toHaveBeenCalledWith("checkout");
+    expect(a.openWeb).toHaveBeenCalledWith("pricing");
   });
 
   it("offers an upgrade when the free plan already syncs two wikis", async () => {
     const { a, user } = renderPanel(withStatus({}, { lastError: "wiki_limit" }));
     expect(screen.getByText("The free plan syncs 2 wikis")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Upgrade" }));
-    expect(a.openBilling).toHaveBeenCalledWith("checkout");
+    expect(a.openWeb).toHaveBeenCalledWith("pricing");
   });
 });

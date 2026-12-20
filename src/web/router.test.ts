@@ -12,6 +12,8 @@ const site = new Set([
   "/docs/",
   "/docs/intro/",
   "/download/",
+  "/dashboard/",
+  "/pricing/",
   "/assets/css/x.css",
   "/404.html",
 ]);
@@ -30,11 +32,8 @@ describe("route", () => {
 
   it.each([
     "/try",
-    "/sign-in",
-    "/sign-up",
     "/sign-out",
     "/auth/callback",
-    "/dashboard",
     "/settings",
     "/settings/profile",
     "/invite/abc123",
@@ -43,7 +42,6 @@ describe("route", () => {
   });
 
   it.each([
-    ["/dashboard/", "/dashboard"],
     ["/try/", "/try"],
     ["/auth/callback/", "/auth/callback"],
     ["/settings/", "/settings"],
@@ -59,6 +57,8 @@ describe("route", () => {
     "/docs/",
     "/docs/intro/",
     "/download/",
+    "/dashboard/",
+    "/pricing/",
     "/assets/css/x.css",
     "/404.html",
   ])("%s is a site asset", async (path) => {
@@ -76,7 +76,7 @@ describe("route", () => {
 
   it("does not ask the site about app routes", async () => {
     expect(
-      await route("/dashboard", () => Promise.reject(new Error("asked"))),
+      await route("/try", () => Promise.reject(new Error("asked"))),
     ).toEqual({ kind: "app" });
   });
 

@@ -16,13 +16,20 @@ const upstreamOk = () =>
 const fakeDeps = (over: Partial<ProxyDeps> = {}) => {
   const calls: string[] = [];
   const deps: ProxyDeps = {
-    model: (id) => Promise.resolve(id === "luna" ? { provider: "anthropic", upstream_model: "up-luna" } : null),
+    model: (id) =>
+      Promise.resolve(
+        id === "luna"
+          ? { provider: "anthropic", upstream_model: "up-luna", max_input_tokens: null }
+          : id === "small"
+          ? { provider: "anthropic", upstream_model: "up-small", max_input_tokens: 10 }
+          : null,
+      ),
     reserve: (user, model, estimate) => {
       calls.push(`reserve:${user}:${model}:${estimate}`);
       return Promise.resolve({ usageId: 7, plan: "sync", remaining: 1000 });
     },
-    settle: (id, input, output) => {
-      calls.push(`settle:${id}:${input}:${output}`);
+    settle: (id, input, output, cacheWrite, cacheRead) => {
+      calls.push(`settle:${id}:${input}:${output}:${cacheWrite}:${cacheRead}`);
       return Promise.resolve(987);
     },
     fetch: () => Promise.resolve(upstreamOk()),
@@ -40,6 +47,29 @@ Deno.test("rejects malformed bodies", async () => {
   assertEquals((await handleProxy({ model: 1, messages: [] }, "u1", deps, KEYS)).status, 400);
 });
 
+Deno.test("prompts over the model's input cap are refused before reserving", async () => {
+  const { deps, calls } = fakeDeps();
+  const long = { ...BODY, model: "small", messages: [{ role: "user", content: "x".repeat(41) }] };
+  const res = await handleProxy(long, "u1", deps, KEYS);
+  assertEquals(res.status, 413);
+  assertEquals(await res.json(), { error: "prompt is over this model's 10-token input limit" });
+  assertEquals(calls, []);
+  const fits = await handleProxy({ ...long, messages: [{ role: "user", content: "x".repeat(40) }] }, "u1", deps, KEYS);
+  assertEquals(fits.status, 200);
+  await fits.body?.cancel();
+});
+
+Deno.test("cache tokens are settled with the call", async () => {
+  const upstream = () =>
+    Promise.resolve(new Response(
+      [{ type: "message_start", message: { usage: { input_tokens: 9, output_tokens: 0, cache_creation_input_tokens: 5, cache_read_input_tokens: 6 } } },
+       { type: "message_delta", usage: { output_tokens: 4 } }].map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""),
+    ));
+  const { deps, calls } = fakeDeps({ fetch: upstream });
+  await (await handleProxy(BODY, "u1", deps, KEYS)).text();
+  assertEquals(calls.at(-1), "settle:7:9:4:5:6");
+});
+
 Deno.test("unknown models are 404", async () => {
   const { deps } = fakeDeps();
   assertEquals((await handleProxy({ ...BODY, model: "nope" }, "u1", deps, KEYS)).status, 404);
@@ -50,6 +80,13 @@ Deno.test("quota refusals become 402 with an upgrade hint", async () => {
   const res = await handleProxy(BODY, "u1", deps, KEYS);
   assertEquals(res.status, 402);
   assertEquals(await res.json(), { error: "hosted AI requires the Sync or Pro plan", upgrade: true });
+});
+
+Deno.test("a reached spend limit is 429 with a spend-limit hint", async () => {
+  const { deps } = fakeDeps({ reserve: () => Promise.reject(new QuotaError(429, "monthly AI spend limit reached")) });
+  const res = await handleProxy(BODY, "u1", deps, KEYS);
+  assertEquals(res.status, 429);
+  assertEquals(await res.json(), { error: "monthly AI spend limit reached", spendLimit: true });
 });
 
 Deno.test("streams text, settles actual usage and reports remaining quota", async () => {
@@ -64,7 +101,7 @@ Deno.test("streams text, settles actual usage and reports remaining quota", asyn
     { type: "done", input_tokens: 9, output_tokens: 4, remaining: 987 },
   ]);
   // Estimate: ceil(11 chars / 4) input + 100 max output.
-  assertEquals(calls, ["reserve:u1:luna:103", "settle:7:9:4"]);
+  assertEquals(calls, ["reserve:u1:luna:103", "settle:7:9:4:0:0"]);
 });
 
 Deno.test("sync and pro plans have no remaining header", async () => {
@@ -78,7 +115,7 @@ Deno.test("upstream failure releases the reservation", async () => {
   const { deps, calls } = fakeDeps({ fetch: () => Promise.resolve(new Response("overloaded", { status: 529 })) });
   const res = await handleProxy(BODY, "u1", deps, KEYS);
   assertEquals(res.status, 502);
-  assertEquals(calls.at(-1), "settle:7:0:0");
+  assertEquals(calls.at(-1), "settle:7:0:0:0:0");
 });
 
 Deno.test("passes tool turns and tools upstream and streams tool calls back", async () => {
