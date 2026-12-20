@@ -4,13 +4,21 @@
 // backend. Events never fire on the web, so listen/unlisten are no-ops.
 
 /** The wasm `WebCore`: takes and returns JSON, throws on refusal. */
-export type WebCore = { invoke: (cmd: string, args: string) => string };
+export type WebCore = {
+  invoke: (cmd: string, args: string) => string;
+  exportFiles?: () => string;
+};
 
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
+/** Commands that change the wiki folder. */
+const WRITES = new Set(["tw_put_tiddler", "tw_delete_tiddler"]);
+
+const message = (error: unknown) =>
+  error instanceof Error ? error.message : String(error);
 
 export const installTauriShim = (
   target: Record<string, unknown>,
   loadCore: () => Promise<WebCore>,
+  onChange: (core: WebCore) => void = () => {},
 ) => {
   let core: Promise<WebCore> | undefined;
   let nextId = 1;
@@ -20,14 +28,21 @@ export const installTauriShim = (
     if (cmd.startsWith("plugin:event|")) return null;
     if (cmd.startsWith("plugin:")) throw `${cmd} is not available on the web`;
     core ??= loadCore();
+    const loaded = await core;
+    let result: unknown;
     try {
-      return JSON.parse((await core).invoke(cmd, JSON.stringify(args)));
+      result = JSON.parse(loaded.invoke(cmd, JSON.stringify(args)));
     } catch (error) {
       throw message(error);
     }
+    if (WRITES.has(cmd)) onChange(loaded);
+    return result;
   };
 
-  const transformCallback = (callback?: (response: unknown) => void, once = false) => {
+  const transformCallback = (
+    callback?: (response: unknown) => void,
+    once = false,
+  ) => {
     const id = nextId++;
     target[`_${id}`] = (response: unknown) => {
       if (once) delete target[`_${id}`];
