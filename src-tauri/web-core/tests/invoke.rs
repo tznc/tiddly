@@ -73,8 +73,38 @@ fn rejects_bad_arguments() {
 }
 
 #[test]
+fn exports_the_wiki_folder_and_reopens_it() {
+    let mut core = WebCore::new().unwrap();
+    call(&mut core, "tw_put_tiddler", json!({ "title": "A", "fields": { "title": "A", "text": "hi" } }));
+    call(&mut core, "tw_delete_tiddler", json!({ "title": "GettingStarted" }));
+    let files: Value = serde_json::from_str(&core.export_files().unwrap()).unwrap();
+    assert!(files["tiddlers/A.tid"].as_str().unwrap().contains("hi"), "{files}");
+
+    let mut reopened = WebCore::from_files(&files.to_string()).unwrap();
+    assert_eq!(call(&mut reopened, "tw_get_tiddler", json!({ "title": "A" }))["text"], "hi");
+    // A non-empty folder is not seeded again.
+    let titles = call(&mut reopened, "tw_get_skinny_tiddlers", json!({}));
+    assert!(!titles.to_string().contains("\"GettingStarted\""), "{titles}");
+}
+
+#[test]
+fn refuses_files_outside_the_wiki_folder() {
+    assert!(WebCore::from_files(r#"{"../etc/passwd":"x"}"#).is_err());
+    assert!(WebCore::from_files(r#"{"/abs.tid":"x"}"#).is_err());
+}
+
+#[test]
 fn boots_with_no_third_party_plugins_approved() {
     let mut core = WebCore::new().unwrap();
     let state = call(&mut core, "plugin_boot_state", json!({}));
     assert!(state.is_object(), "{state}");
+}
+
+#[test]
+fn names_the_browser_wiki_unsaved() {
+    let mut core = WebCore::new().unwrap();
+    let state = call(&mut core, "get_shared_app_state", json!({}));
+    assert_eq!(state["currentWiki"]["displayName"], "Unsaved wiki");
+    let title = call(&mut core, "tw_get_tiddler", json!({ "title": "$:/SiteTitle" }));
+    assert_eq!(title["text"], "Unsaved wiki");
 }
