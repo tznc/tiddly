@@ -17,10 +17,12 @@ mod ics;
 mod rag;
 pub mod sync;
 mod workflows;
+mod web;
 
 pub type TwFields = std::collections::BTreeMap<String, String>;
 
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
+pub use web::WebCore;
 pub(crate) use app_core::{
     tw_timestamp_now, AppResult, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, ExportMode,
     ExportSubwikiResponse, ExportTheme, PluginList, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,

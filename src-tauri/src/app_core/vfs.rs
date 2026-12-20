@@ -70,16 +70,17 @@ impl Fs for StdFs {
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> { std::fs::rename(from, to) }
 }
 
-#[cfg(test)]
+// The web core (web.rs) keeps its wiki here; the desktop crate uses it in tests.
+#[allow(unused_imports)]
 pub(crate) use mem::MemFs;
-#[cfg(test)]
+#[allow(dead_code)]
 mod mem {
     use super::*;
     use std::{collections::BTreeMap, io::ErrorKind, sync::Mutex};
 
     type Nodes = BTreeMap<PathBuf, (Option<Vec<u8>>, SystemTime)>;
 
-    /// An in-memory file system for tests: path -> (bytes, or `None` for a dir; mtime). `/` always exists.
+    /// An in-memory file system, for the web core and tests: path -> (bytes, or `None` for a dir; mtime). `/` always exists.
     #[derive(Default)]
     pub(crate) struct MemFs(Mutex<Nodes>);
 

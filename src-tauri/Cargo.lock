@@ -6519,6 +6519,7 @@ dependencies = [
  "ureq",
  "uuid",
  "walkdir",
+ "wasm-bindgen",
  "wasm-bindgen-test",
  "weavon",
  "x25519-dalek",

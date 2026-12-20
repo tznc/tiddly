@@ -59,6 +59,8 @@ zstd = "0.13"
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 ruzstd = "0.8"
 getrandom = { version = "0.2", features = ["js"] }
+# `WebCore` for JavaScript (src/web.rs). Matches Cargo.lock's version.
+wasm-bindgen = "0.2"
 uuid = { version = "1", features = ["js"] }
 
 # Smoke tests in a browser: see tests/wasm_smoke.rs for the command.
