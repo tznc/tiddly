@@ -334,5 +334,8 @@ describe("settings dialog plugin docs links", () => {
       expect(link.getAttribute("href")).toBe(`https://tiddly.app/docs/reference/plugins/${plugin.slug}/`);
       expect(link.getAttribute("target")).toBe("_blank");
     }
+
+    await userEvent.setup().hover(within(dialog).getByRole("link", { name: "Graph docs" }));
+    expect((await screen.findByRole("tooltip")).textContent).toContain("Open Graph docs");
   }, 30000);
 });
