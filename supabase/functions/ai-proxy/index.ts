@@ -30,6 +30,7 @@ export const dbDeps = (db: SupabaseClient, fetchFn: typeof fetch = fetch): Proxy
       .single<{ usage_id: number; plan: Reservation["plan"]; remaining: number | null }>();
     if (error?.code === "PT402") throw new QuotaError(402, error.message);
     if (error?.code === "PT404") throw new QuotaError(404, error.message);
+    if (error?.code === "PT429") throw new QuotaError(429, error.message);
     if (error || !data) throw new Error(error?.message ?? "ai_reserve returned nothing");
     return { usageId: data.usage_id, plan: data.plan, remaining: data.remaining };
   },

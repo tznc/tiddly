@@ -82,6 +82,13 @@ Deno.test("quota refusals become 402 with an upgrade hint", async () => {
   assertEquals(await res.json(), { error: "hosted AI requires the Sync or Pro plan", upgrade: true });
 });
 
+Deno.test("a reached spend limit is 429 with a spend-limit hint", async () => {
+  const { deps } = fakeDeps({ reserve: () => Promise.reject(new QuotaError(429, "monthly AI spend limit reached")) });
+  const res = await handleProxy(BODY, "u1", deps, KEYS);
+  assertEquals(res.status, 429);
+  assertEquals(await res.json(), { error: "monthly AI spend limit reached", spendLimit: true });
+});
+
 Deno.test("streams text, settles actual usage and reports remaining quota", async () => {
   const { deps, calls } = fakeDeps();
   const res = await handleProxy(BODY, "u1", deps, KEYS);

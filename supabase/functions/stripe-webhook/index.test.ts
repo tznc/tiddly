@@ -8,6 +8,7 @@ const stripe = new Stripe("sk_test_unused");
 const crypto = Stripe.createSubtleCryptoProvider();
 
 const deps: Deps = {
+  setBillingThreshold: () => Promise.resolve(),
   retrieveSubscription: () => Promise.reject(new Error("not called for ignored events")),
   currentEntitlement: () => Promise.resolve(null),
   upsertEntitlement: () => Promise.resolve(),
