@@ -1,0 +1,56 @@
+import {execFile} from 'node:child_process';
+import path from 'node:path';
+import {promisify} from 'node:util';
+import type {LoadContext, Plugin} from '@docusaurus/types';
+import {APP_ROUTES} from '../../src/web/routes';
+import {APP_SHELL_BASE, APP_SHELL_CSS, appShellRoutes, importMetaEnv} from '../src/lib/app-shell';
+
+// Runs in Node.js. Hosts the web app (../src/App.tsx) on the app routes.
+
+const repoRoot = path.resolve(__dirname, '..', '..');
+
+/** Gitignored. docusaurus.config.ts serves it as a static directory. */
+export const APP_SHELL_STATIC_DIR = path.join(__dirname, '..', '.app-shell');
+
+const run = (script: string, out: string) =>
+  promisify(execFile)('npm', ['run', '-s', script, '--', out], {cwd: repoRoot});
+
+const webPackage = (name: string) => path.dirname(require.resolve(`${name}/package.json`, {paths: [__dirname]}));
+
+export default function appShell(_context: LoadContext): Plugin {
+  return {
+    name: 'app-shell',
+    // The wiki iframe (/app/wiki/index.html) and the shell's stylesheet
+    // (/app/app.css). Both build from the repository root, with its dependencies.
+    async loadContent() {
+      const out = path.join(APP_SHELL_STATIC_DIR, APP_SHELL_BASE);
+      await Promise.all([
+        run('build:wiki', path.join(out, 'wiki')),
+        run('build:app-css', path.join(out, APP_SHELL_CSS)),
+      ]);
+    },
+    async contentLoaded({actions}) {
+      for (const route of appShellRoutes(APP_ROUTES)) {
+        actions.addRoute({...route, component: '@site/src/components/AppShell'});
+      }
+    },
+    configureWebpack(_config, _isServer, {currentBundler}) {
+      return {
+        resolve: {
+          alias: {
+            '@tiddly/app': path.join(repoRoot, 'src', 'web', 'entry.tsx'),
+            // The app's files resolve packages from the repository root, which
+            // has its own React. One copy only: the site's.
+            react: webPackage('react'),
+            'react-dom': webPackage('react-dom'),
+          },
+        },
+        plugins: [
+          new currentBundler.instance.DefinePlugin({
+            'import.meta.env': JSON.stringify(importMetaEnv(process.env)),
+          }),
+        ],
+      };
+    },
+  };
+}
