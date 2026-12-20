@@ -155,3 +155,21 @@ fn exports_and_reloads_the_device_keys() {
     assert!(reopened.import_secrets("not json").is_err());
     assert!(reopened.import_secrets(r#"{"k":"not base64!"}"#).is_err());
 }
+
+#[test]
+fn saving_to_an_account_needs_a_signed_in_user() {
+    let mut core = WebCore::new().unwrap();
+    let error = core.invoke("sync_enable", "{}").unwrap_err();
+    assert!(error.starts_with("unauthorized: "), "{error}");
+}
+
+#[test]
+fn saving_to_an_account_needs_device_keys() {
+    let mut core = WebCore::new().unwrap();
+    let claims = r#"{"sub":"00000000-0000-4000-8000-000000000001"}"#;
+    let token = format!("e30.{}.sig", base64_url(claims.as_bytes()));
+    let auth = json!({ "auth": { "projectUrl": "http://127.0.0.1:9", "apiKey": "anon", "accessToken": token } });
+    call(&mut core, "sync_set_auth", auth);
+    let error = core.invoke("sync_enable", "{}").unwrap_err();
+    assert!(error.starts_with("keys_missing: "), "{error}");
+}

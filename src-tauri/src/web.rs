@@ -18,7 +18,12 @@ use serde_json::{json, Value};
 
 use base64::{engine::general_purpose::STANDARD as B64, Engine};
 
-use crate::app_core::{MemFs, VfsFs, WikiStore};
+use rusqlite::Connection;
+use uuid::Uuid;
+
+use crate::app_core::{MemFs, VfsFs, WikiLocal, WikiStore, SYNC_BATCH_SIZE};
+use crate::sync::engine::run_round;
+use crate::sync::local;
 use crate::sync::command_error::SyncCommandError;
 use crate::sync::engine::SyncError;
 use crate::sync::session::{Auth, SecretStore, SyncSession};
@@ -36,6 +41,9 @@ pub struct WebCore {
     fs: Arc<MemFs>,
     sync: SyncSession,
     secrets: MemSecrets,
+    /// The sync bookkeeping (device id, outbox, cursor), as desktop keeps in
+    /// its SQLite file. In memory for now.
+    db: Connection,
 }
 
 /// This browser's device keys. They live in memory; the worker saves
@@ -71,6 +79,12 @@ struct AuthArgs {
 #[derive(Deserialize)]
 struct SetAuthArgs {
     auth: Option<AuthArgs>,
+}
+
+#[derive(Deserialize, Default)]
+struct EnableArgs {
+    /// The hosted wiki's name; the dashboard and its URL slug use it.
+    name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -131,7 +145,11 @@ impl WebCore {
 
     fn open(fs: Arc<MemFs>) -> Result<Self, String> {
         let store = WikiStore::with_fs(PathBuf::from(WIKI_ROOT), fs.clone())?;
-        Ok(Self { store, fs, sync: SyncSession::default(), secrets: MemSecrets::default() })
+        let db = Connection::open_in_memory().map_err(|e| e.to_string())?;
+        local::init_schema(&db).map_err(|e| e.to_string())?;
+        crate::graph::init_schema(&db)?;
+        crate::history::init_schema(&db)?;
+        Ok(Self { store, fs, sync: SyncSession::default(), secrets: MemSecrets::default(), db })
     }
 
     /// This browser's device keys as JSON (`{ name: base64 }`), for IndexedDB.
@@ -172,6 +190,32 @@ impl WebCore {
         serde_json::to_string(&out).map_err(|error| error.to_string())
     }
 
+    /// Saves this wiki to the signed-in account: creates the hosted wiki,
+    /// queues every tiddler, names it and pushes, as desktop's `sync_enable`
+    /// and `sync_now` do.
+    fn enable_sync(&mut self, name: &str) -> Result<Value, SyncError> {
+        let wiki_id: Uuid = self.sync.create_remote_wiki(&self.secrets)?;
+        let wiki_root = self.store.wiki_root().display().to_string();
+        let tiddlers: Vec<(String, TwFields)> = self
+            .store
+            .get_skinny_tiddlers()
+            .into_iter()
+            .filter_map(|skinny| {
+                let title = skinny.get("title")?.clone();
+                self.store.get_tiddler(&title).ok().map(|fields| (title, fields))
+            })
+            .collect();
+        let wall_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
+        local::link_wiki(&self.db, &wiki_root, wiki_id, &tiddlers, wall_ms)?;
+        let slug = self.sync.set_wiki_name(&self.secrets, wiki_id, name)?;
+        self.sync.begin_round(wiki_id)?;
+        let (remote, crypto) = (self.sync.remote()?, self.sync.wiki_crypto(&self.secrets, wiki_id)?);
+        let mut wiki = WikiLocal { conn: &self.db, store: &mut self.store, wiki_root };
+        let report = run_round(&mut wiki, &remote, &crypto, SYNC_BATCH_SIZE)?;
+        self.sync.check_peer_heads(&report.peer_heads)?;
+        Ok(json!({ "wikiId": wiki_id, "slug": slug }))
+    }
+
     fn dispatch(&mut self, cmd: &str, raw: &Value) -> Result<Value, String> {
         match cmd {
             "get_shared_app_state" => to_json(self.shared_app_state()),
@@ -189,6 +233,10 @@ impl WebCore {
             }
             // A new device asks to be linked and shows the code; a linked
             // device (the desktop app) approves it.
+            "sync_enable" => {
+                let EnableArgs { name } = if raw.is_null() { EnableArgs::default() } else { args(cmd, raw)? };
+                self.enable_sync(name.as_deref().unwrap_or(WIKI_NAME)).map_err(sync_error)
+            }
             "sync_request_link" => to_json(self.sync.request_link().map_err(sync_error)?),
             "sync_finish_link" => to_json(self.sync.finish_link(&self.secrets).map_err(sync_error)?),
             "tw_get_status" => Ok(json!({
