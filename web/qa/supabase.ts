@@ -1,0 +1,36 @@
+import type { Page } from "@playwright/test";
+
+// Runs against a local Supabase stack: build with SUPABASE_URL and SUPABASE_ANON_KEY set to it,
+// and pass QA_SUPABASE_SERVICE_KEY so the spec can create users and their plans.
+const url = process.env.SUPABASE_URL;
+const anon = process.env.SUPABASE_ANON_KEY;
+const service = process.env.QA_SUPABASE_SERVICE_KEY;
+
+export const admin = (path: string, init: RequestInit = {}) =>
+  fetch(`${url}${path}`, {
+    ...init,
+    headers: { apikey: service!, authorization: `Bearer ${service}`, "content-type": "application/json", ...init.headers },
+  }).then(async (res) => {
+    if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
+    const text = await res.text();
+    return text ? JSON.parse(text) : null;
+  });
+
+/** A new user with a session in the page's storage, so account pages open signed in. */
+export const signIn = async (page: Page) => {
+  const email = `qa-${crypto.randomUUID()}@test.local`;
+  const password = crypto.randomUUID();
+  const user = await admin("/auth/v1/admin/users", {
+    method: "POST",
+    body: JSON.stringify({ email, password, email_confirm: true }),
+  });
+  const session = await fetch(`${url}/auth/v1/token?grant_type=password`, {
+    method: "POST",
+    headers: { apikey: anon!, "content-type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  }).then((res) => res.json());
+  const key = `sb-${new URL(url!).hostname.split(".")[0]}-auth-token`;
+  await page.addInitScript(([k, v]) => localStorage.setItem(k!, v!), [key, JSON.stringify(session)] as const);
+  return user.id as string;
+};
+

@@ -1,7 +1,7 @@
 import BrowserOnly from '@docusaurus/BrowserOnly';
 import Link from '@docusaurus/Link';
 import Layout from '@theme/Layout';
-import type {Session, SupabaseClient} from '@supabase/supabase-js';
+import type {SupabaseClient} from '@supabase/supabase-js';
 import {type FormEvent, type ReactNode, useCallback, useEffect, useState} from 'react';
 import {
   type AiSummary,
@@ -10,6 +10,7 @@ import {
   openBillingPortal,
   saveSpendLimit,
 } from '@site/src/lib/account';
+import {SignIn, useSession} from '@site/src/components/SignIn';
 import {useSupabase} from '@site/src/lib/supabase';
 import styles from './account.module.css';
 
@@ -17,27 +18,6 @@ const PLAN_NAMES = {free: 'Free', sync: 'Sync', pro: 'Pro'} as const;
 const usd = (n: number) => n.toLocaleString('en-US', {style: 'currency', currency: 'USD'});
 const day = (d: Date) => d.toLocaleDateString('en-US', {month: 'short', day: 'numeric'});
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-
-const SignIn = ({client}: {client: SupabaseClient}): ReactNode => {
-  const [error, setError] = useState<string | null>(null);
-  const signIn = async () => {
-    const {error: failed} = await client.auth.signInWithOAuth({
-      provider: 'google',
-      options: {redirectTo: window.location.href},
-    });
-    if (failed) setError(failed.message);
-  };
-  return (
-    <section className={styles.card}>
-      <h2>Sign in</h2>
-      <p>Sign in with the account you use for Tiddly Sync.</p>
-      <button type="button" className="button button--primary" onClick={() => void signIn()}>
-        Continue with Google
-      </button>
-      {error ? <p className={styles.error}>{error}</p> : null}
-    </section>
-  );
-};
 
 const PlanCard = ({client, summary}: {client: SupabaseClient; summary: AiSummary}): ReactNode => {
   const [error, setError] = useState<string | null>(null);
@@ -122,16 +102,10 @@ const AiCard = ({client, summary, onSaved}: {client: SupabaseClient; summary: Ai
 };
 
 const Account = ({client}: {client: SupabaseClient}): ReactNode => {
-  const [session, setSession] = useState<Session | null | undefined>(undefined);
+  const session = useSession(client);
   const [summary, setSummary] = useState<AiSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const returned = checkoutReturn(window.location.search);
-
-  useEffect(() => {
-    void client.auth.getSession().then(({data}) => setSession(data.session));
-    const {data} = client.auth.onAuthStateChange((_event, next) => setSession(next));
-    return () => data.subscription.unsubscribe();
-  }, [client]);
 
   const reload = useCallback(() => {
     loadAiSummary(client).then(setSummary, (e: unknown) => setError(message(e)));
