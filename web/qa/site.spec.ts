@@ -318,3 +318,15 @@ test("docs: shared tool symbols point to their own reference", async ({ page }) 
   await expect(page).toHaveURL(/agent-tools\/#preview-and-approval$/);
   await expect(page.locator("#preview-and-approval")).toBeVisible();
 });
+
+test.describe("docs: static navigation", () => {
+  test.use({ javaScriptEnabled: false });
+
+  test("reach an advanced guide in two links without JavaScript", async ({ page }) => {
+    await page.goto("/");
+    await page.locator("footer").getByRole("link", { name: "Advanced TiddlyWiki" }).click();
+    await page.locator("article").getByRole("link", { name: "Filter runs", exact: true }).click();
+    await expect(page.locator("article h1")).toHaveText("Combine filter runs");
+    await expect(page.locator("article")).toContainText("Estuary, Reed bed, Sandbar");
+  });
+});
