@@ -56,6 +56,11 @@ function Wiki({ wikiId }: WikiProps) {
   // Packs pending review, passed along with agent tool calls (the iframe cannot tell).
   const pendingPlugins = useRef<string[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState("plugins");
+  const openSettings = (tab = "plugins") => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  };
 
   useEffect(() => {
     // The shell shares the wiki's UI theme, read from the wiki's own config tiddler.
@@ -101,7 +106,9 @@ function Wiki({ wikiId }: WikiProps) {
     // A boot error only turns installed plugins off for this session; the sender needs no
     // check for the same reason.
     const onMessage = (event: MessageEvent) => {
-      if (event.data?.type === "tiddly:open-settings") setSettingsOpen(true);
+      if (event.data?.type === "tiddly:open-settings") {
+        openSettings(typeof event.data.tab === "string" ? event.data.tab : undefined);
+      }
       if (event.data?.type === "tiddly:boot-error" && window.__TIDDLY_BOOT_PLUGINS__?.length) {
         console.error("[tiddly] a plugin broke boot; restarting in safe mode", event.data.message);
         setSafeMode(true);
@@ -161,7 +168,7 @@ function Wiki({ wikiId }: WikiProps) {
   }, []);
 
   useEffect(() => {
-    const unlisten = listen("open-settings", () => setSettingsOpen(true));
+    const unlisten = listen("open-settings", () => openSettings());
     return () => {
       unlisten.then((fn) => fn());
     };
@@ -226,13 +233,14 @@ function Wiki({ wikiId }: WikiProps) {
             title="TiddlyWiki"
           />
         )}
-        <TiddlerImportDropzone onImported={reloadFromDisk} onReviewPlugins={() => setSettingsOpen(true)} />
+        <TiddlerImportDropzone onImported={reloadFromDisk} onReviewPlugins={() => openSettings()} />
         {pluginReview}
       </section>
       <SyncPanelHost />
       <PublishHost />
       <SettingsDialog
         open={settingsOpen}
+        tab={settingsTab}
         onOpenChange={setSettingsOpen}
         onPluginsChanged={() => setBootRequest((n) => n + 1)}
         onStorageChanged={reloadFromDisk}

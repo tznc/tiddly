@@ -923,7 +923,7 @@ fn members_open_each_others_presence_and_a_removed_member_cannot_post() {
 }
 
 #[test]
-fn a_new_synced_wiki_gets_its_slug_and_sealed_name() {
+fn a_new_synced_wiki_gets_its_slug_and_name() {
     let Some(stack) = stack() else { return };
     let user = stack.paid_user();
     let mut laptop = Device::new(&stack, &user);
@@ -946,5 +946,7 @@ fn a_new_synced_wiki_gets_its_slug_and_sealed_name() {
         crypto.key.open_metadata(first.as_bytes(), &sealed).unwrap(),
         br#"{"name":"My Thesis"}"#
     );
-    assert!(!String::from_utf8_lossy(&sealed).contains("Thesis"), "the server holds no plaintext name");
+    assert!(!String::from_utf8_lossy(&sealed).contains("Thesis"), "the sealed copy holds no plaintext");
+    let wiki = &stack.rows("wikis", &format!("id=eq.{first}"))[0];
+    assert_eq!(wiki["name"], "My Thesis", "the dashboard reads the plaintext name");
 }

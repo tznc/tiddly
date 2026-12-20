@@ -1,13 +1,16 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { toast } from "sonner";
 import { cn } from "./lib/utils";
 import { Toaster } from "./components/sonner";
 import { Button } from "./wiki/plugins/components/ui/button";
 import Wiki from "./Wiki";
+import { useWikiDeepLinks } from "./deep-link";
 import {
   getSharedAppState,
   openDesktopPath,
   openRecentWiki,
+  openSyncedWiki,
   pickFolder,
   type SharedAppState,
   WikiSummary,
@@ -47,6 +50,13 @@ function App() {
       unlistens.forEach((unlisten) => unlisten?.());
     };
   }, []);
+
+  // "Open in app" on the tiddly.app dashboard.
+  useWikiDeepLinks((wikiId) => {
+    openSyncedWiki(wikiId).then(setSharedAppState, (reason: unknown) => {
+      toast.error(String(reason));
+    });
+  });
 
   useEffect(() => {
     if (!import.meta.hot) return;
@@ -192,6 +202,7 @@ function App() {
           </section>
         </main>
         {recentPickerModal}
+        <Toaster />
       </>
     );
   }
