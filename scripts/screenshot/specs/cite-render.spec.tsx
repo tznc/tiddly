@@ -75,9 +75,9 @@ it("captures formatted citations in wikitext and Markdown tiddlers", async () =>
     { timeout: 15000 },
   );
   const text = iframeBody.textContent ?? "";
-  expect(text).toContain("(Smith and Müller 2024)");
+  expect(text).toContain("(Smith & Müller, 2024)");
   expect(text).toContain("Lee (2020)");
-  expect(text).toContain("(Lee 2020, 12)");
+  expect(text).toContain("(Lee, 2020, p. 12)");
   expect(text).toContain("(2024)");
   expect(
     iframeBody.querySelector(".tiddly-cite-missing")?.getAttribute("title"),
@@ -85,7 +85,7 @@ it("captures formatted citations in wikitext and Markdown tiddlers", async () =>
   await captureDocument(iframeDoc, {
     name: "cite-render-02-after",
     expectations: [
-      "The wikitext note reads '(Smith and Müller 2024)', 'As Lee (2020) argues' and '(Lee 2020, 12)' with no '@' markup left.",
+      "The wikitext note reads '(Smith & Müller, 2024)', 'As Lee (2020) argues' and '(Lee, 2020, p. 12)' (APA, the default style) with no '@' markup left.",
       "The Markdown note reads 'Later work (2024) confirms it.'",
       "The unknown [@nope] citation shows as '(nope?)', Weavon's missing-key marker, not raw markup.",
     ],
@@ -98,7 +98,7 @@ it("captures formatted citations in wikitext and Markdown tiddlers", async () =>
   expect(
     Verifier.tiddlerContains(
       join(wiki.tiddlersDir, "@lee2020.tid"),
-      "cite-intext: (Lee 2020)",
+      "cite-intext: (Lee, 2020)",
     ),
   ).toBe(true);
   await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
@@ -133,11 +133,11 @@ it("captures the automatic reference list at the foot of an opened note", async 
     expect(element?.querySelectorAll(".tiddly-bibliography-entry").length).toBe(2);
     return element as HTMLElement;
   }, { timeout: 15000 });
-  expect(frame.querySelector(".tiddly-bibliography")?.textContent).toContain("Writing with Sources");
+  expect(frame.querySelector(".tiddly-bibliography")?.textContent).toContain("Writing with sources");
   await captureDocument(iframeDoc, {
     name: "cite-render-04-auto-bibliography",
     expectations: [
-      "The opened 'Wikitext note' ends with two formatted reference entries below the editor: Lee's 'Writing with Sources' and Smith and Müller's article.",
+      "The opened 'Wikitext note' ends with two formatted reference entries below the editor: Lee's 'Writing with sources' and Smith and Müller's article (APA).",
     ],
   });
   wiki.disposeWikiShellIframe();
