@@ -28,13 +28,22 @@ const toSave = (core: WasmCore, cmd: string): SavedWiki | undefined => {
 const message = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
+/** Not a core command: after Save to account, the worker keeps the unsaved
+ * wiki's records under the account wiki's id (open-wiki.ts). */
+const MOVE_TO_ACCOUNT = "web_move_to_account";
+
 export const serveCore = (
   loadCore: () => Promise<WasmCore>,
   save: (saved: SavedWiki) => Promise<void>,
+  moveTo: (wikiId: string) => Promise<void> = async () => {},
 ) => {
   let core: Promise<WasmCore> | undefined;
-  return async ({ id, cmd, args }: CoreRequest): Promise<CoreResponse> => {
+  const answer = async ({ id, cmd, args }: CoreRequest): Promise<CoreResponse> => {
     try {
+      if (cmd === MOVE_TO_ACCOUNT) {
+        await moveTo((JSON.parse(args) as { wikiId: string }).wikiId);
+        return { id, result: "null" };
+      }
       core ??= loadCore();
       const loaded = await core;
       const result = loaded.invoke(cmd, args);
@@ -47,5 +56,13 @@ export const serveCore = (
     } catch (error) {
       return { id, error: message(error) };
     }
+  };
+  // One request at a time: a save must land before a later move, and the
+  // core itself is synchronous anyway.
+  let queue: Promise<unknown> = Promise.resolve();
+  return (request: CoreRequest) => {
+    const next = queue.then(() => answer(request));
+    queue = next;
+    return next;
   };
 };

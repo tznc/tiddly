@@ -1,7 +1,9 @@
-// Keeps the web wiki in IndexedDB, so /try survives a reload. Records:
-// `files` (WebCore.exportFiles), `secrets` (device keys, exportSecrets) and
-// `db` (the sync database, exportDb). The keys are stored unencrypted, like
-// the desktop's file secret store.
+// Keeps the web wikis in IndexedDB, so they survive a reload. Records per
+// wiki (keys from open-wiki.ts): `files` (WebCore.exportFiles) and `db` (the
+// sync database, exportDb); `secrets` (device keys, exportSecrets) is shared.
+// The keys are stored unencrypted, like the desktop's file secret store.
+import { type Storage, storageKey } from "./open-wiki";
+
 const DB = "tiddly-web";
 const STORE = "wiki";
 
@@ -27,12 +29,25 @@ const run = async <T>(
   }).finally(() => db.close());
 };
 
-export const loadSaved = <K extends keyof SavedWiki>(key: K) =>
-  run<SavedWiki[K] | undefined>("readonly", (store) => store.get(key));
+export const idbStorage: Storage = {
+  get: (key) => run("readonly", (store) => store.get(key)),
+  put: async (key, value) => {
+    await run("readwrite", (store) => store.put(value, key));
+  },
+  remove: async (key) => {
+    await run("readwrite", (store) => store.delete(key));
+  },
+};
 
-export const saveWiki = async (saved: SavedWiki) => {
+/** The saved records of `wiki` (an account wiki id, or the unsaved wiki). */
+export const loadSaved =
+  (wiki: string) =>
+  <K extends keyof SavedWiki>(key: K) =>
+    idbStorage.get(storageKey(wiki, key)) as Promise<SavedWiki[K] | undefined>;
+
+export const saveWiki = (wiki: string) => async (saved: SavedWiki) => {
   for (const [key, value] of Object.entries(saved)) {
     if (value !== undefined)
-      await run("readwrite", (store) => store.put(value, key));
+      await idbStorage.put(storageKey(wiki, key as keyof SavedWiki), value);
   }
 };

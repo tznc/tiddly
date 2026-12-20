@@ -20,6 +20,14 @@ describe("SaveToAccountBanner", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 
+  it("asks to sign in to open an account wiki", async () => {
+    const onSave = vi.fn();
+    render(<SaveToAccountBanner linkedWikiId={null} accountWiki onSave={onSave} />);
+    expect(screen.getByRole("status").textContent).toContain("Sign in to open this wiki from your account.");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Sign in" }));
+    expect(onSave).toHaveBeenCalledOnce();
+  });
+
   it("is hidden until the sync status is known", () => {
     render(<SaveToAccountBanner linkedWikiId={undefined} onSave={vi.fn()} />);
     expect(screen.queryByRole("status")).toBeNull();
