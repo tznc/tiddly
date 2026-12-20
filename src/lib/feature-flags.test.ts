@@ -14,7 +14,7 @@ const dev = { dev: true };
 describe("feature flags", () => {
   afterEach(() => localStorage.clear());
 
-  it("lists boards, tree, org, collab, cite and canvas as previews, each with a package.json flag", () => {
+  it("lists boards, tree, org, collab, cite, canvas and srs as previews, each with a package.json flag", () => {
     expect(PREVIEW_FEATURES.map((feature) => feature.id)).toEqual([
       "boards",
       "tree",
@@ -22,6 +22,7 @@ describe("feature flags", () => {
       "collab",
       "cite",
       "canvas",
+      "srs",
     ]);
     for (const feature of PREVIEW_FEATURES) {
       expect(
@@ -58,6 +59,11 @@ describe("feature flags", () => {
   it("disables the canvas plugin while the canvas preview is off", () => {
     setFeatureEnabled("canvas", false);
     expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-canvas"]);
+  });
+
+  it("disables the flashcards plugin while the srs preview is off", () => {
+    setFeatureEnabled("srs", false);
+    expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-srs"]);
   });
 
   it("disables the plugins of previews that are off", () => {
