@@ -1,0 +1,44 @@
+title: $:/plugins/tiddly-cite/ViewTemplate/source
+tags: $:/tags/ViewTemplate
+list-after: $:/core/ui/ViewTemplate/body
+
+\whitespace trim
+\procedure cite-annotations() [all[tiddlers]field:pdf-source<pdf>tag[pdf-annotation]!has[draft.of]nsort[pdf-page]]
+\procedure key-boundary() (?![\w-]|[.:]\w)
+\procedure cite-citing() [all[tiddlers]!is[system]!prefix[@]!has[draft.of]regexp:text<citing-pattern>sort[title]]
+<$list filter="[all[current]tag[$:/tags/Reference]]" variable="ignore">
+<$let
+	reference=<<currentTiddler>>
+	pdf={{{ [all[current]get[cite-pdf]] ~[all[current]get[cite-key]addsuffix[.pdf]is[tiddler]] }}}
+	citing-pattern={{{ [all[current]get[cite-key]escaperegexp[]addprefix[@]addsuffix<key-boundary>] }}}
+>
+<div class="tiddly-cite-source-panel">
+<h3>Source</h3>
+<div class="tiddly-cite-source-entry"><$transclude field="cite-entry" mode="block"/></div>
+<h3>PDF</h3>
+<$list filter="[<pdf>is[tiddler]]" variable="ignore" emptyMessage="""<$select default="" field="cite-pdf" tiddler=<<reference>>><option value="">Link a PDF…</option><$list filter="[all[tiddlers]type[application/pdf]!has[draft.of]sort[title]]"><option value=<<currentTiddler>>><$text text=<<currentTiddler>>/></option></$list></$select>""">
+<div class="tiddly-cite-source-pdf">
+<$link to=<<pdf>>><$text text=<<pdf>>/></$link>
+<$button aria-label="Read beside notes" class="tiddly-cite-source-button" tooltip="Open the PDF beside its literature note"><$action-pdf-open-beside tiddler=<<pdf>>/>Read beside notes</$button>
+</div>
+</$list>
+<$list filter="[subfilter<cite-annotations>first[]]" variable="ignore">
+<h3>Annotations</h3>
+<$list filter=<<cite-annotations>>>
+<$transclude tiddler="$:/plugins/tiddly-pdf/ui/QuoteTemplate"/>
+</$list>
+</$list>
+<h3>Literature notes</h3>
+<ul class="tiddly-cite-source-list">
+<$list filter="[<pdf>!is[blank]]" variable="ignore">
+<$list filter="[all[tiddlers]!is[system]has[zettel-source]] :filter[get[zettel-source]match<pdf>]"><li><$link/></li></$list>
+</$list>
+<$list filter="[all[tiddlers]!is[system]has[zettel-source]] :filter[get[zettel-source]match<reference>]"><li><$link/></li></$list>
+</ul>
+<h3>Notes that cite this source</h3>
+<ul class="tiddly-cite-source-list">
+<$list filter=<<cite-citing>> emptyMessage="<li>None yet</li>"><li><$link/></li></$list>
+</ul>
+</div>
+</$let>
+</$list>

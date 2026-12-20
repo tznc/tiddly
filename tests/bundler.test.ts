@@ -601,3 +601,11 @@ describe("bundler: tiddly-cite settings", () => {
     expect(listened).toContain("tiddly-cite:open-settings");
   });
 });
+
+describe("bundler: tiddly-cite source panel", () => {
+  it("ships the @key Source panel as a view template segment inside the plugin", async () => {
+    const panel = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/ViewTemplate/source");
+    expect(panel).toContain("[all[current]tag[$:/tags/Reference]]");
+    expect(panel).toContain("<$action-pdf-open-beside tiddler=<<pdf>>/>");
+  });
+});

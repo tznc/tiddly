@@ -40,7 +40,7 @@ Cite the same key in two chapters and select both with the chapter filter. The c
 
 Widget modules in this build — `$:/plugins/tiddly-cite/cite.js`, `$:/plugins/tiddly-cite/bibliography.js`.
 
-Additional bundled modules for inspection — `$:/plugins/tiddly-cite/cite-rule.js` (wikirule), `$:/plugins/tiddly-cite/startup.js` (startup).
+Additional bundled modules for inspection — `$:/plugins/tiddly-cite/cite-rule.js` (wikirule), `$:/plugins/tiddly-cite/startup.js` (startup), `$:/plugins/tiddly-cite/settings.js` (startup).
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-cite/bibliography.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-cite/bibliography.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 
