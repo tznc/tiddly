@@ -46,7 +46,11 @@ impl IcsEvent {
         }
         fields.insert(
             "calendar-all-day".to_string(),
-            if self.all_day { "yes".to_string() } else { "no".to_string() },
+            if self.all_day {
+                "yes".to_string()
+            } else {
+                "no".to_string()
+            },
         );
         if let Some(location) = &self.location {
             fields.insert("calendar-location".to_string(), location.clone());
@@ -63,7 +67,10 @@ impl IcsEvent {
         if let Some(source) = &self.calendar_source {
             fields.insert("calendar-source".to_string(), source.clone());
         }
-        fields.insert("text".to_string(), self.description.clone().unwrap_or_default());
+        fields.insert(
+            "text".to_string(),
+            self.description.clone().unwrap_or_default(),
+        );
         fields
     }
 
@@ -112,7 +119,11 @@ fn parse_property_line(line: &str) -> Option<Property> {
             params.insert(key.trim().to_ascii_uppercase(), val.trim().to_string());
         }
     }
-    Some(Property { name, params, value: unescape_text(value) })
+    Some(Property {
+        name,
+        params,
+        value: unescape_text(value),
+    })
 }
 
 fn unescape_text(value: &str) -> String {
@@ -155,7 +166,10 @@ fn normalize_datetime(raw: &str, is_date_value: bool) -> Option<(String, bool)> 
         if !looks_like_date_only {
             return None;
         }
-        return Some((format!("{}-{}-{}", &raw[0..4], &raw[4..6], &raw[6..8]), true));
+        return Some((
+            format!("{}-{}-{}", &raw[0..4], &raw[4..6], &raw[6..8]),
+            true,
+        ));
     }
 
     let (date_part, time_part) = raw.split_once('T')?;
@@ -199,14 +213,22 @@ fn apply_property(event: &mut IcsEvent, property: &Property) {
         }
         "RRULE" => event.rrule = Some(property.value.clone()),
         "DTSTART" => {
-            let is_date = property.params.get("VALUE").map(|v| v == "DATE").unwrap_or(false);
+            let is_date = property
+                .params
+                .get("VALUE")
+                .map(|v| v == "DATE")
+                .unwrap_or(false);
             if let Some((iso, all_day)) = normalize_datetime(&property.value, is_date) {
                 event.start = Some(iso);
                 event.all_day = event.all_day || all_day;
             }
         }
         "DTEND" => {
-            let is_date = property.params.get("VALUE").map(|v| v == "DATE").unwrap_or(false);
+            let is_date = property
+                .params
+                .get("VALUE")
+                .map(|v| v == "DATE")
+                .unwrap_or(false);
             if let Some((iso, _all_day)) = normalize_datetime(&property.value, is_date) {
                 event.end = Some(iso);
             }
@@ -226,7 +248,9 @@ pub(crate) fn parse_events(contents: &str) -> Vec<IcsEvent> {
     let mut calendar_name: Option<String> = None;
 
     for line in &lines {
-        let Some(property) = parse_property_line(line) else { continue };
+        let Some(property) = parse_property_line(line) else {
+            continue;
+        };
         match property.name.as_str() {
             "BEGIN" if property.value.eq_ignore_ascii_case("VEVENT") => {
                 current = Some(IcsEvent::default());
@@ -345,8 +369,14 @@ END:VCALENDAR\r\n";
         let mut event = IcsEvent::default();
         event.description = Some("Notes".to_string());
         let fields = event.to_fields();
-        assert_eq!(fields.get("tags").map(String::as_str), Some("[[CalendarEvent]]"));
+        assert_eq!(
+            fields.get("tags").map(String::as_str),
+            Some("[[CalendarEvent]]")
+        );
         assert_eq!(fields.get("text").map(String::as_str), Some("Notes"));
-        assert_eq!(fields.get("calendar-all-day").map(String::as_str), Some("no"));
+        assert_eq!(
+            fields.get("calendar-all-day").map(String::as_str),
+            Some("no")
+        );
     }
 }

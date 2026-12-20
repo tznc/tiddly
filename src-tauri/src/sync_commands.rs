@@ -89,7 +89,9 @@ fn status(state: &AppHost, label: &str) -> SyncResult<SyncStatus> {
     let mut session = lock(&state.sync)?;
     let signed_in = session.remote().is_ok();
     let keys_ready = signed_in && session.local_keys(&state.secrets).is_ok();
-    let (next_round_at, queue_position) = linked_wiki_id.map(|id| session.round_status(id)).unwrap_or_default();
+    let (next_round_at, queue_position) = linked_wiki_id
+        .map(|id| session.round_status(id))
+        .unwrap_or_default();
     Ok(SyncStatus {
         signed_in,
         keys_ready,
@@ -120,49 +122,63 @@ pub fn sync_restore_keys(recovery_key: String, state: State<'_, AppHost>) -> Com
 /// New device: asks to be linked; returns the code to show.
 #[tauri::command]
 pub fn sync_request_link(state: State<'_, AppHost>) -> CommandResult<String> {
-    Ok(lock(&state.sync)?.request_link().map_err(SyncCommandError::from)?)
+    Ok(lock(&state.sync)?
+        .request_link()
+        .map_err(SyncCommandError::from)?)
 }
 
 /// New device: true once a linked device approved it.
 #[tauri::command]
 pub fn sync_finish_link(state: State<'_, AppHost>) -> CommandResult<bool> {
     let mut session = lock(&state.sync)?;
-    Ok(session.finish_link(&state.secrets).map_err(SyncCommandError::from)?)
+    Ok(session
+        .finish_link(&state.secrets)
+        .map_err(SyncCommandError::from)?)
 }
 
 /// Linked device: approves the new device showing `code`.
 #[tauri::command]
 pub fn sync_approve_link(code: String, state: State<'_, AppHost>) -> CommandResult<()> {
     let mut session = lock(&state.sync)?;
-    Ok(session.approve_link(&state.secrets, &code).map_err(SyncCommandError::from)?)
+    Ok(session
+        .approve_link(&state.secrets, &code)
+        .map_err(SyncCommandError::from)?)
 }
 
 /// This account's linked devices.
 #[tauri::command]
 pub fn sync_list_devices(state: State<'_, AppHost>) -> CommandResult<Vec<DeviceInfo>> {
     let mut session = lock(&state.sync)?;
-    Ok(session.list_devices(&state.secrets).map_err(SyncCommandError::from)?)
+    Ok(session
+        .list_devices(&state.secrets)
+        .map_err(SyncCommandError::from)?)
 }
 
 /// Unlinks a device and rotates the key of every wiki it could read.
 #[tauri::command]
 pub fn sync_unlink_device(id: Uuid, state: State<'_, AppHost>) -> CommandResult<()> {
     let mut session = lock(&state.sync)?;
-    Ok(session.unlink_device(&state.secrets, id).map_err(SyncCommandError::from)?)
+    Ok(session
+        .unlink_device(&state.secrets, id)
+        .map_err(SyncCommandError::from)?)
 }
 
 /// The safety number to compare with another account.
 #[tauri::command]
 pub fn sync_safety_number(user_id: Uuid, state: State<'_, AppHost>) -> CommandResult<String> {
     let mut session = lock(&state.sync)?;
-    Ok(session.safety_number(&state.secrets, user_id).map_err(SyncCommandError::from)?)
+    Ok(session
+        .safety_number(&state.secrets, user_id)
+        .map_err(SyncCommandError::from)?)
 }
 
 /// Trusts another account's current identity after comparing safety numbers.
 #[tauri::command]
 pub fn sync_confirm_identity(user_id: Uuid, state: State<'_, AppHost>) -> CommandResult<()> {
     let mut session = lock(&state.sync)?;
-    Ok(session.confirm_identity(&state.secrets, user_id).map_err(SyncCommandError::from)?)
+    Ok(session
+        .confirm_identity(&state.secrets, user_id)
+        .map_err(SyncCommandError::from)?)
 }
 
 #[tauri::command]
@@ -221,64 +237,108 @@ pub fn sync_now(
 fn linked_wiki_id(state: &AppHost, label: &str) -> SyncResult<Uuid> {
     let mut core = lock(&state.core)?;
     let conn = core.connection()?;
-    let root = core.wiki_store_for_invocation_mut(label)?.wiki_root().display().to_string();
+    let root = core
+        .wiki_store_for_invocation_mut(label)?
+        .wiki_root()
+        .display()
+        .to_string();
     Ok(local::linked_wiki(&conn, &root)?.ok_or_else(not_linked)?)
 }
 
 /// Members of the open wiki, as members see each other.
 #[tauri::command]
-pub fn collab_members(state: State<'_, AppHost>, window_label: Option<String>) -> CommandResult<Vec<Member>> {
+pub fn collab_members(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> CommandResult<Vec<Member>> {
     let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
-    Ok(lock(&state.sync)?.remote().and_then(|r| r.fetch_member_directory(wiki_id)).map_err(SyncCommandError::from)?)
+    Ok(lock(&state.sync)?
+        .remote()
+        .and_then(|r| r.fetch_member_directory(wiki_id))
+        .map_err(SyncCommandError::from)?)
 }
 
 /// Open invites to the open wiki (owner only).
 #[tauri::command]
-pub fn collab_wiki_invites(state: State<'_, AppHost>, window_label: Option<String>) -> CommandResult<Vec<WikiInvite>> {
+pub fn collab_wiki_invites(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> CommandResult<Vec<WikiInvite>> {
     let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
-    Ok(lock(&state.sync)?.remote().and_then(|r| r.fetch_wiki_invites(wiki_id)).map_err(SyncCommandError::from)?)
+    Ok(lock(&state.sync)?
+        .remote()
+        .and_then(|r| r.fetch_wiki_invites(wiki_id))
+        .map_err(SyncCommandError::from)?)
 }
 
 /// Invites an email address to the open wiki as an editor or viewer.
 #[tauri::command]
-pub fn collab_invite(email: String, role: String, state: State<'_, AppHost>, window_label: Option<String>) -> CommandResult<Uuid> {
+pub fn collab_invite(
+    email: String,
+    role: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> CommandResult<Uuid> {
     let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
-    Ok(lock(&state.sync)?.remote().and_then(|r| r.invite_member(wiki_id, &email, &role)).map_err(SyncCommandError::from)?)
+    Ok(lock(&state.sync)?
+        .remote()
+        .and_then(|r| r.invite_member(wiki_id, &email, &role))
+        .map_err(SyncCommandError::from)?)
 }
 
 /// The owner cancels an invite, or the invitee declines one.
 #[tauri::command]
 pub fn collab_cancel_invite(id: Uuid, state: State<'_, AppHost>) -> CommandResult<()> {
-    Ok(lock(&state.sync)?.remote().and_then(|r| r.cancel_invite(id)).map_err(SyncCommandError::from)?)
+    Ok(lock(&state.sync)?
+        .remote()
+        .and_then(|r| r.cancel_invite(id))
+        .map_err(SyncCommandError::from)?)
 }
 
 /// Owner: adds everyone who accepted an invite to the open wiki, wrapping
 /// the key to their devices. Returns how many were added.
 #[tauri::command]
-pub fn collab_add_accepted(state: State<'_, AppHost>, window_label: Option<String>) -> CommandResult<usize> {
+pub fn collab_add_accepted(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> CommandResult<usize> {
     let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
     let mut session = lock(&state.sync)?;
-    Ok(session.add_accepted_members(&state.secrets, wiki_id).map_err(SyncCommandError::from)?)
+    Ok(session
+        .add_accepted_members(&state.secrets, wiki_id)
+        .map_err(SyncCommandError::from)?)
 }
 
 /// Owner: removes a member from the open wiki and rotates its key.
 #[tauri::command]
-pub fn collab_remove_member(user_id: Uuid, state: State<'_, AppHost>, window_label: Option<String>) -> CommandResult<()> {
+pub fn collab_remove_member(
+    user_id: Uuid,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> CommandResult<()> {
     let wiki_id = linked_wiki_id(&state, &window_label_from_invoke(window_label))?;
     let mut session = lock(&state.sync)?;
-    Ok(session.remove_member(&state.secrets, wiki_id, user_id).map_err(SyncCommandError::from)?)
+    Ok(session
+        .remove_member(&state.secrets, wiki_id, user_id)
+        .map_err(SyncCommandError::from)?)
 }
 
 /// Invites addressed to the signed-in account.
 #[tauri::command]
 pub fn collab_my_invites(state: State<'_, AppHost>) -> CommandResult<Vec<MyInvite>> {
-    Ok(lock(&state.sync)?.remote().and_then(|r| r.fetch_my_invites()).map_err(SyncCommandError::from)?)
+    Ok(lock(&state.sync)?
+        .remote()
+        .and_then(|r| r.fetch_my_invites())
+        .map_err(SyncCommandError::from)?)
 }
 
 /// Accepts an invite; the owner's app then shares the wiki key.
 #[tauri::command]
 pub fn collab_accept_invite(id: Uuid, state: State<'_, AppHost>) -> CommandResult<()> {
-    Ok(lock(&state.sync)?.remote().and_then(|r| r.accept_invite(id)).map_err(SyncCommandError::from)?)
+    Ok(lock(&state.sync)?
+        .remote()
+        .and_then(|r| r.accept_invite(id))
+        .map_err(SyncCommandError::from)?)
 }
 
 /// Another member's presence, opened and checked.
@@ -294,7 +354,11 @@ pub struct PresencePeer {
 
 /// Seals this device's presence (JSON) for the open wiki's realtime channel.
 #[tauri::command]
-pub fn collab_seal_presence(state: State<'_, AppHost>, presence: String, window_label: Option<String>) -> CommandResult<String> {
+pub fn collab_seal_presence(
+    state: State<'_, AppHost>,
+    presence: String,
+    window_label: Option<String>,
+) -> CommandResult<String> {
     let sealed = with_wiki_crypto(&state, &window_label_from_invoke(window_label), |crypto| {
         presence::seal(crypto, presence.as_bytes(), now_ms())
     })?;
@@ -303,8 +367,14 @@ pub fn collab_seal_presence(state: State<'_, AppHost>, presence: String, window_
 
 /// Opens a member's presence from the open wiki's realtime channel.
 #[tauri::command]
-pub fn collab_open_presence(state: State<'_, AppHost>, sealed: String, window_label: Option<String>) -> CommandResult<PresencePeer> {
-    let sealed = B64.decode(sealed).map_err(|e| SyncCommandError::from(SyncError::Corrupt(format!("presence: {e}"))))?;
+pub fn collab_open_presence(
+    state: State<'_, AppHost>,
+    sealed: String,
+    window_label: Option<String>,
+) -> CommandResult<PresencePeer> {
+    let sealed = B64
+        .decode(sealed)
+        .map_err(|e| SyncCommandError::from(SyncError::Corrupt(format!("presence: {e}"))))?;
     let peer = with_wiki_crypto(&state, &window_label_from_invoke(window_label), |crypto| {
         presence::open(crypto, &sealed, now_ms())
     })?;
@@ -312,16 +382,23 @@ pub fn collab_open_presence(state: State<'_, AppHost>, sealed: String, window_la
         user_id: peer.user_id,
         device_id: peer.device_id,
         at_ms: peer.at_ms,
-        state: String::from_utf8(peer.state).map_err(|e| SyncCommandError::from(SyncError::Corrupt(format!("presence: {e}"))))?,
+        state: String::from_utf8(peer.state)
+            .map_err(|e| SyncCommandError::from(SyncError::Corrupt(format!("presence: {e}"))))?,
     })
 }
 
 /// Runs `step` with the open wiki's key; after a rotation or a newly linked
 /// device, fetches the key and signers again, once.
-fn with_wiki_crypto<T>(state: &AppHost, label: &str, step: impl Fn(&WikiCrypto) -> Result<T, SyncError>) -> SyncResult<T> {
+fn with_wiki_crypto<T>(
+    state: &AppHost,
+    label: &str,
+    step: impl Fn(&WikiCrypto) -> Result<T, SyncError>,
+) -> SyncResult<T> {
     let wiki_id = linked_wiki_id(state, label)?;
     let attempt = || -> Result<T, SyncError> {
-        let crypto = lock(&state.sync).map_err(|e| SyncError::Local(e.message))?.wiki_crypto(&state.secrets, wiki_id)?;
+        let crypto = lock(&state.sync)
+            .map_err(|e| SyncError::Local(e.message))?
+            .wiki_crypto(&state.secrets, wiki_id)?;
         step(&crypto)
     };
     match attempt() {
@@ -352,12 +429,23 @@ fn sync_round(state: &AppHost, label: &str) -> SyncResult<SyncReport> {
     }
 }
 
-fn round_with_cached_key(state: &AppHost, label: &str, wiki_id: Uuid) -> Result<SyncReport, SyncError> {
+fn round_with_cached_key(
+    state: &AppHost,
+    label: &str,
+    wiki_id: Uuid,
+) -> Result<SyncReport, SyncError> {
     let (remote, crypto) = {
         let mut session = lock(&state.sync).map_err(|e| SyncError::Local(e.message))?;
-        (session.remote()?, session.wiki_crypto(&state.secrets, wiki_id)?)
+        (
+            session.remote()?,
+            session.wiki_crypto(&state.secrets, wiki_id)?,
+        )
     };
-    let mut local_side = HostLocal { host: state, label, wiki_id };
+    let mut local_side = HostLocal {
+        host: state,
+        label,
+        wiki_id,
+    };
     let report = run_round(&mut local_side, &remote, &crypto, SYNC_BATCH_SIZE)?;
     lock(&state.sync)
         .map_err(|e| SyncError::Local(e.message))?

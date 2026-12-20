@@ -15,11 +15,11 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::crypto::{KdfParams, KeyBackup, KEY_LEN};
-use super::identity::{DeviceCert, DevicePublic};
 use super::engine::{Remote, RemoteRow, SyncError};
 #[cfg(not(target_arch = "wasm32"))]
 use super::http::UreqHttp;
 use super::http::{Http, HttpRequest, HttpResponse, MAX_BODY_BYTES};
+use super::identity::{DeviceCert, DevicePublic};
 
 /// Storage bucket for encrypted asset bodies (see supabase/migrations).
 const ASSET_BUCKET: &str = "wiki-assets";
@@ -109,7 +109,9 @@ pub(crate) fn error_from_response(status: u16, body: &str) -> SyncError {
 }
 
 fn parse_time(text: &str) -> Option<chrono::DateTime<chrono::Utc>> {
-    chrono::DateTime::parse_from_rfc3339(text).ok().map(|t| t.with_timezone(&chrono::Utc))
+    chrono::DateTime::parse_from_rfc3339(text)
+        .ok()
+        .map(|t| t.with_timezone(&chrono::Utc))
 }
 
 impl SupabaseRemote {
@@ -164,7 +166,8 @@ impl SupabaseRemote {
             "p_backup": bytea(&backup.ciphertext),
             "p_kdf_params": backup.kdf_params,
         });
-        self.post_json("rpc/publish_identity", body, "return=minimal").map(|_| ())
+        self.post_json("rpc/publish_identity", body, "return=minimal")
+            .map(|_| ())
     }
 
     /// Registers one of the signed-in user's devices with its certificate.
@@ -177,7 +180,8 @@ impl SupabaseRemote {
             "p_signing": bytea(&cert.public.signing),
             "p_cert_sig": bytea(&cert.signature),
         });
-        self.post_json("rpc/register_device", body, "return=minimal").map(|_| ())
+        self.post_json("rpc/register_device", body, "return=minimal")
+            .map(|_| ())
     }
 
     pub fn fetch_identity(&self, user_id: Uuid) -> Result<Option<[u8; KEY_LEN]>, SyncError> {
@@ -204,7 +208,11 @@ impl SupabaseRemote {
         self.fetch_device_certs(user_id, true)
     }
 
-    fn fetch_device_certs(&self, user_id: Uuid, include_unlinked: bool) -> Result<Vec<DeviceCert>, SyncError> {
+    fn fetch_device_certs(
+        &self,
+        user_id: Uuid,
+        include_unlinked: bool,
+    ) -> Result<Vec<DeviceCert>, SyncError> {
         #[derive(Deserialize)]
         struct Row {
             id: Uuid,
@@ -213,8 +221,14 @@ impl SupabaseRemote {
             signing: String,
             cert_sig: String,
         }
-        let live = if include_unlinked { "" } else { "&revoked_at=is.null" };
-        let path = format!("devices?select=id,x25519,kem,signing,cert_sig&user_id=eq.{user_id}{live}&order=id");
+        let live = if include_unlinked {
+            ""
+        } else {
+            "&revoked_at=is.null"
+        };
+        let path = format!(
+            "devices?select=id,x25519,kem,signing,cert_sig&user_id=eq.{user_id}{live}&order=id"
+        );
         self.get_rows::<Row>(&path)?
             .into_iter()
             .map(|r| {
@@ -241,7 +255,8 @@ impl SupabaseRemote {
         wrapped_keys: &[Vec<u8>],
     ) -> Result<Uuid, SyncError> {
         let wraps: Vec<String> = wrapped_keys.iter().map(|k| bytea(k)).collect();
-        let body = json!({ "p_wiki_id": wiki_id, "p_device_ids": device_ids, "p_wrapped_keys": wraps });
+        let body =
+            json!({ "p_wiki_id": wiki_id, "p_device_ids": device_ids, "p_wrapped_keys": wraps });
         let body = self.post_json("rpc/create_device_wiki", body, "return=representation")?;
         serde_json::from_str::<Uuid>(&body)
             .map_err(|e| SyncError::Network(format!("bad create_device_wiki response: {e}")))
@@ -250,17 +265,32 @@ impl SupabaseRemote {
     /// Starts or continues the free plan's hourly round on the wiki
     /// (`sync_round_begin`). Returns when the round's window closes, or
     /// `None` when the owner pays and no round is needed.
-    pub fn begin_round(&self, wiki_id: Uuid) -> Result<Option<chrono::DateTime<chrono::Utc>>, SyncError> {
-        let body = self.post_json("rpc/sync_round_begin", json!({ "p_wiki_id": wiki_id }), "return=representation")?;
+    pub fn begin_round(
+        &self,
+        wiki_id: Uuid,
+    ) -> Result<Option<chrono::DateTime<chrono::Utc>>, SyncError> {
+        let body = self.post_json(
+            "rpc/sync_round_begin",
+            json!({ "p_wiki_id": wiki_id }),
+            "return=representation",
+        )?;
         match serde_json::from_str::<Option<String>>(&body) {
             Ok(None) => Ok(None),
-            Ok(Some(at)) => parse_time(&at).map(Some).ok_or_else(|| SyncError::Network(format!("bad sync_round_begin time: {at}"))),
-            Err(e) => Err(SyncError::Network(format!("bad sync_round_begin response: {e}"))),
+            Ok(Some(at)) => parse_time(&at)
+                .map(Some)
+                .ok_or_else(|| SyncError::Network(format!("bad sync_round_begin time: {at}"))),
+            Err(e) => Err(SyncError::Network(format!(
+                "bad sync_round_begin response: {e}"
+            ))),
         }
     }
 
     /// The newest wiki key wrapped to `device_id`, with its version.
-    pub fn fetch_device_wrap(&self, wiki_id: Uuid, device_id: Uuid) -> Result<Option<(Vec<u8>, i32)>, SyncError> {
+    pub fn fetch_device_wrap(
+        &self,
+        wiki_id: Uuid,
+        device_id: Uuid,
+    ) -> Result<Option<(Vec<u8>, i32)>, SyncError> {
         #[derive(Deserialize)]
         struct Row {
             wrapped_key: String,
@@ -272,7 +302,10 @@ impl SupabaseRemote {
         let Some(row) = self.get_rows::<Row>(&path)?.into_iter().next() else {
             return Ok(None);
         };
-        Ok(Some((from_bytea(&row.wrapped_key).map_err(SyncError::Corrupt)?, row.key_version)))
+        Ok(Some((
+            from_bytea(&row.wrapped_key).map_err(SyncError::Corrupt)?,
+            row.key_version,
+        )))
     }
 
     /// Adds the current wiki key wrapped for devices that lack it.
@@ -290,11 +323,17 @@ impl SupabaseRemote {
             "p_device_ids": device_ids,
             "p_wrapped_keys": wraps,
         });
-        self.post_json("rpc/add_device_wraps", body, "return=minimal").map(|_| ())
+        self.post_json("rpc/add_device_wraps", body, "return=minimal")
+            .map(|_| ())
     }
 
     /// A new device asks to be linked (`request_device_link`).
-    pub fn request_device_link(&self, id: Uuid, public: &DevicePublic, mac: &[u8]) -> Result<(), SyncError> {
+    pub fn request_device_link(
+        &self,
+        id: Uuid,
+        public: &DevicePublic,
+        mac: &[u8],
+    ) -> Result<(), SyncError> {
         let body = json!({
             "p_id": id,
             "p_x25519": bytea(&public.x25519),
@@ -302,11 +341,14 @@ impl SupabaseRemote {
             "p_signing": bytea(&public.signing),
             "p_request_mac": bytea(mac),
         });
-        self.post_json("rpc/request_device_link", body, "return=minimal").map(|_| ())
+        self.post_json("rpc/request_device_link", body, "return=minimal")
+            .map(|_| ())
     }
 
     /// Unanswered link requests of the signed-in user: id, keys and MAC.
-    pub fn fetch_open_link_requests(&self) -> Result<Vec<(Uuid, DevicePublic, Vec<u8>)>, SyncError> {
+    pub fn fetch_open_link_requests(
+        &self,
+    ) -> Result<Vec<(Uuid, DevicePublic, Vec<u8>)>, SyncError> {
         #[derive(Deserialize)]
         struct Row {
             id: Uuid,
@@ -324,14 +366,25 @@ impl SupabaseRemote {
                     kem: from_bytea(&r.kem).map_err(SyncError::Corrupt)?,
                     signing: fixed(&r.signing)?,
                 };
-                Ok((r.id, public, from_bytea(&r.request_mac).map_err(SyncError::Corrupt)?))
+                Ok((
+                    r.id,
+                    public,
+                    from_bytea(&r.request_mac).map_err(SyncError::Corrupt)?,
+                ))
             })
             .collect()
     }
 
-    pub fn answer_device_link(&self, id: Uuid, response: &[u8], mac: &[u8]) -> Result<(), SyncError> {
-        let body = json!({ "p_id": id, "p_response": bytea(response), "p_response_mac": bytea(mac) });
-        self.post_json("rpc/answer_device_link", body, "return=minimal").map(|_| ())
+    pub fn answer_device_link(
+        &self,
+        id: Uuid,
+        response: &[u8],
+        mac: &[u8],
+    ) -> Result<(), SyncError> {
+        let body =
+            json!({ "p_id": id, "p_response": bytea(response), "p_response_mac": bytea(mac) });
+        self.post_json("rpc/answer_device_link", body, "return=minimal")
+            .map(|_| ())
     }
 
     /// The answer to this device's link request, once a linked device gave it.
@@ -343,7 +396,9 @@ impl SupabaseRemote {
         }
         let path = format!("device_link_requests?select=response,response_mac&id=eq.{id}");
         let Some(row) = self.get_rows::<Row>(&path)?.into_iter().next() else {
-            return Err(SyncError::Local("the link request expired; start again".into()));
+            return Err(SyncError::Local(
+                "the link request expired; start again".into(),
+            ));
         };
         match (row.response, row.response_mac) {
             (Some(response), Some(mac)) => Ok(Some((
@@ -355,7 +410,12 @@ impl SupabaseRemote {
     }
 
     pub fn delete_device_link(&self, id: Uuid) -> Result<(), SyncError> {
-        self.post_json("rpc/delete_device_link", json!({ "p_id": id }), "return=minimal").map(|_| ())
+        self.post_json(
+            "rpc/delete_device_link",
+            json!({ "p_id": id }),
+            "return=minimal",
+        )
+        .map(|_| ())
     }
 
     /// Ids of every member of a wiki, the owner included.
@@ -365,12 +425,19 @@ impl SupabaseRemote {
             user_id: Uuid,
         }
         let path = format!("wiki_members?select=user_id&wiki_id=eq.{wiki_id}");
-        Ok(self.get_rows::<Row>(&path)?.into_iter().map(|r| r.user_id).collect())
+        Ok(self
+            .get_rows::<Row>(&path)?
+            .into_iter()
+            .map(|r| r.user_id)
+            .collect())
     }
 
     /// By the version that sealed it: the rotation point and the sealed
     /// previous key.
-    pub fn fetch_key_history(&self, wiki_id: Uuid) -> Result<HashMap<i32, (i64, Vec<u8>)>, SyncError> {
+    pub fn fetch_key_history(
+        &self,
+        wiki_id: Uuid,
+    ) -> Result<HashMap<i32, (i64, Vec<u8>)>, SyncError> {
         #[derive(Deserialize)]
         struct Row {
             key_version: i32,
@@ -396,7 +463,11 @@ impl SupabaseRemote {
             last_sync_id: i64,
         }
         let path = format!("wikis?select=last_sync_id&id=eq.{wiki_id}");
-        self.get_rows::<Row>(&path)?.into_iter().next().map(|r| r.last_sync_id).ok_or(SyncError::Unauthorized)
+        self.get_rows::<Row>(&path)?
+            .into_iter()
+            .next()
+            .map(|r| r.last_sync_id)
+            .ok_or(SyncError::Unauthorized)
     }
 
     /// Stores a rotated key (`rotate_wiki_key`).
@@ -418,11 +489,15 @@ impl SupabaseRemote {
             "p_wrapped_keys": wraps,
             "p_prev_key_sealed": bytea(prev_key_sealed),
         });
-        self.post_json("rpc/rotate_wiki_key", body, "return=minimal").map(|_| ())
+        self.post_json("rpc/rotate_wiki_key", body, "return=minimal")
+            .map(|_| ())
     }
 
     /// A user's live devices: id, kind and when they were linked.
-    pub fn fetch_device_list(&self, user_id: Uuid) -> Result<Vec<(Uuid, String, String)>, SyncError> {
+    pub fn fetch_device_list(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<(Uuid, String, String)>, SyncError> {
         #[derive(Deserialize)]
         struct Row {
             id: Uuid,
@@ -430,7 +505,11 @@ impl SupabaseRemote {
             created_at: String,
         }
         let path = format!("devices?select=id,kind,created_at&user_id=eq.{user_id}&revoked_at=is.null&order=created_at");
-        Ok(self.get_rows::<Row>(&path)?.into_iter().map(|r| (r.id, r.kind, r.created_at)).collect())
+        Ok(self
+            .get_rows::<Row>(&path)?
+            .into_iter()
+            .map(|r| (r.id, r.kind, r.created_at))
+            .collect())
     }
 
     /// Key log leaves after `after_seq`, in order: (seq, user id, leaf).
@@ -444,7 +523,8 @@ impl SupabaseRemote {
         let mut out = Vec::new();
         let mut after = after_seq;
         loop {
-            let path = format!("key_log?select=seq,user_id,leaf&seq=gt.{after}&order=seq&limit=1000");
+            let path =
+                format!("key_log?select=seq,user_id,leaf&seq=gt.{after}&order=seq&limit=1000");
             let rows = self.get_rows::<Row>(&path)?;
             let done = rows.len() < 1000;
             for r in rows {
@@ -466,7 +546,11 @@ impl SupabaseRemote {
             kind: String,
         }
         let path = format!("devices?select=id,kind&user_id=eq.{user_id}&revoked_at=is.null");
-        Ok(self.get_rows::<Row>(&path)?.into_iter().map(|r| (r.id, r.kind == "recovery")).collect())
+        Ok(self
+            .get_rows::<Row>(&path)?
+            .into_iter()
+            .map(|r| (r.id, r.kind == "recovery"))
+            .collect())
     }
 
     /// Removes a member and stores the rotated key (`remove_wiki_member`).
@@ -491,11 +575,17 @@ impl SupabaseRemote {
             "p_wrapped_keys": wraps,
             "p_prev_key_sealed": bytea(prev_key_sealed),
         });
-        self.post_json("rpc/remove_wiki_member", body, "return=minimal").map(|_| ())
+        self.post_json("rpc/remove_wiki_member", body, "return=minimal")
+            .map(|_| ())
     }
 
     pub fn revoke_device(&self, device_id: Uuid) -> Result<(), SyncError> {
-        self.post_json("rpc/revoke_device", json!({ "p_device_id": device_id }), "return=minimal").map(|_| ())
+        self.post_json(
+            "rpc/revoke_device",
+            json!({ "p_device_id": device_id }),
+            "return=minimal",
+        )
+        .map(|_| ())
     }
 
     /// Wikis the signed-in user is a member of.
@@ -504,10 +594,16 @@ impl SupabaseRemote {
         struct Row {
             wiki_id: Uuid,
         }
-        let path = format!("wiki_members?select=wiki_id&user_id=eq.{}&order=created_at", self.user_id()?);
-        Ok(self.get_rows::<Row>(&path)?.into_iter().map(|r| r.wiki_id).collect())
+        let path = format!(
+            "wiki_members?select=wiki_id&user_id=eq.{}&order=created_at",
+            self.user_id()?
+        );
+        Ok(self
+            .get_rows::<Row>(&path)?
+            .into_iter()
+            .map(|r| r.wiki_id)
+            .collect())
     }
-
 
     pub fn fetch_key_backup(&self) -> Result<Option<KeyBackup>, SyncError> {
         #[derive(Deserialize)]
@@ -529,8 +625,6 @@ impl SupabaseRemote {
         }))
     }
 
-
-
     /// Invites an email address to a wiki the signed-in user owns.
     pub fn invite_member(&self, wiki_id: Uuid, email: &str, role: &str) -> Result<Uuid, SyncError> {
         let body = json!({ "p_wiki_id": wiki_id, "p_email": email, "p_role": role });
@@ -541,14 +635,23 @@ impl SupabaseRemote {
 
     /// Accepts an invite sent to the signed-in user's confirmed email.
     pub fn accept_invite(&self, invite_id: Uuid) -> Result<(), SyncError> {
-        self.post_json("rpc/accept_wiki_invite", json!({ "p_invite_id": invite_id }), "return=minimal")
-            .map(|_| ())
+        self.post_json(
+            "rpc/accept_wiki_invite",
+            json!({ "p_invite_id": invite_id }),
+            "return=minimal",
+        )
+        .map(|_| ())
     }
 
     /// Members of a wiki as members see each other.
     pub fn fetch_member_directory(&self, wiki_id: Uuid) -> Result<Vec<Member>, SyncError> {
-        let body = self.post_json("rpc/wiki_member_directory", json!({ "p_wiki_id": wiki_id }), "return=representation")?;
-        serde_json::from_str(&body).map_err(|e| SyncError::Network(format!("bad member directory: {e}")))
+        let body = self.post_json(
+            "rpc/wiki_member_directory",
+            json!({ "p_wiki_id": wiki_id }),
+            "return=representation",
+        )?;
+        serde_json::from_str(&body)
+            .map_err(|e| SyncError::Network(format!("bad member directory: {e}")))
     }
 
     /// Open invites of a wiki the signed-in user owns.
@@ -560,11 +663,18 @@ impl SupabaseRemote {
             role: String,
             accepted_by: Option<Uuid>,
         }
-        let path = format!("wiki_invites?select=id,email,role,accepted_by&wiki_id=eq.{wiki_id}&order=created_at");
+        let path = format!(
+            "wiki_invites?select=id,email,role,accepted_by&wiki_id=eq.{wiki_id}&order=created_at"
+        );
         Ok(self
             .get_rows::<Row>(&path)?
             .into_iter()
-            .map(|r| WikiInvite { id: r.id, email: r.email, role: r.role, accepted: r.accepted_by.is_some() })
+            .map(|r| WikiInvite {
+                id: r.id,
+                email: r.email,
+                role: r.role,
+                accepted: r.accepted_by.is_some(),
+            })
             .collect())
     }
 
@@ -576,7 +686,12 @@ impl SupabaseRemote {
 
     /// The owner cancels an invite, or the invitee declines it.
     pub fn cancel_invite(&self, invite_id: Uuid) -> Result<(), SyncError> {
-        self.post_json("rpc/cancel_wiki_invite", json!({ "p_invite_id": invite_id }), "return=minimal").map(|_| ())
+        self.post_json(
+            "rpc/cancel_wiki_invite",
+            json!({ "p_invite_id": invite_id }),
+            "return=minimal",
+        )
+        .map(|_| ())
     }
 
     /// Accepted invites of a wiki the signed-in user owns: (invitee, role).
@@ -586,8 +701,14 @@ impl SupabaseRemote {
             accepted_by: Uuid,
             role: String,
         }
-        let path = format!("wiki_invites?select=accepted_by,role&wiki_id=eq.{wiki_id}&accepted_by=not.is.null");
-        Ok(self.get_rows::<Row>(&path)?.into_iter().map(|r| (r.accepted_by, r.role)).collect())
+        let path = format!(
+            "wiki_invites?select=accepted_by,role&wiki_id=eq.{wiki_id}&accepted_by=not.is.null"
+        );
+        Ok(self
+            .get_rows::<Row>(&path)?
+            .into_iter()
+            .map(|r| (r.accepted_by, r.role))
+            .collect())
     }
 
     /// Sets the wiki's slug in tiddly.app/:username/:slug (owner or editor).
@@ -644,9 +765,9 @@ impl SupabaseRemote {
             "p_device_ids": device_ids,
             "p_wrapped_keys": wraps,
         });
-        self.post_json("rpc/add_wiki_member", body, "return=minimal").map(|_| ())
+        self.post_json("rpc/add_wiki_member", body, "return=minimal")
+            .map(|_| ())
     }
-
 }
 
 impl Remote for SupabaseRemote {
@@ -693,7 +814,12 @@ impl Remote for SupabaseRemote {
             .collect()
     }
 
-    fn upload_asset(&self, _wiki_id: Uuid, object: &str, ciphertext: &[u8]) -> Result<(), SyncError> {
+    fn upload_asset(
+        &self,
+        _wiki_id: Uuid,
+        object: &str,
+        ciphertext: &[u8],
+    ) -> Result<(), SyncError> {
         let mut request = self.request(
             "POST",
             format!("{}/object/{ASSET_BUCKET}/{object}", self.storage_url),
@@ -827,10 +953,25 @@ mod tests {
             SyncError::RateLimited(parse_time("2026-12-18T10:00:00Z"))
         );
         assert!(parse_time("2026-12-18T10:00:00Z").is_some());
-        assert_eq!(error_from_response(429, &body("PT429", "", "")), SyncError::RateLimited(None));
-        assert_eq!(error_from_response(413, &body("PT413", "", "quota")), SyncError::QuotaExceeded);
-        assert_eq!(error_from_response(402, &body("PT402", "", "wiki_limit")), SyncError::WikiLimit);
-        assert_eq!(error_from_response(402, &body("PT402", "", "")), SyncError::PaymentRequired);
-        assert!(matches!(error_from_response(413, "too big"), SyncError::Network(_)));
+        assert_eq!(
+            error_from_response(429, &body("PT429", "", "")),
+            SyncError::RateLimited(None)
+        );
+        assert_eq!(
+            error_from_response(413, &body("PT413", "", "quota")),
+            SyncError::QuotaExceeded
+        );
+        assert_eq!(
+            error_from_response(402, &body("PT402", "", "wiki_limit")),
+            SyncError::WikiLimit
+        );
+        assert_eq!(
+            error_from_response(402, &body("PT402", "", "")),
+            SyncError::PaymentRequired
+        );
+        assert!(matches!(
+            error_from_response(413, "too big"),
+            SyncError::Network(_)
+        ));
     }
 }

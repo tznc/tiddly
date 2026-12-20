@@ -29,7 +29,10 @@ pub fn seal(crypto: &WikiCrypto, state: &[u8], now_ms: i64) -> Result<Vec<u8>, S
         .as_ref()
         .ok_or_else(|| SyncError::Local("this device has no signing key".into()))?;
     let body = [now_ms.to_be_bytes().as_slice(), state].concat();
-    let signature = device.sign(PRESENCE_SIGNATURE, &signed_message(crypto, crypto.key_version, &body));
+    let signature = device.sign(
+        PRESENCE_SIGNATURE,
+        &signed_message(crypto, crypto.key_version, &body),
+    );
     let inner = [device_id.as_bytes().as_slice(), &signature, &body].concat();
     let sealed = crypto.key.seal_presence(crypto.wiki_id.as_bytes(), &inner);
     Ok([crypto.key_version.to_be_bytes().as_slice(), &sealed].concat())
@@ -59,19 +62,38 @@ pub fn open(crypto: &WikiCrypto, sealed: &[u8], now_ms: i64) -> Result<Presence,
     let (signature, body) = rest.split_at(SIGNATURE_LEN);
     let device_id = Uuid::from_slice(device_id).expect("16 bytes");
     let Some((user_id, signing)) = crypto.signers.get(&device_id) else {
-        return Err(if crypto.signers_fresh { corrupt("is from an unknown device") } else { SyncError::StaleKey });
+        return Err(if crypto.signers_fresh {
+            corrupt("is from an unknown device")
+        } else {
+            SyncError::StaleKey
+        });
     };
     let signature: [u8; SIGNATURE_LEN] = signature.try_into().expect("checked length");
-    verify(signing, PRESENCE_SIGNATURE, &signed_message(crypto, version, body), &signature)
-        .map_err(|e| corrupt(&format!("signature: {e}")))?;
+    verify(
+        signing,
+        PRESENCE_SIGNATURE,
+        &signed_message(crypto, version, body),
+        &signature,
+    )
+    .map_err(|e| corrupt(&format!("signature: {e}")))?;
     let (at, state) = body.split_at(8);
     let at_ms = i64::from_be_bytes(at.try_into().expect("8 bytes"));
     if (now_ms - at_ms).abs() > MAX_AGE_MS {
         return Err(corrupt("is out of date"));
     }
-    Ok(Presence { user_id: *user_id, device_id, at_ms, state: state.to_vec() })
+    Ok(Presence {
+        user_id: *user_id,
+        device_id,
+        at_ms,
+        state: state.to_vec(),
+    })
 }
 
 fn signed_message(crypto: &WikiCrypto, version: i32, body: &[u8]) -> Vec<u8> {
-    [crypto.wiki_id.as_bytes().as_slice(), &version.to_be_bytes(), body].concat()
+    [
+        crypto.wiki_id.as_bytes().as_slice(),
+        &version.to_be_bytes(),
+        body,
+    ]
+    .concat()
 }

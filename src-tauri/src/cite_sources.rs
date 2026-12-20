@@ -45,7 +45,9 @@ pub fn add_source(connection: &Connection, wiki_root: &str, path: &str) -> AppRe
         return insert_source(connection, wiki_root, path);
     }
     if cite::format_for_path(Path::new(path)).is_none() {
-        return Err(format!("Not a bibliography file (.bib, .bibtex, .ris or .json): {path}"));
+        return Err(format!(
+            "Not a bibliography file (.bib, .bibtex, .ris or .json): {path}"
+        ));
     }
     if !Path::new(path).is_file() {
         return Err(format!("File not found: {path}"));
@@ -65,7 +67,10 @@ fn insert_source(connection: &Connection, wiki_root: &str, path: &str) -> AppRes
 
 pub fn remove_source(connection: &Connection, wiki_root: &str, path: &str) -> AppResult<()> {
     connection
-        .execute("DELETE FROM cite_sources WHERE wiki_root = ?1 AND path = ?2", params![wiki_root, path])
+        .execute(
+            "DELETE FROM cite_sources WHERE wiki_root = ?1 AND path = ?2",
+            params![wiki_root, path],
+        )
         .map(|_| ())
         .map_err(|error| error.to_string())
 }
@@ -78,7 +83,8 @@ pub fn source_paths(connection: &Connection, wiki_root: &str) -> AppResult<Vec<S
     let rows = statement
         .query_map(params![wiki_root], |row| row.get::<_, String>(0))
         .map_err(|error| error.to_string())?;
-    rows.collect::<Result<_, _>>().map_err(|error| error.to_string())
+    rows.collect::<Result<_, _>>()
+        .map_err(|error| error.to_string())
 }
 
 /// The source entry that stands for Zotero on this computer (through Better BibTeX).
@@ -106,11 +112,16 @@ impl LibraryCache {
             .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
         let fresh = matches!(self.files.get(path), Some((seen, _)) if *seen == modified);
         if !fresh {
-            let text = std::fs::read_to_string(path).map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
+            let text = std::fs::read_to_string(path)
+                .map_err(|error| format!("Cannot read {}: {error}", path.display()))?;
             let items = cite::parse_library(&text, format)?;
             self.files.insert(path.to_path_buf(), (modified, items));
         }
-        Ok(self.files.get(path).map(|(_, items)| items.as_slice()).unwrap_or_default())
+        Ok(self
+            .files
+            .get(path)
+            .map(|(_, items)| items.as_slice())
+            .unwrap_or_default())
     }
 
     /// The CSL items for `keys`, in that order: from library files first, then from Zotero (when it
@@ -125,9 +136,15 @@ impl LibraryCache {
         zotero: impl FnOnce(&[String]) -> AppResult<Vec<Value>>,
     ) -> Found {
         let (items, _) = self.library(paths);
-        let mut by_key: HashMap<String, Value> =
-            items.into_iter().filter_map(|item| Some((item["id"].as_str()?.to_owned(), item))).collect();
-        let missing: Vec<String> = keys.iter().filter(|key| !by_key.contains_key(*key)).cloned().collect();
+        let mut by_key: HashMap<String, Value> = items
+            .into_iter()
+            .filter_map(|item| Some((item["id"].as_str()?.to_owned(), item)))
+            .collect();
+        let missing: Vec<String> = keys
+            .iter()
+            .filter(|key| !by_key.contains_key(*key))
+            .cloned()
+            .collect();
         let mut warning = None;
         if !missing.is_empty() && paths.iter().any(|path| path == ZOTERO_SOURCE) {
             match zotero(&missing) {
@@ -138,7 +155,9 @@ impl LibraryCache {
                         }
                     }
                 }
-                Err(error) => warning = Some(format!("{error}; using saved copies of your sources")),
+                Err(error) => {
+                    warning = Some(format!("{error}; using saved copies of your sources"))
+                }
             }
         }
         for item in saved {
@@ -146,7 +165,10 @@ impl LibraryCache {
                 by_key.entry(id.to_owned()).or_insert_with(|| item.clone());
             }
         }
-        Found { items: keys.iter().filter_map(|key| by_key.remove(key)).collect(), warning }
+        Found {
+            items: keys.iter().filter_map(|key| by_key.remove(key)).collect(),
+            warning,
+        }
     }
 
     /// All items of the given sources, plus the status of each source. When two sources have
@@ -158,15 +180,25 @@ impl LibraryCache {
         for path in paths.iter().filter(|path| *path != ZOTERO_SOURCE) {
             match self.items(Path::new(path)) {
                 Ok(found) => {
-                    status.push(CiteSourceStatus { path: path.clone(), entries: found.len(), error: None });
+                    status.push(CiteSourceStatus {
+                        path: path.clone(),
+                        entries: found.len(),
+                        error: None,
+                    });
                     for item in found {
-                        let Some(id) = item["id"].as_str() else { continue };
+                        let Some(id) = item["id"].as_str() else {
+                            continue;
+                        };
                         if seen.insert(id.to_owned()) {
                             items.push(item.clone());
                         }
                     }
                 }
-                Err(error) => status.push(CiteSourceStatus { path: path.clone(), entries: 0, error: Some(error) }),
+                Err(error) => status.push(CiteSourceStatus {
+                    path: path.clone(),
+                    entries: 0,
+                    error: Some(error),
+                }),
             }
         }
         (items, status)
@@ -210,11 +242,21 @@ mod tests {
         add_source(&connection, "/wiki/b", json.to_str().unwrap()).unwrap();
 
         let a = source_paths(&connection, "/wiki/a").unwrap();
-        assert_eq!(a, vec![bib.to_str().unwrap().to_string(), json.to_str().unwrap().to_string()], "no duplicates");
+        assert_eq!(
+            a,
+            vec![
+                bib.to_str().unwrap().to_string(),
+                json.to_str().unwrap().to_string()
+            ],
+            "no duplicates"
+        );
         assert_eq!(source_paths(&connection, "/wiki/b").unwrap().len(), 1);
 
         remove_source(&connection, "/wiki/a", bib.to_str().unwrap()).unwrap();
-        assert_eq!(source_paths(&connection, "/wiki/a").unwrap(), vec![json.to_str().unwrap().to_string()]);
+        assert_eq!(
+            source_paths(&connection, "/wiki/a").unwrap(),
+            vec![json.to_str().unwrap().to_string()]
+        );
     }
 
     #[test]
@@ -223,7 +265,12 @@ mod tests {
         let txt = dir.path().join("notes.txt");
         fs::write(&txt, "x").unwrap();
         let connection = db();
-        assert!(add_source(&connection, "/w", dir.path().join("gone.bib").to_str().unwrap()).is_err());
+        assert!(add_source(
+            &connection,
+            "/w",
+            dir.path().join("gone.bib").to_str().unwrap()
+        )
+        .is_err());
         assert!(add_source(&connection, "/w", txt.to_str().unwrap()).is_err());
         assert!(source_paths(&connection, "/w").unwrap().is_empty());
     }
@@ -235,13 +282,26 @@ mod tests {
         let json = dir.path().join("lib.json");
         fs::write(&bib, BIB).unwrap();
         fs::write(&json, JSON).unwrap();
-        let paths = vec![bib.to_str().unwrap().to_string(), json.to_str().unwrap().to_string()];
+        let paths = vec![
+            bib.to_str().unwrap().to_string(),
+            json.to_str().unwrap().to_string(),
+        ];
 
         let (items, status) = LibraryCache::default().library(&paths);
-        let ids: Vec<&str> = items.iter().filter_map(|item| item["id"].as_str()).collect();
+        let ids: Vec<&str> = items
+            .iter()
+            .filter_map(|item| item["id"].as_str())
+            .collect();
         assert_eq!(ids, vec!["lee2020", "ito2023"]);
         assert_eq!(items[0]["title"], "Writing");
-        assert_eq!(status[0], CiteSourceStatus { path: paths[0].clone(), entries: 1, error: None });
+        assert_eq!(
+            status[0],
+            CiteSourceStatus {
+                path: paths[0].clone(),
+                entries: 1,
+                error: None
+            }
+        );
         assert_eq!(status[1].entries, 2);
     }
 
@@ -253,7 +313,10 @@ mod tests {
         fs::write(&bib, BIB).unwrap();
         fs::write(&broken, "[{").unwrap();
         let gone = dir.path().join("gone.bib");
-        let paths: Vec<String> = [&broken, &gone, &bib].iter().map(|p| p.to_str().unwrap().to_string()).collect();
+        let paths: Vec<String> = [&broken, &gone, &bib]
+            .iter()
+            .map(|p| p.to_str().unwrap().to_string())
+            .collect();
 
         let (items, status) = LibraryCache::default().library(&paths);
         assert_eq!(items.len(), 1);
@@ -271,9 +334,18 @@ mod tests {
         let mut cache = LibraryCache::default();
         assert_eq!(cache.library(&paths).0.len(), 1);
 
-        fs::write(&json, r#"[{"id": "one", "type": "book"}, {"id": "two", "type": "book"}]"#).unwrap();
+        fs::write(
+            &json,
+            r#"[{"id": "one", "type": "book"}, {"id": "two", "type": "book"}]"#,
+        )
+        .unwrap();
         let later = SystemTime::now() + std::time::Duration::from_secs(5);
-        fs::File::options().write(true).open(&json).unwrap().set_modified(later).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&json)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
         assert_eq!(cache.library(&paths).0.len(), 2);
     }
 
@@ -281,13 +353,22 @@ mod tests {
     fn zotero_is_a_source_without_a_file() {
         let connection = db();
         add_source(&connection, "/w", ZOTERO_SOURCE).unwrap();
-        assert_eq!(source_paths(&connection, "/w").unwrap(), vec![ZOTERO_SOURCE.to_string()]);
+        assert_eq!(
+            source_paths(&connection, "/w").unwrap(),
+            vec![ZOTERO_SOURCE.to_string()]
+        );
         let (items, status) = LibraryCache::default().library(&[ZOTERO_SOURCE.to_string()]);
-        assert!(items.is_empty() && status.is_empty(), "file listing leaves Zotero to its own status");
+        assert!(
+            items.is_empty() && status.is_empty(),
+            "file listing leaves Zotero to its own status"
+        );
     }
 
     fn ids(items: &[Value]) -> Vec<&str> {
-        items.iter().filter_map(|item| item["id"].as_str()).collect()
+        items
+            .iter()
+            .filter_map(|item| item["id"].as_str())
+            .collect()
     }
 
     #[test]
@@ -300,7 +381,9 @@ mod tests {
         let asked = std::cell::RefCell::new(Vec::new());
         let found = LibraryCache::default().references(&paths, &keys, &[], |missing| {
             asked.borrow_mut().extend_from_slice(missing);
-            Ok(vec![serde_json::json!({ "id": "smith2024", "type": "book" })])
+            Ok(vec![
+                serde_json::json!({ "id": "smith2024", "type": "book" }),
+            ])
         });
         assert_eq!(asked.into_inner(), vec!["smith2024".to_string()]);
         assert_eq!(ids(&found.items), vec!["lee2020", "smith2024"]);
@@ -321,8 +404,12 @@ mod tests {
     fn a_closed_zotero_falls_back_to_saved_copies_with_a_warning() {
         let paths = vec![ZOTERO_SOURCE.to_string()];
         let saved = vec![serde_json::json!({ "id": "x", "type": "book", "title": "Saved" })];
-        let found = LibraryCache::default()
-            .references(&paths, &["x".to_string(), "y".to_string()], &saved, |_| Err("Zotero is not running".into()));
+        let found = LibraryCache::default().references(
+            &paths,
+            &["x".to_string(), "y".to_string()],
+            &saved,
+            |_| Err("Zotero is not running".into()),
+        );
         assert_eq!(ids(&found.items), vec!["x"]);
         assert!(found.warning.unwrap().contains("Zotero is not running"));
     }
@@ -332,7 +419,9 @@ mod tests {
         let paths = vec![ZOTERO_SOURCE.to_string()];
         let saved = vec![serde_json::json!({ "id": "x", "type": "book", "title": "Old" })];
         let found = LibraryCache::default().references(&paths, &["x".to_string()], &saved, |_| {
-            Ok(vec![serde_json::json!({ "id": "x", "type": "book", "title": "New" })])
+            Ok(vec![
+                serde_json::json!({ "id": "x", "type": "book", "title": "New" }),
+            ])
         });
         assert_eq!(found.items[0]["title"], "New");
     }

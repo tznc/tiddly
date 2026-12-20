@@ -10,7 +10,11 @@ use tiddly_lib::{AppCore, PlatformMode};
 /// modified (a stray `.obsidian/workspace.json` and a top-level `.txt`).
 fn write_fixture_vault(root: &Path) {
     fs::create_dir_all(root.join(".obsidian")).unwrap();
-    fs::write(root.join(".obsidian").join("workspace.json"), "{\"untouched\":true}").unwrap();
+    fs::write(
+        root.join(".obsidian").join("workspace.json"),
+        "{\"untouched\":true}",
+    )
+    .unwrap();
     fs::write(root.join("Notes.txt"), "not a note, must be left alone").unwrap();
 
     fs::write(
@@ -20,7 +24,11 @@ fn write_fixture_vault(root: &Path) {
     .unwrap();
 
     fs::create_dir_all(root.join("Personal")).unwrap();
-    fs::write(root.join("Personal").join("Ideas.md"), "Personal ideas body.").unwrap();
+    fs::write(
+        root.join("Personal").join("Ideas.md"),
+        "Personal ideas body.",
+    )
+    .unwrap();
 
     fs::write(root.join("pixel.png"), [0u8, 1, 2, 3, 255, 254, 253, 252]).unwrap();
 }
@@ -41,25 +49,53 @@ fn vault_notes_tags_and_attachments_surface_as_tiddlers() {
     app.open_desktop_path(vault_root.clone()).unwrap();
 
     let skinny = app.get_skinny_tiddlers().unwrap();
-    let titles: Vec<&str> = skinny.iter().filter_map(|f| f.get("title").map(String::as_str)).collect();
+    let titles: Vec<&str> = skinny
+        .iter()
+        .filter_map(|f| f.get("title").map(String::as_str))
+        .collect();
 
-    assert!(titles.contains(&"Ideas"), "root-level note keeps its basename title: {titles:?}");
+    assert!(
+        titles.contains(&"Ideas"),
+        "root-level note keeps its basename title: {titles:?}"
+    );
     assert!(
         titles.contains(&"Personal/Ideas"),
         "colliding basename in a subfolder is folder-qualified: {titles:?}"
     );
-    assert!(titles.contains(&"pixel"), "attachment surfaces under its basename: {titles:?}");
-    assert!(!titles.iter().any(|t| t.starts_with("Notes")), "plain .txt files are never surfaced");
+    assert!(
+        titles.contains(&"pixel"),
+        "attachment surfaces under its basename: {titles:?}"
+    );
+    assert!(
+        !titles.iter().any(|t| t.starts_with("Notes")),
+        "plain .txt files are never surfaced"
+    );
 
     let ideas = app.get_tiddler("Ideas").unwrap();
-    assert_eq!(ideas.get("type").map(String::as_str), Some("text/x-markdown"));
-    assert_eq!(ideas.get("tags").map(String::as_str), Some("work [[deep dive]]"));
-    assert_eq!(ideas.get("text").map(String::as_str), Some("See [[Other Idea|Alias]]."));
-    assert_eq!(ideas.get("title").map(String::as_str), Some("Ideas"), "frontmatter title never overrides the real title");
+    assert_eq!(
+        ideas.get("type").map(String::as_str),
+        Some("text/x-markdown")
+    );
+    assert_eq!(
+        ideas.get("tags").map(String::as_str),
+        Some("work [[deep dive]]")
+    );
+    assert_eq!(
+        ideas.get("text").map(String::as_str),
+        Some("See [[Other Idea|Alias]].")
+    );
+    assert_eq!(
+        ideas.get("title").map(String::as_str),
+        Some("Ideas"),
+        "frontmatter title never overrides the real title"
+    );
 
     let pixel = app.get_tiddler("pixel").unwrap();
     assert_eq!(pixel.get("type").map(String::as_str), Some("image/png"));
-    assert!(pixel.get("text").map(|t| !t.is_empty()).unwrap_or(false), "attachment text holds base64 bytes");
+    assert!(
+        pixel.get("text").map(|t| !t.is_empty()).unwrap_or(false),
+        "attachment text holds base64 bytes"
+    );
 }
 
 #[test]
@@ -72,8 +108,14 @@ fn vault_root_never_gets_native_wiki_bookkeeping_files() {
     let mut app = AppCore::new(temp.path().to_path_buf(), PlatformMode::Desktop).unwrap();
     app.open_desktop_path(vault_root.clone()).unwrap();
 
-    assert!(!vault_root.join("tiddlywiki.info").exists(), "no stray tiddlywiki.info at a vault root");
-    assert!(!vault_root.join("tiddlers").exists(), "no native tiddlers/ folder created inside a vault");
+    assert!(
+        !vault_root.join("tiddlywiki.info").exists(),
+        "no stray tiddlywiki.info at a vault root"
+    );
+    assert!(
+        !vault_root.join("tiddlers").exists(),
+        "no native tiddlers/ folder created inside a vault"
+    );
 
     // $:/-prefixed TW state must land under the hidden state dir, never as a
     // loose file next to the user's own notes.
@@ -84,16 +126,25 @@ fn vault_root_never_gets_native_wiki_bookkeeping_files() {
         .filter_map(|entry| entry.ok())
         .map(|entry| entry.file_name().to_string_lossy().into_owned())
         .collect();
-    assert!(state_files.iter().any(|name| name.ends_with(".tid")), "state tiddlers stored as .tid: {state_files:?}");
+    assert!(
+        state_files.iter().any(|name| name.ends_with(".tid")),
+        "state tiddlers stored as .tid: {state_files:?}"
+    );
 
     for entry in fs::read_dir(&vault_root).unwrap() {
         let entry = entry.unwrap();
         let name = entry.file_name().to_string_lossy().into_owned();
-        assert!(!name.starts_with("$__"), "no $:/-prefixed tiddler leaked into the vault root as a loose file: {name}");
+        assert!(
+            !name.starts_with("$__"),
+            "no $:/-prefixed tiddler leaked into the vault root as a loose file: {name}"
+        );
     }
 
     let default_tiddlers = app.get_tiddler("$:/DefaultTiddlers").unwrap();
-    assert_eq!(default_tiddlers.get("text").map(String::as_str), Some("[[GettingStarted]]"));
+    assert_eq!(
+        default_tiddlers.get("text").map(String::as_str),
+        Some("[[GettingStarted]]")
+    );
 }
 
 #[test]
@@ -131,24 +182,42 @@ fn editing_a_vault_note_writes_frontmatter_back_to_the_md_file() {
     app.open_desktop_path(vault_root.clone()).unwrap();
 
     let mut fields = app.get_tiddler("Ideas").unwrap();
-    fields.insert("text".to_string(), "Updated body with [[Other Idea]].".to_string());
+    fields.insert(
+        "text".to_string(),
+        "Updated body with [[Other Idea]].".to_string(),
+    );
     fields.insert("tags".to_string(), "work personal".to_string());
     app.put_tiddler("Ideas", fields).unwrap();
 
     let on_disk = fs::read_to_string(vault_root.join("Ideas.md")).unwrap();
-    assert!(on_disk.starts_with("---\n"), "still valid frontmatter markdown, openable in Obsidian");
-    assert!(on_disk.contains("status: draft"), "unrelated frontmatter keys survive the edit");
+    assert!(
+        on_disk.starts_with("---\n"),
+        "still valid frontmatter markdown, openable in Obsidian"
+    );
+    assert!(
+        on_disk.contains("status: draft"),
+        "unrelated frontmatter keys survive the edit"
+    );
     assert!(on_disk.contains("tags:"));
-    assert!(!on_disk.contains("revision:"), "TW bookkeeping never leaks into frontmatter");
-    assert!(!on_disk.contains("title:"), "title stays filename-derived, never re-added to frontmatter");
+    assert!(
+        !on_disk.contains("revision:"),
+        "TW bookkeeping never leaks into frontmatter"
+    );
+    assert!(
+        !on_disk.contains("title:"),
+        "title stays filename-derived, never re-added to frontmatter"
+    );
     assert!(on_disk.ends_with("Updated body with [[Other Idea]]."));
 
     // New note created entirely in-app lands as a real vault-root .md file.
     app.put_tiddler(
         "Brand New Note",
-        [("title".to_string(), "Brand New Note".to_string()), ("text".to_string(), "hello".to_string())]
-            .into_iter()
-            .collect(),
+        [
+            ("title".to_string(), "Brand New Note".to_string()),
+            ("text".to_string(), "hello".to_string()),
+        ]
+        .into_iter()
+        .collect(),
     )
     .unwrap();
     assert!(vault_root.join("Brand New Note.md").exists());

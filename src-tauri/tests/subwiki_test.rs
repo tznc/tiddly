@@ -70,14 +70,20 @@ fn switching_subwiki_changes_active_store_and_tiddler_visibility() {
     let mut app = AppCore::new(temp.path().to_path_buf(), PlatformMode::Desktop).unwrap();
     app.open_desktop_path(main_root.clone()).unwrap();
 
-    app.put_tiddler("MainOnly", field_map([("title", "MainOnly"), ("text", "main body")]))
-        .unwrap();
+    app.put_tiddler(
+        "MainOnly",
+        field_map([("title", "MainOnly"), ("text", "main body")]),
+    )
+    .unwrap();
     let created = app
         .subwiki_add(main_root.join("subwiki-alpha"), "Alpha")
         .unwrap();
     app.subwiki_switch(Some(created.id.clone())).unwrap();
-    app.put_tiddler("SubOnly", field_map([("title", "SubOnly"), ("text", "sub body")]))
-        .unwrap();
+    app.put_tiddler(
+        "SubOnly",
+        field_map([("title", "SubOnly"), ("text", "sub body")]),
+    )
+    .unwrap();
 
     assert!(app.get_tiddler("SubOnly").is_ok());
     assert!(app.get_tiddler("MainOnly").is_err());
@@ -90,14 +96,20 @@ fn switch_back_to_main_restores_main_store_visibility() {
     let mut app = AppCore::new(temp.path().to_path_buf(), PlatformMode::Desktop).unwrap();
     app.open_desktop_path(main_root.clone()).unwrap();
 
-    app.put_tiddler("MainOnly", field_map([("title", "MainOnly"), ("text", "main body")]))
-        .unwrap();
+    app.put_tiddler(
+        "MainOnly",
+        field_map([("title", "MainOnly"), ("text", "main body")]),
+    )
+    .unwrap();
     let created = app
         .subwiki_add(main_root.join("subwiki-alpha"), "Alpha")
         .unwrap();
     app.subwiki_switch(Some(created.id.clone())).unwrap();
-    app.put_tiddler("SubOnly", field_map([("title", "SubOnly"), ("text", "sub body")]))
-        .unwrap();
+    app.put_tiddler(
+        "SubOnly",
+        field_map([("title", "SubOnly"), ("text", "sub body")]),
+    )
+    .unwrap();
 
     app.subwiki_switch(None).unwrap();
     assert!(app.get_tiddler("MainOnly").is_ok());
@@ -111,13 +123,19 @@ fn delete_active_subwiki_falls_back_to_main_and_removes_directory() {
     let mut app = AppCore::new(temp.path().to_path_buf(), PlatformMode::Desktop).unwrap();
     app.open_desktop_path(main_root.clone()).unwrap();
 
-    app.put_tiddler("MainOnly", field_map([("title", "MainOnly"), ("text", "main body")]))
-        .unwrap();
+    app.put_tiddler(
+        "MainOnly",
+        field_map([("title", "MainOnly"), ("text", "main body")]),
+    )
+    .unwrap();
     let sub_root = main_root.join("subwiki-alpha");
     let created = app.subwiki_add(sub_root.clone(), "Alpha").unwrap();
     app.subwiki_switch(Some(created.id.clone())).unwrap();
-    app.put_tiddler("SubOnly", field_map([("title", "SubOnly"), ("text", "sub body")]))
-        .unwrap();
+    app.put_tiddler(
+        "SubOnly",
+        field_map([("title", "SubOnly"), ("text", "sub body")]),
+    )
+    .unwrap();
 
     app.subwiki_delete(&created.id).unwrap();
     assert!(!sub_root.exists());
@@ -139,12 +157,20 @@ fn configure_subwiki_renames_and_moves_folder() {
     fs::write(old_root.join("note.txt"), "hello").unwrap();
 
     let moved = app
-        .subwiki_configure(&created.id, "Deep Focus", main_root.join("areas").join("deep-focus"))
+        .subwiki_configure(
+            &created.id,
+            "Deep Focus",
+            main_root.join("areas").join("deep-focus"),
+        )
         .unwrap();
     assert_eq!(moved.name, "Deep Focus");
     assert_eq!(moved.path, "areas/deep-focus");
     assert!(!old_root.exists());
-    assert!(main_root.join("areas").join("deep-focus").join("note.txt").exists());
+    assert!(main_root
+        .join("areas")
+        .join("deep-focus")
+        .join("note.txt")
+        .exists());
 
     let info_subwikis = read_subwikis(&main_root);
     assert_eq!(info_subwikis.len(), 1);
@@ -159,7 +185,9 @@ fn configure_subwiki_rejects_path_outside_main_root() {
     let outside = temp.path().join("outside");
     let mut app = AppCore::new(temp.path().to_path_buf(), PlatformMode::Desktop).unwrap();
     app.open_desktop_path(main_root.clone()).unwrap();
-    let created = app.subwiki_add(main_root.join("subwiki-alpha"), "Alpha").unwrap();
+    let created = app
+        .subwiki_add(main_root.join("subwiki-alpha"), "Alpha")
+        .unwrap();
 
     let error = app
         .subwiki_configure(&created.id, "Alpha", outside)
@@ -195,8 +223,11 @@ fn configure_active_subwiki_path_keeps_store_usable() {
     let old_root = main_root.join("alpha");
     let created = app.subwiki_add(old_root.clone(), "Alpha").unwrap();
     app.subwiki_switch(Some(created.id.clone())).unwrap();
-    app.put_tiddler("SubOnly", field_map([("title", "SubOnly"), ("text", "sub body")]))
-        .unwrap();
+    app.put_tiddler(
+        "SubOnly",
+        field_map([("title", "SubOnly"), ("text", "sub body")]),
+    )
+    .unwrap();
 
     let updated = app
         .subwiki_configure(&created.id, "Alpha 2", main_root.join("alpha-moved"))

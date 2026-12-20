@@ -84,7 +84,11 @@ impl AppCore {
     /// has content, without uploading local tiddlers: a second device usually
     /// starts from a new folder, and its seeded defaults must not overwrite
     /// the remote ones. Local tiddlers upload once they are edited.
-    pub(crate) fn join_wiki_for_window(&mut self, webview_label: &str, wiki_id: Uuid) -> AppResult<()> {
+    pub(crate) fn join_wiki_for_window(
+        &mut self,
+        webview_label: &str,
+        wiki_id: Uuid,
+    ) -> AppResult<()> {
         let conn = self.connection()?;
         let wiki_root = self
             .wiki_store_for_invocation(webview_label)?
@@ -96,7 +100,11 @@ impl AppCore {
 
     /// Opens the local folder linked to the remote wiki `wiki_id`, for a
     /// tiddly://wiki/<id> link from the tiddly.app dashboard.
-    pub(crate) fn open_synced_wiki_for_window(&mut self, wiki_id: Uuid, webview_label: &str) -> AppResult<()> {
+    pub(crate) fn open_synced_wiki_for_window(
+        &mut self,
+        wiki_id: Uuid,
+        webview_label: &str,
+    ) -> AppResult<()> {
         let conn = self.connection()?;
         let root = local::wiki_root_for_remote(&conn, wiki_id)?.ok_or_else(|| {
             "This wiki is not on this device yet. Open a folder, then join it from the Sync panel.".to_string()
@@ -172,11 +180,20 @@ impl CoreLocal<'_> {
 
 impl CoreLocal<'_> {
     /// Runs one local step on the window's wiki once it is checked to still be linked.
-    fn with<T>(&mut self, step: impl FnOnce(&mut WikiLocal<'_>) -> Result<T, SyncError>) -> Result<T, SyncError> {
+    fn with<T>(
+        &mut self,
+        step: impl FnOnce(&mut WikiLocal<'_>) -> Result<T, SyncError>,
+    ) -> Result<T, SyncError> {
         let conn = self.core.connection()?;
         let wiki_root = self.linked_root(&conn)?;
-        let store = self.core.wiki_store_for_invocation_mut(self.webview_label)?;
-        step(&mut WikiLocal { conn: &conn, store, wiki_root })
+        let store = self
+            .core
+            .wiki_store_for_invocation_mut(self.webview_label)?;
+        step(&mut WikiLocal {
+            conn: &conn,
+            store,
+            wiki_root,
+        })
     }
 }
 
@@ -184,7 +201,11 @@ impl LocalSide for CoreLocal<'_> {
     fn device_id(&mut self) -> Result<Uuid, SyncError> {
         Ok(local::device_id(&self.core.connection()?)?)
     }
-    fn next_push_batch(&mut self, crypto: &WikiCrypto, limit: usize) -> Result<Option<PushBatch>, SyncError> {
+    fn next_push_batch(
+        &mut self,
+        crypto: &WikiCrypto,
+        limit: usize,
+    ) -> Result<Option<PushBatch>, SyncError> {
         self.with(|wiki| wiki.next_push_batch(crypto, limit))
     }
     fn ack(&mut self, last_outbox_id: i64) -> Result<(), SyncError> {
@@ -214,7 +235,11 @@ impl LocalSide for WikiLocal<'_> {
         Ok(local::device_id(self.conn)?)
     }
 
-    fn next_push_batch(&mut self, crypto: &WikiCrypto, limit: usize) -> Result<Option<PushBatch>, SyncError> {
+    fn next_push_batch(
+        &mut self,
+        crypto: &WikiCrypto,
+        limit: usize,
+    ) -> Result<Option<PushBatch>, SyncError> {
         encrypt_outbox(self.conn, &self.wiki_root, crypto, limit)
     }
 
@@ -246,7 +271,12 @@ impl LocalSide for WikiLocal<'_> {
 
     fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
         eprintln!("[tiddly] sync: skipped server row {sync_id}: {reason}");
-        Ok(store::record_skipped(self.conn, &self.wiki_root, sync_id, reason)?)
+        Ok(store::record_skipped(
+            self.conn,
+            &self.wiki_root,
+            sync_id,
+            reason,
+        )?)
     }
 }
 
@@ -406,7 +436,12 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), Some(v.to_string())))
             .collect();
-        Op::Put { fields, text: None, asset: None, text_asset: None }
+        Op::Put {
+            fields,
+            text: None,
+            asset: None,
+            text_asset: None,
+        }
     }
 
     #[test]
@@ -564,7 +599,10 @@ mod round_tests {
             .to_string();
         let mut crypto = WikiCrypto::new(Uuid::from_u128(5), WikiKey::generate(), 1);
         let device = std::sync::Arc::new(crate::sync::identity::DeviceKeys::generate());
-        crypto.signers.insert(Uuid::from_u128(6), (Uuid::from_u128(1), device.public().signing));
+        crypto.signers.insert(
+            Uuid::from_u128(6),
+            (Uuid::from_u128(1), device.public().signing),
+        );
         crypto.signer = Some((Uuid::from_u128(6), device));
         crypto.signers_fresh = true;
         (temp, core, root, crypto)
@@ -576,11 +614,19 @@ mod round_tests {
         core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
         core.open_desktop_path(temp.path().join("other")).unwrap();
 
-        core.open_synced_wiki_for_window(crypto.wiki_id, LABEL).unwrap();
-        let open = core.wiki_store_for_invocation(LABEL).unwrap().wiki_root().display().to_string();
+        core.open_synced_wiki_for_window(crypto.wiki_id, LABEL)
+            .unwrap();
+        let open = core
+            .wiki_store_for_invocation(LABEL)
+            .unwrap()
+            .wiki_root()
+            .display()
+            .to_string();
         assert_eq!(open, root);
 
-        let missing = core.open_synced_wiki_for_window(Uuid::from_u128(99), LABEL).unwrap_err();
+        let missing = core
+            .open_synced_wiki_for_window(Uuid::from_u128(99), LABEL)
+            .unwrap_err();
         assert!(missing.contains("not on this device"), "{missing}");
     }
 
@@ -621,7 +667,11 @@ mod round_tests {
             "remote writes are kept in version history"
         );
         let author = Uuid::from_u128(1).to_string();
-        assert_eq!(versions[0].author.as_deref(), Some(author.as_str()), "by the account that signed them");
+        assert_eq!(
+            versions[0].author.as_deref(),
+            Some(author.as_str()),
+            "by the account that signed them"
+        );
     }
     #[test]
     fn external_tid_edits_reach_other_devices() {
@@ -694,7 +744,10 @@ mod round_tests {
         );
     }
     fn now_ms() -> u64 {
-        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as u64
     }
 
     /// Saves on this desktop and queues the save for sync, as the Tauri commands do.
@@ -714,7 +767,8 @@ mod round_tests {
         let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
         core.open_desktop_path(temp.path().join("wiki")).unwrap();
         core.join_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
-        let dir = std::path::Path::new(core.wiki_store_for_invocation(LABEL).unwrap().wiki_root()).join("tiddlers");
+        let dir = std::path::Path::new(core.wiki_store_for_invocation(LABEL).unwrap().wiki_root())
+            .join("tiddlers");
         (temp, core, dir)
     }
 
@@ -727,18 +781,31 @@ mod round_tests {
         let (_temp, mut core, _root, crypto) = setup();
         let remote = MemoryRemote::default();
         core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
-        save_and_queue(&mut core, crate::app_core::MARKDOWN_STORAGE_SETTING, crate::app_core::btree_map([("text", "yes")]));
+        save_and_queue(
+            &mut core,
+            crate::app_core::MARKDOWN_STORAGE_SETTING,
+            crate::app_core::btree_map([("text", "yes")]),
+        );
         save_and_queue(&mut core, "Note", markdown_note("**secret phrase**"));
         core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
 
-        let sealed = remote.rows.borrow().iter().any(|row| row.payload.windows(13).any(|w| w == b"secret phrase"));
+        let sealed = remote
+            .rows
+            .borrow()
+            .iter()
+            .any(|row| row.payload.windows(13).any(|w| w == b"secret phrase"));
         assert!(!sealed, "the server only sees ciphertext");
 
         let (_other, mut desktop, dir) = second_desktop(&crypto);
-        desktop.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        desktop
+            .sync_wiki_for_window(LABEL, &remote, &crypto)
+            .unwrap();
         let store = desktop.wiki_store_for_invocation(LABEL).unwrap();
         assert!(store.markdown_storage().enabled, "the setting syncs");
-        assert_eq!(std::fs::read_to_string(dir.join("Note.md")).unwrap(), "**secret phrase**");
+        assert_eq!(
+            std::fs::read_to_string(dir.join("Note.md")).unwrap(),
+            "**secret phrase**"
+        );
         assert!(dir.join("Note.md.meta").exists());
         assert!(!dir.join("Note.tid").exists());
     }
@@ -748,26 +815,54 @@ mod round_tests {
         let (_temp, mut core, _root, crypto) = setup();
         let remote = MemoryRemote::default();
         core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
-        save_and_queue(&mut core, crate::app_core::MARKDOWN_STORAGE_SETTING, crate::app_core::btree_map([("text", "yes")]));
-        save_and_queue(&mut core, "Note", crate::app_core::btree_map([("text", "''bold''")]));
+        save_and_queue(
+            &mut core,
+            crate::app_core::MARKDOWN_STORAGE_SETTING,
+            crate::app_core::btree_map([("text", "yes")]),
+        );
+        save_and_queue(
+            &mut core,
+            "Note",
+            crate::app_core::btree_map([("text", "''bold''")]),
+        );
         core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
         let (_other, mut desktop, dir) = second_desktop(&crypto);
-        desktop.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        desktop
+            .sync_wiki_for_window(LABEL, &remote, &crypto)
+            .unwrap();
         assert!(dir.join("Note.tid").exists());
 
         save_and_queue(&mut core, "Note", markdown_note("**bold**"));
         core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
-        desktop.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
-        assert_eq!(std::fs::read_to_string(dir.join("Note.md")).unwrap(), "**bold**");
-        assert!(!dir.join("Note.tid").exists(), "no duplicate after converting to Markdown");
+        desktop
+            .sync_wiki_for_window(LABEL, &remote, &crypto)
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("Note.md")).unwrap(),
+            "**bold**"
+        );
+        assert!(
+            !dir.join("Note.tid").exists(),
+            "no duplicate after converting to Markdown"
+        );
 
-        save_and_queue(&mut core, "Note", crate::app_core::btree_map([("type", "text/vnd.tiddlywiki"), ("text", "''back''")]));
+        save_and_queue(
+            &mut core,
+            "Note",
+            crate::app_core::btree_map([("type", "text/vnd.tiddlywiki"), ("text", "''back''")]),
+        );
         core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
-        desktop.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
+        desktop
+            .sync_wiki_for_window(LABEL, &remote, &crypto)
+            .unwrap();
         assert!(dir.join("Note.tid").exists());
-        assert!(!dir.join("Note.md").exists(), "no duplicate after converting back");
+        assert!(
+            !dir.join("Note.md").exists(),
+            "no duplicate after converting back"
+        );
         assert!(!dir.join("Note.md.meta").exists());
-        let reopened = crate::app_core::WikiStore::new(dir.parent().unwrap().to_path_buf()).unwrap();
+        let reopened =
+            crate::app_core::WikiStore::new(dir.parent().unwrap().to_path_buf()).unwrap();
         assert_eq!(reopened.get_tiddler("Note").unwrap()["text"], "''back''");
     }
 
@@ -776,7 +871,13 @@ mod round_tests {
         let (_temp, mut core, root, crypto) = setup();
         let remote = MemoryRemote::default();
         let phone = other_device(crypto.wiki_id);
-        other_device_saves(&phone, &remote, &crypto, "GettingStarted", "edited on the phone");
+        other_device_saves(
+            &phone,
+            &remote,
+            &crypto,
+            "GettingStarted",
+            "edited on the phone",
+        );
 
         core.join_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
         let conn = core.connection().unwrap();
@@ -785,7 +886,9 @@ mod round_tests {
         let report = core.sync_wiki_for_window(LABEL, &remote, &crypto).unwrap();
         assert_eq!(report.pushed, 0);
         let store = core.wiki_store_for_invocation(LABEL).unwrap();
-        assert_eq!(store.get_tiddler("GettingStarted").unwrap()["text"], "edited on the phone");
+        assert_eq!(
+            store.get_tiddler("GettingStarted").unwrap()["text"],
+            "edited on the phone"
+        );
     }
-
 }

@@ -10,12 +10,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::{
-    exports::{drawing_scenes, export_wiki_root, ExportMode, ExportSubwikiResponse, ExportTheme, ExportWikiSpec},
-    read_wiki_info_value,
-    write_wiki_info_value,
-    StdFs,
-    AppCore, AppResult, PlatformMode,
-    WikiStore, make_record_id, slugify, tw_timestamp_now,
+    exports::{
+        drawing_scenes, export_wiki_root, ExportMode, ExportSubwikiResponse, ExportTheme,
+        ExportWikiSpec,
+    },
+    make_record_id, read_wiki_info_value, slugify, tw_timestamp_now, write_wiki_info_value,
+    AppCore, AppResult, PlatformMode, StdFs, WikiStore,
 };
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -98,7 +98,10 @@ impl AppCore {
         self.window_active_subwiki.get(key).cloned()
     }
 
-    pub(crate) fn subwiki_list_for_window(&self, webview_label: &str) -> AppResult<SubwikiListResponse> {
+    pub(crate) fn subwiki_list_for_window(
+        &self,
+        webview_label: &str,
+    ) -> AppResult<SubwikiListResponse> {
         let main_root = self.current_main_root_for_window(webview_label)?;
         let subwikis = read_subwikis_for_main_root(&main_root)?;
         Ok(SubwikiListResponse {
@@ -108,7 +111,12 @@ impl AppCore {
         })
     }
 
-    pub(crate) fn subwiki_add_for_window(&mut self, webview_label: &str, path: PathBuf, name: &str) -> AppResult<SubwikiRecord> {
+    pub(crate) fn subwiki_add_for_window(
+        &mut self,
+        webview_label: &str,
+        path: PathBuf,
+        name: &str,
+    ) -> AppResult<SubwikiRecord> {
         let main_root = self.current_main_root_for_window(webview_label)?;
         let canonical_main = fs::canonicalize(&main_root).map_err(|error| error.to_string())?;
         fs::create_dir_all(&path).map_err(|error| error.to_string())?;
@@ -143,7 +151,12 @@ impl AppCore {
         Ok(created)
     }
 
-    pub(crate) fn subwiki_rename_for_window(&mut self, webview_label: &str, id: &str, name: &str) -> AppResult<SubwikiRecord> {
+    pub(crate) fn subwiki_rename_for_window(
+        &mut self,
+        webview_label: &str,
+        id: &str,
+        name: &str,
+    ) -> AppResult<SubwikiRecord> {
         let main_root = self.current_main_root_for_window(webview_label)?;
         let mut subwikis = read_subwikis_for_main_root(&main_root)?;
         let trimmed = name.trim();
@@ -186,7 +199,8 @@ impl AppCore {
             .parent()
             .ok_or_else(|| "Invalid subwiki target path".to_string())?;
         fs::create_dir_all(target_parent).map_err(|error| error.to_string())?;
-        let canonical_parent = fs::canonicalize(target_parent).map_err(|error| error.to_string())?;
+        let canonical_parent =
+            fs::canonicalize(target_parent).map_err(|error| error.to_string())?;
         if !canonical_parent.starts_with(&canonical_main) {
             return Err("Subwiki folder must be under the current main wiki root".to_string());
         }
@@ -218,7 +232,8 @@ impl AppCore {
                 return Err("Subwiki target folder already exists".to_string());
             }
             if previous_abs.exists() {
-                let canonical_previous = fs::canonicalize(&previous_abs).map_err(|error| error.to_string())?;
+                let canonical_previous =
+                    fs::canonicalize(&previous_abs).map_err(|error| error.to_string())?;
                 if !canonical_previous.starts_with(&canonical_main) {
                     return Err("Subwiki path escapes main wiki root".to_string());
                 }
@@ -253,7 +268,11 @@ impl AppCore {
         Ok(subwikis[index].clone())
     }
 
-    pub(crate) fn subwiki_delete_for_window(&mut self, webview_label: &str, id: &str) -> AppResult<()> {
+    pub(crate) fn subwiki_delete_for_window(
+        &mut self,
+        webview_label: &str,
+        id: &str,
+    ) -> AppResult<()> {
         let window = self.wiki_window_key(webview_label).to_string();
         let main_root = self.current_main_root_for_window(webview_label)?;
         let canonical_main = fs::canonicalize(&main_root).map_err(|error| error.to_string())?;
@@ -283,7 +302,11 @@ impl AppCore {
         Ok(())
     }
 
-    pub(crate) fn subwiki_switch_for_window(&mut self, webview_label: &str, id: Option<String>) -> AppResult<()> {
+    pub(crate) fn subwiki_switch_for_window(
+        &mut self,
+        webview_label: &str,
+        id: Option<String>,
+    ) -> AppResult<()> {
         let window = self.wiki_window_key(webview_label).to_string();
         let main_root = self.current_main_root_for_window(webview_label)?;
         let canonical_main = fs::canonicalize(&main_root).map_err(|error| error.to_string())?;
@@ -344,7 +367,8 @@ impl AppCore {
                 let Some(entry) = subwikis.iter().find(|s| s.id == id) else {
                     return Err("Subwiki id not found".to_string());
                 };
-                let root = fs::canonicalize(canonical_main.join(&entry.path)).map_err(|error| error.to_string())?;
+                let root = fs::canonicalize(canonical_main.join(&entry.path))
+                    .map_err(|error| error.to_string())?;
                 if !root.starts_with(&canonical_main) {
                     return Err("Subwiki path escapes main wiki root".to_string());
                 }
@@ -360,7 +384,11 @@ impl AppCore {
         let mut target_store = WikiStore::new(target_root)?;
         target_store.reload_from_disk()?;
         let fields = source_store.get_tiddler(title)?;
-        let target_title = new_title.as_deref().map(str::trim).filter(|s| !s.is_empty()).unwrap_or(title);
+        let target_title = new_title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .unwrap_or(title);
         if target_store.get_tiddler(target_title).is_ok() {
             return Err(format!("Target tiddler already exists: {target_title}"));
         }
@@ -400,7 +428,14 @@ impl AppCore {
         fs::create_dir_all(&output_dir).map_err(|error| error.to_string())?;
         let mut exported = Vec::new();
         for target in self.export_targets_for_window(webview_label, subwiki_ids)? {
-            let export_path = export_wiki_root(&target.root, &output_dir, &target.slug, mode, theme, drawing_svgs)?;
+            let export_path = export_wiki_root(
+                &target.root,
+                &output_dir,
+                &target.slug,
+                mode,
+                theme,
+                drawing_svgs,
+            )?;
             exported.push(ExportWikiSpec {
                 id: target.id,
                 name: target.name,
@@ -414,7 +449,11 @@ impl AppCore {
     }
 
     /// The active main wiki or subwiki, plus the selected subwikis.
-    fn export_targets_for_window(&self, webview_label: &str, subwiki_ids: Vec<String>) -> AppResult<Vec<ExportTarget>> {
+    fn export_targets_for_window(
+        &self,
+        webview_label: &str,
+        subwiki_ids: Vec<String>,
+    ) -> AppResult<Vec<ExportTarget>> {
         let main_root = self.current_main_root_for_window(webview_label)?;
         let canonical_main = fs::canonicalize(&main_root).map_err(|error| error.to_string())?;
         let subwikis = read_subwikis_for_main_root(&main_root)?;
@@ -442,7 +481,8 @@ impl AppCore {
             if !is_active && !selected.contains(&subwiki.id) {
                 continue;
             }
-            let sub_root = fs::canonicalize(canonical_main.join(&subwiki.path)).map_err(|error| error.to_string())?;
+            let sub_root = fs::canonicalize(canonical_main.join(&subwiki.path))
+                .map_err(|error| error.to_string())?;
             if !sub_root.starts_with(&canonical_main) {
                 continue;
             }
