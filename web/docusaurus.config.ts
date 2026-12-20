@@ -1,6 +1,7 @@
 import appShell, {APP_SHELL_STATIC_DIR} from './plugins/app-shell';
 import {supabaseConfig} from './src/lib/app-shell';
 import docsSearch from './docs-search-plugin';
+import {demoVideo} from './src/lib/demo-video';
 import {themes as prismThemes} from 'prism-react-renderer';
 import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
@@ -39,6 +40,8 @@ const config: Config = {
     appVersion: require('../src-tauri/tauri.conf.json').version,
     supabaseUrl: supabaseConfig(process.env).url,
     supabaseAnonKey: supabaseConfig(process.env).anonKey,
+    // The homepage shows the demo video only when Deploy Web rendered it into static/.
+    demoVideo: demoVideo(`${__dirname}/static`),
   },
 
   // PostCSS searches for a config from each CSS file's folder upward. For ../design/tokens.css it
