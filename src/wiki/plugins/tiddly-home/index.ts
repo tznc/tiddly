@@ -23,6 +23,8 @@ declare const $tw: {
   wiki?: Wiki;
 };
 
+import { __iconNode as settingsIcon } from "lucide-react/dist/esm/icons/settings.js";
+import { lucideSvg } from "../lib/lucide-dom";
 import { isProtectedTitle } from "../shared-utils";
 import { parseTwList, stringifyTwList } from "../shared-tags";
 import { TRASH_STORE_TITLE, parseStore } from "../tiddly-trash/trash-core";
@@ -358,7 +360,8 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   const customizeBtn = document.createElement("button");
   customizeBtn.type = "button";
   customizeBtn.className = "tc-btn";
-  customizeBtn.textContent = "⚙ Customize";
+  customizeBtn.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
+  customizeBtn.append(lucideSvg(settingsIcon, 14), "Customize");
   customizeWrap.appendChild(customizeBtn);
 
   const panel = document.createElement("div");
