@@ -1,4 +1,4 @@
-import { PaletteIcon, PuzzleIcon, SlidersHorizontalIcon, SparklesIcon } from "lucide-react";
+import { BookOpenIcon, PaletteIcon, PuzzleIcon, SlidersHorizontalIcon, SparklesIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 
 import { AiSettings } from "./AiSettings";
@@ -14,6 +14,7 @@ import {
 } from "./components/dialog";
 import { Switch } from "./components/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/tabs";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./components/tooltip";
 import { BabelSettingsSection } from "./BabelSettingsSection";
 import {
   exportPlugin,
@@ -450,20 +451,22 @@ const PluginSection = ({
     <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
       {heading}
     </h3>
-    <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-      {rows.map((row) => (
-        <PluginRowItem
-          key={row.title}
-          row={row}
-          enabled={!disabled.has(row.title) && (!row.preview || isFeatureEnabled(row.preview))}
-          busy={loading || pending !== null}
-          onToggle={onToggle}
-          onReview={unapproved?.has(row.title) ? onReview : undefined}
-          onExport={onExport}
-          onPublish={row.title.startsWith("$:/plugins/user/") ? onPublish : undefined}
-        />
-      ))}
-    </ul>
+    <TooltipProvider>
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {rows.map((row) => (
+          <PluginRowItem
+            key={row.title}
+            row={row}
+            enabled={!disabled.has(row.title) && (!row.preview || isFeatureEnabled(row.preview))}
+            busy={loading || pending !== null}
+            onToggle={onToggle}
+            onReview={unapproved?.has(row.title) ? onReview : undefined}
+            onExport={onExport}
+            onPublish={row.title.startsWith("$:/plugins/user/") ? onPublish : undefined}
+          />
+        ))}
+      </ul>
+    </TooltipProvider>
   </section>
 );
 
@@ -491,7 +494,7 @@ const PluginRowItem = ({
   return (
     <li>
       <Card size="sm" className="h-full">
-        <CardContent className="flex items-start justify-between gap-3">
+        <CardContent className="flex flex-1 justify-between gap-3">
           <div className="min-w-0">
             <label htmlFor={id} className="text-sm font-medium">
               {row.name}
@@ -505,24 +508,31 @@ const PluginRowItem = ({
               {row.description}
             </p>
           </div>
-          <div className="flex shrink-0 items-center gap-2">
-            {row.docsUrl && (
-              <Button size="sm" variant="link" className="h-auto px-0" asChild>
-                <a href={row.docsUrl} target="_blank" rel="noreferrer" aria-label={`${row.name} docs`}>
-                  Docs
-                </a>
-              </Button>
-            )}
-            {onPublish && (
-              <Button size="sm" variant="ghost" aria-label={`Publish ${row.name}`} onClick={() => onPublish(row.title)}>
-                Publish
-              </Button>
-            )}
-            {onExport && (
-              <Button size="sm" variant="ghost" aria-label={`Export ${row.name}`} onClick={() => onExport(row.title)}>
-                Export
-              </Button>
-            )}
+          <div className="flex shrink-0 flex-col items-end justify-between gap-2">
+            <div className="flex items-center gap-1">
+              {row.docsUrl && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button size="icon-xs" variant="ghost" asChild>
+                      <a href={row.docsUrl} target="_blank" rel="noreferrer" aria-label={`${row.name} docs`}>
+                        <BookOpenIcon />
+                      </a>
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Open {row.name} docs</TooltipContent>
+                </Tooltip>
+              )}
+              {onPublish && (
+                <Button size="sm" variant="ghost" aria-label={`Publish ${row.name}`} onClick={() => onPublish(row.title)}>
+                  Publish
+                </Button>
+              )}
+              {onExport && (
+                <Button size="sm" variant="ghost" aria-label={`Export ${row.name}`} onClick={() => onExport(row.title)}>
+                  Export
+                </Button>
+              )}
+            </div>
             {onReview ? (
               <Button
                 size="sm"
@@ -536,6 +546,7 @@ const PluginRowItem = ({
             ) : (
               <Switch
                 id={id}
+                size="sm"
                 checked={enabled}
                 disabled={busy}
                 onCheckedChange={(checked) => onToggle(row.title, checked)}
