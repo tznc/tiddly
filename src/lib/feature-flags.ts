@@ -64,7 +64,12 @@ export interface FlagEnv {
   dev: boolean;
 }
 
-const buildEnv: FlagEnv = { dev: Boolean(import.meta.env?.DEV) };
+/** Dev builds, and builds made with VITE_FEATURE_PREVIEWS=on (the e2e suite), turn every preview on. */
+export const flagEnvFrom = (env: Record<string, unknown>): FlagEnv => ({
+  dev: Boolean(env.DEV) || env.VITE_FEATURE_PREVIEWS === "on",
+});
+
+const buildEnv = flagEnvFrom(import.meta.env ?? {});
 
 const storageKey = (id: PreviewFeatureId) => `tiddly.featurePreview.${id}`;
 
