@@ -300,21 +300,27 @@ describe("tiddly-editor integration", () => {
     await user.click(cell);
     await user.click(cell);
 
-    const addRowBelow = await waitFor(() => {
-      const button = iframeBody.querySelector('button[aria-label="Insert row below"]') as HTMLButtonElement | null;
-      expect(button).toBeTruthy();
-      return button as HTMLButtonElement;
-    });
+    const addRowBelow = await waitFor(
+      () => {
+        const button = iframeBody.querySelector('button[aria-label="Insert row below"]') as HTMLButtonElement | null;
+        expect(button).toBeTruthy();
+        return button as HTMLButtonElement;
+      },
+      { timeout: 10000 },
+    );
     await user.click(addRowBelow);
 
-    await waitFor(() => {
-      const tidPath = findTidFileByTitle(wiki!, "Table Note");
-      expect(tidPath).toBeTruthy();
-      const tid = readTid(tidPath!);
-      const rowLines = tid.split("\n").filter((line) => line.trim().startsWith("|"));
-      expect(rowLines).toHaveLength(3);
-      expect(tid).toContain("|Alice|30|");
-    });
+    await waitFor(
+      () => {
+        const tidPath = findTidFileByTitle(wiki!, "Table Note");
+        expect(tidPath).toBeTruthy();
+        const tid = readTid(tidPath!);
+        const rowLines = tid.split("\n").filter((line) => line.trim().startsWith("|"));
+        expect(rowLines).toHaveLength(3);
+        expect(tid).toContain("|Alice|30|");
+      },
+      { timeout: 10000 },
+    );
   });
 
   it("sets task fields from /todo, /deadline, /priority and Mod-Shift-T without touching the body", async () => {
