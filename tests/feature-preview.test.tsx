@@ -11,6 +11,15 @@ import App from "../src/App";
 import { emitEvent } from "./setup";
 import { TestWiki } from "./test-utils";
 
+const PREVIEW_ROWS = [
+  "Agents",
+  "Trees",
+  "Tasks",
+  "Citations",
+  "Canvas",
+  "Flashcards",
+];
+
 const iframeDisabledPlugins = (): string[] => {
   const frames = screen.getAllByTitle("TiddlyWiki") as HTMLIFrameElement[];
   const src = frames[frames.length - 1].getAttribute("src") ?? "";
@@ -18,9 +27,11 @@ const iframeDisabledPlugins = (): string[] => {
   return JSON.parse(new URLSearchParams(query).get("disabledPlugins") ?? "[]");
 };
 
-/* Settings > Feature preview turns preview features on or off on this device. Turning one
- * off keeps its plugin from booting and hides it from the Plugins tab. */
-describe("feature preview settings", () => {
+const rowOf = (toggle: HTMLElement) => toggle.closest("li") as HTMLElement;
+
+/* Settings > Plugins marks preview plugins with a Preview badge. Their switch turns the
+ * preview on or off on this device; off keeps the plugin from booting. */
+describe("preview plugins in Settings > Plugins", () => {
   let wiki: TestWiki | undefined;
 
   afterEach(() => {
@@ -37,41 +48,36 @@ describe("feature preview settings", () => {
     return screen.findByRole("dialog", { name: "Settings" });
   };
 
-  it("lists every preview, on in dev builds", async () => {
+  it("badges every preview plugin, on in dev builds, and no other plugin", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { user } = await wiki.open();
-    const dialog = await openSettings();
-    await user.click(
-      within(dialog).getByRole("tab", { name: "Feature preview" }),
-    );
-
-    for (const name of [
-      "Agent board",
-      "Trees",
-      "Tasks",
-      "Collaboration",
-      "Citations",
-      "Canvas",
-    ]) {
-      const toggle = within(dialog).getByRole("switch", { name });
-      expect(toggle.getAttribute("aria-checked")).toBe("true");
-    }
-  }, 30000);
-
-  it("turning a preview off disables its plugin and hides it from the Plugins tab", async () => {
-    render(<App />);
-    wiki = new TestWiki();
-    const { user } = await wiki.open();
+    await wiki.open();
     const dialog = await openSettings();
     expect(
-      await within(dialog).findByRole("switch", { name: "Citations" }),
-    ).toBeTruthy();
+      within(dialog).queryByRole("tab", { name: "Feature preview" }),
+    ).toBeNull();
 
-    await user.click(
-      within(dialog).getByRole("tab", { name: "Feature preview" }),
-    );
-    const toggle = within(dialog).getByRole("switch", { name: "Citations" });
+    for (const name of PREVIEW_ROWS) {
+      const toggle = await within(dialog).findByRole("switch", { name });
+      expect(within(rowOf(toggle)).getByText("Preview")).toBeTruthy();
+      await waitFor(() =>
+        expect(toggle.getAttribute("aria-checked")).toBe("true"),
+      );
+    }
+    const home = within(dialog).getByRole("switch", { name: "Home" });
+    expect(within(rowOf(home)).queryByText("Preview")).toBeNull();
+  }, 30000);
+
+  it("turning a preview plugin off saves it on this device and keeps it from booting", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { user } = await wiki.open();
+    const dialog = await openSettings();
+    const toggle = await within(dialog).findByRole("switch", {
+      name: "Citations",
+    });
+    await waitFor(() => expect(toggle.hasAttribute("disabled")).toBe(false));
+
     await user.click(toggle);
 
     await waitFor(() =>
@@ -81,11 +87,5 @@ describe("feature preview settings", () => {
     await waitFor(() =>
       expect(iframeDisabledPlugins()).toContain("$:/plugins/tiddly-cite"),
     );
-
-    await user.click(within(dialog).getByRole("tab", { name: "Plugins" }));
-    expect(
-      within(dialog).queryByRole("switch", { name: "Citations" }),
-    ).toBeNull();
-    expect(within(dialog).getByRole("switch", { name: "Trees" })).toBeTruthy();
   }, 30000);
 });

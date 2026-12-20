@@ -8,7 +8,7 @@ import { captureDocument } from "../capture";
 afterEach(() => localStorage.clear());
 
 // The Settings dialog is shell chrome, so the outer document is captured.
-it("captures the Feature preview tab and a preview turned off", async () => {
+it("captures preview plugins badged in Settings > Plugins, and one turned off", async () => {
   render(<App />);
   const wiki = new TestWiki();
   await wiki.open();
@@ -16,34 +16,35 @@ it("captures the Feature preview tab and a preview turned off", async () => {
   await act(async () => {
     window.dispatchEvent(
       new MessageEvent("message", {
-        data: { type: "tiddly:open-settings", tab: "previews" },
+        data: { type: "tiddly:open-settings", tab: "plugins" },
       }),
     );
   });
   const dialog = within(
     await screen.findByRole("dialog", { name: "Settings" }),
   );
-  const cite = await dialog.findByRole("switch", { name: "Citations" });
+  const agents = await dialog.findByRole("switch", { name: "Agents" });
+  await waitFor(() => expect(agents.hasAttribute("disabled")).toBe(false));
 
   await captureDocument(document, {
-    name: "settings-feature-preview-01-tab",
+    name: "settings-feature-preview-01-badges",
     expectations: [
-      "The left rail shows a Feature preview tab with a flask icon, selected, below AI.",
-      "The pane lists Agent board, Trees, Tasks, Collaboration, Citations and Canvas, each with a description and a switch.",
-      "All six switches are on (dev build default).",
+      "The Plugins tab has no separate Feature preview tab in the left rail.",
+      "Agents and Canvas show a small 'Preview' badge beside their name; Home, Editor, All tiddlers and Bullets do not.",
+      "Every switch is on (dev build default).",
     ],
   });
 
-  await user.click(cite);
-  await waitFor(() => expect(cite.getAttribute("aria-checked")).toBe("false"));
+  await user.click(agents);
+  await waitFor(() =>
+    expect(agents.getAttribute("aria-checked")).toBe("false"),
+  );
   await captureDocument(document, {
-    name: "settings-feature-preview-02-cite-off",
-    expectations: ["The Citations switch is off; the other five stay on."],
+    name: "settings-feature-preview-02-agents-off",
+    expectations: [
+      "The Agents row keeps its Preview badge and its switch is now off.",
+    ],
   });
-
-  await user.click(dialog.getByRole("tab", { name: "Plugins" }));
-  await dialog.findByRole("switch", { name: "Trees" });
-  expect(dialog.queryByRole("switch", { name: "Citations" })).toBeNull();
 
   wiki.disposeWikiShellIframe();
 }, 60000);
