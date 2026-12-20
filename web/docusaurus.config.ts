@@ -1,3 +1,4 @@
+import appShell, {APP_SHELL_STATIC_DIR} from './plugins/app-shell';
 import docsSearch from './docs-search-plugin';
 import {themes as prismThemes} from 'prism-react-renderer';
 import type {Config} from '@docusaurus/types';
@@ -27,7 +28,8 @@ const config: Config = {
 
   // The icons live with the design tokens, shared with the app. static/ holds only the
   // gitignored demo video (web/demo), which Deploy Web renders; it may be absent.
-  staticDirectories: ['../design/brand', 'static'],
+  // plugins/app-shell.ts builds the web app's wiki iframe into APP_SHELL_STATIC_DIR.
+  staticDirectories: ['../design/brand', 'static', APP_SHELL_STATIC_DIR],
 
   // The app version names the release files on the download page. The Supabase project backs
   // sign-in and billing on /account/ and /pricing/; without it those pages say accounts are off.
@@ -41,6 +43,7 @@ const config: Config = {
   // finds the app's Tailwind config at the repo root, which fails without the root dependencies.
   plugins: [
     docsSearch,
+    appShell,
     () => ({
       name: 'web-postcss-config',
       configurePostCss: (options) => ({...options, config: require.resolve('./postcss.config.cjs')}),
