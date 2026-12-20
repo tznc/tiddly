@@ -45,11 +45,11 @@ describe("isValidSlug", () => {
   );
 });
 
-// Top-level entries of a Docusaurus build (`ls web/build`), plus /img/ and the
-// app's _app/ folder.
+// Top-level entries of a Docusaurus build (`ls web/build`), plus /img/. app/
+// holds the web app shell (web/plugins/app-shell.ts).
 const SITE_BUILD_ENTRIES = [
   "404.html",
-  "_app",
+  "app",
   "assets",
   "docs",
   "download",

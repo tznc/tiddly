@@ -85,6 +85,15 @@ The commands are shell commands, so they carry no `tw_` prefix: `cite_render`, `
 
 The plugin keeps one `@key` reference tiddler for each cited source. Its `cite-csl` field is the saved copy that formats citations when Zotero is closed. The editor parts are in `tiddly-editor`: `citation-picker.ts` (`[@` picker) and `citation-chips.ts` (formatted chips). User docs: [`web/docs/reference/plugins/tiddly-cite.md`](web/docs/reference/plugins/tiddly-cite.md).
 
+## Web app on tiddly.app
+
+The Docusaurus site in [`web/`](web/) hosts the web app. There is no separate Vite web build.
+
+- [`web/plugins/app-shell.ts`](web/plugins/app-shell.ts) adds a route for each entry in `APP_ROUTES` ([`src/web/routes.ts`](src/web/routes.ts)) and for `/app/`. Each route renders [`AppShell`](web/src/components/AppShell/index.tsx), which lazy-loads `src/App` through [`src/web/entry.tsx`](src/web/entry.tsx) in the browser only. The plugin aliases `react` to the site's copy, so only one React loads.
+- The plugin runs `npm run build:wiki` (wiki iframe → `/app/wiki/index.html`) and `npm run build:app-css` (Tailwind → `/app/app.css`) from the repository root. Only app routes link `app.css`. The script removes Tailwind's cascade layers, so the site's layered CSS cannot override the app.
+- `/<username>/<slug>` has no site route. [`functions/_middleware.ts`](functions/_middleware.ts) serves the `/app/` page there, and the [`NotFound` wrapper](web/src/theme/NotFound/index.tsx) mounts the shell. [`src/web/router.ts`](src/web/router.ts) holds the routing rules and the CSP, and its tests cover them.
+- Deploy Web builds the wasm core (`src-tauri/web-core`) into `web/build/app/core/` and deploys `web/build` with `functions/`.
+
 ## Syncadaptor Lifecycle
 
 The compiled syncadaptor (`src/wiki/template-src/tauri-syncadaptor.ts`) is bundled into the wiki by the Vite plugin (see below). TW's syncer calls:
