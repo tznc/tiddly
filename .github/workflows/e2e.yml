@@ -3,6 +3,21 @@ name: e2e
 on:
   pull_request:
     types: [opened, synchronize, reopened]
+    # Skip PRs that cannot change the desktop app: the website, docs,
+    # Cloudflare workers, Supabase (sync specs skip in CI), Lean proofs and
+    # other workflows.
+    paths:
+      - "**"
+      - "!web/**"
+      - "!**/*.md"
+      - "!cloudflare/**"
+      - "!supabase/**"
+      - "!**/*.lean"
+      - "!lakefile.lean"
+      - "!lake-manifest.json"
+      - "!lean-toolchain"
+      - "!.github/**"
+      - ".github/workflows/e2e.yml"
 
 # A new push to the same PR cancels its run in progress.
 concurrency:
