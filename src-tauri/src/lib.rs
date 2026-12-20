@@ -575,6 +575,25 @@ async fn pick_ics_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
         .collect()
 }
 
+/// Lets the user choose bibliography files for tiddly-cite (BibTeX, BibLaTeX, RIS or CSL-JSON).
+#[tauri::command]
+async fn pick_bibliography_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
+    let (sender, mut receiver) = channel(1);
+    app.dialog()
+        .file()
+        .add_filter("Bibliography", &["bib", "bibtex", "ris", "json"])
+        .pick_files(move |files| {
+            let _ = sender.try_send(files);
+        });
+    let Some(files) = receiver.recv().await.flatten() else {
+        return Ok(Vec::new());
+    };
+    files
+        .into_iter()
+        .map(|file| file.into_path().map(|path| path.display().to_string()).map_err(|error| error.to_string()))
+        .collect()
+}
+
 /// Saves a copy of a PDF tiddler with its annotations written in (`specs` from
 /// `writeback-core.ts`), through a Save dialog. Returns the saved path, or `None` if the user
 /// cancels. Reached from the wiki iframe: the stored PDF is not changed.
@@ -2426,6 +2445,7 @@ pub fn run() {
             open_directory,
             pick_folder,
             pick_ics_files,
+            pick_bibliography_files,
             calendar_open_url,
             calendar_export_ics_file,
             pdf_export_annotated,

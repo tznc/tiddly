@@ -437,6 +437,9 @@ export const openDirectory = (path: string) =>
 /** Native multi-file picker filtered to `.ics`. Empty array if cancelled. */
 export const pickIcsFiles = () => tauriInvoke<string[]>("pick_ics_files");
 
+/** Native file dialog for tiddly-cite library files; `[]` when cancelled. */
+export const pickBibliographyFiles = () => tauriInvoke<string[]>("pick_bibliography_files");
+
 /** Opens an `https://` URL in the system browser (e.g. Google Calendar "quick add"). */
 export const calendarOpenUrl = (url: string) =>
   tauriInvoke<void>("calendar_open_url", { url });
