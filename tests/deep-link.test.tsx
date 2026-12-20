@@ -1,0 +1,54 @@
+import { renderHook, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const deepLink = vi.hoisted(() => ({
+  current: null as string[] | null,
+  listener: null as ((urls: string[]) => void) | null,
+}));
+vi.mock("@tauri-apps/plugin-deep-link", () => ({
+  getCurrent: vi.fn(async () => deepLink.current),
+  onOpenUrl: vi.fn(async (fn: (urls: string[]) => void) => {
+    deepLink.listener = fn;
+    return () => {};
+  }),
+}));
+
+import { parseWikiLink, useWikiDeepLinks } from "../src/deep-link";
+
+const ID = "0f0e0d0c-0b0a-4908-8706-050403020100";
+
+describe("parseWikiLink", () => {
+  it("reads the wiki id from tiddly://wiki/<id>", () => {
+    expect(parseWikiLink(`tiddly://wiki/${ID}`)).toBe(ID);
+    expect(parseWikiLink(`tiddly://wiki/${ID.toUpperCase()}/`)).toBe(ID);
+  });
+
+  it("ignores other links", () => {
+    expect(parseWikiLink("tiddly://auth/callback?code=x")).toBeNull();
+    expect(parseWikiLink("tiddly://wiki/not-a-uuid")).toBeNull();
+    expect(parseWikiLink(`https://tiddly.app/wiki/${ID}`)).toBeNull();
+  });
+});
+
+describe("useWikiDeepLinks", () => {
+  beforeEach(() => {
+    deepLink.current = null;
+    deepLink.listener = null;
+  });
+
+  it("opens the wiki from the link that started the app", async () => {
+    deepLink.current = [`tiddly://wiki/${ID}`];
+    const open = vi.fn();
+    renderHook(() => useWikiDeepLinks(open));
+    await waitFor(() => expect(open).toHaveBeenCalledWith(ID));
+  });
+
+  it("opens the wiki from a link sent to the running app, and skips sign-in links", async () => {
+    const open = vi.fn();
+    renderHook(() => useWikiDeepLinks(open));
+    await waitFor(() => expect(deepLink.listener).not.toBeNull());
+    deepLink.listener!(["tiddly://auth/callback?code=x", `tiddly://wiki/${ID}`]);
+    expect(open).toHaveBeenCalledTimes(1);
+    expect(open).toHaveBeenCalledWith(ID);
+  });
+});
