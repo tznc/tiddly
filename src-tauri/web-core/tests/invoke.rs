@@ -1,0 +1,73 @@
+//! `WebCore::invoke`, the web app's stand-in for Tauri's IPC. Runs natively:
+//! `cargo test -p tiddly-web-core` from src-tauri/.
+#![cfg(not(target_arch = "wasm32"))]
+
+use serde_json::{json, Value};
+use tiddly_web_core::WebCore;
+
+fn call(core: &mut WebCore, cmd: &str, args: Value) -> Value {
+    let out = core.invoke(cmd, &args.to_string()).unwrap_or_else(|error| panic!("{cmd}: {error}"));
+    serde_json::from_str(&out).unwrap()
+}
+
+#[test]
+fn opens_an_in_browser_wiki_at_start() {
+    let mut core = WebCore::new().unwrap();
+    let state = call(&mut core, "get_shared_app_state", json!({}));
+    assert_eq!(state["platform"], "web");
+    assert_eq!(state["onboarding"], false);
+    assert_eq!(state["currentWiki"]["id"], "web");
+    assert_eq!(state["currentWiki"]["platform"], "web");
+}
+
+#[test]
+fn reports_status_for_the_sync_adaptor() {
+    let mut core = WebCore::new().unwrap();
+    let status = call(&mut core, "tw_get_status", json!({ "windowLabel": "main" }));
+    assert_eq!(status["username"], "local");
+    assert_eq!(status["readOnly"], false);
+    assert_eq!(status["space"]["recipe"], "default");
+}
+
+#[test]
+fn seeds_the_empty_wiki() {
+    let mut core = WebCore::new().unwrap();
+    let skinny = call(&mut core, "tw_get_skinny_tiddlers", json!({}));
+    let titles: Vec<&str> = skinny.as_array().unwrap().iter().filter_map(|t| t["title"].as_str()).collect();
+    assert!(titles.contains(&"GettingStarted"), "{titles:?}");
+    assert!(skinny[0].get("text").is_none(), "skinny tiddlers have no text");
+}
+
+#[test]
+fn saves_reads_and_deletes_a_tiddler() {
+    let mut core = WebCore::new().unwrap();
+    let fields = json!({ "title": "Note", "text": "Hello from the web" });
+    let put = call(&mut core, "tw_put_tiddler", json!({ "title": "Note", "fields": fields }));
+    assert_eq!(put["bag"], "default");
+
+    let got = call(&mut core, "tw_get_tiddler", json!({ "title": "Note" }));
+    assert_eq!(got["text"], "Hello from the web");
+
+    call(&mut core, "tw_delete_tiddler", json!({ "title": "Note" }));
+    assert!(core.invoke("tw_get_tiddler", &json!({ "title": "Note" }).to_string()).is_err());
+}
+
+#[test]
+fn reloads_the_store() {
+    let mut core = WebCore::new().unwrap();
+    assert_eq!(call(&mut core, "tw_reload_wiki_store", json!({})), Value::Null);
+}
+
+#[test]
+fn refuses_desktop_only_commands() {
+    let mut core = WebCore::new().unwrap();
+    let error = core.invoke("open_desktop_wiki", "{}").unwrap_err();
+    assert!(error.contains("not available on the web"), "{error}");
+}
+
+#[test]
+fn rejects_bad_arguments() {
+    let mut core = WebCore::new().unwrap();
+    assert!(core.invoke("tw_get_tiddler", "{}").is_err());
+    assert!(core.invoke("tw_get_tiddler", "not json").is_err());
+}
