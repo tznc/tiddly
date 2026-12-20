@@ -1,9 +1,10 @@
-import { PaletteIcon, PuzzleIcon, SparklesIcon } from "lucide-react";
+import { FlaskConicalIcon, PaletteIcon, PuzzleIcon, SparklesIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 
 import { AiSettings } from "./AiSettings";
 import AppearanceSettings from "./AppearanceSettings";
 import { Button } from "./components/button";
+import FeaturePreviewSettings from "./FeaturePreviewSettings";
 import {
   Dialog,
   DialogContent,
@@ -23,6 +24,7 @@ import {
   setMarkdownStorage,
   setPluginDisabled,
 } from "./lib/api";
+import { previewDisabledPlugins } from "./lib/feature-flags";
 import PluginReviewDialog from "./PluginReviewDialog";
 import PublishPluginDialog from "./PublishPluginDialog";
 import RegistryDialog from "./RegistryDialog";
@@ -55,18 +57,22 @@ interface SettingsDialogProps {
   onWikiChanged: () => void;
 }
 
-const firstPartyRows: PluginRow[] = FIRST_PARTY_PLUGINS.map((plugin) => ({
-  title: pluginTitle(plugin.slug),
-  name: plugin.name,
-  description: plugin.description,
-}));
+/** Built-in plugins, less those whose feature preview is off. */
+const firstPartyRows = (): PluginRow[] => {
+  const hidden = new Set(previewDisabledPlugins());
+  return FIRST_PARTY_PLUGINS.map((plugin) => ({
+    title: pluginTitle(plugin.slug),
+    name: plugin.name,
+    description: plugin.description,
+  })).filter((row) => !hidden.has(row.title));
+};
 
 /** User plugins, plus themes still waiting for review; approved themes live in Appearance. */
 const installedRows = (
   list: PluginList,
   unapproved: Set<string>,
 ): PluginRow[] => {
-  const firstParty = new Set(firstPartyRows.map((row) => row.title));
+  const firstParty = new Set(FIRST_PARTY_PLUGINS.map((plugin) => pluginTitle(plugin.slug)));
   return list.installed
     .filter(
       (plugin) =>
@@ -189,6 +195,9 @@ const SettingsDialog = ({
               <SettingsTab value="ai" icon={<SparklesIcon />}>
                 AI
               </SettingsTab>
+              <SettingsTab value="previews" icon={<FlaskConicalIcon />}>
+                Feature preview
+              </SettingsTab>
             </TabsList>
           </aside>
           <TabsContent value="plugins" className={paneClass}>
@@ -211,7 +220,7 @@ const SettingsDialog = ({
             <BabelSettingsSection open={open} onError={setError} />
             <PluginSection
               heading="Built-in plugins"
-              rows={firstPartyRows}
+              rows={firstPartyRows()}
               disabled={disabled}
               pending={pending}
               loading={!list}
@@ -255,6 +264,13 @@ const SettingsDialog = ({
               description="Tiddly AI hosted models, or your own API keys."
             />
             {open && current === "ai" && <AiSettings />}
+          </TabsContent>
+          <TabsContent value="previews" className={paneClass}>
+            <PaneHeader
+              title="Feature preview"
+              description="Try features that are still in development on this device. The wiki reloads to apply a change."
+            />
+            <FeaturePreviewSettings onChanged={() => onPluginsChanged(list?.disabled ?? [])} />
           </TabsContent>
         </Tabs>
         <RegistryDialog

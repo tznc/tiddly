@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 
 import { pluginBootState, twGetTiddler } from "./lib/api";
+import { previewDisabledPlugins } from "./lib/feature-flags";
 import { Button } from "./components/button";
 import SettingsDialog, { type ConvertedNotes } from "./SettingsDialog";
 import { applyUiTheme, installThemeStyles } from "./themes/apply";
@@ -86,15 +87,14 @@ function Wiki({ wikiId }: WikiProps) {
         const approved = safeMode ? [] : state.approved;
         // Read synchronously by user-plugins-preload in the iframe, before TiddlyWiki boots.
         window.__TIDDLY_BOOT_PLUGINS__ = approved;
-        setDisabledPlugins(
-          safeMode ? [...state.disabled, ...state.approved.map((fields) => fields.title)] : state.disabled,
-        );
+        const disabled = safeMode ? [...state.disabled, ...state.approved.map((fields) => fields.title)] : state.disabled;
+        setDisabledPlugins([...new Set([...disabled, ...previewDisabledPlugins()])]);
       })
       .catch((err) => {
         console.error("[tiddly] failed to read plugin settings", err);
         if (cancelled) return;
         window.__TIDDLY_BOOT_PLUGINS__ = [];
-        setDisabledPlugins([]);
+        setDisabledPlugins(previewDisabledPlugins());
       });
     return () => {
       cancelled = true;
