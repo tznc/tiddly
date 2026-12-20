@@ -29,8 +29,8 @@ it("captures the Feature preview tab and a preview turned off", async () => {
     name: "settings-feature-preview-01-tab",
     expectations: [
       "The left rail shows a Feature preview tab with a flask icon, selected, below AI.",
-      "The pane lists Agent board, Trees, Tasks, Collaboration and Citations, each with a description and a switch.",
-      "All five switches are on (dev build default).",
+      "The pane lists Agent board, Trees, Tasks, Collaboration, Citations and Canvas, each with a description and a switch.",
+      "All six switches are on (dev build default).",
     ],
   });
 
@@ -38,7 +38,7 @@ it("captures the Feature preview tab and a preview turned off", async () => {
   await waitFor(() => expect(cite.getAttribute("aria-checked")).toBe("false"));
   await captureDocument(document, {
     name: "settings-feature-preview-02-cite-off",
-    expectations: ["The Citations switch is off; the other four stay on."],
+    expectations: ["The Citations switch is off; the other five stay on."],
   });
 
   await user.click(dialog.getByRole("tab", { name: "Plugins" }));

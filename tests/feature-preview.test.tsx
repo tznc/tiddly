@@ -52,6 +52,7 @@ describe("feature preview settings", () => {
       "Tasks",
       "Collaboration",
       "Citations",
+      "Canvas",
     ]) {
       const toggle = within(dialog).getByRole("switch", { name });
       expect(toggle.getAttribute("aria-checked")).toBe("true");
