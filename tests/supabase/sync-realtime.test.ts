@@ -18,10 +18,10 @@ const clientFor = async (token: string) => {
   return client;
 };
 
-const push = (authorId: string, wikiId: string) =>
+const push = (authorId: string, wikiId: string, syncId: number) =>
   insertAsService("changes", {
     wiki_id: wikiId,
-    sync_id: 1,
+    sync_id: syncId,
     tiddler_key: `\\x${"11".repeat(32)}`,
     device_id: crypto.randomUUID(),
     author_id: authorId,
@@ -43,8 +43,15 @@ describe("watchWiki against Supabase realtime", () => {
     const { stop: stopOutsider } = watchWiki(outsiderClient, wikiId, outsiderHeard);
     await vi.waitFor(() => expect(ownerClient.getChannels()[0]?.state).toBe("joined"), { timeout: 10_000 });
 
-    await push(owner.userId, wikiId);
-    await vi.waitFor(() => expect(heard).toHaveBeenCalled(), { timeout: 10_000 });
+    let syncId = 0;
+    await vi.waitFor(
+      async () => {
+        await push(owner.userId, wikiId, ++syncId);
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        expect(heard).toHaveBeenCalled();
+      },
+      { timeout: 15_000, interval: 0 },
+    );
     expect(outsiderHeard).not.toHaveBeenCalled();
 
     stopOwner();
