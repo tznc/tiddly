@@ -2,8 +2,6 @@ import { expect, test } from "@playwright/test";
 import { capture } from "./capture";
 import { admin, signIn } from "./supabase";
 
-test.skip(!process.env.QA_SUPABASE_SERVICE_KEY, "needs a local Supabase stack");
-
 const post = (table: string, rows: unknown) =>
   admin(`/rest/v1/${table}`, { method: "POST", headers: { prefer: "return=minimal" }, body: JSON.stringify(rows) });
 

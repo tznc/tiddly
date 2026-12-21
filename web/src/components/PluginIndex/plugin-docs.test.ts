@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { entries, shared, packTitle } from "../src/components/PluginIndex/entries.ts";
-import { FIRST_PARTY_PLUGINS } from "../../src/wiki/plugins/registry.ts";
-import { ANCHORS } from "../../src/wiki/plugins/anchors.ts";
+import { entries, shared, packTitle } from "./entries.ts";
+import { FIRST_PARTY_PLUGINS } from "../../../../src/wiki/plugins/registry.ts";
+import { ANCHORS } from "../../../../src/wiki/plugins/anchors.ts";
 
 test("every built-in plugin has one searchable reference page", () => {
   const slugs = new Set(entries.map(([, slug]) => slug));

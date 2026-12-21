@@ -21,8 +21,6 @@ const savedFiles = (page: Page) =>
   );
 
 test("try-storage: an unsaved wiki survives a reload", async ({ page }, info) => {
-  test.skip(info.project.name === "phone", "the wiki has no phone layout yet");
-
   await page.goto("/try/");
   await expect(wiki(page).getByText("Unsaved wiki").first()).toBeVisible({ timeout: 30_000 });
   expect(await savedFiles(page)).not.toContain(NOTE);

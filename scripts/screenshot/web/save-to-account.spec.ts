@@ -2,8 +2,6 @@ import { expect, type Page, test } from "@playwright/test";
 import { capture } from "./capture";
 import { admin, signInAs } from "./supabase";
 
-test.skip(!process.env.QA_SUPABASE_SERVICE_KEY, "needs a local Supabase stack");
-
 const wiki = (page: Page) => page.frameLocator('iframe[src*="/app/wiki/"]');
 const savedKeys = (page: Page) =>
   page.evaluate(
@@ -25,7 +23,6 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
   colorScheme,
   viewport,
 }, info) => {
-  test.skip(info.project.name === "phone", "the wiki has no phone layout yet");
   const email = `qa-${crypto.randomUUID()}@test.local`;
   const password = crypto.randomUUID();
   const { id: userId } = await admin("/auth/v1/admin/users", {

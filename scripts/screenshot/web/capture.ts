@@ -1,12 +1,12 @@
 // The website's QA screenshot helper, ported from treq's e2e/desktop/qa/capture.ts.
 // `capture` writes `<name>-<theme>.png` and `<name>-<theme>.json` (what a reviewer checks on the
-// picture) into QA_OUT, default `qa/.shots/`. The theme is the page's `<html data-theme>`.
+// picture) into QA_OUT, default `.shots/` next to this file. The theme is the page's `<html data-theme>`.
 // `npm run qa:gallery` turns the folder into a page to publish as an Artifact.
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import type { Page } from "@playwright/test";
 
-export const outDir = resolve(process.env.QA_OUT ?? "qa/.shots");
+export const outDir = resolve(process.env.QA_OUT ?? join(import.meta.dirname, ".shots"));
 
 export interface Capture {
   /** `<area>-<NN>-<what-it-shows>`; the theme is added. */

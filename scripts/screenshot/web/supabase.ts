@@ -6,12 +6,20 @@ const url = process.env.SUPABASE_URL;
 const anon = process.env.SUPABASE_ANON_KEY;
 const service = process.env.QA_SUPABASE_SERVICE_KEY;
 
-export const admin = (path: string, init: RequestInit = {}) =>
-  fetch(`${url}${path}`, {
+const requireStack = () => {
+  if (!url || !anon || !service) {
+    throw new Error("Needs a local Supabase stack: set SUPABASE_URL, SUPABASE_ANON_KEY and QA_SUPABASE_SERVICE_KEY.");
+  }
+  return service;
+};
+
+export const admin = (path: string, init: RequestInit = {}) => {
+  const key = requireStack();
+  return fetch(`${url}${path}`, {
     ...init,
     headers: {
-      apikey: service!,
-      authorization: `Bearer ${service}`,
+      apikey: key,
+      authorization: `Bearer ${key}`,
       "content-type": "application/json",
       ...init.headers,
     },
@@ -20,6 +28,7 @@ export const admin = (path: string, init: RequestInit = {}) =>
     const text = await res.text();
     return text ? JSON.parse(text) : null;
   });
+};
 
 /** A new user with a session in the page's storage, so account pages open signed in. */
 export const signIn = async (page: Page) => {

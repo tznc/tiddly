@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { existsSync } from "node:fs";
 import { capture } from "./capture";
-import { DISCORD_INVITE_URL } from "../src/discord";
+import { DISCORD_INVITE_URL } from "../../../web/src/discord";
 
 test("home: the hero", async ({ page }, info) => {
   await page.goto("/");
