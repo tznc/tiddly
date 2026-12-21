@@ -3,8 +3,8 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 const templateDir = path.join(process.cwd(), "src/wiki/template/tiddlers");
-const coreImagesDir = path.join(process.cwd(), "node_modules/tiddlywiki/core/images");
-const LUCIDE_GROUP = '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
+const LUCIDE_GROUP =
+  '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">';
 
 const templates = fs
   .readdirSync(templateDir)
@@ -30,12 +30,7 @@ describe("template icons", () => {
     }
   });
 
-  it("only transcludes core images that exist", () => {
-    const core = new Set(fs.readdirSync(coreImagesDir).map((name) => name.replace(/\.tid$/, "")));
-    for (const { name, text } of templates) {
-      for (const [, image] of text.matchAll(/\$:\/core\/images\/([a-z0-9-]+)/g)) {
-        expect(core.has(image), `${name}: ${image}`).toBe(true);
-      }
-    }
+  it("draws first-party buttons with lucide images, not TiddlyWiki's stock ones", () => {
+    for (const { name, text } of templates) expect(text, name).not.toContain("$:/core/images/");
   });
 });
