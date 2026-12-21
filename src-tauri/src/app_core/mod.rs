@@ -1,7 +1,7 @@
 //! Core wiki registry, on-disk stores, and window routing.
 
 use std::{
-    collections::{btree_map::Entry, BTreeMap, HashSet},
+    collections::{btree_map::Entry, BTreeMap, HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     sync::Arc,
@@ -575,6 +575,20 @@ impl AppCore {
     /// Distinct wiki ids currently bound to at least one open window — used by the
     /// background workflow scheduler to tick only wikis actually open, not every
     /// store ever cached in `wiki_stores`.
+    /// Folder of each open wiki → labels of the windows that show it.
+    pub(crate) fn windows_by_wiki_root(&self) -> HashMap<PathBuf, Vec<String>> {
+        let mut windows: HashMap<PathBuf, Vec<String>> = HashMap::new();
+        for (label, id) in &self.window_wiki {
+            if let Some(store) = self.wiki_stores.get(id) {
+                windows
+                    .entry(store.wiki_root().to_path_buf())
+                    .or_default()
+                    .push(label.clone());
+            }
+        }
+        windows
+    }
+
     pub(crate) fn active_wiki_ids(&self) -> Vec<String> {
         let mut ids: Vec<String> = self.window_wiki.values().cloned().collect();
         ids.sort();

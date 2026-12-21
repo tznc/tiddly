@@ -47,6 +47,8 @@ pub mod registry;
 pub mod sync;
 mod sync_commands;
 pub mod tool_channel;
+#[cfg(desktop)]
+mod wiki_watch;
 mod zotero;
 // Named unqualified by the `tauri_test::setup` expansion of the sync commands.
 #[cfg(feature = "vitest")]
@@ -80,6 +82,12 @@ pub use app_core::{AppCore, PlatformMode, SharedAppState};
 
 #[cfg(desktop)]
 const APP_STATE_CHANGED_EVENT: &str = "app-state-changed";
+/// Sent to a window when files of the wiki it shows changed on disk.
+#[cfg(desktop)]
+const WIKI_FILES_CHANGED_EVENT: &str = "wiki-files-changed";
+/// How often the watcher picks up wikis opened or closed since.
+#[cfg(desktop)]
+const WIKI_WATCH_RECONCILE_SECS: u64 = 2;
 #[cfg(desktop)]
 const OPEN_WIKI_MENU_ID: &str = "file-open-wiki";
 #[cfg(desktop)]
@@ -1124,6 +1132,26 @@ fn workflow_history(
 /// [`WORKFLOW_RUN_EVENT`] so an open window can refresh its history view. A dedicated OS thread
 /// (rather than an async task) keeps this independent of any particular async runtime setup;
 /// each tick briefly locks `AppHost::core`, matching every other command.
+/// Watches the folders of open wikis and tells their windows when files
+/// change, so external edits show up without waiting for the syncer's poll.
+#[cfg(desktop)]
+fn spawn_wiki_watcher(app: AppHandle) {
+    let emitter = app.clone();
+    let mut watch = wiki_watch::WikiWatch::new(StdDuration::from_millis(300), move |labels| {
+        for label in labels {
+            let _ = emitter.emit_to(label.as_str(), WIKI_FILES_CHANGED_EVENT, ());
+        }
+    });
+    thread::spawn(move || loop {
+        let wanted = match app.state::<AppHost>().core.lock() {
+            Ok(core) => core.windows_by_wiki_root(),
+            Err(_) => return,
+        };
+        watch.reconcile(wanted);
+        thread::sleep(StdDuration::from_secs(WIKI_WATCH_RECONCILE_SECS));
+    });
+}
+
 fn spawn_workflow_scheduler(app: AppHandle) {
     thread::spawn(move || loop {
         thread::sleep(StdDuration::from_secs(WORKFLOW_TICK_INTERVAL_SECS));
@@ -2643,6 +2671,8 @@ pub fn run() {
                 app.set_menu(menu)?;
             }
             spawn_workflow_scheduler(app.handle().clone());
+            #[cfg(desktop)]
+            spawn_wiki_watcher(app.handle().clone());
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())

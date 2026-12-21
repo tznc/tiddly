@@ -122,7 +122,7 @@ Syncadaptor logs (`TauriLocalAdaptor:` prefix) appear **only in the iframe DevTo
 
 `WikiStore::new` (`lib.rs:555`) creates `tiddlers/`, writes `tiddlywiki.info`, loads all `.tid` files. If the folder is **empty**, it seeds defaults: `GettingStarted.tid` plus four system tiddlers (`$:/DefaultTiddlers`, `$:/StoryList`, `$:/HistoryList`, `$:/SiteTitle`). If the folder is **non-empty**, disk state is used as-is.
 
-`reload_from_disk` re-walks `tiddlers/` without touching existing state tiddlers, so external edits (e.g. a text editor writing to the folder) are reflected on the next `getUpdatedTiddlers` poll. The syncer polls every 60 s. When the app window gains focus, `Wiki.tsx` also posts `{ type: "tiddly:window-focused" }` into the iframe, and `tiddly-shell.tsx` calls `$tw.syncer.syncFromServer()` at once.
+`reload_from_disk` re-walks `tiddlers/` without touching existing state tiddlers, so external edits (e.g. a text editor writing to the folder) are reflected on the next `getUpdatedTiddlers` poll. The syncer polls every 60 s. When the app window gains focus, `Wiki.tsx` also posts `{ type: "tiddly:window-focused" }` into the iframe, and `tiddly-shell.tsx` calls `$tw.syncer.syncFromServer()` at once. On desktop, `wiki_watch.rs` watches each open wiki folder and emits `wiki-files-changed` to its windows 300 ms after files stop changing; `Wiki.tsx` posts `{ type: "tiddly:files-changed" }` and the shell syncs the same way. The poll stays as a fallback.
 
 ## Vite Plugin / Wiki Template Build
 

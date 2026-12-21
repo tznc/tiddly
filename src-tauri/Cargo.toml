@@ -79,5 +79,9 @@ tempfile = "3"
 rmcp = { version = "3.15", default-features = false, features = ["client"] }
 tokio = { version = "1", features = ["macros", "rt"] }
 
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# wiki_watch.rs: reload a wiki as soon as its files change on disk.
+notify = "8"
+
 [target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
 tauri-plugin-single-instance = { version = "~2.3", features = ["deep-link"] }

@@ -164,6 +164,16 @@ function Wiki({ wikiId }: WikiProps) {
   }, []);
 
   useEffect(() => {
+    // The Rust watcher saw files of this wiki change on disk.
+    const unlisten = listen("wiki-files-changed", () => {
+      iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:files-changed" }, "*");
+    });
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, []);
+
+  useEffect(() => {
     const unlisten = listen("open-export-wiki", () => {
       iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:open-export-modal" }, "*");
     });
