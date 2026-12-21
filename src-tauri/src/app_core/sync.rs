@@ -334,9 +334,23 @@ impl WikiStore {
             self.reload_from_disk()?;
             return Ok(Vec::new());
         }
-        let before = self.snapshot();
-        self.reload_from_disk()?;
-        Ok(self.edits_since(before))
+        let reloaded = self.reload()?;
+        let edits = reloaded
+            .reread
+            .into_iter()
+            .filter_map(|title| {
+                let old = reloaded
+                    .previous
+                    .get(&title)
+                    .map(|stored| normalized(&stored.fields));
+                let new = self
+                    .tiddlers
+                    .get(&title)
+                    .map(|stored| normalized(&stored.fields));
+                (old != new).then_some((title, old, new))
+            })
+            .collect();
+        Ok(edits)
     }
 
     /// Every tiddler's fields, to compare against later with
