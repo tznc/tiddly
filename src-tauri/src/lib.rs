@@ -50,13 +50,7 @@ pub mod tool_channel;
 mod zotero;
 // Named unqualified by the `tauri_test::setup` expansion of the sync commands.
 #[cfg(feature = "vitest")]
-use sync::engine::SyncReport;
-#[cfg(feature = "vitest")]
-use sync::session::DeviceInfo;
-#[cfg(feature = "vitest")]
-use sync::supabase::{Member, MyInvite, WikiInvite};
-#[cfg(feature = "vitest")]
-use sync_commands::{SyncAuthArgs, SyncStatus};
+use sync_commands::SyncAuthArgs;
 #[cfg(feature = "vitest")]
 use uuid::Uuid;
 mod terminal;

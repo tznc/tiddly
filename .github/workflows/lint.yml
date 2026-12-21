@@ -96,20 +96,9 @@ jobs:
           workspaces: src-tauri
       - run: cargo fmt --all --check
         working-directory: src-tauri
-      # sync_supabase_test no longer compiles against the sync API, so it is left out until it is rewritten.
-      - name: List the integration tests
-        id: tests
-        working-directory: src-tauri
-        run: |
-          args=""
-          for t in tests/*.rs; do
-            name=$(basename "$t" .rs)
-            [[ $name == sync_supabase_test ]] || args+=" --test $name"
-          done
-          echo "args=$args" >> "$GITHUB_OUTPUT"
-      - run: cargo clippy -p tiddly --locked --lib --bins ${{ steps.tests.outputs.args }} -- -D warnings
+      - run: cargo clippy -p tiddly --locked --all-targets --all-features -- -D warnings
         working-directory: src-tauri
       - run: cargo clippy -p tiddly-web-core --locked -- -D warnings
         working-directory: src-tauri
-      - run: cargo test -p tiddly --locked --lib ${{ steps.tests.outputs.args }}
+      - run: cargo test -p tiddly --locked --lib --tests
         working-directory: src-tauri
