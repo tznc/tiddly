@@ -23,10 +23,10 @@ export const signUpUser = async (paid: boolean, prefix = "user"): Promise<{ toke
   });
   const session = await res.json();
   if (paid) {
-    await fetch(`${SUPABASE_URL}/rest/v1/entitlements`, {
-      method: "POST",
-      headers: { apikey: SERVICE_KEY, authorization: `Bearer ${SERVICE_KEY}`, "content-type": "application/json" },
-      body: JSON.stringify({ user_id: session.user.id, status: "active", current_period_end: "2099-01-01T00:00:00Z" }),
+    await insertAsService("entitlements", {
+      user_id: session.user.id,
+      status: "active",
+      current_period_end: "2099-01-01T00:00:00Z",
     });
   }
   return { token: session.access_token as string, userId: session.user.id as string };

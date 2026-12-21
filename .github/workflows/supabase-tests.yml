@@ -71,6 +71,12 @@ jobs:
       - run: npm ci
       - run: npm run build:wiki
       - run: npm run test:supabase
+      - name: Dump Supabase logs on failure
+        if: failure()
+        run: |
+          for c in realtime rest auth; do
+            echo "::group::$c"; docker logs "supabase_${c}_tiddly" --tail=200 2>&1 || true; echo "::endgroup::"
+          done
       - name: Stop Supabase
         if: always()
         run: supabase stop
@@ -93,12 +99,13 @@ jobs:
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
         with:
           toolchain: stable
-      # Tauri's build dependencies, plus Xvfb for a display and xdotool for native menus.
+      # Tauri's build dependencies, Xvfb for a display, xdotool for native menus and
+      # ffmpeg, which screen.ts uses to record the two-app runs.
       - run: sudo apt-get update
       - uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
         with:
-          packages: libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf xvfb xdotool
-          version: tauri-e2e-1
+          packages: libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf xvfb xdotool ffmpeg
+          version: tauri-e2e-sync-1
           execute_install_scripts: true
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -134,6 +141,12 @@ jobs:
             /tmp/tiddly-e2e-*/app.log
           include-hidden-files: true
           retention-days: 7
+      - name: Dump Supabase logs on failure
+        if: failure()
+        run: |
+          for c in realtime rest auth; do
+            echo "::group::$c"; docker logs "supabase_${c}_tiddly" --tail=200 2>&1 || true; echo "::endgroup::"
+          done
       - name: Stop Supabase
         if: always()
         run: supabase stop
