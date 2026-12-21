@@ -7,7 +7,11 @@ import App from "../../../src/App";
 import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
-type IframeTw = { $tw: { wiki: { addTiddler(fields: Record<string, string>): void; getTiddlerText(title: string): string | undefined } } };
+type IframeTw = {
+  $tw: {
+    wiki: { addTiddler(fields: Record<string, string>): void; getTiddlerText(title: string): string | undefined };
+  };
+};
 
 it("captures turning on Markdown storage from the Settings dialog", async () => {
   const shellUser = userEvent.setup();

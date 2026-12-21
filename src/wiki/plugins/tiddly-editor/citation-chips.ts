@@ -6,12 +6,7 @@
  */
 import { Extension } from "@tiptap/core";
 import type { Node as PmNode } from "@tiptap/pm/model";
-import {
-  type EditorState,
-  Plugin,
-  PluginKey,
-  TextSelection,
-} from "@tiptap/pm/state";
+import { type EditorState, Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet, type EditorView } from "@tiptap/pm/view";
 
 import type { CiteItem, CiteRendered } from "../../bridge";
@@ -50,9 +45,7 @@ declare const $tw:
   | {
       wiki: {
         getTiddlerText(title: string, fallback?: string): string | null;
-        getTiddler(
-          title: string,
-        ): { fields: Record<string, unknown> } | undefined;
+        getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
       };
     }
   | undefined;
@@ -64,11 +57,7 @@ const bridgeRender: Render = (groups) => {
   const wiki = typeof $tw === "undefined" ? undefined : $tw.wiki;
   const style = (wiki?.getTiddlerText(STYLE_CONFIG, "") ?? "").trim();
   const keys = groups.flat().map((item) => item.key);
-  const saved = savedReferences(
-    keys,
-    (title) =>
-      wiki?.getTiddler(title)?.fields["cite-csl"] as string | undefined,
-  );
+  const saved = savedReferences(keys, (title) => wiki?.getTiddler(title)?.fields["cite-csl"] as string | undefined);
   return api.cite_render(groups, style || undefined, saved);
 };
 
@@ -79,27 +68,18 @@ const chipsKey = new PluginKey<Formatted>("citationChips");
 
 const chip = (html: string, view: EditorView, from: number) => {
   const element = document.createElement("span");
-  element.className =
-    "tiddly-cite-chip cursor-text rounded-[4px] bg-foreground/5 px-0.5";
+  element.className = "tiddly-cite-chip cursor-text rounded-[4px] bg-foreground/5 px-0.5";
   // Weavon's HTML writer escapes library text, so its output is safe to insert.
   element.innerHTML = html;
   element.addEventListener("mousedown", (event) => {
     event.preventDefault();
-    view.dispatch(
-      view.state.tr.setSelection(
-        TextSelection.create(view.state.doc, from + 1),
-      ),
-    );
+    view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, from + 1)));
     view.focus();
   });
   return element;
 };
 
-const decorations = (
-  state: EditorState,
-  formatted: Formatted,
-  view: () => EditorView | null,
-) => {
+const decorations = (state: EditorState, formatted: Formatted, view: () => EditorView | null) => {
   const { from: selFrom, to: selTo } = state.selection;
   const found: Decoration[] = [];
   for (const range of citationRanges(state.doc)) {
@@ -143,12 +123,7 @@ export const createCitationChipsExtension = ({
             apply: (tr, value) => tr.getMeta(chipsKey) ?? value,
           },
           props: {
-            decorations: (state) =>
-              decorations(
-                state,
-                chipsKey.getState(state) ?? new Map(),
-                () => currentView,
-              ),
+            decorations: (state) => decorations(state, chipsKey.getState(state) ?? new Map(), () => currentView),
           },
           view: (view) => {
             currentView = view;
@@ -156,9 +131,7 @@ export const createCitationChipsExtension = ({
             let requested = "";
             const refresh = () => {
               const ranges = citationRanges(view.state.doc);
-              const signature = ranges
-                .map((range) => range.source)
-                .join("\u0000");
+              const signature = ranges.map((range) => range.source).join("\u0000");
               if (signature === requested) return;
               requested = signature;
               if (ranges.length === 0) return;
@@ -170,13 +143,8 @@ export const createCitationChipsExtension = ({
                   ranges.forEach((range, index) => {
                     if (formatted.has(range.source)) return;
                     const bare =
-                      range.items.length === 1 &&
-                      range.items[0].authorInText &&
-                      missing.has(range.items[0].key);
-                    formatted.set(
-                      range.source,
-                      bare ? null : (result.citations[index] ?? null),
-                    );
+                      range.items.length === 1 && range.items[0].authorInText && missing.has(range.items[0].key);
+                    formatted.set(range.source, bare ? null : (result.citations[index] ?? null));
                   });
                   view.dispatch(view.state.tr.setMeta(chipsKey, formatted));
                 },

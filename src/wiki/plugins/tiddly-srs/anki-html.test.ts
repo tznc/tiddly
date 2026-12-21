@@ -5,7 +5,8 @@ import { cardDocument, inlineMedia, mediaNames } from "./anki-html";
 /** Anki card HTML is untrusted: it is shown in a script-less sandboxed frame. */
 describe("anki card html", () => {
   it("lists local media files once", () => {
-    const html = '<img src="a.png"><img src=\'b b.jpg\'><img src="a.png"><img src="https://x/y.png"><img src="data:image/png;base64,AA">';
+    const html =
+      '<img src="a.png"><img src=\'b b.jpg\'><img src="a.png"><img src="https://x/y.png"><img src="data:image/png;base64,AA">';
     expect(mediaNames(html)).toEqual(["a.png", "b b.jpg"]);
   });
 

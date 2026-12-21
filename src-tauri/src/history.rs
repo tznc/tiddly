@@ -71,7 +71,15 @@ pub fn record_snapshot(
     change_type: &str,
     timestamp: &str,
 ) -> Result<(), String> {
-    insert_snapshot(connection, wiki_root, title, fields, change_type, timestamp, None)
+    insert_snapshot(
+        connection,
+        wiki_root,
+        title,
+        fields,
+        change_type,
+        timestamp,
+        None,
+    )
 }
 
 /// As [`record_snapshot`], for a change pulled from `author`'s device.
@@ -84,7 +92,15 @@ pub fn record_remote_snapshot(
     timestamp: &str,
     author: &str,
 ) -> Result<(), String> {
-    insert_snapshot(connection, wiki_root, title, fields, change_type, timestamp, Some(author))
+    insert_snapshot(
+        connection,
+        wiki_root,
+        title,
+        fields,
+        change_type,
+        timestamp,
+        Some(author),
+    )
 }
 
 fn insert_snapshot(
@@ -154,7 +170,8 @@ pub fn list_versions(
             })
         })
         .map_err(|error| error.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())
 }
 
 /// One version in the wiki-wide activity feed.
@@ -169,7 +186,11 @@ pub struct ActivityEntry {
 
 /// The newest `limit` versions of the wiki's own tiddlers (not `$:/`
 /// system tiddlers), across titles.
-pub fn recent_activity(connection: &Connection, wiki_root: &str, limit: i64) -> Result<Vec<ActivityEntry>, String> {
+pub fn recent_activity(
+    connection: &Connection,
+    wiki_root: &str,
+    limit: i64,
+) -> Result<Vec<ActivityEntry>, String> {
     let mut statement = connection
         .prepare(
             "
@@ -192,7 +213,8 @@ pub fn recent_activity(connection: &Connection, wiki_root: &str, limit: i64) -> 
             })
         })
         .map_err(|error| error.to_string())?;
-    rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())
 }
 
 pub fn get_version(
@@ -230,8 +252,24 @@ mod tests {
         let connection = memory_connection();
         let fields_v1 = btree_map([("title", "Note"), ("text", "one"), ("revision", "1")]);
         let fields_v2 = btree_map([("title", "Note"), ("text", "two"), ("revision", "2")]);
-        record_snapshot(&connection, "/wiki", "Note", &fields_v1, CHANGE_TYPE_SAVE, "2026-01-01").unwrap();
-        record_snapshot(&connection, "/wiki", "Note", &fields_v2, CHANGE_TYPE_SAVE, "2026-01-02").unwrap();
+        record_snapshot(
+            &connection,
+            "/wiki",
+            "Note",
+            &fields_v1,
+            CHANGE_TYPE_SAVE,
+            "2026-01-01",
+        )
+        .unwrap();
+        record_snapshot(
+            &connection,
+            "/wiki",
+            "Note",
+            &fields_v2,
+            CHANGE_TYPE_SAVE,
+            "2026-01-02",
+        )
+        .unwrap();
 
         let versions = list_versions(&connection, "/wiki", "Note").unwrap();
         assert_eq!(versions.len(), 2);
@@ -243,8 +281,25 @@ mod tests {
     fn remote_versions_name_their_author_and_local_ones_do_not() {
         let connection = memory_connection();
         let fields = btree_map([("title", "Note"), ("text", "a")]);
-        record_snapshot(&connection, "/wiki", "Note", &fields, CHANGE_TYPE_SAVE, "2026-01-01").unwrap();
-        record_remote_snapshot(&connection, "/wiki", "Note", &fields, CHANGE_TYPE_SAVE, "2026-01-02", "u-gina").unwrap();
+        record_snapshot(
+            &connection,
+            "/wiki",
+            "Note",
+            &fields,
+            CHANGE_TYPE_SAVE,
+            "2026-01-01",
+        )
+        .unwrap();
+        record_remote_snapshot(
+            &connection,
+            "/wiki",
+            "Note",
+            &fields,
+            CHANGE_TYPE_SAVE,
+            "2026-01-02",
+            "u-gina",
+        )
+        .unwrap();
 
         let versions = list_versions(&connection, "/wiki", "Note").unwrap();
         assert_eq!(versions[0].author.as_deref(), Some("u-gina"));
@@ -257,17 +312,59 @@ mod tests {
         let note = btree_map([("title", "Note"), ("text", "a")]);
         let plan = btree_map([("title", "Plan"), ("text", "b")]);
         let story = btree_map([("title", "$:/StoryList"), ("text", "")]);
-        record_snapshot(&connection, "/wiki", "Note", &note, CHANGE_TYPE_SAVE, "20260101000000000").unwrap();
-        record_snapshot(&connection, "/wiki", "$:/StoryList", &story, CHANGE_TYPE_SAVE, "20260101000001000").unwrap();
-        record_remote_snapshot(&connection, "/wiki", "Plan", &plan, CHANGE_TYPE_DELETE, "20260101000002000", "u-gina").unwrap();
-        record_snapshot(&connection, "/other", "Elsewhere", &note, CHANGE_TYPE_SAVE, "20260101000003000").unwrap();
+        record_snapshot(
+            &connection,
+            "/wiki",
+            "Note",
+            &note,
+            CHANGE_TYPE_SAVE,
+            "20260101000000000",
+        )
+        .unwrap();
+        record_snapshot(
+            &connection,
+            "/wiki",
+            "$:/StoryList",
+            &story,
+            CHANGE_TYPE_SAVE,
+            "20260101000001000",
+        )
+        .unwrap();
+        record_remote_snapshot(
+            &connection,
+            "/wiki",
+            "Plan",
+            &plan,
+            CHANGE_TYPE_DELETE,
+            "20260101000002000",
+            "u-gina",
+        )
+        .unwrap();
+        record_snapshot(
+            &connection,
+            "/other",
+            "Elsewhere",
+            &note,
+            CHANGE_TYPE_SAVE,
+            "20260101000003000",
+        )
+        .unwrap();
 
         let activity = recent_activity(&connection, "/wiki", 10).unwrap();
         let rows: Vec<_> = activity
             .iter()
-            .map(|a| (a.title.as_str(), a.change_type.as_str(), a.author.as_deref()))
+            .map(|a| {
+                (
+                    a.title.as_str(),
+                    a.change_type.as_str(),
+                    a.author.as_deref(),
+                )
+            })
             .collect();
-        assert_eq!(rows, [("Plan", "delete", Some("u-gina")), ("Note", "save", None)]);
+        assert_eq!(
+            rows,
+            [("Plan", "delete", Some("u-gina")), ("Note", "save", None)]
+        );
         assert_eq!(recent_activity(&connection, "/wiki", 1).unwrap().len(), 1);
     }
 
@@ -285,14 +382,25 @@ mod tests {
             .unwrap();
         init_schema(&connection).unwrap();
         init_schema(&connection).unwrap();
-        assert_eq!(list_versions(&connection, "/wiki", "Old").unwrap()[0].author, None);
+        assert_eq!(
+            list_versions(&connection, "/wiki", "Old").unwrap()[0].author,
+            None
+        );
     }
 
     #[test]
     fn get_version_returns_snapshotted_fields() {
         let connection = memory_connection();
         let fields = btree_map([("title", "Note"), ("text", "hello"), ("revision", "1")]);
-        record_snapshot(&connection, "/wiki", "Note", &fields, CHANGE_TYPE_SAVE, "2026-01-01").unwrap();
+        record_snapshot(
+            &connection,
+            "/wiki",
+            "Note",
+            &fields,
+            CHANGE_TYPE_SAVE,
+            "2026-01-01",
+        )
+        .unwrap();
         let id = list_versions(&connection, "/wiki", "Note").unwrap()[0].id;
 
         let restored = get_version(&connection, "/wiki", "Note", id).unwrap();
@@ -303,8 +411,18 @@ mod tests {
     fn different_wiki_roots_do_not_share_history() {
         let connection = memory_connection();
         let fields = btree_map([("title", "Note"), ("text", "a"), ("revision", "1")]);
-        record_snapshot(&connection, "/wiki-a", "Note", &fields, CHANGE_TYPE_SAVE, "2026-01-01").unwrap();
-        assert!(list_versions(&connection, "/wiki-b", "Note").unwrap().is_empty());
+        record_snapshot(
+            &connection,
+            "/wiki-a",
+            "Note",
+            &fields,
+            CHANGE_TYPE_SAVE,
+            "2026-01-01",
+        )
+        .unwrap();
+        assert!(list_versions(&connection, "/wiki-b", "Note")
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
@@ -312,11 +430,22 @@ mod tests {
         let connection = memory_connection();
         for revision in 0..(MAX_VERSIONS_PER_TITLE + 5) {
             let fields = btree_map([("title", "Note"), ("revision", &revision.to_string())]);
-            record_snapshot(&connection, "/wiki", "Note", &fields, CHANGE_TYPE_SAVE, "2026-01-01").unwrap();
+            record_snapshot(
+                &connection,
+                "/wiki",
+                "Note",
+                &fields,
+                CHANGE_TYPE_SAVE,
+                "2026-01-01",
+            )
+            .unwrap();
         }
         let versions = list_versions(&connection, "/wiki", "Note").unwrap();
         assert_eq!(versions.len() as i64, MAX_VERSIONS_PER_TITLE);
         let expected_revision = (MAX_VERSIONS_PER_TITLE + 4).to_string();
-        assert_eq!(versions[0].revision.as_deref(), Some(expected_revision.as_str()));
+        assert_eq!(
+            versions[0].revision.as_deref(),
+            Some(expected_revision.as_str())
+        );
     }
 }

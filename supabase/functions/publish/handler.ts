@@ -16,7 +16,13 @@ export const PUBLIC_ORIGIN = "https://pub.tiddly.app";
 const MAX_SIGN_BATCH = 1000;
 
 export type PublishDb = {
-  beginPublish: (user: string, slug: string, mode: string, size: number, files: number) => Promise<{
+  beginPublish: (
+    user: string,
+    slug: string,
+    mode: string,
+    size: number,
+    files: number,
+  ) => Promise<{
     wikiId: string;
     version: string;
     previousVersion: string | null;
@@ -24,13 +30,22 @@ export type PublishDb = {
     username: string;
   }>;
   pendingVersion: (user: string, wikiId: string) => Promise<string | null>;
-  commitPublish: (user: string, wikiId: string, version: string, size: number, files: number) => Promise<{
+  commitPublish: (
+    user: string,
+    wikiId: string,
+    version: string,
+    size: number,
+    files: number,
+  ) => Promise<{
     replacedVersion: string | null;
     username: string;
     slug: string;
     mode: string;
   }>;
-  unpublish: (user: string, slug: string) => Promise<{
+  unpublish: (
+    user: string,
+    slug: string,
+  ) => Promise<{
     wikiId: string;
     liveVersion: string | null;
     pendingVersion: string | null;
@@ -88,7 +103,13 @@ export const handlePublish = async (
   try {
     switch (req?.action) {
       case "begin": {
-        const begun = await db.beginPublish(user, String(req.slug), String(req.mode), Number(req.size), Number(req.files));
+        const begun = await db.beginPublish(
+          user,
+          String(req.slug),
+          String(req.mode),
+          Number(req.size),
+          Number(req.files),
+        );
         if (begun.abandonedVersion) await store.deletePrefix(versionPrefix(begun.wikiId, begun.abandonedVersion));
         return { status: 200, body: { wikiId: begun.wikiId, version: begun.version } };
       }

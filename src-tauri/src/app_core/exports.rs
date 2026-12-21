@@ -86,8 +86,11 @@ fn user_notes(root: &Path) -> AppResult<Vec<(String, TwFields)>> {
     let mut store = WikiStore::new(root.to_path_buf())?;
     store.reload_from_disk()?;
     let mut notes = store.note_snapshot();
-    notes.sort_by(|(a, _), (b, _)| a.to_lowercase().cmp(&b.to_lowercase()));
-    Ok(notes.into_iter().filter(|(title, _)| !title.starts_with("$:/")).collect())
+    notes.sort_by_key(|(a, _)| a.to_lowercase());
+    Ok(notes
+        .into_iter()
+        .filter(|(title, _)| !title.starts_with("$:/"))
+        .collect())
 }
 
 /// Scene texts of the drawings in a wiki root, which the webview renders to SVG for export.
@@ -104,7 +107,10 @@ fn with_rendered_drawing(mut fields: TwFields, drawing_svgs: &HashMap<String, St
     if !excalidraw::is_excalidraw_type(&fields) {
         return fields;
     }
-    let svg = fields.get("text").and_then(|scene| drawing_svgs.get(scene)).cloned();
+    let svg = fields
+        .get("text")
+        .and_then(|scene| drawing_svgs.get(scene))
+        .cloned();
     if let Some(svg) = svg {
         fields.insert("text".into(), svg);
         fields.insert(EXPORT_SVG_FIELD.into(), "yes".into());
@@ -115,7 +121,11 @@ fn with_rendered_drawing(mut fields: TwFields, drawing_svgs: &HashMap<String, St
 /// `{{Drawing}}`, `![[Drawing]]` and `![[Drawing.excalidraw]]` in another tiddler become the
 /// drawing's SVG. Single-HTML export shows text with `textContent`, so there the rest of the
 /// text is escaped and the tiddler is marked as markup.
-fn with_embedded_drawings(mut fields: TwFields, svgs_by_title: &HashMap<String, String>, mode: ExportMode) -> TwFields {
+fn with_embedded_drawings(
+    mut fields: TwFields,
+    svgs_by_title: &HashMap<String, String>,
+    mode: ExportMode,
+) -> TwFields {
     if fields.contains_key(EXPORT_SVG_FIELD) || svgs_by_title.is_empty() {
         return fields;
     }
@@ -123,11 +133,23 @@ fn with_embedded_drawings(mut fields: TwFields, svgs_by_title: &HashMap<String, 
         return fields;
     };
     let escape = matches!(mode, ExportMode::SingleHtml);
-    let mut output = if escape { escape_html(text) } else { text.clone() };
+    let mut output = if escape {
+        escape_html(text)
+    } else {
+        text.clone()
+    };
     let mut embedded = false;
     for (title, svg) in svgs_by_title {
-        let title = if escape { escape_html(title) } else { title.clone() };
-        for pattern in [format!("{{{{{title}}}}}"), format!("![[{title}]]"), format!("![[{title}.excalidraw]]")] {
+        let title = if escape {
+            escape_html(title)
+        } else {
+            title.clone()
+        };
+        for pattern in [
+            format!("{{{{{title}}}}}"),
+            format!("![[{title}]]"),
+            format!("![[{title}.excalidraw]]"),
+        ] {
             if output.contains(&pattern) {
                 output = output.replace(&pattern, svg);
                 embedded = true;
@@ -143,7 +165,11 @@ fn with_embedded_drawings(mut fields: TwFields, svgs_by_title: &HashMap<String, 
     fields
 }
 
-fn export_single_html_file(output_file: &Path, notes: &[(String, TwFields)], theme: ExportTheme) -> AppResult<()> {
+fn export_single_html_file(
+    output_file: &Path,
+    notes: &[(String, TwFields)],
+    theme: ExportTheme,
+) -> AppResult<()> {
     let title = "wiki";
     let theme_css = match theme {
         ExportTheme::TiddlyTheme => "body{font-family:ui-sans-serif,system-ui,-apple-system,sans-serif;background:#f6f7f8;color:#101216;}a{color:#1e66f5;}#app{display:grid;grid-template-columns:280px 1fr;min-height:100vh;}aside{padding:16px;border-right:1px solid #d9dde3;background:#fff;}main{padding:20px;}li{margin:6px 0;}article{background:#fff;border:1px solid #d9dde3;border-radius:10px;padding:16px;white-space:pre-wrap;}",
@@ -161,7 +187,11 @@ fn export_single_html_file(output_file: &Path, notes: &[(String, TwFields)], the
             "{{\"title\":{},\"text\":{}{}}}",
             serde_json::to_string(name).map_err(|error| error.to_string())?,
             serde_json::to_string(&text).map_err(|error| error.to_string())?,
-            if fields.contains_key(EXPORT_SVG_FIELD) { ",\"svg\":true" } else { "" }
+            if fields.contains_key(EXPORT_SVG_FIELD) {
+                ",\"svg\":true"
+            } else {
+                ""
+            }
         )
         .map_err(|error| error.to_string())?;
     }
@@ -173,7 +203,11 @@ fn export_single_html_file(output_file: &Path, notes: &[(String, TwFields)], the
     fs::write(output_file, html).map_err(|error| error.to_string())
 }
 
-pub(crate) fn export_static_site_dir(output_dir: &Path, notes: &[(String, TwFields)], theme: ExportTheme) -> AppResult<()> {
+pub(crate) fn export_static_site_dir(
+    output_dir: &Path,
+    notes: &[(String, TwFields)],
+    theme: ExportTheme,
+) -> AppResult<()> {
     let static_dir = output_dir.join("static");
     fs::create_dir_all(&static_dir).map_err(|error| error.to_string())?;
     let file_map = build_static_filename_map(notes);
@@ -189,7 +223,8 @@ pub(crate) fn export_static_site_dir(output_dir: &Path, notes: &[(String, TwFiel
             escape_html(title),
             text
         );
-        fs::write(static_dir.join(format!("{filename}.html")), page).map_err(|error| error.to_string())?;
+        fs::write(static_dir.join(format!("{filename}.html")), page)
+            .map_err(|error| error.to_string())?;
         let _ = writeln!(
             items,
             "<li><a href=\"static/{}.html\">{}</a></li>",
@@ -281,9 +316,21 @@ mod drawing_export_tests {
         (temp, core)
     }
 
-    fn export(core: &mut AppCore, out: &Path, mode: ExportMode, svgs: HashMap<String, String>) -> PathBuf {
+    fn export(
+        core: &mut AppCore,
+        out: &Path,
+        mode: ExportMode,
+        svgs: HashMap<String, String>,
+    ) -> PathBuf {
         let response = core
-            .subwiki_export_for_window(LABEL, out.to_path_buf(), vec![], mode, ExportTheme::Vanilla, &svgs)
+            .subwiki_export_for_window(
+                LABEL,
+                out.to_path_buf(),
+                vec![],
+                mode,
+                ExportTheme::Vanilla,
+                &svgs,
+            )
             .unwrap();
         PathBuf::from(&response.exported[0].path)
     }
@@ -291,14 +338,23 @@ mod drawing_export_tests {
     #[test]
     fn lists_the_scenes_of_drawings_in_the_exported_wikis() {
         let (_temp, core) = core_with_drawing();
-        assert_eq!(core.export_drawing_scenes_for_window(LABEL, vec![]).unwrap(), vec![SCENE.to_string()]);
+        assert_eq!(
+            core.export_drawing_scenes_for_window(LABEL, vec![])
+                .unwrap(),
+            vec![SCENE.to_string()]
+        );
     }
 
     #[test]
     fn static_export_writes_the_rendered_svg_for_a_drawing() {
         let (temp, mut core) = core_with_drawing();
         let svgs = HashMap::from([(SCENE.to_string(), SVG.to_string())]);
-        let dir = export(&mut core, &temp.path().join("out"), ExportMode::Static, svgs);
+        let dir = export(
+            &mut core,
+            &temp.path().join("out"),
+            ExportMode::Static,
+            svgs,
+        );
         let page = fs::read_to_string(dir.join("static/architecture.html")).unwrap();
         assert!(page.contains(SVG));
         assert!(!page.contains("\"elements\""));
@@ -308,7 +364,12 @@ mod drawing_export_tests {
     fn single_html_export_marks_drawings_as_svg_markup() {
         let (temp, mut core) = core_with_drawing();
         let svgs = HashMap::from([(SCENE.to_string(), SVG.to_string())]);
-        let file = export(&mut core, &temp.path().join("out"), ExportMode::SingleHtml, svgs);
+        let file = export(
+            &mut core,
+            &temp.path().join("out"),
+            ExportMode::SingleHtml,
+            svgs,
+        );
         let html = fs::read_to_string(file).unwrap();
         assert!(html.contains(r#""svg":true"#));
         assert!(html.contains("innerHTML"));
@@ -318,15 +379,27 @@ mod drawing_export_tests {
     fn add_note(core: &mut AppCore, title: &str, text: &str) {
         let mut fields = TwFields::new();
         fields.insert("text".into(), text.into());
-        core.wiki_store_for_invocation_mut(LABEL).unwrap().save_tiddler(title, fields).unwrap();
+        core.wiki_store_for_invocation_mut(LABEL)
+            .unwrap()
+            .save_tiddler(title, fields)
+            .unwrap();
     }
 
     #[test]
     fn static_export_shows_embedded_drawings_in_other_tiddlers() {
         let (temp, mut core) = core_with_drawing();
-        add_note(&mut core, "Notes", "Before {{Architecture}} and ![[Architecture.excalidraw]] and ![[Architecture]]");
+        add_note(
+            &mut core,
+            "Notes",
+            "Before {{Architecture}} and ![[Architecture.excalidraw]] and ![[Architecture]]",
+        );
         let svgs = HashMap::from([(SCENE.to_string(), SVG.to_string())]);
-        let dir = export(&mut core, &temp.path().join("out"), ExportMode::Static, svgs);
+        let dir = export(
+            &mut core,
+            &temp.path().join("out"),
+            ExportMode::Static,
+            svgs,
+        );
         let page = fs::read_to_string(dir.join("static/notes.html")).unwrap();
         assert_eq!(page.matches(SVG).count(), 3);
         assert!(!page.contains("{{Architecture}}"));
@@ -337,7 +410,12 @@ mod drawing_export_tests {
         let (temp, mut core) = core_with_drawing();
         add_note(&mut core, "Notes", "<b>not html</b>\n{{Architecture}}");
         let svgs = HashMap::from([(SCENE.to_string(), SVG.to_string())]);
-        let file = export(&mut core, &temp.path().join("out"), ExportMode::SingleHtml, svgs);
+        let file = export(
+            &mut core,
+            &temp.path().join("out"),
+            ExportMode::SingleHtml,
+            svgs,
+        );
         let html = fs::read_to_string(file).unwrap();
         let note = html.split(r#"{"title":"Notes""#).nth(1).unwrap();
         assert!(note.contains("&lt;b&gt;not html&lt;/b&gt;"));
@@ -349,7 +427,12 @@ mod drawing_export_tests {
     fn embeds_of_non_drawings_and_unrendered_drawings_are_left_alone() {
         let (temp, mut core) = core_with_drawing();
         add_note(&mut core, "Notes", "{{Other}} {{Architecture}}");
-        let dir = export(&mut core, &temp.path().join("out"), ExportMode::Static, HashMap::new());
+        let dir = export(
+            &mut core,
+            &temp.path().join("out"),
+            ExportMode::Static,
+            HashMap::new(),
+        );
         let page = fs::read_to_string(dir.join("static/notes.html")).unwrap();
         assert!(page.contains("{{Other}} {{Architecture}}"));
     }
@@ -357,7 +440,12 @@ mod drawing_export_tests {
     #[test]
     fn a_drawing_without_a_rendered_svg_keeps_its_scene_json() {
         let (temp, mut core) = core_with_drawing();
-        let dir = export(&mut core, &temp.path().join("out"), ExportMode::Static, HashMap::new());
+        let dir = export(
+            &mut core,
+            &temp.path().join("out"),
+            ExportMode::Static,
+            HashMap::new(),
+        );
         let page = fs::read_to_string(dir.join("static/architecture.html")).unwrap();
         assert!(page.contains("\"elements\""));
     }

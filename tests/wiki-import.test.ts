@@ -39,12 +39,7 @@ describe("isImportableTiddlerPath", () => {
 
 describe("filterImportableTiddlerPaths", () => {
   it("keeps only .tid/.json paths and preserves order", () => {
-    const paths = [
-      "/tmp/a.tid",
-      "/tmp/b.png",
-      "/tmp/c.json",
-      "/tmp/d.exe",
-    ];
+    const paths = ["/tmp/a.tid", "/tmp/b.png", "/tmp/c.json", "/tmp/d.exe"];
 
     expect(filterImportableTiddlerPaths(paths)).toEqual(["/tmp/a.tid", "/tmp/c.json"]);
   });
@@ -67,9 +62,13 @@ describe("basenameForDisplay", () => {
 
 describe("importedPluginTitles", () => {
   it("picks the plugin packs out of imported titles", () => {
-    expect(importedPluginTitles(["Note", "$:/plugins/user/habits", "$:/plugins/acme/kanban/readme", "$:/plugins/acme/kanban"])).toEqual([
-      "$:/plugins/user/habits",
-      "$:/plugins/acme/kanban",
-    ]);
+    expect(
+      importedPluginTitles([
+        "Note",
+        "$:/plugins/user/habits",
+        "$:/plugins/acme/kanban/readme",
+        "$:/plugins/acme/kanban",
+      ]),
+    ).toEqual(["$:/plugins/user/habits", "$:/plugins/acme/kanban"]);
   });
 });

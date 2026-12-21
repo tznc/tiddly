@@ -7,10 +7,13 @@ import App from "../src/App";
 import { emitEvent } from "./setup";
 import { TestWiki } from "./test-utils";
 
-type IframeTw = { $tw: { wiki: { addTiddler(fields: Record<string, string>): void; getTiddlerText(title: string): string | undefined } } };
+type IframeTw = {
+  $tw: {
+    wiki: { addTiddler(fields: Record<string, string>): void; getTiddlerText(title: string): string | undefined };
+  };
+};
 
-/* The Settings dialog turns on Markdown storage for the open wiki. After that, a wikitext
- * note saved in the wiki iframe is written as a .md file when it converts cleanly. */
+/* With Markdown storage on, a wikitext note that converts cleanly is saved as a .md file. */
 describe("markdown storage setting", () => {
   let wiki: TestWiki | undefined;
 

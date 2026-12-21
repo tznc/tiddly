@@ -19,7 +19,8 @@ fn pair() -> (WikiCrypto, WikiCrypto) {
     let mut alice = WikiCrypto::new(WIKI, key.clone(), 3);
     alice.signer = Some((ALICE_DEVICE, device.clone()));
     let mut bob = WikiCrypto::new(WIKI, key, 3);
-    bob.signers.insert(ALICE_DEVICE, (ALICE, device.public().signing));
+    bob.signers
+        .insert(ALICE_DEVICE, (ALICE, device.public().signing));
     bob.signers_fresh = true;
     (alice, bob)
 }
@@ -50,7 +51,10 @@ fn a_tampered_payload_is_refused() {
     let mut sealed = seal(&alice, b"{}", NOW).unwrap();
     let last = sealed.len() - 1;
     sealed[last] ^= 1;
-    assert!(matches!(open(&bob, &sealed, NOW), Err(SyncError::Corrupt(_))));
+    assert!(matches!(
+        open(&bob, &sealed, NOW),
+        Err(SyncError::Corrupt(_))
+    ));
 }
 
 #[test]
@@ -60,7 +64,10 @@ fn presence_under_a_replaced_key_is_refused() {
     let mut removed = WikiCrypto::new(WIKI, alice.key.clone(), 2);
     removed.signer = alice.signer.clone();
     let sealed = seal(&removed, b"{}", NOW).unwrap();
-    assert!(matches!(open(&bob, &sealed, NOW), Err(SyncError::Corrupt(_))));
+    assert!(matches!(
+        open(&bob, &sealed, NOW),
+        Err(SyncError::Corrupt(_))
+    ));
 }
 
 #[test]
@@ -79,7 +86,10 @@ fn an_unknown_device_asks_for_a_refresh_then_is_refused() {
     let sealed = seal(&alice, b"{}", NOW).unwrap();
     assert!(matches!(open(&bob, &sealed, NOW), Err(SyncError::StaleKey)));
     bob.signers_fresh = true;
-    assert!(matches!(open(&bob, &sealed, NOW), Err(SyncError::Corrupt(_))));
+    assert!(matches!(
+        open(&bob, &sealed, NOW),
+        Err(SyncError::Corrupt(_))
+    ));
 }
 
 #[test]
@@ -90,7 +100,10 @@ fn a_device_cannot_claim_another_members_presence() {
     mallory.signer = Some((ALICE_DEVICE, Arc::new(DeviceKeys::generate())));
     bob.signers_fresh = true;
     let sealed = seal(&mallory, b"{}", NOW).unwrap();
-    assert!(matches!(open(&bob, &sealed, NOW), Err(SyncError::Corrupt(_))));
+    assert!(matches!(
+        open(&bob, &sealed, NOW),
+        Err(SyncError::Corrupt(_))
+    ));
 }
 
 #[test]
@@ -98,8 +111,14 @@ fn old_or_far_future_presence_is_refused() {
     let (alice, bob) = pair();
     let sealed = seal(&alice, b"{}", NOW).unwrap();
     assert!(open(&bob, &sealed, NOW + MAX_AGE_MS).is_ok());
-    assert!(matches!(open(&bob, &sealed, NOW + MAX_AGE_MS + 1), Err(SyncError::Corrupt(_))));
-    assert!(matches!(open(&bob, &sealed, NOW - MAX_AGE_MS - 1), Err(SyncError::Corrupt(_))));
+    assert!(matches!(
+        open(&bob, &sealed, NOW + MAX_AGE_MS + 1),
+        Err(SyncError::Corrupt(_))
+    ));
+    assert!(matches!(
+        open(&bob, &sealed, NOW - MAX_AGE_MS - 1),
+        Err(SyncError::Corrupt(_))
+    ));
 }
 
 #[test]
@@ -107,7 +126,13 @@ fn presence_for_another_wiki_is_refused() {
     let (alice, _) = pair();
     let sealed = seal(&alice, b"{}", NOW).unwrap();
     let mut other = WikiCrypto::new(Uuid::from_u128(43), alice.key.clone(), 3);
-    other.signers.insert(ALICE_DEVICE, (ALICE, alice.signer.as_ref().unwrap().1.public().signing));
+    other.signers.insert(
+        ALICE_DEVICE,
+        (ALICE, alice.signer.as_ref().unwrap().1.public().signing),
+    );
     other.signers_fresh = true;
-    assert!(matches!(open(&other, &sealed, NOW), Err(SyncError::Corrupt(_))));
+    assert!(matches!(
+        open(&other, &sealed, NOW),
+        Err(SyncError::Corrupt(_))
+    ));
 }

@@ -10,9 +10,7 @@
     "clear": "docusaurus clear",
     "build:plugins-catalog": "node scripts/fetch-plugins-catalog.mts",
     "typecheck": "tsc",
-    "qa": "playwright test",
-    "qa:gallery": "node ../scripts/qa-gallery/build.mjs qa/.shots",
-    "test": "node --test \"qa/*.test.ts\" \"src/**/*.test.ts\""
+    "test": "node --test \"src/**/*.test.ts\""
   },
   "dependencies": {
     "@docusaurus/core": "3.10.1",
@@ -32,7 +30,6 @@
     "@docusaurus/module-type-aliases": "3.10.1",
     "@docusaurus/tsconfig": "3.10.1",
     "@docusaurus/types": "3.10.1",
-    "@playwright/test": "1.63.0",
     "typescript": "~5.6.2"
   },
   "browserslist": {

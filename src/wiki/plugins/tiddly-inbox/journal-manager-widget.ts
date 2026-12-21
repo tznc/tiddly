@@ -38,7 +38,11 @@ function JournalManagerWidget(this: JournalManagerInstance, parseTreeNode: unkno
 }
 JournalManagerWidget.prototype = new Widget(undefined, undefined);
 
-JournalManagerWidget.prototype.render = function (this: JournalManagerInstance, parent: Element, nextSibling: Element | null) {
+JournalManagerWidget.prototype.render = function (
+  this: JournalManagerInstance,
+  parent: Element,
+  nextSibling: Element | null,
+) {
   this.parentDomNode = parent;
   this.computeAttributes();
   this.execute();
@@ -51,7 +55,10 @@ JournalManagerWidget.prototype.render = function (this: JournalManagerInstance, 
 
 JournalManagerWidget.prototype.execute = function () {};
 
-JournalManagerWidget.prototype.refresh = function (this: JournalManagerInstance, changedTiddlers: Record<string, boolean>) {
+JournalManagerWidget.prototype.refresh = function (
+  this: JournalManagerInstance,
+  changedTiddlers: Record<string, boolean>,
+) {
   const significant = Object.keys(changedTiddlers).some((title) => !title.startsWith("$:/temp/"));
   if (significant) {
     const container = this.domNodes[0] as HTMLElement | undefined;
@@ -72,9 +79,7 @@ JournalManagerWidget.prototype.renderList = function (this: JournalManagerInstan
   const start = (currentPage - 1) * JOURNAL_PAGE_SIZE;
   const pageTitles = titles.slice(start, start + JOURNAL_PAGE_SIZE);
   const storyTiddler = wiki.getTiddler("$:/StoryList");
-  wiki.addTiddler(
-    new $tw.Tiddler({ title: "$:/StoryList" }, storyTiddler, { list: [...pageTitles] }),
-  );
+  wiki.addTiddler(new $tw.Tiddler({ title: "$:/StoryList" }, storyTiddler, { list: [...pageTitles] }));
   for (const title of pageTitles) {
     wiki.addTiddler(new $tw.Tiddler({ title: `$:/state/folded/${title}`, text: "yes" }));
   }

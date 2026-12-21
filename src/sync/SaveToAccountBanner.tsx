@@ -18,8 +18,15 @@ export const SaveToAccountBanner = ({
   onSave: () => void;
 }) =>
   linkedWikiId === null ? (
-    <div role="status" className="flex items-center justify-between gap-4 border-b border-border bg-muted px-4 py-2 text-sm">
-      <span>{accountWiki ? "Connect this browser to your account to open this wiki." : "This wiki is saved in this browser only."}</span>
+    <div
+      role="status"
+      className="flex items-center justify-between gap-4 border-b border-border bg-muted px-4 py-2 text-sm"
+    >
+      <span>
+        {accountWiki
+          ? "Connect this browser to your account to open this wiki."
+          : "This wiki is saved in this browser only."}
+      </span>
       <Button size="sm" onClick={onSave}>
         {accountWiki ? "Connect" : "Save to account"}
       </Button>

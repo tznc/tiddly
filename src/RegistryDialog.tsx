@@ -127,11 +127,16 @@ const RegistryDialog = ({ open, onOpenChange, onInstalled, disabledPlugins, onEn
         <DialogHeader>
           <DialogTitle>Plugin registry</DialogTitle>
           <DialogDescription>
-            Plugins and themes for this wiki, grouped by who made and checked them. A downloaded plugin stays off
-            until you review it.
+            Plugins and themes for this wiki, grouped by who made and checked them. A downloaded plugin stays off until
+            you review it.
           </DialogDescription>
         </DialogHeader>
-        <Input aria-label="Search plugins" onChange={(e) => setQuery(e.target.value)} placeholder="Search plugins" value={query} />
+        <Input
+          aria-label="Search plugins"
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Search plugins"
+          value={query}
+        />
         {error && (
           <p role="alert" className="text-sm text-destructive">
             {error}
@@ -157,7 +162,10 @@ const RegistryDialog = ({ open, onOpenChange, onInstalled, disabledPlugins, onEn
           </TrustSection>
         )}
         {catalog.some((entry) => matches(entry, query)) && (
-          <TrustSection label="Tiddly catalog" note="Picked by Tiddly and pinned to a checksum, so the file you get is the one Tiddly checked.">
+          <TrustSection
+            label="Tiddly catalog"
+            note="Picked by Tiddly and pinned to a checksum, so the file you get is the one Tiddly checked."
+          >
             {catalog
               .filter((entry) => matches(entry, query))
               .map((entry) => (
@@ -173,7 +181,10 @@ const RegistryDialog = ({ open, onOpenChange, onInstalled, disabledPlugins, onEn
               ))}
           </TrustSection>
         )}
-        <TrustSection label="Community" note="Shared by other Tiddly users and not reviewed by Tiddly. Check a plugin before you turn it on.">
+        <TrustSection
+          label="Community"
+          note="Shared by other Tiddly users and not reviewed by Tiddly. Check a plugin before you turn it on."
+        >
           {results?.length === 0 && <li className="py-2 text-sm text-muted-foreground">No plugins found.</li>}
           {results?.map((plugin) => (
             <PluginRow

@@ -6,12 +6,7 @@ import AppearanceSettings from "./AppearanceSettings";
 import { Badge } from "./components/badge";
 import { Button } from "./components/button";
 import { Card, CardContent } from "./components/card";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "./components/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./components/dialog";
 import { Switch } from "./components/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/tabs";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./components/tooltip";
@@ -26,12 +21,7 @@ import {
   setMarkdownStorage,
   setPluginDisabled,
 } from "./lib/api";
-import {
-  isFeatureEnabled,
-  PREVIEW_FEATURES,
-  type PreviewFeatureId,
-  setFeatureEnabled,
-} from "./lib/feature-flags";
+import { isFeatureEnabled, PREVIEW_FEATURES, type PreviewFeatureId, setFeatureEnabled } from "./lib/feature-flags";
 import PluginReviewDialog from "./PluginReviewDialog";
 import PublishPluginDialog from "./PublishPluginDialog";
 import { RequiresPlugin } from "./RequiresPlugin";
@@ -86,16 +76,12 @@ const firstPartyRows: PluginRow[] = [
 }));
 
 /** User plugins, plus themes still waiting for review; approved themes live in Appearance. */
-const installedRows = (
-  list: PluginList,
-  unapproved: Set<string>,
-): PluginRow[] => {
+const installedRows = (list: PluginList, unapproved: Set<string>): PluginRow[] => {
   const firstParty = new Set(firstPartyRows.map((row) => row.title));
   return list.installed
     .filter(
       (plugin) =>
-        (plugin.pluginType === "plugin" ||
-          (plugin.pluginType === "theme" && unapproved.has(plugin.title))) &&
+        (plugin.pluginType === "plugin" || (plugin.pluginType === "theme" && unapproved.has(plugin.title))) &&
         !firstParty.has(plugin.title),
     )
     .map((plugin) => ({
@@ -203,9 +189,7 @@ const SettingsDialog = ({
         >
           <aside className="flex w-48 shrink-0 flex-col gap-3 border-r border-border bg-muted/50 p-3">
             <DialogTitle className="px-2 pt-1 text-sm">Settings</DialogTitle>
-            <DialogDescription className="sr-only">
-              Settings for this wiki.
-            </DialogDescription>
+            <DialogDescription className="sr-only">Settings for this wiki.</DialogDescription>
             <TabsList className="w-full items-stretch gap-0.5 bg-transparent p-0">
               <SettingsTab value="plugins" icon={<PuzzleIcon />}>
                 Plugins
@@ -265,10 +249,7 @@ const SettingsDialog = ({
             </div>
           </TabsContent>
           <TabsContent value="behaviour" className={paneClass}>
-            <PaneHeader
-              title="Behaviour"
-              description="How this wiki stores notes and what this device may run."
-            />
+            <PaneHeader title="Behaviour" description="How this wiki stores notes and what this device may run." />
             {error && (
               <p role="alert" className="text-sm text-destructive">
                 {error}
@@ -284,17 +265,11 @@ const SettingsDialog = ({
             <BabelSettingsSection open={open} onError={setError} />
           </TabsContent>
           <TabsContent value="appearance" className={paneClass}>
-            <PaneHeader
-              title="Appearance"
-              description="Choose the theme for this wiki and the app around it."
-            />
+            <PaneHeader title="Appearance" description="Choose the theme for this wiki and the app around it." />
             <AppearanceSettings onWikiChanged={onWikiChanged} />
           </TabsContent>
           <TabsContent value="ai" className={paneClass}>
-            <PaneHeader
-              title="AI"
-              description="Tiddly AI hosted models, or your own API keys."
-            />
+            <PaneHeader title="AI" description="Tiddly AI hosted models, or your own API keys." />
             {open && current === "ai" && <AiSettings />}
           </TabsContent>
         </Tabs>
@@ -342,13 +317,7 @@ const SettingsTab = ({ value, icon, children }: SettingsTabProps) => (
   </TabsTrigger>
 );
 
-const PaneHeader = ({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}) => (
+const PaneHeader = ({ title, description }: { title: string; description: string }) => (
   <header className="flex flex-col gap-1 pr-8">
     <h2 className="text-base font-semibold">{title}</h2>
     <p className="text-sm text-muted-foreground">{description}</p>
@@ -378,9 +347,7 @@ const StorageSection = ({ storage, busy, onToggle, conversion, onConvert }: Stor
   const unsupported = storage !== null && !storage.supported;
   return (
     <section className="flex flex-col gap-1">
-      <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        Storage
-      </h3>
+      <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Storage</h3>
       <div className="flex items-center justify-between gap-4 py-2">
         <div className="min-w-0">
           <label htmlFor={id} className="text-sm font-medium">
@@ -393,12 +360,7 @@ const StorageSection = ({ storage, busy, onToggle, conversion, onConvert }: Stor
               : "Saves a note as a .md file when Markdown can show it exactly as it looks now. Other notes stay .tid files. Notes change format the next time you save them."}
           </p>
         </div>
-        <Switch
-          id={id}
-          checked={storage?.enabled ?? false}
-          disabled={busy || unsupported}
-          onCheckedChange={onToggle}
-        />
+        <Switch id={id} checked={storage?.enabled ?? false} disabled={busy || unsupported} onCheckedChange={onToggle} />
       </div>
       {storage?.enabled && (
         <div className="flex items-center justify-between gap-4 py-2">
@@ -452,9 +414,7 @@ const PluginSection = ({
   onPublish,
 }: PluginSectionProps) => (
   <section className="flex flex-col gap-1">
-    <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-      {heading}
-    </h3>
+    <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{heading}</h3>
     <TooltipProvider>
       <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {rows.map((row) => (
@@ -485,15 +445,7 @@ interface PluginRowItemProps {
   onPublish?: (title: string) => void;
 }
 
-const PluginRowItem = ({
-  row,
-  enabled,
-  busy,
-  onToggle,
-  onReview,
-  onExport,
-  onPublish,
-}: PluginRowItemProps) => {
+const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPublish }: PluginRowItemProps) => {
   const id = useId();
   return (
     <li>
@@ -508,9 +460,7 @@ const PluginRowItem = ({
                 Preview
               </Badge>
             )}
-            <p className="text-xs text-muted-foreground">
-              {row.description}
-            </p>
+            <p className="text-xs text-muted-foreground">{row.description}</p>
           </div>
           <div className="flex shrink-0 flex-col items-end justify-between gap-2">
             <div className="flex items-center gap-1">
@@ -527,7 +477,12 @@ const PluginRowItem = ({
                 </Tooltip>
               )}
               {onPublish && (
-                <Button size="sm" variant="ghost" aria-label={`Publish ${row.name}`} onClick={() => onPublish(row.title)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Publish ${row.name}`}
+                  onClick={() => onPublish(row.title)}
+                >
                   Publish
                 </Button>
               )}

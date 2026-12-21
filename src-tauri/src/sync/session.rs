@@ -17,10 +17,11 @@ use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use super::crypto::{open_backup, seal_backup, RecoveryKey, WikiKey, KEY_LEN};
-use super::identity::{
-    check_pin, safety_number, seal_to_device, wrap_for_device, DeviceCert, DeviceKeys, IdentityKey, LinkCode, Pin,
-};
 use super::engine::{OlderKey, SyncError, WikiCrypto};
+use super::identity::{
+    check_pin, safety_number, seal_to_device, wrap_for_device, DeviceCert, DeviceKeys, IdentityKey,
+    LinkCode, Pin,
+};
 use super::keylog::{self, Head};
 use super::rounds::{Admit, RoundQueue};
 use super::supabase::SupabaseRemote;
@@ -139,7 +140,12 @@ pub struct LocalKeys {
 
 impl LocalKeys {
     fn to_bytes(&self) -> Vec<u8> {
-        [self.identity.secret().as_slice(), self.device_id.as_bytes(), &self.device.secret()].concat()
+        [
+            self.identity.secret().as_slice(),
+            self.device_id.as_bytes(),
+            &self.device.secret(),
+        ]
+        .concat()
     }
 
     fn from_bytes(bytes: &[u8]) -> Result<Self, String> {
@@ -156,17 +162,27 @@ impl LocalKeys {
     }
 
     fn cert(&self, user_id: Uuid) -> DeviceCert {
-        self.identity.certify(user_id, self.device_id, &self.device.public())
+        self.identity
+            .certify(user_id, self.device_id, &self.device.public())
     }
 }
 
-pub fn store_local_keys(secrets: &dyn SecretStore, user_id: Uuid, keys: &LocalKeys) -> Result<(), String> {
+pub fn store_local_keys(
+    secrets: &dyn SecretStore,
+    user_id: Uuid,
+    keys: &LocalKeys,
+) -> Result<(), String> {
     secrets.set(&secret_name(user_id), &keys.to_bytes())
 }
 
 /// The backup: the identity key and the recovery device.
 fn backup_bytes(identity: &IdentityKey, recovery_id: Uuid, recovery: &DeviceKeys) -> Vec<u8> {
-    [identity.secret().as_slice(), recovery_id.as_bytes(), &recovery.secret()].concat()
+    [
+        identity.secret().as_slice(),
+        recovery_id.as_bytes(),
+        &recovery.secret(),
+    ]
+    .concat()
 }
 
 pub struct Auth {
@@ -293,7 +309,9 @@ impl SyncSession {
                 return Ok(keys.clone());
             }
         }
-        let stored = secrets.get(&secret_name(user_id))?.ok_or(SyncError::KeysMissing)?;
+        let stored = secrets
+            .get(&secret_name(user_id))?
+            .ok_or(SyncError::KeysMissing)?;
         let keys = Arc::new(LocalKeys::from_bytes(&stored).map_err(SyncError::Local)?);
         self.local_keys = Some((user_id, keys.clone()));
         Ok(keys)
@@ -328,8 +346,13 @@ impl SyncSession {
         };
         let recovery_key = RecoveryKey::generate();
         let (recovery_id, recovery) = (Uuid::new_v4(), DeviceKeys::generate());
-        let backup = seal_backup(&recovery_key, &backup_bytes(&keys.identity, recovery_id, &recovery));
-        let recovery_cert = keys.identity.certify(user_id, recovery_id, &recovery.public());
+        let backup = seal_backup(
+            &recovery_key,
+            &backup_bytes(&keys.identity, recovery_id, &recovery),
+        );
+        let recovery_cert = keys
+            .identity
+            .certify(user_id, recovery_id, &recovery.public());
         remote.publish_identity(&keys.identity.public(), &recovery_cert, &backup)?;
         remote.register_device(&keys.cert(user_id))?;
         // Wikis made before a retried setup need the new recovery device too.
@@ -343,7 +366,11 @@ impl SyncSession {
     /// Another device: recovers the identity with the recovery key,
     /// registers this device, and wraps every wiki key for it with the
     /// recovery device's keys, which it then forgets.
-    pub fn restore_keys(&mut self, secrets: &dyn SecretStore, recovery_key: &str) -> Result<(), SyncError> {
+    pub fn restore_keys(
+        &mut self,
+        secrets: &dyn SecretStore,
+        recovery_key: &str,
+    ) -> Result<(), SyncError> {
         let remote = self.remote()?;
         let user_id = remote.user_id()?;
         let backup = remote.fetch_key_backup()?.ok_or(SyncError::KeysMissing)?;
@@ -354,19 +381,28 @@ impl SyncSession {
         }
         let identity = IdentityKey::from_secret(identity.try_into().expect("checked length"));
         if remote.fetch_identity(user_id)? != Some(identity.public()) {
-            return Err(SyncError::Corrupt("the backup does not match this account's identity".into()));
+            return Err(SyncError::Corrupt(
+                "the backup does not match this account's identity".into(),
+            ));
         }
-        let recovery_id = Uuid::from_slice(&rest[..16]).map_err(|e| SyncError::Corrupt(e.to_string()))?;
+        let recovery_id =
+            Uuid::from_slice(&rest[..16]).map_err(|e| SyncError::Corrupt(e.to_string()))?;
         let recovery = DeviceKeys::from_secret(&rest[16..]).map_err(SyncError::Corrupt)?;
 
-        let keys = LocalKeys { identity, device_id: Uuid::new_v4(), device: DeviceKeys::generate() };
+        let keys = LocalKeys {
+            identity,
+            device_id: Uuid::new_v4(),
+            device: DeviceKeys::generate(),
+        };
         let keys = self.keep_keys(secrets, user_id, keys)?;
         remote.register_device(&keys.cert(user_id))?;
         for wiki_id in remote.fetch_my_wiki_ids()? {
             let Some((wrapped, version)) = remote.fetch_device_wrap(wiki_id, recovery_id)? else {
                 continue;
             };
-            let key = recovery.unwrap(&wrapped, wiki_id.as_bytes(), version).map_err(SyncError::Corrupt)?;
+            let key = recovery
+                .unwrap(&wrapped, wiki_id.as_bytes(), version)
+                .map_err(SyncError::Corrupt)?;
             let wrap = wrap_for_device(&keys.device.public(), wiki_id.as_bytes(), version, &key)
                 .map_err(SyncError::Corrupt)?;
             remote.add_device_wraps(wiki_id, version, &[keys.device_id], &[wrap])?;
@@ -374,7 +410,12 @@ impl SyncSession {
         Ok(())
     }
 
-    fn keep_keys(&mut self, secrets: &dyn SecretStore, user_id: Uuid, keys: LocalKeys) -> Result<Arc<LocalKeys>, SyncError> {
+    fn keep_keys(
+        &mut self,
+        secrets: &dyn SecretStore,
+        user_id: Uuid,
+        keys: LocalKeys,
+    ) -> Result<Arc<LocalKeys>, SyncError> {
         store_local_keys(secrets, user_id, &keys)?;
         let keys = Arc::new(keys);
         self.local_keys = Some((user_id, keys.clone()));
@@ -389,7 +430,10 @@ impl SyncSession {
         let devices = self.remote()?.fetch_devices(self.user_id()?)?;
         for cert in &devices {
             cert.verify(&keys.identity.public()).map_err(|e| {
-                SyncError::Corrupt(format!("device {} is not certified by your identity: {e}", cert.device_id))
+                SyncError::Corrupt(format!(
+                    "device {} is not certified by your identity: {e}",
+                    cert.device_id
+                ))
             })?;
         }
         Ok(devices)
@@ -401,10 +445,18 @@ impl SyncSession {
         let mut ids = Vec::new();
         let mut wraps = Vec::new();
         for cert in remote.fetch_devices(self.user_id()?)? {
-            if remote.fetch_device_wrap(crypto.wiki_id, cert.device_id)?.is_none() {
+            if remote
+                .fetch_device_wrap(crypto.wiki_id, cert.device_id)?
+                .is_none()
+            {
                 wraps.push(
-                    wrap_for_device(&cert.public, crypto.wiki_id.as_bytes(), crypto.key_version, &crypto.key)
-                        .map_err(SyncError::Corrupt)?,
+                    wrap_for_device(
+                        &cert.public,
+                        crypto.wiki_id.as_bytes(),
+                        crypto.key_version,
+                        &crypto.key,
+                    )
+                    .map_err(SyncError::Corrupt)?,
                 );
                 ids.push(cert.device_id);
             }
@@ -460,7 +512,11 @@ impl SyncSession {
 
     /// The wiki key wrapped to this device, fetched and unwrapped once per
     /// session.
-    pub fn wiki_crypto(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid) -> Result<Arc<WikiCrypto>, SyncError> {
+    pub fn wiki_crypto(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+    ) -> Result<Arc<WikiCrypto>, SyncError> {
         if let Some(crypto) = self.wiki_keys.get_mut(&wiki_id) {
             // Signers fetched in an earlier round may miss a newly linked device.
             if crypto.signers_fresh {
@@ -475,7 +531,10 @@ impl SyncSession {
             .remote()?
             .fetch_device_wrap(wiki_id, keys.device_id)?
             .ok_or(SyncError::Unauthorized)?;
-        let key = keys.device.unwrap(&wrapped, wiki_id.as_bytes(), version).map_err(SyncError::Corrupt)?;
+        let key = keys
+            .device
+            .unwrap(&wrapped, wiki_id.as_bytes(), version)
+            .map_err(SyncError::Corrupt)?;
         let mut crypto = WikiCrypto::new(wiki_id, key, version);
         // Walk back through the key history to read changes from before
         // each rotation.
@@ -489,7 +548,13 @@ impl SyncSession {
                 let previous = newer
                     .open_previous(wiki_id.as_bytes(), v, *rotated_at, sealed)
                     .map_err(SyncError::Corrupt)?;
-                crypto.older.insert(v - 1, OlderKey { key: previous.clone(), last_sync_id: *rotated_at });
+                crypto.older.insert(
+                    v - 1,
+                    OlderKey {
+                        key: previous.clone(),
+                        last_sync_id: *rotated_at,
+                    },
+                );
                 newer = previous;
             }
         }
@@ -506,7 +571,10 @@ impl SyncSession {
         let remote = self.remote()?;
         let (id, device, code) = (Uuid::new_v4(), DeviceKeys::generate(), LinkCode::generate());
         let public = device.public();
-        let mac = code.mac(LINK_REQUEST, &[id.as_bytes(), &public.x25519, &public.kem, &public.signing]);
+        let mac = code.mac(
+            LINK_REQUEST,
+            &[id.as_bytes(), &public.x25519, &public.kem, &public.signing],
+        );
         remote.request_device_link(id, &public, &mac)?;
         let shown = code.to_string();
         self.pending_link = Some((id, device, code));
@@ -524,19 +592,35 @@ impl SyncSession {
         let (id, public, _) = remote
             .fetch_open_link_requests()?
             .into_iter()
-            .find(|(id, p, mac)| code.verify(LINK_REQUEST, &[id.as_bytes(), &p.x25519, &p.kem, &p.signing], mac))
-            .ok_or_else(|| SyncError::Local("No device is waiting for this code. Check it and try again.".into()))?;
+            .find(|(id, p, mac)| {
+                code.verify(
+                    LINK_REQUEST,
+                    &[id.as_bytes(), &p.x25519, &p.kem, &p.signing],
+                    mac,
+                )
+            })
+            .ok_or_else(|| {
+                SyncError::Local(
+                    "No device is waiting for this code. Check it and try again.".into(),
+                )
+            })?;
         remote.register_device(&keys.identity.certify(user_id, id, &public))?;
         for wiki_id in remote.fetch_my_wiki_ids()? {
             let crypto = self.wiki_crypto(secrets, wiki_id)?;
             if remote.fetch_device_wrap(wiki_id, id)?.is_none() {
-                let wrap = wrap_for_device(&public, wiki_id.as_bytes(), crypto.key_version, &crypto.key)
-                    .map_err(SyncError::Corrupt)?;
+                let wrap =
+                    wrap_for_device(&public, wiki_id.as_bytes(), crypto.key_version, &crypto.key)
+                        .map_err(SyncError::Corrupt)?;
                 remote.add_device_wraps(wiki_id, crypto.key_version, &[id], &[wrap])?;
             }
         }
-        let response = seal_to_device(&public, LINK_RESPONSE, id.as_bytes(), &keys.identity.secret())
-            .map_err(SyncError::Corrupt)?;
+        let response = seal_to_device(
+            &public,
+            LINK_RESPONSE,
+            id.as_bytes(),
+            &keys.identity.secret(),
+        )
+        .map_err(SyncError::Corrupt)?;
         let identity = keys.identity.public();
         let mac = code.mac(LINK_RESPONSE, &[id.as_bytes(), &identity, &response]);
         remote.answer_device_link(id, &response, &mac)
@@ -556,18 +640,36 @@ impl SyncSession {
             return Ok(false);
         };
         let (_, device, code) = self.pending_link.take().expect("checked above");
-        let identity = remote.fetch_identity(user_id)?.ok_or(SyncError::KeysMissing)?;
+        let identity = remote
+            .fetch_identity(user_id)?
+            .ok_or(SyncError::KeysMissing)?;
         if !code.verify(LINK_RESPONSE, &[id.as_bytes(), &identity, &response], &mac) {
-            return Err(SyncError::Corrupt("the link answer did not come from your device".into()));
+            return Err(SyncError::Corrupt(
+                "the link answer did not come from your device".into(),
+            ));
         }
-        let secret = device.open_sealed(LINK_RESPONSE, id.as_bytes(), &response).map_err(SyncError::Corrupt)?;
+        let secret = device
+            .open_sealed(LINK_RESPONSE, id.as_bytes(), &response)
+            .map_err(SyncError::Corrupt)?;
         let identity_key = IdentityKey::from_secret(
-            secret.try_into().map_err(|_| SyncError::Corrupt("identity key has the wrong length".into()))?,
+            secret
+                .try_into()
+                .map_err(|_| SyncError::Corrupt("identity key has the wrong length".into()))?,
         );
         if identity_key.public() != identity {
-            return Err(SyncError::Corrupt("the linked identity does not match this account".into()));
+            return Err(SyncError::Corrupt(
+                "the linked identity does not match this account".into(),
+            ));
         }
-        self.keep_keys(secrets, user_id, LocalKeys { identity: identity_key, device_id: id, device })?;
+        self.keep_keys(
+            secrets,
+            user_id,
+            LocalKeys {
+                identity: identity_key,
+                device_id: id,
+                device,
+            },
+        )?;
         remote.delete_device_link(id)?;
         Ok(true)
     }
@@ -580,13 +682,21 @@ impl SyncSession {
 
     /// Every live device of every member, each certified by its member's
     /// identity key (this account's own from this device).
-    fn member_devices(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid) -> Result<Vec<DeviceCert>, SyncError> {
+    fn member_devices(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+    ) -> Result<Vec<DeviceCert>, SyncError> {
         self.certified_member_devices(secrets, wiki_id, false)
     }
 
     /// This device as signer, and the signing key of every certified device
     /// of every member, unlinked ones included.
-    fn add_signers(&mut self, secrets: &dyn SecretStore, crypto: &mut WikiCrypto) -> Result<(), SyncError> {
+    fn add_signers(
+        &mut self,
+        secrets: &dyn SecretStore,
+        crypto: &mut WikiCrypto,
+    ) -> Result<(), SyncError> {
         let keys = self.local_keys(secrets)?;
         crypto.signer = Some((keys.device_id, Arc::new(keys.device.clone())));
         let members = self.member_identities(secrets, crypto.wiki_id)?;
@@ -602,12 +712,23 @@ impl SyncSession {
 
     /// Every member's identity: this account's from this device, others'
     /// as remembered (see [`Self::trusted_identity`]).
-    fn member_identities(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid) -> Result<Vec<(Uuid, [u8; KEY_LEN])>, SyncError> {
+    fn member_identities(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+    ) -> Result<Vec<(Uuid, [u8; KEY_LEN])>, SyncError> {
         let me = self.user_id()?;
         let own = self.local_keys(secrets)?.identity.public();
         let mut out = Vec::new();
         for member in self.remote()?.fetch_member_ids(wiki_id)? {
-            out.push((member, if member == me { own } else { self.trusted_identity(secrets, member)? }));
+            out.push((
+                member,
+                if member == me {
+                    own
+                } else {
+                    self.trusted_identity(secrets, member)?
+                },
+            ));
         }
         Ok(out)
     }
@@ -623,11 +744,22 @@ impl SyncSession {
         let me = remote.user_id()?;
         let mut devices = Vec::new();
         for member in remote.fetch_member_ids(wiki_id)? {
-            let identity = if member == me { keys.identity.public() } else { self.trusted_identity(secrets, member)? };
-            let certs = if include_unlinked { remote.fetch_all_devices(member)? } else { remote.fetch_devices(member)? };
+            let identity = if member == me {
+                keys.identity.public()
+            } else {
+                self.trusted_identity(secrets, member)?
+            };
+            let certs = if include_unlinked {
+                remote.fetch_all_devices(member)?
+            } else {
+                remote.fetch_devices(member)?
+            };
             for cert in certs {
                 cert.verify(&identity).map_err(|e| {
-                    SyncError::Corrupt(format!("device {} is not certified by its owner: {e}", cert.device_id))
+                    SyncError::Corrupt(format!(
+                        "device {} is not certified by its owner: {e}",
+                        cert.device_id
+                    ))
                 })?;
                 devices.push(cert);
             }
@@ -638,26 +770,54 @@ impl SyncSession {
     /// Replaces the wiki key with a new one wrapped to every live device of
     /// every member, and seals the previous key under it with the point the
     /// new key takes over.
-    pub fn rotate_wiki_key(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid) -> Result<(), SyncError> {
+    pub fn rotate_wiki_key(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+    ) -> Result<(), SyncError> {
         let rotation = self.prepare_rotation(secrets, wiki_id, None)?;
         let r = &rotation;
-        self.remote()?.rotate_wiki_key(wiki_id, r.version, r.last_sync_id, &r.device_ids, &r.wraps, &r.sealed)?;
+        self.remote()?.rotate_wiki_key(
+            wiki_id,
+            r.version,
+            r.last_sync_id,
+            &r.device_ids,
+            &r.wraps,
+            &r.sealed,
+        )?;
         self.finish_rotation(rotation);
         Ok(())
     }
 
     /// Owner: removes a member and, in the same transaction, rotates the key
     /// to the remaining members' devices.
-    pub fn remove_member(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid, user_id: Uuid) -> Result<(), SyncError> {
+    pub fn remove_member(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+        user_id: Uuid,
+    ) -> Result<(), SyncError> {
         let rotation = self.prepare_rotation(secrets, wiki_id, Some(user_id))?;
         let r = &rotation;
-        self.remote()?
-            .remove_member(wiki_id, user_id, r.version, r.last_sync_id, &r.device_ids, &r.wraps, &r.sealed)?;
+        self.remote()?.remove_member(
+            wiki_id,
+            user_id,
+            r.version,
+            r.last_sync_id,
+            &r.device_ids,
+            &r.wraps,
+            &r.sealed,
+        )?;
         self.finish_rotation(rotation);
         Ok(())
     }
 
-    fn prepare_rotation(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid, without: Option<Uuid>) -> Result<Rotation, SyncError> {
+    fn prepare_rotation(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+        without: Option<Uuid>,
+    ) -> Result<Rotation, SyncError> {
         self.forget_wiki_key(wiki_id);
         let current = self.wiki_crypto(secrets, wiki_id)?;
         let devices: Vec<DeviceCert> = self
@@ -673,14 +833,28 @@ impl SyncSession {
             .map_err(SyncError::Corrupt)?;
         let last_sync_id = self.remote()?.fetch_last_sync_id(wiki_id)?;
         let sealed = key.seal_previous(wiki_id.as_bytes(), version, last_sync_id, &current.key);
-        Ok(Rotation { current, key, version, last_sync_id, device_ids: devices.iter().map(|c| c.device_id).collect(), wraps, sealed })
+        Ok(Rotation {
+            current,
+            key,
+            version,
+            last_sync_id,
+            device_ids: devices.iter().map(|c| c.device_id).collect(),
+            wraps,
+            sealed,
+        })
     }
 
     fn finish_rotation(&mut self, r: Rotation) {
         let wiki_id = r.current.wiki_id;
         let mut next = WikiCrypto::new(wiki_id, r.key, r.version);
         next.older = r.current.older.clone();
-        next.older.insert(r.current.key_version, OlderKey { key: r.current.key.clone(), last_sync_id: r.last_sync_id });
+        next.older.insert(
+            r.current.key_version,
+            OlderKey {
+                key: r.current.key.clone(),
+                last_sync_id: r.last_sync_id,
+            },
+        );
         next.signer = r.current.signer.clone();
         next.signers = r.current.signers.clone();
         next.key_log_head = r.current.key_log_head;
@@ -689,7 +863,11 @@ impl SyncSession {
 
     /// Unlinks one of this account's devices and rotates the key of every
     /// wiki it could read, so it reads nothing written afterwards.
-    pub fn unlink_device(&mut self, secrets: &dyn SecretStore, device_id: Uuid) -> Result<(), SyncError> {
+    pub fn unlink_device(
+        &mut self,
+        secrets: &dyn SecretStore,
+        device_id: Uuid,
+    ) -> Result<(), SyncError> {
         let remote = self.remote()?;
         remote.revoke_device(device_id)?;
         for wiki_id in remote.fetch_my_wiki_ids()? {
@@ -699,13 +877,21 @@ impl SyncSession {
     }
 
     /// This account's linked devices, for the Sync panel.
-    pub fn list_devices(&mut self, secrets: &dyn SecretStore) -> Result<Vec<DeviceInfo>, SyncError> {
+    pub fn list_devices(
+        &mut self,
+        secrets: &dyn SecretStore,
+    ) -> Result<Vec<DeviceInfo>, SyncError> {
         let keys = self.local_keys(secrets)?;
         let remote = self.remote()?;
         Ok(remote
             .fetch_device_list(remote.user_id()?)?
             .into_iter()
-            .map(|(id, kind, created_at)| DeviceInfo { this_device: id == keys.device_id, id, kind, created_at })
+            .map(|(id, kind, created_at)| DeviceInfo {
+                this_device: id == keys.device_id,
+                id,
+                kind,
+                created_at,
+            })
             .collect())
     }
 
@@ -721,8 +907,17 @@ impl SyncSession {
         })
     }
 
-    fn pin(&self, secrets: &dyn SecretStore, user_id: Uuid, identity: [u8; KEY_LEN]) -> Result<(), SyncError> {
-        let mut pins: HashMap<Uuid, Vec<u8>> = self.pins(secrets)?.into_iter().map(|(u, k)| (u, k.to_vec())).collect();
+    fn pin(
+        &self,
+        secrets: &dyn SecretStore,
+        user_id: Uuid,
+        identity: [u8; KEY_LEN],
+    ) -> Result<(), SyncError> {
+        let mut pins: HashMap<Uuid, Vec<u8>> = self
+            .pins(secrets)?
+            .into_iter()
+            .map(|(u, k)| (u, k.to_vec()))
+            .collect();
         pins.insert(user_id, identity.to_vec());
         let bytes = serde_json::to_vec(&pins).expect("a map of ids to bytes serializes");
         Ok(secrets.set(&format!("{PINS_PREFIX}{}", self.user_id()?), &bytes)?)
@@ -730,7 +925,11 @@ impl SyncSession {
 
     /// Another account's identity key, as long as it matches the one this
     /// device remembers (or is seen for the first time, and then remembered).
-    pub fn trusted_identity(&mut self, secrets: &dyn SecretStore, user_id: Uuid) -> Result<[u8; KEY_LEN], SyncError> {
+    pub fn trusted_identity(
+        &mut self,
+        secrets: &dyn SecretStore,
+        user_id: Uuid,
+    ) -> Result<[u8; KEY_LEN], SyncError> {
         let current = self
             .remote()?
             .fetch_identity(user_id)?
@@ -747,7 +946,11 @@ impl SyncSession {
 
     /// Trusts the identity the server now shows for `user_id`, after the
     /// user compared safety numbers.
-    pub fn confirm_identity(&mut self, secrets: &dyn SecretStore, user_id: Uuid) -> Result<(), SyncError> {
+    pub fn confirm_identity(
+        &mut self,
+        secrets: &dyn SecretStore,
+        user_id: Uuid,
+    ) -> Result<(), SyncError> {
         let current = self
             .remote()?
             .fetch_identity(user_id)?
@@ -757,14 +960,21 @@ impl SyncSession {
 
     /// The safety number between this account and `user_id`, from the
     /// identity the server shows now.
-    pub fn safety_number(&mut self, secrets: &dyn SecretStore, user_id: Uuid) -> Result<String, SyncError> {
+    pub fn safety_number(
+        &mut self,
+        secrets: &dyn SecretStore,
+        user_id: Uuid,
+    ) -> Result<String, SyncError> {
         let keys = self.local_keys(secrets)?;
         let me = self.user_id()?;
         let theirs = self
             .remote()?
             .fetch_identity(user_id)?
             .ok_or_else(|| SyncError::Corrupt(format!("account {user_id} has no identity")))?;
-        Ok(safety_number((me, &keys.identity.public()), (user_id, &theirs)))
+        Ok(safety_number(
+            (me, &keys.identity.public()),
+            (user_id, &theirs),
+        ))
     }
 
     /// Checks the key log: it only grew since the head this device last
@@ -776,14 +986,20 @@ impl SyncSession {
         self.verify_key_log_for(secrets, &[(me, identity)])
     }
 
-    fn verify_key_log_for(&mut self, secrets: &dyn SecretStore, accounts: &[(Uuid, [u8; KEY_LEN])]) -> Result<Head, SyncError> {
+    fn verify_key_log_for(
+        &mut self,
+        secrets: &dyn SecretStore,
+        accounts: &[(Uuid, [u8; KEY_LEN])],
+    ) -> Result<Head, SyncError> {
         let remote = self.remote()?;
         let log = remote.fetch_key_log(0)?;
         let leaves: Vec<keylog::Hash> = log.iter().map(|(_, _, leaf)| *leaf).collect();
         let name = format!("{KEY_LOG_PREFIX}{}", self.user_id()?);
         if let Some(head) = secrets.get(&name)?.as_deref().and_then(Head::from_bytes) {
             if !head.consistent_with(&leaves) {
-                return Err(SyncError::KeyLogMismatch("the log was rewritten since this device last checked it".into()));
+                return Err(SyncError::KeyLogMismatch(
+                    "the log was rewritten since this device last checked it".into(),
+                ));
             }
         }
         for (user_id, identity) in accounts {
@@ -797,9 +1013,15 @@ impl SyncSession {
                 })
                 .collect();
             let expected = keylog::leaf(*user_id, identity, &devices);
-            let logged = log.iter().rev().find(|(_, user, _)| user == user_id).map(|(_, _, leaf)| *leaf);
+            let logged = log
+                .iter()
+                .rev()
+                .find(|(_, user, _)| user == user_id)
+                .map(|(_, _, leaf)| *leaf);
             if logged != Some(expected) {
-                return Err(SyncError::KeyLogMismatch(format!("the newest entry for {user_id} does not match its keys")));
+                return Err(SyncError::KeyLogMismatch(format!(
+                    "the newest entry for {user_id} does not match its keys"
+                )));
             }
         }
         let head = Head::of(&leaves);
@@ -814,11 +1036,18 @@ impl SyncSession {
         if heads.is_empty() {
             return Ok(());
         }
-        let leaves: Vec<keylog::Hash> = self.remote()?.fetch_key_log(0)?.into_iter().map(|(_, _, leaf)| leaf).collect();
+        let leaves: Vec<keylog::Hash> = self
+            .remote()?
+            .fetch_key_log(0)?
+            .into_iter()
+            .map(|(_, _, leaf)| leaf)
+            .collect();
         if heads.iter().all(|head| head.consistent_with(&leaves)) {
             Ok(())
         } else {
-            Err(SyncError::KeyLogMismatch("another member was shown a different key log".into()))
+            Err(SyncError::KeyLogMismatch(
+                "another member was shown a different key log".into(),
+            ))
         }
     }
 
@@ -826,7 +1055,11 @@ impl SyncSession {
     /// the wiki key wrapped to each device their identity certified. Their
     /// identity is remembered on first use (see [`Self::trusted_identity`]).
     /// Returns how many were added.
-    pub fn add_accepted_members(&mut self, secrets: &dyn SecretStore, wiki_id: Uuid) -> Result<usize, SyncError> {
+    pub fn add_accepted_members(
+        &mut self,
+        secrets: &dyn SecretStore,
+        wiki_id: Uuid,
+    ) -> Result<usize, SyncError> {
         let remote = self.remote()?;
         let accepted = remote.fetch_accepted_invites(wiki_id)?;
         if accepted.is_empty() {
@@ -839,11 +1072,19 @@ impl SyncSession {
             let mut wraps = Vec::with_capacity(devices.len());
             for cert in &devices {
                 cert.verify(&identity).map_err(|e| {
-                    SyncError::Corrupt(format!("device {} is not certified by its owner: {e}", cert.device_id))
+                    SyncError::Corrupt(format!(
+                        "device {} is not certified by its owner: {e}",
+                        cert.device_id
+                    ))
                 })?;
                 wraps.push(
-                    wrap_for_device(&cert.public, wiki_id.as_bytes(), crypto.key_version, &crypto.key)
-                        .map_err(SyncError::Corrupt)?,
+                    wrap_for_device(
+                        &cert.public,
+                        wiki_id.as_bytes(),
+                        crypto.key_version,
+                        &crypto.key,
+                    )
+                    .map_err(SyncError::Corrupt)?,
                 );
             }
             let ids: Vec<Uuid> = devices.iter().map(|c| c.device_id).collect();
@@ -871,7 +1112,11 @@ pub fn wiki_slug_candidates(name: &str) -> impl Iterator<Item = String> {
         trimmed => trimmed.to_string(),
     };
     (1..).map(move |n| {
-        let suffix = if n == 1 { String::new() } else { format!("-{n}") };
+        let suffix = if n == 1 {
+            String::new()
+        } else {
+            format!("-{n}")
+        };
         let head = base[..base.len().min(64 - suffix.len())].trim_end_matches('-');
         format!("{head}{suffix}")
     })

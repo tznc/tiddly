@@ -3,8 +3,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { TestWiki } from "./test-utils";
 
-/* The collab widgets are not a plugin pack, so they read the shell's disabled list
- * from $:/config/Plugins/Disabled/$:/plugins/tiddly-collab and render nothing when off. */
+/* Collab widgets render nothing when $:/plugins/tiddly-collab is in the shell's disabled list. */
 describe("collab feature preview", () => {
   let wiki: TestWiki | undefined;
 
@@ -18,9 +17,7 @@ describe("collab feature preview", () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeQueries } = await wiki.open();
-    expect(
-      await iframeQueries.findByRole("button", { name: "Share" }),
-    ).toBeTruthy();
+    expect(await iframeQueries.findByRole("button", { name: "Share" })).toBeTruthy();
   }, 30000);
 
   it("hides the Share button and avoids an undefined-widget error while collab is off", async () => {

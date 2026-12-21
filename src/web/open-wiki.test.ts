@@ -37,9 +37,7 @@ describe("resolveWiki", () => {
   });
 
   it("refuses a wiki this account cannot see", async () => {
-    await expect(resolveWiki("ada/other", client())).rejects.toThrow(
-      "ada/other",
-    );
+    await expect(resolveWiki("ada/other", client())).rejects.toThrow("ada/other");
     await expect(resolveWiki("ada/garden", null)).rejects.toThrow("Sign in");
   });
 });
@@ -69,20 +67,14 @@ describe("moveUnsavedWiki", () => {
       remove: async (key: string) => void records.delete(key),
     };
     await moveUnsavedWiki(storage, ID);
-    expect([...records.keys()].sort()).toEqual(
-      ["secrets", `${ID}/db`, `${ID}/files`].sort(),
-    );
+    expect([...records.keys()].sort()).toEqual(["secrets", `${ID}/db`, `${ID}/files`].sort());
   });
 });
 
 describe("accountWikiUrl", () => {
   it("prefers the <owner>/<slug> address, else the id", async () => {
-    await expect(accountWikiUrl(ID, client())).resolves.toBe(
-      "/app/?wiki=ada/garden",
-    );
-    await expect(
-      accountWikiUrl(ID, client([{ ...rows[0], owner_username: null }])),
-    ).resolves.toBe(`/app/?wiki=${ID}`);
+    await expect(accountWikiUrl(ID, client())).resolves.toBe("/app/?wiki=ada/garden");
+    await expect(accountWikiUrl(ID, client([{ ...rows[0], owner_username: null }]))).resolves.toBe(`/app/?wiki=${ID}`);
   });
 });
 

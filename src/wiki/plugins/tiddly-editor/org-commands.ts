@@ -22,8 +22,7 @@ declare const $tw: {
   };
 };
 
-export type OrgCommand =
-  "todo" | "cycle" | "priority" | "scheduled" | "deadline";
+export type OrgCommand = "todo" | "cycle" | "priority" | "scheduled" | "deadline";
 
 const DATE = /^\d{4}-\d{2}-\d{2}/;
 
@@ -40,60 +39,38 @@ export const orgCommandPatch = (
   if (!date) return { [command]: undefined };
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return {};
   // Swap only the date, so a time or repeater already on the field survives.
-  const current =
-    typeof fields[command] === "string" ? (fields[command] as string) : "";
+  const current = typeof fields[command] === "string" ? (fields[command] as string) : "";
   return { [command]: DATE.test(current) ? current.replace(DATE, date) : date };
 };
 
-const runOrgCommand = (
-  title: string,
-  command: OrgCommand,
-  date?: string,
-): void => {
+const runOrgCommand = (title: string, command: OrgCommand, date?: string): void => {
   const tiddler = $tw.wiki.getTiddler(title);
   if (!tiddler) return;
   const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
-  const patch = orgCommandPatch(
-    command,
-    tiddler.fields,
-    seq,
-    toFloating(new Date()),
-    date,
-  );
+  const patch = orgCommandPatch(command, tiddler.fields, seq, toFloating(new Date()), date);
   $tw.wiki.addTiddler(new $tw.Tiddler(tiddler.fields, patch));
 };
 
 /** A small date popover at the cursor; Set writes the field, Clear removes it. */
-const openDatePicker = (
-  editor: TiptapEditor,
-  title: string,
-  field: "scheduled" | "deadline",
-): void => {
+const openDatePicker = (editor: TiptapEditor, title: string, field: "scheduled" | "deadline"): void => {
   document.querySelector(".tiddly-org-date-picker")?.remove();
   const current = String($tw.wiki.getTiddler(title)?.fields[field] ?? "");
   const form = document.createElement("form");
   form.className =
     "tiddly-org-date-picker fixed z-[9999] flex items-center gap-1 rounded-[10px] border border-border bg-popover p-1.5 text-[13px] shadow-lg";
-  form.setAttribute(
-    "aria-label",
-    field === "deadline" ? "Deadline" : "Scheduled",
-  );
+  form.setAttribute("aria-label", field === "deadline" ? "Deadline" : "Scheduled");
   const coords = editor.view.coordsAtPos(editor.state.selection.from);
   form.style.top = `${coords.bottom + 6}px`;
   form.style.left = `${coords.left}px`;
   const input = document.createElement("input");
   input.type = "date";
-  input.setAttribute(
-    "aria-label",
-    field === "deadline" ? "Deadline date" : "Scheduled date",
-  );
+  input.setAttribute("aria-label", field === "deadline" ? "Deadline date" : "Scheduled date");
   input.value = DATE.exec(current)?.[0] ?? toFloating(new Date()).slice(0, 10);
   const button = (label: string) => {
     const el = document.createElement("button");
     el.type = label === "Set" ? "submit" : "button";
     el.textContent = label;
-    el.className =
-      "cursor-pointer rounded-[6px] border border-border bg-transparent px-2 py-0.5";
+    el.className = "cursor-pointer rounded-[6px] border border-border bg-transparent px-2 py-0.5";
     return el;
   };
   const set = button("Set");
@@ -116,12 +93,7 @@ const openDatePicker = (
   input.focus();
 };
 
-export const ORG_SLASH_IDS = [
-  "todo",
-  "schedule",
-  "deadline",
-  "priority",
-] as const;
+export const ORG_SLASH_IDS = ["todo", "schedule", "deadline", "priority"] as const;
 type OrgSlashId = (typeof ORG_SLASH_IDS)[number];
 
 export const orgSlashItems = (title: string) => {
@@ -137,11 +109,7 @@ export const orgSlashItems = (title: string) => {
     run: (editor: TiptapEditor, range: { from: number; to: number }) => {
       editor.chain().focus().deleteRange(range).run();
       if (id === "schedule" || id === "deadline") {
-        openDatePicker(
-          editor,
-          title,
-          id === "schedule" ? "scheduled" : "deadline",
-        );
+        openDatePicker(editor, title, id === "schedule" ? "scheduled" : "deadline");
       } else {
         runOrgCommand(title, id);
       }

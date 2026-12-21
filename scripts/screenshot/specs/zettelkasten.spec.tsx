@@ -57,8 +57,18 @@ it("captures the Zettelkasten summary tile on Home", async () => {
   render(<App />);
   const wiki = new TestWiki();
   const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
-  await twPutTiddler("Fleeting Seed", { text: "a fleeting thought", tags: "Zettel", "note-stage": "fleeting", "zettel-id": "20260101000000000" } as never);
-  await twPutTiddler("Permanent Seed", { text: "a polished idea", tags: "Zettel", "note-stage": "permanent", "zettel-id": "20260101000000001" } as never);
+  await twPutTiddler("Fleeting Seed", {
+    text: "a fleeting thought",
+    tags: "Zettel",
+    "note-stage": "fleeting",
+    "zettel-id": "20260101000000000",
+  } as never);
+  await twPutTiddler("Permanent Seed", {
+    text: "a polished idea",
+    tags: "Zettel",
+    "note-stage": "permanent",
+    "zettel-id": "20260101000000001",
+  } as never);
   await twReloadWikiStore();
   await waitForTiddlerSynced(iframeWin, "Fleeting Seed");
   await waitForTiddlerSynced(iframeWin, "Permanent Seed");
@@ -86,12 +96,14 @@ it("captures Convert to Zettel and note-stage cycling from the ViewToolbar", asy
   await twReloadWikiStore();
   await waitForTiddlerSynced(iframeWin, "Plain Note");
 
-  const tw = (iframeWin as unknown as {
-    $tw: {
-      wiki: { getTiddler(t: string): { fields: Record<string, unknown> } | undefined; addTiddler(t: unknown): void };
-      Tiddler: new (...parts: unknown[]) => unknown;
-    };
-  }).$tw;
+  const tw = (
+    iframeWin as unknown as {
+      $tw: {
+        wiki: { getTiddler(t: string): { fields: Record<string, unknown> } | undefined; addTiddler(t: unknown): void };
+        Tiddler: new (...parts: unknown[]) => unknown;
+      };
+    }
+  ).$tw;
   const existingStory = tw.wiki.getTiddler("$:/StoryList");
   tw.wiki.addTiddler(new tw.Tiddler(existingStory, { list: "[[Plain Note]]" }));
 

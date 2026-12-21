@@ -28,7 +28,11 @@ it("captures an outline block with nested first-class pages, marking one done an
 
   await waitFor(
     () => {
-      const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } } }).$tw;
+      const tw = (
+        iframeWin as unknown as {
+          $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } };
+        }
+      ).$tw;
       expect(tw.wiki.getTiddler("Project Plan")?.fields?.text).toBe("<$tiddly-bullets-outline/>");
     },
     { timeout: 15000 },
@@ -37,7 +41,9 @@ it("captures an outline block with nested first-class pages, marking one done an
 
   const frame = await waitFor(
     () => {
-      const element = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Project Plan"]') as HTMLElement | null;
+      const element = iframeBody.querySelector(
+        '.tc-tiddler-frame[data-tiddler-title="Project Plan"]',
+      ) as HTMLElement | null;
       expect(element?.querySelector('[data-block="outlineBlock"]')).toBeTruthy();
       return element as HTMLElement;
     },
@@ -53,7 +59,9 @@ it("captures an outline block with nested first-class pages, marking one done an
   });
 
   const addFirstBullet = await waitFor(() => {
-    const button = Array.from(outlineBlock.querySelectorAll("button")).find((el) => el.textContent?.includes("Add your first bullet"));
+    const button = Array.from(outlineBlock.querySelectorAll("button")).find((el) =>
+      el.textContent?.includes("Add your first bullet"),
+    );
     expect(button).toBeTruthy();
     return button as HTMLButtonElement;
   });

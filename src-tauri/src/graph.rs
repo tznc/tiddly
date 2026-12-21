@@ -100,13 +100,24 @@ pub fn full_reindex(
     now: &str,
     mode: &str,
 ) -> Result<(), String> {
-    let tx = connection.unchecked_transaction().map_err(|error| error.to_string())?;
-    tx.execute("DELETE FROM graph_edges WHERE wiki_root = ?1", params![wiki_root])
+    let tx = connection
+        .unchecked_transaction()
         .map_err(|error| error.to_string())?;
-    tx.execute("DELETE FROM graph_nodes WHERE wiki_root = ?1", params![wiki_root])
-        .map_err(|error| error.to_string())?;
-    tx.execute("DELETE FROM graph_aliases WHERE wiki_root = ?1", params![wiki_root])
-        .map_err(|error| error.to_string())?;
+    tx.execute(
+        "DELETE FROM graph_edges WHERE wiki_root = ?1",
+        params![wiki_root],
+    )
+    .map_err(|error| error.to_string())?;
+    tx.execute(
+        "DELETE FROM graph_nodes WHERE wiki_root = ?1",
+        params![wiki_root],
+    )
+    .map_err(|error| error.to_string())?;
+    tx.execute(
+        "DELETE FROM graph_aliases WHERE wiki_root = ?1",
+        params![wiki_root],
+    )
+    .map_err(|error| error.to_string())?;
 
     let mut docs: BTreeMap<String, (Vec<String>, Vec<String>, String)> = BTreeMap::new();
     for (title, fields) in notes {
@@ -117,7 +128,11 @@ pub fn full_reindex(
         let text = indexable_text(fields);
         docs.insert(
             title.clone(),
-            (parse_tag_list(fields.get("tags")), extract_bracket_links(&text).into_iter().collect(), text),
+            (
+                parse_tag_list(fields.get("tags")),
+                extract_bracket_links(&text).into_iter().collect(),
+                text,
+            ),
         );
     }
 
@@ -160,7 +175,9 @@ pub fn incremental_upsert(
     fields: &TwFields,
     now: &str,
 ) -> Result<(), String> {
-    let tx = connection.unchecked_transaction().map_err(|error| error.to_string())?;
+    let tx = connection
+        .unchecked_transaction()
+        .map_err(|error| error.to_string())?;
     tx.execute(
         "DELETE FROM graph_edges WHERE wiki_root = ?1 AND source_title = ?2",
         params![wiki_root, title],
@@ -171,8 +188,11 @@ pub fn incremental_upsert(
         params![wiki_root, title],
     )
     .map_err(|error| error.to_string())?;
-    tx.execute("DELETE FROM graph_aliases WHERE wiki_root = ?1 AND title = ?2", params![wiki_root, title])
-        .map_err(|error| error.to_string())?;
+    tx.execute(
+        "DELETE FROM graph_aliases WHERE wiki_root = ?1 AND title = ?2",
+        params![wiki_root, title],
+    )
+    .map_err(|error| error.to_string())?;
 
     if is_user_note(title, fields) {
         insert_aliases(&tx, wiki_root, title, fields)?;
@@ -219,14 +239,19 @@ pub fn incremental_delete(
     title: &str,
     now: &str,
 ) -> Result<(), String> {
-    let tx = connection.unchecked_transaction().map_err(|error| error.to_string())?;
+    let tx = connection
+        .unchecked_transaction()
+        .map_err(|error| error.to_string())?;
     tx.execute(
         "DELETE FROM graph_edges WHERE wiki_root = ?1 AND (source_title = ?2 OR target_title = ?2)",
         params![wiki_root, title],
     )
     .map_err(|error| error.to_string())?;
-    tx.execute("DELETE FROM graph_aliases WHERE wiki_root = ?1 AND title = ?2", params![wiki_root, title])
-        .map_err(|error| error.to_string())?;
+    tx.execute(
+        "DELETE FROM graph_aliases WHERE wiki_root = ?1 AND title = ?2",
+        params![wiki_root, title],
+    )
+    .map_err(|error| error.to_string())?;
     tx.execute(
         "DELETE FROM graph_nodes WHERE wiki_root = ?1 AND title = ?2",
         params![wiki_root, title],
@@ -394,7 +419,13 @@ pub fn node_detail(
     let backlinks = backlink_titles
         .into_iter()
         .map(|backlink_title| GraphBacklink {
-            snippet: build_backlink_snippet(text_by_title.get(backlink_title.as_str()).map(String::as_str).unwrap_or_default(), title),
+            snippet: build_backlink_snippet(
+                text_by_title
+                    .get(backlink_title.as_str())
+                    .map(String::as_str)
+                    .unwrap_or_default(),
+                title,
+            ),
             title: backlink_title,
         })
         .collect();
@@ -407,7 +438,12 @@ pub fn node_detail(
     })
 }
 
-fn write_meta(connection: &Connection, wiki_root: &str, now: &str, mode: &str) -> Result<(), String> {
+fn write_meta(
+    connection: &Connection,
+    wiki_root: &str,
+    now: &str,
+    mode: &str,
+) -> Result<(), String> {
     connection
         .execute(
             "
@@ -425,7 +461,12 @@ fn write_meta(connection: &Connection, wiki_root: &str, now: &str, mode: &str) -
 }
 
 /// Records the `id:`/`denote:` link targets an Org note answers to.
-fn insert_aliases(connection: &Connection, wiki_root: &str, title: &str, fields: &TwFields) -> Result<(), String> {
+fn insert_aliases(
+    connection: &Connection,
+    wiki_root: &str,
+    title: &str,
+    fields: &TwFields,
+) -> Result<(), String> {
     for (alias, _) in org_link_aliases(title, fields) {
         connection
             .execute(
@@ -482,7 +523,10 @@ fn extract_bracket_links(text: &str) -> HashSet<String> {
         // truncate at whichever of `|`/`#` appears first so the link
         // resolves against the base title instead of the literal string.
         // Org links put a description after `][`: `[[id:…][the roses]]`.
-        let cut = raw.find(['|', '#']).unwrap_or(raw.len()).min(raw.find("][").unwrap_or(raw.len()));
+        let cut = raw
+            .find(['|', '#'])
+            .unwrap_or(raw.len())
+            .min(raw.find("][").unwrap_or(raw.len()));
         let target = raw[..cut].trim();
         if !target.is_empty() {
             links.insert(target.to_string());
@@ -507,13 +551,17 @@ fn extract_hashtag_links(text: &str) -> HashSet<String> {
             i += 1;
             continue;
         }
-        let preceded_by_word_char = i > 0 && (chars[i - 1].is_alphanumeric() || chars[i - 1] == '_');
+        let preceded_by_word_char =
+            i > 0 && (chars[i - 1].is_alphanumeric() || chars[i - 1] == '_');
         if preceded_by_word_char {
             i += 1;
             continue;
         }
         if chars.get(i + 1..i + 3) == Some(&['[', '[']) {
-            if let Some(end_offset) = chars[i + 3..].windows(2).position(|window| window == [']', ']']) {
+            if let Some(end_offset) = chars[i + 3..]
+                .windows(2)
+                .position(|window| window == [']', ']'])
+            {
                 let tag: String = chars[i + 3..i + 3 + end_offset].iter().collect();
                 let tag = tag.trim();
                 if !tag.is_empty() {
@@ -524,7 +572,9 @@ fn extract_hashtag_links(text: &str) -> HashSet<String> {
             }
         }
         let mut j = i + 1;
-        while j < chars.len() && (chars[j].is_alphanumeric() || chars[j] == '_' || chars[j] == '-' || chars[j] == '/') {
+        while j < chars.len()
+            && (chars[j].is_alphanumeric() || chars[j] == '_' || chars[j] == '-' || chars[j] == '/')
+        {
             j += 1;
         }
         if j > i + 1 {
@@ -574,7 +624,10 @@ mod tests {
 
     #[test]
     fn extract_bracket_links_strips_alias_and_heading_suffixes() {
-        assert_eq!(extract_bracket_links("[[Target]]"), HashSet::from(["Target".to_string()]));
+        assert_eq!(
+            extract_bracket_links("[[Target]]"),
+            HashSet::from(["Target".to_string()])
+        );
         assert_eq!(
             extract_bracket_links("[[Target|Alias]]"),
             HashSet::from(["Target".to_string()]),
@@ -620,30 +673,59 @@ mod tests {
         let conn = open_db();
         let scene = r##"{"elements":[{"id":"r","type":"rectangle","strokeColor":"#1971c2","link":"#Sleep notes"},{"id":"a","type":"arrow","points":[[0,0],[90,0]]},{"id":"t","type":"text","text":"see [[Cortex]]"}]}"##;
         let notes = vec![
-            ("Arch".to_string(), fields(&[("title", "Arch"), ("type", "application/vnd.excalidraw+json"), ("text", scene)])),
-            ("Sleep notes".to_string(), fields(&[("title", "Sleep notes"), ("text", "x")])),
-            ("Cortex".to_string(), fields(&[("title", "Cortex"), ("text", "y")])),
-            ("1971c2".to_string(), fields(&[("title", "1971c2"), ("text", "a colour, not a tag")])),
+            (
+                "Arch".to_string(),
+                fields(&[
+                    ("title", "Arch"),
+                    ("type", "application/vnd.excalidraw+json"),
+                    ("text", scene),
+                ]),
+            ),
+            (
+                "Sleep notes".to_string(),
+                fields(&[("title", "Sleep notes"), ("text", "x")]),
+            ),
+            (
+                "Cortex".to_string(),
+                fields(&[("title", "Cortex"), ("text", "y")]),
+            ),
+            (
+                "1971c2".to_string(),
+                fields(&[("title", "1971c2"), ("text", "a colour, not a tag")]),
+            ),
         ];
         full_reindex(&conn, "w", &notes, "20260101000000000", "startup").unwrap();
         let detail = node_detail(&conn, "w", "Arch", &notes).unwrap();
-        assert_eq!(detail.outgoing, vec!["Cortex".to_string(), "Sleep notes".to_string()]);
+        assert_eq!(
+            detail.outgoing,
+            vec!["Cortex".to_string(), "Sleep notes".to_string()]
+        );
     }
 
     #[test]
     fn full_index_filters_and_deduplicates() {
         let conn = open_db();
         let notes = vec![
-            ("$:/Sys".to_string(), fields(&[("title", "$:/Sys"), ("text", "x")])),
+            (
+                "$:/Sys".to_string(),
+                fields(&[("title", "$:/Sys"), ("text", "x")]),
+            ),
             (
                 "Draft".to_string(),
                 fields(&[("title", "Draft"), ("text", "x"), ("draft.of", "Real")]),
             ),
             (
                 "Real".to_string(),
-                fields(&[("title", "Real"), ("text", "[[Another]] [[Another]]"), ("tags", "project project")]),
+                fields(&[
+                    ("title", "Real"),
+                    ("text", "[[Another]] [[Another]]"),
+                    ("tags", "project project"),
+                ]),
             ),
-            ("Another".to_string(), fields(&[("title", "Another"), ("text", "body")])),
+            (
+                "Another".to_string(),
+                fields(&[("title", "Another"), ("text", "body")]),
+            ),
         ];
         full_reindex(&conn, "wiki-a", &notes, "20260101000000000", "startup").unwrap();
 
@@ -654,7 +736,10 @@ mod tests {
 
     #[test]
     fn org_links_take_the_target_before_the_description() {
-        assert_eq!(extract_bracket_links("[[id:abc][the roses]] [[Target][desc]]"), HashSet::from(["id:abc".to_string(), "Target".to_string()]));
+        assert_eq!(
+            extract_bracket_links("[[id:abc][the roses]] [[Target][desc]]"),
+            HashSet::from(["id:abc".to_string(), "Target".to_string()])
+        );
     }
 
     #[test]
@@ -667,31 +752,60 @@ mod tests {
         };
         let journal = "See [[id:head-1][the roses]], [[id:file-1]] and [[denote:20220610T043241]].";
         let notes = vec![
-            org("Garden", &[("id", "file-1")], "* Roses\n:PROPERTIES:\n:ID: head-1\n:END:\n"),
-            org("Plan", &[("identifier", "20220610T043241")], "#+title: Plan\n"),
-            ("Journal".to_string(), fields(&[("title", "Journal"), ("text", journal)])),
+            org(
+                "Garden",
+                &[("id", "file-1")],
+                "* Roses\n:PROPERTIES:\n:ID: head-1\n:END:\n",
+            ),
+            org(
+                "Plan",
+                &[("identifier", "20220610T043241")],
+                "#+title: Plan\n",
+            ),
+            (
+                "Journal".to_string(),
+                fields(&[("title", "Journal"), ("text", journal)]),
+            ),
         ];
         full_reindex(&conn, "w", &notes, "20260101000000000", "startup").unwrap();
         let detail = node_detail(&conn, "w", "Journal", &notes).unwrap();
-        assert_eq!(detail.outgoing, vec!["Garden".to_string(), "Plan".to_string()]);
-        assert_eq!(node_detail(&conn, "w", "Garden", &notes).unwrap().backlinks[0].title, "Journal");
+        assert_eq!(
+            detail.outgoing,
+            vec!["Garden".to_string(), "Plan".to_string()]
+        );
+        assert_eq!(
+            node_detail(&conn, "w", "Garden", &notes).unwrap().backlinks[0].title,
+            "Journal"
+        );
 
         // Incremental updates resolve against the ids recorded for the other notes.
         incremental_delete(&conn, "w", "Journal", "20260102000000000").unwrap();
         let (title, note) = notes[2].clone();
         incremental_upsert(&conn, "w", &title, &note, "20260102000000000").unwrap();
-        assert_eq!(node_detail(&conn, "w", "Journal", &notes).unwrap().outgoing.len(), 2);
+        assert_eq!(
+            node_detail(&conn, "w", "Journal", &notes)
+                .unwrap()
+                .outgoing
+                .len(),
+            2
+        );
         incremental_delete(&conn, "w", "Plan", "20260103000000000").unwrap();
         incremental_upsert(&conn, "w", &title, &note, "20260103000000000").unwrap();
-        assert_eq!(node_detail(&conn, "w", "Journal", &notes).unwrap().outgoing, vec!["Garden".to_string()]);
+        assert_eq!(
+            node_detail(&conn, "w", "Journal", &notes).unwrap().outgoing,
+            vec!["Garden".to_string()]
+        );
     }
 
     #[test]
     fn incremental_upsert_delete_and_wiki_scoping() {
         let conn = open_db();
         let notes_a = vec![
-            ("A".to_string(), fields(&[("title", "A"), ("text", "[[B]]"), ("tags", "x")])),
-            ("B".to_string(), fields(&[("title", "B"), ("text", "body")]))
+            (
+                "A".to_string(),
+                fields(&[("title", "A"), ("text", "[[B]]"), ("tags", "x")]),
+            ),
+            ("B".to_string(), fields(&[("title", "B"), ("text", "body")])),
         ];
         let notes_b = vec![("Z".to_string(), fields(&[("title", "Z"), ("text", "body")]))];
         full_reindex(&conn, "wiki-a", &notes_a, "20260101000000000", "startup").unwrap();
@@ -703,8 +817,22 @@ mod tests {
         assert_eq!(net_a.stats.node_count, 1);
         assert_eq!(net_b.stats.node_count, 1);
 
-        incremental_upsert(&conn, "wiki-a", "B", &fields(&[("title", "B"), ("text", "body")]), "20260103000000000").unwrap();
-        incremental_upsert(&conn, "wiki-a", "A", &fields(&[("title", "A"), ("text", "[[B]]")]), "20260103000000000").unwrap();
+        incremental_upsert(
+            &conn,
+            "wiki-a",
+            "B",
+            &fields(&[("title", "B"), ("text", "body")]),
+            "20260103000000000",
+        )
+        .unwrap();
+        incremental_upsert(
+            &conn,
+            "wiki-a",
+            "A",
+            &fields(&[("title", "A"), ("text", "[[B]]")]),
+            "20260103000000000",
+        )
+        .unwrap();
 
         let detail = node_detail(&conn, "wiki-a", "B", &notes_a).unwrap();
         assert_eq!(detail.backlinks.len(), 1);

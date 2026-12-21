@@ -39,18 +39,51 @@ fn the_leaf_covers_the_identity_and_every_live_device() {
     let (phone, laptop) = (DeviceKeys::generate(), DeviceKeys::generate());
     let phone_cert = identity.certify(user, Uuid::from_u128(2), &phone.public());
     let laptop_cert = identity.certify(user, Uuid::from_u128(3), &laptop.public());
-    let both = leaf(user, &identity.public(), &[(laptop_cert.clone(), false), (phone_cert.clone(), false)]);
-    assert_eq!(both, leaf(user, &identity.public(), &[(phone_cert.clone(), false), (laptop_cert.clone(), false)]),
-        "device order does not matter");
-    assert_ne!(both, leaf(user, &identity.public(), &[(phone_cert.clone(), false)]), "a missing device");
-    assert_ne!(both, leaf(user, &IdentityKey::generate().public(), &[(phone_cert.clone(), false), (laptop_cert.clone(), false)]));
-    assert_ne!(both, leaf(user, &identity.public(), &[(phone_cert, true), (laptop_cert, false)]), "the device kind");
+    let both = leaf(
+        user,
+        &identity.public(),
+        &[(laptop_cert.clone(), false), (phone_cert.clone(), false)],
+    );
+    assert_eq!(
+        both,
+        leaf(
+            user,
+            &identity.public(),
+            &[(phone_cert.clone(), false), (laptop_cert.clone(), false)]
+        ),
+        "device order does not matter"
+    );
+    assert_ne!(
+        both,
+        leaf(user, &identity.public(), &[(phone_cert.clone(), false)]),
+        "a missing device"
+    );
+    assert_ne!(
+        both,
+        leaf(
+            user,
+            &IdentityKey::generate().public(),
+            &[(phone_cert.clone(), false), (laptop_cert.clone(), false)]
+        )
+    );
+    assert_ne!(
+        both,
+        leaf(
+            user,
+            &identity.public(),
+            &[(phone_cert, true), (laptop_cert, false)]
+        ),
+        "the device kind"
+    );
 }
 
 #[test]
 fn a_log_that_only_grew_is_consistent_with_an_earlier_head() {
     let leaves: Vec<[u8; 32]> = (0..5u8).map(|i| [i; 32]).collect();
-    let head = Head { size: 3, root: root(&leaves[..3]) };
+    let head = Head {
+        size: 3,
+        root: root(&leaves[..3]),
+    };
     assert!(head.consistent_with(&leaves));
     let mut rewritten = leaves.clone();
     rewritten[1][0] ^= 1;

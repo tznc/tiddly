@@ -1,25 +1,10 @@
-import {
-  act,
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { emitEvent } from "./setup";
 import { TestWiki } from "./test-utils";
 
-const PREVIEW_ROWS = [
-  "Agents",
-  "Trees",
-  "Tasks",
-  "Collaboration",
-  "Citations",
-  "Canvas",
-  "Flashcards",
-];
+const PREVIEW_ROWS = ["Agents", "Trees", "Tasks", "Collaboration", "Citations", "Canvas", "Flashcards"];
 
 const iframeDisabledPlugins = (): string[] => {
   const frames = screen.getAllByTitle("TiddlyWiki") as HTMLIFrameElement[];
@@ -30,8 +15,7 @@ const iframeDisabledPlugins = (): string[] => {
 
 const rowOf = (toggle: HTMLElement) => toggle.closest("li") as HTMLElement;
 
-/* Settings > Plugins marks preview plugins with a Preview badge. Their switch turns the
- * preview on or off on this device; off keeps the plugin from booting. */
+/* Preview plugins carry a badge; their switch turns the preview on or off on this device. */
 describe("preview plugins in Settings > Plugins", () => {
   let wiki: TestWiki | undefined;
 
@@ -54,16 +38,12 @@ describe("preview plugins in Settings > Plugins", () => {
     wiki = new TestWiki();
     await wiki.open();
     const dialog = await openSettings();
-    expect(
-      within(dialog).queryByRole("tab", { name: "Feature preview" }),
-    ).toBeNull();
+    expect(within(dialog).queryByRole("tab", { name: "Feature preview" })).toBeNull();
 
     for (const name of PREVIEW_ROWS) {
       const toggle = await within(dialog).findByRole("switch", { name });
       expect(within(rowOf(toggle)).getByText("Preview")).toBeTruthy();
-      await waitFor(() =>
-        expect(toggle.getAttribute("aria-checked")).toBe("true"),
-      );
+      await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
     }
     const home = within(dialog).getByRole("switch", { name: "Home" });
     expect(within(rowOf(home)).queryByText("Preview")).toBeNull();
@@ -81,12 +61,8 @@ describe("preview plugins in Settings > Plugins", () => {
 
     await user.click(toggle);
 
-    await waitFor(() =>
-      expect(toggle.getAttribute("aria-checked")).toBe("false"),
-    );
+    await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("false"));
     expect(localStorage.getItem("tiddly.featurePreview.cite")).toBe("false");
-    await waitFor(() =>
-      expect(iframeDisabledPlugins()).toContain("$:/plugins/tiddly-cite"),
-    );
+    await waitFor(() => expect(iframeDisabledPlugins()).toContain("$:/plugins/tiddly-cite"));
   }, 30000);
 });

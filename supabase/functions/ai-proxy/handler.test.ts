@@ -10,7 +10,9 @@ const upstreamOk = () =>
       { type: "message_start", message: { usage: { input_tokens: 9, output_tokens: 0 } } },
       { type: "content_block_delta", delta: { type: "text_delta", text: "Hi" } },
       { type: "message_delta", usage: { output_tokens: 4 } },
-    ].map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""),
+    ]
+      .map((e) => `data: ${JSON.stringify(e)}\n\n`)
+      .join(""),
   );
 
 const fakeDeps = (over: Partial<ProxyDeps> = {}) => {
@@ -21,8 +23,8 @@ const fakeDeps = (over: Partial<ProxyDeps> = {}) => {
         id === "luna"
           ? { provider: "anthropic", upstream_model: "up-luna", max_input_tokens: null }
           : id === "small"
-          ? { provider: "anthropic", upstream_model: "up-small", max_input_tokens: 10 }
-          : null,
+            ? { provider: "anthropic", upstream_model: "up-small", max_input_tokens: 10 }
+            : null,
       ),
     reserve: (user, model, estimate) => {
       calls.push(`reserve:${user}:${model}:${estimate}`);
@@ -39,7 +41,10 @@ const fakeDeps = (over: Partial<ProxyDeps> = {}) => {
 };
 
 const events = async (res: Response) =>
-  (await res.text()).split("\n\n").filter(Boolean).map((l) => JSON.parse(l.replace(/^data: /, "")));
+  (await res.text())
+    .split("\n\n")
+    .filter(Boolean)
+    .map((l) => JSON.parse(l.replace(/^data: /, "")));
 
 Deno.test("rejects malformed bodies", async () => {
   const { deps } = fakeDeps();
@@ -61,10 +66,21 @@ Deno.test("prompts over the model's input cap are refused before reserving", asy
 
 Deno.test("cache tokens are settled with the call", async () => {
   const upstream = () =>
-    Promise.resolve(new Response(
-      [{ type: "message_start", message: { usage: { input_tokens: 9, output_tokens: 0, cache_creation_input_tokens: 5, cache_read_input_tokens: 6 } } },
-       { type: "message_delta", usage: { output_tokens: 4 } }].map((e) => `data: ${JSON.stringify(e)}\n\n`).join(""),
-    ));
+    Promise.resolve(
+      new Response(
+        [
+          {
+            type: "message_start",
+            message: {
+              usage: { input_tokens: 9, output_tokens: 0, cache_creation_input_tokens: 5, cache_read_input_tokens: 6 },
+            },
+          },
+          { type: "message_delta", usage: { output_tokens: 4 } },
+        ]
+          .map((e) => `data: ${JSON.stringify(e)}\n\n`)
+          .join(""),
+      ),
+    );
   const { deps, calls } = fakeDeps({ fetch: upstream });
   await (await handleProxy(BODY, "u1", deps, KEYS)).text();
   assertEquals(calls.at(-1), "settle:7:9:4:5:6");
@@ -76,7 +92,9 @@ Deno.test("unknown models are 404", async () => {
 });
 
 Deno.test("quota refusals become 402 with an upgrade hint", async () => {
-  const { deps } = fakeDeps({ reserve: () => Promise.reject(new QuotaError(402, "hosted AI requires the Sync or Pro plan")) });
+  const { deps } = fakeDeps({
+    reserve: () => Promise.reject(new QuotaError(402, "hosted AI requires the Sync or Pro plan")),
+  });
   const res = await handleProxy(BODY, "u1", deps, KEYS);
   assertEquals(res.status, 402);
   assertEquals(await res.json(), { error: "hosted AI requires the Sync or Pro plan", upgrade: true });
@@ -100,7 +118,6 @@ Deno.test("streams text, settles actual usage and reports remaining quota", asyn
     { type: "text", text: "Hi" },
     { type: "done", input_tokens: 9, output_tokens: 4, remaining: 987 },
   ]);
-  // Estimate: ceil(11 chars / 4) input + 100 max output.
   assertEquals(calls, ["reserve:u1:luna:103", "settle:7:9:4:0:0"]);
 });
 
@@ -138,7 +155,10 @@ Deno.test("a failed upstream call bills nothing, so it is not metered", async ()
 
 Deno.test("a failed settle is not metered", async () => {
   const metered: number[] = [];
-  const { deps } = fakeDeps({ settle: () => Promise.reject(new Error("db down")), meter: (id) => void metered.push(id) });
+  const { deps } = fakeDeps({
+    settle: () => Promise.reject(new Error("db down")),
+    meter: (id) => void metered.push(id),
+  });
   await (await handleProxy(BODY, "u1", deps, KEYS)).text().catch(() => {});
   assertEquals(metered, []);
 });
@@ -150,7 +170,9 @@ Deno.test("passes tool turns and tools upstream and streams tool calls back", as
     { type: "content_block_start", index: 0, content_block: { type: "tool_use", id: "t2", name: "plugin_guide" } },
     { type: "content_block_delta", index: 0, delta: { type: "input_json_delta", partial_json: "{}" } },
     { type: "message_delta", usage: { output_tokens: 4 } },
-  ].map((e) => `data: ${JSON.stringify(e)}\n\n`).join("");
+  ]
+    .map((e) => `data: ${JSON.stringify(e)}\n\n`)
+    .join("");
   const { deps } = fakeDeps({
     fetch: async (req) => {
       sent = await req.json();

@@ -59,7 +59,8 @@ pub struct PluginPreview {
     pub open: Option<String>,
     /// Sample tiddlers for the preview wiki, keyed by title (all fields as strings). The
     /// preview has no access to the user's wiki, so seed the data the view needs.
-    pub seed: Option<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>>,
+    pub seed:
+        Option<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>>,
     /// Viewport width in pixels (default 1280).
     pub width: Option<u32>,
     /// Viewport height in pixels (default 800).
@@ -79,10 +80,15 @@ fn preview_result(result: &serde_json::Value) -> CallToolResult {
     let summary = if errors.is_empty() {
         "No errors while the preview booted and rendered.".to_string()
     } else {
-        format!("Errors while the preview booted and rendered:\n- {}", errors.join("\n- "))
+        format!(
+            "Errors while the preview booted and rendered:\n- {}",
+            errors.join("\n- ")
+        )
     };
     let text = result["text"].as_str().unwrap_or_default();
-    content.push(ContentBlock::text(format!("{summary}\n\nVisible text:\n{text}")));
+    content.push(ContentBlock::text(format!(
+        "{summary}\n\nVisible text:\n{text}"
+    )));
     CallToolResult::success(content)
 }
 
@@ -120,7 +126,8 @@ pub struct PluginWrite {
     /// Inner tiddlers to add or replace, keyed by title. A title without "$:/" is relative to
     /// the plugin ("page" becomes "$:/plugins/user/<slug>/page"). A title outside the plugin
     /// overrides that tiddler (for example a built-in plugin's stylesheet).
-    pub tiddlers: Option<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>>,
+    pub tiddlers:
+        Option<std::collections::BTreeMap<String, std::collections::BTreeMap<String, String>>>,
     /// Inner tiddler titles to remove.
     pub remove: Option<Vec<String>>,
     /// Start from an empty plugin instead of patching the existing one.
@@ -223,14 +230,19 @@ pub struct ChatTools {
 
 impl Default for ChatTools {
     fn default() -> Self {
-        let channel = std::env::var(URL_ENV).ok().zip(std::env::var(TOKEN_ENV).ok());
+        let channel = std::env::var(URL_ENV)
+            .ok()
+            .zip(std::env::var(TOKEN_ENV).ok());
         Self::with_channel(channel)
     }
 }
 
 impl ChatTools {
     pub fn with_channel(channel: Option<(String, String)>) -> Self {
-        Self { tool_router: Self::tool_router(), channel }
+        Self {
+            tool_router: Self::tool_router(),
+            channel,
+        }
     }
 
     /// Runs a tool in the app and returns its JSON result as text.
@@ -241,9 +253,15 @@ impl ChatTools {
         }
     }
 
-    async fn call_app(&self, name: &'static str, arguments: impl Serialize) -> Result<serde_json::Value, String> {
+    async fn call_app(
+        &self,
+        name: &'static str,
+        arguments: impl Serialize,
+    ) -> Result<serde_json::Value, String> {
         let Some((url, token)) = self.channel.clone() else {
-            return Err("Plugin tools need the Tiddly app, which did not start this tool server.".into());
+            return Err(
+                "Plugin tools need the Tiddly app, which did not start this tool server.".into(),
+            );
         };
         let arguments = serde_json::to_value(arguments).unwrap_or_default();
         tokio::task::spawn_blocking(move || forward(&url, &token, name, arguments))
@@ -340,7 +358,10 @@ impl ChatTools {
     #[tool(
         description = "Check a plugin pack without running it: JSON shape, namespace, protected overrides, JavaScript syntax, module types, and that every <$widget> its wikitext uses is exported. Also lists what its code can reach (risks), which the user sees at review. Fix every error before asking the user to enable the plugin."
     )]
-    async fn plugin_validate(&self, Parameters(request): Parameters<PluginValidate>) -> CallToolResult {
+    async fn plugin_validate(
+        &self,
+        Parameters(request): Parameters<PluginValidate>,
+    ) -> CallToolResult {
         self.forward(PLUGIN_VALIDATE, request).await
     }
 
@@ -354,14 +375,20 @@ impl ChatTools {
     #[tool(
         description = "Ask the user to review and approve a pending plugin. Opens the review dialog (contents, risks) and waits for the answer. On approval the wiki reloads with the plugin running. Returns {approved: true|false}."
     )]
-    async fn plugin_request_enable(&self, Parameters(request): Parameters<PluginRef>) -> CallToolResult {
+    async fn plugin_request_enable(
+        &self,
+        Parameters(request): Parameters<PluginRef>,
+    ) -> CallToolResult {
         self.forward(PLUGIN_REQUEST_ENABLE, request).await
     }
 
     #[tool(
         description = "Render a plugin (pending ones too) in a sandboxed preview wiki, without access to the user's data or the disk, and return a screenshot, any errors raised while it booted and rendered, and the visible text. Use it after plugin_write to check your work, and iterate."
     )]
-    async fn plugin_preview(&self, Parameters(request): Parameters<PluginPreview>) -> CallToolResult {
+    async fn plugin_preview(
+        &self,
+        Parameters(request): Parameters<PluginPreview>,
+    ) -> CallToolResult {
         match self.call_app(PLUGIN_PREVIEW, request).await {
             Ok(result) => preview_result(&result),
             Err(message) => error(&message),
@@ -385,23 +412,34 @@ impl ChatTools {
     #[tool(
         description = "Search the Tiddly plugin registry (plugins shared by other users) by name or description. Needs the user signed in. Check here before building something that may already exist."
     )]
-    async fn registry_search(&self, Parameters(request): Parameters<RegistrySearch>) -> CallToolResult {
+    async fn registry_search(
+        &self,
+        Parameters(request): Parameters<RegistrySearch>,
+    ) -> CallToolResult {
         self.forward(REGISTRY_SEARCH, request).await
     }
 
     #[tool(
         description = "Install a plugin from the registry into this wiki as $:/plugins/registry/<slug>. It stays off until the user reviews it (plugin_request_enable)."
     )]
-    async fn registry_install(&self, Parameters(request): Parameters<RegistryInstall>) -> CallToolResult {
+    async fn registry_install(
+        &self,
+        Parameters(request): Parameters<RegistryInstall>,
+    ) -> CallToolResult {
         self.forward(REGISTRY_INSTALL, request).await
     }
 
     #[tool(description = "Turn a user plugin off or back on. The wiki reloads to apply it.")]
-    async fn plugin_disable(&self, Parameters(request): Parameters<PluginDisable>) -> CallToolResult {
+    async fn plugin_disable(
+        &self,
+        Parameters(request): Parameters<PluginDisable>,
+    ) -> CallToolResult {
         self.forward(PLUGIN_DISABLE, request).await
     }
 
-    #[tool(description = "List the saved versions of a user plugin, newest first, for plugin_revert.")]
+    #[tool(
+        description = "List the saved versions of a user plugin, newest first, for plugin_revert."
+    )]
     async fn plugin_history(&self, Parameters(request): Parameters<PluginRef>) -> CallToolResult {
         self.forward(PLUGIN_HISTORY, request).await
     }
@@ -430,7 +468,10 @@ pub fn tool_specs() -> Vec<crate::ai_turns::ToolSpec> {
         .into_iter()
         .map(|tool| crate::ai_turns::ToolSpec {
             name: tool.name.to_string(),
-            description: tool.description.map(|text| text.to_string()).unwrap_or_default(),
+            description: tool
+                .description
+                .map(|text| text.to_string())
+                .unwrap_or_default(),
             schema: serde_json::Value::Object((*tool.input_schema).clone()),
         })
         .collect()
@@ -438,12 +479,23 @@ pub fn tool_specs() -> Vec<crate::ai_turns::ToolSpec> {
 
 /// Runs one tool call in this process, through the same MCP server code the CLIs use,
 /// for a direct-API or hosted chat. `channel` is the app's tool channel URL and a token.
-pub fn call_tool_blocking(channel: Option<(String, String)>, call: &crate::ai_turns::ToolCall) -> crate::ai_turns::ToolOutput {
-    let failed = |text: String| crate::ai_turns::ToolOutput { id: call.id.clone(), text, image_png: None, is_error: true };
+pub fn call_tool_blocking(
+    channel: Option<(String, String)>,
+    call: &crate::ai_turns::ToolCall,
+) -> crate::ai_turns::ToolOutput {
+    let failed = |text: String| crate::ai_turns::ToolOutput {
+        id: call.id.clone(),
+        text,
+        image_png: None,
+        is_error: true,
+    };
     let Some(arguments) = call.input.as_object().cloned() else {
         return failed("Tool arguments must be a JSON object.".into());
     };
-    let runtime = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+    let runtime = match tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+    {
         Ok(runtime) => runtime,
         Err(error) => return failed(error.to_string()),
     };
@@ -457,7 +509,10 @@ pub fn call_tool_blocking(channel: Option<(String, String)>, call: &crate::ai_tu
         });
         let client = ().serve(client).await.map_err(|error| error.to_string())?;
         let params = rmcp::model::CallToolRequestParams::new(name).with_arguments(arguments);
-        let result = client.call_tool(params).await.map_err(|error| error.to_string());
+        let result = client
+            .call_tool(params)
+            .await
+            .map_err(|error| error.to_string());
         let _ = client.cancel().await;
         result
     });
@@ -469,7 +524,9 @@ pub fn call_tool_blocking(channel: Option<(String, String)>, call: &crate::ai_tu
             for block in &result.content {
                 match block {
                     ContentBlock::Text(part) => text.push(part.text.clone()),
-                    ContentBlock::Image(image) if image_png.is_none() => image_png = Some(image.data.clone()),
+                    ContentBlock::Image(image) if image_png.is_none() => {
+                        image_png = Some(image.data.clone())
+                    }
                     _ => {}
                 }
             }
@@ -590,14 +647,22 @@ mod tests {
         );
     }
 
-    async fn call_with_channel(channel: Option<(String, String)>, name: &'static str, arguments: Value) -> CallToolResult {
+    async fn call_with_channel(
+        channel: Option<(String, String)>,
+        name: &'static str,
+        arguments: Value,
+    ) -> CallToolResult {
         let (server, client) = tokio::io::duplex(4096);
         tokio::spawn(async move {
-            let server = ChatTools::with_channel(channel).serve(server).await.expect("server");
+            let server = ChatTools::with_channel(channel)
+                .serve(server)
+                .await
+                .expect("server");
             let _ = server.waiting().await;
         });
         let client = ().serve(client).await.expect("client");
-        let params = CallToolRequestParams::new(name).with_arguments(arguments.as_object().unwrap().clone());
+        let params =
+            CallToolRequestParams::new(name).with_arguments(arguments.as_object().unwrap().clone());
         client.call_tool(params).await.expect("tools/call")
     }
 
@@ -623,20 +688,30 @@ mod tests {
         let result = preview_result(&json!({"png": "AAAA", "errors": ["boom"], "text": "Habits"}));
         assert!(matches!(&result.content[0], ContentBlock::Image(image) if image.data == "AAAA"));
         let text = result.content[1].as_text().unwrap().text.clone();
-        assert!(text.contains("- boom") && text.contains("Visible text:\nHabits"), "{text}");
+        assert!(
+            text.contains("- boom") && text.contains("Visible text:\nHabits"),
+            "{text}"
+        );
     }
 
     #[test]
     fn preview_without_a_screenshot_still_reports() {
         let result = preview_result(&json!({"png": null, "errors": [], "text": ""}));
         assert_eq!(result.content.len(), 1);
-        assert!(result.content[0].as_text().unwrap().text.starts_with("No errors"));
+        assert!(result.content[0]
+            .as_text()
+            .unwrap()
+            .text
+            .starts_with("No errors"));
     }
 
     #[test]
     fn specs_list_every_tool_with_its_schema() {
         let specs = tool_specs();
-        let guide = specs.iter().find(|spec| spec.name == PLUGIN_GUIDE).expect("plugin_guide");
+        let guide = specs
+            .iter()
+            .find(|spec| spec.name == PLUGIN_GUIDE)
+            .expect("plugin_guide");
         assert!(guide.description.starts_with("Read Tiddly's guide"));
         assert_eq!(guide.schema["type"], "object");
         assert!(specs.iter().any(|spec| spec.name == OPEN_CHAT));
@@ -644,12 +719,20 @@ mod tests {
 
     #[test]
     fn runs_a_tool_in_process() {
-        let call = crate::ai_turns::ToolCall { id: "t1".into(), name: PLUGIN_GUIDE.into(), input: json!({"topic": "safety"}) };
+        let call = crate::ai_turns::ToolCall {
+            id: "t1".into(),
+            name: PLUGIN_GUIDE.into(),
+            input: json!({"topic": "safety"}),
+        };
         let output = call_tool_blocking(None, &call);
         assert_eq!((output.id.as_str(), output.is_error), ("t1", false));
         assert!(output.text.contains("What the user sees"));
 
-        let preview = crate::ai_turns::ToolCall { id: "t2".into(), name: PLUGIN_PREVIEW.into(), input: json!({"plugin": "x"}) };
+        let preview = crate::ai_turns::ToolCall {
+            id: "t2".into(),
+            name: PLUGIN_PREVIEW.into(),
+            input: json!({"plugin": "x"}),
+        };
         assert!(call_tool_blocking(None, &preview).is_error);
     }
 

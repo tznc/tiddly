@@ -52,10 +52,20 @@ test("billing errors without a message fall back to a plain one", async () => {
 });
 
 test("the AI summary reads ai_usage_summary into numbers and a date", async () => {
-  const row = { plan: "sync", billed_usd: "1.25", spend_limit_usd: "10", included_usd: "0", resets_at: "2027-01-05T00:00:00+00:00" };
+  const row = {
+    plan: "sync",
+    billed_usd: "1.25",
+    spend_limit_usd: "10",
+    included_usd: "0",
+    resets_at: "2027-01-05T00:00:00+00:00",
+  };
   const { client } = fakeClient({ ai_usage_summary: { data: [row], error: null } });
   assert.deepEqual(await loadAiSummary(client), {
-    plan: "sync", billedUsd: 1.25, spendLimitUsd: 10, includedUsd: 0, resetsAt: new Date("2027-01-05T00:00:00Z"),
+    plan: "sync",
+    billedUsd: 1.25,
+    spendLimitUsd: 10,
+    includedUsd: 0,
+    resetsAt: new Date("2027-01-05T00:00:00Z"),
   });
 });
 
@@ -63,7 +73,11 @@ test("the free plan has no limit and no reset date", async () => {
   const row = { plan: "free", billed_usd: 0, spend_limit_usd: null, included_usd: null, resets_at: null };
   const { client } = fakeClient({ ai_usage_summary: { data: [row], error: null } });
   assert.deepEqual(await loadAiSummary(client), {
-    plan: "free", billedUsd: 0, spendLimitUsd: null, includedUsd: 0, resetsAt: null,
+    plan: "free",
+    billedUsd: 0,
+    spendLimitUsd: null,
+    includedUsd: 0,
+    resetsAt: null,
   });
 });
 
@@ -80,7 +94,10 @@ test("saving a spend limit calls ai_set_spend_limit", async () => {
   const { client, calls } = fakeClient({});
   await saveSpendLimit(client, "0");
   await saveSpendLimit(client, "");
-  assert.deepEqual(calls, [["ai_set_spend_limit", { p_limit_usd: 0 }], ["ai_set_spend_limit", { p_limit_usd: null }]]);
+  assert.deepEqual(calls, [
+    ["ai_set_spend_limit", { p_limit_usd: 0 }],
+    ["ai_set_spend_limit", { p_limit_usd: null }],
+  ]);
 });
 
 test("checkout return reads the ?checkout= flag Stripe comes back with", () => {

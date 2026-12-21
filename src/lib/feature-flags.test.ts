@@ -26,23 +26,18 @@ describe("feature flags", () => {
       "srs",
     ]);
     for (const feature of PREVIEW_FEATURES) {
-      expect(
-        typeof (pkg.featureFlags as Record<string, unknown>)[feature.id],
-      ).toBe("boolean");
+      expect(typeof (pkg.featureFlags as Record<string, unknown>)[feature.id]).toBe("boolean");
     }
   });
 
   it("takes release defaults from package.json featureFlags", () => {
     for (const feature of PREVIEW_FEATURES) {
-      expect(featureDefault(feature.id, release)).toBe(
-        (pkg.featureFlags as Record<string, boolean>)[feature.id],
-      );
+      expect(featureDefault(feature.id, release)).toBe((pkg.featureFlags as Record<string, boolean>)[feature.id]);
     }
   });
 
   it("turns every preview on in dev builds", () => {
-    for (const feature of PREVIEW_FEATURES)
-      expect(featureDefault(feature.id, dev)).toBe(true);
+    for (const feature of PREVIEW_FEATURES) expect(featureDefault(feature.id, dev)).toBe(true);
   });
 
   it("treats dev builds and VITE_FEATURE_PREVIEWS=on builds as all-previews-on", () => {
@@ -83,9 +78,6 @@ describe("feature flags", () => {
   it("disables the plugins of previews that are off", () => {
     setFeatureEnabled("boards", false);
     setFeatureEnabled("cite", false);
-    expect(previewDisabledPlugins(dev)).toEqual([
-      "$:/plugins/tiddly-ai",
-      "$:/plugins/tiddly-cite",
-    ]);
+    expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-ai", "$:/plugins/tiddly-cite"]);
   });
 });

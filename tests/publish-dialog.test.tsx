@@ -53,7 +53,11 @@ describe("PublishDialog", () => {
   it("shows exactly what will be public and what is left out", () => {
     render(<PublishDialog {...props()} />);
     const pub = screen.getByRole("list", { name: "Will be public" });
-    expect(within(pub).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["Getting Started", "Home"]);
+    expect(
+      within(pub)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["Getting Started", "Home"]);
     expect(screen.getByText("2 tiddlers will be public")).toBeTruthy();
     expect(screen.getByText(/Secret Plan/).textContent).toContain("excluded tag: private");
     expect(screen.getByText("pub.tiddly.app/alice/notes/")).toBeTruthy();
@@ -97,7 +101,9 @@ describe("PublishDialog", () => {
   });
 
   it("lists published wikis and unpublishes after confirming", async () => {
-    const p = props({ published: [{ slug: "notes", mode: "static", publishedAt: "2026-12-18T00:00:00Z", sizeBytes: 2048, live: true }] });
+    const p = props({
+      published: [{ slug: "notes", mode: "static", publishedAt: "2026-12-18T00:00:00Z", sizeBytes: 2048, live: true }],
+    });
     render(<PublishDialog {...p} />);
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Unpublish notes" }));

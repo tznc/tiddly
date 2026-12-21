@@ -1,20 +1,20 @@
-import Link from '@docusaurus/Link';
-import useBaseUrl from '@docusaurus/useBaseUrl';
-import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
-import Layout from '@theme/Layout';
-import ThemedImage from '@theme/ThemedImage';
-import type {ReactNode} from 'react';
-import AppWindow, {PhoneWindow} from '../components/AppWindow';
-import {Agents, Close, Demo, Questions, Workflows} from '../components/HomeSections';
-import type {DemoVideo} from '../lib/demo-video';
-import Tour from '../components/Tour';
-import styles from './index.module.css';
+import Link from "@docusaurus/Link";
+import useBaseUrl from "@docusaurus/useBaseUrl";
+import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
+import Layout from "@theme/Layout";
+import ThemedImage from "@theme/ThemedImage";
+import type { ReactNode } from "react";
+import AppWindow, { PhoneWindow } from "../components/AppWindow";
+import { Agents, Close, Demo, Questions, Workflows } from "../components/HomeSections";
+import type { DemoVideo } from "../lib/demo-video";
+import Tour from "../components/Tour";
+import styles from "./index.module.css";
 
-const PLATFORMS = ['macOS', 'Windows', 'Linux', 'iOS', 'Android'];
+const PLATFORMS = ["macOS", "Windows", "Linux", "iOS", "Android"];
 
 // Layout F: the centred night layout on the light paper theme.
 export default function Home(): ReactNode {
-  const {siteConfig} = useDocusaurusContext();
+  const { siteConfig } = useDocusaurusContext();
   const video = siteConfig.customFields?.demoVideo as DemoVideo | null;
   return (
     <Layout title="TiddlyWiki for desktop and mobile" description={siteConfig.tagline}>
@@ -25,12 +25,12 @@ export default function Home(): ReactNode {
             alt="Tiddly"
             width={112}
             height={112}
-            sources={{light: useBaseUrl('/logo-light.png'), dark: useBaseUrl('/logo-dark.png')}}
+            sources={{ light: useBaseUrl("/logo-light.png"), dark: useBaseUrl("/logo-dark.png") }}
           />
           <h1 className={styles.title}>Your knowledge base in every app and on every device</h1>
           <p className={styles.lead}>
-            Tiddly is built on TiddlyWiki, so it is fully programmable and fully customizable. It is
-            fully Markdown compatible and opens Obsidian vaults on a computer.
+            Tiddly is built on TiddlyWiki, so it is fully programmable and fully customizable. It is fully Markdown
+            compatible and opens Obsidian vaults on a computer.
           </p>
           <div className={styles.actions}>
             <Link className={`button button--primary ${styles.btn}`} to="/download/">

@@ -1,0 +1,155 @@
+name: supabase-tests
+
+# The suites that need the local Supabase stack, which the default unit and e2e
+# runs leave out: tests/supabase/ (Vitest) and e2e/tests/supabase/ (the real app).
+on:
+  pull_request:
+    paths:
+      - "src/sync/**"
+      - "src/publish/**"
+      - "src/lib/api.ts"
+      - "src-tauri/src/sync/**"
+      - "src-tauri/src/sync_commands.rs"
+      - "supabase/**"
+      - "tests/supabase/**"
+      - "vitest.supabase.config.ts"
+      - "e2e/tests/supabase/**"
+      - "e2e/supabase.ts"
+      - "e2e/playwright.supabase.config.ts"
+      - ".github/workflows/supabase-tests.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  vitest:
+    name: supabase-tests / vitest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.0.0
+      - name: Start local Supabase
+        run: |
+          supabase start --exclude studio,imgproxy,mailpit,postgres-meta,logflare,vector,supavisor,edge-runtime
+          supabase status -o env | sed -e 's/"//g' | awk -F= '
+            $1 == "API_URL" { print "TIDDLY_SUPABASE_URL=" $2 }
+            $1 == "ANON_KEY" { print "TIDDLY_SUPABASE_ANON_KEY=" $2 }
+            $1 == "SERVICE_ROLE_KEY" { print "TIDDLY_SUPABASE_SERVICE_KEY=" $2 }' >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      # Tauri's build dependencies, for the N-API library the suite drives.
+      - run: sudo apt-get update
+      - uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+        with:
+          packages: libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf
+          version: tauri-lint-1
+          execute_install_scripts: true
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src-tauri
+          key: vitest
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+      - run: npm ci
+      - run: npm run build:wiki
+      - run: npm run test:supabase
+      - name: Dump Supabase logs on failure
+        if: failure()
+        run: |
+          for c in realtime rest auth; do
+            echo "::group::$c"; docker logs "supabase_${c}_tiddly" --tail=200 2>&1 || true; echo "::endgroup::"
+          done
+      - name: Stop Supabase
+        if: always()
+        run: supabase stop
+
+  e2e:
+    name: supabase-tests / e2e
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.0.0
+      - name: Start local Supabase
+        run: |
+          supabase start --exclude studio,imgproxy,mailpit,postgres-meta,logflare,vector,supavisor,edge-runtime
+          supabase status -o env | sed -e 's/"//g' | awk -F= '
+            $1 == "API_URL" { print "TIDDLY_SUPABASE_URL=" $2; print "VITE_SUPABASE_URL=" $2 }
+            $1 == "ANON_KEY" { print "VITE_SUPABASE_ANON_KEY=" $2 }' >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      # Tauri's build dependencies, Xvfb for a display, xdotool for native menus, and
+      # ffmpeg and ImageMagick, which screen.ts uses to record and capture the two-app runs.
+      - run: sudo apt-get update
+      - uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+        with:
+          packages: libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf xvfb xdotool ffmpeg imagemagick
+          version: tauri-e2e-sync-2
+          execute_install_scripts: true
+      # A cache restore skips dpkg triggers, so the GSettings schemas are not compiled and
+      # WebKit's network process aborts on its first request (org.gnome.system.proxy).
+      - run: sudo glib-compile-schemas /usr/share/glib-2.0/schemas
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            src-tauri -> target
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            e2e/package-lock.json
+      - run: npm ci
+      - working-directory: e2e
+        run: npm ci
+      # VITE_E2E=1 adds the sign-in hook the sync specs use; see e2e/README.md.
+      - name: Build the app against local Supabase
+        working-directory: e2e
+        env:
+          VITE_E2E: "1"
+        run: npm run build:app
+      - name: Run the sync specs under Xvfb
+        working-directory: e2e
+        run: xvfb-run --auto-servernum --server-args="-screen 0 2600x880x24" npm run test:supabase
+      - name: Upload the report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: supabase-e2e-report
+          path: |
+            e2e/test-results
+            e2e/.shots
+            /tmp/tiddly-e2e-*/app.log
+          include-hidden-files: true
+          retention-days: 7
+      - name: Dump Supabase logs on failure
+        if: failure()
+        run: |
+          for c in realtime rest auth; do
+            echo "::group::$c"; docker logs "supabase_${c}_tiddly" --tail=200 2>&1 || true; echo "::endgroup::"
+          done
+      - name: Stop Supabase
+        if: always()
+        run: supabase stop

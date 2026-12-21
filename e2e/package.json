@@ -6,6 +6,7 @@
   "scripts": {
     "build:app": "cd .. && VITE_FEATURE_PREVIEWS=on npx vite build && cargo build --manifest-path src-tauri/Cargo.toml --features e2e,tauri/custom-protocol --bin tiddly",
     "test": "playwright test",
+    "test:supabase": "playwright test -c playwright.supabase.config.ts",
     "typecheck": "tsc -p .",
     "demo": "node demo/record.ts"
   },

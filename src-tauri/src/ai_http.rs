@@ -64,7 +64,10 @@ pub fn chat_call(
         }
         body
     } else {
-        let mut all: Vec<Value> = system.map(|s| json!({ "role": "system", "content": s })).into_iter().collect();
+        let mut all: Vec<Value> = system
+            .map(|s| json!({ "role": "system", "content": s }))
+            .into_iter()
+            .collect();
         all.extend(ai_turns::openai_messages(turns));
         let mut body = json!({ "model": model, "messages": all, "stream": true, "stream_options": { "include_usage": true } });
         if !tools.is_empty() {
@@ -72,7 +75,11 @@ pub fn chat_call(
         }
         body
     };
-    let path = if provider == ByokProvider::Anthropic { "messages" } else { "chat/completions" };
+    let path = if provider == ByokProvider::Anthropic {
+        "messages"
+    } else {
+        "chat/completions"
+    };
     HttpCall {
         method: "POST",
         url: format!("{}/{path}", base_url(provider, creds)),
@@ -94,7 +101,12 @@ pub fn models_call(provider: ByokProvider, creds: &ProviderCredentials) -> HttpC
 pub fn parse_models(body: &Value) -> Vec<String> {
     body.get("data")
         .and_then(Value::as_array)
-        .map(|models| models.iter().filter_map(|m| m.get("id")?.as_str().map(str::to_string)).collect())
+        .map(|models| {
+            models
+                .iter()
+                .filter_map(|m| m.get("id")?.as_str().map(str::to_string))
+                .collect()
+        })
         .unwrap_or_default()
 }
 
@@ -123,12 +135,22 @@ pub struct SseParser {
 
 impl SseParser {
     pub fn new(provider: ByokProvider) -> Self {
-        let wire = if provider == ByokProvider::Anthropic { Wire::Anthropic } else { Wire::OpenAi };
-        Self { wire, ..Self::default() }
+        let wire = if provider == ByokProvider::Anthropic {
+            Wire::Anthropic
+        } else {
+            Wire::OpenAi
+        };
+        Self {
+            wire,
+            ..Self::default()
+        }
     }
 
     pub fn hosted() -> Self {
-        Self { wire: Wire::Hosted, ..Self::default() }
+        Self {
+            wire: Wire::Hosted,
+            ..Self::default()
+        }
     }
 
     /// The tool calls the reply asked for.
@@ -154,15 +176,24 @@ impl SseParser {
                 self.output_tokens = event["output_tokens"].as_u64().unwrap_or(0);
                 self.remaining = Some(event["remaining"].as_u64());
             }
-            event.get("text").and_then(Value::as_str).filter(|_| event["type"] == "text")
+            event
+                .get("text")
+                .and_then(Value::as_str)
+                .filter(|_| event["type"] == "text")
         } else if self.wire == Wire::Anthropic {
             match event.get("type").and_then(Value::as_str) {
                 Some("message_start") => {
-                    self.input_tokens = event.pointer("/message/usage/input_tokens").and_then(Value::as_u64).unwrap_or(0);
+                    self.input_tokens = event
+                        .pointer("/message/usage/input_tokens")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(0);
                     None
                 }
                 Some("message_delta") => {
-                    if let Some(out) = event.pointer("/usage/output_tokens").and_then(Value::as_u64) {
+                    if let Some(out) = event
+                        .pointer("/usage/output_tokens")
+                        .and_then(Value::as_u64)
+                    {
                         self.output_tokens = out;
                     }
                     None
@@ -172,10 +203,18 @@ impl SseParser {
             }
         } else {
             if let Some(usage) = event.get("usage").filter(|u| u.is_object()) {
-                self.input_tokens = usage.get("prompt_tokens").and_then(Value::as_u64).unwrap_or(0);
-                self.output_tokens = usage.get("completion_tokens").and_then(Value::as_u64).unwrap_or(0);
+                self.input_tokens = usage
+                    .get("prompt_tokens")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
+                self.output_tokens = usage
+                    .get("completion_tokens")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0);
             }
-            event.pointer("/choices/0/delta/content").and_then(Value::as_str)
+            event
+                .pointer("/choices/0/delta/content")
+                .and_then(Value::as_str)
         };
         let text = text.filter(|t| !t.is_empty())?.to_string();
         self.text.push_str(&text);
@@ -219,7 +258,12 @@ pub fn send(call: &HttpCall) -> Result<Box<dyn Read + Send>, String> {
 }
 
 /// Reads the event stream until EOF or cancellation.
-pub fn stream(reader: impl Read, parser: &mut SseParser, cancelled: &AtomicBool, mut emit: impl FnMut(AiEvent)) {
+pub fn stream(
+    reader: impl Read,
+    parser: &mut SseParser,
+    cancelled: &AtomicBool,
+    mut emit: impl FnMut(AiEvent),
+) {
     for line in BufReader::new(reader).lines().map_while(Result::ok) {
         if cancelled.load(Ordering::Relaxed) {
             break;
@@ -237,7 +281,10 @@ mod tests {
     use std::net::TcpListener;
 
     fn creds(key: &str, base_url: Option<&str>) -> ProviderCredentials {
-        ProviderCredentials { key: key.into(), base_url: base_url.map(Into::into) }
+        ProviderCredentials {
+            key: key.into(),
+            base_url: base_url.map(Into::into),
+        }
     }
 
     fn msgs() -> Vec<Turn> {
@@ -246,23 +293,52 @@ mod tests {
 
     #[test]
     fn anthropic_call_uses_messages_api_and_key_header() {
-        let call = chat_call(ByokProvider::Anthropic, &creds("sk-a", None), "m", Some("sys"), &msgs(), &[]);
+        let call = chat_call(
+            ByokProvider::Anthropic,
+            &creds("sk-a", None),
+            "m",
+            Some("sys"),
+            &msgs(),
+            &[],
+        );
         assert_eq!(call.url, "https://api.anthropic.com/v1/messages");
         assert!(call.headers.contains(&("x-api-key".into(), "sk-a".into())));
         let body = call.body.unwrap();
-        assert_eq!((body["system"].as_str(), body["stream"].as_bool()), (Some("sys"), Some(true)));
+        assert_eq!(
+            (body["system"].as_str(), body["stream"].as_bool()),
+            (Some("sys"), Some(true))
+        );
     }
 
     #[test]
     fn custom_call_uses_base_url_and_skips_auth_without_key() {
-        let call = chat_call(ByokProvider::Custom, &creds("", Some("http://localhost:11434/v1")), "llama", Some("sys"), &msgs(), &[]);
+        let call = chat_call(
+            ByokProvider::Custom,
+            &creds("", Some("http://localhost:11434/v1")),
+            "llama",
+            Some("sys"),
+            &msgs(),
+            &[],
+        );
         assert_eq!(call.url, "http://localhost:11434/v1/chat/completions");
         assert!(!call.headers.iter().any(|(k, _)| k == "authorization"));
         let body = call.body.unwrap();
-        assert_eq!(body["messages"][0], json!({ "role": "system", "content": "sys" }));
+        assert_eq!(
+            body["messages"][0],
+            json!({ "role": "system", "content": "sys" })
+        );
         assert_eq!(body["stream_options"]["include_usage"], json!(true));
-        let or = chat_call(ByokProvider::Openrouter, &creds("k", None), "m", None, &msgs(), &[]);
-        assert!(or.headers.contains(&("authorization".into(), "Bearer k".into())));
+        let or = chat_call(
+            ByokProvider::Openrouter,
+            &creds("k", None),
+            "m",
+            None,
+            &msgs(),
+            &[],
+        );
+        assert!(or
+            .headers
+            .contains(&("authorization".into(), "Bearer k".into())));
     }
 
     #[test]
@@ -276,8 +352,17 @@ mod tests {
             r#"data: {"type":"message_delta","usage":{"output_tokens":7}}"#,
         ];
         let events: Vec<_> = lines.iter().filter_map(|l| p.line(l)).collect();
-        assert_eq!(events, vec![AiEvent::TextDelta { text: "Hel".into() }, AiEvent::TextDelta { text: "lo".into() }]);
-        assert_eq!((p.text.as_str(), p.input_tokens, p.output_tokens), ("Hello", 12, 7));
+        assert_eq!(
+            events,
+            vec![
+                AiEvent::TextDelta { text: "Hel".into() },
+                AiEvent::TextDelta { text: "lo".into() }
+            ]
+        );
+        assert_eq!(
+            (p.text.as_str(), p.input_tokens, p.output_tokens),
+            ("Hello", 12, 7)
+        );
     }
 
     #[test]
@@ -286,7 +371,10 @@ mod tests {
         p.line(r#"data: {"choices":[{"delta":{"content":"Hi"}}],"usage":null}"#);
         p.line(r#"data: {"choices":[],"usage":{"prompt_tokens":5,"completion_tokens":3}}"#);
         p.line("data: [DONE]");
-        assert_eq!((p.text.as_str(), p.input_tokens, p.output_tokens), ("Hi", 5, 3));
+        assert_eq!(
+            (p.text.as_str(), p.input_tokens, p.output_tokens),
+            ("Hi", 5, 3)
+        );
         p.line(r#"data: {"error":{"message":"rate limited"}}"#);
         assert_eq!(p.error.as_deref(), Some("rate limited"));
     }
@@ -296,27 +384,78 @@ mod tests {
         let mut p = SseParser::hosted();
         p.line(r#"data: {"type":"text","text":"Hi"}"#);
         p.line(r#"data: {"type":"done","input_tokens":3,"output_tokens":2,"remaining":95}"#);
-        assert_eq!((p.text.as_str(), p.input_tokens, p.output_tokens, p.remaining), ("Hi", 3, 2, Some(Some(95))));
+        assert_eq!(
+            (
+                p.text.as_str(),
+                p.input_tokens,
+                p.output_tokens,
+                p.remaining
+            ),
+            ("Hi", 3, 2, Some(Some(95)))
+        );
     }
 
     #[test]
     fn offers_tools_and_reads_back_tool_calls() {
-        let tools = [ToolSpec { name: "plugin_guide".into(), description: "Guide".into(), schema: json!({ "type": "object" }) }];
-        let anthropic = chat_call(ByokProvider::Anthropic, &creds("k", None), "m", None, &msgs(), &tools).body.unwrap();
+        let tools = [ToolSpec {
+            name: "plugin_guide".into(),
+            description: "Guide".into(),
+            schema: json!({ "type": "object" }),
+        }];
+        let anthropic = chat_call(
+            ByokProvider::Anthropic,
+            &creds("k", None),
+            "m",
+            None,
+            &msgs(),
+            &tools,
+        )
+        .body
+        .unwrap();
         assert_eq!(anthropic["tools"][0]["name"], "plugin_guide");
-        let openai = chat_call(ByokProvider::Openai, &creds("k", None), "m", None, &msgs(), &tools).body.unwrap();
+        let openai = chat_call(
+            ByokProvider::Openai,
+            &creds("k", None),
+            "m",
+            None,
+            &msgs(),
+            &tools,
+        )
+        .body
+        .unwrap();
         assert_eq!(openai["tools"][0]["function"]["name"], "plugin_guide");
-        assert!(chat_call(ByokProvider::Openai, &creds("k", None), "m", None, &msgs(), &[]).body.unwrap().get("tools").is_none());
+        assert!(chat_call(
+            ByokProvider::Openai,
+            &creds("k", None),
+            "m",
+            None,
+            &msgs(),
+            &[]
+        )
+        .body
+        .unwrap()
+        .get("tools")
+        .is_none());
 
         let mut p = SseParser::new(ByokProvider::Anthropic);
         p.line(r#"data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"t1","name":"plugin_guide"}}"#);
         p.line(r#"data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{}"}}"#);
-        assert_eq!(p.tool_calls(), vec![ToolCall { id: "t1".into(), name: "plugin_guide".into(), input: json!({}) }]);
+        assert_eq!(
+            p.tool_calls(),
+            vec![ToolCall {
+                id: "t1".into(),
+                name: "plugin_guide".into(),
+                input: json!({})
+            }]
+        );
     }
 
     #[test]
     fn parses_model_lists() {
-        assert_eq!(parse_models(&json!({ "data": [{ "id": "a" }, { "id": "b" }] })), vec!["a", "b"]);
+        assert_eq!(
+            parse_models(&json!({ "data": [{ "id": "a" }, { "id": "b" }] })),
+            vec!["a", "b"]
+        );
         assert!(parse_models(&json!({})).is_empty());
     }
 
@@ -357,10 +496,22 @@ mod tests {
             "200 OK",
             "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\ndata: {\"choices\":[],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n",
         );
-        let call = chat_call(ByokProvider::Custom, &creds("", Some(&base)), "m", None, &msgs(), &[]);
+        let call = chat_call(
+            ByokProvider::Custom,
+            &creds("", Some(&base)),
+            "m",
+            None,
+            &msgs(),
+            &[],
+        );
         let mut parser = SseParser::new(ByokProvider::Custom);
         let mut events = Vec::new();
-        stream(send(&call).unwrap(), &mut parser, &AtomicBool::new(false), |e| events.push(e));
+        stream(
+            send(&call).unwrap(),
+            &mut parser,
+            &AtomicBool::new(false),
+            |e| events.push(e),
+        );
         assert_eq!(events, vec![AiEvent::TextDelta { text: "ok".into() }]);
         assert_eq!((parser.input_tokens, parser.output_tokens), (2, 1));
     }
@@ -368,7 +519,12 @@ mod tests {
     #[test]
     fn non_2xx_responses_become_errors_with_the_body() {
         let base = serve("401 Unauthorized", "{\"error\":{\"message\":\"bad key\"}}");
-        let err = send(&models_call(ByokProvider::Custom, &creds("x", Some(&base)))).err().unwrap();
-        assert!(err.starts_with("HTTP 401") && err.contains("bad key"), "{err}");
+        let err = send(&models_call(ByokProvider::Custom, &creds("x", Some(&base))))
+            .err()
+            .unwrap();
+        assert!(
+            err.starts_with("HTTP 401") && err.contains("bad key"),
+            "{err}"
+        );
     }
 }

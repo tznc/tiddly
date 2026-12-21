@@ -26,7 +26,11 @@ Deno.test("unknown actions are a 400 with CORS headers", async () => {
 });
 
 Deno.test("answers CORS preflight", async () => {
-  const res = await handleRequest(new Request("http://localhost/publish", { method: "OPTIONS" }), { getUser, db, store });
+  const res = await handleRequest(new Request("http://localhost/publish", { method: "OPTIONS" }), {
+    getUser,
+    db,
+    store,
+  });
   assertEquals(res.status, 200);
 });
 

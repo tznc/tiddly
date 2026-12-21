@@ -37,7 +37,7 @@
   cursor: pointer;
 }
 
-.toggle button[aria-pressed='true'] {
+.toggle button[aria-pressed="true"] {
   background: var(--color-surface);
   font-weight: 600;
 }
