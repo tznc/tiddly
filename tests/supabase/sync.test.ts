@@ -49,11 +49,27 @@ describe("sync commands against Supabase", () => {
     expect((await syncStatus()).pending).toBe(0);
   });
 
-  it("refuses a free account with payment_required", async () => {
-    wiki = new TestWiki();
-    await openDesktopPath(wiki.rootPath);
-    await syncSetAuth({ projectUrl: SUPABASE_URL, apiKey: ANON_KEY, accessToken: await signUp(false, "sync") });
-    await syncSetupKeys();
-    expect(await errorCodeOf(syncEnable())).toBe("payment_required");
+  it("syncs a free account's wikis up to the free plan's limit, then refuses with wiki_limit", async () => {
+    const token = await signUp(false, "sync");
+    const plan = await fetch(`${SUPABASE_URL}/rest/v1/rpc/sync_plan_usage`, {
+      method: "POST",
+      headers: { apikey: ANON_KEY, authorization: `Bearer ${token}`, "content-type": "application/json" },
+    }).then((res) => res.json());
+    const limit: number = plan[0].max_synced_wikis;
+
+    const wikis = Array.from({ length: limit + 1 }, () => new TestWiki());
+    try {
+      await openDesktopPath(wikis[0]!.rootPath);
+      await syncSetAuth({ projectUrl: SUPABASE_URL, apiKey: ANON_KEY, accessToken: token });
+      await syncSetupKeys();
+      for (const allowed of wikis.slice(0, limit)) {
+        await openDesktopPath(allowed.rootPath);
+        expect(typeof (await syncEnable())).toBe("string");
+      }
+      await openDesktopPath(wikis[limit]!.rootPath);
+      expect(await errorCodeOf(syncEnable())).toBe("wiki_limit");
+    } finally {
+      for (const each of wikis) each.disposeWikiShellIframe();
+    }
   });
 });

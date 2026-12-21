@@ -3,16 +3,13 @@ import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 
 import { watchWiki } from "../../src/sync/realtime";
-import { ANON_KEY, SUPABASE_URL, signUp } from "./stack";
+import { ANON_KEY, SUPABASE_URL, insertAsService, signUp, signUpUser } from "./stack";
 
-const rest = async (token: string, path: string, body: unknown) => {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-    method: "POST",
-    headers: { apikey: ANON_KEY, authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
-  return res.json();
+const createWiki = async (ownerId: string) => {
+  const id = crypto.randomUUID();
+  await insertAsService("wikis", { id, created_by: ownerId });
+  await insertAsService("wiki_members", { wiki_id: id, user_id: ownerId, role: "owner" });
+  return id;
 };
 
 const clientFor = async (token: string) => {
@@ -21,30 +18,32 @@ const clientFor = async (token: string) => {
   return client;
 };
 
-const push = (token: string, wikiId: string) =>
-  rest(token, "rpc/push_changes", {
-    p_wiki_id: wikiId,
-    p_device_id: crypto.randomUUID(),
-    p_key_version: 1,
-    p_tiddler_keys: [`\\x${"11".repeat(32)}`],
-    p_payloads: ["\\xaa"],
+const push = (authorId: string, wikiId: string) =>
+  insertAsService("changes", {
+    wiki_id: wikiId,
+    sync_id: 1,
+    tiddler_key: `\\x${"11".repeat(32)}`,
+    device_id: crypto.randomUUID(),
+    author_id: authorId,
+    key_version: 1,
+    payload: "\\xaa",
   });
 
 describe("watchWiki against Supabase realtime", () => {
   it("hears pushes from other devices; outsiders do not", async () => {
-    const owner = await signUp(true, "rt");
+    const owner = await signUpUser(true, "rt");
     const outsider = await signUp(true, "rt");
-    const wikiId: string = await rest(owner, "rpc/create_wiki", { p_wrapped_key: "\\x01" });
+    const wikiId = await createWiki(owner.userId);
 
     const heard = vi.fn();
-    const ownerClient = await clientFor(owner);
+    const ownerClient = await clientFor(owner.token);
     const outsiderClient = await clientFor(outsider);
     const { stop: stopOwner } = watchWiki(ownerClient, wikiId, heard);
     const outsiderHeard = vi.fn();
     const { stop: stopOutsider } = watchWiki(outsiderClient, wikiId, outsiderHeard);
     await vi.waitFor(() => expect(ownerClient.getChannels()[0]?.state).toBe("joined"), { timeout: 10_000 });
 
-    await push(owner, wikiId);
+    await push(owner.userId, wikiId);
     await vi.waitFor(() => expect(heard).toHaveBeenCalled(), { timeout: 10_000 });
     expect(outsiderHeard).not.toHaveBeenCalled();
 
