@@ -380,7 +380,7 @@ test("navbar: Pricing link and Download button", async ({ page }, info) => {
     await expect(nav.getByRole("link", { name: "Pricing" })).toHaveAttribute("href", "/pricing/");
     const download = nav.getByRole("link", { name: "Download", exact: true });
     await expect(download).toHaveAttribute("href", "/download/");
-        expect(await download.evaluate((a) => getComputedStyle(a).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+    expect(await download.evaluate((a) => getComputedStyle(a).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
   }
   await capture(page, {
     name: `navbar-01-download-pricing-${info.project.name}`,
