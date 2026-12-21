@@ -107,6 +107,9 @@ jobs:
           packages: libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf xvfb xdotool ffmpeg imagemagick
           version: tauri-e2e-sync-2
           execute_install_scripts: true
+      # A cache restore skips dpkg triggers, so the GSettings schemas are not compiled and
+      # WebKit's network process aborts on its first request (org.gnome.system.proxy).
+      - run: sudo glib-compile-schemas /usr/share/glib-2.0/schemas
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |
