@@ -49,6 +49,7 @@ import {
   serializeStore,
   upsertItem,
 } from "../tiddly-trash/trash-core";
+import { AlarmClock, Check, createElement as createIcon, type IconNode, Tag, Trash2 } from "lucide";
 import { isProtectedTitle } from "../shared-utils";
 import { effectiveInboxTags, listInboxTitles, listSnoozedTitles, stringifyTags, tagsFromFields } from "./inbox-core";
 import { listJournalTitles, shouldStayInJournalMode } from "./journal-list";
@@ -490,11 +491,14 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     };
     const actions = document.createElement("div");
     actions.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
-    const mkBtn = (label: string, onClick: () => void, danger?: boolean) => {
+    const mkBtn = (label: string, icon: IconNode, onClick: () => void, danger?: boolean) => {
       const b = document.createElement("button");
       b.type = "button";
-      b.textContent = label;
-      b.className = "tc-btn" + (danger ? " tc-popup-keep" : "");
+      b.setAttribute("aria-label", label);
+      b.title = label;
+      b.appendChild(createIcon(icon, { width: 16, height: 16, "aria-hidden": "true" }));
+      b.className = "tc-btn-invisible" + (danger ? " tc-popup-keep" : "");
+      b.style.cssText = "display:inline-flex;align-items:center;justify-content:center;padding:4px;";
       b.onclick = (event) => {
         event.stopPropagation();
         onClick();
@@ -502,13 +506,13 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
       return b;
     };
 
-    const tagBtn = mkBtn("Tags", () => {
+    const tagBtn = mkBtn("Tags", Tag, () => {
       openTagPicker(wiki, title, tagBtn, rerender);
     });
     actions.appendChild(tagBtn);
 
     actions.appendChild(
-      mkBtn("Done", () => {
+      mkBtn("Done", Check, () => {
         const archivedFields = triageToArchive(wiki, title);
         removeTitleFromStoryList(wiki, storyTitle, title);
         persistTriageResult(wiki, title, archivedFields);
@@ -517,7 +521,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     );
 
     actions.appendChild(
-      mkBtn("Snooze", () => {
+      mkBtn("Snooze", AlarmClock, () => {
         triageSnooze(wiki, title, defaultSnoozeUntil());
         removeTitleFromStoryList(wiki, storyTitle, title);
         $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
@@ -528,6 +532,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     actions.appendChild(
       mkBtn(
         "Trash",
+        Trash2,
         () => {
           moveTitlesToTrash(wiki, storyTitle, [title]);
           rerender();
