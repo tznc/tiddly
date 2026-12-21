@@ -38,17 +38,8 @@ function keys(...chords: string[]): void {
 export async function menu(pid: number, menuIndex: number, itemIndex: number): Promise<void> {
   const app = await windowNamed(pid, "tiddly");
   xdo("windowfocus", "--sync", app);
-  // F10 opens the first menu ("tiddly"); Right moves along the bar. GTK drops
-  // keys sent before a menu popup has mapped and grabbed the keyboard.
-  for (const chord of [
-    "F10",
-    ...Array<string>(menuIndex).fill("Right"),
-    ...Array<string>(itemIndex + 1).fill("Down"),
-  ]) {
-    keys(chord);
-    await pause(150);
-  }
-  keys("Return");
+  // F10 opens the first menu ("tiddly"); Right moves along the bar.
+  keys("F10", ...Array<string>(menuIndex).fill("Right"), ...Array<string>(itemIndex + 1).fill("Down"), "Return");
 }
 
 /** Picks `dir` in the open GTK "Select Folder" dialog. */
