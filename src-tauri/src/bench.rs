@@ -61,8 +61,61 @@ impl BenchWiki {
     }
 }
 
-/// Writes a native wiki of `notes` linked, tagged `.tid` notes and `pdfs`
-/// PDF attachments of `pdf_bytes` each under `root/tiddlers/`.
+/// Words a fixture note's prose is drawn from.
+const VOCABULARY: [&str; 32] = [
+    "lorem",
+    "ipsum",
+    "memory",
+    "retrieval",
+    "garden",
+    "network",
+    "river",
+    "theory",
+    "practice",
+    "reading",
+    "notes",
+    "index",
+    "journal",
+    "question",
+    "answer",
+    "pattern",
+    "history",
+    "design",
+    "system",
+    "habit",
+    "project",
+    "review",
+    "draft",
+    "source",
+    "quote",
+    "idea",
+    "method",
+    "result",
+    "summary",
+    "outline",
+    "link",
+    "archive",
+];
+
+/// Body of note `i`: 50 to 500 words, the length spread across notes, ending
+/// with links to two other notes. Starts with "Lorem" so tests can edit it.
+fn note_body(i: usize, notes: usize) -> String {
+    let words = 50 + (i * 197) % 451;
+    let links = format!(
+        "See [[Note {}]] and [[Note {}]].",
+        (i + 1) % notes,
+        (i * 7) % notes
+    );
+    let mut body = String::from("Lorem");
+    for j in 1..words - links.split_whitespace().count() {
+        body.push(' ');
+        body.push_str(VOCABULARY[(i * 31 + j * 17) % VOCABULARY.len()]);
+    }
+    format!("{body}.\n{links}")
+}
+
+/// Writes a native wiki of `notes` linked, tagged `.tid` notes of 50 to 500
+/// words and `pdfs` PDF attachments of `pdf_bytes` each under `root/tiddlers/`.
 pub fn write_fixture(
     root: &Path,
     notes: usize,
@@ -71,13 +124,11 @@ pub fn write_fixture(
 ) -> std::io::Result<()> {
     let dir = root.join("tiddlers");
     std::fs::create_dir_all(&dir)?;
-    let body = "Lorem ipsum dolor sit amet, consectetur adipiscing elit. ".repeat(16);
     for i in 0..notes {
         let text = format!(
-            "title: Note {i}\ntags: topic{} [[Shared Tag]]\ntype: text/vnd.tiddlywiki\nmodified: 20260101000000000\nrevision: 1\n\n{body}\nSee [[Note {}]] and [[Note {}]].\n",
+            "title: Note {i}\ntags: topic{} [[Shared Tag]]\ntype: text/vnd.tiddlywiki\nmodified: 20260101000000000\nrevision: 1\n\n{}\n",
             i % 50,
-            (i + 1) % notes,
-            (i * 7) % notes,
+            note_body(i, notes),
         );
         std::fs::write(dir.join(format!("Note {i}.tid")), text)?;
     }

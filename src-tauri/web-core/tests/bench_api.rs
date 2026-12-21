@@ -41,3 +41,19 @@ fn put_writes_the_note_and_search_finds_it() {
     assert_eq!(wiki.get("Fresh").unwrap()["text"], "zebra crossing");
     assert!(wiki.search("zebra").unwrap() >= 1);
 }
+
+#[test]
+fn fixture_notes_have_between_50_and_500_words_of_varied_length() {
+    let (dir, _wiki) = fixture(200, 0);
+    let counts: Vec<usize> = (0..200)
+        .map(|i| {
+            let file = dir.path().join("tiddlers").join(format!("Note {i}.tid"));
+            let text = std::fs::read_to_string(file).unwrap();
+            let body = text.split_once("\n\n").unwrap().1;
+            body.split_whitespace().count()
+        })
+        .collect();
+    assert!(counts.iter().all(|n| (50..=500).contains(n)), "{counts:?}");
+    assert!(counts.iter().any(|n| *n < 100));
+    assert!(counts.iter().any(|n| *n > 450));
+}

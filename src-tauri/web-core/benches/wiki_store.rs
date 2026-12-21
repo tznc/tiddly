@@ -81,7 +81,7 @@ fn search(c: &mut Criterion) {
         let (_dir, mut wiki) = open(notes, pdfs);
         wiki.search("warm").unwrap();
         group.bench_function(BenchmarkId::from_parameter(label(notes, pdfs)), |b| {
-            b.iter(|| black_box(wiki.search("consectetur topic7").unwrap()))
+            b.iter(|| black_box(wiki.search("memory retrieval").unwrap()))
         });
     }
     group.finish();
