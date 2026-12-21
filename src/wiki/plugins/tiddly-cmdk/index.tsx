@@ -8,6 +8,7 @@ import { toPlainSnippet } from "./snippet";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import type { TwRequire } from "../lib/tw-widget";
+import { useDebouncedValue } from "../lib/use-debounced-value";
 
 declare const $tw: {
   browser: boolean;
@@ -46,9 +47,13 @@ interface PaletteProps {
   createNewJournal: () => void;
 }
 
+const SEMANTIC_SEARCH_DELAY_MS = 150;
+
 function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): ReactElement {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  // Each semantic search scans every note in Rust, so wait for typing to pause.
+  const searchQuery = useDebouncedValue(query, SEMANTIC_SEARCH_DELAY_MS);
   const [semanticResults, setSemanticResults] = useState<SemanticSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
   const [semanticFailed, setSemanticFailed] = useState(false);
@@ -92,7 +97,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
 
   useEffect(() => {
     if (!open || pending) return;
-    const trimmed = query.trim();
+    const trimmed = searchQuery.trim();
     if (!trimmed) {
       setSemanticResults([]);
       setSearching(false);
@@ -139,7 +144,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
     return () => {
       cancelled = true;
     };
-  }, [open, query, pending]);
+  }, [open, searchQuery, pending]);
 
   const lowered = query.trim().toLowerCase();
   const lexicalResults = lowered
