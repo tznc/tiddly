@@ -6,6 +6,8 @@ const SERVICE_KEY =
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU";
 
 export const supabaseUrl = process.env.TIDDLY_SUPABASE_URL;
+// These specs fail, never skip, without the stack: `npm run test:supabase` runs them.
+if (!supabaseUrl) throw new Error("TIDDLY_SUPABASE_URL is not set: start the local Supabase stack and export it.");
 
 export interface TestSession {
   access_token: string;

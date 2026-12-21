@@ -14,6 +14,7 @@ export default defineConfig({
     setupFiles: "./tests/setup.ts",
     // *.test.mjs files use node:test; `npm run test:scripts` runs them.
     // web/ is the website, with its own tests (`npm test` in web/).
-    exclude: [...configDefaults.exclude, "**/*.test.mjs", "web/**", "scripts/screenshot/web/**"],
+    // tests/supabase/ needs the local Supabase stack: `npm run test:supabase` runs it.
+    exclude: [...configDefaults.exclude, "**/*.test.mjs", "web/**", "scripts/screenshot/web/**", "tests/supabase/**"],
   },
 });

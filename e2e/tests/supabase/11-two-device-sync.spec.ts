@@ -3,16 +3,14 @@ import { deflateSync, crc32 } from "node:zlib";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
-import { tidFiles } from "../disk.ts";
-import { button, shell, wiki } from "../dom.ts";
-import { openNewWiki } from "../flows.ts";
-import type { App } from "../harness.ts";
-import { useApps } from "../harness.ts";
-import { menu } from "../native.ts";
-import { captureScreen, record, sideBySide } from "../screen.ts";
-import { paidUser, storedAssets, supabaseUrl, type TestSession } from "../supabase.ts";
-
-test.skip(!supabaseUrl, "needs TIDDLY_SUPABASE_URL and the local Supabase stack");
+import { tidFiles } from "../../disk.ts";
+import { button, shell, wiki } from "../../dom.ts";
+import { openNewWiki } from "../../flows.ts";
+import type { App } from "../../harness.ts";
+import { useApps } from "../../harness.ts";
+import { menu } from "../../native.ts";
+import { captureScreen, record, sideBySide } from "../../screen.ts";
+import { paidUser, storedAssets, type TestSession } from "../../supabase.ts";
 
 const bin = mkdtempSync(join(tmpdir(), "tiddly-e2e-bin-"));
 const opened = join(bin, "opened.txt");
