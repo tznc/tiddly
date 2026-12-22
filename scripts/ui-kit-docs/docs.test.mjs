@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { buildDocs, componentProps, parseDoc, renderComponent, renderGuide, toPluginJs } from "./docs.mjs";
+import {
+  buildDocs,
+  componentProps,
+  parseDoc,
+  renderComponent,
+  renderGuide,
+  toPluginJs,
+  withDescription,
+} from "./docs.mjs";
 
 test("splits a component doc into prose and jsx examples", () => {
   const doc = parseDoc('Intro line.\n\n```jsx\n<Input id="a" />\n```\n\nAfter.\n');
@@ -52,6 +60,15 @@ test("renders each example as a live playground beside its plugin JavaScript", a
     page.includes('```js title="Plugin JavaScript"\nh(kit.Input, { id: "title", placeholder: "Reading list" })\n```'),
   );
   assert.ok(!page.includes("```jsx"));
+});
+
+test("describes a page to search engines with its first sentence", () => {
+  const page =
+    "---\ntitle: Input\n---\n\n{/* Generated. */}\n\n# Input\n\nA [text](./a.md) field, see `kit.js`. More.\n";
+  assert.equal(
+    withDescription(page),
+    page.replace("title: Input\n", 'title: Input\ndescription: "A text field, see kit.js."\n'),
+  );
 });
 
 test("the committed docs match their sources (run `npm run docs:ui-kit`)", async () => {
