@@ -202,7 +202,7 @@ test.describe("download: a macOS visitor", () => {
     await expect(page.getByText("Your system")).toBeVisible();
     await expect(page.getByRole("link", { name: "Apple silicon .dmg" })).toHaveAttribute(
       "href",
-      "https://github.com/tznc/tiddly/releases/latest/download/tiddly_0.1.0_aarch64.dmg",
+      "https://github.com/tznc/tiddly/releases/latest/download/tiddly_0.1.1_aarch64.dmg",
     );
     await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Windows", "Linux", "iOS", "Android"]);
     await capture(page, {
@@ -211,7 +211,7 @@ test.describe("download: a macOS visitor", () => {
       expectations: [
         "The macOS frame is tagged Your system and has one plum button, Apple silicon; Intel is outlined.",
         "Windows, Linux, iOS and Android sit below in four outlined cards; file types are in DM Mono.",
-        "The intro shows Version 0.1.0, the h1 in Gabarito and two underlined links.",
+        "The intro shows Version 0.1.1, the h1 in Gabarito and two underlined links.",
       ],
     });
   });
