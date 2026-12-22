@@ -25,7 +25,7 @@ export default function Home(): ReactNode {
             alt="Tiddly"
             width={112}
             height={112}
-            sources={{ light: useBaseUrl("/logo-light.png"), dark: useBaseUrl("/logo-dark.png") }}
+            sources={{ light: useBaseUrl("/img/logo-light.webp"), dark: useBaseUrl("/img/logo-dark.webp") }}
           />
           <h1 className={styles.title}>Your knowledge base in every app and on every device</h1>
           <p className={styles.lead}>
