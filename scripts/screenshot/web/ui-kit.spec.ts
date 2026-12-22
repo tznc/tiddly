@@ -7,7 +7,6 @@ test("ui-kit: a Field example renders live with the app's styles", async ({ page
   const input = preview.getByLabel("Name");
   await expect(input).toBeVisible();
   await expect(preview.getByText("Shown in the sidebar.")).toBeVisible();
-  // The input has a visible 1px border, so the field reads as a field.
   expect(await input.evaluate((node) => getComputedStyle(node).borderTopWidth)).toBe("1px");
   await expect(page.getByText('h(kit.FieldLabel, { htmlFor: "name" }, "Name")')).toBeVisible();
   await page.getByRole("heading", { name: "Field", level: 1 }).scrollIntoViewIfNeeded();
