@@ -28,7 +28,8 @@ const config: Config = {
   trailingSlash: true,
   onBrokenLinks: "throw",
 
-  i18n: { defaultLocale: "en", locales: ["en"] },
+  // htmlLang en-US also makes og:locale en_US.
+  i18n: { defaultLocale: "en", locales: ["en"], localeConfigs: { en: { htmlLang: "en-US" } } },
 
   // The icons live with the design tokens, shared with the app. static/ holds only the
   // gitignored demo video (web/demo), which Deploy Web renders; it may be absent.
@@ -81,7 +82,18 @@ const config: Config = {
 
   themeConfig: {
     colorMode: { respectPrefersColorScheme: true },
-    metadata: process.env.GITHUB_EVENT_NAME === "pull_request" ? [{ name: "robots", content: "noindex" }] : [],
+    // Link previews. Doc pages override og:type with article (src/theme/DocItem/Metadata).
+    image: "social-card.png",
+    metadata: [
+      { property: "og:type", content: "website" },
+      { property: "og:site_name", content: "Tiddly" },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      { property: "og:image:type", content: "image/png" },
+      { property: "og:image:alt", content: "Tiddly: your knowledge base in every app and on every device" },
+      { name: "twitter:image:alt", content: "Tiddly: your knowledge base in every app and on every device" },
+      ...(process.env.GITHUB_EVENT_NAME === "pull_request" ? [{ name: "robots", content: "noindex" }] : []),
+    ],
     navbar: {
       title: "tiddly",
       logo: { alt: "Tiddly icon", src: "logo-light.png", srcDark: "logo-dark.png" },
