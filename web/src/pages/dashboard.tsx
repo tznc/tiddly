@@ -1,4 +1,5 @@
 import BrowserOnly from "@docusaurus/BrowserOnly";
+import Head from "@docusaurus/Head";
 import Link from "@docusaurus/Link";
 import Layout from "@theme/Layout";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -87,6 +88,9 @@ const DashboardGate = (): ReactNode => {
 export default function DashboardPage(): ReactNode {
   return (
     <Layout title="Dashboard" description="Your synced Tiddly wikis." noFooter>
+      <Head>
+        <meta name="robots" content="noindex" />
+      </Head>
       <main className={account.page}>
         <h1 className={account.title}>Dashboard</h1>
         <BrowserOnly>{() => <DashboardGate />}</BrowserOnly>

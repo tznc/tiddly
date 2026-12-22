@@ -202,7 +202,7 @@ test.describe("download: a macOS visitor", () => {
     await expect(page.getByText("Your system")).toBeVisible();
     await expect(page.getByRole("link", { name: "Apple silicon .dmg" })).toHaveAttribute(
       "href",
-      "https://github.com/tznc/tiddly/releases/latest/download/tiddly_0.1.0_aarch64.dmg",
+      "https://github.com/tznc/tiddly/releases/latest/download/tiddly_0.1.1_aarch64.dmg",
     );
     await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Windows", "Linux", "iOS", "Android"]);
     await capture(page, {
@@ -211,7 +211,7 @@ test.describe("download: a macOS visitor", () => {
       expectations: [
         "The macOS frame is tagged Your system and has one plum button, Apple silicon; Intel is outlined.",
         "Windows, Linux, iOS and Android sit below in four outlined cards; file types are in DM Mono.",
-        "The intro shows Version 0.1.0, the h1 in Gabarito and two underlined links.",
+        "The intro shows Version 0.1.1, the h1 in Gabarito and two underlined links.",
       ],
     });
   });
@@ -366,4 +366,45 @@ test.describe("docs: static navigation", () => {
     await expect(page.locator("article h1")).toHaveText("Combine filter runs");
     await expect(page.locator("article")).toContainText("Estuary, Reed bed, Sandbar");
   });
+});
+
+test("navbar: Pricing link and Download button", async ({ page }, info) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  if (info.project.name === "phone") {
+    await nav.getByRole("button", { name: "Toggle navigation bar" }).click();
+    const menu = page.locator(".navbar-sidebar");
+    await expect(menu.getByRole("link", { name: "Pricing" })).toHaveAttribute("href", "/pricing/");
+    await expect(menu.getByRole("link", { name: "Download" })).toHaveAttribute("href", "/download/");
+  } else {
+    await expect(nav.getByRole("link", { name: "Pricing" })).toHaveAttribute("href", "/pricing/");
+    const download = nav.getByRole("link", { name: "Download", exact: true });
+    await expect(download).toHaveAttribute("href", "/download/");
+    expect(await download.evaluate((a) => getComputedStyle(a).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+  }
+  await capture(page, {
+    name: `navbar-01-download-pricing-${info.project.name}`,
+    expectations:
+      info.project.name === "phone"
+        ? ["The open navigation menu lists Pricing and Download among the links, plain and unclipped."]
+        : [
+            "The navbar's right side reads Search, Pricing, Download, GitHub.",
+            "Download is a filled button in the action colour with legible text; Pricing is a plain link.",
+          ],
+  });
+});
+
+test("performance: small sized logos and preloaded fonts", async ({ page }) => {
+  const images: number[] = [];
+  page.on("response", async (r) => {
+    if (r.request().resourceType() === "image" && /logo/.test(r.url())) images.push((await r.body()).length);
+  });
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  const navLogo = page.locator(".navbar__logo img").first();
+  await expect(navLogo).toHaveAttribute("width", "32");
+  await expect(navLogo).toHaveAttribute("height", "32");
+  await expect(page.locator('link[rel="preload"][as="font"][href*="gabarito-latin-wght-normal-"]')).toHaveCount(1);
+  expect(images.length).toBeGreaterThan(0);
+  expect(Math.max(...images), "largest logo in bytes").toBeLessThan(40_000);
 });

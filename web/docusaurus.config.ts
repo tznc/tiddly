@@ -1,6 +1,7 @@
 import appShell, { APP_SHELL_STATIC_DIR } from "./plugins/app-shell";
 import { supabaseConfig } from "./src/lib/app-shell";
 import docsSearch from "./docs-search-plugin";
+import preloadFonts from "./plugins/preload-fonts";
 import { demoVideo } from "./src/lib/demo-video";
 import { gtagOptions } from "./src/lib/analytics";
 import { themes as prismThemes } from "prism-react-renderer";
@@ -28,7 +29,8 @@ const config: Config = {
   trailingSlash: true,
   onBrokenLinks: "throw",
 
-  i18n: { defaultLocale: "en", locales: ["en"] },
+  // htmlLang en-US also makes og:locale en_US.
+  i18n: { defaultLocale: "en", locales: ["en"], localeConfigs: { en: { htmlLang: "en-US" } } },
 
   // The icons live with the design tokens, shared with the app. static/ holds only the
   // gitignored demo video (web/demo), which Deploy Web renders; it may be absent.
@@ -50,6 +52,7 @@ const config: Config = {
   plugins: [
     docsSearch,
     appShell,
+    preloadFonts,
     () => ({
       name: "web-postcss-config",
       configurePostCss: (options) => ({ ...options, config: require.resolve("./postcss.config.cjs") }),
@@ -81,10 +84,22 @@ const config: Config = {
 
   themeConfig: {
     colorMode: { respectPrefersColorScheme: true },
-    metadata: process.env.GITHUB_EVENT_NAME === "pull_request" ? [{ name: "robots", content: "noindex" }] : [],
+    // Link previews. Doc pages override og:type with article (src/theme/DocItem/Metadata).
+    image: "social-card.png",
+    metadata: [
+      { property: "og:type", content: "website" },
+      { property: "og:site_name", content: "Tiddly" },
+      { property: "og:image:width", content: "1200" },
+      { property: "og:image:height", content: "630" },
+      { property: "og:image:type", content: "image/png" },
+      { property: "og:image:alt", content: "Tiddly: your knowledge base in every app and on every device" },
+      { name: "twitter:image:alt", content: "Tiddly: your knowledge base in every app and on every device" },
+      ...(process.env.GITHUB_EVENT_NAME === "pull_request" ? [{ name: "robots", content: "noindex" }] : []),
+    ],
     navbar: {
       title: "tiddly",
-      logo: { alt: "Tiddly icon", src: "logo-light.png", srcDark: "logo-dark.png" },
+      // 256px WebP copies of design/brand/logo-*.png, which are 512px and about 450 KB each.
+      logo: { alt: "Tiddly icon", src: "img/logo-light.webp", srcDark: "img/logo-dark.webp", width: 32, height: 32 },
       items: [
         { type: "docSidebar", sidebarId: "docsSidebar", label: "Docs", position: "left" },
         { type: "docSidebar", sidebarId: "serviceSidebar", label: "Hosted service", position: "left" },
@@ -92,7 +107,8 @@ const config: Config = {
         { to: "/docs/reference/compatibility/", label: "Compatibility", position: "left" },
         { to: "/docs/reference/plugins/", label: "Plugin API", position: "left" },
         { to: "/search/", label: "Search", position: "right" },
-        { to: "/download/", label: "Download", position: "right" },
+        { to: "/pricing/", label: "Pricing", position: "right" },
+        { to: "/download/", label: "Download", position: "right", className: "navbar-download" },
         { href: "https://github.com/tznc/tiddly", label: "GitHub", position: "right" },
       ],
     },

@@ -54,3 +54,19 @@ h3 {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
+
+/* The navbar's Download link is the site's primary call to action. */
+.navbar__link.navbar-download {
+  margin-left: 8px;
+  padding: 6px 14px;
+  border-radius: var(--r-sm);
+  background: var(--color-action);
+  color: var(--color-action-ink);
+  font-weight: var(--weight-strong);
+}
+
+.navbar__link.navbar-download:hover,
+.navbar__link.navbar-download.navbar__link--active {
+  background: var(--ifm-color-primary-dark);
+  color: var(--color-action-ink);
+}
