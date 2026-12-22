@@ -15,7 +15,9 @@ test("compare: the hub lists every comparison", async ({ page }, info) => {
   }
   await capture(page, {
     name: `compare-01-hub-${info.project.name}`,
-    expectations: ["The hub's h1 reads 'Compare Tiddly with other note apps', then a list with one link per comparison page."],
+    expectations: [
+      "The hub's h1 reads 'Compare Tiddly with other note apps', then a list with one link per comparison page.",
+    ],
   });
 });
 
