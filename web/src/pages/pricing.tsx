@@ -83,6 +83,37 @@ const Choose = ({ plan, interval, account }: { plan: PlanInfo; interval: Interva
   );
 };
 
+/** The plan cards. The server renders them with placeholder actions, so prices are in the HTML. */
+const PlanCards = ({ interval, action }: { interval: Interval; action: (plan: PlanInfo) => ReactNode }): ReactNode => (
+  <ul className={styles.plans}>
+    {PLANS.map((plan) => (
+      <li key={plan.id} className={styles.plan}>
+        <h2>{plan.name}</h2>
+        <p>{plan.summary}</p>
+        <p className={styles.price}>{priceLabel(plan.id, interval)}</p>
+        <ul>
+          {plan.features.map((f) => (
+            <li key={f}>{f}</li>
+          ))}
+        </ul>
+        {action(plan)}
+      </li>
+    ))}
+  </ul>
+);
+
+/** Before the account is known: the same buttons, inert. */
+const staticAction = (plan: PlanInfo): ReactNode =>
+  plan.id === "free" ? (
+    <Link className="button button--secondary" to="/download/">
+      Download
+    </Link>
+  ) : (
+    <button type="button" className="button button--primary" disabled>
+      Choose {plan.name}
+    </button>
+  );
+
 const Plans = ({ interval }: { interval: Interval }): ReactNode => {
   const account = useAccount();
   const [error, setError] = useState<string | null>(null);
@@ -98,21 +129,7 @@ const Plans = ({ interval }: { interval: Interval }): ReactNode => {
   return (
     <>
       {error ? <p className={styles.error}>{error}</p> : null}
-      <ul className={styles.plans}>
-        {PLANS.map((plan) => (
-          <li key={plan.id} className={styles.plan}>
-            <h2>{plan.name}</h2>
-            <p>{plan.summary}</p>
-            <p className={styles.price}>{priceLabel(plan.id, interval)}</p>
-            <ul>
-              {plan.features.map((f) => (
-                <li key={f}>{f}</li>
-              ))}
-            </ul>
-            <Choose plan={plan} interval={interval} account={account} />
-          </li>
-        ))}
-      </ul>
+      <PlanCards interval={interval} action={(plan) => <Choose plan={plan} interval={interval} account={account} />} />
     </>
   );
 };
@@ -132,7 +149,9 @@ export default function PricingPage(): ReactNode {
             Yearly
           </button>
         </div>
-        <BrowserOnly fallback={<ul className={styles.plans} />}>{() => <Plans interval={interval} />}</BrowserOnly>
+        <BrowserOnly fallback={<PlanCards interval={interval} action={staticAction} />}>
+          {() => <Plans interval={interval} />}
+        </BrowserOnly>
         <p className={styles.note}>
           Prices are in USD before tax. Hosted AI is billed monthly per token at the provider's price plus 10%, up to a
           $10 monthly limit you can change in the <Link to="/account/">account settings</Link>. See the{" "}
