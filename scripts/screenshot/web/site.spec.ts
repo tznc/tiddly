@@ -393,3 +393,18 @@ test("navbar: Pricing link and Download button", async ({ page }, info) => {
           ],
   });
 });
+
+test("performance: small sized logos and preloaded fonts", async ({ page }) => {
+  const images: number[] = [];
+  page.on("response", async (r) => {
+    if (r.request().resourceType() === "image" && /logo/.test(r.url())) images.push((await r.body()).length);
+  });
+  await page.goto("/");
+  await page.waitForLoadState("networkidle");
+  const navLogo = page.locator(".navbar__logo img").first();
+  await expect(navLogo).toHaveAttribute("width", "32");
+  await expect(navLogo).toHaveAttribute("height", "32");
+  await expect(page.locator('link[rel="preload"][as="font"][href*="gabarito-latin-wght-normal-"]')).toHaveCount(1);
+  expect(images.length).toBeGreaterThan(0);
+  expect(Math.max(...images), "largest logo in bytes").toBeLessThan(40_000);
+});
