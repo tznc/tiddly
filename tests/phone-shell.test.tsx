@@ -47,7 +47,7 @@ describe("shell on a phone", () => {
   it("keeps both side panes in the page on desktop", async () => {
     const { iframeQueries } = await wiki.open();
     expect(iframeQueries.getByText("Settings")).toBeTruthy();
-    expect(iframeQueries.getByText("Properties")).toBeTruthy();
+    expect(await iframeQueries.findByText("Properties")).toBeTruthy();
     expect(iframeQueries.queryByRole("button", { name: "Open sidebar" })).toBeNull();
   });
 });
