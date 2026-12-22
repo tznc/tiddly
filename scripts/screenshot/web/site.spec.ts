@@ -407,6 +407,7 @@ test("performance: small sized logos and preloaded fonts", async ({ page }) => {
   await expect(page.locator('link[rel="preload"][as="font"][href*="gabarito-latin-wght-normal-"]')).toHaveCount(1);
   expect(images.length).toBeGreaterThan(0);
   expect(Math.max(...images), "largest logo in bytes").toBeLessThan(40_000);
+});
 
 test("home: heading levels do not skip", async ({ page }) => {
   await page.goto("/");
