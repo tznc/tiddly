@@ -1,6 +1,7 @@
 import appShell, { APP_SHELL_STATIC_DIR } from "./plugins/app-shell";
 import { supabaseConfig } from "./src/lib/app-shell";
 import docsSearch from "./docs-search-plugin";
+import llmsTxt from "./plugins/llms-txt";
 import preloadFonts from "./plugins/preload-fonts";
 import { demoVideo } from "./src/lib/demo-video";
 import { gtagOptions } from "./src/lib/analytics";
@@ -52,6 +53,7 @@ const config: Config = {
   plugins: [
     docsSearch,
     appShell,
+    llmsTxt,
     preloadFonts,
     () => ({
       name: "web-postcss-config",
