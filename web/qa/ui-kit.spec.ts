@@ -1,0 +1,49 @@
+import { expect, test } from "@playwright/test";
+import { capture } from "./capture";
+
+test("ui-kit: a Field example renders live with the app's styles", async ({ page }, info) => {
+  await page.goto("/docs/reference/ui-kit/field/");
+  const preview = page.frameLocator('iframe[title="Live example"]').first();
+  const input = preview.getByLabel("Name");
+  await expect(input).toBeVisible();
+  await expect(preview.getByText("Shown in the sidebar.")).toBeVisible();
+  // The input has a visible 1px border, so the field reads as a field.
+  expect(await input.evaluate((node) => getComputedStyle(node).borderTopWidth)).toBe("1px");
+  await expect(page.getByText('h(kit.FieldLabel, { htmlFor: "name" }, "Name")')).toBeVisible();
+  await page.getByRole("heading", { name: "Field", level: 1 }).scrollIntoViewIfNeeded();
+  await capture(page, {
+    name: `ui-kit-01-field-example-${info.project.name}`,
+    expectations: [
+      "A live example frame shows a Name label over a bordered text input with a muted description below it.",
+      "Under the frame, a Live editor shows the JSX, followed by a Plugin JavaScript code block.",
+    ],
+  });
+});
+
+test("ui-kit: an invalid Field shows its error", async ({ page }, info) => {
+  await page.goto("/docs/reference/ui-kit/field/");
+  const preview = page.frameLocator('iframe[title="Live example"]').nth(1);
+  await expect(preview.getByRole("alert")).toHaveText("Use lowercase letters, digits and dashes.");
+  await expect(preview.getByLabel("Slug")).toHaveAttribute("aria-invalid", "true");
+  await page.locator('iframe[title="Live example"]').nth(1).scrollIntoViewIfNeeded();
+  await capture(page, {
+    name: `ui-kit-02-field-invalid-${info.project.name}`,
+    expectations: ["The Slug example shows a red-bordered input and a red error line: Use lowercase letters, digits and dashes."],
+  });
+});
+
+test("ui-kit: editing an example re-renders the preview", async ({ page }, info) => {
+  await page.goto("/docs/reference/ui-kit/input/");
+  const editor = page.getByLabel("Live editor").first();
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type('<Input aria-label="Edited" placeholder="Edited live" />');
+  await expect(editor).toHaveValue('<Input aria-label="Edited" placeholder="Edited live" />');
+  await expect(editor).toBeFocused();
+  const preview = page.frameLocator('iframe[title="Live example"]').first();
+  await expect(preview.getByRole("textbox", { name: "Edited" })).toHaveAttribute("placeholder", "Edited live");
+  await capture(page, {
+    name: `ui-kit-03-input-edited-${info.project.name}`,
+    expectations: ["The first Input example shows an input with the placeholder Edited live, matching the edited code below it."],
+  });
+});

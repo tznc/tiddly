@@ -73,7 +73,8 @@ const titleOf = (base) => base.split("-").map((word) => word[0].toUpperCase() + 
 
 const indent = (code) => code.replace(/^/gm, "    ");
 
-const renderComponent = async (base) => {
+/** One component's docs page, and its section of the plugin_guide topic. */
+export const renderComponent = async (base) => {
   const doc = parseDoc(readFileSync(path.join(ROOT, UI_DIR, `${base}.md`), "utf8"));
   const props = componentProps(path.join(UI_DIR, `${base}.tsx`));
   const web = [];
@@ -85,14 +86,14 @@ const renderComponent = async (base) => {
       continue;
     }
     const js = await toPluginJs(part.code);
-    web.push(`\`\`\`jsx title="JSX"\n${part.code}\n\`\`\``, `\`\`\`js title="Plugin JavaScript"\n${js}\n\`\`\``);
+    web.push(`<KitPlayground code={${JSON.stringify(part.code)}} />`, `\`\`\`js title="Plugin JavaScript"\n${js}\n\`\`\``);
     guide.push(indent(js));
   }
   for (const [name, own] of Object.entries(props)) {
     web.push(`### \`${name}\`\n\n${propsTable(own)}`);
     guide.push(`\`${name}\` props:\n\n${propsList(own)}`);
   }
-  const page = `---\ntitle: ${titleOf(base)}\n---\n\n${GENERATED}\n\n# ${titleOf(base)}\n\n${web.join("\n\n")}\n`;
+  const page = `---\ntitle: ${titleOf(base)}\n---\n\n${GENERATED}\n\nimport KitPlayground from '@site/src/components/KitPlayground';\n\n# ${titleOf(base)}\n\n${web.join("\n\n")}\n`;
   return { page, guide: guide.join("\n\n") };
 };
 
