@@ -1,0 +1,53 @@
+import { render, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import App from "../src/App";
+import { twPutTiddler } from "../src/lib/api";
+import { TestWiki } from "./test-utils";
+
+describe("shell on a phone", () => {
+  let wiki: TestWiki;
+
+  beforeEach(() => {
+    render(<App />);
+    wiki = new TestWiki();
+  });
+  afterEach(() => wiki.disposeWikiShellIframe());
+
+  it("keeps the sidebar in a drawer that closes on navigation, not on expanding a tag", async () => {
+    await twPutTiddler("Tagged", { text: "tagged body", tags: "area/garden" });
+    const { iframeQueries, user } = await wiki.open({ phone: true });
+    expect(iframeQueries.queryByText("Settings")).toBeNull();
+
+    await user.click(iframeQueries.getByRole("button", { name: "Open sidebar" }));
+    const drawer = within(await iframeQueries.findByRole("dialog", { name: "Sidebar" }));
+
+    const tagRow = (await drawer.findByText("area")).parentElement!;
+    await user.click(within(tagRow).getByRole("button"));
+    expect(await drawer.findByText("area/garden")).toBeTruthy();
+
+    await user.click(drawer.getByText("All", { selector: "button *" }));
+    await waitFor(() => expect(iframeQueries.queryByRole("dialog")).toBeNull());
+    expect(await iframeQueries.findByPlaceholderText("Filter by title...")).toBeTruthy();
+  });
+
+  it("shows a tiddler's details in a sheet opened from its More menu", async () => {
+    const { iframeBody, iframeQueries, user } = await wiki.open({ phone: true });
+    expect(iframeQueries.queryByText("Properties")).toBeNull();
+
+    await user.click(await iframeQueries.findByTitle("More actions", { selector: "button" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Details" }));
+    const sheet = within(await iframeQueries.findByRole("dialog", { name: "Details" }));
+    expect(sheet.getByText("Properties")).toBeTruthy();
+    expect(sheet.getAllByText("GettingStarted").length).toBeGreaterThan(0);
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(within(iframeBody).queryByRole("dialog")).toBeNull());
+  });
+
+  it("keeps both side panes in the page on desktop", async () => {
+    const { iframeQueries } = await wiki.open();
+    expect(iframeQueries.getByText("Settings")).toBeTruthy();
+    expect(iframeQueries.getByText("Properties")).toBeTruthy();
+    expect(iframeQueries.queryByRole("button", { name: "Open sidebar" })).toBeNull();
+  });
+});
