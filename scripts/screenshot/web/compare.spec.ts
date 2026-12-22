@@ -5,6 +5,9 @@ const PAGES = [
   { slug: "tiddlydesktop", h1: "Tiddly vs TiddlyDesktop" },
   { slug: "obsidian", h1: "Tiddly vs Obsidian" },
   { slug: "logseq", h1: "Tiddly vs Logseq" },
+  { slug: "notion", h1: "Tiddly vs Notion" },
+  { slug: "joplin", h1: "Tiddly vs Joplin" },
+  { slug: "trilium", h1: "Tiddly vs Trilium Notes" },
 ];
 
 test("compare: the hub lists every comparison", async ({ page }, info) => {
