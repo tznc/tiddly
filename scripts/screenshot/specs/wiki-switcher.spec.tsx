@@ -1,5 +1,5 @@
 import { render } from "@testing-library/react";
-import { it } from "vitest";
+import { expect, it } from "vitest";
 import App from "../../../src/App";
 import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
@@ -20,5 +20,39 @@ it("captures the wiki switcher chevron closed and rotated open", async () => {
     name: "wiki-switcher-02-open",
     expectations: ["The wiki selector menu is open below the name, and the chevron next to the name now points up."],
   });
+  wiki.disposeWikiShellIframe();
+}, 60000);
+
+it("captures the top bar's Save button and the wiki switcher menu", async () => {
+  render(<App />);
+  const wiki = new TestWiki();
+  const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+
+  // The web shell sends this for a wiki kept only in the browser (SaveToAccount).
+  iframeWin.postMessage({ type: "tiddly:save-state", label: "Save…" }, "*");
+  const save = await iframeQueries.findByRole("button", { name: "Save…" });
+  expect(iframeDoc.querySelector("header.tb")?.lastElementChild).toBe(save);
+  await captureDocument(iframeDoc, {
+    name: "wiki-switcher-03-save-button",
+    viewport: { width: 1280, height: 400 },
+    expectations: [
+      'A filled "Save…" button sits at the far right end of the top bar, after the search box.',
+      "The wiki switcher (mark, title, chevron) is at least 200px wide, with its chevron at its right edge.",
+      "A full-height vertical divider separates the switcher from the breadcrumb.",
+    ],
+  });
+
+  await user.click(iframeDoc.querySelector(".tb-title") as HTMLButtonElement);
+  await iframeQueries.findByRole("button", { name: "New sub-wiki…" });
+  await captureDocument(iframeDoc, {
+    name: "wiki-switcher-04-menu-layout",
+    viewport: { width: 1280, height: 400 },
+    expectations: [
+      "The menu's left edge lines up with the left edge of the wiki mark (the square letter icon).",
+      "A horizontal divider separates the wiki name from the actions below it.",
+      'The action reads "New sub-wiki…".',
+    ],
+  });
+
   wiki.disposeWikiShellIframe();
 }, 60000);
