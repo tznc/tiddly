@@ -3,7 +3,8 @@ import { capture } from "./capture";
 import { admin, signInAs } from "./supabase";
 
 // /try → free account: a signed-in user saves the browser's "Unsaved wiki" to
-// their account (src/sync/SaveToAccountBanner.tsx → the sync panel). Needs a
+// their account (the top bar's Save… button, src/sync/SaveToAccountBanner.tsx
+// → the sync panel). Needs a
 // local Supabase stack (see supabase.ts) and the wasm core at build/app/core/.
 test.skip(!process.env.QA_SUPABASE_SERVICE_KEY, "needs a local Supabase stack");
 
@@ -34,17 +35,17 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({ browse
 
   await page.goto("/try/");
   await expect(wiki(page).getByText("Unsaved wiki").first()).toBeVisible({ timeout: 30_000 });
-  const banner = page.getByRole("status").filter({ hasText: "saved in this browser only" });
-  await expect(banner).toBeVisible();
+  const saveButton = wiki(page).getByRole("button", { name: "Save…" });
+  await expect(saveButton).toBeVisible();
   await capture(page, {
-    name: `save-to-account-01-banner-${info.project.name}`,
+    name: `save-to-account-01-save-button-${info.project.name}`,
     expectations: [
-      'A bar above the wiki reads "This wiki is saved in this browser only." with a "Save to account" button.',
+      'No bar above the wiki; a "Save…" button sits at the right end of the top bar.',
       'The wiki header reads "Unsaved wiki".',
     ],
   });
 
-  await banner.getByRole("button", { name: "Save to account" }).click();
+  await saveButton.click();
   await panel(page).getByRole("button", { name: "Create keys" }).click();
   const shownKey = panel(page).getByText(/[A-Z0-9]{4}(-[A-Z0-9]{4}){7}/);
   await expect(shownKey).toBeVisible({ timeout: 30_000 });
@@ -65,7 +66,7 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({ browse
   expect(page.url()).toContain(`/app/?wiki=${id}`);
   await expect(wiki(page).getByText("My wiki").first()).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(3_000);
-  await expect(banner).toBeHidden();
+  await expect(saveButton).toBeHidden();
   expect(await savedKeys(page)).toEqual(expect.arrayContaining([`${id}/files`, `${id}/db`, "secrets"]));
   expect(await savedKeys(page)).not.toContain("files");
   // The device keys are stored encrypted, not as plain JSON.
@@ -80,22 +81,22 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({ browse
     name: `save-to-account-03-account-wiki-${info.project.name}`,
     expectations: [
       'The page is the account wiki: its header reads "My wiki", not "Unsaved wiki".',
-      'No "saved in this browser only" bar.',
+      'No "Save…" button in the top bar.',
     ],
   });
 
   await page.reload();
   await expect(wiki(page).getByText("My wiki").first()).toBeVisible({ timeout: 30_000 });
   await page.waitForTimeout(3_000);
-  await expect(banner).toBeHidden();
+  await expect(saveButton).toBeHidden();
 
   // The browser's unsaved wiki was cleared: /try starts a new one.
   await page.goto("/try/");
   await expect(wiki(page).getByText("Unsaved wiki").first()).toBeVisible({ timeout: 30_000 });
-  await expect(banner).toBeVisible();
+  await expect(saveButton).toBeVisible();
   await capture(page, {
     name: `save-to-account-04-try-starts-fresh-${info.project.name}`,
-    expectations: ['/try opens a new "Unsaved wiki" with the "saved in this browser only" bar again.'],
+    expectations: ['/try opens a new "Unsaved wiki" with the "Save…" button again.'],
   });
 
   // A second browser opens the account wiki with the recovery key, and the
@@ -103,13 +104,13 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({ browse
   const other = await browser.newPage({ baseURL, colorScheme, viewport, deviceScaleFactor: 1 });
   await signInAs(other, email, password);
   await other.goto(`/app/?wiki=${id}`);
-  const connect = other.getByRole("status").filter({ hasText: "Connect this browser" });
+  const connect = wiki(other).getByRole("button", { name: "Connect…" });
   await expect(connect).toBeVisible({ timeout: 30_000 });
   await capture(other, {
     name: `save-to-account-05-other-browser-${info.project.name}`,
-    expectations: ['A bar reads "Connect this browser to your account to open this wiki." with a Connect button.'],
+    expectations: ['A "Connect…" button sits at the right end of the top bar.'],
   });
-  await connect.getByRole("button", { name: "Connect" }).click();
+  await connect.click();
   await panel(other).getByRole("button", { name: "I already use sync on another device" }).click();
   await panel(other).getByRole("button", { name: "Use my recovery key instead" }).click();
   await panel(other).getByLabel("Recovery key").fill(recoveryKey);
@@ -120,7 +121,7 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({ browse
   await expect(connect).toBeHidden();
   await capture(other, {
     name: `save-to-account-06-other-browser-joined-${info.project.name}`,
-    expectations: ['The second browser shows the account wiki, its header reading "My wiki", with no bar above it.'],
+    expectations: ['The second browser shows the account wiki, its header reading "My wiki", with no "Connect…" button.'],
   });
   await other.close();
 });

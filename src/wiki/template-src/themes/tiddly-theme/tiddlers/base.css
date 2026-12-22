@@ -114,10 +114,14 @@ a {
 }
 
 .tb-brand {
+  position: relative;
   display: flex;
   align-items: center;
+  align-self: stretch;
   gap: 8px;
-  padding-right: 6px;
+  min-width: 200px;
+  padding-right: 10px;
+  border-right: 0.5px solid var(--input);
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -136,20 +140,16 @@ a {
 }
 
 .tb-title {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   border: 0;
   background: transparent;
   color: var(--foreground);
   font-weight: 600;
   font-size: 13px;
   letter-spacing: -0.01em;
-}
-
-.tb-divider {
-  width: 0.5px;
-  height: 18px;
-  background: var(--input);
-  margin: 0 2px;
-  flex-shrink: 0;
 }
 
 .tb-crumb {
@@ -195,6 +195,22 @@ a {
   flex: 1;
   max-width: 460px;
   transition: border-color 0.12s;
+}
+
+.tb-save {
+  height: 26px;
+  padding: 0 12px;
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 12.5px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.tb-save:hover {
+  background: color-mix(in srgb, var(--primary) 88%, black);
+  color: var(--primary-foreground);
 }
 
 .tb-search:hover {
@@ -361,6 +377,12 @@ a {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+
+.river-menu-separator {
+  height: 0.5px;
+  margin: 6px 0;
+  background: var(--border);
 }
 
 .river-menu-item:hover {

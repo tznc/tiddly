@@ -217,7 +217,7 @@ function Wiki({ wikiId }: WikiProps) {
             </Button>
           </div>
         )}
-        <SaveToAccount />
+        <SaveToAccount frame={iframeRef} />
         {disabledPlugins && (
           <iframe
             className="block min-h-0 w-full flex-1 border-0 bg-background"

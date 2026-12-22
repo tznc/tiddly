@@ -252,6 +252,8 @@ function Header({
   const [subwikis, setSubwikis] = useState<HeaderSubwikiRecord[]>([]);
   const [activeSubwikiId, setActiveSubwikiId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  // Web only: the parent shell sends the save button's label (SaveToAccount).
+  const [saveLabel, setSaveLabel] = useState<string | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportMode, setExportMode] = useState<"static" | "singleHtml">("singleHtml");
   const [exportTheme, setExportTheme] = useState<"tiddly-theme" | "vanilla">("tiddly-theme");
@@ -338,6 +340,16 @@ function Header({
   }, [subwikis]);
 
   useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type !== "tiddly:save-state") return;
+      setSaveLabel(typeof event.data.label === "string" ? event.data.label : null);
+    };
+    window.addEventListener("message", onMessage);
+    window.parent.postMessage({ type: "tiddly:request-save-state" }, "*");
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  useEffect(() => {
     const onOpenConfigure = (event: Event) => {
       const detail = (event as CustomEvent<{ id?: unknown; name?: unknown; path?: unknown }>).detail;
       const id = typeof detail?.id === "string" ? detail.id : "";
@@ -405,88 +417,86 @@ function Header({
     <header className="tb [-webkit-app-region:drag]">
       <div className="tb-brand [-webkit-app-region:no-drag]" ref={menuRootRef}>
         <div className="tb-mark">{brandMark}</div>
-        <div className="river-menu-wrap">
-          <button
-            aria-expanded={menuOpen}
-            aria-haspopup="menu"
-            className="tb-title inline-flex items-center gap-1"
-            type="button"
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            {heading || "TiddlyWiki"}
-            <ChevronDown
-              aria-hidden
-              className={cn("tb-title-chevron size-3.5 shrink-0 transition-transform duration-200 motion-reduce:transition-none", menuOpen && "rotate-180")}
-            />
-          </button>
-          {menuOpen && (
-            <div className="river-menu river-menu--left" role="menu" aria-label="Wiki selector">
+        <button
+          aria-expanded={menuOpen}
+          aria-haspopup="menu"
+          className="tb-title"
+          type="button"
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          {heading || "TiddlyWiki"}
+          <ChevronDown
+            aria-hidden
+            className={cn("tb-title-chevron ml-auto size-3.5 shrink-0 transition-transform duration-200 motion-reduce:transition-none", menuOpen && "rotate-180")}
+          />
+        </button>
+        {menuOpen && (
+          <div className="river-menu river-menu--left" role="menu" aria-label="Wiki selector">
+            <button
+              className={cn("river-menu-item", !activeSubwikiId && "is-active")}
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                void switchToMainWiki().then(() => reloadPage());
+              }}
+            >
+              {siteTitle || "Main wiki"}
+            </button>
+            {subwikis.map((entry) => (
               <button
-                className={cn("river-menu-item", !activeSubwikiId && "is-active")}
+                key={entry.id}
+                className={cn("river-menu-item", "river-menu-item-subwiki", activeSubwikiId === entry.id && "is-active")}
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  void switchToMainWiki().then(() => reloadPage());
+                  void switchToSubwiki(entry.id).then(() => reloadPage());
                 }}
               >
-                {siteTitle || "Main wiki"}
+                {entry?.name}
               </button>
-              {subwikis.map((entry) => (
-                <button
-                  key={entry.id}
-                  className={cn("river-menu-item", "river-menu-item-subwiki", activeSubwikiId === entry.id && "is-active")}
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void switchToSubwiki(entry.id).then(() => reloadPage());
-                  }}
-                >
-                  {entry?.name}
-                </button>
-              ))}
+            ))}
+            <div className="river-menu-separator" role="separator" />
+            <button
+              className="river-menu-item"
+              type="button"
+              onClick={() => {
+                setMenuOpen(false);
+                setCreateName("");
+                setCreatePathDirty(false);
+                setCreatePath(joinPath(mainRootPath, "subwiki"));
+                setCreateError(null);
+                setCreateOpen(true);
+              }}
+            >
+              New sub-wiki…
+            </button>
+            {activeSubwikiId && (
               <button
                 className="river-menu-item"
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  setCreateName("");
-                  setCreatePathDirty(false);
-                  setCreatePath(joinPath(mainRootPath, "subwiki"));
-                  setCreateError(null);
-                  setCreateOpen(true);
+                  void configureActiveSubwiki();
                 }}
               >
-                Create sub wiki…
+                Configure subwiki…
               </button>
-              {activeSubwikiId && (
-                <button
-                  className="river-menu-item"
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void configureActiveSubwiki();
-                  }}
-                >
-                  Configure subwiki…
-                </button>
-              )}
-              {activeSubwikiId && (
-                <button
-                  className="river-menu-item"
-                  type="button"
-                  onClick={() => {
-                    setMenuOpen(false);
-                    void deleteActiveSubwiki();
-                  }}
-                >
-                  Delete subwiki…
-                </button>
-              )}
-            </div>
-          )}
-        </div>
+            )}
+            {activeSubwikiId && (
+              <button
+                className="river-menu-item"
+                type="button"
+                onClick={() => {
+                  setMenuOpen(false);
+                  void deleteActiveSubwiki();
+                }}
+              >
+                Delete subwiki…
+              </button>
+            )}
+          </div>
+        )}
       </div>
-      <div className="tb-divider" />
       <nav className="tb-crumb [-webkit-app-region:no-drag]" aria-label="Breadcrumb">
         {currentTiddler && (
           <>
@@ -533,6 +543,15 @@ function Header({
         <span>Search, jump, or run a command…</span>
         <span className="kbd">⌘K</span>
       </button>
+      {saveLabel && (
+        <Button
+          className="tb-save [-webkit-app-region:no-drag]"
+          type="button"
+          onClick={() => window.parent.postMessage({ type: "tiddly:open-sync" }, "*")}
+        >
+          {saveLabel}
+        </Button>
+      )}
       {createOpen && (
         <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.28)", zIndex: 9999, display: "grid", placeItems: "center" }}>
           <div style={{ width: "min(640px, 94vw)", background: "var(--card)", borderRadius: "14px", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)", padding: "16px" }}>
