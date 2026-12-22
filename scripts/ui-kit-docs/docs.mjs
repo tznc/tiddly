@@ -13,7 +13,7 @@ import { transform } from "esbuild";
 import docgen from "react-docgen-typescript";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const UI_DIR = "src/wiki/plugins/components/ui";
+const UI_DIR = "src/components";
 const INTRO = "src/wiki/plugins/tiddly-ui/README.md";
 const GUIDES_DIR = "src/wiki/plugins/tiddly-ui/guides";
 const WEB_DIR = "web/docs/reference/ui-kit";
