@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 
 import { pluginBootState, twGetTiddler } from "./lib/api";
+import { previewDisabledPlugins } from "./lib/feature-flags";
 import { Button } from "./components/button";
 import SettingsDialog, { type ConvertedNotes } from "./SettingsDialog";
 import { applyUiTheme, installThemeStyles } from "./themes/apply";
@@ -15,11 +16,7 @@ import { SaveToAccount } from "./sync/SaveToAccountBanner";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
 import type { PresencePeer } from "./sync/realtime";
 import { SyncProvider } from "./sync/SyncProvider";
-import {
-  applyThemeModeClass,
-  THEME_MODE_STORAGE_KEY,
-  THEME_TIDDLER_TITLE,
-} from "./wiki/theme-mode";
+import { applyThemeModeClass, THEME_MODE_STORAGE_KEY, THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
 
 // Install the bridge on the parent window eagerly so window.parent.__TW_TAURI_BRIDGE__
@@ -67,7 +64,11 @@ function Wiki({ wikiId }: WikiProps) {
     // The shell shares the wiki's UI theme, read from the wiki's own config tiddler.
     let cancelled = false;
     installThemeStyles();
-    const text = (title: string) => twGetTiddler(title).then((fields) => fields.text, () => undefined);
+    const text = (title: string) =>
+      twGetTiddler(title).then(
+        (fields) => fields.text,
+        () => undefined,
+      );
     Promise.all([text(THEME_TIDDLER_TITLE), text(STYLE_CONFIG_TITLE), text(THEME_CONFIG_TITLE)]).then(
       ([theme, style, legacy]) => !cancelled && applyUiTheme(tiddlySlug({ theme, style, legacy })),
     );
@@ -86,15 +87,16 @@ function Wiki({ wikiId }: WikiProps) {
         const approved = safeMode ? [] : state.approved;
         // Read synchronously by user-plugins-preload in the iframe, before TiddlyWiki boots.
         window.__TIDDLY_BOOT_PLUGINS__ = approved;
-        setDisabledPlugins(
-          safeMode ? [...state.disabled, ...state.approved.map((fields) => fields.title)] : state.disabled,
-        );
+        const disabled = safeMode
+          ? [...state.disabled, ...state.approved.map((fields) => fields.title)]
+          : state.disabled;
+        setDisabledPlugins([...new Set([...disabled, ...previewDisabledPlugins()])]);
       })
       .catch((err) => {
         console.error("[tiddly] failed to read plugin settings", err);
         if (cancelled) return;
         window.__TIDDLY_BOOT_PLUGINS__ = [];
-        setDisabledPlugins([]);
+        setDisabledPlugins(previewDisabledPlugins());
       });
     return () => {
       cancelled = true;
@@ -146,7 +148,9 @@ function Wiki({ wikiId }: WikiProps) {
         applyThemeModeClass(isDark, iframeRef.current.contentDocument);
       }
     });
-    return () => { unlisten.then((fn) => fn()); };
+    return () => {
+      unlisten.then((fn) => fn());
+    };
   }, []);
 
   useEffect(() => {
@@ -177,10 +181,7 @@ function Wiki({ wikiId }: WikiProps) {
 
   const openAdvancedSettings = () => {
     setSettingsOpen(false);
-    iframeRef.current?.contentWindow?.postMessage(
-      { type: "tiddly:navigate-open-solo", title: "$:/ControlPanel" },
-      "*",
-    );
+    iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:navigate-open-solo", title: "$:/ControlPanel" }, "*");
   };
 
   const reloadFromDisk = () => {
@@ -204,7 +205,8 @@ function Wiki({ wikiId }: WikiProps) {
 
   return (
     <SyncProvider wikiId={wikiId} onPulled={reloadFromDisk} onPeers={showPeers}>
-      <section className="relative min-h-0">
+      {/* One screen tall: a bar above the wiki shrinks the wiki instead of scrolling the page. */}
+      <section className="relative flex h-screen min-h-0 flex-col">
         {safeMode && (
           <div
             role="status"
@@ -219,7 +221,7 @@ function Wiki({ wikiId }: WikiProps) {
         <SaveToAccount />
         {disabledPlugins && (
           <iframe
-            className="block min-h-screen w-full border-0 bg-background"
+            className="block min-h-0 w-full flex-1 border-0 bg-background"
             key={`${wikiId}:${disabledPlugins.join("\n")}`}
             ref={iframeRef}
             onLoad={(event) => {

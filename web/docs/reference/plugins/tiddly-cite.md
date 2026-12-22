@@ -70,7 +70,7 @@ Each reference tiddler shows a **Source** panel under its body:
 
 The global procedure `<<bibliography "[tag[Chapter]]">>` wraps the widget. The optional `filter` selects **notes that contain citations**. Omit it to collect citations from the current tiddler. To combine citations from several chapters, use `<$tiddly-bibliography filter="[tag[Chapter]]"/>`. The procedure also renders in the editor preview.
 
-Without the native renderer, the bibliography uses the cached `cite-entry` fields.
+Without the native renderer, the bibliography uses the cached `cite-entry` fields of the reference tiddlers (tag `$:/tags/Reference`).
 
 ## Editor
 
@@ -110,6 +110,6 @@ Widget modules in this build — `$:/plugins/tiddly-cite/cite.js`, `$:/plugins/t
 
 Additional bundled modules for inspection — `$:/plugins/tiddly-cite/cite-rule.js` (wikirule), `$:/plugins/tiddly-cite/startup.js` (startup), `$:/plugins/tiddly-cite/settings.js` (startup).
 
-[Implementation](https://github.com/tznc/tiddly/tree/main/src/wiki/plugins/tiddly-cite) · [Related tests](https://github.com/tznc/tiddly/blob/main/tests/cite.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
+[Implementation](https://github.com/tznc/tiddly/blob/a56a1947af3ebe27ba2144ad920689dff97e0c78/src/wiki/plugins/tiddly-cite/index.ts) · [Related tests](https://github.com/tznc/tiddly/blob/a56a1947af3ebe27ba2144ad920689dff97e0c78/tests/cite.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

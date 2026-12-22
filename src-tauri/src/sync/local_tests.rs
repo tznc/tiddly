@@ -68,8 +68,14 @@ fn a_remote_wiki_finds_its_local_folder() {
     let remote_id = Uuid::from_u128(7);
     assert_eq!(wiki_root_for_remote(&conn, remote_id).unwrap(), None);
     link_wiki(&conn, ROOT, remote_id, &[], 10).unwrap();
-    assert_eq!(wiki_root_for_remote(&conn, remote_id).unwrap().as_deref(), Some(ROOT));
-    assert_eq!(wiki_root_for_remote(&conn, Uuid::from_u128(8)).unwrap(), None);
+    assert_eq!(
+        wiki_root_for_remote(&conn, remote_id).unwrap().as_deref(),
+        Some(ROOT)
+    );
+    assert_eq!(
+        wiki_root_for_remote(&conn, Uuid::from_u128(8)).unwrap(),
+        None
+    );
 }
 
 #[test]
@@ -273,7 +279,15 @@ fn concurrent_edits_to_a_binary_tiddler_keep_one_whole_value() {
     let on_b = deliver(&a, &b, TwFields::new());
     assert_eq!(on_b["text"], "iVBORw0KGgoAAAA");
 
-    record_save(&a, ROOT, "Pic", Some(&png("iVBORw0KGgoAAAA")), &png("iVBORw0KGgoBBBB"), 20).unwrap();
+    record_save(
+        &a,
+        ROOT,
+        "Pic",
+        Some(&png("iVBORw0KGgoAAAA")),
+        &png("iVBORw0KGgoBBBB"),
+        20,
+    )
+    .unwrap();
     record_save(&b, ROOT, "Pic", Some(&on_b), &png("R0lGODlhCCCC"), 21).unwrap();
     let on_a = deliver(&b, &a, png("iVBORw0KGgoBBBB"));
     let on_b = deliver(&a, &b, png("R0lGODlhCCCC"));
@@ -288,7 +302,8 @@ fn concurrent_json_edits_keep_one_valid_document(content_type: &str) {
     let doc = |text: &str| fields(&[("title", "D"), ("type", content_type), ("text", text)]);
     let base = "[\n  {\"id\": \"a\", \"x\": 0},\n  {\"id\": \"b\", \"text\": \"hello\"}\n]";
     let deleted_b = "[\n  {\"id\": \"a\", \"x\": 0}\n]";
-    let edited_b = "[\n  {\"id\": \"a\", \"x\": 0},\n  {\"id\": \"b\", \"text\": \"hello world\"}\n]";
+    let edited_b =
+        "[\n  {\"id\": \"a\", \"x\": 0},\n  {\"id\": \"b\", \"text\": \"hello world\"}\n]";
     record_save(&a, ROOT, "D", None, &doc(base), 10).unwrap();
     let on_b = deliver(&a, &b, TwFields::new());
 
@@ -322,7 +337,11 @@ fn an_older_text_edit_does_not_overwrite_a_newer_binary_value() {
     // b edits the text while a, later, turns the tiddler into an image.
     let edited = fields(&[("title", "Pic"), ("text", "draft notes\nmore\n")]);
     record_save(&b, ROOT, "Pic", Some(&on_b), &edited, 19).unwrap();
-    let png = fields(&[("title", "Pic"), ("type", "image/png"), ("text", "iVBORw0KGgo")]);
+    let png = fields(&[
+        ("title", "Pic"),
+        ("type", "image/png"),
+        ("text", "iVBORw0KGgo"),
+    ]);
     record_save(&a, ROOT, "Pic", Some(&plain), &png, 20).unwrap();
 
     let on_a = deliver(&b, &a, png.clone());

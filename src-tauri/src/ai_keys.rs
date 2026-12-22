@@ -23,7 +23,12 @@ pub enum ByokProvider {
 }
 
 impl ByokProvider {
-    pub const ALL: [ByokProvider; 4] = [Self::Anthropic, Self::Openai, Self::Openrouter, Self::Custom];
+    pub const ALL: [ByokProvider; 4] = [
+        Self::Anthropic,
+        Self::Openai,
+        Self::Openrouter,
+        Self::Custom,
+    ];
 
     fn account(self) -> &'static str {
         match self {
@@ -74,10 +79,18 @@ pub struct MemoryStore(Mutex<HashMap<String, String>>);
 
 impl SecretStore for MemoryStore {
     fn get(&self, account: &str) -> AppResult<Option<String>> {
-        Ok(self.0.lock().map_err(|e| e.to_string())?.get(account).cloned())
+        Ok(self
+            .0
+            .lock()
+            .map_err(|e| e.to_string())?
+            .get(account)
+            .cloned())
     }
     fn set(&self, account: &str, value: &str) -> AppResult<()> {
-        self.0.lock().map_err(|e| e.to_string())?.insert(account.into(), value.into());
+        self.0
+            .lock()
+            .map_err(|e| e.to_string())?
+            .insert(account.into(), value.into());
         Ok(())
     }
     fn delete(&self, account: &str) -> AppResult<()> {
@@ -106,12 +119,23 @@ fn valid_base_url(url: &str) -> bool {
     (url.starts_with("https://") || url.starts_with("http://")) && url.len() > "http://".len()
 }
 
-pub fn save_key(store: &dyn SecretStore, provider: ByokProvider, key: &str, base_url: Option<&str>) -> AppResult<()> {
+pub fn save_key(
+    store: &dyn SecretStore,
+    provider: ByokProvider,
+    key: &str,
+    base_url: Option<&str>,
+) -> AppResult<()> {
     let key = key.trim();
     if provider == ByokProvider::Custom {
-        let url = base_url.map(str::trim).unwrap_or_default().trim_end_matches('/');
+        let url = base_url
+            .map(str::trim)
+            .unwrap_or_default()
+            .trim_end_matches('/');
         if !valid_base_url(url) {
-            return Err("A custom provider needs an http(s) base URL, e.g. http://localhost:11434/v1".into());
+            return Err(
+                "A custom provider needs an http(s) base URL, e.g. http://localhost:11434/v1"
+                    .into(),
+            );
         }
         store.set(CUSTOM_BASE_URL, url)?;
     } else if key.is_empty() {
@@ -127,7 +151,10 @@ pub fn clear_key(store: &dyn SecretStore, provider: ByokProvider) -> AppResult<(
     store.delete(provider.account())
 }
 
-pub fn credentials(store: &dyn SecretStore, provider: ByokProvider) -> AppResult<Option<ProviderCredentials>> {
+pub fn credentials(
+    store: &dyn SecretStore,
+    provider: ByokProvider,
+) -> AppResult<Option<ProviderCredentials>> {
     let Some(key) = store.get(provider.account())? else {
         return Ok(None);
     };
@@ -180,10 +207,20 @@ mod tests {
         save_key(&store, ByokProvider::Anthropic, "  sk-ant-1  ", None).unwrap();
         assert_eq!(
             credentials(&store, ByokProvider::Anthropic).unwrap(),
-            Some(ProviderCredentials { key: "sk-ant-1".into(), base_url: None })
+            Some(ProviderCredentials {
+                key: "sk-ant-1".into(),
+                base_url: None
+            })
         );
         let status = key_status(&store).unwrap();
-        assert_eq!(status[0], AiKeyStatus { provider: ByokProvider::Anthropic, configured: true, base_url: None });
+        assert_eq!(
+            status[0],
+            AiKeyStatus {
+                provider: ByokProvider::Anthropic,
+                configured: true,
+                base_url: None
+            }
+        );
         assert!(!status[1].configured);
         assert!(!serde_json::to_string(&status).unwrap().contains("sk-ant-1"));
     }
@@ -200,17 +237,32 @@ mod tests {
         let store = MemoryStore::default();
         assert!(save_key(&store, ByokProvider::Custom, "", None).is_err());
         assert!(save_key(&store, ByokProvider::Custom, "", Some("localhost:11434")).is_err());
-        save_key(&store, ByokProvider::Custom, "", Some("http://localhost:11434/v1/")).unwrap();
+        save_key(
+            &store,
+            ByokProvider::Custom,
+            "",
+            Some("http://localhost:11434/v1/"),
+        )
+        .unwrap();
         assert_eq!(
             credentials(&store, ByokProvider::Custom).unwrap(),
-            Some(ProviderCredentials { key: "".into(), base_url: Some("http://localhost:11434/v1".into()) })
+            Some(ProviderCredentials {
+                key: "".into(),
+                base_url: Some("http://localhost:11434/v1".into())
+            })
         );
     }
 
     #[test]
     fn clear_removes_key_and_base_url() {
         let store = MemoryStore::default();
-        save_key(&store, ByokProvider::Custom, "k", Some("https://llm.local/v1")).unwrap();
+        save_key(
+            &store,
+            ByokProvider::Custom,
+            "k",
+            Some("https://llm.local/v1"),
+        )
+        .unwrap();
         clear_key(&store, ByokProvider::Custom).unwrap();
         assert_eq!(credentials(&store, ByokProvider::Custom).unwrap(), None);
         clear_key(&store, ByokProvider::Openrouter).unwrap();
@@ -218,6 +270,9 @@ mod tests {
 
     #[test]
     fn provider_ids_serialize_lowercase() {
-        assert_eq!(serde_json::to_string(&ByokProvider::Openrouter).unwrap(), "\"openrouter\"");
+        assert_eq!(
+            serde_json::to_string(&ByokProvider::Openrouter).unwrap(),
+            "\"openrouter\""
+        );
     }
 }

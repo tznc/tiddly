@@ -22,7 +22,11 @@ const fakeApi = (codexAvailable = true) => {
     status: vi.fn(async (provider = "claude") =>
       provider === "codex" && !codexAvailable
         ? { available: false, version: null, error: "'codex' not found" }
-        : { available: true, version: provider === "codex" ? "codex-cli 0.177.4" : "2.1.346 (Claude Code)", error: null },
+        : {
+            available: true,
+            version: provider === "codex" ? "codex-cli 0.177.4" : "2.1.346 (Claude Code)",
+            error: null,
+          },
     ),
   };
   return { api, runs };
@@ -43,7 +47,8 @@ const setup = (codexAvailable = true) => {
 const windows = () => screen.queryAllByRole("region");
 const list = () => within(screen.getByRole("list", { name: "Agent chats" }));
 const expandDock = async (user: ReturnType<typeof userEvent.setup>) => {
-  if (!screen.queryByRole("list", { name: "Agent chats" })) await user.click(screen.getByRole("button", { name: /^Agents/ }));
+  if (!screen.queryByRole("list", { name: "Agent chats" }))
+    await user.click(screen.getByRole("button", { name: /^Agents/ }));
 };
 const newChat = async (user: ReturnType<typeof userEvent.setup>) => {
   await expandDock(user);
@@ -70,7 +75,10 @@ describe("AgentDock", () => {
     expect(screen.queryByRole("textbox", { name: "New chat" })).toBeNull();
     expect(screen.getAllByRole("textbox")).toEqual([orchestratorPanel().getByPlaceholderText(/ask the agent/i)]);
     expect(windows()).toHaveLength(0);
-    const parts = [screen.getByRole("list", { name: "Agent chats" }), screen.getByRole("group", { name: "Orchestrator" })];
+    const parts = [
+      screen.getByRole("list", { name: "Agent chats" }),
+      screen.getByRole("group", { name: "Orchestrator" }),
+    ];
     expect(parts[0].compareDocumentPosition(parts[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const controls = ["Agent settings", "Minimise agents"].map((name) => screen.getByRole("button", { name }));
     expect(controls[0].compareDocumentPosition(controls[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -91,7 +99,9 @@ describe("AgentDock", () => {
     expect(list().getByRole("status", { name: "Working" })).toBeTruthy();
     expect(chat.getByRole("status", { name: "Working" })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Agents/ }).querySelector('[role="status"]')).toBeTruthy();
-    await act(async () => runs[0].resolve({ text: "Done.", providerSessionId: "s1", costUsd: null, editedFiles: false }));
+    await act(async () =>
+      runs[0].resolve({ text: "Done.", providerSessionId: "s1", costUsd: null, editedFiles: false }),
+    );
     expect(chat.getByText("Done.")).toBeTruthy();
     expect(screen.queryAllByRole("status")).toHaveLength(0);
   });
@@ -128,7 +138,12 @@ describe("AgentDock", () => {
     await user.type(orchestratorPanel().getByPlaceholderText(/ask the agent/i), "Start a reading list chat{Enter}");
     expect(runs[0].options.chatTools).toBe(true);
     act(() =>
-      runs[0].options.onEvent?.({ kind: "toolUse", id: "t", name: "mcp__tiddly__open_chat", input: { title: "Reading list", prompt: "Draft a reading list" } }),
+      runs[0].options.onEvent?.({
+        kind: "toolUse",
+        id: "t",
+        name: "mcp__tiddly__open_chat",
+        input: { title: "Reading list", prompt: "Draft a reading list" },
+      }),
     );
     const chat = within(screen.getByRole("region", { name: "Reading list" }));
     expect(chat.getByText("Draft a reading list")).toBeTruthy();
@@ -204,7 +219,10 @@ describe("AgentDock", () => {
     await user.keyboard("{Escape}");
     expect((chat.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
     await user.click(chat.getByRole("button", { name: "Configure" }));
-    await user.selectOptions(await within(await screen.findByRole("dialog")).findByRole("combobox", { name: "Model" }), "gpt-y");
+    await user.selectOptions(
+      await within(await screen.findByRole("dialog")).findByRole("combobox", { name: "Model" }),
+      "gpt-y",
+    );
     await user.keyboard("{Escape}");
     await user.type(chat.getByPlaceholderText(/ask the agent/i), "hi");
     await user.click(chat.getByRole("button", { name: "Send" }));
@@ -255,7 +273,10 @@ describe("AgentDock", () => {
     const { user } = setup(false);
     const chat = await newChat(user);
     await user.click(chat.getByRole("button", { name: "Configure" }));
-    await user.selectOptions(within(await screen.findByRole("dialog")).getByRole("combobox", { name: "Provider" }), "Codex");
+    await user.selectOptions(
+      within(await screen.findByRole("dialog")).getByRole("combobox", { name: "Provider" }),
+      "Codex",
+    );
     await user.keyboard("{Escape}");
     expect(await chat.findByText(/install codex/i)).toBeTruthy();
     expect((chat.getByRole("button", { name: "Send" }) as HTMLButtonElement).disabled).toBe(true);
@@ -263,7 +284,12 @@ describe("AgentDock", () => {
 
   const dispatchHtml5Drag = (from: HTMLElement, to: HTMLElement) => {
     const data = new Map<string, string>();
-    const dataTransfer = { setData: (k: string, v: string) => data.set(k, v), getData: (k: string) => data.get(k) ?? "", effectAllowed: "", dropEffect: "" };
+    const dataTransfer = {
+      setData: (k: string, v: string) => data.set(k, v),
+      getData: (k: string) => data.get(k) ?? "",
+      effectAllowed: "",
+      dropEffect: "",
+    };
     fireEvent.dragStart(from, { dataTransfer });
     fireEvent.dragOver(to, { dataTransfer });
     fireEvent.drop(to, { dataTransfer });

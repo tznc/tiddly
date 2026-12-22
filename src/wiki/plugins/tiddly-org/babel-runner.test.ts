@@ -2,10 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { formatOutput, runBlock, type RunnerDeps } from "./babel-runner";
 
-const response = (
-  stdout: string,
-  extra: Partial<Parameters<typeof formatOutput>[0]> = {},
-) => ({
+const response = (stdout: string, extra: Partial<Parameters<typeof formatOutput>[0]> = {}) => ({
   stdout,
   stderr: "",
   exitCode: 0,
@@ -19,11 +16,8 @@ const makeDeps = (text: string, overrides: Partial<RunnerDeps> = {}) => {
   const texts: Record<string, string> = { Note: text, Data: "unused" };
   const deps: RunnerDeps = {
     getText: (title) => texts[title],
-    getField: (title, field) =>
-      title === "Data" && field === "caption" ? "cap" : undefined,
-    filter: vi.fn((filter: string) =>
-      filter === "[tag[x]]" ? ["A", "B"] : [],
-    ),
+    getField: (title, field) => (title === "Data" && field === "caption" ? "cap" : undefined),
+    filter: vi.fn((filter: string) => (filter === "[tag[x]]" ? ["A", "B"] : [])),
     setText: vi.fn((title: string, next: string) => {
       texts[title] = next;
     }),
@@ -48,9 +42,7 @@ describe("runBlock", () => {
   });
 
   it("confirms an untrusted block with expanded code, runs it and writes results", async () => {
-    const { deps, texts } = makeDeps(
-      "```sh :var c=Data!caption :dir sub\necho $c\n```",
-    );
+    const { deps, texts } = makeDeps("```sh :var c=Data!caption :dir sub\necho $c\n```");
     expect(await runBlock("Note", 0, deps)).toEqual({
       status: "done",
       output: "hi",
@@ -75,9 +67,7 @@ describe("runBlock", () => {
       dir: "sub",
       timeoutMs: undefined,
     });
-    expect(texts.Note).toBe(
-      "```sh :var c=Data!caption :dir sub\necho $c\n```\n\n```results\nhi\n```",
-    );
+    expect(texts.Note).toBe("```sh :var c=Data!caption :dir sub\necho $c\n```\n\n```results\nhi\n```");
   });
 
   it("records trust when the user picks Trust this block", async () => {
@@ -159,13 +149,9 @@ describe("runBlock", () => {
 describe("formatOutput", () => {
   it("adds stderr and run status lines", () => {
     expect(formatOutput(response("ok\n"))).toBe("ok\n");
-    expect(formatOutput(response("", { stderr: "bad\n", exitCode: 2 }))).toBe(
-      "bad\n[exit 2]",
+    expect(formatOutput(response("", { stderr: "bad\n", exitCode: 2 }))).toBe("bad\n[exit 2]");
+    expect(formatOutput(response("x", { exitCode: null, timedOut: true, truncated: true }))).toBe(
+      "x\n[timed out]\n[output truncated]",
     );
-    expect(
-      formatOutput(
-        response("x", { exitCode: null, timedOut: true, truncated: true }),
-      ),
-    ).toBe("x\n[timed out]\n[output truncated]");
   });
 });

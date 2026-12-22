@@ -52,9 +52,7 @@ function tauriWindowLabelForInvoke(): string | undefined {
 }
 
 /** Resolves the desktop shell wiki window; NAPI / Vitest fall back to `main`. */
-function withWindowLabel(
-  args: Record<string, unknown> = {},
-): Record<string, unknown> {
+function withWindowLabel(args: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     ...args,
     windowLabel: tauriWindowLabelForInvoke() ?? "main",
@@ -80,26 +78,21 @@ export interface SharedAppState {
   mobileWikis: WikiSummary[];
 }
 
-export const getSharedAppState = () =>
-  tauriInvoke<SharedAppState>("get_shared_app_state", withWindowLabel());
+export const getSharedAppState = () => tauriInvoke<SharedAppState>("get_shared_app_state", withWindowLabel());
 
 export const openDesktopWiki = (path: string) =>
-  tauriInvoke<SharedAppState>("open_desktop_wiki", withWindowLabel({path: path}));
+  tauriInvoke<SharedAppState>("open_desktop_wiki", withWindowLabel({ path: path }));
 
-export const openDesktopPath = (path: string) =>
-  tauriInvoke<SharedAppState>("open_desktop_path", { path });
+export const openDesktopPath = (path: string) => tauriInvoke<SharedAppState>("open_desktop_path", { path });
 
-export const openRecentWiki = (id: string) =>
-  tauriInvoke<SharedAppState>("open_recent_wiki", withWindowLabel({ id }));
+export const openRecentWiki = (id: string) => tauriInvoke<SharedAppState>("open_recent_wiki", withWindowLabel({ id }));
 
-export const listMobileWikis = () =>
-  tauriInvoke<WikiSummary[]>("list_mobile_wikis");
+export const listMobileWikis = () => tauriInvoke<WikiSummary[]>("list_mobile_wikis");
 
 export const createMobileWiki = (name: string) =>
   tauriInvoke<SharedAppState>("create_mobile_wiki", withWindowLabel({ name }));
 
-export const switchWiki = (id: string) =>
-  tauriInvoke<SharedAppState>("switch_wiki", withWindowLabel({ id }));
+export const switchWiki = (id: string) => tauriInvoke<SharedAppState>("switch_wiki", withWindowLabel({ id }));
 
 /** Opens the local folder synced to a remote wiki (tiddly://wiki/<id>). */
 export const openSyncedWiki = (remoteWikiId: string) =>
@@ -107,39 +100,25 @@ export const openSyncedWiki = (remoteWikiId: string) =>
 
 /** --- TiddlyWiki sync / host bridge IPC -------------------------------- */
 
-export const twGetStatus = () =>
-  tauriInvoke<TwStatus>("tw_get_status", withWindowLabel());
+export const twGetStatus = () => tauriInvoke<TwStatus>("tw_get_status", withWindowLabel());
 
-export const twGetSkinnyTiddlers = () =>
-  tauriInvoke<TwFields[]>("tw_get_skinny_tiddlers", withWindowLabel());
+export const twGetSkinnyTiddlers = () => tauriInvoke<TwFields[]>("tw_get_skinny_tiddlers", withWindowLabel());
 
-export const twReloadWikiStore = () =>
-  tauriInvoke<void>("tw_reload_wiki_store", withWindowLabel());
+export const twReloadWikiStore = () => tauriInvoke<void>("tw_reload_wiki_store", withWindowLabel());
 
-export const twGetTiddler = (title: string) =>
-  tauriInvoke<TwFields>("tw_get_tiddler", withWindowLabel({ title }));
+export const twGetTiddler = (title: string) => tauriInvoke<TwFields>("tw_get_tiddler", withWindowLabel({ title }));
 
 export const twPutTiddler = (title: string, fields: TwFields) =>
-  tauriInvoke<TwPutTiddlerResult>(
-    "tw_put_tiddler",
-    withWindowLabel({ title, fields }),
-  );
+  tauriInvoke<TwPutTiddlerResult>("tw_put_tiddler", withWindowLabel({ title, fields }));
 
-export const twDeleteTiddler = (title: string) =>
-  tauriInvoke<void>("tw_delete_tiddler", withWindowLabel({ title }));
+export const twDeleteTiddler = (title: string) => tauriInvoke<void>("tw_delete_tiddler", withWindowLabel({ title }));
 
 export const twRenameTiddler = (oldTitle: string, newTitle: string) =>
-  tauriInvoke<TwPutTiddlerResult>(
-    "tw_rename_tiddler",
-    withWindowLabel({ oldTitle, newTitle }),
-  );
+  tauriInvoke<TwPutTiddlerResult>("tw_rename_tiddler", withWindowLabel({ oldTitle, newTitle }));
 
 /** Imports dropped `.tid` / `.json` tiddler files (e.g. from a drag-and-drop) into the active wiki. */
 export const importTiddlerFiles = (paths: string[]) =>
-  tauriInvoke<ImportTiddlerFilesResult>(
-    "import_tiddler_files",
-    withWindowLabel({ paths }),
-  );
+  tauriInvoke<ImportTiddlerFilesResult>("import_tiddler_files", withWindowLabel({ paths }));
 
 /** Every tiddler of the active wiki with all fields, for building a pub.tiddly.app site. */
 export const publishTiddlers = () => tauriInvoke<TwFields[]>("publish_tiddlers", withWindowLabel({}));
@@ -159,20 +138,16 @@ export const publishUploadProgress = () => tauriInvoke<{ done: number; total: nu
 export const readCanvasFile = (path: string) => tauriInvoke<string>("read_canvas_file", { path });
 
 /** Plugin tiddlers in the wiki folder and every plugin title marked disabled. */
-export const listPlugins = () =>
-  tauriInvoke<PluginList>("list_plugins", withWindowLabel({}));
+export const listPlugins = () => tauriInvoke<PluginList>("list_plugins", withWindowLabel({}));
 
 /** Approved packs to preload, pending packs, and titles to boot disabled. */
-export const pluginBootState = () =>
-  tauriInvoke<PluginBootState>("plugin_boot_state", withWindowLabel({}));
+export const pluginBootState = () => tauriInvoke<PluginBootState>("plugin_boot_state", withWindowLabel({}));
 
 /** Approves a plugin pack's current content. Applies the next time the wiki boots. */
-export const approvePlugin = (title: string) =>
-  tauriInvoke<void>("approve_plugin", withWindowLabel({ title }));
+export const approvePlugin = (title: string) => tauriInvoke<void>("approve_plugin", withWindowLabel({ title }));
 
 /** Saves a plugin pack as a `.json` file the user picks. Resolves with the path, or null if cancelled. */
-export const exportPlugin = (title: string) =>
-  tauriInvoke<string | null>("export_plugin", withWindowLabel({ title }));
+export const exportPlugin = (title: string) => tauriInvoke<string | null>("export_plugin", withWindowLabel({ title }));
 
 export type BabelLang = "sh" | "bash" | "python" | "node";
 
@@ -238,8 +213,7 @@ export const babelRunsList = (title?: string, limit?: number) =>
 export const registrySearch = (query: string) => tauriInvoke<RegistryListing[]>("registry_search", { query });
 
 /** Downloads a registry plugin into the wiki; it waits for review. Resolves with its title. */
-export const registryInstall = (slug: string) =>
-  tauriInvoke<string>("registry_install", withWindowLabel({ slug }));
+export const registryInstall = (slug: string) => tauriInvoke<string>("registry_install", withWindowLabel({ slug }));
 
 /** First-party plugins and themes from the pinned catalog. No sign-in needed. */
 export const catalogList = () => tauriInvoke<CatalogEntry[]>("catalog_list");
@@ -257,14 +231,10 @@ export const pluginToolReply = (id: number, result: unknown, error: string | nul
 
 /** Marks a plugin disabled or enabled. Applies the next time the wiki boots. */
 export const setPluginDisabled = (title: string, disabled: boolean) =>
-  tauriInvoke<void>(
-    "set_plugin_disabled",
-    withWindowLabel({ title, disabled }),
-  );
+  tauriInvoke<void>("set_plugin_disabled", withWindowLabel({ title, disabled }));
 
 /** Whether the open wiki stores notes as `.md` files when they convert cleanly. */
-export const getMarkdownStorage = () =>
-  tauriInvoke<MarkdownStorageState>("get_markdown_storage", withWindowLabel({}));
+export const getMarkdownStorage = () => tauriInvoke<MarkdownStorageState>("get_markdown_storage", withWindowLabel({}));
 
 /** Turns Markdown storage on or off. Notes change format the next time they are saved. */
 export const setMarkdownStorage = (enabled: boolean) =>
@@ -282,10 +252,7 @@ export const orgResolveLink = (link: string) =>
   tauriInvoke<string | null>("org_resolve_link", withWindowLabel({ link }));
 
 export const semanticSearch = (query: string, limit = 25, debug = false) =>
-  tauriInvoke<SemanticSearchResponse>(
-    "semantic_search",
-    withWindowLabel({ query, limit, debug }),
-  );
+  tauriInvoke<SemanticSearchResponse>("semantic_search", withWindowLabel({ query, limit, debug }));
 
 export const ankiStatus = () => tauriInvoke<AnkiStatus>("anki_status");
 
@@ -334,20 +301,15 @@ export const zoteroSearch = (query: string) =>
 /** Opens Zotero's picker; resolves to Pandoc citation text such as `[@a; @b]`, or "" if cancelled. */
 export const zoteroCayw = () => tauriInvoke<string>("zotero_cayw");
 
-export const ragIndexStatus = () =>
-  tauriInvoke<RagIndexStatus>("rag_index_status", withWindowLabel());
+export const ragIndexStatus = () => tauriInvoke<RagIndexStatus>("rag_index_status", withWindowLabel());
 
-export const ragReindex = (full = true) =>
-  tauriInvoke<RagReindexResponse>("rag_reindex", withWindowLabel({ full }));
+export const ragReindex = (full = true) => tauriInvoke<RagReindexResponse>("rag_reindex", withWindowLabel({ full }));
 
-export const graphIndexStatus = () =>
-  tauriInvoke<GraphIndexStatus>("graph_index_status", withWindowLabel());
+export const graphIndexStatus = () => tauriInvoke<GraphIndexStatus>("graph_index_status", withWindowLabel());
 
-export const graphReindex = () =>
-  tauriInvoke<GraphIndexStatus>("graph_reindex", withWindowLabel());
+export const graphReindex = () => tauriInvoke<GraphIndexStatus>("graph_reindex", withWindowLabel());
 
-export const graphNetwork = () =>
-  tauriInvoke<GraphNetworkResponse>("graph_network", withWindowLabel());
+export const graphNetwork = () => tauriInvoke<GraphNetworkResponse>("graph_network", withWindowLabel());
 
 export const graphNodeDetail = (title: string) =>
   tauriInvoke<GraphNodeDetailResponse>("graph_node_detail", withWindowLabel({ title }));
@@ -363,10 +325,7 @@ export const historyGetVersion = (title: string, versionId: number) =>
   tauriInvoke<TwFields>("history_get_version", withWindowLabel({ title, versionId }));
 
 export const historyRestoreVersion = (title: string, versionId: number) =>
-  tauriInvoke<TwPutTiddlerResult>(
-    "history_restore_version",
-    withWindowLabel({ title, versionId }),
-  );
+  tauriInvoke<TwPutTiddlerResult>("history_restore_version", withWindowLabel({ title, versionId }));
 
 /** --- Workflow engine (run history is Rust/SQLite-owned; definitions are ordinary tiddlers) --- */
 
@@ -374,13 +333,9 @@ export const workflowRunNow = (title: string) =>
   tauriInvoke<WorkflowRunRecord>("workflow_run_now", withWindowLabel({ title }));
 
 export const workflowHistory = (title?: string, limit = 50) =>
-  tauriInvoke<WorkflowRunRecord[]>(
-    "workflow_history",
-    withWindowLabel({ title: title ?? null, limit }),
-  );
+  tauriInvoke<WorkflowRunRecord[]>("workflow_history", withWindowLabel({ title: title ?? null, limit }));
 
-export const subwikiList = () =>
-  tauriInvoke<SubwikiListResponse>("subwiki_list", withWindowLabel());
+export const subwikiList = () => tauriInvoke<SubwikiListResponse>("subwiki_list", withWindowLabel());
 
 export const subwikiAdd = (name: string, path: string) =>
   tauriInvoke<SubwikiRecord>("subwiki_add", withWindowLabel({ name, path }));
@@ -394,8 +349,7 @@ export const subwikiConfigure = (id: string, name: string, path: string) =>
 export const subwikiSwitch = (id?: string | null) =>
   tauriInvoke<void>("subwiki_switch", withWindowLabel({ id: id ?? null }));
 
-export const subwikiDelete = (id: string) =>
-  tauriInvoke<void>("subwiki_delete", withWindowLabel({ id }));
+export const subwikiDelete = (id: string) => tauriInvoke<void>("subwiki_delete", withWindowLabel({ id }));
 
 export const subwikiMoveTiddler = (
   fromId: string | null | undefined,
@@ -433,8 +387,7 @@ export const exportDrawingScenes = (subwikiIds: string[]) =>
 
 export const pickFolder = () => tauriInvoke<string | null>("pick_folder");
 
-export const openDirectory = (path: string) =>
-  tauriInvoke<void>("open_directory", { path });
+export const openDirectory = (path: string) => tauriInvoke<void>("open_directory", { path });
 
 /** --- Calendar (tiddly-calendar) --------------------------------------- */
 
@@ -445,8 +398,7 @@ export const pickIcsFiles = () => tauriInvoke<string[]>("pick_ics_files");
 export const pickBibliographyFiles = () => tauriInvoke<string[]>("pick_bibliography_files");
 
 /** Opens an `https://` URL in the system browser (e.g. Google Calendar "quick add"). */
-export const calendarOpenUrl = (url: string) =>
-  tauriInvoke<void>("calendar_open_url", { url });
+export const calendarOpenUrl = (url: string) => tauriInvoke<void>("calendar_open_url", { url });
 
 /** Writes a single-event `.ics` to a temp file and opens it with the OS default handler. */
 export const calendarExportIcsFile = (fileName: string, contents: string) =>
@@ -489,12 +441,7 @@ export interface TerminalSessionInfo {
   cwd: string;
 }
 
-export const terminalSpawn = (
-  provider: AgentProvider,
-  cwd: string,
-  cols: number,
-  rows: number,
-) =>
+export const terminalSpawn = (provider: AgentProvider, cwd: string, cols: number, rows: number) =>
   tauriInvoke<TerminalSessionInfo>("terminal_spawn", {
     provider,
     cwd,
@@ -508,11 +455,9 @@ export const terminalWrite = (sessionId: string, data: string) =>
 export const terminalResize = (sessionId: string, cols: number, rows: number) =>
   tauriInvoke<void>("terminal_resize", { sessionId, cols, rows });
 
-export const terminalKill = (sessionId: string) =>
-  tauriInvoke<void>("terminal_kill", { sessionId });
+export const terminalKill = (sessionId: string) => tauriInvoke<void>("terminal_kill", { sessionId });
 
-export const terminalList = () =>
-  tauriInvoke<TerminalSessionInfo[]>("terminal_list");
+export const terminalList = () => tauriInvoke<TerminalSessionInfo[]>("terminal_list");
 
 /** --- AI runs: the user's coding-agent CLI login, or direct API calls with their own key (src-tauri/src/ai.rs) --- */
 
@@ -694,8 +639,7 @@ export const syncStatus = () => tauriInvoke<SyncStatus>("sync_status", withWindo
 export const syncSetupKeys = () => tauriInvoke<string>("sync_setup_keys");
 
 /** Further devices: recovers the user's keys with the recovery key. */
-export const syncRestoreKeys = (recoveryKey: string) =>
-  tauriInvoke<void>("sync_restore_keys", { recoveryKey });
+export const syncRestoreKeys = (recoveryKey: string) => tauriInvoke<void>("sync_restore_keys", { recoveryKey });
 
 /** New device: asks to be linked by a device that already syncs. Resolves to the code to show. */
 export const syncRequestLink = () => tauriInvoke<string>("sync_request_link");
@@ -789,8 +733,10 @@ export const collabAcceptInvite = (id: string) => tauriInvoke<void>("collab_acce
 export const syncEnable = () => tauriInvoke<string>("sync_enable", withWindowLabel());
 
 /** Links the open wiki to an existing remote wiki shared with the user. */
-export const syncJoin = (remoteWikiId: string) =>
-  tauriInvoke<void>("sync_join", withWindowLabel({ remoteWikiId }));
+export const syncJoin = (remoteWikiId: string) => tauriInvoke<void>("sync_join", withWindowLabel({ remoteWikiId }));
+
+/** Web only: after Save to account, keeps the browser's records under the account wiki `wikiId`. */
+export const webMoveToAccount = (wikiId: string) => tauriInvoke<void>("web_move_to_account", { wikiId });
 
 /** Runs one push/pull round for the open wiki. */
 export const syncNow = () => tauriInvoke<SyncReport>("sync_now", withWindowLabel());

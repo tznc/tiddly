@@ -35,9 +35,7 @@ describe("buildTodoBoard", () => {
     const todo = board.find((c) => c.keyword === "TODO");
     expect(todo?.cards.map((c) => c.title)).toEqual(["urgent", "a", "b"]);
     expect(todo?.cards[0].priority).toBe("A");
-    expect(
-      board.find((c) => c.keyword === "DONE")?.cards.map((c) => c.title),
-    ).toEqual(["shipped"]);
+    expect(board.find((c) => c.keyword === "DONE")?.cards.map((c) => c.title)).toEqual(["shipped"]);
   });
 
   it("adds a column for keywords missing from the sequence and skips items without one", () => {
@@ -46,13 +44,7 @@ describe("buildTodoBoard", () => {
       DEFAULT_TODO_SEQUENCE,
     );
     const extra = board[board.length - 1];
-    expect([
-      extra.keyword,
-      extra.done,
-      extra.cards.map((c) => c.title),
-    ]).toEqual(["WAITING", false, ["legacy"]]);
-    expect(board.flatMap((c) => c.cards).map((c) => c.title)).not.toContain(
-      "plain",
-    );
+    expect([extra.keyword, extra.done, extra.cards.map((c) => c.title)]).toEqual(["WAITING", false, ["legacy"]]);
+    expect(board.flatMap((c) => c.cards).map((c) => c.title)).not.toContain("plain");
   });
 });

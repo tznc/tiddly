@@ -12,12 +12,7 @@ type LiveWiki = {
   };
 };
 
-async function seedNote(
-  iframeWin: Window,
-  title: string,
-  text: string,
-  tags?: string,
-): Promise<void> {
+async function seedNote(iframeWin: Window, title: string, text: string, tags?: string): Promise<void> {
   await twPutTiddler(title, { text, ...(tags ? { tags } : {}) });
   const { $tw } = iframeWin as unknown as LiveWiki;
   $tw.wiki.addTiddler(new $tw.Tiddler({ title, type: "text/vnd.tiddlywiki", text, ...(tags ? { tags } : {}) }));

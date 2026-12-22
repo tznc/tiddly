@@ -6,6 +6,7 @@ import {
   appShellRoutes,
   contentSecurityPolicy,
   importMetaEnv,
+  supabaseConfig,
   inlineScriptHashes,
   pagesHeaders,
   pagesRedirects,
@@ -33,10 +34,19 @@ test("importMetaEnv gives the app its Vite env from the site's Supabase settings
   assert.equal(env.VITE_SUPABASE_ANON_KEY, "anon");
 });
 
-test("importMetaEnv leaves Supabase unset when the build has none", () => {
-  const env = importMetaEnv({});
-  assert.equal(env.VITE_SUPABASE_URL, undefined);
-  assert.equal(env.VITE_SUPABASE_ANON_KEY, undefined);
+test("supabaseConfig falls back to the production project when the build sets none", () => {
+  const prod = {
+    url: "https://pqoldiiespnalbzbjlzy.supabase.co",
+    anonKey: "sb_publishable_dXGkX8LVNRvBmRwrTSUH6g_sijoL8RM",
+  };
+  assert.deepEqual(supabaseConfig({}), prod);
+  assert.deepEqual(supabaseConfig({ SUPABASE_URL: "", SUPABASE_ANON_KEY: "" }), prod);
+  assert.equal(importMetaEnv({}).VITE_SUPABASE_URL, prod.url);
+});
+
+test("supabaseConfig keeps a build's own project, such as the local QA stack", () => {
+  const local = { SUPABASE_URL: "http://127.0.0.1:54321", SUPABASE_ANON_KEY: "local" };
+  assert.deepEqual(supabaseConfig(local), { url: "http://127.0.0.1:54321", anonKey: "local" });
 });
 
 test("pagesRedirects serves each wildcard app route's page for paths below it", () => {

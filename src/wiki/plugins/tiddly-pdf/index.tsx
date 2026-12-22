@@ -138,7 +138,9 @@ class PdfViewerWidget extends BaseWidget {
   };
 
   private createAnnotation(selection: PageSelection, color: string, mode: AnnotateMode): void {
-    const existing = new Set(listAnnotations($tw.wiki, this.title).map((a) => a.title.split("/annotation/").pop() ?? ""));
+    const existing = new Set(
+      listAnnotations($tw.wiki, this.title).map((a) => a.title.split("/annotation/").pop() ?? ""),
+    );
     const now = $tw.utils.stringifyDate(new Date());
     const { snapshot: dataUrl, ...picked } = selection;
     const id = generateAnnotationId(new Date(), existing);

@@ -84,7 +84,9 @@ export function OptionsCard({ questions, disabled, onSubmit }: OptionsCardProps)
               />
               <span>
                 {option.label}
-                {option.description && <span className="block text-[11px] text-muted-foreground">{option.description}</span>}
+                {option.description && (
+                  <span className="block text-[11px] text-muted-foreground">{option.description}</span>
+                )}
               </span>
             </label>
           ))}
@@ -109,7 +111,13 @@ export function OptionsCard({ questions, disabled, onSubmit }: OptionsCardProps)
               Back
             </Button>
           )}
-          <Button className="ml-auto px-2 py-1 text-xs" disabled={disabled} onClick={skip} type="button" variant="ghost">
+          <Button
+            className="ml-auto px-2 py-1 text-xs"
+            disabled={disabled}
+            onClick={skip}
+            type="button"
+            variant="ghost"
+          >
             Skip
           </Button>
           <Button

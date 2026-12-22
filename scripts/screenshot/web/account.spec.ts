@@ -2,14 +2,15 @@ import { expect, test } from "@playwright/test";
 import { capture } from "./capture";
 import { admin, signIn } from "./supabase";
 
-test.skip(!process.env.QA_SUPABASE_SERVICE_KEY, "needs a local Supabase stack");
-
 const subscribe = (userId: string, plan: "sync" | "pro") =>
   admin("/rest/v1/entitlements", {
     method: "POST",
     headers: { prefer: "return=minimal" },
     body: JSON.stringify({
-      user_id: userId, plan, status: "active", stripe_customer_id: `cus_qa_${userId.slice(0, 8)}`,
+      user_id: userId,
+      plan,
+      status: "active",
+      stripe_customer_id: `cus_qa_${userId.slice(0, 8)}`,
       current_period_end: new Date(Date.now() + 12 * 86_400_000).toISOString(),
     }),
   });
@@ -18,7 +19,13 @@ const bill = (userId: string, usd: number) =>
   admin("/rest/v1/ai_usage", {
     method: "POST",
     headers: { prefer: "return=minimal" },
-    body: JSON.stringify({ user_id: userId, model_id: "claude-sonnet-5-5", status: "settled", plan: "sync", billed_usd: usd }),
+    body: JSON.stringify({
+      user_id: userId,
+      model_id: "claude-sonnet-5-5",
+      status: "settled",
+      plan: "sync",
+      billed_usd: usd,
+    }),
   });
 
 test("account: signed out", async ({ page }, info) => {
@@ -49,7 +56,9 @@ test("account: free plan", async ({ page }, info) => {
   await expect(page).toHaveURL(/#ai$/);
   await capture(page, {
     name: `account-03-free-ai-${info.project.name}`,
-    expectations: ["The Hosted AI tab is selected; its panel says hosted AI needs Sync or Pro, own keys work, with a See plans button."],
+    expectations: [
+      "The Hosted AI tab is selected; its panel says hosted AI needs Sync or Pro, own keys work, with a See plans button.",
+    ],
   });
 });
 

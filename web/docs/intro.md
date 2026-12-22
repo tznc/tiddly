@@ -19,11 +19,15 @@ Start with a copy of your wiki. Check the templates, filters and plugins you rel
 
 For phone storage, browser output and other folder types, [compare platforms](./reference/platforms.md) or [check an Obsidian vault or Logseq graph](./guides/markdown-folders.md).
 
+Coming from another app? [Compare Tiddly](/docs/compare/) with [TiddlyDesktop](./compare/tiddlydesktop.md), [Obsidian](./compare/obsidian.md) or [Logseq](./compare/logseq.md).
+
 For a guided trial, [test a customized wiki](./tutorials/test-an-existing-wiki.md) with two sample tiddlers and a filter.
 
 ## Customize your wiki
 
 [Explore advanced TiddlyWiki guides](./advanced/index.md) or [search the documentation](/search/) for a field, widget or task.
+
+[Write a theme](./concepts/themes.md) with your own styles and color schemes, or [cite sources with Zotero](./guides/cite-with-zotero.md).
 
 ## Use the hosted service
 

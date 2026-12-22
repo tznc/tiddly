@@ -10,8 +10,7 @@ compile_error!("the `e2e` feature is for debug builds only");
 const SOCKET_ENV: &str = "TIDDLY_E2E_SOCKET";
 
 /// Lets every window send script results back to the plugin.
-const CAPABILITY: &str =
-    r#"{ "identifier": "e2e-playwright", "windows": ["*"], "permissions": ["playwright:default"] }"#;
+const CAPABILITY: &str = r#"{ "identifier": "e2e-playwright", "windows": ["*"], "permissions": ["playwright:default"] }"#;
 
 pub fn register<R: tauri::Runtime>(builder: tauri::Builder<R>) -> tauri::Builder<R> {
     let Some(socket) = std::env::var_os(SOCKET_ENV) else {

@@ -36,7 +36,13 @@ pub(crate) struct ZoteroStatus {
 }
 
 /// One HTTP exchange with Zotero: returns the status code and the body.
-fn request(base: &str, method: &str, path: &str, body: Option<&str>, timeout: Duration) -> AppResult<(u16, String)> {
+fn request(
+    base: &str,
+    method: &str,
+    path: &str,
+    body: Option<&str>,
+    timeout: Duration,
+) -> AppResult<(u16, String)> {
     let authority = base
         .strip_prefix("http://")
         .ok_or_else(|| format!("Zotero URL must start with http://: {base}"))?
@@ -46,15 +52,29 @@ fn request(base: &str, method: &str, path: &str, body: Option<&str>, timeout: Du
         "{method} {path} HTTP/1.1\r\nHost: {authority}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
-    let mut stream = TcpStream::connect(authority).map_err(|_| format!("Zotero is not running (nothing at {base})"))?;
-    stream.set_read_timeout(Some(timeout)).map_err(|error| error.to_string())?;
-    stream.write_all(request.as_bytes()).map_err(|error| error.to_string())?;
+    let mut stream = TcpStream::connect(authority)
+        .map_err(|_| format!("Zotero is not running (nothing at {base})"))?;
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(|error| error.to_string())?;
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|error| error.to_string())?;
     let mut raw = Vec::new();
-    stream.read_to_end(&mut raw).map_err(|error| error.to_string())?;
+    stream
+        .read_to_end(&mut raw)
+        .map_err(|error| error.to_string())?;
 
-    let split = raw.windows(4).position(|window| window == b"\r\n\r\n").ok_or("Zotero sent an invalid HTTP response")?;
+    let split = raw
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .ok_or("Zotero sent an invalid HTTP response")?;
     let head = String::from_utf8_lossy(&raw[..split]).to_ascii_lowercase();
-    let code = head.split_whitespace().nth(1).and_then(|code| code.parse().ok()).ok_or("Zotero sent no status code")?;
+    let code = head
+        .split_whitespace()
+        .nth(1)
+        .and_then(|code| code.parse().ok())
+        .ok_or("Zotero sent no status code")?;
     let mut payload = raw[split + 4..].to_vec();
     if head.contains("transfer-encoding: chunked") {
         payload = crate::anki::dechunk(&payload)?;
@@ -65,7 +85,11 @@ fn request(base: &str, method: &str, path: &str, body: Option<&str>, timeout: Du
 pub(crate) fn status(base: &str) -> ZoteroStatus {
     let local = request(base, "GET", "/api/users/0/items?limit=1", None, TIMEOUT);
     if let Err(error) = local {
-        return ZoteroStatus { local_api: false, better_bibtex: false, error: Some(error) };
+        return ZoteroStatus {
+            local_api: false,
+            better_bibtex: false,
+            error: Some(error),
+        };
     }
     let local_api = matches!(local, Ok((200, _)));
     let probe = request(base, "GET", "/better-bibtex/cayw?probe=true", None, TIMEOUT);
@@ -77,7 +101,11 @@ pub(crate) fn status(base: &str) -> ZoteroStatus {
         ),
         (true, false) => Some("Better BibTeX is not installed in Zotero, so search and the Zotero picker are off".into()),
     };
-    ZoteroStatus { local_api, better_bibtex, error }
+    ZoteroStatus {
+        local_api,
+        better_bibtex,
+        error,
+    }
 }
 
 /// Searches the Zotero library through Better BibTeX. Returns CSL-JSON items whose `id` is
@@ -86,13 +114,25 @@ pub(crate) fn status(base: &str) -> ZoteroStatus {
 /// not be reached; the inner one is the method's own error message.
 fn rpc(base: &str, method: &str, params: Value) -> AppResult<Result<Value, String>> {
     let body = json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params }).to_string();
-    let (code, reply) = request(base, "POST", "/better-bibtex/json-rpc", Some(&body), TIMEOUT)?;
+    let (code, reply) = request(
+        base,
+        "POST",
+        "/better-bibtex/json-rpc",
+        Some(&body),
+        TIMEOUT,
+    )?;
     if code != 200 {
-        return Err(format!("Better BibTeX is not available in Zotero (HTTP {code})"));
+        return Err(format!(
+            "Better BibTeX is not available in Zotero (HTTP {code})"
+        ));
     }
-    let reply: Value = serde_json::from_str(&reply).map_err(|error| format!("Better BibTeX reply is not JSON: {error}"))?;
+    let reply: Value = serde_json::from_str(&reply)
+        .map_err(|error| format!("Better BibTeX reply is not JSON: {error}"))?;
     if let Some(error) = reply.get("error").filter(|error| !error.is_null()) {
-        let message = error.get("message").and_then(Value::as_str).unwrap_or("unknown error");
+        let message = error
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown error");
         return Ok(Err(format!("Better BibTeX {method} failed: {message}")));
     }
     Ok(Ok(reply.get("result").cloned().unwrap_or(Value::Null)))
@@ -108,7 +148,10 @@ pub(crate) fn search(base: &str, query: &str) -> AppResult<Vec<Value>> {
                 .iter()
                 .find_map(|field| item.get(*field).and_then(Value::as_str))?
                 .to_owned();
-            let zotero_key = item["id"].as_str().and_then(|uri| uri.rsplit('/').next()).map(str::to_owned);
+            let zotero_key = item["id"]
+                .as_str()
+                .and_then(|uri| uri.rsplit('/').next())
+                .map(str::to_owned);
             item["id"] = Value::String(key);
             if let Some(zotero_key) = zotero_key {
                 item["zoteroKey"] = Value::String(zotero_key);
@@ -121,9 +164,17 @@ pub(crate) fn search(base: &str, query: &str) -> AppResult<Vec<Value>> {
 /// Opens Zotero's "cite as you write" picker and returns Pandoc citation text, e.g. `[@a; @b]`.
 /// Returns an empty string when the person cancels.
 pub(crate) fn pick(base: &str) -> AppResult<String> {
-    let (code, text) = request(base, "GET", "/better-bibtex/cayw?format=pandoc&brackets=1", None, PICK_TIMEOUT)?;
+    let (code, text) = request(
+        base,
+        "GET",
+        "/better-bibtex/cayw?format=pandoc&brackets=1",
+        None,
+        PICK_TIMEOUT,
+    )?;
     if code != 200 {
-        return Err(format!("The Zotero picker needs Better BibTeX (HTTP {code})"));
+        return Err(format!(
+            "The Zotero picker needs Better BibTeX (HTTP {code})"
+        ));
     }
     Ok(text.trim().to_owned())
 }
@@ -132,10 +183,15 @@ pub(crate) fn pick(base: &str) -> AppResult<String> {
 /// Keys that Better BibTeX cannot find are left out.
 pub(crate) fn export(base: &str, keys: &[String]) -> AppResult<Vec<Value>> {
     let export_some = |keys: &[String]| -> AppResult<Result<Vec<Value>, String>> {
-        Ok(match rpc(base, "item.export", json!([keys, "Better CSL JSON"]))? {
-            Ok(text) => crate::cite::parse_library(text.as_str().unwrap_or("[]"), crate::cite::BibFormat::CslJson),
-            Err(message) => Err(message),
-        })
+        Ok(
+            match rpc(base, "item.export", json!([keys, "Better CSL JSON"]))? {
+                Ok(text) => crate::cite::parse_library(
+                    text.as_str().unwrap_or("[]"),
+                    crate::cite::BibFormat::CslJson,
+                ),
+                Err(message) => Err(message),
+            },
+        )
     };
     if keys.is_empty() {
         return Ok(Vec::new());
@@ -162,7 +218,9 @@ mod tests {
 
     /// Serves one canned `(status, body)` per request, in order, and reports each request
     /// as `METHOD /path` plus its body.
-    fn fake_zotero(replies: Vec<(u16, &'static str)>) -> (String, mpsc::Receiver<(String, String)>) {
+    fn fake_zotero(
+        replies: Vec<(u16, &'static str)>,
+    ) -> (String, mpsc::Receiver<(String, String)>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let (sender, receiver) = mpsc::channel();
@@ -178,17 +236,31 @@ mod tests {
                     if let Some((head, body)) = text.split_once("\r\n\r\n") {
                         let length: usize = head
                             .lines()
-                            .find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length: ").map(str::to_string))
+                            .find_map(|line| {
+                                line.to_ascii_lowercase()
+                                    .strip_prefix("content-length: ")
+                                    .map(str::to_string)
+                            })
                             .map(|value| value.parse().unwrap())
                             .unwrap_or(0);
                         if body.len() >= length {
-                            let line = head.lines().next().unwrap().rsplit_once(' ').unwrap().0.to_string();
+                            let line = head
+                                .lines()
+                                .next()
+                                .unwrap()
+                                .rsplit_once(' ')
+                                .unwrap()
+                                .0
+                                .to_string();
                             let _ = sender.send((line, body.to_string()));
                             break;
                         }
                     }
                 }
-                let response = format!("HTTP/1.1 {code} X\r\nContent-Length: {}\r\n\r\n{reply}", reply.len());
+                let response = format!(
+                    "HTTP/1.1 {code} X\r\nContent-Length: {}\r\n\r\n{reply}",
+                    reply.len()
+                );
                 stream.write_all(response.as_bytes()).unwrap();
             }
         });
@@ -196,21 +268,38 @@ mod tests {
     }
 
     fn closed_port() -> String {
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
         format!("http://127.0.0.1:{port}")
     }
 
     #[test]
     fn status_probes_the_local_api_and_better_bibtex() {
         let (base, requests) = fake_zotero(vec![(200, "[]"), (200, "ready")]);
-        assert_eq!(status(&base), ZoteroStatus { local_api: true, better_bibtex: true, error: None });
+        assert_eq!(
+            status(&base),
+            ZoteroStatus {
+                local_api: true,
+                better_bibtex: true,
+                error: None
+            }
+        );
         assert_eq!(requests.recv().unwrap().0, "GET /api/users/0/items?limit=1");
-        assert_eq!(requests.recv().unwrap().0, "GET /better-bibtex/cayw?probe=true");
+        assert_eq!(
+            requests.recv().unwrap().0,
+            "GET /better-bibtex/cayw?probe=true"
+        );
     }
 
     #[test]
     fn status_explains_a_disabled_local_api() {
-        let (base, _) = fake_zotero(vec![(403, "Request not allowed"), (404, "No endpoint found")]);
+        let (base, _) = fake_zotero(vec![
+            (403, "Request not allowed"),
+            (404, "No endpoint found"),
+        ]);
         let status = status(&base);
         assert!(!status.local_api && !status.better_bibtex);
         assert!(status.error.unwrap().contains("Allow other applications"));
@@ -236,7 +325,11 @@ mod tests {
         let body: Value = serde_json::from_str(&body).unwrap();
         assert_eq!(body["method"], "item.search");
         assert_eq!(body["params"], json!(["spaced"]));
-        assert_eq!(items.len(), 2, "items without a citation key cannot be cited");
+        assert_eq!(
+            items.len(),
+            2,
+            "items without a citation key cannot be cited"
+        );
         assert_eq!(items[0]["id"], "smith2024");
         assert_eq!(items[0]["zoteroKey"], "ABCD1234");
         assert_eq!(items[1]["id"], "lee2020");
@@ -244,22 +337,33 @@ mod tests {
 
     #[test]
     fn search_reports_rpc_errors() {
-        let (base, _) = fake_zotero(vec![(200, r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"no such method"}}"#)]);
-        assert_eq!(search(&base, "x").unwrap_err(), "Better BibTeX item.search failed: no such method");
+        let (base, _) = fake_zotero(vec![(
+            200,
+            r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"no such method"}}"#,
+        )]);
+        assert_eq!(
+            search(&base, "x").unwrap_err(),
+            "Better BibTeX item.search failed: no such method"
+        );
     }
 
     #[test]
     fn pick_returns_pandoc_citations() {
         let (base, requests) = fake_zotero(vec![(200, "[@smith2024; @lee2020, p. 12]")]);
         assert_eq!(pick(&base).unwrap(), "[@smith2024; @lee2020, p. 12]");
-        assert_eq!(requests.recv().unwrap().0, "GET /better-bibtex/cayw?format=pandoc&brackets=1");
+        assert_eq!(
+            requests.recv().unwrap().0,
+            "GET /better-bibtex/cayw?format=pandoc&brackets=1"
+        );
     }
 
     #[test]
     fn pick_needs_better_bibtex() {
         let (base, _) = fake_zotero(vec![(404, "No endpoint found")]);
         assert!(pick(&base).unwrap_err().contains("Better BibTeX"));
-        assert!(pick(&closed_port()).unwrap_err().contains("Zotero is not running"));
+        assert!(pick(&closed_port())
+            .unwrap_err()
+            .contains("Zotero is not running"));
     }
 
     fn rpc_result(text: &str) -> String {
@@ -282,11 +386,15 @@ mod tests {
 
     #[test]
     fn export_skips_keys_better_bibtex_cannot_find() {
-        let error = r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"nope not found"}}"#;
+        let error =
+            r#"{"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"nope not found"}}"#;
         let found = Box::leak(rpc_result(r#"[{"id":"lee2020","type":"book"}]"#).into_boxed_str());
         let (base, _) = fake_zotero(vec![(200, error), (200, found), (200, error)]);
         let items = export(&base, &["lee2020".to_string(), "nope".to_string()]).unwrap();
-        let ids: Vec<&str> = items.iter().filter_map(|item| item["id"].as_str()).collect();
+        let ids: Vec<&str> = items
+            .iter()
+            .filter_map(|item| item["id"].as_str())
+            .collect();
         assert_eq!(ids, vec!["lee2020"]);
     }
 
@@ -297,6 +405,8 @@ mod tests {
 
     #[test]
     fn export_says_when_zotero_is_closed() {
-        assert!(export(&closed_port(), &["a".to_string()]).unwrap_err().contains("Zotero is not running"));
+        assert!(export(&closed_port(), &["a".to_string()])
+            .unwrap_err()
+            .contains("Zotero is not running"));
     }
 }

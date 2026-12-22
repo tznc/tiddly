@@ -16,8 +16,22 @@ afterEach(cleanup);
 it("captures browsing the plugin registry and confirming a publish", async () => {
   const shellUser = userEvent.setup();
   setCommandHandler("registry_search", () => [
-    { slug: "habits", name: "Habits", description: "Habit tracker with a weekly grid and streaks.", latestVersion: "0.2.0", hasJavascript: true, updatedAt: "2026-12-18" },
-    { slug: "edited-today", name: "Edited today", description: "Sidebar tab listing tiddlers edited today.", latestVersion: "1.0.0", hasJavascript: false, updatedAt: "2026-12-17" },
+    {
+      slug: "habits",
+      name: "Habits",
+      description: "Habit tracker with a weekly grid and streaks.",
+      latestVersion: "0.2.0",
+      hasJavascript: true,
+      updatedAt: "2026-12-18",
+    },
+    {
+      slug: "edited-today",
+      name: "Edited today",
+      description: "Sidebar tab listing tiddlers edited today.",
+      latestVersion: "1.0.0",
+      hasJavascript: false,
+      updatedAt: "2026-12-17",
+    },
   ]);
   render(<App />);
   const wiki = new TestWiki();
@@ -62,11 +76,29 @@ it("captures browsing the plugin registry and confirming a publish", async () =>
 const writeCatalog = () => {
   const dir = mkdtempSync(join(tmpdir(), "tiddly-catalog-"));
   const packs = [
-    { id: "acme/dusk", title: "$:/themes/acme/dusk", name: "Dusk", description: "A dark TiddlyWiki theme with warm accents.", version: "1.0.0", kind: "theme", "plugin-type": "theme" },
-    { id: "acme/kanban", title: "$:/plugins/acme/kanban", name: "Kanban", description: "Boards built from tagged tiddlers.", version: "2.1.0", kind: "plugin", "plugin-type": "plugin" },
+    {
+      id: "acme/dusk",
+      title: "$:/themes/acme/dusk",
+      name: "Dusk",
+      description: "A dark TiddlyWiki theme with warm accents.",
+      version: "1.0.0",
+      kind: "theme",
+      "plugin-type": "theme",
+    },
+    {
+      id: "acme/kanban",
+      title: "$:/plugins/acme/kanban",
+      name: "Kanban",
+      description: "Boards built from tagged tiddlers.",
+      version: "2.1.0",
+      kind: "plugin",
+      "plugin-type": "plugin",
+    },
   ];
   const plugins = packs.map(({ "plugin-type": pluginType, kind, id, ...fields }) => {
-    const text = JSON.stringify([{ ...fields, type: "application/json", "plugin-type": pluginType, text: '{"tiddlers":{}}' }]);
+    const text = JSON.stringify([
+      { ...fields, type: "application/json", "plugin-type": pluginType, text: '{"tiddlers":{}}' },
+    ]);
     const url = join(dir, `${id.replace("/", "-")}.json`);
     writeFileSync(url, text);
     return { ...fields, id, kind, source: "acme", url, sha256: createHash("sha256").update(text).digest("hex") };

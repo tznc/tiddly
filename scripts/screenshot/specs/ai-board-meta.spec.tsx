@@ -5,7 +5,9 @@ import { setCommandHandler } from "../../../tests/setup";
 import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
-type LiveWiki = { $tw: { wiki: { addTiddler(tiddler: unknown): void }; Tiddler: new (...parts: unknown[]) => unknown } };
+type LiveWiki = {
+  $tw: { wiki: { addTiddler(tiddler: unknown): void }; Tiddler: new (...parts: unknown[]) => unknown };
+};
 
 it("captures board cards with priority, labels and due dates, and the board filters", async () => {
   setCommandHandler("ai_provider_status", () => ({ available: true, version: "2.1.346 (Claude Code)", error: null }));
@@ -16,8 +18,19 @@ it("captures board cards with priority, labels and due dates, and the board filt
   const { $tw } = iframeWin as unknown as LiveWiki;
   const card = (title: string, fields: Record<string, string>) =>
     $tw.wiki.addTiddler(new $tw.Tiddler({ title, tags: "$:/tags/AgentTask", text: `Brief for ${title}`, ...fields }));
-  card("Fix login bug", { "agent-status": "needs-input", "agent-priority": "urgent", "agent-labels": "auth", "agent-due": "2020-03-01" });
-  card("Write release notes", { "agent-status": "done", "agent-priority": "medium", "agent-labels": "release docs", "agent-due": "2031-06-30", "agent-result": "Drafted the notes." });
+  card("Fix login bug", {
+    "agent-status": "needs-input",
+    "agent-priority": "urgent",
+    "agent-labels": "auth",
+    "agent-due": "2020-03-01",
+  });
+  card("Write release notes", {
+    "agent-status": "done",
+    "agent-priority": "medium",
+    "agent-labels": "release docs",
+    "agent-due": "2031-06-30",
+    "agent-result": "Drafted the notes.",
+  });
   card("Survey plugins", { "agent-status": "needs-input", "agent-priority": "low", "agent-labels": "research" });
 
   await user.click(await iframeQueries.findByRole("button", { name: "Agent board" }));

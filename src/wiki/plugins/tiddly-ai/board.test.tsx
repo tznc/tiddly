@@ -23,11 +23,15 @@ const fakeWiki = () => {
     addTiddler: (tiddler) => tiddlers.set(String((tiddler as FakeTiddler).fields.title), tiddler as FakeTiddler),
     filterTiddlers: (filter) => {
       const tag = filter.match(/tag\[([^\]]+)\]/)?.[1] ?? AGENT_TASK_TAG;
-      return [...tiddlers.values()].filter((t) => String(t.fields.tags ?? "") === tag).map((t) => String(t.fields.title));
+      return [...tiddlers.values()]
+        .filter((t) => String(t.fields.tags ?? "") === tag)
+        .map((t) => String(t.fields.title));
     },
   };
   const add = (title: string, status: string, extra: Record<string, unknown> = {}) =>
-    wiki.addTiddler(new FakeTiddler({ title, tags: AGENT_TASK_TAG, "agent-status": status, text: `Brief ${title}`, ...extra }));
+    wiki.addTiddler(
+      new FakeTiddler({ title, tags: AGENT_TASK_TAG, "agent-status": status, text: `Brief ${title}`, ...extra }),
+    );
   return { wiki, tiddlers, add, fireChange: () => listeners.forEach((listener) => listener({})) };
 };
 
@@ -105,7 +109,10 @@ describe("AgentBoard", () => {
     add("Plan", "done");
     render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
     const data = new Map<string, string>();
-    const dataTransfer = { setData: (k: string, v: string) => data.set(k, v), getData: (k: string) => data.get(k) ?? "" };
+    const dataTransfer = {
+      setData: (k: string, v: string) => data.set(k, v),
+      getData: (k: string) => data.get(k) ?? "",
+    };
     fireEvent.dragStart(screen.getByText("Plan").closest("[draggable]")!, { dataTransfer });
     fireEvent.drop(screen.getByRole("region", { name: "Todo" }), { dataTransfer });
     expect(tiddlers.get("Plan")?.fields["agent-status"]).toBe("todo");
@@ -146,7 +153,11 @@ describe("AgentBoard", () => {
 
   it("shows a card's priority, labels and due date, and flags it overdue", () => {
     const { wiki, add } = fakeWiki();
-    add("Plan", "todo", { "agent-priority": "high", "agent-labels": "research [[deep work]]", "agent-due": "2020-01-02" });
+    add("Plan", "todo", {
+      "agent-priority": "high",
+      "agent-labels": "research [[deep work]]",
+      "agent-due": "2020-01-02",
+    });
     render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
     const card = within(screen.getByText("Plan").closest("[draggable]") as HTMLElement);
     expect(card.getByText("High")).toBeTruthy();
@@ -223,6 +234,9 @@ describe("AgentBoard", () => {
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     await userEvent.setup().click(toggle);
     const thread = within(screen.getByRole("list", { name: "Thread for Shortlist" }));
-    expect(thread.getAllByRole("listitem").map((item) => item.textContent)).toEqual(["Reading list: Started", "Orchestrator: Any update?"]);
+    expect(thread.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Reading list: Started",
+      "Orchestrator: Any update?",
+    ]);
   });
 });

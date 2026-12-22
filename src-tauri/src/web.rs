@@ -8,9 +8,9 @@
 
 use std::{
     collections::BTreeMap,
-    sync::Mutex,
     path::{Component, Path, PathBuf},
     sync::Arc,
+    sync::Mutex,
 };
 
 use serde::{de::DeserializeOwned, Deserialize};
@@ -22,12 +22,12 @@ use rusqlite::Connection;
 use uuid::Uuid;
 
 use crate::app_core::{MemFs, VfsFs, WikiLocal, WikiStore, SYNC_BATCH_SIZE};
-use crate::sync::engine::{run_round, SyncReport};
-use crate::sync::store as sync_store;
-use crate::sync::local;
 use crate::sync::command_error::SyncCommandError;
 use crate::sync::engine::SyncError;
+use crate::sync::engine::{run_round, SyncReport};
+use crate::sync::local;
 use crate::sync::session::{Auth, SecretStore, SyncSession};
+use crate::sync::store as sync_store;
 use crate::{SharedAppState, TwFields, WikiSummary, DEFAULT_RECIPE};
 
 const WIKI_ID: &str = "web";
@@ -35,6 +35,10 @@ const WIKI_ID: &str = "web";
 /// folder. Its folder name is also its `$:/SiteTitle`.
 const WIKI_NAME: &str = "Unsaved wiki";
 const WIKI_ROOT: &str = "/Unsaved wiki";
+const WELCOME: &str = "GettingStarted";
+const WELCOME_TEXT: &str = "Welcome to Tiddly.\n\nThis wiki is kept in this browser. \
+Use Save to account to keep it safe and open it on your other devices.";
+const SITE_TITLE: &str = "$:/SiteTitle";
 const PLATFORM: &str = "web";
 
 pub struct WebCore {
@@ -57,7 +61,10 @@ impl SecretStore for MemSecrets {
         Ok(self.0.lock().map_err(|e| e.to_string())?.get(name).cloned())
     }
     fn set(&self, name: &str, value: &[u8]) -> Result<(), String> {
-        self.0.lock().map_err(|e| e.to_string())?.insert(name.into(), value.to_vec());
+        self.0
+            .lock()
+            .map_err(|e| e.to_string())?
+            .insert(name.into(), value.to_vec());
         Ok(())
     }
     fn delete(&self, name: &str) -> Result<(), String> {
@@ -65,7 +72,13 @@ impl SecretStore for MemSecrets {
         Ok(())
     }
     fn names(&self) -> Result<Vec<String>, String> {
-        Ok(self.0.lock().map_err(|e| e.to_string())?.keys().cloned().collect())
+        Ok(self
+            .0
+            .lock()
+            .map_err(|e| e.to_string())?
+            .keys()
+            .cloned()
+            .collect())
     }
 }
 
@@ -82,6 +95,22 @@ struct SetAuthArgs {
     auth: Option<AuthArgs>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct JoinArgs {
+    remote_wiki_id: String,
+}
+
+/// The name a wiki is saved to the account under: the one asked for, else its
+/// title, unless that is still the placeholder for a wiki never saved.
+pub fn account_name(title: &str, requested: Option<&str>) -> String {
+    match requested.map(str::trim).filter(|name| !name.is_empty()) {
+        Some(name) => name.to_string(),
+        None if title == WIKI_NAME => "My wiki".to_string(),
+        None => title.to_string(),
+    }
+}
+
 #[derive(Deserialize, Default)]
 struct EnableArgs {
     /// The hosted wiki's name; the dashboard and its URL slug use it.
@@ -92,6 +121,16 @@ struct EnableArgs {
 #[serde(rename_all = "camelCase")]
 struct RestoreArgs {
     recovery_key: String,
+}
+
+#[derive(Deserialize)]
+struct CodeArgs {
+    code: String,
+}
+
+#[derive(Deserialize)]
+struct DeviceArgs {
+    id: Uuid,
 }
 
 const NOT_LINKED: &str = "not_linked: Sync is not enabled for this wiki.";
@@ -121,27 +160,36 @@ fn to_json<T: serde::Serialize>(value: T) -> Result<Value, String> {
 }
 
 impl WebCore {
-    /// A fresh in-memory wiki, seeded like an empty folder on the desktop.
+    /// A fresh in-memory wiki, seeded like an empty folder on the desktop,
+    /// with a welcome that says where this one is kept.
     pub fn new() -> Result<Self, String> {
-        Self::open(Arc::new(MemFs::default()))
+        let mut core = Self::open(Arc::new(MemFs::default()))?;
+        let mut welcome = core.store.get_tiddler(WELCOME)?;
+        welcome.insert("text".into(), WELCOME_TEXT.into());
+        core.store.save_tiddler(WELCOME, welcome)?;
+        Ok(core)
     }
 
     /// Reopens a wiki folder that `export_files` saved: JSON `{ "<path under
     /// the wiki root>": "<file text>" }`.
     pub fn from_files(files_json: &str) -> Result<Self, String> {
-        let files: BTreeMap<String, String> =
-            serde_json::from_str(files_json).map_err(|error| format!("wiki files are not JSON: {error}"))?;
+        let files: BTreeMap<String, String> = serde_json::from_str(files_json)
+            .map_err(|error| format!("wiki files are not JSON: {error}"))?;
         let fs = Arc::new(MemFs::default());
         for (relative, text) in files {
             let relative = Path::new(&relative);
-            if !relative.components().all(|part| matches!(part, Component::Normal(_))) {
+            if !relative
+                .components()
+                .all(|part| matches!(part, Component::Normal(_)))
+            {
                 return Err(format!("{} is outside the wiki folder", relative.display()));
             }
             let path = Path::new(WIKI_ROOT).join(relative);
             if let Some(dir) = path.parent() {
                 fs.create_dir_all(dir).map_err(|error| error.to_string())?;
             }
-            fs.write(&path, text.as_bytes()).map_err(|error| error.to_string())?;
+            fs.write(&path, text.as_bytes())
+                .map_err(|error| error.to_string())?;
         }
         Self::open(fs)
     }
@@ -152,12 +200,21 @@ impl WebCore {
         local::init_schema(&db).map_err(|e| e.to_string())?;
         crate::graph::init_schema(&db)?;
         crate::history::init_schema(&db)?;
-        Ok(Self { store, fs, sync: SyncSession::default(), secrets: MemSecrets::default(), db })
+        Ok(Self {
+            store,
+            fs,
+            sync: SyncSession::default(),
+            secrets: MemSecrets::default(),
+            db,
+        })
     }
 
     /// The sync database (device id, link, outbox, cursor) as SQLite bytes, for IndexedDB.
     pub fn export_db(&self) -> Result<Vec<u8>, String> {
-        let data = self.db.serialize(rusqlite::MAIN_DB).map_err(|e| e.to_string())?;
+        let data = self
+            .db
+            .serialize(rusqlite::MAIN_DB)
+            .map_err(|e| e.to_string())?;
         Ok(data.to_vec())
     }
 
@@ -167,8 +224,10 @@ impl WebCore {
         db.deserialize_read_exact(rusqlite::MAIN_DB, bytes, bytes.len(), false)
             .map_err(|e| format!("saved sync database: {e}"))?;
         // Reading it proves it is a database; sqlite only checks lazily.
-        db.query_row("SELECT count(*) FROM sqlite_master", [], |row| row.get::<_, i64>(0))
-            .map_err(|e| format!("saved sync database: {e}"))?;
+        db.query_row("SELECT count(*) FROM sqlite_master", [], |row| {
+            row.get::<_, i64>(0)
+        })
+        .map_err(|e| format!("saved sync database: {e}"))?;
         self.db = db;
         Ok(())
     }
@@ -176,17 +235,24 @@ impl WebCore {
     /// This browser's device keys as JSON (`{ name: base64 }`), for IndexedDB.
     pub fn export_secrets(&self) -> Result<String, String> {
         let secrets = self.secrets.0.lock().map_err(|e| e.to_string())?;
-        let encoded: BTreeMap<&String, String> = secrets.iter().map(|(name, value)| (name, B64.encode(value))).collect();
+        let encoded: BTreeMap<&String, String> = secrets
+            .iter()
+            .map(|(name, value)| (name, B64.encode(value)))
+            .collect();
         serde_json::to_string(&encoded).map_err(|e| e.to_string())
     }
 
     /// Loads keys that `export_secrets` saved.
     pub fn import_secrets(&mut self, secrets_json: &str) -> Result<(), String> {
-        let encoded: BTreeMap<String, String> =
-            serde_json::from_str(secrets_json).map_err(|e| format!("saved keys are not JSON: {e}"))?;
+        let encoded: BTreeMap<String, String> = serde_json::from_str(secrets_json)
+            .map_err(|e| format!("saved keys are not JSON: {e}"))?;
         let mut secrets = BTreeMap::new();
         for (name, value) in encoded {
-            secrets.insert(name, B64.decode(value).map_err(|e| format!("saved key is not base64: {e}"))?);
+            secrets.insert(
+                name,
+                B64.decode(value)
+                    .map_err(|e| format!("saved key is not base64: {e}"))?,
+            );
         }
         *self.secrets.0.lock().map_err(|e| e.to_string())? = secrets;
         Ok(())
@@ -197,7 +263,10 @@ impl WebCore {
         let root = Path::new(WIKI_ROOT);
         let mut files = BTreeMap::new();
         for path in self.fs.walk_files(root, &|_| true) {
-            let text = self.fs.read_to_string(&path).map_err(|error| error.to_string())?;
+            let text = self
+                .fs
+                .read_to_string(&path)
+                .map_err(|error| error.to_string())?;
             let relative = path.strip_prefix(root).map_err(|error| error.to_string())?;
             files.insert(relative.to_string_lossy().into_owned(), text);
         }
@@ -206,7 +275,8 @@ impl WebCore {
 
     /// Runs one command. `args` and the result are JSON text.
     pub fn invoke(&mut self, cmd: &str, args_json: &str) -> Result<String, String> {
-        let raw: Value = serde_json::from_str(args_json).map_err(|error| format!("{cmd}: arguments are not JSON: {error}"))?;
+        let raw: Value = serde_json::from_str(args_json)
+            .map_err(|error| format!("{cmd}: arguments are not JSON: {error}"))?;
         let out = self.dispatch(cmd, &raw)?;
         serde_json::to_string(&out).map_err(|error| error.to_string())
     }
@@ -216,6 +286,16 @@ impl WebCore {
     /// and `sync_now` do.
     fn enable_sync(&mut self, name: &str) -> Result<Value, SyncError> {
         let wiki_id: Uuid = self.sync.create_remote_wiki(&self.secrets)?;
+        // The title goes up with the other tiddlers, so every device shows the name.
+        if self.site_title() != name {
+            let fields = TwFields::from([
+                ("title".to_string(), SITE_TITLE.to_string()),
+                ("text".to_string(), name.to_string()),
+            ]);
+            self.store
+                .save_tiddler(SITE_TITLE, fields)
+                .map_err(SyncError::Local)?;
+        }
         let wiki_root = self.wiki_root();
         let tiddlers: Vec<(String, TwFields)> = self
             .store
@@ -223,7 +303,10 @@ impl WebCore {
             .into_iter()
             .filter_map(|skinny| {
                 let title = skinny.get("title")?.clone();
-                self.store.get_tiddler(&title).ok().map(|fields| (title, fields))
+                self.store
+                    .get_tiddler(&title)
+                    .ok()
+                    .map(|fields| (title, fields))
             })
             .collect();
         let wall_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
@@ -247,12 +330,26 @@ impl WebCore {
     }
 
     fn round_with_cached_key(&mut self, wiki_id: Uuid) -> Result<SyncReport, SyncError> {
-        let (remote, crypto) = (self.sync.remote()?, self.sync.wiki_crypto(&self.secrets, wiki_id)?);
+        let (remote, crypto) = (
+            self.sync.remote()?,
+            self.sync.wiki_crypto(&self.secrets, wiki_id)?,
+        );
         let wiki_root = self.wiki_root();
-        let mut wiki = WikiLocal { conn: &self.db, store: &mut self.store, wiki_root };
+        let mut wiki = WikiLocal {
+            conn: &self.db,
+            store: &mut self.store,
+            wiki_root,
+        };
         let report = run_round(&mut wiki, &remote, &crypto, SYNC_BATCH_SIZE)?;
         self.sync.check_peer_heads(&report.peer_heads)?;
         Ok(report)
+    }
+
+    fn site_title(&self) -> String {
+        let title = self.store.get_tiddler(SITE_TITLE).ok();
+        title
+            .and_then(|fields| fields.get("text").cloned())
+            .unwrap_or_else(|| WIKI_NAME.into())
     }
 
     fn wiki_root(&self) -> String {
@@ -269,7 +366,9 @@ impl WebCore {
         let pending = sync_store::outbox_len(&self.db, &self.wiki_root())?;
         let signed_in = self.sync.remote().is_ok();
         let keys_ready = signed_in && self.sync.local_keys(&self.secrets).is_ok();
-        let (next_round_at, queue_position) = linked.map(|id| self.sync.round_status(id)).unwrap_or_default();
+        let (next_round_at, queue_position) = linked
+            .map(|id| self.sync.round_status(id))
+            .unwrap_or_default();
         Ok(json!({
             "signedIn": signed_in,
             "keysReady": keys_ready,
@@ -306,14 +405,33 @@ impl WebCore {
             "sync_setup_keys" => to_json(self.sync.setup_keys(&self.secrets).map_err(sync_error)?),
             "sync_restore_keys" => {
                 let RestoreArgs { recovery_key } = args(cmd, raw)?;
-                self.sync.restore_keys(&self.secrets, &recovery_key).map_err(sync_error)?;
+                self.sync
+                    .restore_keys(&self.secrets, &recovery_key)
+                    .map_err(sync_error)?;
                 Ok(Value::Null)
             }
             // A new device asks to be linked and shows the code; a linked
             // device (the desktop app) approves it.
             "sync_enable" => {
-                let EnableArgs { name } = if raw.is_null() { EnableArgs::default() } else { args(cmd, raw)? };
-                self.enable_sync(name.as_deref().unwrap_or(WIKI_NAME)).map_err(sync_error)
+                let EnableArgs { name } = if raw.is_null() {
+                    EnableArgs::default()
+                } else {
+                    args(cmd, raw)?
+                };
+                let name = account_name(&self.site_title(), name.as_deref());
+                self.enable_sync(&name).map_err(sync_error)
+            }
+            "sync_join" => {
+                let JoinArgs { remote_wiki_id } = args(cmd, raw)?;
+                let wiki_id: Uuid = remote_wiki_id
+                    .parse()
+                    .map_err(|e| format!("local: invalid wiki id: {e}"))?;
+                // Fails before linking if this device cannot decrypt the wiki.
+                self.sync
+                    .wiki_crypto(&self.secrets, wiki_id)
+                    .map_err(sync_error)?;
+                local::link_wiki(&self.db, &self.wiki_root(), wiki_id, &[], 0)?;
+                Ok(Value::Null)
             }
             "sync_status" => self.sync_status().map_err(sync_error),
             "sync_now" => {
@@ -321,7 +439,30 @@ impl WebCore {
                 to_json(self.sync_round(wiki_id).map_err(sync_error)?)
             }
             "sync_request_link" => to_json(self.sync.request_link().map_err(sync_error)?),
-            "sync_finish_link" => to_json(self.sync.finish_link(&self.secrets).map_err(sync_error)?),
+            "sync_finish_link" => {
+                to_json(self.sync.finish_link(&self.secrets).map_err(sync_error)?)
+            }
+            "sync_approve_link" => {
+                let CodeArgs { code } = args(cmd, raw)?;
+                self.sync
+                    .approve_link(&self.secrets, &code)
+                    .map_err(sync_error)?;
+                Ok(Value::Null)
+            }
+            "sync_list_devices" => {
+                to_json(self.sync.list_devices(&self.secrets).map_err(sync_error)?)
+            }
+            "sync_unlink_device" => {
+                let DeviceArgs { id } = args(cmd, raw)?;
+                self.sync
+                    .unlink_device(&self.secrets, id)
+                    .map_err(sync_error)?;
+                Ok(Value::Null)
+            }
+            "sync_sign_out" => {
+                self.sync.sign_out(&self.secrets).map_err(sync_error)?;
+                Ok(Value::Null)
+            }
             "tw_get_status" => Ok(json!({
                 "username": "local",
                 "anonymous": false,
@@ -360,7 +501,7 @@ impl WebCore {
     fn shared_app_state(&self) -> SharedAppState {
         let wiki = WikiSummary {
             id: WIKI_ID.to_string(),
-            display_name: WIKI_NAME.to_string(),
+            display_name: self.site_title(),
             root_path: WIKI_ROOT.to_string(),
             platform: PLATFORM.to_string(),
         };
@@ -388,13 +529,17 @@ mod bindings {
     impl JsWebCore {
         #[wasm_bindgen(constructor)]
         pub fn new() -> Result<JsWebCore, JsError> {
-            super::WebCore::new().map(JsWebCore).map_err(|error| JsError::new(&error))
+            super::WebCore::new()
+                .map(JsWebCore)
+                .map_err(|error| JsError::new(&error))
         }
 
         /// `WebCore.fromFiles(json)`: reopens a saved wiki folder.
         #[wasm_bindgen(js_name = fromFiles)]
         pub fn from_files(files_json: &str) -> Result<JsWebCore, JsError> {
-            super::WebCore::from_files(files_json).map(JsWebCore).map_err(|error| JsError::new(&error))
+            super::WebCore::from_files(files_json)
+                .map(JsWebCore)
+                .map_err(|error| JsError::new(&error))
         }
 
         /// `core.exportFiles()`: the wiki folder as JSON, for `fromFiles`.
@@ -412,24 +557,32 @@ mod bindings {
         /// `core.importDb(bytes)`: loads a sync database `exportDb` saved.
         #[wasm_bindgen(js_name = importDb)]
         pub fn import_db(&mut self, bytes: &[u8]) -> Result<(), JsError> {
-            self.0.import_db(bytes).map_err(|error| JsError::new(&error))
+            self.0
+                .import_db(bytes)
+                .map_err(|error| JsError::new(&error))
         }
 
         /// `core.exportSecrets()`: this browser's device keys, for IndexedDB.
         #[wasm_bindgen(js_name = exportSecrets)]
         pub fn export_secrets(&self) -> Result<String, JsError> {
-            self.0.export_secrets().map_err(|error| JsError::new(&error))
+            self.0
+                .export_secrets()
+                .map_err(|error| JsError::new(&error))
         }
 
         /// `core.importSecrets(json)`: loads keys `exportSecrets` saved.
         #[wasm_bindgen(js_name = importSecrets)]
         pub fn import_secrets(&mut self, secrets_json: &str) -> Result<(), JsError> {
-            self.0.import_secrets(secrets_json).map_err(|error| JsError::new(&error))
+            self.0
+                .import_secrets(secrets_json)
+                .map_err(|error| JsError::new(&error))
         }
 
         /// Resolves to the command's JSON result; throws its error message.
         pub fn invoke(&mut self, cmd: &str, args_json: &str) -> Result<String, JsError> {
-            self.0.invoke(cmd, args_json).map_err(|error| JsError::new(&error))
+            self.0
+                .invoke(cmd, args_json)
+                .map_err(|error| JsError::new(&error))
         }
     }
 }

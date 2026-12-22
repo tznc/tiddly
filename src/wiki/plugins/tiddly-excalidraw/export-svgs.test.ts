@@ -17,7 +17,11 @@ describe("collectDrawingSvgs", () => {
       if (text === scene("bad")) throw new Error("boom");
       return "<svg/>";
     };
-    const svgs = await collectDrawingSvgs({ export_drawing_scenes: async () => [scene("bad"), scene("ok")] }, [], () => render);
+    const svgs = await collectDrawingSvgs(
+      { export_drawing_scenes: async () => [scene("bad"), scene("ok")] },
+      [],
+      () => render,
+    );
     expect(svgs).toEqual({ [scene("ok")]: "<svg/>" });
   });
 

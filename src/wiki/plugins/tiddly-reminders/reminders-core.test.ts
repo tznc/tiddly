@@ -185,14 +185,24 @@ describe("reminders-core: formatScheduleSummary", () => {
   });
 
   it("formats interval schedules", () => {
-    expect(formatScheduleSummary({ type: "interval", anchorAt: "2026-08-13T09:00:00.000Z", everyDays: 1 })).toContain("Every day");
-    expect(formatScheduleSummary({ type: "interval", anchorAt: "2026-08-13T09:00:00.000Z", everyDays: 3 })).toContain("Every 3 days");
+    expect(formatScheduleSummary({ type: "interval", anchorAt: "2026-08-13T09:00:00.000Z", everyDays: 1 })).toContain(
+      "Every day",
+    );
+    expect(formatScheduleSummary({ type: "interval", anchorAt: "2026-08-13T09:00:00.000Z", everyDays: 3 })).toContain(
+      "Every 3 days",
+    );
   });
 
   it("formats weekly schedules, recognizing weekdays / every day", () => {
-    expect(formatScheduleSummary({ type: "weekly", time: "09:00", daysOfWeek: [1, 2, 3, 4, 5] })).toBe("Every weekday at 9:00 AM");
-    expect(formatScheduleSummary({ type: "weekly", time: "09:00", daysOfWeek: [0, 1, 2, 3, 4, 5, 6] })).toBe("Every day at 9:00 AM");
-    expect(formatScheduleSummary({ type: "weekly", time: "18:30", daysOfWeek: [1, 3] })).toBe("Every Mon, Wed at 6:30 PM");
+    expect(formatScheduleSummary({ type: "weekly", time: "09:00", daysOfWeek: [1, 2, 3, 4, 5] })).toBe(
+      "Every weekday at 9:00 AM",
+    );
+    expect(formatScheduleSummary({ type: "weekly", time: "09:00", daysOfWeek: [0, 1, 2, 3, 4, 5, 6] })).toBe(
+      "Every day at 9:00 AM",
+    );
+    expect(formatScheduleSummary({ type: "weekly", time: "18:30", daysOfWeek: [1, 3] })).toBe(
+      "Every Mon, Wed at 6:30 PM",
+    );
   });
 });
 

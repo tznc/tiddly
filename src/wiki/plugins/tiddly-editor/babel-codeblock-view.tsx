@@ -1,21 +1,10 @@
-import {
-  NodeViewContent,
-  NodeViewWrapper,
-  ReactNodeViewRenderer,
-  type NodeViewProps,
-} from "@tiptap/react";
+import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
 import { useState } from "react";
 
 import { findCodeBlocks } from "../tiddly-org/babel-core";
 import { runAndReport } from "../tiddly-org/babel-deps";
 import { showMessage } from "../tiddly-org/babel-ui";
-import {
-  BabelCodeBlockBase,
-  babelIndexAt,
-  isMobileUserAgent,
-  joinInfo,
-  splitInfo,
-} from "./babel-codeblock";
+import { BabelCodeBlockBase, babelIndexAt, isMobileUserAgent, joinInfo, splitInfo } from "./babel-codeblock";
 
 declare const $tw: {
   wiki: { getTiddlerText(title: string): string | undefined };
@@ -24,65 +13,37 @@ declare const $tw: {
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** True once the wiki text holds this block as the editor shows it (the editor saves after a short debounce). */
-const savedAs = async (
-  title: string,
-  index: number,
-  info: string,
-  code: string,
-) => {
+const savedAs = async (title: string, index: number, info: string, code: string) => {
   const { lang, args } = splitInfo(info);
   for (let attempt = 0; attempt < 5; attempt++) {
     const block = findCodeBlocks($tw.wiki.getTiddlerText(title) ?? "")[index];
-    if (
-      block &&
-      block.lang === lang &&
-      block.headerArgs === args &&
-      block.code === code
-    )
-      return true;
+    if (block && block.lang === lang && block.headerArgs === args && block.code === code) return true;
     await sleep(100);
   }
   return false;
 };
 
-const BabelCodeBlockView = ({
-  node,
-  updateAttributes,
-  editor,
-  getPos,
-  extension,
-}: NodeViewProps) => {
+const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension }: NodeViewProps) => {
   const [running, setRunning] = useState(false);
   const info = String(node.attrs.language ?? "");
   const { lang, args } = splitInfo(info);
   const title = String(extension.options.title ?? "");
   const pos = typeof getPos === "function" ? getPos() : undefined;
   const index = pos === undefined ? -1 : babelIndexAt(editor.state.doc, pos);
-  const canRun =
-    index >= 0 &&
-    title &&
-    (lang === "filter" || !isMobileUserAgent(navigator.userAgent));
+  const canRun = index >= 0 && title && (lang === "filter" || !isMobileUserAgent(navigator.userAgent));
 
   const run = async () => {
     setRunning(true);
     try {
-      if (await savedAs(title, index, info, node.textContent))
-        await runAndReport(title, index);
-      else
-        await showMessage(
-          "Code block not saved yet",
-          "Wait a moment and click Run again.",
-        );
+      if (await savedAs(title, index, info, node.textContent)) await runAndReport(title, index);
+      else await showMessage("Code block not saved yet", "Wait a moment and click Run again.");
     } finally {
       setRunning(false);
     }
   };
 
   return (
-    <NodeViewWrapper
-      data-block="babelCodeBlock"
-      className="my-2 rounded-[8px] border border-border bg-foreground/2"
-    >
+    <NodeViewWrapper data-block="babelCodeBlock" className="my-2 rounded-[8px] border border-border bg-foreground/2">
       <div
         contentEditable={false}
         className="flex items-center gap-2 border-b border-border px-2 py-1 font-mono text-xs"
@@ -133,9 +94,7 @@ const BabelCodeBlockView = ({
 /** Code block with a language + header-args line and a Run button for babel languages. */
 export const BabelCodeBlock = BabelCodeBlockBase.extend<{ title: string }>({
   addOptions() {
-    return { ...this.parent?.(), title: "" } as ReturnType<
-      NonNullable<typeof this.parent>
-    > & { title: string };
+    return { ...this.parent?.(), title: "" } as ReturnType<NonNullable<typeof this.parent>> & { title: string };
   },
   addNodeView() {
     return ReactNodeViewRenderer(BabelCodeBlockView);

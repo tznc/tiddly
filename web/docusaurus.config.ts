@@ -1,42 +1,48 @@
-import appShell, {APP_SHELL_STATIC_DIR} from './plugins/app-shell';
-import docsSearch from './docs-search-plugin';
-import {themes as prismThemes} from 'prism-react-renderer';
-import type {Config} from '@docusaurus/types';
-import type * as Preset from '@docusaurus/preset-classic';
+import appShell, { APP_SHELL_STATIC_DIR } from "./plugins/app-shell";
+import { supabaseConfig } from "./src/lib/app-shell";
+import docsSearch from "./docs-search-plugin";
+import { demoVideo } from "./src/lib/demo-video";
+import { gtagOptions } from "./src/lib/analytics";
+import { themes as prismThemes } from "prism-react-renderer";
+import type { Config } from "@docusaurus/types";
+import type * as Preset from "@docusaurus/preset-classic";
+import { DISCORD_INVITE_URL } from "./src/discord";
 
 // Runs in Node.js: no browser APIs or JSX here.
 
 const config: Config = {
-  title: 'Tiddly',
+  title: "Tiddly",
   // The homepage meta description.
   tagline:
-    'Tiddly is a TiddlyWiki app for macOS, Windows, Linux, iOS and Android. It is fully Markdown compatible and opens Obsidian vaults.',
-  favicon: 'favicon.png',
+    "Tiddly is a TiddlyWiki app for macOS, Windows, Linux, iOS and Android. It is fully Markdown compatible and opens Obsidian vaults.",
+  favicon: "favicon.png",
 
   future: {
     v4: true,
     faster: true,
   },
 
-  url: 'https://tiddly.app',
-  baseUrl: '/',
+  url: "https://tiddly.app",
+  baseUrl: "/",
   // One canonical form per URL: /page 301s to /page/.
   trailingSlash: true,
-  onBrokenLinks: 'throw',
+  onBrokenLinks: "throw",
 
-  i18n: {defaultLocale: 'en', locales: ['en']},
+  i18n: { defaultLocale: "en", locales: ["en"] },
 
   // The icons live with the design tokens, shared with the app. static/ holds only the
   // gitignored demo video (web/demo), which Deploy Web renders; it may be absent.
   // plugins/app-shell.ts builds the web app's wiki iframe into APP_SHELL_STATIC_DIR.
-  staticDirectories: ['../design/brand', 'static', APP_SHELL_STATIC_DIR],
+  staticDirectories: ["../design/brand", "static", APP_SHELL_STATIC_DIR],
 
   // The app version names the release files on the download page. The Supabase project backs
-  // sign-in and billing on /account/ and /pricing/; without it those pages say accounts are off.
+  // sign-in and billing on /account/ and /pricing/.
   customFields: {
-    appVersion: require('../src-tauri/tauri.conf.json').version,
-    supabaseUrl: process.env.SUPABASE_URL ?? '',
-    supabaseAnonKey: process.env.SUPABASE_ANON_KEY ?? '',
+    appVersion: require("../src-tauri/tauri.conf.json").version,
+    supabaseUrl: supabaseConfig(process.env).url,
+    supabaseAnonKey: supabaseConfig(process.env).anonKey,
+    // The homepage shows the demo video only when Deploy Web rendered it into static/.
+    demoVideo: demoVideo(`${__dirname}/static`),
   },
 
   // PostCSS searches for a config from each CSS file's folder upward. For ../design/tokens.css it
@@ -45,27 +51,28 @@ const config: Config = {
     docsSearch,
     appShell,
     () => ({
-      name: 'web-postcss-config',
-      configurePostCss: (options) => ({...options, config: require.resolve('./postcss.config.cjs')}),
+      name: "web-postcss-config",
+      configurePostCss: (options) => ({ ...options, config: require.resolve("./postcss.config.cjs") }),
     }),
   ],
 
   presets: [
     [
-      'classic',
+      "classic",
       {
         docs: {
-          sidebarPath: './sidebars.ts',
-          editUrl: 'https://github.com/tznc/tiddly/edit/main/web/',
+          sidebarPath: "./sidebars.ts",
+          editUrl: "https://github.com/tznc/tiddly/edit/main/web/",
         },
         blog: false,
+        gtag: gtagOptions(process.env),
         theme: {
           customCss: [
-            require.resolve('@fontsource-variable/figtree'),
-            require.resolve('@fontsource-variable/gabarito'),
-            require.resolve('@fontsource/dm-mono/400.css'),
-            '../design/tokens.css',
-            './src/css/custom.css',
+            require.resolve("@fontsource-variable/figtree"),
+            require.resolve("@fontsource-variable/gabarito"),
+            require.resolve("@fontsource/dm-mono/400.css"),
+            "../design/tokens.css",
+            "./src/css/custom.css",
           ],
         },
       } satisfies Preset.Options,
@@ -73,45 +80,50 @@ const config: Config = {
   ],
 
   themeConfig: {
-    colorMode: {respectPrefersColorScheme: true},
-    metadata: process.env.GITHUB_EVENT_NAME === 'pull_request' ? [{name: 'robots', content: 'noindex'}] : [],
+    colorMode: { respectPrefersColorScheme: true },
+    metadata: process.env.GITHUB_EVENT_NAME === "pull_request" ? [{ name: "robots", content: "noindex" }] : [],
     navbar: {
-      title: 'tiddly',
-      logo: {alt: 'Tiddly icon', src: 'logo-light.png', srcDark: 'logo-dark.png'},
+      title: "tiddly",
+      logo: { alt: "Tiddly icon", src: "logo-light.png", srcDark: "logo-dark.png" },
       items: [
-        {type: 'docSidebar', sidebarId: 'docsSidebar', label: 'Docs', position: 'left'},
-        {type: 'docSidebar', sidebarId: 'serviceSidebar', label: 'Hosted service', position: 'left'},
-        {type: 'docSidebar', sidebarId: 'authoringSidebar', label: 'Plugin guides', position: 'left'},
-        {to: '/docs/reference/compatibility/', label: 'Compatibility', position: 'left'},
-        {to: '/docs/reference/plugins/', label: 'Plugin API', position: 'left'},
-        {to: '/search/', label: 'Search', position: 'right'},
-        {to: '/download/', label: 'Download', position: 'right'},
-        {href: 'https://github.com/tznc/tiddly', label: 'GitHub', position: 'right'},
+        { type: "docSidebar", sidebarId: "docsSidebar", label: "Docs", position: "left" },
+        { type: "docSidebar", sidebarId: "serviceSidebar", label: "Hosted service", position: "left" },
+        { type: "docSidebar", sidebarId: "authoringSidebar", label: "Plugin guides", position: "left" },
+        { to: "/docs/reference/compatibility/", label: "Compatibility", position: "left" },
+        { to: "/docs/reference/plugins/", label: "Plugin API", position: "left" },
+        { to: "/search/", label: "Search", position: "right" },
+        { to: "/pricing/", label: "Pricing", position: "right" },
+        { to: "/download/", label: "Download", position: "right", className: "navbar-download" },
+        { href: "https://github.com/tznc/tiddly", label: "GitHub", position: "right" },
       ],
     },
     footer: {
-      style: 'light',
+      style: "light",
       links: [
         {
-          title: 'Docs',
+          title: "Docs",
           items: [
-            {label: 'Overview', to: '/docs/'},
-            {label: 'Hosted service', to: '/docs/service/'},
-            {label: 'Plugin authoring', to: '/docs/authoring/'},
-            {label: 'Compatibility', to: '/docs/reference/compatibility/'},
-            {label: 'Install', to: '/docs/getting-started/installation/'},
-            {label: 'Backups', to: '/docs/guides/back-up-wiki/'},
-            {label: 'Wiki folders', to: '/docs/concepts/wiki-folders/'},
+            { label: "Overview", to: "/docs/" },
+            { label: "Advanced TiddlyWiki", to: "/docs/advanced/" },
+            { label: "Hosted service", to: "/docs/service/" },
+            { label: "Plugin authoring", to: "/docs/authoring/" },
+            { label: "Compatibility", to: "/docs/reference/compatibility/" },
+            { label: "Install", to: "/docs/getting-started/installation/" },
+            { label: "Backups", to: "/docs/guides/back-up-wiki/" },
+            { label: "Wiki folders", to: "/docs/concepts/wiki-folders/" },
           ],
         },
         {
-          title: 'Project',
-          items: [{label: 'GitHub', href: 'https://github.com/tznc/tiddly'}],
+          title: "Project",
+          items: [
+            { label: "GitHub", href: "https://github.com/tznc/tiddly" },
+            { label: "Discord", href: DISCORD_INVITE_URL },
+          ],
         },
       ],
       copyright: `© ${new Date().getFullYear()} Tiddly`,
     },
-    prism: {theme: prismThemes.github, darkTheme: prismThemes.dracula},
+    prism: { theme: prismThemes.github, darkTheme: prismThemes.dracula },
   } satisfies Preset.ThemeConfig,
 };
 

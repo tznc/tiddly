@@ -44,7 +44,8 @@ function frame([width, height]: [number, number], rect: Rect | null): Camera {
   if (!rect) return { scale: 1, x: width / 2, y: height / 2 };
   const [x, y, w, h] = rect;
   const scale = Math.max(1, Math.min(MAX_ZOOM, width / w, height / h));
-  const clamp = (v: number, size: number, top = 0) => Math.min(size - size / 2 / scale, Math.max(size / 2 / scale + top, v));
+  const clamp = (v: number, size: number, top = 0) =>
+    Math.min(size - size / 2 / scale, Math.max(size / 2 / scale + top, v));
   // A zoomed view would cut the menu bar's words off at the side, so it starts below the bar.
   return { scale, x: clamp(x + w / 2, width), y: clamp(y + h / 2, height, scale > 1 ? MENU_BAR : 0) };
 }

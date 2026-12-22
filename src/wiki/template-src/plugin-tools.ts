@@ -51,7 +51,8 @@ export interface PluginSummary {
 const DISABLED_PREFIX = "$:/config/Plugins/Disabled/";
 const TEXT_LIMIT = 20000;
 
-const isModule = (fields: Fields) => typeof fields["module-type"] === "string" || fields.type === "application/javascript";
+const isModule = (fields: Fields) =>
+  typeof fields["module-type"] === "string" || fields.type === "application/javascript";
 
 const innerTiddlers = (wiki: ToolWiki, title: string): Record<string, Fields> => {
   const registered = wiki.getPluginInfo(title);
@@ -88,8 +89,10 @@ export const listPlugins = (wiki: ToolWiki, context: ToolContext, args: { query?
         tiddlerCount: inner.length,
       };
     })
-    .filter((plugin) =>
-      !query || [plugin.title, plugin.name, plugin.description ?? ""].some((text) => text.toLowerCase().includes(query)),
+    .filter(
+      (plugin) =>
+        !query ||
+        [plugin.title, plugin.name, plugin.description ?? ""].some((text) => text.toLowerCase().includes(query)),
     );
 };
 
@@ -164,7 +167,8 @@ export const toolWiki = (tw: TwLike, bridge: ToolBridge | null = null): ToolWiki
     return tiddler ? stringFields(tiddler.fields) : undefined;
   },
   getPluginInfo: (title) => tw.wiki.getPluginInfo(title),
-  widgetNames: () => Object.values(tw.modules?.types?.widget ?? {}).flatMap((module) => Object.keys(module.exports ?? {})),
+  widgetNames: () =>
+    Object.values(tw.modules?.types?.widget ?? {}).flatMap((module) => Object.keys(module.exports ?? {})),
   writeTiddler: async (fields) => {
     await needBridge(bridge).tw_put_tiddler(fields.title, fields);
     tw.syncer?.syncFromServer?.();
@@ -211,12 +215,14 @@ export const runPluginTool = async (
     }
     case "plugin_history": {
       const title = String(args.plugin ?? "");
-      if (!title.startsWith("$:/plugins/user/")) throw new Error("History is kept for user plugins ($:/plugins/user/...).");
+      if (!title.startsWith("$:/plugins/user/"))
+        throw new Error("History is kept for user plugins ($:/plugins/user/...).");
       return wiki.listVersions(title);
     }
     case "plugin_revert": {
       const title = String(args.plugin ?? "");
-      if (!title.startsWith("$:/plugins/user/")) throw new Error("Only user plugins ($:/plugins/user/...) can be reverted.");
+      if (!title.startsWith("$:/plugins/user/"))
+        throw new Error("Only user plugins ($:/plugins/user/...) can be reverted.");
       await wiki.restoreVersion(title, Number(args.versionId));
       return {
         title,

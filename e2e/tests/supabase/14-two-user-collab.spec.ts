@@ -1,18 +1,12 @@
-// Two people, side by side: an owner with a subscription shares a wiki with a
-// friend on the free plan. Each runs their own app, signed in to their own
-// account on the local Supabase stack. Needs the sync build (README.md,
-// "Sync specs") and a 2600x880 Xvfb screen.
 import { expect, test } from "@playwright/test";
-import { tidFiles } from "../disk.ts";
-import { button, shell, wiki } from "../dom.ts";
-import { openNewWiki } from "../flows.ts";
-import type { App } from "../harness.ts";
-import { useApps } from "../harness.ts";
-import { menu } from "../native.ts";
-import { captureScreen, record, sideBySide } from "../screen.ts";
-import { freeUser, paidUser, supabaseUrl, type TestSession } from "../supabase.ts";
-
-test.skip(!supabaseUrl, "needs TIDDLY_SUPABASE_URL and the local Supabase stack");
+import { tidFiles } from "../../disk.ts";
+import { button, shell, wiki } from "../../dom.ts";
+import { openNewWiki } from "../../flows.ts";
+import type { App } from "../../harness.ts";
+import { useApps } from "../../harness.ts";
+import { menu } from "../../native.ts";
+import { captureScreen, record, sideBySide } from "../../screen.ts";
+import { freeUser, paidUser, type TestSession } from "../../supabase.ts";
 
 const [owner, friend] = useApps(["owner", "friend"]) as [App, App];
 const frame = (title: string) => `.tc-tiddler-frame[data-tiddler-title="${title}"]`;
@@ -20,7 +14,6 @@ const dirs = new Map<App, string>();
 let friendEmail = "";
 let stopRecording: () => Promise<void> = async () => {};
 
-/** Google cannot be driven in a test: hand the app a session for the test account. */
 async function signIn(app: App, session: TestSession) {
   const ok = await app.page.evaluate<boolean>(
     `(function () {
@@ -45,7 +38,7 @@ async function waitFor(scope: ReturnType<typeof shell>, text: string | RegExp, t
 }
 
 async function openSyncPanel(app: App) {
-  await menu(app.pid, 1, 4); // File > Sync…
+  await menu(app.pid, 1, 4);
   await expect.poll(() => shell(app.page).count({ role: "dialog", name: "Sync" })).toBe(1);
 }
 
@@ -54,7 +47,6 @@ async function closeSyncPanel(app: App) {
   await expect.poll(() => shell(app.page).count({ role: "dialog", name: "Sync" })).toBe(0);
 }
 
-/** First run of sync on this device: create keys and acknowledge the recovery key. */
 async function createKeys(app: App) {
   const ui = shell(app.page);
   await waitFor(ui, "Create your encryption keys");
@@ -178,10 +170,13 @@ test("they edit the same note, see each other, and the owner sees the friend in 
   await friendUi.caretAtEnd({ css: `${frame("Meeting notes")} .ProseMirror` });
   await friendUi.type(" and actions");
   await expect
-    .poll(bodyOf(owner, "Meeting notes"), { message: "the owner's open note updates", timeout: 30_000, intervals: [200] })
+    .poll(bodyOf(owner, "Meeting notes"), {
+      message: "the owner's open note updates",
+      timeout: 30_000,
+      intervals: [200],
+    })
     .toContain("Agenda and actions");
 
-  // The friend's editor still has focus: the owner sees who is editing.
   await expect
     .poll(() => ownerUi.count({ text: new RegExp(`^${escape(friendEmail)} is editing this`) }), {
       message: "the owner sees the editing notice",

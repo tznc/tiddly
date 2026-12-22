@@ -15,7 +15,10 @@ test("the downloadable reading plugins boot together and use the same note field
     const text = source.slice(separator + 2);
     const fields = { ...tw.utils.parseFields(header), text };
     expect(validatePack(fields, ["list", "link", "button", "action-setfield"])).toMatchObject({
-      ok: true, errors: [], risks: [], warnings: [],
+      ok: true,
+      errors: [],
+      risks: [],
+      warnings: [],
     });
     tw.preloadTiddler(fields);
   }
@@ -24,7 +27,10 @@ test("the downloadable reading plugins boot together and use the same note field
   const wiki = tw.wiki;
   const guide = readFileSync("web/docs/authoring/first-plugin.md", "utf8");
   const books = JSON.parse(guide.split("```json\n")[1].split("\n```")[0]);
-  for (const [page, module] of [["widget", "badge"], ["filter-operator", "status"]]) {
+  for (const [page, module] of [
+    ["widget", "badge"],
+    ["filter-operator", "status"],
+  ]) {
     const source = readFileSync(`web/docs/authoring/${page}.md`, "utf8");
     expect(source).toContain(wiki.getTiddlerText(`$:/plugins/user/reading-tools/${module}.js`));
   }
