@@ -3,7 +3,7 @@
 // module-type: widget — TW executes this in a CJS sandbox with `require` and `exports` in scope.
 // React is bundled inline by esbuild; the TW Widget base class is resolved at runtime.
 
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { ChevronDown } from "lucide-react";
 
@@ -254,6 +254,10 @@ function Header({
   const [menuOpen, setMenuOpen] = useState(false);
   // Web only: the parent shell sends the save button's label (SaveToAccount).
   const [saveLabel, setSaveLabel] = useState<string | null>(null);
+  // Web only: this browser's wikis, from the parent shell (BrowserWikisHost).
+  const [browserWikis, setBrowserWikis] = useState<{ activeId: string; wikis: { id: string; name: string }[] } | null>(
+    null,
+  );
   const [exportOpen, setExportOpen] = useState(false);
   const [exportMode, setExportMode] = useState<"static" | "singleHtml">("singleHtml");
   const [exportTheme, setExportTheme] = useState<"tiddly-theme" | "vanilla">("tiddly-theme");
@@ -350,6 +354,16 @@ function Header({
   }, []);
 
   useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type !== "tiddly:wiki-list" || !Array.isArray(event.data.wikis)) return;
+      setBrowserWikis({ activeId: String(event.data.activeId), wikis: event.data.wikis });
+    };
+    window.addEventListener("message", onMessage);
+    window.parent.postMessage({ type: "tiddly:request-wikis" }, "*");
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  useEffect(() => {
     const onOpenConfigure = (event: Event) => {
       const detail = (event as CustomEvent<{ id?: unknown; name?: unknown; path?: unknown }>).detail;
       const id = typeof detail?.id === "string" ? detail.id : "";
@@ -413,6 +427,35 @@ function Header({
     return subscribeSystemDarkMode(setIsDarkMode);
   }, []);
 
+  // The open wiki and its sub-wikis.
+  const openWikiItems = (
+    <>
+      <button
+        className={cn("river-menu-item", !activeSubwikiId && "is-active")}
+        type="button"
+        onClick={() => {
+          setMenuOpen(false);
+          void switchToMainWiki().then(() => reloadPage());
+        }}
+      >
+        {siteTitle || "Main wiki"}
+      </button>
+      {subwikis.map((entry) => (
+        <button
+          key={entry.id}
+          className={cn("river-menu-item", "river-menu-item-subwiki", activeSubwikiId === entry.id && "is-active")}
+          type="button"
+          onClick={() => {
+            setMenuOpen(false);
+            void switchToSubwiki(entry.id).then(() => reloadPage());
+          }}
+        >
+          {entry?.name}
+        </button>
+      ))}
+    </>
+  );
+
   return (
     <header className="tb [-webkit-app-region:drag]">
       <div className="tb-brand [-webkit-app-region:no-drag]" ref={menuRootRef}>
@@ -432,30 +475,43 @@ function Header({
         </button>
         {menuOpen && (
           <div className="river-menu river-menu--left" role="menu" aria-label="Wiki selector">
-            <button
-              className={cn("river-menu-item", !activeSubwikiId && "is-active")}
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                void switchToMainWiki().then(() => reloadPage());
-              }}
-            >
-              {siteTitle || "Main wiki"}
-            </button>
-            {subwikis.map((entry) => (
+            {browserWikis ? (
+              <>
+                {!browserWikis.wikis.some((w) => w.id === browserWikis.activeId) && openWikiItems}
+                {browserWikis.wikis.map((w) =>
+                  w.id === browserWikis.activeId ? (
+                    <Fragment key={w.id}>{openWikiItems}</Fragment>
+                  ) : (
+                    <button
+                      key={w.id}
+                      className="river-menu-item"
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        window.parent.postMessage({ type: "tiddly:open-wiki", id: w.id }, "*");
+                      }}
+                    >
+                      {w.name}
+                    </button>
+                  ),
+                )}
+              </>
+            ) : (
+              openWikiItems
+            )}
+            <div className="river-menu-separator" role="separator" />
+            {browserWikis && (
               <button
-                key={entry.id}
-                className={cn("river-menu-item", "river-menu-item-subwiki", activeSubwikiId === entry.id && "is-active")}
+                className="river-menu-item"
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  void switchToSubwiki(entry.id).then(() => reloadPage());
+                  window.parent.postMessage({ type: "tiddly:new-wiki" }, "*");
                 }}
               >
-                {entry?.name}
+                New wiki…
               </button>
-            ))}
-            <div className="river-menu-separator" role="separator" />
+            )}
             <button
               className="river-menu-item"
               type="button"
