@@ -1,0 +1,15 @@
+.page {
+  padding-block: 96px;
+}
+
+.page p {
+  max-width: 56ch;
+  color: var(--color-muted);
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+}
