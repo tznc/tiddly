@@ -4,7 +4,14 @@ import type { ComponentProps } from "react";
 import { cn } from "../../lib/utils";
 
 /** shadcn NativeSelect: a styled `<select>`. `size="sm"` fits toolbars. */
-function NativeSelect({ className, size = "default", ...props }: Omit<ComponentProps<"select">, "size"> & { size?: "sm" | "default" }) {
+function NativeSelect({
+  className,
+  size = "default",
+  ...props
+}: Omit<ComponentProps<"select">, "size"> & {
+  /** `sm` is shorter, for toolbars and headers. */
+  size?: "sm" | "default";
+}) {
   return (
     <div data-slot="native-select-wrapper" className="group/native-select relative w-fit has-[select:disabled]:opacity-50">
       <select
