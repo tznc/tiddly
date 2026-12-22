@@ -90,6 +90,9 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     "targets": ["action-movetotrash", "action-restorefromtrash", "action-deleteforeverfromtrash"],
     "manager": ["tiddly-trash-manager"],
   }],
+  ["UI kit", "tiddly-ui", {
+    "library": ["$:/plugins/tiddly-ui/kit.js", "mount"],
+  }],
   ["Trees", "tiddly-tree", {
     "structure": ["tiddly-tree-page", "tree-root", "tree-parent", "tree-order", "$:/tags/TreeRoot"],
   }],
