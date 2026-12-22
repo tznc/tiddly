@@ -1,3 +1,4 @@
+import { BellIcon, RepeatIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
@@ -13,13 +14,24 @@ import {
   type CalendarEventDraft,
   colorForSource,
   formatEventTimeRange,
-  groupEventsByDay,
   icsFileNameForEvent,
   parseCalendarEvent,
   relativeDayLabel,
   toTiddlerFields,
   uniqueEventTitle,
 } from "./calendar-core";
+import { type CalendarItem, groupAgendaByDay, reminderCalendarItems } from "./calendar-reminders";
+import { type AgendaEntry, deadlineLabel } from "../tiddly-org/agenda-core";
+import {
+  generateReminderId,
+  markReminderDone,
+  type ReminderSchedule,
+  type ReminderStoreV1,
+  type ReminderV1,
+  restoreReminder,
+  upsertReminder,
+} from "../tiddly-reminders/reminders-core";
+import { defaultEditorState, ScheduleEditorDialog } from "../tiddly-reminders/reminders-ui";
 
 /** Read/write access to `CalendarEvent` tiddlers, supplied by the TW widget wrapper. */
 export interface CalendarWikiAdapter {
@@ -33,6 +45,11 @@ export interface CalendarWikiAdapter {
   listViews(): { title: string; caption: string }[];
   /** Renders a view tiddler into `container`; returns a cleanup function. */
   mountView(container: HTMLElement, title: string): () => void;
+  /** The tiddly-reminders store. */
+  readReminders(): ReminderStoreV1;
+  writeReminders(store: ReminderStoreV1): void;
+  /** tiddly-org deadlines inside their warning window. */
+  deadlineWarnings(now: Date): AgendaEntry[];
 }
 
 type CalendarBridge = {
@@ -382,6 +399,54 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
   );
 }
 
+function reminderWhen(item: CalendarItem): string {
+  if (item.kind === "deadline") return deadlineLabel({ daysDelta: item.daysDelta } as AgendaEntry);
+  return new Date(item.due).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+}
+
+function ReminderCard({
+  item,
+  onToggleDone,
+  onOpen,
+}: {
+  item: CalendarItem;
+  onToggleDone: (id: string) => void;
+  onOpen: (item: CalendarItem) => void;
+}): ReactElement {
+  const done = item.kind === "reminder" && item.done;
+  return (
+    <Card
+      data-tiddly-part="calendar:reminder"
+      className="flex items-center gap-2.5 border-dashed bg-muted/40 px-3 py-2 shadow-none"
+    >
+      {item.kind === "reminder" ? (
+        <input
+          type="checkbox"
+          className="size-4 shrink-0 cursor-pointer accent-primary"
+          checked={done}
+          aria-label={done ? "Restore reminder" : "Mark reminder done"}
+          onChange={() => onToggleDone(item.id)}
+        />
+      ) : null}
+      <BellIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
+      <button
+        type="button"
+        className={`min-w-0 flex-1 cursor-pointer truncate text-left text-sm text-foreground hover:underline ${done ? "text-muted-foreground line-through" : ""}`}
+        onClick={() => onOpen(item)}
+      >
+        {item.text}
+      </button>
+      {item.kind === "reminder" && item.recurring ? (
+        <RepeatIcon aria-label="Repeats" className="size-3.5 shrink-0 text-muted-foreground" />
+      ) : null}
+      {item.overdue ? (
+        <Badge className="shrink-0 border-transparent bg-destructive/15 text-destructive">Overdue</Badge>
+      ) : null}
+      <span className="shrink-0 text-xs text-muted-foreground">{reminderWhen(item)}</span>
+    </Card>
+  );
+}
+
 function ViewHost({ title, mount }: { title: string; mount: CalendarWikiAdapter["mountView"] }): ReactElement {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => (ref.current ? mount(ref.current, title) : undefined), [title, mount]);
@@ -401,6 +466,8 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [activeSource, setActiveSource] = useState<string | "all">("all");
   const [activeView, setActiveView] = useState<string | null>(null);
+  /** `null` = closed, `"new"` = creating, else the reminder being edited. */
+  const [editingReminder, setEditingReminder] = useState<ReminderV1 | "new" | null>(null);
 
   useEffect(() => {
     const handler = () => setRefreshToken((token) => token + 1);
@@ -419,8 +486,44 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     () => (activeSource === "all" ? events : events.filter((e) => e.source === activeSource)),
     [events, activeSource],
   );
-  const groups = useMemo(() => groupEventsByDay(visibleEvents), [visibleEvents]);
   const today = new Date();
+  const reminderStore = useMemo(() => wiki.readReminders(), [wiki, refreshToken]);
+  // Reminders have no source, so a source filter hides them.
+  const reminderItems = useMemo(
+    () =>
+      activeSource === "all"
+        ? reminderCalendarItems(Object.values(reminderStore.items), wiki.deadlineWarnings(new Date()), new Date())
+        : [],
+    [wiki, reminderStore, activeSource],
+  );
+  const groups = useMemo(() => groupAgendaByDay(visibleEvents, reminderItems), [visibleEvents, reminderItems]);
+  const reminderCount = reminderItems.filter((item) => item.kind === "reminder" && !item.done).length;
+
+  const toggleReminderDone = (id: string) => {
+    const store = wiki.readReminders();
+    const reminder = store.items[id];
+    if (!reminder) return;
+    const next = reminder.done ? restoreReminder(reminder) : markReminderDone(reminder, new Date());
+    wiki.writeReminders(upsertReminder(store, next));
+    setRefreshToken((token) => token + 1);
+  };
+
+  const openReminderItem = (item: CalendarItem) => {
+    const reminder = item.kind === "reminder" ? reminderStore.items[item.id] : undefined;
+    if (reminder) setEditingReminder(reminder);
+    else if (item.linkedTiddler) wiki.navigate(item.linkedTiddler);
+  };
+
+  const saveReminder = (text: string, schedule: ReminderSchedule) => {
+    const store = wiki.readReminders();
+    const reminder: ReminderV1 =
+      editingReminder && editingReminder !== "new"
+        ? { ...editingReminder, text, schedule }
+        : { id: generateReminderId(), text, schedule, createdAt: new Date().toISOString(), done: false };
+    wiki.writeReminders(upsertReminder(store, reminder));
+    setEditingReminder(null);
+    setRefreshToken((token) => token + 1);
+  };
 
   const openCreateDialog = () => {
     setEditingTitle(null);
@@ -504,11 +607,15 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
           <div className="text-lg font-semibold text-foreground">Calendar</div>
           <div className="text-sm text-muted-foreground">
             {visibleEvents.length} event{visibleEvents.length === 1 ? "" : "s"}
+            {reminderCount > 0 ? ` · ${reminderCount} reminder${reminderCount === 1 ? "" : "s"}` : ""}
           </div>
         </div>
         <div className="flex gap-2">
           <Button type="button" variant="ghost" onClick={() => void startImport()}>
             Import .ics
+          </Button>
+          <Button type="button" variant="ghost" onClick={() => setEditingReminder("new")}>
+            New reminder
           </Button>
           <Button type="button" onClick={openCreateDialog}>
             New event
@@ -577,14 +684,23 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
       ) : (
         <div className="space-y-5">
           {groups.map((group) => (
-            <div key={group.dayKey}>
+            <div key={group.dayKey} data-day={group.dayKey}>
               <div className="sticky top-0 z-10 -mx-1 mb-2 bg-background/95 px-1 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase backdrop-blur">
                 {relativeDayLabel(group.dayKey, today)}
               </div>
               <div className="space-y-2">
-                {group.events.map((event) => (
-                  <EventCard key={event.title} event={event} onEdit={openEditDialog} />
-                ))}
+                {group.entries.map((entry) =>
+                  entry.type === "event" ? (
+                    <EventCard key={entry.event.title} event={entry.event} onEdit={openEditDialog} />
+                  ) : (
+                    <ReminderCard
+                      key={`${entry.item.kind}:${entry.item.id}`}
+                      item={entry.item}
+                      onToggleDone={toggleReminderDone}
+                      onOpen={openReminderItem}
+                    />
+                  ),
+                )}
               </div>
             </div>
           ))}
@@ -600,6 +716,19 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         onSubmit={handleSubmit}
         onDelete={editingTitle ? handleDelete : undefined}
       />
+      {editingReminder ? (
+        <ScheduleEditorDialog
+          open
+          title={editingReminder === "new" ? "New reminder" : "Edit reminder"}
+          initial={
+            editingReminder === "new"
+              ? defaultEditorState()
+              : defaultEditorState(editingReminder.text, editingReminder.schedule)
+          }
+          onCancel={() => setEditingReminder(null)}
+          onSave={saveReminder}
+        />
+      ) : null}
       <ImportConfirmDialog
         paths={pendingImportPaths}
         onCancel={() => setPendingImportPaths(null)}

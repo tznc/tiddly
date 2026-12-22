@@ -43,11 +43,11 @@ declare const $tw: {
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
 };
 
-function readStore() {
+export function readStore() {
   return parseStore($tw.wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
 }
 
-function writeStore(store: ReturnType<typeof readStore>): void {
+export function writeStore(store: ReturnType<typeof readStore>): void {
   const prev = $tw.wiki.getTiddler(REMINDERS_STORE_TITLE);
   const text = serializeStore(store);
   $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: REMINDERS_STORE_TITLE, type: "application/json", text }));
@@ -107,7 +107,7 @@ function fromDatetimeLocalValue(value: string): string {
   return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
 }
 
-function defaultEditorState(text = "", schedule?: ReminderSchedule): EditorState {
+export function defaultEditorState(text = "", schedule?: ReminderSchedule): EditorState {
   const inOneHour = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const base: EditorState = {
     text,
@@ -162,7 +162,13 @@ interface ScheduleEditorDialogProps {
   onSave: (text: string, schedule: ReminderSchedule) => void;
 }
 
-function ScheduleEditorDialog({ open, initial, title, onCancel, onSave }: ScheduleEditorDialogProps): ReactElement {
+export function ScheduleEditorDialog({
+  open,
+  initial,
+  title,
+  onCancel,
+  onSave,
+}: ScheduleEditorDialogProps): ReactElement {
   const [state, setState] = useState<EditorState>(initial);
 
   return (

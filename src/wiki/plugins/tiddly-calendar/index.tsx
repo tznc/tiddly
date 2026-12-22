@@ -11,6 +11,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { CalendarPage, type CalendarWikiAdapter } from "./calendar";
 import type { TwRequire } from "../lib/tw-widget";
 import { anchorTag } from "../anchors";
+import { type AgendaWiki, loadDeadlineWarnings } from "../tiddly-org/agenda-wiki";
+import { readStore, writeStore } from "../tiddly-reminders/reminders-ui";
 
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -79,6 +81,9 @@ function buildAdapter(self: WidgetInstance): CalendarWikiAdapter {
         container.replaceChildren();
       };
     },
+    readReminders: readStore,
+    writeReminders: writeStore,
+    deadlineWarnings: (now) => loadDeadlineWarnings(wiki as unknown as AgendaWiki, now),
   };
 }
 

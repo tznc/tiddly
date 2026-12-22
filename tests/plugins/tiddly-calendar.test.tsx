@@ -45,3 +45,80 @@ describe("calendar views anchor", () => {
     expect(iframeDoc.querySelector(".probe")).toBeNull();
   }, 30000);
 });
+
+describe("calendar reminders", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  const STORE = "$:/plugins/tiddly-reminders/Store";
+  const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+
+  it("shows reminders on their due day, and creates, edits and completes them in place", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+    const items = {
+      soon: {
+        id: "soon",
+        text: "Water plants",
+        schedule: { type: "once", at: inHours(48) },
+        createdAt: inHours(-1),
+        done: false,
+      },
+      late: {
+        id: "late",
+        text: "Pay invoice",
+        schedule: { type: "once", at: inHours(-72) },
+        createdAt: inHours(-96),
+        done: false,
+      },
+    };
+    await twPutTiddler(STORE, {
+      type: "application/json",
+      text: JSON.stringify({ version: 1, items }),
+    });
+    await waitForTiddlerSynced(iframeWin, STORE);
+
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    const reminderCards = () => [...iframeDoc.querySelectorAll('[data-tiddly-part="calendar:reminder"]')];
+    await waitFor(() =>
+      expect(reminderCards().map((c) => c.textContent)).toEqual([
+        expect.stringContaining("Pay invoice"),
+        expect.stringContaining("Water plants"),
+      ]),
+    );
+    expect(reminderCards()[0].textContent).toContain("Overdue");
+    expect(reminderCards()[0].closest("[data-day]")?.querySelector("div")?.textContent).toBe("Today");
+
+    await user.click(await iframeQueries.findByText("New reminder", { selector: "button" }));
+    await user.type(await iframeQueries.findByPlaceholderText("Remind me to…"), "Book dentist");
+    await user.click(await iframeQueries.findByText("Save", { selector: "button" }));
+    await waitFor(() => expect(reminderCards().some((c) => c.textContent?.includes("Book dentist"))).toBe(true));
+
+    await user.click(await iframeQueries.findByText("Water plants", { selector: "button" }));
+    const input = await iframeQueries.findByDisplayValue("Water plants");
+    await user.clear(input);
+    await user.type(input, "Water ferns");
+    await user.click(await iframeQueries.findByText("Save", { selector: "button" }));
+    await waitFor(() => expect(reminderCards().some((c) => c.textContent?.includes("Water ferns"))).toBe(true));
+
+    const late = reminderCards().find((c) => c.textContent?.includes("Pay invoice"))!;
+    await user.click(late.querySelector('input[type="checkbox"]')!);
+    await waitFor(() => {
+      const store = JSON.parse(
+        (
+          iframeWin as unknown as {
+            $tw: { wiki: { getTiddlerText(t: string): string } };
+          }
+        ).$tw.wiki.getTiddlerText(STORE),
+      );
+      expect(store.items.late.done).toBe(true);
+    });
+    const done = reminderCards().find((c) => c.textContent?.includes("Pay invoice"))!;
+    expect(done.querySelector(".line-through")).toBeTruthy();
+  }, 30000);
+});
