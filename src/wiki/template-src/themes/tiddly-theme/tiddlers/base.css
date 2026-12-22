@@ -364,6 +364,11 @@ a {
   right: auto;
 }
 
+/* The wiki switcher spans the bar's full height: open its menu just under it. */
+.tb-brand > .river-menu {
+  top: calc(100% + 2px);
+}
+
 .river-menu-item {
   width: 100%;
   height: 30px;
