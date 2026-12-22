@@ -44,7 +44,15 @@ function event(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
 describe("reminderCalendarItems", () => {
   it("places an open reminder on the local day it is due", () => {
     const [item] = reminderCalendarItems([reminder()], [], NOW);
-    expect(item).toMatchObject({ kind: "reminder", id: "r1", text: "Call Sam", dayKey: "2026-08-12", overdue: false, done: false, due: local(12, 9) });
+    expect(item).toMatchObject({
+      kind: "reminder",
+      id: "r1",
+      text: "Call Sam",
+      dayKey: "2026-08-12",
+      overdue: false,
+      done: false,
+      due: local(12, 9),
+    });
   });
 
   it("pins overdue reminders to today and flags them", () => {
@@ -81,9 +89,19 @@ describe("reminderCalendarItems", () => {
   });
 
   it("places deadline warnings on their deadline date, overdue ones on today", () => {
-    const items = reminderCalendarItems([], [deadline({ daysDelta: 2 }), deadline({ title: "Late", daysDelta: -3 })], NOW);
+    const items = reminderCalendarItems(
+      [],
+      [deadline({ daysDelta: 2 }), deadline({ title: "Late", daysDelta: -3 })],
+      NOW,
+    );
     expect(items).toEqual([
-      expect.objectContaining({ kind: "deadline", id: "Report", linkedTiddler: "Report", dayKey: "2026-08-12", overdue: false }),
+      expect.objectContaining({
+        kind: "deadline",
+        id: "Report",
+        linkedTiddler: "Report",
+        dayKey: "2026-08-12",
+        overdue: false,
+      }),
       expect.objectContaining({ kind: "deadline", id: "Late", dayKey: "2026-08-10", overdue: true }),
     ]);
   });

@@ -41,7 +41,13 @@ export function reminderCalendarItems(reminders: ReminderV1[], deadlines: Agenda
   const items: CalendarItem[] = [];
   for (const r of reminders) {
     const due = computeDueDate(r, now);
-    const base = { kind: "reminder" as const, id: r.id, text: r.text, linkedTiddler: r.linkedTiddler, recurring: isRecurring(r.schedule) };
+    const base = {
+      kind: "reminder" as const,
+      id: r.id,
+      text: r.text,
+      linkedTiddler: r.linkedTiddler,
+      recurring: isRecurring(r.schedule),
+    };
     if (r.done) {
       if (r.doneAt && localDayKey(new Date(r.doneAt)) === today) {
         items.push({ ...base, due: due.toISOString(), dayKey: today, overdue: false, done: true });
