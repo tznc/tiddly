@@ -10,13 +10,9 @@ export type WebCore = {
   exportFiles?: () => string;
 };
 
-const message = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-export const installTauriShim = (
-  target: Record<string, unknown>,
-  loadCore: () => Promise<WebCore>,
-) => {
+export const installTauriShim = (target: Record<string, unknown>, loadCore: () => Promise<WebCore>) => {
   let core: Promise<WebCore> | undefined;
   let nextId = 1;
 
@@ -32,10 +28,7 @@ export const installTauriShim = (
     }
   };
 
-  const transformCallback = (
-    callback?: (response: unknown) => void,
-    once = false,
-  ) => {
+  const transformCallback = (callback?: (response: unknown) => void, once = false) => {
     const id = nextId++;
     target[`_${id}`] = (response: unknown) => {
       if (once) delete target[`_${id}`];

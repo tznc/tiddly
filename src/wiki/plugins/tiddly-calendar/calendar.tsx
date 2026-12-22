@@ -3,14 +3,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import {
@@ -44,7 +37,9 @@ export interface CalendarWikiAdapter {
 
 type CalendarBridge = {
   pick_ics_files?: () => Promise<string[]>;
-  import_tiddler_files?: (paths: string[]) => Promise<{ imported: string[]; errors: Array<{ path: string; message: string }> }>;
+  import_tiddler_files?: (
+    paths: string[],
+  ) => Promise<{ imported: string[]; errors: Array<{ path: string; message: string }> }>;
   calendar_open_url?: (url: string) => Promise<void>;
   calendar_export_ics_file?: (fileName: string, contents: string) => Promise<string>;
 };
@@ -144,7 +139,15 @@ interface EventDialogProps {
   onDelete?: () => void;
 }
 
-function EventDialog({ open, form, isEditing, onChange, onCancel, onSubmit, onDelete }: EventDialogProps): ReactElement {
+function EventDialog({
+  open,
+  form,
+  isEditing,
+  onChange,
+  onCancel,
+  onSubmit,
+  onDelete,
+}: EventDialogProps): ReactElement {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onCancel()}>
       <DialogContent className="sm:max-w-md">
@@ -286,8 +289,8 @@ function ImportConfirmDialog({ paths, onCancel, onConfirm }: ImportConfirmProps)
         </DialogHeader>
         <DialogBody>
           <p className="mb-2 text-sm text-muted-foreground">
-            Each event becomes a tiddler. An event's description can contain wikitext macros that
-            run once imported — only import calendars you trust.
+            Each event becomes a tiddler. An event's description can contain wikitext macros that run once imported —
+            only import calendars you trust.
           </p>
           {paths ? (
             <ul className="m-0 max-h-40 list-none space-y-1 overflow-y-auto rounded-md border border-border bg-muted/50 p-3 text-sm">
@@ -312,13 +315,7 @@ function ImportConfirmDialog({ paths, onCancel, onConfirm }: ImportConfirmProps)
   );
 }
 
-function EventCard({
-  event,
-  onEdit,
-}: {
-  event: CalendarEvent;
-  onEdit: (event: CalendarEvent) => void;
-}): ReactElement {
+function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: CalendarEvent) => void }): ReactElement {
   const color = colorForSource(event.source);
   const [status, setStatus] = useState<string | null>(null);
 
@@ -603,7 +600,11 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         onSubmit={handleSubmit}
         onDelete={editingTitle ? handleDelete : undefined}
       />
-      <ImportConfirmDialog paths={pendingImportPaths} onCancel={() => setPendingImportPaths(null)} onConfirm={() => void confirmImport()} />
+      <ImportConfirmDialog
+        paths={pendingImportPaths}
+        onCancel={() => setPendingImportPaths(null)}
+        onConfirm={() => void confirmImport()}
+      />
     </section>
   );
 }

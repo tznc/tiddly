@@ -9,7 +9,12 @@ use wasm_bindgen_test::{wasm_bindgen_test, wasm_bindgen_test_configure};
 wasm_bindgen_test_configure!(run_in_dedicated_worker);
 
 fn get(url: &str) -> HttpRequest {
-    HttpRequest { method: "GET", url: url.into(), headers: Vec::new(), body: Vec::new() }
+    HttpRequest {
+        method: "GET",
+        url: url.into(),
+        headers: Vec::new(),
+        body: Vec::new(),
+    }
 }
 
 #[wasm_bindgen_test]
@@ -26,5 +31,7 @@ fn refuses_a_body_over_the_limit() {
 
 #[wasm_bindgen_test]
 fn reports_a_transport_failure_as_an_error() {
-    assert!(XhrHttp.send(get("http://127.0.0.1:9/unreachable"), 1024).is_err());
+    assert!(XhrHttp
+        .send(get("http://127.0.0.1:9/unreachable"), 1024)
+        .is_err());
 }

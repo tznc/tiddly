@@ -40,7 +40,11 @@ export interface PublishDialogProps {
 
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const ORIGIN = "pub.tiddly.app";
-const parseTags = (text: string) => text.split(",").map((t) => t.trim()).filter(Boolean);
+const parseTags = (text: string) =>
+  text
+    .split(",")
+    .map((t) => t.trim())
+    .filter(Boolean);
 
 const progressText = (p: PublishProgress) =>
   p.step === "building"
@@ -73,7 +77,12 @@ const ClaimUsername = ({ onClaim }: { onClaim: (name: string) => Promise<void> }
     >
       <p className="text-sm">Pick a username. Your wikis will live at {ORIGIN}/&lt;username&gt;/.</p>
       <Field id="publish-username" label="Username">
-        <Input id="publish-username" value={name} onChange={(e) => setName(e.target.value.toLowerCase())} autoComplete="off" />
+        <Input
+          id="publish-username"
+          value={name}
+          onChange={(e) => setName(e.target.value.toLowerCase())}
+          autoComplete="off"
+        />
       </Field>
       <p className="text-xs opacity-70">3–30 lowercase letters, digits and single hyphens.</p>
       <Button type="submit" disabled={!valid}>
@@ -110,13 +119,23 @@ export const PublishDialog = (props: PublishDialogProps) => {
         ) : (
           <div className="grid gap-4">
             <Field id="publish-slug" label="Address">
-              <Input id="publish-slug" value={slug} disabled={busy} onChange={(e) => setSlug(e.target.value.toLowerCase())} />
+              <Input
+                id="publish-slug"
+                value={slug}
+                disabled={busy}
+                onChange={(e) => setSlug(e.target.value.toLowerCase())}
+              />
               <span className="text-xs opacity-70">
                 {ORIGIN}/{username}/{slug || "…"}/
               </span>
             </Field>
 
-            <RadioGroup value={mode} onValueChange={(v) => setMode(v as PublishMode)} disabled={busy} aria-label="Format">
+            <RadioGroup
+              value={mode}
+              onValueChange={(v) => setMode(v as PublishMode)}
+              disabled={busy}
+              aria-label="Format"
+            >
               <label className="flex items-start gap-2 text-sm">
                 <RadioGroupItem value="static" aria-label="Pages" className="mt-1" />
                 <span>
@@ -195,9 +214,16 @@ export const PublishDialog = (props: PublishDialogProps) => {
                   {published.map((w) => (
                     <li key={w.slug} className="flex items-center justify-between gap-2">
                       <span>
-                        {ORIGIN}/{username}/{w.slug}/ <span className="opacity-70">({w.mode === "static" ? "pages" : "interactive"})</span>
+                        {ORIGIN}/{username}/{w.slug}/{" "}
+                        <span className="opacity-70">({w.mode === "static" ? "pages" : "interactive"})</span>
                       </span>
-                      <Button variant="outline" size="sm" disabled={busy} aria-label={`Unpublish ${w.slug}`} onClick={() => setConfirm(w.slug)}>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        aria-label={`Unpublish ${w.slug}`}
+                        onClick={() => setConfirm(w.slug)}
+                      >
                         Unpublish
                       </Button>
                     </li>
@@ -218,7 +244,9 @@ export const PublishDialog = (props: PublishDialogProps) => {
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction onClick={() => confirm && void props.onUnpublish(confirm)}>Unpublish</AlertDialogAction>
+              <AlertDialogAction onClick={() => confirm && void props.onUnpublish(confirm)}>
+                Unpublish
+              </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
         </AlertDialog>

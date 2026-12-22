@@ -26,9 +26,7 @@ export const SCENES: Scene[] = [
   { id: "end", frames: 120 },
 ];
 
-export const DURATION =
-  SCENES.reduce((total, scene) => total + scene.frames, 0) -
-  TRANSITION * (SCENES.length - 1);
+export const DURATION = SCENES.reduce((total, scene) => total + scene.frames, 0) - TRANSITION * (SCENES.length - 1);
 
 /** The recorded clips the video plays, in order. */
 export function clipsUsed(): string[] {

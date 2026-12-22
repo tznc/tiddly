@@ -5,10 +5,4 @@
  * /dashboard/, /account/ and /pricing/ are Docusaurus pages.
  */
 /** A trailing `/*` also serves every path below the prefix (web/plugins/app-shell.ts). */
-export const APP_ROUTES = [
-  "/try",
-  "/sign-out",
-  "/auth/callback",
-  "/settings/*",
-  "/invite/*",
-] as const;
+export const APP_ROUTES = ["/try", "/sign-out", "/auth/callback", "/settings/*", "/invite/*"] as const;

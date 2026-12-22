@@ -21,7 +21,10 @@ type Wiki = {
   makeTranscludeWidget(title: string, options: Record<string, unknown>): ViewWidget;
 };
 
-type ViewWidget = { render(parent: Element, nextSibling: Element | null): void; refresh(changes: Record<string, boolean>): boolean };
+type ViewWidget = {
+  render(parent: Element, nextSibling: Element | null): void;
+  refresh(changes: Record<string, boolean>): boolean;
+};
 
 const VIEWS_FILTER = `[all[shadows+tiddlers]tag[${anchorTag("calendar-views")}]!has[draft.of]]`;
 
@@ -89,7 +92,11 @@ function CalendarPageWidget(this: CalendarPageInstance, parseTreeNode: unknown, 
 }
 CalendarPageWidget.prototype = new Widget(undefined, undefined);
 
-CalendarPageWidget.prototype.render = function (this: CalendarPageInstance, parent: Element, nextSibling: Element | null) {
+CalendarPageWidget.prototype.render = function (
+  this: CalendarPageInstance,
+  parent: Element,
+  nextSibling: Element | null,
+) {
   this.parentDomNode = parent;
   this.computeAttributes();
   this.execute();

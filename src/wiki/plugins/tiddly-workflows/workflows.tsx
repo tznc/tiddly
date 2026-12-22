@@ -3,14 +3,7 @@ import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement }
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader } from "../components/ui/card";
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 
 import {
@@ -54,7 +47,9 @@ export interface WorkflowRunRecord {
 type WorkflowBridge = {
   workflow_run_now: (title: string) => Promise<WorkflowRunRecord>;
   workflow_history: (title?: string, limit?: number) => Promise<WorkflowRunRecord[]>;
-  workflow_subscribe: (onRunCompleted: (payload: { wikiId: string; workflowTitle: string; status: string }) => void) => () => void;
+  workflow_subscribe: (
+    onRunCompleted: (payload: { wikiId: string; workflowTitle: string; status: string }) => void,
+  ) => () => void;
 };
 
 declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<WorkflowBridge> };
@@ -164,10 +159,22 @@ function ActionRow({ action, onChange, onRemove, onMove, canMoveUp, canMoveDown 
           ))}
         </select>
         <div className="flex-1" />
-        <Button type="button" variant="ghost" className="h-6 px-2 text-xs" disabled={!canMoveUp} onClick={() => onMove(-1)}>
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-6 px-2 text-xs"
+          disabled={!canMoveUp}
+          onClick={() => onMove(-1)}
+        >
           ↑
         </Button>
-        <Button type="button" variant="ghost" className="h-6 px-2 text-xs" disabled={!canMoveDown} onClick={() => onMove(1)}>
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-6 px-2 text-xs"
+          disabled={!canMoveDown}
+          onClick={() => onMove(1)}
+        >
           ↓
         </Button>
         <Button type="button" variant="ghost" className="h-6 px-2 text-xs text-destructive" onClick={onRemove}>
@@ -269,7 +276,8 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
     onClose();
   };
 
-  const addAction = () => setDraft((prev) => ({ ...prev, actions: [...prev.actions, defaultActionFor("createTiddler")] }));
+  const addAction = () =>
+    setDraft((prev) => ({ ...prev, actions: [...prev.actions, defaultActionFor("createTiddler")] }));
   const updateAction = (index: number, next: WorkflowAction) =>
     setDraft((prev) => ({ ...prev, actions: prev.actions.map((action, i) => (i === index ? next : action)) }));
   const removeAction = (index: number) =>
@@ -315,7 +323,9 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
             <select
               className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm"
               value={draft.trigger}
-              onChange={(event) => setDraft((prev) => ({ ...prev, trigger: event.currentTarget.value as WorkflowDefinition["trigger"] }))}
+              onChange={(event) =>
+                setDraft((prev) => ({ ...prev, trigger: event.currentTarget.value as WorkflowDefinition["trigger"] }))
+              }
             >
               {TRIGGER_TYPES.map((trigger) => (
                 <option key={trigger} value={trigger}>
@@ -332,7 +342,9 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
                 type="number"
                 min={1}
                 value={draft.intervalMinutes}
-                onChange={(event) => setDraft((prev) => ({ ...prev, intervalMinutes: Number(event.currentTarget.value) || 1 }))}
+                onChange={(event) =>
+                  setDraft((prev) => ({ ...prev, intervalMinutes: Number(event.currentTarget.value) || 1 }))
+                }
               />
             </div>
           )}
@@ -434,15 +446,24 @@ function HistoryPanel({ title }: HistoryPanelProps): ReactElement {
       <CardContent>
         {loading && <p className="text-xs text-muted-foreground">Loading…</p>}
         {error && <p className="text-xs text-destructive">{error}</p>}
-        {!loading && !error && records.length === 0 && <p className="text-xs text-muted-foreground">No runs recorded yet.</p>}
+        {!loading && !error && records.length === 0 && (
+          <p className="text-xs text-muted-foreground">No runs recorded yet.</p>
+        )}
         <div className="grid gap-1.5">
           {records.map((record) => (
-            <div key={record.id} className="flex items-start justify-between gap-2 border-b border-border py-1 text-xs last:border-0">
+            <div
+              key={record.id}
+              className="flex items-start justify-between gap-2 border-b border-border py-1 text-xs last:border-0"
+            >
               <div>
                 <div className="font-medium">{record.startedAt}</div>
                 <div className="text-muted-foreground">{record.message}</div>
               </div>
-              <Badge className={record.status === "success" ? "bg-success/15 text-success" : "bg-destructive/15 text-destructive"}>
+              <Badge
+                className={
+                  record.status === "success" ? "bg-success/15 text-success" : "bg-destructive/15 text-destructive"
+                }
+              >
                 {record.status}
               </Badge>
             </div>
@@ -518,7 +539,11 @@ export function WorkflowsPage({ wiki, Tiddler }: WorkflowsPageProps): ReactEleme
         </Button>
       </div>
 
-      {runError && <div className="mb-3 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">{runError}</div>}
+      {runError && (
+        <div className="mb-3 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
+          {runError}
+        </div>
+      )}
 
       {rows.length === 0 && (
         <Card>
@@ -542,7 +567,11 @@ export function WorkflowsPage({ wiki, Tiddler }: WorkflowsPageProps): ReactEleme
                     {row.title}
                   </button>
                   <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-                    <Badge className={row.definition.enabled ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"}>
+                    <Badge
+                      className={
+                        row.definition.enabled ? "bg-success/15 text-success" : "bg-muted text-muted-foreground"
+                      }
+                    >
                       {row.definition.enabled ? "enabled" : "disabled"}
                     </Badge>
                     <span>{triggerSummary(row.definition)}</span>
@@ -572,7 +601,9 @@ export function WorkflowsPage({ wiki, Tiddler }: WorkflowsPageProps): ReactEleme
                   <Button
                     type="button"
                     variant="ghost"
-                    className={confirmingDelete === row.title ? "h-7 px-2 text-xs text-destructive" : "h-7 px-2 text-xs"}
+                    className={
+                      confirmingDelete === row.title ? "h-7 px-2 text-xs text-destructive" : "h-7 px-2 text-xs"
+                    }
                     onClick={() => remove(row.title)}
                   >
                     {confirmingDelete === row.title ? "Confirm?" : "Delete"}

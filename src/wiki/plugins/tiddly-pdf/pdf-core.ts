@@ -3,8 +3,7 @@
  * zoom-independent coordinate space (0–1 of the rendered page) highlights are stored in.
  */
 export const ANNOTATION_TAG = "pdf-annotation" as const;
-export const QUOTE_TEMPLATE_TITLE =
-  "$:/plugins/tiddly-pdf/ui/QuoteTemplate" as const;
+export const QUOTE_TEMPLATE_TITLE = "$:/plugins/tiddly-pdf/ui/QuoteTemplate" as const;
 
 /** A rect in page space: each value is a fraction (0–1) of the page width or height. */
 export type NormRect = { x: number; y: number; w: number; h: number };
@@ -38,17 +37,12 @@ export const isPdfFields = (fields: Fields): boolean =>
     .trim()
     .toLowerCase() === "application/pdf";
 
-export const annotationTitle = (pdfTitle: string, id: string): string =>
-  `${pdfTitle}/annotation/${id}`;
+export const annotationTitle = (pdfTitle: string, id: string): string => `${pdfTitle}/annotation/${id}`;
 
-const pad = (value: number, width: number): string =>
-  String(value).padStart(width, "0");
+const pad = (value: number, width: number): string => String(value).padStart(width, "0");
 
 /** Timestamp id (`YYYYMMDDHHMMSSmmm`), suffixed `-2`, `-3`, … when it collides. */
-export const generateAnnotationId = (
-  date: Date,
-  existingIds: ReadonlySet<string>,
-): string => {
+export const generateAnnotationId = (date: Date, existingIds: ReadonlySet<string>): string => {
   const base =
     pad(date.getFullYear(), 4) +
     pad(date.getMonth() + 1, 2) +
@@ -58,8 +52,7 @@ export const generateAnnotationId = (
     pad(date.getSeconds(), 2) +
     pad(date.getMilliseconds(), 3);
   let candidate = base;
-  for (let n = 2; existingIds.has(candidate); n += 1)
-    candidate = `${base}-${n}`;
+  for (let n = 2; existingIds.has(candidate); n += 1) candidate = `${base}-${n}`;
   return candidate;
 };
 
@@ -67,10 +60,7 @@ const clamp01 = (value: number): number => Math.min(1, Math.max(0, value));
 const round = (value: number): number => Math.round(value * 10000) / 10000;
 
 /** Converts client rects (e.g. a selection's) to page space, clamped to the page; empty rects are dropped. */
-export const normalizeRects = (
-  rects: Iterable<BoxRect>,
-  page: BoxRect,
-): NormRect[] => {
+export const normalizeRects = (rects: Iterable<BoxRect>, page: BoxRect): NormRect[] => {
   const out: NormRect[] = [];
   for (const rect of rects) {
     const x0 = clamp01((rect.left - page.left) / page.width);
@@ -89,10 +79,7 @@ export const normalizeRects = (
 };
 
 /** Page-space rect → pixel box on a page rendered at `size`. */
-export const denormalizeRect = (
-  rect: NormRect,
-  size: { width: number; height: number },
-): BoxRect => ({
+export const denormalizeRect = (rect: NormRect, size: { width: number; height: number }): BoxRect => ({
   left: rect.x * size.width,
   top: rect.y * size.height,
   width: rect.w * size.width,
@@ -104,9 +91,7 @@ export const mergeLineRects = (rects: NormRect[]): NormRect[] => {
   const lines: NormRect[] = [];
   for (const rect of [...rects].sort((a, b) => a.y - b.y || a.x - b.x)) {
     const centre = rect.y + rect.h / 2;
-    const line = lines.find(
-      (l) => Math.abs(l.y + l.h / 2 - centre) < Math.max(l.h, rect.h) / 2,
-    );
+    const line = lines.find((l) => Math.abs(l.y + l.h / 2 - centre) < Math.max(l.h, rect.h) / 2);
     if (!line) {
       lines.push({ ...rect });
       continue;
@@ -140,15 +125,9 @@ export type AnnotationInput = {
 };
 
 const stringifyTitleList = (titles: string[]): string =>
-  titles
-    .map((title) =>
-      /\s|\[|\]/.test(title) || title.includes(".") ? `[[${title}]]` : title,
-    )
-    .join(" ");
+  titles.map((title) => (/\s|\[|\]/.test(title) || title.includes(".") ? `[[${title}]]` : title)).join(" ");
 
-export const buildAnnotationFields = (
-  input: AnnotationInput,
-): Record<string, string> => ({
+export const buildAnnotationFields = (input: AnnotationInput): Record<string, string> => ({
   title: annotationTitle(input.pdfTitle, input.id),
   tags: stringifyTitleList([input.pdfTitle, ANNOTATION_TAG]),
   type: "text/vnd.tiddlywiki",
@@ -167,9 +146,7 @@ export const buildAnnotationFields = (
 const isNormRect = (value: unknown): value is NormRect =>
   typeof value === "object" &&
   value !== null &&
-  ["x", "y", "w", "h"].every((key) =>
-    Number.isFinite((value as Record<string, unknown>)[key]),
-  );
+  ["x", "y", "w", "h"].every((key) => Number.isFinite((value as Record<string, unknown>)[key]));
 
 export const parseAnnotation = (fields: Fields): Annotation | null => {
   const pdfTitle = String(fields["pdf-source"] ?? "");
@@ -201,18 +178,13 @@ export type AnnotationWiki = {
 };
 
 /** The PDF's annotations, ordered by page, then top to bottom. */
-export const listAnnotations = (
-  wiki: AnnotationWiki,
-  pdfTitle: string,
-): Annotation[] =>
+export const listAnnotations = (wiki: AnnotationWiki, pdfTitle: string): Annotation[] =>
   wiki
     .filterTiddlers(`[tag[${ANNOTATION_TAG}]!has[draft.of]]`)
     .map((title) => wiki.getTiddler(title)?.fields)
     .map((fields) => (fields ? parseAnnotation(fields) : null))
     .filter((a): a is Annotation => a !== null && a.pdfTitle === pdfTitle)
-    .sort(
-      (a, b) => a.page - b.page || (a.rects[0]?.y ?? 0) - (b.rects[0]?.y ?? 0),
-    );
+    .sort((a, b) => a.page - b.page || (a.rects[0]?.y ?? 0) - (b.rects[0]?.y ?? 0));
 
 /** Wikitext that quotes an annotation (its highlighted text + a link back) inside a note. */
 export const quoteMarkup = (title: string): string =>

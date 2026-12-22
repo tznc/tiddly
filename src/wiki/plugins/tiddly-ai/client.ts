@@ -9,7 +9,15 @@ import type {
   HostedModel,
 } from "../../../lib/api";
 
-export type { AiEvent, AiKeyStatus, AiProvider, AiProviderStatus, AiUsage, ByokProvider, HostedModel } from "../../../lib/api";
+export type {
+  AiEvent,
+  AiKeyStatus,
+  AiProvider,
+  AiProviderStatus,
+  AiUsage,
+  ByokProvider,
+  HostedModel,
+} from "../../../lib/api";
 
 export interface AiEventPayload {
   runId: string;
@@ -36,7 +44,8 @@ export interface AiBridge {
   ai_clear_key?: (provider: ByokProvider) => Promise<void>;
 }
 
-type OptionalBridgeKey = "ai_hosted_models" | "ai_test_connection" | "ai_usage" | "ai_key_status" | "ai_set_key" | "ai_clear_key";
+type OptionalBridgeKey =
+  "ai_hosted_models" | "ai_test_connection" | "ai_usage" | "ai_key_status" | "ai_set_key" | "ai_clear_key";
 
 /** The bridge method, or an error naming it when the shell lacks it. */
 const bridgeMethod = <K extends OptionalBridgeKey>(key: K): NonNullable<AiBridge[K]> => {

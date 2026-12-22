@@ -18,9 +18,7 @@ export const connectWorkerCore = (worker: WorkerLike): WebCore => {
       new Promise<string>((resolve, reject) => {
         const id = nextId++;
         pending.set(id, ({ result, error }) =>
-          error === undefined
-            ? resolve(result ?? "null")
-            : reject(new Error(error)),
+          error === undefined ? resolve(result ?? "null") : reject(new Error(error)),
         );
         worker.postMessage({ id, cmd, args } satisfies CoreRequest);
       }),

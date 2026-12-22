@@ -19,7 +19,9 @@ export function mediaNames(html: string): string[] {
 
 /** The HTML with each media file in `urls` replaced by its data URL. */
 export function inlineMedia(html: string, urls: Record<string, string>): string {
-  return html.replace(SRC, (whole, quote: string, name: string) => (urls[name] ? `src=${quote}${urls[name]}${quote}` : whole));
+  return html.replace(SRC, (whole, quote: string, name: string) =>
+    urls[name] ? `src=${quote}${urls[name]}${quote}` : whole,
+  );
 }
 
 /** A standalone document for a card side, for an iframe's `srcdoc`. */

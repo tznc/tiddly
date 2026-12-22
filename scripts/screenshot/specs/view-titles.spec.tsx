@@ -24,7 +24,9 @@ it("captures first-party views with their captions as titles", async () => {
   await iframeQueries.findByText("Trash", { selector: "nav.tb-crumb *" });
   await captureDocument(iframeDoc, {
     name: "view-titles-02-trash",
-    expectations: ["The top-bar breadcrumb reads 'Trash' and the page shows a 'Trash' heading, with no raw system title."],
+    expectations: [
+      "The top-bar breadcrumb reads 'Trash' and the page shows a 'Trash' heading, with no raw system title.",
+    ],
   });
 
   wiki.disposeWikiShellIframe();

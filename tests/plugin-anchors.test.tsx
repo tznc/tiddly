@@ -7,8 +7,7 @@ import { twPutTiddler } from "../src/lib/api";
 import { ANCHORS, anchorTag } from "../src/wiki/plugins/anchors";
 import { TestWiki, waitForTiddlerSynced } from "./test-utils";
 
-/* Built-in UI exposes anchors that render tiddlers user plugins tag for them, and stable
- * data-tiddly-part hooks so plugins can restyle or hide parts with CSS. */
+/* Built-in anchors render tiddlers tagged by user plugins, and data-tiddly-part hooks allow restyling. */
 describe("plugin anchors", () => {
   let wiki: TestWiki | undefined;
 
@@ -25,13 +24,19 @@ describe("plugin anchors", () => {
       expect(iframeDoc.querySelector(`[data-tiddly-anchor="${name}"]`)).toBeTruthy();
     }
 
-    await twPutTiddler("Habits link", { tags: `[[${anchorTag("sidebar-nav")}]]`, text: '<span class="probe">Habits</span>' });
+    await twPutTiddler("Habits link", {
+      tags: `[[${anchorTag("sidebar-nav")}]]`,
+      text: '<span class="probe">Habits</span>',
+    });
     await waitForTiddlerSynced(iframeWin, "Habits link");
     await waitFor(() =>
       expect(iframeDoc.querySelector('[data-tiddly-anchor="sidebar-nav"] .probe')?.textContent).toBe("Habits"),
     );
 
-    await twPutTiddler("Habits link", { tags: `[[${anchorTag("sidebar-nav")}]]`, text: '<span class="probe">Streaks</span>' });
+    await twPutTiddler("Habits link", {
+      tags: `[[${anchorTag("sidebar-nav")}]]`,
+      text: '<span class="probe">Streaks</span>',
+    });
     (iframeWin as unknown as { $tw: { syncer: { syncFromServer: () => void } } }).$tw.syncer.syncFromServer();
     await waitFor(() =>
       expect(iframeDoc.querySelector('[data-tiddly-anchor="sidebar-nav"] .probe')?.textContent).toBe("Streaks"),

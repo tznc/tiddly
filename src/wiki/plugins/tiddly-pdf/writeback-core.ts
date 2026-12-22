@@ -46,7 +46,12 @@ export type ToPdf = (x: number, y: number) => [number, number];
 
 export const toAnnotSpec = (annotation: Annotation, toPdf: ToPdf): AnnotSpec => {
   const pt = (x: number, y: number) => toPdf(x, y).map(r2) as [number, number];
-  const quads = annotation.rects.map((r) => [...pt(r.x, r.y), ...pt(r.x + r.w, r.y), ...pt(r.x, r.y + r.h), ...pt(r.x + r.w, r.y + r.h)]);
+  const quads = annotation.rects.map((r) => [
+    ...pt(r.x, r.y),
+    ...pt(r.x + r.w, r.y),
+    ...pt(r.x, r.y + r.h),
+    ...pt(r.x + r.w, r.y + r.h),
+  ]);
   const xs = quads.flatMap((q) => [q[0], q[2], q[4], q[6]]);
   const ys = quads.flatMap((q) => [q[1], q[3], q[5], q[7]]);
   const region = annotation.kind === "region";

@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  FIRST_PARTY_THEMES,
-  THEME_TOKENS,
-  type ThemeTokens,
-} from "./first-party";
+import { FIRST_PARTY_THEMES, THEME_TOKENS, type ThemeTokens } from "./first-party";
 import { themeCss } from "./css";
 
 const channel = (value: number) => {
@@ -13,9 +9,7 @@ const channel = (value: number) => {
 };
 
 const luminance = (hex: string) => {
-  const [r, g, b] = [1, 3, 5].map((i) =>
-    Number.parseInt(hex.slice(i, i + 2), 16),
-  );
+  const [r, g, b] = [1, 3, 5].map((i) => Number.parseInt(hex.slice(i, i + 2), 16));
   return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
 };
 
@@ -36,12 +30,7 @@ const textPairs: Array<[keyof ThemeTokens, keyof ThemeTokens]> = [
 
 describe("first-party themes", () => {
   it("ships Nord, Solarized, Mono and Sepia", () => {
-    expect(FIRST_PARTY_THEMES.map((theme) => theme.slug)).toEqual([
-      "nord",
-      "solarized",
-      "mono",
-      "sepia",
-    ]);
+    expect(FIRST_PARTY_THEMES.map((theme) => theme.slug)).toEqual(["nord", "solarized", "mono", "sepia"]);
   });
 
   for (const theme of FIRST_PARTY_THEMES) {
@@ -54,9 +43,7 @@ describe("first-party themes", () => {
 
       for (const [text, ground] of textPairs) {
         it(`${theme.slug} ${mode}: ${text} on ${ground} meets WCAG AA`, () => {
-          expect(
-            contrast(theme[mode][text], theme[mode][ground]),
-          ).toBeGreaterThanOrEqual(4.5);
+          expect(contrast(theme[mode][text], theme[mode][ground])).toBeGreaterThanOrEqual(4.5);
         });
       }
     }
@@ -68,15 +55,11 @@ describe("themeCss", () => {
   const css = themeCss([nord]);
 
   it("scopes light tokens to the theme attribute", () => {
-    expect(css).toContain(
-      `html[data-tiddly-theme="nord"]{--color-bg:${nord.light.bg};`,
-    );
+    expect(css).toContain(`html[data-tiddly-theme="nord"]{--color-bg:${nord.light.bg};`);
   });
 
   it("scopes dark tokens to the explicit and the system dark mode", () => {
-    expect(css).toContain(
-      `html[data-tiddly-theme="nord"][data-theme="dark"]{--color-bg:${nord.dark.bg};`,
-    );
+    expect(css).toContain(`html[data-tiddly-theme="nord"][data-theme="dark"]{--color-bg:${nord.dark.bg};`);
     expect(css).toContain(
       `@media (prefers-color-scheme:dark){html[data-tiddly-theme="nord"]:not([data-theme="light"]){--color-bg:${nord.dark.bg};`,
     );
@@ -85,8 +68,6 @@ describe("themeCss", () => {
   it("sets fonts only for themes that define them", () => {
     expect(css).not.toContain("--font-text");
     const mono = FIRST_PARTY_THEMES.find((theme) => theme.slug === "mono");
-    expect(themeCss(mono ? [mono] : [])).toContain(
-      `--font-text:${mono?.fonts?.text}`,
-    );
+    expect(themeCss(mono ? [mono] : [])).toContain(`--font-text:${mono?.fonts?.text}`);
   });
 });

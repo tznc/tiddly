@@ -47,7 +47,8 @@ it("boots a draft pack in the preview wiki and returns a rendered PNG", async ()
   await page.addInitScript((name) => {
     window.name = name;
     window.addEventListener("message", (event) => {
-      if (event.data?.type === "tiddly:preview-result") (window as unknown as { __result: unknown }).__result = event.data;
+      if (event.data?.type === "tiddly:preview-result")
+        (window as unknown as { __result: unknown }).__result = event.data;
     });
   }, JSON.stringify(payload));
   const wiki = pathToFileURL(join(process.cwd(), "public", "wiki", "index.html")).href;

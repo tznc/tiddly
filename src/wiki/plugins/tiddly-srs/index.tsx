@@ -73,7 +73,9 @@ SrsHomeWidget.prototype.render = function (this: WidgetInstance, parent: Element
 
 SrsHomeWidget.prototype.renderTile = function (this: WidgetInstance) {
   const startReview = () =>
-    window.dispatchEvent(new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title: SRS_REVIEW_VIEW_TITLE } }));
+    window.dispatchEvent(
+      new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title: SRS_REVIEW_VIEW_TITLE } }),
+    );
   this.__srsRoot?.render(React.createElement(SrsHomeTile, { startReview }));
 };
 

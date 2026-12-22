@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { buildDocs, componentProps, parseDoc, toPluginJs } from "./docs.mjs";
 
 test("splits a component doc into prose and jsx examples", () => {
-  const doc = parseDoc("Intro line.\n\n```jsx\n<Input id=\"a\" />\n```\n\nAfter.\n");
+  const doc = parseDoc('Intro line.\n\n```jsx\n<Input id="a" />\n```\n\nAfter.\n');
   assert.deepEqual(doc, [
     { kind: "prose", text: "Intro line." },
     { kind: "example", code: '<Input id="a" />' },

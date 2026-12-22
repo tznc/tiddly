@@ -27,7 +27,10 @@ it("captures a board task card run by a subagent and reported to the orchestrato
   const column = (name: string) => within(iframeQueries.getByRole("region", { name }));
   await iframeQueries.findByRole("region", { name: "Needs input" });
   await user.type(iframeQueries.getByPlaceholderText("Task title"), "Collect links");
-  await user.type(iframeQueries.getByPlaceholderText("What should the agent do?"), "Find five links about TiddlyWiki plugins");
+  await user.type(
+    iframeQueries.getByPlaceholderText("What should the agent do?"),
+    "Find five links about TiddlyWiki plugins",
+  );
   const form = within(iframeQueries.getByPlaceholderText("Task title").closest("form")!);
   await user.click(form.getByRole("button", { name: "Codex" }));
   await captureDocument(iframeDoc, {
@@ -40,14 +43,19 @@ it("captures a board task card run by a subagent and reported to the orchestrato
   });
 
   await user.click(form.getByRole("button", { name: "Add task" }));
-  await waitFor(() => expect(requests[0]).toMatchObject({ prompt: "Find five links about TiddlyWiki plugins", provider: "codex" }));
+  await waitFor(() =>
+    expect(requests[0]).toMatchObject({ prompt: "Find five links about TiddlyWiki plugins", provider: "codex" }),
+  );
   await column("Running").findByText("Collect links");
   await user.click(await iframeQueries.findByRole("button", { name: /^Agents/ }));
   const chats = within(iframeQueries.getByRole("list", { name: "Agent chats" }));
   await user.click(chats.getByRole("button", { name: "Collect links" }));
   await iframeQueries.findByRole("region", { name: "Collect links" });
   act(() => {
-    emitEvent("ai-event", { runId: "r1", event: { kind: "toolUse", id: "t1", name: "Bash", input: { command: "curl tiddlywiki.com" } } });
+    emitEvent("ai-event", {
+      runId: "r1",
+      event: { kind: "toolUse", id: "t1", name: "Bash", input: { command: "curl tiddlywiki.com" } },
+    });
   });
   await captureDocument(iframeDoc, {
     name: "ai-board-02-running",
@@ -59,11 +67,22 @@ it("captures a board task card run by a subagent and reported to the orchestrato
   });
 
   act(() => {
-    emitEvent("ai-event", { runId: "r1", event: { kind: "done", result: "Found five plugin links and saved them.", isError: false, providerSessionId: "t1", costUsd: null } });
+    emitEvent("ai-event", {
+      runId: "r1",
+      event: {
+        kind: "done",
+        result: "Found five plugin links and saved them.",
+        isError: false,
+        providerSessionId: "t1",
+        costUsd: null,
+      },
+    });
     emitEvent("ai-exit", { runId: "r1", exitCode: 0, error: null });
   });
   await column("Done").findByText("Found five plugin links and saved them.");
-  await waitFor(() => expect(requests[1]?.prompt).toBe('Task "Collect links" is done.\nResult: Found five plugin links and saved them.'));
+  await waitFor(() =>
+    expect(requests[1]?.prompt).toBe('Task "Collect links" is done.\nResult: Found five plugin links and saved them.'),
+  );
   const card = path.join(wiki.tiddlersDir, "Collect links.tid");
   await waitFor(() => expect(Verifier.tiddlerContains(card, "agent-status: done")).toBe(true), { timeout: 15000 });
   await captureDocument(iframeDoc, {

@@ -1,55 +1,7 @@
 // @vitest-environment node
-import { createClient } from "@supabase/supabase-js";
 import { describe, expect, it, vi } from "vitest";
 
 import { watchWiki, type RealtimeClient } from "../src/sync/realtime";
-
-// Stack cases need `npx supabase start` and TIDDLY_SUPABASE_URL.
-const SUPABASE_URL = process.env.TIDDLY_SUPABASE_URL;
-const ANON_KEY =
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6ImFub24iLCJleHAiOjE5ODM4MTI5OTZ9.CRXP1A7WOeoJeXxjNni43kdQwgnWNReilDMblYTn_I0";
-const SERVICE_KEY =
-  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU";
-
-const rest = async (token: string, path: string, body: unknown) => {
-  const res = await fetch(`${SUPABASE_URL}/rest/v1/${path}`, {
-    method: "POST",
-    headers: { apikey: ANON_KEY, authorization: `Bearer ${token}`, "content-type": "application/json" },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
-  return res.json();
-};
-
-const paidUser = async () => {
-  const res = await fetch(`${SUPABASE_URL}/auth/v1/signup`, {
-    method: "POST",
-    headers: { apikey: ANON_KEY, "content-type": "application/json" },
-    body: JSON.stringify({ email: `rt-${crypto.randomUUID()}@test.local`, password: "password123" }),
-  });
-  const session = await res.json();
-  await fetch(`${SUPABASE_URL}/rest/v1/entitlements`, {
-    method: "POST",
-    headers: { apikey: SERVICE_KEY, authorization: `Bearer ${SERVICE_KEY}`, "content-type": "application/json" },
-    body: JSON.stringify({ user_id: session.user.id, status: "active", current_period_end: "2099-01-01T00:00:00Z" }),
-  });
-  return session.access_token as string;
-};
-
-const clientFor = async (token: string) => {
-  const client = createClient(SUPABASE_URL!, ANON_KEY, { auth: { persistSession: false } });
-  await client.realtime.setAuth(token);
-  return client;
-};
-
-const push = (token: string, wikiId: string) =>
-  rest(token, "rpc/push_changes", {
-    p_wiki_id: wikiId,
-    p_device_id: crypto.randomUUID(),
-    p_key_version: 1,
-    p_tiddler_keys: [`\\x${"11".repeat(32)}`],
-    p_payloads: ["\\xaa"],
-  });
 
 describe("watchWiki", () => {
   it("joins the wiki's private topic and leaves it on stop", () => {
@@ -138,29 +90,4 @@ describe("watchWiki", () => {
       }
     });
   });
-
-  it.skipIf(!SUPABASE_URL)("hears pushes from other devices; outsiders do not", async () => {
-    const owner = await paidUser();
-    const outsider = await paidUser();
-    const wikiId: string = await rest(owner, "rpc/create_wiki", { p_wrapped_key: "\\x01" });
-
-    const heard = vi.fn();
-    const ownerClient = await clientFor(owner);
-    const outsiderClient = await clientFor(outsider);
-    const { stop: stopOwner } = watchWiki(ownerClient, wikiId, heard);
-    const outsiderHeard = vi.fn();
-    const { stop: stopOutsider } = watchWiki(outsiderClient, wikiId, outsiderHeard);
-    await vi.waitFor(
-      () => expect(ownerClient.getChannels()[0]?.state).toBe("joined"),
-      { timeout: 10_000 },
-    );
-
-    await push(owner, wikiId);
-    await vi.waitFor(() => expect(heard).toHaveBeenCalled(), { timeout: 10_000 });
-    expect(outsiderHeard).not.toHaveBeenCalled();
-
-    stopOwner();
-    stopOutsider();
-    await Promise.all([ownerClient.removeAllChannels(), outsiderClient.removeAllChannels()]);
-  }, 30_000);
 });

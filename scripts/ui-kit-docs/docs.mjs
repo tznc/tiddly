@@ -39,7 +39,11 @@ const BIOME = path.join(ROOT, "node_modules/.bin/biome");
 export const toPluginJs = async (code) => {
   const { code: js } = await transform(code, { loader: "jsx", jsxFactory: "h", jsxFragment: "kit.React.Fragment" });
   const plain = js.replace(/\/\* @__PURE__ \*\/ /g, "").replace(/\bh\(([A-Z]\w*)/g, "h(kit.$1");
-  const formatted = execFileSync(BIOME, ["format", "--stdin-file-path=example.js"], { cwd: ROOT, input: plain, encoding: "utf8" });
+  const formatted = execFileSync(BIOME, ["format", "--stdin-file-path=example.js"], {
+    cwd: ROOT,
+    input: plain,
+    encoding: "utf8",
+  });
   return formatted.trim().replace(/;$/, "");
 };
 
@@ -52,7 +56,10 @@ export const componentProps = (file) =>
       .sort(([a], [b]) => a.localeCompare(b)),
   );
 
-const cell = (text) => String(text ?? "").replace(/\|/g, "\\|").replace(/\n+/g, " ");
+const cell = (text) =>
+  String(text ?? "")
+    .replace(/\|/g, "\\|")
+    .replace(/\n+/g, " ");
 
 const propsTable = (props) => {
   const rows = Object.values(props).map(
@@ -66,10 +73,17 @@ const propsTable = (props) => {
 
 const propsList = (props) =>
   Object.values(props)
-    .map((prop) => `- \`${prop.name}\`: \`${prop.type.raw ?? prop.type.name}\`${prop.description ? `. ${prop.description}` : ""}`)
+    .map(
+      (prop) =>
+        `- \`${prop.name}\`: \`${prop.type.raw ?? prop.type.name}\`${prop.description ? `. ${prop.description}` : ""}`,
+    )
     .join("\n") || "- The props of its HTML element.";
 
-const titleOf = (base) => base.split("-").map((word) => word[0].toUpperCase() + word.slice(1)).join("");
+const titleOf = (base) =>
+  base
+    .split("-")
+    .map((word) => word[0].toUpperCase() + word.slice(1))
+    .join("");
 
 const indent = (code) => code.replace(/^/gm, "    ");
 

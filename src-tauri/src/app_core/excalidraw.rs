@@ -40,7 +40,10 @@ pub(crate) fn read_file(path: &Path) -> AppResult<TwFields> {
         TwFields::new()
     };
     if !fields.contains_key("title") {
-        let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+        let stem = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or_default();
         fields.insert("title".to_string(), stem.to_string());
     }
     fields.insert("type".to_string(), EXCALIDRAW_TYPE.to_string());
@@ -63,8 +66,11 @@ pub(crate) fn write_file(path: &Path, fields: &TwFields) -> AppResult<()> {
         }
     }
     fs::write(meta_path(path), lines.join("\n")).map_err(|error| error.to_string())?;
-    fs::write(path, fields.get("text").map(String::as_str).unwrap_or_default())
-        .map_err(|error| error.to_string())
+    fs::write(
+        path,
+        fields.get("text").map(String::as_str).unwrap_or_default(),
+    )
+    .map_err(|error| error.to_string())
 }
 
 /// The text search and the link graph see for a tiddler. A drawing's `text` is scene JSON,
@@ -78,14 +84,32 @@ pub(crate) fn indexable_text(fields: &TwFields) -> String {
     let Ok(scene) = serde_json::from_str::<serde_json::Value>(text) else {
         return String::new();
     };
-    let elements = scene.get("elements").and_then(|value| value.as_array()).cloned().unwrap_or_default();
+    let elements = scene
+        .get("elements")
+        .and_then(|value| value.as_array())
+        .cloned()
+        .unwrap_or_default();
     let mut parts = Vec::new();
-    for element in elements.iter().filter(|element| element.get("isDeleted") != Some(&serde_json::Value::Bool(true))) {
-        let field = |name: &str| element.get(name).and_then(|value| value.as_str()).filter(|value| !value.is_empty());
-        if let Some(title) = field("link").and_then(|link| link.strip_prefix('#')).filter(|title| !title.is_empty()) {
+    for element in elements
+        .iter()
+        .filter(|element| element.get("isDeleted") != Some(&serde_json::Value::Bool(true)))
+    {
+        let field = |name: &str| {
+            element
+                .get(name)
+                .and_then(|value| value.as_str())
+                .filter(|value| !value.is_empty())
+        };
+        if let Some(title) = field("link")
+            .and_then(|link| link.strip_prefix('#'))
+            .filter(|title| !title.is_empty())
+        {
             parts.push(format!("[[{}]]", percent_decode(title)));
         }
-        if let Some(words) = field("originalText").or_else(|| field("text")).or_else(|| field("name")) {
+        if let Some(words) = field("originalText")
+            .or_else(|| field("text"))
+            .or_else(|| field("name"))
+        {
             parts.push(words.to_string());
         }
     }
@@ -99,7 +123,11 @@ fn percent_decode(input: &str) -> String {
     let mut i = 0;
     while i < bytes.len() {
         let hex = (bytes[i] == b'%' && i + 3 <= bytes.len())
-            .then(|| std::str::from_utf8(&bytes[i + 1..i + 3]).ok().and_then(|hex| u8::from_str_radix(hex, 16).ok()))
+            .then(|| {
+                std::str::from_utf8(&bytes[i + 1..i + 3])
+                    .ok()
+                    .and_then(|hex| u8::from_str_radix(hex, 16).ok())
+            })
             .flatten();
         match hex {
             Some(value) => {
@@ -139,7 +167,10 @@ mod tests {
         store.save_tiddler("My Diagram", drawing_fields()).unwrap();
 
         let dir = temp.path().join("wiki/tiddlers");
-        assert_eq!(fs::read_to_string(dir.join("My Diagram.excalidraw")).unwrap(), SCENE);
+        assert_eq!(
+            fs::read_to_string(dir.join("My Diagram.excalidraw")).unwrap(),
+            SCENE
+        );
         let meta = fs::read_to_string(dir.join("My Diagram.excalidraw.meta")).unwrap();
         assert!(meta.starts_with("title: My Diagram\n"));
         assert!(meta.contains("tags: Diagrams"));
@@ -158,7 +189,10 @@ mod tests {
         let fields = reloaded.get_tiddler("My Diagram").unwrap();
         assert_eq!(fields.get("text").map(String::as_str), Some(SCENE));
         assert_eq!(fields.get("tags").map(String::as_str), Some("Diagrams"));
-        assert_eq!(fields.get("type").map(String::as_str), Some(EXCALIDRAW_TYPE));
+        assert_eq!(
+            fields.get("type").map(String::as_str),
+            Some(EXCALIDRAW_TYPE)
+        );
     }
 
     #[test]
@@ -171,7 +205,10 @@ mod tests {
         let store = WikiStore::new(root).unwrap();
         let fields = store.get_tiddler("From Elsewhere").unwrap();
         assert_eq!(fields.get("text").map(String::as_str), Some(SCENE));
-        assert_eq!(fields.get("type").map(String::as_str), Some(EXCALIDRAW_TYPE));
+        assert_eq!(
+            fields.get("type").map(String::as_str),
+            Some(EXCALIDRAW_TYPE)
+        );
     }
 
     #[test]
@@ -197,7 +234,10 @@ mod tests {
         store.save_tiddler("My Diagram", drawing_fields()).unwrap();
 
         let dir = root.join(drawing_dir);
-        assert_eq!(fs::read_to_string(dir.join("My Diagram.excalidraw")).unwrap(), SCENE);
+        assert_eq!(
+            fs::read_to_string(dir.join("My Diagram.excalidraw")).unwrap(),
+            SCENE
+        );
         assert!(dir.join("My Diagram.excalidraw.meta").exists());
         assert!(!dir.join("My Diagram.md").exists());
 
@@ -205,7 +245,10 @@ mod tests {
         let fields = reloaded.get_tiddler("My Diagram").unwrap();
         assert_eq!(fields.get("text").map(String::as_str), Some(SCENE));
         assert_eq!(fields.get("tags").map(String::as_str), Some("Diagrams"));
-        assert_eq!(fields.get("type").map(String::as_str), Some(EXCALIDRAW_TYPE));
+        assert_eq!(
+            fields.get("type").map(String::as_str),
+            Some(EXCALIDRAW_TYPE)
+        );
 
         let mut reloaded = reloaded;
         reloaded.delete_tiddler("My Diagram").unwrap();

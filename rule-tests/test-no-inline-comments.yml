@@ -3,6 +3,9 @@ valid:
   - |
     /* Covers saving a tiddler to disk. */
     describe("save", () => {});
+  - |
+    // @vitest-environment node
+    describe("save", () => {});
 invalid:
   - |
     // set up the wiki

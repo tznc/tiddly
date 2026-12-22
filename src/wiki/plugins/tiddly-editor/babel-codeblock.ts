@@ -12,15 +12,12 @@ export const splitInfo = (info: string) => {
   return { lang, args: rest.join(" ") };
 };
 
-export const joinInfo = (lang: string, args: string) =>
-  [lang.trim(), args.trim()].filter(Boolean).join(" ");
+export const joinInfo = (lang: string, args: string) => [lang.trim(), args.trim()].filter(Boolean).join(" ");
 
 /** Run is hidden for process languages on phones and tablets: babel_run refuses there. */
-export const isMobileUserAgent = (ua: string) =>
-  /Android|iPhone|iPad|iPod/i.test(ua);
+export const isMobileUserAgent = (ua: string) => /Android|iPhone|iPad|iPod/i.test(ua);
 
-export const isBabelInfo = (info: string) =>
-  (BABEL_LANGUAGES as readonly string[]).includes(splitInfo(info).lang);
+export const isBabelInfo = (info: string) => (BABEL_LANGUAGES as readonly string[]).includes(splitInfo(info).lang);
 
 /** Index among babel blocks (as `findCodeBlocks` counts them) of the code block at `pos`, or -1. */
 export const babelIndexAt = (doc: PmNode, pos: number): number => {
@@ -37,11 +34,7 @@ export const babelIndexAt = (doc: PmNode, pos: number): number => {
   return result ?? -1;
 };
 
-type FenceRule = (
-  tokens: { info: string }[],
-  idx: number,
-  ...rest: unknown[]
-) => string;
+type FenceRule = (tokens: { info: string }[], idx: number, ...rest: unknown[]) => string;
 type MarkdownIt = {
   renderer: { rules: Record<string, FenceRule> };
   utils: { escapeHtml(text: string): string };
@@ -50,18 +43,13 @@ const PATCHED = Symbol("babel-fence");
 
 export const BabelCodeBlockBase = CodeBlock.extend({
   addAttributes() {
-    const parent = (this.parent?.() ?? {}) as Record<
-      string,
-      { parseHTML?: (element: HTMLElement) => unknown }
-    >;
+    const parent = (this.parent?.() ?? {}) as Record<string, { parseHTML?: (element: HTMLElement) => unknown }>;
     return {
       ...parent,
       language: {
         ...parent.language,
         parseHTML: (element: HTMLElement) =>
-          element.getAttribute("data-info") ??
-          parent.language?.parseHTML?.(element) ??
-          null,
+          element.getAttribute("data-info") ?? parent.language?.parseHTML?.(element) ?? null,
       },
     };
   },
@@ -77,20 +65,12 @@ export const BabelCodeBlockBase = CodeBlock.extend({
             md.renderer.rules.fence = (tokens, idx, ...rest) => {
               const html = fence(tokens, idx, ...rest);
               const info = tokens[idx].info.trim();
-              return /\s/.test(info)
-                ? html.replace(
-                    "<pre>",
-                    `<pre data-info="${md.utils.escapeHtml(info)}">`,
-                  )
-                : html;
+              return /\s/.test(info) ? html.replace("<pre>", `<pre data-info="${md.utils.escapeHtml(info)}">`) : html;
             };
           },
           // Kept from tiptap-markdown's own code block spec, which this `parse` replaces.
           updateDOM(element: HTMLElement) {
-            element.innerHTML = element.innerHTML.replace(
-              /\n<\/code><\/pre>/g,
-              "</code></pre>",
-            );
+            element.innerHTML = element.innerHTML.replace(/\n<\/code><\/pre>/g, "</code></pre>");
           },
         },
       },
