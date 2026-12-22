@@ -108,10 +108,7 @@ class OrgSourceEditorWidget extends BaseWidget {
   render(parent: Element, nextSibling: Element | null): void {
     this.parentDomNode = parent;
     this.computeAttributes();
-    this.title = this.getAttribute(
-      "tiddler",
-      this.getVariable("currentTiddler"),
-    );
+    this.title = this.getAttribute("tiddler", this.getVariable("currentTiddler"));
     if (!$tw.browser) {
       this.makeChildWidgets(this.parseTreeNode.children);
       this.renderChildren(parent, nextSibling);
@@ -134,13 +131,7 @@ class OrgSourceEditorWidget extends BaseWidget {
           syntaxHighlighting(orgHighlight),
           EditorView.lineWrapping,
           EditorView.updateListener.of((update) => {
-            if (update.docChanged)
-              this.wiki.setText(
-                this.title,
-                "text",
-                undefined,
-                update.state.doc.toString(),
-              );
+            if (update.docChanged) this.wiki.setText(this.title, "text", undefined, update.state.doc.toString());
           }),
         ],
       }),
@@ -153,11 +144,7 @@ class OrgSourceEditorWidget extends BaseWidget {
       return true;
     }
     const text = this.wiki.getTiddlerText(this.title) ?? "";
-    if (
-      this.view &&
-      changedTiddlers[this.title] &&
-      text !== this.view.state.doc.toString()
-    )
+    if (this.view && changedTiddlers[this.title] && text !== this.view.state.doc.toString())
       this.view.dispatch({
         changes: { from: 0, to: this.view.state.doc.length, insert: text },
       });

@@ -44,7 +44,11 @@ export const toPluginJs = async (code) => {
     .replace(/\bh\(([A-Z]\w*)/g, (match, name) => (defined(js).has(name) ? match : `h(kit.${name}`))
     .replace(/\b(use(?:State|Effect|Ref|Callback))\(/g, "kit.React.$1(")
     .replace(/^render\(/m, "kit.mount(node, ");
-  const formatted = execFileSync(BIOME, ["format", "--stdin-file-path=example.js"], { cwd: ROOT, input: plain, encoding: "utf8" });
+  const formatted = execFileSync(BIOME, ["format", "--stdin-file-path=example.js"], {
+    cwd: ROOT,
+    input: plain,
+    encoding: "utf8",
+  });
   return formatted.trim().replace(/;$/, "");
 };
 
@@ -60,7 +64,10 @@ export const componentProps = (file) =>
       .sort(([a], [b]) => a.localeCompare(b)),
   );
 
-const cell = (text) => String(text ?? "").replace(/\|/g, "\\|").replace(/\n+/g, " ");
+const cell = (text) =>
+  String(text ?? "")
+    .replace(/\|/g, "\\|")
+    .replace(/\n+/g, " ");
 
 const propsTable = (props) => {
   const rows = Object.values(props).map(
@@ -74,10 +81,17 @@ const propsTable = (props) => {
 
 const propsList = (props) =>
   Object.values(props)
-    .map((prop) => `- \`${prop.name}\`: \`${prop.type.raw ?? prop.type.name}\`${prop.description ? `. ${prop.description}` : ""}`)
+    .map(
+      (prop) =>
+        `- \`${prop.name}\`: \`${prop.type.raw ?? prop.type.name}\`${prop.description ? `. ${prop.description}` : ""}`,
+    )
     .join("\n") || "- The props of its HTML element.";
 
-const titleOf = (base) => base.split("-").map((word) => word[0].toUpperCase() + word.slice(1)).join("");
+const titleOf = (base) =>
+  base
+    .split("-")
+    .map((word) => word[0].toUpperCase() + word.slice(1))
+    .join("");
 
 const indent = (code) => code.replace(/^/gm, "    ");
 
@@ -94,7 +108,10 @@ export const renderComponent = async (base) => {
       continue;
     }
     const js = await toPluginJs(part.code);
-    web.push(`<KitPlayground code={${JSON.stringify(part.code)}} />`, `\`\`\`js title="Plugin JavaScript"\n${js}\n\`\`\``);
+    web.push(
+      `<KitPlayground code={${JSON.stringify(part.code)}} />`,
+      `\`\`\`js title="Plugin JavaScript"\n${js}\n\`\`\``,
+    );
     guide.push(indent(js));
   }
   for (const [name, own] of Object.entries(props)) {
@@ -119,7 +136,10 @@ export const renderGuide = async (file) => {
       continue;
     }
     const js = await toPluginJs(part.code);
-    web.push(`<KitPlayground code={${JSON.stringify(part.code)}} />`, `\`\`\`js title="Plugin JavaScript"\n${js}\n\`\`\``);
+    web.push(
+      `<KitPlayground code={${JSON.stringify(part.code)}} />`,
+      `\`\`\`js title="Plugin JavaScript"\n${js}\n\`\`\``,
+    );
     guide.push(indent(js));
   }
   const page = `---\ntitle: ${title}\nsidebar_position: ${position}\n---\n\n${GENERATED}\n\nimport KitPlayground from '@site/src/components/KitPlayground';\n\n# ${title}\n\n${web.join("\n\n")}\n`;

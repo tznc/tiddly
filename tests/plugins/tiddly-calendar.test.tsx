@@ -31,7 +31,6 @@ describe("calendar views anchor", () => {
       return el;
     });
     const captions = [...tabs.querySelectorAll("button")].map((b) => b.textContent);
-    // Other plugins (e.g. tiddly-org's Agenda) may add their own tabs too.
     expect(captions[0]).toBe("Events");
     expect(captions).toContain("Probe");
     expect(iframeDoc.querySelector(".probe")).toBeNull();

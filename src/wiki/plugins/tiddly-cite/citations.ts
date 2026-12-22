@@ -43,9 +43,7 @@ export interface FoundCitation {
 
 /** The items of one `CITATION_PATTERN` match, or null when it is not a valid citation. */
 export const citationItems = (match: RegExpExecArray): CiteItem[] | null =>
-  match[1] !== undefined
-    ? parseCitationGroup(match[1])
-    : [{ key: match[2], authorInText: true }];
+  match[1] !== undefined ? parseCitationGroup(match[1]) : [{ key: match[2], authorInText: true }];
 
 export const findCitations = (text: string): FoundCitation[] => {
   const found: FoundCitation[] = [];

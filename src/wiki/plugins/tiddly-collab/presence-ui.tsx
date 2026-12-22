@@ -30,8 +30,16 @@ const useMembers = (peers: Peer[]) => {
 const unique = (peers: Peer[]) => [...new Map(peers.map((peer) => [peer.userId, peer])).values()];
 
 const initials = (name: string) => {
-  const words = name.split("@")[0].split(/[\s._-]+/).filter(Boolean);
-  return words.slice(0, 2).map((word) => word[0].toUpperCase()).join("") || "?";
+  const words = name
+    .split("@")[0]
+    .split(/[\s._-]+/)
+    .filter(Boolean);
+  return (
+    words
+      .slice(0, 2)
+      .map((word) => word[0].toUpperCase())
+      .join("") || "?"
+  );
 };
 
 const listNames = (names: string[]) =>

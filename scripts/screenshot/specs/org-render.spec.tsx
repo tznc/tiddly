@@ -48,9 +48,7 @@ it("captures a text/x-org tiddler rendered in the story river", async () => {
     iframeWin as unknown as {
       $tw: {
         wiki: {
-          getTiddler(
-            t: string,
-          ): { fields: Record<string, unknown> } | undefined;
+          getTiddler(t: string): { fields: Record<string, unknown> } | undefined;
           addTiddler(t: unknown): void;
         };
         Tiddler: new (...parts: unknown[]) => unknown;
@@ -64,32 +62,19 @@ it("captures a text/x-org tiddler rendered in the story river", async () => {
   );
 
   const frameEl = () => {
-    const el = iframeDoc.querySelector(
-      `.tc-tiddler-frame[data-tiddler-title="${TITLE}"]`,
-    ) as HTMLElement | null;
-    if (!el?.querySelector(".tiddly-org-body"))
-      throw new Error("org body not rendered yet");
+    const el = iframeDoc.querySelector(`.tc-tiddler-frame[data-tiddler-title="${TITLE}"]`) as HTMLElement | null;
+    if (!el?.querySelector(".tiddly-org-body")) throw new Error("org body not rendered yet");
     return el;
   };
   await waitFor(() => frameEl());
-  const body = within(
-    frameEl().querySelector(".tiddly-org-body") as HTMLElement,
-  );
-  expect(
-    (await body.findByText("TODO")).classList.contains("tiddly-org-chip"),
-  ).toBe(true);
+  const body = within(frameEl().querySelector(".tiddly-org-body") as HTMLElement);
+  expect((await body.findByText("TODO")).classList.contains("tiddly-org-chip")).toBe(true);
   expect(body.getByText("Literature review").tagName).toBe("A");
-  // The parse tree holds <$tiddly-cite> from the first render; the widget shows the source text
-  // until its async cite_render call (Rust, via the bridge) answers, then swaps in the result.
   const cite = frameEl().querySelector("span.tiddly-cite") as HTMLElement;
   expect(cite.textContent).toBe("[cite:@smith2020]");
   await waitFor(() => expect(cite.textContent).not.toBe("[cite:@smith2020]"));
-  expect(
-    body.getByText("Measure twice, cut once.").closest("blockquote"),
-  ).not.toBeNull();
-  const drawer = frameEl().querySelector(
-    "details.tiddly-org-drawer",
-  ) as HTMLDetailsElement;
+  expect(body.getByText("Measure twice, cut once.").closest("blockquote")).not.toBeNull();
+  const drawer = frameEl().querySelector("details.tiddly-org-drawer") as HTMLDetailsElement;
   expect(drawer.open).toBe(false);
 
   await captureDocument(iframeDoc, {
@@ -105,9 +90,7 @@ it("captures a text/x-org tiddler rendered in the story river", async () => {
   await waitFor(() => expect(drawer.open).toBe(true));
   await captureDocument(iframeDoc, {
     name: "org-render-02-drawer-open",
-    expectations: [
-      "The PROPERTIES drawer is expanded and shows ':ID: 6f1c2a' and ':EFFORT: 3h'.",
-    ],
+    expectations: ["The PROPERTIES drawer is expanded and shows ':ID: 6f1c2a' and ':EFFORT: 3h'."],
   });
 
   wiki.disposeWikiShellIframe();

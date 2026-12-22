@@ -7,7 +7,12 @@ const WIKI = "11111111-1111-1111-1111-111111111111";
 
 const get = (path: string, init?: RequestInit) => worker.fetch(new Request(BASE + path, init), env);
 
-const publish = async (username: string, slug: string, mode: "static" | "interactive", files: Record<string, string>) => {
+const publish = async (
+  username: string,
+  slug: string,
+  mode: "static" | "interactive",
+  files: Record<string, string>,
+) => {
   await env.PUB.put(`routes/${username}/${slug}.json`, JSON.stringify({ wikiId: WIKI, version: "v1", mode }));
   for (const [path, body] of Object.entries(files)) await env.PUB.put(`w/${WIKI}/v1/${path}`, body);
 };
@@ -42,7 +47,13 @@ describe("routing", () => {
   });
 
   it("sets content types from the extension", async () => {
-    await publish("alice", "notes", "static", { "a.css": "", "b.js": "", "sitemap.xml": "", "c.svg": "", "d.woff2": "" });
+    await publish("alice", "notes", "static", {
+      "a.css": "",
+      "b.js": "",
+      "sitemap.xml": "",
+      "c.svg": "",
+      "d.woff2": "",
+    });
     expect((await get("/alice/notes/a.css")).headers.get("content-type")).toBe("text/css; charset=utf-8");
     expect((await get("/alice/notes/b.js")).headers.get("content-type")).toBe("text/javascript; charset=utf-8");
     expect((await get("/alice/notes/sitemap.xml")).headers.get("content-type")).toBe("application/xml; charset=utf-8");

@@ -30,7 +30,13 @@ describe("plugin tool relay", () => {
     });
 
     expect(post).toHaveBeenCalledWith(
-      { type: "tiddly:plugin-tool", id: 3, name: "plugin_list", arguments: { query: "inbox" }, context: { pending: [] } },
+      {
+        type: "tiddly:plugin-tool",
+        id: 3,
+        name: "plugin_list",
+        arguments: { query: "inbox" },
+        context: { pending: [] },
+      },
       "*",
     );
   }, 30000);
@@ -68,10 +74,16 @@ describe("plugin tool relay", () => {
     const { iframeWin } = await wiki.open();
     const tw = toolWiki((iframeWin as unknown as { $tw: Parameters<typeof toolWiki>[0] }).$tw);
 
-    const inbox = ((await runPluginTool(tw, { pending: [] }, "plugin_list", { query: "inbox" })) as unknown as { title: string; hasJavaScript: boolean }[])
-      .find((plugin) => plugin.title === "$:/plugins/tiddly-inbox");
+    const inbox = (
+      (await runPluginTool(tw, { pending: [] }, "plugin_list", { query: "inbox" })) as unknown as {
+        title: string;
+        hasJavaScript: boolean;
+      }[]
+    ).find((plugin) => plugin.title === "$:/plugins/tiddly-inbox");
     expect(inbox?.hasJavaScript).toBe(true);
-    const read = (await runPluginTool(tw, { pending: [] }, "plugin_read", { plugin: "$:/plugins/tiddly-inbox" })) as unknown as {
+    const read = (await runPluginTool(tw, { pending: [] }, "plugin_read", {
+      plugin: "$:/plugins/tiddly-inbox",
+    })) as unknown as {
       tiddlers: { title: string }[];
     };
     expect(read.tiddlers.length).toBeGreaterThan(0);
@@ -99,7 +111,9 @@ describe("plugin tool relay", () => {
       "plugin-type": "plugin",
       name: "Today",
       text: JSON.stringify({
-        tiddlers: { [`${title}/a.js`]: { type: "application/javascript", "module-type": "widget", text: "fetch('x')" } },
+        tiddlers: {
+          [`${title}/a.js`]: { type: "application/javascript", "module-type": "widget", text: "fetch('x')" },
+        },
       }),
     });
 
@@ -115,7 +129,11 @@ describe("plugin tool relay", () => {
     await putPack("$:/plugins/user/today");
 
     await act(async () => {
-      emitEvent("plugin-tool-request", { id: 5, name: "plugin_request_enable", arguments: { plugin: "$:/plugins/user/today" } });
+      emitEvent("plugin-tool-request", {
+        id: 5,
+        name: "plugin_request_enable",
+        arguments: { plugin: "$:/plugins/user/today" },
+      });
     });
     const review = await screen.findByRole("alertdialog", { name: "Review Today" });
     expect(await within(review).findByText(/Makes network requests/)).toBeTruthy();
@@ -137,7 +155,11 @@ describe("plugin tool relay", () => {
     await putPack("$:/plugins/user/today");
 
     await act(async () => {
-      emitEvent("plugin-tool-request", { id: 6, name: "plugin_request_enable", arguments: { plugin: "$:/plugins/user/today" } });
+      emitEvent("plugin-tool-request", {
+        id: 6,
+        name: "plugin_request_enable",
+        arguments: { plugin: "$:/plugins/user/today" },
+      });
     });
     const review = await screen.findByRole("alertdialog", { name: "Review Today" });
     await user.click(within(review).getByRole("button", { name: "Not now" }));
@@ -155,13 +177,25 @@ describe("plugin tool relay", () => {
     await wiki.open();
 
     await act(async () => {
-      emitEvent("plugin-tool-request", { id: 7, name: "plugin_disable", arguments: { plugin: "$:/plugins/user/today", disabled: true } });
-      emitEvent("plugin-tool-request", { id: 8, name: "plugin_disable", arguments: { plugin: "$:/plugins/tiddly-graph", disabled: true } });
+      emitEvent("plugin-tool-request", {
+        id: 7,
+        name: "plugin_disable",
+        arguments: { plugin: "$:/plugins/user/today", disabled: true },
+      });
+      emitEvent("plugin-tool-request", {
+        id: 8,
+        name: "plugin_disable",
+        arguments: { plugin: "$:/plugins/tiddly-graph", disabled: true },
+      });
     });
 
     await waitFor(() => expect(replies).toHaveLength(2));
     expect(replies).toContainEqual({ id: 7, result: { disabled: true }, error: null });
-    expect(replies).toContainEqual({ id: 8, result: null, error: "Agents can only turn user plugins ($:/plugins/user/...) on or off." });
+    expect(replies).toContainEqual({
+      id: 8,
+      result: null,
+      error: "Agents can only turn user plugins ($:/plugins/user/...) on or off.",
+    });
     expect((await listPlugins()).disabled).toEqual(["$:/plugins/user/today"]);
   }, 30000);
 
@@ -197,7 +231,9 @@ describe("plugin tool relay", () => {
       );
     });
 
-    await waitFor(() => expect(replies).toContainEqual({ id: 9, result: { png: "AAAA", errors: [], text: "hi" }, error: null }));
+    await waitFor(() =>
+      expect(replies).toContainEqual({ id: 9, result: { png: "AAAA", errors: [], text: "hi" }, error: null }),
+    );
     expect(screen.queryByTitle("Plugin preview")).toBeNull();
   }, 30000);
 
@@ -222,7 +258,11 @@ describe("plugin tool relay", () => {
     await act(async () => {
       emitEvent("plugin-tool-request", { id: 21, name: "registry_search", arguments: { query: "habit" } });
       emitEvent("plugin-tool-request", { id: 22, name: "registry_install", arguments: { slug: "habits" } });
-      emitEvent("plugin-tool-request", { id: 23, name: "plugin_publish", arguments: { plugin: "$:/plugins/user/today" } });
+      emitEvent("plugin-tool-request", {
+        id: 23,
+        name: "plugin_publish",
+        arguments: { plugin: "$:/plugins/user/today" },
+      });
     });
     await waitFor(() => expect(replies).toHaveLength(2));
     expect(replies).toContainEqual({ id: 21, result: [{ slug: "habits", name: "Habits" }], error: null });
@@ -236,7 +276,11 @@ describe("plugin tool relay", () => {
     expect(published).toEqual([]);
     await user.click(within(confirm).getByRole("button", { name: "Publish" }));
     await waitFor(() =>
-      expect(replies).toContainEqual({ id: 23, result: { published: true, slug: "today", version: "0.0.1" }, error: null }),
+      expect(replies).toContainEqual({
+        id: 23,
+        result: { published: true, slug: "today", version: "0.0.1" },
+        error: null,
+      }),
     );
   }, 30000);
 });

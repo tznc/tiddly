@@ -1,7 +1,7 @@
-id: test-block-comment-max-two-lines
+id: test-block-comment-single-line
 language: Tsx
 severity: error
-message: A test suite comment must be at most 2 lines.
+message: A test suite comment must fit on one line.
 files:
   - "**/*.test.ts"
   - "**/*.test.tsx"
@@ -10,4 +10,4 @@ files:
   - "**/*.test.mjs"
 rule:
   kind: comment
-  regex: ^/\*[^\n]*\n[^\n]*\n
+  regex: ^/\*[^\n]*\n

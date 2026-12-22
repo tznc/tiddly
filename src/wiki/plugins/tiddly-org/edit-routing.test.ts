@@ -15,12 +15,8 @@ type Tw = {
   };
 };
 
-/** Reads a template `.tid` (header lines, blank line, body) into tiddler fields. */
 const templateTiddler = (file: string): Record<string, string> => {
-  const raw = readFileSync(
-    path.join(__dirname, "../../template/tiddlers", file),
-    "utf8",
-  );
+  const raw = readFileSync(path.join(__dirname, "../../template/tiddlers", file), "utf8");
   const split = raw.indexOf("\n\n");
   const fields: Record<string, string> = { text: raw.slice(split + 2) };
   for (const line of raw.slice(0, split).split("\n")) {
@@ -30,23 +26,14 @@ const templateTiddler = (file: string): Record<string, string> => {
   return fields;
 };
 
-/**
- * Boots TiddlyWiki with the org templates inside a `$:/plugins/tiddly-org` pack, so they are
- * shadows as in the built wiki. Settings disables a first-party pack with TiddlyWiki's own
- * `$:/config/Plugins/Disabled/` switch, so a disabled pack's shadows never load.
- */
 const bootWithOrgPack = async (disabled: boolean): Promise<Tw> => {
   const pack = "$:/plugins/tiddly-org";
   const tiddlers = Object.fromEntries(
-    [
-      "$__plugins_tiddly-org_EditTemplateBody.tid",
-      "$__plugins_tiddly-org_ui_ButtonEditSource.tid",
-    ].map((file) => {
+    ["$__plugins_tiddly-org_EditTemplateBody.tid", "$__plugins_tiddly-org_ui_ButtonEditSource.tid"].map((file) => {
       const fields = templateTiddler(file);
       return [fields.title, fields];
     }),
   );
-  // Outside a browser the CodeMirror widget renders its <$edit-text> fallback.
   tiddlers["$:/plugins/tiddly-org/org-editor.js"] = {
     title: "$:/plugins/tiddly-org/org-editor.js",
     type: "application/javascript",
@@ -68,9 +55,7 @@ const bootWithOrgPack = async (disabled: boolean): Promise<Tw> => {
       "plugin-type": "plugin",
       text: JSON.stringify({ tiddlers }),
     },
-    ...(disabled
-      ? [{ title: `$:/config/Plugins/Disabled/${pack}`, text: "yes" }]
-      : []),
+    ...(disabled ? [{ title: `$:/config/Plugins/Disabled/${pack}`, text: "yes" }] : []),
   ];
   tw.boot.argv = ["--version"];
   await new Promise<void>((resolve) => tw.boot.boot(resolve));
@@ -109,18 +94,12 @@ describe("edit template routing for text/x-org", () => {
   it("shows an edit-source toolbar button on Org tiddlers only", () => {
     const button = (fields: Record<string, string>) => {
       tw.wiki.addTiddler({ title: "Doc", ...fields });
-      return tw.wiki.renderTiddler(
-        "text/html",
-        "$:/plugins/tiddly-org/ui/ButtonEditSource",
-        { variables: { currentTiddler: "Doc" } },
-      );
+      return tw.wiki.renderTiddler("text/html", "$:/plugins/tiddly-org/ui/ButtonEditSource", {
+        variables: { currentTiddler: "Doc" },
+      });
     };
-    expect(button({ type: "text/x-org", text: "* A" })).toContain(
-      'aria-label="Edit Org source"',
-    );
-    expect(button({ type: "text/vnd.tiddlywiki", text: "A" })).not.toContain(
-      "<button",
-    );
+    expect(button({ type: "text/x-org", text: "* A" })).toContain('aria-label="Edit Org source"');
+    expect(button({ type: "text/vnd.tiddlywiki", text: "A" })).not.toContain("<button");
   });
 });
 
@@ -137,16 +116,10 @@ describe("edit template routing with tiddly-org disabled in Settings", () => {
       type: "text/x-org",
       text: "* TODO Plan",
     });
-    const html = tw.wiki.renderTiddler(
-      "text/html",
-      "$:/core/ui/EditTemplate/body",
-      {
-        variables: { currentTiddler: "Draft of 'Doc'" },
-      },
-    );
-    expect(html).toMatch(
-      /<textarea[^>]*class="tc-edit-texteditor"[^>]*>\* TODO Plan<\/textarea>/,
-    );
+    const html = tw.wiki.renderTiddler("text/html", "$:/core/ui/EditTemplate/body", {
+      variables: { currentTiddler: "Draft of 'Doc'" },
+    });
+    expect(html).toMatch(/<textarea[^>]*class="tc-edit-texteditor"[^>]*>\* TODO Plan<\/textarea>/);
     expect(html).not.toContain("tiddly-editor");
   });
 });

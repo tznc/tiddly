@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { existsSync } from "node:fs";
 import { capture } from "./capture";
-import { DISCORD_INVITE_URL } from "../src/discord";
+import { DISCORD_INVITE_URL } from "../../../web/src/discord";
 
 test("home: the hero", async ({ page }, info) => {
   await page.goto("/");
@@ -52,12 +52,13 @@ test("home: the demo video, when Deploy Web rendered it", async ({ page }, info)
   await expect(video).toHaveAttribute("src", "/video/demo.mp4");
   await expect(video).toHaveAttribute("poster", "/video/demo-poster.jpg");
   expect(await video.evaluate((v: HTMLVideoElement) => v.muted && v.controls)).toBe(true);
-  // The full cut runs about 70 seconds (web/demo/src/timeline.ts).
   await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.duration || 0)).toBeGreaterThan(55);
   expect((await page.request.get("/video/demo.mp4")).status()).toBe(200);
   await capture(page, {
     name: `home-02-demo-${info.project.name}`,
-    expectations: ["Under the hero, a 'See Tiddly at work' heading over the demo video with its poster frame and play controls, not clipped."],
+    expectations: [
+      "Under the hero, a 'See Tiddly at work' heading over the demo video with its poster frame and play controls, not clipped.",
+    ],
   });
 });
 
@@ -118,7 +119,10 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
   await show("agents");
   const ag = page.locator("#agents");
   await expect(ag.getByRole("heading", { level: 2 })).toHaveText("Agents in a dock, beside your notes");
-  await expect(ag.getByRole("list", { name: /^Agent command-line tools/ }).locator("code")).toHaveText(["claude", "codex"]);
+  await expect(ag.getByRole("list", { name: /^Agent command-line tools/ }).locator("code")).toHaveText([
+    "claude",
+    "codex",
+  ]);
   await expect(ag.getByRole("img", { name: /^The agent dock/ })).toBeVisible();
   await expect(ag.getByText(/terminal|cursor/i)).toHaveCount(0);
   await capture(page, {
@@ -136,7 +140,9 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
   await expect(page.locator("#faq dt").first()).toHaveText("Which devices does Tiddly run on?");
   await capture(page, {
     name: `home-06-faq-${info.project.name}`,
-    expectations: ["Six questions, the first naming desktop and mobile and the third Markdown and Obsidian, each split by a hairline."],
+    expectations: [
+      "Six questions, the first naming desktop and mobile and the third Markdown and Obsidian, each split by a hairline.",
+    ],
   });
 
   await show("get");
@@ -145,7 +151,10 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
   await expect(close.getByRole("link", { name: "Download Tiddly" })).toHaveAttribute("href", "/download/");
   expect(DISCORD_INVITE_URL).toMatch(/^https:\/\/discord\.gg\/[A-Za-z0-9-]+$/);
   await expect(close.getByRole("link", { name: "Join the Discord" })).toHaveAttribute("href", DISCORD_INVITE_URL);
-  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Discord" })).toHaveAttribute("href", DISCORD_INVITE_URL);
+  await expect(page.getByRole("contentinfo").getByRole("link", { name: "Discord" })).toHaveAttribute(
+    "href",
+    DISCORD_INVITE_URL,
+  );
   await capture(page, {
     name: `home-07-close-${info.project.name}`,
     expectations: [
@@ -175,8 +184,10 @@ test("docs: the overview page", async ({ page }, info) => {
 const UA = {
   mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
   linux: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
-  iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
-  android: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+  iphone:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+  android:
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
 };
 
 test.describe("download: a macOS visitor", () => {
@@ -191,7 +202,7 @@ test.describe("download: a macOS visitor", () => {
     await expect(page.getByText("Your system")).toBeVisible();
     await expect(page.getByRole("link", { name: "Apple silicon .dmg" })).toHaveAttribute(
       "href",
-      "https://github.com/tznc/tiddly/releases/latest/download/tiddly_0.1.0_aarch64.dmg",
+      "https://github.com/tznc/tiddly/releases/latest/download/tiddly_0.1.1_aarch64.dmg",
     );
     await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Windows", "Linux", "iOS", "Android"]);
     await capture(page, {
@@ -200,7 +211,7 @@ test.describe("download: a macOS visitor", () => {
       expectations: [
         "The macOS frame is tagged Your system and has one plum button, Apple silicon; Intel is outlined.",
         "Windows, Linux, iOS and Android sit below in four outlined cards; file types are in DM Mono.",
-        "The intro shows Version 0.1.0, the h1 in Gabarito and two underlined links.",
+        "The intro shows Version 0.1.1, the h1 in Gabarito and two underlined links.",
       ],
     });
   });
@@ -295,7 +306,10 @@ test("docs: authoring paths and downloadable plugin", async ({ page }) => {
   expect(example.ok()).toBe(true);
   expect(await example.text()).toContain("title: $:/plugins/user/reading-queue");
   await page.goto("/docs/reference/plugins/");
-  await page.getByRole("list", { name: "Plugin reference" }).getByRole("link", { name: "action-cyclepriority", exact: true }).click();
+  await page
+    .getByRole("list", { name: "Plugin reference" })
+    .getByRole("link", { name: "action-cyclepriority", exact: true })
+    .click();
   await expect(page).toHaveURL(/tiddly-org\/#action-cyclepriority$/);
   await expect(page.locator("#action-cyclepriority")).toBeVisible();
 });
@@ -351,5 +365,31 @@ test.describe("docs: static navigation", () => {
     await page.locator("article").getByRole("link", { name: "Filter runs", exact: true }).click();
     await expect(page.locator("article h1")).toHaveText("Combine filter runs");
     await expect(page.locator("article")).toContainText("Estuary, Reed bed, Sandbar");
+  });
+});
+
+test("navbar: Pricing link and Download button", async ({ page }, info) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  if (info.project.name === "phone") {
+    await nav.getByRole("button", { name: "Toggle navigation bar" }).click();
+    const menu = page.locator(".navbar-sidebar");
+    await expect(menu.getByRole("link", { name: "Pricing" })).toHaveAttribute("href", "/pricing/");
+    await expect(menu.getByRole("link", { name: "Download" })).toHaveAttribute("href", "/download/");
+  } else {
+    await expect(nav.getByRole("link", { name: "Pricing" })).toHaveAttribute("href", "/pricing/");
+    const download = nav.getByRole("link", { name: "Download", exact: true });
+    await expect(download).toHaveAttribute("href", "/download/");
+    expect(await download.evaluate((a) => getComputedStyle(a).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+  }
+  await capture(page, {
+    name: `navbar-01-download-pricing-${info.project.name}`,
+    expectations:
+      info.project.name === "phone"
+        ? ["The open navigation menu lists Pricing and Download among the links, plain and unclipped."]
+        : [
+            "The navbar's right side reads Search, Pricing, Download, GitHub.",
+            "Download is a filled button in the action colour with legible text; Pricing is a plain link.",
+          ],
   });
 });

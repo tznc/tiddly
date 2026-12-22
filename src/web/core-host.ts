@@ -13,8 +13,7 @@ const WRITES = new Set(["tw_put_tiddler", "tw_delete_tiddler"]);
 /** What to keep after a successful command: writes change the folder and
  * outbox; sync commands can also change the device keys and pull tiddlers. */
 const toSave = (core: WasmCore, cmd: string): SavedWiki | undefined => {
-  if (WRITES.has(cmd))
-    return { files: core.exportFiles?.(), db: core.exportDb?.() };
+  if (WRITES.has(cmd)) return { files: core.exportFiles?.(), db: core.exportDb?.() };
   if (cmd.startsWith("sync_") && cmd !== "sync_status") {
     return {
       files: core.exportFiles?.(),
@@ -25,8 +24,7 @@ const toSave = (core: WasmCore, cmd: string): SavedWiki | undefined => {
   return undefined;
 };
 
-const message = (error: unknown) =>
-  error instanceof Error ? error.message : String(error);
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** Not a core command: after Save to account, the worker keeps the unsaved
  * wiki's records under the account wiki's id (open-wiki.ts). */
@@ -48,10 +46,7 @@ export const serveCore = (
       const loaded = await core;
       const result = loaded.invoke(cmd, args);
       const saved = toSave(loaded, cmd);
-      if (saved)
-        await save(saved).catch((error) =>
-          console.error("[tiddly] could not save the wiki", error),
-        );
+      if (saved) await save(saved).catch((error) => console.error("[tiddly] could not save the wiki", error));
       return { id, result };
     } catch (error) {
       return { id, error: message(error) };

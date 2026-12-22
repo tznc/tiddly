@@ -131,7 +131,9 @@ describe("parseWikitextToDoc", () => {
       content: [
         {
           type: "bulletList",
-          content: [{ type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "nested item" }] }] }],
+          content: [
+            { type: "listItem", content: [{ type: "paragraph", content: [{ type: "text", text: "nested item" }] }] },
+          ],
         },
       ],
     });
@@ -168,7 +170,7 @@ describe("parseWikitextToDoc", () => {
   });
 
   it("extracts a leading pragma prefix into one block", () => {
-    const doc = parseWikitextToDoc('\\define my-macro(a)\n$a$\n\\end\n\n! Body');
+    const doc = parseWikitextToDoc("\\define my-macro(a)\n$a$\n\\end\n\n! Body");
     expect(doc.content[0]).toEqual({
       type: "pragmaBlock",
       attrs: { source: "\\define my-macro(a)\n$a$\n\\end" },

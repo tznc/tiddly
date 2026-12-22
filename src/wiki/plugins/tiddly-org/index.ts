@@ -28,25 +28,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { TodayTile } from "./today-tile";
 import { AgendaTab } from "./todo-board-ui";
 import { registerPaletteCommands } from "../tiddly-cmdk/commands";
-import {
-  clearTaskPatch,
-  dateOptions,
-  keywordOptions,
-} from "./org-commands";
-import {
-  DEADLINE_FIELD,
-  type FieldPatch,
-  type Fields,
-  SCHEDULED_FIELD,
-} from "./org-core";
+import { clearTaskPatch, dateOptions, keywordOptions } from "./org-commands";
+import { DEADLINE_FIELD, type FieldPatch, type Fields, SCHEDULED_FIELD } from "./org-core";
 import { cookieKind, formatCookie, progressFor } from "./cookies";
-import {
-  nextPriorityPatch,
-  nextTodoPatch,
-  readTodoSequence,
-  toFloating,
-  TODO_KEYWORDS_CONFIG,
-} from "./todo-actions";
+import { nextPriorityPatch, nextTodoPatch, readTodoSequence, toFloating, TODO_KEYWORDS_CONFIG } from "./todo-actions";
 
 type Wiki = {
   getTiddler(title: string): { fields: Fields } | undefined;
@@ -68,11 +53,7 @@ interface ActionWidget {
 const Widget = require("$:/core/modules/widgets/widget.js").widget;
 
 /** Applies a patch; `undefined` values remove fields (TW's Tiddler constructor deletes them). */
-const writePatch = (
-  wiki: Wiki,
-  title: string,
-  patch: (fields: Fields) => FieldPatch,
-): void => {
+const writePatch = (wiki: Wiki, title: string, patch: (fields: Fields) => FieldPatch): void => {
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) return;
   wiki.addTiddler(new $tw.Tiddler(tiddler, patch(tiddler.fields)));
@@ -80,11 +61,7 @@ const writePatch = (
 };
 
 const defineAction = (invoke: (widget: ActionWidget) => void) => {
-  function ActionWidgetCtor(
-    this: ActionWidget,
-    parseTreeNode: unknown,
-    options: unknown,
-  ) {
+  function ActionWidgetCtor(this: ActionWidget, parseTreeNode: unknown, options: unknown) {
     this.initialise(parseTreeNode, options);
   }
   ActionWidgetCtor.prototype = new Widget(undefined, undefined);
@@ -96,10 +73,7 @@ const defineAction = (invoke: (widget: ActionWidget) => void) => {
     this.actionTiddler = this.getAttribute("$tiddler");
     this.actionState = this.getAttribute("$state");
   };
-  ActionWidgetCtor.prototype.refresh = function (
-    this: ActionWidget,
-    changed: Record<string, boolean>,
-  ) {
+  ActionWidgetCtor.prototype.refresh = function (this: ActionWidget, changed: Record<string, boolean>) {
     const changedAttributes = this.computeAttributes();
     if (changedAttributes.$tiddler || changedAttributes.$state) {
       this.refreshSelf();
@@ -115,9 +89,7 @@ const defineAction = (invoke: (widget: ActionWidget) => void) => {
 };
 
 exports["action-settodo"] = defineAction((widget) => {
-  const seq = readTodoSequence(
-    widget.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG),
-  );
+  const seq = readTodoSequence(widget.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
   writePatch(widget.wiki, widget.actionTiddler!, (fields) =>
     nextTodoPatch(fields, seq, toFloating(new Date()), widget.actionState),
   );
@@ -137,31 +109,19 @@ interface PageWidget extends ActionWidget {
 }
 
 /** A widget that mounts a React component taking `navigate`; it subscribes to wiki changes itself. */
-const reactWidget = (
-  className: string,
-  component: (props: { navigate: (title: string) => void }) => unknown,
-) => {
-  function ReactPageWidget(
-    this: PageWidget,
-    parseTreeNode: unknown,
-    options: unknown,
-  ) {
+const reactWidget = (className: string, component: (props: { navigate: (title: string) => void }) => unknown) => {
+  function ReactPageWidget(this: PageWidget, parseTreeNode: unknown, options: unknown) {
     this.initialise(parseTreeNode, options);
   }
   ReactPageWidget.prototype = new Widget(undefined, undefined);
-  ReactPageWidget.prototype.render = function (
-    this: PageWidget,
-    parent: Element,
-    nextSibling: Element | null,
-  ) {
+  ReactPageWidget.prototype.render = function (this: PageWidget, parent: Element, nextSibling: Element | null) {
     this.parentDomNode = parent;
     const container = document.createElement("div");
     container.className = className;
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
     this.agendaRoot = createRoot(container);
-    const navigate = (title: string) =>
-      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+    const navigate = (title: string) => this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     this.agendaRoot.render(createElement(component, { navigate }));
   };
   ReactPageWidget.prototype.refresh = () => false;
@@ -176,8 +136,7 @@ exports["tiddly-org-agenda"] = reactWidget("tiddly-org-agenda", AgendaTab);
 exports["tiddly-org-today"] = reactWidget("tiddly-org-today", TodayTile);
 // ─── Cmd+K palette commands (tiddly-cmdk) ────────────────────────────────────
 
-const readSeq = () =>
-  readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
+const readSeq = () => readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
 
 const dateCommand = (id: string, label: string, field: string) => ({
   id,
@@ -185,14 +144,9 @@ const dateCommand = (id: string, label: string, field: string) => ({
   placeholder: "Date: 2026-12-20 10:00 +1w, tomorrow, +3d…",
   options: (title: string, query: string) => {
     const current = $tw.wiki.getTiddler(title)?.fields[field];
-    return dateOptions(
-      query,
-      toFloating(new Date()).slice(0, 10),
-      typeof current === "string" ? current : "",
-    );
+    return dateOptions(query, toFloating(new Date()).slice(0, 10), typeof current === "string" ? current : "");
   },
-  run: (title: string, value?: string) =>
-    writePatch($tw.wiki, title, () => ({ [field]: value || undefined })),
+  run: (title: string, value?: string) => writePatch($tw.wiki, title, () => ({ [field]: value || undefined })),
 });
 
 if ($tw.browser) {
@@ -203,9 +157,7 @@ if ($tw.browser) {
       placeholder: "Task state",
       options: (_title, query) => keywordOptions(readSeq(), query),
       run: (title, value) =>
-        writePatch($tw.wiki, title, (fields) =>
-          nextTodoPatch(fields, readSeq(), toFloating(new Date()), value ?? ""),
-        ),
+        writePatch($tw.wiki, title, (fields) => nextTodoPatch(fields, readSeq(), toFloating(new Date()), value ?? "")),
     },
     {
       id: "org-cycle-priority",
@@ -229,8 +181,7 @@ OrgCookieWidget.prototype = new Widget(undefined, undefined);
 OrgCookieWidget.prototype.render = function (parent: Node, next: Node) {
   this.parentDomNode = parent;
   this.computeAttributes();
-  const title =
-    this.getAttribute("tiddler") ?? this.getVariable("currentTiddler") ?? "";
+  const title = this.getAttribute("tiddler") ?? this.getVariable("currentTiddler") ?? "";
   this.cookieTitle = title;
   this.cookieChildren = this.wiki.filterTiddlers(
     "[field:outline-parent<org-cookie-parent>]",
@@ -238,16 +189,12 @@ OrgCookieWidget.prototype.render = function (parent: Node, next: Node) {
   );
   const text = this.wiki.getTiddlerText(title);
   const seq = readTodoSequence(this.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
-  const children = this.cookieChildren.map(
-    (child) => this.wiki.getTiddler(child)?.fields ?? {},
-  );
+  const children = this.cookieChildren.map((child) => this.wiki.getTiddler(child)?.fields ?? {});
   const progress = progressFor(text, children, seq);
   if (progress.total === 0 && this.getAttribute("empty") !== "show") return;
   const kind = this.getAttribute("kind") ?? cookieKind(title, text);
   const span = this.document.createElement("span");
-  span.className = ["tiddly-org-cookie", this.getAttribute("class")]
-    .filter(Boolean)
-    .join(" ");
+  span.className = ["tiddly-org-cookie", this.getAttribute("class")].filter(Boolean).join(" ");
   span.textContent = formatCookie(progress, kind === "%" ? "%" : "/");
   parent.insertBefore(span, next);
   this.domNodes.push(span);

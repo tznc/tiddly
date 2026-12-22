@@ -29,20 +29,12 @@ window.__TW_WIKI_IFRAME_PRELOAD__ = true;
  * so those call sites take their existing null/empty-safe fallback path instead of
  * crashing. */
 (function stubLayoutlessGeometryApis() {
-  if (
-    window.Range &&
-    window.Range.prototype &&
-    typeof window.Range.prototype.getClientRects !== "function"
-  ) {
+  if (window.Range && window.Range.prototype && typeof window.Range.prototype.getClientRects !== "function") {
     window.Range.prototype.getClientRects = function () {
       return [];
     };
   }
-  if (
-    window.Range &&
-    window.Range.prototype &&
-    typeof window.Range.prototype.getBoundingClientRect !== "function"
-  ) {
+  if (window.Range && window.Range.prototype && typeof window.Range.prototype.getBoundingClientRect !== "function") {
     window.Range.prototype.getBoundingClientRect = function () {
       return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0 };
     };
@@ -158,10 +150,7 @@ if (typeof window.CSS === "undefined" || typeof window.CSS.escape !== "function"
         (codeUnit >= 0x0001 && codeUnit <= 0x001f) ||
         codeUnit === 0x007f ||
         (index === 0 && codeUnit >= 0x0030 && codeUnit <= 0x0039) ||
-        (index === 1 &&
-          codeUnit >= 0x0030 &&
-          codeUnit <= 0x0039 &&
-          firstCodeUnit === 0x002d)
+        (index === 1 && codeUnit >= 0x0030 && codeUnit <= 0x0039 && firstCodeUnit === 0x002d)
       ) {
         result += "\\" + codeUnit.toString(16) + " ";
         continue;

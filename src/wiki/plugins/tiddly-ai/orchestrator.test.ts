@@ -58,7 +58,11 @@ describe("orchestrator history", () => {
 
   it("keeps only the newest messages", () => {
     const { wiki, Tiddler } = fakeWiki();
-    const messages = Array.from({ length: HISTORY_LIMIT + 5 }, (_, i) => ({ role: "user" as const, text: String(i), tools: [] }));
+    const messages = Array.from({ length: HISTORY_LIMIT + 5 }, (_, i) => ({
+      role: "user" as const,
+      text: String(i),
+      tools: [],
+    }));
     saveOrchestrator(wiki, Tiddler, chat({ messages }));
     const loaded = loadOrchestrator(wiki)!;
     expect(loaded.messages).toHaveLength(HISTORY_LIMIT);
@@ -84,9 +88,17 @@ describe("orchestratorChat", () => {
   it("keeps the saved session only when the provider has not changed", () => {
     const { wiki, store, Tiddler } = fakeWiki();
     saveOrchestrator(wiki, Tiddler, chat({ provider: "claude" }));
-    expect(orchestratorChat(wiki)).toMatchObject({ provider: "claude", providerSessionId: "s1", messages: [{ text: "hi" }] });
+    expect(orchestratorChat(wiki)).toMatchObject({
+      provider: "claude",
+      providerSessionId: "s1",
+      messages: [{ text: "hi" }],
+    });
     store.set(ORCHESTRATOR_PROVIDER_TITLE, new Tiddler({ title: ORCHESTRATOR_PROVIDER_TITLE, text: "codex" }));
-    expect(orchestratorChat(wiki)).toMatchObject({ provider: "codex", providerSessionId: undefined, messages: [{ text: "hi" }] });
+    expect(orchestratorChat(wiki)).toMatchObject({
+      provider: "codex",
+      providerSessionId: undefined,
+      messages: [{ text: "hi" }],
+    });
   });
 });
 

@@ -4,7 +4,9 @@ import { durableIdFor, FLASHCARD_FIELD, ID_FIELD, newCardId, parseCards, withCar
 
 describe("cards: parsing flashcards out of tiddlers", () => {
   it("reads one card per `question :: answer` line", () => {
-    const cards = parseCards("Geography", { text: "Intro line\nCapital of France :: Paris\nCapital of Japan  ::  Tokyo" });
+    const cards = parseCards("Geography", {
+      text: "Intro line\nCapital of France :: Paris\nCapital of Japan  ::  Tokyo",
+    });
     expect(cards.map(({ question, answer }) => [question, answer])).toEqual([
       ["Capital of France", "Paris"],
       ["Capital of Japan", "Tokyo"],
@@ -13,7 +15,9 @@ describe("cards: parsing flashcards out of tiddlers", () => {
   });
 
   it("reads a definition-list card: `; question` then one or more `: answer` lines", () => {
-    const cards = parseCards("Bio", { text: "Intro\n\n; What does ATP do?\n: Stores energy\n: for the cell\n\nUnrelated" });
+    const cards = parseCards("Bio", {
+      text: "Intro\n\n; What does ATP do?\n: Stores energy\n: for the cell\n\nUnrelated",
+    });
     expect(cards).toHaveLength(1);
     expect(cards[0]?.question).toBe("What does ATP do?");
     expect(cards[0]?.answer).toBe("Stores energy\n\nfor the cell");
@@ -34,7 +38,12 @@ describe("cards: parsing flashcards out of tiddlers", () => {
 
   it(`turns a whole tiddler into one card when ${FLASHCARD_FIELD} is yes`, () => {
     const [card] = parseCards("Mitochondria", { text: "Powerhouse of the cell", [FLASHCARD_FIELD]: "yes" });
-    expect(card).toMatchObject({ source: "Mitochondria", kind: "note", question: "Mitochondria", answer: "Powerhouse of the cell" });
+    expect(card).toMatchObject({
+      source: "Mitochondria",
+      kind: "note",
+      question: "Mitochondria",
+      answer: "Powerhouse of the cell",
+    });
   });
 
   it("finds no cards in an empty tiddler", () => {

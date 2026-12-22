@@ -6,7 +6,10 @@ import { Button } from "../components/ui/button";
 import { Card, CardContent } from "../components/ui/card";
 import { cardDocument, inlineMedia, mediaNames } from "./anki-html";
 
-type AnkiBridge = Pick<TauriBridge, "anki_status" | "anki_decks" | "anki_due_cards" | "anki_card" | "anki_answer" | "anki_media">;
+type AnkiBridge = Pick<
+  TauriBridge,
+  "anki_status" | "anki_decks" | "anki_due_cards" | "anki_card" | "anki_answer" | "anki_media"
+>;
 
 declare const window: Window & typeof globalThis & { __TW_TAURI_BRIDGE__?: Partial<AnkiBridge> };
 
@@ -50,7 +53,11 @@ async function withMedia(api: AnkiBridge, card: AnkiCard): Promise<AnkiCard> {
   const urls = Object.fromEntries(
     await Promise.all(names.map(async (name) => [name, await api.anki_media(name).catch(() => "")] as const)),
   );
-  return { ...card, questionHtml: inlineMedia(card.questionHtml, urls), answerHtml: inlineMedia(card.answerHtml, urls) };
+  return {
+    ...card,
+    questionHtml: inlineMedia(card.questionHtml, urls),
+    answerHtml: inlineMedia(card.answerHtml, urls),
+  };
 }
 
 const isTyping = (target: EventTarget | null) =>

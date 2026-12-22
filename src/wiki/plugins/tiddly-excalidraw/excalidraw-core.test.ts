@@ -48,7 +48,13 @@ describe("scene load/save", () => {
   it("drops deleted elements and transient app state", () => {
     const text = serializeScene({
       elements: [rect("a"), rect("b", { isDeleted: true })],
-      appState: { viewBackgroundColor: "#000", gridSize: null, zoom: { value: 2 }, selectedElementIds: { a: true }, theme: "dark" },
+      appState: {
+        viewBackgroundColor: "#000",
+        gridSize: null,
+        zoom: { value: 2 },
+        selectedElementIds: { a: true },
+        theme: "dark",
+      },
       files: {},
     });
     const parsed = JSON.parse(text);
@@ -113,7 +119,12 @@ describe("library", () => {
   });
 
   it("serializes items as an .excalidrawlib file", () => {
-    expect(JSON.parse(serializeLibrary([item]))).toEqual({ type: "excalidrawlib", version: 2, source: "tiddly", libraryItems: [item] });
+    expect(JSON.parse(serializeLibrary([item]))).toEqual({
+      type: "excalidrawlib",
+      version: 2,
+      source: "tiddly",
+      libraryItems: [item],
+    });
   });
 });
 

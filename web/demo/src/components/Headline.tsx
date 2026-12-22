@@ -58,7 +58,14 @@ export function Headline({ eyebrow, title, mute, size = 84, delay = 0, align = "
 function Word({ text, mute, delay }: { text: string; mute: boolean; delay: number }) {
   const p = fadeIn(useCurrentFrame(), delay, 30);
   return (
-    <span style={{ display: "inline-block", color: mute ? C.mute : C.fg, opacity: p, transform: `translateY(${(1 - p) * 0.15}em)` }}>
+    <span
+      style={{
+        display: "inline-block",
+        color: mute ? C.mute : C.fg,
+        opacity: p,
+        transform: `translateY(${(1 - p) * 0.15}em)`,
+      }}
+    >
       {text}
     </span>
   );
@@ -66,7 +73,16 @@ function Word({ text, mute, delay }: { text: string; mute: boolean; delay: numbe
 
 export function Eyebrow({ text, delay = 0 }: { text: string; delay?: number }) {
   return (
-    <div style={{ fontFamily: MONO, fontSize: 26, fontWeight: 500, color: C.accent, letterSpacing: "0.02em", opacity: fadeIn(useCurrentFrame(), delay, 30) }}>
+    <div
+      style={{
+        fontFamily: MONO,
+        fontSize: 26,
+        fontWeight: 500,
+        color: C.accent,
+        letterSpacing: "0.02em",
+        opacity: fadeIn(useCurrentFrame(), delay, 30),
+      }}
+    >
       {text}
     </div>
   );

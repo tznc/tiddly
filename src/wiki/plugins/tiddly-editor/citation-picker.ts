@@ -4,11 +4,7 @@
  * Pandoc citation such as `[@smith2024]`. The menu also offers Zotero's own picker (CAYW) and, when
  * Zotero is not yet a source of this wiki, a way to turn it on.
  */
-import {
-  type Editor as TiptapEditor,
-  Extension,
-  type Range,
-} from "@tiptap/core";
+import { type Editor as TiptapEditor, Extension, type Range } from "@tiptap/core";
 import { PluginKey } from "@tiptap/pm/state";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 
@@ -18,14 +14,7 @@ import { OPEN_SETTINGS_EVENT } from "../tiddly-cite/config";
 export type PickerItem = { id: string; [field: string]: unknown };
 
 type CiteBridge = Partial<
-  Pick<
-    TauriBridge,
-    | "zotero_search"
-    | "zotero_cayw"
-    | "cite_library"
-    | "cite_sources"
-    | "cite_add_source"
-  >
+  Pick<TauriBridge, "zotero_search" | "zotero_cayw" | "cite_library" | "cite_sources" | "cite_add_source">
 >;
 
 type Entry =
@@ -43,8 +32,7 @@ export const openCitationSettings = (): void => {
   window.dispatchEvent(new CustomEvent(OPEN_SETTINGS_EVENT));
 };
 
-export const citationText = (keys: string[]): string =>
-  `[${keys.map((key) => `@${key}`).join("; ")}]`;
+export const citationText = (keys: string[]): string => `[${keys.map((key) => `@${key}`).join("; ")}]`;
 
 type CslName = { family?: string; given?: string; literal?: string };
 
@@ -55,9 +43,7 @@ const authors = (item: PickerItem): string =>
     .join(", ");
 
 const year = (item: PickerItem): string => {
-  const parts = (item.issued as { "date-parts"?: unknown[][] } | undefined)?.[
-    "date-parts"
-  ];
+  const parts = (item.issued as { "date-parts"?: unknown[][] } | undefined)?.["date-parts"];
   return parts?.[0]?.[0] !== undefined ? String(parts[0][0]) : "";
 };
 
@@ -97,11 +83,7 @@ export const keepCitations = (markdown: string): string =>
   );
 
 /** Replaces the typed trigger and query with citation text, as plain text the savers keep as is. */
-export const insertCitation = (
-  editor: TiptapEditor,
-  range: Range,
-  text: string,
-): void => {
+export const insertCitation = (editor: TiptapEditor, range: Range, text: string): void => {
   const content = text ? { type: "text", text } : [];
   editor.chain().focus().insertContentAt(range, content).run();
 };
@@ -118,10 +100,7 @@ const citeBridge = (): CiteBridge | undefined => {
 };
 
 /** Menu entries for a query: Zotero search when Zotero answers, the library files otherwise. */
-const searchEntries = async (
-  api: CiteBridge,
-  query: string,
-): Promise<Entry[]> => {
+const searchEntries = async (api: CiteBridge, query: string): Promise<Entry[]> => {
   const sources = (await api.cite_sources?.().catch(() => [])) ?? [];
   const zoteroOn = sources.some((source) => source.path === ZOTERO_SOURCE);
   let items: PickerItem[] = [];
@@ -135,12 +114,9 @@ const searchEntries = async (
   if (items.length === 0 && api.cite_library) {
     items = rankItems(await api.cite_library().catch(() => []), query);
   }
-  const entries: Entry[] = items
-    .slice(0, MAX_ITEMS)
-    .map((item) => ({ kind: "item", item }));
+  const entries: Entry[] = items.slice(0, MAX_ITEMS).map((item) => ({ kind: "item", item }));
   if (zoteroError) entries.push({ kind: "note", text: zoteroError });
-  if (items.length === 0 && !zoteroError)
-    entries.push({ kind: "note", text: "No matching sources" });
+  if (items.length === 0 && !zoteroError) entries.push({ kind: "note", text: "No matching sources" });
   entries.push(zoteroOn ? { kind: "zotero-pick" } : { kind: "enable-zotero" });
   entries.push({ kind: "settings" });
   return entries;
@@ -154,17 +130,10 @@ const entryText = (entry: Entry): string => {
   return entry.text;
 };
 
-const runEntry = async (
-  api: CiteBridge,
-  editor: TiptapEditor,
-  range: Range,
-  entry: Entry,
-) => {
+const runEntry = async (api: CiteBridge, editor: TiptapEditor, range: Range, entry: Entry) => {
   if (entry.kind === "settings") openCitationSettings();
-  if (entry.kind === "item")
-    insertCitation(editor, range, citationText([entry.item.id]));
-  if (entry.kind === "zotero-pick")
-    insertCitation(editor, range, (await api.zotero_cayw?.()) ?? "");
+  if (entry.kind === "item") insertCitation(editor, range, citationText([entry.item.id]));
+  if (entry.kind === "zotero-pick") insertCitation(editor, range, (await api.zotero_cayw?.()) ?? "");
   if (entry.kind === "enable-zotero") {
     // Leave the typed text alone: the next keystroke searches Zotero.
     await api.cite_add_source?.(ZOTERO_SOURCE);
@@ -188,19 +157,16 @@ export const createCitationExtension = () =>
           allowSpaces: true,
           // A finished citation such as `[@smith2024]` must not reopen the menu.
           allow: ({ state, range }) =>
-            Boolean(citeBridge()?.cite_library) &&
-            !state.doc.textBetween(range.from, range.to).includes("]"),
+            Boolean(citeBridge()?.cite_library) && !state.doc.textBetween(range.from, range.to).includes("]"),
           items: ({ query }) => searchEntries(citeBridge() ?? {}, query),
           command: ({ editor, range, props }) => {
-            if (props.kind !== "note")
-              void runEntry(citeBridge() ?? {}, editor, range, props);
+            if (props.kind !== "note") void runEntry(citeBridge() ?? {}, editor, range, props);
           },
           render: () => {
             let root: HTMLDivElement | null = null;
             let selected = 0;
             let current: SuggestionProps<Entry, Entry> | null = null;
-            const choosable = () =>
-              (current?.items ?? []).filter((entry) => entry.kind !== "note");
+            const choosable = () => (current?.items ?? []).filter((entry) => entry.kind !== "note");
             const draw = () => {
               if (!root || !current) return;
               root.innerHTML = "";
@@ -210,17 +176,13 @@ export const createCitationExtension = () =>
                 root.style.left = `${rect.left + window.scrollX}px`;
               }
               for (const entry of current.items) {
-                const row = document.createElement(
-                  entry.kind === "note" ? "div" : "button",
-                );
+                const row = document.createElement(entry.kind === "note" ? "div" : "button");
                 row.className =
                   entry.kind === "note"
                     ? "px-[0.55rem] py-[0.45rem] text-sm text-muted-foreground"
                     : "w-full cursor-pointer rounded-[6px] bg-transparent px-[0.55rem] py-[0.45rem] text-left text-foreground";
-                if (entry.kind !== "item" && entry.kind !== "note")
-                  row.classList.add("border-t", "border-border");
-                if (choosable()[selected] === entry)
-                  row.classList.add("bg-foreground/4");
+                if (entry.kind !== "item" && entry.kind !== "note") row.classList.add("border-t", "border-border");
+                if (choosable()[selected] === entry) row.classList.add("bg-foreground/4");
                 row.textContent = entryText(entry);
                 row.addEventListener("mousedown", (event) => {
                   event.preventDefault();
@@ -246,13 +208,9 @@ export const createCitationExtension = () =>
               },
               onKeyDown: ({ event }) => {
                 const entries = choosable();
-                if (event.key === "Escape" || entries.length === 0)
-                  return false;
+                if (event.key === "Escape" || entries.length === 0) return false;
                 if (event.key === "ArrowDown" || event.key === "ArrowUp") {
-                  selected =
-                    (selected +
-                      (event.key === "ArrowDown" ? 1 : entries.length - 1)) %
-                    entries.length;
+                  selected = (selected + (event.key === "ArrowDown" ? 1 : entries.length - 1)) % entries.length;
                   draw();
                   return true;
                 }

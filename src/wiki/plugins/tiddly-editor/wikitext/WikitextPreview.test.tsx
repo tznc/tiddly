@@ -17,10 +17,7 @@ const stubTw = () => {
       parseText: (_type: string, text: string) => ({
         tree: [{ type: "text", text }],
       }),
-      makeWidget: (
-        parser: { tree: Tree },
-        options: { variables?: Record<string, string> },
-      ) => {
+      makeWidget: (parser: { tree: Tree }, options: { variables?: Record<string, string> }) => {
         made.push({ tree: parser.tree, variables: options.variables });
         return { render: vi.fn(), destroy: vi.fn() };
       },

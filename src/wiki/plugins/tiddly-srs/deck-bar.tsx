@@ -1,7 +1,14 @@
 import { useMemo, useState, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { cn } from "../lib/utils";
 import type { AnkiDeck } from "../../bridge";
@@ -19,12 +26,25 @@ interface DeckBarProps {
   onCreated: (deck: Deck) => void;
 }
 
-function DeckChip({ label, due, active, onClick }: { label: string; due: number; active: boolean; onClick: () => void }) {
+function DeckChip({
+  label,
+  due,
+  active,
+  onClick,
+}: {
+  label: string;
+  due: number;
+  active: boolean;
+  onClick: () => void;
+}) {
   return (
     <Button
       variant="ghost"
       aria-pressed={active}
-      className={cn("h-8 rounded-full border border-border px-3 py-1 text-xs", active && "border-foreground bg-accent font-medium")}
+      className={cn(
+        "h-8 rounded-full border border-border px-3 py-1 text-xs",
+        active && "border-foreground bg-accent font-medium",
+      )}
       onClick={onClick}
     >
       {label}
@@ -37,7 +57,15 @@ function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? "" : "s"}`;
 }
 
-function NewDeckDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpenChange: (open: boolean) => void; onCreated: (deck: Deck) => void }) {
+function NewDeckDialog({
+  open,
+  onOpenChange,
+  onCreated,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onCreated: (deck: Deck) => void;
+}) {
   const [name, setName] = useState("");
   const [filter, setFilter] = useState("");
   const counts = useMemo(() => (filter.trim() ? countDeckCards(filter) : null), [filter]);
@@ -54,7 +82,9 @@ function NewDeckDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpe
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>New deck</DialogTitle>
-          <DialogDescription>A deck is a filter: it reviews the cards in every note the filter returns.</DialogDescription>
+          <DialogDescription>
+            A deck is a filter: it reviews the cards in every note the filter returns.
+          </DialogDescription>
         </DialogHeader>
         <form
           className="flex flex-col gap-3 py-2"
@@ -69,7 +99,12 @@ function NewDeckDialog({ open, onOpenChange, onCreated }: { open: boolean; onOpe
           </label>
           <label className="flex flex-col gap-1 text-sm">
             Filter
-            <Input value={filter} onChange={(event) => setFilter(event.target.value)} placeholder="[tag[Spanish]]" className="font-mono" />
+            <Input
+              value={filter}
+              onChange={(event) => setFilter(event.target.value)}
+              placeholder="[tag[Spanish]]"
+              className="font-mono"
+            />
           </label>
           {counts && (
             <p className="text-xs text-muted-foreground">
@@ -95,7 +130,12 @@ export function DeckBar({ decks, ankiDecks, selected, onSelect, onCreated }: Dec
   const now = new Date();
   return (
     <div className="tiddly-srs-decks flex flex-wrap items-center gap-2">
-      <DeckChip label="All cards" due={loadDueCards(now).length} active={selected === ""} onClick={() => onSelect("")} />
+      <DeckChip
+        label="All cards"
+        due={loadDueCards(now).length}
+        active={selected === ""}
+        onClick={() => onSelect("")}
+      />
       {decks.map((deck) => (
         <DeckChip
           key={deck.title}

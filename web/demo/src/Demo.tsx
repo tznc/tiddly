@@ -14,7 +14,12 @@ import type { Track } from "./track.ts";
 // page and the docs' intro; keep them in step when those change.
 const COPY: Record<string, ClipSceneProps> = {
   note: { eyebrow: "notes", title: "Write rough notes.", mute: "Each note is its own file." },
-  agent: { eyebrow: "agents", title: "Your coding agent, inside the wiki.", mute: "It edits the same notes you do.", hue: 1 },
+  agent: {
+    eyebrow: "agents",
+    title: "Your coding agent, inside the wiki.",
+    mute: "It edits the same notes you do.",
+    hue: 1,
+  },
   palette: { eyebrow: "ctrl+k", title: "Find any note from one search box.", mute: "The agent's notes too.", hue: 2 },
   board: { eyebrow: "board", title: "Add a task card.", mute: "Tiddly starts an agent for it.", hue: 3 },
 };
