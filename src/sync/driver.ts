@@ -1,9 +1,4 @@
-import {
-  syncErrorCode,
-  type SyncErrorCode,
-  type SyncReport,
-  type SyncStatus,
-} from "../lib/api";
+import { syncErrorCode, type SyncErrorCode, type SyncReport, type SyncStatus } from "../lib/api";
 
 /**
  * Decides when to run a sync round for the open wiki: at start, on an
@@ -104,8 +99,7 @@ export class SyncDriver {
   };
 
   private onInterval = () => {
-    if (this.state.lastError && BLOCKING_ERRORS.has(this.state.lastError))
-      return;
+    if (this.state.lastError && BLOCKING_ERRORS.has(this.state.lastError)) return;
     void this.run();
   };
 
@@ -150,9 +144,7 @@ export class SyncDriver {
       const code = syncErrorCode(error) ?? "local";
       // A free-plan wait changes the next round and queue position.
       const status =
-        code === "rate_limited"
-          ? await this.deps.syncStatus().catch(() => this.state.status)
-          : this.state.status;
+        code === "rate_limited" ? await this.deps.syncStatus().catch(() => this.state.status) : this.state.status;
       this.set({ lastError: code, status });
     } finally {
       if (this.state.syncing) this.set({ syncing: false });

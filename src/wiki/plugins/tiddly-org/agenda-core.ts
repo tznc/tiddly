@@ -16,12 +16,7 @@ import {
   type TodoSequence,
 } from "./org-core";
 
-export type AgendaKind =
-  | "scheduled"
-  | "deadline"
-  | "scheduled-overdue"
-  | "deadline-overdue"
-  | "deadline-upcoming";
+export type AgendaKind = "scheduled" | "deadline" | "scheduled-overdue" | "deadline-overdue" | "deadline-upcoming";
 
 export type AgendaEntry = {
   title: string;
@@ -46,9 +41,7 @@ export type AgendaOptions = {
 
 const DAY_MS = 86_400_000;
 const daysBetween = (from: string, to: string): number =>
-  Math.round(
-    (Date.parse(`${to}T00:00Z`) - Date.parse(`${from}T00:00Z`)) / DAY_MS,
-  );
+  Math.round((Date.parse(`${to}T00:00Z`) - Date.parse(`${from}T00:00Z`)) / DAY_MS);
 
 const WARNING_UNIT_DAYS = { h: 0, d: 1, w: 7, m: 30, y: 365 } as const;
 /** Steps a repeating date forward; bounded so a bad repeater can't loop forever. */
@@ -67,16 +60,10 @@ const occurrences = (ts: Timestamp, from: string, to: string): string[] => {
   return out;
 };
 
-const str = (value: unknown): string =>
-  typeof value === "string" ? value.trim() : "";
+const str = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
-export const buildAgenda = (
-  items: { title: string; fields: Fields }[],
-  opts: AgendaOptions,
-): AgendaDay[] => {
-  const dates = Array.from({ length: opts.days }, (_, i) =>
-    shiftDate(opts.start, i, "d"),
-  );
+export const buildAgenda = (items: { title: string; fields: Fields }[], opts: AgendaOptions): AgendaDay[] => {
+  const dates = Array.from({ length: opts.days }, (_, i) => shiftDate(opts.start, i, "d"));
   const end = dates[dates.length - 1] ?? opts.start;
   const buckets = new Map<string, AgendaEntry[]>(dates.map((d) => [d, []]));
   const todayInRange = buckets.has(opts.today);
@@ -101,11 +88,8 @@ export const buildAgenda = (
       if (delta < 0) {
         add(opts.today, { kind: `${kind}-overdue`, daysDelta: delta });
       } else if (kind === "deadline" && delta > 0) {
-        const warn = ts.warning
-          ? ts.warning.value * WARNING_UNIT_DAYS[ts.warning.unit]
-          : (opts.warningDays ?? 14);
-        if (delta <= warn)
-          add(opts.today, { kind: "deadline-upcoming", daysDelta: delta });
+        const warn = ts.warning ? ts.warning.value * WARNING_UNIT_DAYS[ts.warning.unit] : (opts.warningDays ?? 14);
+        if (delta <= warn) add(opts.today, { kind: "deadline-upcoming", daysDelta: delta });
       }
     }
   }
@@ -118,8 +102,7 @@ export const buildAgenda = (
     scheduled: 3,
     "deadline-upcoming": 4,
   };
-  const rank = (e: AgendaEntry) =>
-    e.priority ? e.priority.charCodeAt(0) : 0x7f;
+  const rank = (e: AgendaEntry) => (e.priority ? e.priority.charCodeAt(0) : 0x7f);
   return dates.map((date) => ({
     date,
     entries: (buckets.get(date) ?? []).sort(
@@ -145,9 +128,7 @@ export const entryLabel = (entry: AgendaEntry): string => {
     case "deadline-upcoming":
       return `In ${days} d.`;
     default:
-      return (
-        entry.time ?? (entry.kind === "deadline" ? "Deadline" : "Scheduled")
-      );
+      return entry.time ?? (entry.kind === "deadline" ? "Deadline" : "Scheduled");
   }
 };
 
@@ -173,10 +154,4 @@ export const deadlineWarnings = (
 
 /** "Due in 3 d." style text for a deadline warning shown outside the agenda. */
 export const deadlineLabel = ({ daysDelta: d }: AgendaEntry): string =>
-  d < 0
-    ? `Overdue by ${-d} d.`
-    : d === 0
-      ? "Due today"
-      : d === 1
-        ? "Due tomorrow"
-        : `Due in ${d} d.`;
+  d < 0 ? `Overdue by ${-d} d.` : d === 0 ? "Due today" : d === 1 ? "Due tomorrow" : `Due in ${d} d.`;

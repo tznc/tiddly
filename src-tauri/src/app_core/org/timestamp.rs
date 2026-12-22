@@ -39,7 +39,10 @@ fn is_digits(text: &str) -> bool {
 fn amount(text: &str) -> Option<(u32, char)> {
     let unit = text.chars().last().filter(|unit| UNITS.contains(unit))?;
     let digits = &text[..text.len() - 1];
-    is_digits(digits).then(|| digits.parse().ok()).flatten().map(|value| (value, unit))
+    is_digits(digits)
+        .then(|| digits.parse().ok())
+        .flatten()
+        .map(|value| (value, unit))
 }
 
 fn parse_date(text: &str) -> Option<NaiveDate> {
@@ -53,7 +56,11 @@ fn parse_date(text: &str) -> Option<NaiveDate> {
     if !shaped {
         return None;
     }
-    NaiveDate::from_ymd_opt(text[..4].parse().ok()?, text[5..7].parse().ok()?, text[8..].parse().ok()?)
+    NaiveDate::from_ymd_opt(
+        text[..4].parse().ok()?,
+        text[5..7].parse().ok()?,
+        text[8..].parse().ok()?,
+    )
 }
 
 fn parse_time(token: &str) -> Option<&str> {
@@ -76,10 +83,17 @@ impl Timestamp {
         let mut tokens = body.split_whitespace();
         let first = tokens.next()?;
         let (date, inline_time) = match first.split_once('T') {
-            Some((date, time)) if date.len() == 10 => (date, Some(time).filter(|time| !time.is_empty())),
+            Some((date, time)) if date.len() == 10 => {
+                (date, Some(time).filter(|time| !time.is_empty()))
+            }
             _ => (first, None),
         };
-        let mut ts = Timestamp { date: parse_date(date)?, time: None, repeater: None, warning: None };
+        let mut ts = Timestamp {
+            date: parse_date(date)?,
+            time: None,
+            repeater: None,
+            warning: None,
+        };
         for token in inline_time.into_iter().chain(tokens) {
             if let Some(time) = parse_time(token).filter(|_| ts.time.is_none()) {
                 let (hour, minute) = time.split_once(':')?;
@@ -100,9 +114,15 @@ impl Timestamp {
     }
 
     fn repeater(token: &str) -> Option<Repeater> {
-        let kind = [".+", "++", "+"].into_iter().find(|kind| token.starts_with(kind))?;
+        let kind = [".+", "++", "+"]
+            .into_iter()
+            .find(|kind| token.starts_with(kind))?;
         let (value, unit) = amount(&token[kind.len()..])?;
-        Some(Repeater { kind: kind.to_string(), value, unit })
+        Some(Repeater {
+            kind: kind.to_string(),
+            value,
+            unit,
+        })
     }
 
     fn warning(token: &str) -> Option<Warning> {

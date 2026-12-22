@@ -2,7 +2,17 @@ import { describe, expect, it, vi } from "vitest";
 
 import { createAgentStore } from "./agent-store";
 import type { AiRunOptions, AiRunResult, TiddlyAiApi } from "./client";
-import { LEASE_MS, REPLY_TAG, addReply, blockedBy, boardPrompt, createCoordinator, readReplies, readTasks, type BoardWiki } from "./coordinator";
+import {
+  LEASE_MS,
+  REPLY_TAG,
+  addReply,
+  blockedBy,
+  boardPrompt,
+  createCoordinator,
+  readReplies,
+  readTasks,
+  type BoardWiki,
+} from "./coordinator";
 import { AGENT_TASK_TAG } from "./orchestrator";
 
 class FakeTiddler {
@@ -19,20 +29,31 @@ const fakeWiki = () => {
     addTiddler: (tiddler) => tiddlers.set(String((tiddler as FakeTiddler).fields.title), tiddler as FakeTiddler),
     filterTiddlers: (filter) => {
       const tag = filter.match(/tag\[([^\]]+)\]/)?.[1] ?? AGENT_TASK_TAG;
-      return [...tiddlers.values()].filter((t) => String(t.fields.tags ?? "") === tag).map((t) => String(t.fields.title));
+      return [...tiddlers.values()]
+        .filter((t) => String(t.fields.tags ?? "") === tag)
+        .map((t) => String(t.fields.title));
     },
   };
   const addTask = (title: string, fields: Record<string, unknown> = {}) =>
-    wiki.addTiddler(new FakeTiddler({ title, tags: AGENT_TASK_TAG, "agent-status": "todo", text: `Brief for ${title}`, ...fields }));
+    wiki.addTiddler(
+      new FakeTiddler({ title, tags: AGENT_TASK_TAG, "agent-status": "todo", text: `Brief for ${title}`, ...fields }),
+    );
   return { wiki, tiddlers, addTask, field: (title: string, name: string) => tiddlers.get(title)?.fields[name] };
 };
 
-type PendingRun = { options: Omit<AiRunOptions, "cwd">; resolve: (result: AiRunResult) => void; reject: (error: Error) => void };
+type PendingRun = {
+  options: Omit<AiRunOptions, "cwd">;
+  resolve: (result: AiRunResult) => void;
+  reject: (error: Error) => void;
+};
 
 const setup = (clock = { now: 1_000_000 }) => {
   const runs: PendingRun[] = [];
   const api: TiddlyAiApi = {
-    run: vi.fn((options: Omit<AiRunOptions, "cwd">) => new Promise<AiRunResult>((resolve, reject) => runs.push({ options, resolve, reject }))),
+    run: vi.fn(
+      (options: Omit<AiRunOptions, "cwd">) =>
+        new Promise<AiRunResult>((resolve, reject) => runs.push({ options, resolve, reject })),
+    ),
     complete: vi.fn(),
     status: vi.fn(),
   };
@@ -53,8 +74,34 @@ describe("readTasks", () => {
     addTask("Research", { "agent-provider": "codex" });
     addTask("Draft", { "agent-status": "weird" });
     expect(readTasks(wiki)).toEqual([
-      { title: "Research", priority: null, labels: [], due: "", status: "todo", provider: "codex", brief: "Brief for Research", result: "", chatId: "", owner: "", needs: [], lease: 0 },
-      { title: "Draft", priority: null, labels: [], due: "", status: "todo", provider: "claude", brief: "Brief for Draft", result: "", chatId: "", owner: "", needs: [], lease: 0 },
+      {
+        title: "Research",
+        priority: null,
+        labels: [],
+        due: "",
+        status: "todo",
+        provider: "codex",
+        brief: "Brief for Research",
+        result: "",
+        chatId: "",
+        owner: "",
+        needs: [],
+        lease: 0,
+      },
+      {
+        title: "Draft",
+        priority: null,
+        labels: [],
+        due: "",
+        status: "todo",
+        provider: "claude",
+        brief: "Brief for Draft",
+        result: "",
+        chatId: "",
+        owner: "",
+        needs: [],
+        lease: 0,
+      },
     ]);
   });
 });
@@ -123,7 +170,10 @@ describe("createCoordinator", () => {
     const { addTask, runs, coordinator, wiki } = setup();
     addTask("Outline");
     addTask("Draft", { "agent-needs": "Outline [[Source list]]" });
-    expect(blockedBy(readTasks(wiki).find((task) => task.title === "Draft")!, readTasks(wiki))).toEqual(["Outline", "Source list"]);
+    expect(blockedBy(readTasks(wiki).find((task) => task.title === "Draft")!, readTasks(wiki))).toEqual([
+      "Outline",
+      "Source list",
+    ]);
     coordinator.tick();
     expect(runs.map((run) => run.options.prompt)).toEqual(["Brief for Outline"]);
     runs[0].resolve(ok("outlined"));
@@ -161,14 +211,21 @@ describe("createCoordinator", () => {
     coordinator.tick();
     runs[0].resolve(ok("Found three sources."));
     await settle();
-    expect(readReplies(wiki, "Research")).toEqual([expect.objectContaining({ author: "Research", text: "Found three sources." })]);
+    expect(readReplies(wiki, "Research")).toEqual([
+      expect.objectContaining({ author: "Research", text: "Found three sources." }),
+    ]);
   });
 });
 
 describe("replies", () => {
   it("keeps a card's thread as system tiddlers, oldest first", () => {
     const { wiki } = fakeWiki();
-    addReply(wiki, FakeTiddler, { card: "Draft", author: "Orchestrator", text: "Start with the intro", at: new Date(2000) });
+    addReply(wiki, FakeTiddler, {
+      card: "Draft",
+      author: "Orchestrator",
+      text: "Start with the intro",
+      at: new Date(2000),
+    });
     addReply(wiki, FakeTiddler, { card: "Other", author: "X", text: "elsewhere", at: new Date(1500) });
     addReply(wiki, FakeTiddler, { card: "Draft", author: "Reading list", text: "Intro done", at: new Date(1000) });
     const replies = readReplies(wiki, "Draft");
@@ -189,7 +246,11 @@ describe("board tools", () => {
     const { store, runs, coordinator, field } = setup();
     const chatId = store.addChat({ title: "Reading list" });
     const chat = store.getSnapshot().find((entry) => entry.id === chatId)!;
-    coordinator.applyTool(chat, "add_task", { title: "Shortlist", brief: "Pick five", needs: ["Collect", "Rank them"] });
+    coordinator.applyTool(chat, "add_task", {
+      title: "Shortlist",
+      brief: "Pick five",
+      needs: ["Collect", "Rank them"],
+    });
     expect(field("Shortlist", "agent-owner")).toBe("Reading list");
     expect(field("Shortlist", "agent-status")).toBe("todo");
     expect(field("Shortlist", "agent-needs")).toBe("Collect [[Rank them]]");
@@ -208,7 +269,9 @@ describe("board tools", () => {
     coordinator.applyTool(chat, "update_task", { title: "Theirs", status: "done" });
     expect(field("Shortlist", "agent-status")).toBe("done");
     expect(field("Shortlist", "agent-result")).toBe("Picked five");
-    expect(readReplies(wiki, "Shortlist").map((reply) => [reply.author, reply.text])).toEqual([["Reading list", "Picked five"]]);
+    expect(readReplies(wiki, "Shortlist").map((reply) => [reply.author, reply.text])).toEqual([
+      ["Reading list", "Picked five"],
+    ]);
     expect(field("Theirs", "agent-status")).toBe("todo");
   });
 
@@ -218,7 +281,9 @@ describe("board tools", () => {
     const chat = store.getSnapshot().find((entry) => entry.id === chatId)!;
     coordinator.applyTool(chat, "send_message", { to: "Orchestrator", message: "Shortlist ready", task: "Shortlist" });
     coordinator.applyTool(chat, "send_message", { to: "Orchestrator", message: "untracked" });
-    expect(readReplies(wiki, "Shortlist").map((reply) => [reply.author, reply.text])).toEqual([["Reading list", "To Orchestrator: Shortlist ready"]]);
+    expect(readReplies(wiki, "Shortlist").map((reply) => [reply.author, reply.text])).toEqual([
+      ["Reading list", "To Orchestrator: Shortlist ready"],
+    ]);
   });
 
   it("boardPrompt names the other chats and the chat's own open cards", () => {

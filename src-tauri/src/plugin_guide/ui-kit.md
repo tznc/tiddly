@@ -49,13 +49,7 @@ Pass a function to `onClick`. Keep state that the interface shows in `useState`,
 
     function Counter() {
       const [count, setCount] = kit.React.useState(0);
-      return h(
-        kit.Button,
-        { onClick: () => setCount(count + 1) },
-        "Read ",
-        count,
-        " books",
-      );
+      return h(kit.Button, { onClick: () => setCount(count + 1) }, "Read ", count, " books");
     }
     kit.mount(node, h(Counter, null))
 
@@ -69,11 +63,7 @@ A controlled input takes its `value` from state and reports each change through 
         kit.Field,
         null,
         h(kit.FieldLabel, { htmlFor: "book" }, "Book"),
-        h(kit.Input, {
-          id: "book",
-          value: title,
-          onChange: (event) => setTitle(event.target.value),
-        }),
+        h(kit.Input, { id: "book", value: title, onChange: (event) => setTitle(event.target.value) }),
         h(kit.FieldDescription, null, "You typed ", title.length, " characters."),
       );
     }
@@ -86,9 +76,7 @@ Check the value when the user submits, not on every key. Put buttons in a horizo
     function AddBook() {
       const [title, setTitle] = kit.React.useState("");
       const [error, setError] = kit.React.useState("");
-      const [list, setList] = kit.React.useState(
-        wiki.getTiddlerText("Reading list", ""),
-      );
+      const [list, setList] = kit.React.useState(wiki.getTiddlerText("Reading list", ""));
       const save = (event) => {
         event.preventDefault();
         if (!title.trim()) return setError("Enter a title.");
@@ -116,11 +104,7 @@ Check the value when the user submits, not on every key. Put buttons in a horizo
             }),
             h(kit.FieldError, null, error || null),
           ),
-          h(
-            kit.Field,
-            { orientation: "horizontal" },
-            h(kit.Button, { type: "submit" }, "Add to reading list"),
-          ),
+          h(kit.Field, { orientation: "horizontal" }, h(kit.Button, { type: "submit" }, "Add to reading list")),
           h(kit.FieldDescription, null, "Reading list: ", list),
         ),
       );
@@ -139,11 +123,7 @@ A `Field` groups one control with its label, description and error. Put fields i
       kit.Field,
       null,
       h(kit.FieldLabel, { htmlFor: "name" }, "Name"),
-      h(kit.Input, {
-        id: "name",
-        placeholder: "Reading list",
-        "aria-describedby": "name-help",
-      }),
+      h(kit.Input, { id: "name", placeholder: "Reading list", "aria-describedby": "name-help" }),
       h(kit.FieldDescription, { id: "name-help" }, "Shown in the sidebar."),
     )
 
@@ -153,11 +133,7 @@ When a value is wrong, set `data-invalid` on the `Field` and `aria-invalid` on t
       kit.Field,
       { "data-invalid": true },
       h(kit.FieldLabel, { htmlFor: "slug" }, "Slug"),
-      h(kit.Input, {
-        id: "slug",
-        "aria-invalid": true,
-        defaultValue: "Reading List",
-      }),
+      h(kit.Input, { id: "slug", "aria-invalid": true, defaultValue: "Reading List" }),
       h(kit.FieldError, null, "Use lowercase letters, digits and dashes."),
     )
 
@@ -177,18 +153,8 @@ Put a switch or checkbox beside its label with `orientation="horizontal"`.
       h(
         kit.FieldGroup,
         null,
-        h(
-          kit.Field,
-          null,
-          h(kit.FieldLabel, { htmlFor: "book-title" }, "Title"),
-          h(kit.Input, { id: "book-title" }),
-        ),
-        h(
-          kit.Field,
-          null,
-          h(kit.FieldLabel, { htmlFor: "book-notes" }, "Notes"),
-          h(kit.Textarea, { id: "book-notes" }),
-        ),
+        h(kit.Field, null, h(kit.FieldLabel, { htmlFor: "book-title" }, "Title"), h(kit.Input, { id: "book-title" })),
+        h(kit.Field, null, h(kit.FieldLabel, { htmlFor: "book-notes" }, "Notes"), h(kit.Textarea, { id: "book-notes" })),
       ),
     )
 

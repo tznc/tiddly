@@ -30,7 +30,9 @@ it("captures importing an Anki package and reviewing its cards", async () => {
 
   const apkg = join(mkdtempSync(join(tmpdir(), "tiddly-apkg-")), "Spanish.apkg");
   execFileSync("python3", [resolve("scripts/screenshot/fixtures/make_apkg.py"), apkg]);
-  dropHandlers.forEach((handler) => handler({ payload: { type: "drop", paths: [apkg], position: { x: 100, y: 100 } } }));
+  dropHandlers.forEach((handler) =>
+    handler({ payload: { type: "drop", paths: [apkg], position: { x: 100, y: 100 } } }),
+  );
   await screen.findByText("Import 1 file?");
   await user.click(await screen.findByRole("button", { name: "Import" }));
   await screen.findByText(/Imported/);
@@ -40,9 +42,7 @@ it("captures importing an Anki package and reviewing its cards", async () => {
   await iframeQueries.findAllByText("Days of the week");
   await captureDocument(iframeDoc, {
     name: "srs-apkg-import-01-notes",
-    expectations: [
-      "The All list shows the imported notes 'perro', 'gato means cat' and 'Days of the week'.",
-    ],
+    expectations: ["The All list shows the imported notes 'perro', 'gato means cat' and 'Days of the week'."],
   });
 
   await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));

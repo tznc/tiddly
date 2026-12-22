@@ -21,14 +21,21 @@ export const base64ToBytes = (base64: string): Uint8Array => {
   return bytes;
 };
 
-export const loadPdfBytes = async (title: string, bridge: PdfBridge | undefined, wiki: TextWiki): Promise<Uint8Array> => {
-  const text = bridge ? String((await bridge.tw_get_tiddler(title)).text ?? "") : (wiki.getTiddlerText(title, "") ?? "");
+export const loadPdfBytes = async (
+  title: string,
+  bridge: PdfBridge | undefined,
+  wiki: TextWiki,
+): Promise<Uint8Array> => {
+  const text = bridge
+    ? String((await bridge.tw_get_tiddler(title)).text ?? "")
+    : (wiki.getTiddlerText(title, "") ?? "");
   if (!text) throw new Error(`"${title}" has no PDF data`);
   return base64ToBytes(text);
 };
 
 export const findBridge = (win: Window): PdfBridge | undefined => {
-  const lookup = (w: Window | null) => (w as unknown as { __TW_TAURI_BRIDGE__?: PdfBridge } | null)?.__TW_TAURI_BRIDGE__;
+  const lookup = (w: Window | null) =>
+    (w as unknown as { __TW_TAURI_BRIDGE__?: PdfBridge } | null)?.__TW_TAURI_BRIDGE__;
   try {
     return lookup(win) ?? lookup(win.parent);
   } catch {

@@ -2,7 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createDrawingSession } from "./drawing-session";
 import { parseScene, serializeScene } from "./excalidraw-core";
 
-const scene = (...ids: string[]) => ({ elements: ids.map((id) => ({ id, type: "rectangle" })), appState: {}, files: {} });
+const scene = (...ids: string[]) => ({
+  elements: ids.map((id) => ({ id, type: "rectangle" })),
+  appState: {},
+  files: {},
+});
 
 describe("createDrawingSession", () => {
   let stored = "";

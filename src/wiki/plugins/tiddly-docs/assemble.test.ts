@@ -1,20 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  buildDocRequest,
-  docTitles,
-  leadingPragmas,
-  sectionFormat,
-  splitBlocks,
-  type DocWiki,
-} from "./assemble";
+import { buildDocRequest, docTitles, leadingPragmas, sectionFormat, splitBlocks, type DocWiki } from "./assemble";
 
 type Fields = Record<string, unknown>;
 
 function fakeWiki(tiddlers: Record<string, Fields>): DocWiki {
   return {
-    getTiddler: (title) =>
-      tiddlers[title] ? { fields: { title, ...tiddlers[title] } } : undefined,
+    getTiddler: (title) => (tiddlers[title] ? { fields: { title, ...tiddlers[title] } } : undefined),
     renderText: (_out, _type, text, options) =>
       `<html of="${String(options?.variables?.currentTiddler)}">${text}</html>`,
   };
@@ -36,11 +28,7 @@ describe("sectionFormat", () => {
 
 describe("splitBlocks", () => {
   it("splits a body at block-level transclusions, keeping the text between them", () => {
-    expect(
-      splitBlocks(
-        "Intro\ntext\n\n{{A}}\n  {{B||Tpl}}  \nInline {{C}} stays\n\n",
-      ),
-    ).toEqual([
+    expect(splitBlocks("Intro\ntext\n\n{{A}}\n  {{B||Tpl}}  \nInline {{C}} stays\n\n")).toEqual([
       { kind: "text", text: "Intro\ntext" },
       { kind: "transclude", title: "A", template: null },
       { kind: "transclude", title: "B", template: "Tpl" },
@@ -52,11 +40,8 @@ describe("splitBlocks", () => {
 
 describe("leadingPragmas", () => {
   it("returns the pragma lines at the top of a wikitext body, including multi-line definitions", () => {
-    const body =
-      "\\whitespace trim\n\\define greet(name)\nHi $name$\n\\end\n\\define one() 1\n\nBody";
-    expect(leadingPragmas(body)).toBe(
-      "\\whitespace trim\n\\define greet(name)\nHi $name$\n\\end\n\\define one() 1",
-    );
+    const body = "\\whitespace trim\n\\define greet(name)\nHi $name$\n\\end\n\\define one() 1\n\nBody";
+    expect(leadingPragmas(body)).toBe("\\whitespace trim\n\\define greet(name)\nHi $name$\n\\end\n\\define one() 1");
     expect(leadingPragmas("Body\n\\define late() x")).toBe("");
   });
 });
@@ -142,9 +127,7 @@ describe("buildDocRequest", () => {
 
   it("names missing and circular transclusions in the error", () => {
     expect(() => buildDocRequest(fakeWiki({}), "Gone")).toThrow(/Gone/);
-    expect(() =>
-      buildDocRequest(fakeWiki({ P: { text: "{{Missing section}}" } }), "P"),
-    ).toThrow(/Missing section/);
+    expect(() => buildDocRequest(fakeWiki({ P: { text: "{{Missing section}}" } }), "P")).toThrow(/Missing section/);
     const loop = fakeWiki({ A: { text: "{{B}}" }, B: { text: "{{A}}" } });
     expect(() => buildDocRequest(loop, "A")).toThrow(/A → B → A/);
   });
@@ -157,13 +140,6 @@ describe("docTitles", () => {
       Chapter: { text: "{{Book}}\n{{Section}}" },
       Section: { text: "x" },
     });
-    expect(docTitles(wiki, "Book")).toEqual([
-      "Book",
-      "Chapter",
-      "Section",
-      "Fig",
-      "Tpl",
-      "Gone",
-    ]);
+    expect(docTitles(wiki, "Book")).toEqual(["Book", "Chapter", "Section", "Fig", "Tpl", "Gone"]);
   });
 });

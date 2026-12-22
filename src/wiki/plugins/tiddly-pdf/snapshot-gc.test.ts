@@ -13,7 +13,9 @@ describe("snapshotsToDelete", () => {
   };
 
   it("deletes the snapshot of a deleted annotation", () => {
-    expect(snapshotsToDelete({ ...base, deleted: new Set(["P/annotation/1"]) })).toEqual(["P/annotation/1/snapshot.png"]);
+    expect(snapshotsToDelete({ ...base, deleted: new Set(["P/annotation/1"]) })).toEqual([
+      "P/annotation/1/snapshot.png",
+    ]);
   });
 
   it("keeps it while the annotation sits in the trash, or after a restore under a new title", () => {
@@ -23,9 +25,9 @@ describe("snapshotsToDelete", () => {
   });
 
   it("deletes it once the trash entry is deleted for good", () => {
-    expect(
-      snapshotsToDelete({ ...base, prevTrashRefs: new Set(["P/annotation/2/snapshot.png"]) }),
-    ).toEqual(["P/annotation/2/snapshot.png"]);
+    expect(snapshotsToDelete({ ...base, prevTrashRefs: new Set(["P/annotation/2/snapshot.png"]) })).toEqual([
+      "P/annotation/2/snapshot.png",
+    ]);
   });
 
   it("leaves snapshots alone when nothing that referenced them changed (e.g. mid-sync)", () => {

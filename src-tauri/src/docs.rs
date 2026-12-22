@@ -52,7 +52,13 @@ pub struct DocTarget {
 }
 
 pub fn targets() -> Vec<DocTarget> {
-    TARGETS.iter().map(|(id, ext)| DocTarget { id: id.to_string(), extension: ext.to_string() }).collect()
+    TARGETS
+        .iter()
+        .map(|(id, ext)| DocTarget {
+            id: id.to_string(),
+            extension: ext.to_string(),
+        })
+        .collect()
 }
 
 /// The outcome of one export target.
@@ -88,21 +94,35 @@ pub fn export_to_dir(
         .iter()
         .enumerate()
         .map(|(done, target)| {
-            progress(ExportProgress { target: target.clone(), done, total });
+            progress(ExportProgress {
+                target: target.clone(),
+                done,
+                total,
+            });
             let written = TARGETS
                 .iter()
                 .find(|(name, _)| name == target)
                 .ok_or_else(|| format!("unknown export target '{target}'"))
                 .and_then(|(_, ext)| {
-                    std::fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
+                    std::fs::create_dir_all(dir)
+                        .map_err(|error| format!("{}: {error}", dir.display()))?;
                     let path = dir.join(format!("{stem}.{ext}"));
                     let bytes = render(request, target)?;
-                    std::fs::write(&path, bytes).map_err(|error| format!("{}: {error}", path.display()))?;
+                    std::fs::write(&path, bytes)
+                        .map_err(|error| format!("{}: {error}", path.display()))?;
                     Ok(path.display().to_string())
                 });
             match written {
-                Ok(path) => ExportResult { target: target.clone(), path: Some(path), error: None },
-                Err(error) => ExportResult { target: target.clone(), path: None, error: Some(error) },
+                Ok(path) => ExportResult {
+                    target: target.clone(),
+                    path: Some(path),
+                    error: None,
+                },
+                Err(error) => ExportResult {
+                    target: target.clone(),
+                    path: None,
+                    error: Some(error),
+                },
             }
         })
         .collect()
@@ -113,10 +133,20 @@ pub fn export_to_dir(
 fn safe_file_stem(title: &str) -> String {
     let cleaned: String = title
         .chars()
-        .map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '_' } else { c })
+        .map(|c| {
+            if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
         .collect();
     let cleaned = cleaned.trim().trim_start_matches('.').trim();
-    if cleaned.is_empty() { "document".to_string() } else { cleaned.to_string() }
+    if cleaned.is_empty() {
+        "document".to_string()
+    } else {
+        cleaned.to_string()
+    }
 }
 
 /// Section sources are user content, so every conversion runs with
@@ -384,7 +414,10 @@ mod tests {
         assert!(err.contains("Broken"), "{err}");
     }
 
-    fn export_all(stem: &str, targets: &[&str]) -> (tempfile::TempDir, Vec<ExportResult>, Vec<ExportProgress>) {
+    fn export_all(
+        stem: &str,
+        targets: &[&str],
+    ) -> (tempfile::TempDir, Vec<ExportResult>, Vec<ExportProgress>) {
         let dir = tempfile::tempdir().expect("tempdir");
         let mut events = Vec::new();
         let targets: Vec<String> = targets.iter().map(|t| t.to_string()).collect();
@@ -404,7 +437,10 @@ mod tests {
         assert!(results.iter().all(|r| r.error.is_none()), "{results:?}");
         assert!(dir.path().join("My Paper.html").is_file());
         assert!(dir.path().join("My Paper.pdf").is_file());
-        assert_eq!(results[1].path.as_deref(), Some(dir.path().join("My Paper.pdf").to_str().unwrap()));
+        assert_eq!(
+            results[1].path.as_deref(),
+            Some(dir.path().join("My Paper.pdf").to_str().unwrap())
+        );
     }
 
     #[test]
@@ -420,16 +456,31 @@ mod tests {
     fn export_file_stem_cannot_escape_the_folder() {
         let (dir, results, _) = export_all("../../etc/pa:ss/wd", &["markdown"]);
         let path = results[0].path.clone().expect("written");
-        assert!(std::path::Path::new(&path).starts_with(dir.path()), "{path}");
+        assert!(
+            std::path::Path::new(&path).starts_with(dir.path()),
+            "{path}"
+        );
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
-        assert_eq!(export_all("  ", &["markdown"]).1[0].path.as_deref().map(|p| p.ends_with("document.md")), Some(true));
+        assert_eq!(
+            export_all("  ", &["markdown"]).1[0]
+                .path
+                .as_deref()
+                .map(|p| p.ends_with("document.md")),
+            Some(true)
+        );
     }
 
     #[test]
     fn export_creates_the_folder() {
         let dir = tempfile::tempdir().expect("tempdir");
         let nested = dir.path().join("exports").join("deeper");
-        let results = export_to_dir(&request(vec![section("markdown", "x")]), &["markdown".into()], &nested, "doc", |_| {});
+        let results = export_to_dir(
+            &request(vec![section("markdown", "x")]),
+            &["markdown".into()],
+            &nested,
+            "doc",
+            |_| {},
+        );
         assert!(results[0].error.is_none(), "{results:?}");
         assert!(nested.join("doc.md").is_file());
     }
@@ -438,7 +489,10 @@ mod tests {
     fn export_reports_progress_per_target() {
         let (_, _, events) = export_all("doc", &["html", "markdown"]);
         assert_eq!(
-            events.iter().map(|e| (e.target.as_str(), e.done, e.total)).collect::<Vec<_>>(),
+            events
+                .iter()
+                .map(|e| (e.target.as_str(), e.done, e.total))
+                .collect::<Vec<_>>(),
             [("html", 0, 2), ("markdown", 1, 2)]
         );
     }

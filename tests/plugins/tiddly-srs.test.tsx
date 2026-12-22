@@ -50,7 +50,9 @@ describe("flashcard review", () => {
 
     await twPutTiddler("Geography", { text: `What is the capital of France? :: Paris <!--srs:${id}-->` });
     iframeWin.postMessage({ type: "tiddly:window-focused" }, "*");
-    await waitFor(() => expect(tw.wiki.getTiddlerText("Geography")).toContain("What is the capital"), { timeout: 10000 });
+    await waitFor(() => expect(tw.wiki.getTiddlerText("Geography")).toContain("What is the capital"), {
+      timeout: 10000,
+    });
     await user.click(await iframeQueries.findByRole("button", { name: "Check again" }));
     await iframeQueries.findByText("All caught up");
     expect(iframeQueries.queryByText("What is the capital of France?")).toBeNull();
@@ -60,22 +62,37 @@ describe("flashcard review", () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
-    const tw = (iframeWin as unknown as {
-      $tw: { wiki: { tiddlerExists(title: string): boolean; renderText(output: string, type: string, text: string): string } };
-    }).$tw;
+    const tw = (
+      iframeWin as unknown as {
+        $tw: {
+          wiki: {
+            tiddlerExists(title: string): boolean;
+            renderText(output: string, type: string, text: string): string;
+          };
+        };
+      }
+    ).$tw;
     await twPutTiddler("Cell", { text: "The {{c1::mitochondria}} makes {{c2::ATP::a molecule}}." });
     await waitFor(() => expect(tw.wiki.tiddlerExists("Cell")).toBe(true));
 
-    expect(tw.wiki.renderText("text/html", "text/vnd.tiddlywiki", "The {{c1::mitochondria::organelle}} works")).toContain(
-      '<span class="tiddly-cloze" title="organelle">mitochondria</span>',
-    );
+    expect(
+      tw.wiki.renderText("text/html", "text/vnd.tiddlywiki", "The {{c1::mitochondria::organelle}} works"),
+    ).toContain('<span class="tiddly-cloze" title="organelle">mitochondria</span>');
 
     await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
-    await waitFor(() => expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent).toBe("The [...] makes ATP."));
+    await waitFor(() =>
+      expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent).toBe("The [...] makes ATP."),
+    );
     await user.keyboard(" ");
-    await waitFor(() => expect(iframeBody.querySelector(".tiddly-srs-answer .tiddly-cloze-answer")?.textContent).toBe("mitochondria"));
+    await waitFor(() =>
+      expect(iframeBody.querySelector(".tiddly-srs-answer .tiddly-cloze-answer")?.textContent).toBe("mitochondria"),
+    );
     await user.keyboard("3");
-    await waitFor(() => expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent).toBe("The mitochondria makes [a molecule]."));
+    await waitFor(() =>
+      expect(iframeBody.querySelector(".tiddly-srs-question")?.textContent).toBe(
+        "The mitochondria makes [a molecule].",
+      ),
+    );
 
     await waitFor(async () => {
       expect(String((await twGetTiddler("Cell"))?.text ?? "")).toMatch(/<!--srs:[0-9a-z]+-->$/);
@@ -118,7 +135,13 @@ describe("flashcard review", () => {
 
   it("reviews an Anki deck through AnkiConnect in a sandboxed frame", async () => {
     const anki = await startFakeAnki([
-      { id: "10", deck: "Spanish", question: "perro<script>parent.pwned = true</script>", answer: "dog", queue: "review" },
+      {
+        id: "10",
+        deck: "Spanish",
+        question: "perro<script>parent.pwned = true</script>",
+        answer: "dog",
+        queue: "review",
+      },
       { id: "11", deck: "Spanish", question: "gato", answer: "cat", queue: "new" },
     ]);
     process.env.TIDDLY_ANKICONNECT_URL = anki.url;
@@ -136,7 +159,9 @@ describe("flashcard review", () => {
       expect((await iframeQueries.findByTitle("Anki card answer")).getAttribute("srcdoc")).toContain("dog");
       await user.click(await iframeQueries.findByRole("button", { name: /^Good/ }));
 
-      await waitFor(() => expect(iframeQueries.getByTitle("Anki card question").getAttribute("srcdoc")).toContain("gato"));
+      await waitFor(() =>
+        expect(iframeQueries.getByTitle("Anki card question").getAttribute("srcdoc")).toContain("gato"),
+      );
       expect(anki.answers).toEqual([{ cardId: "10", rating: "good" }]);
     } finally {
       delete process.env.TIDDLY_ANKICONNECT_URL;

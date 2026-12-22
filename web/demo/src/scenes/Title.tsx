@@ -11,7 +11,13 @@ export function Title() {
       <Backdrop hue={1} />
       <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", gap: 48 }}>
         <Logo size={190} style={{ opacity: p, transform: `translateY(${(1 - p) * 16}px)` }} />
-        <Headline title="Your knowledge base" mute="in every app and on every device." size={84} align="center" delay={24} />
+        <Headline
+          title="Your knowledge base"
+          mute="in every app and on every device."
+          size={84}
+          align="center"
+          delay={24}
+        />
       </AbsoluteFill>
     </AbsoluteFill>
   );

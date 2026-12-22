@@ -226,7 +226,10 @@ export function formatScheduleSummary(schedule: ReminderSchedule): string {
     return Number.isNaN(date.getTime()) ? "Unscheduled" : formatDateTime(date);
   }
   if (schedule.type === "interval") {
-    const { hours, minutes } = { hours: new Date(schedule.anchorAt).getHours(), minutes: new Date(schedule.anchorAt).getMinutes() };
+    const { hours, minutes } = {
+      hours: new Date(schedule.anchorAt).getHours(),
+      minutes: new Date(schedule.anchorAt).getMinutes(),
+    };
     const days = Math.max(1, schedule.everyDays);
     const cadence = days === 1 ? "Every day" : `Every ${days} days`;
     return `${cadence} at ${formatTimeOfDay(hours, minutes)}`;
@@ -235,7 +238,11 @@ export function formatScheduleSummary(schedule: ReminderSchedule): string {
   const sorted = [...schedule.daysOfWeek].sort((a, b) => a - b);
   const isWeekdays = sorted.length === 5 && sorted.every((d, i) => d === i + 1);
   const isEveryDay = sorted.length === 7;
-  const dayLabel = isEveryDay ? "Every day" : isWeekdays ? "Every weekday" : `Every ${sorted.map((d) => WEEKDAY_LABELS[d]).join(", ")}`;
+  const dayLabel = isEveryDay
+    ? "Every day"
+    : isWeekdays
+      ? "Every weekday"
+      : `Every ${sorted.map((d) => WEEKDAY_LABELS[d]).join(", ")}`;
   return `${dayLabel} at ${formatTimeOfDay(hours, minutes)}`;
 }
 

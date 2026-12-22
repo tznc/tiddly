@@ -17,17 +17,10 @@ export type PaletteCommand = {
 
 const KEY = "tiddlyCmdkCommands";
 
-export const registerPaletteCommands = (
-  host: Record<string, unknown>,
-  commands: PaletteCommand[],
-): void => {
+export const registerPaletteCommands = (host: Record<string, unknown>, commands: PaletteCommand[]): void => {
   const ids = new Set(commands.map((c) => c.id));
-  host[KEY] = [
-    ...listPaletteCommands(host).filter((c) => !ids.has(c.id)),
-    ...commands,
-  ];
+  host[KEY] = [...listPaletteCommands(host).filter((c) => !ids.has(c.id)), ...commands];
 };
 
-export const listPaletteCommands = (
-  host: Record<string, unknown>,
-): PaletteCommand[] => (host[KEY] as PaletteCommand[] | undefined) ?? [];
+export const listPaletteCommands = (host: Record<string, unknown>): PaletteCommand[] =>
+  (host[KEY] as PaletteCommand[] | undefined) ?? [];

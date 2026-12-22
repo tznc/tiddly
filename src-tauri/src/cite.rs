@@ -45,7 +45,8 @@ pub(crate) fn parse_library(text: &str, format: BibFormat) -> AppResult<Vec<Valu
 
     let doc = match format {
         BibFormat::CslJson => {
-            csljson::read_document_unpadded(text, context.limits.max_nesting_depth).map_err(failed)?
+            csljson::read_document_unpadded(text, context.limits.max_nesting_depth)
+                .map_err(failed)?
         }
         BibFormat::BibTeX | BibFormat::BibLaTeX | BibFormat::Ris => {
             let weavon_format = match format {
@@ -53,17 +54,25 @@ pub(crate) fn parse_library(text: &str, format: BibFormat) -> AppResult<Vec<Valu
                 BibFormat::Ris => WeavonFormat::Ris,
                 _ => WeavonFormat::BibLaTeX,
             };
-            let references = weavon::bibliography_references(&mut context, text, "library", weavon_format).map_err(failed)?;
+            let references =
+                weavon::bibliography_references(&mut context, text, "library", weavon_format)
+                    .map_err(failed)?;
             let mut meta = Meta::default();
-            meta.0.insert("references".into(), MetaValue::MetaList(references));
-            Pandoc { meta, blocks: Vec::new() }
+            meta.0
+                .insert("references".into(), MetaValue::MetaList(references));
+            Pandoc {
+                meta,
+                blocks: Vec::new(),
+            }
         }
     };
 
     let Some(Writer::Text(writer)) = csljson::writer("csljson") else {
         return Err("Weavon has no CSL-JSON writer".into());
     };
-    let json = writer.write(&doc, &WriterOptions::default(), &mut context).map_err(failed)?;
+    let json = writer
+        .write(&doc, &WriterOptions::default(), &mut context)
+        .map_err(failed)?;
     if json.trim().is_empty() {
         return Ok(Vec::new());
     }
@@ -111,7 +120,11 @@ pub(crate) struct Rendered {
 /// Formats citation groups and their bibliography with a CSL style.
 ///
 /// `style` is CSL XML text; `None` uses Weavon's built-in author-date style.
-pub(crate) fn render(groups: &[Vec<CiteItem>], references: &[Value], style: Option<&str>) -> AppResult<Rendered> {
+pub(crate) fn render(
+    groups: &[Vec<CiteItem>],
+    references: &[Value],
+    style: Option<&str>,
+) -> AppResult<Rendered> {
     use weavon::ast::{Attr, Block, Citation, CitationMode, Inline, MetaValue, Pandoc};
     use weavon::citeproc::{csljson, filter};
     use weavon::{Context, ConversionLimits, PureHost};
@@ -125,12 +138,16 @@ pub(crate) fn render(groups: &[Vec<CiteItem>], references: &[Value], style: Opti
     // The style lives in an in-memory host: the CSL processor never touches the disk or network.
     let mut host = PureHost::default();
     if let Some(style) = style {
-        host.files.insert(STYLE_FILE.into(), style.as_bytes().to_vec());
+        host.files
+            .insert(STYLE_FILE.into(), style.as_bytes().to_vec());
     }
     let mut context = Context::new(Box::new(host));
     context.set_conversion_limits(ConversionLimits::restricted());
 
-    let known: std::collections::HashSet<&str> = references.iter().filter_map(|item| item["id"].as_str()).collect();
+    let known: std::collections::HashSet<&str> = references
+        .iter()
+        .filter_map(|item| item["id"].as_str())
+        .collect();
     let mut missing: Vec<String> = Vec::new();
     for item in groups.iter().flatten() {
         if !known.contains(item.key.as_str()) && !missing.contains(&item.key) {
@@ -139,11 +156,17 @@ pub(crate) fn render(groups: &[Vec<CiteItem>], references: &[Value], style: Opti
     }
 
     let library_json = serde_json::to_string(references).map_err(|error| error.to_string())?;
-    let library = csljson::read_document_unpadded(&library_json, context.limits.max_nesting_depth).map_err(failed)?;
-    let mut doc = Pandoc { meta: library.meta, blocks: Vec::new() };
+    let library = csljson::read_document_unpadded(&library_json, context.limits.max_nesting_depth)
+        .map_err(failed)?;
+    let mut doc = Pandoc {
+        meta: library.meta,
+        blocks: Vec::new(),
+    };
     doc.meta.0.remove("nocite");
     if style.is_some() {
-        doc.meta.0.insert("csl".into(), MetaValue::MetaString(STYLE_FILE.into()));
+        doc.meta
+            .0
+            .insert("csl".into(), MetaValue::MetaString(STYLE_FILE.into()));
     }
 
     let words = |text: &str| -> Vec<Inline> {
@@ -176,29 +199,54 @@ pub(crate) fn render(groups: &[Vec<CiteItem>], references: &[Value], style: Opti
                 hash: 0,
             })
             .collect();
-        doc.blocks.push(Block::Para(vec![Inline::Cite(Box::new((citations, Vec::new())))]));
+        doc.blocks.push(Block::Para(vec![Inline::Cite(Box::new((
+            citations,
+            Vec::new(),
+        )))]));
     }
-    let refs_attr = Attr { id: "refs".into(), classes: Vec::new(), attributes: Vec::new() };
-    doc.blocks.push(Block::Div(Box::new((refs_attr, Vec::new()))));
+    let refs_attr = Attr {
+        id: "refs".into(),
+        classes: Vec::new(),
+        attributes: Vec::new(),
+    };
+    doc.blocks
+        .push(Block::Div(Box::new((refs_attr, Vec::new()))));
 
-    let mut find_resource = |context: &mut Context, name: &str| context.host().file_exists(name).then(|| name.to_owned());
+    let mut find_resource = |context: &mut Context, name: &str| {
+        context.host().file_exists(name).then(|| name.to_owned())
+    };
     let mut yaml_references = |_: &mut Context, _: &str, _: &str| Ok(Vec::new());
-    let hooks = filter::Hooks { find_resource: &mut find_resource, yaml_references: &mut yaml_references, bib_references: None };
+    let hooks = filter::Hooks {
+        find_resource: &mut find_resource,
+        yaml_references: &mut yaml_references,
+        bib_references: None,
+    };
     filter::process_citations(&mut context, &mut doc, hooks).map_err(failed)?;
 
     let Some(weavon::Writer::Text(html)) = weavon::formats::writer("html") else {
         return Err("Weavon has no HTML writer".into());
     };
     let write = |blocks: Vec<Block>, context: &mut Context| -> AppResult<String> {
-        let part = Pandoc { meta: Default::default(), blocks };
+        let part = Pandoc {
+            meta: Default::default(),
+            blocks,
+        };
         let mut options = weavon::WriterOptions::default();
         options.wrap_text = weavon::WrapOption::WrapNone;
-        Ok(html.write(&part, &options, context).map_err(failed)?.to_string())
+        Ok(html
+            .write(&part, &options, context)
+            .map_err(failed)?
+            .to_string())
     };
 
-    let mut rendered = Rendered { missing, ..Rendered::default() };
+    let mut rendered = Rendered {
+        missing,
+        ..Rendered::default()
+    };
     for block in doc.blocks.iter().take(groups.len()) {
-        let Block::Para(inlines) = block else { continue };
+        let Block::Para(inlines) = block else {
+            continue;
+        };
         let text = write(vec![Block::Plain(inlines.clone())], &mut context)?;
         rendered.citations.push(text.trim().to_owned());
     }
@@ -209,9 +257,17 @@ pub(crate) fn render(groups: &[Vec<CiteItem>], references: &[Value], style: Opti
         }
         for entry in &div.1 {
             let Block::Div(entry) = entry else { continue };
-            let key = entry.0.id.strip_prefix("ref-").unwrap_or(&entry.0.id).to_owned();
+            let key = entry
+                .0
+                .id
+                .strip_prefix("ref-")
+                .unwrap_or(&entry.0.id)
+                .to_owned();
             let html = write(entry.1.clone(), &mut context)?;
-            rendered.bibliography.push(BibEntry { key, html: html.trim().to_owned() });
+            rendered.bibliography.push(BibEntry {
+                key,
+                html: html.trim().to_owned(),
+            });
         }
     }
     Ok(rendered)
@@ -229,7 +285,11 @@ pub(crate) struct BundledStyle {
 pub(crate) const DEFAULT_STYLE: &str = "apa";
 
 pub(crate) const BUNDLED_STYLES: &[BundledStyle] = &[
-    BundledStyle { id: "apa", title: "APA 7th edition", text: include_str!("../styles/apa.csl") },
+    BundledStyle {
+        id: "apa",
+        title: "APA 7th edition",
+        text: include_str!("../styles/apa.csl"),
+    },
     BundledStyle {
         id: "chicago-author-date",
         title: "Chicago (author-date)",
@@ -240,7 +300,11 @@ pub(crate) const BUNDLED_STYLES: &[BundledStyle] = &[
         title: "Harvard (Cite Them Right)",
         text: include_str!("../styles/harvard-cite-them-right.csl"),
     },
-    BundledStyle { id: "ieee", title: "IEEE", text: include_str!("../styles/ieee.csl") },
+    BundledStyle {
+        id: "ieee",
+        title: "IEEE",
+        text: include_str!("../styles/ieee.csl"),
+    },
     BundledStyle {
         id: "nlm-citation-sequence",
         title: "Vancouver (NLM)",
@@ -250,12 +314,16 @@ pub(crate) const BUNDLED_STYLES: &[BundledStyle] = &[
 
 /// The CSL text for a style setting: a bundled style id, a `.csl` file path, or nothing for APA 7.
 pub(crate) fn resolve_style(style: Option<&str>) -> AppResult<String> {
-    let style = style.map(str::trim).filter(|style| !style.is_empty()).unwrap_or(DEFAULT_STYLE);
+    let style = style
+        .map(str::trim)
+        .filter(|style| !style.is_empty())
+        .unwrap_or(DEFAULT_STYLE);
     if let Some(bundled) = BUNDLED_STYLES.iter().find(|bundled| bundled.id == style) {
         return Ok(bundled.text.to_owned());
     }
     if style.to_ascii_lowercase().ends_with(".csl") {
-        return std::fs::read_to_string(style).map_err(|error| format!("Cannot read style {style}: {error}"));
+        return std::fs::read_to_string(style)
+            .map_err(|error| format!("Cannot read style {style}: {error}"));
     }
     Err(format!("Unknown citation style: {style}"))
 }
@@ -270,33 +338,65 @@ mod tests {
     }
 
     fn cite(key: &str) -> CiteItem {
-        CiteItem { key: key.into(), ..CiteItem::default() }
+        CiteItem {
+            key: key.into(),
+            ..CiteItem::default()
+        }
     }
 
     #[test]
     fn default_style_formats_author_date_citations_and_bibliography() {
         let out = render(&[vec![cite("smith2024")]], &library(), None).unwrap();
         assert_eq!(out.citations.len(), 1);
-        assert!(out.citations[0].contains("Smith") && out.citations[0].contains("2024"), "{:?}", out.citations);
+        assert!(
+            out.citations[0].contains("Smith") && out.citations[0].contains("2024"),
+            "{:?}",
+            out.citations
+        );
         assert_eq!(out.bibliography.len(), 1, "only cited sources are listed");
         assert_eq!(out.bibliography[0].key, "smith2024");
-        assert!(out.bibliography[0].html.contains("“Spaced Repetition at Scale.”"), "{:?}", out.bibliography);
+        assert!(
+            out.bibliography[0]
+                .html
+                .contains("“Spaced Repetition at Scale.”"),
+            "{:?}",
+            out.bibliography
+        );
         assert!(out.missing.is_empty());
     }
 
     #[test]
     fn groups_keep_their_order_and_locators() {
-        let located = CiteItem { suffix: ", p. 12".into(), ..cite("lee2020") };
+        let located = CiteItem {
+            suffix: ", p. 12".into(),
+            ..cite("lee2020")
+        };
         let out = render(&[vec![cite("smith2024")], vec![located]], &library(), None).unwrap();
         assert!(out.citations[0].contains("Smith"));
-        assert!(out.citations[1].contains("Lee") && out.citations[1].contains("12"), "{:?}", out.citations);
+        assert!(
+            out.citations[1].contains("Lee") && out.citations[1].contains("12"),
+            "{:?}",
+            out.citations
+        );
         assert_eq!(out.bibliography.len(), 2);
     }
 
     #[test]
     fn suppress_author_shows_only_the_year() {
-        let out = render(&[vec![CiteItem { suppress_author: true, ..cite("lee2020") }]], &library(), None).unwrap();
-        assert!(out.citations[0].contains("2020") && !out.citations[0].contains("Lee"), "{:?}", out.citations);
+        let out = render(
+            &[vec![CiteItem {
+                suppress_author: true,
+                ..cite("lee2020")
+            }]],
+            &library(),
+            None,
+        )
+        .unwrap();
+        assert!(
+            out.citations[0].contains("2020") && !out.citations[0].contains("Lee"),
+            "{:?}",
+            out.citations
+        );
     }
 
     #[test]
@@ -309,10 +409,22 @@ mod tests {
     #[test]
     fn a_given_csl_style_is_used() {
         let style = fixture("numeric.csl");
-        let out = render(&[vec![cite("lee2020")], vec![cite("smith2024")]], &library(), Some(&style)).unwrap();
-        assert_eq!(out.citations[0], r#"<span class="citation" data-cites="lee2020">[1]</span>"#);
+        let out = render(
+            &[vec![cite("lee2020")], vec![cite("smith2024")]],
+            &library(),
+            Some(&style),
+        )
+        .unwrap();
+        assert_eq!(
+            out.citations[0],
+            r#"<span class="citation" data-cites="lee2020">[1]</span>"#
+        );
         assert!(out.citations[1].contains("[2]"), "{:?}", out.citations);
-        assert!(out.bibliography[0].html.contains("[1]"), "{:?}", out.bibliography);
+        assert!(
+            out.bibliography[0].html.contains("[1]"),
+            "{:?}",
+            out.bibliography
+        );
     }
 
     #[test]
@@ -326,20 +438,34 @@ mod tests {
     }
 
     fn fixture(name: &str) -> String {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cite").join(name);
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/cite")
+            .join(name);
         std::fs::read_to_string(path).unwrap()
     }
 
     fn item<'a>(items: &'a [Value], id: &str) -> &'a Value {
-        items.iter().find(|item| item["id"] == id).unwrap_or_else(|| panic!("no item {id} in {items:?}"))
+        items
+            .iter()
+            .find(|item| item["id"] == id)
+            .unwrap_or_else(|| panic!("no item {id} in {items:?}"))
     }
 
     #[test]
     fn format_follows_the_extension() {
-        assert_eq!(format_for_path(Path::new("lib.bib")), Some(BibFormat::BibLaTeX));
-        assert_eq!(format_for_path(Path::new("lib.bibtex")), Some(BibFormat::BibTeX));
+        assert_eq!(
+            format_for_path(Path::new("lib.bib")),
+            Some(BibFormat::BibLaTeX)
+        );
+        assert_eq!(
+            format_for_path(Path::new("lib.bibtex")),
+            Some(BibFormat::BibTeX)
+        );
         assert_eq!(format_for_path(Path::new("lib.RIS")), Some(BibFormat::Ris));
-        assert_eq!(format_for_path(Path::new("My Library.json")), Some(BibFormat::CslJson));
+        assert_eq!(
+            format_for_path(Path::new("My Library.json")),
+            Some(BibFormat::CslJson)
+        );
         assert_eq!(format_for_path(Path::new("notes.txt")), None);
     }
 
@@ -354,7 +480,11 @@ mod tests {
         assert_eq!(smith["DOI"], "10.1000/xyz123");
         assert_eq!(smith["page"], "101-120");
         assert_eq!(smith["issued"], json!({ "date-parts": [[2024, 3]] }));
-        assert_eq!(smith["author"][1], json!({ "family": "Müller", "given": "Jörg" }), "LaTeX accents decode");
+        assert_eq!(
+            smith["author"][1],
+            json!({ "family": "Müller", "given": "Jörg" }),
+            "LaTeX accents decode"
+        );
         assert_eq!(item(&items, "lee2020")["type"], "book");
     }
 
@@ -362,7 +492,10 @@ mod tests {
     fn biblatex_crossref_inherits_parent_fields() {
         let items = parse_library(&fixture("biblatex.bib"), BibFormat::BibLaTeX).unwrap();
         let chen = item(&items, "chen2021");
-        assert_eq!(chen["container-title"], "Proceedings of the knowledge workshop");
+        assert_eq!(
+            chen["container-title"],
+            "Proceedings of the knowledge workshop"
+        );
         assert_eq!(chen["publisher"], "Workshop Press");
         assert_eq!(chen["issued"], json!({ "date-parts": [[2021]] }));
     }
@@ -399,7 +532,10 @@ mod tests {
 
     #[test]
     fn empty_bib_file_gives_no_items() {
-        assert_eq!(parse_library("", BibFormat::BibLaTeX).unwrap(), Vec::<Value>::new());
+        assert_eq!(
+            parse_library("", BibFormat::BibLaTeX).unwrap(),
+            Vec::<Value>::new()
+        );
     }
 
     #[test]
@@ -415,8 +551,20 @@ mod tests {
     #[test]
     fn apa_is_the_default_style() {
         let apa = resolve_style(None).unwrap();
-        let out = render(&[vec![CiteItem { suffix: ", p. 12".into(), ..cite("lee2020") }]], &library(), Some(&apa)).unwrap();
-        assert!(out.citations[0].contains("(Lee, 2020, p. 12)"), "{:?}", out.citations);
+        let out = render(
+            &[vec![CiteItem {
+                suffix: ", p. 12".into(),
+                ..cite("lee2020")
+            }]],
+            &library(),
+            Some(&apa),
+        )
+        .unwrap();
+        assert!(
+            out.citations[0].contains("(Lee, 2020, p. 12)"),
+            "{:?}",
+            out.citations
+        );
         assert_eq!(resolve_style(Some("")).unwrap(), apa);
     }
 
@@ -424,8 +572,14 @@ mod tests {
     fn styles_resolve_by_bundled_id_or_csl_path() {
         assert!(resolve_style(Some("ieee")).unwrap().contains("IEEE"));
         let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/cite/numeric.csl");
-        assert!(resolve_style(path.to_str()).unwrap().contains("Tiddly test numeric"));
-        assert!(resolve_style(Some("no-such-style")).unwrap_err().contains("Unknown citation style"));
-        assert!(resolve_style(Some("/tmp/missing.csl")).unwrap_err().contains("Cannot read style"));
+        assert!(resolve_style(path.to_str())
+            .unwrap()
+            .contains("Tiddly test numeric"));
+        assert!(resolve_style(Some("no-such-style"))
+            .unwrap_err()
+            .contains("Unknown citation style"));
+        assert!(resolve_style(Some("/tmp/missing.csl"))
+            .unwrap_err()
+            .contains("Cannot read style"));
     }
 }

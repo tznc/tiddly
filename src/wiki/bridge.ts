@@ -292,12 +292,7 @@ export interface TauriBridge {
   docs_formats: () => Promise<DocTarget[]>;
   docs_render: (request: DocRequest, target: string) => Promise<string>;
   docs_export: (request: DocRequest, targets: string[], folder: string, fileStem: string) => Promise<DocExportResult[]>;
-  terminal_spawn: (
-    provider: AgentProvider,
-    cwd: string,
-    cols: number,
-    rows: number,
-  ) => Promise<TerminalSessionInfo>;
+  terminal_spawn: (provider: AgentProvider, cwd: string, cols: number, rows: number) => Promise<TerminalSessionInfo>;
   terminal_write: (sessionId: string, data: string) => Promise<void>;
   terminal_resize: (sessionId: string, cols: number, rows: number) => Promise<void>;
   terminal_kill: (sessionId: string) => Promise<void>;
@@ -508,8 +503,7 @@ export const bridge: TauriBridge = {
   subwiki_configure: (id, name, path) => ipcSubwikiConfigure(id, name, path),
   subwiki_switch: (id) => ipcSubwikiSwitch(id),
   subwiki_delete: (id) => ipcSubwikiDelete(id),
-  subwiki_move_tiddler: (fromId, toId, title, newTitle) =>
-    ipcSubwikiMoveTiddler(fromId, toId, title, newTitle),
+  subwiki_move_tiddler: (fromId, toId, title, newTitle) => ipcSubwikiMoveTiddler(fromId, toId, title, newTitle),
   subwiki_export: (request) => ipcSubwikiExport(request),
   export_drawing_scenes: (subwikiIds) => ipcExportDrawingScenes(subwikiIds),
   save_drawing_export: (fileName, format, dataBase64) => ipcSaveDrawingExport(fileName, format, dataBase64),

@@ -41,7 +41,11 @@ describe("cmdk integration", () => {
     });
 
     await waitFor(() => {
-      const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } } }).$tw;
+      const tw = (
+        iframeWin as unknown as {
+          $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } };
+        }
+      ).$tw;
       expect(tw.wiki.getTiddler("Untitled")?.fields?.["editor.readonly"]).toBe("yes");
     });
 

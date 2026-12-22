@@ -29,7 +29,10 @@ pub(crate) struct TodoSequence {
 impl Default for TodoSequence {
     /// Emacs' default `org-todo-keywords`: `TODO | DONE`.
     fn default() -> Self {
-        Self { active: vec!["TODO".into()], done: vec!["DONE".into()] }
+        Self {
+            active: vec!["TODO".into()],
+            done: vec!["DONE".into()],
+        }
     }
 }
 
@@ -39,17 +42,27 @@ impl TodoSequence {
     pub(crate) fn parse(spec: &str) -> Self {
         let clean = |part: &str| -> Vec<String> {
             part.split_whitespace()
-                .map(|word| word.find('(').filter(|_| word.ends_with(')')).map_or(word, |at| &word[..at]))
+                .map(|word| {
+                    word.find('(')
+                        .filter(|_| word.ends_with(')'))
+                        .map_or(word, |at| &word[..at])
+                })
                 .filter(|word| !word.is_empty())
                 .map(String::from)
                 .collect()
         };
         match spec.split_once('|') {
-            Some((left, right)) => Self { active: clean(left), done: clean(right) },
+            Some((left, right)) => Self {
+                active: clean(left),
+                done: clean(right),
+            },
             None => {
                 let mut active = clean(spec);
                 match active.pop() {
-                    Some(last) => Self { active, done: vec![last] },
+                    Some(last) => Self {
+                        active,
+                        done: vec![last],
+                    },
                     None => Self::default(),
                 }
             }
@@ -57,7 +70,10 @@ impl TodoSequence {
     }
 
     pub(crate) fn contains(&self, keyword: &str) -> bool {
-        self.active.iter().chain(&self.done).any(|known| known == keyword)
+        self.active
+            .iter()
+            .chain(&self.done)
+            .any(|known| known == keyword)
     }
 
     pub(crate) fn is_done(&self, keyword: &str) -> bool {
@@ -98,7 +114,9 @@ pub(crate) struct Drawer {
 impl Drawer {
     /// Property names are case-insensitive in Org.
     pub(crate) fn get(&self, key: &str) -> Option<&Property> {
-        self.properties.iter().find(|property| property.key.eq_ignore_ascii_case(key))
+        self.properties
+            .iter()
+            .find(|property| property.key.eq_ignore_ascii_case(key))
     }
 }
 
@@ -181,7 +199,9 @@ pub(crate) struct OrgDoc {
 impl OrgDoc {
     /// Keyword names are case-insensitive. The first one wins.
     pub(crate) fn keyword(&self, key: &str) -> Option<&Keyword> {
-        self.keywords.iter().find(|keyword| keyword.key.eq_ignore_ascii_case(key))
+        self.keywords
+            .iter()
+            .find(|keyword| keyword.key.eq_ignore_ascii_case(key))
     }
 }
 
@@ -198,8 +218,12 @@ fn split_lines(src: &str) -> Vec<Line<'_>> {
     let mut lines = Vec::new();
     let mut start = 0;
     while start < src.len() {
-        let end = src[start..].find('\n').map_or(src.len(), |at| start + at + 1);
-        let text = src[start..end].trim_end_matches('\n').trim_end_matches('\r');
+        let end = src[start..]
+            .find('\n')
+            .map_or(src.len(), |at| start + at + 1);
+        let text = src[start..end]
+            .trim_end_matches('\n')
+            .trim_end_matches('\r');
         lines.push(Line { text, start, end });
         start = end;
     }
@@ -232,7 +256,12 @@ fn parse_keyword(line: &Line) -> Option<Keyword> {
     } else {
         range_of(line, value)
     };
-    Some(Keyword { key: key.to_string(), value: value.to_string(), line: line.start..line.end, value_range })
+    Some(Keyword {
+        key: key.to_string(),
+        value: value.to_string(),
+        line: line.start..line.end,
+        value_range,
+    })
 }
 
 fn parse_property(line: &Line) -> Option<Property> {
@@ -245,13 +274,27 @@ fn parse_property(line: &Line) -> Option<Property> {
     }
     let after = &rest[colon + 1..];
     let value = after.trim();
-    let value_range = if value.is_empty() { range_of(line, after) } else { range_of(line, value) };
-    Some(Property { key: key.to_string(), value: value.to_string(), line: line.start..line.end, value_range })
+    let value_range = if value.is_empty() {
+        range_of(line, after)
+    } else {
+        range_of(line, value)
+    };
+    Some(Property {
+        key: key.to_string(),
+        value: value.to_string(),
+        line: line.start..line.end,
+        value_range,
+    })
 }
 
 /// A property drawer starting at `lines[at]`, ending before the next headline.
 fn parse_drawer(lines: &[Line], at: usize) -> Option<Drawer> {
-    if !lines.get(at)?.text.trim().eq_ignore_ascii_case(":PROPERTIES:") {
+    if !lines
+        .get(at)?
+        .text
+        .trim()
+        .eq_ignore_ascii_case(":PROPERTIES:")
+    {
         return None;
     }
     let mut properties = Vec::new();
@@ -260,7 +303,11 @@ fn parse_drawer(lines: &[Line], at: usize) -> Option<Drawer> {
             return None;
         }
         if line.text.trim().eq_ignore_ascii_case(":END:") {
-            return Some(Drawer { range: lines[at].start..line.end, end_line: line.start..line.end, properties });
+            return Some(Drawer {
+                range: lines[at].start..line.end,
+                end_line: line.start..line.end,
+                properties,
+            });
         }
         properties.extend(parse_property(line));
     }
@@ -271,7 +318,9 @@ fn parse_planning(line: &Line) -> Option<Planning> {
     let mut entries = Vec::new();
     let mut rest = line.text.trim_start();
     while !rest.is_empty() {
-        let kind = PlanningKind::ALL.into_iter().find(|kind| rest.starts_with(kind.keyword()))?;
+        let kind = PlanningKind::ALL
+            .into_iter()
+            .find(|kind| rest.starts_with(kind.keyword()))?;
         let start = range_of(line, rest).start;
         let after = rest[kind.keyword().len()..].trim_start();
         let active = after.starts_with('<');
@@ -282,10 +331,18 @@ fn parse_planning(line: &Line) -> Option<Planning> {
         };
         let stop = after.find(close)? + 1;
         let end = range_of(line, after).start + stop;
-        entries.push(PlanningEntry { kind, range: start..end, active, ts: Timestamp::parse(&after[..stop]) });
+        entries.push(PlanningEntry {
+            kind,
+            range: start..end,
+            active,
+            ts: Timestamp::parse(&after[..stop]),
+        });
         rest = after[stop..].trim_start();
     }
-    (!entries.is_empty()).then(|| Planning { line: line.start..line.end, entries })
+    (!entries.is_empty()).then_some(Planning {
+        line: line.start..line.end,
+        entries,
+    })
 }
 
 /// Splits a trailing `:tag1:tag2:` group off a headline title.
@@ -297,11 +354,16 @@ fn split_tags(title: &str) -> (&str, Vec<String>) {
     let valid = group.len() > 2
         && group.starts_with(':')
         && group.ends_with(':')
-        && group[1..group.len() - 1].split(':').all(|tag| !tag.is_empty() && tag.chars().all(is_tag_char));
+        && group[1..group.len() - 1]
+            .split(':')
+            .all(|tag| !tag.is_empty() && tag.chars().all(is_tag_char));
     if !valid {
         return (trimmed, Vec::new());
     }
-    let tags = group[1..group.len() - 1].split(':').map(String::from).collect();
+    let tags = group[1..group.len() - 1]
+        .split(':')
+        .map(String::from)
+        .collect();
     (trimmed[..at].trim_end(), tags)
 }
 
@@ -331,7 +393,11 @@ fn parse_heading(lines: &[Line], at: usize, level: usize, todo: &TodoSequence) -
         rest = after;
     }
     let bytes = rest.as_bytes();
-    if bytes.len() >= 4 && rest.starts_with("[#") && bytes[3] == b']' && bytes[2].is_ascii_alphanumeric() {
+    if bytes.len() >= 4
+        && rest.starts_with("[#")
+        && bytes[3] == b']'
+        && bytes[2].is_ascii_alphanumeric()
+    {
         let after = rest[4..].trim_start();
         heading.priority = Some(bytes[2] as char);
         heading.priority_range = Some(range_of(&line, rest).start..range_of(&line, after).start);
@@ -357,17 +423,29 @@ pub(crate) fn parse(src: &str) -> OrgDoc {
 
     let mut todo: Option<TodoSequence> = None;
     for keyword in lines.iter().filter_map(parse_keyword) {
-        if ["TODO", "SEQ_TODO", "TYP_TODO"].iter().any(|key| keyword.key.eq_ignore_ascii_case(key)) {
+        if ["TODO", "SEQ_TODO", "TYP_TODO"]
+            .iter()
+            .any(|key| keyword.key.eq_ignore_ascii_case(key))
+        {
             let seq = TodoSequence::parse(&keyword.value);
-            let merged = todo.get_or_insert(TodoSequence { active: Vec::new(), done: Vec::new() });
+            let merged = todo.get_or_insert(TodoSequence {
+                active: Vec::new(),
+                done: Vec::new(),
+            });
             merged.active.extend(seq.active);
             merged.done.extend(seq.done);
         }
     }
     let todo = todo.unwrap_or_default();
 
-    let first_heading = lines.iter().position(|line| stars(line.text).is_some()).unwrap_or(lines.len());
-    let keywords: Vec<Keyword> = lines[..first_heading].iter().filter_map(parse_keyword).collect();
+    let first_heading = lines
+        .iter()
+        .position(|line| stars(line.text).is_some())
+        .unwrap_or(lines.len());
+    let keywords: Vec<Keyword> = lines[..first_heading]
+        .iter()
+        .filter_map(parse_keyword)
+        .collect();
     let drawer_at = lines[..first_heading].iter().position(|line| {
         let text = line.text.trim();
         !(text.is_empty() || text == "#" || text.starts_with("# ") || parse_keyword(line).is_some())
@@ -387,7 +465,13 @@ pub(crate) fn parse(src: &str) -> OrgDoc {
         last.end = src.len();
     }
 
-    OrgDoc { keywords, drawer, headings, todo, newline }
+    OrgDoc {
+        keywords,
+        drawer,
+        headings,
+        todo,
+        newline,
+    }
 }
 
 #[cfg(test)]

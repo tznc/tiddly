@@ -12,7 +12,9 @@ use std::time::SystemTime;
 use chrono::{DateTime, Utc};
 
 use super::{parse, set_file_property, set_keyword, Timestamp};
-use crate::app_core::{markdown::write_atomic, obsidian::parse_tw_tags_field, AppResult, WikiStore};
+use crate::app_core::{
+    markdown::write_atomic, obsidian::parse_tw_tags_field, AppResult, WikiStore,
+};
 use crate::TwFields;
 
 pub(crate) const ORG_TYPE: &str = "text/x-org";
@@ -20,7 +22,17 @@ pub(crate) const EXTENSION: &str = "org";
 const CONFLICT_MARK: &str = ".conflict-";
 
 /// Fields that come from the file or the store, never from drawer properties.
-const RESERVED: &[&str] = &["title", "text", "type", "tags", "created", "modified", "revision", "bag", "identifier"];
+const RESERVED: &[&str] = &[
+    "title",
+    "text",
+    "type",
+    "tags",
+    "created",
+    "modified",
+    "revision",
+    "bag",
+    "identifier",
+];
 
 /// Hash of the file as last read or written; writes compare it, never the (coarse) mtime.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,7 +44,9 @@ impl FileStamp {
     fn new(text: &str) -> Self {
         let mut hasher = DefaultHasher::new();
         text.hash(&mut hasher);
-        Self { hash: hasher.finish() }
+        Self {
+            hash: hasher.finish(),
+        }
     }
 
     fn changed(&self, text: &str) -> bool {
@@ -46,15 +60,25 @@ fn mtime(path: &Path) -> Option<SystemTime> {
 
 /// An `.org` file, other than a conflict copy this store wrote.
 pub(crate) fn is_org_path(path: &Path) -> bool {
-    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
-    path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case(EXTENSION))
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    path.extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case(EXTENSION))
         && !name.contains(CONFLICT_MARK)
 }
 
 /// Emacs lock files (`.#name`), auto-save files (`#name#`) and backups (`name~`).
 pub(crate) fn is_side_file(path: &Path) -> bool {
-    let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
-    name.starts_with(".#") || (name.len() > 1 && name.starts_with('#') && name.ends_with('#')) || name.ends_with('~')
+    let name = path
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or_default();
+    name.starts_with(".#")
+        || (name.len() > 1 && name.starts_with('#') && name.ends_with('#'))
+        || name.ends_with('~')
 }
 
 /// Whether a tiddler belongs in a `.org` file: a non-system tiddler of type `text/x-org`.
@@ -70,7 +94,9 @@ fn tw_time(ts: &Timestamp) -> String {
 }
 
 fn tw_time_of(time: SystemTime) -> String {
-    DateTime::<Utc>::from(time).format("%Y%m%d%H%M%S%3f").to_string()
+    DateTime::<Utc>::from(time)
+        .format("%Y%m%d%H%M%S%3f")
+        .to_string()
 }
 
 /// Title and keywords from a denote file name, `20220610T043241--title-words__kw1_kw2`.
@@ -80,20 +106,29 @@ fn denote_name(stem: &str) -> Option<(String, Vec<String>)> {
         return None;
     }
     let (title, keywords) = rest.split_once("__").unwrap_or((rest, ""));
-    let keywords = keywords.split('_').filter(|keyword| !keyword.is_empty()).map(String::from).collect();
+    let keywords = keywords
+        .split('_')
+        .filter(|keyword| !keyword.is_empty())
+        .map(String::from)
+        .collect();
     Some((title.replace('-', " "), keywords))
 }
 
 /// A denote identifier, `20220610T043241`.
 fn is_denote_id(id: &str) -> bool {
     let bytes = id.as_bytes();
-    bytes.len() == 15 && bytes[8] == b'T' && id.chars().filter(|c| *c != 'T').all(|c| c.is_ascii_digit())
+    bytes.len() == 15
+        && bytes[8] == b'T'
+        && id.chars().filter(|c| *c != 'T').all(|c| c.is_ascii_digit())
 }
 
 /// The tiddler fields an Org file stands for. `text` is the file unchanged.
 pub(crate) fn derive_fields(path: &Path, text: &str) -> TwFields {
     let doc = parse(text);
-    let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or_default();
     let denote = denote_name(stem);
     let mut fields = TwFields::new();
     for property in doc.drawer.iter().flat_map(|drawer| &drawer.properties) {
@@ -106,11 +141,19 @@ pub(crate) fn derive_fields(path: &Path, text: &str) -> TwFields {
             fields.entry(name).or_insert_with(|| property.value.clone());
         }
     }
-    if let Some(ts) = doc.keyword("date").and_then(|date| Timestamp::parse(&date.value)) {
+    if let Some(ts) = doc
+        .keyword("date")
+        .and_then(|date| Timestamp::parse(&date.value))
+    {
         fields.insert("created".into(), tw_time(&ts));
     }
-    let title = doc.keyword("title").map(|title| title.value.clone()).filter(|title| !title.is_empty());
-    let title = title.or_else(|| denote.as_ref().map(|(title, _)| title.clone())).unwrap_or_else(|| stem.to_string());
+    let title = doc
+        .keyword("title")
+        .map(|title| title.value.clone())
+        .filter(|title| !title.is_empty());
+    let title = title
+        .or_else(|| denote.as_ref().map(|(title, _)| title.clone()))
+        .unwrap_or_else(|| stem.to_string());
     let tags: Option<Vec<String>> = doc.keyword("filetags").map(|tags| {
         tags.value
             .split(|c: char| c == ':' || c.is_whitespace())
@@ -118,12 +161,20 @@ pub(crate) fn derive_fields(path: &Path, text: &str) -> TwFields {
             .map(String::from)
             .collect()
     });
-    let tags = tags.or(denote.map(|(_, keywords)| keywords)).unwrap_or_default();
+    let tags = tags
+        .or(denote.map(|(_, keywords)| keywords))
+        .unwrap_or_default();
     if !tags.is_empty() {
         fields.insert("tags".into(), tags.join(" "));
     }
-    let identifier = doc.keyword("identifier").map(|id| id.value.clone()).filter(|id| !id.is_empty());
-    let from_name = stem.split_once("--").map(|(id, _)| id).filter(|id| is_denote_id(id));
+    let identifier = doc
+        .keyword("identifier")
+        .map(|id| id.value.clone())
+        .filter(|id| !id.is_empty());
+    let from_name = stem
+        .split_once("--")
+        .map(|(id, _)| id)
+        .filter(|id| is_denote_id(id));
     if let Some(identifier) = identifier.or(from_name.map(String::from)) {
         fields.insert("identifier".into(), identifier);
     }
@@ -136,11 +187,16 @@ pub(crate) fn derive_fields(path: &Path, text: &str) -> TwFields {
 /// The patchable fields whose value differs between `fields` and `old` (all of them for a
 /// new file): `title`, then `tags`, then drawer properties.
 fn changed_fields(fields: &TwFields, old: Option<&TwFields>) -> Vec<String> {
-    let names: BTreeSet<&String> = fields.keys().chain(old.into_iter().flat_map(|old| old.keys())).collect();
+    let names: BTreeSet<&String> = fields
+        .keys()
+        .chain(old.into_iter().flat_map(|old| old.keys()))
+        .collect();
     let mut changed: Vec<String> = names
         .into_iter()
-        .filter(|name| matches!(name.as_str(), "title" | "tags") || !RESERVED.contains(&name.as_str()))
-        .filter(|name| old.map_or(true, |old| old.get(*name) != fields.get(*name)))
+        .filter(|name| {
+            matches!(name.as_str(), "title" | "tags") || !RESERVED.contains(&name.as_str())
+        })
+        .filter(|name| old.is_none_or(|old| old.get(*name) != fields.get(*name)))
         .cloned()
         .collect();
     changed.sort_by_key(|name| match name.as_str() {
@@ -161,7 +217,10 @@ fn apply_fields(text: &str, fields: &TwFields, changed: &[String]) -> String {
             "title" => set_keyword(&text, &doc, "TITLE", value),
             "tags" => {
                 let tags = parse_tw_tags_field(value.unwrap_or_default());
-                let tags: Vec<String> = tags.iter().map(|tag| tag.replace(char::is_whitespace, "_")).collect();
+                let tags: Vec<String> = tags
+                    .iter()
+                    .map(|tag| tag.replace(char::is_whitespace, "_"))
+                    .collect();
                 let value = (!tags.is_empty()).then(|| format!(":{}:", tags.join(":")));
                 set_keyword(&text, &doc, "FILETAGS", value.as_deref())
             }
@@ -179,10 +238,13 @@ impl WikiStore {
     /// timestamps from the file system.
     pub(crate) fn read_org_file(&mut self, path: &Path) -> AppResult<TwFields> {
         let text = fs::read_to_string(path).map_err(|error| error.to_string())?;
-        self.org_stamps.insert(path.to_path_buf(), FileStamp::new(&text));
+        self.org_stamps
+            .insert(path.to_path_buf(), FileStamp::new(&text));
         let mut fields = derive_fields(path, &text);
         if let Some(time) = mtime(path) {
-            fields.entry("created".into()).or_insert_with(|| tw_time_of(time));
+            fields
+                .entry("created".into())
+                .or_insert_with(|| tw_time_of(time));
             fields.insert("modified".into(), tw_time_of(time));
         }
         Ok(fields)
@@ -201,7 +263,7 @@ impl WikiStore {
     ) -> AppResult<TwFields> {
         let text_of = |fields: &TwFields| fields.get("text").cloned().unwrap_or_default();
         let changed = changed_fields(fields, previous);
-        let body_edited = previous.map_or(true, |old| text_of(old) != text_of(fields));
+        let body_edited = previous.is_none_or(|old| text_of(old) != text_of(fields));
         let mine = apply_fields(&text_of(fields), fields, &changed);
 
         let disk = previous.and(fs::read_to_string(path).ok());
@@ -209,11 +271,21 @@ impl WikiStore {
         let base = match (previous, disk) {
             (Some(old), Some(disk)) if stamp.as_ref().is_some_and(|stamp| stamp.changed(&disk)) => {
                 let on_disk = derive_fields(path, &disk);
-                if body_edited || changed.iter().any(|name| on_disk.get(name) != old.get(name)) {
+                if body_edited
+                    || changed
+                        .iter()
+                        .any(|name| on_disk.get(name) != old.get(name))
+                {
                     let conflict = conflict_path(path);
                     write_atomic(&conflict, &mine)?;
-                    eprintln!("[tiddly] org conflict: kept {} and wrote {}", path.display(), conflict.display());
-                    return self.read_org_file(path).map(|read| keep_store_fields(read, fields));
+                    eprintln!(
+                        "[tiddly] org conflict: kept {} and wrote {}",
+                        path.display(),
+                        conflict.display()
+                    );
+                    return self
+                        .read_org_file(path)
+                        .map(|read| keep_store_fields(read, fields));
                 }
                 Some(disk)
             }
@@ -226,10 +298,13 @@ impl WikiStore {
         if previous.map(text_of).as_deref() != Some(text.as_str()) || !path.exists() {
             write_atomic(path, &text)?;
         }
-        self.org_stamps.insert(path.to_path_buf(), FileStamp::new(&text));
+        self.org_stamps
+            .insert(path.to_path_buf(), FileStamp::new(&text));
         let mut stored = derive_fields(path, &text);
         if let Some(created) = fields.get("created") {
-            stored.entry("created".into()).or_insert_with(|| created.clone());
+            stored
+                .entry("created".into())
+                .or_insert_with(|| created.clone());
         }
         Ok(keep_store_fields(stored, fields))
     }
@@ -246,7 +321,10 @@ fn keep_store_fields(mut stored: TwFields, incoming: &TwFields) -> TwFields {
 }
 
 fn conflict_path(path: &Path) -> PathBuf {
-    let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("note");
+    let stem = path
+        .file_stem()
+        .and_then(|stem| stem.to_str())
+        .unwrap_or("note");
     let time = Utc::now().format("%Y%m%dT%H%M%S");
     path.with_file_name(format!("{stem}{CONFLICT_MARK}{time}.{EXTENSION}"))
 }

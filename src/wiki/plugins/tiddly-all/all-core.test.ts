@@ -59,6 +59,10 @@ describe("all-core", () => {
       ["A", "B"],
     );
     expect(filterNoteSummaries(notes, { query: "", tags: ["work", "urgent"] }).map((n) => n.title)).toEqual(["A"]);
-    expect(filterNoteSummaries(notes, { query: "", tags: ["work"] }).map((n) => n.title).sort()).toEqual(["A", "B"]);
+    expect(
+      filterNoteSummaries(notes, { query: "", tags: ["work"] })
+        .map((n) => n.title)
+        .sort(),
+    ).toEqual(["A", "B"]);
   });
 });

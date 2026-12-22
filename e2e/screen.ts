@@ -42,7 +42,8 @@ export async function sideBySide(apps: { page: TauriPage }[]): Promise<void> {
     xdo("windowmove", "--sync", id, String(slot(i)), "0");
   }
   const at = () => Promise.all(apps.map((app) => app.page.evaluate<number>("window.screenX")));
-  await expect.poll(async () => (await at()).sort((a, b) => a - b), { message: "the windows move" })
+  await expect
+    .poll(async () => (await at()).sort((a, b) => a - b), { message: "the windows move" })
     .toEqual(apps.map((_, i) => slot(i)));
   // Window ids[j] sits in slot j. Move each app's window to the app's slot.
   const moves = (await at()).map((x, i) => [ids[x / (WINDOW.width + WINDOW.gap)], slot(i)] as const);
@@ -74,9 +75,24 @@ export function record(name: string, apps = 2): () => Promise<void> {
   const { width, height } = screenSize(apps);
   const ffmpeg: ChildProcess = spawn(
     "ffmpeg",
-    ["-y", "-loglevel", "error", "-f", "x11grab", "-framerate", "12", "-video_size", `${width}x${height}`,
-      "-i", `${process.env.DISPLAY ?? ":99"}+0,0`, "-vf", "scale=iw/2:-2", "-pix_fmt", "yuv420p",
-      join(shotsDir, `${name}.mp4`)],
+    [
+      "-y",
+      "-loglevel",
+      "error",
+      "-f",
+      "x11grab",
+      "-framerate",
+      "12",
+      "-video_size",
+      `${width}x${height}`,
+      "-i",
+      `${process.env.DISPLAY ?? ":99"}+0,0`,
+      "-vf",
+      "scale=iw/2:-2",
+      "-pix_fmt",
+      "yuv420p",
+      join(shotsDir, `${name}.mp4`),
+    ],
     { stdio: ["pipe", "ignore", "inherit"] },
   );
   return () =>

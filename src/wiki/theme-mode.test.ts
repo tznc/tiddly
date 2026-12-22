@@ -19,7 +19,10 @@ function mockMatchMedia(matches: boolean) {
     removeEventListener: vi.fn(),
     dispatchEvent: vi.fn(),
   };
-  vi.stubGlobal("matchMedia", vi.fn(() => mql));
+  vi.stubGlobal(
+    "matchMedia",
+    vi.fn(() => mql),
+  );
   return mql;
 }
 
@@ -77,7 +80,10 @@ describe("theme-mode", () => {
         }),
         dispatchEvent: vi.fn(),
       };
-      vi.stubGlobal("matchMedia", vi.fn(() => mql));
+      vi.stubGlobal(
+        "matchMedia",
+        vi.fn(() => mql),
+      );
 
       const listener = vi.fn();
       const unsub = subscribeSystemDarkMode(listener);
