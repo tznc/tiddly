@@ -20,7 +20,8 @@ import {
   collabMyInvites,
 } from "../lib/api";
 import { supabase } from "./auth";
-import { switchToAccountWiki } from "../web/open-wiki";
+import { removeBrowserWiki } from "../web/browser-wikis";
+import { openedWiki, switchToAccountWiki } from "../web/open-wiki";
 import { completeSignIn, startGoogleSignIn } from "./oauth";
 import { SyncPanel, type SyncPanelActions } from "./SyncPanel";
 import { useSync } from "./SyncProvider";
@@ -110,9 +111,10 @@ export const SyncPanelHost = () => {
     acceptInvite: collabAcceptInvite,
     enable: async () => {
       const saved: unknown = await command(syncEnable);
-      // On the web the unsaved wiki becomes the account wiki: reopen on its address.
+      // On the web the browser wiki becomes the account wiki: reopen on its address.
       if (isWeb) {
         const { wikiId } = saved as { wikiId: string };
+        removeBrowserWiki(localStorage, openedWiki.id);
         await switchToAccountWiki(wikiId, webMoveToAccount, client, async (url) => window.location.assign(url));
       }
     },

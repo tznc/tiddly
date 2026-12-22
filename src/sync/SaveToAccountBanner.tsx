@@ -1,7 +1,7 @@
 import { type RefObject, useEffect } from "react";
 
 import { syncJoin } from "../lib/api";
-import { openedWiki, shouldJoin, UNSAVED } from "../web/open-wiki";
+import { isBrowserWiki, openedWiki, shouldJoin } from "../web/open-wiki";
 import { useSync } from "./SyncProvider";
 
 /** Web only: the label of the top bar's save button. The browser wiki is kept
@@ -21,7 +21,7 @@ export const SaveToAccount = ({ frame }: { frame: RefObject<HTMLIFrameElement | 
   const join = web && shouldJoin(openedWiki.id, status);
   const label =
     web && sync && !join
-      ? saveActionLabel(status ? status.linkedWikiId : undefined, openedWiki.id !== UNSAVED)
+      ? saveActionLabel(status ? status.linkedWikiId : undefined, !isBrowserWiki(openedWiki.id))
       : null;
 
   useEffect(() => {

@@ -1,14 +1,21 @@
 // Which wiki the web app opens. /try and /app/ open the browser's unsaved
-// wiki; /app/?wiki=<id> or ?wiki=<owner>/<slug> opens a wiki from the
-// account. Each wiki keeps its own records in IndexedDB (wiki-storage.ts);
+// wiki; /app/?wiki=local-<uuid> opens another wiki kept in this browser
+// (browser-wikis.ts); /app/?wiki=<id> or ?wiki=<owner>/<slug> opens a wiki
+// from the account. Each wiki keeps its own records in IndexedDB (wiki-storage.ts);
 // the device keys are shared, as they belong to this browser, not a wiki.
 
 export const UNSAVED = "unsaved";
+/** The id prefix of a wiki made with New wiki…, kept only in this browser. */
+export const BROWSER_WIKI_PREFIX = "local-";
+
+/** A wiki kept only in this browser, not in an account. */
+export const isBrowserWiki = (wiki: string) => wiki === UNSAVED || wiki.startsWith(BROWSER_WIKI_PREFIX);
 
 /** The wiki this page opened; entry.tsx sets it before the core starts. */
 export const openedWiki = { id: UNSAVED };
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const LOCAL = /^local-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const OWNER_SLUG = /^[a-z0-9_-]+\/[a-z0-9]+(-[a-z0-9]+)*$/i;
 
 type Row = { wiki_id: string; slug: string; owner_username: string | null };
@@ -21,7 +28,7 @@ export type WikiClient = {
 /** The `?wiki=` value, if it names a wiki. */
 export const wikiParam = (search: string) => {
   const wiki = new URLSearchParams(search).get("wiki");
-  return wiki && (UUID.test(wiki) || OWNER_SLUG.test(wiki)) ? wiki : null;
+  return wiki && (UUID.test(wiki) || LOCAL.test(wiki) || OWNER_SLUG.test(wiki)) ? wiki : null;
 };
 
 const myWikis = async (client: WikiClient) => {
@@ -30,13 +37,13 @@ const myWikis = async (client: WikiClient) => {
   return data as Row[];
 };
 
-/** The wiki to open: `UNSAVED`, or the account wiki's id. */
+/** The wiki to open: `UNSAVED`, a browser wiki's id, or the account wiki's id. */
 export const resolveWiki = async (
   param: string | null,
   client: WikiClient | null,
 ) => {
   if (!param) return UNSAVED;
-  if (UUID.test(param)) return param.toLowerCase();
+  if (UUID.test(param) || LOCAL.test(param)) return param.toLowerCase();
   if (!client) throw new Error(`Sign in to open ${param}.`);
   const row = (await myWikis(client)).find(
     (wiki) => `${wiki.owner_username}/${wiki.slug}` === param,
@@ -58,13 +65,13 @@ export type Storage = {
   remove: (key: string) => Promise<void>;
 };
 
-/** After Save to account: the unsaved wiki becomes the account wiki `id`. */
-export const moveUnsavedWiki = async (storage: Storage, id: string) => {
+/** After Save to account: the browser wiki `from` becomes the account wiki `id`. */
+export const moveBrowserWiki = async (storage: Storage, from: string, id: string) => {
   for (const record of ["files", "db"] as const) {
-    const value = await storage.get(storageKey(UNSAVED, record));
+    const value = await storage.get(storageKey(from, record));
     if (value === undefined) continue;
     await storage.put(storageKey(id, record), value);
-    await storage.remove(storageKey(UNSAVED, record));
+    await storage.remove(storageKey(from, record));
   }
 };
 
@@ -97,7 +104,7 @@ type Status = {
 /** An account wiki opened in this browser for the first time is joined once
  * the user is signed in with keys; its tiddlers then arrive by sync. */
 export const shouldJoin = (wiki: string, status: Status | null) =>
-  wiki !== UNSAVED &&
+  !isBrowserWiki(wiki) &&
   !!status?.signedIn &&
   status.keysReady &&
   status.linkedWikiId === null;

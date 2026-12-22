@@ -4,6 +4,7 @@
 import App from "../App";
 import { followThemePreference } from "../wiki/theme-mode";
 import { supabase } from "../sync/auth";
+import { browserWikiName } from "./browser-wikis";
 import { openedWiki, resolveWiki, wikiParam } from "./open-wiki";
 import { installTauriShim } from "./tauri-shim";
 import { connectWorkerCore } from "./worker-core";
@@ -16,7 +17,11 @@ installTauriShim(window as unknown as Record<string, unknown>, async () => {
   openedWiki.id = await resolveWiki(wikiParam(window.location.search), supabase);
   return connectWorkerCore(
     new Worker(new URL("./core-worker.ts", import.meta.url), {
-      name: JSON.stringify({ base: import.meta.env.BASE_URL, wiki: openedWiki.id }),
+      name: JSON.stringify({
+        base: import.meta.env.BASE_URL,
+        wiki: openedWiki.id,
+        name: browserWikiName(localStorage, openedWiki.id),
+      }),
     }),
   );
 });
