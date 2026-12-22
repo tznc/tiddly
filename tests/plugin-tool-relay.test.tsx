@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "../src/App";
-import { listPlugins, pluginBootState, twPutTiddler } from "../src/lib/api";
+import { listPlugins, pluginBootState, setPluginDisabled, twPutTiddler } from "../src/lib/api";
 import userEvent from "@testing-library/user-event";
 import { runPluginTool, toolWiki } from "../src/wiki/template-src/plugin-tools";
 import { emitEvent, resetTauriMocks, setCommandHandler } from "./setup";
@@ -141,6 +141,33 @@ describe("plugin tool relay", () => {
 
     await waitFor(() => expect(replies).toEqual([{ id: 5, result: { approved: true }, error: null }]));
     expect((await pluginBootState()).pending).toEqual([]);
+  }, 30000);
+
+  it("reviews a plugin the workshop hands over, turns it on, and ignores other windows", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+    const title = "$:/plugins/user/today";
+    await putPack(title);
+    await setPluginDisabled(title, true);
+    const frameWindow = (screen.getAllByTitle("TiddlyWiki").at(-1) as HTMLIFrameElement).contentWindow;
+    const ask = (source: Window | null, pack: string) =>
+      act(async () => {
+        window.dispatchEvent(
+          new MessageEvent("message", { data: { type: "tiddly:review-plugin", title: pack }, source }),
+        );
+      });
+
+    await ask(window, title);
+    await ask(frameWindow, "$:/plugins/tiddly-graph");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+
+    await ask(frameWindow, title);
+    const review = await screen.findByRole("alertdialog", { name: "Review Today" });
+    await user.click(await within(review).findByRole("button", { name: "Approve and reload" }));
+    await waitFor(async () => expect(await pluginBootState()).toMatchObject({ pending: [], disabled: [] }));
+    expect((await pluginBootState()).approved.map((pack) => pack.title)).toEqual([title]);
   }, 30000);
 
   it("reports a declined review to the agent", async () => {

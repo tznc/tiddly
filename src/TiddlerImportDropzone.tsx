@@ -13,7 +13,7 @@ import {
   AlertDialogTitle,
 } from "./components/alert-dialog";
 import { importCanvasFile, isCanvasPath } from "./canvas-import";
-import { importTiddlerFiles } from "./lib/api";
+import { importTiddlerFiles, readPluginAssetFile } from "./lib/api";
 import { basenameForDisplay, filterImportableTiddlerPaths, importedPluginTitles } from "./wiki-import";
 
 interface TiddlerImportDropzoneProps {
@@ -21,6 +21,22 @@ interface TiddlerImportDropzoneProps {
   onImported?: () => void;
   /** Called with imported plugin packs: they load only after the user reviews them. */
   onReviewPlugins?: () => void;
+  /** The plugin workshop's window while a plugin is open there: dropped files then go to that plugin. */
+  getWorkshop?: () => Window | null;
+}
+
+async function addToWorkshop(workshop: Window, paths: string[]) {
+  const files = await Promise.all(
+    paths.map(async (path) => {
+      try {
+        return [{ name: basenameForDisplay(path), base64: await readPluginAssetFile(path) }];
+      } catch (error) {
+        toast.error(String(error));
+        return [];
+      }
+    }),
+  );
+  workshop.postMessage({ type: "tiddly:workshop-files", files: files.flat() }, "*");
 }
 
 async function importAll(paths: string[]) {
@@ -75,13 +91,16 @@ async function runImport(paths: string[], onImported: () => void, onReviewPlugin
  * calendar files are imported the same way (one tiddler per event, see tiddly-calendar). Obsidian
  * `.canvas` files become a tiddly-canvas (see `canvas-import.ts`).
  */
-function TiddlerImportDropzone({ onImported, onReviewPlugins }: TiddlerImportDropzoneProps) {
-  const [isDragging, setIsDragging] = useState(false);
+function TiddlerImportDropzone({ onImported, onReviewPlugins, getWorkshop }: TiddlerImportDropzoneProps) {
+  const [dragging, setDragging] = useState<"import" | "plugin" | null>(null);
   const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
   const onImportedRef = useRef(onImported);
   onImportedRef.current = onImported;
   const onReviewPluginsRef = useRef(onReviewPlugins);
   onReviewPluginsRef.current = onReviewPlugins;
+
+  const getWorkshopRef = useRef(getWorkshop);
+  getWorkshopRef.current = getWorkshop;
 
   useEffect(() => {
     let cancelled = false;
@@ -99,15 +118,20 @@ function TiddlerImportDropzone({ onImported, onReviewPlugins }: TiddlerImportDro
       .onDragDropEvent((event) => {
         const { payload } = event;
         if (payload.type === "enter" || payload.type === "over") {
-          setIsDragging(true);
+          setDragging(getWorkshopRef.current?.() ? "plugin" : "import");
           return;
         }
         if (payload.type === "leave") {
-          setIsDragging(false);
+          setDragging(null);
           return;
         }
         // payload.type === "drop"
-        setIsDragging(false);
+        setDragging(null);
+        const workshop = getWorkshopRef.current?.();
+        if (workshop) {
+          void addToWorkshop(workshop, payload.paths);
+          return;
+        }
         const paths = filterImportableTiddlerPaths(payload.paths);
         if (paths.length === 0) {
           toast.error("Nothing to import", {
@@ -136,15 +160,19 @@ function TiddlerImportDropzone({ onImported, onReviewPlugins }: TiddlerImportDro
 
   return (
     <>
-      {isDragging ? (
+      {dragging ? (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-50 grid place-items-center border-4 border-dashed border-primary bg-primary/10"
         >
           <div className="rounded-2xl bg-card px-6 py-4 text-center shadow-2xl">
-            <p className="m-0 text-xs font-bold uppercase tracking-[0.16em] text-primary">Drop to import</p>
+            <p className="m-0 text-xs font-bold uppercase tracking-[0.16em] text-primary">
+              {dragging === "plugin" ? "Drop to add to the plugin" : "Drop to import"}
+            </p>
             <p className="mt-1 text-sm text-muted-foreground">
-              .tid, .md, .json, .ics, Anki .apkg, Obsidian .canvas or .pdf files
+              {dragging === "plugin"
+                ? "Images, MP3, CSS, JSON, CSV or text files up to 2 MB"
+                : ".tid, .md, .json, .ics, Anki .apkg, Obsidian .canvas or .pdf files"}
             </p>
           </div>
         </div>

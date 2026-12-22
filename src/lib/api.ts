@@ -135,6 +135,9 @@ export const publishUpload = (files: PublishFile[]) => tauriInvoke<void>("publis
 export const publishUploadProgress = () => tauriInvoke<{ done: number; total: number }>("publish_upload_progress");
 
 /** Reads a dropped Obsidian `.canvas` file's text; refuses any other kind of file. */
+/** Base64 of a file dropped on the plugin workshop. Rejects other file types and large files. */
+export const readPluginAssetFile = (path: string) => tauriInvoke<string>("read_plugin_asset_file", { path });
+
 export const readCanvasFile = (path: string) => tauriInvoke<string>("read_canvas_file", { path });
 
 /** Plugin tiddlers in the wiki folder and every plugin title marked disabled. */

@@ -1,6 +1,8 @@
 import { listen } from "@tauri-apps/api/event";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
+import { toast } from "sonner";
+
 import { pluginToolReply, registryInstall, registrySearch, setPluginDisabled, twGetTiddler } from "./lib/api";
 import PluginReviewDialog from "./PluginReviewDialog";
 import PublishPluginDialog from "./PublishPluginDialog";
@@ -76,7 +78,7 @@ export const usePluginTools = ({
   /** Re-read the boot state and reboot the wiki. */
   onPluginsChanged: () => void;
 }) => {
-  const [review, setReview] = useState<{ id: number; title: string } | null>(null);
+  const [review, setReview] = useState<{ id: number | null; title: string } | null>(null);
   const [publish, setPublish] = useState<{ id: number; title: string } | null>(null);
   const approved = useRef(false);
   // The open review's call id; cleared on the first close so the agent gets one answer.
@@ -142,7 +144,15 @@ export const usePluginTools = ({
     });
 
     const onMessage = (event: MessageEvent) => {
-      if (event.data?.type !== "tiddly:plugin-tool-result" || event.source !== iframeRef.current?.contentWindow) return;
+      if (event.source !== iframeRef.current?.contentWindow) return;
+      // The workshop asks for this. Nothing runs before the user approves it in the dialog.
+      if (event.data?.type === "tiddly:review-plugin" && String(event.data.title).startsWith(USER_NAMESPACE)) {
+        if (import.meta.env.MODE === "web") {
+          toast.info("Your plugin is saved. Open this wiki in the Tiddly desktop app to turn it on.");
+        } else setReview({ id: null, title: String(event.data.title) });
+        return;
+      }
+      if (event.data?.type !== "tiddly:plugin-tool-result") return;
       const { id, result, error } = event.data as { id: number; result?: unknown; error?: string };
       reply(id, result ?? null, error ?? null);
     };
@@ -164,8 +174,10 @@ export const usePluginTools = ({
       />
       <PluginReviewDialog
         title={review?.title ?? null}
-        onApproved={() => {
+        onApproved={async () => {
           approved.current = true;
+          // A plugin the user turned off before stays off when only its content is approved.
+          if (review?.id === null) await setPluginDisabled(review.title, false);
           changed.current();
         }}
         onClose={() => {

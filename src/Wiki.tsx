@@ -237,7 +237,14 @@ function Wiki({ wikiId }: WikiProps) {
             title="TiddlyWiki"
           />
         )}
-        <TiddlerImportDropzone onImported={reloadFromDisk} onReviewPlugins={() => openSettings()} />
+        <TiddlerImportDropzone
+          onImported={reloadFromDisk}
+          onReviewPlugins={() => openSettings()}
+          getWorkshop={() => {
+            const frame = iframeRef.current;
+            return frame?.contentDocument?.querySelector(".tiddly-workshop") ? frame.contentWindow : null;
+          }}
+        />
         {pluginReview}
       </section>
       <SyncPanelHost />
