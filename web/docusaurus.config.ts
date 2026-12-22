@@ -3,7 +3,7 @@ import { supabaseConfig } from "./src/lib/app-shell";
 import docsSearch from "./docs-search-plugin";
 import { demoVideo } from "./src/lib/demo-video";
 import { gtagOptions } from "./src/lib/analytics";
-import { themes as prismThemes } from "prism-react-renderer";
+import { codeTheme } from "./src/lib/code-theme";
 import type { Config } from "@docusaurus/types";
 import type * as Preset from "@docusaurus/preset-classic";
 import { DISCORD_INVITE_URL } from "./src/discord";
@@ -123,7 +123,7 @@ const config: Config = {
       ],
       copyright: `© ${new Date().getFullYear()} Tiddly`,
     },
-    prism: { theme: prismThemes.github, darkTheme: prismThemes.dracula },
+    prism: { theme: codeTheme, darkTheme: codeTheme },
   } satisfies Preset.ThemeConfig,
 };
 

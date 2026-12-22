@@ -32,6 +32,33 @@ html[data-theme="dark"] {
   --ifm-menu-color-active: var(--color-accent-soft-ink);
   --ifm-code-background: var(--color-surface-2);
   --docusaurus-highlighted-code-line-bg: var(--color-accent-soft);
+  /* Infima's own greys are blue. These steps mix the ink into the ground instead. */
+  --ifm-color-emphasis-100: color-mix(in srgb, var(--color-ink) 4%, var(--color-bg));
+  --ifm-color-emphasis-200: color-mix(in srgb, var(--color-ink) 8%, var(--color-bg));
+  --ifm-color-emphasis-300: color-mix(in srgb, var(--color-ink) 14%, var(--color-bg));
+  --ifm-color-emphasis-400: color-mix(in srgb, var(--color-ink) 22%, var(--color-bg));
+  --ifm-color-emphasis-500: color-mix(in srgb, var(--color-ink) 32%, var(--color-bg));
+  --ifm-color-emphasis-600: var(--color-muted);
+  --ifm-color-emphasis-700: var(--color-muted);
+  --ifm-color-emphasis-800: var(--color-ink);
+  --ifm-color-emphasis-900: var(--color-ink);
+  --ifm-color-secondary: var(--ifm-color-emphasis-200);
+  --ifm-color-secondary-dark: var(--ifm-color-emphasis-300);
+  --ifm-color-secondary-darker: var(--ifm-color-emphasis-300);
+  --ifm-color-secondary-darkest: var(--ifm-color-emphasis-400);
+}
+
+/* A <button> does not inherit the page's font, and Infima does not set one. */
+.button {
+  font-family: var(--font-text);
+}
+
+.button--secondary {
+  color: var(--color-ink);
+}
+
+.footer__title {
+  font-weight: var(--weight-strong);
 }
 
 h1,
