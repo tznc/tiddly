@@ -47,3 +47,19 @@ test("ui-kit: editing an example re-renders the preview", async ({ page }, info)
     expectations: ["The first Input example shows an input with the placeholder Edited live, matching the edited code below it."],
   });
 });
+
+test("ui-kit: the callbacks guide validates, then saves to the wiki", async ({ page }, info) => {
+  await page.goto("/docs/reference/ui-kit/callbacks/");
+  const frame = page.frameLocator('iframe[title="Live example"]').nth(2);
+  await frame.getByRole("button", { name: "Add to reading list" }).click();
+  await expect(frame.getByRole("alert")).toHaveText("Enter a title.");
+  await frame.getByLabel("New book").fill("Emma");
+  await frame.getByRole("button", { name: "Add to reading list" }).click();
+  await expect(frame.getByText("Reading list: Dune, Emma")).toBeVisible();
+  await expect(frame.getByRole("alert")).toHaveCount(0);
+  await page.locator('iframe[title="Live example"]').nth(2).scrollIntoViewIfNeeded();
+  await capture(page, {
+    name: `ui-kit-04-callbacks-saved-${info.project.name}`,
+    expectations: ["The Add book example shows an empty New book input, an Add to reading list button and the line Reading list: Dune, Emma."],
+  });
+});

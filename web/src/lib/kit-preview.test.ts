@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { KIT_PREVIEW_PATH, decodePreview, encodePreview, isHeightMessage, isShowMessage, rendersItself } from "./kit-preview.ts";
+import { KIT_PREVIEW_PATH, createMemoryWiki, decodePreview, encodePreview, isHeightMessage, isShowMessage, rendersItself } from "./kit-preview.ts";
 
 test("the preview page is its own route", () => {
   assert.equal(KIT_PREVIEW_PATH, "/ui-kit-preview/");
@@ -33,4 +33,12 @@ test("edits reach the preview as show messages, not URL changes", () => {
   assert.equal(isShowMessage({ type: "tiddly-ui-preview:show", code: "<Input />", dark: false }), true);
   assert.equal(isShowMessage({ type: "tiddly-ui-preview:show", code: 1, dark: false }), false);
   assert.equal(isShowMessage({ type: "tiddly-ui-preview:height", height: 1 }), false);
+});
+
+test("examples save to an in-memory wiki that reads like $tw.wiki", () => {
+  const wiki = createMemoryWiki({ "Reading list": "Dune" });
+  assert.equal(wiki.getTiddlerText("Reading list"), "Dune");
+  assert.equal(wiki.getTiddlerText("Missing", "none"), "none");
+  wiki.setText("Reading list", "text", undefined, "Dune, Emma");
+  assert.equal(wiki.getTiddlerText("Reading list"), "Dune, Emma");
 });

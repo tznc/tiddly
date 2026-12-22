@@ -53,6 +53,7 @@ export default function KitPlayground({code: initial}: {code: string}): ReactNod
         onChange={(event) => show(event.currentTarget.value)}
         rows={initial.split('\n').length}
         spellCheck={false}
+        wrap="off"
       />
     </div>
   );

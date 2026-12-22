@@ -37,6 +37,100 @@ Rules:
 - Give each control an `id` and point a `FieldLabel` at it with `htmlFor`. Screen readers then read the label, and clicking the label focuses the control.
 - Style with component props (`variant`, `size`, `orientation`). The theme only compiles the classes the kit uses, so arbitrary Tailwind classes in a plugin may not exist.
 
+## Callbacks and state
+
+Kit components take React's event props. A callback runs when the user acts, and the component re-renders when its state changes. The examples are live: edit them and the result updates.
+
+In a widget, `node` is the DOM node the widget owns and `wiki` is `this.wiki`. Here, `wiki` keeps its tiddlers in memory and starts with one, `Reading list`.
+
+### Handle a click
+
+Pass a function to `onClick`. Keep state that the interface shows in `useState`, so a change re-renders the component.
+
+    function Counter() {
+      const [count, setCount] = kit.React.useState(0);
+      return h(
+        kit.Button,
+        { onClick: () => setCount(count + 1) },
+        "Read ",
+        count,
+        " books",
+      );
+    }
+    kit.mount(node, h(Counter, null))
+
+### Read and write a value
+
+A controlled input takes its `value` from state and reports each change through `onChange`. Read the new text from `event.target.value`.
+
+    function Title() {
+      const [title, setTitle] = kit.React.useState("Dune");
+      return h(
+        kit.Field,
+        null,
+        h(kit.FieldLabel, { htmlFor: "book" }, "Book"),
+        h(kit.Input, {
+          id: "book",
+          value: title,
+          onChange: (event) => setTitle(event.target.value),
+        }),
+        h(kit.FieldDescription, null, "You typed ", title.length, " characters."),
+      );
+    }
+    kit.mount(node, h(Title, null))
+
+### Validate, then save to the wiki
+
+Check the value when the user submits, not on every key. Put buttons in a horizontal `Field`, so they keep their own width. Show the problem in a `FieldError` and mark the control `aria-invalid`. When the value is good, write it with `wiki.setText`. Tiddly saves the change to disk.
+
+    function AddBook() {
+      const [title, setTitle] = kit.React.useState("");
+      const [error, setError] = kit.React.useState("");
+      const [list, setList] = kit.React.useState(
+        wiki.getTiddlerText("Reading list", ""),
+      );
+      const save = (event) => {
+        event.preventDefault();
+        if (!title.trim()) return setError("Enter a title.");
+        const next = list ? `${list}, ${title.trim()}` : title.trim();
+        wiki.setText("Reading list", "text", void 0, next);
+        setList(next);
+        setTitle("");
+        setError("");
+      };
+      return h(
+        "form",
+        { onSubmit: save },
+        h(
+          kit.FieldGroup,
+          null,
+          h(
+            kit.Field,
+            { "data-invalid": !!error },
+            h(kit.FieldLabel, { htmlFor: "new-book" }, "New book"),
+            h(kit.Input, {
+              id: "new-book",
+              value: title,
+              "aria-invalid": !!error,
+              onChange: (event) => setTitle(event.target.value),
+            }),
+            h(kit.FieldError, null, error || null),
+          ),
+          h(
+            kit.Field,
+            { orientation: "horizontal" },
+            h(kit.Button, { type: "submit" }, "Add to reading list"),
+          ),
+          h(kit.FieldDescription, null, "Reading list: ", list),
+        ),
+      );
+    }
+    kit.mount(node, h(AddBook, null))
+
+### Re-render when the wiki changes
+
+A widget's `refresh(changedTiddlers)` runs after any tiddler changes. If a tiddler the widget shows is in `changedTiddlers`, call `kit.mount` again with the same node: it re-renders in place and keeps the state of components that stay.
+
 ## Field
 
 A `Field` groups one control with its label, description and error. Put fields in a `FieldGroup` to space them evenly, and related fields in a `FieldSet` with a `FieldLegend`.

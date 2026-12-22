@@ -47,3 +47,12 @@ export const isShowMessage = (data: unknown): data is ShowMessage =>
   (data as ShowMessage).type === "tiddly-ui-preview:show" &&
   typeof (data as ShowMessage).code === "string" &&
   typeof (data as ShowMessage).dark === "boolean";
+
+/** The part of `$tw.wiki` the examples use, kept in memory. In a plugin, pass
+ * the widget's `this.wiki`, which saves to disk. */
+export const createMemoryWiki = (texts: Record<string, string> = {}) => ({
+  getTiddlerText: (title: string, fallback?: string) => texts[title] ?? fallback,
+  setText: (title: string, _field: string, _index: undefined, value: string) => {
+    texts[title] = value;
+  },
+});
