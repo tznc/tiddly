@@ -367,3 +367,29 @@ test.describe("docs: static navigation", () => {
     await expect(page.locator("article")).toContainText("Estuary, Reed bed, Sandbar");
   });
 });
+
+test("navbar: Pricing link and Download button", async ({ page }, info) => {
+  await page.goto("/");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  if (info.project.name === "phone") {
+    await nav.getByRole("button", { name: "Toggle navigation bar" }).click();
+    const menu = page.locator(".navbar-sidebar");
+    await expect(menu.getByRole("link", { name: "Pricing" })).toHaveAttribute("href", "/pricing/");
+    await expect(menu.getByRole("link", { name: "Download" })).toHaveAttribute("href", "/download/");
+  } else {
+    await expect(nav.getByRole("link", { name: "Pricing" })).toHaveAttribute("href", "/pricing/");
+    const download = nav.getByRole("link", { name: "Download", exact: true });
+    await expect(download).toHaveAttribute("href", "/download/");
+    expect(await download.evaluate((a) => getComputedStyle(a).backgroundColor)).not.toBe("rgba(0, 0, 0, 0)");
+  }
+  await capture(page, {
+    name: `navbar-01-download-pricing-${info.project.name}`,
+    expectations:
+      info.project.name === "phone"
+        ? ["The open navigation menu lists Pricing and Download among the links, plain and unclipped."]
+        : [
+            "The navbar's right side reads Search, Pricing, Download, GitHub.",
+            "Download is a filled button in the action colour with legible text; Pricing is a plain link.",
+          ],
+  });
+});
