@@ -11,26 +11,15 @@ export type Sealed = { iv: Uint8Array; data: ArrayBuffer };
 const wrappingKey = async (storage: Storage, create: boolean) => {
   const saved = (await storage.get(KEY)) as CryptoKey | undefined;
   if (saved || !create) return saved;
-  const key = await crypto.subtle.generateKey(
-    { name: "AES-GCM", length: 256 },
-    false,
-    ["encrypt", "decrypt"],
-  );
+  const key = await crypto.subtle.generateKey({ name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]);
   await storage.put(KEY, key);
   return key;
 };
 
-export const sealSecrets = async (
-  secrets: string,
-  storage: Storage,
-): Promise<Sealed> => {
+export const sealSecrets = async (secrets: string, storage: Storage): Promise<Sealed> => {
   const key = (await wrappingKey(storage, true))!;
   const iv = crypto.getRandomValues(new Uint8Array(12));
-  const data = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv },
-    key,
-    new TextEncoder().encode(secrets),
-  );
+  const data = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(secrets));
   return { iv, data };
 };
 
@@ -43,11 +32,7 @@ export const openSecrets = async (record: unknown, storage: Storage) => {
   const key = await wrappingKey(storage, false);
   if (!key) return undefined;
   try {
-    const plain = await crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: sealed.iv },
-      key,
-      sealed.data,
-    );
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: sealed.iv }, key, sealed.data);
     return new TextDecoder().decode(plain);
   } catch {
     return undefined;

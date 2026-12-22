@@ -249,7 +249,6 @@ a {
   padding: 0;
 }
 
-
 .river-hd {
   display: flex;
   align-items: center;
@@ -278,7 +277,9 @@ a {
 .river-tab.active {
   background: var(--card);
   color: var(--foreground);
-  box-shadow: 0 0 0 0.5px var(--input), 0 1px 2px rgba(0, 0, 0, 0.04);
+  box-shadow:
+    0 0 0 0.5px var(--input),
+    0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 .river-tab svg {

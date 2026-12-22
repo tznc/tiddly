@@ -123,7 +123,10 @@ fn per_device_and_draft_tiddlers_are_not_synced() {
     assert!(!is_synced("Note 2", &fields(&[("draft.of", "Note")])));
     assert!(is_synced("Note", &fields(&[])));
     assert!(is_synced("$:/SiteTitle", &fields(&[])));
-    assert!(is_synced("$:/config/tiddly-excalidraw/library", &fields(&[])), "the drawing library syncs");
+    assert!(
+        is_synced("$:/config/tiddly-excalidraw/library", &fields(&[])),
+        "the drawing library syncs"
+    );
 }
 
 #[test]
@@ -187,7 +190,10 @@ fn base64_content_types_have_binary_text() {
     let typed = |t: &str| -> TwFields { [("type".to_string(), t.to_string())].into() };
     assert!(has_binary_text(&typed("image/png")));
     assert!(has_binary_text(&typed("application/pdf")));
-    assert!(!has_binary_text(&typed("image/svg+xml")), "SVG is stored as text");
+    assert!(
+        !has_binary_text(&typed("image/svg+xml")),
+        "SVG is stored as text"
+    );
     assert!(!has_binary_text(&typed("text/vnd.tiddlywiki")));
     assert!(!has_binary_text(&TwFields::new()));
 }
@@ -198,5 +204,7 @@ fn a_put_with_a_field_this_version_does_not_know_still_parses() {
     let json = br#"{"title":"D","hlc":{"wall_ms":1,"counter":0,"device":"00000000-0000-0000-0000-000000000001"},
         "op":{"kind":"put","fields":{"tags":"x"},"future_field":{"object":"w/0","bytes":1}}}"#;
     let change: Change = serde_json::from_slice(json).unwrap();
-    assert!(matches!(change.op, Op::Put { ref fields, .. } if fields.get("tags") == Some(&Some("x".to_string()))));
+    assert!(
+        matches!(change.op, Op::Put { ref fields, .. } if fields.get("tags") == Some(&Some("x".to_string())))
+    );
 }

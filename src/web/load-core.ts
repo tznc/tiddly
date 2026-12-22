@@ -17,16 +17,13 @@ type CoreModule = {
   WebCore: { new (): WasmCore; fromFiles?: (files: string) => WasmCore };
 };
 
-const importAtRuntime = (url: string): Promise<CoreModule> =>
-  import(/* webpackIgnore: true */ /* @vite-ignore */ url);
+const importAtRuntime = (url: string): Promise<CoreModule> => import(/* webpackIgnore: true */ /* @vite-ignore */ url);
 
 /** Reopens the wiki `loadSaved` returns (folder, device keys, sync
  * database), or starts a fresh wiki. */
 export const loadWebCore = async (
   base: string,
-  loadSaved: (
-    key: keyof SavedWiki,
-  ) => Promise<SavedWiki[keyof SavedWiki] | undefined>,
+  loadSaved: (key: keyof SavedWiki) => Promise<SavedWiki[keyof SavedWiki] | undefined>,
   importModule: (url: string) => Promise<CoreModule> = importAtRuntime,
 ): Promise<WasmCore> => {
   const core = await importModule(`${base}core/tiddly_web_core.js`);
@@ -51,10 +48,8 @@ export const loadWebCore = async (
   }
   wiki ??= new core.WebCore();
   const secrets = await load("secrets");
-  if (typeof secrets === "string")
-    restore("device keys", () => wiki?.importSecrets?.(secrets));
+  if (typeof secrets === "string") restore("device keys", () => wiki?.importSecrets?.(secrets));
   const db = await load("db");
-  if (db instanceof Uint8Array)
-    restore("sync database", () => wiki?.importDb?.(db));
+  if (db instanceof Uint8Array) restore("sync database", () => wiki?.importDb?.(db));
   return wiki;
 };

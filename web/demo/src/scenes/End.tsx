@@ -13,11 +13,27 @@ export function End() {
     <AbsoluteFill>
       <Backdrop hue={3} />
       <AbsoluteFill style={{ alignItems: "center", justifyContent: "center", gap: 44 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: 36, transform: `translateY(${(1 - p) * 16}px)`, opacity: p }}>
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            gap: 36,
+            transform: `translateY(${(1 - p) * 16}px)`,
+            opacity: p,
+          }}
+        >
           <Logo size={160} />
-          <span style={{ fontFamily: DISPLAY, fontSize: 150, fontWeight: 500, color: C.fg, letterSpacing: "-0.04em" }}>tiddly</span>
+          <span style={{ fontFamily: DISPLAY, fontSize: 150, fontWeight: 500, color: C.fg, letterSpacing: "-0.04em" }}>
+            tiddly
+          </span>
         </div>
-        <Headline title="Get Tiddly on every device." mute="macOS, Windows, Linux, iOS and Android." size={60} align="center" delay={16} />
+        <Headline
+          title="Get Tiddly on every device."
+          mute="macOS, Windows, Linux, iOS and Android."
+          size={60}
+          align="center"
+          delay={16}
+        />
         <div
           style={{
             fontFamily: MONO,

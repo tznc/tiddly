@@ -10,7 +10,13 @@ export type ChatMessage =
   | { role: "assistant"; content: string; tool_calls?: ToolCall[] }
   | { role: "tool"; content: string; results: ToolResult[] };
 export type ToolSpec = { name: string; description: string; schema: Record<string, unknown> };
-export type ChatRequest = { model: string; system?: string; messages: ChatMessage[]; max_tokens?: number; tools?: ToolSpec[] };
+export type ChatRequest = {
+  model: string;
+  system?: string;
+  messages: ChatMessage[];
+  max_tokens?: number;
+  tools?: ToolSpec[];
+};
 export type StreamEvent =
   | { type: "text"; text: string }
   | { type: "tool_call"; id: string; name: string; input: Record<string, unknown> }
@@ -34,7 +40,9 @@ const anthropicMessages = (messages: ChatMessage[]) =>
           tool_use_id: r.id,
           is_error: r.is_error ?? false,
           content: [
-            ...(r.image_png ? [{ type: "image", source: { type: "base64", media_type: "image/png", data: r.image_png } }] : []),
+            ...(r.image_png
+              ? [{ type: "image", source: { type: "base64", media_type: "image/png", data: r.image_png } }]
+              : []),
             { type: "text", text: r.text },
           ],
         })),
@@ -56,15 +64,17 @@ const openaiMessages = (messages: ChatMessage[]): Record<string, unknown>[] =>
   messages.flatMap((m): Record<string, unknown>[] => {
     if (m.role === "tool") return m.results.map((r) => ({ role: "tool", tool_call_id: r.id, content: r.text }));
     if (m.role === "assistant" && m.tool_calls?.length) {
-      return [{
-        role: "assistant",
-        content: m.content || null,
-        tool_calls: m.tool_calls.map((c) => ({
-          id: c.id,
-          type: "function",
-          function: { name: c.name, arguments: JSON.stringify(c.input) },
-        })),
-      }];
+      return [
+        {
+          role: "assistant",
+          content: m.content || null,
+          tool_calls: m.tool_calls.map((c) => ({
+            id: c.id,
+            type: "function",
+            function: { name: c.name, arguments: JSON.stringify(c.input) },
+          })),
+        },
+      ];
     }
     return [{ role: m.role, content: m.content }];
   });
@@ -100,7 +110,10 @@ export const upstreamRequest = (provider: Provider, upstreamModel: string, chat:
       stream: true,
       stream_options: { include_usage: true },
       tools: chat.tools?.length
-        ? chat.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.schema } }))
+        ? chat.tools.map((t) => ({
+            type: "function",
+            function: { name: t.name, description: t.description, parameters: t.schema },
+          }))
         : undefined,
     }),
   });
@@ -115,7 +128,11 @@ async function* sseData(body: ReadableStream<Uint8Array>): AsyncGenerator<string
     while ((end = buffer.indexOf("\n\n")) >= 0) {
       const block = buffer.slice(0, end);
       buffer = buffer.slice(end + 2);
-      const data = block.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("");
+      const data = block
+        .split("\n")
+        .filter((l) => l.startsWith("data:"))
+        .map((l) => l.slice(5).trim())
+        .join("");
       if (data) yield data;
     }
   }

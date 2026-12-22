@@ -35,18 +35,22 @@ const event = (type: string, id = "sub_1") => ({ type, data: { object: { id } } 
 Deno.test("writes the latest subscription state, not the event payload", async () => {
   const { deps, written } = fakeDeps(sub({ status: "past_due" }));
   assertEquals(await handleEvent(event("customer.subscription.updated"), deps), "updated");
-  assertEquals(written, [{
-    user_id: USER,
-    stripe_customer_id: "cus_1",
-    stripe_subscription_id: "sub_1",
-    status: "past_due",
-    current_period_end: new Date(1_900_000_000 * 1000).toISOString(),
-    plan: "sync",
-  }]);
+  assertEquals(written, [
+    {
+      user_id: USER,
+      stripe_customer_id: "cus_1",
+      stripe_subscription_id: "sub_1",
+      status: "past_due",
+      current_period_end: new Date(1_900_000_000 * 1000).toISOString(),
+      plan: "sync",
+    },
+  ]);
 });
 
 Deno.test("reads the period end from the subscription on older API versions", async () => {
-  const { deps, written } = fakeDeps(sub({ current_period_end: 1_800_000_000, items: { data: [{ price: { metadata: { plan: "pro" } } }] } }));
+  const { deps, written } = fakeDeps(
+    sub({ current_period_end: 1_800_000_000, items: { data: [{ price: { metadata: { plan: "pro" } } }] } }),
+  );
   await handleEvent(event("customer.subscription.created"), deps);
   assertEquals(written[0].current_period_end, new Date(1_800_000_000 * 1000).toISOString());
 });
@@ -94,15 +98,24 @@ Deno.test("a new active subscription replaces an older one", async () => {
 });
 
 Deno.test("takes the plan from the price metadata of the plan item", async () => {
-  const { deps, written } = fakeDeps(sub({
-    items: { data: [{ price: { metadata: {} } }, { current_period_end: 1_900_000_000, price: { metadata: { plan: "pro" } } }] },
-  }));
+  const { deps, written } = fakeDeps(
+    sub({
+      items: {
+        data: [
+          { price: { metadata: {} } },
+          { current_period_end: 1_900_000_000, price: { metadata: { plan: "pro" } } },
+        ],
+      },
+    }),
+  );
   await handleEvent(event("customer.subscription.updated"), deps);
   assertEquals(written[0].plan, "pro");
 });
 
 Deno.test("ignores subscriptions without a Sync or Pro price", async () => {
-  const { deps, written } = fakeDeps(sub({ items: { data: [{ current_period_end: 1_900_000_000, price: { metadata: { plan: "team" } } }] } }));
+  const { deps, written } = fakeDeps(
+    sub({ items: { data: [{ current_period_end: 1_900_000_000, price: { metadata: { plan: "team" } } }] } }),
+  );
   assertEquals(await handleEvent(event("customer.subscription.updated"), deps), "ignored");
   assertEquals(written, []);
 });

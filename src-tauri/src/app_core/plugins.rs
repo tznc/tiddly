@@ -149,14 +149,24 @@ mod tests {
             .save_tiddler("$:/plugins/user/kanban", plugin_fields("Kanban"))
             .expect("save plugin");
 
-        let json = store.export_plugin_json("$:/plugins/user/kanban").expect("export");
+        let json = store
+            .export_plugin_json("$:/plugins/user/kanban")
+            .expect("export");
         let parsed: Vec<TwFields> = serde_json::from_str(&json).expect("json array");
         assert_eq!(parsed.len(), 1);
-        assert_eq!(parsed[0].get("title").map(String::as_str), Some("$:/plugins/user/kanban"));
-        assert_eq!(parsed[0].get("text").map(String::as_str), Some(r#"{"tiddlers":{}}"#));
+        assert_eq!(
+            parsed[0].get("title").map(String::as_str),
+            Some("$:/plugins/user/kanban")
+        );
+        assert_eq!(
+            parsed[0].get("text").map(String::as_str),
+            Some(r#"{"tiddlers":{}}"#)
+        );
         assert!(!parsed[0].contains_key("revision") && !parsed[0].contains_key("bag"));
 
-        store.save_tiddler("Note", TwFields::new()).expect("save note");
+        store
+            .save_tiddler("Note", TwFields::new())
+            .expect("save note");
         assert!(store.export_plugin_json("Note").is_err());
     }
 

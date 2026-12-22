@@ -4,17 +4,13 @@ import type { CiteItem, CiteRendered } from "../../bridge";
 import { createCiteQueue } from "./render-queue";
 
 const rendered = (groups: CiteItem[][]): CiteRendered => ({
-  citations: groups.map((group) =>
-    group.map((item) => `<${item.key}>`).join(""),
-  ),
+  citations: groups.map((group) => group.map((item) => `<${item.key}>`).join("")),
   bibliography: [],
   missing: groups
     .flat()
     .filter((item) => item.key === "nope")
     .map((item) => item.key),
-  warning: groups.flat().some((item) => item.key === "saved")
-    ? "Zotero is not running"
-    : null,
+  warning: groups.flat().some((item) => item.key === "saved") ? "Zotero is not running" : null,
 });
 
 describe("createCiteQueue", () => {
@@ -30,19 +26,13 @@ describe("createCiteQueue", () => {
       warning: null,
     });
     expect(render).toHaveBeenCalledTimes(1);
-    expect(render).toHaveBeenCalledWith([
-      [{ key: "a" }],
-      [{ key: "b" }, { key: "nope" }],
-    ]);
+    expect(render).toHaveBeenCalledWith([[{ key: "a" }], [{ key: "b" }, { key: "nope" }]]);
   });
 
   it("keeps tiddlers apart", async () => {
     const render = vi.fn(async (groups: CiteItem[][]) => rendered(groups));
     const queue = createCiteQueue(render);
-    await Promise.all([
-      queue.request("One", [{ key: "a" }]),
-      queue.request("Two", [{ key: "b" }]),
-    ]);
+    await Promise.all([queue.request("One", [{ key: "a" }]), queue.request("Two", [{ key: "b" }])]);
     expect(render).toHaveBeenCalledTimes(2);
   });
 
@@ -54,10 +44,7 @@ describe("createCiteQueue", () => {
       queue.request("Note", [{ key: "a" }]),
       queue.request("Note", [{ key: "b" }]),
     ]);
-    expect(results.map((result) => result.status)).toEqual([
-      "rejected",
-      "rejected",
-    ]);
+    expect(results.map((result) => result.status)).toEqual(["rejected", "rejected"]);
   });
 
   it("passes a Zotero warning to every citation of the call", async () => {
@@ -66,9 +53,6 @@ describe("createCiteQueue", () => {
       queue.request("Note", [{ key: "saved" }]),
       queue.request("Note", [{ key: "a" }]),
     ]);
-    expect([one.warning, two.warning]).toEqual([
-      "Zotero is not running",
-      "Zotero is not running",
-    ]);
+    expect([one.warning, two.warning]).toEqual(["Zotero is not running", "Zotero is not running"]);
   });
 });

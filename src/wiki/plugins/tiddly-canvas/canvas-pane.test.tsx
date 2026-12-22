@@ -2,7 +2,13 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { CANVAS_LOCATE_STATE_TITLE, CANVAS_OPEN_STATE_TITLE, CANVAS_TAG, parseLayout, readCanvasLinks } from "./canvas-core";
+import {
+  CANVAS_LOCATE_STATE_TITLE,
+  CANVAS_OPEN_STATE_TITLE,
+  CANVAS_TAG,
+  parseLayout,
+  readCanvasLinks,
+} from "./canvas-core";
 import { CanvasPane } from "./canvas-pane";
 import { openCanvasPane } from "./canvas-wiki";
 import { dropOn, FakeTiddler, installFakeWiki } from "./test-wiki";
@@ -18,7 +24,11 @@ describe("openCanvasPane", () => {
   it("creates a first canvas when the wiki has none", () => {
     const store = installFakeWiki();
     openCanvasPane();
-    expect(store.get("Untitled canvas")?.fields).toMatchObject({ tags: CANVAS_TAG, type: "application/json", text: "{}" });
+    expect(store.get("Untitled canvas")?.fields).toMatchObject({
+      tags: CANVAS_TAG,
+      type: "application/json",
+      text: "{}",
+    });
     expect(openState(store)).toBe("Untitled canvas");
   });
 

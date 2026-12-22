@@ -5,7 +5,9 @@ import { TestWiki } from "../test-utils";
 import { emitEvent } from "../setup";
 
 const themeOf = (win: Window) =>
-  (win as unknown as { $tw: { wiki: { getTiddlerText: (title: string) => string } } }).$tw.wiki.getTiddlerText("$:/theme");
+  (win as unknown as { $tw: { wiki: { getTiddlerText: (title: string) => string } } }).$tw.wiki.getTiddlerText(
+    "$:/theme",
+  );
 
 describe("theme toggle integration", () => {
   let wiki: TestWiki | undefined;

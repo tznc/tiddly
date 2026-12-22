@@ -13,7 +13,11 @@ import type { ProviderKeys } from "./providers.ts";
 
 export const handleRequest = async (
   req: Request,
-  { getUserId, deps, keys }: { getUserId: (authorization: string) => Promise<string | null>; deps: ProxyDeps; keys: ProviderKeys },
+  {
+    getUserId,
+    deps,
+    keys,
+  }: { getUserId: (authorization: string) => Promise<string | null>; deps: ProxyDeps; keys: ProviderKeys },
 ): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   const authorization = req.headers.get("authorization");
@@ -26,7 +30,12 @@ export const handleRequest = async (
 // Reserve and settle are service-role-only RPCs (see the ai_quota migration).
 export const dbDeps = (db: SupabaseClient, fetchFn: typeof fetch = fetch): ProxyDeps => ({
   model: async (id) => {
-    const { data } = await db.from("ai_models").select("provider, upstream_model, max_input_tokens").eq("id", id).eq("enabled", true).maybeSingle();
+    const { data } = await db
+      .from("ai_models")
+      .select("provider, upstream_model, max_input_tokens")
+      .eq("id", id)
+      .eq("enabled", true)
+      .maybeSingle();
     return data;
   },
   reserve: async (userId, modelId, estimate) => {
@@ -41,7 +50,13 @@ export const dbDeps = (db: SupabaseClient, fetchFn: typeof fetch = fetch): Proxy
   },
   settle: async (usageId, input, output, cacheWrite, cacheRead) => {
     const { data, error } = await db
-      .rpc("ai_settle", { p_usage_id: usageId, p_input: input, p_output: output, p_cache_write: cacheWrite, p_cache_read: cacheRead })
+      .rpc("ai_settle", {
+        p_usage_id: usageId,
+        p_input: input,
+        p_output: output,
+        p_cache_write: cacheWrite,
+        p_cache_read: cacheRead,
+      })
       .single<{ remaining: number | null }>();
     if (error) throw new Error(error.message);
     return data?.remaining ?? null;
@@ -70,8 +85,6 @@ if (import.meta.main) {
   const metering = stripeKey ? meterDeps(db, new Stripe(stripeKey)) : null;
   // Keeps the worker alive until Stripe answers, without holding the response.
   const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (p: Promise<unknown>) => void } }).EdgeRuntime;
-  const meter = metering && runtime
-    ? (usageId: number) => runtime.waitUntil(meterCall(metering, usageId))
-    : undefined;
+  const meter = metering && runtime ? (usageId: number) => runtime.waitUntil(meterCall(metering, usageId)) : undefined;
   Deno.serve((req) => handleRequest(req, { getUserId, deps: { ...dbDeps(db), meter }, keys }));
 }

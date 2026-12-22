@@ -33,10 +33,6 @@ export const RESERVED_USERNAMES: ReadonlySet<string> = new Set([
 ]);
 
 export const isValidUsername = (name: string): boolean =>
-  USERNAME_RE.test(name) &&
-  name.length >= 3 &&
-  name.length <= 30 &&
-  !RESERVED_USERNAMES.has(name);
+  USERNAME_RE.test(name) && name.length >= 3 && name.length <= 30 && !RESERVED_USERNAMES.has(name);
 
-export const isValidSlug = (slug: string): boolean =>
-  SLUG_RE.test(slug) && slug.length >= 1 && slug.length <= 64;
+export const isValidSlug = (slug: string): boolean => SLUG_RE.test(slug) && slug.length >= 1 && slug.length <= 64;

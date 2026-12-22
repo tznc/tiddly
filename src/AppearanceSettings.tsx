@@ -24,24 +24,15 @@ type Swatch = [string, string, string, string];
 /* Background, surface, ink and action colours of each Tiddly style. The default palette is
  * read from the primitive tokens, which no theme overrides. */
 const tiddlySwatches = new Map<string, Swatch>([
-  [
-    tiddlyStyleTitle("default"),
-    ["var(--paper-100)", "var(--paper-50)", "var(--ink-900)", "var(--lav-700)"],
-  ],
-  ...FIRST_PARTY_THEMES.map(
-    (theme): [string, Swatch] => [
-      tiddlyStyleTitle(theme.slug),
-      [theme.light.bg, theme.light.surface, theme.light.ink, theme.light.action],
-    ],
-  ),
+  [tiddlyStyleTitle("default"), ["var(--paper-100)", "var(--paper-50)", "var(--ink-900)", "var(--lav-700)"]],
+  ...FIRST_PARTY_THEMES.map((theme): [string, Swatch] => [
+    tiddlyStyleTitle(theme.slug),
+    [theme.light.bg, theme.light.surface, theme.light.ink, theme.light.action],
+  ]),
 ]);
 
 const schemeLabel = (theme: ThemeManifest) =>
-  theme.canToggleColorScheme
-    ? "Light and dark"
-    : theme.colorSchemes.includes("dark")
-      ? "Dark only"
-      : "Light only";
+  theme.canToggleColorScheme ? "Light and dark" : theme.colorSchemes.includes("dark") ? "Dark only" : "Light only";
 
 interface Selection {
   theme: string;

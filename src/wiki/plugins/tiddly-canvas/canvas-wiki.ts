@@ -14,7 +14,11 @@ declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
 };
 
-export const listCanvases = (): string[] => $tw.wiki.getTiddlersWithTag(CANVAS_TAG).slice().sort((a, b) => a.localeCompare(b));
+export const listCanvases = (): string[] =>
+  $tw.wiki
+    .getTiddlersWithTag(CANVAS_TAG)
+    .slice()
+    .sort((a, b) => a.localeCompare(b));
 
 export const readOpenCanvas = (): string => $tw.wiki.getTiddlerText(CANVAS_OPEN_STATE_TITLE, "").trim();
 

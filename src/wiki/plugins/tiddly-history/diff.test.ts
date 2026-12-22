@@ -125,7 +125,13 @@ describe("buildChangeBlocks", () => {
   it("returns the entire document as a single added block when there is no previous version", () => {
     const blocks = buildChangeBlocks("", "brand new content");
     const rendered = blocks
-      .flatMap((block) => (block.kind === "modified" ? block.chars.filter((c) => c.op !== "delete").map((c) => c.text) : block.kind === "added" ? [block.text] : []))
+      .flatMap((block) =>
+        block.kind === "modified"
+          ? block.chars.filter((c) => c.op !== "delete").map((c) => c.text)
+          : block.kind === "added"
+            ? [block.text]
+            : [],
+      )
       .join("");
     expect(rendered).toContain("brand new content");
     expect(blocks.some((block) => block.kind === "context")).toBe(false);

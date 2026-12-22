@@ -19,14 +19,17 @@ export const snapshotsToDelete = (input: {
   prevTrashRefs: Set<string>;
 }): string[] =>
   input.snapshots
-    .filter((s) => input.deleted.has(s.annotationOf) || (input.prevTrashRefs.has(s.title) && !input.trashRefs.has(s.title)))
+    .filter(
+      (s) => input.deleted.has(s.annotationOf) || (input.prevTrashRefs.has(s.title) && !input.trashRefs.has(s.title)),
+    )
     .filter((s) => !input.liveRefs.has(s.title) && !input.trashRefs.has(s.title))
     .map((s) => s.title);
 
 /** `pdf-snapshot` values in the trash plugin's store (`$:/TiddlyTrash`). */
 export const snapshotRefsInTrash = (storeText: string): Set<string> => {
   try {
-    const items = (JSON.parse(storeText) as { items?: Record<string, { fields?: Record<string, unknown> }> }).items ?? {};
+    const items =
+      (JSON.parse(storeText) as { items?: Record<string, { fields?: Record<string, unknown> }> }).items ?? {};
     return new Set(
       Object.values(items)
         .map((item) => item.fields?.["pdf-snapshot"])

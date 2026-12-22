@@ -44,7 +44,16 @@ const reactWidget = (element: (widget: WidgetApi) => ReactElement) =>
     }
   };
 
-if ($tw.browser) {
+/** Set by the shell's disabled list while the collab feature preview is off. */
+const DISABLED_TITLE = "$:/config/Plugins/Disabled/$:/plugins/tiddly-collab";
+const disabled = $tw.browser && $tw.wiki?.getTiddler(DISABLED_TITLE)?.fields.text === "yes";
+
+if (disabled) {
+  // Keep the widget names defined so the UI tiddlers render nothing, not an error.
+  for (const name of ["tiddly-collab-share", "tiddly-collab-presence", "tiddly-collab-editing"]) {
+    exports[name] = BaseWidget;
+  }
+} else if ($tw.browser) {
   const draftOf = (title: string) => {
     const of = $tw.wiki.getTiddler(title)?.fields["draft.of"];
     return typeof of === "string" ? of : undefined;

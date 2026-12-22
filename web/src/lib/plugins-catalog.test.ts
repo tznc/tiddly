@@ -1,12 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import {
-  catalogEntry,
-  lockProblems,
-  nextLock,
-  rawUrl,
-} from "./plugins-catalog.ts";
+import { catalogEntry, lockProblems, nextLock, rawUrl } from "./plugins-catalog.ts";
 
 const source = {
   id: "acme",
@@ -62,42 +57,21 @@ test("catalogEntry lists TiddlyWiki theme plugins as themes", () => {
 });
 
 test("catalogEntry rejects files that are not one plugin tiddler", () => {
+  assert.throws(() => catalogEntry(source, commit, "x.json", "not json"), /x\.json/);
   assert.throws(
-    () => catalogEntry(source, commit, "x.json", "not json"),
-    /x\.json/,
-  );
-  assert.throws(
-    () =>
-      catalogEntry(
-        source,
-        commit,
-        "x.json",
-        JSON.stringify([{ title: "A" }, { title: "B" }]),
-      ),
+    () => catalogEntry(source, commit, "x.json", JSON.stringify([{ title: "A" }, { title: "B" }])),
     /one tiddler/,
   );
+  assert.throws(() => catalogEntry(source, commit, "x.json", pack({ title: "Note", text: "" })), /plugin-type/);
   assert.throws(
-    () =>
-      catalogEntry(source, commit, "x.json", pack({ title: "Note", text: "" })),
-    /plugin-type/,
-  );
-  assert.throws(
-    () =>
-      catalogEntry(
-        source,
-        commit,
-        "x.json",
-        pack({ title: "Note", "plugin-type": "plugin" }),
-      ),
+    () => catalogEntry(source, commit, "x.json", pack({ title: "Note", "plugin-type": "plugin" })),
     /\$:\/plugins\/ or \$:\/themes\//,
   );
 });
 
 test("lockProblems names sources without a pinned commit", () => {
   assert.deepEqual(lockProblems([source], {}), ["acme has no pinned commit"]);
-  assert.deepEqual(lockProblems([source], { acme: { commit: "main" } }), [
-    "acme has no pinned commit",
-  ]);
+  assert.deepEqual(lockProblems([source], { acme: { commit: "main" } }), ["acme has no pinned commit"]);
   assert.deepEqual(lockProblems([source], { acme: { commit } }), []);
 });
 

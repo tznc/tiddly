@@ -55,12 +55,10 @@ export function listInboxTitles(wiki: InboxWiki): string[] {
 
 export function listSnoozedTitles(wiki: InboxWiki): string[] {
   const nowIso = new Date().toISOString();
-  return wiki
-    .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
-    .filter((title) => {
-      if (isProtectedTitle(title)) return false;
-      const tiddler = wiki.getTiddler(title);
-      if (!tiddler) return false;
-      return isSnoozedUntilFuture(tiddler.fields?.[SNOOZE_UNTIL_FIELD], nowIso);
-    });
+  return wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]").filter((title) => {
+    if (isProtectedTitle(title)) return false;
+    const tiddler = wiki.getTiddler(title);
+    if (!tiddler) return false;
+    return isSnoozedUntilFuture(tiddler.fields?.[SNOOZE_UNTIL_FIELD], nowIso);
+  });
 }

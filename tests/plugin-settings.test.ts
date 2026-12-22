@@ -1,11 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  listPlugins,
-  openDesktopPath,
-  setPluginDisabled,
-  twPutTiddler,
-} from "../src/lib/api";
+import { listPlugins, openDesktopPath, setPluginDisabled, twPutTiddler } from "../src/lib/api";
 import { TestWiki } from "./test-utils";
 
 describe("plugin settings commands", () => {

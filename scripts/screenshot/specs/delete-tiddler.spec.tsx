@@ -28,9 +28,7 @@ it("captures deleting a tiddler through the real UI", async () => {
 
   const onDisk = wiki
     .listTidBasenames()
-    .some((basename) =>
-      Verifier.tiddlerContains(path.join(wiki.tiddlersDir, basename), "some content to delete"),
-    );
+    .some((basename) => Verifier.tiddlerContains(path.join(wiki.tiddlersDir, basename), "some content to delete"));
   expect(onDisk).toBeFalsy();
 
   wiki.disposeWikiShellIframe();

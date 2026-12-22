@@ -24,13 +24,22 @@ impl HostedAuth {
         vec![
             ("content-type".into(), "application/json".into()),
             ("apikey".into(), self.api_key.clone()),
-            ("authorization".into(), format!("Bearer {}", self.access_token)),
+            (
+                "authorization".into(),
+                format!("Bearer {}", self.access_token),
+            ),
         ]
     }
 }
 
 /// A chat through the hosted proxy. Tools and tool turns use the proxy's neutral form.
-pub fn chat_call(auth: &HostedAuth, model: &str, system: Option<&str>, turns: &[Turn], tools: &[ToolSpec]) -> HttpCall {
+pub fn chat_call(
+    auth: &HostedAuth,
+    model: &str,
+    system: Option<&str>,
+    turns: &[Turn],
+    tools: &[ToolSpec],
+) -> HttpCall {
     let mut body = json!({ "model": model, "messages": ai_turns::neutral_messages(turns) });
     if let Some(system) = system.filter(|s| !s.is_empty()) {
         body["system"] = json!(system);
@@ -38,16 +47,31 @@ pub fn chat_call(auth: &HostedAuth, model: &str, system: Option<&str>, turns: &[
     if !tools.is_empty() {
         body["tools"] = ai_turns::neutral_tools(tools);
     }
-    HttpCall { method: "POST", url: auth.url("functions/v1/ai-proxy"), headers: auth.headers(), body: Some(body) }
+    HttpCall {
+        method: "POST",
+        url: auth.url("functions/v1/ai-proxy"),
+        headers: auth.headers(),
+        body: Some(body),
+    }
 }
 
 /// The enabled models with list and Tiddly prices per million tokens.
 pub fn models_call(auth: &HostedAuth) -> HttpCall {
-    HttpCall { method: "POST", url: auth.url("rest/v1/rpc/ai_price_list"), headers: auth.headers(), body: Some(json!({})) }
+    HttpCall {
+        method: "POST",
+        url: auth.url("rest/v1/rpc/ai_price_list"),
+        headers: auth.headers(),
+        body: Some(json!({})),
+    }
 }
 
 pub fn usage_call(auth: &HostedAuth) -> HttpCall {
-    HttpCall { method: "POST", url: auth.url("rest/v1/rpc/ai_usage_summary"), headers: auth.headers(), body: Some(json!({})) }
+    HttpCall {
+        method: "POST",
+        url: auth.url("rest/v1/rpc/ai_usage_summary"),
+        headers: auth.headers(),
+        body: Some(json!({})),
+    }
 }
 
 /// This billing month's hosted AI. Billing is managed on tiddly.app/account.
@@ -103,7 +127,10 @@ fn prices(row: &Value, prefix: &str) -> TokenPrices {
 pub fn parse_usage(body: &Value) -> Result<AiUsage, String> {
     let row = body.get(0).unwrap_or(body);
     Ok(AiUsage {
-        plan: row["plan"].as_str().ok_or("usage summary has no plan")?.to_string(),
+        plan: row["plan"]
+            .as_str()
+            .ok_or("usage summary has no plan")?
+            .to_string(),
         used_tokens: row["used_tokens"].as_u64().unwrap_or(0),
         billed_usd: row["billed_usd"].as_f64().unwrap_or(0.0),
         spend_limit_usd: row["spend_limit_usd"].as_f64(),
@@ -144,7 +171,10 @@ pub fn describe_error(error: &str) -> (String, bool) {
     match status {
         "402" => (message, true),
         "401" => ("Sign in to use hosted models.".into(), false),
-        "429" => ("Monthly AI spend limit reached. Raise it at tiddly.app/account.".into(), false),
+        "429" => (
+            "Monthly AI spend limit reached. Raise it at tiddly.app/account.".into(),
+            false,
+        ),
         _ => (message, false),
     }
 }
@@ -152,7 +182,8 @@ pub fn describe_error(error: &str) -> (String, bool) {
 /// Runs a call and parses its JSON body.
 pub fn fetch_json(call: &HttpCall) -> Result<Value, String> {
     let mut body = String::new();
-    std::io::Read::read_to_string(&mut crate::ai_http::send(call)?, &mut body).map_err(|e| e.to_string())?;
+    std::io::Read::read_to_string(&mut crate::ai_http::send(call)?, &mut body)
+        .map_err(|e| e.to_string())?;
     serde_json::from_str(&body).map_err(|e| format!("Unexpected response: {e}"))
 }
 
@@ -161,22 +192,40 @@ mod tests {
     use super::*;
 
     fn auth(url: &str, token: &str) -> HostedAuth {
-        HostedAuth { project_url: url.into(), api_key: "anon".into(), access_token: token.into() }
+        HostedAuth {
+            project_url: url.into(),
+            api_key: "anon".into(),
+            access_token: token.into(),
+        }
     }
 
     #[test]
     fn chat_goes_to_the_proxy_with_the_user_token() {
         let msgs = [Turn::User("hi".into())];
-        let call = chat_call(&auth("https://x.supabase.co/", "jwt"), "luna", Some("sys"), &msgs, &[]);
+        let call = chat_call(
+            &auth("https://x.supabase.co/", "jwt"),
+            "luna",
+            Some("sys"),
+            &msgs,
+            &[],
+        );
         assert_eq!(call.url, "https://x.supabase.co/functions/v1/ai-proxy");
-        assert!(call.headers.contains(&("authorization".into(), "Bearer jwt".into())));
-        assert_eq!(call.body.unwrap(), json!({ "model": "luna", "system": "sys", "messages": [{ "role": "user", "content": "hi" }] }));
+        assert!(call
+            .headers
+            .contains(&("authorization".into(), "Bearer jwt".into())));
+        assert_eq!(
+            call.body.unwrap(),
+            json!({ "model": "luna", "system": "sys", "messages": [{ "role": "user", "content": "hi" }] })
+        );
     }
 
     #[test]
     fn models_come_from_the_price_list_with_list_and_tiddly_prices() {
         let call = models_call(&auth("https://x.supabase.co", "jwt"));
-        assert_eq!((call.method, call.url.as_str()), ("POST", "https://x.supabase.co/rest/v1/rpc/ai_price_list"));
+        assert_eq!(
+            (call.method, call.url.as_str()),
+            ("POST", "https://x.supabase.co/rest/v1/rpc/ai_price_list")
+        );
         let rows = json!([{
             "model_id": "gpt-6-luna", "provider": "openai", "tier": "sync",
             "input_usd_per_mtok": 0.1, "output_usd_per_mtok": 0.5, "cache_write_usd_per_mtok": 0, "cache_read_usd_per_mtok": 0.01,
@@ -185,8 +234,24 @@ mod tests {
         }]);
         let luna = &parse_models(&rows, "sync")[0];
         assert_eq!((luna.id.as_str(), luna.locked), ("gpt-6-luna", false));
-        assert_eq!(luna.list, TokenPrices { input: 0.1, output: 0.5, cache_write: None, cache_read: Some(0.01) });
-        assert_eq!(luna.tiddly, TokenPrices { input: 0.11, output: 0.55, cache_write: None, cache_read: Some(0.011) });
+        assert_eq!(
+            luna.list,
+            TokenPrices {
+                input: 0.1,
+                output: 0.5,
+                cache_write: None,
+                cache_read: Some(0.01)
+            }
+        );
+        assert_eq!(
+            luna.tiddly,
+            TokenPrices {
+                input: 0.11,
+                output: 0.55,
+                cache_write: None,
+                cache_read: Some(0.011)
+            }
+        );
     }
 
     #[test]
@@ -201,22 +266,43 @@ mod tests {
     #[test]
     fn parses_usage_on_free_and_paid_plans() {
         let free = parse_usage(&json!([{ "plan": "free", "used_tokens": 0, "billed_usd": 0, "spend_limit_usd": null, "included_usd": null, "resets_at": null }])).unwrap();
-        assert_eq!(free, AiUsage { plan: "free".into(), used_tokens: 0, billed_usd: 0.0, spend_limit_usd: None, included_usd: 0.0, resets_at: None });
+        assert_eq!(
+            free,
+            AiUsage {
+                plan: "free".into(),
+                used_tokens: 0,
+                billed_usd: 0.0,
+                spend_limit_usd: None,
+                included_usd: 0.0,
+                resets_at: None
+            }
+        );
         let sync = parse_usage(&json!([{
             "plan": "sync", "used_tokens": 1200, "billed_usd": 3.25, "spend_limit_usd": 10,
             "included_usd": 0, "resets_at": "2027-01-05T00:00:00+00:00"
-        }])).unwrap();
-        assert_eq!(sync, AiUsage {
-            plan: "sync".into(), used_tokens: 1200, billed_usd: 3.25, spend_limit_usd: Some(10.0),
-            included_usd: 0.0, resets_at: Some("2027-01-05T00:00:00+00:00".into()),
-        });
+        }]))
+        .unwrap();
+        assert_eq!(
+            sync,
+            AiUsage {
+                plan: "sync".into(),
+                used_tokens: 1200,
+                billed_usd: 3.25,
+                spend_limit_usd: Some(10.0),
+                included_usd: 0.0,
+                resets_at: Some("2027-01-05T00:00:00+00:00".into()),
+            }
+        );
     }
 
     #[test]
     fn quota_refusals_ask_for_an_upgrade() {
         let body = r#"HTTP 402: {"error":"monthly AI token budget exhausted","upgrade":true}"#;
-        assert_eq!(describe_error(body), ("monthly AI token budget exhausted".into(), true));
-        assert_eq!(describe_error("HTTP 401: {}").1, false);
+        assert_eq!(
+            describe_error(body),
+            ("monthly AI token budget exhausted".into(), true)
+        );
+        assert!(!describe_error("HTTP 401: {}").1);
         assert_eq!(describe_error("Request failed").0, "Request failed");
     }
 
@@ -225,7 +311,10 @@ mod tests {
         let body = r#"HTTP 429: {"error":"monthly AI spend limit reached","spendLimit":true}"#;
         assert_eq!(
             describe_error(body),
-            ("Monthly AI spend limit reached. Raise it at tiddly.app/account.".into(), false)
+            (
+                "Monthly AI spend limit reached. Raise it at tiddly.app/account.".into(),
+                false
+            )
         );
     }
 
@@ -234,19 +323,44 @@ mod tests {
     /// usage summary and catalogue under RLS.
     #[test]
     fn local_stack_reports_free_usage_and_catalogue() {
-        let (Ok(url), Ok(anon)) = (std::env::var("SUPABASE_TEST_URL"), std::env::var("SUPABASE_TEST_ANON_KEY")) else {
+        let (Ok(url), Ok(anon)) = (
+            std::env::var("SUPABASE_TEST_URL"),
+            std::env::var("SUPABASE_TEST_ANON_KEY"),
+        ) else {
             return;
         };
         let signup = HttpCall {
             method: "POST",
             url: format!("{url}/auth/v1/signup"),
-            headers: vec![("content-type".into(), "application/json".into()), ("apikey".into(), anon.clone())],
-            body: Some(json!({ "email": format!("ai-{}@test.local", uuid::Uuid::new_v4()), "password": "pw-123456" })),
+            headers: vec![
+                ("content-type".into(), "application/json".into()),
+                ("apikey".into(), anon.clone()),
+            ],
+            body: Some(
+                json!({ "email": format!("ai-{}@test.local", uuid::Uuid::new_v4()), "password": "pw-123456" }),
+            ),
         };
-        let token = fetch_json(&signup).unwrap()["access_token"].as_str().unwrap().to_string();
-        let auth = HostedAuth { project_url: url, api_key: anon, access_token: token };
+        let token = fetch_json(&signup).unwrap()["access_token"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        let auth = HostedAuth {
+            project_url: url,
+            api_key: anon,
+            access_token: token,
+        };
         let usage = parse_usage(&fetch_json(&usage_call(&auth)).unwrap()).unwrap();
-        assert_eq!(usage, AiUsage { plan: "free".into(), used_tokens: 0, billed_usd: 0.0, spend_limit_usd: None, included_usd: 0.0, resets_at: None });
+        assert_eq!(
+            usage,
+            AiUsage {
+                plan: "free".into(),
+                used_tokens: 0,
+                billed_usd: 0.0,
+                spend_limit_usd: None,
+                included_usd: 0.0,
+                resets_at: None
+            }
+        );
         let models = parse_models(&fetch_json(&models_call(&auth)).unwrap(), &usage.plan);
         let sonnet = models.iter().find(|m| m.id == "claude-sonnet-5-5").unwrap();
         assert!(sonnet.locked);

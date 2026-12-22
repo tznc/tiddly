@@ -15,12 +15,17 @@ import { captureDocument } from "../capture";
 
 afterEach(cleanup);
 
-// A signed-in Supabase session with the username "alice" and nothing published.
-vi.mock("@tauri-apps/plugin-deep-link", () => ({ getCurrent: vi.fn(async () => null), onOpenUrl: vi.fn(async () => () => {}) }));
+vi.mock("@tauri-apps/plugin-deep-link", () => ({
+  getCurrent: vi.fn(async () => null),
+  onOpenUrl: vi.fn(async () => () => {}),
+}));
 vi.mock("../../../src/sync/auth", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   supabase: {
-    auth: { getSession: async () => ({ data: { session: {} } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) },
+    auth: {
+      getSession: async () => ({ data: { session: {} } }),
+      onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+    },
     from: (name: string) => ({
       select: () => ({
         maybeSingle: async () => ({ data: name === "usernames" ? { username: "alice" } : null, error: null }),
@@ -39,7 +44,6 @@ const TIDDLERS = [
   { title: "$:/StoryList", text: "" },
 ];
 
-// The dialog with in-memory state standing in for the publish client.
 const Harness = ({ gate }: { gate: Promise<void> }) => {
   const [username, setUsername] = useState<string | null>(null);
   const [selection, setSelection] = useState(selectTiddlers(TIDDLERS, ["private"]));
@@ -66,7 +70,9 @@ const Harness = ({ gate }: { gate: Promise<void> }) => {
         await gate;
         setProgress(null);
         setResult(`https://pub.tiddly.app/${username}/${o.slug}/`);
-        setPublished([{ slug: o.slug, mode: o.mode, publishedAt: "2026-12-18T00:00:00Z", sizeBytes: 9000, live: true }]);
+        setPublished([
+          { slug: o.slug, mode: o.mode, publishedAt: "2026-12-18T00:00:00Z", sizeBytes: 9000, live: true },
+        ]);
       }}
       onUnpublish={async () => setPublished([])}
     />

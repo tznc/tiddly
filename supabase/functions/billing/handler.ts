@@ -48,9 +48,7 @@ export type BillingDeps = {
   createPortal: (args: { customer: string; returnUrl: string }) => Promise<string>;
 };
 
-export type BillingResult =
-  | { status: 200; url: string }
-  | { status: 400 | 404; error: string };
+export type BillingResult = { status: 200; url: string } | { status: 400 | 404; error: string };
 
 export const handleBilling = async (
   { action, plan, interval }: BillingRequest,

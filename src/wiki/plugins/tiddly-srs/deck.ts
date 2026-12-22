@@ -66,7 +66,12 @@ export function parseDeck(title: string, fields: Record<string, unknown>): Deck 
 
 export function deckTitleForName(name: string, existing: Iterable<string>): string {
   const taken = new Set(existing);
-  const slug = name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "deck";
+  const slug =
+    name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "deck";
   let title = `${DECK_PREFIX}${slug}`;
   for (let n = 2; taken.has(title); n += 1) title = `${DECK_PREFIX}${slug}-${n}`;
   return title;

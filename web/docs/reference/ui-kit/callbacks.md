@@ -22,13 +22,7 @@ Pass a function to `onClick`. Keep state that the interface shows in `useState`,
 ```js title="Plugin JavaScript"
 function Counter() {
   const [count, setCount] = kit.React.useState(0);
-  return h(
-    kit.Button,
-    { onClick: () => setCount(count + 1) },
-    "Read ",
-    count,
-    " books",
-  );
+  return h(kit.Button, { onClick: () => setCount(count + 1) }, "Read ", count, " books");
 }
 kit.mount(node, h(Counter, null))
 ```
@@ -46,11 +40,7 @@ function Title() {
     kit.Field,
     null,
     h(kit.FieldLabel, { htmlFor: "book" }, "Book"),
-    h(kit.Input, {
-      id: "book",
-      value: title,
-      onChange: (event) => setTitle(event.target.value),
-    }),
+    h(kit.Input, { id: "book", value: title, onChange: (event) => setTitle(event.target.value) }),
     h(kit.FieldDescription, null, "You typed ", title.length, " characters."),
   );
 }
@@ -67,9 +57,7 @@ Check the value when the user submits, not on every key. Put buttons in a horizo
 function AddBook() {
   const [title, setTitle] = kit.React.useState("");
   const [error, setError] = kit.React.useState("");
-  const [list, setList] = kit.React.useState(
-    wiki.getTiddlerText("Reading list", ""),
-  );
+  const [list, setList] = kit.React.useState(wiki.getTiddlerText("Reading list", ""));
   const save = (event) => {
     event.preventDefault();
     if (!title.trim()) return setError("Enter a title.");
@@ -97,11 +85,7 @@ function AddBook() {
         }),
         h(kit.FieldError, null, error || null),
       ),
-      h(
-        kit.Field,
-        { orientation: "horizontal" },
-        h(kit.Button, { type: "submit" }, "Add to reading list"),
-      ),
+      h(kit.Field, { orientation: "horizontal" }, h(kit.Button, { type: "submit" }, "Add to reading list")),
       h(kit.FieldDescription, null, "Reading list: ", list),
     ),
   );

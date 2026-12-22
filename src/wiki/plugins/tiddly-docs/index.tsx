@@ -45,13 +45,9 @@ type RenderBridge = {
 };
 
 const renderHtml = (request: DocRequest): Promise<string> => {
-  const bridge = (
-    window as Window & { __TW_TAURI_BRIDGE__?: Partial<RenderBridge> }
-  ).__TW_TAURI_BRIDGE__;
+  const bridge = (window as Window & { __TW_TAURI_BRIDGE__?: Partial<RenderBridge> }).__TW_TAURI_BRIDGE__;
   if (typeof bridge?.docs_render !== "function") {
-    return Promise.reject(
-      new Error("Preview is unavailable: the docs bridge is missing."),
-    );
+    return Promise.reject(new Error("Preview is unavailable: the docs bridge is missing."));
   }
   return bridge.docs_render(request, "html");
 };
@@ -83,9 +79,7 @@ class DocsPreviewWidget extends BaseWidget {
     } catch (e) {
       error = e instanceof Error ? e.message : String(e);
     }
-    this.root?.render(
-      <Preview request={request} error={error} renderHtml={renderHtml} />,
-    );
+    this.root?.render(<Preview request={request} error={error} renderHtml={renderHtml} />);
   }
 
   refresh(changedTiddlers: Record<string, boolean>): boolean {

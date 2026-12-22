@@ -1,6 +1,20 @@
 [
-  {"title":"Estuary","tags":"Survey [[Field notes]]","site":"north","count":"12","review":"open","text":"See [[Reed bed]]."},
-  {"title":"Reed bed","tags":"Survey [[Field notes]]","site":"north","count":"3","review":"done","text":"See [[Estuary]]."},
-  {"title":"Sandbar","tags":"Survey","site":"south","count":"7","review":"open","text":"See [[Estuary]]."},
-  {"title":"Survey index","text":"<$list filter=\"[tag[Survey]sort[title]]\"><$link/><br/></$list>"}
+  {
+    "title": "Estuary",
+    "tags": "Survey [[Field notes]]",
+    "site": "north",
+    "count": "12",
+    "review": "open",
+    "text": "See [[Reed bed]]."
+  },
+  {
+    "title": "Reed bed",
+    "tags": "Survey [[Field notes]]",
+    "site": "north",
+    "count": "3",
+    "review": "done",
+    "text": "See [[Estuary]]."
+  },
+  { "title": "Sandbar", "tags": "Survey", "site": "south", "count": "7", "review": "open", "text": "See [[Estuary]]." },
+  { "title": "Survey index", "text": "<$list filter=\"[tag[Survey]sort[title]]\"><$link/><br/></$list>" }
 ]
