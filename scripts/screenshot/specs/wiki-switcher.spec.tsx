@@ -1,6 +1,7 @@
-import { render } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import { expect, it } from "vitest";
 import App from "../../../src/App";
+import { BrowserWikisHost } from "../../../src/web/BrowserWikisHost";
 import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
@@ -55,4 +56,49 @@ it("captures the top bar's Save button and the wiki switcher menu", async () => 
   });
 
   wiki.disposeWikiShellIframe();
+}, 60000);
+
+it("captures the browser's wikis in the switcher and the New wiki dialog", async () => {
+  render(<App />);
+  const wiki = new TestWiki();
+  const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+
+  // The web shell sends this browser's wikis (BrowserWikisHost).
+  iframeWin.postMessage(
+    {
+      type: "tiddly:wiki-list",
+      activeId: "unsaved",
+      wikis: [
+        { id: "unsaved", name: "Unsaved wiki" },
+        { id: "local-6f1c2a8e-9b3d-4c5e-8f7a-1b2c3d4e5f60", name: "Recipes" },
+      ],
+    },
+    "*",
+  );
+  await user.click(iframeDoc.querySelector(".tb-title") as HTMLButtonElement);
+  await iframeQueries.findByRole("button", { name: "Recipes" });
+  await iframeQueries.findByRole("button", { name: "New wiki…" });
+  await captureDocument(iframeDoc, {
+    name: "wiki-switcher-05-browser-wikis",
+    viewport: { width: 1280, height: 400 },
+    expectations: [
+      'The menu lists the open wiki (highlighted) and then "Recipes".',
+      'Below a divider, "New wiki…" comes first, then "New sub-wiki…".',
+    ],
+  });
+  wiki.disposeWikiShellIframe();
+  cleanup();
+
+  const frame = { current: null };
+  render(<BrowserWikisHost frame={frame} activeId="unsaved" go={() => {}} />);
+  window.dispatchEvent(new MessageEvent("message", { data: { type: "tiddly:new-wiki" } }));
+  await screen.findByRole("dialog", { name: "New wiki" });
+  await captureDocument(document, {
+    name: "wiki-switcher-06-new-wiki-dialog",
+    viewport: { width: 1280, height: 500 },
+    expectations: [
+      'A centered dialog titled "New wiki" with a Name field.',
+      'A note says the wiki is kept in this browser until saved, and a "Create" button sits at the bottom right.',
+    ],
+  });
 }, 60000);
