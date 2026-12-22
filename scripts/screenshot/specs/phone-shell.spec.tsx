@@ -1,7 +1,6 @@
 import { render } from "@testing-library/react";
 import { it } from "vitest";
 import App from "../../../src/App";
-import { twPutTiddler } from "../../../src/lib/api";
 import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
@@ -10,7 +9,6 @@ const viewport = { width: 390, height: 844 };
 it("captures the phone shell: note, sidebar drawer, More menu and details sheet", async () => {
   render(<App />);
   const wiki = new TestWiki();
-  await twPutTiddler("Garden plan", { text: "Tomatoes go beside the pond.", tags: "area/garden" });
   const { iframeDoc, iframeQueries, user } = await wiki.open({ phone: true });
 
   await iframeQueries.findByTitle("More actions", { selector: "button" });
