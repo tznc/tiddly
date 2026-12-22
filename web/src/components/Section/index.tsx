@@ -1,6 +1,6 @@
-import clsx from 'clsx';
-import type {ReactNode} from 'react';
-import styles from './styles.module.css';
+import clsx from "clsx";
+import type { ReactNode } from "react";
+import styles from "./styles.module.css";
 
 // One homepage section: a screen tall below the navbar, on the paper or surface ground.
 // A section that needs more room sets --h (screens tall) in its own class.

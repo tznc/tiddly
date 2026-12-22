@@ -76,9 +76,29 @@ class Recorder {
     this.ffmpeg = spawn(
       "ffmpeg",
       // -copyts keeps x11grab's wall-clock timestamps, which the track lines up with.
-      ["-v", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-framerate", String(FPS),
-        "-video_size", `${WIDTH * SCALE}x${HEIGHT * SCALE}`, "-i", `${process.env.DISPLAY}+0,0`,
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", "-copyts", join(raw, `${id}.mkv`)],
+      [
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "x11grab",
+        "-draw_mouse",
+        "0",
+        "-framerate",
+        String(FPS),
+        "-video_size",
+        `${WIDTH * SCALE}x${HEIGHT * SCALE}`,
+        "-i",
+        `${process.env.DISPLAY}+0,0`,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "10",
+        "-copyts",
+        join(raw, `${id}.mkv`),
+      ],
       { stdio: ["pipe", "inherit", "inherit"] },
     );
     await sleep(600);
@@ -159,8 +179,21 @@ class Recorder {
     ffmpeg.stdin.end("q");
     await once(ffmpeg, "exit");
     const mkv = join(raw, `${this.id}.mkv`);
-    const pts = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v",
-      "-show_entries", "packet=pts_time", "-of", "csv=p=0", mkv]).toString().trim().split("\n").map(Number);
+    const pts = execFileSync("ffprobe", [
+      "-v",
+      "error",
+      "-select_streams",
+      "v",
+      "-show_entries",
+      "packet=pts_time",
+      "-of",
+      "csv=p=0",
+      mkv,
+    ])
+      .toString()
+      .trim()
+      .split("\n")
+      .map(Number);
     const startMs = Math.min(...pts) * 1000;
     const duration = Math.round((Math.max(...pts) - Math.min(...pts)) * 1000 + 1000 / FPS) / 1000;
     execFileSync("ffmpeg", clipArgs(mkv, join(outDir, `${this.id}.mp4`), FPS));
@@ -196,10 +229,17 @@ async function record(app: App): Promise<void> {
     expect.poll(() => ui.text({ css }), { message: `${css} shows ${text}` }).toContain(text);
   /** Types into the input `css`, typing it again if the busy app dropped a key. */
   const typeInto = async (css: string, text: string, delay: number) => {
-    const value = () => ui.eval<string>(`var el = doc.querySelector(${JSON.stringify(css)}); return el ? el.value : "";`);
+    const value = () =>
+      ui.eval<string>(`var el = doc.querySelector(${JSON.stringify(css)}); return el ? el.value : "";`);
     for (let attempt = 0; attempt < 3; attempt++) {
       await r.type(text, delay);
-      const ok = await expect.poll(value, { timeout: 3000 }).toBe(text).then(() => true, () => false);
+      const ok = await expect
+        .poll(value, { timeout: 3000 })
+        .toBe(text)
+        .then(
+          () => true,
+          () => false,
+        );
       if (ok) return;
       // Clears the field the way React sees typing, then types it again.
       await ui.eval(
@@ -272,9 +312,7 @@ async function record(app: App): Promise<void> {
   await r.move([560, 420], 1400);
   await landed("Week 50");
   // The reply streams in after the last write.
-  await expect
-    .poll(() => ui.count({ css: `${orchestrator} [aria-label=Working]` }), { timeout: 120_000 })
-    .toBe(0);
+  await expect.poll(() => ui.count({ css: `${orchestrator} [aria-label=Working]` }), { timeout: 120_000 }).toBe(0);
   await sleep(3000);
   await r.stop();
 
@@ -326,7 +364,7 @@ async function record(app: App): Promise<void> {
   await r.focus(on(ui, { css: frame("Week 50") }), 40);
   await r.move([980, 640], 1200);
   await sleep(3500);
-  await r.stop()
+  await r.stop();
 }
 
 mkdirSync(outDir, { recursive: true });
@@ -360,7 +398,18 @@ try {
   mkdirSync(dirname(failure), { recursive: true });
   try {
     // ffmpeg is on the runner already (the clips use it); ImageMagick is not.
-    execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "x11grab", "-i", `${process.env.DISPLAY}+0,0`, "-frames:v", "1", failure]);
+    execFileSync("ffmpeg", [
+      "-y",
+      "-loglevel",
+      "error",
+      "-f",
+      "x11grab",
+      "-i",
+      `${process.env.DISPLAY}+0,0`,
+      "-frames:v",
+      "1",
+      failure,
+    ]);
   } catch (shotError) {
     console.error("failure screenshot failed:", shotError);
   }

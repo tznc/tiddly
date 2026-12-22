@@ -40,7 +40,7 @@ const duskTiddlers = {
     tags: LAYOUT_TAG,
     name: "Focus",
     description: "Only the story river.",
-    text: "<$transclude tiddler=\"$:/core/ui/PageTemplate/story\"/>",
+    text: '<$transclude tiddler="$:/core/ui/PageTemplate/story"/>',
   },
 };
 
@@ -90,9 +90,7 @@ it("captures the Settings tabs and picking a theme", async () => {
   const wiki = new TestWiki();
   const { iframeQueries, iframeDoc, user } = await wiki.open();
 
-  await user.click(
-    await iframeQueries.findByText("Settings", { selector: "button *" }),
-  );
+  await user.click(await iframeQueries.findByText("Settings", { selector: "button *" }));
   const dialog = await screen.findByRole("dialog", { name: "Settings" });
   await within(dialog).findByRole("switch", { name: "Graph" });
   await captureDocument(document, {
@@ -103,9 +101,7 @@ it("captures the Settings tabs and picking a theme", async () => {
     ],
   });
 
-  await shellUser.click(
-    within(dialog).getByRole("tab", { name: "Appearance" }),
-  );
+  await shellUser.click(within(dialog).getByRole("tab", { name: "Appearance" }));
   await within(dialog).findByRole("radio", { name: /Nord/ });
   await captureDocument(document, {
     name: "settings-appearance-02-appearance-tab",
@@ -117,20 +113,14 @@ it("captures the Settings tabs and picking a theme", async () => {
   });
 
   await shellUser.click(within(dialog).getByRole("radio", { name: /Nord/ }));
-  await waitFor(() =>
-    expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe("nord"),
-  );
+  await waitFor(() => expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe("nord"));
   await captureDocument(document, {
     name: "settings-appearance-03-nord-selected",
-    expectations: [
-      "The Nord card is selected and the dialog takes on Nord's cool blue-grey colours.",
-    ],
+    expectations: ["The Nord card is selected and the dialog takes on Nord's cool blue-grey colours."],
   });
 
   await user.click(await iframeQueries.findByLabelText("Switch to dark"));
-  await waitFor(() =>
-    expect(document.documentElement.dataset.theme).toBe("dark"),
-  );
+  await waitFor(() => expect(document.documentElement.dataset.theme).toBe("dark"));
   await captureDocument(document, {
     name: "settings-appearance-04-nord-dark",
     expectations: [

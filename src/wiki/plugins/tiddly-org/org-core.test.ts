@@ -119,9 +119,7 @@ describe("parseTimestamp / formatTimestamp", () => {
   });
 
   it("formats back to the field form", () => {
-    expect(
-      formatTimestamp(parseTimestamp("<2026-12-20 Sun 14:00 ++1w -2d>")!),
-    ).toBe("2026-12-20T14:00 ++1w -2d");
+    expect(formatTimestamp(parseTimestamp("<2026-12-20 Sun 14:00 ++1w -2d>")!)).toBe("2026-12-20T14:00 ++1w -2d");
     expect(formatTimestamp({ date: "2026-12-20" })).toBe("2026-12-20");
   });
 });
@@ -134,53 +132,29 @@ describe("advanceTimestamp", () => {
   });
 
   it("+ shifts once, even into the past", () => {
-    expect(
-      formatTimestamp(
-        advanceTimestamp(ts("2026-11-01 +1w"), "2026-12-18T10:00")!,
-      ),
-    ).toBe("2026-11-08 +1w");
+    expect(formatTimestamp(advanceTimestamp(ts("2026-11-01 +1w"), "2026-12-18T10:00")!)).toBe("2026-11-08 +1w");
   });
 
   it("++ shifts until the date is in the future", () => {
-    expect(
-      formatTimestamp(
-        advanceTimestamp(ts("2026-11-01 ++1w"), "2026-12-18T10:00")!,
-      ),
-    ).toBe("2026-12-20 ++1w");
+    expect(formatTimestamp(advanceTimestamp(ts("2026-11-01 ++1w"), "2026-12-18T10:00")!)).toBe("2026-12-20 ++1w");
   });
 
   it("++ shifts at least once", () => {
-    expect(
-      formatTimestamp(
-        advanceTimestamp(ts("2026-12-25 ++1w"), "2026-12-18T10:00")!,
-      ),
-    ).toBe("2027-01-01 ++1w");
+    expect(formatTimestamp(advanceTimestamp(ts("2026-12-25 ++1w"), "2026-12-18T10:00")!)).toBe("2027-01-01 ++1w");
   });
 
   it(".+ shifts from now and keeps the time of day", () => {
-    expect(
-      formatTimestamp(
-        advanceTimestamp(ts("2026-11-01T07:30 .+2d"), "2026-12-18T22:00")!,
-      ),
-    ).toBe("2026-12-20T07:30 .+2d");
+    expect(formatTimestamp(advanceTimestamp(ts("2026-11-01T07:30 .+2d"), "2026-12-18T22:00")!)).toBe(
+      "2026-12-20T07:30 .+2d",
+    );
   });
 
   it("handles hours, months and years like Emacs (day overflow rolls over)", () => {
-    expect(
-      formatTimestamp(
-        advanceTimestamp(ts("2026-12-31T23:00 +2h"), "2026-12-01T00:00")!,
-      ),
-    ).toBe("2027-01-01T01:00 +2h");
-    expect(
-      formatTimestamp(
-        advanceTimestamp(ts("2027-01-31 +1m"), "2026-12-01T00:00")!,
-      ),
-    ).toBe("2027-03-03 +1m");
-    expect(
-      formatTimestamp(
-        advanceTimestamp(ts("2028-02-29 +1y"), "2026-12-01T00:00")!,
-      ),
-    ).toBe("2029-03-01 +1y");
+    expect(formatTimestamp(advanceTimestamp(ts("2026-12-31T23:00 +2h"), "2026-12-01T00:00")!)).toBe(
+      "2027-01-01T01:00 +2h",
+    );
+    expect(formatTimestamp(advanceTimestamp(ts("2027-01-31 +1m"), "2026-12-01T00:00")!)).toBe("2027-03-03 +1m");
+    expect(formatTimestamp(advanceTimestamp(ts("2028-02-29 +1y"), "2026-12-01T00:00")!)).toBe("2029-03-01 +1y");
   });
 });
 
@@ -196,9 +170,7 @@ describe("applyTodoState", () => {
   });
 
   it("clears closed when leaving a done state", () => {
-    expect(
-      applyTodoState({ todo: "DONE", closed: now }, "TODO", seq, now),
-    ).toEqual({
+    expect(applyTodoState({ todo: "DONE", closed: now }, "TODO", seq, now)).toEqual({
       todo: "TODO",
       closed: undefined,
     });
@@ -231,14 +203,7 @@ describe("applyTodoState", () => {
   });
 
   it("does not repeat when moving between done states", () => {
-    expect(
-      applyTodoState(
-        { todo: "DONE", scheduled: "2026-12-17 +1d" },
-        "CANCELLED",
-        seq,
-        now,
-      ),
-    ).toEqual({
+    expect(applyTodoState({ todo: "DONE", scheduled: "2026-12-17 +1d" }, "CANCELLED", seq, now)).toEqual({
       todo: "CANCELLED",
     });
   });

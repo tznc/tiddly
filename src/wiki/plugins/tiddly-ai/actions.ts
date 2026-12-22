@@ -41,7 +41,10 @@ export const applyActionResult = (id: AiActionId, fields: Fields, reply: string)
   if (id === "rewrite") return { text };
   const tags = parseTags(fields.tags);
   const seen = new Set(tags.map((tag) => tag.toLowerCase()));
-  for (const tag of text.split(/[,\n]/).map((part) => part.trim()).filter(Boolean)) {
+  for (const tag of text
+    .split(/[,\n]/)
+    .map((part) => part.trim())
+    .filter(Boolean)) {
     if (seen.has(tag.toLowerCase())) continue;
     seen.add(tag.toLowerCase());
     tags.push(tag);

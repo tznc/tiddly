@@ -19,12 +19,8 @@ describe("cardSummary", () => {
       format: "Markdown",
       missing: false,
     });
-    expect(
-      cardSummary({ text: "x".repeat(200), type: "text/x-latex" }).snippet,
-    ).toHaveLength(141);
-    expect(cardSummary({ text: "a", type: "text/x-typst" }).format).toBe(
-      "Typst",
-    );
+    expect(cardSummary({ text: "x".repeat(200), type: "text/x-latex" }).snippet).toHaveLength(141);
+    expect(cardSummary({ text: "a", type: "text/x-typst" }).format).toBe("Typst");
     expect(cardSummary({ text: "a" }).format).toBe("Wikitext");
     expect(cardSummary(undefined)).toEqual({
       snippet: "",
@@ -55,39 +51,23 @@ describe("TransclusionCard", () => {
 
   it("expands to the full content and folds again", async () => {
     render(<TransclusionCard {...props} onEdit={vi.fn()} />);
-    await userEvent.click(
-      screen.getByRole("button", { name: "Expand Introduction" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Expand Introduction" }));
     expect(screen.getByText("Full content")).toBeTruthy();
     expect(screen.queryByText("Why we surveyed.")).toBeNull();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Fold Introduction" }),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Fold Introduction" }));
     expect(screen.queryByText("Full content")).toBeNull();
   });
 
   it("has a drag handle and an edit action", async () => {
     const onEdit = vi.fn();
     render(<TransclusionCard {...props} onEdit={onEdit} />);
-    expect(
-      screen
-        .getByLabelText("Drag to move Introduction")
-        .hasAttribute("data-drag-handle"),
-    ).toBe(true);
-    await userEvent.click(
-      screen.getByRole("button", { name: "Edit transclusion" }),
-    );
+    expect(screen.getByLabelText("Drag to move Introduction").hasAttribute("data-drag-handle")).toBe(true);
+    await userEvent.click(screen.getByRole("button", { name: "Edit transclusion" }));
     expect(onEdit).toHaveBeenCalled();
   });
 
   it("marks a missing tiddler", () => {
-    render(
-      <TransclusionCard
-        {...props}
-        summary={{ snippet: "", format: "", missing: true }}
-        onEdit={vi.fn()}
-      />,
-    );
+    render(<TransclusionCard {...props} summary={{ snippet: "", format: "", missing: true }} onEdit={vi.fn()} />);
     expect(screen.getByText("Missing tiddler")).toBeTruthy();
   });
 });
@@ -105,9 +85,7 @@ describe("showsAsCard", () => {
   });
 
   it("keeps drawings inline, so {{Drawing}} shows the drawing instead of its scene JSON", () => {
-    expect(
-      showsAsCard({ title: "Architecture", template: null, type: "application/vnd.excalidraw+json" }),
-    ).toBe(false);
+    expect(showsAsCard({ title: "Architecture", template: null, type: "application/vnd.excalidraw+json" })).toBe(false);
     expect(showsAsCard({ title: "Notes", template: null, type: "text/x-markdown" })).toBe(true);
   });
 });

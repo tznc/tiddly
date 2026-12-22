@@ -3,8 +3,7 @@ import { useEffect, useState, type ReactElement } from "react";
 import type { DocRequest } from "../../../lib/api";
 import { Spinner } from "../components/ui/spinner";
 
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
+const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 /**
  * Live HTML preview of a tiddler as a document, rendered by Weavon. Re-renders

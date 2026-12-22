@@ -33,7 +33,12 @@ export const RegionCapture = ({ onRegion }: { onRegion: (rect: NormRect) => void
       {live && (
         <div
           className="tiddly-pdf-region-live"
-          style={{ left: `${live.x * 100}%`, top: `${live.y * 100}%`, width: `${live.w * 100}%`, height: `${live.h * 100}%` }}
+          style={{
+            left: `${live.x * 100}%`,
+            top: `${live.y * 100}%`,
+            width: `${live.w * 100}%`,
+            height: `${live.h * 100}%`,
+          }}
         />
       )}
     </div>

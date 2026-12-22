@@ -2,7 +2,6 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-/** First-party TiddlyWiki widget sources (plugins and the shell). */
 const sources = (dir: string): string[] =>
   readdirSync(dir).flatMap((name) => {
     const path = join(dir, name);
@@ -10,11 +9,7 @@ const sources = (dir: string): string[] =>
     return /\.tsx?$/.test(name) && !/\.test\.tsx?$/.test(name) ? [path] : [];
   });
 
-/**
- * TiddlyWiki 5.4 removes a widget's DOM nodes inside the base `destroy()` (also on `refreshSelf()`).
- * A widget that overrides `destroy()` without calling the base leaves its container behind on
- * every re-render, so widgets clean up in `onDestroy()`, which the base `destroy()` calls.
- */
+/* Widgets clean up in onDestroy(), since overriding destroy() without the base leaks DOM on re-render. */
 describe("widget cleanup", () => {
   it("uses onDestroy, or hands destroy on to TiddlyWiki's base destroy", () => {
     const offenders: string[] = [];

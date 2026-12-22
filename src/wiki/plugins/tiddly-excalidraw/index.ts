@@ -14,7 +14,15 @@ import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
 import { browserDownload, type ExportDrawingOptions, exportDrawing } from "./drawing-export";
 import { createDrawingSession } from "./drawing-session";
 import type * as EditorLib from "./editor-lib";
-import { EXCALIDRAW_TYPE, LIBRARY_TITLE, linkToTitle, parseLibrary, parseScene, resolveSource, serializeLibrary } from "./excalidraw-core";
+import {
+  EXCALIDRAW_TYPE,
+  LIBRARY_TITLE,
+  linkToTitle,
+  parseLibrary,
+  parseScene,
+  resolveSource,
+  serializeLibrary,
+} from "./excalidraw-core";
 
 interface TwWiki {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -48,7 +56,9 @@ type SaveDrawingExport = NonNullable<ExportDrawingOptions["save"]>;
 
 /** The app bridge's native Save dialog, or undefined in a plain browser. */
 const nativeSave = (doc: Document): SaveDrawingExport | undefined => {
-  const win = doc.defaultView as (Window & { __TW_TAURI_BRIDGE__?: { save_drawing_export?: SaveDrawingExport } }) | null;
+  const win = doc.defaultView as
+    | (Window & { __TW_TAURI_BRIDGE__?: { save_drawing_export?: SaveDrawingExport } })
+    | null;
   let bridge = win?.__TW_TAURI_BRIDGE__;
   try {
     bridge ??= (win?.parent as typeof win)?.__TW_TAURI_BRIDGE__;
@@ -93,7 +103,10 @@ const openEditor = (doc: Document, title: string): void => {
         title,
         format,
         scene,
-        renderers: { png: (current) => lib.renderPng(current, false), svg: async (current) => (await lib.renderSvg(current, false)).outerHTML },
+        renderers: {
+          png: (current) => lib.renderPng(current, false),
+          svg: async (current) => (await lib.renderSvg(current, false)).outerHTML,
+        },
         save: nativeSave(doc),
         download: browserDownload(doc),
       }).catch((error: Error) => console.error("[tiddly-excalidraw] export failed:", error));

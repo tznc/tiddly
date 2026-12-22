@@ -21,7 +21,14 @@ const fakeStore = (initial: Record<string, string> = {}) => {
 };
 
 const row = (o: Partial<RouteRow>): RouteRow => ({
-  ownerId: "u1", username: "alice", slug: "notes", wikiId: "w1", version: "v1", mode: "static", entitled: true, ...o,
+  ownerId: "u1",
+  username: "alice",
+  slug: "notes",
+  wikiId: "w1",
+  version: "v1",
+  mode: "static",
+  entitled: true,
+  ...o,
 });
 
 const fakeDb = (rows: RouteRow[], over: Partial<RoutesDb> = {}): RoutesDb => ({
@@ -57,13 +64,15 @@ Deno.test("checking routes logs drift and changes nothing", async () => {
   const warnings: unknown[] = [];
   const db = fakeDb([row({}), row({ slug: "unpaid", entitled: false })]);
   await checkUserRoutes(db, store, "u1", (w) => warnings.push(w));
-  assertEquals(warnings, [{
-    event: "publish_routes_out_of_sync",
-    user: "u1",
-    username: "alice",
-    missing: ["routes/alice/notes.json"],
-    unexpected: ["routes/alice/gone.json"],
-  }]);
+  assertEquals(warnings, [
+    {
+      event: "publish_routes_out_of_sync",
+      user: "u1",
+      username: "alice",
+      missing: ["routes/alice/notes.json"],
+      unexpected: ["routes/alice/gone.json"],
+    },
+  ]);
   assertEquals(Object.fromEntries(objects), initial);
 });
 

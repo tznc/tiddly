@@ -16,7 +16,11 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 const slugFor = (tiddlers: Fields[]) => {
   const title = tiddlers.find((t) => t.title === "$:/SiteTitle")?.text?.trim() || "wiki";
-  return pageSlugs([title]).get(title)!.replace(/[^a-z0-9-]/g, "") || "wiki";
+  return (
+    pageSlugs([title])
+      .get(title)!
+      .replace(/[^a-z0-9-]/g, "") || "wiki"
+  );
 };
 
 /** Binds the publish dialog to Supabase, the publish client and the open wiki. */
@@ -87,7 +91,10 @@ export const PublishHost = () => {
       let uploading = false;
       const timer = setInterval(() => {
         if (!uploading) return;
-        void publishUploadProgress().then((p) => p.total && setProgress({ step: "uploading", ...p }), () => {});
+        void publishUploadProgress().then(
+          (p) => p.total && setProgress({ step: "uploading", ...p }),
+          () => {},
+        );
       }, 300);
       try {
         const url = await publishWiki(deps, options, ({ step }) => {

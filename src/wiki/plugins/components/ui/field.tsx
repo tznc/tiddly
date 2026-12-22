@@ -25,7 +25,10 @@ function FieldLegend({
     <legend
       data-slot="field-legend"
       data-variant={variant}
-      className={cn("mb-3 p-0 font-medium text-foreground data-[variant=label]:text-sm data-[variant=legend]:text-base", className)}
+      className={cn(
+        "mb-3 p-0 font-medium text-foreground data-[variant=label]:text-sm data-[variant=legend]:text-base",
+        className,
+      )}
       {...props}
     />
   );
@@ -68,14 +71,19 @@ function Field({
 }
 
 function FieldContent({ className, ...props }: ComponentProps<"div">) {
-  return <div data-slot="field-content" className={cn("flex flex-1 flex-col gap-1.5 leading-snug", className)} {...props} />;
+  return (
+    <div data-slot="field-content" className={cn("flex flex-1 flex-col gap-1.5 leading-snug", className)} {...props} />
+  );
 }
 
 function FieldLabel({ className, ...props }: ComponentProps<typeof Label>) {
   return (
     <Label
       data-slot="field-label"
-      className={cn("group/field-label peer/field-label flex w-fit gap-2 leading-snug group-data-[disabled=true]/field:opacity-50", className)}
+      className={cn(
+        "group/field-label peer/field-label flex w-fit gap-2 leading-snug group-data-[disabled=true]/field:opacity-50",
+        className,
+      )}
       {...props}
     />
   );
@@ -85,7 +93,10 @@ function FieldDescription({ className, ...props }: ComponentProps<"p">) {
   return (
     <p
       data-slot="field-description"
-      className={cn("m-0 text-sm leading-normal font-normal text-muted-foreground [&>a]:underline [&>a]:underline-offset-4", className)}
+      className={cn(
+        "m-0 text-sm leading-normal font-normal text-muted-foreground [&>a]:underline [&>a]:underline-offset-4",
+        className,
+      )}
       {...props}
     />
   );
@@ -100,7 +111,9 @@ function FieldError({
   errors,
   ...props
 }: ComponentProps<"div"> & { errors?: FieldErrorMessage[] }) {
-  const messages = [...new Set((errors ?? []).map((error) => error?.message).filter((message): message is string => !!message))];
+  const messages = [
+    ...new Set((errors ?? []).map((error) => error?.message).filter((message): message is string => !!message)),
+  ];
   const content =
     children ??
     (messages.length === 1 ? (
@@ -114,7 +127,12 @@ function FieldError({
     ) : null);
   if (!content) return null;
   return (
-    <div role="alert" data-slot="field-error" className={cn("text-sm font-normal text-destructive", className)} {...props}>
+    <div
+      role="alert"
+      data-slot="field-error"
+      className={cn("text-sm font-normal text-destructive", className)}
+      {...props}
+    >
       {content}
     </div>
   );

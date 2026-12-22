@@ -2,12 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  openDesktopPath,
-  pdfSyncAnnotations,
-  twGetTiddler,
-  twPutTiddler,
-} from "../src/lib/api";
+import { openDesktopPath, pdfSyncAnnotations, twGetTiddler, twPutTiddler } from "../src/lib/api";
 import type { AnnotSpec } from "../src/wiki/plugins/tiddly-pdf/writeback-core";
 import { textPdf } from "../e2e/pdf-fixture";
 import { TestWiki } from "./test-utils";
@@ -40,19 +35,12 @@ describe("pdf_sync_annotations", () => {
     });
 
     await pdfSyncAnnotations("Paper.pdf", [spec("1", "First note")], "stamp-1");
-    const onDisk = () =>
-      readFileSync(join(wiki!.tiddlersDir, "Paper.pdf")).toString("latin1");
+    const onDisk = () => readFileSync(join(wiki!.tiddlersDir, "Paper.pdf")).toString("latin1");
     expect(onDisk()).toContain("(tiddly:1)");
     expect(onDisk()).toContain("(First note)");
-    expect((await twGetTiddler("Paper.pdf"))["tiddly-pdf-written"]).toBe(
-      "stamp-1",
-    );
+    expect((await twGetTiddler("Paper.pdf"))["tiddly-pdf-written"]).toBe("stamp-1");
 
-    await pdfSyncAnnotations(
-      "Paper.pdf",
-      [spec("2", "Second note")],
-      "stamp-2",
-    );
+    await pdfSyncAnnotations("Paper.pdf", [spec("2", "Second note")], "stamp-2");
     expect(onDisk()).toContain("(tiddly:2)");
     expect(onDisk()).not.toContain("(tiddly:1)");
     expect((await twGetTiddler("Paper.pdf")).type).toBe("application/pdf");
@@ -61,8 +49,6 @@ describe("pdf_sync_annotations", () => {
   it("reports a PDF tiddler that does not exist", async () => {
     wiki = new TestWiki();
     await openDesktopPath(wiki.rootPath);
-    await expect(
-      pdfSyncAnnotations("Missing.pdf", [], "x"),
-    ).rejects.toBeTruthy();
+    await expect(pdfSyncAnnotations("Missing.pdf", [], "x")).rejects.toBeTruthy();
   });
 });

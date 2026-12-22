@@ -4,9 +4,16 @@ import type { ComponentProps } from "react";
 import { cn } from "../../lib/utils";
 
 /** shadcn NativeSelect: a styled `<select>`. `size="sm"` fits toolbars. */
-function NativeSelect({ className, size = "default", ...props }: Omit<ComponentProps<"select">, "size"> & { size?: "sm" | "default" }) {
+function NativeSelect({
+  className,
+  size = "default",
+  ...props
+}: Omit<ComponentProps<"select">, "size"> & { size?: "sm" | "default" }) {
   return (
-    <div data-slot="native-select-wrapper" className="group/native-select relative w-fit has-[select:disabled]:opacity-50">
+    <div
+      data-slot="native-select-wrapper"
+      className="group/native-select relative w-fit has-[select:disabled]:opacity-50"
+    >
       <select
         data-slot="native-select"
         data-size={size}
@@ -16,7 +23,10 @@ function NativeSelect({ className, size = "default", ...props }: Omit<ComponentP
         )}
         {...props}
       />
-      <ChevronDownIcon aria-hidden className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground opacity-50 select-none group-has-[[data-size=sm]]/native-select:right-2.5 group-has-[[data-size=sm]]/native-select:size-3.5" />
+      <ChevronDownIcon
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground opacity-50 select-none group-has-[[data-size=sm]]/native-select:right-2.5 group-has-[[data-size=sm]]/native-select:size-3.5"
+      />
     </div>
   );
 }

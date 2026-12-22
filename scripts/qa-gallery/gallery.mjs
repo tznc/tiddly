@@ -1,7 +1,7 @@
 // Turns a folder of QA screenshots and their manifests into one page to publish as an Artifact.
 // Reads both manifest shapes: the app-qa harness's `{ name, expectations }`
 // (scripts/screenshot/capture.ts) and treq's `{ file, title, what_to_check, issue }`
-// (web/qa/capture.ts uses the latter).
+// (scripts/screenshot/web/capture.ts uses the latter).
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 

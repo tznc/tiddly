@@ -17,8 +17,5 @@ export const siteTitleBrandMark = (siteTitle: string): string => {
     return mark ? mark.toUpperCase() : "TW";
   }
 
-  return Array.from(segments[0]!)
-    .slice(0, 2)
-    .join("")
-    .toUpperCase();
+  return Array.from(segments[0]!).slice(0, 2).join("").toUpperCase();
 };

@@ -11,8 +11,7 @@ export interface OutlineEdit {
   cursor: number;
 }
 
-const level = (line: string | undefined): number =>
-  line === undefined ? 0 : (/^(\*+)\s/.exec(line)?.[1].length ?? 0);
+const level = (line: string | undefined): number => (line === undefined ? 0 : (/^(\*+)\s/.exec(line)?.[1].length ?? 0));
 
 /** The heading line at or above `line`, or -1 before the first heading. */
 const headingAt = (lines: string[], line: number): number => {
@@ -29,11 +28,7 @@ const subtreeEnd = (lines: string[], head: number): number => {
   return i;
 };
 
-export const moveSubtree = (
-  lines: string[],
-  line: number,
-  dir: -1 | 1,
-): OutlineEdit | null => {
+export const moveSubtree = (lines: string[], line: number, dir: -1 | 1): OutlineEdit | null => {
   const head = headingAt(lines, line);
   if (head < 0) return null;
   const own = level(lines[head]);
@@ -51,8 +46,7 @@ export const moveSubtree = (
   const [first, second] = dir === 1 ? [head, other] : [other, head];
   const secondEnd = subtreeEnd(lines, second);
   const moved = lines.slice(head, end);
-  const passed =
-    dir === 1 ? lines.slice(end, secondEnd) : lines.slice(other, head);
+  const passed = dir === 1 ? lines.slice(end, secondEnd) : lines.slice(other, head);
   const offset = line - head;
   return {
     start: first,
@@ -62,11 +56,7 @@ export const moveSubtree = (
   };
 };
 
-export const shiftHeading = (
-  lines: string[],
-  line: number,
-  delta: -1 | 1,
-): OutlineEdit | null => {
+export const shiftHeading = (lines: string[], line: number, delta: -1 | 1): OutlineEdit | null => {
   const head = headingAt(lines, line);
   if (head < 0 || level(lines[head]) + delta < 1) return null;
   const text = delta === 1 ? `*${lines[head]}` : lines[head].slice(1);

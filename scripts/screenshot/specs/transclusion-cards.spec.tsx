@@ -16,8 +16,7 @@ type TwHandle = {
 it("captures block transclusions as folded, expandable cards in the editor", async () => {
   render(<App />);
   const wiki = new TestWiki();
-  const { iframeDoc, iframeBody, iframeWin, iframeQueries, user } =
-    await wiki.open();
+  const { iframeDoc, iframeBody, iframeWin, iframeQueries, user } = await wiki.open();
   await twPutTiddler("Introduction", {
     text: "# Introduction\n\nWhy we surveyed three coastal sites over one season, and what we expected to find there.",
     type: "text/x-markdown",
@@ -57,9 +56,7 @@ it("captures block transclusions as folded, expandable cards in the editor", asy
     ],
   });
 
-  await user.click(
-    await iframeQueries.findByRole("button", { name: "Expand Introduction" }),
-  );
+  await user.click(await iframeQueries.findByRole("button", { name: "Expand Introduction" }));
   await iframeQueries.findByRole("button", { name: "Fold Introduction" });
   await captureDocument(iframeDoc, {
     name: "transclusion-cards-02-expanded",

@@ -15,8 +15,7 @@ import {
 } from "../src/lib/api";
 import { TestWiki } from "./test-utils";
 
-const BIB =
-  "@book{lee2020, author = {Lee, Ann}, title = {Writing with Sources}, date = {2020}}";
+const BIB = "@book{lee2020, author = {Lee, Ann}, title = {Writing with Sources}, date = {2020}}";
 const STYLE = `<?xml version="1.0" encoding="utf-8"?>
 <style xmlns="http://purl.org/net/xbiblio/csl" class="in-text" version="1.0">
   <info><title>t</title><id>t</id><updated>2026-12-17T00:00:00+00:00</updated></info>
@@ -49,22 +48,15 @@ describe("cite commands", () => {
     writeFileSync(bib, BIB);
 
     expect(await citeSources()).toEqual([]);
-    expect(await citeAddSource(bib)).toEqual([
-      { path: bib, entries: 1, error: null },
-    ]);
+    expect(await citeAddSource(bib)).toEqual([{ path: bib, entries: 1, error: null }]);
 
     const library = await citeLibrary();
     expect(library.map((item) => item.id)).toEqual(["lee2020"]);
 
-    const rendered = await citeRender([
-      [{ key: "lee2020", suffix: ", p. 12" }],
-      [{ key: "nope" }],
-    ]);
+    const rendered = await citeRender([[{ key: "lee2020", suffix: ", p. 12" }], [{ key: "nope" }]]);
     expect(rendered.citations[0]).toContain("Lee");
     expect(rendered.citations[0]).toContain("12");
-    expect(rendered.bibliography.map((entry) => entry.key)).toEqual([
-      "lee2020",
-    ]);
+    expect(rendered.bibliography.map((entry) => entry.key)).toEqual(["lee2020"]);
     expect(rendered.missing).toEqual(["nope"]);
 
     expect(await citeRemoveSource(bib)).toEqual([]);
@@ -83,12 +75,8 @@ describe("cite commands", () => {
 
     const rendered = await citeRender([[{ key: "lee2020" }]], style);
     expect(rendered.citations[0]).toContain("[1]");
-    expect(await failure(citeRender([[{ key: "lee2020" }]], bib))).toMatch(
-      /Unknown citation style/,
-    );
-    expect(await failure(citeAddSource(join(dir, "missing.bib")))).toMatch(
-      /not found/,
-    );
+    expect(await failure(citeRender([[{ key: "lee2020" }]], bib))).toMatch(/Unknown citation style/);
+    expect(await failure(citeAddSource(join(dir, "missing.bib")))).toMatch(/not found/);
   });
 
   it("lists the bundled styles and formats with APA 7 by default", async () => {

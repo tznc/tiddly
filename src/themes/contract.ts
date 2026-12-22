@@ -46,17 +46,13 @@ type Fields = Record<string, string | undefined>;
 
 /** Splits a TiddlyWiki title list: `a [[b c]] d` → `a`, `b c`, `d`. */
 export const parseTwList = (value: string | undefined): string[] =>
-  [...(value ?? "").matchAll(/\[\[([^\]]+)\]\]|(\S+)/g)].map(
-    (match) => match[1] ?? match[2] ?? "",
-  );
+  [...(value ?? "").matchAll(/\[\[([^\]]+)\]\]|(\S+)/g)].map((match) => match[1] ?? match[2] ?? "");
 
 const lastSegment = (title: string) => title.split("/").pop() || title;
 
 const innerTiddlers = (text: string | undefined): Fields[] => {
   try {
-    const tiddlers = JSON.parse(text ?? "").tiddlers as
-      | Record<string, Fields>
-      | undefined;
+    const tiddlers = JSON.parse(text ?? "").tiddlers as Record<string, Fields> | undefined;
     return Object.entries(tiddlers ?? {}).map(([title, fields]) => ({
       ...fields,
       title,
@@ -67,9 +63,7 @@ const innerTiddlers = (text: string | undefined): Fields[] => {
 };
 
 const colorSchemes = (value: string | undefined): ColorScheme[] => {
-  const schemes = (["light", "dark"] as const).filter((scheme) =>
-    parseTwList(value).includes(scheme),
-  );
+  const schemes = (["light", "dark"] as const).filter((scheme) => parseTwList(value).includes(scheme));
   return schemes.length > 0 ? schemes : ["light"];
 };
 
@@ -94,10 +88,7 @@ const manifest = (
 export const readThemePack = (fields: Fields): ThemeManifest | null => {
   if (fields["plugin-type"] !== "theme") return null;
   const title = fields.title ?? "";
-  const tagged = (tag: string) =>
-    innerTiddlers(fields.text).filter((inner) =>
-      parseTwList(inner.tags).includes(tag),
-    );
+  const tagged = (tag: string) => innerTiddlers(fields.text).filter((inner) => parseTwList(inner.tags).includes(tag));
   return manifest(
     title,
     fields.name || lastSegment(title),
@@ -116,8 +107,7 @@ export const readThemePack = (fields: Fields): ThemeManifest | null => {
   );
 };
 
-export const tiddlyStyleTitle = (slug: string): string =>
-  `${TIDDLY_THEME_TITLE}/styles/${slug}`;
+export const tiddlyStyleTitle = (slug: string): string => `${TIDDLY_THEME_TITLE}/styles/${slug}`;
 
 /**
  * The first-party palette slug to apply, or "" for the default palette. Palettes belong to

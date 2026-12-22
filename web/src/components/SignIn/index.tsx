@@ -1,24 +1,24 @@
-import type {Session, SupabaseClient} from '@supabase/supabase-js';
-import {type ReactNode, useEffect, useState} from 'react';
-import styles from '@site/src/pages/account.module.css';
+import type { Session, SupabaseClient } from "@supabase/supabase-js";
+import { type ReactNode, useEffect, useState } from "react";
+import styles from "@site/src/pages/account.module.css";
 
 /** The Supabase session: undefined while loading, null when signed out. */
 export const useSession = (client: SupabaseClient): Session | null | undefined => {
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   useEffect(() => {
-    void client.auth.getSession().then(({data}) => setSession(data.session));
-    const {data} = client.auth.onAuthStateChange((_event, next) => setSession(next));
+    void client.auth.getSession().then(({ data }) => setSession(data.session));
+    const { data } = client.auth.onAuthStateChange((_event, next) => setSession(next));
     return () => data.subscription.unsubscribe();
   }, [client]);
   return session;
 };
 
-export const SignIn = ({client}: {client: SupabaseClient}): ReactNode => {
+export const SignIn = ({ client }: { client: SupabaseClient }): ReactNode => {
   const [error, setError] = useState<string | null>(null);
   const signIn = async () => {
-    const {error: failed} = await client.auth.signInWithOAuth({
-      provider: 'google',
-      options: {redirectTo: window.location.href},
+    const { error: failed } = await client.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: window.location.href },
     });
     if (failed) setError(failed.message);
   };
