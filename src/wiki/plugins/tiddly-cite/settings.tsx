@@ -206,6 +206,7 @@ export function CitationSettingsDialog({
             <SettingRow
               control={
                 <NativeSelect
+                  size="sm"
                   id={styleId}
                   onChange={(event) => {
                     setStyle(event.target.value);

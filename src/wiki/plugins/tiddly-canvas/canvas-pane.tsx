@@ -26,6 +26,7 @@ export const CanvasPane = ({ onOpen }: { onOpen?: (title: string) => void }): Re
     <section aria-label="Canvas" className="flex h-full flex-col border-r border-border bg-background">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3">
         <NativeSelect
+          size="sm"
           aria-label="Canvas"
           value={open}
           onChange={(event) => {

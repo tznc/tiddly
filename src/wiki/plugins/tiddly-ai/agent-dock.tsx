@@ -97,7 +97,7 @@ function ProviderSelect({
   "aria-label"?: string;
 }) {
   return (
-    <NativeSelect {...props} onChange={(event) => onChange(event.target.value as AiProvider)} value={value}>
+    <NativeSelect size="sm" {...props} onChange={(event) => onChange(event.target.value as AiProvider)} value={value}>
       {providers.map((entry) => (
         <NativeSelectOption key={entry.id} value={entry.id}>
           {entry.label}
@@ -136,7 +136,7 @@ function ModelSelect({ api, chat, store }: { api: TiddlyAiApi; chat: AgentChat; 
   return (
     <label className="flex items-center gap-3 py-2 text-sm">
       <span className="text-muted-foreground">Model</span>
-      <NativeSelect onChange={(event) => store.setModel(chat.id, event.target.value)} value={chat.model ?? ""}>
+      <NativeSelect size="sm" onChange={(event) => store.setModel(chat.id, event.target.value)} value={chat.model ?? ""}>
         <NativeSelectOption disabled value="">
           Choose a model
         </NativeSelectOption>
