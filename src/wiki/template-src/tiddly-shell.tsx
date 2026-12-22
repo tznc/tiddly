@@ -49,6 +49,7 @@ import { CANVAS_OPEN_STATE_TITLE, CANVAS_PANE_TITLE } from "../plugins/tiddly-ca
 import { openCanvasPane } from "../plugins/tiddly-canvas/canvas-wiki";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
+import { WORKSHOP_VIEW_TITLE } from "../plugins/tiddly-workshop/shared";
 import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AgentDock, PLUGIN_INSTRUCTIONS, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
@@ -1498,6 +1499,18 @@ function Sidebar({
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
+            {hasView(WORKSHOP_VIEW_TITLE) && (
+              <SidebarMenuItem data-tiddly-part="sidebar:workflows">
+                <SidebarMenuButton
+                  isActive={activeTiddler === WORKSHOP_VIEW_TITLE}
+                  aria-label="Workshop view"
+                  onClick={() => navigateOpenSolo(WORKSHOP_VIEW_TITLE)}
+                >
+                  <WorkshopIcon />
+                  <span>Workshop</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
             {hasView(BOARD_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:board">
                 <SidebarMenuButton
@@ -1936,6 +1949,23 @@ function TrashIcon() {
       <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
         <path d="M3.5 4.5v8h7v-8M5.5 4.5V3a1 1 0 011-1h1a1 1 0 011 1v1.5M2 4.5h10" />
         <path d="M5.5 7.5v3M8.5 7.5v3" />
+      </svg>
+    </span>
+  );
+}
+
+function WorkshopIcon() {
+  return (
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
+      <svg
+        viewBox="0 0 14 14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M4.5 4L1.5 7l3 3M9.5 4l3 3-3 3M8 2.5l-2 9" />
       </svg>
     </span>
   );

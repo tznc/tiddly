@@ -51,6 +51,12 @@ export const PREVIEW_FEATURES = [
     description: "Spaced-repetition review and cloze cards.",
     plugins: ["tiddly-srs"],
   },
+  {
+    id: "workshop",
+    name: "Plugin workshop",
+    description: "Write, preview and debug your own plugins in JSX.",
+    plugins: ["tiddly-workshop"],
+  },
 ] as const satisfies readonly {
   id: string;
   name: string;

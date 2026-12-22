@@ -37,6 +37,7 @@ export const FIRST_PARTY_PLUGINS: FirstPartyPlugin[] = [
   { slug: "tiddly-tree", name: "Trees", description: "Tree view of tiddler hierarchies." },
   { slug: "tiddly-ui", name: "UI kit", description: "React components for building plugin interfaces." },
   { slug: "tiddly-workflows", name: "Workflows", description: "Scheduled and on-save workflows." },
+  { slug: "tiddly-workshop", name: "Workshop", description: "Write, preview and debug your own plugins in JSX." },
   { slug: "tiddly-zettelkasten", name: "Zettelkasten", description: "Zettelkasten notes and views." },
 ];
 

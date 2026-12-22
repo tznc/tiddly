@@ -15,7 +15,7 @@ const dev = { dev: true };
 describe("feature flags", () => {
   afterEach(() => localStorage.clear());
 
-  it("lists boards, tree, org, collab, cite, canvas and srs as previews, each with a package.json flag", () => {
+  it("lists boards, tree, org, collab, cite, canvas, srs and workshop as previews, each with a package.json flag", () => {
     expect(PREVIEW_FEATURES.map((feature) => feature.id)).toEqual([
       "boards",
       "tree",
@@ -24,6 +24,7 @@ describe("feature flags", () => {
       "cite",
       "canvas",
       "srs",
+      "workshop",
     ]);
     for (const feature of PREVIEW_FEATURES) {
       expect(typeof (pkg.featureFlags as Record<string, unknown>)[feature.id]).toBe("boolean");
