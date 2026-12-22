@@ -1,7 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture";
 
-// Every page draws text and controls from design/tokens.css (see design/README.md).
 const PAGES = ["/", "/pricing/", "/download/", "/account/", "/search/", "/docs/", "/docs/authoring/first-plugin/"];
 
 for (const path of PAGES) {
@@ -17,15 +16,19 @@ for (const path of PAGES) {
         );
         return 0.2126 * r + 0.7152 * g + 0.0722 * b;
       };
-      // Infima's and Prism's default greys, which are colder than the paper and night grounds.
-      const DEFAULT_GREYS = ["rgb(235, 237, 240)", "rgb(245, 246, 247)", "rgb(246, 248, 250)", "rgb(40, 42, 54)"];
+      const INFIMA_AND_PRISM_GREYS = [
+        "rgb(235, 237, 240)",
+        "rgb(245, 246, 247)",
+        "rgb(246, 248, 250)",
+        "rgb(40, 42, 54)",
+      ];
       const found = new Set<string>();
       for (const el of document.querySelectorAll("body *")) {
-        // Product pictures (role=img) show the app at a reduced size.
-        if (!el.getBoundingClientRect().width || el.closest("svg, iframe, [role=img]")) continue;
+        const inProductPicture = el.closest("svg, iframe, [role=img]") !== null;
+        if (!el.getBoundingClientRect().width || inProductPicture) continue;
         const style = getComputedStyle(el);
         const name = `${el.tagName.toLowerCase()} "${(el.textContent ?? "").trim().slice(0, 24)}"`;
-        if (DEFAULT_GREYS.includes(style.backgroundColor)) found.add(`grey ${style.backgroundColor}: ${name}`);
+        if (INFIMA_AND_PRISM_GREYS.includes(style.backgroundColor)) found.add(`grey ${style.backgroundColor}: ${name}`);
         if (![...el.childNodes].some((n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim())) continue;
         if (!/Figtree|Gabarito|DM Mono/.test(style.fontFamily.split(",")[0]))
           found.add(`font ${style.fontFamily}: ${name}`);
