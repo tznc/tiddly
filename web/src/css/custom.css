@@ -70,3 +70,7 @@ h3 {
   background: var(--ifm-color-primary-dark);
   color: var(--color-action-ink);
 }
+
+.footer__copyright {
+  text-align: left;
+}

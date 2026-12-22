@@ -103,11 +103,18 @@ const config: Config = {
       // 256px WebP copies of design/brand/logo-*.png, which are 512px and about 450 KB each.
       logo: { alt: "Tiddly icon", src: "img/logo-light.webp", srcDark: "img/logo-dark.webp", width: 32, height: 32 },
       items: [
-        { type: "docSidebar", sidebarId: "docsSidebar", label: "Docs", position: "left" },
-        { type: "docSidebar", sidebarId: "serviceSidebar", label: "Hosted service", position: "left" },
-        { type: "docSidebar", sidebarId: "authoringSidebar", label: "Plugin guides", position: "left" },
-        { to: "/docs/reference/compatibility/", label: "Compatibility", position: "left" },
-        { to: "/docs/reference/plugins/", label: "Plugin API", position: "left" },
+        {
+          type: "dropdown",
+          label: "Docs",
+          position: "left",
+          items: [
+            { type: "docSidebar", sidebarId: "docsSidebar", label: "User guide" },
+            { type: "docSidebar", sidebarId: "serviceSidebar", label: "Hosted service" },
+            { type: "docSidebar", sidebarId: "authoringSidebar", label: "Plugin guides" },
+            { to: "/docs/reference/plugins/", label: "Plugin API" },
+            { to: "/docs/reference/compatibility/", label: "Compatibility" },
+          ],
+        },
         { to: "/search/", label: "Search", position: "right" },
         { to: "/pricing/", label: "Pricing", position: "right" },
         { to: "/download/", label: "Download", position: "right", className: "navbar-download" },
@@ -118,20 +125,33 @@ const config: Config = {
       style: "light",
       links: [
         {
-          title: "Docs",
+          title: "Product",
           items: [
-            { label: "Overview", to: "/docs/" },
-            { label: "Advanced TiddlyWiki", to: "/docs/advanced/" },
+            { label: "Download", to: "/download/" },
+            { label: "Pricing", to: "/pricing/" },
             { label: "Hosted service", to: "/docs/service/" },
-            { label: "Plugin authoring", to: "/docs/authoring/" },
             { label: "Compatibility", to: "/docs/reference/compatibility/" },
-            { label: "Install", to: "/docs/getting-started/installation/" },
-            { label: "Backups", to: "/docs/guides/back-up-wiki/" },
-            { label: "Wiki folders", to: "/docs/concepts/wiki-folders/" },
           ],
         },
         {
-          title: "Project",
+          title: "Docs",
+          items: [
+            { label: "Overview", to: "/docs/" },
+            { label: "Install", to: "/docs/getting-started/installation/" },
+            { label: "Backups", to: "/docs/guides/back-up-wiki/" },
+            { label: "Wiki folders", to: "/docs/concepts/wiki-folders/" },
+            { label: "Advanced TiddlyWiki", to: "/docs/advanced/" },
+          ],
+        },
+        {
+          title: "Plugins",
+          items: [
+            { label: "Plugin authoring", to: "/docs/authoring/" },
+            { label: "Plugin API", to: "/docs/reference/plugins/" },
+          ],
+        },
+        {
+          title: "Community",
           items: [
             { label: "GitHub", href: "https://github.com/tznc/tiddly" },
             { label: "Discord", href: DISCORD_INVITE_URL },
