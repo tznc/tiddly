@@ -15,12 +15,8 @@ describe("parseCitationGroup", () => {
   });
 
   it("keeps internal punctuation in keys but not a trailing full stop", () => {
-    expect(parseCitationGroup("@doe:1999.x-y")).toEqual([
-      { key: "doe:1999.x-y" },
-    ]);
-    expect(parseCitationGroup("@doe1999.")).toEqual([
-      { key: "doe1999", suffix: "." },
-    ]);
+    expect(parseCitationGroup("@doe:1999.x-y")).toEqual([{ key: "doe:1999.x-y" }]);
+    expect(parseCitationGroup("@doe1999.")).toEqual([{ key: "doe1999", suffix: "." }]);
   });
 
   it("rejects groups with a part that cites nothing", () => {
@@ -31,11 +27,8 @@ describe("parseCitationGroup", () => {
 
 describe("findCitations", () => {
   it("finds bracketed groups and bare in-text keys, but not emails or links", () => {
-    const text =
-      "As [@a; @b, p. 2] show, @c agrees. Mail x@y.com or see [[Link]] and [Pandoc](https://p.org).";
-    expect(
-      findCitations(text).map(({ source, items }) => ({ source, items })),
-    ).toEqual([
+    const text = "As [@a; @b, p. 2] show, @c agrees. Mail x@y.com or see [[Link]] and [Pandoc](https://p.org).";
+    expect(findCitations(text).map(({ source, items }) => ({ source, items }))).toEqual([
       {
         source: "[@a; @b, p. 2]",
         items: [{ key: "a" }, { key: "b", suffix: ", p. 2" }],

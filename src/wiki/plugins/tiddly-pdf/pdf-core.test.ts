@@ -28,17 +28,13 @@ describe("isPdfFields", () => {
 
 describe("annotation ids and titles", () => {
   it("builds titles under the PDF title", () => {
-    expect(annotationTitle("Paper.pdf", "20261217093000123")).toBe(
-      "Paper.pdf/annotation/20261217093000123",
-    );
+    expect(annotationTitle("Paper.pdf", "20261217093000123")).toBe("Paper.pdf/annotation/20261217093000123");
   });
 
   it("dedupes timestamp ids", () => {
     const date = new Date(2026, 11, 17, 9, 30, 0, 123);
     expect(generateAnnotationId(date, new Set())).toBe("20261217093000123");
-    expect(generateAnnotationId(date, new Set(["20261217093000123"]))).toBe(
-      "20261217093000123-2",
-    );
+    expect(generateAnnotationId(date, new Set(["20261217093000123"]))).toBe("20261217093000123-2");
   });
 });
 
@@ -46,9 +42,9 @@ describe("rect normalization", () => {
   const page = { left: 100, top: 50, width: 400, height: 800 };
 
   it("maps client rects to 0–1 page space", () => {
-    expect(
-      normalizeRects([{ left: 140, top: 130, width: 200, height: 16 }], page),
-    ).toEqual([{ x: 0.1, y: 0.1, w: 0.5, h: 0.02 }]);
+    expect(normalizeRects([{ left: 140, top: 130, width: 200, height: 16 }], page)).toEqual([
+      { x: 0.1, y: 0.1, w: 0.5, h: 0.02 },
+    ]);
   });
 
   it("clamps rects that spill past the page and drops empty ones", () => {
@@ -64,10 +60,7 @@ describe("rect normalization", () => {
   });
 
   it("round-trips through any zoom", () => {
-    const [rect] = normalizeRects(
-      [{ left: 140, top: 130, width: 200, height: 16 }],
-      page,
-    );
+    const [rect] = normalizeRects([{ left: 140, top: 130, width: 200, height: 16 }], page);
     expect(denormalizeRect(rect, { width: 800, height: 1600 })).toEqual({
       left: 80,
       top: 160,
@@ -145,12 +138,7 @@ describe("annotation tiddlers", () => {
         rects: [{ x: 0, y, w: 0.1, h: 0.01 }],
       });
     const tiddlers: Record<string, Record<string, string>> = {};
-    for (const fields of [
-      make("c", 2, 0.5),
-      make("a", 1, 0.9),
-      make("b", 2, 0.1),
-    ])
-      tiddlers[fields.title] = fields;
+    for (const fields of [make("c", 2, 0.5), make("a", 1, 0.9), make("b", 2, 0.1)]) tiddlers[fields.title] = fields;
     tiddlers["Other/annotation/z"] = {
       ...make("z", 1, 0),
       "pdf-source": "Other.pdf",
@@ -158,8 +146,7 @@ describe("annotation tiddlers", () => {
     };
     const wiki = {
       filterTiddlers: () => Object.keys(tiddlers),
-      getTiddler: (title: string) =>
-        tiddlers[title] ? { fields: tiddlers[title] } : undefined,
+      getTiddler: (title: string) => (tiddlers[title] ? { fields: tiddlers[title] } : undefined),
     };
     expect(listAnnotations(wiki, "Paper.pdf").map((a) => a.title)).toEqual([
       "Paper.pdf/annotation/a",

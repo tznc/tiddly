@@ -36,24 +36,42 @@ pub fn converse(
             return (reply.join("\n\n"), round.error);
         }
         let calls = round.calls.clone();
-        turns.push(Turn::Assistant { text: round.text, calls: round.calls });
+        turns.push(Turn::Assistant {
+            text: round.text,
+            calls: round.calls,
+        });
         if calls.is_empty() {
             return (reply.join("\n\n"), None);
         }
         let mut outputs = Vec::new();
         for call in &calls {
-            emit(AiEvent::ToolUse { id: call.id.clone(), name: call.name.clone(), input: call.input.clone() });
+            emit(AiEvent::ToolUse {
+                id: call.id.clone(),
+                name: call.name.clone(),
+                input: call.input.clone(),
+            });
             let output = if cancelled.load(Ordering::Relaxed) {
-                ToolOutput { id: call.id.clone(), text: "Cancelled.".into(), image_png: None, is_error: true }
+                ToolOutput {
+                    id: call.id.clone(),
+                    text: "Cancelled.".into(),
+                    image_png: None,
+                    is_error: true,
+                }
             } else {
                 run_tool(call)
             };
-            emit(AiEvent::ToolResult { tool_use_id: call.id.clone(), is_error: output.is_error });
+            emit(AiEvent::ToolResult {
+                tool_use_id: call.id.clone(),
+                is_error: output.is_error,
+            });
             outputs.push(output);
         }
         turns.push(Turn::Tools(outputs));
     }
-    (reply.join("\n\n"), Some(format!("Stopped after {MAX_ROUNDS} rounds of tool calls.")))
+    (
+        reply.join("\n\n"),
+        Some(format!("Stopped after {MAX_ROUNDS} rounds of tool calls.")),
+    )
 }
 
 #[cfg(test)]
@@ -62,19 +80,36 @@ mod tests {
     use serde_json::json;
 
     fn call(id: &str) -> ToolCall {
-        ToolCall { id: id.into(), name: "plugin_list".into(), input: json!({}) }
+        ToolCall {
+            id: id.into(),
+            name: "plugin_list".into(),
+            input: json!({}),
+        }
     }
 
     fn output(id: &str) -> ToolOutput {
-        ToolOutput { id: id.into(), text: "[]".into(), image_png: None, is_error: false }
+        ToolOutput {
+            id: id.into(),
+            text: "[]".into(),
+            image_png: None,
+            is_error: false,
+        }
     }
 
     #[test]
     fn runs_tools_until_the_model_answers_in_text() {
         let mut turns = vec![Turn::User("List plugins".into())];
         let mut replies = vec![
-            Round { text: "Looking.".into(), calls: vec![call("a"), call("b")], error: None },
-            Round { text: "You have none.".into(), calls: vec![], error: None },
+            Round {
+                text: "Looking.".into(),
+                calls: vec![call("a"), call("b")],
+                error: None,
+            },
+            Round {
+                text: "You have none.".into(),
+                calls: vec![],
+                error: None,
+            },
         ]
         .into_iter();
         let mut events = Vec::new();
@@ -91,10 +126,24 @@ mod tests {
         assert_eq!(
             events,
             vec![
-                AiEvent::ToolUse { id: "a".into(), name: "plugin_list".into(), input: json!({}) },
-                AiEvent::ToolResult { tool_use_id: "a".into(), is_error: false },
-                AiEvent::ToolUse { id: "b".into(), name: "plugin_list".into(), input: json!({}) },
-                AiEvent::ToolResult { tool_use_id: "b".into(), is_error: false },
+                AiEvent::ToolUse {
+                    id: "a".into(),
+                    name: "plugin_list".into(),
+                    input: json!({})
+                },
+                AiEvent::ToolResult {
+                    tool_use_id: "a".into(),
+                    is_error: false
+                },
+                AiEvent::ToolUse {
+                    id: "b".into(),
+                    name: "plugin_list".into(),
+                    input: json!({})
+                },
+                AiEvent::ToolResult {
+                    tool_use_id: "b".into(),
+                    is_error: false
+                },
             ]
         );
     }
@@ -105,7 +154,10 @@ mod tests {
         let (_, error) = converse(
             &mut turns,
             &AtomicBool::new(false),
-            |_| Round { error: Some("rate limited".into()), ..Round::default() },
+            |_| Round {
+                error: Some("rate limited".into()),
+                ..Round::default()
+            },
             |call| output(&call.id),
             |_| {},
         );
@@ -119,7 +171,10 @@ mod tests {
         let (_, error) = converse(
             &mut turns,
             &AtomicBool::new(false),
-            |_| Round { calls: vec![call("x")], ..Round::default() },
+            |_| Round {
+                calls: vec![call("x")],
+                ..Round::default()
+            },
             |call| output(&call.id),
             |_| {},
         );
@@ -134,7 +189,10 @@ mod tests {
         converse(
             &mut turns,
             &cancelled,
-            |_| Round { calls: vec![call("x")], ..Round::default() },
+            |_| Round {
+                calls: vec![call("x")],
+                ..Round::default()
+            },
             |call| {
                 ran += 1;
                 output(&call.id)

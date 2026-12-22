@@ -1,7 +1,3 @@
-// Full publish round trip against the local Supabase stack: real RPCs, and
-// Supabase Storage's S3 endpoint standing in for R2. Run with the output of
-// `supabase status -o env` in the environment; skipped otherwise.
-
 import { assertEquals } from "jsr:@std/assert@1";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import { s3Store, supabaseDb } from "./adapters.ts";
@@ -22,7 +18,9 @@ Deno.test({
     await admin.storage.createBucket(bucket);
     const { data: created } = await admin.auth.admin.createUser({ email: `${bucket}@test.local`, email_confirm: true });
     const user = created.user!.id;
-    await admin.from("entitlements").insert({ user_id: user, status: "active", current_period_end: new Date(Date.now() + 864e5).toISOString() });
+    await admin
+      .from("entitlements")
+      .insert({ user_id: user, status: "active", current_period_end: new Date(Date.now() + 864e5).toISOString() });
     await admin.from("usernames").insert({ user_id: user, username: bucket });
 
     const db = supabaseDb(admin);
@@ -34,7 +32,12 @@ Deno.test({
       region: env("S3_PROTOCOL_REGION") || "local",
     });
     const publish = async (html: string) => {
-      const begun = await handlePublish(user, { action: "begin", slug: "notes", mode: "static", size: html.length, files: 1 }, db, store);
+      const begun = await handlePublish(
+        user,
+        { action: "begin", slug: "notes", mode: "static", size: html.length, files: 1 },
+        db,
+        store,
+      );
       assertEquals(begun.status, 200);
       const { wikiId, version } = begun.body as { wikiId: string; version: string };
       const signed = await handlePublish(user, { action: "sign", wikiId, version, paths: ["index.html"] }, db, store);
@@ -51,7 +54,11 @@ Deno.test({
       const second = await publish("<p>two!</p>");
       const keys = (await store.list("")).map((o) => o.key).sort();
       assertEquals(keys, [`routes/${bucket}/notes.json`, `w/${second.wikiId}/${second.version}/index.html`]);
-      const row = await admin.from("published_wikis").select("current_version,size_bytes").eq("id", second.wikiId).single();
+      const row = await admin
+        .from("published_wikis")
+        .select("current_version,size_bytes")
+        .eq("id", second.wikiId)
+        .single();
       assertEquals(row.data, { current_version: second.version, size_bytes: 11 });
 
       assertEquals((await handlePublish(user, { action: "unpublish", slug: "notes" }, db, store)).status, 200);
@@ -76,8 +83,9 @@ Deno.test({
     const { data: created } = await admin.auth.admin.createUser({ email: `${bucket}@test.local`, email_confirm: true });
     const user = created.user!.id;
     const name = bucket.replace("routes-test-", "rt-");
-    await admin.from("entitlements").insert({ user_id: user, status: "active", current_period_end: new Date(Date.now() + 864e5).toISOString() });
-    // Old enough that the 30-day rename limit does not apply.
+    await admin
+      .from("entitlements")
+      .insert({ user_id: user, status: "active", current_period_end: new Date(Date.now() + 864e5).toISOString() });
     await admin.from("usernames").insert({ user_id: user, username: name, changed_at: "2026-01-01T00:00:00Z" });
     const db = supabaseDb(admin);
     const store = s3Store({
@@ -87,9 +95,18 @@ Deno.test({
       secretAccessKey: env("S3_PROTOCOL_ACCESS_KEY_SECRET"),
       region: env("S3_PROTOCOL_REGION") || "local",
     });
-    const keys = async () => (await store.list("")).map((o) => o.key).filter((k) => !k.startsWith("w/")).sort();
+    const keys = async () =>
+      (await store.list(""))
+        .map((o) => o.key)
+        .filter((k) => !k.startsWith("w/"))
+        .sort();
     try {
-      const begun = await handlePublish(user, { action: "begin", slug: "notes", mode: "static", size: 1, files: 1 }, db, store);
+      const begun = await handlePublish(
+        user,
+        { action: "begin", slug: "notes", mode: "static", size: 1, files: 1 },
+        db,
+        store,
+      );
       const { wikiId, version } = begun.body as { wikiId: string; version: string };
       await store.put(`w/${wikiId}/${version}/index.html`, "x", "text/html");
       await handlePublish(user, { action: "commit", wikiId, version }, db, store);
@@ -98,17 +115,18 @@ Deno.test({
       assertEquals(renamed.body, { username: `${name}-b` });
       assertEquals(await keys(), [`names/${name}.json`, `routes/${name}-b/notes.json`]);
 
-      // A lapse leaves the route in place; the check reports it and changes nothing.
       await admin.from("entitlements").update({ status: "canceled" }).eq("user_id", user);
       const warnings: unknown[] = [];
       await checkUserRoutes(db, store, user, (w) => warnings.push(w));
-      assertEquals(warnings, [{
-        event: "publish_routes_out_of_sync",
-        user,
-        username: `${name}-b`,
-        missing: [],
-        unexpected: [`routes/${name}-b/notes.json`],
-      }]);
+      assertEquals(warnings, [
+        {
+          event: "publish_routes_out_of_sync",
+          user,
+          username: `${name}-b`,
+          missing: [],
+          unexpected: [`routes/${name}-b/notes.json`],
+        },
+      ]);
       assertEquals(await keys(), [`names/${name}.json`, `routes/${name}-b/notes.json`]);
     } finally {
       await admin.auth.admin.deleteUser(user);

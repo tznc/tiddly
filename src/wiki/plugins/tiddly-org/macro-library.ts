@@ -30,18 +30,11 @@ const STRFTIME: Record<string, string> = {
  * Org formats are strftime; a format with no `%` is taken as TW DateFormat
  * already. Literal letters get a `\` so TW does not read them as tokens.
  */
-export const strftimeToTw = (
-  format: string,
-  fallback = "YYYY-0MM-0DD",
-): string => {
+export const strftimeToTw = (format: string, fallback = "YYYY-0MM-0DD"): string => {
   if (!format.trim()) return fallback;
   if (!format.includes("%")) return format;
-  return format.replace(
-    /%(.)|([A-Za-z\\])/g,
-    (whole, token?: string, literal?: string) =>
-      token !== undefined
-        ? (STRFTIME[token] ?? whole.replace(/[A-Za-z]/g, "\\$&"))
-        : `\\${literal}`,
+  return format.replace(/%(.)|([A-Za-z\\])/g, (whole, token?: string, literal?: string) =>
+    token !== undefined ? (STRFTIME[token] ?? whole.replace(/[A-Za-z]/g, "\\$&")) : `\\${literal}`,
   );
 };
 
@@ -76,12 +69,7 @@ export const counterAt = (text: string, position: number): string => {
     if ((match.index ?? 0) > position) break;
     const [name = "", action = ""] = splitMacroArgs(match[1]);
     const current = counters.get(name) ?? 0;
-    value =
-      action === "-"
-        ? current
-        : /^\d+$/.test(action)
-          ? Number(action)
-          : current + 1;
+    value = action === "-" ? current : /^\d+$/.test(action) ? Number(action) : current + 1;
     counters.set(name, value);
   }
   return String(value);

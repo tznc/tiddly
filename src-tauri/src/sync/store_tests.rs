@@ -257,7 +257,9 @@ fn a_failed_commit_rolls_back_and_leaves_no_open_transaction() {
     });
     assert!(result.is_err());
     assert!(conn.is_autocommit(), "the transaction is rolled back");
-    let rows: i64 = conn.query_row("SELECT COUNT(*) FROM child", [], |r| r.get(0)).unwrap();
+    let rows: i64 = conn
+        .query_row("SELECT COUNT(*) FROM child", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(rows, 0);
 }
 
@@ -273,6 +275,8 @@ fn a_panic_inside_atomic_rolls_back() {
     }));
     assert!(panicked.is_err());
     assert!(conn.is_autocommit());
-    let rows: i64 = conn.query_row("SELECT COUNT(*) FROM t", [], |r| r.get(0)).unwrap();
+    let rows: i64 = conn
+        .query_row("SELECT COUNT(*) FROM t", [], |r| r.get(0))
+        .unwrap();
     assert_eq!(rows, 0);
 }

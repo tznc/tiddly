@@ -41,13 +41,9 @@ export type RunnerDeps = {
   filter: (filter: string, vars: Record<string, string>) => string[];
   setText: (title: string, text: string) => void;
   settings: () => Promise<{ enabled: boolean }>;
-  trustCheck: (
-    block: BabelBlockRef,
-  ) => Promise<{ hash: string; trusted: boolean }>;
+  trustCheck: (block: BabelBlockRef) => Promise<{ hash: string; trusted: boolean }>;
   trustGrant: (block: BabelBlockRef) => Promise<unknown>;
-  run: (
-    request: BabelBlockRef & { dir?: string; timeoutMs?: number },
-  ) => Promise<BabelRunResponse>;
+  run: (request: BabelBlockRef & { dir?: string; timeoutMs?: number }) => Promise<BabelRunResponse>;
   confirm: (prompt: ConfirmPrompt) => Promise<"once" | "trust" | "cancel">;
 };
 
@@ -65,29 +61,21 @@ export const INTERPRETERS: Record<Exclude<BabelLanguage, "filter">, string> = {
   node: "node",
 };
 
-const joinLines = (a: string, b: string) =>
-  !a || a.endsWith("\n") ? a + b : `${a}\n${b}`;
+const joinLines = (a: string, b: string) => (!a || a.endsWith("\n") ? a + b : `${a}\n${b}`);
 
 /** stdout, then stderr, then one line per abnormal end. */
 export const formatOutput = (response: BabelRunResponse): string => {
   let out = joinLines(response.stdout, response.stderr);
   if (response.timedOut) out = joinLines(out, "[timed out]");
-  else if (response.exitCode !== 0)
-    out = joinLines(out, `[exit ${response.exitCode}]`);
+  else if (response.exitCode !== 0) out = joinLines(out, `[exit ${response.exitCode}]`);
   if (response.truncated) out = joinLines(out, "[output truncated]");
   return out;
 };
 
 const blockAt = (deps: RunnerDeps, title: string, index: number) =>
-  findCodeBlocks(deps.getText(title) ?? "").find(
-    (block) => block.index === index,
-  );
+  findCodeBlocks(deps.getText(title) ?? "").find((block) => block.index === index);
 
-export const runBlock = async (
-  title: string,
-  index: number,
-  deps: RunnerDeps,
-): Promise<RunOutcome> => {
+export const runBlock = async (title: string, index: number, deps: RunnerDeps): Promise<RunOutcome> => {
   try {
     const blocks = findCodeBlocks(deps.getText(title) ?? "");
     const block = blocks.find((candidate) => candidate.index === index);
@@ -120,33 +108,18 @@ export const runBlock = async (
         if (choice === "cancel") return { status: "cancelled" };
         if (choice === "trust") await deps.trustGrant(ref);
       }
-      output = formatOutput(
-        await deps.run({ ...ref, dir: args.dir, timeoutMs: args.timeoutMs }),
-      );
+      output = formatOutput(await deps.run({ ...ref, dir: args.dir, timeoutMs: args.timeoutMs }));
     }
 
     if (args.results.mode !== "silent") {
       const current = blockAt(deps, title, index);
-      if (
-        !current ||
-        current.code !== block.code ||
-        current.headerArgs !== block.headerArgs
-      ) {
+      if (!current || current.code !== block.code || current.headerArgs !== block.headerArgs) {
         return {
           status: "error",
-          message:
-            "The code block changed while it ran; results were not written.",
+          message: "The code block changed while it ran; results were not written.",
         };
       }
-      deps.setText(
-        title,
-        writeResults(
-          deps.getText(title) ?? "",
-          current,
-          output,
-          args.results.insert,
-        ),
-      );
+      deps.setText(title, writeResults(deps.getText(title) ?? "", current, output, args.results.insert));
     }
     return { status: "done", output: output.replace(/\n$/, "") };
   } catch (error) {

@@ -7,9 +7,9 @@ use super::change::Change;
 use std::sync::Arc;
 
 use super::crypto::WikiKey;
-use super::identity::DeviceKeys;
 use super::engine::memory::MemoryRemote as FakeRemote;
 use super::engine::*;
+use super::identity::DeviceKeys;
 use super::local::{self, Merge};
 use super::store;
 use crate::TwFields;
@@ -71,12 +71,17 @@ impl Device {
 
 /// A key with one signing device, which also verifies.
 fn wiki_key() -> WikiCrypto {
-    signed_by(WikiCrypto::new(WIKI, WikiKey::generate(), 1), Uuid::from_u128(7))
+    signed_by(
+        WikiCrypto::new(WIKI, WikiKey::generate(), 1),
+        Uuid::from_u128(7),
+    )
 }
 
 fn signed_by(mut crypto: WikiCrypto, device_id: Uuid) -> WikiCrypto {
     let device = Arc::new(DeviceKeys::generate());
-    crypto.signers.insert(device_id, (Uuid::from_u128(1), device.public().signing));
+    crypto
+        .signers
+        .insert(device_id, (Uuid::from_u128(1), device.public().signing));
     crypto.signer = Some((device_id, device));
     crypto.signers_fresh = true;
     crypto
@@ -94,7 +99,13 @@ fn rotated(old: &WikiCrypto, rotated_at: i64) -> WikiCrypto {
     next.signers = old.signers.clone();
     next.signers_fresh = true;
     next.older = old.older.clone();
-    next.older.insert(old.key_version, OlderKey { key: old.key.clone(), last_sync_id: rotated_at });
+    next.older.insert(
+        old.key_version,
+        OlderKey {
+            key: old.key.clone(),
+            last_sync_id: rotated_at,
+        },
+    );
     next
 }
 
@@ -130,7 +141,11 @@ fn a_device_behind_the_current_key_stops_at_the_first_newer_row() {
     laptop.sync(&remote, &v2).unwrap();
 
     assert_eq!(phone.sync(&remote, &v1).err(), Some(SyncError::StaleKey));
-    assert_eq!(phone.text("Before"), Some("old"), "rows before the newer one apply");
+    assert_eq!(
+        phone.text("Before"),
+        Some("old"),
+        "rows before the newer one apply"
+    );
     assert_eq!(phone.text("After"), None);
     phone.sync(&remote, &v2).unwrap();
     assert_eq!(phone.text("After"), Some("new"));
@@ -143,9 +158,16 @@ fn a_row_under_a_version_missing_from_the_keyring_waits_for_the_key() {
     let (mut phone, mut laptop) = (Device::new(), Device::new());
     phone.save("Later", "x", 10);
     phone.sync(&remote, &v1).unwrap();
-    let v2 = signed_by(WikiCrypto::new(WIKI, WikiKey::generate(), 2), Uuid::from_u128(8));
+    let v2 = signed_by(
+        WikiCrypto::new(WIKI, WikiKey::generate(), 2),
+        Uuid::from_u128(8),
+    );
     assert_eq!(laptop.sync(&remote, &v2).err(), Some(SyncError::StaleKey));
-    assert_eq!(store::cursor(&laptop.conn, ROOT).unwrap(), 0, "the row is not skipped");
+    assert_eq!(
+        store::cursor(&laptop.conn, ROOT).unwrap(),
+        0,
+        "the row is not skipped"
+    );
 }
 
 #[test]
@@ -249,12 +271,20 @@ fn a_row_that_fails_authentication_is_skipped_and_recorded() {
     let report = b.sync(&remote, &key).unwrap();
     assert_eq!((report.pulled, report.skipped), (1, 1));
     assert_eq!(b.text("Note"), None, "the bad row is not applied");
-    assert_eq!(b.text("Later"), Some("still arrives"), "later rows still arrive");
+    assert_eq!(
+        b.text("Later"),
+        Some("still arrives"),
+        "later rows still arrive"
+    );
     assert_eq!(store::cursor(&b.conn, ROOT).unwrap(), 2);
     let skipped = store::skipped(&b.conn, ROOT).unwrap();
     assert_eq!(skipped.len(), 1);
     assert_eq!(skipped[0].0, 1);
-    assert_eq!(b.sync(&remote, &key).unwrap().skipped, 0, "a skipped row is not retried");
+    assert_eq!(
+        b.sync(&remote, &key).unwrap().skipped,
+        0,
+        "a skipped row is not retried"
+    );
 }
 
 /// Records every local step and network call, to check their interleaving.
@@ -285,7 +315,12 @@ impl LocalSide for Recorder<'_> {
         Ok(store::cursor(&self.inner.conn, self.root)?)
     }
     fn skip(&mut self, sync_id: i64, reason: &str) -> Result<(), SyncError> {
-        Ok(store::record_skipped(&self.inner.conn, self.root, sync_id, reason)?)
+        Ok(store::record_skipped(
+            &self.inner.conn,
+            self.root,
+            sync_id,
+            reason,
+        )?)
     }
     fn apply(&mut self, changes: &[(i64, Uuid, Change)]) -> Result<(), SyncError> {
         self.log.borrow_mut().push("apply");
@@ -374,9 +409,15 @@ fn binary_tiddlers_travel_as_encrypted_assets_outside_the_change_row() {
     let (wiki, name) = object.split_once('/').unwrap();
     assert_eq!(wiki, WIKI.to_string());
     assert!(name.len() == 64 && name.chars().all(|c| c.is_ascii_hexdigit()));
-    assert!(!stored.windows(64).any(|w| w == &bytes[..64]), "stored encrypted");
+    assert!(
+        !stored.windows(64).any(|w| w == &bytes[..64]),
+        "stored encrypted"
+    );
     let row = &remote.rows.borrow()[0];
-    assert!(row.payload.len() < 1024, "the change row only names the asset");
+    assert!(
+        row.payload.len() < 1024,
+        "the change row only names the asset"
+    );
     drop(assets);
 
     let mut b = Device::new();
@@ -405,12 +446,19 @@ fn an_asset_moved_to_another_object_fails_authentication() {
     a.sync(&remote, &key).unwrap();
     // The server serves another object's ciphertext under this name.
     let object = remote.assets.borrow().keys().next().unwrap().clone();
-    let other = key.key.seal_asset(WIKI.as_bytes(), &format!("{WIKI}/{}", "0".repeat(64)), b"\x00\x01");
+    let other = key.key.seal_asset(
+        WIKI.as_bytes(),
+        &format!("{WIKI}/{}", "0".repeat(64)),
+        b"\x00\x01",
+    );
     remote.assets.borrow_mut().insert(object, other);
     let mut b = Device::new();
     let report = b.sync(&remote, &key).unwrap();
     assert_eq!((report.pulled, report.skipped), (0, 1));
-    assert!(!b.disk.contains_key("Pic"), "the swapped bytes are never written");
+    assert!(
+        !b.disk.contains_key("Pic"),
+        "the swapped bytes are never written"
+    );
     assert_eq!(store::skipped(&b.conn, ROOT).unwrap().len(), 1);
 }
 
@@ -424,7 +472,10 @@ fn a_drawing_over_the_row_limit_travels_as_a_text_asset() {
     );
     let drawing: TwFields = [
         ("title".to_string(), "Big drawing".to_string()),
-        ("type".to_string(), "application/vnd.excalidraw+json".to_string()),
+        (
+            "type".to_string(),
+            "application/vnd.excalidraw+json".to_string(),
+        ),
         ("text".to_string(), scene.clone()),
     ]
     .into();
@@ -434,13 +485,23 @@ fn a_drawing_over_the_row_limit_travels_as_a_text_asset() {
     let report = a.sync(&remote, &key).unwrap();
     assert_eq!((report.pushed, report.rejected), (1, 0));
     assert!(store::too_large(&a.conn, ROOT).unwrap().is_empty());
-    assert_eq!(remote.assets.borrow().len(), 1, "the scene went to asset storage");
-    assert!(remote.rows.borrow()[0].payload.len() < 4096, "the row only names the asset");
+    assert_eq!(
+        remote.assets.borrow().len(),
+        1,
+        "the scene went to asset storage"
+    );
+    assert!(
+        remote.rows.borrow()[0].payload.len() < 4096,
+        "the row only names the asset"
+    );
 
     let mut b = Device::new();
     b.sync(&remote, &key).unwrap();
     assert_eq!(b.disk["Big drawing"]["text"], scene);
-    assert_eq!(b.disk["Big drawing"]["type"], "application/vnd.excalidraw+json");
+    assert_eq!(
+        b.disk["Big drawing"]["type"],
+        "application/vnd.excalidraw+json"
+    );
 }
 
 #[test]
@@ -456,11 +517,25 @@ fn a_change_from_a_newer_app_version_pauses_sync_instead_of_being_skipped() {
         )
         .unwrap();
     let payload = key.key.seal(WIKI.as_bytes(), &tiddler_key, &signed);
-    Remote::push(&remote, WIKI, Uuid::nil(), 1, &[(tiddler_key.to_vec(), payload)]).unwrap();
+    Remote::push(
+        &remote,
+        WIKI,
+        Uuid::nil(),
+        1,
+        &[(tiddler_key.to_vec(), payload)],
+    )
+    .unwrap();
 
     let mut b = Device::new();
-    assert!(matches!(b.sync(&remote, &key), Err(SyncError::UpdateRequired(_))));
-    assert_eq!(store::cursor(&b.conn, ROOT).unwrap(), 0, "kept for after the update");
+    assert!(matches!(
+        b.sync(&remote, &key),
+        Err(SyncError::UpdateRequired(_))
+    ));
+    assert_eq!(
+        store::cursor(&b.conn, ROOT).unwrap(),
+        0,
+        "kept for after the update"
+    );
     assert!(store::skipped(&b.conn, ROOT).unwrap().is_empty());
 }
 
@@ -481,7 +556,10 @@ fn a_change_over_the_server_limit_is_set_aside_and_later_changes_still_upload() 
     assert_eq!((report.pushed, report.rejected), (1, 1));
     assert_eq!(remote.rows.borrow().len(), 1);
     assert!(store::outbox(&a.conn, ROOT, 10).unwrap().is_empty());
-    assert_eq!(store::too_large(&a.conn, ROOT).unwrap(), vec!["Big".to_string()]);
+    assert_eq!(
+        store::too_large(&a.conn, ROOT).unwrap(),
+        vec!["Big".to_string()]
+    );
 
     let smaller: TwFields = [
         ("title".to_string(), "Big".to_string()),
@@ -497,9 +575,15 @@ fn a_change_over_the_server_limit_is_set_aside_and_later_changes_still_upload() 
 fn changes_carry_the_signature_of_the_device_that_wrote_them() {
     let remote = FakeRemote::default();
     let laptop_key = wiki_key();
-    let mut phone_key = signed_by(WikiCrypto::new(WIKI, laptop_key.key.clone(), 1), Uuid::from_u128(9));
+    let mut phone_key = signed_by(
+        WikiCrypto::new(WIKI, laptop_key.key.clone(), 1),
+        Uuid::from_u128(9),
+    );
     share_signers(&mut phone_key, &laptop_key);
-    let mut laptop_view = signed_by(WikiCrypto::new(WIKI, laptop_key.key.clone(), 1), Uuid::from_u128(7));
+    let mut laptop_view = signed_by(
+        WikiCrypto::new(WIKI, laptop_key.key.clone(), 1),
+        Uuid::from_u128(7),
+    );
     laptop_view.signer = laptop_key.signer.clone();
     share_signers(&mut laptop_view, &phone_key);
 
@@ -522,12 +606,23 @@ fn a_change_from_a_device_not_yet_known_asks_for_a_refresh_then_is_refused() {
     a.sync(&remote, &writer).unwrap();
 
     // Same wiki key, but the writer's device is not among the known signers.
-    let mut reader = signed_by(WikiCrypto::new(WIKI, writer.key.clone(), 1), Uuid::from_u128(8));
+    let mut reader = signed_by(
+        WikiCrypto::new(WIKI, writer.key.clone(), 1),
+        Uuid::from_u128(8),
+    );
     reader.signers_fresh = false;
-    assert_eq!(b.sync(&remote, &reader).err(), Some(SyncError::StaleKey), "cached signers may be out of date");
+    assert_eq!(
+        b.sync(&remote, &reader).err(),
+        Some(SyncError::StaleKey),
+        "cached signers may be out of date"
+    );
     reader.signers_fresh = true;
     let report = b.sync(&remote, &reader).unwrap();
-    assert_eq!((report.pulled, report.skipped), (0, 1), "fresh signers still do not know it");
+    assert_eq!(
+        (report.pulled, report.skipped),
+        (0, 1),
+        "fresh signers still do not know it"
+    );
     assert_eq!(b.text("Note"), None);
 }
 
@@ -536,7 +631,10 @@ fn a_change_signed_by_another_key_is_refused() {
     let remote = FakeRemote::default();
     let honest = wiki_key();
     // A member with the wiki key claims to be the honest device.
-    let mut forger = signed_by(WikiCrypto::new(WIKI, honest.key.clone(), 1), Uuid::from_u128(8));
+    let mut forger = signed_by(
+        WikiCrypto::new(WIKI, honest.key.clone(), 1),
+        Uuid::from_u128(8),
+    );
     let (id, _) = honest.signer.clone().unwrap();
     forger.signer = Some((id, Arc::new(DeviceKeys::generate())));
     let (mut a, mut b) = (Device::new(), Device::new());
@@ -551,10 +649,19 @@ fn each_change_carries_the_writer_s_key_log_head() {
     use super::keylog::Head;
     let remote = FakeRemote::default();
     let mut writer = wiki_key();
-    writer.key_log_head = Head { size: 7, root: [7; 32] };
+    writer.key_log_head = Head {
+        size: 7,
+        root: [7; 32],
+    };
     let (mut a, mut b) = (Device::new(), Device::new());
     a.save("Note", "x", 10);
     a.sync(&remote, &writer).unwrap();
     let report = b.sync(&remote, &writer).unwrap();
-    assert_eq!(report.peer_heads, vec![Head { size: 7, root: [7; 32] }]);
+    assert_eq!(
+        report.peer_heads,
+        vec![Head {
+            size: 7,
+            root: [7; 32]
+        }]
+    );
 }

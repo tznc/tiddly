@@ -57,7 +57,12 @@ export async function startFakeAnki(cards: FakeAnkiCard[], media: Record<string,
       const query = String(params.query);
       const deck = /^"deck:(.*?)"/.exec(query)?.[1] ?? "";
       const queue = query.includes("is:new") ? "new" : "review";
-      return { ids: due(deck).filter((card) => card.queue === queue).map((card) => card.id), nextCursor: null };
+      return {
+        ids: due(deck)
+          .filter((card) => card.queue === queue)
+          .map((card) => card.id),
+        nextCursor: null,
+      };
     },
     "cards.render": (params) => {
       const card = cards.find((candidate) => candidate.id === params.id)!;
@@ -91,7 +96,11 @@ export async function startFakeAnki(cards: FakeAnkiCard[], media: Record<string,
       body += chunk;
     });
     request.on("end", () => {
-      const { id, method, params } = JSON.parse(body) as { id: number; method: string; params: Record<string, unknown> };
+      const { id, method, params } = JSON.parse(body) as {
+        id: number;
+        method: string;
+        params: Record<string, unknown>;
+      };
       const handler = methods[method];
       const reply = handler
         ? { jsonrpc: "2.0", id, result: handler(params) }

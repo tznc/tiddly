@@ -98,7 +98,6 @@ export const inlineScriptHashes = async (html: string): Promise<string[]> => {
 export const pagesHeaders = (appRoutes: readonly string[], scriptHashes: readonly string[]): string =>
   [APP_SHELL_BASE, ...appRoutes.map((route) => (route.endsWith("/*") ? route : `${route}/`))]
     .map(
-      (path) =>
-        `${path}\n  Content-Security-Policy: ${contentSecurityPolicy(scriptHashes)}\n  X-Robots-Tag: noindex\n`,
+      (path) => `${path}\n  Content-Security-Policy: ${contentSecurityPolicy(scriptHashes)}\n  X-Robots-Tag: noindex\n`,
     )
     .join("");

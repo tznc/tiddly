@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { buildDocs, componentProps, parseDoc, renderComponent, toPluginJs } from "./docs.mjs";
 
 test("splits a component doc into prose and jsx examples", () => {
-  const doc = parseDoc("Intro line.\n\n```jsx\n<Input id=\"a\" />\n```\n\nAfter.\n");
+  const doc = parseDoc('Intro line.\n\n```jsx\n<Input id="a" />\n```\n\nAfter.\n');
   assert.deepEqual(doc, [
     { kind: "prose", text: "Intro line." },
     { kind: "example", code: '<Input id="a" />' },
@@ -27,8 +27,12 @@ test("lists only the props a kit component declares, not inherited HTML ones", (
 test("renders each example as a live playground beside its plugin JavaScript", async () => {
   const { page } = await renderComponent("input");
   assert.match(page, /^import KitPlayground from '@site\/src\/components\/KitPlayground';$/m);
-  assert.ok(page.includes(`<KitPlayground code={${JSON.stringify('<Input id="title" placeholder="Reading list" />')}} />`));
-  assert.ok(page.includes('```js title="Plugin JavaScript"\nh(kit.Input, { id: "title", placeholder: "Reading list" })\n```'));
+  assert.ok(
+    page.includes(`<KitPlayground code={${JSON.stringify('<Input id="title" placeholder="Reading list" />')}} />`),
+  );
+  assert.ok(
+    page.includes('```js title="Plugin JavaScript"\nh(kit.Input, { id: "title", placeholder: "Reading list" })\n```'),
+  );
   assert.ok(!page.includes("```jsx"));
 });
 

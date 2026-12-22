@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { KIT_PREVIEW_PATH, decodePreview, encodePreview, isHeightMessage, isShowMessage, rendersItself } from "./kit-preview.ts";
+import {
+  KIT_PREVIEW_PATH,
+  decodePreview,
+  encodePreview,
+  isHeightMessage,
+  isShowMessage,
+  rendersItself,
+} from "./kit-preview.ts";
 
 test("the preview page is its own route", () => {
   assert.equal(KIT_PREVIEW_PATH, "/ui-kit-preview/");

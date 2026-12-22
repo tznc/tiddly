@@ -28,7 +28,9 @@ test("ui-kit: an invalid Field shows its error", async ({ page }, info) => {
   await page.locator('iframe[title="Live example"]').nth(1).scrollIntoViewIfNeeded();
   await capture(page, {
     name: `ui-kit-02-field-invalid-${info.project.name}`,
-    expectations: ["The Slug example shows a red-bordered input and a red error line: Use lowercase letters, digits and dashes."],
+    expectations: [
+      "The Slug example shows a red-bordered input and a red error line: Use lowercase letters, digits and dashes.",
+    ],
   });
 });
 
@@ -44,6 +46,8 @@ test("ui-kit: editing an example re-renders the preview", async ({ page }, info)
   await expect(preview.getByRole("textbox", { name: "Edited" })).toHaveAttribute("placeholder", "Edited live");
   await capture(page, {
     name: `ui-kit-03-input-edited-${info.project.name}`,
-    expectations: ["The first Input example shows an input with the placeholder Edited live, matching the edited code below it."],
+    expectations: [
+      "The first Input example shows an input with the placeholder Edited live, matching the edited code below it.",
+    ],
   });
 });

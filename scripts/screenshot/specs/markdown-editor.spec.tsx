@@ -12,11 +12,16 @@ it("captures the always-editable markdown card (no draft/edit-mode split)", asyn
 
   await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
 
-  const frame = await waitFor(() => {
-    const element = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Untitled"]') as HTMLElement | null;
-    expect(element?.querySelector(".ProseMirror")).toBeTruthy();
-    return element as HTMLElement;
-  }, { timeout: 15000 });
+  const frame = await waitFor(
+    () => {
+      const element = iframeBody.querySelector(
+        '.tc-tiddler-frame[data-tiddler-title="Untitled"]',
+      ) as HTMLElement | null;
+      expect(element?.querySelector(".ProseMirror")).toBeTruthy();
+      return element as HTMLElement;
+    },
+    { timeout: 15000 },
+  );
 
   expect(frame.querySelector(".ProseMirror")?.getAttribute("contenteditable")).toBe("true");
   expect(frame.querySelector('button[title="Bold"]')).toBeTruthy();
@@ -45,20 +50,27 @@ it("captures a read-only card with no toolbar or edit affordance", async () => {
     "editor.readonly": "yes",
   });
 
-  const tw = (iframeWin as unknown as {
-    $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } };
-  }).$tw;
+  const tw = (
+    iframeWin as unknown as {
+      $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } };
+    }
+  ).$tw;
   await waitFor(() => {
     expect(tw.wiki.getTiddler("Untitled")?.fields?.["editor.readonly"]).toBe("yes");
   });
 
   await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
 
-  const frame = await waitFor(() => {
-    const element = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Untitled"]') as HTMLElement | null;
-    expect(element?.querySelector(".ProseMirror")).toBeTruthy();
-    return element as HTMLElement;
-  }, { timeout: 15000 });
+  const frame = await waitFor(
+    () => {
+      const element = iframeBody.querySelector(
+        '.tc-tiddler-frame[data-tiddler-title="Untitled"]',
+      ) as HTMLElement | null;
+      expect(element?.querySelector(".ProseMirror")).toBeTruthy();
+      return element as HTMLElement;
+    },
+    { timeout: 15000 },
+  );
 
   expect(frame.querySelector(".ProseMirror")?.getAttribute("contenteditable")).toBe("false");
   expect(frame.querySelector('button[title="Bold"]')).toBeNull();

@@ -290,7 +290,10 @@ fn pad(data: &[u8]) -> Vec<u8> {
 }
 
 fn unpad(mut padded: Vec<u8>) -> CryptoResult<Vec<u8>> {
-    let end = padded.iter().rposition(|&b| b != 0).ok_or("padding has no marker")?;
+    let end = padded
+        .iter()
+        .rposition(|&b| b != 0)
+        .ok_or("padding has no marker")?;
     if padded[end] != 0x80 {
         return Err("padding has no marker".into());
     }
@@ -327,7 +330,13 @@ pub fn seal_backup(key: &RecoveryKey, secrets: &[u8]) -> KeyBackup {
     let mut nonce = [0u8; NONCE_LEN];
     OsRng.fill_bytes(&mut nonce);
     let ciphertext = cipher
-        .encrypt(XNonce::from_slice(&nonce), Payload { msg: secrets, aad: BACKUP_AAD })
+        .encrypt(
+            XNonce::from_slice(&nonce),
+            Payload {
+                msg: secrets,
+                aad: BACKUP_AAD,
+            },
+        )
         .expect("XChaCha20-Poly1305 encryption does not fail for in-memory input");
     KeyBackup {
         ciphertext: [nonce.as_slice(), &ciphertext].concat(),
@@ -347,7 +356,13 @@ pub fn open_backup(recovery_key: &str, backup: &KeyBackup) -> CryptoResult<Vec<u
     let cipher = XChaCha20Poly1305::new(&backup.kdf_params.derive(&key).into());
     let (nonce, ciphertext) = backup.ciphertext.split_at(NONCE_LEN);
     cipher
-        .decrypt(XNonce::from_slice(nonce), Payload { msg: ciphertext, aad: BACKUP_AAD })
+        .decrypt(
+            XNonce::from_slice(nonce),
+            Payload {
+                msg: ciphertext,
+                aad: BACKUP_AAD,
+            },
+        )
         .map_err(|_| "this recovery key does not match your account".to_string())
 }
 
@@ -453,6 +468,11 @@ impl std::fmt::Display for RecoveryKey {
 
 fn recovery_checksum(raw: &[u8; 16]) -> [u8; 4] {
     use sha2::Digest;
-    let digest = Sha256::new().chain_update(RECOVERY_INFO).chain_update(raw).finalize();
-    digest[..4].try_into().expect("SHA-256 is longer than 4 bytes")
+    let digest = Sha256::new()
+        .chain_update(RECOVERY_INFO)
+        .chain_update(raw)
+        .finalize();
+    digest[..4]
+        .try_into()
+        .expect("SHA-256 is longer than 4 bytes")
 }

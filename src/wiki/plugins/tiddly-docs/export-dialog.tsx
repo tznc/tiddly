@@ -14,21 +14,11 @@ import {
 } from "../components/ui/dialog";
 import { Progress } from "../components/ui/progress";
 import { buildDocRequest, type DocWiki } from "./assemble";
-import {
-  defaultTargets,
-  exportsFolder,
-  targetLabel,
-  toggleTarget,
-} from "./export-core";
+import { defaultTargets, exportsFolder, targetLabel, toggleTarget } from "./export-core";
 
 type DocsBridge = {
   docs_formats: () => Promise<DocTarget[]>;
-  docs_export: (
-    request: DocRequest,
-    targets: string[],
-    folder: string,
-    fileStem: string,
-  ) => Promise<DocExportResult[]>;
+  docs_export: (request: DocRequest, targets: string[], folder: string, fileStem: string) => Promise<DocExportResult[]>;
   tw_get_status: () => Promise<{ wikiRootPath: string }>;
   pick_folder: () => Promise<string | null>;
   open_directory: (path: string) => Promise<void>;
@@ -37,17 +27,14 @@ type DocsBridge = {
 declare const $tw: { wiki: DocWiki };
 
 const bridge = (): DocsBridge => {
-  const found = (
-    window as Window & { __TW_TAURI_BRIDGE__?: Partial<DocsBridge> }
-  ).__TW_TAURI_BRIDGE__;
+  const found = (window as Window & { __TW_TAURI_BRIDGE__?: Partial<DocsBridge> }).__TW_TAURI_BRIDGE__;
   if (!found || typeof found.docs_export !== "function") {
     throw new Error("Export is unavailable: the docs bridge is missing.");
   }
   return found as DocsBridge;
 };
 
-const message = (error: unknown): string =>
-  error instanceof Error ? error.message : String(error);
+const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
 type Destination = "wiki" | "choose";
 type Progress = { target: string; done: number; total: number };
@@ -69,9 +56,7 @@ function ExportForm({ title }: { title: string }): ReactElement {
         if (!live) return;
         const ids = targets.map((t) => t.id);
         setFormats(ids);
-        setSelected(
-          defaultTargets($tw.wiki.getTiddler(title)?.fields ?? {}, ids),
-        );
+        setSelected(defaultTargets($tw.wiki.getTiddler(title)?.fields ?? {}, ids));
         setWikiFolder(exportsFolder(status.wikiRootPath));
       })
       .catch((e) => live && setError(message(e)));
@@ -102,14 +87,7 @@ function ExportForm({ title }: { title: string }): ReactElement {
       // One format per call, so the progress bar moves between formats.
       for (const [index, id] of selected.entries()) {
         setProgress({ target: id, done: index, total: count });
-        done.push(
-          ...(await bridge().docs_export(
-            request,
-            [id],
-            target,
-            request.title ?? title,
-          )),
-        );
+        done.push(...(await bridge().docs_export(request, [id], target, request.title ?? title)));
         setResults([...done]);
       }
       setFolder(target);
@@ -132,9 +110,7 @@ function ExportForm({ title }: { title: string }): ReactElement {
                 type="button"
                 aria-pressed={selected.includes(id)}
                 className={
-                  selected.includes(id)
-                    ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90"
-                    : ""
+                  selected.includes(id) ? "border-primary bg-primary text-primary-foreground hover:bg-primary/90" : ""
                 }
                 disabled={running}
                 onClick={() => setSelected(toggleTarget(selected, id, formats))}
@@ -153,9 +129,7 @@ function ExportForm({ title }: { title: string }): ReactElement {
               checked={destination === "wiki"}
               onChange={() => setDestination("wiki")}
             />
-            <span className="min-w-0 break-all">
-              The wiki's exports folder{wikiFolder ? ` (${wikiFolder})` : ""}
-            </span>
+            <span className="min-w-0 break-all">The wiki's exports folder{wikiFolder ? ` (${wikiFolder})` : ""}</span>
           </label>
           <label className="flex items-center gap-2">
             <input
@@ -170,9 +144,7 @@ function ExportForm({ title }: { title: string }): ReactElement {
         {progress && (
           <div className="flex flex-col gap-1 text-sm" role="status">
             <span>Exporting {targetLabel(progress.target)}…</span>
-            <Progress
-              value={(progress.done / Math.max(progress.total, 1)) * 100}
-            />
+            <Progress value={(progress.done / Math.max(progress.total, 1)) * 100} />
           </div>
         )}
         {error && <p className="text-sm text-destructive">{error}</p>}
@@ -181,15 +153,9 @@ function ExportForm({ title }: { title: string }): ReactElement {
             {results.map((r) => (
               <li key={r.target} className="flex min-w-0 items-start gap-2">
                 {r.error ? (
-                  <CircleAlert
-                    className="mt-0.5 size-4 shrink-0 text-destructive"
-                    aria-label="Failed"
-                  />
+                  <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-label="Failed" />
                 ) : (
-                  <CircleCheck
-                    className="mt-0.5 size-4 shrink-0 text-emerald-600"
-                    aria-label="Saved"
-                  />
+                  <CircleCheck className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-label="Saved" />
                 )}
                 <span className="min-w-0 break-all">{r.error ?? r.path}</span>
               </li>
@@ -212,15 +178,8 @@ function ExportForm({ title }: { title: string }): ReactElement {
             Open folder
           </Button>
         )}
-        <Button
-          type="button"
-          className="justify-center"
-          disabled={running || count === 0 || !wikiFolder}
-          onClick={run}
-        >
-          {count === 0
-            ? "Export"
-            : `Export ${count} ${count === 1 ? "file" : "files"}`}
+        <Button type="button" className="justify-center" disabled={running || count === 0 || !wikiFolder} onClick={run}>
+          {count === 0 ? "Export" : `Export ${count} ${count === 1 ? "file" : "files"}`}
         </Button>
       </DialogFooter>
     </>
@@ -245,9 +204,7 @@ export function ExportButton({ title }: { title: string }): ReactElement {
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Export · {title}</DialogTitle>
-          <DialogDescription>
-            Transclusions are included as they appear in the wiki.
-          </DialogDescription>
+          <DialogDescription>Transclusions are included as they appear in the wiki.</DialogDescription>
         </DialogHeader>
         {open && <ExportForm title={title} />}
       </DialogContent>

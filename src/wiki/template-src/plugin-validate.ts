@@ -63,7 +63,8 @@ const RISKS: [RegExp, string][] = [
   [/\beval\s*\(|new\s+Function\b|\bimport\s*\(/, "Evaluates code at runtime."],
 ];
 
-const isModule = (fields: Fields) => typeof fields["module-type"] === "string" || fields.type === "application/javascript";
+const isModule = (fields: Fields) =>
+  typeof fields["module-type"] === "string" || fields.type === "application/javascript";
 const isWikitext = (fields: Fields) => !fields.type || fields.type === "text/vnd.tiddlywiki";
 
 const exportedNames = (code: string) => {
@@ -105,7 +106,8 @@ export const validatePack = (fields: Fields, coreWidgets: string[]): Validation 
   const entries = Object.entries(tiddlers).sort(([a], [b]) => a.localeCompare(b));
   const widgets = new Set(coreWidgets);
   for (const [, innerFields] of entries) {
-    if (innerFields["module-type"] === "widget") exportedNames(innerFields.text ?? "").forEach((name) => widgets.add(name));
+    if (innerFields["module-type"] === "widget")
+      exportedNames(innerFields.text ?? "").forEach((name) => widgets.add(name));
   }
 
   for (const [inner, innerFields] of entries) {

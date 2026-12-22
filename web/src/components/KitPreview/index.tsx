@@ -1,10 +1,10 @@
-import BrowserOnly from '@docusaurus/BrowserOnly';
-import Head from '@docusaurus/Head';
-import {lazy, type ReactNode, Suspense} from 'react';
-import {APP_SHELL_BASE, APP_SHELL_CSS} from '@site/src/lib/app-shell';
+import BrowserOnly from "@docusaurus/BrowserOnly";
+import Head from "@docusaurus/Head";
+import { lazy, type ReactNode, Suspense } from "react";
+import { APP_SHELL_BASE, APP_SHELL_CSS } from "@site/src/lib/app-shell";
 
 // The kit and react-live run only in the browser, never in the static build.
-const Preview = lazy(() => import('./Preview'));
+const Preview = lazy(() => import("./Preview"));
 
 /** The page a KitPlayground frames: renders one UI kit example with the app's stylesheet. */
 export default function KitPreview(): ReactNode {

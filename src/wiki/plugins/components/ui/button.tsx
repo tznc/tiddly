@@ -7,16 +7,17 @@ import { cn } from "../../lib/utils";
 const buttonVariants = cva(
   "inline-flex cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm transition hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
   {
-  variants: {
-    variant: {
-      default: "",
-      ghost: "border-transparent bg-transparent shadow-none hover:bg-accent",
+    variants: {
+      variant: {
+        default: "",
+        ghost: "border-transparent bg-transparent shadow-none hover:bg-accent",
+      },
+    },
+    defaultVariants: {
+      variant: "default",
     },
   },
-  defaultVariants: {
-    variant: "default",
-  },
-});
+);
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {}
 

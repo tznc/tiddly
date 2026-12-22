@@ -18,9 +18,7 @@ export const installFakeWiki = (): Map<string, FakeTiddler> => {
     Tiddler: FakeTiddler,
     wiki: {
       getTiddlersWithTag: (tag: string) =>
-        [...store.values()]
-          .filter((t) => String(t.fields.tags ?? "").includes(tag))
-          .map((t) => String(t.fields.title)),
+        [...store.values()].filter((t) => String(t.fields.tags ?? "").includes(tag)).map((t) => String(t.fields.title)),
       getTiddler: (title: string) => store.get(title),
       getTiddlerText: (title: string, defaultText = "") => String(store.get(title)?.fields.text ?? defaultText),
       tiddlerExists: (title: string) => store.has(title),

@@ -45,18 +45,10 @@ describe("ui theme", () => {
     await twPutTiddler(THEME_CONFIG_TITLE, { text: "nord" });
     const { iframeDoc } = await wiki.open();
 
-    await waitFor(() =>
-      expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe("nord"),
-    );
-    await waitFor(() =>
-      expect(document.documentElement.dataset.tiddlyTheme).toBe("nord"),
-    );
-    expect(iframeDoc.head.innerHTML).toContain(
-      'html[data-tiddly-theme="nord"]',
-    );
-    expect(document.getElementById("tiddly-themes")?.textContent).toContain(
-      'html[data-tiddly-theme="sepia"]',
-    );
+    await waitFor(() => expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe("nord"));
+    await waitFor(() => expect(document.documentElement.dataset.tiddlyTheme).toBe("nord"));
+    expect(iframeDoc.head.innerHTML).toContain('html[data-tiddly-theme="nord"]');
+    expect(document.getElementById("tiddly-themes")?.textContent).toContain('html[data-tiddly-theme="sepia"]');
   }, 30000);
 
   it("uses the default theme when none is saved", async () => {

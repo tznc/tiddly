@@ -4,10 +4,7 @@ import type { ComponentProps } from "react";
 import { cn } from "../../lib/utils";
 
 /** shadcn Switch, mirrored from the shell's `src/components/switch.tsx` for iframe plugins. */
-function Switch({
-  className,
-  ...props
-}: ComponentProps<typeof SwitchPrimitive.Root>) {
+function Switch({ className, ...props }: ComponentProps<typeof SwitchPrimitive.Root>) {
   return (
     <SwitchPrimitive.Root
       data-slot="switch"

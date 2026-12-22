@@ -288,33 +288,32 @@ describe("collectReachableTitles", () => {
 
 describe("buildTreeFromTiddlers", () => {
   it("reconstructs structure from root and per-node list fields", () => {
-    const tree = buildTreeFromTiddlers(["Alpha", "Beta"], [
-      { title: "Alpha", list: "Child" },
-      { title: "Child" },
-      { title: "Beta" },
-    ]);
+    const tree = buildTreeFromTiddlers(
+      ["Alpha", "Beta"],
+      [{ title: "Alpha", list: "Child" }, { title: "Child" }, { title: "Beta" }],
+    );
     expect(getChildren(tree, ROOT_ID)).toEqual(["Alpha", "Beta"]);
     expect(getChildren(tree, "Alpha")).toEqual(["Child"]);
     expect(tree.Child.parent).toBe("Alpha");
   });
 
   it("reads collapsed and done fields", () => {
-    const tree = buildTreeFromTiddlers(["Alpha"], [
-      {
-        title: "Alpha",
-        [OUTLINE_COLLAPSED_FIELD]: OUTLINE_COLLAPSED_VALUE,
-        [OUTLINE_DONE_FIELD]: OUTLINE_DONE_VALUE,
-      },
-    ]);
+    const tree = buildTreeFromTiddlers(
+      ["Alpha"],
+      [
+        {
+          title: "Alpha",
+          [OUTLINE_COLLAPSED_FIELD]: OUTLINE_COLLAPSED_VALUE,
+          [OUTLINE_DONE_FIELD]: OUTLINE_DONE_VALUE,
+        },
+      ],
+    );
     expect(tree.Alpha.collapsed).toBe(true);
     expect(tree.Alpha.done).toBe(true);
   });
 
   it("adopts orphaned node tiddlers as top-level bullets instead of dropping them", () => {
-    const tree = buildTreeFromTiddlers(["Alpha"], [
-      { title: "Alpha" },
-      { title: "Orphan" },
-    ]);
+    const tree = buildTreeFromTiddlers(["Alpha"], [{ title: "Alpha" }, { title: "Orphan" }]);
     expect(getChildren(tree, ROOT_ID)).toEqual(["Alpha", "Orphan"]);
   });
 
@@ -324,10 +323,13 @@ describe("buildTreeFromTiddlers", () => {
   });
 
   it("is resilient to a cycle in list fields (does not recurse infinitely)", () => {
-    const tree = buildTreeFromTiddlers(["A"], [
-      { title: "A", list: "B" },
-      { title: "B", list: "A" },
-    ]);
+    const tree = buildTreeFromTiddlers(
+      ["A"],
+      [
+        { title: "A", list: "B" },
+        { title: "B", list: "A" },
+      ],
+    );
     expect(getSubtreeIds(tree, "A")).toContain("B");
     expect(tree.B.children).toEqual([]);
   });
@@ -346,7 +348,10 @@ describe("treeToTiddlerPatches", () => {
       expect(node.fields.type).toBeUndefined();
     }
 
-    const rebuilt = buildTreeFromTiddlers(rootList, nodes.map((n) => ({ ...n.fields, title: n.title })));
+    const rebuilt = buildTreeFromTiddlers(
+      rootList,
+      nodes.map((n) => ({ ...n.fields, title: n.title })),
+    );
     expect(getChildren(rebuilt, ROOT_ID)).toEqual(["Alpha"]);
     expect(getChildren(rebuilt, "Alpha")).toEqual(["Child"]);
     expect(rebuilt.Child.done).toBe(true);
