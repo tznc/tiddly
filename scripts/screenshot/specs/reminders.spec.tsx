@@ -32,9 +32,11 @@ it("captures the Reminders page (Google Inbox style) through the real UI", async
     text: serializeStore(seededStore),
   });
 
-  const tw = (iframeWin as unknown as {
-    $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } };
-  }).$tw;
+  const tw = (
+    iframeWin as unknown as {
+      $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } };
+    }
+  ).$tw;
   await waitFor(() => {
     expect(tw.wiki.getTiddler("MeetingNotes")).toBeTruthy();
     expect(tw.wiki.getTiddler(REMINDERS_STORE_TITLE)?.fields?.text).toContain("Pay rent");
@@ -61,9 +63,7 @@ it("captures the Reminders page (Google Inbox style) through the real UI", async
     ],
   });
 
-  const quickAddTextarea = (await iframeQueries.findByPlaceholderText(
-    QUICK_ADD_PLACEHOLDER,
-  )) as HTMLTextAreaElement;
+  const quickAddTextarea = (await iframeQueries.findByPlaceholderText(QUICK_ADD_PLACEHOLDER)) as HTMLTextAreaElement;
   const rowsBeforeShiftEnter = quickAddTextarea.rows;
   await user.click(quickAddTextarea);
   await user.type(quickAddTextarea, "Renew passport");
@@ -134,9 +134,7 @@ it("captures the Reminders page (Google Inbox style) through the real UI", async
   await user.click(await iframeQueries.findByText("Cancel", { selector: "button" }));
   await iframeQueries.findByText("Buy stamps");
 
-  const payRentRow = (await iframeQueries.findByText("Pay rent")).closest(
-    "div.flex.items-start",
-  ) as HTMLElement;
+  const payRentRow = (await iframeQueries.findByText("Pay rent")).closest("div.flex.items-start") as HTMLElement;
   await user.click(within(payRentRow).getByRole("checkbox"));
   await iframeQueries.findByText(/Show completed/);
   expect(iframeQueries.queryByText("Pay rent")).toBeNull();

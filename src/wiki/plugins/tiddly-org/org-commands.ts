@@ -22,10 +22,7 @@ const RELATIVE_RE = /^(today|\.|tomorrow|\+(\d+)([dwmy]))(?:\s+(.*))?$/i;
  * Field form for what the user typed: an Org/field timestamp, or a shortcut
  * like Org's date prompt (`today`, `.`, `tomorrow`, `+3d`, `+2w 10:00`).
  */
-export const resolveDateInput = (
-  input: string,
-  today: string,
-): string | null => {
+export const resolveDateInput = (input: string, today: string): string | null => {
   const text = input.trim();
   const m = RELATIVE_RE.exec(text);
   let candidate = text;
@@ -44,11 +41,7 @@ export const resolveDateInput = (
 };
 
 /** Choices for "Schedule…" / "Set deadline…"; value "" removes the field. */
-export const dateOptions = (
-  query: string,
-  today: string,
-  current: string,
-): Option[] => {
+export const dateOptions = (query: string, today: string, current: string): Option[] => {
   if (query.trim()) {
     const value = resolveDateInput(query, today);
     return value ? [{ label: `Set to ${value}`, value }] : [];
@@ -67,20 +60,12 @@ export const dateOptions = (
 /** Keywords for "Set task state…", plus "None" to drop the keyword. */
 export const keywordOptions = (seq: TodoSequence, query: string): Option[] => {
   const needle = query.trim().toLowerCase();
-  return [
-    ...[...seq.active, ...seq.done].map((k) => ({ label: k, value: k })),
-    { label: "None", value: "" },
-  ].filter((o) => o.label.toLowerCase().startsWith(needle));
+  return [...[...seq.active, ...seq.done].map((k) => ({ label: k, value: k })), { label: "None", value: "" }].filter(
+    (o) => o.label.toLowerCase().startsWith(needle),
+  );
 };
 
-const TASK_FIELDS = [
-  TODO_FIELD,
-  PRIORITY_FIELD,
-  SCHEDULED_FIELD,
-  DEADLINE_FIELD,
-  CLOSED_FIELD,
-  LAST_REPEAT_FIELD,
-];
+const TASK_FIELDS = [TODO_FIELD, PRIORITY_FIELD, SCHEDULED_FIELD, DEADLINE_FIELD, CLOSED_FIELD, LAST_REPEAT_FIELD];
 
 /** Removes every Org task field (state, priority, dates, closing stamps). */
 export const clearTaskPatch = (_fields: Fields): FieldPatch =>

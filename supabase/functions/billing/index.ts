@@ -14,7 +14,11 @@ const CORS = {
 
 export const handleRequest = async (
   req: Request,
-  { getUser, config, deps }: { getUser: (authorization: string) => Promise<User | null>; config: BillingConfig; deps: BillingDeps },
+  {
+    getUser,
+    config,
+    deps,
+  }: { getUser: (authorization: string) => Promise<User | null>; config: BillingConfig; deps: BillingDeps },
 ): Promise<Response> => {
   if (req.method === "OPTIONS") return new Response(null, { headers: CORS });
   const authorization = req.headers.get("authorization");
@@ -22,7 +26,10 @@ export const handleRequest = async (
   if (!user) return Response.json({ error: "sign in first" }, { status: 401, headers: CORS });
   const body = await req.json().catch(() => ({}));
   const result = await handleBilling(body ?? {}, user, config, deps);
-  return Response.json(result.status === 200 ? { url: result.url } : { error: result.error }, { status: result.status, headers: CORS });
+  return Response.json(result.status === 200 ? { url: result.url } : { error: result.error }, {
+    status: result.status,
+    headers: CORS,
+  });
 };
 
 /**
@@ -32,10 +39,21 @@ export const handleRequest = async (
  * threshold after creation, since Checkout cannot set it. A test account's
  * coupon (100% off) bills $0, but Checkout still collects a card.
  */
-export const checkoutSessionParams = (
-  { customer, userId, priceId, usagePriceId, returnUrl, couponId }:
-    { customer: string; userId: string; priceId: string; usagePriceId: string; returnUrl: string; couponId?: string },
-): Stripe.Checkout.SessionCreateParams => ({
+export const checkoutSessionParams = ({
+  customer,
+  userId,
+  priceId,
+  usagePriceId,
+  returnUrl,
+  couponId,
+}: {
+  customer: string;
+  userId: string;
+  priceId: string;
+  usagePriceId: string;
+  returnUrl: string;
+  couponId?: string;
+}): Stripe.Checkout.SessionCreateParams => ({
   mode: "subscription",
   customer,
   client_reference_id: userId,
@@ -77,8 +95,7 @@ if (import.meta.main) {
       (await stripe.prices.list({ lookup_keys: [key], active: true, limit: 1 })).data[0]?.id ?? null,
     createCustomer: async (user) =>
       (await stripe.customers.create({ email: user.email, metadata: { user_id: user.id } })).id,
-    createCheckout: async (args) =>
-      (await stripe.checkout.sessions.create(checkoutSessionParams(args))).url!,
+    createCheckout: async (args) => (await stripe.checkout.sessions.create(checkoutSessionParams(args))).url!,
     createPortal: async ({ customer, returnUrl }) =>
       (await stripe.billingPortal.sessions.create({ customer, return_url: returnUrl })).url,
   };

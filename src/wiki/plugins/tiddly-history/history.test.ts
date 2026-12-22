@@ -86,7 +86,11 @@ describe("tiddly-history bridge runtime", () => {
     expect(historyRestoreVersion).toHaveBeenCalledWith("Note", 2);
     expect(twGetTiddler).toHaveBeenCalledWith("Note");
     expect(addTiddler).toHaveBeenCalledTimes(1);
-    expect(TiddlerCtor).toHaveBeenCalledWith({ title: "Note" }, { fields: { title: "Note", text: "three" } }, { title: "Note", text: "two" });
+    expect(TiddlerCtor).toHaveBeenCalledWith(
+      { title: "Note" },
+      { fields: { title: "Note", text: "three" } },
+      { title: "Note", text: "two" },
+    );
   });
 });
 
@@ -246,7 +250,9 @@ describe("HistoryPanel", () => {
 
     render(React.createElement(HistoryPanel, { title: "Note" }));
     fireEvent.click(screen.getByRole("button", { name: "Version history" }));
-    await waitFor(() => expect(document.querySelector("[data-rendered-markdown]")?.textContent).toBe("line one\nline two changed"));
+    await waitFor(() =>
+      expect(document.querySelector("[data-rendered-markdown]")?.textContent).toBe("line one\nline two changed"),
+    );
 
     fireEvent.click(screen.getByRole("button", { name: "Changes" }));
     await waitFor(() => expect(historyGetVersion).toHaveBeenCalledWith("Note", 2));
@@ -287,7 +293,9 @@ describe("HistoryPanel", () => {
 
   it("notes there is no earlier snapshot when diffing the oldest version", async () => {
     const historyListVersions = vi.fn().mockResolvedValue(exampleVersions.slice(2, 3));
-    const historyGetVersion = vi.fn().mockResolvedValue({ title: "Note", type: "text/vnd.tiddlywiki", text: "only version" });
+    const historyGetVersion = vi
+      .fn()
+      .mockResolvedValue({ title: "Note", type: "text/vnd.tiddlywiki", text: "only version" });
     setBridge({
       history_list_versions: historyListVersions,
       history_get_version: historyGetVersion,

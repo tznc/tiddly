@@ -32,8 +32,7 @@ export type Tw = { version: string; Wiki: new () => TwWiki; wiki: TwWiki };
 
 export type Selection = { included: string[]; excluded: { title: string; reason: string }[] };
 
-const parseTags = (tags = "") =>
-  [...tags.matchAll(/\[\[(.*?)\]\]|(\S+)/g)].map((m) => m[1] ?? m[2]);
+const parseTags = (tags = "") => [...tags.matchAll(/\[\[(.*?)\]\]|(\S+)/g)].map((m) => m[1] ?? m[2]);
 
 export const selectTiddlers = (tiddlers: Fields[], excludeTags: string[]): Selection => {
   const blocked = new Set(excludeTags.map((t) => t.toLowerCase()));
@@ -59,7 +58,12 @@ export const pageSlugs = (titles: string[]) => {
   const slugs = new Map<string, string>();
   const used = new Set(["index", "404", "style", "sitemap"]);
   for (const title of titles) {
-    const base = title.toLowerCase().normalize("NFC").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-+|-+$/g, "") || "page";
+    const base =
+      title
+        .toLowerCase()
+        .normalize("NFC")
+        .replace(/[^\p{L}\p{N}]+/gu, "-")
+        .replace(/^-+|-+$/g, "") || "page";
     let slug = base;
     for (let n = 2; used.has(slug); n++) slug = `${base}-${n}`;
     used.add(slug);
@@ -97,9 +101,14 @@ const renderWiki = (tw: Tw, tiddlers: Fields[], included: Set<string>, excludeTa
 const WITH_GLOBALS = "\\import [subfilter{$:/core/config/GlobalImportFilter}]\n";
 // The trailing newline makes TiddlyWiki parse the widget as a block.
 const renderBody = (w: TwWiki, title: string) =>
-  w.renderText("text/html", "text/vnd.tiddlywiki", `${WITH_GLOBALS}<$transclude tiddler=<<currentTiddler>> mode="block"/>\n`, {
-    variables: { currentTiddler: title },
-  });
+  w.renderText(
+    "text/html",
+    "text/vnd.tiddlywiki",
+    `${WITH_GLOBALS}<$transclude tiddler=<<currentTiddler>> mode="block"/>\n`,
+    {
+      variables: { currentTiddler: title },
+    },
+  );
 
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -108,7 +117,12 @@ const escapeHtml = (s: string) =>
 const describe = (html: string) => {
   const text = html
     .replace(/<[^>]*>/g, " ")
-    .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&amp;/g, "&")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
     .replace(/\s+([.,;:!?])/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
@@ -127,7 +141,9 @@ const relink = (html: string, slugs: Map<string, string>, rel: string) =>
       title = target;
     }
     const slug = slugs.get(title);
-    return slug ? `<a ${pre}href="${rel}${slug}/"${post}>${inner}</a>` : `<span class="tc-tiddlylink-missing">${inner}</span>`;
+    return slug
+      ? `<a ${pre}href="${rel}${slug}/"${post}>${inner}</a>`
+      : `<span class="tc-tiddlylink-missing">${inner}</span>`;
   });
 
 const STYLE = `body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1c1d21;background:#fff}
@@ -139,7 +155,15 @@ a{color:#1e66f5}img{max-width:100%}pre{overflow:auto;background:#f6f7f9;padding:
 @media (prefers-color-scheme:dark){body{color:#e6e7ea;background:#16171b}header,footer{border-color:#2c2e35}a{color:#8aadf4}pre{background:#202228}}
 `;
 
-const page = (o: { title: string; siteTitle: string; description: string; canonical: string; css: string; home: string; body: string }) =>
+const page = (o: {
+  title: string;
+  siteTitle: string;
+  description: string;
+  canonical: string;
+  css: string;
+  home: string;
+  body: string;
+}) =>
   `<!doctype html>
 <html lang="en">
 <head>
@@ -238,6 +262,7 @@ export const buildInteractiveSite = (
   const w = renderWiki(tw, tiddlers, new Set(included), options.excludeTags);
   return {
     "index.html": w.renderTiddler("text/plain", "$:/core/save/offline-external-js"),
-    [`tiddlywikicore-${tw.version}.js`]: coreJs ?? tw.wiki.renderTiddler("text/plain", "$:/core/templates/tiddlywiki5.js"),
+    [`tiddlywikicore-${tw.version}.js`]:
+      coreJs ?? tw.wiki.renderTiddler("text/plain", "$:/core/templates/tiddlywiki5.js"),
   };
 };

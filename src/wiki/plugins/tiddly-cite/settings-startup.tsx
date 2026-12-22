@@ -8,11 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { TauriBridge } from "../../bridge";
 import { registerPaletteCommands } from "../tiddly-cmdk/commands";
 import { OPEN_SETTINGS_EVENT } from "./config";
-import {
-  type CiteSettingsApi,
-  CitationSettingsDialog,
-  type SettingsWiki,
-} from "./settings";
+import { type CiteSettingsApi, CitationSettingsDialog, type SettingsWiki } from "./settings";
 
 declare const $tw: {
   wiki: {
@@ -50,19 +46,13 @@ const open = () => {
   if (root || !api?.cite_sources) return;
   const wiki: SettingsWiki = {
     getText: (title) => $tw.wiki.getTiddlerText(title, "") ?? "",
-    setText: (title, text) =>
-      $tw.wiki.addTiddler(new $tw.Tiddler({ title, text })),
+    setText: (title, text) => $tw.wiki.addTiddler(new $tw.Tiddler({ title, text })),
   };
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
   root.render(
-    <CitationSettingsDialog
-      api={api as CiteSettingsApi}
-      onOpenChange={(next) => !next && close()}
-      open
-      wiki={wiki}
-    />,
+    <CitationSettingsDialog api={api as CiteSettingsApi} onOpenChange={(next) => !next && close()} open wiki={wiki} />,
   );
 };
 

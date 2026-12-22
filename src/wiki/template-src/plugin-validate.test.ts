@@ -36,7 +36,7 @@ describe("validatePack", () => {
     );
     expect(result.ok).toBe(false);
     expect(result.errors).toEqual([
-      { tiddler: `${TITLE}/page`, message: "Uses <$habits-grid>, but no widget module exports \"habits-grid\"." },
+      { tiddler: `${TITLE}/page`, message: 'Uses <$habits-grid>, but no widget module exports "habits-grid".' },
     ]);
   });
 

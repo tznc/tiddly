@@ -32,16 +32,8 @@ h(
   kit.Field,
   null,
   h(kit.FieldLabel, { htmlFor: "shelf" }, "Shelf"),
-  h(kit.Input, {
-    id: "shelf",
-    defaultValue: "Fiction",
-    "aria-describedby": "shelf-help",
-  }),
-  h(
-    kit.FieldDescription,
-    { id: "shelf-help" },
-    "Books on this shelf get the tag Fiction.",
-  ),
+  h(kit.Input, { id: "shelf", defaultValue: "Fiction", "aria-describedby": "shelf-help" }),
+  h(kit.FieldDescription, { id: "shelf-help" }, "Books on this shelf get the tag Fiction."),
 )
 ```
 
@@ -82,11 +74,7 @@ function ShelfSettings() {
       kit.FieldSet,
       null,
       h(kit.FieldLegend, null, "Shelf"),
-      h(
-        kit.FieldDescription,
-        null,
-        "How the reading list sorts and syncs this shelf.",
-      ),
+      h(kit.FieldDescription, null, "How the reading list sorts and syncs this shelf."),
       h(
         kit.FieldGroup,
         null,

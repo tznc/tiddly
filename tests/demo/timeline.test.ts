@@ -1,13 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
-  DURATION,
-  FPS,
-  SCENES,
-  TRANSITION,
-  clipsUsed,
-} from "../../web/demo/src/timeline.ts";
+import { DURATION, FPS, SCENES, TRANSITION, clipsUsed } from "../../web/demo/src/timeline.ts";
 
 describe("demo video timeline", () => {
   it("is the scenes minus the transition overlaps", () => {
@@ -21,8 +15,7 @@ describe("demo video timeline", () => {
   });
 
   it("gives every scene longer than the transitions into and out of it", () => {
-    for (const scene of SCENES)
-      expect(scene.frames, scene.id).toBeGreaterThan(TRANSITION * 2);
+    for (const scene of SCENES) expect(scene.frames, scene.id).toBeGreaterThan(TRANSITION * 2);
   });
 
   it("has unique scene ids", () => {
@@ -40,8 +33,7 @@ describe("demo video timeline", () => {
   });
 
   it("holds each clip for at least 8 seconds", () => {
-    for (const scene of SCENES.filter((s) => s.clip))
-      expect(scene.frames / FPS, scene.id).toBeGreaterThanOrEqual(8);
+    for (const scene of SCENES.filter((s) => s.clip)) expect(scene.frames / FPS, scene.id).toBeGreaterThanOrEqual(8);
   });
 
   it("cuts slowly, over at least 18 frames", () => {

@@ -17,12 +17,44 @@ vi.mock("@tauri-apps/plugin-opener", () => opener);
 
 const { AiSettings } = await import("../src/AiSettings");
 
-const FREE: AiUsage = { plan: "free", usedTokens: 0, billedUsd: 0, spendLimitUsd: null, includedUsd: 0, resetsAt: null };
-const SYNC: AiUsage = { ...FREE, plan: "sync", billedUsd: 3.25, spendLimitUsd: 10, resetsAt: "2027-01-05T00:00:00+00:00" };
-const price = (input: number, output: number, cacheWrite: number | null, cacheRead: number | null) => ({ input, output, cacheWrite, cacheRead });
+const FREE: AiUsage = {
+  plan: "free",
+  usedTokens: 0,
+  billedUsd: 0,
+  spendLimitUsd: null,
+  includedUsd: 0,
+  resetsAt: null,
+};
+const SYNC: AiUsage = {
+  ...FREE,
+  plan: "sync",
+  billedUsd: 3.25,
+  spendLimitUsd: 10,
+  resetsAt: "2027-01-05T00:00:00+00:00",
+};
+const price = (input: number, output: number, cacheWrite: number | null, cacheRead: number | null) => ({
+  input,
+  output,
+  cacheWrite,
+  cacheRead,
+});
 const MODELS: HostedModel[] = [
-  { id: "claude-sonnet-5-5", provider: "anthropic", tier: "sync", locked: false, list: price(2, 10, 2.5, 0.1), tiddly: price(2.2, 11, 2.75, 0.11) },
-  { id: "gpt-6.3-astra", provider: "openai", tier: "pro", locked: true, list: price(8, 40, null, 0.4), tiddly: price(8.8, 44, null, 0.44) },
+  {
+    id: "claude-sonnet-5-5",
+    provider: "anthropic",
+    tier: "sync",
+    locked: false,
+    list: price(2, 10, 2.5, 0.1),
+    tiddly: price(2.2, 11, 2.75, 0.11),
+  },
+  {
+    id: "gpt-6.3-astra",
+    provider: "openai",
+    tier: "pro",
+    locked: true,
+    list: price(8, 40, null, 0.4),
+    tiddly: price(8.8, 44, null, 0.44),
+  },
 ];
 const keyRows = (configured: string[] = []) =>
   (["anthropic", "openai", "openrouter", "custom"] as const).map((provider) => ({
@@ -50,7 +82,9 @@ afterEach(cleanup);
 describe("AI settings tab", () => {
   it("tells free users hosted AI needs a paid plan and links to pricing", async () => {
     const user = setup(FREE);
-    expect(await screen.findByText("Hosted AI needs the Sync or Pro plan. Your own keys below still work.")).toBeTruthy();
+    expect(
+      await screen.findByText("Hosted AI needs the Sync or Pro plan. Your own keys below still work."),
+    ).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "See plans" }));
     expect(opener.openUrl).toHaveBeenCalledWith("https://tiddly.app/pricing/");
   });
@@ -75,11 +109,19 @@ describe("AI settings tab", () => {
     const table = await screen.findByRole("table", { name: "Model prices" });
     const sonnet = within(within(table).getByRole("row", { name: /claude-sonnet-5-5/ }));
     expect(sonnet.getAllByRole("cell").map((c) => c.textContent)).toEqual([
-      "claude-sonnet-5-5Sync", "$2.20$2.00", "$11.00$10.00", "$2.75$2.50", "$0.11$0.10",
+      "claude-sonnet-5-5Sync",
+      "$2.20$2.00",
+      "$11.00$10.00",
+      "$2.75$2.50",
+      "$0.11$0.10",
     ]);
     const astra = within(within(table).getByRole("row", { name: /gpt-6.3-astra/ }));
     expect(astra.getAllByRole("cell").map((c) => c.textContent)).toEqual([
-      "gpt-6.3-astraPro", "$8.80$8.00", "$44.00$40.00", "—", "$0.44$0.40",
+      "gpt-6.3-astraPro",
+      "$8.80$8.00",
+      "$44.00$40.00",
+      "—",
+      "$0.44$0.40",
     ]);
   });
 

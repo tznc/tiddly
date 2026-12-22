@@ -61,10 +61,7 @@ const toEntitlement = (sub: Subscription): Entitlement | null => {
   };
 };
 
-export const handleEvent = async (
-  event: Event,
-  deps: Deps,
-): Promise<"updated" | "ignored" | "skipped"> => {
+export const handleEvent = async (event: Event, deps: Deps): Promise<"updated" | "ignored" | "skipped"> => {
   if (!SUBSCRIPTION_EVENTS.has(event.type)) return "ignored";
   const sub = await deps.retrieveSubscription(event.data.object.id);
   const row = toEntitlement(sub);

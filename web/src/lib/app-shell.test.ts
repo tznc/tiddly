@@ -35,9 +35,11 @@ test("importMetaEnv gives the app its Vite env from the site's Supabase settings
 });
 
 test("supabaseConfig falls back to the production project when the build sets none", () => {
-  const prod = { url: "https://pqoldiiespnalbzbjlzy.supabase.co", anonKey: "sb_publishable_dXGkX8LVNRvBmRwrTSUH6g_sijoL8RM" };
+  const prod = {
+    url: "https://pqoldiiespnalbzbjlzy.supabase.co",
+    anonKey: "sb_publishable_dXGkX8LVNRvBmRwrTSUH6g_sijoL8RM",
+  };
   assert.deepEqual(supabaseConfig({}), prod);
-  // An unset GitHub Actions variable arrives as an empty string.
   assert.deepEqual(supabaseConfig({ SUPABASE_URL: "", SUPABASE_ANON_KEY: "" }), prod);
   assert.equal(importMetaEnv({}).VITE_SUPABASE_URL, prod.url);
 });

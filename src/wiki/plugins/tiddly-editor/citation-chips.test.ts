@@ -8,8 +8,7 @@ import { citationRanges, createCitationChipsExtension } from "./citation-chips";
 const render = vi.fn(
   async (groups: CiteItem[][]): Promise<CiteRendered> => ({
     citations: groups.map(
-      (group) =>
-        `<span class="citation">(${group.map((item) => item.key).join("; ")} 2024)</span>`,
+      (group) => `<span class="citation">(${group.map((item) => item.key).join("; ")} 2024)</span>`,
     ),
     bibliography: [],
     missing: [],
@@ -26,30 +25,20 @@ afterEach(() => {
 
 const makeEditor = (content: string) => {
   editor = new TiptapEditor({
-    extensions: [
-      StarterKit,
-      createCitationChipsExtension({ render, delayMs: 0 }),
-    ],
+    extensions: [StarterKit, createCitationChipsExtension({ render, delayMs: 0 })],
     content: `<p>${content}</p>`,
   });
   return editor;
 };
 
 const chips = (target: TiptapEditor) =>
-  [...target.view.dom.querySelectorAll(".tiddly-cite-chip")].map(
-    (chip) => chip.textContent,
-  );
+  [...target.view.dom.querySelectorAll(".tiddly-cite-chip")].map((chip) => chip.textContent);
 
 describe("citationRanges", () => {
   it("finds each citation with its document positions", () => {
     const target = makeEditor("See [@a; @b] and @c.");
     const ranges = citationRanges(target.state.doc);
-    expect(
-      ranges.map((range) => [
-        range.source,
-        target.state.doc.textBetween(range.from, range.to),
-      ]),
-    ).toEqual([
+    expect(ranges.map((range) => [range.source, target.state.doc.textBetween(range.from, range.to)])).toEqual([
       ["[@a; @b]", "[@a; @b]"],
       ["@c", "@c"],
     ]);
@@ -59,21 +48,11 @@ describe("citationRanges", () => {
 describe("citation chips", () => {
   it("shows formatted citations in place of the Pandoc source, in one render call", async () => {
     const target = makeEditor("See [@a; @b] and [@c].");
-    await vi.waitFor(() =>
-      expect(chips(target)).toEqual(["(a; b 2024)", "(c 2024)"]),
-    );
+    await vi.waitFor(() => expect(chips(target)).toEqual(["(a; b 2024)", "(c 2024)"]));
     expect(render).toHaveBeenCalledTimes(1);
-    expect(render).toHaveBeenCalledWith([
-      [{ key: "a" }, { key: "b" }],
-      [{ key: "c" }],
-    ]);
-    const hidden = [
-      ...target.view.dom.querySelectorAll<HTMLElement>(".tiddly-cite-source"),
-    ];
-    expect(hidden.map((element) => element.textContent)).toEqual([
-      "[@a; @b]",
-      "[@c]",
-    ]);
+    expect(render).toHaveBeenCalledWith([[{ key: "a" }, { key: "b" }], [{ key: "c" }]]);
+    const hidden = [...target.view.dom.querySelectorAll<HTMLElement>(".tiddly-cite-source")];
+    expect(hidden.map((element) => element.textContent)).toEqual(["[@a; @b]", "[@c]"]);
   });
 
   it("shows the source again while the cursor is inside a citation", async () => {

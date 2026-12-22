@@ -54,7 +54,7 @@ function promptLink(editor: TiptapEditor): void {
 function promptImage(editor: TiptapEditor): void {
   const src = typeof window !== "undefined" ? window.prompt("Image URL") : null;
   if (!src) return;
-  const alt = typeof window !== "undefined" ? window.prompt("Alt text", "") ?? "" : "";
+  const alt = typeof window !== "undefined" ? (window.prompt("Alt text", "") ?? "") : "";
   chain(editor).focus().setImage({ src, alt }).run();
 }
 
@@ -70,15 +70,57 @@ const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
     { id: "redo", label: "Redo", icon: Redo2, run: (e) => chain(e).focus().redo().run() },
   ],
   [
-    { id: "h1", label: "Heading 1", icon: Heading1, isActive: (e) => e.isActive("heading", { level: 1 }), run: (e) => chain(e).focus().toggleHeading({ level: 1 }).run() },
-    { id: "h2", label: "Heading 2", icon: Heading2, isActive: (e) => e.isActive("heading", { level: 2 }), run: (e) => chain(e).focus().toggleHeading({ level: 2 }).run() },
-    { id: "h3", label: "Heading 3", icon: Heading3, isActive: (e) => e.isActive("heading", { level: 3 }), run: (e) => chain(e).focus().toggleHeading({ level: 3 }).run() },
+    {
+      id: "h1",
+      label: "Heading 1",
+      icon: Heading1,
+      isActive: (e) => e.isActive("heading", { level: 1 }),
+      run: (e) => chain(e).focus().toggleHeading({ level: 1 }).run(),
+    },
+    {
+      id: "h2",
+      label: "Heading 2",
+      icon: Heading2,
+      isActive: (e) => e.isActive("heading", { level: 2 }),
+      run: (e) => chain(e).focus().toggleHeading({ level: 2 }).run(),
+    },
+    {
+      id: "h3",
+      label: "Heading 3",
+      icon: Heading3,
+      isActive: (e) => e.isActive("heading", { level: 3 }),
+      run: (e) => chain(e).focus().toggleHeading({ level: 3 }).run(),
+    },
   ],
   [
-    { id: "bold", label: "Bold", icon: Bold, isActive: (e) => e.isActive("bold"), run: (e) => chain(e).focus().toggleBold().run() },
-    { id: "italic", label: "Italic", icon: Italic, isActive: (e) => e.isActive("italic"), run: (e) => chain(e).focus().toggleItalic().run() },
-    { id: "strike", label: "Strikethrough", icon: Strikethrough, isActive: (e) => e.isActive("strike"), run: (e) => chain(e).focus().toggleStrike().run() },
-    { id: "code", label: "Inline Code", icon: Code, isActive: (e) => e.isActive("code"), run: (e) => chain(e).focus().toggleCode().run() },
+    {
+      id: "bold",
+      label: "Bold",
+      icon: Bold,
+      isActive: (e) => e.isActive("bold"),
+      run: (e) => chain(e).focus().toggleBold().run(),
+    },
+    {
+      id: "italic",
+      label: "Italic",
+      icon: Italic,
+      isActive: (e) => e.isActive("italic"),
+      run: (e) => chain(e).focus().toggleItalic().run(),
+    },
+    {
+      id: "strike",
+      label: "Strikethrough",
+      icon: Strikethrough,
+      isActive: (e) => e.isActive("strike"),
+      run: (e) => chain(e).focus().toggleStrike().run(),
+    },
+    {
+      id: "code",
+      label: "Inline Code",
+      icon: Code,
+      isActive: (e) => e.isActive("code"),
+      run: (e) => chain(e).focus().toggleCode().run(),
+    },
     {
       id: "underline",
       label: "Underline",
@@ -95,17 +137,55 @@ const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
     },
   ],
   [
-    { id: "bullet", label: "Bullet List", icon: List, isActive: (e) => e.isActive("bulletList"), run: (e) => chain(e).focus().toggleBulletList().run() },
-    { id: "ordered", label: "Numbered List", icon: ListOrdered, isActive: (e) => e.isActive("orderedList"), run: (e) => chain(e).focus().toggleOrderedList().run() },
-    { id: "task", label: "Task List", icon: ListChecks, isActive: (e) => e.isActive("taskList"), run: (e) => chain(e).focus().toggleTaskList().run() },
-    { id: "quote", label: "Quote", icon: Quote, isActive: (e) => e.isActive("blockquote"), run: (e) => chain(e).focus().toggleBlockquote().run() },
+    {
+      id: "bullet",
+      label: "Bullet List",
+      icon: List,
+      isActive: (e) => e.isActive("bulletList"),
+      run: (e) => chain(e).focus().toggleBulletList().run(),
+    },
+    {
+      id: "ordered",
+      label: "Numbered List",
+      icon: ListOrdered,
+      isActive: (e) => e.isActive("orderedList"),
+      run: (e) => chain(e).focus().toggleOrderedList().run(),
+    },
+    {
+      id: "task",
+      label: "Task List",
+      icon: ListChecks,
+      isActive: (e) => e.isActive("taskList"),
+      run: (e) => chain(e).focus().toggleTaskList().run(),
+    },
+    {
+      id: "quote",
+      label: "Quote",
+      icon: Quote,
+      isActive: (e) => e.isActive("blockquote"),
+      run: (e) => chain(e).focus().toggleBlockquote().run(),
+    },
   ],
   [
     { id: "link", label: "Link", icon: LinkIcon, isActive: (e) => e.isActive("link"), run: promptLink },
     { id: "image", label: "Image", icon: ImageIcon, run: promptImage },
-    { id: "table", label: "Table", icon: TableIcon, run: (e) => chain(e).focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run() },
+    {
+      id: "table",
+      label: "Table",
+      icon: TableIcon,
+      run: (e) => chain(e).focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
+    },
     { id: "asset", label: "Asset / Tiddler Embed", icon: FileSymlink, run: promptAsset },
-    { id: "drawing", label: "Drawing", icon: PenTool, run: (e) => chain(e).focus().insertContent(drawingEmbedContent(e.schema.nodes, createDrawingTiddler($tw))).run() },
+    {
+      id: "drawing",
+      label: "Drawing",
+      icon: PenTool,
+      run: (e) =>
+        chain(e)
+          .focus()
+          .insertContent(drawingEmbedContent(e.schema.nodes, createDrawingTiddler($tw)))
+          .run(),
+    },
     { id: "hr", label: "Divider", icon: Minus, run: (e) => chain(e).focus().setHorizontalRule().run() },
   ],
 ];
@@ -114,7 +194,10 @@ export function Toolbar({ editor }: ToolbarProps) {
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-border bg-card px-2 py-1.5">
       {TOOLBAR_GROUPS.map((group, groupIndex) => (
-        <div key={groupIndex} className="flex items-center gap-0.5 border-r border-border pr-2 last:border-r-0 last:pr-0">
+        <div
+          key={groupIndex}
+          className="flex items-center gap-0.5 border-r border-border pr-2 last:border-r-0 last:pr-0"
+        >
           {hideDrawingWhenUnavailable(group, $tw)
             // Underline/highlight only exist in the wikitext extension set, not the Markdown one.
             .filter(({ id }) => (id === "underline" || id === "highlight" ? Boolean(editor.schema.marks[id]) : true))

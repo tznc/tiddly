@@ -3,7 +3,11 @@ import type { Annotation } from "./pdf-core";
 import { type AnnotSpec, isTiddlyWritten, toAnnotSpec } from "./writeback-core";
 
 type GeometryPage = {
-  getViewport(params: { scale: number }): { width: number; height: number; convertToPdfPoint(x: number, y: number): number[] };
+  getViewport(params: { scale: number }): {
+    width: number;
+    height: number;
+    convertToPdfPoint(x: number, y: number): number[];
+  };
 };
 
 /** Specs for `annotations`, each mapped through its page's unrotated-scale viewport (handles rotation and crop offsets). */
@@ -20,7 +24,8 @@ export const buildSpecs = async (
       viewports.set(annotation.page, viewport);
     }
     const { width, height } = viewport;
-    const toPdf = (x: number, y: number) => viewport.convertToPdfPoint(x * width, y * height).slice(0, 2) as [number, number];
+    const toPdf = (x: number, y: number) =>
+      viewport.convertToPdfPoint(x * width, y * height).slice(0, 2) as [number, number];
     specs.push(toAnnotSpec(annotation, toPdf));
   }
   return specs;

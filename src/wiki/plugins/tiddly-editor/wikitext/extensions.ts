@@ -1,4 +1,12 @@
-import { Quoteblock, DefinitionList, DefinitionTerm, DefinitionItem, Superscript, Subscript, Highlight } from "./nodes/structural";
+import {
+  Quoteblock,
+  DefinitionList,
+  DefinitionTerm,
+  DefinitionItem,
+  Superscript,
+  Subscript,
+  Highlight,
+} from "./nodes/structural";
 import { HtmlBlock } from "./nodes/htmlBlock";
 import { WidgetBlock } from "./nodes/widgetBlock";
 import { MacroCallBlock } from "./nodes/macroCallBlock";

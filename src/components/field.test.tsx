@@ -59,7 +59,9 @@ describe("form primitives", () => {
   });
 
   it("lists every error message and renders nothing without one", () => {
-    const { rerender } = render(<FieldError errors={[{ message: "Too short." }, { message: "Too short." }, { message: "No spaces." }]} />);
+    const { rerender } = render(
+      <FieldError errors={[{ message: "Too short." }, { message: "Too short." }, { message: "No spaces." }]} />,
+    );
     const items = screen.getAllByRole("listitem").map((item) => item.textContent);
     expect(items).toEqual(["Too short.", "No spaces."]);
     rerender(<FieldError errors={[undefined]} />);

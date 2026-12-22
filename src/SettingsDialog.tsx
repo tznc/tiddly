@@ -1,17 +1,15 @@
-import { PaletteIcon, PuzzleIcon, SparklesIcon } from "lucide-react";
+import { BookOpenIcon, PaletteIcon, PuzzleIcon, SlidersHorizontalIcon, SparklesIcon } from "lucide-react";
 import { type ReactNode, useEffect, useId, useState } from "react";
 
 import { AiSettings } from "./AiSettings";
 import AppearanceSettings from "./AppearanceSettings";
+import { Badge } from "./components/badge";
 import { Button } from "./components/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogTitle,
-} from "./components/dialog";
+import { Card, CardContent } from "./components/card";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "./components/dialog";
 import { Switch } from "./components/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/tabs";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "./components/tooltip";
 import { BabelSettingsSection } from "./BabelSettingsSection";
 import {
   exportPlugin,
@@ -23,8 +21,10 @@ import {
   setMarkdownStorage,
   setPluginDisabled,
 } from "./lib/api";
+import { isFeatureEnabled, PREVIEW_FEATURES, type PreviewFeatureId, setFeatureEnabled } from "./lib/feature-flags";
 import PluginReviewDialog from "./PluginReviewDialog";
 import PublishPluginDialog from "./PublishPluginDialog";
+import { RequiresPlugin } from "./RequiresPlugin";
 import RegistryDialog from "./RegistryDialog";
 import { FIRST_PARTY_PLUGINS, pluginTitle } from "./wiki/plugins/registry";
 
@@ -32,6 +32,10 @@ interface PluginRow {
   title: string;
   name: string;
   description: string;
+  /** Set on preview plugins: their switch turns the feature preview on or off on this device. */
+  preview?: PreviewFeatureId;
+  /** Built-in plugins link to their reference page in the web docs. */
+  docsUrl?: string;
 }
 
 export interface ConvertedNotes {
@@ -55,23 +59,29 @@ interface SettingsDialogProps {
   onWikiChanged: () => void;
 }
 
-const firstPartyRows: PluginRow[] = FIRST_PARTY_PLUGINS.map((plugin) => ({
+const previewOf = new Map<string, PreviewFeatureId>(
+  PREVIEW_FEATURES.flatMap((feature) => feature.plugins.map((slug) => [pluginTitle(slug), feature.id] as const)),
+);
+
+/** Built-in plugin packs, plus collab: its widgets are not a pack but follow the same switch. */
+const firstPartyRows: PluginRow[] = [
+  ...FIRST_PARTY_PLUGINS,
+  { slug: "tiddly-collab", name: "Collaboration", description: "Share button, presence and editing notices." },
+].map((plugin) => ({
   title: pluginTitle(plugin.slug),
   name: plugin.name,
   description: plugin.description,
+  preview: previewOf.get(pluginTitle(plugin.slug)),
+  docsUrl: `https://tiddly.app/docs/reference/plugins/${plugin.slug}/`,
 }));
 
 /** User plugins, plus themes still waiting for review; approved themes live in Appearance. */
-const installedRows = (
-  list: PluginList,
-  unapproved: Set<string>,
-): PluginRow[] => {
+const installedRows = (list: PluginList, unapproved: Set<string>): PluginRow[] => {
   const firstParty = new Set(firstPartyRows.map((row) => row.title));
   return list.installed
     .filter(
       (plugin) =>
-        (plugin.pluginType === "plugin" ||
-          (plugin.pluginType === "theme" && unapproved.has(plugin.title))) &&
+        (plugin.pluginType === "plugin" || (plugin.pluginType === "theme" && unapproved.has(plugin.title))) &&
         !firstParty.has(plugin.title),
     )
     .map((plugin) => ({
@@ -152,7 +162,10 @@ const SettingsDialog = ({
     setPending(title);
     setError(null);
     try {
-      await setPluginDisabled(title, !enabled);
+      const preview = previewOf.get(title);
+      if (preview) setFeatureEnabled(preview, enabled);
+      // A preview plugin switched on must also be on in the wiki's own settings.
+      if (!preview || (enabled && list?.disabled.includes(title))) await setPluginDisabled(title, !enabled);
       const next = await load();
       onPluginsChanged(next.disabled);
     } catch (err) {
@@ -167,7 +180,7 @@ const SettingsDialog = ({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex h-[min(80vh,640px)] gap-0 overflow-hidden p-0 sm:max-w-3xl">
+      <DialogContent className="flex h-[min(80vh,640px)] gap-0 overflow-hidden p-0 sm:max-w-5xl">
         <Tabs
           orientation="vertical"
           value={current}
@@ -176,12 +189,13 @@ const SettingsDialog = ({
         >
           <aside className="flex w-48 shrink-0 flex-col gap-3 border-r border-border bg-muted/50 p-3">
             <DialogTitle className="px-2 pt-1 text-sm">Settings</DialogTitle>
-            <DialogDescription className="sr-only">
-              Settings for this wiki.
-            </DialogDescription>
+            <DialogDescription className="sr-only">Settings for this wiki.</DialogDescription>
             <TabsList className="w-full items-stretch gap-0.5 bg-transparent p-0">
               <SettingsTab value="plugins" icon={<PuzzleIcon />}>
                 Plugins
+              </SettingsTab>
+              <SettingsTab value="behaviour" icon={<SlidersHorizontalIcon />}>
+                Behaviour
               </SettingsTab>
               <SettingsTab value="appearance" icon={<PaletteIcon />}>
                 Appearance
@@ -201,14 +215,6 @@ const SettingsDialog = ({
                 {error}
               </p>
             )}
-            <StorageSection
-              storage={storage}
-              busy={!storage || pending !== null}
-              onToggle={toggleStorage}
-              conversion={conversion}
-              onConvert={convertExisting}
-            />
-            <BabelSettingsSection open={open} onError={setError} />
             <PluginSection
               heading="Built-in plugins"
               rows={firstPartyRows}
@@ -242,18 +248,28 @@ const SettingsDialog = ({
               </Button>
             </div>
           </TabsContent>
-          <TabsContent value="appearance" className={paneClass}>
-            <PaneHeader
-              title="Appearance"
-              description="Choose the theme for this wiki and the app around it."
+          <TabsContent value="behaviour" className={paneClass}>
+            <PaneHeader title="Behaviour" description="How this wiki stores notes and what this device may run." />
+            {error && (
+              <p role="alert" className="text-sm text-destructive">
+                {error}
+              </p>
+            )}
+            <StorageSection
+              storage={storage}
+              busy={!storage || pending !== null}
+              onToggle={toggleStorage}
+              conversion={conversion}
+              onConvert={convertExisting}
             />
+            <BabelSettingsSection open={open} onError={setError} />
+          </TabsContent>
+          <TabsContent value="appearance" className={paneClass}>
+            <PaneHeader title="Appearance" description="Choose the theme for this wiki and the app around it." />
             <AppearanceSettings onWikiChanged={onWikiChanged} />
           </TabsContent>
           <TabsContent value="ai" className={paneClass}>
-            <PaneHeader
-              title="AI"
-              description="Tiddly AI hosted models, or your own API keys."
-            />
+            <PaneHeader title="AI" description="Tiddly AI hosted models, or your own API keys." />
             {open && current === "ai" && <AiSettings />}
           </TabsContent>
         </Tabs>
@@ -301,13 +317,7 @@ const SettingsTab = ({ value, icon, children }: SettingsTabProps) => (
   </TabsTrigger>
 );
 
-const PaneHeader = ({
-  title,
-  description,
-}: {
-  title: string;
-  description: string;
-}) => (
+const PaneHeader = ({ title, description }: { title: string; description: string }) => (
   <header className="flex flex-col gap-1 pr-8">
     <h2 className="text-base font-semibold">{title}</h2>
     <p className="text-sm text-muted-foreground">{description}</p>
@@ -337,26 +347,20 @@ const StorageSection = ({ storage, busy, onToggle, conversion, onConvert }: Stor
   const unsupported = storage !== null && !storage.supported;
   return (
     <section className="flex flex-col gap-1">
-      <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-        Storage
-      </h3>
+      <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Storage</h3>
       <div className="flex items-center justify-between gap-4 py-2">
         <div className="min-w-0">
           <label htmlFor={id} className="text-sm font-medium">
             Store notes as Markdown
           </label>
+          <RequiresPlugin slug="tiddly-editor" />
           <p className="text-xs text-muted-foreground">
             {unsupported
               ? "This folder is an Obsidian vault or Logseq graph, so notes are always Markdown."
               : "Saves a note as a .md file when Markdown can show it exactly as it looks now. Other notes stay .tid files. Notes change format the next time you save them."}
           </p>
         </div>
-        <Switch
-          id={id}
-          checked={storage?.enabled ?? false}
-          disabled={busy || unsupported}
-          onCheckedChange={onToggle}
-        />
+        <Switch id={id} checked={storage?.enabled ?? false} disabled={busy || unsupported} onCheckedChange={onToggle} />
       </div>
       {storage?.enabled && (
         <div className="flex items-center justify-between gap-4 py-2">
@@ -410,23 +414,23 @@ const PluginSection = ({
   onPublish,
 }: PluginSectionProps) => (
   <section className="flex flex-col gap-1">
-    <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-      {heading}
-    </h3>
-    <ul className="flex flex-col divide-y divide-border">
-      {rows.map((row) => (
-        <PluginRowItem
-          key={row.title}
-          row={row}
-          enabled={!disabled.has(row.title)}
-          busy={loading || pending !== null}
-          onToggle={onToggle}
-          onReview={unapproved?.has(row.title) ? onReview : undefined}
-          onExport={onExport}
-          onPublish={row.title.startsWith("$:/plugins/user/") ? onPublish : undefined}
-        />
-      ))}
-    </ul>
+    <h3 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{heading}</h3>
+    <TooltipProvider>
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {rows.map((row) => (
+          <PluginRowItem
+            key={row.title}
+            row={row}
+            enabled={!disabled.has(row.title) && (!row.preview || isFeatureEnabled(row.preview))}
+            busy={loading || pending !== null}
+            onToggle={onToggle}
+            onReview={unapproved?.has(row.title) ? onReview : undefined}
+            onExport={onExport}
+            onPublish={row.title.startsWith("$:/plugins/user/") ? onPublish : undefined}
+          />
+        ))}
+      </ul>
+    </TooltipProvider>
   </section>
 );
 
@@ -441,56 +445,75 @@ interface PluginRowItemProps {
   onPublish?: (title: string) => void;
 }
 
-const PluginRowItem = ({
-  row,
-  enabled,
-  busy,
-  onToggle,
-  onReview,
-  onExport,
-  onPublish,
-}: PluginRowItemProps) => {
+const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPublish }: PluginRowItemProps) => {
   const id = useId();
   return (
-    <li className="flex items-center justify-between gap-4 py-2">
-      <div className="min-w-0">
-        <label htmlFor={id} className="text-sm font-medium">
-          {row.name}
-        </label>
-        <p className="text-xs text-muted-foreground">
-          {row.description}
-        </p>
-      </div>
-      <div className="flex shrink-0 items-center gap-2">
-        {onPublish && (
-          <Button size="sm" variant="ghost" aria-label={`Publish ${row.name}`} onClick={() => onPublish(row.title)}>
-            Publish
-          </Button>
-        )}
-        {onExport && (
-          <Button size="sm" variant="ghost" aria-label={`Export ${row.name}`} onClick={() => onExport(row.title)}>
-            Export
-          </Button>
-        )}
-        {onReview ? (
-          <Button
-            size="sm"
-            variant="outline"
-            aria-label={`Review ${row.name}`}
-            disabled={busy}
-            onClick={() => onReview(row.title)}
-          >
-            Review
-          </Button>
-        ) : (
-          <Switch
-            id={id}
-            checked={enabled}
-            disabled={busy}
-            onCheckedChange={(checked) => onToggle(row.title, checked)}
-          />
-        )}
-      </div>
+    <li>
+      <Card size="sm" className="h-full">
+        <CardContent className="flex flex-1 justify-between gap-3">
+          <div className="min-w-0">
+            <label htmlFor={id} className="text-sm font-medium">
+              {row.name}
+            </label>
+            {row.preview && (
+              <Badge variant="secondary" className="ml-2">
+                Preview
+              </Badge>
+            )}
+            <p className="text-xs text-muted-foreground">{row.description}</p>
+          </div>
+          <div className="flex shrink-0 flex-col items-end justify-between gap-2">
+            <div className="flex items-center gap-1">
+              {row.docsUrl && (
+                <Tooltip>
+                  <TooltipTrigger asChild>
+                    <Button size="icon-xs" variant="ghost" asChild>
+                      <a href={row.docsUrl} target="_blank" rel="noreferrer" aria-label={`${row.name} docs`}>
+                        <BookOpenIcon />
+                      </a>
+                    </Button>
+                  </TooltipTrigger>
+                  <TooltipContent>Open {row.name} docs</TooltipContent>
+                </Tooltip>
+              )}
+              {onPublish && (
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Publish ${row.name}`}
+                  onClick={() => onPublish(row.title)}
+                >
+                  Publish
+                </Button>
+              )}
+              {onExport && (
+                <Button size="sm" variant="ghost" aria-label={`Export ${row.name}`} onClick={() => onExport(row.title)}>
+                  Export
+                </Button>
+              )}
+            </div>
+            {onReview ? (
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label={`Review ${row.name}`}
+                disabled={busy}
+                onClick={() => onReview(row.title)}
+              >
+                Review
+              </Button>
+            ) : (
+              <Switch
+                id={id}
+                size="sm"
+                checked={enabled}
+                disabled={busy}
+                onCheckedChange={(checked) => onToggle(row.title, checked)}
+              />
+            )}
+          </div>
+        </CardContent>
+      </Card>
     </li>
   );
 };

@@ -25,8 +25,11 @@ fn in_memory_sqlite_runs_a_query() {
 #[wasm_bindgen_test]
 fn web_core_saves_and_reads_a_tiddler() {
     let mut core = tiddly_web_core::WebCore::new().unwrap();
-    core.invoke("tw_put_tiddler", r#"{"title":"A","fields":{"title":"A","text":"hi"}}"#)
-        .unwrap();
+    core.invoke(
+        "tw_put_tiddler",
+        r#"{"title":"A","fields":{"title":"A","text":"hi"}}"#,
+    )
+    .unwrap();
     let tiddler = core.invoke("tw_get_tiddler", r#"{"title":"A"}"#).unwrap();
     assert!(tiddler.contains(r#""text":"hi""#), "{tiddler}");
 }

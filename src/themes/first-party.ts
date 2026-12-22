@@ -34,8 +34,7 @@ export interface FirstPartyTheme {
 }
 
 const MONO_STACK = '"DM Mono",ui-monospace,monospace';
-const SERIF_STACK =
-  '"Iowan Old Style","Palatino Linotype",Palatino,Georgia,ui-serif,serif';
+const SERIF_STACK = '"Iowan Old Style","Palatino Linotype",Palatino,Georgia,ui-serif,serif';
 
 export const FIRST_PARTY_THEMES: FirstPartyTheme[] = [
   {
@@ -80,8 +79,7 @@ export const FIRST_PARTY_THEMES: FirstPartyTheme[] = [
   {
     slug: "solarized",
     name: "Solarized",
-    description:
-      "Ethan Schoonover's precision palette, warm by day and teal by night.",
+    description: "Ethan Schoonover's precision palette, warm by day and teal by night.",
     light: {
       bg: "#fdf6e3",
       surface: "#fffbf0",
@@ -202,5 +200,4 @@ export const FIRST_PARTY_THEMES: FirstPartyTheme[] = [
 /** Per-wiki config tiddler holding the selected theme slug; empty or missing means the default. */
 export const THEME_CONFIG_TITLE = "$:/config/tiddly/theme";
 
-export const isFirstPartyTheme = (slug: string): boolean =>
-  FIRST_PARTY_THEMES.some((theme) => theme.slug === slug);
+export const isFirstPartyTheme = (slug: string): boolean => FIRST_PARTY_THEMES.some((theme) => theme.slug === slug);

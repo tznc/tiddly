@@ -214,7 +214,12 @@ export const PdfViewer = ({
     return () => root.removeEventListener("scroll", onScrollAll);
   }, [state]);
 
-  if (error) return <div className="tiddly-pdf-error p-3 text-sm">Could not open {title}: {error}</div>;
+  if (error)
+    return (
+      <div className="tiddly-pdf-error p-3 text-sm">
+        Could not open {title}: {error}
+      </div>
+    );
   if (!state) return <div className="tiddly-pdf-loading p-3 text-sm">Loading {title}…</div>;
 
   const total = state.doc.numPages;
@@ -329,26 +334,26 @@ export const PdfViewer = ({
         )}
       </div>
       <div className="tiddly-pdf-body">
-      {sidebar && <PdfSidebar doc={state.doc} page={page} onGo={goTo} />}
-      <div ref={scrollRef} className="tiddly-pdf-scroll" onMouseUp={captureSelection} onKeyUp={captureSelection}>
-        {Array.from({ length: total }, (_, i) => (
-          <PdfPage
-            key={i + 1}
-            pdfjs={state.pdfjs}
-            doc={state.doc}
-            n={i + 1}
-            zoom={zoom}
-            base={state.base}
-            root={scrollRef}
-            annotations={annotations.filter((a) => a.page === i + 1)}
-            onOpenAnnotation={onOpenAnnotation}
-            flash={flash}
-            onRegion={regionMode ? captureRegion : undefined}
-            query={search?.matches.length ? search.query : ""}
-            currentHit={currentHitOn(search, i + 1)}
-          />
-        ))}
-      </div>
+        {sidebar && <PdfSidebar doc={state.doc} page={page} onGo={goTo} />}
+        <div ref={scrollRef} className="tiddly-pdf-scroll" onMouseUp={captureSelection} onKeyUp={captureSelection}>
+          {Array.from({ length: total }, (_, i) => (
+            <PdfPage
+              key={i + 1}
+              pdfjs={state.pdfjs}
+              doc={state.doc}
+              n={i + 1}
+              zoom={zoom}
+              base={state.base}
+              root={scrollRef}
+              annotations={annotations.filter((a) => a.page === i + 1)}
+              onOpenAnnotation={onOpenAnnotation}
+              flash={flash}
+              onRegion={regionMode ? captureRegion : undefined}
+              query={search?.matches.length ? search.query : ""}
+              currentHit={currentHitOn(search, i + 1)}
+            />
+          ))}
+        </div>
       </div>
       {pending && (
         <div
@@ -490,7 +495,11 @@ const PdfPage = ({
       el.replaceChildren(canvas, textLayer);
       await task.promise;
       if (cancelled) return;
-      await new pdfjs.TextLayer({ textContentSource: page.streamTextContent(), container: textLayer, viewport }).render();
+      await new pdfjs.TextLayer({
+        textContentSource: page.streamTextContent(),
+        container: textLayer,
+        viewport,
+      }).render();
       if (!cancelled) setTextReady((v) => v + 1);
     })().catch((e: unknown) => {
       if ((e as { name?: string })?.name !== "RenderingCancelledException") console.warn("tiddly-pdf: page", n, e);
@@ -504,7 +513,9 @@ const PdfPage = ({
   // Mark search hits in this page's text layer whenever it renders or the search changes.
   useEffect(() => {
     if (!textReady) return;
-    const spans = Array.from(surfaceRef.current?.querySelectorAll<HTMLElement>(".textLayer span:not(.markedContent)") ?? []);
+    const spans = Array.from(
+      surfaceRef.current?.querySelectorAll<HTMLElement>(".textLayer span:not(.markedContent)") ?? [],
+    );
     markHits(spans, query, currentHit);
   }, [query, currentHit, textReady]);
 
@@ -521,7 +532,9 @@ const PdfPage = ({
         const box = e.currentTarget.getBoundingClientRect();
         const x = (e.clientX - box.left) / box.width;
         const y = (e.clientY - box.top) / box.height;
-        const hit = annotations.find((a) => a.rects.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h));
+        const hit = annotations.find((a) =>
+          a.rects.some((r) => x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h),
+        );
         if (hit) onOpenAnnotation(hit.title);
       }}
     >

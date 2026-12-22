@@ -2,7 +2,14 @@ import { describe, expect, it } from "vitest";
 import { Editor as TiptapEditor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 
-import { canOpenSlashCommand, filterSlashItems, isReadonlyEditor, nextSlashIndex, SLASH_ITEMS, WIKITEXT_SLASH_ITEMS } from "./Editor";
+import {
+  canOpenSlashCommand,
+  filterSlashItems,
+  isReadonlyEditor,
+  nextSlashIndex,
+  SLASH_ITEMS,
+  WIKITEXT_SLASH_ITEMS,
+} from "./Editor";
 import { wikitextExtensions } from "./wikitext/extensions";
 import { isTableToolbarActive } from "./TableToolbar";
 

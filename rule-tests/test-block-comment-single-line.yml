@@ -1,15 +1,15 @@
-id: test-block-comment-max-two-lines
+id: test-block-comment-single-line
 valid:
   - |
     /* One line. */
     describe("a", () => {});
+invalid:
   - |
     /* Line one.
        Line two. */
     describe("a", () => {});
-invalid:
   - |
-    /* Line one.
-       Line two.
-       Line three. */
+    /**
+     * Doc comment.
+     */
     describe("a", () => {});

@@ -8,7 +8,10 @@ import { dropOn, FakeTiddler, installFakeWiki } from "./test-wiki";
 
 const seed = (layout: Record<string, string>, notes: Record<string, string>) => {
   const store = installFakeWiki();
-  store.set("Map", new FakeTiddler({ title: "Map", tags: CANVAS_TAG, type: "application/json", text: JSON.stringify(layout) }));
+  store.set(
+    "Map",
+    new FakeTiddler({ title: "Map", tags: CANVAS_TAG, type: "application/json", text: JSON.stringify(layout) }),
+  );
   for (const [title, text] of Object.entries(notes)) store.set(title, new FakeTiddler({ title, text }));
   return store;
 };
@@ -17,7 +20,10 @@ afterEach(cleanup);
 
 describe("CanvasSurface", () => {
   it("renders a card per placed tiddler with its title and excerpt", () => {
-    seed({ "Sleep spindles": "40,300", Missing: "0,0" }, { "Sleep spindles": "12 to 15 Hz bursts in ''stage 2'' sleep." });
+    seed(
+      { "Sleep spindles": "40,300", Missing: "0,0" },
+      { "Sleep spindles": "12 to 15 Hz bursts in ''stage 2'' sleep." },
+    );
     render(<CanvasSurface canvas="Map" />);
     const card = screen.getByRole("button", { name: /Sleep spindles/ });
     expect(card.textContent).toContain("12 to 15 Hz bursts in stage 2 sleep.");
@@ -77,7 +83,8 @@ describe("CanvasSurface", () => {
     expect(onLocated).toHaveBeenCalled();
   });
 
-  const drop = (data: Record<string, string>) => act(() => dropOn(screen.getByTestId("canvas-background"), data, 400, 300));
+  const drop = (data: Record<string, string>) =>
+    act(() => dropOn(screen.getByTestId("canvas-background"), data, 400, 300));
 
   it("places a tiddler dropped from TiddlyWiki at the drop point", () => {
     seed({}, { Note: "" });

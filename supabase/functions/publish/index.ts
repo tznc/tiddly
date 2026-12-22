@@ -18,7 +18,11 @@ const CORS = {
 
 export const handleRequest = async (
   req: Request,
-  { getUser, db, store }: {
+  {
+    getUser,
+    db,
+    store,
+  }: {
     getUser: (authorization: string) => Promise<string | null>;
     db: PublishDb & RoutesDb;
     store: PublishStore;

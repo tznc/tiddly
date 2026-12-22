@@ -16,12 +16,7 @@ type Tw = {
   preloadTiddlers: object[];
   wiki: {
     addTiddler(fields: object): void;
-    renderText(
-      outputType: string,
-      textType: string,
-      text: string,
-      options?: object,
-    ): string;
+    renderText(outputType: string, textType: string, text: string, options?: object): string;
     parseText(type: string, text: string): object;
     makeWidget(tree: object, options: object): Widget;
   };
@@ -49,11 +44,7 @@ describe("org-cookie widget and [/] [%] rule", () => {
     tw = require("tiddlywiki").TiddlyWiki() as Tw;
     tw.preloadTiddlers = [
       moduleTiddler("index.ts", "$:/plugins/tiddly-org/org.js", "widget"),
-      moduleTiddler(
-        "cookie-rule.ts",
-        "$:/plugins/tiddly-org/cookie-rule.js",
-        "wikirule",
-      ),
+      moduleTiddler("cookie-rule.ts", "$:/plugins/tiddly-org/cookie-rule.js", "wikirule"),
     ];
     tw.boot.argv = ["--version"];
     await new Promise<void>((resolve) => tw.boot.boot(resolve));
@@ -92,9 +83,7 @@ describe("org-cookie widget and [/] [%] rule", () => {
   });
 
   it("leaves other bracketed text and links alone", () => {
-    expect(html("[[Groceries]] [ ] [x]", "Groceries")).not.toContain(
-      "tiddly-org-cookie",
-    );
+    expect(html("[[Groceries]] [ ] [x]", "Groceries")).not.toContain("tiddly-org-cookie");
   });
 
   it("re-renders when an outline child changes state", () => {

@@ -23,11 +23,7 @@ export const PLANS: PlanInfo[] = [
     name: "Free",
     summary: "The app, with light sync.",
     price: { month: 0, year: 0 },
-    features: [
-      "Desktop and phone apps",
-      "Sync 2 wikis, 10 MB, hourly",
-      "AI with your own API key",
-    ],
+    features: ["Desktop and phone apps", "Sync 2 wikis, 10 MB, hourly", "AI with your own API key"],
   },
   {
     id: "sync",
