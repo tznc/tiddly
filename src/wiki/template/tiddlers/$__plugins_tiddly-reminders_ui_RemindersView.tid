@@ -1,5 +1,6 @@
 title: $:/plugins/tiddly-reminders/ui/RemindersView
 caption: Reminders
+tags: $:/tags/tiddly/anchor/calendar-views
 type: text/vnd.tiddlywiki
 tiddly-editor-skip: yes
 

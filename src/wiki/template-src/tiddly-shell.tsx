@@ -1346,18 +1346,6 @@ function Sidebar({
                 {inboxCount > 0 && <SidebarMenuBadge>{inboxCount}</SidebarMenuBadge>}
               </SidebarMenuItem>
             )}
-            {hasView(REMINDERS_VIEW_TITLE) && (
-              <SidebarMenuItem data-tiddly-part="sidebar:reminders">
-                <SidebarMenuButton
-                  isActive={activeTiddler === REMINDERS_VIEW_TITLE}
-                  onClick={() => navigateOpenSolo(REMINDERS_VIEW_TITLE)}
-                >
-                  <DocIcon />
-                  <span>Reminders</span>
-                </SidebarMenuButton>
-                {remindersCount > 0 && <SidebarMenuBadge>{remindersCount}</SidebarMenuBadge>}
-              </SidebarMenuItem>
-            )}
             {hasView(SRS_REVIEW_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:review">
                 <SidebarMenuButton
@@ -1400,6 +1388,9 @@ function Sidebar({
                   <CalendarIcon />
                   <span>Calendar</span>
                 </SidebarMenuButton>
+                {hasView(REMINDERS_VIEW_TITLE) && remindersCount > 0 && (
+                  <SidebarMenuBadge>{remindersCount}</SidebarMenuBadge>
+                )}
               </SidebarMenuItem>
             )}
             {hasView(ZETTELKASTEN_VIEW_TITLE) && (

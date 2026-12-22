@@ -122,3 +122,47 @@ describe("calendar reminders", () => {
     expect(done.querySelector(".line-through")).toBeTruthy();
   }, 30000);
 });
+
+describe("reminders inside the calendar", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  it("drops the Reminders sidebar entry, badges Calendar instead, and keeps the list as a calendar tab", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+    const overdue = {
+      id: "late",
+      text: "Pay invoice",
+      schedule: { type: "once", at: new Date(Date.now() - 72 * 3_600_000).toISOString() },
+      createdAt: new Date(Date.now() - 96 * 3_600_000).toISOString(),
+      done: false,
+    };
+    const store = "$:/plugins/tiddly-reminders/Store";
+    await twPutTiddler(store, {
+      type: "application/json",
+      text: JSON.stringify({ version: 1, items: { late: overdue } }),
+    });
+    await waitForTiddlerSynced(iframeWin, store);
+
+    const calendarItem = await waitFor(() => {
+      const el = iframeDoc.querySelector('[data-tiddly-part="sidebar:calendar"]');
+      if (!el) throw new Error("no calendar item");
+      return el;
+    });
+    await waitFor(() => expect(calendarItem.textContent).toBe("Calendar1"));
+    expect(iframeDoc.querySelector('[data-tiddly-part="sidebar:reminders"]')).toBeNull();
+
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    await user.click(
+      await iframeQueries.findByText("Reminders", { selector: '[data-tiddly-part="calendar:tabs"] button' }),
+    );
+    await waitFor(() =>
+      expect(iframeDoc.querySelector('[data-tiddly-part="calendar:view"]')?.textContent).toContain("Pay invoice"),
+    );
+  }, 30000);
+});

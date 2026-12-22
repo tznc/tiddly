@@ -26,7 +26,7 @@ Supply `$tiddler` explicitly. The action builds the label `Follow up: <title>` a
 <$button><$action-createreminder $tiddler=<<currentTiddler>>/>Follow up tomorrow</$button>
 ```
 
-Click once in a test note and check Reminders for the linked entry. Remove it there after testing.
+Click once in a test note and check the Reminders tab in Calendar for the linked entry. Remove it there after testing.
 
 ## Check the local clock
 

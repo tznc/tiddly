@@ -15,9 +15,11 @@ describe("first-party view titles", () => {
   it("shows 'Reminders' in the card title and the header crumb", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeBody, iframeQueries, user } = await wiki.open();
+    const { iframeBody, iframeWin } = await wiki.open();
 
-    await user.click(await iframeQueries.findByText("Reminders", { selector: "button *" }));
+    (iframeWin as unknown as { $tw: { wiki: { addToStory(title: string): void } } }).$tw.wiki.addToStory(
+      "$:/plugins/tiddly-reminders/ui/RemindersView",
+    );
     const frame = await waitFor(() => {
       const element = iframeBody.querySelector(
         '.tc-tiddler-frame[data-tiddler-title="$:/plugins/tiddly-reminders/ui/RemindersView"]',
