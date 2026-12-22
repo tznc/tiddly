@@ -1,6 +1,7 @@
 import appShell, { APP_SHELL_STATIC_DIR } from "./plugins/app-shell";
 import { supabaseConfig } from "./src/lib/app-shell";
 import docsSearch from "./docs-search-plugin";
+import preloadFonts from "./plugins/preload-fonts";
 import { demoVideo } from "./src/lib/demo-video";
 import { gtagOptions } from "./src/lib/analytics";
 import { themes as prismThemes } from "prism-react-renderer";
@@ -51,6 +52,7 @@ const config: Config = {
   plugins: [
     docsSearch,
     appShell,
+    preloadFonts,
     () => ({
       name: "web-postcss-config",
       configurePostCss: (options) => ({ ...options, config: require.resolve("./postcss.config.cjs") }),
@@ -96,7 +98,8 @@ const config: Config = {
     ],
     navbar: {
       title: "tiddly",
-      logo: { alt: "Tiddly icon", src: "logo-light.png", srcDark: "logo-dark.png" },
+      // 256px WebP copies of design/brand/logo-*.png, which are 512px and about 450 KB each.
+      logo: { alt: "Tiddly icon", src: "img/logo-light.webp", srcDark: "img/logo-dark.webp", width: 32, height: 32 },
       items: [
         { type: "docSidebar", sidebarId: "docsSidebar", label: "Docs", position: "left" },
         { type: "docSidebar", sidebarId: "serviceSidebar", label: "Hosted service", position: "left" },
