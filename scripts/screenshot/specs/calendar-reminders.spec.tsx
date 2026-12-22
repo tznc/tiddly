@@ -51,8 +51,8 @@ it("captures reminders on the calendar", async () => {
     name: "calendar-reminders-01-agenda",
     expectations: [
       "The sidebar has no Reminders entry; the Calendar entry carries a count badge of 1.",
-      "Under Today, 'Pay invoice' shows as a dashed reminder card with a bell, checkbox and red 'Overdue' badge.",
-      "Under Tomorrow, 'Water plants' (9 AM) sits before the solid 'Standup' event card (10 AM), then 'Gym' with a repeat icon.",
+      "Event and reminder titles start at the same x: border, icon (calendar / bell), then text.",
+      "Standup's Google Calendar / Export .ics buttons sit on the right; reminder checkboxes sit at the far right.",
     ],
   });
 

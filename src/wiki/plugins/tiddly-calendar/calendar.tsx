@@ -1,4 +1,4 @@
-import { BellIcon, RepeatIcon } from "lucide-react";
+import { BellIcon, CalendarDaysIcon, RepeatIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
@@ -364,36 +364,41 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
   };
 
   return (
-    <Card className="flex items-stretch gap-3 overflow-hidden p-0" style={{ borderLeft: `4px solid ${color.bar}` }}>
-      <div className="flex-1 py-2.5 pr-3">
-        <div className="flex items-start justify-between gap-2">
-          <button
-            type="button"
-            className="cursor-pointer truncate text-left text-sm font-semibold text-foreground hover:underline"
-            onClick={() => onEdit(event)}
-          >
-            {event.title}
-          </button>
-          {event.source ? (
-            <Badge style={{ background: color.bg, color: color.fg }} className="shrink-0 border-transparent">
-              {event.source}
-            </Badge>
-          ) : null}
+    <Card
+      data-tiddly-part="calendar:event"
+      className="flex items-start gap-2.5 py-2.5 pr-3 pl-3"
+      style={{ borderLeft: `4px solid ${color.bar}` }}
+    >
+      <CalendarDaysIcon aria-hidden className="mt-0.5 size-3.5 shrink-0" style={{ color: color.dot }} />
+      <div className="min-w-0 flex-1">
+        <button
+          type="button"
+          className="block max-w-full cursor-pointer truncate text-left text-sm font-semibold text-foreground hover:underline"
+          onClick={() => onEdit(event)}
+        >
+          {event.title}
+        </button>
+        <div className="mt-0.5 text-xs text-muted-foreground">
+          {formatEventTimeRange(event)}
+          {event.location ? ` · 📍 ${event.location}` : ""}
         </div>
-        <div className="mt-0.5 text-xs text-muted-foreground">{formatEventTimeRange(event)}</div>
-        {event.location ? <div className="mt-0.5 text-xs text-muted-foreground">📍 {event.location}</div> : null}
         {event.description ? (
           <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">{event.description}</div>
         ) : null}
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          <Button type="button" variant="ghost" className="h-7 px-2 py-0 text-xs" onClick={() => void pushToGoogle()}>
-            Google Calendar
-          </Button>
-          <Button type="button" variant="ghost" className="h-7 px-2 py-0 text-xs" onClick={() => void exportIcs()}>
-            Export .ics
-          </Button>
-        </div>
         {status ? <div className="mt-1 text-xs text-destructive">{status}</div> : null}
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+        {event.source ? (
+          <Badge style={{ background: color.bg, color: color.fg }} className="border-transparent">
+            {event.source}
+          </Badge>
+        ) : null}
+        <Button type="button" variant="ghost" className="h-7 px-2 py-0 text-xs" onClick={() => void pushToGoogle()}>
+          Google Calendar
+        </Button>
+        <Button type="button" variant="ghost" className="h-7 px-2 py-0 text-xs" onClick={() => void exportIcs()}>
+          Export .ics
+        </Button>
       </div>
     </Card>
   );
@@ -417,17 +422,8 @@ function ReminderCard({
   return (
     <Card
       data-tiddly-part="calendar:reminder"
-      className="flex items-center gap-2.5 border-dashed bg-muted/40 px-3 py-2 shadow-none"
+      className="flex items-center gap-2.5 border-l-4 border-dashed bg-muted/40 py-2 pr-3 pl-3 shadow-none"
     >
-      {item.kind === "reminder" ? (
-        <input
-          type="checkbox"
-          className="size-4 shrink-0 cursor-pointer accent-primary"
-          checked={done}
-          aria-label={done ? "Restore reminder" : "Mark reminder done"}
-          onChange={() => onToggleDone(item.id)}
-        />
-      ) : null}
       <BellIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
       <button
         type="button"
@@ -443,6 +439,17 @@ function ReminderCard({
         <Badge className="shrink-0 border-transparent bg-destructive/15 text-destructive">Overdue</Badge>
       ) : null}
       <span className="shrink-0 text-xs text-muted-foreground">{reminderWhen(item)}</span>
+      {item.kind === "reminder" ? (
+        <input
+          type="checkbox"
+          className="size-4 shrink-0 cursor-pointer accent-primary"
+          checked={done}
+          aria-label={done ? "Restore reminder" : "Mark reminder done"}
+          onChange={() => onToggleDone(item.id)}
+        />
+      ) : (
+        <span aria-hidden className="size-4 shrink-0" />
+      )}
     </Card>
   );
 }
