@@ -255,6 +255,14 @@ const TREE_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+/** The UI kit plugins require: React, a mount helper and the shadcn components. */
+const UI_KIT_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-ui/kit.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "library",
+  ...TiddlerBuilder,
+};
+
 const CANVAS_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-canvas/canvas.js",
   type: ADAPTOR_TIDDLER.type,
@@ -368,6 +376,7 @@ const srsSourceFile = path.join(srsSourceDir, "index.tsx");
 const srsClozeRuleSourceFile = path.join(srsSourceDir, "cloze-rule.ts");
 const babelSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-org");
 const treeSourceFile = path.join(treeSourceDir, "index.tsx");
+const uiKitSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-ui");
 const citeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cite");
 const sharedPluginSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-tags.ts");
 const pluginRegistrySourceFile = path.join(buildDir, "..", "wiki", "plugins", "registry.ts");
@@ -408,6 +417,7 @@ const generatedOrgTid = path.join(tiddlersDir, "tiddly-org.tid");
 const generatedOrgParserTid = path.join(tiddlersDir, "tiddly-org-parser.tid");
 const generatedOrgEditorTid = path.join(tiddlersDir, "tiddly-org-editor.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
+const generatedUiKitTid = path.join(tiddlersDir, "tiddly-ui-kit.tid");
 const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
 const generatedExcalidrawLibTid = path.join(tiddlersDir, "tiddly-excalidraw-editor.tid");
 const generatedPdfTid = path.join(tiddlersDir, "tiddly-pdf.tid");
@@ -453,6 +463,7 @@ const watchTargets = [
   citeSourceDir,
   bulletsSourceFile,
   treeSourceDir,
+  uiKitSourceDir,
   canvasSourceDir,
   excalidrawSourceDir,
   pdfSourceDir,
@@ -1173,6 +1184,23 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     await fs.writeFile(generatedTreeTid, `${TREE_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateUiKitTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [path.join(uiKitSourceDir, "kit.ts")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedUiKitTid, `${UI_KIT_TIDDLER.toHeader()}\n\n${result.outputFiles[0].text}\n`, "utf8");
+  }
+
   async function generateCanvasTiddler() {
     const result = await esbuildBuild({
       entryPoints: [path.join(canvasSourceDir, "index.tsx")],
@@ -1340,6 +1368,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       }),
       generateBulletsTiddler(),
       generateTreeTiddler(),
+      generateUiKitTiddler(),
       generateCanvasTiddler(),
       generateExcalidrawLibTiddler(),
       generatePdfTiddlers(),
