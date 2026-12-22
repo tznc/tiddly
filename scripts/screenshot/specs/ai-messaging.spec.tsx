@@ -8,11 +8,17 @@ import { TestWiki, Verifier } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
 const done = (runId: string, result: string) => {
-  emitEvent("ai-event", { runId, event: { kind: "done", result, isError: false, providerSessionId: `s-${runId}`, costUsd: null } });
+  emitEvent("ai-event", {
+    runId,
+    event: { kind: "done", result, isError: false, providerSessionId: `s-${runId}`, costUsd: null },
+  });
   emitEvent("ai-exit", { runId, exitCode: 0, error: null });
 };
 const tool = (runId: string, name: string, input: Record<string, unknown>) =>
-  emitEvent("ai-event", { runId, event: { kind: "toolUse", id: `${runId}-${name}`, name: `mcp__tiddly__${name}`, input } });
+  emitEvent("ai-event", {
+    runId,
+    event: { kind: "toolUse", id: `${runId}-${name}`, name: `mcp__tiddly__${name}`, input },
+  });
 
 it("captures chats messaging the orchestrator and tracking their own card on the board", async () => {
   const runRequests: { prompt: string; systemPrompt?: string; chatTools?: boolean }[] = [];
@@ -38,13 +44,19 @@ it("captures chats messaging the orchestrator and tracking their own card on the
 
   act(() => {
     tool("r2", "add_task", { title: "Shortlist five books", brief: "Pick five from the list" });
-    tool("r2", "send_message", { to: "Orchestrator", message: "Shortlist is on the board.", task: "Shortlist five books" });
+    tool("r2", "send_message", {
+      to: "Orchestrator",
+      message: "Shortlist is on the board.",
+      task: "Shortlist five books",
+    });
     done("r2", "Here is the list, and I am shortlisting next.");
   });
   await chat.findByText("Message to Orchestrator");
   await waitFor(() => expect(runRequests[2]?.prompt).toBe('Message from "Reading list": Shortlist is on the board.'));
   const card = path.join(wiki.tiddlersDir, "Shortlist five books.tid");
-  await waitFor(() => expect(Verifier.tiddlerContains(card, "agent-owner: Reading list")).toBe(true), { timeout: 15000 });
+  await waitFor(() => expect(Verifier.tiddlerContains(card, "agent-owner: Reading list")).toBe(true), {
+    timeout: 15000,
+  });
   await orchestrator.findByText('Message from "Reading list": Shortlist is on the board.');
   await captureDocument(iframeDoc, {
     name: "ai-messaging-01-message",
@@ -62,7 +74,9 @@ it("captures chats messaging the orchestrator and tracking their own card on the
   await chat.findByText('Message from "Orchestrator": Thanks, carry on.');
   await captureDocument(iframeDoc, {
     name: "ai-messaging-02-reply",
-    expectations: ["The Reading list window shows the Orchestrator's answer as a new user-side bubble and is working on it."],
+    expectations: [
+      "The Reading list window shows the Orchestrator's answer as a new user-side bubble and is working on it.",
+    ],
   });
 
   await user.click(iframeQueries.getByRole("button", { name: "Minimise agents" }));

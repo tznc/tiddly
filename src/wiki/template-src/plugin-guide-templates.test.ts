@@ -5,12 +5,25 @@ import { validatePack } from "./plugin-validate";
 import { buildPack, type WriteArgs } from "./plugin-write";
 
 const guideDir = join(process.cwd(), "src-tauri", "src", "plugin_guide");
-const CORE_WIDGETS = ["list", "link", "button", "view", "transclude", "checkbox", "action-createtiddler", "action-setfield", "action-navigate"];
+const CORE_WIDGETS = [
+  "list",
+  "link",
+  "button",
+  "view",
+  "transclude",
+  "checkbox",
+  "action-createtiddler",
+  "action-setfield",
+  "action-navigate",
+];
 
 const templateArgs = (file: string): WriteArgs => {
   const text = readFileSync(join(guideDir, file), "utf8");
   const lines = text.slice(text.indexOf("    {")).split("\n");
-  const block = lines.slice(0, lines.findIndex((line) => line && !line.startsWith("    ")));
+  const block = lines.slice(
+    0,
+    lines.findIndex((line) => line && !line.startsWith("    ")),
+  );
   return JSON.parse(block.map((line) => line.replace(/^ {4}/, "")).join("\n")) as WriteArgs;
 };
 

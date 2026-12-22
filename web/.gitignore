@@ -2,7 +2,6 @@ node_modules
 build
 .docusaurus
 .cache-loader
-qa/.shots
 test-results
 static/video
 .app-shell

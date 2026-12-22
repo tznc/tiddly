@@ -2,11 +2,7 @@ import { join } from "node:path";
 import { render, waitFor } from "@testing-library/react";
 import { expect, it } from "vitest";
 import App from "../../../src/App";
-import {
-  citeAddSource,
-  openDesktopPath,
-  twPutTiddler,
-} from "../../../src/lib/api";
+import { citeAddSource, openDesktopPath, twPutTiddler } from "../../../src/lib/api";
 import { startFakeZotero } from "../../../tests/fake-zotero";
 import { TestWiki, Verifier } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
@@ -31,41 +27,27 @@ it("captures a Zotero citation that still formats after Zotero closes", async ()
   });
   const { iframeDoc, iframeBody, iframeQueries, user } = await wiki.open();
 
-  await user.click(
-    await iframeQueries.findByText("All", { selector: "button *" }),
-  );
+  await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
   await user.click(await iframeQueries.findByText("Reading note"));
-  await waitFor(
-    () => expect(iframeBody.textContent).toContain("(Smith, 2024)"),
-    { timeout: 15000 },
-  );
-  // The reference tiddler comes from Zotero, so the note can still be formatted offline later.
+  await waitFor(() => expect(iframeBody.textContent).toContain("(Smith, 2024)"), { timeout: 15000 });
   await waitFor(
     () =>
-      expect(
-        Verifier.tiddlerContains(
-          join(wiki.tiddlersDir, "@smith2024.tid"),
-          '"Spaced Repetition at Scale"',
-        ),
-      ).toBe(true),
+      expect(Verifier.tiddlerContains(join(wiki.tiddlersDir, "@smith2024.tid"), '"Spaced Repetition at Scale"')).toBe(
+        true,
+      ),
     { timeout: 15000 },
   );
   await captureDocument(iframeDoc, {
     name: "cite-zotero-offline-01-online",
-    expectations: [
-      "The 'Reading note' preview reads 'Spacing beats cramming (Smith, 2024).' in APA style.",
-    ],
+    expectations: ["The 'Reading note' preview reads 'Spacing beats cramming (Smith, 2024).' in APA style."],
   });
 
   await zotero.close();
-  // Collapse and expand the note again: its citation renders afresh, with Zotero closed now.
   await user.click(await iframeQueries.findByText("Reading note"));
   await user.click(await iframeQueries.findByText("Reading note"));
   const saved = await waitFor(
     () => {
-      const element = iframeBody.querySelector(
-        ".tiddly-cite-saved",
-      ) as HTMLElement | null;
+      const element = iframeBody.querySelector(".tiddly-cite-saved") as HTMLElement | null;
       expect(element?.textContent).toBe("(Smith, 2024)");
       return element as HTMLElement;
     },

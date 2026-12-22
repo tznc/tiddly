@@ -1,15 +1,19 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { emitEvent } from "./setup";
 import { TestWiki } from "./test-utils";
 
-type IframeTw = { $tw: { wiki: { addTiddler(fields: Record<string, string>): void; getTiddlerText(title: string): string | undefined } } };
+type IframeTw = {
+  $tw: {
+    wiki: { addTiddler(fields: Record<string, string>): void; getTiddlerText(title: string): string | undefined };
+  };
+};
 
-/* The Settings dialog turns on Markdown storage for the open wiki. After that, a wikitext
- * note saved in the wiki iframe is written as a .md file when it converts cleanly. */
+/* With Markdown storage on, a wikitext note that converts cleanly is saved as a .md file. */
 describe("markdown storage setting", () => {
   let wiki: TestWiki | undefined;
 
@@ -23,7 +27,9 @@ describe("markdown storage setting", () => {
     await act(async () => {
       emitEvent("open-settings", null);
     });
-    return screen.findByRole("dialog", { name: "Settings" });
+    const dialog = await screen.findByRole("dialog", { name: "Settings" });
+    await userEvent.click(within(dialog).getByRole("tab", { name: "Behaviour" }));
+    return dialog;
   };
 
   it("is off by default and, once on, saves convertible notes as .md and the rest as .tid", async () => {

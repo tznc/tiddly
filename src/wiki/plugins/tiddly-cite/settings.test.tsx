@@ -1,33 +1,17 @@
-import {
-  cleanup,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { CiteSourceStatus } from "../../bridge";
 import { AUTO_BIBLIOGRAPHY_CONFIG, STYLE_CONFIG } from "./config";
-import {
-  type CiteSettingsApi,
-  CitationSettingsDialog,
-  type SettingsWiki,
-} from "./settings";
+import { type CiteSettingsApi, CitationSettingsDialog, type SettingsWiki } from "./settings";
 
-const setup = (
-  sources: CiteSourceStatus[],
-  zoteroError: string | null = null,
-) => {
+const setup = (sources: CiteSourceStatus[], zoteroError: string | null = null) => {
   let current = sources;
   const api: CiteSettingsApi = {
     cite_sources: vi.fn(async () => current),
     cite_add_source: vi.fn(async (path: string) => {
-      current = [
-        ...current,
-        { path, entries: path === "zotero" ? 0 : 3, error: null },
-      ];
+      current = [...current, { path, entries: path === "zotero" ? 0 : 3, error: null }];
       return current;
     }),
     cite_remove_source: vi.fn(async (path: string) => {
@@ -48,18 +32,9 @@ const setup = (
   const texts = new Map<string, string>();
   const wiki: SettingsWiki = {
     getText: (title) => texts.get(title) ?? "",
-    setText: vi.fn(
-      (title: string, text: string) => void texts.set(title, text),
-    ),
+    setText: vi.fn((title: string, text: string) => void texts.set(title, text)),
   };
-  render(
-    <CitationSettingsDialog
-      api={api}
-      onOpenChange={() => {}}
-      open
-      wiki={wiki}
-    />,
-  );
+  render(<CitationSettingsDialog api={api} onOpenChange={() => {}} open wiki={wiki} />);
   return { api, wiki, texts, user: userEvent.setup() };
 };
 
@@ -69,24 +44,17 @@ describe("CitationSettingsDialog", () => {
   it("turns Zotero on as a source and shows whether it answers", async () => {
     const { api, user } = setup([]);
     await screen.findByText("Zotero is running with Better BibTeX.");
-    await user.click(
-      screen.getByRole("switch", { name: "Use Zotero on this computer" }),
-    );
+    await user.click(screen.getByRole("switch", { name: "Use Zotero on this computer" }));
     expect(api.cite_add_source).toHaveBeenCalledWith("zotero");
     await waitFor(() =>
-      expect(
-        screen
-          .getByRole("switch", { name: "Use Zotero on this computer" })
-          .getAttribute("aria-checked"),
-      ).toBe("true"),
+      expect(screen.getByRole("switch", { name: "Use Zotero on this computer" }).getAttribute("aria-checked")).toBe(
+        "true",
+      ),
     );
   });
 
   it("explains why Zotero cannot be used", async () => {
-    setup(
-      [{ path: "zotero", entries: 0, error: "Zotero is not running" }],
-      "Zotero is not running",
-    );
+    setup([{ path: "zotero", entries: 0, error: "Zotero is not running" }], "Zotero is not running");
     expect(await screen.findByText("Zotero is not running")).toBeTruthy();
   });
 
@@ -101,30 +69,22 @@ describe("CitationSettingsDialog", () => {
     ]);
     const row = (await screen.findByText("/papers/library.bib")).closest("li")!;
     expect(within(row).getByText("12 sources")).toBeTruthy();
-    expect(
-      await screen.findByText("Weavon wrote invalid CSL-JSON"),
-    ).toBeTruthy();
+    expect(await screen.findByText("Weavon wrote invalid CSL-JSON")).toBeTruthy();
     await user.click(within(row).getByRole("button", { name: "Remove" }));
     expect(api.cite_remove_source).toHaveBeenCalledWith("/papers/library.bib");
-    await waitFor(() =>
-      expect(screen.queryByText("/papers/library.bib")).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByText("/papers/library.bib")).toBeNull());
   });
 
   it("adds library files chosen in the file dialog", async () => {
     const { api, user } = setup([]);
-    await user.click(
-      await screen.findByRole("button", { name: "Add library file…" }),
-    );
+    await user.click(await screen.findByRole("button", { name: "Add library file…" }));
     expect(api.cite_add_source).toHaveBeenCalledWith("/papers/new.bib");
     expect(await screen.findByText("/papers/new.bib")).toBeTruthy();
   });
 
   it("saves the citation style, APA by default", async () => {
     const { texts, user } = setup([]);
-    const select = (await screen.findByLabelText(
-      "Citation style",
-    )) as HTMLSelectElement;
+    const select = (await screen.findByLabelText("Citation style")) as HTMLSelectElement;
     await waitFor(() => expect(select.value).toBe("apa"));
     await user.selectOptions(select, "ieee");
     expect(texts.get(STYLE_CONFIG)).toBe("ieee");

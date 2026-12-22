@@ -2,11 +2,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import {
-  TREE_ORDER_FIELD,
-  TREE_PARENT_FIELD,
-  TREE_ROOT_FIELD,
-} from "./tree-core";
+import { TREE_ORDER_FIELD, TREE_PARENT_FIELD, TREE_ROOT_FIELD } from "./tree-core";
 import { Board } from "./board";
 
 class FakeTiddler {
@@ -40,13 +36,7 @@ function installFakeWiki() {
   return store;
 }
 
-function seedCard(
-  store: Map<string, FakeTiddler>,
-  title: string,
-  text: string,
-  parent: string,
-  order: number,
-) {
+function seedCard(store: Map<string, FakeTiddler>, title: string, text: string, parent: string, order: number) {
   store.set(
     title,
     new FakeTiddler({

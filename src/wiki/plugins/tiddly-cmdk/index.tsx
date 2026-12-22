@@ -27,7 +27,6 @@ declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
-
 type SemanticSearchResult = {
   title: string;
   score: number;
@@ -40,7 +39,6 @@ function parseTags(value: unknown): string[] {
   if (typeof value === "string") return value.trim() ? value.trim().split(/\s+/) : [];
   return [];
 }
-
 
 interface PaletteProps {
   navigate: (title: string) => void;
@@ -102,15 +100,17 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
       return;
     }
 
-    const bridge = (window as Window & {
-      __TW_TAURI_BRIDGE__?: {
-        semantic_search?: (
-          query: string,
-          limit?: number,
-          debug?: boolean,
-        ) => Promise<{ results: SemanticSearchResult[] }>;
-      };
-    }).__TW_TAURI_BRIDGE__;
+    const bridge = (
+      window as Window & {
+        __TW_TAURI_BRIDGE__?: {
+          semantic_search?: (
+            query: string,
+            limit?: number,
+            debug?: boolean,
+          ) => Promise<{ results: SemanticSearchResult[] }>;
+        };
+      }
+    ).__TW_TAURI_BRIDGE__;
     if (!bridge?.semantic_search) {
       setSemanticFailed(true);
       setSemanticResults([]);
@@ -144,9 +144,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
   const lowered = query.trim().toLowerCase();
   const lexicalResults = lowered
     ? entries.filter((entry) => {
-        return (
-          entry.title.toLowerCase().includes(lowered) || entry.text.toLowerCase().includes(lowered)
-        );
+        return entry.title.toLowerCase().includes(lowered) || entry.text.toLowerCase().includes(lowered);
       })
     : entries;
 
@@ -191,9 +189,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
     >
       <DialogContent className="p-0 outline-none" onPointerDownOutside={closeAndReset}>
         <DialogTitle className="sr-only">Command Menu</DialogTitle>
-        <DialogDescription className="sr-only">
-          Search notes and run quick actions.
-        </DialogDescription>
+        <DialogDescription className="sr-only">Search notes and run quick actions.</DialogDescription>
         <Command shouldFilter={false} className="flex flex-col overflow-hidden">
           <div className="flex items-center gap-[9px] px-3.5 h-[46px] border-b border-border shrink-0">
             <Search className="size-[15px] text-muted-foreground shrink-0" />
@@ -222,100 +218,104 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
                 ))}
               </Command.Group>
             ) : (
-            <>
-            {tiddlerCommands.length > 0 && (
-              <Command.Group heading={`This tiddler: ${target}`} className={groupCls}>
-                {tiddlerCommands.map((command) => (
-                  <Command.Item
-                    key={command.id}
-                    className={itemCls}
-                    value={command.id}
-                    onSelect={() => {
-                      if (command.options) {
-                        setPending(command);
-                        setQuery("");
-                        return;
-                      }
-                      command.run(target);
-                      closeAndReset();
-                    }}
-                  >
-                    <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{command.label}</span>
-                  </Command.Item>
-                ))}
-              </Command.Group>
-            )}
-            <Command.Group heading="Actions" className={groupCls}>
-              <Command.Item
-                className={itemCls}
-                onSelect={() => {
-                  createNewNote();
-                  closeAndReset();
-                }}
-              >
-                <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New note</span>
-              </Command.Item>
-              <Command.Item
-                className={itemCls}
-                onSelect={() => {
-                  createNewJournal();
-                  closeAndReset();
-                }}
-              >
-                <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New journal</span>
-              </Command.Item>
-            </Command.Group>
-            <Command.Group heading="Notes" className={groupCls}>
-              {visibleSemantic.length > 0 ? (
-                visibleSemantic.map((entry) => (
-                  <Command.Item
-                    key={entry.title}
-                    className={itemCls}
-                    value={`${entry.title} ${toPlainSnippet(entry.snippet)}`}
-                    onSelect={() => {
-                      navigate(entry.title);
-                      closeAndReset();
-                    }}
-                  >
-                    <span className="flex items-center gap-2 flex-1 min-w-0">
-                      <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{entry.title}</span>
-                      {entry.matchKinds?.length ? (
-                        <span className="flex gap-1 shrink-0" aria-label="Match kinds">
-                          {entry.matchKinds.slice(0, 3).map((kind) => (
-                            <span
-                              key={`${entry.title}-${kind}`}
-                              className="inline-flex items-center h-4 px-[5px] rounded-[3px] text-[10px] font-medium bg-primary/[0.14] text-primary"
-                            >
-                              {kind}
-                            </span>
-                          ))}
+              <>
+                {tiddlerCommands.length > 0 && (
+                  <Command.Group heading={`This tiddler: ${target}`} className={groupCls}>
+                    {tiddlerCommands.map((command) => (
+                      <Command.Item
+                        key={command.id}
+                        className={itemCls}
+                        value={command.id}
+                        onSelect={() => {
+                          if (command.options) {
+                            setPending(command);
+                            setQuery("");
+                            return;
+                          }
+                          command.run(target);
+                          closeAndReset();
+                        }}
+                      >
+                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+                          {command.label}
                         </span>
-                      ) : null}
-                    </span>
-                    {entry.snippet ? (
-                      <span className="text-[11.5px] text-muted-foreground overflow-hidden text-ellipsis whitespace-nowrap max-w-[200px]">
-                        {toPlainSnippet(entry.snippet)}
-                      </span>
-                    ) : null}
-                  </Command.Item>
-                ))
-              ) : (
-                visibleLexical.map((entry) => (
+                      </Command.Item>
+                    ))}
+                  </Command.Group>
+                )}
+                <Command.Group heading="Actions" className={groupCls}>
                   <Command.Item
-                    key={entry.title}
                     className={itemCls}
-                    value={`${entry.title} ${entry.text}`}
                     onSelect={() => {
-                      navigate(entry.title);
+                      createNewNote();
                       closeAndReset();
                     }}
                   >
-                    <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{entry.title}</span>
+                    <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New note</span>
                   </Command.Item>
-                ))
-              )}
-            </Command.Group>
-            </>
+                  <Command.Item
+                    className={itemCls}
+                    onSelect={() => {
+                      createNewJournal();
+                      closeAndReset();
+                    }}
+                  >
+                    <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New journal</span>
+                  </Command.Item>
+                </Command.Group>
+                <Command.Group heading="Notes" className={groupCls}>
+                  {visibleSemantic.length > 0
+                    ? visibleSemantic.map((entry) => (
+                        <Command.Item
+                          key={entry.title}
+                          className={itemCls}
+                          value={`${entry.title} ${toPlainSnippet(entry.snippet)}`}
+                          onSelect={() => {
+                            navigate(entry.title);
+                            closeAndReset();
+                          }}
+                        >
+                          <span className="flex items-center gap-2 flex-1 min-w-0">
+                            <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+                              {entry.title}
+                            </span>
+                            {entry.matchKinds?.length ? (
+                              <span className="flex gap-1 shrink-0" aria-label="Match kinds">
+                                {entry.matchKinds.slice(0, 3).map((kind) => (
+                                  <span
+                                    key={`${entry.title}-${kind}`}
+                                    className="inline-flex items-center h-4 px-[5px] rounded-[3px] text-[10px] font-medium bg-primary/[0.14] text-primary"
+                                  >
+                                    {kind}
+                                  </span>
+                                ))}
+                              </span>
+                            ) : null}
+                          </span>
+                          {entry.snippet ? (
+                            <span className="text-[11.5px] text-muted-foreground overflow-hidden text-ellipsis whitespace-nowrap max-w-[200px]">
+                              {toPlainSnippet(entry.snippet)}
+                            </span>
+                          ) : null}
+                        </Command.Item>
+                      ))
+                    : visibleLexical.map((entry) => (
+                        <Command.Item
+                          key={entry.title}
+                          className={itemCls}
+                          value={`${entry.title} ${entry.text}`}
+                          onSelect={() => {
+                            navigate(entry.title);
+                            closeAndReset();
+                          }}
+                        >
+                          <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+                            {entry.title}
+                          </span>
+                        </Command.Item>
+                      ))}
+                </Command.Group>
+              </>
             )}
             {!pending && searching && (
               <div className="py-2.5 px-2 text-[12.5px] text-muted-foreground text-center">
@@ -333,11 +333,15 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
           </Command.List>
           <div className="flex items-center gap-3 px-3.5 h-9 border-t border-border shrink-0">
             <span className="inline-flex items-center gap-[5px] text-[11px] text-muted-foreground/80">
-              <span className="inline-flex items-center h-[18px] px-[5px] rounded bg-secondary border border-border text-[10.5px] text-muted-foreground/90 font-medium">↵</span>
+              <span className="inline-flex items-center h-[18px] px-[5px] rounded bg-secondary border border-border text-[10.5px] text-muted-foreground/90 font-medium">
+                ↵
+              </span>
               open
             </span>
             <span className="inline-flex items-center gap-[5px] text-[11px] text-muted-foreground/80">
-              <span className="inline-flex items-center h-[18px] px-[5px] rounded bg-secondary border border-border text-[10.5px] text-muted-foreground/90 font-medium">esc</span>
+              <span className="inline-flex items-center h-[18px] px-[5px] rounded bg-secondary border border-border text-[10.5px] text-muted-foreground/90 font-medium">
+                esc
+              </span>
               close
             </span>
           </div>
@@ -359,11 +363,7 @@ class CmdkWidget extends BaseWidget {
     this.domNodes.push(container);
     this.root = createRoot(container);
     this.root.render(
-      <Palette
-        navigate={this.navigate}
-        createNewNote={this.createNewNote}
-        createNewJournal={this.createNewJournal}
-      />,
+      <Palette navigate={this.navigate} createNewNote={this.createNewNote} createNewJournal={this.createNewJournal} />,
     );
   }
 
@@ -408,9 +408,7 @@ class CmdkWidget extends BaseWidget {
       ...parseTags(configTagsTiddler?.fields?.tags),
     ].join(" ");
 
-    $tw.wiki.addTiddler(
-      new $tw.Tiddler({ title, text, tags: tagList.trim(), type: "text/vnd.tiddlywiki" }),
-    );
+    $tw.wiki.addTiddler(new $tw.Tiddler({ title, text, tags: tagList.trim(), type: "text/vnd.tiddlywiki" }));
     this.navigate(title);
   };
 }

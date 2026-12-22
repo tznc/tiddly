@@ -100,7 +100,10 @@ fn approval_title(key: &ApprovalKey, title: &str) -> String {
 /// The local approval key for a wiki: read from the app's secret store (outside the
 /// wiki folder), or created on first use.
 pub(crate) fn approval_key(secrets: &dyn SecretStore, wiki_root: &str) -> AppResult<ApprovalKey> {
-    let name = format!("plugin-approval-{}", &to_hex(&Sha256::digest(wiki_root.as_bytes()))[..32]);
+    let name = format!(
+        "plugin-approval-{}",
+        &to_hex(&Sha256::digest(wiki_root.as_bytes()))[..32]
+    );
     if let Some(stored) = secrets.get(&name)? {
         return stored
             .try_into()
@@ -180,7 +183,9 @@ mod tests {
 
     fn store_with_pack(temp: &tempfile::TempDir) -> WikiStore {
         let mut store = WikiStore::new(temp.path().join("wiki")).expect("store");
-        store.save_tiddler(TITLE, pack(r#"{"tiddlers":{}}"#)).expect("save");
+        store
+            .save_tiddler(TITLE, pack(r#"{"tiddlers":{}}"#))
+            .expect("save");
         store
     }
 
@@ -198,7 +203,12 @@ mod tests {
         let approval = sign(&KEY, TITLE, &content_hash(&pack("{}")));
         assert!(verify(&KEY, TITLE, &pack("{}"), &approval));
         assert!(!verify(&KEY, TITLE, &pack(r#"{"x":1}"#), &approval));
-        assert!(!verify(&KEY, "$:/plugins/user/other", &pack("{}"), &approval));
+        assert!(!verify(
+            &KEY,
+            "$:/plugins/user/other",
+            &pack("{}"),
+            &approval
+        ));
         assert!(!verify(&[8u8; 32], TITLE, &pack("{}"), &approval));
         assert!(!verify(&KEY, TITLE, &pack("{}"), ""));
     }
@@ -220,11 +230,19 @@ mod tests {
 
         let state = store.plugin_boot_state(&[KEY]);
         assert_eq!(state.approved.len(), 1);
-        assert_eq!(state.approved[0].get("title").map(String::as_str), Some(TITLE));
+        assert_eq!(
+            state.approved[0].get("title").map(String::as_str),
+            Some(TITLE)
+        );
         assert!(state.pending.is_empty() && state.disabled.is_empty());
 
-        store.save_tiddler(TITLE, pack(r#"{"tiddlers":{"a":{}}}"#)).expect("edit");
-        assert_eq!(store.plugin_boot_state(&[KEY]).pending, vec![TITLE.to_string()]);
+        store
+            .save_tiddler(TITLE, pack(r#"{"tiddlers":{"a":{}}}"#))
+            .expect("edit");
+        assert_eq!(
+            store.plugin_boot_state(&[KEY]).pending,
+            vec![TITLE.to_string()]
+        );
     }
 
     #[test]
@@ -232,7 +250,10 @@ mod tests {
         let temp = tempdir().expect("temp");
         let mut store = store_with_pack(&temp);
         store.approve_plugin(&[9u8; 32], TITLE).expect("approve");
-        assert_eq!(store.plugin_boot_state(&[KEY]).pending, vec![TITLE.to_string()]);
+        assert_eq!(
+            store.plugin_boot_state(&[KEY]).pending,
+            vec![TITLE.to_string()]
+        );
     }
 
     #[test]
@@ -259,7 +280,10 @@ mod tests {
         let temp = tempdir().expect("temp");
         let mut store = store_with_pack(&temp);
         store.approve_plugin(&KEY, TITLE).expect("approve");
-        assert!(store.plugin_boot_state(&[[9u8; 32], KEY]).pending.is_empty());
+        assert!(store
+            .plugin_boot_state(&[[9u8; 32], KEY])
+            .pending
+            .is_empty());
     }
 
     #[test]

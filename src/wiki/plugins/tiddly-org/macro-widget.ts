@@ -110,7 +110,9 @@ class OrgMacroValueWidget extends BaseWidget {
       const date = kind === "now" ? new Date() : fields(title)?.[kind];
       const format = strftimeToTw(this.getAttribute("format", ""), DEFAULT_FORMAT[kind]);
       // Duck-typed: in Node, TW modules run in their own realm, so `instanceof Date` fails.
-      return typeof (date as Date | undefined)?.getTime === "function" ? $tw.utils.formatDateString(date as Date, format) : "";
+      return typeof (date as Date | undefined)?.getTime === "function"
+        ? $tw.utils.formatDateString(date as Date, format)
+        : "";
     }
     if (kind === "property") return inheritedField(fields, this.getAttribute("target", "") || title, name);
     if (kind === "keyword") return String(fields(title)?.[name] ?? "");

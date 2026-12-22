@@ -92,7 +92,11 @@ fn incremental_update_delete_and_rename_keep_index_consistent() {
 
     app.put_tiddler(
         "Alpha",
-        field_map([("title", "Alpha"), ("text", "See [[Beta]]"), ("tags", "x x")]),
+        field_map([
+            ("title", "Alpha"),
+            ("text", "See [[Beta]]"),
+            ("tags", "x x"),
+        ]),
     )
     .unwrap();
     app.put_tiddler("Beta", field_map([("title", "Beta"), ("text", "Body")]))
@@ -109,26 +113,24 @@ fn incremental_update_delete_and_rename_keep_index_consistent() {
 
     let before_delete = graph::network(&conn, &wiki_root_str).unwrap();
     assert_eq!(before_delete.stats.node_count, 3);
-    assert!(
-        before_delete
-            .edges
-            .iter()
-            .any(|edge| edge.source == "Alpha" && edge.target == "Beta" && edge.relation == "wikilink")
-    );
+    assert!(before_delete.edges.iter().any(|edge| edge.source == "Alpha"
+        && edge.target == "Beta"
+        && edge.relation == "wikilink"));
 
     graph::incremental_delete(&conn, &wiki_root_str, "Beta", "20260103000000000").unwrap();
     let after_delete = graph::network(&conn, &wiki_root_str).unwrap();
     assert!(!after_delete.nodes.iter().any(|node| node.title == "Beta"));
-    assert!(
-        !after_delete
-            .edges
-            .iter()
-            .any(|edge| edge.source == "Alpha" && edge.target == "Beta")
-    );
+    assert!(!after_delete
+        .edges
+        .iter()
+        .any(|edge| edge.source == "Alpha" && edge.target == "Beta"));
 
     graph::incremental_delete(&conn, &wiki_root_str, "Alpha", "20260104000000000").unwrap();
-    app.put_tiddler("Gamma", field_map([("title", "Gamma"), ("text", "See [[Beta]]")]))
-        .unwrap();
+    app.put_tiddler(
+        "Gamma",
+        field_map([("title", "Gamma"), ("text", "See [[Beta]]")]),
+    )
+    .unwrap();
     let gamma = app.get_tiddler("Gamma").unwrap();
     graph::incremental_upsert(&conn, &wiki_root_str, "Gamma", &gamma, "20260104000000000").unwrap();
     let status = graph::status(&conn, &wiki_root_str).unwrap();
@@ -141,10 +143,19 @@ fn full_reindex_and_status_are_scoped_per_wiki_root() {
     graph::init_schema(&conn).unwrap();
 
     let wiki_a = vec![
-        ("A".to_string(), field_map([("title", "A"), ("text", "[[B]]"), ("tags", "x")])),
-        ("B".to_string(), field_map([("title", "B"), ("text", "Body")])),
+        (
+            "A".to_string(),
+            field_map([("title", "A"), ("text", "[[B]]"), ("tags", "x")]),
+        ),
+        (
+            "B".to_string(),
+            field_map([("title", "B"), ("text", "Body")]),
+        ),
     ];
-    let wiki_b = vec![("Z".to_string(), field_map([("title", "Z"), ("text", "Body")]))];
+    let wiki_b = vec![(
+        "Z".to_string(),
+        field_map([("title", "Z"), ("text", "Body")]),
+    )];
 
     graph::full_reindex(&conn, "wiki-a", &wiki_a, "20260101000000000", "startup").unwrap();
     graph::full_reindex(&conn, "wiki-b", &wiki_b, "20260101000000000", "startup").unwrap();
@@ -204,8 +215,13 @@ fn graph_write_failure_does_not_block_core_tiddler_save() {
     let conn = open_conn(temp.path());
     conn.execute("DROP TABLE graph_edges", []).unwrap();
 
-    let graph_err =
-        graph::incremental_upsert(&conn, &wiki_root_str, "SafeSave", &fields, "20260105000000000");
+    let graph_err = graph::incremental_upsert(
+        &conn,
+        &wiki_root_str,
+        "SafeSave",
+        &fields,
+        "20260105000000000",
+    );
     assert!(graph_err.is_err());
 
     let saved = app.get_tiddler("SafeSave").unwrap();

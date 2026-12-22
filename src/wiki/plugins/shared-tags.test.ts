@@ -4,11 +4,13 @@ import { buildTagTree } from "./shared-tags";
 
 describe("hierarchical tag tree", () => {
   it("aggregates descendants under parent tags", () => {
-    const tree = buildTagTree(new Map([
-      ["MyTag", ["One"]],
-      ["MyTag/Other Tag", ["Two", "Three"]],
-      ["MyTag/Other Tag/Deep", ["Three"]],
-    ]));
+    const tree = buildTagTree(
+      new Map([
+        ["MyTag", ["One"]],
+        ["MyTag/Other Tag", ["Two", "Three"]],
+        ["MyTag/Other Tag/Deep", ["Three"]],
+      ]),
+    );
 
     expect(tree).toHaveLength(1);
     expect(tree[0].path).toBe("MyTag");

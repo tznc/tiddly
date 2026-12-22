@@ -7,19 +7,25 @@ import { twPutTiddler } from "../src/lib/api";
 import { resetTauriMocks, setCommandHandler } from "./setup";
 import { TestWiki } from "./test-utils";
 
-// Supabase stands in for the hosted project; everything else is real: the
-// Rust commands, and the wiki iframe's TiddlyWiki building the site.
 const calls: Record<string, unknown>[] = [];
-// A Supabase client also switches on the sync panel's Google sign-in link handler.
-vi.mock("@tauri-apps/plugin-deep-link", () => ({ getCurrent: vi.fn(async () => null), onOpenUrl: vi.fn(async () => () => {}) }));
+vi.mock("@tauri-apps/plugin-deep-link", () => ({
+  getCurrent: vi.fn(async () => null),
+  onOpenUrl: vi.fn(async () => () => {}),
+}));
 vi.mock("../src/sync/auth", async (importOriginal) => {
   const table = (rows: unknown) => ({
-    select: () => ({ maybeSingle: async () => ({ data: rows, error: null }), order: async () => ({ data: [], error: null }) }),
+    select: () => ({
+      maybeSingle: async () => ({ data: rows, error: null }),
+      order: async () => ({ data: [], error: null }),
+    }),
   });
   return {
     ...(await importOriginal<object>()),
     supabase: {
-      auth: { getSession: async () => ({ data: { session: { access_token: "t" } } }), onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }) },
+      auth: {
+        getSession: async () => ({ data: { session: { access_token: "t" } } }),
+        onAuthStateChange: () => ({ data: { subscription: { unsubscribe() {} } } }),
+      },
       from: (name: string) => table(name === "usernames" ? { username: "alice" } : null),
       rpc: async () => ({ data: null, error: null }),
       functions: {
@@ -27,7 +33,10 @@ vi.mock("../src/sync/auth", async (importOriginal) => {
           calls.push(body);
           if (body.action === "begin") return { data: { wikiId: "w1", version: "v1" }, error: null };
           if (body.action === "sign")
-            return { data: { urls: Object.fromEntries((body.paths as string[]).map((p) => [p, `https://r2.test/${p}`])) }, error: null };
+            return {
+              data: { urls: Object.fromEntries((body.paths as string[]).map((p) => [p, `https://r2.test/${p}`])) },
+              error: null,
+            };
           return { data: { url: "https://pub.tiddly.app/alice/notes/" }, error: null };
         },
       },
@@ -43,7 +52,7 @@ afterEach(() => {
 it("opens from the wiki, previews the real tiddlers and publishes them", async () => {
   const uploads: { url: string; body: string }[] = [];
   setCommandHandler("publish_upload", (args) => {
-    uploads.push(...((args as { files: { url: string; body: string }[] }).files));
+    uploads.push(...(args as { files: { url: string; body: string }[] }).files);
     return null;
   });
   render(<App />);

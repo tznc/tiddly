@@ -4,10 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-const script = join(
-  import.meta.dirname,
-  "../../web/demo/scripts/check-assets.ts",
-);
+const script = join(import.meta.dirname, "../../web/demo/scripts/check-assets.ts");
 const gitignoredVideoDir = join(import.meta.dirname, "../../web/static/video");
 const aside = join(mkdtempSync(join(tmpdir(), "demo-video-")), "video");
 

@@ -24,7 +24,9 @@ describe("applyActionResult", () => {
   });
 
   it("rewrite replaces the text", () => {
-    expect(applyActionResult("rewrite", { title: "Note", text: "x" }, "Better text\n")).toEqual({ text: "Better text" });
+    expect(applyActionResult("rewrite", { title: "Note", text: "x" }, "Better text\n")).toEqual({
+      text: "Better text",
+    });
   });
 
   it("tags merges suggested tags into existing ones without duplicates", () => {

@@ -14,8 +14,6 @@ test("npm run build:app-css compiles the app's Tailwind CSS to one file", () => 
     assert.doesNotMatch(css, /@import "tailwindcss"/);
     assert.match(css, /tailwindcss v4/);
     assert.match(css, /\.bg-card\b/);
-    // The site's CSS is in cascade layers (Docusaurus future.v4). Unlayered,
-    // the app's CSS wins over it whichever stylesheet loads first.
     assert.doesNotMatch(css, /@layer\b/);
   } finally {
     rmSync(dir, { recursive: true, force: true });

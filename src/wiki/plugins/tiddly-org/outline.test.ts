@@ -3,7 +3,6 @@ import { type OutlineEdit, moveSubtree, shiftHeading } from "./outline";
 
 const DOC = ["* A", "text a", "** A1", "* B", "** B1", "b1 text", "* C"];
 
-/** Applies an edit to a copy of `lines`. */
 const apply = (lines: string[], edit: OutlineEdit | null) => {
   if (!edit) return null;
   const out = [...lines];
@@ -35,11 +34,7 @@ describe("moveSubtree", () => {
 
   it("keeps the document's final newline at the end", () => {
     const doc = ["* A", "* B", ""];
-    expect(apply(doc, moveSubtree(doc, 1, -1))?.lines).toEqual([
-      "* B",
-      "* A",
-      "",
-    ]);
+    expect(apply(doc, moveSubtree(doc, 1, -1))?.lines).toEqual(["* B", "* A", ""]);
   });
 
   it("ignores text before the first heading", () => {

@@ -57,9 +57,7 @@ export async function chooseFolder(pid: number, dir: string): Promise<void> {
   // With the location empty and no row selected, Open picks the folder
   // shown, not one of its subfolders.
   keys("ctrl+l", "ctrl+a", "BackSpace", "alt+o");
-  await expect
-    .poll(() => windows(pid, "Select Folder"), { message: "the folder dialog closes" })
-    .toBe("");
+  await expect.poll(() => windows(pid, "Select Folder"), { message: "the folder dialog closes" }).toBe("");
 }
 
 /** Saves to `path` in the open GTK save dialog (titled `title`). */

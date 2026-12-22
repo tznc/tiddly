@@ -35,7 +35,13 @@ export function Pointer({ x, y, scale, clickAge }: { x: number; y: number; scale
           filter: "drop-shadow(0 2px 3px rgba(0,0,0,0.45))",
         }}
       >
-        <path d="M5 2.5v17.2l4.3-4.1 2.8 6.4 3-1.3-2.8-6.3h6.1z" fill={C.fg} stroke="#fff" strokeWidth="1.5" strokeLinejoin="round" />
+        <path
+          d="M5 2.5v17.2l4.3-4.1 2.8 6.4 3-1.3-2.8-6.3h6.1z"
+          fill={C.fg}
+          stroke="#fff"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
       </svg>
     </>
   );

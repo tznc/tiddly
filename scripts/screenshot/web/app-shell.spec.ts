@@ -1,13 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { capture } from "./capture";
 
-// The web app shell (plugins/app-shell.ts) on the Docusaurus site. It runs on
-// the wasm core, which the build must have at build/app/core/
-// (`bash ../scripts/release/build-web-core.sh build/app/core`).
-
 const wikiBooted = async (page: import("@playwright/test").Page) => {
   const wiki = page.frameLocator('iframe[src*="/app/wiki/"]');
-  // The sidebar renders at every width; the story river does not fit a phone.
   await expect(wiki.getByText("Zettelkasten", { exact: true }).first()).toBeVisible({
     timeout: 30_000,
   });
@@ -41,7 +36,6 @@ test("app-shell: docs keep the site styles after visiting the app", async ({ pag
   });
 });
 
-// The dashboard's "Open in web" link. Plain static hosting: no middleware.
 test("app-shell: a synced wiki opens at /app/?wiki=", async ({ page }, info) => {
   await page.goto("/app/?wiki=alice/thesis");
   await expect(page.getByRole("heading", { name: "Preparing your workspace" })).toBeVisible();

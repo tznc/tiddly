@@ -22,7 +22,15 @@ export type JsonCanvasImport = {
 /** Reads a tiddler's text from the wiki on disk; `undefined` when it does not exist. */
 export type WikiReader = { getText: (title: string) => Promise<string | undefined> };
 
-type RawNode = { id?: unknown; type?: unknown; x?: unknown; y?: unknown; file?: unknown; text?: unknown; url?: unknown };
+type RawNode = {
+  id?: unknown;
+  type?: unknown;
+  x?: unknown;
+  y?: unknown;
+  file?: unknown;
+  text?: unknown;
+  url?: unknown;
+};
 type RawEdge = { fromNode?: unknown; toNode?: unknown };
 
 const NOT_JSON_CANVAS = "Not a JSON Canvas file.";
@@ -38,7 +46,11 @@ const firstLineTitle = (text: string): string =>
     .trim()
     .slice(0, 60) || "Untitled";
 
-export const importJsonCanvas = async (source: string, canvasTitle: string, wiki: WikiReader): Promise<JsonCanvasImport> => {
+export const importJsonCanvas = async (
+  source: string,
+  canvasTitle: string,
+  wiki: WikiReader,
+): Promise<JsonCanvasImport> => {
   let data: { nodes?: unknown; edges?: unknown };
   try {
     data = JSON.parse(source);

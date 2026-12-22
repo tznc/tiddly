@@ -1,8 +1,4 @@
-import {
-  createClient,
-  type Session,
-  type SupabaseClient,
-} from "@supabase/supabase-js";
+import { createClient, type Session, type SupabaseClient } from "@supabase/supabase-js";
 
 import { syncSetAuth, type SyncAuth } from "../lib/api";
 
@@ -42,12 +38,9 @@ if (env.VITE_E2E === "1" && supabase) {
 /** The part of the Supabase client that `connectAuth` uses. */
 export interface AuthClient {
   auth: {
-    onAuthStateChange: (
-      callback: (
-        event: string,
-        session: Pick<Session, "access_token"> | null,
-      ) => void,
-    ) => { data: { subscription: { unsubscribe: () => void } } };
+    onAuthStateChange: (callback: (event: string, session: Pick<Session, "access_token"> | null) => void) => {
+      data: { subscription: { unsubscribe: () => void } };
+    };
   };
 }
 
@@ -59,14 +52,9 @@ export const connectAuth = (
   onChange: () => void = () => {},
 ) => {
   const { data } = client.auth.onAuthStateChange((_event, session) => {
-    const auth = session
-      ? { ...config, accessToken: session.access_token }
-      : null;
+    const auth = session ? { ...config, accessToken: session.access_token } : null;
     void setAuth(auth).then(onChange, (error: unknown) => {
-      console.error(
-        "[tiddly] sync: could not pass the session to the app",
-        error,
-      );
+      console.error("[tiddly] sync: could not pass the session to the app", error);
     });
   });
   return () => data.subscription.unsubscribe();
