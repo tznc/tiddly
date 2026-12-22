@@ -3,6 +3,41 @@ tags: $:/tags/RawMarkup
 type: text/plain
 
 <script>
+/* A sandboxed preview has no storage and may only send messages to the window that holds it.
+ * Reading either throws, and the wiki reads both while it boots. So a preview gets storage in
+ * memory and looks like a top window; the real parent stays reachable as __TIDDLY_HOST__. */
+(function () {
+  if (!/[?&](preview|workshop)=1(&|$)/.test(window.location.search) || window.parent === window) return;
+  window.__TIDDLY_HOST__ = window.parent;
+  // Makes a plugin's code part of this page's own script. The browser hides the errors of code
+  // that the wiki core compiles, because a sandbox counts the core's file as another site's.
+  window.__TIDDLY_COMPILE__ = function (params, code) { return new Function(params, code); };
+  window.parent = window;
+  ["localStorage", "sessionStorage"].forEach(function (name) {
+    var items = new Map();
+    var storage = {
+      get length() { return items.size; },
+      key: function (index) { return Array.from(items.keys())[index] ?? null; },
+      getItem: function (key) { return items.get(String(key)) ?? null; },
+      setItem: function (key, value) { items.set(String(key), String(value)); },
+      removeItem: function (key) { items.delete(String(key)); },
+      clear: function () { items.clear(); }
+    };
+    Object.defineProperty(window, name, { configurable: true, value: storage });
+  });
+})();
+
+/* TiddlyWiki saves tiddlers that any window sends it (its GET-RESPONSE message). A preview runs
+ * code nobody has reviewed, so nothing from a sandbox may reach a message listener here. Its
+ * messages arrive as "tiddly:sandbox-message" events, for the code that opened the sandbox. */
+window.addEventListener("message", function (event) {
+  var shell = window.__TIDDLY_HOST__ || window.parent;
+  if (event.origin !== "null" || event.source === window || event.source === shell) return;
+  event.stopImmediatePropagation();
+  var detail = { source: event.source, data: event.data };
+  window.dispatchEvent(new CustomEvent("tiddly:sandbox-message", { detail: detail }));
+}, true);
+
 /* Plugin preview (agent tool plugin_preview). The shell loads the wiki with ?preview=1 in a
  * sandboxed iframe (opaque origin, no Tauri bridge, so nothing reaches disk) and passes
  * {id, packs, seed, open} as JSON in the frame's name. Preload the draft packs and seed
