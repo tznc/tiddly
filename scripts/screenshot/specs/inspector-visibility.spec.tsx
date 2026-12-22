@@ -20,7 +20,8 @@ it("captures the inspector shown for a tiddler and hidden on a plugin page", asy
   await captureDocument(iframeDoc, {
     name: "inspector-visibility-02-calendar",
     expectations: [
-      "On the Calendar page there is no right-hand inspector panel; the main area extends to the right edge.",
+      "On the Calendar page there is no right-hand inspector panel.",
+      "The Calendar card has an equal gap on its left and right sides.",
     ],
   });
 
