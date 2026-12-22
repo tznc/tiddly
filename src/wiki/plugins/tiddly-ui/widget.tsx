@@ -1,5 +1,6 @@
 import { Component, type ComponentType, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { explainError } from "./react-errors";
 import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
 
 type Fields = Record<string, unknown>;
@@ -44,7 +45,7 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
     if (!this.state.error) return this.props.children;
     return (
       <p role="alert" className="text-sm text-destructive">
-        This plugin stopped: {String(this.state.error.message ?? this.state.error)}
+        This plugin stopped: {explainError(String(this.state.error.message ?? this.state.error))}
       </p>
     );
   }
