@@ -114,6 +114,16 @@ export const renderComponent = async (base) => {
   return { page, guide: guide.join("\n\n") };
 };
 
+/** `page` with its first sentence as the frontmatter description, which search engines show. */
+export const withDescription = (page) => {
+  const [, paragraph] = page.match(/^# .+\n\n(.+)/m);
+  const [sentence] = paragraph
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/`/g, "")
+    .match(/^.+?[.](?= |$)|^.+/);
+  return page.replace("\n---\n", `\ndescription: ${JSON.stringify(sentence)}\n---\n`);
+};
+
 /** Renders every doc; with `write`, saves the stale ones. Returns each file and whether it was current. */
 export const buildDocs = async ({ write }) => {
   const intro = readFileSync(path.join(ROOT, INTRO), "utf8").trim();
@@ -123,16 +133,20 @@ export const buildDocs = async ({ write }) => {
     .sort();
   const rendered = await Promise.all(bases.map(renderComponent));
   const files = [
-    { path: `${WEB_DIR}/index.md`, text: `---\ntitle: UI kit\nsidebar_position: 0\n---\n\n${GENERATED}\n\n${intro}\n` },
+    {
+      path: `${WEB_DIR}/index.md`,
+      text: `---\ntitle: UI kit overview\nsidebar_position: 0\n---\n\n${GENERATED}\n\n${intro}\n`,
+    },
     ...bases.map((base, index) => ({ path: `${WEB_DIR}/${base}.md`, text: rendered[index].page })),
     { path: GUIDE, text: `${intro}\n\n${rendered.map((entry) => entry.guide).join("\n\n")}\n` },
   ];
   return files.map((file) => {
     const target = path.join(ROOT, file.path);
-    const upToDate = existsSync(target) && readFileSync(target, "utf8") === file.text;
+    const text = file.path === GUIDE ? file.text : withDescription(file.text);
+    const upToDate = existsSync(target) && readFileSync(target, "utf8") === text;
     if (write && !upToDate) {
       mkdirSync(path.dirname(target), { recursive: true });
-      writeFileSync(target, file.text);
+      writeFileSync(target, text);
     }
     return { path: file.path, upToDate };
   });
