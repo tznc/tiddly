@@ -21,11 +21,7 @@ h(
   kit.Field,
   null,
   h(kit.FieldLabel, { htmlFor: "name" }, "Name"),
-  h(kit.Input, {
-    id: "name",
-    placeholder: "Reading list",
-    "aria-describedby": "name-help",
-  }),
+  h(kit.Input, { id: "name", placeholder: "Reading list", "aria-describedby": "name-help" }),
   h(kit.FieldDescription, { id: "name-help" }, "Shown in the sidebar."),
 )
 ```
@@ -45,11 +41,7 @@ h(
   kit.Field,
   { "data-invalid": true },
   h(kit.FieldLabel, { htmlFor: "slug" }, "Slug"),
-  h(kit.Input, {
-    id: "slug",
-    "aria-invalid": true,
-    defaultValue: "Reading List",
-  }),
+  h(kit.Input, { id: "slug", "aria-invalid": true, defaultValue: "Reading List" }),
   h(kit.FieldError, null, "Use lowercase letters, digits and dashes."),
 )
 ```
@@ -96,18 +88,8 @@ h(
   h(
     kit.FieldGroup,
     null,
-    h(
-      kit.Field,
-      null,
-      h(kit.FieldLabel, { htmlFor: "book-title" }, "Title"),
-      h(kit.Input, { id: "book-title" }),
-    ),
-    h(
-      kit.Field,
-      null,
-      h(kit.FieldLabel, { htmlFor: "book-notes" }, "Notes"),
-      h(kit.Textarea, { id: "book-notes" }),
-    ),
+    h(kit.Field, null, h(kit.FieldLabel, { htmlFor: "book-title" }, "Title"), h(kit.Input, { id: "book-title" })),
+    h(kit.Field, null, h(kit.FieldLabel, { htmlFor: "book-notes" }, "Notes"), h(kit.Textarea, { id: "book-notes" })),
   ),
 )
 ```

@@ -14,8 +14,14 @@ const staticDir = fileURLToPath(new URL("../../static/", import.meta.url));
 const modules = `${root}node_modules/`;
 const site: [from: string, to: string][] = [
   ["../../design/brand/logo-light.png", "img/logo.png"],
-  ["node_modules/@fontsource-variable/gabarito/files/gabarito-latin-wght-normal.woff2", "fonts/gabarito-latin-wght-normal.woff2"],
-  ["node_modules/@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2", "fonts/figtree-latin-wght-normal.woff2"],
+  [
+    "node_modules/@fontsource-variable/gabarito/files/gabarito-latin-wght-normal.woff2",
+    "fonts/gabarito-latin-wght-normal.woff2",
+  ],
+  [
+    "node_modules/@fontsource-variable/figtree/files/figtree-latin-wght-normal.woff2",
+    "fonts/figtree-latin-wght-normal.woff2",
+  ],
   ["node_modules/@fontsource/dm-mono/files/dm-mono-latin-400-normal.woff2", "fonts/dm-mono-latin-400-normal.woff2"],
   ["node_modules/@fontsource/dm-mono/files/dm-mono-latin-500-normal.woff2", "fonts/dm-mono-latin-500-normal.woff2"],
 ];

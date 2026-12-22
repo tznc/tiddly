@@ -29,7 +29,10 @@ export interface AiSummary {
 const functionError = async (error: unknown, fallback: string): Promise<Error> => {
   const context = (error as { context?: unknown } | null)?.context;
   if (context instanceof Response) {
-    const body = (await context.clone().json().catch(() => null)) as { error?: unknown } | null;
+    const body = (await context
+      .clone()
+      .json()
+      .catch(() => null)) as { error?: unknown } | null;
     if (typeof body?.error === "string") return new Error(body.error);
   }
   return new Error(fallback);

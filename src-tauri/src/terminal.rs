@@ -111,7 +111,10 @@ pub fn terminal_spawn(
         .master
         .try_clone_reader()
         .map_err(|error| error.to_string())?;
-    let writer = pair.master.take_writer().map_err(|error| error.to_string())?;
+    let writer = pair
+        .master
+        .take_writer()
+        .map_err(|error| error.to_string())?;
 
     let session_id = Uuid::new_v4().to_string();
     let info = TerminalSessionInfo {
@@ -228,10 +231,15 @@ pub fn terminal_kill(
 }
 
 #[tauri::command]
-pub fn terminal_list(terminal_state: State<'_, TerminalState>) -> AppResult<Vec<TerminalSessionInfo>> {
+pub fn terminal_list(
+    terminal_state: State<'_, TerminalState>,
+) -> AppResult<Vec<TerminalSessionInfo>> {
     let sessions = terminal_state
         .sessions
         .lock()
         .map_err(|error| error.to_string())?;
-    Ok(sessions.values().map(|session| session.info.clone()).collect())
+    Ok(sessions
+        .values()
+        .map(|session| session.info.clone())
+        .collect())
 }

@@ -8,7 +8,10 @@ declare const $tw: {
   rootWidget: unknown;
   wiki: {
     parseText(type: string, text: string, options?: Record<string, unknown>): { tree: unknown[] };
-    makeWidget(parser: unknown, options?: Record<string, unknown>): {
+    makeWidget(
+      parser: unknown,
+      options?: Record<string, unknown>,
+    ): {
       render(parent: Element, nextSibling: Element | null): void;
       destroy(): void;
     };
@@ -26,9 +29,17 @@ interface WikitextPreviewProps {
   title?: string;
 }
 
-export function WikitextPreview({ text, type = "text/vnd.tiddlywiki", inline = false, className, title }: WikitextPreviewProps) {
+export function WikitextPreview({
+  text,
+  type = "text/vnd.tiddlywiki",
+  inline = false,
+  className,
+  title,
+}: WikitextPreviewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const widgetRef = useRef<{ render(parent: Element, nextSibling: Element | null): void; destroy(): void } | null>(null);
+  const widgetRef = useRef<{ render(parent: Element, nextSibling: Element | null): void; destroy(): void } | null>(
+    null,
+  );
 
   useEffect(() => {
     const container = containerRef.current;

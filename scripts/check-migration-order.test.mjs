@@ -7,7 +7,6 @@ import { test } from "node:test";
 
 const script = resolve("scripts/check-migration-order.sh");
 
-/** A repo whose `main` has `mainFiles`; returns helpers to branch and run the check. */
 const repo = (mainFiles) => {
   const dir = mkdtempSync(join(tmpdir(), "migration-order-"));
   const git = (...args) => execFileSync("git", args, { cwd: dir, stdio: "pipe" });
@@ -67,7 +66,13 @@ test("checks every base it is given, so a stacked PR is held to its parent and t
   add("20261222000000_parent.sql");
   git("checkout", "-q", "-b", "child");
   add("20261221000000_mine.sql");
-  const result = spawnSync(script, ["parent", "main"], { cwd: git("rev-parse", "--show-toplevel").toString().trim(), encoding: "utf8" });
+  const result = spawnSync(script, ["parent", "main"], {
+    cwd: git("rev-parse", "--show-toplevel").toString().trim(),
+    encoding: "utf8",
+  });
   assert.equal(result.status, 1);
-  assert.match(result.stdout, /20261221000000_mine\.sql must sort after 20261222000000_parent\.sql, the newest migration on parent/);
+  assert.match(
+    result.stdout,
+    /20261221000000_mine\.sql must sort after 20261222000000_parent\.sql, the newest migration on parent/,
+  );
 });

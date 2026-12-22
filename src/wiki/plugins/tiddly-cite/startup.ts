@@ -6,12 +6,7 @@
  */
 import { citeBridge } from "./bridge";
 import { STYLE_CONFIG } from "./config";
-import {
-  citedKeys,
-  REFERENCE_TAG,
-  type ReferenceWiki,
-  syncReferences,
-} from "./references";
+import { citedKeys, REFERENCE_TAG, type ReferenceWiki, syncReferences } from "./references";
 
 interface TwTiddler {
   getFieldStrings(): Record<string, string>;
@@ -24,10 +19,7 @@ declare const $tw: {
     getTiddlerText(title: string, fallback?: string): string | null;
     addTiddler(tiddler: unknown): void;
     filterTiddlers(filter: string): string[];
-    addEventListener(
-      type: "change",
-      listener: (changes: Record<string, { deleted?: boolean }>) => void,
-    ): void;
+    addEventListener(type: "change", listener: (changes: Record<string, { deleted?: boolean }>) => void): void;
   };
   Tiddler: new (...fields: Record<string, unknown>[]) => unknown;
 };
@@ -53,40 +45,30 @@ exports.startup = () => {
     const style = (wiki.getTiddlerText(STYLE_CONFIG, "") ?? "").trim();
     syncReferences(keys, {
       wiki: referenceWiki,
-      library: (keys) =>
-        api.cite_references!(keys).then((found) => found.items),
+      library: (keys) => api.cite_references!(keys).then((found) => found.items),
       render: (groups) => api.cite_render!(groups, style || undefined),
       style,
-    }).catch((error: unknown) =>
-      console.warn("tiddly-cite: reference sync failed", error),
-    );
+    }).catch((error: unknown) => console.warn("tiddly-cite: reference sync failed", error));
   };
-  const refreshAll = () =>
-    sync(wiki.filterTiddlers(`[tag[${REFERENCE_TAG}]get[cite-key]]`));
+  const refreshAll = () => sync(wiki.filterTiddlers(`[tag[${REFERENCE_TAG}]get[cite-key]]`));
 
   const changed = new Set<string>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   wiki.addEventListener("change", (changes) => {
     if (changes[STYLE_CONFIG]) refreshAll();
     for (const [title, change] of Object.entries(changes)) {
-      if (!change.deleted && !title.startsWith("$:/") && !title.startsWith("@"))
-        changed.add(title);
+      if (!change.deleted && !title.startsWith("$:/") && !title.startsWith("@")) changed.add(title);
     }
     if (changed.size === 0) return;
     clearTimeout(timer);
     timer = setTimeout(() => {
-      const keys = [...changed].flatMap((title) =>
-        citedKeys(wiki.getTiddlerText(title, "") ?? ""),
-      );
+      const keys = [...changed].flatMap((title) => citedKeys(wiki.getTiddlerText(title, "") ?? ""));
       changed.clear();
       sync([...new Set(keys)]);
     }, SYNC_DELAY_MS);
   });
   window.addEventListener("message", (event: MessageEvent) => {
-    if (
-      (event.data as { type?: string } | null)?.type === "tiddly:window-focused"
-    )
-      refreshAll();
+    if ((event.data as { type?: string } | null)?.type === "tiddly:window-focused") refreshAll();
   });
   setTimeout(refreshAll, SYNC_DELAY_MS);
 };

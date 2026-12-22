@@ -11,7 +11,7 @@ export type TourScroll = {
   count: number;
 };
 
-export const activeChapter = ({top, stick, trackHeight, pinHeight, count}: TourScroll): number => {
+export const activeChapter = ({ top, stick, trackHeight, pinHeight, count }: TourScroll): number => {
   const run = trackHeight - pinHeight;
   if (run <= 0) return 0;
   const progress = Math.min(1, Math.max(0, (stick - top) / run));

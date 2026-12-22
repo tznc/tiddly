@@ -49,11 +49,8 @@ const addRunButton = (widget: CodeBlockWidget) => {
   const key = `${lang}:${matches[0].index}`;
   pre.setAttribute("data-babel-key", key);
   let scope: HTMLElement = pre;
-  while (scope.parentElement && !scope.classList.contains("tc-tiddler-body"))
-    scope = scope.parentElement;
-  const nth = Array.from(
-    scope.querySelectorAll(`pre[data-babel-key="${key}"]`),
-  ).indexOf(pre);
+  while (scope.parentElement && !scope.classList.contains("tc-tiddler-body")) scope = scope.parentElement;
+  const nth = Array.from(scope.querySelectorAll(`pre[data-babel-key="${key}"]`)).indexOf(pre);
   const block = matches[nth];
   if (!block) return;
   pre.classList.add("relative", "group");
@@ -72,8 +69,7 @@ exports.platforms = ["browser"];
 exports.after = ["load-modules"];
 exports.synchronous = true;
 exports.startup = () => {
-  const proto = require("$:/core/modules/widgets/codeblock.js").codeblock
-    .prototype;
+  const proto = require("$:/core/modules/widgets/codeblock.js").codeblock.prototype;
   const previous = proto.postRender;
   proto.postRender = function (this: CodeBlockWidget) {
     previous?.call(this);

@@ -56,7 +56,10 @@ pub fn verify(
 ) -> CryptoResult<()> {
     VerifyingKey::from_bytes(public)
         .map_err(|_| "invalid signing key".to_string())?
-        .verify_strict(&signed_bytes(domain, message), &Signature::from_bytes(signature))
+        .verify_strict(
+            &signed_bytes(domain, message),
+            &Signature::from_bytes(signature),
+        )
         .map_err(|_| "signature does not verify".to_string())
 }
 
@@ -116,7 +119,11 @@ impl DeviceKeys {
         Self::from_parts(random(), random(), random())
     }
 
-    fn from_parts(x25519: [u8; KEY_LEN], kem_seed: [u8; KEM_SEED_LEN], signing: [u8; KEY_LEN]) -> Self {
+    fn from_parts(
+        x25519: [u8; KEY_LEN],
+        kem_seed: [u8; KEM_SEED_LEN],
+        signing: [u8; KEY_LEN],
+    ) -> Self {
         Self {
             x25519: StaticSecret::from(x25519),
             kem_seed,
@@ -127,7 +134,12 @@ impl DeviceKeys {
 
     /// For the device's secret store or the recovery backup.
     pub fn secret(&self) -> Vec<u8> {
-        [self.x25519.as_bytes().as_slice(), &self.kem_seed, &self.signing.to_bytes()].concat()
+        [
+            self.x25519.as_bytes().as_slice(),
+            &self.kem_seed,
+            &self.signing.to_bytes(),
+        ]
+        .concat()
     }
 
     pub fn from_secret(secret: &[u8]) -> CryptoResult<Self> {
@@ -156,17 +168,29 @@ impl DeviceKeys {
     }
 
     /// Opens a wiki key wrapped to this device for `version` of the wiki.
-    pub fn unwrap(&self, wrapped: &[u8], wiki_id: &[u8; 16], version: i32) -> CryptoResult<WikiKey> {
+    pub fn unwrap(
+        &self,
+        wrapped: &[u8],
+        wiki_id: &[u8; 16],
+        version: i32,
+    ) -> CryptoResult<WikiKey> {
         let raw = self
             .open_sealed(WRAP_INFO, &wrap_context(wiki_id, version), wrapped)
             .map_err(|_| format!("wrapped wiki key is not for version {version} of this wiki"))?;
-        let raw: [u8; KEY_LEN] = raw.try_into().map_err(|_| "wrapped wiki key has the wrong length")?;
+        let raw: [u8; KEY_LEN] = raw
+            .try_into()
+            .map_err(|_| "wrapped wiki key has the wrong length")?;
         Ok(WikiKey::from_bytes(raw))
     }
 
     /// Opens what [`seal_to_device`] sealed to this device for `domain` and
     /// `context`.
-    pub fn open_sealed(&self, domain: &[u8], context: &[u8], sealed: &[u8]) -> CryptoResult<Vec<u8>> {
+    pub fn open_sealed(
+        &self,
+        domain: &[u8],
+        context: &[u8],
+        sealed: &[u8],
+    ) -> CryptoResult<Vec<u8>> {
         let header = 1 + KEY_LEN + KEM_CIPHERTEXT_LEN;
         if sealed.len() < header + NONCE_LEN || sealed[0] != WRAP_FORMAT {
             return Err("sealed data has an unknown format".into());
@@ -176,10 +200,23 @@ impl DeviceKeys {
         let ct = ml_kem_768::Ciphertext::try_from(kem_ct).map_err(|_| "bad KEM ciphertext")?;
         let dh = self.x25519.diffie_hellman(&XPublic::from(ephemeral));
         let kem_secret = self.kem.decapsulate(&ct);
-        let cipher = hybrid_cipher(domain, dh.as_bytes(), &kem_secret, &ephemeral, kem_ct, &self.public());
+        let cipher = hybrid_cipher(
+            domain,
+            dh.as_bytes(),
+            &kem_secret,
+            &ephemeral,
+            kem_ct,
+            &self.public(),
+        );
         let (nonce, body) = sealed[header..].split_at(NONCE_LEN);
         cipher
-            .decrypt(XNonce::from_slice(nonce), Payload { msg: body, aad: &[domain, context].concat() })
+            .decrypt(
+                XNonce::from_slice(nonce),
+                Payload {
+                    msg: body,
+                    aad: &[domain, context].concat(),
+                },
+            )
             .map_err(|_| "sealed data failed authentication".to_string())
     }
 }
@@ -191,7 +228,12 @@ pub fn wrap_for_device(
     version: i32,
     key: &WikiKey,
 ) -> CryptoResult<Vec<u8>> {
-    seal_to_device(recipient, WRAP_INFO, &wrap_context(wiki_id, version), key.raw())
+    seal_to_device(
+        recipient,
+        WRAP_INFO,
+        &wrap_context(wiki_id, version),
+        key.raw(),
+    )
 }
 
 /// Seals `plaintext` to one device: `3 || ephemeral X25519 || ML-KEM
@@ -210,12 +252,32 @@ pub fn seal_to_device(
         .map_err(|_| "device KEM key has the wrong length")?;
     let ek = ml_kem_768::EncapsulationKey::new(&ek_bytes).map_err(|_| "invalid device KEM key")?;
     let (kem_ct, kem_secret) = ek.encapsulate_deterministic(&random::<KEY_LEN>().into());
-    let cipher = hybrid_cipher(domain, dh.as_bytes(), &kem_secret, &ephemeral_public, kem_ct.as_slice(), recipient);
+    let cipher = hybrid_cipher(
+        domain,
+        dh.as_bytes(),
+        &kem_secret,
+        &ephemeral_public,
+        kem_ct.as_slice(),
+        recipient,
+    );
     let nonce: [u8; NONCE_LEN] = random();
     let body = cipher
-        .encrypt(XNonce::from_slice(&nonce), Payload { msg: plaintext, aad: &[domain, context].concat() })
+        .encrypt(
+            XNonce::from_slice(&nonce),
+            Payload {
+                msg: plaintext,
+                aad: &[domain, context].concat(),
+            },
+        )
         .expect("XChaCha20-Poly1305 encryption does not fail for in-memory input");
-    Ok([&[WRAP_FORMAT][..], &ephemeral_public, kem_ct.as_slice(), &nonce, &body].concat())
+    Ok([
+        &[WRAP_FORMAT][..],
+        &ephemeral_public,
+        kem_ct.as_slice(),
+        &nonce,
+        &body,
+    ]
+    .concat())
 }
 
 /// Both shared secrets and the whole transcript feed the key, so neither
@@ -268,7 +330,12 @@ impl DeviceCert {
     }
 
     pub fn verify(&self, identity: &[u8; KEY_LEN]) -> CryptoResult<()> {
-        verify(identity, CERT_DOMAIN, &self.signed_fields(), &self.signature)
+        verify(
+            identity,
+            CERT_DOMAIN,
+            &self.signed_fields(),
+            &self.signature,
+        )
     }
 }
 
@@ -296,7 +363,10 @@ impl LinkCode {
                 'I' | 'L' => '1',
                 c => c,
             };
-            let digit = CROCKFORD.iter().position(|&a| a as char == c).ok_or("a link code uses only letters and digits")?;
+            let digit = CROCKFORD
+                .iter()
+                .position(|&a| a as char == c)
+                .ok_or("a link code uses only letters and digits")?;
             value = (value << 5) | digit as u64;
             count += 1;
         }
@@ -366,9 +436,16 @@ pub fn safety_number(a: (Uuid, &[u8; KEY_LEN]), b: (Uuid, &[u8; KEY_LEN])) -> St
 
 fn half_safety_number(user_id: Uuid, identity: &[u8; KEY_LEN]) -> String {
     use sha2::Sha512;
-    let mut hash = Sha512::new().chain_update(SAFETY_VERSION).chain_update(identity).chain_update(user_id.as_bytes()).finalize();
+    let mut hash = Sha512::new()
+        .chain_update(SAFETY_VERSION)
+        .chain_update(identity)
+        .chain_update(user_id.as_bytes())
+        .finalize();
     for _ in 1..SAFETY_ITERATIONS {
-        hash = Sha512::new().chain_update(hash).chain_update(identity).finalize();
+        hash = Sha512::new()
+            .chain_update(hash)
+            .chain_update(identity)
+            .finalize();
     }
     hash[..30]
         .chunks(5)

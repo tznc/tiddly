@@ -7,8 +7,17 @@ import { Tabs, TabsTrigger } from "../components/ui/tabs";
 
 export type GraphNodeLite = { id: string; title: string; degree: number; nodeType: string };
 export type GraphEdgeLite = { source: string; target: string; relation: "wikilink" | "tag" };
-export type GraphNetworkLite = { nodes: GraphNodeLite[]; edges: GraphEdgeLite[]; stats: { nodeCount: number; edgeCount: number } };
-export type GraphDetailLite = { title: string; tags: string[]; outgoing: string[]; backlinks: Array<{ title: string; snippet: string }> };
+export type GraphNetworkLite = {
+  nodes: GraphNodeLite[];
+  edges: GraphEdgeLite[];
+  stats: { nodeCount: number; edgeCount: number };
+};
+export type GraphDetailLite = {
+  title: string;
+  tags: string[];
+  outgoing: string[];
+  backlinks: Array<{ title: string; snippet: string }>;
+};
 
 type GraphBridge = {
   graph_network: () => Promise<GraphNetworkLite>;
@@ -17,10 +26,11 @@ type GraphBridge = {
 
 const GRAPH_SELECT_NODE_EVENT = "tiddly-graph:select-node";
 
-declare const window: Window & typeof globalThis & {
-  __TW_TAURI_BRIDGE__?: Partial<GraphBridge>;
-  __TW_WIKI_IFRAME_PRELOAD__?: boolean;
-};
+declare const window: Window &
+  typeof globalThis & {
+    __TW_TAURI_BRIDGE__?: Partial<GraphBridge>;
+    __TW_WIKI_IFRAME_PRELOAD__?: boolean;
+  };
 
 const BRIDGE_MISSING_ERROR = "Graph bridge is unavailable: window.__TW_TAURI_BRIDGE__ is missing.";
 const GRAPH_NETWORK_MISSING_ERROR = "Graph bridge is unavailable: graph_network API is missing.";
@@ -108,7 +118,11 @@ const ensureNetworkLoaded = (): void => {
       setState((prev) => ({ ...prev, network }));
     })
     .catch((error) => {
-      setState((prev) => ({ ...prev, network: null, networkError: graphErrorMessage("Failed to load graph network", error) }));
+      setState((prev) => ({
+        ...prev,
+        network: null,
+        networkError: graphErrorMessage("Failed to load graph network", error),
+      }));
     })
     .finally(() => {
       store.networkPending = false;
@@ -179,9 +193,11 @@ export const resetGraphStoreForTests = (): void => {
 const toPathSubtitle = (title: string): string => `$:/tiddlers/${title.trim().replace(/\s+/g, "-").toLowerCase()}`;
 
 export const deriveNodeConnections = (network: GraphNetworkLite | null, selectedTitle: string) => {
-  if (!network || !selectedTitle) return { incoming: 0, outgoing: 0, topConnections: [] as Array<{ title: string; weight: number }> };
+  if (!network || !selectedTitle)
+    return { incoming: 0, outgoing: 0, topConnections: [] as Array<{ title: string; weight: number }> };
   const selectedNode = network.nodes.find((node) => node.title === selectedTitle || node.id === selectedTitle);
-  if (!selectedNode) return { incoming: 0, outgoing: 0, topConnections: [] as Array<{ title: string; weight: number }> };
+  if (!selectedNode)
+    return { incoming: 0, outgoing: 0, topConnections: [] as Array<{ title: string; weight: number }> };
 
   const incomingEdges = network.edges.filter((edge) => edge.target === selectedNode.id);
   const outgoingEdges = network.edges.filter((edge) => edge.source === selectedNode.id);
@@ -196,7 +212,7 @@ export const deriveNodeConnections = (network: GraphNetworkLite | null, selected
   const titleById = new Map(network.nodes.map((node) => [node.id, node.title]));
   const topConnections = [...weightByNode.entries()]
     .map(([nodeId, weight]) => ({ title: titleById.get(nodeId) ?? nodeId, weight }))
-    .sort((a, b) => (b.weight - a.weight) || a.title.localeCompare(b.title))
+    .sort((a, b) => b.weight - a.weight || a.title.localeCompare(b.title))
     .slice(0, 5);
 
   return {
@@ -222,7 +238,10 @@ const deriveGraphView = (snapshot: GraphStoreState) => {
     };
   }
 
-  const edgeByRelation = snapshot.selectedRelation === "all" ? network.edges : network.edges.filter((edge) => edge.relation === snapshot.selectedRelation);
+  const edgeByRelation =
+    snapshot.selectedRelation === "all"
+      ? network.edges
+      : network.edges.filter((edge) => edge.relation === snapshot.selectedRelation);
   const linkedNodeIds = new Set<string>();
   for (const edge of edgeByRelation) {
     linkedNodeIds.add(edge.source);
@@ -235,7 +254,9 @@ const deriveGraphView = (snapshot: GraphStoreState) => {
     return true;
   });
   const visibleNodeIdSet = new Set(visibleNodes.map((node) => node.id));
-  const visibleEdges = edgeByRelation.filter((edge) => visibleNodeIdSet.has(edge.source) && visibleNodeIdSet.has(edge.target));
+  const visibleEdges = edgeByRelation.filter(
+    (edge) => visibleNodeIdSet.has(edge.source) && visibleNodeIdSet.has(edge.target),
+  );
   const nodeTypeValues = [...new Set(network.nodes.map((node) => node.nodeType))].sort((a, b) => a.localeCompare(b));
 
   return {
@@ -261,7 +282,7 @@ export const deriveGraphAnalysis = (nodes: GraphNodeLite[], edges: GraphEdgeLite
 
   const topDegree = nodes
     .map((node) => ({ title: node.title, degree: degreeMap.get(node.id) ?? 0 }))
-    .sort((a, b) => (b.degree - a.degree) || a.title.localeCompare(b.title))
+    .sort((a, b) => b.degree - a.degree || a.title.localeCompare(b.title))
     .slice(0, 5);
 
   const nodeTypeDistribution = new Map<string, number>();
@@ -270,7 +291,7 @@ export const deriveGraphAnalysis = (nodes: GraphNodeLite[], edges: GraphEdgeLite
   }
 
   const selectedNode = nodes.find((node) => node.title === selectedTitle || node.id === selectedTitle) ?? null;
-  const selectedDegree = selectedNode ? degreeMap.get(selectedNode.id) ?? 0 : 0;
+  const selectedDegree = selectedNode ? (degreeMap.get(selectedNode.id) ?? 0) : 0;
   const rank = selectedNode
     ? topDegree.length === 0
       ? 1
@@ -359,9 +380,14 @@ export const GraphPage = ({ navigate: _navigate }: GraphPageProps): ReactElement
     <section className="mx-auto w-full max-w-[1100px] bg-transparent p-4">
       <div className="mb-2 text-lg font-semibold text-foreground">Graph · all tiddlers</div>
       <div className="mb-3 text-sm text-muted-foreground">
-        {derived.totals.visibleNodes} visible / {derived.totals.totalNodes} total nodes · {derived.totals.visibleEdges} visible / {derived.totals.totalEdges} total edges
+        {derived.totals.visibleNodes} visible / {derived.totals.totalNodes} total nodes · {derived.totals.visibleEdges}{" "}
+        visible / {derived.totals.totalEdges} total edges
       </div>
-      {snapshot.networkError ? <div className="mb-3 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">{snapshot.networkError}</div> : null}
+      {snapshot.networkError ? (
+        <div className="mb-3 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
+          {snapshot.networkError}
+        </div>
+      ) : null}
       <div className="rounded bg-card p-2">
         {canRenderChart ? (
           <div ref={chartContainerRef} style={{ height: "360px" }} />
@@ -398,18 +424,36 @@ export const GraphInspector = ({ navigate }: GraphInspectorProps): ReactElement 
   return (
     <aside className="flex w-[304px] shrink-0 flex-col overflow-hidden border-l border-border bg-background p-3">
       <Tabs className="insp-tabs">
-        <TabsTrigger active={tab === "node"} className="insp-tab" onClick={() => setTab("node")}>Node</TabsTrigger>
-        <TabsTrigger active={tab === "filter"} className="insp-tab" onClick={() => setTab("filter")}>Filter</TabsTrigger>
-        <TabsTrigger active={tab === "analysis"} className="insp-tab" onClick={() => setTab("analysis")}>Analysis</TabsTrigger>
+        <TabsTrigger active={tab === "node"} className="insp-tab" onClick={() => setTab("node")}>
+          Node
+        </TabsTrigger>
+        <TabsTrigger active={tab === "filter"} className="insp-tab" onClick={() => setTab("filter")}>
+          Filter
+        </TabsTrigger>
+        <TabsTrigger active={tab === "analysis"} className="insp-tab" onClick={() => setTab("analysis")}>
+          Analysis
+        </TabsTrigger>
       </Tabs>
 
       <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
-        {snapshot.networkError ? <div className="mb-3 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">{snapshot.networkError}</div> : null}
+        {snapshot.networkError ? (
+          <div className="mb-3 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
+            {snapshot.networkError}
+          </div>
+        ) : null}
         {tab === "node" && (
           <div>
-            {!snapshot.selectedTitle ? <div className="text-xs text-muted-foreground">Select a node from the graph to inspect details.</div> : null}
-            {snapshot.detailLoading ? <div className="mb-2 text-xs text-muted-foreground">Loading node details…</div> : null}
-            {snapshot.detailError ? <div className="mb-2 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">{snapshot.detailError}</div> : null}
+            {!snapshot.selectedTitle ? (
+              <div className="text-xs text-muted-foreground">Select a node from the graph to inspect details.</div>
+            ) : null}
+            {snapshot.detailLoading ? (
+              <div className="mb-2 text-xs text-muted-foreground">Loading node details…</div>
+            ) : null}
+            {snapshot.detailError ? (
+              <div className="mb-2 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
+                {snapshot.detailError}
+              </div>
+            ) : null}
             {snapshot.detail ? (
               <>
                 <Card className="insp-sect">
@@ -424,7 +468,11 @@ export const GraphInspector = ({ navigate }: GraphInspectorProps): ReactElement 
                   <CardHeader className="insp-sect-hd">Tags</CardHeader>
                   <CardContent>
                     <div className="mb-2 flex flex-wrap gap-1">
-                      {snapshot.detail.tags.map((tag) => <Button key={tag} variant="ghost" className="tag" onClick={() => navigate(tag)}>{tag}</Button>)}
+                      {snapshot.detail.tags.map((tag) => (
+                        <Button key={tag} variant="ghost" className="tag" onClick={() => navigate(tag)}>
+                          {tag}
+                        </Button>
+                      ))}
                     </div>
                   </CardContent>
                 </Card>
@@ -437,14 +485,20 @@ export const GraphInspector = ({ navigate }: GraphInspectorProps): ReactElement 
                     <div className="mb-2 flex items-center gap-2 text-[12px]">
                       <span className="w-[58px] text-muted-foreground">Outgoing</span>
                       <span className="h-1.5 flex-1 rounded bg-secondary">
-                        <span className="block h-full rounded bg-[#6366f1]" style={{ width: `${(nodeConnections.outgoing / maxNeighborhood) * 100}%` }} />
+                        <span
+                          className="block h-full rounded bg-[#6366f1]"
+                          style={{ width: `${(nodeConnections.outgoing / maxNeighborhood) * 100}%` }}
+                        />
                       </span>
                       <span className="w-6 text-right">{nodeConnections.outgoing}</span>
                     </div>
                     <div className="flex items-center gap-2 text-[12px]">
                       <span className="w-[58px] text-muted-foreground">Incoming</span>
                       <span className="h-1.5 flex-1 rounded bg-secondary">
-                        <span className="block h-full rounded bg-[#0ea5e9]" style={{ width: `${(nodeConnections.incoming / maxNeighborhood) * 100}%` }} />
+                        <span
+                          className="block h-full rounded bg-[#0ea5e9]"
+                          style={{ width: `${(nodeConnections.incoming / maxNeighborhood) * 100}%` }}
+                        />
                       </span>
                       <span className="w-6 text-right">{nodeConnections.incoming}</span>
                     </div>
@@ -456,13 +510,17 @@ export const GraphInspector = ({ navigate }: GraphInspectorProps): ReactElement 
                   <CardContent>
                     {nodeConnections.topConnections.map((entry) => (
                       <div key={entry.title} className="flex items-center justify-between gap-2 py-0.5">
-                        <button className="truncate text-left text-[12px] text-foreground hover:underline" onClick={() => navigate(entry.title)}>{entry.title}</button>
+                        <button
+                          className="truncate text-left text-[12px] text-foreground hover:underline"
+                          onClick={() => navigate(entry.title)}
+                        >
+                          {entry.title}
+                        </button>
                         <span className="shrink-0 text-[11px] text-muted-foreground">{entry.weight}</span>
                       </div>
                     ))}
                   </CardContent>
                 </Card>
-
               </>
             ) : null}
           </div>
@@ -470,7 +528,9 @@ export const GraphInspector = ({ navigate }: GraphInspectorProps): ReactElement 
 
         {tab === "filter" && (
           <div>
-            <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="graph-filter-node-type">Node type</label>
+            <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="graph-filter-node-type">
+              Node type
+            </label>
             <select
               id="graph-filter-node-type"
               className="mb-3 w-full rounded border border-border bg-card px-2 py-1 text-[12px] text-foreground"
@@ -478,10 +538,16 @@ export const GraphInspector = ({ navigate }: GraphInspectorProps): ReactElement 
               onChange={(event) => setNodeTypeFilter(event.currentTarget.value)}
             >
               <option value="all">all</option>
-              {derived.nodeTypeValues.map((nodeType) => <option key={nodeType} value={nodeType}>{nodeType}</option>)}
+              {derived.nodeTypeValues.map((nodeType) => (
+                <option key={nodeType} value={nodeType}>
+                  {nodeType}
+                </option>
+              ))}
             </select>
 
-            <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="graph-filter-relation">Relation</label>
+            <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="graph-filter-relation">
+              Relation
+            </label>
             <select
               id="graph-filter-relation"
               className="mb-3 w-full rounded border border-border bg-card px-2 py-1 text-[12px] text-foreground"
@@ -501,18 +567,26 @@ export const GraphInspector = ({ navigate }: GraphInspectorProps): ReactElement 
 
         {tab === "analysis" && (
           <div>
-            <div className="mb-2 text-xs text-muted-foreground">Totals: {analysis.totals.nodes} nodes · {analysis.totals.edges} edges</div>
+            <div className="mb-2 text-xs text-muted-foreground">
+              Totals: {analysis.totals.nodes} nodes · {analysis.totals.edges} edges
+            </div>
             <div className="mb-1 text-xs font-semibold text-muted-foreground">Top degree</div>
             {analysis.topDegree.map((entry) => (
-              <div key={entry.title} className="text-[12px] leading-6">{entry.title} · {entry.degree}</div>
+              <div key={entry.title} className="text-[12px] leading-6">
+                {entry.title} · {entry.degree}
+              </div>
             ))}
             <div className="mt-2 mb-1 text-xs font-semibold text-muted-foreground">Node types</div>
             {analysis.nodeTypeDistribution.map(([nodeType, count]) => (
-              <div key={nodeType} className="text-[12px] leading-6">{nodeType} · {count}</div>
+              <div key={nodeType} className="text-[12px] leading-6">
+                {nodeType} · {count}
+              </div>
             ))}
             <div className="mt-2 mb-1 text-xs font-semibold text-muted-foreground">Selected</div>
             {analysis.selected ? (
-              <div className="text-[12px] leading-6">{analysis.selected.title} · degree {analysis.selected.degree} · rank {analysis.selected.rank}</div>
+              <div className="text-[12px] leading-6">
+                {analysis.selected.title} · degree {analysis.selected.degree} · rank {analysis.selected.rank}
+              </div>
             ) : (
               <div className="text-[12px] text-muted-foreground">No node selected.</div>
             )}

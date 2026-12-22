@@ -3,14 +3,7 @@ import { History as HistoryIcon, RotateCcw } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
 import { isMarkdownTiddlerType } from "../shared-utils";
@@ -65,10 +58,7 @@ export const loadHistoryVersions = async (title: string): Promise<HistoryVersion
   return bridge.history_list_versions(title);
 };
 
-export const loadHistoryVersionFields = async (
-  title: string,
-  versionId: number,
-): Promise<HistoryTiddlerFields> => {
+export const loadHistoryVersionFields = async (title: string, versionId: number): Promise<HistoryTiddlerFields> => {
   const bridge = requireHistoryBridge();
   return bridge.history_get_version(title, versionId);
 };
@@ -125,11 +115,15 @@ type DetailTab = "preview" | "diff";
  * code/HTML/wikitext/untyped content always shows as raw text, per `isMarkdownTiddlerType`. */
 function VersionContent({ fields }: { fields: HistoryTiddlerFields }): ReactElement {
   if (isMarkdownTiddlerType(fields)) {
-    return <WikitextPreview type="text/x-markdown" text={fields.text ?? ""} className="tiddly-history-markdown max-w-none text-sm" />;
+    return (
+      <WikitextPreview
+        type="text/x-markdown"
+        text={fields.text ?? ""}
+        className="tiddly-history-markdown max-w-none text-sm"
+      />
+    );
   }
-  return (
-    <pre className="whitespace-pre-wrap font-mono text-sm">{fields.text || "(empty)"}</pre>
-  );
+  return <pre className="whitespace-pre-wrap font-mono text-sm">{fields.text || "(empty)"}</pre>;
 }
 
 /** Inline character-level highlight for a single changed line: unchanged characters plain,
@@ -178,7 +172,11 @@ function MarkdownChangeBlocks({ blocks }: { blocks: ChangeBlock[] }): ReactEleme
               <CharDiffSpans tokens={block.chars} />
             </p>
           ) : (
-            <WikitextPreview type="text/x-markdown" text={block.text} className="tiddly-history-markdown max-w-none text-sm" />
+            <WikitextPreview
+              type="text/x-markdown"
+              text={block.text}
+              className="tiddly-history-markdown max-w-none text-sm"
+            />
           )}
         </div>
       ))}
@@ -367,7 +365,9 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
                     >
                       <div className="flex items-center gap-2">
                         <span className="text-sm font-medium">{formatSnapshotTimestamp(version.snapshotAt)}</span>
-                        <Badge className={version.changeType === "delete" ? "bg-destructive/10 text-destructive" : undefined}>
+                        <Badge
+                          className={version.changeType === "delete" ? "bg-destructive/10 text-destructive" : undefined}
+                        >
                           {version.changeType === "delete" ? "Deleted" : "Saved"}
                         </Badge>
                       </div>
@@ -375,7 +375,9 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
                         <span className="text-xs text-muted-foreground">Revision {version.revision}</span>
                       )}
                       {restoredId === version.id && (
-                        <span className="block text-xs font-medium text-emerald-700 dark:text-emerald-400">Restored</span>
+                        <span className="block text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                          Restored
+                        </span>
                       )}
                     </button>
                   </li>
@@ -422,7 +424,9 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
                     )}
                     <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border bg-muted/20 p-3">
                       {detailError && <p className="text-sm text-destructive">{detailError}</p>}
-                      {!detailError && !selectedFields && <p className="text-sm text-muted-foreground">Loading version…</p>}
+                      {!detailError && !selectedFields && (
+                        <p className="text-sm text-muted-foreground">Loading version…</p>
+                      )}
                       {selectedFields && tab === "preview" && <VersionContent fields={selectedFields} />}
                       {selectedFields && tab === "diff" && changeBlocks && (
                         <>

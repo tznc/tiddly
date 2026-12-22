@@ -37,7 +37,10 @@ pub(crate) fn codex_args(request: &AiRunRequest) -> Vec<String> {
         ]);
         for (name, value) in &request.tool_env {
             args.push("-c".to_string());
-            args.push(format!("mcp_servers.{SERVER_NAME}.env.{name}={}", Value::String(value.clone())));
+            args.push(format!(
+                "mcp_servers.{SERVER_NAME}.env.{name}={}",
+                Value::String(value.clone())
+            ));
         }
     }
     if let Some(id) = resume {
@@ -219,7 +222,9 @@ mod tests {
             tool_env: vec![("TIDDLY_TOOL_URL".into(), "http://127.0.0.1:9/tool".into())],
             ..request()
         });
-        assert!(args.join(" ").contains(r#"-c mcp_servers.tiddly.env.TIDDLY_TOOL_URL="http://127.0.0.1:9/tool""#));
+        assert!(args
+            .join(" ")
+            .contains(r#"-c mcp_servers.tiddly.env.TIDDLY_TOOL_URL="http://127.0.0.1:9/tool""#));
     }
 
     #[test]

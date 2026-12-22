@@ -25,7 +25,9 @@ it("captures cycling a note's task state and priority from the ViewToolbar", asy
   const fields = () => tw.wiki.getTiddler("Write thesis outline")?.fields ?? {};
 
   const frame = () => {
-    const el = iframeDoc.querySelector('.tc-tiddler-frame[data-tiddler-title="Write thesis outline"]') as HTMLElement | null;
+    const el = iframeDoc.querySelector(
+      '.tc-tiddler-frame[data-tiddler-title="Write thesis outline"]',
+    ) as HTMLElement | null;
     if (!el) throw new Error("tiddler frame not mounted yet");
     return within(el);
   };

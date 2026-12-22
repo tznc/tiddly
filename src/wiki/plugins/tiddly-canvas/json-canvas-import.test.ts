@@ -42,7 +42,11 @@ describe("importJsonCanvas", () => {
 
   it("does not reuse the title of an existing tiddler for a text node", async () => {
     const wiki = { getText: async (title: string) => (title === "Idea" ? "old" : undefined) };
-    const result = await importJsonCanvas(canvasFile([{ id: "t", type: "text", text: "Idea", x: 0, y: 0 }]), "Map", wiki);
+    const result = await importJsonCanvas(
+      canvasFile([{ id: "t", type: "text", text: "Idea", x: 0, y: 0 }]),
+      "Map",
+      wiki,
+    );
     expect(result.tiddlers.map((t) => t.title)).toEqual(["Idea (2)"]);
   });
 

@@ -49,18 +49,10 @@ for (const { slug, mode, look } of cases) {
     await iframeQueries.findByText("Trees", { selector: "button *" });
     const wantDark = mode === "dark";
     if (iframeDoc.documentElement.classList.contains("dark") !== wantDark) {
-      await user.click(
-        await iframeQueries.findByLabelText(
-          wantDark ? "Switch to dark" : "Switch to light",
-        ),
-      );
-      await waitFor(() =>
-        expect(iframeDoc.documentElement.dataset.theme).toBe(mode),
-      );
+      await user.click(await iframeQueries.findByLabelText(wantDark ? "Switch to dark" : "Switch to light"));
+      await waitFor(() => expect(iframeDoc.documentElement.dataset.theme).toBe(mode));
     }
-    await waitFor(() =>
-      expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe(slug),
-    );
+    await waitFor(() => expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe(slug));
     await captureDocument(iframeDoc, {
       name: `ui-themes-${slug}-${mode}`,
       expectations: [

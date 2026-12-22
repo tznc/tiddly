@@ -17,8 +17,7 @@ const fakeClient = () => {
   };
   return {
     client,
-    emit: (session: { access_token: string } | null) =>
-      listener("SIGNED_IN", session as never),
+    emit: (session: { access_token: string } | null) => listener("SIGNED_IN", session as never),
     unsubscribe,
   };
 };
@@ -28,20 +27,12 @@ describe("connectAuth", () => {
     const { client, emit, unsubscribe } = fakeClient();
     const setAuth = vi.fn(async () => {});
     const onChange = vi.fn();
-    const disconnect = connectAuth(
-      client,
-      { projectUrl: "http://sb", apiKey: "anon" },
-      setAuth,
-      onChange,
-    );
+    const disconnect = connectAuth(client, { projectUrl: "http://sb", apiKey: "anon" }, setAuth, onChange);
 
     emit({ access_token: "t1" });
     emit(null);
     await vi.waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
-    expect(setAuth.mock.calls).toEqual([
-      [{ projectUrl: "http://sb", apiKey: "anon", accessToken: "t1" }],
-      [null],
-    ]);
+    expect(setAuth.mock.calls).toEqual([[{ projectUrl: "http://sb", apiKey: "anon", accessToken: "t1" }], [null]]);
     disconnect();
     expect(unsubscribe).toHaveBeenCalled();
   });

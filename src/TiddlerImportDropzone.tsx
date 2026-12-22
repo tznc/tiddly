@@ -42,13 +42,10 @@ async function runImport(paths: string[], onImported: () => void, onReviewPlugin
     const result = await importAll(paths);
     const plugins = importedPluginTitles(result.imported);
     if (plugins.length > 0) {
-      toast.info(
-        plugins.length === 1 ? `"${plugins[0]}" is a plugin` : `${plugins.length} plugins imported`,
-        {
-          description: "Plugins stay off until you review them in Settings.",
-          action: { label: "Review", onClick: onReviewPlugins },
-        },
-      );
+      toast.info(plugins.length === 1 ? `"${plugins[0]}" is a plugin` : `${plugins.length} plugins imported`, {
+        description: "Plugins stay off until you review them in Settings.",
+        action: { label: "Review", onClick: onReviewPlugins },
+      });
     }
     if (result.imported.length > 0) {
       toast.success(
@@ -145,10 +142,10 @@ function TiddlerImportDropzone({ onImported, onReviewPlugins }: TiddlerImportDro
           className="pointer-events-none absolute inset-0 z-50 grid place-items-center border-4 border-dashed border-primary bg-primary/10"
         >
           <div className="rounded-2xl bg-card px-6 py-4 text-center shadow-2xl">
-            <p className="m-0 text-xs font-bold uppercase tracking-[0.16em] text-primary">
-              Drop to import
+            <p className="m-0 text-xs font-bold uppercase tracking-[0.16em] text-primary">Drop to import</p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              .tid, .md, .json, .ics, Anki .apkg, Obsidian .canvas or .pdf files
             </p>
-            <p className="mt-1 text-sm text-muted-foreground">.tid, .md, .json, .ics, Anki .apkg, Obsidian .canvas or .pdf files</p>
           </div>
         </div>
       ) : null}
@@ -165,10 +162,9 @@ function TiddlerImportDropzone({ onImported, onReviewPlugins }: TiddlerImportDro
               Import {pendingPaths?.length === 1 ? "1 file" : `${pendingPaths?.length ?? 0} files`}?
             </AlertDialogTitle>
             <AlertDialogDescription>
-              This content comes from outside the app and hasn't been checked. A tiddler (or a
-              calendar event's description) can contain wikitext macros or embedded scripts that
-              run inside your wiki once imported, with the same access as anything else you've
-              written — only import files you trust.
+              This content comes from outside the app and hasn't been checked. A tiddler (or a calendar event's
+              description) can contain wikitext macros or embedded scripts that run inside your wiki once imported, with
+              the same access as anything else you've written — only import files you trust.
             </AlertDialogDescription>
           </AlertDialogHeader>
           {pendingPaths ? (

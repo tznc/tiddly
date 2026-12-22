@@ -13,12 +13,8 @@ export const installThemeStyles = (doc: Document = document): void => {
 };
 
 /** Selects a first-party theme by slug; anything else falls back to the default theme. */
-export const applyUiTheme = (
-  slug: string | null | undefined,
-  doc: Document = document,
-): void => {
+export const applyUiTheme = (slug: string | null | undefined, doc: Document = document): void => {
   const value = slug?.trim() ?? "";
-  if (value && isFirstPartyTheme(value))
-    doc.documentElement.dataset.tiddlyTheme = value;
+  if (value && isFirstPartyTheme(value)) doc.documentElement.dataset.tiddlyTheme = value;
   else delete doc.documentElement.dataset.tiddlyTheme;
 };

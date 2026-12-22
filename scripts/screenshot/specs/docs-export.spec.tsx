@@ -20,20 +20,15 @@ type TwHandle = {
 it("captures exporting a tiddler through the tiddly-docs export dialog", async () => {
   render(<App />);
   const wiki = new TestWiki();
-  const { iframeDoc, iframeBody, iframeQueries, iframeWin, user } =
-    await wiki.open();
+  const { iframeDoc, iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
   await twPutTiddler("Field report", {
     text: "# Field report\n\nThe survey covered *three* sites.",
     type: "text/x-markdown",
   });
   const tw = (iframeWin as unknown as { $tw: TwHandle }).$tw;
-  await waitFor(
-    () =>
-      expect(tw.wiki.getTiddler("Field report")?.fields.type).toBe(
-        "text/x-markdown",
-      ),
-    { timeout: 15000 },
-  );
+  await waitFor(() => expect(tw.wiki.getTiddler("Field report")?.fields.type).toBe("text/x-markdown"), {
+    timeout: 15000,
+  });
   tw.wiki.addTiddler(
     new tw.Tiddler(tw.wiki.getTiddler("$:/StoryList"), {
       list: "[[Field report]]",
@@ -51,9 +46,7 @@ it("captures exporting a tiddler through the tiddly-docs export dialog", async (
   );
 
   const exportButton = await waitFor(() => {
-    const button = frame.querySelector(
-      'button[title^="Export"]',
-    ) as HTMLButtonElement | null;
+    const button = frame.querySelector('button[title^="Export"]') as HTMLButtonElement | null;
     expect(button).toBeTruthy();
     return button as HTMLButtonElement;
   });
@@ -77,28 +70,13 @@ it("captures exporting a tiddler through the tiddly-docs export dialog", async (
     ],
   });
 
-  await user.click(
-    iframeQueries.getByRole("button", { name: "HTML", pressed: false }),
-  );
-  await user.click(
-    iframeQueries.getByRole("button", { name: "Export 2 files" }),
-  );
+  await user.click(iframeQueries.getByRole("button", { name: "HTML", pressed: false }));
+  await user.click(iframeQueries.getByRole("button", { name: "Export 2 files" }));
   const exportsDir = path.join(path.dirname(wiki.tiddlersDir), "exports");
-  await iframeQueries.findByText(
-    path.join(exportsDir, "Field report.pdf"),
-    {},
-    { timeout: 30000 },
-  );
+  await iframeQueries.findByText(path.join(exportsDir, "Field report.pdf"), {}, { timeout: 30000 });
   await iframeQueries.findByText(path.join(exportsDir, "Field report.html"));
-  expect(
-    fs
-      .readFileSync(path.join(exportsDir, "Field report.pdf"))
-      .subarray(0, 5)
-      .toString(),
-  ).toBe("%PDF-");
-  expect(
-    fs.readFileSync(path.join(exportsDir, "Field report.html"), "utf8"),
-  ).toContain("<em>three</em>");
+  expect(fs.readFileSync(path.join(exportsDir, "Field report.pdf")).subarray(0, 5).toString()).toBe("%PDF-");
+  expect(fs.readFileSync(path.join(exportsDir, "Field report.html"), "utf8")).toContain("<em>three</em>");
   await captureDocument(iframeDoc, {
     name: "docs-export-03-results",
     expectations: [

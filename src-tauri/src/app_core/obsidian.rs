@@ -22,24 +22,18 @@ use super::AppResult;
 use crate::TwFields;
 
 const OBSIDIAN_MARKER_DIR: &str = ".obsidian";
-const HIDDEN_STATE_SUBDIR: &str = "tiddly";
 
 /// Tiddler fields that are TW-internal bookkeeping and must never leak into
 /// a note's visible YAML frontmatter block.
-const BOOKKEEPING_FIELDS: [&str; 7] = ["title", "text", "bag", "revision", "type", "created", "modified"];
+const BOOKKEEPING_FIELDS: [&str; 7] = [
+    "title", "text", "bag", "revision", "type", "created", "modified",
+];
 
 /// A folder is treated as an Obsidian vault iff it has a `.obsidian/`
 /// config directory — deterministic, no content sniffing, no false
 /// positives on arbitrary markdown folders.
 pub(crate) fn is_vault(root_dir: &Path) -> bool {
     root_dir.join(OBSIDIAN_MARKER_DIR).is_dir()
-}
-
-/// Where TW-internal `$:/`-prefixed state tiddlers live for a vault-backed
-/// wiki, kept out of the vault's visible note tree by reusing Obsidian's own
-/// hidden-config convention.
-pub(crate) fn hidden_state_dir(vault_root: &Path) -> PathBuf {
-    vault_root.join(OBSIDIAN_MARKER_DIR).join(HIDDEN_STATE_SUBDIR)
 }
 
 pub(crate) fn is_state_title(title: &str) -> bool {
@@ -79,7 +73,11 @@ pub(crate) fn sanitize_note_filename(title: &str) -> String {
 /// `[[Note Name]]` links in bodies resolve directly against tiddler
 /// titles), folder-qualified as `"<parent>/<basename>"` on collision with an
 /// already-claimed title.
-pub(crate) fn title_from_path(vault_root: &Path, path: &Path, existing_titles: &HashSet<String>) -> String {
+pub(crate) fn title_from_path(
+    vault_root: &Path,
+    path: &Path,
+    existing_titles: &HashSet<String>,
+) -> String {
     let basename = path
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -113,11 +111,19 @@ pub(crate) fn title_from_path(vault_root: &Path, path: &Path, existing_titles: &
 /// Path for a brand-new note created in-app: lands at the vault root
 /// (mirrors Obsidian's own "new note" default location), with numeric
 /// suffix collision handling identical to the native `.tid` allocator.
-pub(crate) fn allocate_md_path(vault_root: &Path, title: &str, in_use: &HashSet<PathBuf>) -> PathBuf {
+pub(crate) fn allocate_md_path(
+    vault_root: &Path,
+    title: &str,
+    in_use: &HashSet<PathBuf>,
+) -> PathBuf {
     let base_name = sanitize_note_filename(title);
     let mut counter = 0_u32;
     loop {
-        let suffix = if counter == 0 { String::new() } else { format!("_{counter}") };
+        let suffix = if counter == 0 {
+            String::new()
+        } else {
+            format!("_{counter}")
+        };
         let candidate = vault_root.join(format!("{base_name}{suffix}.md"));
         if !candidate.exists() && !in_use.contains(&candidate) {
             return candidate;
@@ -156,10 +162,14 @@ pub(crate) fn read_md_file(path: &Path) -> AppResult<TwFields> {
 
     let metadata = fs::metadata(path).ok();
     if let Some(created) = metadata.as_ref().and_then(|meta| meta.created().ok()) {
-        fields.entry("created".to_string()).or_insert_with(|| format_tw_timestamp(created));
+        fields
+            .entry("created".to_string())
+            .or_insert_with(|| format_tw_timestamp(created));
     }
     if let Some(modified) = metadata.as_ref().and_then(|meta| meta.modified().ok()) {
-        fields.entry("modified".to_string()).or_insert_with(|| format_tw_timestamp(modified));
+        fields
+            .entry("modified".to_string())
+            .or_insert_with(|| format_tw_timestamp(modified));
     }
 
     fields.insert("text".to_string(), body.to_string());
@@ -192,7 +202,8 @@ pub(crate) fn write_md_file(path: &Path, fields: &TwFields) -> AppResult<()> {
     let output = if mapping.is_empty() {
         body
     } else {
-        let mut yaml = serde_yaml::to_string(&Value::Mapping(mapping)).map_err(|error| error.to_string())?;
+        let mut yaml =
+            serde_yaml::to_string(&Value::Mapping(mapping)).map_err(|error| error.to_string())?;
         if let Some(stripped) = yaml.strip_prefix("---\n") {
             yaml = stripped.to_string();
         }
@@ -224,13 +235,20 @@ fn yaml_scalar_to_string(value: &Value) -> String {
         Value::Number(n) => n.to_string(),
         Value::Bool(b) => b.to_string(),
         Value::Null => String::new(),
-        other => serde_yaml::to_string(other).unwrap_or_default().trim().to_string(),
+        other => serde_yaml::to_string(other)
+            .unwrap_or_default()
+            .trim()
+            .to_string(),
     }
 }
 
 fn yaml_tags_to_tw_tags(value: &Value) -> Option<String> {
     let raw_tags: Vec<String> = match value {
-        Value::Sequence(items) => items.iter().map(yaml_scalar_to_string).filter(|s| !s.is_empty()).collect(),
+        Value::Sequence(items) => items
+            .iter()
+            .map(yaml_scalar_to_string)
+            .filter(|s| !s.is_empty())
+            .collect(),
         Value::String(s) => s
             .split(|c: char| c == ',' || c.is_whitespace())
             .map(str::trim)
@@ -263,7 +281,9 @@ fn tw_tags_field_to_yaml(field: &str) -> Option<Value> {
     if tags.is_empty() {
         return None;
     }
-    Some(Value::Sequence(tags.into_iter().map(Value::String).collect()))
+    Some(Value::Sequence(
+        tags.into_iter().map(Value::String).collect(),
+    ))
 }
 
 /// Parses TW's space-separated tags field, honoring `[[tag with spaces]]`
@@ -320,7 +340,9 @@ pub(crate) fn write_attachment_file(path: &Path, fields: &TwFields) -> AppResult
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
     let encoded = fields.get("text").cloned().unwrap_or_default();
-    let bytes = STANDARD.decode(encoded.as_bytes()).map_err(|error| error.to_string())?;
+    let bytes = STANDARD
+        .decode(encoded.as_bytes())
+        .map_err(|error| error.to_string())?;
     fs::write(path, bytes).map_err(|error| error.to_string())
 }
 
@@ -329,7 +351,10 @@ mod tests {
     use super::*;
 
     fn fields<const N: usize>(pairs: [(&str, &str); N]) -> TwFields {
-        pairs.into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        pairs
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
     }
 
     #[test]
@@ -352,9 +377,19 @@ mod tests {
 
         let read = read_md_file(&path).unwrap();
         assert_eq!(read.get("status").map(String::as_str), Some("draft"));
-        assert_eq!(read.get("title"), None, "frontmatter title must not become a field");
-        assert_eq!(read.get("text").map(String::as_str), Some("Hello [[World]]."));
-        assert_eq!(read.get("tags").map(String::as_str), Some("alpha [[beta gamma]]"));
+        assert_eq!(
+            read.get("title"),
+            None,
+            "frontmatter title must not become a field"
+        );
+        assert_eq!(
+            read.get("text").map(String::as_str),
+            Some("Hello [[World]].")
+        );
+        assert_eq!(
+            read.get("tags").map(String::as_str),
+            Some("alpha [[beta gamma]]")
+        );
 
         // Now simulate save_tiddler stamping title/type/etc. before write-back.
         let mut to_write = read.clone();
@@ -364,14 +399,20 @@ mod tests {
         write_md_file(&path, &to_write).unwrap();
 
         let rewritten = fs::read_to_string(&path).unwrap();
-        assert!(!rewritten.contains("title:"), "bookkeeping title must never be re-emitted");
+        assert!(
+            !rewritten.contains("title:"),
+            "bookkeeping title must never be re-emitted"
+        );
         assert!(!rewritten.contains("revision:"));
         assert!(rewritten.contains("status: draft"));
         assert!(rewritten.ends_with("Hello [[World]]."));
 
         let reread = read_md_file(&path).unwrap();
         assert_eq!(reread.get("status").map(String::as_str), Some("draft"));
-        assert_eq!(reread.get("tags").map(String::as_str), Some("alpha [[beta gamma]]"));
+        assert_eq!(
+            reread.get("tags").map(String::as_str),
+            Some("alpha [[beta gamma]]")
+        );
     }
 
     #[test]
@@ -390,9 +431,16 @@ mod tests {
         fs::write(&path, "Just a plain note.").unwrap();
 
         let read = read_md_file(&path).unwrap();
-        assert_eq!(read.get("text").map(String::as_str), Some("Just a plain note."));
+        assert_eq!(
+            read.get("text").map(String::as_str),
+            Some("Just a plain note.")
+        );
 
-        let mut to_write = fields([("title", "Plain"), ("text", "Just a plain note."), ("type", "text/x-markdown")]);
+        let mut to_write = fields([
+            ("title", "Plain"),
+            ("text", "Just a plain note."),
+            ("type", "text/x-markdown"),
+        ]);
         to_write.remove("title");
         to_write.insert("title".to_string(), "Plain".to_string());
         write_md_file(&path, &to_write).unwrap();

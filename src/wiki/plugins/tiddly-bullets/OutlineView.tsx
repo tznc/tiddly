@@ -10,7 +10,16 @@
  * page, which can host its own outline block rooted at its own `list` field.
  */
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactElement } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactElement,
+} from "react";
 
 import {
   ROOT_ID,
@@ -41,7 +50,10 @@ declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
   rootWidget?: { dispatchEvent?: (event: Record<string, unknown>) => void };
   utils: {
-    each<T>(collection: Record<string, T> | T[] | null | undefined, callback: (value: T, key: string | number) => void): void;
+    each<T>(
+      collection: Record<string, T> | T[] | null | undefined,
+      callback: (value: T, key: string | number) => void,
+    ): void;
     stringifyDate(value: Date): string;
     stringifyList(values: string[]): string;
   };
@@ -135,11 +147,13 @@ function trashRemovedPages(removedIds: string[]): void {
     snapshot.title = title;
     store = upsertItem(store, title, snapshot, now);
   }
-  wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(TRASH_STORE_TITLE), {
-    title: TRASH_STORE_TITLE,
-    type: "application/json",
-    text: serializeStore(store),
-  }));
+  wiki.addTiddler(
+    new $tw.Tiddler(wiki.getTiddler(TRASH_STORE_TITLE), {
+      title: TRASH_STORE_TITLE,
+      type: "application/json",
+      text: serializeStore(store),
+    }),
+  );
   for (const title of removedIds) {
     if (wiki.getTiddler(title)) wiki.deleteTiddler(title);
   }
@@ -154,12 +168,22 @@ const STORY_LIST_TITLE = "$:/StoryList";
 function navigateTo(title: string): void {
   const wiki = $tw.wiki;
   const list = wiki.getTiddlerList(STORY_LIST_TITLE).filter((t) => t !== title);
-  wiki.addTiddler(new $tw.Tiddler(wiki.getTiddler(STORY_LIST_TITLE), { title: STORY_LIST_TITLE, list: [title, ...list] }));
+  wiki.addTiddler(
+    new $tw.Tiddler(wiki.getTiddler(STORY_LIST_TITLE), { title: STORY_LIST_TITLE, list: [title, ...list] }),
+  );
 }
 
 type FocusRequest = { id: string; selectAll?: boolean };
 
-function CollapseToggle({ hasChildren, collapsed, onToggle }: { hasChildren: boolean; collapsed: boolean; onToggle: () => void }): ReactElement {
+function CollapseToggle({
+  hasChildren,
+  collapsed,
+  onToggle,
+}: {
+  hasChildren: boolean;
+  collapsed: boolean;
+  onToggle: () => void;
+}): ReactElement {
   return (
     <button
       type="button"
@@ -204,7 +228,20 @@ interface BulletRowProps {
 }
 
 function BulletRow(props: BulletRowProps): ReactElement {
-  const { id, depth, done, collapsed, hasChildren, cookie, registerInput, onCommitRename, onKeyDown, onToggleCollapsed, onToggleDone, onOpen } = props;
+  const {
+    id,
+    depth,
+    done,
+    collapsed,
+    hasChildren,
+    cookie,
+    registerInput,
+    onCommitRename,
+    onKeyDown,
+    onToggleCollapsed,
+    onToggleDone,
+    onOpen,
+  } = props;
   const [draft, setDraft] = useState(id);
   const editingRef = useRef(false);
 
@@ -445,7 +482,6 @@ export function OutlineView({ rootTitle }: OutlineViewProps): ReactElement {
         focusRequestRef.current = { id };
         return;
       }
-
     },
     [rows, applyMutation, freshTitle],
   );

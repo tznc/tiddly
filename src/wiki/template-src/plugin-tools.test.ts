@@ -3,7 +3,10 @@ import { installPluginTools, listPlugins, readPlugin, runPluginTool, type ToolWi
 
 type Fields = Record<string, string>;
 
-const fakeWiki = (tiddlers: Fields[], registered: Record<string, { tiddlers: Record<string, Fields> }> = {}): ToolWiki => {
+const fakeWiki = (
+  tiddlers: Fields[],
+  registered: Record<string, { tiddlers: Record<string, Fields> }> = {},
+): ToolWiki => {
   const byTitle = new Map(tiddlers.map((fields) => [fields.title, fields]));
   return {
     allTitles: () => [...byTitle.keys()],
@@ -30,7 +33,11 @@ const inbox = {
 };
 const inboxInfo = {
   tiddlers: {
-    "$:/plugins/tiddly-inbox/inbox.js": { type: "application/javascript", "module-type": "widget", text: "x".repeat(30000) },
+    "$:/plugins/tiddly-inbox/inbox.js": {
+      type: "application/javascript",
+      "module-type": "widget",
+      text: "x".repeat(30000),
+    },
     "$:/plugins/tiddly-inbox/styles.css": { type: "text/css", tags: "$:/tags/Stylesheet", text: ".row{}" },
   },
 };
@@ -45,7 +52,12 @@ const pending = {
 /* Iframe side of the agent's plugin tools: answers from the booted wiki. */
 describe("plugin tools", () => {
   const wiki = fakeWiki(
-    [inbox, pending, { title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-graph", text: "yes" }, { title: "Note", text: "hi" }],
+    [
+      inbox,
+      pending,
+      { title: "$:/config/Plugins/Disabled/$:/plugins/tiddly-graph", text: "yes" },
+      { title: "Note", text: "hi" },
+    ],
     { "$:/plugins/tiddly-inbox": inboxInfo },
   );
 
@@ -112,23 +124,28 @@ describe("plugin tools", () => {
 
   it("lists a user plugin's versions and restores one as pending", async () => {
     const scratch = fakeWiki([]);
-    expect(await runPluginTool(scratch, { pending: [] }, "plugin_history", { plugin: "$:/plugins/user/habits" })).toEqual([
-      { id: 2, changeType: "save", snapshotAt: "20261218", revision: "$:/plugins/user/habits" },
-    ]);
     expect(
-      await runPluginTool(scratch, { pending: [] }, "plugin_revert", { plugin: "$:/plugins/user/habits", versionId: 2 }),
+      await runPluginTool(scratch, { pending: [] }, "plugin_history", { plugin: "$:/plugins/user/habits" }),
+    ).toEqual([{ id: 2, changeType: "save", snapshotAt: "20261218", revision: "$:/plugins/user/habits" }]);
+    expect(
+      await runPluginTool(scratch, { pending: [] }, "plugin_revert", {
+        plugin: "$:/plugins/user/habits",
+        versionId: 2,
+      }),
     ).toMatchObject({ status: "pending-review" });
     expect(scratch.getFields("$:/plugins/user/habits")?.restored).toBe("2");
   });
 
   it("keeps history and revert to user plugins", async () => {
-    await expect(runPluginTool(wiki, { pending: [] }, "plugin_revert", { plugin: "$:/plugins/tiddly-inbox", versionId: 1 })).rejects.toThrow(
-      "Only user plugins",
-    );
+    await expect(
+      runPluginTool(wiki, { pending: [] }, "plugin_revert", { plugin: "$:/plugins/tiddly-inbox", versionId: 1 }),
+    ).rejects.toThrow("Only user plugins");
   });
 
   it("exports a pack as an importable JSON array", async () => {
-    const result = (await runPluginTool(wiki, { pending: [] }, "plugin_export", { plugin: "$:/plugins/user/habits" })) as {
+    const result = (await runPluginTool(wiki, { pending: [] }, "plugin_export", {
+      plugin: "$:/plugins/user/habits",
+    })) as {
       fileName: string;
       json: string;
     };
@@ -137,12 +154,16 @@ describe("plugin tools", () => {
   });
 
   it("validates a pack by title", async () => {
-    expect(await runPluginTool(wiki, { pending: [] }, "plugin_validate", { plugin: "$:/plugins/user/habits" })).toEqual({
-      ok: false,
-      errors: [{ tiddler: "$:/plugins/user/habits/page", message: 'Uses <$habits>, but no widget module exports "habits".' }],
-      warnings: [],
-      risks: [],
-    });
+    expect(await runPluginTool(wiki, { pending: [] }, "plugin_validate", { plugin: "$:/plugins/user/habits" })).toEqual(
+      {
+        ok: false,
+        errors: [
+          { tiddler: "$:/plugins/user/habits/page", message: 'Uses <$habits>, but no widget module exports "habits".' },
+        ],
+        warnings: [],
+        risks: [],
+      },
+    );
   });
 
   it("refuses a title that is not a plugin", () => {
@@ -177,7 +198,11 @@ describe("installPluginTools", () => {
     send({ type: "tiddly:plugin-tool", id: 7, name: "plugin_list", arguments: {}, context: { pending: [] } }, parent);
     await vi.waitFor(() => expect(posted).toHaveLength(1));
     expect(posted).toEqual([
-      { type: "tiddly:plugin-tool-result", id: 7, result: [expect.objectContaining({ title: inbox.title, status: "enabled" })] },
+      {
+        type: "tiddly:plugin-tool-result",
+        id: 7,
+        result: [expect.objectContaining({ title: inbox.title, status: "enabled" })],
+      },
     ]);
   });
 

@@ -21,14 +21,8 @@ const SEED: [string, Record<string, string>][] = [
     },
   ],
   ["Launch plan", { text: "<$tiddly-bullets-outline/>", list: "Prepare" }],
-  [
-    "Prepare",
-    { "outline-parent": "Launch plan", list: "Draft Review Publish" },
-  ],
-  [
-    "Draft",
-    { "outline-parent": "Prepare", todo: "DONE", "outline-done": "yes" },
-  ],
+  ["Prepare", { "outline-parent": "Launch plan", list: "Draft Review Publish" }],
+  ["Draft", { "outline-parent": "Prepare", todo: "DONE", "outline-done": "yes" }],
   ["Review", { "outline-parent": "Prepare" }],
   ["Publish", { "outline-parent": "Prepare" }],
 ];
@@ -50,16 +44,12 @@ it("captures progress cookies in the view toolbar and outline rows", async () =>
   tw.wiki.addTiddler(new tw.Tiddler(tw.wiki.getTiddler("$:/StoryList"), story));
 
   const frame = (title: string) => {
-    const el = iframeDoc.querySelector(
-      `.tc-tiddler-frame[data-tiddler-title="${title}"]`,
-    );
+    const el = iframeDoc.querySelector(`.tc-tiddler-frame[data-tiddler-title="${title}"]`);
     if (!el) throw new Error(`${title} frame not mounted yet`);
     return el as HTMLElement;
   };
-  const chip = () =>
-    frame("Groceries").querySelector(".tc-tiddler-controls .tiddly-org-cookie");
-  const row = (title: string) =>
-    frame("Launch plan").querySelector(`[data-bullet-row="${title}"]`);
+  const chip = () => frame("Groceries").querySelector(".tc-tiddler-controls .tiddly-org-cookie");
+  const row = (title: string) => frame("Launch plan").querySelector(`[data-bullet-row="${title}"]`);
   await waitFor(() => expect(chip()?.textContent).toBe("[40%]"), {
     timeout: 15000,
   });
@@ -80,12 +70,8 @@ it("captures progress cookies in the view toolbar and outline rows", async () =>
       selector: "button",
     }),
   );
-  await waitFor(() =>
-    expect(tw.wiki.getTiddler("Groceries").fields.todo).toBe("TODO"),
-  );
-  await user.click(
-    row("Review")?.querySelector('input[type="checkbox"]') as HTMLInputElement,
-  );
+  await waitFor(() => expect(tw.wiki.getTiddler("Groceries").fields.todo).toBe("TODO"));
+  await user.click(row("Review")?.querySelector('input[type="checkbox"]') as HTMLInputElement);
   await waitFor(() => expect(row("Prepare")?.textContent).toContain("[2/3]"));
   expect(chip()?.textContent).toBe("[40%]");
 

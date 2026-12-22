@@ -64,7 +64,11 @@ export const saveOrchestrator = (wiki: WikiLike, Tiddler: TiddlerConstructor, ch
     messages: chat.messages.slice(-HISTORY_LIMIT),
   };
   wiki.addTiddler(
-    new Tiddler({ title: ORCHESTRATOR_HISTORY_TITLE, type: "application/json", text: JSON.stringify(history, null, 1) }),
+    new Tiddler({
+      title: ORCHESTRATOR_HISTORY_TITLE,
+      type: "application/json",
+      text: JSON.stringify(history, null, 1),
+    }),
   );
 };
 
@@ -77,5 +81,9 @@ export const orchestratorChat = (wiki: WikiLike): NewChat => {
   const history = loadOrchestrator(wiki);
   const base: NewChat = { kind: "orchestrator", title: "Orchestrator", provider };
   if (!history) return base;
-  return { ...base, messages: history.messages, providerSessionId: history.provider === provider ? history.providerSessionId : undefined };
+  return {
+    ...base,
+    messages: history.messages,
+    providerSessionId: history.provider === provider ? history.providerSessionId : undefined,
+  };
 };
