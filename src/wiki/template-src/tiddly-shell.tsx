@@ -1634,17 +1634,16 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
   }
 };
 
-function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
+function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement | null {
   const [tab, setTab] = useState<InspectorTab>("info");
   if (focusedTitle === GRAPH_VIEW_TITLE) {
     return <GraphInspector navigate={navigate} />;
   }
   const wiki = $tw.wiki;
-  const hasFocus = isEligibleFocusedTiddler(wiki, focusedTitle);
+  // Plugin pages ($:/ titles) and an empty story have no tiddler to inspect.
+  if (!isEligibleFocusedTiddler(wiki, focusedTitle)) return null;
 
-  const effectiveTab = hasFocus ? tab : null;
-
-  const focused = hasFocus ? wiki.getTiddler(focusedTitle) : undefined;
+  const focused = wiki.getTiddler(focusedTitle);
   const fields = focused?.fields ?? {};
   const rawText = String(fields.text ?? "");
   const wordCount = getWordCount(rawText);
@@ -1654,36 +1653,24 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
   const createdTimestamp = formatInspectorTimestamp(fields.created);
   const modifiedTimestamp = formatInspectorTimestamp(fields.modified);
 
-  const backlinkTitles = hasFocus
-    ? wiki
-        .getTiddlerBacklinks(focusedTitle)
-        .filter((title) => isEligibleFocusedTiddler(wiki, title))
-        .sort((a, b) => a.localeCompare(b))
-    : [];
+  const backlinkTitles = wiki
+    .getTiddlerBacklinks(focusedTitle)
+    .filter((title) => isEligibleFocusedTiddler(wiki, title))
+    .sort((a, b) => a.localeCompare(b));
 
   return (
     <aside className="flex w-[304px] shrink-0 flex-col overflow-hidden border-l border-border bg-background">
       <Tabs className="insp-tabs">
-        <TabsTrigger
-          active={effectiveTab === "info"}
-          className="insp-tab"
-          disabled={!hasFocus}
-          onClick={() => setTab("info")}
-        >
+        <TabsTrigger active={tab === "info"} className="insp-tab" onClick={() => setTab("info")}>
           <InfoIcon /> Info
         </TabsTrigger>
-        <TabsTrigger
-          active={effectiveTab === "links"}
-          className="insp-tab"
-          disabled={!hasFocus}
-          onClick={() => setTab("links")}
-        >
+        <TabsTrigger active={tab === "links"} className="insp-tab" onClick={() => setTab("links")}>
           <LinkIcon /> Backlinks <Badge className="ct">{backlinkTitles.length}</Badge>
         </TabsTrigger>
       </Tabs>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {effectiveTab === "info" && (
+        {tab === "info" && (
           <>
             <Card className="insp-sect">
               <CardHeader className="insp-sect-hd">Properties</CardHeader>
@@ -1737,7 +1724,7 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
           </>
         )}
 
-        {effectiveTab === "links" && (
+        {tab === "links" && (
           <Card className="insp-sect">
             <CardHeader className="insp-sect-hd">{backlinkTitles.length} references</CardHeader>
             <CardContent>
@@ -1762,8 +1749,6 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
             </CardContent>
           </Card>
         )}
-
-        {!hasFocus && <div className="p-4 text-[11.5px] text-muted-foreground">Open a tiddler to see its details.</div>}
       </div>
     </aside>
   );
