@@ -1,0 +1,44 @@
+import { render, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import App from "../src/App";
+import { TestWiki } from "./test-utils";
+
+describe("shell on a tablet", () => {
+  let wiki: TestWiki;
+
+  beforeEach(() => {
+    render(<App />);
+    wiki = new TestWiki();
+  });
+  afterEach(() => wiki.disposeWikiShellIframe());
+
+  it("keeps the sidebar as a column that only the header button hides", async () => {
+    const { iframeQueries, user } = await wiki.open({ tablet: true });
+    const column = () => iframeQueries.getByText("Settings").closest("[data-slot=sidebar-wrapper]")!;
+    expect(column().hasAttribute("inert")).toBe(false);
+
+    await user.click(iframeQueries.getByText("All", { selector: "button *" }));
+    expect(column().hasAttribute("inert")).toBe(false);
+
+    await user.click(iframeQueries.getByRole("button", { name: "Toggle sidebar" }));
+    await waitFor(() => expect(column().hasAttribute("inert")).toBe(true));
+    await user.click(iframeQueries.getByRole("button", { name: "Toggle sidebar" }));
+    await waitFor(() => expect(column().hasAttribute("inert")).toBe(false));
+  });
+
+  it("opens the inspector as a sheet from the header, for tiddlers and the graph", async () => {
+    const { iframeQueries, user } = await wiki.open({ tablet: true });
+    expect(iframeQueries.queryByText("Properties")).toBeNull();
+
+    await user.click(iframeQueries.getByRole("button", { name: "Show details" }));
+    const details = within(await iframeQueries.findByRole("dialog", { name: "Details" }));
+    expect(details.getByText("Properties")).toBeTruthy();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(iframeQueries.queryByRole("dialog")).toBeNull());
+
+    await user.click(iframeQueries.getByRole("button", { name: "Graph view" }));
+    await user.click(iframeQueries.getByRole("button", { name: "Show details" }));
+    const graph = within(await iframeQueries.findByRole("dialog", { name: "Details" }));
+    expect(graph.getByText(/Select a node from the graph/)).toBeTruthy();
+  });
+});
