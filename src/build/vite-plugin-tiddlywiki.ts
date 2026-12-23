@@ -94,6 +94,13 @@ const CALENDAR_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const JOURNAL_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-journal/journal.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const CMDK_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-cmdk/cmdk.js",
   type: ADAPTOR_TIDDLER.type,
@@ -350,6 +357,7 @@ const trashCoreSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly
 const sharedUtilsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-utils.ts");
 const unwrittenNoteSourceFile = path.join(buildDir, "..", "wiki", "plugins", "unwritten-note.ts");
 const journalListSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "journal-list.ts");
+const journalSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-journal");
 const journalManagerWidgetSourceFile = path.join(
   buildDir,
   "..",
@@ -402,6 +410,7 @@ const themeSourceDir = path.join(buildDir, "..", "wiki", "template-src", "themes
 const tailwindConfigPath = path.join(buildDir, "..", "..", "tailwind.config.cjs");
 const tiddlersDir = path.join(generatedTemplateDir, "tiddlers");
 const generatedAdaptorTid = path.join(tiddlersDir, "tauri-syncadaptor.tid");
+const noteMenuSourceFile = path.join(buildDir, "..", "wiki", "template-src", "note-menu.ts");
 const generatedShellTid = path.join(tiddlersDir, "tiddly-shell.tid");
 const generatedTrashTid = path.join(tiddlersDir, "tiddly-trash.tid");
 const generatedInboxTid = path.join(tiddlersDir, "tiddly-inbox.tid");
@@ -409,6 +418,7 @@ const generatedAllTid = path.join(tiddlersDir, "tiddly-all.tid");
 const generatedGraphTid = path.join(tiddlersDir, "tiddly-graph.tid");
 const generatedDashboardTid = path.join(tiddlersDir, "tiddly-dashboard.tid");
 const generatedCalendarTid = path.join(tiddlersDir, "tiddly-calendar.tid");
+const generatedJournalTid = path.join(tiddlersDir, "tiddly-journal.tid");
 const generatedWorkflowsTid = path.join(tiddlersDir, "tiddly-workflows.tid");
 const generatedCmdkTid = path.join(tiddlersDir, "tiddly-cmdk.tid");
 const generatedTagEditorTid = path.join(tiddlersDir, "tiddly-tag-editor.tid");
@@ -454,6 +464,7 @@ const watchTargets = [
   templateDir,
   adaptorSourceFile,
   shellSourceFile,
+  noteMenuSourceFile,
   siteTitleMarkSourceFile,
   trashSourceFile,
   inboxSourceFile,
@@ -467,6 +478,7 @@ const watchTargets = [
   shellHomeSourceFile,
   trashCoreSourceFile,
   sharedUtilsSourceFile,
+  journalSourceDir,
   unwrittenNoteSourceFile,
   journalListSourceFile,
   journalManagerWidgetSourceFile,
@@ -850,6 +862,25 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     const code = result.outputFiles[0].text;
     await fs.mkdir(tiddlersDir, { recursive: true });
     await fs.writeFile(generatedCalendarTid, `${CALENDAR_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateJournalTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [path.join(journalSourceDir, "index.tsx")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedJournalTid, `${JOURNAL_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
   async function generateWorkflowsTiddler() {
@@ -1386,6 +1417,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       generateGraphTiddler(),
       generateDashboardTiddler(),
       generateCalendarTiddler(),
+      generateJournalTiddler(),
       generateZettelkastenTiddler(),
       generateOrgTiddler(),
       generateWorkflowsTiddler(),

@@ -42,8 +42,8 @@ export interface SyncPanelActions {
   /** Links the open wiki to an existing synced wiki. */
   join: (wikiId: string) => Promise<void>;
   syncNow: () => void;
-  /** Opens tiddly.app: plans are bought on /pricing/ and managed on /account/. */
-  openWeb: (page: "pricing" | "account") => Promise<void>;
+  /** Opens tiddly.app: plans are bought on /pricing/ and managed on /account/; /dashboard/ lists the account's wikis. */
+  openWeb: (page: "pricing" | "account" | "dashboard") => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -52,17 +52,34 @@ export interface RemoteWiki {
   createdAt: string;
 }
 
+/** The web app's open wiki: `accountWikiId` is null for a wiki kept only in this browser. */
+export type WebWiki = { accountWikiId: string | null };
+
+/** The panel's heading while the open wiki is not linked: it repeats the button that opened the panel. */
+const heading = (web: WebWiki | undefined, linked: boolean) => {
+  if (!web || linked) return { title: "Sync", text: "End-to-end encrypted sync across your devices." };
+  return web.accountWikiId
+    ? { title: "Connect to account", text: "Opens this wiki here, from your account." }
+    : {
+        title: "Save to account",
+        text: "Keeps this wiki safe if you lose this browser, and opens it on your other devices.",
+      };
+};
+
 /** Sync setup and status for the open wiki: sign in, keys, enable, status. */
 export const SyncPanel = ({
   open,
   onOpenChange,
   state,
   actions,
+  web,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   state: SyncDriverState;
   actions: SyncPanelActions;
+  /** Set in the web app only. */
+  web?: WebWiki;
 }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -83,11 +100,12 @@ export const SyncPanel = ({
   };
 
   const status = state.status;
+  const { title, text } = heading(web, !!status?.linkedWikiId);
   let body: ReactNode;
   if (recoveryKey) {
     body = <SaveRecoveryKey recoveryKey={recoveryKey} onSaved={() => setRecoveryKey(null)} />;
   } else if (!status || !status.signedIn) {
-    body = <SignIn busy={busy} run={run} actions={actions} />;
+    body = <SignIn busy={busy} run={run} actions={actions} web={web} />;
   } else if (!status.keysReady) {
     body = <Keys busy={busy} run={run} actions={actions} onCreated={setRecoveryKey} />;
   } else if (state.lastError === "payment_required") {
@@ -124,6 +142,8 @@ export const SyncPanel = ({
         </Button>
       </Step>
     );
+  } else if (!status.linkedWikiId && web) {
+    body = <LinkOnWeb busy={busy} run={run} actions={actions} web={web} />;
   } else if (!status.linkedWikiId) {
     body = <Link busy={busy} run={run} actions={actions} />;
   } else {
@@ -143,12 +163,13 @@ export const SyncPanel = ({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent>
         <SheetHeader>
-          <SheetTitle>Sync</SheetTitle>
-          <SheetDescription>End-to-end encrypted sync across your devices.</SheetDescription>
+          <SheetTitle>{title}</SheetTitle>
+          <SheetDescription>{text}</SheetDescription>
         </SheetHeader>
-        <div className="flex flex-col gap-4 px-4">
+        <div className="flex flex-col gap-4 px-4 max-sm:[&_button]:min-h-11">
           {body}
-          {status?.keysReady && !recoveryKey && <Invites busy={busy} run={run} actions={actions} />}
+          {/* The web core has no invite commands yet. */}
+          {!web && status?.keysReady && !recoveryKey && <Invites busy={busy} run={run} actions={actions} />}
           {status?.keysReady && !recoveryKey && <Devices busy={busy} run={run} actions={actions} />}
           {error && (
             <p role="alert" className="text-destructive">
@@ -157,7 +178,7 @@ export const SyncPanel = ({
           )}
         </div>
         {status?.signedIn && (
-          <SheetFooter>
+          <SheetFooter className="max-sm:[&_button]:min-h-11">
             <Button variant="ghost" disabled={busy} onClick={() => run(actions.signOut)}>
               Sign out
             </Button>
@@ -170,8 +191,9 @@ export const SyncPanel = ({
 
 type StepProps = { busy: boolean; run: (action: () => Promise<void>) => Promise<void>; actions: SyncPanelActions };
 
-const SignIn = ({ busy, run, actions }: StepProps) => {
+const SignIn = ({ busy, run, actions, web }: StepProps & { web?: WebWiki }) => {
   const [started, setStarted] = useState(false);
+  const goal = web ? `${web.accountWikiId ? "open" : "save"} this wiki` : "sync";
   const start = () =>
     run(async () => {
       await actions.signInWithGoogle();
@@ -183,7 +205,7 @@ const SignIn = ({ busy, run, actions }: StepProps) => {
       text={
         started
           ? "Finish signing in in your browser, then come back here."
-          : "Sign in with your Google account to sync."
+          : `Sign in with your Google account to ${goal}.`
       }
     >
       <Button disabled={busy} onClick={start}>
@@ -238,6 +260,57 @@ const Link = ({ busy, run, actions }: StepProps) => {
           Upload as a new synced wiki
         </Button>
       </div>
+    </Step>
+  );
+};
+
+/** Web: the open wiki is saved as a new wiki, or connected to the account wiki at this address. It is never linked to
+ * another account wiki, which would leave its notes in this browser only; those open at their own address. */
+const LinkOnWeb = ({ busy, run, actions, web }: StepProps & { web: WebWiki }) => {
+  const [hasWikis, setHasWikis] = useState(false);
+  /** Not `busy`: that is also true while the panel loads the devices. */
+  const [saving, setSaving] = useState(false);
+  useEffect(() => {
+    let live = true;
+    actions.listWikis().then(
+      (found) => live && setHasWikis(found.length > 0),
+      () => {},
+    );
+    return () => {
+      live = false;
+    };
+    // Load once per visit to this step; the host rebuilds `actions` on every render.
+  }, []);
+
+  const save = async () => {
+    setSaving(true);
+    await run(actions.enable);
+    setSaving(false);
+  };
+
+  const { accountWikiId } = web;
+  if (accountWikiId) {
+    return (
+      <Step title="Open this wiki" text="This wiki is in your account, but not in this browser yet.">
+        <Button disabled={busy} onClick={() => run(() => actions.join(accountWikiId))}>
+          Connect to account
+        </Button>
+      </Step>
+    );
+  }
+  return (
+    <Step
+      title="Save this wiki"
+      text="Your notes are encrypted in this browser first. Only you and people you share the wiki with can read them."
+    >
+      <Button disabled={busy} onClick={save}>
+        {saving ? "Saving…" : "Save this wiki to your account"}
+      </Button>
+      {hasWikis && (
+        <Button variant="link" disabled={busy} onClick={() => run(() => actions.openWeb("dashboard"))}>
+          Open a wiki from your account
+        </Button>
+      )}
     </Step>
   );
 };
