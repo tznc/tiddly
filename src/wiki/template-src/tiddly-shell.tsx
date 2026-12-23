@@ -2663,6 +2663,11 @@ if ($tw.browser) {
   leaveWiki = installLeaveWiki(window, () => $tw.syncer as ReturnType<Parameters<typeof installLeaveWiki>[1]>);
   installMarkdownConvert(window, $tw as unknown as Parameters<typeof installMarkdownConvert>[1]);
   void runPreview(window, $tw as unknown as Parameters<typeof runPreview>[1]);
+  // A form in a note has no submit handler, so it would load its address in place of the wiki.
+  window.addEventListener("submit", (event) => {
+    const method = event.submitter?.getAttribute("formmethod") ?? (event.target as Element).getAttribute("method");
+    if (method?.toLowerCase() !== "dialog") event.preventDefault();
+  });
 }
 function normalizeValue(value: string): string {
   return value.trim().toLowerCase();

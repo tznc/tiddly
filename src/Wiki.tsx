@@ -232,7 +232,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
                 frame.contentWindow.__TW_TAURI_BRIDGE__ = bridge;
               }
             }}
-            sandbox="allow-scripts allow-same-origin allow-modals"
+            sandbox="allow-scripts allow-same-origin allow-modals allow-forms"
             src={wikiIframeSrc(disabledPlugins)}
             aria-label="TiddlyWiki"
           />

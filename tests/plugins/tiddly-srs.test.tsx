@@ -133,6 +133,20 @@ describe("flashcard review", () => {
     });
   }, 40000);
 
+  it("saves a new deck with the Enter key", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, user } = await wiki.open();
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "New deck" }));
+    await user.type(await iframeQueries.findByLabelText("Deck name", { selector: "input" }), "Languages");
+    await user.type(iframeQueries.getByLabelText("Filter", { selector: "input" }), "[[tag[[Language]]{Enter}");
+
+    await iframeQueries.findByRole("button", { name: /Languages/ });
+    expect(iframeQueries.queryByText("Save deck")).toBeNull();
+  }, 30000);
+
   it("reviews an Anki deck through AnkiConnect in a sandboxed frame", async () => {
     const anki = await startFakeAnki([
       {
