@@ -643,7 +643,7 @@ impl AppCore {
             .map_err(|error| error.to_string())
     }
 
-    fn set_setting(&self, key: &str, value: &str) -> AppResult<()> {
+    pub(crate) fn set_setting(&self, key: &str, value: &str) -> AppResult<()> {
         let connection = self.connection()?;
         connection
             .execute(
@@ -658,7 +658,7 @@ impl AppCore {
             .map_err(|error| error.to_string())
     }
 
-    fn get_setting(&self, key: &str) -> AppResult<Option<String>> {
+    pub(crate) fn get_setting(&self, key: &str) -> AppResult<Option<String>> {
         let connection = self.connection()?;
         connection
             .query_row(
