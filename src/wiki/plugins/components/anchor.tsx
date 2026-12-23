@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
 
 import { anchorWikitext } from "../anchors";
 
@@ -19,11 +19,18 @@ declare const $tw: {
 };
 
 /**
+ * The TiddlyWiki widget that draws the React tree. Messages only travel up from widget to
+ * parent, so a plugin's link opens its page only below the page's navigator.
+ */
+export const HostWidget = createContext<unknown>(null);
+
+/**
  * Renders the tiddlers user plugins tag for anchor `name`, and keeps them live as tiddlers
  * change. Renders an empty container (hidden by CSS) when nothing is tagged.
  */
 export function Anchor({ name, className, as = "div" }: { name: string; className?: string; as?: "div" | "li" }) {
   const containerRef = useRef<HTMLElement | null>(null);
+  const host = useContext(HostWidget);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -32,7 +39,7 @@ export function Anchor({ name, className, as = "div" }: { name: string; classNam
     let widget: WidgetNode | null = null;
     try {
       const parser = $tw.wiki.parseText("text/vnd.tiddlywiki", anchorWikitext(name), { parseAsInline: true });
-      widget = $tw.wiki.makeWidget(parser, { document, parentWidget: $tw.rootWidget });
+      widget = $tw.wiki.makeWidget(parser, { document, parentWidget: host ?? $tw.rootWidget });
       widget.render(container, null);
     } catch (error) {
       // A broken user plugin must not take the built-in UI down with it.
@@ -51,7 +58,7 @@ export function Anchor({ name, className, as = "div" }: { name: string; classNam
       widget?.destroy?.();
       container.replaceChildren();
     };
-  }, [name]);
+  }, [name, host]);
 
   const Tag = as;
   return <Tag ref={containerRef as never} className={className} data-tiddly-anchor={name} />;
