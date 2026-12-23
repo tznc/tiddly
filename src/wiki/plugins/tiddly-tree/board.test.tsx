@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -189,6 +189,28 @@ describe("Board: the cursor when editing starts", () => {
     await user.keyboard("X");
     expect(editor().value).toBe("AlXpha one");
     expect(editor().selectionStart).toBe(3);
+  });
+});
+
+describe("Board: card actions", () => {
+  afterEach(cleanup);
+
+  it("act on their own card, not on its selected child", async () => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
+    seedCard(store, "Root/Card 2a", "Beta child", "Root/Card 2", 1000);
+    render(<Board rootTitle="Root" onBack={() => {}} />);
+    const user = userEvent.setup();
+
+    await user.click(screen.getByText("Beta"));
+    await user.click(screen.getByText("Beta child"));
+    const parentCard = screen.getByText("Beta").parentElement as HTMLElement;
+    await user.click(within(parentCard).getByRole("button", { name: "Move up" }));
+    expect(Number(store.get("Root/Card 2")?.fields[TREE_ORDER_FIELD])).toBeLessThan(1000);
+    await user.click(within(parentCard).getByRole("button", { name: "Outdent" }));
+    expect(store.get("Root/Card 2a")?.fields[TREE_PARENT_FIELD]).toBe("Root/Card 2");
   });
 });
 
