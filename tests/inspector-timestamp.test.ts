@@ -49,11 +49,11 @@ describe("inspector timestamp rows", () => {
     const sourcePath = path.join(process.cwd(), "src/wiki/template-src/tiddly-shell.tsx");
     const source = await fs.readFile(sourcePath, "utf8");
 
-    expect(source).toContain(
-      '<span className="k">Created</span><InspectorTimestampValue label="Created" timestamp={createdTimestamp} />',
+    expect(source).toMatch(
+      /<span className="k">Created<\/span>\s*<InspectorTimestampValue label="Created" timestamp={createdTimestamp} \/>/,
     );
-    expect(source).toContain(
-      '<span className="k">Modified</span><InspectorTimestampValue label="Modified" timestamp={modifiedTimestamp} />',
+    expect(source).toMatch(
+      /<span className="k">Modified<\/span>\s*<InspectorTimestampValue label="Modified" timestamp={modifiedTimestamp} \/>/,
     );
     expect(source).toMatch(
       /<PopoverTrigger asChild>[\s\S]*?\{timestamp\.display\}[\s\S]*?<PopoverContent[^>]*>\s*\{timestamp\.full\}\s*<\/PopoverContent>/,
