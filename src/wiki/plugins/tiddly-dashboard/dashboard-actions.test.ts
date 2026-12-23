@@ -4,13 +4,15 @@ import { HOME_VIEW_TITLE } from "../../template-src/shell-home";
 import {
   createDashboard,
   duplicateDashboard,
+  removeTile,
   renameDashboard,
   resetHome,
+  saveTiles,
   setStartPage,
   startPage,
   type ActionWiki,
 } from "./dashboard-actions";
-import { readTiles } from "./dashboard-core";
+import { readTiles, resizeTile } from "./dashboard-core";
 
 const require = createRequire(import.meta.url);
 type Tw = { boot: { argv: string[]; boot(callback: () => void): void }; wiki: ActionWiki };
@@ -63,6 +65,67 @@ describe("dashboard actions", () => {
     ];
     expect(duplicateDashboard(wiki, HOME_VIEW_TITLE, tiles)).toBe("Home copy");
     expect(readTiles(wiki.parseTiddler("Home copy").tree)).toEqual(tiles);
+  });
+
+  const reading = (inner: string) => `Before\n\n<$tiddly-dashboard class="x">\n${inner}\n</$tiddly-dashboard>\n\nAfter`;
+  const addReading = (inner: string) => {
+    add("Reading", { tags: "$:/tags/Dashboard", color: "red", text: reading(inner) });
+    return readTiles(wiki.parseTiddler("Reading").tree, text("Reading"));
+  };
+
+  it("keeps everything it does not understand as it was written", () => {
+    const [a, b, c] = addReading(
+      `<!-- books -->\n<$tile   list=<<mine>> color='red'>in</$tile>\n!! Heading\n<$list filter="x"><$tile note="B" size=<<s>> z="1"/></$list>\n<$tile chart="c"/>\ntail`,
+    );
+    saveTiles(wiki, "Reading", [c, resizeTile(a, "wide"), resizeTile(b, ""), { note: "New" }]);
+    expect(text("Reading")).toBe(
+      reading(
+        `<!-- books -->\n<$tile chart="c"/>\n!! Heading\n<$list filter="x"><$tile size="wide"   list=<<mine>> color='red'>in</$tile></$list>\n<$tile note="B" z="1"/>\ntail\n<$tile note="New"/>`,
+      ),
+    );
+    expect(wiki.getTiddler("Reading")?.fields.color).toBe("red");
+  });
+
+  it("removes only the tile that was removed", () => {
+    const [, b, c] = addReading('<!-- one -->\n<$tile note="A"/>\n<!-- two -->\n<$tile note="B"/>\n<$tile note="C"/>');
+    saveTiles(wiki, "Reading", [b, c]);
+    expect(text("Reading")).toBe(reading('<!-- one -->\n<!-- two -->\n<$tile note="B"/>\n<$tile note="C"/>'));
+  });
+
+  it("puts a removed tile back where it was, and keeps what changed since", () => {
+    const written = '<!-- one -->\n<$tile note="A"/>\n!! Two\n<$tile note="B" z="1"/>\n<$tile note="C"/>';
+    const undo = removeTile(wiki, "Reading", addReading(written), 1);
+    undo(readTiles(wiki.parseTiddler("Reading").tree, text("Reading")));
+    expect(text("Reading")).toBe(reading(written));
+
+    const undoLater = removeTile(wiki, "Reading", addReading(written), 1);
+    undoLater(addReading('<$tile note="X"/>\n<$tile note="C"/>\nNew words'));
+    expect(text("Reading")).toBe(reading('<$tile note="X"/>\n<$tile note="B" z="1"/>\nNew words\n<$tile note="C"/>'));
+  });
+
+  it("keeps the place and size of a tile that is hidden on Home", () => {
+    add("$:/b", { tags: "$:/tags/HomeWidget $:/tags/HomeWidgetHidden" });
+    const home = (...tiles: string[]) => ["<$tiddly-home-grid>", ...tiles, "</$tiddly-home-grid>"].join("\n");
+    add(HOME_VIEW_TITLE, {
+      text: home('<$tile show="$:/a"/>', '<$tile show="$:/b" size="full"/>', '<$tile note="C"/>'),
+    });
+    const [a, , c] = readTiles(wiki.parseTiddler(HOME_VIEW_TITLE).tree, text(HOME_VIEW_TITLE));
+    saveTiles(wiki, HOME_VIEW_TITLE, [c, a]);
+    expect(text(HOME_VIEW_TITLE)).toBe(
+      home('<$tile note="C"/>', '<$tile show="$:/b" size="full"/>', '<$tile show="$:/a"/>'),
+    );
+  });
+
+  it("adds tiles to a dashboard that has no list of them yet", () => {
+    add("Reading", { tags: "$:/tags/Dashboard", text: "Some words" });
+    saveTiles(wiki, "Reading", [{ note: "A" }]);
+    expect(text("Reading")).toBe('Some words\n\n<$tiddly-dashboard>\n<$tile note="A"/>\n</$tiddly-dashboard>');
+  });
+
+  it("saves Home with the widget name that older versions know", () => {
+    add(HOME_VIEW_TITLE, { text: "<$tiddly-dashboard/>" });
+    saveTiles(wiki, HOME_VIEW_TITLE, [{ show: "$:/a" }]);
+    expect(text(HOME_VIEW_TITLE)).toBe('<$tiddly-home-grid>\n<$tile show="$:/a"/>\n</$tiddly-home-grid>');
   });
 
   it("resets Home without touching a tile's own text", () => {

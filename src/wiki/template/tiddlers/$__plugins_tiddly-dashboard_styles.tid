@@ -11,6 +11,12 @@ type: text/css
 @container (min-width: 576px) {
   .home-widget-card[data-size="wide"] { grid-column: span 2; }
 }
+.home-tile-tools { display: none; align-items: center; gap: 4px; }
+[data-editing] .home-tile-tools { display: flex; margin: -6px -8px 8px; }
+[data-editing] .home-widget-card { border-style: dashed; border-color: var(--muted-foreground); transition: opacity 120ms; }
+[data-editing] .tiddly-tile-title { display: none; }
+[data-editing] .home-widget-body { max-height: 180px; overflow: hidden; opacity: 0.6; }
+.home-widget-card[data-dragging] { opacity: 0.5; outline: 2px solid var(--ring); outline-offset: 2px; }
 /* A dashboard shows its title itself, so the note title bar, date and tags above it only repeat things. */
 .tc-tiddler-frame:has(.tiddly-dashboard-page) :is(.tc-tiddler-title, .tc-subtitle, .tc-tags-wrapper) { display: none; }
 

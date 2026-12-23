@@ -341,6 +341,47 @@ describe("home integration", () => {
     await waitFor(() => expect(storyList(iframeWin)).toEqual(["New dashboard"]));
   });
 
+  it("moves, resizes and removes tiles on Home with the keyboard, and puts a removed tile back", async () => {
+    const { iframeDoc, iframeQueries, user } = await openHome();
+    const names = () => [...iframeDoc.querySelectorAll(".home-widget-card > h2")].map((heading) => heading.textContent);
+    const control = (role: string, name: RegExp) => iframeQueries.findByRole(role, { name });
+    await user.click(await control("button", /^Edit tiles$/));
+    (await control("button", /^Move Notes/)).focus();
+    await user.keyboard("{ArrowLeft}");
+    await waitFor(() => expect(names().slice(0, 2)).toEqual(["Notes", "Today"]));
+    expect(iframeDoc.activeElement).toBe(await control("button", /^Move Notes/));
+
+    await user.selectOptions(await control("combobox", /^Size of Notes$/), "Full width");
+    await waitFor(() => expect(iframeDoc.querySelector('[data-size="full"] .home-notes-widget')).toBeTruthy());
+
+    await user.click(await control("button", /^Remove Today$/));
+    await waitFor(() => expect(names()).not.toContain("Today"));
+    await user.click(await control("button", /^Undo$/));
+    await waitFor(() => expect(names().slice(0, 2)).toEqual(["Notes", "Today"]));
+    expect(iframeDoc.activeElement).toBe(await control("button", /^Move Today/));
+    await user.click(await control("button", /^Done$/));
+    await waitFor(() => expect(iframeQueries.queryByRole("button", { name: /^Move/ })).toBeNull());
+  });
+
+  it("undoes only the removal when the dashboard changed since, and moves the focus along", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: dashboardText('<$tile note="A"/>') },
+    });
+    const button = (name: RegExp) => iframeQueries.findByRole("button", { name });
+    await user.click(await button(/^Reading$/));
+    await user.click(await button(/^Edit tiles$/));
+    await user.click(await button(/^Remove A$/));
+    const undo = await button(/^Undo$/);
+    await waitFor(() => expect(iframeDoc.activeElement).toBe(undo));
+
+    addTiddler(iframeWin, { ...DASHBOARD_FIELDS, title: "Reading", text: dashboardText('<$tile note="B"/>') });
+    await button(/^Move B/);
+    await user.click(await button(/^Undo$/));
+    const moveA = await button(/^Move A/);
+    await button(/^Move B/);
+    await waitFor(() => expect(iframeDoc.activeElement).toBe(moveA));
+  });
+
   const scrolledRiver = (iframeDoc: Document): Element => {
     const river = iframeDoc.querySelector("main") as Element;
     river.scrollTop = 400;

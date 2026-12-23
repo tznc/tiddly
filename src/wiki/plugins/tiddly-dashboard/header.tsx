@@ -1,5 +1,6 @@
 import { Check, Copy, Ellipsis, Pencil, RotateCcw, Settings, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState, type ReactElement } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactElement } from "react";
+import { createPortal } from "react-dom";
 
 import { Button } from "../components/ui/button";
 import {
@@ -18,12 +19,14 @@ import {
 } from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+import { TileTools, type TileToolsProps } from "./tile-tools";
 
 export interface HeaderProps {
   title: string;
   isHome: boolean;
   /** False for Home's tiles inside an ordinary note, which has its own menu. */
   hasMenu: boolean;
+  canEdit: boolean;
   isStart: boolean;
   /** A new dashboard starts with its name open for editing, and a renamed one with its name focused. */
   nameOnOpen?: "edit" | "focus";
@@ -37,6 +40,14 @@ export interface HeaderProps {
   moveToTrash?: () => void;
   reset: () => void;
   setHidden: (title: string, hidden: boolean) => void;
+  editing: boolean;
+  setEditing: (editing: boolean) => void;
+  /** Puts back the tile that was removed last. */
+  undo?: () => void;
+  /** Read out after each change. */
+  status: string;
+  /** The controls of each tile and the element in the tile that holds them. */
+  tools: Array<TileToolsProps & { slot: HTMLElement }>;
 }
 
 function NameField({
@@ -140,7 +151,17 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
         </h1>
       )}
       <div className="ml-auto flex shrink-0 gap-2">
+        {props.editing && props.undo && (
+          <Button data-tool="no-tiles" onClick={props.undo}>
+            Undo
+          </Button>
+        )}
         {isHome && <Customize widgets={props.widgets} setHidden={props.setHidden} />}
+        {props.hasMenu && props.canEdit && (
+          <Button aria-pressed={props.editing} onClick={() => props.setEditing(!props.editing)}>
+            {props.editing ? "Done" : "Edit tiles"}
+          </Button>
+        )}
         {props.hasMenu && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -183,6 +204,12 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
           </DropdownMenu>
         )}
       </div>
+      <p role="status" className="sr-only">
+        {props.status}
+      </p>
+      {props.tools.map(({ slot, ...tool }, index) => (
+        <Fragment key={index}>{createPortal(<TileTools {...tool} />, slot)}</Fragment>
+      ))}
       <Dialog open={resetting} onOpenChange={setResetting}>
         <DialogContent className="gap-3 sm:max-w-md">
           <DialogTitle>Reset Home?</DialogTitle>
