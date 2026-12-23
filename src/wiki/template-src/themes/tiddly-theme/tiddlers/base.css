@@ -391,23 +391,47 @@ a {
 
 /* Phones have room for icons only. The search button stays last. */
 @media (max-width: 767px) {
+  .tb {
+    gap: 4px;
+    height: 44px;
+  }
+
   .tb-brand {
+    flex: 1 1 0;
     border-right: 0;
   }
 
+  .tb-title {
+    height: 44px;
+  }
+
   .tb-crumb,
+  .tb-spacer,
   .tb-icon > span:last-child,
   .tb-search > span {
     display: none;
   }
 
+  .tb-seg {
+    gap: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .tb-icon,
+  .tb-search {
+    justify-content: center;
+    width: 44px;
+    min-width: 0;
+    height: 44px;
+    padding: 0;
+    background: transparent;
+  }
+
   .tb-search {
     order: 1;
-    flex: 0 0 36px;
-    justify-content: center;
-    min-width: 0;
-    height: 28px;
-    padding: 0;
+    flex: none;
   }
 }
 
