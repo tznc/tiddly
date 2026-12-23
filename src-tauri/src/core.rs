@@ -9,6 +9,9 @@
 mod anki;
 mod app_core;
 mod babel_trust;
+#[cfg(not(target_arch = "wasm32"))]
+#[doc(hidden)]
+pub mod bench;
 mod cite;
 mod cite_sources;
 pub mod graph;

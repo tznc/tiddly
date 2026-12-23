@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useSyncExternalStore, useState, type ReactElement } from "react";
-import * as echarts from "echarts";
+import { ChartNoAxesColumnIcon, FileTextIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader } from "../components/ui/card";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { buildGraphModel, describeNode, type GraphModel } from "./graph-layout";
 
 export type GraphNodeLite = { id: string; title: string; degree: number; nodeType: string };
 export type GraphEdgeLite = { source: string; target: string; relation: "wikilink" | "tag" };
@@ -24,12 +25,9 @@ type GraphBridge = {
   graph_node_detail: (title: string) => Promise<GraphDetailLite>;
 };
 
-const GRAPH_SELECT_NODE_EVENT = "tiddly-graph:select-node";
-
 declare const window: Window &
   typeof globalThis & {
     __TW_TAURI_BRIDGE__?: Partial<GraphBridge>;
-    __TW_WIKI_IFRAME_PRELOAD__?: boolean;
   };
 
 const BRIDGE_MISSING_ERROR = "Graph bridge is unavailable: window.__TW_TAURI_BRIDGE__ is missing.";
@@ -59,8 +57,6 @@ const graphErrorMessage = (prefix: string, error: unknown): string => {
   return `${prefix}: ${String(error)}`;
 };
 
-type GraphTab = "node" | "filter" | "analysis";
-
 type GraphStoreState = {
   network: GraphNetworkLite | null;
   networkError: string | null;
@@ -68,8 +64,8 @@ type GraphStoreState = {
   detail: GraphDetailLite | null;
   detailLoading: boolean;
   detailError: string | null;
-  selectedNodeType: "all" | string;
-  selectedRelation: "all" | "wikilink" | "tag";
+  /** How many details panels are on screen. With none, the page shows the selection itself. */
+  panels: number;
 };
 
 const initialState: GraphStoreState = {
@@ -79,8 +75,7 @@ const initialState: GraphStoreState = {
   detail: null,
   detailLoading: false,
   detailError: null,
-  selectedNodeType: "all",
-  selectedRelation: "all",
+  panels: 0,
 };
 
 type GraphStore = {
@@ -109,13 +104,20 @@ const setState = (updater: (prev: GraphStoreState) => GraphStoreState): void => 
   emit();
 };
 
-const ensureNetworkLoaded = (): void => {
-  if (store.networkPending || store.state.network) return;
+/** Asks for the network again, so a link written since the last visit shows. The old one stays until then. */
+export const reloadNetwork = (): void => {
+  if (store.networkPending) return;
   store.networkPending = true;
   setState((prev) => ({ ...prev, networkError: null }));
   void loadGraphNetwork()
     .then((network) => {
+      // An unchanged network keeps its identity, so the graph is not laid out and fitted again.
+      const same = JSON.stringify(network) === JSON.stringify(store.state.network);
+      if (same) return;
       setState((prev) => ({ ...prev, network }));
+      const { nodes } = buildGraphModel(network, { links: true, tags: true });
+      const { selectedTitle } = store.state;
+      if (selectedTitle && !nodes.some((node) => node.id === selectedTitle)) selectGraphNode("");
     })
     .catch((error) => {
       setState((prev) => ({
@@ -129,25 +131,13 @@ const ensureNetworkLoaded = (): void => {
     });
 };
 
-export const parseGraphSelectionTitle = (payload: unknown): string => {
-  if (!payload || typeof payload !== "object") return "";
-  const root = payload as {
-    name?: unknown;
-    id?: unknown;
-    data?: { id?: unknown; name?: unknown; title?: unknown };
-  };
-  const candidates = [root.data?.id, root.data?.name, root.data?.title, root.id, root.name];
-  for (const candidate of candidates) {
-    if (typeof candidate !== "string") continue;
-    const trimmed = candidate.trim();
-    if (trimmed) return trimmed;
-  }
-  return "";
-};
-
+/** Selects a node and loads its details; "" clears the selection. */
 export const selectGraphNode = (title: string): void => {
-  if (!title) return;
   store.detailRequestId += 1;
+  if (!title) {
+    setState((prev) => ({ ...prev, selectedTitle: "", detail: null, detailLoading: false, detailError: null }));
+    return;
+  }
   const requestId = store.detailRequestId;
   setState((prev) => ({ ...prev, selectedTitle: title, detail: null, detailLoading: true, detailError: null }));
   void loadGraphNodeDetail(title)
@@ -166,14 +156,6 @@ export const selectGraphNode = (title: string): void => {
     });
 };
 
-const setNodeTypeFilter = (nodeType: "all" | string): void => {
-  setState((prev) => ({ ...prev, selectedNodeType: nodeType }));
-};
-
-const setRelationFilter = (relation: "all" | "wikilink" | "tag"): void => {
-  setState((prev) => ({ ...prev, selectedRelation: relation }));
-};
-
 const subscribe = (listener: () => void): (() => void) => {
   store.listeners.add(listener);
   return () => store.listeners.delete(listener);
@@ -181,10 +163,7 @@ const subscribe = (listener: () => void): (() => void) => {
 
 const getSnapshot = (): GraphStoreState => store.state;
 
-const useGraphStore = (): GraphStoreState => useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
-
-/** Goes up on every selection, also of the node that is already selected. */
-export const useGraphSelectionCount = (): number => useSyncExternalStore(subscribe, () => store.detailRequestId);
+export const useGraphStore = (): GraphStoreState => useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
 export const resetGraphStoreForTests = (): void => {
   store.state = { ...initialState };
@@ -193,411 +172,210 @@ export const resetGraphStoreForTests = (): void => {
   emit();
 };
 
-const toPathSubtitle = (title: string): string => `$:/tiddlers/${title.trim().replace(/\s+/g, "-").toLowerCase()}`;
-
-export const deriveNodeConnections = (network: GraphNetworkLite | null, selectedTitle: string) => {
-  if (!network || !selectedTitle)
-    return { incoming: 0, outgoing: 0, topConnections: [] as Array<{ title: string; weight: number }> };
-  const selectedNode = network.nodes.find((node) => node.title === selectedTitle || node.id === selectedTitle);
-  if (!selectedNode)
-    return { incoming: 0, outgoing: 0, topConnections: [] as Array<{ title: string; weight: number }> };
-
-  const incomingEdges = network.edges.filter((edge) => edge.target === selectedNode.id);
-  const outgoingEdges = network.edges.filter((edge) => edge.source === selectedNode.id);
-  const weightByNode = new Map<string, number>();
-  for (const edge of incomingEdges) {
-    weightByNode.set(edge.source, (weightByNode.get(edge.source) ?? 0) + 1);
-  }
-  for (const edge of outgoingEdges) {
-    weightByNode.set(edge.target, (weightByNode.get(edge.target) ?? 0) + 1);
-  }
-
-  const titleById = new Map(network.nodes.map((node) => [node.id, node.title]));
-  const topConnections = [...weightByNode.entries()]
-    .map(([nodeId, weight]) => ({ title: titleById.get(nodeId) ?? nodeId, weight }))
-    .sort((a, b) => b.weight - a.weight || a.title.localeCompare(b.title))
-    .slice(0, 5);
-
-  return {
-    incoming: incomingEdges.length,
-    outgoing: outgoingEdges.length,
-    topConnections,
-  };
+/** Counts a details panel in for as long as it is on screen. */
+export const registerPanel = (): (() => void) => {
+  setState((prev) => ({ ...prev, panels: prev.panels + 1 }));
+  return () => setState((prev) => ({ ...prev, panels: Math.max(0, prev.panels - 1) }));
 };
 
-const deriveGraphView = (snapshot: GraphStoreState) => {
-  const network = snapshot.network;
-  if (!network) {
-    return {
-      visibleNodes: [] as GraphNodeLite[],
-      visibleEdges: [] as GraphEdgeLite[],
-      nodeTypeValues: [] as string[],
-      totals: {
-        totalNodes: 0,
-        totalEdges: 0,
-        visibleNodes: 0,
-        visibleEdges: 0,
-      },
-    };
-  }
+/**
+ * Opens a note in place of the graph. The shell sends other navigation back to the graph while it is open,
+ * so this asks it for the note on its own.
+ */
+export const openNote = (title: string): void => {
+  window.dispatchEvent(new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title } }));
+};
 
-  const edgeByRelation =
-    snapshot.selectedRelation === "all"
-      ? network.edges
-      : network.edges.filter((edge) => edge.relation === snapshot.selectedRelation);
-  const linkedNodeIds = new Set<string>();
-  for (const edge of edgeByRelation) {
-    linkedNodeIds.add(edge.source);
-    linkedNodeIds.add(edge.target);
-  }
+export const EMPTY_NETWORK: GraphNetworkLite = { nodes: [], edges: [], stats: { nodeCount: 0, edgeCount: 0 } };
 
-  const visibleNodes = network.nodes.filter((node) => {
-    if (snapshot.selectedNodeType !== "all" && node.nodeType !== snapshot.selectedNodeType) return false;
-    if (snapshot.selectedRelation !== "all") return linkedNodeIds.has(node.id);
-    return true;
-  });
-  const visibleNodeIdSet = new Set(visibleNodes.map((node) => node.id));
-  const visibleEdges = edgeByRelation.filter(
-    (edge) => visibleNodeIdSet.has(edge.source) && visibleNodeIdSet.has(edge.target),
+export const useFullModel = (network: GraphNetworkLite | null): GraphModel =>
+  useMemo(() => buildGraphModel(network ?? EMPTY_NETWORK, { links: true, tags: true }), [network]);
+
+function Section({ title, children }: { title?: string; children: ReactNode }): ReactElement {
+  return (
+    <Card className="insp-sect">
+      {title ? <CardHeader className="insp-sect-hd">{title}</CardHeader> : null}
+      <CardContent className={title ? undefined : "pt-1 pb-2"}>{children}</CardContent>
+    </Card>
   );
-  const nodeTypeValues = [...new Set(network.nodes.map((node) => node.nodeType))].sort((a, b) => a.localeCompare(b));
-
-  return {
-    visibleNodes,
-    visibleEdges,
-    nodeTypeValues,
-    totals: {
-      totalNodes: network.stats.nodeCount,
-      totalEdges: network.stats.edgeCount,
-      visibleNodes: visibleNodes.length,
-      visibleEdges: visibleEdges.length,
-    },
-  };
-};
-
-export const deriveGraphAnalysis = (nodes: GraphNodeLite[], edges: GraphEdgeLite[], selectedTitle: string) => {
-  const degreeMap = new Map<string, number>();
-  for (const node of nodes) degreeMap.set(node.id, 0);
-  for (const edge of edges) {
-    degreeMap.set(edge.source, (degreeMap.get(edge.source) ?? 0) + 1);
-    degreeMap.set(edge.target, (degreeMap.get(edge.target) ?? 0) + 1);
-  }
-
-  const topDegree = nodes
-    .map((node) => ({ title: node.title, degree: degreeMap.get(node.id) ?? 0 }))
-    .sort((a, b) => b.degree - a.degree || a.title.localeCompare(b.title))
-    .slice(0, 5);
-
-  const nodeTypeDistribution = new Map<string, number>();
-  for (const node of nodes) {
-    nodeTypeDistribution.set(node.nodeType, (nodeTypeDistribution.get(node.nodeType) ?? 0) + 1);
-  }
-
-  const selectedNode = nodes.find((node) => node.title === selectedTitle || node.id === selectedTitle) ?? null;
-  const selectedDegree = selectedNode ? (degreeMap.get(selectedNode.id) ?? 0) : 0;
-  const rank = selectedNode
-    ? topDegree.length === 0
-      ? 1
-      : 1 + [...degreeMap.values()].filter((degree) => degree > selectedDegree).length
-    : 0;
-
-  return {
-    totals: { nodes: nodes.length, edges: edges.length },
-    topDegree,
-    nodeTypeDistribution: [...nodeTypeDistribution.entries()].sort((a, b) => a[0].localeCompare(b[0])),
-    selected: selectedNode
-      ? {
-          title: selectedNode.title,
-          degree: selectedDegree,
-          rank,
-        }
-      : null,
-  };
-};
-
-interface GraphPageProps {
-  navigate: (title: string) => void;
 }
 
-export const GraphPage = ({ navigate: _navigate }: GraphPageProps): ReactElement => {
-  const snapshot = useGraphStore();
-  const chartContainerRef = useRef<HTMLDivElement | null>(null);
-  const chartRef = useRef<echarts.ECharts | null>(null);
-  useEffect(() => {
-    ensureNetworkLoaded();
-  }, []);
-
-  useEffect(() => {
-    if (!window.__TW_WIKI_IFRAME_PRELOAD__) return;
-    const handler = (event: Event): void => {
-      const detail = (event as CustomEvent<{ title?: unknown }>).detail;
-      const title = typeof detail?.title === "string" ? detail.title.trim() : "";
-      if (title) selectGraphNode(title);
-    };
-    window.addEventListener(GRAPH_SELECT_NODE_EVENT, handler);
-    return () => window.removeEventListener(GRAPH_SELECT_NODE_EVENT, handler);
-  }, []);
-
-  const derived = useMemo(() => deriveGraphView(snapshot), [snapshot]);
-  const canRenderChart = !/jsdom/i.test(navigator.userAgent);
-
-  useEffect(() => {
-    if (!canRenderChart) return;
-    const container = chartContainerRef.current;
-    if (!container) return;
-    const chart = echarts.init(container);
-    chartRef.current = chart;
-    chart.on("click", (payload: unknown) => {
-      selectGraphNode(parseGraphSelectionTitle(payload));
-    });
-    const resizes = new ResizeObserver(() => chart.resize());
-    resizes.observe(container);
-    return () => {
-      resizes.disconnect();
-      chart.dispose();
-      chartRef.current = null;
-    };
-  }, [canRenderChart]);
-
-  useEffect(() => {
-    if (!canRenderChart) return;
-    const chart = chartRef.current;
-    if (!chart) return;
-    chart.setOption({
-      series: [
-        {
-          type: "graph",
-          layout: "force",
-          roam: true,
-          label: { show: true },
-          data: derived.visibleNodes.map((node) => ({
-            id: node.id,
-            name: node.title,
-            symbolSize: 10 + Math.min(24, node.degree * 2),
-          })),
-          links: derived.visibleEdges.map((edge) => ({ source: edge.source, target: edge.target })),
-        },
-      ],
-    });
-    chart.resize();
-  }, [canRenderChart, derived.visibleEdges, derived.visibleNodes]);
-
+function NodeRow({ title, note }: { title: string; note?: string | number }): ReactElement {
   return (
-    <section className="mx-auto w-full max-w-[1100px] bg-transparent p-4">
-      <div className="mb-2 text-lg font-semibold text-foreground">Graph · all tiddlers</div>
-      <div className="mb-3 text-sm text-muted-foreground">
-        {derived.totals.visibleNodes} visible / {derived.totals.totalNodes} total nodes · {derived.totals.visibleEdges}{" "}
-        visible / {derived.totals.totalEdges} total edges
-      </div>
-      {snapshot.networkError ? (
-        <div className="mb-3 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
-          {snapshot.networkError}
-        </div>
+    <button type="button" className="bl-item block w-full text-left" onClick={() => selectGraphNode(title)}>
+      <span className="bl-item-title">
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+        {typeof note === "number" ? <span className="text-muted-foreground tabular-nums">{note}</span> : null}
+      </span>
+      {typeof note === "string" ? <span className="bl-item-ctx block">{note}</span> : null}
+    </button>
+  );
+}
+
+/** Opens the note behind a node. A tag need not have one. */
+export function OpenNoteButton({ title }: { title: string }): ReactElement | null {
+  const { network } = useGraphStore();
+  if (!network?.nodes.some((node) => node.id === title)) return null;
+  return (
+    <Button
+      type="button"
+      className="shrink-0 justify-center border-transparent bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
+      onClick={() => openNote(title)}
+    >
+      Open note
+    </Button>
+  );
+}
+
+function SelectedNode({ model }: { model: GraphModel }): ReactElement {
+  const { network, selectedTitle, detail, detailLoading, detailError } = useGraphStore();
+  const tags = detail?.tags.filter((tag) => !tag.startsWith("$:/")) ?? [];
+  // A link from a note to itself is not drawn or counted.
+  const outgoing = detail?.outgoing.filter((title) => title !== selectedTitle) ?? [];
+  const backlinks = detail?.backlinks.filter(({ title }) => title !== selectedTitle) ?? [];
+  const tagged = network?.edges.filter((edge) => edge.relation === "tag" && edge.target === selectedTitle) ?? [];
+  return (
+    <>
+      <Section>
+        <h2 className="text-base leading-snug font-semibold break-words text-foreground">{selectedTitle}</h2>
+        <p className="mt-0.5 mb-3 text-xs text-muted-foreground">
+          {describeNode(network ?? EMPTY_NETWORK, selectedTitle)}
+        </p>
+        <OpenNoteButton title={selectedTitle} />
+      </Section>
+      {detailLoading ? <p className="p-3.5 text-xs text-muted-foreground">Loading links…</p> : null}
+      {detailError ? (
+        <p role="alert" className="p-3.5 text-xs text-destructive">
+          {detailError}
+        </p>
       ) : null}
-      <div className="rounded bg-card p-2">
-        {canRenderChart ? (
-          <div ref={chartContainerRef} style={{ height: "360px" }} />
-        ) : (
-          <div className="p-3 text-xs text-muted-foreground">Graph canvas unavailable in this environment.</div>
-        )}
-      </div>
-    </section>
+      {tagged.length > 0 ? (
+        <Section title="Notes with this tag">
+          {tagged.map((edge) => (
+            <NodeRow key={edge.source} title={edge.source} />
+          ))}
+        </Section>
+      ) : null}
+      {tags.length > 0 ? (
+        <Section title="Tags">
+          <div className="flex flex-wrap gap-1">
+            {tags.map((tag) => (
+              <Button key={tag} variant="ghost" className="tag" onClick={() => selectGraphNode(tag)}>
+                {tag}
+              </Button>
+            ))}
+          </div>
+        </Section>
+      ) : null}
+      {outgoing.length > 0 ? (
+        <Section title="Links to">
+          {outgoing.map((title) => (
+            <NodeRow
+              key={title}
+              title={title}
+              note={model.nodes.some((node) => node.id === title) ? undefined : "Missing note"}
+            />
+          ))}
+        </Section>
+      ) : null}
+      {backlinks.length > 0 ? (
+        <Section title="Linked from">
+          {backlinks.map(({ title, snippet }) => (
+            <NodeRow key={title} title={title} note={snippet} />
+          ))}
+        </Section>
+      ) : null}
+    </>
   );
-};
-
-interface GraphInspectorProps {
-  navigate: (title: string) => void;
 }
 
-export const GraphInspector = ({ navigate }: GraphInspectorProps): ReactElement => {
-  const [tab, setTab] = useState<GraphTab>("node");
-  const snapshot = useGraphStore();
-  useEffect(() => {
-    ensureNetworkLoaded();
-  }, []);
+function Overview({ model }: { model: GraphModel }): ReactElement | null {
+  const { network, networkError } = useGraphStore();
+  // Links alone, so the numbers agree with the counts on the page and with a note's own "3 links".
+  const notes = useMemo(() => buildGraphModel(network ?? EMPTY_NETWORK, { links: true, tags: false }), [network]);
+  const linked = notes.nodes
+    .filter((node) => node.degree > 0)
+    .sort((a, b) => b.degree - a.degree || a.id.localeCompare(b.id))
+    .slice(0, 8);
+  const rows: Array<[string, number]> = [
+    ["Notes", notes.nodes.length],
+    ["Links", notes.edges.length],
+    ["Tags", model.nodes.filter((node) => node.kind === "tag").length],
+    ["Not linked", notes.nodes.filter((node) => node.degree === 0).length],
+  ];
+  if (!network) {
+    if (!networkError) return null;
+    return <p className="p-3.5 text-xs text-muted-foreground">The counts show once the graph loads.</p>;
+  }
+  return (
+    <>
+      <Section title="In this wiki">
+        {rows.map(([name, count]) => (
+          <div key={name} className="insp-row">
+            <span className="k">{name}</span>
+            <span className="v">{count.toLocaleString("en")}</span>
+          </div>
+        ))}
+      </Section>
+      {linked.length > 0 ? (
+        <Section title="Most linked">
+          {linked.map((node) => (
+            <NodeRow key={node.id} title={node.id} note={node.degree} />
+          ))}
+        </Section>
+      ) : null}
+    </>
+  );
+}
 
-  const derived = useMemo(() => deriveGraphView(snapshot), [snapshot]);
-  const analysis = useMemo(
-    () => deriveGraphAnalysis(derived.visibleNodes, derived.visibleEdges, snapshot.selectedTitle),
-    [derived.visibleNodes, derived.visibleEdges, snapshot.selectedTitle],
-  );
-  const nodeConnections = useMemo(
-    () => deriveNodeConnections(snapshot.network, snapshot.selectedTitle),
-    [snapshot.network, snapshot.selectedTitle],
-  );
-  const maxNeighborhood = Math.max(nodeConnections.incoming, nodeConnections.outgoing, 1);
+/** The graph's side of the details panel. While none is on screen, the page shows the selection instead. */
+export const GraphInspector = (_props: { navigate: (title: string) => void }): ReactElement => {
+  const { network, selectedTitle } = useGraphStore();
+  const [tab, setTab] = useState<"details" | "overview">("overview");
+  const model = useFullModel(network);
+
+  const panelRef = useRef<HTMLElement | null>(null);
+
+  // The shell hides the panel with CSS and keeps it mounted, so its width tells whether it is on screen.
+  useEffect(() => {
+    if (!panelRef.current) return;
+    let unregister: (() => void) | undefined = registerPanel();
+    const resize = new ResizeObserver(([{ contentRect }]) => {
+      if (contentRect.width > 0) {
+        unregister ??= registerPanel();
+      } else {
+        unregister?.();
+        unregister = undefined;
+      }
+    });
+    resize.observe(panelRef.current);
+    return () => {
+      resize.disconnect();
+      unregister?.();
+    };
+  }, []);
+  useEffect(() => setTab(selectedTitle ? "details" : "overview"), [selectedTitle]);
 
   return (
-    <aside className="flex w-[304px] shrink-0 flex-col overflow-hidden border-l border-border bg-background p-3">
+    <aside
+      ref={panelRef}
+      className="flex h-full w-[304px] shrink-0 flex-col overflow-hidden border-l border-border bg-background"
+    >
       <Tabs className="insp-tabs">
-        <TabsTrigger active={tab === "node"} className="insp-tab" onClick={() => setTab("node")}>
-          Node
+        <TabsTrigger
+          active={tab === "details"}
+          className="insp-tab disabled:cursor-default disabled:opacity-60"
+          disabled={!selectedTitle}
+          onClick={() => setTab("details")}
+        >
+          <FileTextIcon aria-hidden /> Details
         </TabsTrigger>
-        <TabsTrigger active={tab === "filter"} className="insp-tab" onClick={() => setTab("filter")}>
-          Filter
-        </TabsTrigger>
-        <TabsTrigger active={tab === "analysis"} className="insp-tab" onClick={() => setTab("analysis")}>
-          Analysis
+        <TabsTrigger active={tab === "overview"} className="insp-tab" onClick={() => setTab("overview")}>
+          <ChartNoAxesColumnIcon aria-hidden /> Overview
         </TabsTrigger>
       </Tabs>
-
-      <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
-        {snapshot.networkError ? (
-          <div className="mb-3 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
-            {snapshot.networkError}
-          </div>
-        ) : null}
-        {tab === "node" && (
-          <div>
-            {!snapshot.selectedTitle ? (
-              <div className="text-xs text-muted-foreground">Select a node from the graph to inspect details.</div>
-            ) : null}
-            {snapshot.detailLoading ? (
-              <div className="mb-2 text-xs text-muted-foreground">Loading node details…</div>
-            ) : null}
-            {snapshot.detailError ? (
-              <div className="mb-2 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
-                {snapshot.detailError}
-              </div>
-            ) : null}
-            {snapshot.detail ? (
-              <>
-                <Card className="insp-sect">
-                  <CardHeader className="insp-sect-hd">Inspected</CardHeader>
-                  <CardContent>
-                    <div className="text-[13px] font-semibold text-foreground">{snapshot.detail.title}</div>
-                    <div className="text-[11px] text-muted-foreground">{toPathSubtitle(snapshot.detail.title)}</div>
-                  </CardContent>
-                </Card>
-
-                <Card className="insp-sect">
-                  <CardHeader className="insp-sect-hd">Tags</CardHeader>
-                  <CardContent>
-                    <div className="mb-2 flex flex-wrap gap-1">
-                      {snapshot.detail.tags.map((tag) => (
-                        <Button key={tag} variant="ghost" className="tag" onClick={() => navigate(tag)}>
-                          {tag}
-                        </Button>
-                      ))}
-                    </div>
-                  </CardContent>
-                </Card>
-
-                <Card className="insp-sect">
-                  <CardHeader className="insp-sect-hd">
-                    Neighborhood · {nodeConnections.incoming + nodeConnections.outgoing}
-                  </CardHeader>
-                  <CardContent>
-                    <div className="mb-2 flex items-center gap-2 text-[12px]">
-                      <span className="w-[58px] text-muted-foreground">Outgoing</span>
-                      <span className="h-1.5 flex-1 rounded bg-secondary">
-                        <span
-                          className="block h-full rounded bg-[#6366f1]"
-                          style={{ width: `${(nodeConnections.outgoing / maxNeighborhood) * 100}%` }}
-                        />
-                      </span>
-                      <span className="w-6 text-right">{nodeConnections.outgoing}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-[12px]">
-                      <span className="w-[58px] text-muted-foreground">Incoming</span>
-                      <span className="h-1.5 flex-1 rounded bg-secondary">
-                        <span
-                          className="block h-full rounded bg-[#0ea5e9]"
-                          style={{ width: `${(nodeConnections.incoming / maxNeighborhood) * 100}%` }}
-                        />
-                      </span>
-                      <span className="w-6 text-right">{nodeConnections.incoming}</span>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                <Card className="insp-sect">
-                  <CardHeader className="insp-sect-hd">Top connections</CardHeader>
-                  <CardContent>
-                    {nodeConnections.topConnections.map((entry) => (
-                      <div key={entry.title} className="flex items-center justify-between gap-2 py-0.5">
-                        <button
-                          className="truncate text-left text-[12px] text-foreground hover:underline"
-                          onClick={() => navigate(entry.title)}
-                        >
-                          {entry.title}
-                        </button>
-                        <span className="shrink-0 text-[11px] text-muted-foreground">{entry.weight}</span>
-                      </div>
-                    ))}
-                  </CardContent>
-                </Card>
-              </>
-            ) : null}
-          </div>
-        )}
-
-        {tab === "filter" && (
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="graph-filter-node-type">
-              Node type
-            </label>
-            <select
-              id="graph-filter-node-type"
-              className="mb-3 w-full rounded border border-border bg-card px-2 py-1 text-[12px] text-foreground"
-              value={snapshot.selectedNodeType}
-              onChange={(event) => setNodeTypeFilter(event.currentTarget.value)}
-            >
-              <option value="all">all</option>
-              {derived.nodeTypeValues.map((nodeType) => (
-                <option key={nodeType} value={nodeType}>
-                  {nodeType}
-                </option>
-              ))}
-            </select>
-
-            <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="graph-filter-relation">
-              Relation
-            </label>
-            <select
-              id="graph-filter-relation"
-              className="mb-3 w-full rounded border border-border bg-card px-2 py-1 text-[12px] text-foreground"
-              value={snapshot.selectedRelation}
-              onChange={(event) => setRelationFilter(event.currentTarget.value as "all" | "wikilink" | "tag")}
-            >
-              <option value="all">all</option>
-              <option value="wikilink">wikilink</option>
-              <option value="tag">tag</option>
-            </select>
-
-            <div className="text-xs text-muted-foreground">
-              {derived.totals.visibleNodes} visible nodes · {derived.totals.visibleEdges} visible edges
-            </div>
-          </div>
-        )}
-
-        {tab === "analysis" && (
-          <div>
-            <div className="mb-2 text-xs text-muted-foreground">
-              Totals: {analysis.totals.nodes} nodes · {analysis.totals.edges} edges
-            </div>
-            <div className="mb-1 text-xs font-semibold text-muted-foreground">Top degree</div>
-            {analysis.topDegree.map((entry) => (
-              <div key={entry.title} className="text-[12px] leading-6">
-                {entry.title} · {entry.degree}
-              </div>
-            ))}
-            <div className="mt-2 mb-1 text-xs font-semibold text-muted-foreground">Node types</div>
-            {analysis.nodeTypeDistribution.map(([nodeType, count]) => (
-              <div key={nodeType} className="text-[12px] leading-6">
-                {nodeType} · {count}
-              </div>
-            ))}
-            <div className="mt-2 mb-1 text-xs font-semibold text-muted-foreground">Selected</div>
-            {analysis.selected ? (
-              <div className="text-[12px] leading-6">
-                {analysis.selected.title} · degree {analysis.selected.degree} · rank {analysis.selected.rank}
-              </div>
-            ) : (
-              <div className="text-[12px] text-muted-foreground">No node selected.</div>
-            )}
-          </div>
-        )}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {tab === "details" && selectedTitle ? <SelectedNode model={model} /> : <Overview model={model} />}
       </div>
     </aside>
   );

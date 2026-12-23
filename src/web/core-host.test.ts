@@ -167,6 +167,42 @@ describe("serveCore", () => {
     expect(wiki.invoke).not.toHaveBeenCalled();
   });
 
+  it("saves nothing more once the wiki is deleted, so its notes do not come back", async () => {
+    const save = vi.fn(async () => {});
+    const remove = vi.fn(async () => {});
+    const handle = serveCore(async () => core(), save, undefined, undefined, remove);
+    await expect(handle({ id: 1, cmd: "web_delete_wiki", args: "{}" })).resolves.toEqual({
+      id: 1,
+      result: "null",
+      wiki: "saved",
+    });
+    await expect(handle({ id: 2, cmd: "tw_put_tiddler", args: "{}" })).resolves.toEqual({
+      id: 2,
+      error: "This wiki was deleted.",
+    });
+    expect(remove).toHaveBeenCalledOnce();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("keeps the wiki open when it could not be deleted", async () => {
+    const save = vi.fn(async () => {});
+    const handle = serveCore(
+      async () => core(),
+      save,
+      undefined,
+      undefined,
+      async () => {
+        throw new Error("storage is busy");
+      },
+    );
+    await expect(handle({ id: 1, cmd: "web_delete_wiki", args: "{}" })).resolves.toEqual({
+      id: 1,
+      error: "storage is busy",
+    });
+    await handle({ id: 2, cmd: "tw_put_tiddler", args: "{}" });
+    expect(save).toHaveBeenCalledOnce();
+  });
+
   it("answers requests one at a time, so a move never races a save", async () => {
     const order: string[] = [];
     const save = vi.fn(async () => {

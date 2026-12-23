@@ -1,7 +1,8 @@
 //! Core wiki registry, on-disk stores, and window routing.
 
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    ffi::OsString,
     fs,
     path::{Path, PathBuf},
     sync::Arc,
@@ -27,6 +28,8 @@ mod obsidian;
 mod org;
 mod plugin_approvals;
 mod plugins;
+#[cfg(test)]
+mod reload_tests;
 #[cfg(test)]
 mod revision_tests;
 mod subwikis;
@@ -140,8 +143,8 @@ struct WikiRecord {
 }
 
 #[derive(Clone)]
-struct StoredTiddler {
-    fields: TwFields,
+pub(crate) struct StoredTiddler {
+    pub(crate) fields: TwFields,
     path: PathBuf,
 }
 
@@ -166,8 +169,91 @@ pub(crate) struct WikiStore {
     format: WikiFormat,
     /// Native `.org` files as last read or written, to notice edits made in Emacs.
     org_stamps: BTreeMap<PathBuf, org::FileStamp>,
-    /// Size and time of every file as last read or written, for `window_revision`.
-    file_stamps: BTreeMap<PathBuf, String>,
+    /// Every file as last read or written, for `window_revision`.
+    file_stamps: HashMap<OsString, DiskStamp>,
+    /// Every file as of the last reload, so the next one reads only the changed ones.
+    disk_stamps: HashMap<OsString, DiskStamp>,
+}
+
+/// Size and modification time of a file and of its `.meta` sidecar.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct DiskStamp {
+    file: (u64, std::time::SystemTime),
+    meta: Option<(u64, std::time::SystemTime)>,
+}
+
+impl DiskStamp {
+    fn of(fs: &dyn Fs, path: &Path) -> Option<Self> {
+        let stamp = |path: &Path| fs.metadata(path).ok().map(|meta| (meta.len, meta.modified));
+        Some(Self {
+            file: stamp(path)?,
+            meta: stamp(&meta_path(path)),
+        })
+    }
+}
+
+/// A reload in progress: the file of each title before it, and the stamps
+/// of the files seen so far. Paths are keyed by their bytes, which hash
+/// much faster than `Path`'s components.
+struct ReloadPlan {
+    fs: Arc<dyn Fs>,
+    /// The tiddlers of the last load that no file seen so far carried over.
+    previous: BTreeMap<String, StoredTiddler>,
+    known_stamps: HashMap<OsString, DiskStamp>,
+    title_by_path: HashMap<OsString, String>,
+    stamps: HashMap<OsString, DiskStamp>,
+    /// Files read again rather than carried over.
+    fresh: HashSet<OsString>,
+}
+
+impl ReloadPlan {
+    fn new(store: &mut WikiStore) -> Self {
+        let previous = std::mem::take(&mut store.tiddlers);
+        Self {
+            fs: store.fs.clone(),
+            title_by_path: previous
+                .iter()
+                .map(|(title, stored)| (stored.path.as_os_str().to_owned(), title.clone()))
+                .collect(),
+            previous,
+            known_stamps: std::mem::take(&mut store.disk_stamps),
+            stamps: HashMap::new(),
+            fresh: HashSet::new(),
+        }
+    }
+
+    /// Pairs each path with its fields, moved out of `previous`, when
+    /// neither it nor its sidecar changed since the last reload; `None`
+    /// means read it again. Lazy, so a reload that stops at a broken file
+    /// leaves the rest in `previous`.
+    fn pair(
+        &mut self,
+        paths: Vec<PathBuf>,
+    ) -> impl Iterator<Item = (PathBuf, Option<TwFields>)> + '_ {
+        paths.into_iter().map(|path| {
+            let key = path.as_os_str();
+            let stamp = DiskStamp::of(self.fs.as_ref(), &path);
+            let cached = stamp
+                .filter(|stamp| self.known_stamps.get(key) == Some(stamp))
+                .and_then(|_| self.title_by_path.get(key))
+                .and_then(|title| self.previous.remove(title))
+                .map(|stored| stored.fields);
+            if let Some(stamp) = stamp {
+                self.stamps.insert(key.to_owned(), stamp);
+            }
+            if cached.is_none() {
+                self.fresh.insert(key.to_owned());
+            }
+            (path, cached)
+        })
+    }
+}
+
+/// The tiddlers a reload did not carry over unchanged, as they were before
+/// it, and every title whose fields may have changed.
+pub(crate) struct Reloaded {
+    pub(crate) previous: BTreeMap<String, StoredTiddler>,
+    pub(crate) reread: BTreeSet<String>,
 }
 
 pub struct AppCore {
@@ -828,7 +914,8 @@ impl WikiStore {
             tiddlers: BTreeMap::new(),
             format,
             org_stamps: BTreeMap::new(),
-            file_stamps: BTreeMap::new(),
+            file_stamps: HashMap::new(),
+            disk_stamps: HashMap::new(),
         };
         store.reload()?;
         if store.tiddlers.is_empty() {
@@ -839,63 +926,88 @@ impl WikiStore {
         Ok(store)
     }
 
-    fn reload(&mut self) -> AppResult<()> {
-        let stamps = std::mem::take(&mut self.file_stamps);
+    /// Reads the files that changed since the last reload and carries the
+    /// rest over from memory. On an error, keeps the tiddlers as they were,
+    /// so the next reload reads every file and reports what changed.
+    fn reload(&mut self) -> AppResult<Reloaded> {
+        let mut plan = ReloadPlan::new(self);
+        let mut loaded = BTreeMap::new();
         let result = match self.format {
-            WikiFormat::Native => self.reload_native(),
-            WikiFormat::ObsidianVault => self.reload_vault(),
-            WikiFormat::LogseqGraph => self.reload_graph(),
+            WikiFormat::Native => self.reload_native(&mut loaded, &mut plan),
+            WikiFormat::ObsidianVault => self.reload_vault(&mut loaded, &mut plan),
+            WikiFormat::LogseqGraph => self.reload_graph(&mut loaded, &mut plan),
         };
-        if result.is_err() {
-            self.file_stamps = stamps;
+        let ReloadPlan {
+            mut previous,
+            stamps,
+            fresh,
+            ..
+        } = plan;
+        let is_fresh = |stored: &StoredTiddler| fresh.contains(stored.path.as_os_str());
+        if let Err(error) = result {
+            loaded.retain(|_, stored| !is_fresh(stored));
+            previous.append(&mut loaded);
+            self.tiddlers = previous;
+            return Err(error);
         }
-        result
-    }
-
-    /// Walks `root` and stamps each file before the caller reads it.
-    fn walk_stamped(&mut self, root: PathBuf, keep: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
-        let paths = self.fs.walk_files(&root, keep);
-        for path in &paths {
-            self.stamp(path);
-        }
-        paths
+        let reread = loaded
+            .iter()
+            .filter(|(_, stored)| is_fresh(stored))
+            .map(|(title, _)| title)
+            .chain(previous.keys())
+            .cloned()
+            .collect();
+        self.file_stamps = stamps.clone();
+        self.disk_stamps = stamps;
+        self.tiddlers = loaded;
+        Ok(Reloaded { previous, reread })
     }
 
     fn stamp(&mut self, path: &Path) {
-        let Ok(meta) = self.fs.metadata(path) else {
-            self.file_stamps.remove(path);
-            return;
-        };
-        let time = meta
-            .modified
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap_or_default();
-        let stamp = format!("{:x}.{:x}", meta.len, time.as_nanos());
-        self.file_stamps.insert(path.to_path_buf(), stamp);
+        if let Some(stamp) = DiskStamp::of(self.fs.as_ref(), path) {
+            self.file_stamps.insert(path.as_os_str().to_owned(), stamp);
+        }
     }
 
     /// What a window compares to tell whether a note changed: the revision its file stores, and the
     /// size and time of the file and its `.meta`. Obsidian, Logseq, Org and plain files store no
     /// revision, and other programs leave a stored one as it is.
     fn window_revision(&self, stored: &StoredTiddler) -> String {
-        let stamp = |path: &Path| self.file_stamps.get(path).map_or("", String::as_str);
-        let meta = stamp(&meta_path(&stored.path));
+        let stamp = self.file_stamps.get(stored.path.as_os_str());
+        let has_meta = stamp.is_some_and(|stamp| stamp.meta.is_some());
         let is_tid = stored.path.extension().is_some_and(|ext| ext == "tid");
         let own = stored
             .fields
             .get("revision")
-            .filter(|_| is_tid || !meta.is_empty())
+            .filter(|_| is_tid || has_meta)
             .map_or("", String::as_str);
-        format!("{own}-{}-{meta}", stamp(&stored.path))
+        let id = |(len, modified): (u64, std::time::SystemTime)| {
+            let time = modified
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default();
+            format!("{len:x}.{:x}", time.as_nanos())
+        };
+        let file = stamp.map(|stamp| id(stamp.file)).unwrap_or_default();
+        let meta = stamp
+            .and_then(|stamp| stamp.meta)
+            .map(id)
+            .unwrap_or_default();
+        format!("{own}-{file}-{meta}")
     }
 
-    fn reload_native(&mut self) -> AppResult<()> {
-        let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
-        for path in self.walk_stamped(self.tiddlers_dir.clone(), &|_| true) {
+    fn reload_native(
+        &mut self,
+        loaded: &mut BTreeMap<String, StoredTiddler>,
+        plan: &mut ReloadPlan,
+    ) -> AppResult<()> {
+        let paths = self.fs.walk_files(&self.tiddlers_dir, &|_| true);
+        for (path, cached) in plan.pair(paths) {
             if org::is_side_file(&path) {
                 continue;
             }
-            let fields = if is_pdf_path(&path) {
+            let fields = if let Some(fields) = cached {
+                fields
+            } else if is_pdf_path(&path) {
                 read_pdf_with_meta(self.fs.as_ref(), &path)?
             } else if excalidraw::is_excalidraw_path(&path) {
                 excalidraw::read_file(&path)?
@@ -925,7 +1037,6 @@ impl WikiStore {
             }
             loaded.insert(title, StoredTiddler { fields, path });
         }
-        self.tiddlers = loaded;
         Ok(())
     }
 
@@ -937,15 +1048,22 @@ impl WikiStore {
     /// skipped entirely — never read, never modified. So is `<vault>/exports`,
     /// where the app writes documents: read back, they would be new notes
     /// without the original's tags, and a private one would be published.
-    fn reload_vault(&mut self) -> AppResult<()> {
-        let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
+    fn reload_vault(
+        &mut self,
+        loaded: &mut BTreeMap<String, StoredTiddler>,
+        plan: &mut ReloadPlan,
+    ) -> AppResult<()> {
         let mut titles: HashSet<String> = HashSet::new();
 
-        for path in self.walk_stamped(self.tiddlers_dir.clone(), &|_| true) {
+        let paths = self.fs.walk_files(&self.tiddlers_dir, &|_| true);
+        for (path, cached) in plan.pair(paths) {
             if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
                 continue;
             }
-            let fields = read_tid_file(self.fs.as_ref(), &path)?;
+            let fields = match cached {
+                Some(fields) => fields,
+                None => read_tid_file(self.fs.as_ref(), &path)?,
+            };
             let Some(title) = fields.get("title").cloned() else {
                 continue;
             };
@@ -958,27 +1076,28 @@ impl WikiStore {
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| !name.starts_with('.'))
         };
-        let root = self.root_dir.clone();
         let is_exports = |path: &Path| {
-            path.parent() == Some(root.as_path())
+            path.parent() == Some(self.root_dir.as_path())
                 && path
                     .file_name()
                     .is_some_and(|name| name.eq_ignore_ascii_case("exports"))
         };
         let keep = |path: &Path| not_hidden(path) && !is_exports(path);
-        for path in vfs::shallow_first(self.walk_stamped(root.clone(), &keep)) {
+        let paths = vfs::shallow_first(self.fs.walk_files(&self.root_dir, &keep));
+        for (path, cached) in plan.pair(paths) {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
             };
             if excalidraw::is_excalidraw_path(&path) {
-                let Ok(fields) = excalidraw::read_file(&path) else {
+                let Ok(fields) = cached.map_or_else(|| excalidraw::read_file(&path), Ok) else {
                     continue;
                 };
                 let title = fields["title"].clone();
                 titles.insert(title.clone());
                 loaded.insert(title, StoredTiddler { fields, path });
             } else if ext.eq_ignore_ascii_case("md") {
-                let Ok(mut fields) = obsidian::read_md_file(&path) else {
+                let Ok(mut fields) = cached.map_or_else(|| obsidian::read_md_file(&path), Ok)
+                else {
                     continue;
                 };
                 let title = obsidian::title_from_path(&self.root_dir, &path, &titles);
@@ -996,7 +1115,9 @@ impl WikiStore {
                 titles.insert(title.clone());
                 loaded.insert(title, StoredTiddler { fields, path });
             } else if let Some(mime) = obsidian::is_attachment_extension(ext) {
-                let Ok(mut fields) = obsidian::read_attachment_file(&path, mime) else {
+                let Ok(mut fields) =
+                    cached.map_or_else(|| obsidian::read_attachment_file(&path, mime), Ok)
+                else {
                     continue;
                 };
                 let title = obsidian::title_from_path(&self.root_dir, &path, &titles);
@@ -1006,7 +1127,6 @@ impl WikiStore {
             }
         }
 
-        self.tiddlers = loaded;
         Ok(())
     }
 
@@ -1018,15 +1138,22 @@ impl WikiStore {
     /// doesn't parse as a date), and attachments from `assets/*`. Nothing
     /// else in the graph — `logseq/` itself, `.git/`, stray root files — is
     /// ever read or modified.
-    fn reload_graph(&mut self) -> AppResult<()> {
-        let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
+    fn reload_graph(
+        &mut self,
+        loaded: &mut BTreeMap<String, StoredTiddler>,
+        plan: &mut ReloadPlan,
+    ) -> AppResult<()> {
         let mut titles: HashSet<String> = HashSet::new();
 
-        for path in self.walk_stamped(self.tiddlers_dir.clone(), &|_| true) {
+        let paths = self.fs.walk_files(&self.tiddlers_dir, &|_| true);
+        for (path, cached) in plan.pair(paths) {
             if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
                 continue;
             }
-            let fields = read_tid_file(self.fs.as_ref(), &path)?;
+            let fields = match cached {
+                Some(fields) => fields,
+                None => read_tid_file(self.fs.as_ref(), &path)?,
+            };
             let Some(title) = fields.get("title").cloned() else {
                 continue;
             };
@@ -1035,9 +1162,10 @@ impl WikiStore {
         }
 
         let pages_dir = self.root_dir.join(logseq::PAGES_DIR);
-        for path in vfs::shallow_first(self.walk_stamped(pages_dir.clone(), &|_| true)) {
+        let paths = vfs::shallow_first(self.fs.walk_files(&pages_dir, &|_| true));
+        for (path, cached) in plan.pair(paths) {
             if excalidraw::is_excalidraw_path(&path) {
-                let Ok(fields) = excalidraw::read_file(&path) else {
+                let Ok(fields) = cached.map_or_else(|| excalidraw::read_file(&path), Ok) else {
                     continue;
                 };
                 let title = fields["title"].clone();
@@ -1053,7 +1181,7 @@ impl WikiStore {
             {
                 continue;
             }
-            let Ok(mut fields) = logseq::read_page_file(&path) else {
+            let Ok(mut fields) = cached.map_or_else(|| logseq::read_page_file(&path), Ok) else {
                 continue;
             };
             let title = logseq::title_from_page_path(&pages_dir, &path, &titles);
@@ -1067,7 +1195,8 @@ impl WikiStore {
 
         let journals_dir = self.root_dir.join(logseq::JOURNALS_DIR);
         let journal_formats = logseq::read_journal_formats(&self.root_dir);
-        for path in vfs::shallow_first(self.walk_stamped(journals_dir.clone(), &|_| true)) {
+        let paths = vfs::shallow_first(self.fs.walk_files(&journals_dir, &|_| true));
+        for (path, cached) in plan.pair(paths) {
             if path
                 .extension()
                 .and_then(|ext| ext.to_str())
@@ -1076,7 +1205,7 @@ impl WikiStore {
             {
                 continue;
             }
-            let Ok(mut fields) = logseq::read_page_file(&path) else {
+            let Ok(mut fields) = cached.map_or_else(|| logseq::read_page_file(&path), Ok) else {
                 continue;
             };
             let stem = path
@@ -1094,14 +1223,17 @@ impl WikiStore {
         }
 
         let assets_dir = self.root_dir.join(logseq::ASSETS_DIR);
-        for path in vfs::shallow_first(self.walk_stamped(assets_dir.clone(), &|_| true)) {
+        let paths = vfs::shallow_first(self.fs.walk_files(&assets_dir, &|_| true));
+        for (path, cached) in plan.pair(paths) {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
             };
             let Some(mime) = logseq::is_attachment_extension(ext) else {
                 continue;
             };
-            let Ok(mut fields) = logseq::read_attachment_file(&path, mime) else {
+            let Ok(mut fields) =
+                cached.map_or_else(|| logseq::read_attachment_file(&path, mime), Ok)
+            else {
                 continue;
             };
             let title = logseq::title_from_asset_path(&assets_dir, &path, &titles);
@@ -1110,14 +1242,13 @@ impl WikiStore {
             loaded.insert(title, StoredTiddler { fields, path });
         }
 
-        self.tiddlers = loaded;
         Ok(())
     }
 
     /// Rescans the folder. Edits made outside the app are then no longer new, so for an open
     /// wiki use [`AppCore::reload_and_record_external_edits`], which queues them for sync.
     pub(crate) fn reload_from_disk(&mut self) -> AppResult<()> {
-        self.reload()
+        self.reload().map(|_| ())
     }
 
     fn seed_defaults(&mut self) -> AppResult<()> {
@@ -1187,8 +1318,12 @@ impl WikiStore {
         self.tiddlers
             .values()
             .map(|stored| {
-                let mut fields = stored.fields.clone();
-                fields.remove("text");
+                let mut fields: TwFields = stored
+                    .fields
+                    .iter()
+                    .filter(|(name, _)| name.as_str() != "text")
+                    .map(|(name, value)| (name.clone(), value.clone()))
+                    .collect();
                 fields.insert("bag".to_string(), DEFAULT_BAG.to_string());
                 fields.insert("revision".to_string(), self.window_revision(stored));
                 fields
@@ -1284,7 +1419,6 @@ impl WikiStore {
         info!("saved tiddler {:?} -> {}", title, saved_path);
 
         self.stamp(&path);
-        self.stamp(&meta_path(&path));
         let stored = StoredTiddler {
             fields: incoming_fields,
             path,

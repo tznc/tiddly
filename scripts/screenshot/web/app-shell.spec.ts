@@ -25,6 +25,46 @@ for (const path of ["/try/", "/settings/", "/app/"]) {
   });
 }
 
+test("app-shell: a form in the wiki saves an event", async ({ page }) => {
+  await page.goto("/try/");
+  await wikiBooted(page);
+  const wiki = page.frameLocator('iframe[src*="/app/wiki/"]');
+  await wiki.getByRole("button", { name: "Calendar view" }).click();
+  await wiki.getByRole("button", { name: "New event" }).click();
+  const dialog = wiki.getByRole("dialog");
+  await dialog.getByLabel("Title").fill("Team sync");
+  await dialog.getByRole("button", { name: "Create" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(wiki.getByText("Team sync")).toBeVisible();
+});
+
+for (const [name, text] of [
+  ["a note", `<form action="https://example.com/"><button>Send</button></form>`],
+  ["a page in a note", `<iframe srcdoc="<form action='https://example.com/'><button>Send</button></form>"/>`],
+]) {
+  test(`app-shell: a form in ${name} sends nothing and keeps the wiki`, async ({ page }) => {
+    const sent: string[] = [];
+    await page.route("https://example.com/**", (route) => {
+      sent.push(route.request().url());
+      return route.abort();
+    });
+    await page.goto("/try/");
+    await wikiBooted(page);
+    const wiki = page.frameLocator('iframe[src*="/app/wiki/"]');
+    await wiki.locator("body").evaluate((_, formText) => {
+      const { $tw } = window as unknown as { $tw: { wiki: { addTiddler(fields: Record<string, string>): void } } };
+      $tw.wiki.addTiddler({ title: "Form", text: formText, "tiddly-editor-skip": "yes" });
+      $tw.wiki.addTiddler({ title: "$:/StoryList", list: "Form" });
+    }, text);
+    const note = wiki.locator('[data-tiddler-title="Form"]');
+    const form = name === "a note" ? note : note.frameLocator("iframe");
+    await form.getByRole("button", { name: "Send" }).click();
+    await page.waitForTimeout(1000);
+    await expect(form.getByRole("button", { name: "Send" })).toBeVisible();
+    expect(sent).toEqual([]);
+  });
+}
+
 test("app-shell: docs keep the site styles after visiting the app", async ({ page }, info) => {
   await page.goto("/try/");
   await wikiBooted(page);
