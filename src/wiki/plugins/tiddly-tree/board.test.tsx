@@ -245,10 +245,12 @@ describe("Board: leaving a card and the board", () => {
   });
 
   it("leaves the focus where the user clicked outside the board, and saves the card", async () => {
-    const { user, texts } = await setup(true);
+    const { user, board, texts } = await setup(true);
+    const takeFocus = vi.spyOn(board, "focus");
     const outside = document.body.appendChild(document.createElement("textarea"));
     await user.keyboard("!");
     await user.click(outside);
+    expect(takeFocus).not.toHaveBeenCalled();
     await user.keyboard("note{Backspace}{Enter}");
     expect(document.activeElement).toBe(outside);
     expect(outside.value).toBe("not\n");
