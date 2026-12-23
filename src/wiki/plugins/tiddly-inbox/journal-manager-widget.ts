@@ -10,7 +10,7 @@ declare const $tw: {
   utils: { formatDateString(date: Date, template: string): string };
 };
 
-import { listJournalTitles } from "./journal-list";
+import { journalTitles } from "../tiddly-journal/journal-core";
 
 const Widget = require("$:/core/modules/widgets/widget.js").widget;
 
@@ -72,7 +72,7 @@ JournalManagerWidget.prototype.refresh = function (
 
 JournalManagerWidget.prototype.renderList = function (this: JournalManagerInstance, container: HTMLElement) {
   const wiki = this.wiki;
-  const titles = listJournalTitles(wiki, $tw.utils.formatDateString.bind($tw.utils));
+  const titles = journalTitles($tw);
   const totalPages = Math.max(1, Math.ceil(titles.length / JOURNAL_PAGE_SIZE));
   const currentRaw = Number.parseInt(wiki.getTiddlerText(JOURNAL_PAGE_STATE_TITLE, "1"), 10);
   const currentPage = Number.isFinite(currentRaw) ? Math.min(Math.max(currentRaw, 1), totalPages) : 1;

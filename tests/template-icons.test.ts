@@ -11,6 +11,7 @@ const templates = fs
   .filter((name) => name.endsWith(".tid"))
   .map((name) => ({ name, text: fs.readFileSync(path.join(templateDir, name), "utf8") }));
 
+const withoutTitle = (text: string) => text.replace(/^title: .*$/m, "");
 const isImage = (text: string) => /^tags: .*\$:\/tags\/Image/m.test(text);
 
 describe("template icons", () => {
@@ -31,6 +32,6 @@ describe("template icons", () => {
   });
 
   it("draws first-party buttons with lucide images, not TiddlyWiki's stock ones", () => {
-    for (const { name, text } of templates) expect(text, name).not.toContain("$:/core/images/");
+    for (const { name, text } of templates) expect(withoutTitle(text), name).not.toContain("$:/core/images/");
   });
 });

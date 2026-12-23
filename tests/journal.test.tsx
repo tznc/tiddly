@@ -1,10 +1,18 @@
 import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
-import { TestWiki } from "./test-utils";
+import { twPutTiddler } from "../src/lib/api";
+import { TestWiki, waitForTiddlerSynced } from "./test-utils";
 
-/* A new wiki has no journal entries: Journal opens today's entry, never Home. */
-describe("journal in the sidebar", () => {
+type JournalWindow = Window & {
+  $tw: {
+    utils: { formatDateString(date: Date, template: string): string };
+  };
+};
+
+const JOURNAL_VIEW = "$:/plugins/tiddly-journal/ui/JournalView";
+
+describe("journal", () => {
   let wiki: TestWiki | undefined;
 
   afterEach(() => {
@@ -12,25 +20,57 @@ describe("journal in the sidebar", () => {
     wiki = undefined;
   });
 
-  it("opens today's entry and saves nothing until it is written", async () => {
+  async function openWiki(options?: Parameters<TestWiki["open"]>[0]) {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
-    const tw = (iframeWin as unknown as { $tw: { utils: { formatDateString(d: Date, t: string): string } } }).$tw;
-    const today = tw.utils.formatDateString(new Date(), "DDth MMM YYYY");
+    const opened = await wiki.open(options);
+    const { iframeBody, iframeWin } = opened;
+    const { $tw } = iframeWin as unknown as JournalWindow;
+    const days = () => [...iframeBody.querySelectorAll<HTMLElement>("[data-day]")];
+    const frame = () => iframeBody.querySelector(`.tc-tiddler-frame[data-tiddler-title="${JOURNAL_VIEW}"]`);
+    return { ...opened, $tw, days, frame, titleOf: (date: Date) => $tw.utils.formatDateString(date, "DDth MMM YYYY") };
+  }
+
+  it("opens on today's entry and saves nothing until it is written", async () => {
+    const { iframeBody, iframeQueries, user, days, frame, titleOf } = await openWiki();
 
     await user.click(await iframeQueries.findByText("Journal", { selector: "button *" }));
-    const frame = await waitFor(() => {
-      const element = iframeBody.querySelector(`.tc-tiddler-frame[data-tiddler-title="${today}"]`);
-      expect(element?.querySelector(".ProseMirror")).toBeTruthy();
-      return element as HTMLElement;
-    });
-    expect(iframeBody.querySelector("nav.tb-crumb")?.textContent?.trim()).toBe(today);
-    expect(frame.textContent).not.toContain("Missing tiddler");
+    await waitFor(() => expect(days()[0]?.querySelector(".ProseMirror")).toBeTruthy());
+    expect(days()).toHaveLength(1);
+    expect(days()[0].textContent).toContain("Today");
+    expect(iframeBody.querySelector("nav.tb-crumb")?.textContent?.trim()).toBe("Journal");
     expect(iframeQueries.getByText("Journal", { selector: "button *" }).closest("button")?.dataset.active).toBe("true");
 
     await user.click(iframeQueries.getByText("Home", { selector: "button *" }));
+    await waitFor(() => expect(frame()).toBeNull());
     await new Promise((resolve) => setTimeout(resolve, 1500));
-    expect(wiki.listTidBasenames().filter((name) => name.startsWith(today))).toEqual([]);
-  }, 30000);
+    expect(wiki?.listTidBasenames().filter((name) => name.startsWith(titleOf(new Date())))).toEqual([]);
+  });
+
+  it("lists earlier days, newest first, and loads more on request", async () => {
+    const { iframeQueries, iframeWin, user, days, titleOf } = await openWiki();
+    const now = new Date();
+    const daysAgo = (count: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - count, 12);
+    for (let count = 1; count <= 12; count++) {
+      await twPutTiddler(titleOf(daysAgo(count)), { tags: "Journal", text: `Written ${count} days ago` });
+    }
+    await waitForTiddlerSynced(iframeWin, titleOf(daysAgo(12)));
+
+    await user.click(await iframeQueries.findByText("Journal", { selector: "button *" }));
+    await iframeQueries.findByText("Written 1 days ago");
+    expect(days()).toHaveLength(11);
+    await user.click(iframeQueries.getByText("Show earlier days"));
+    await iframeQueries.findByText("Written 12 days ago");
+    const keys = days().map((day) => day.dataset.day);
+    expect(keys).toEqual([...keys].sort().reverse());
+    expect(iframeQueries.queryByText("Show earlier days")).toBeNull();
+  });
+
+  it("leaves the sidebar when the plugin is off", async () => {
+    const { iframeQueries } = await openWiki({
+      search: `?disabledPlugins=${encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-journal"]))}`,
+    });
+    await iframeQueries.findByText("Trees", { selector: "button *" });
+    expect(iframeQueries.queryByText("Journal", { selector: "button *" })).toBeNull();
+  });
 });
