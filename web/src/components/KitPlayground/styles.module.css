@@ -1,0 +1,50 @@
+.playground {
+  margin-bottom: var(--ifm-leading);
+  border: 1px solid var(--ifm-color-emphasis-300);
+  border-radius: var(--ifm-code-border-radius);
+  overflow: hidden;
+}
+
+.preview {
+  display: block;
+  width: 100%;
+  height: 6rem;
+  visibility: hidden;
+  border: 0;
+  border-bottom: 1px solid var(--ifm-color-emphasis-300);
+}
+
+.editorBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.75rem;
+  padding: 0 0.75rem;
+  font-size: var(--ifm-code-font-size);
+  color: var(--ifm-color-emphasis-700);
+  background: var(--ifm-color-emphasis-100);
+}
+
+.editor {
+  display: block;
+  width: 100%;
+  padding: 0.75rem;
+  border: 0;
+  resize: vertical;
+  color: var(--ifm-code-color, var(--ifm-font-color-base));
+  background: var(--ifm-code-background);
+  line-height: 1.5;
+  font-family: var(--ifm-font-family-monospace);
+  font-size: var(--ifm-code-font-size);
+}
+
+.editor:focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: -2px;
+}
+
+@media (pointer: coarse) {
+  .editorBar button {
+    min-height: 2.75rem;
+  }
+}

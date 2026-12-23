@@ -185,6 +185,19 @@ const EMPTY_NETWORK: GraphNetworkLite = { nodes: [], edges: [], stats: { nodeCou
 export const useFullModel = (network: GraphNetworkLite | null): GraphModel =>
   useMemo(() => buildGraphModel(network ?? EMPTY_NETWORK, { links: true, tags: true }), [network]);
 
+const narrowQuery = () =>
+  typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 1023px)") : undefined;
+
+const useRoomForPanel = (): boolean =>
+  useSyncExternalStore(
+    (onChange) => {
+      const query = narrowQuery();
+      query?.addEventListener("change", onChange);
+      return () => query?.removeEventListener("change", onChange);
+    },
+    () => !narrowQuery()?.matches,
+  );
+
 function Section({ title, children }: { title?: string; children: ReactNode }): ReactElement {
   return (
     <Card className="insp-sect">
@@ -323,13 +336,15 @@ function Overview({ model }: { model: GraphModel }): ReactElement | null {
 }
 
 /** The graph's side of the details panel. */
-export const GraphInspector = (_props: { navigate: (title: string) => void }): ReactElement => {
+export const GraphInspector = (_props: { navigate: (title: string) => void }): ReactElement | null => {
   const { network, selectedTitle } = useGraphStore();
   const [tab, setTab] = useState<"details" | "overview">("overview");
   const model = useFullModel(network);
+  const hasRoom = useRoomForPanel();
 
   useEffect(() => setTab(selectedTitle ? "details" : "overview"), [selectedTitle]);
 
+  if (!hasRoom) return null;
   return (
     <aside className="flex h-full w-[304px] shrink-0 flex-col overflow-hidden border-l border-border bg-background">
       <Tabs className="insp-tabs">
