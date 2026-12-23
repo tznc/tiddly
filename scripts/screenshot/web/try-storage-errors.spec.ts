@@ -17,7 +17,7 @@ const savedWiki = (page: Page, next?: string) =>
   );
 
 test("try-storage: a full or damaged browser store never costs the user a wiki", async ({ page, baseURL }, info) => {
-  const wiki = page.frameLocator('iframe[title="TiddlyWiki"]').getByText("This wiki is kept in this browser");
+  const wiki = page.frameLocator('iframe[aria-label="TiddlyWiki"]').getByText("This wiki is kept in this browser");
   const downloadCopy = async () => {
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download a copy" }).click();
