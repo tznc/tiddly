@@ -181,6 +181,28 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
   });
 });
 
+test("home: the workflow pulses run on screen, then stop within five seconds", async ({ page }) => {
+  await page.goto("/");
+  const diagram = page.locator("#workflows svg:visible");
+  const pulses = () =>
+    diagram.evaluate((svg) => {
+      const box = svg.getBoundingClientRect();
+      return Array.from(svg.querySelectorAll("circle"), (circle) => {
+        const { x, y } = circle.getBoundingClientRect();
+        return [Math.round(x - box.x), Math.round(y - box.y)];
+      });
+    });
+  const before = await pulses();
+  await page.waitForTimeout(1000);
+  expect(await pulses(), "wait for the reader").toEqual(before);
+  await diagram.scrollIntoViewIfNeeded();
+  await expect.poll(pulses).not.toEqual(before);
+  await page.waitForTimeout(5000);
+  const after = await pulses();
+  await page.waitForTimeout(1000);
+  expect(await pulses(), "rest after five seconds").toEqual(after);
+});
+
 test("docs: the overview page", async ({ page }, info) => {
   await page.goto("/docs/");
   await expect(page.getByRole("heading", { level: 1, name: "Use your TiddlyWiki in Tiddly" })).toBeVisible();
