@@ -26,6 +26,8 @@ export type GraphChartHandle = {
   zoomBy: (factor: number) => void;
   fit: () => void;
   reveal: (id: string) => void;
+  /** Whether a node is in the lower half of the page. */
+  isLow: (id: string) => boolean;
 };
 
 type GraphChartProps = {
@@ -263,6 +265,12 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
       fit: () => {
         latest.current.place();
         latest.current.draw();
+      },
+      isLow: (id) => {
+        const chart = chartRef.current;
+        const point = positions.get(id);
+        if (!chart || !point) return false;
+        return chart.convertToPixel({ seriesId: SERIES_ID }, [point.x, point.y])[1] > chart.getHeight() / 2;
       },
       reveal: (id) => {
         const chart = chartRef.current;

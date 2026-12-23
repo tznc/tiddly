@@ -72,7 +72,7 @@ import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
 import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
-import { GraphInspector, useGraphSelectionCount } from "../plugins/tiddly-graph/graph";
+import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AgentDock, PLUGIN_INSTRUCTIONS, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
 import { AgentBoard, BOARD_VIEW_TITLE } from "../plugins/tiddly-ai/board";
@@ -115,7 +115,6 @@ import {
   SidebarSeparator,
   useSidebar,
 } from "../../components/sidebar";
-import { revealDetailsPanel } from "./details-panel";
 import { DetailsPanelFrame } from "./details-panel-frame";
 import { focusNoteText } from "../plugins/lib/focus-note";
 import { createNote, listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeTw } from "../plugins/lib/note-types";
@@ -1760,19 +1759,6 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
   }
 };
 
-/** The panel is the only place that shows a selected node, so selecting one brings a hidden panel back. */
-function GraphSelectionReveal(): null {
-  const count = useGraphSelectionCount();
-  const seen = useRef(count);
-  useEffect(() => {
-    if (count === seen.current) return;
-    seen.current = count;
-    // Not in the effect itself: revealing flushes a render, which React does not allow there.
-    queueMicrotask(revealDetailsPanel);
-  }, [count]);
-  return null;
-}
-
 /** The right-hand pane on desktop; a sheet from the bottom on a phone, and from the right on a tablet. */
 function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement | null {
   const isMobile = useIsMobile();
@@ -1784,7 +1770,6 @@ function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: Inspe
   if (!isSheet)
     return title ? (
       <DetailsPanelFrame>
-        {title === GRAPH_VIEW_TITLE && <GraphSelectionReveal />}
         <InspectorPanel focusedTitle={title} navigate={navigate} className="border-l" />
       </DetailsPanelFrame>
     ) : null;
