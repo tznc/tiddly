@@ -372,8 +372,8 @@ HomeGridWidget.prototype.renderTitle = function (
 const openAlone = (title: string) =>
   window.dispatchEvent(new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title } }));
 
-/** The dashboard whose name is open for editing when it appears. */
-let nameless = "";
+/** What to do with a dashboard's name when the dashboard appears. */
+let arriving: { page: string; name: "edit" | "focus" } | undefined;
 
 HomeGridWidget.prototype.renderHeader = function (
   this: HomeGridInstance,
@@ -388,17 +388,20 @@ HomeGridWidget.prototype.renderHeader = function (
     this.domNodes[0].prepend(header);
     this.headerRoot = createRoot(header);
   }
-  const startRenaming = nameless === page;
-  if (startRenaming) nameless = "";
+  const nameOnOpen = arriving?.page === page ? arriving.name : undefined;
+  if (nameOnOpen) arriving = undefined;
   const header = React.createElement(DashboardHeader, {
     title: isHome ? HOME_TITLE : page,
     isHome,
-    startRenaming,
+    nameOnOpen,
     widgets,
-    rename: (name) => {
+    rename: (name, keepFocus) => {
+      const next = name.trim();
       const problem = renameDashboard(wiki, page, name);
-      if (!problem && name.trim() !== page) openAlone(name.trim());
-      return problem;
+      if (problem || next === page) return problem;
+      if (keepFocus) arriving = { page: next, name: "focus" };
+      openAlone(next);
+      return null;
     },
     setHidden: (title, hidden) => toggleWidgetHidden(wiki, title, hidden),
   });
@@ -406,7 +409,7 @@ HomeGridWidget.prototype.renderHeader = function (
 };
 
 const openForNaming = (title: string) => {
-  nameless = title;
+  arriving = { page: title, name: "edit" };
   openAlone(title);
 };
 
