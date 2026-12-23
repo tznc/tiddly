@@ -29,7 +29,9 @@ export const toggleDetailsPanel = (): void => {
   } catch {
     // Storage is off: the choice lasts until the wiki closes.
   }
-  keepingReadingPosition(() => flushSync(() => listeners.forEach((listener) => listener())));
+  const restore = holdReadingPosition();
+  flushSync(() => listeners.forEach((listener) => listener()));
+  restore();
 };
 
 /** ⌘\ or Ctrl+\. With Alt it is AltGr, which types a backslash on some keyboards. */
@@ -75,11 +77,16 @@ const readingPosition = (main: Element): Range | null => {
   return null;
 };
 
-/** Rewrapping moves text up or down. WebKit has no scroll anchoring, so hold the reader's line in place here. */
-const keepingReadingPosition = (relayout: () => void): void => {
+/**
+ * Rewrapping moves text up or down. WebKit has no scroll anchoring, so call this before a change of width and
+ * the function it returns after: that puts the reader's line back where it was.
+ */
+export const holdReadingPosition = (): (() => void) => {
   const main = document.querySelector("main");
   const position = main && readingPosition(main);
-  const before = position?.getBoundingClientRect().top ?? 0;
-  relayout();
-  if (main && position) main.scrollTop += position.getBoundingClientRect().top - before;
+  if (!position) return () => {};
+  const top = position.getBoundingClientRect().top;
+  return () => {
+    main.scrollTop += position.getBoundingClientRect().top - top;
+  };
 };
