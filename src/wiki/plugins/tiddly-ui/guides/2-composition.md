@@ -24,13 +24,30 @@ One component on its own. Even alone, a control needs an accessible name: here, 
 
 ## Molecule: a control and its action
 
-A horizontal `Field` puts a control beside the button that acts on it. The input takes the free width and the button keeps its own.
+A horizontal `Field` puts a control beside the button that acts on it. The input takes the free width and the button keeps its own. Put both in a form, so the Enter key adds the book too.
 
 ```jsx
-<Field orientation="horizontal">
-  <Input aria-label="Book title" placeholder="Add a book" />
-  <Button>Add</Button>
-</Field>
+function AddBook() {
+  const [books, setBooks] = useState("Dune");
+  const add = (event) => {
+    event.preventDefault();
+    setBooks(`${books}, ${event.target.elements.book.value}`);
+    event.target.reset();
+  };
+  return (
+    <form onSubmit={add}>
+      <FieldGroup>
+        <Field orientation="horizontal">
+          <Input name="book" aria-label="Book title" placeholder="Add a book" required />
+          <Button type="submit">Add</Button>
+        </Field>
+        <FieldDescription>Reading list: {books}</FieldDescription>
+      </FieldGroup>
+    </form>
+  );
+}
+
+render(<AddBook />);
 ```
 
 ## Panel: a settings form

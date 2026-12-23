@@ -38,7 +38,7 @@ test("renders a guide page from its source, with live examples, after the overvi
   assert.equal(path, "web/docs/reference/ui-kit/callbacks.md");
   assert.match(page, /^sidebar_position: 1$/m);
   assert.match(page, /^# Callbacks and state$/m);
-  assert.match(page, /<KitPlayground code=\{/);
+  assert.match(page, /<KitPlayground number=\{1\} code=\{/);
   assert.match(guide, /^## Callbacks and state$/m);
 });
 
@@ -54,7 +54,9 @@ test("renders each example as a live playground beside its plugin JavaScript", a
   const { page } = await renderComponent("input");
   assert.match(page, /^import KitPlayground from '@site\/src\/components\/KitPlayground';$/m);
   assert.ok(
-    page.includes(`<KitPlayground code={${JSON.stringify('<Input id="title" placeholder="Reading list" />')}} />`),
+    page.includes(
+      `<KitPlayground number={1} code={${JSON.stringify('<Input id="title" placeholder="Reading list" />')}} />`,
+    ),
   );
   assert.ok(
     page.includes('```js title="Plugin JavaScript"\nh(kit.Input, { id: "title", placeholder: "Reading list" })\n```'),

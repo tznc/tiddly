@@ -11,7 +11,7 @@ import KitPlayground from '@site/src/components/KitPlayground';
 
 A one-line text control. Always label it: put it in a `Field` with a `FieldLabel`, or give it an `aria-label`. A placeholder is not a label.
 
-<KitPlayground code={"<Input id=\"title\" placeholder=\"Reading list\" />"} />
+<KitPlayground number={1} code={"<Input id=\"title\" placeholder=\"Reading list\" />"} />
 
 ```js title="Plugin JavaScript"
 h(kit.Input, { id: "title", placeholder: "Reading list" })
@@ -19,7 +19,7 @@ h(kit.Input, { id: "title", placeholder: "Reading list" })
 
 Mark a value the user must fix with `aria-invalid`, and say why in a `FieldError`. A read-only input shows a value the user can copy but not change.
 
-<KitPlayground code={"<Input id=\"path\" readOnly value=\"wikis/reading-list\" />"} />
+<KitPlayground number={2} code={"<Input id=\"path\" readOnly value=\"wikis/reading-list\" />"} />
 
 ```js title="Plugin JavaScript"
 h(kit.Input, { id: "path", readOnly: true, value: "wikis/reading-list" })

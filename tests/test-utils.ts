@@ -19,6 +19,13 @@ const wikiIframeHeadPreload = readFileSync(
   "utf8",
 );
 
+const phoneMatchMedia = `window.matchMedia = (media) => ({
+  media,
+  matches: media.includes("max-width"),
+  addEventListener() {},
+  removeEventListener() {},
+});`;
+
 export type WikiOpenSession = {
   iframe: HTMLIFrameElement;
   iframeBody: HTMLElement;
@@ -91,13 +98,16 @@ export class TestWiki {
    * `search` keeps a query string (e.g. `?disabledPlugins=...`) on the file-URL iframe load.
    * `bootPlugins` stands in for the shell's `__TIDDLY_BOOT_PLUGINS__`: jsdom does not expose
    * the test window as the file-URL iframe's parent.
+   * `phone` makes the wiki's max-width media queries match, as on a phone screen.
    */
   async open({
     search = "",
     bootPlugins,
+    phone = false,
   }: {
     search?: string;
     bootPlugins?: Record<string, string>[];
+    phone?: boolean;
   } = {}): Promise<WikiOpenSession> {
     await openDesktopPath(this.rootPath);
 
@@ -119,7 +129,7 @@ export class TestWiki {
       "<head>",
       `<head><base href="${baseHref}"><script>${wikiIframeHeadPreload}${
         bootPlugins ? `\nwindow.__TIDDLY_BOOT_PLUGINS__ = ${JSON.stringify(bootPlugins).replace(/</g, "\\u003c")};` : ""
-      }</script>`,
+      }${phone ? `\n${phoneMatchMedia}` : ""}</script>`,
     );
     const tmpDir = mkdtempSync(join(tmpdir(), "tiddly-iframe-html-"));
     const tmpHtmlPath = join(tmpDir, "index.html");
@@ -145,7 +155,8 @@ export class TestWiki {
       throw new Error("iframe body missing");
     }
     const iframeQueries = within(iframeBody);
-    await iframeQueries.findByText("Settings");
+    if (phone) await iframeQueries.findByRole("button", { name: "Open sidebar" });
+    else await iframeQueries.findByText("Settings");
 
     if (!iframeWin) {
       throw new Error("iframe window missing");

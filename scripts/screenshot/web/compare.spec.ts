@@ -5,17 +5,22 @@ const PAGES = [
   { slug: "tiddlydesktop", h1: "Tiddly vs TiddlyDesktop" },
   { slug: "obsidian", h1: "Tiddly vs Obsidian" },
   { slug: "logseq", h1: "Tiddly vs Logseq" },
+  { slug: "notion", h1: "Tiddly vs Notion" },
+  { slug: "joplin", h1: "Tiddly vs Joplin" },
+  { slug: "trilium", h1: "Tiddly vs Trilium Notes" },
 ];
 
 test("compare: the hub lists every comparison", async ({ page }, info) => {
   await page.goto("/docs/compare/");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Compare Tiddly with other note apps");
   for (const { slug, h1 } of PAGES) {
-    await expect(page.locator(`main a.card[href="/docs/compare/${slug}/"]`)).toContainText(h1);
+    await expect(page.locator(`article li a[href="/docs/compare/${slug}/"]`)).toContainText(h1);
   }
   await capture(page, {
     name: `compare-01-hub-${info.project.name}`,
-    expectations: ["The hub's h1 reads 'Compare Tiddly with other note apps', with one card per comparison page."],
+    expectations: [
+      "The hub's h1 reads 'Compare Tiddly with other note apps', then a list with one link per comparison page.",
+    ],
   });
 });
 

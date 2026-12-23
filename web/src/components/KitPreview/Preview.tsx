@@ -1,13 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { LiveError, LivePreview, LiveProvider } from "react-live";
 import * as kit from "@tiddly/ui-kit";
-import {
-  createMemoryWiki,
-  decodePreview,
-  type HeightMessage,
-  isShowMessage,
-  rendersItself,
-} from "@site/src/lib/kit-preview";
+import { createMemoryWiki, type HeightMessage, isShowMessage, rendersItself } from "@site/src/lib/kit-preview";
 
 // What an example can use: every kit export, as a plugin gets from
 // require("$:/plugins/tiddly-ui/kit.js"), plus `kit` itself, React's hooks and
@@ -29,19 +23,19 @@ const applyTheme = (dark: boolean) => {
 };
 
 export default function Preview(): ReactNode {
-  const [preview, setPreview] = useState(() => decodePreview(window.location.hash));
+  const [code, setCode] = useState<string>();
   const frame = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.origin !== window.location.origin || event.source !== window.parent) return;
-      if (isShowMessage(event.data)) setPreview({ code: event.data.code, dark: event.data.dark });
+      if (!isShowMessage(event.data)) return;
+      applyTheme(event.data.dark);
+      setCode(event.data.code);
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, []);
-
-  useEffect(() => applyTheme(preview.dark), [preview.dark]);
 
   useEffect(() => {
     const node = frame.current;
@@ -53,17 +47,22 @@ export default function Preview(): ReactNode {
       };
       window.parent.postMessage(message, window.location.origin);
     };
+    post(); // Says it listens. Browsers pause resize observers in frames that are off the screen.
     const observer = new ResizeObserver(post);
     observer.observe(node);
     return () => observer.disconnect();
   }, []);
 
   return (
-    <div ref={frame} style={{ padding: 24, background: "var(--background)", color: "var(--foreground)" }}>
-      <LiveProvider code={preview.code} scope={scope} noInline={rendersItself(preview.code)}>
-        <LivePreview />
-        <LiveError style={{ color: "var(--destructive)", fontSize: 13, whiteSpace: "pre-wrap" }} />
-      </LiveProvider>
+    <div ref={frame} style={{ background: "var(--background)", color: "var(--foreground)" }}>
+      {code !== undefined && (
+        <div style={{ padding: 24 }}>
+          <LiveProvider code={code} scope={scope} noInline={rendersItself(code)}>
+            <LivePreview />
+            <LiveError style={{ color: "var(--destructive)", fontSize: 13, whiteSpace: "pre-wrap" }} />
+          </LiveProvider>
+        </div>
+      )}
     </div>
   );
 }

@@ -11,7 +11,7 @@ import KitPlayground from '@site/src/components/KitPlayground';
 
 A choice from a short, fixed list, built on the browser's own `<select>`, so it works with the keyboard and screen readers. Use `size="sm"` in toolbars and headers.
 
-<KitPlayground code={"<NativeSelect id=\"status\" defaultValue=\"reading\">\n  <NativeSelectOption value=\"unread\">Unread</NativeSelectOption>\n  <NativeSelectOption value=\"reading\">Reading</NativeSelectOption>\n  <NativeSelectOption value=\"done\">Done</NativeSelectOption>\n</NativeSelect>"} />
+<KitPlayground number={1} code={"<NativeSelect id=\"status\" defaultValue=\"reading\">\n  <NativeSelectOption value=\"unread\">Unread</NativeSelectOption>\n  <NativeSelectOption value=\"reading\">Reading</NativeSelectOption>\n  <NativeSelectOption value=\"done\">Done</NativeSelectOption>\n</NativeSelect>"} />
 
 ```js title="Plugin JavaScript"
 h(
