@@ -23,6 +23,7 @@ import {
 import { type CalendarItem, groupAgendaByDay, reminderCalendarItems } from "./calendar-reminders";
 import { type AgendaEntry, deadlineLabel } from "../tiddly-org/agenda-core";
 import {
+  editReminder,
   generateReminderId,
   markReminderDone,
   type ReminderSchedule,
@@ -45,6 +46,8 @@ export interface CalendarWikiAdapter {
   listViews(): { title: string; caption: string }[];
   /** Renders a view tiddler into `container`; returns a cleanup function. */
   mountView(container: HTMLElement, title: string): () => void;
+  /** False while the Reminders plugin is off. */
+  remindersEnabled(): boolean;
   /** The tiddly-reminders store. */
   readReminders(): ReminderStoreV1;
   writeReminders(store: ReminderStoreV1): void;
@@ -365,7 +368,7 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
 
   return (
     <Card className="flex items-stretch gap-3 overflow-hidden p-0" style={{ borderLeft: `4px solid ${color.bar}` }}>
-      <div className="flex-1 py-2.5 pr-3">
+      <div className="flex-1 py-2.5 pr-3 pl-3">
         <div className="flex items-start justify-between gap-2">
           <button
             type="button"
@@ -401,6 +404,7 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
 
 function reminderWhen(item: CalendarItem): string {
   if (item.kind === "deadline") return deadlineLabel({ daysDelta: item.daysDelta } as AgendaEntry);
+  if (!item.due) return "Unscheduled";
   return new Date(item.due).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
 }
 
@@ -424,7 +428,7 @@ function ReminderCard({
           type="checkbox"
           className="size-4 shrink-0 cursor-pointer accent-primary"
           checked={done}
-          aria-label={done ? "Restore reminder" : "Mark reminder done"}
+          aria-label={done ? `Restore reminder: ${item.text}` : `Mark reminder done: ${item.text}`}
           onChange={() => onToggleDone(item.id)}
         />
       ) : null}
@@ -487,14 +491,15 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     [events, activeSource],
   );
   const today = new Date();
+  const remindersEnabled = wiki.remindersEnabled();
   const reminderStore = useMemo(() => wiki.readReminders(), [wiki, refreshToken]);
   // Reminders have no source, so a source filter hides them.
   const reminderItems = useMemo(
     () =>
-      activeSource === "all"
+      remindersEnabled && activeSource === "all"
         ? reminderCalendarItems(Object.values(reminderStore.items), wiki.deadlineWarnings(new Date()), new Date())
         : [],
-    [wiki, reminderStore, activeSource],
+    [wiki, remindersEnabled, reminderStore, activeSource],
   );
   const groups = useMemo(() => groupAgendaByDay(visibleEvents, reminderItems), [visibleEvents, reminderItems]);
   const reminderCount = reminderItems.filter((item) => item.kind === "reminder" && !item.done).length;
@@ -518,7 +523,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     const store = wiki.readReminders();
     const reminder: ReminderV1 =
       editingReminder && editingReminder !== "new"
-        ? { ...editingReminder, text, schedule }
+        ? editReminder(editingReminder, text, schedule)
         : { id: generateReminderId(), text, schedule, createdAt: new Date().toISOString(), done: false };
     wiki.writeReminders(upsertReminder(store, reminder));
     setEditingReminder(null);
@@ -614,9 +619,11 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
           <Button type="button" variant="ghost" onClick={() => void startImport()}>
             Import .ics
           </Button>
-          <Button type="button" variant="ghost" onClick={() => setEditingReminder("new")}>
-            New reminder
-          </Button>
+          {remindersEnabled ? (
+            <Button type="button" variant="ghost" onClick={() => setEditingReminder("new")}>
+              New reminder
+            </Button>
+          ) : null}
           <Button type="button" onClick={openCreateDialog}>
             New event
           </Button>
@@ -679,7 +686,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
 
       {shownView ? null : groups.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-          No events yet. Create one, or import an .ics calendar.
+          No events yet. Create an event{remindersEnabled ? " or a reminder" : ""}, or import an .ics calendar.
         </div>
       ) : (
         <div className="space-y-5">

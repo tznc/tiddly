@@ -280,7 +280,7 @@ function InviteForm({
       </label>
       <label className="flex flex-col gap-1 text-xs font-medium">
         Role
-        <NativeSelect value={role} onChange={(e) => setRole(e.target.value as "editor" | "viewer")}>
+        <NativeSelect size="sm" value={role} onChange={(e) => setRole(e.target.value as "editor" | "viewer")}>
           <NativeSelectOption value="editor">Editor</NativeSelectOption>
           <NativeSelectOption value="viewer">Viewer</NativeSelectOption>
         </NativeSelect>
