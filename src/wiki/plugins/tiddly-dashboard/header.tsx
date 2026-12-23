@@ -1,4 +1,4 @@
-import { Check, Copy, Ellipsis, Pencil, RotateCcw, Settings, Trash2 } from "lucide-react";
+import { Check, Copy, Ellipsis, LayoutDashboard, Pencil, RotateCcw, Trash2 } from "lucide-react";
 import { Fragment, useRef, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 
@@ -18,7 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
-import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+import { AddTile, type AddTileProps } from "./add-tile";
 import { TileTools, type TileToolsProps } from "./tile-tools";
 
 export interface HeaderProps {
@@ -29,8 +29,6 @@ export interface HeaderProps {
   isStart: boolean;
   /** Start with the name open for editing, as a new dashboard does. */
   startRenaming: boolean;
-  /** Every tile that a plugin or note offers to Home. */
-  widgets: Array<{ title: string; caption: string; hidden: boolean }>;
   /** Returns what is wrong with the name, or null. */
   rename: (name: string) => string | null;
   duplicate: () => void;
@@ -38,7 +36,9 @@ export interface HeaderProps {
   /** Missing when the Trash plugin is off. */
   moveToTrash?: () => void;
   reset: () => void;
-  setHidden: (title: string, hidden: boolean) => void;
+  addTile: AddTileProps;
+  /** Where an empty dashboard offers to add its first tile. */
+  emptySlot?: HTMLElement;
   editing: boolean;
   setEditing: (editing: boolean) => void;
   /** Puts back the tile that was removed last. */
@@ -92,31 +92,6 @@ function NameField({ title, rename, close }: Pick<HeaderProps, "title" | "rename
   );
 }
 
-function Customize({ widgets, setHidden }: Pick<HeaderProps, "widgets" | "setHidden">) {
-  return (
-    <Popover>
-      <PopoverTrigger asChild>
-        <Button>
-          <Settings aria-hidden /> Customize
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-60">
-        <p className="tiddly-tile-text">Show on Home</p>
-        {widgets.map((widget) => (
-          <label key={widget.title} className="flex cursor-pointer items-center gap-2 py-1 text-sm">
-            <input
-              type="checkbox"
-              checked={!widget.hidden}
-              onChange={(event) => setHidden(widget.title, !event.target.checked)}
-            />
-            <span>{widget.caption}</span>
-          </label>
-        ))}
-      </PopoverContent>
-    </Popover>
-  );
-}
-
 export function DashboardHeader(props: HeaderProps): ReactElement {
   const { title, isHome, isStart, moveToTrash } = props;
   const [renaming, setRenaming] = useState(props.startRenaming);
@@ -125,12 +100,12 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
   return (
     <>
       {renaming ? <NameField title={title} rename={props.rename} close={() => setRenaming(false)} /> : <h1>{title}</h1>}
-      <div className="ml-auto flex shrink-0 gap-2">
+      <div className="ml-auto flex flex-wrap justify-end gap-2">
         {props.editing && props.undo && <Button onClick={props.undo}>Undo</Button>}
-        {isHome && <Customize widgets={props.widgets} setHidden={props.setHidden} />}
-        {props.hasMenu && (
+        {props.editing && !props.emptySlot && <AddTile {...props.addTile} />}
+        {props.hasMenu && !props.emptySlot && (
           <Button aria-pressed={props.editing} onClick={() => props.setEditing(!props.editing)}>
-            {props.editing ? "Done" : "Edit tiles"}
+            {!props.editing && <LayoutDashboard aria-hidden />} {props.editing ? "Done" : "Edit tiles"}
           </Button>
         )}
         {props.hasMenu && (
@@ -181,6 +156,7 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
       {props.tools.map(({ slot, ...tool }, index) => (
         <Fragment key={index}>{createPortal(<TileTools {...tool} />, slot)}</Fragment>
       ))}
+      {props.emptySlot && createPortal(<AddTile {...props.addTile} />, props.emptySlot)}
       <Dialog open={resetting} onOpenChange={setResetting}>
         <DialogContent className="gap-3 sm:max-w-md">
           <DialogTitle>Reset Home?</DialogTitle>

@@ -1,0 +1,163 @@
+import { Command } from "cmdk";
+import { ArrowLeft, Check, FileText, Funnel, Link, Plus, Tag } from "lucide-react";
+import { useState, type ReactElement } from "react";
+
+import { stringifyTwList } from "../shared-tags";
+import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+  DialogTrigger,
+} from "../components/ui/dialog";
+import type { Tile } from "./dashboard-core";
+import type { TileChoices } from "./tile-choices";
+
+export interface AddTileProps {
+  /** Cards from plugins and notes that are not on this dashboard yet. */
+  cards: Array<{ title: string; caption: string }>;
+  /** Read when the dialog opens. */
+  choices: () => TileChoices;
+  add: (tile: Tile, name: string) => void;
+}
+
+const KINDS = {
+  tag: { icon: Tag, label: "Notes with a tag", hint: "Search tags", empty: "No tags yet. Add a tag to a note first." },
+  filter: { icon: Funnel, label: "Recent, all or untagged notes", hint: "Search lists", empty: "No list matches." },
+  note: { icon: FileText, label: "One note", hint: "Search notes", empty: "No note matches." },
+  links: { icon: Link, label: "Links", hint: "Search notes or paste a web address", empty: "No note matches." },
+} as const;
+type Kind = keyof typeof KINDS;
+
+const ROW =
+  "flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2 py-2 text-left text-sm text-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground pointer-coarse:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0";
+const MAX_ROWS = 50;
+
+function Picker({ kind, choices, add }: { kind: Kind; choices: TileChoices; add: AddTileProps["add"] }) {
+  const [query, setQuery] = useState("");
+  const [links, setLinks] = useState<string[]>([]);
+  const { hint, empty } = KINDS[kind];
+  const isAddress = kind === "links" && /^https?:\/\/\S+$/i.test(query.trim());
+  const rows = {
+    tag: choices.tags,
+    filter: choices.filters,
+    note: choices.notes.map((title) => ({ label: title, tile: { note: title } })),
+    links: [...new Set([...links, ...choices.notes])].map((title) => ({ label: title, tile: {} })),
+  }[kind].filter(({ label }) => label.toLowerCase().includes(query.trim().toLowerCase()));
+
+  const toggle = (link: string) =>
+    setLinks(links.includes(link) ? links.filter((other) => other !== link) : [...links, link]);
+  return (
+    <>
+      <Command shouldFilter={false} label={KINDS[kind].label} className="flex min-h-0 flex-1 flex-col">
+        <Command.Input
+          autoFocus
+          value={query}
+          onValueChange={setQuery}
+          placeholder={hint}
+          className="h-10 w-full shrink-0 rounded-md border border-input bg-transparent px-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring md:text-sm"
+        />
+        <Command.List className="mt-2 max-h-[40vh] overflow-y-auto">
+          {isAddress && !links.includes(query.trim()) && (
+            <Command.Item
+              className={ROW}
+              onSelect={() => {
+                toggle(query.trim());
+                setQuery("");
+              }}
+            >
+              <Plus aria-hidden /> <span className="truncate">Add {query.trim()}</span>
+            </Command.Item>
+          )}
+          {rows.slice(0, MAX_ROWS).map(({ label, tile }, index) => (
+            <Command.Item
+              key={`${index} ${label}`}
+              value={`${index} ${label}`}
+              className={ROW}
+              onSelect={() => (kind === "links" ? toggle(label) : add(tile, label))}
+            >
+              {kind === "links" && <Check aria-hidden className={links.includes(label) ? "" : "invisible"} />}
+              <span className="truncate">{label}</span>
+            </Command.Item>
+          ))}
+          {rows.length > MAX_ROWS && (
+            <p className="px-2 text-xs text-muted-foreground">Type to search {rows.length - MAX_ROWS} more.</p>
+          )}
+          {rows.length === 0 && !isAddress && <p className="px-2 text-sm text-muted-foreground">{empty}</p>}
+        </Command.List>
+      </Command>
+      {kind === "links" && (
+        <DialogFooter className="mt-2">
+          <Button
+            className="justify-center"
+            disabled={links.length === 0}
+            onClick={() => add({ links: stringifyTwList(links), title: "Links" }, "Links")}
+          >
+            {links.length < 2 ? "Add link" : `Add ${links.length} links`}
+          </Button>
+        </DialogFooter>
+      )}
+    </>
+  );
+}
+
+function AddTileBody({ cards, choices, add }: AddTileProps): ReactElement {
+  const [kind, setKind] = useState<Kind>();
+  const [read] = useState(choices);
+  return (
+    <>
+      <div className="flex items-center gap-2">
+        {kind && (
+          <Button variant="ghost" aria-label="Back" title="Back" className="px-2" onClick={() => setKind(undefined)}>
+            <ArrowLeft aria-hidden />
+          </Button>
+        )}
+        <DialogTitle>{kind ? KINDS[kind].label : "Add tile"}</DialogTitle>
+      </div>
+      <DialogDescription className="sr-only">Choose what the tile shows.</DialogDescription>
+      {kind ? (
+        <Picker key={kind} kind={kind} choices={read} add={add} />
+      ) : (
+        <DialogBody>
+          {Object.entries(KINDS).map(([name, { icon: Icon, label }]) => (
+            <button key={name} type="button" className={ROW} onClick={() => setKind(name as Kind)}>
+              <Icon aria-hidden /> {label}
+            </button>
+          ))}
+          {cards.length > 0 && <p className="mt-3 mb-1 px-2 text-xs text-muted-foreground">From your plugins</p>}
+          {cards.map(({ title, caption }) => (
+            <button key={title} type="button" className={ROW} onClick={() => add({ show: title }, caption)}>
+              <Plus aria-hidden /> {caption}
+            </button>
+          ))}
+        </DialogBody>
+      )}
+    </>
+  );
+}
+
+/** A button that opens the "Add tile" dialog. */
+export function AddTile({ add, ...props }: AddTileProps): ReactElement {
+  const [open, setOpen] = useState(false);
+  return (
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
+        <Button>
+          <Plus aria-hidden /> Add tile
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="gap-3 p-4 sm:max-w-md">
+        <AddTileBody
+          {...props}
+          add={(tile, name) => {
+            setOpen(false);
+            add(tile, name);
+          }}
+        />
+      </DialogContent>
+    </Dialog>
+  );
+}

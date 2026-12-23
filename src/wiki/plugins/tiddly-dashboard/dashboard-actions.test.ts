@@ -12,6 +12,7 @@ import {
   type ActionWiki,
 } from "./dashboard-actions";
 import { readTiles } from "./dashboard-core";
+import { tileChoices } from "./tile-choices";
 
 const require = createRequire(import.meta.url);
 type Tw = { boot: { argv: string[]; boot(callback: () => void): void }; wiki: ActionWiki };
@@ -87,6 +88,21 @@ describe("dashboard actions", () => {
     add(HOME_VIEW_TITLE, { text: "<$tiddly-dashboard/>" });
     saveTiles(wiki, HOME_VIEW_TITLE, [{ show: "$:/a" }]);
     expect(text(HOME_VIEW_TITLE)).toBe('<$tiddly-home-grid>\n<$tile show="$:/a"/>\n</$tiddly-home-grid>');
+  });
+
+  it("offers tags, lists and notes that work as they are", () => {
+    add("Dune", { tags: "Book [[To read]]", text: "Sand" });
+    add("Plain", { text: "No tag" });
+    add("Gone", { tags: "Book" });
+    add("Reading", { tags: "$:/tags/Dashboard" });
+    add("Mine", { tags: "$:/tags/Filter", filter: "[prefix[D]]", description: "Starts with D" });
+    const { tags, filters, notes } = tileChoices(wiki, new Set(["Gone"]));
+    expect(tags.map(({ label }) => label)).toEqual(["Book", "To read"]);
+    expect(wiki.filterTiddlers(tags[1].tile.list!)).toEqual(["Dune"]);
+    const list = (label: string) => wiki.filterTiddlers(filters.find((choice) => choice.label === label)!.tile.list!);
+    expect(list("Starts with D")).toEqual(["Dune"]);
+    expect(list("Notes without a tag")).toEqual(["Plain"]);
+    expect(notes).toEqual(["Dune", "Mine", "Plain"]);
   });
 
   it("resets Home without touching a tile's own text", () => {

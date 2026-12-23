@@ -40,6 +40,8 @@ type: text/vnd.tiddlywiki
 
 To make one in the app, choose **New dashboard** in the sidebar or the command palette. The menu on a dashboard renames it, duplicates it, moves it to the Trash, or makes it the page that opens at start. That choice is saved in `$:/DefaultTiddlers`. Home cannot be renamed or deleted. **Reset Home** shows every card again.
 
+**Add tile** offers lists by tag, common lists, single notes, links and plugin cards. Your own tiddlers tagged `$:/tags/Filter` appear with the common lists.
+
 **Edit tiles** moves, resizes and removes tiles. Drag a tile by its handle, or focus the handle and press the arrow keys. Saving a change rewrites the lines between the dashboard tags, so put your own notes before or after them.
 
 Home is a dashboard that also shows every card tagged `$:/tags/HomeWidget`. Tiles that it lists come first. It is part of the app, so each wiki has it, and opening a wiki writes nothing. An older version of the app shows "Undefined widget" on the other dashboards.
@@ -49,7 +51,7 @@ Home is a dashboard that also shows every card tagged `$:/tags/HomeWidget`. Tile
 | Field | Value |
 | --- | --- |
 | `tags` | Include `$:/tags/HomeWidget`. The tag `$:/tags/HomeWidgetHidden` hides a card. |
-| `caption` | Card title, and its label in Customize. Without a caption the card has no title, and Customize shows the tiddler title. |
+| `caption` | Card title, and its name in **Add tile**. Without a caption the card has no title, and **Add tile** shows the tiddler title. |
 | `tile-page` | Title of the page that the card belongs to. The card title becomes a link to it. If the page does not exist, the title is plain. |
 | `home-widget-priority` | Numeric, ascending. Missing or nonnumeric values default to 999. Titles break ties. |
 | `text` | Wikitext rendered inside the card. |

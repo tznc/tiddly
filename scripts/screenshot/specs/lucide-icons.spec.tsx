@@ -25,10 +25,10 @@ it("captures the app's icons", async () => {
   });
 
   await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
-  await iframeQueries.findByText("Customize");
+  await iframeQueries.findByText("Edit tiles");
   await captureDocument(iframeDoc, {
     name: "lucide-icons-02-home",
-    expectations: ["The Home view's Customize button shows a lucide settings cog before its label."],
+    expectations: ["The Home view's Edit tiles button shows a lucide dashboard icon before its label."],
   });
 
   await user.click(await iframeQueries.findByLabelText("Workflows view"));
