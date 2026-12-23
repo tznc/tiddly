@@ -112,8 +112,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const cursorRef = useRef<Cursor | null>(null);
   // The card made by the current edit, and the card to go back to when it is left without text.
   const newCardRef = useRef<{ title: string; from: string } | null>(null);
-  // The card under the first press of a double-click. Selecting it scrolls the columns, so by the second click
-  // another card can be under the pointer.
+  // The card under the first press of a click or double-click. Closing an editor and selecting a card both move the
+  // cards, so another card can be under the pointer by the release or the second click.
   const pressedCardRef = useRef<string | null>(null);
 
   const nodes = loadNodes(rootTitle);
@@ -318,7 +318,6 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   };
 
   const handlers: CardHandlers = {
-    select,
     addChild,
     addAfterEdited: () => {
       // Without text there is nothing to go on from, so pressing the keys again leaves no row of empty cards.
@@ -351,7 +350,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
             </>
           )}
           <span className="ml-auto text-[11px] text-muted-foreground @max-[560px]:hidden">
-            ↑↓←→ move · Enter edit · ⌘Enter new card · Tab indent · ⇧Tab outdent · ⌥F10 actions
+            ↑↓←→ move · Enter edit · Esc save · ⌘Enter new card · Tab indent · ⇧Tab outdent · ⌥F10 actions
           </span>
         </div>
       </div>
@@ -366,9 +365,10 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
           pressedCardRef.current = card?.dataset.card ?? null;
         }}
         onClickCapture={(event) => {
-          if (event.detail !== 2 || pressedCardRef.current === null) return;
+          if (pressedCardRef.current === null) return;
           event.stopPropagation();
-          beginEdit(pressedCardRef.current);
+          if (event.detail === 2) beginEdit(pressedCardRef.current);
+          else select(pressedCardRef.current);
         }}
         className="flex min-h-0 flex-1 gap-[56px] overflow-x-auto overflow-y-hidden bg-muted/25 py-4 pl-5 pr-[56px] outline-none"
       >
@@ -420,7 +420,6 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 
 /** What a card needs from the board. */
 interface CardHandlers {
-  select: (title: string) => void;
   addChild: (parent: string) => void;
   addAfterEdited: () => void;
   cancelEdit: () => void;
@@ -521,10 +520,6 @@ const Card = memo(function Card({ title, text, selected, editing, dimmed, handle
           board().hover(title);
       }}
       onPointerLeave={() => board().hover(null)}
-      onClick={(event) => {
-        event.stopPropagation();
-        board().select(title);
-      }}
     >
       {editing ? (
         <textarea
