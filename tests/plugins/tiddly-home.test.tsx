@@ -107,7 +107,7 @@ describe("home integration", () => {
     await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
     await notesWidget(iframeDoc).findByText("Toggle Note");
 
-    await user.click(await iframeQueries.findByText("⚙ Customize"));
+    await user.click(await iframeQueries.findByText("Customize"));
     const panel = await iframeQueries.findByText("Show on Home");
     const notesCheckbox = within(panel.parentElement as HTMLElement).getByText("Notes")
       .previousElementSibling as HTMLInputElement;

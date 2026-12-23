@@ -1,4 +1,4 @@
-import { render, waitFor } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twGetTiddler, twPutTiddler } from "../../src/lib/api";
@@ -115,5 +115,26 @@ describe("inbox integration", () => {
     await user.click(await iframeQueries.findByText(text, { selector }));
 
     await waitFor(() => expect(openTitles(iframeDoc)).toEqual([title]));
+  });
+
+  it("marks only the open note as done when it is not in the inbox", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, user } = await wiki.open();
+
+    const { $tw } = iframeWin as Window & { $tw?: any };
+
+    $tw.wiki.addTiddler({ title: "Call the bank", text: "waiting", tag: "inbox" });
+    $tw.wiki.addTiddler({ title: "Soup", text: "a recipe", tag: "cooking" });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["Soup"] });
+    const note = await waitFor(() => {
+      const frame = iframeBody.querySelector<HTMLElement>('[data-tiddler-title="Soup"]');
+      expect(frame).toBeTruthy();
+      return within(frame!);
+    });
+    await user.click(await note.findByTitle("Mark done"));
+
+    await waitFor(() => expect($tw.wiki.getTiddler("Soup").fields.tag).toBe("cooking archive"));
+    expect($tw.wiki.getTiddler("Call the bank").fields.tag).toBe("inbox");
   });
 });
