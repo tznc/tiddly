@@ -386,6 +386,8 @@ const pdfjsWorkerFile = path.join(
 const editorSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-editor");
 const uiComponentsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "components");
 const uiLibSourceDir = path.join(buildDir, "..", "wiki", "plugins", "lib");
+// The app's shadcn components: the plugin kit (plugins/components/ui) re-exports them.
+const shellComponentsSourceDir = path.join(buildDir, "..", "components");
 const cmdkSourceFile = path.join(cmdkSourceDir, "index.tsx");
 const tagEditorSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-tag-editor");
 const tagEditorSourceFile = path.join(tagEditorSourceDir, "index.tsx");
@@ -501,6 +503,7 @@ const watchTargets = [
   editorSourceDir,
   uiComponentsSourceDir,
   uiLibSourceDir,
+  shellComponentsSourceDir,
   sharedPluginSourceFile,
   pluginRegistrySourceFile,
   firstPartyThemesSourceDir,
@@ -1489,6 +1492,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
           path.join(themeSourceDir, twSourceGlob),
           path.join(buildDir, "..", "wiki", "template-src", twSourceGlob),
           path.join(buildDir, "..", "wiki", "plugins", twSourceGlob),
+          path.join(shellComponentsSourceDir, twSourceGlob),
         ],
       }),
       generatePluginPack({
