@@ -30,7 +30,7 @@ describe("scanPack", () => {
         "$:/core/ui/PageTemplate": { text: "" },
         [`${PACK}/sync.js`]: { ...js, "module-type": "syncadaptor" },
         [`${PACK}/start.js`]: { ...js, "module-type": "startup" },
-        [`${PACK}/x.wasm`]: { type: "application/wasm", "module-type": "library", text: "" },
+        [`${PACK}/x.wasm`]: { type: "application/wasm", "module-type": "library", text: "AGFzbQE=" },
       }),
     );
     expect(found.map(({ kind, tiddler }) => [kind, tiddler])).toEqual([
@@ -42,6 +42,22 @@ describe("scanPack", () => {
       ["saving", `${PACK}/sync.js`],
       ["unchecked", `${PACK}/x.wasm`],
     ]);
+  });
+
+  // TiddlyWiki does not look at the type of a module in a plugin before it runs it.
+  it.each(["", "text/plain", "application/json", "text/css", "image/png"])(
+    "reads a module of type '%s' as code",
+    (type) => {
+      expect(kinds(script("eval(x)", { type }))).toContain("code");
+    },
+  );
+
+  it("reads wikitext in every field", () => {
+    const run = "<$action-deletetiddler $filter='[all[tiddlers]]'/>";
+    expect(kinds(pack({ [`${PACK}/a`]: { text: "{{!!run}}", run } }))).toContain("delete");
+    expect(kinds(pack({ [`${PACK}/a`]: { type: "text/plain", text: run } }))).toContain("delete");
+    const away = { type: "image/png", _canonical_uri: "https://example.com/a.png" };
+    expect(scanPack(pack({ [`${PACK}/a`]: away }))).toMatchObject([{ kind: "network", detail: "example.com" }]);
   });
 
   it("scans a plugin inside a plugin", () => {

@@ -7,6 +7,8 @@ const ATTRIBUTE = /\s*\/?\s*([^\s=/>"'<]+)(?:\s*=\s*("""[^]*?"""|"[^"]*"|'[^']*'
 const MAX_ATTRIBUTES = 200;
 /** A picture in wikitext, `[img[…]]`, or in Markdown, `![…](…)`. */
 const PICTURE = /\[img[^[\]]{0,200}\[(?:[^[\]|]{0,200}\|)?([^[\]]{1,500})\]|!\[[^\]]{0,300}\]\(([^)]{1,500})\)/gi;
+/** `[ext[…|javascript:…]]` in wikitext and `[…](javascript:…)` in Markdown. */
+const SCRIPT_LINK = /(?:\[ext\[|\||\]\()\s*javascript:/gi;
 /** Any quoted address in a stylesheet, such as in `image-set("…")`. */
 const QUOTED_ADDRESS = /["']((?:https?:)?\/\/[^"'\s]{1,300})/gi;
 
@@ -71,9 +73,10 @@ export const scanMarkup = (type: MarkupType, text: string, { report, tick, isOwn
     if (host) report("network", match.index, host);
   }
 
+  for (const { index } of text.matchAll(SCRIPT_LINK)) report("code", index);
   for (const match of text.matchAll(TAG)) {
     const { index } = match;
-    const tag = match[1].toLowerCase();
+    let tag = match[1].toLowerCase();
     const attributes = new Map<string, string>();
     ATTRIBUTE.lastIndex = index + match[0].length;
     let count = 0;
@@ -88,6 +91,7 @@ export const scanMarkup = (type: MarkupType, text: string, { report, tick, isOwn
       if (!attributes.has(name)) attributes.set(name, value);
     }
 
+    if (tag === "$genesis") tag = attributes.get("$type") ?? tag;
     for (const [name, value] of attributes) {
       const url = address(value);
       const isDynamic = /^<<|\{\{|[$`\ufffd]/.test(value);

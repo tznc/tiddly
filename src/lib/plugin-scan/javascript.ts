@@ -43,9 +43,9 @@ const UNKNOWN_USE = /^(?:\?\.)+(?:document|postMessage|invoke|getItem|cookie|fet
 const LISTS_VALUES = /^(?:entries|values|getOwnPropertyDescriptors)$/;
 const REDEFINES = /^(?:defineProperty|defineProperties|assign|set|extend)$/;
 const PUTS_HTML = /^(?:write|writeln|insertAdjacentHTML|createContextualFragment|parseFromString)$/;
-const LOADING_HTML = /<(?:script|iframe|object|embed|form|img|svg)\b/i;
+const LOADING_HTML = /<(?:script|iframe|object|embed|form|img|svg|\$action-\w+)\b/i;
 const LOADS = /^(?:src|srcset|action|data|poster)$/i;
-const APP_NAMES = /__TAURI|__TW_TAURI|tauri-shim|PluginApprovals|tiddly:plugin-tool/;
+const APP_NAMES = /__TAURI|__TW_TAURI|tauri-shim|PluginApprovals|tiddly:plugin-tool|^tw_[a-z]+_/;
 const SAVING =
   /^\$tw\.(?:(?:syncadaptor|syncer|saverHandler)\b|modules\.types\.(?:saver|syncadaptor)|[Ww]iki\.(?:prototype\.)?(?:add|delete)Tiddler$)/;
 /** Fixed text that is run in many ordinary libraries and does nothing by itself. */
@@ -165,8 +165,8 @@ export const scanJavaScript = (code: string, { report, tick, isOwn, nested }: Sc
     else if (LISTS_VALUES.test(name.split(".").at(-1)!) && first && pathOf(first, scope) === "") found("hidden", node);
     else if (/^(?:Shared)?Worker$|^importScripts$/.test(path) && isAddress) found(text ? "script" : "code", node);
     else if (path === "open" && isAddress) found("network", node);
-    else if (/^createElement(?:NS)?$/.test(name) && last) {
-      const tag = textOf(last, scope)?.toLowerCase() ?? "";
+    else if (/^(?:createElement(?:NS)?|domMaker)$/.test(name) && last) {
+      const tag = textOf(name === "domMaker" ? first : last, scope)?.toLowerCase() ?? "";
       if (tag === "script") found("script", node);
       if (tag === "link") found("network", node);
       if (/^(?:iframe|object|embed)$/.test(tag)) found("frame", node);

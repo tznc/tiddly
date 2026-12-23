@@ -23,6 +23,7 @@ describe("scanMarkup", () => {
     ["form", "wikitext", `form ${HOST}`, "<form action=//example.com>"],
     ["second address for a form", "wikitext", `form ${HOST}`, "<button/formaction='https://user@example.com/'>"],
     ["script link in codes", "wikitext", "runs go()", '<a href="java&#x73;cript&colon;go()">x</a>'],
+    ["script link in wikitext", "wikitext", "code", "[ext[Open|javascript:go()]]"],
     ["remote script", "html", `script ${HOST}`, '<SCRIPT SRC="https://example.com/a.js"></SCRIPT>'],
     ["script with an address in pieces", "html", "script", '<script src="https://`{{a}}`.example/a.js"></script>'],
     ["script in a drawing", "html", "runs go()", "<svg><script>go()</script></svg>"],
@@ -39,6 +40,7 @@ describe("scanMarkup", () => {
     ["style import", "css", `network ${HOST}`, '@import "https://example.com/a.css";'],
     ["request message", "wikitext", "network", "<$button message='tm-http-request'>x</$button>"],
     ["deleting", "wikitext", "delete", "<$action-deletetiddler $filter='[tag[x]]'/>"],
+    ["a tag named by an attribute", "wikitext", "delete", "<$genesis $type='$action-deletetiddler' $filter='x'/>"],
     ["changing a note", "wikitext", "write", "<$action-setfield $tiddler='My note' text='x'/>"],
     ["endless attributes", "html", "unchecked a tag with too many attributes", `<a ${"x ".repeat(300)}>`],
   ])("reports %s", (_name, type, expected, text) => {
