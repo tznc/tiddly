@@ -20,9 +20,9 @@ const wikiIframeHeadPreload = readFileSync(
   "utf8",
 );
 
-const phoneMatchMedia = `window.matchMedia = (media) => ({
+const narrowMatchMedia = (query: string) => `window.matchMedia = (media) => ({
   media,
-  matches: media.includes("max-width"),
+  matches: media.includes("${query}"),
   addEventListener() {},
   removeEventListener() {},
 });`;
@@ -102,10 +102,21 @@ export const typeInTiddlyEditor = async (wikiIframeBody: HTMLElement, text: stri
   await user.keyboard(text);
 };
 
+/**
+ * A browser stops the scripts of a closed or reloaded page. jsdom does not: a sync that ends
+ * later would read `document.body` of undefined and fail the run.
+ */
+const ignoreSyncsAfterClose = (iframeWin: Window): void => {
+  const { syncer } = (iframeWin as Window & { $tw: { syncer: { updateDirtyStatus(): void } } }).$tw;
+  const updateDirtyStatus = syncer.updateDirtyStatus.bind(syncer);
+  syncer.updateDirtyStatus = () => {
+    if (iframeWin.document) updateDirtyStatus();
+  };
+};
+
 export class TestWiki {
   readonly rootPath: string;
   private wikiIframeTmpDir: string | null = null;
-  private iframeWin: Window | null = null;
 
   constructor() {
     this.rootPath = createTempDir();
@@ -121,10 +132,6 @@ export class TestWiki {
 
   /** Drops temp HTML used by {@link TestWiki.open} file-URL iframe load. */
   disposeWikiShellIframe(): void {
-    // A sync that ends after jsdom is gone would read `document.body` of undefined and fail the run.
-    const tw = (this.iframeWin as (Window & { $tw?: { syncer?: { disableUI?: boolean } } }) | null)?.$tw;
-    if (tw?.syncer) tw.syncer.disableUI = true;
-    this.iframeWin = null;
     if (this.wikiIframeTmpDir) {
       rmSync(this.wikiIframeTmpDir, { recursive: true, force: true });
       this.wikiIframeTmpDir = null;
@@ -135,16 +142,18 @@ export class TestWiki {
    * `search` keeps a query string (e.g. `?disabledPlugins=...`) on the file-URL iframe load.
    * `bootPlugins` stands in for the shell's `__TIDDLY_BOOT_PLUGINS__`: jsdom does not expose
    * the test window as the file-URL iframe's parent.
-   * `phone` makes the wiki's max-width media queries match, as on a phone screen.
+   * `phone` and `tablet` make the wiki's media queries match as on that screen.
    */
   async open({
     search = "",
     bootPlugins,
     phone = false,
+    tablet = false,
   }: {
     search?: string;
     bootPlugins?: Record<string, string>[];
     phone?: boolean;
+    tablet?: boolean;
   } = {}): Promise<WikiOpenSession> {
     await openDesktopPath(this.rootPath);
 
@@ -160,7 +169,7 @@ export class TestWiki {
     });
     const preload = `<script>${wikiIframeHeadPreload}${
       bootPlugins ? `\nwindow.__TIDDLY_BOOT_PLUGINS__ = ${JSON.stringify(bootPlugins).replace(/</g, "\\u003c")};` : ""
-    }${phone ? `\n${phoneMatchMedia}` : ""}</script>`;
+    }${phone || tablet ? `\n${narrowMatchMedia(phone ? "max-width" : "1023px")}` : ""}</script>`;
     const wikiPage = inject("wikiPage");
     if (!wikiPage) throw new Error("public/wiki/index.html is missing: run `npm run build:wiki`");
     const wikiHtml = wikiPage.replace(PRELOAD_SLOT, () => preload);
@@ -195,7 +204,7 @@ export class TestWiki {
     if (!iframeWin) {
       throw new Error("iframe window missing");
     }
-    this.iframeWin = iframeWin;
+    ignoreSyncsAfterClose(iframeWin);
 
     // The static sidebar (checked above) renders instantly from the bundled JS/HTML,
     // well before the syncer's initial getUpdatedTiddlers/loadTiddler sequence has

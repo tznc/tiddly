@@ -38,7 +38,6 @@ import { isProtectedTitle } from "../shared-utils";
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   getTiddlerText(title: string, defaultText?: string): string;
-  tiddlerExists(title: string): boolean;
   getTiddlerList(title: string, field?: string): string[];
   addTiddler(tiddler: unknown): void;
   deleteTiddler(title: string): void;
@@ -181,6 +180,23 @@ function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[]): void {
     for (const card of cards) {
       wiki.addTiddler(new $tw.Tiddler(card, { title: renamed.get(String(card.title)) }, repointCard(card, renamed)));
     }
+    wiki.addTiddler(new $tw.Tiddler(entry.fields, { title: target }));
+    addTitleToStoryTop(wiki, storyTitle, target);
+    store = removeTitles(store, [key]);
+  }
+  writeStore(wiki, store);
+  $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
+}
+
+/** Puts trashed notes back. A title that is taken gets a new one. */
+function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[]): void {
+  let store = readStore(wiki);
+  const existing = new Set(wiki.filterTiddlers("[all[tiddlers]]"));
+  for (const key of titles) {
+    const entry = store.items[key];
+    if (!entry) continue;
+    const target = uniqueRestoreTitle(entry.fields.title || key, existing);
+    existing.add(target);
     wiki.addTiddler(new $tw.Tiddler(entry.fields, { title: target }));
     addTitleToStoryTop(wiki, storyTitle, target);
     store = removeTitles(store, [key]);
@@ -375,11 +391,24 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     if (await confirmInWiki({ title, text, action })) deleteForever(picked);
   };
 
-  toolbar.appendChild(mkBtn("Delete forever (selected)", () => deleteForever(selectedTitles()), true));
-
-  const count = `${titles.length} ${titles.length === 1 ? "note" : "notes"}`;
+  const countOf = (picked: string[]) => `${picked.length} ${picked.length === 1 ? "note" : "notes"}`;
   toolbar.appendChild(
-    mkBtn("Empty trash", () => void confirmDelete(`Delete ${count} in the trash?`, "Empty trash", titles), true),
+    mkBtn(
+      "Delete forever (selected)",
+      () => {
+        const sel = selectedTitles();
+        if (sel.length) void confirmDelete(`Delete ${countOf(sel)} forever?`, "Delete forever", sel);
+      },
+      true,
+    ),
+  );
+
+  toolbar.appendChild(
+    mkBtn(
+      "Empty trash",
+      () => void confirmDelete(`Delete ${countOf(titles)} in the trash?`, "Empty trash", titles),
+      true,
+    ),
   );
 
   if (!titles.length) {

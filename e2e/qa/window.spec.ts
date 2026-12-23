@@ -23,3 +23,11 @@ test("a new window shows the tiddler toolbar without scrolling", async () => {
     "The GettingStarted toolbar buttons are in view, not under the inspector.",
   ]);
 });
+
+test("the search box sits in the centre of the window", async () => {
+  const offset = await wiki(app.page).eval<number>(
+    `var box = doc.querySelector('.tb-search').getBoundingClientRect();
+     return Math.abs((box.left + box.right) / 2 - win.innerWidth / 2);`,
+  );
+  expect(offset).toBeLessThanOrEqual(1);
+});
