@@ -15,7 +15,8 @@ describe("first-party view titles", () => {
   it("shows 'Reminders' in the card title and the header crumb", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeBody, iframeQueries, user } = await wiki.open();
+    const calendarOff = encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-calendar"]));
+    const { iframeBody, iframeQueries, user } = await wiki.open({ search: `?disabledPlugins=${calendarOff}` });
 
     await user.click(await iframeQueries.findByText("Reminders", { selector: "button *" }));
     const frame = await waitFor(() => {
@@ -26,6 +27,7 @@ describe("first-party view titles", () => {
       return element as HTMLElement;
     });
     expect(frame.querySelector(".tc-title")?.textContent?.trim()).toBe("Reminders");
+    expect(frame.textContent).not.toContain("$:/");
     expect(iframeBody.querySelector("nav.tb-crumb")?.textContent?.trim()).toBe("Reminders");
   });
 
