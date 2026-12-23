@@ -323,6 +323,13 @@ describe("marks inside a line of text", () => {
     ]);
   });
 
+  it("keeps an empty mark as text, and opens no other mark at its closing signs", () => {
+    expect(spansOf(parseInline("''''a''b''"))).toEqual([
+      ["''''a", ""],
+      ["b", "bold"],
+    ]);
+  });
+
   it("reads a long line of marks that are never closed", () => {
     const source = "''//__~~^^,,@@".repeat(40);
     expect(serializeDocToWikitext(parseWikitextToDoc(source))).toBe(source);

@@ -103,8 +103,7 @@ function readRun(
       const type = MARK_BY_DELIMITER.get(delimiter)!;
       const inner = marks.some((mark) => mark.type === type) ? marks : [...marks, { type }];
       const run = readRun(text, pos, delimiter, inner, unclosed);
-      if (run) found = run.nodes;
-      if (run && found.length > 0) pos = run.end;
+      if (run) ({ nodes: found, end: pos } = run);
       else unclosed.add(start);
     }
     if (found.length === 0) continue;
