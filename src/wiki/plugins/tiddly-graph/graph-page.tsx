@@ -4,7 +4,14 @@ import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode
 import { Button } from "../components/ui/button";
 import { reloadNetwork, selectGraphNode, useGraphStore } from "./graph";
 import { GraphChart, type GraphChartHandle } from "./graph-chart";
-import { buildGraphModel, describeCounts, describeNode, layoutGraph } from "./graph-layout";
+import {
+  buildGraphModel,
+  describeCounts,
+  describeNode,
+  layoutGraph,
+  type GraphModel,
+  type Point,
+} from "./graph-layout";
 
 const GRAPH_SELECT_NODE_EVENT = "tiddly-graph:select-node";
 
@@ -12,6 +19,31 @@ declare const window: Window & typeof globalThis & { __TW_WIKI_IFRAME_PRELOAD__?
 
 /** Three steps only, so dragging the window edge does not lay the graph out again and again. */
 const roughAspect = (ratio: number): number => (ratio > 1.25 ? 1.5 : ratio < 0.8 ? 0.65 : 1);
+
+/** Above this many nodes the layout takes long enough to notice. */
+const LARGE = 500;
+const NO_POSITIONS = new Map<string, Point>();
+type Layout = { model: GraphModel; aspect: number; positions: Map<string, Point> };
+
+/** The layout, and whether a newer one is on its way. Until then the page keeps the last one. */
+const useLayout = (model: GraphModel, aspect: number): { layout: Layout | null; pending: boolean } => {
+  const large = model.nodes.length > LARGE;
+  const small = useMemo(
+    () => (large ? null : { model, aspect, positions: layoutGraph(model, aspect) }),
+    [model, aspect, large],
+  );
+  const [late, setLate] = useState<Layout | null>(null);
+  useEffect(() => {
+    if (!large) return;
+    // The layout blocks the page, so the first frame is left to paint the message.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setLate({ model, aspect, positions: layoutGraph(model, aspect) }));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [model, aspect, large]);
+  const layout = small ?? late;
+  return { layout, pending: layout?.model !== model || layout.aspect !== aspect };
+};
 
 function Notice({ title, children }: { title: string; children: ReactNode }): ReactElement {
   return (
@@ -77,7 +109,7 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
       }),
     [network, selectedRelation],
   );
-  const positions = useMemo(() => layoutGraph(model, aspect), [model, aspect]);
+  const { layout, pending } = useLayout(model, aspect);
   const counts = network ? describeCounts(network) : "";
   const exampleTitle = (network?.nodes ?? []).reduce(
     (shortest, { title }) => (shortest && shortest.length <= title.length ? shortest : title),
@@ -95,8 +127,8 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
         canDraw ? (
           <GraphChart
             ref={chartRef}
-            model={model}
-            positions={positions}
+            model={layout?.model ?? model}
+            positions={layout?.positions ?? NO_POSITIONS}
             selected={selectedTitle}
             label={`Graph of ${counts}`}
             onSelect={selectGraphNode}
@@ -107,6 +139,13 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
         )
       ) : null}
 
+      {pending ? (
+        <div className="pointer-events-none absolute inset-0 grid place-content-center">
+          <p className="rounded-md border border-border bg-card px-3 py-2 text-sm text-foreground">
+            Drawing the graph…
+          </p>
+        </div>
+      ) : null}
       {networkError ? (
         <Notice title="The graph did not load">
           <p role="alert">{networkError}</p>
@@ -122,7 +161,7 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
       {network && network.nodes.length > 0 ? (
         <>
           <p role="status" className="sr-only">
-            {selectedTitle ? `Selected ${selectedTitle}. ${describeNode(model, selectedTitle)}.` : ""}
+            {selectedTitle ? `Selected ${selectedTitle}. ${describeNode(network, selectedTitle)}.` : ""}
           </p>
           <div className="pointer-events-none absolute inset-x-4 top-4 flex items-start justify-between gap-x-6 gap-y-2.5 text-[13px] text-muted-foreground *:pointer-events-auto max-md:flex-col-reverse">
             <div className="rounded-md bg-background/85">

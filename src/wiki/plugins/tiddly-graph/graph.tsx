@@ -3,6 +3,7 @@ import { useMemo, useSyncExternalStore, useState, type ReactElement } from "reac
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader } from "../components/ui/card";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { buildGraphModel } from "./graph-layout";
 
 export type GraphNodeLite = { id: string; title: string; degree: number; nodeType: string };
 export type GraphEdgeLite = { source: string; target: string; relation: "wikilink" | "tag" };
@@ -114,7 +115,11 @@ export const reloadNetwork = (): void => {
     .then((network) => {
       // An unchanged network keeps its identity, so the graph is not laid out and fitted again.
       const same = JSON.stringify(network) === JSON.stringify(store.state.network);
-      setState((prev) => ({ ...prev, network: same ? prev.network : network }));
+      if (same) return;
+      setState((prev) => ({ ...prev, network }));
+      const { nodes } = buildGraphModel(network, { links: true, tags: true });
+      const { selectedTitle } = store.state;
+      if (selectedTitle && !nodes.some((node) => node.id === selectedTitle)) selectGraphNode("");
     })
     .catch((error) => {
       setState((prev) => ({
