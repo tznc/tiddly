@@ -39,7 +39,7 @@ Rules:
 
 ## Callbacks and state
 
-Kit components take React's event props. A callback runs when the user acts, and the component re-renders when its state changes. The examples are live: edit them and the result updates.
+Respond to clicks and typing, and save what the user enters to the wiki. Kit components take React's event props: a callback runs when the user acts, and the component re-renders when its state changes. The examples are live: edit them and the result updates.
 
 In a widget, `node` is the DOM node the widget owns and `wiki` is `this.wiki`. Here, `wiki` keeps its tiddlers in memory and starts with one, `Reading list`.
 
@@ -139,14 +139,32 @@ One component on its own. Even alone, a control needs an accessible name: here, 
 
 ### Molecule: a control and its action
 
-A horizontal `Field` puts a control beside the button that acts on it. The input takes the free width and the button keeps its own.
+A horizontal `Field` puts a control beside the button that acts on it. The input takes the free width and the button keeps its own. Put both in a form, so the Enter key adds the book too.
 
-    h(
-      kit.Field,
-      { orientation: "horizontal" },
-      h(kit.Input, { "aria-label": "Book title", placeholder: "Add a book" }),
-      h(kit.Button, null, "Add"),
-    )
+    function AddBook() {
+      const [books, setBooks] = kit.React.useState("Dune");
+      const add = (event) => {
+        event.preventDefault();
+        setBooks(`${books}, ${event.target.elements.book.value}`);
+        event.target.reset();
+      };
+      return h(
+        "form",
+        { onSubmit: add },
+        h(
+          kit.FieldGroup,
+          null,
+          h(
+            kit.Field,
+            { orientation: "horizontal" },
+            h(kit.Input, { name: "book", "aria-label": "Book title", placeholder: "Add a book", required: true }),
+            h(kit.Button, { type: "submit" }, "Add"),
+          ),
+          h(kit.FieldDescription, null, "Reading list: ", books),
+        ),
+      );
+    }
+    kit.mount(node, h(AddBook, null))
 
 ### Panel: a settings form
 
