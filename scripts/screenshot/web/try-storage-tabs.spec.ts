@@ -7,10 +7,9 @@ const booted = (page: Page) =>
   expect(wiki(page).getByText("This wiki is kept in this browser")).toBeVisible({ timeout: 30_000 });
 
 const addNote = (page: Page, title: string) =>
-  page
-    .frames()
-    .find((frame) => frame.url().includes("/wiki/index.html"))!
-    .evaluate((name) => {
+  wiki(page)
+    .locator("html")
+    .evaluate((_html, name) => {
       const { $tw } = window as unknown as { $tw: { wiki: { addTiddler: (fields: object) => void } } };
       $tw.wiki.addTiddler({ title: name, text: "note" });
     }, title);
