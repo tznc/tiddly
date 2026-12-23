@@ -13,8 +13,8 @@ type: text/css
 }
 .home-empty { grid-column: 1 / -1; padding: 32px 16px; border: 1px dashed var(--border); border-radius: 10px; text-align: center; }
 .home-tile-tools { display: none; align-items: center; gap: 4px; }
-[data-editing] .home-tile-tools { display: flex; margin: -6px -8px 8px; }
-[data-editing] .home-widget-card { border-style: dashed; border-color: var(--muted-foreground); transition: opacity 120ms; }
+[data-editing] .home-tile-tools { display: flex; margin: -6px -8px 8px 0; }
+[data-editing] .home-widget-card { border-style: dashed; border-color: var(--muted-foreground); position: relative; transition: opacity 120ms; }
 [data-editing] .tiddly-tile-title { display: none; }
 [data-editing] .home-widget-body { max-height: 180px; overflow: hidden; opacity: 0.6; }
 .home-widget-card[data-dragging] { opacity: 0.5; outline: 2px solid var(--ring); outline-offset: 2px; }

@@ -64,7 +64,7 @@ function NameField({ heading, ownName, end }: { heading: string; ownName: string
   }, []);
   return (
     <form
-      className="min-w-0 flex-1"
+      className="-ml-[9.5px] min-w-0 flex-1"
       onSubmit={(event) => {
         event.preventDefault();
         endOnce(new FormData(event.currentTarget).get("name") as string);
@@ -113,24 +113,27 @@ export function TileTools({
   const sizes = sizeChoices(useColumns(grid), size);
   return (
     <>
-      <Button
-        variant="ghost"
-        data-tool="move"
-        aria-label={`Move ${name}. Use the arrow keys or drag.`}
-        title="Drag to move, or use the arrow keys"
-        className="touch-none cursor-grab px-2 active:cursor-grabbing pointer-coarse:min-h-10 pointer-coarse:min-w-10"
-        onPointerDown={(event) => {
-          if (event.button === 0) drag(event.currentTarget, event.nativeEvent);
-        }}
-        onKeyDown={(event) => {
-          const by = STEPS[event.key];
-          if (!by) return;
-          event.preventDefault();
-          move(by);
-        }}
-      >
-        <GripVertical aria-hidden />
-      </Button>
+      {/* In the space between the border and the name, so that the name lines up with the content. */}
+      {!renaming && (
+        <Button
+          variant="ghost"
+          data-tool="move"
+          aria-label={`Move ${name}. Use the arrow keys or drag.`}
+          title="Drag to move, or use the arrow keys"
+          className="absolute -left-[8px] w-[24px] touch-none cursor-grab justify-end border-0 px-0 opacity-0 hover:bg-transparent focus-visible:opacity-100 active:cursor-grabbing pointer-coarse:min-h-10 pointer-coarse:opacity-100 [.home-widget-card:hover_&]:opacity-100"
+          onPointerDown={(event) => {
+            if (event.button === 0) drag(event.currentTarget, event.nativeEvent);
+          }}
+          onKeyDown={(event) => {
+            const by = STEPS[event.key];
+            if (!by) return;
+            event.preventDefault();
+            move(by);
+          }}
+        >
+          <GripVertical aria-hidden />
+        </Button>
+      )}
       {renaming ? (
         <NameField
           heading={heading}
@@ -146,7 +149,7 @@ export function TileTools({
           data-tool="rename"
           aria-label={`Rename ${name}`}
           title="Rename"
-          className="group/name min-w-0 flex-1 justify-start gap-1.5 px-1.5 font-medium pointer-coarse:min-h-10"
+          className="group/name -ml-[6px] min-w-0 flex-1 justify-start gap-1.5 px-1.5 font-medium pointer-coarse:min-h-10"
           onClick={() => {
             startRename();
             setRenaming(true);
