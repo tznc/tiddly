@@ -1,0 +1,7 @@
+title: $:/plugins/tiddly-dashboard/ui/ViewTemplateBody
+
+<div class="tiddly-dashboard-page">
+
+<$transclude mode="block"/>
+
+</div>

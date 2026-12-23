@@ -1,6 +1,6 @@
 // Steps several specs share.
 import { expect } from "@playwright/test";
-import { button, wiki } from "./dom.ts";
+import { button, wiki, type Surface } from "./dom.ts";
 import { tidFiles } from "./disk.ts";
 import type { App } from "./harness.ts";
 import { openWikiFromMenu } from "./native.ts";
@@ -28,6 +28,12 @@ export async function wikiReady(app: App, dir: string): Promise<void> {
       },
     )
     .toEqual([]);
+}
+
+/** Creates a plain note from the header's New… menu. */
+export async function newNote(ui: Surface): Promise<void> {
+  await ui.click(button("New…"));
+  await ui.click({ role: "menuitem", name: "Note" });
 }
 
 /** Opens a new empty folder as a wiki through File > Open... and returns its path. */

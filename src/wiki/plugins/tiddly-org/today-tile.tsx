@@ -18,14 +18,18 @@ export function TodayTile({ navigate }: { navigate: (title: string) => void }): 
     seq: loadTodoSequence($tw.wiki),
   });
   return (
-    <div className="flex flex-col gap-2" data-tiddly-part="org-today">
-      <h2 className="m-0 text-sm font-medium">Today</h2>
+    <div data-tiddly-part="org-today">
       {day.entries.length === 0 ? (
-        <p className="m-0 text-sm text-muted-foreground">Nothing on today's agenda.</p>
+        <p className="tiddly-tile-text">Nothing on today's agenda.</p>
       ) : (
-        <ul className="m-0 list-none divide-y divide-border p-0">
+        <ul className="tiddly-tile-list">
           {day.entries.map((entry) => (
-            <EntryRow key={`${entry.kind}:${entry.title}`} entry={entry} navigate={navigate} />
+            <EntryRow
+              key={`${entry.kind}:${entry.title}`}
+              entry={entry}
+              navigate={navigate}
+              titleClassName="tiddly-tile-row"
+            />
           ))}
         </ul>
       )}
