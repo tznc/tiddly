@@ -60,7 +60,7 @@ type: text/css
 
 /* Under the macOS title bar, keep the editor's menu clear of the window buttons. */
 .overlay-title-bar .tiddly-excalidraw-overlay {
-  padding-top: 40px;
+  padding-top: var(--title-bar-height);
   background: var(--background);
 }
 

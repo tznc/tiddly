@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   accountWikiUrl,
-  moveUnsavedWiki,
+  deleteWiki,
+  isAccountWiki,
+  isBrowserWiki,
+  moveBrowserWiki,
   resolveWiki,
   shouldJoin,
   storageKey,
@@ -21,6 +24,8 @@ describe("wikiParam", () => {
     expect(wikiParam(`?wiki=${ID}`)).toBe(ID);
     expect(wikiParam("?wiki=ada/garden")).toBe("ada/garden");
     expect(wikiParam("?wiki=nope")).toBeNull();
+    expect(wikiParam(`?wiki=local-${ID}`)).toBe(`local-${ID}`);
+    expect(wikiParam("?wiki=local-nope")).toBeNull();
   });
 });
 
@@ -34,6 +39,12 @@ describe("resolveWiki", () => {
     const c = client();
     await expect(resolveWiki("ada/garden", c)).resolves.toBe(ID);
     expect(c.rpc).toHaveBeenCalledWith("my_wikis");
+  });
+
+  it("opens a browser wiki without asking the account", async () => {
+    const c = client();
+    await expect(resolveWiki(`local-${ID.toUpperCase()}`, null)).resolves.toBe(`local-${ID}`);
+    expect(c.rpc).not.toHaveBeenCalled();
   });
 
   it("refuses a wiki this account cannot see", async () => {
@@ -52,6 +63,14 @@ describe("resolveWiki", () => {
   });
 });
 
+describe("isAccountWiki", () => {
+  it("is true only for a wiki opened by its account id", () => {
+    expect(isAccountWiki(ID)).toBe(true);
+    expect(isAccountWiki("unsaved")).toBe(false);
+    expect(isAccountWiki(`local-${ID}`)).toBe(false);
+  });
+});
+
 describe("storageKey", () => {
   it("keeps the unsaved wiki's records where /try saved them", () => {
     expect(storageKey("unsaved", "files")).toBe("files");
@@ -64,7 +83,15 @@ describe("storageKey", () => {
   });
 });
 
-describe("moveUnsavedWiki", () => {
+describe("isBrowserWiki", () => {
+  it("is the unsaved wiki or a local- wiki, not an account wiki", () => {
+    expect(isBrowserWiki("unsaved")).toBe(true);
+    expect(isBrowserWiki(`local-${ID}`)).toBe(true);
+    expect(isBrowserWiki(ID)).toBe(false);
+  });
+});
+
+describe("moveBrowserWiki", () => {
   it("moves the unsaved wiki under its account id and clears it", async () => {
     const records = new Map<string, unknown>([
       ["files", "{}"],
@@ -76,28 +103,92 @@ describe("moveUnsavedWiki", () => {
       put: async (key: string, value: unknown) => void records.set(key, value),
       remove: async (key: string) => void records.delete(key),
     };
-    await moveUnsavedWiki(storage, ID);
+    await moveBrowserWiki(storage, "unsaved", ID);
     expect([...records.keys()].sort()).toEqual(["secrets", `${ID}/db`, `${ID}/files`].sort());
+  });
+
+  it("moves a local- wiki's records too", async () => {
+    const records = new Map<string, unknown>([[`local-${ID}/files`, "{}"]]);
+    const storage = {
+      get: async (key: string) => records.get(key),
+      put: async (key: string, value: unknown) => void records.set(key, value),
+      remove: async (key: string) => void records.delete(key),
+    };
+    await moveBrowserWiki(storage, `local-${ID}`, ID);
+    expect([...records.keys()]).toEqual([`${ID}/files`]);
+  });
+
+  it("keeps the browser wiki whole when a record cannot be copied", async () => {
+    const records = new Map<string, unknown>([
+      ["files", "{}"],
+      ["db", "outbox"],
+    ]);
+    const storage = {
+      get: async (key: string) => records.get(key),
+      put: async (key: string, value: unknown) => {
+        if (key.endsWith("db")) throw new Error("storage is full");
+        records.set(key, value);
+      },
+      remove: async (key: string) => void records.delete(key),
+    };
+    await expect(moveBrowserWiki(storage, "unsaved", ID)).rejects.toThrow("storage is full");
+    expect(records.get("files")).toBe("{}");
+    expect(records.get("db")).toBe("outbox");
+  });
+});
+
+describe("deleteWiki", () => {
+  it("removes one wiki's notes and its sync records, never the keys or another wiki", async () => {
+    const records = new Set(["files", "db", "secrets", "local-a/files", "local-a/db"]);
+    const storage = { remove: async (key: string) => void records.delete(key) };
+    await deleteWiki(storage, "local-a");
+    expect([...records]).toEqual(["files", "db", "secrets"]);
+    await deleteWiki(storage, "unsaved");
+    expect([...records]).toEqual(["secrets"]);
   });
 });
 
 describe("accountWikiUrl", () => {
-  it("prefers the <owner>/<slug> address, else the id", async () => {
-    await expect(accountWikiUrl(ID, client())).resolves.toBe("/app/?wiki=ada/garden");
-    await expect(accountWikiUrl(ID, client([{ ...rows[0], owner_username: null }]))).resolves.toBe(`/app/?wiki=${ID}`);
+  it("prefers <owner>/<slug> and falls back to the id, under the site's base", async () => {
+    vi.stubEnv("BASE_URL", "/somewhere/");
+    const offline = {
+      rpc: async () => {
+        throw new Error("offline");
+      },
+    };
+    await expect(accountWikiUrl(ID, client())).resolves.toBe("/somewhere/?wiki=ada/garden");
+    await expect(accountWikiUrl(ID, client([{ ...rows[0], owner_username: null }]))).resolves.toBe(
+      `/somewhere/?wiki=${ID}`,
+    );
+    await expect(accountWikiUrl(ID, offline)).resolves.toBe(`/somewhere/?wiki=${ID}`);
+    vi.unstubAllEnvs();
   });
 });
 
 describe("switchToAccountWiki", () => {
-  it("moves the wiki first, then opens the account wiki's address", async () => {
-    const calls: string[] = [];
-    await switchToAccountWiki(
+  const steps = (move: () => Promise<void>) => {
+    const done: string[] = [];
+    const step = (name: string) => () => void done.push(name);
+    const run = switchToAccountWiki(
       ID,
-      async (id) => void calls.push(`move ${id}`),
+      { move: () => move().then(step("move")), forget: step("forget"), go: step("go") },
       client(),
-      async (url) => void calls.push(`go ${url}`),
     );
-    expect(calls).toEqual([`move ${ID}`, "go /app/?wiki=ada/garden"]);
+    return { done, run };
+  };
+
+  it("moves the records, then takes the wiki off the browser's list, then opens its address", async () => {
+    const { done, run } = steps(async () => {});
+    await run;
+    expect(done).toEqual(["move", "forget", "go"]);
+  });
+
+  it("keeps the wiki on the browser's list when its records could not move", async () => {
+    const { done, run } = steps(async () => {
+      throw new Error("storage is full");
+    });
+    await expect(run).rejects.toThrow("storage is full");
+    expect(done).toEqual([]);
   });
 });
 
@@ -108,6 +199,7 @@ describe("shouldJoin", () => {
     expect(shouldJoin(ID, { ...ready, linkedWikiId: ID })).toBe(false);
     expect(shouldJoin(ID, { ...ready, keysReady: false })).toBe(false);
     expect(shouldJoin("unsaved", ready)).toBe(false);
+    expect(shouldJoin(`local-${ID}`, ready)).toBe(false);
     expect(shouldJoin(ID, null)).toBe(false);
   });
 });

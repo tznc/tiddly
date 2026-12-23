@@ -2,6 +2,7 @@ title: $:/plugins/tiddly-srs/ui/HomeWidget
 tags: $:/tags/HomeWidget
 caption: Flashcards
 home-widget-priority: 12
+tile-page: $:/plugins/tiddly-srs/ui/ReviewView
 type: text/vnd.tiddlywiki
 
 <$tiddly-srs-home/>

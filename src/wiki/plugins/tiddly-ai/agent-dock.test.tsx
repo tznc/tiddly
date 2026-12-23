@@ -327,4 +327,95 @@ describe("AgentDock", () => {
     expect(runs[0].options.prompt).toBe("first line\nsecond line");
     expect((box as HTMLTextAreaElement).value).toBe("");
   });
+
+  describe("tasks that wait for the user", () => {
+    const waiting = (tasks: { title: string; chatId: string }[]) => {
+      const { api } = fakeApi();
+      const store = createAgentStore(api);
+      store.addChat({ kind: "orchestrator", title: "Orchestrator" });
+      const chatId = store.addChat({ kind: "task", title: "Pick name" });
+      store.setOpen(chatId, false);
+      const onOpenNote = vi.fn();
+      render(
+        <AgentDock
+          api={api}
+          needsInput={[{ title: "Pick name", chatId }, ...tasks]}
+          onOpenNote={onOpenNote}
+          onOrchestratorProvider={vi.fn()}
+          store={store}
+        />,
+      );
+      return { chatId, onOpenNote, user: userEvent.setup() };
+    };
+
+    it("counts them in the collapsed bar and opens a task's chat from the list", async () => {
+      const { user } = waiting([]);
+      expect(screen.getByRole("button", { name: /^Agents/ }).textContent).toContain("1 needs input");
+      await expandDock(user);
+      const tasks = within(screen.getByRole("list", { name: "Needs your input" }));
+      await user.click(tasks.getByRole("button", { name: "Pick name" }));
+      expect(screen.getByRole("region", { name: "Pick name" })).toBeTruthy();
+    });
+
+    it("opens the note of a task whose chat is gone, even if another chat has its id", async () => {
+      const { chatId, onOpenNote, user } = waiting([
+        { title: "Old task", chatId: "gone" },
+        { title: "Other task", chatId: "chat-0" },
+      ]);
+      expect(chatId).toBe("chat-0");
+      await expandDock(user);
+      await user.click(screen.getByRole("button", { name: "Old task" }));
+      await user.click(screen.getByRole("button", { name: "Other task" }));
+      expect(onOpenNote.mock.calls).toEqual([["Old task"], ["Other task"]]);
+      expect(windows()).toHaveLength(0);
+    });
+
+    it("collapses on a phone when a note opens, because the dock would cover the note", async () => {
+      vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+      const { onOpenNote, user } = waiting([{ title: "Old task", chatId: "gone" }]);
+      await expandDock(user);
+      await user.click(screen.getByRole("button", { name: "Old task" }));
+      expect(onOpenNote).toHaveBeenCalledWith("Old task");
+      expect(screen.queryByRole("button", { name: "Old task" })).toBeNull();
+      vi.unstubAllGlobals();
+    });
+  });
+
+  it("opens the board from a button beside the arrow, without expanding or collapsing", async () => {
+    const { api } = fakeApi();
+    const store = createAgentStore(api);
+    const onOpenBoard = vi.fn();
+    const dock = (board?: () => void) => (
+      <AgentDock api={api} onOpenBoard={board} onOrchestratorProvider={vi.fn()} store={store} />
+    );
+    const { rerender } = render(dock(onOpenBoard));
+    const user = userEvent.setup();
+    const names = () => screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"));
+    const toggle = screen.getByRole("button", { name: /^Agents/ });
+
+    expect(names()).toEqual([null, "Agent board", "Expand agents"]);
+    await user.click(screen.getByRole("button", { name: "Agent board" }));
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    await user.click(screen.getByRole("button", { name: "Expand agents" }));
+    expect(names()).toEqual([null, "Agent settings", "Agent board", "Minimise agents"]);
+    await user.click(screen.getByRole("button", { name: "Agent board" }));
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(onOpenBoard).toHaveBeenCalledTimes(2);
+
+    rerender(dock());
+    expect(screen.queryByRole("button", { name: "Agent board" })).toBeNull();
+  });
+
+  it("collapses on a phone when the board opens, because it would cover the board", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const { api } = fakeApi();
+    const store = createAgentStore(api);
+    render(<AgentDock api={api} onOpenBoard={vi.fn()} onOrchestratorProvider={vi.fn()} store={store} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Expand agents" }));
+    await user.click(screen.getByRole("button", { name: "Agent board" }));
+    expect(screen.getByRole("button", { name: /^Agents/ }).getAttribute("aria-expanded")).toBe("false");
+    vi.unstubAllGlobals();
+  });
 });
