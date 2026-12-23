@@ -218,8 +218,7 @@ type PendingSaveEntry = {
   }
 
   function isDraftTiddler(fields: Record<string, unknown>): boolean {
-    const title = String(fields.title ?? "");
-    return title.startsWith("Draft of ") || Boolean(fields["draft.of"]);
+    return Boolean(fields["draft.of"]);
   }
 
   function clearFlushTimer(instance: LocalAdaptorInstance): void {
