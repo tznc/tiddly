@@ -195,17 +195,14 @@ a {
 }
 
 .overlay-title-bar .tb-brand {
-  max-width: min(320px, calc(var(--tb-side, 100vw) - 98px - var(--window-buttons-width)));
+  max-width: calc(var(--tb-side, 100vw) - 98px - var(--window-buttons-width));
 }
 
 .tb-brand {
-  position: relative;
   display: flex;
   align-items: center;
-  align-self: stretch;
   gap: 8px;
-  padding-right: 10px;
-  border-right: 0.5px solid var(--input);
+  padding-right: 6px;
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -224,17 +221,20 @@ a {
 }
 
 .tb-title {
-  flex: 1;
-  min-width: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
   border: 0;
   background: transparent;
   color: var(--foreground);
   font-weight: 600;
   font-size: 13px;
   letter-spacing: -0.01em;
+}
+
+.tb-divider {
+  width: 0.5px;
+  height: 18px;
+  background: var(--input);
+  margin: 0 2px;
+  flex-shrink: 0;
 }
 
 .tb-crumb {
@@ -297,44 +297,6 @@ a {
   letter-spacing: 0.02em;
 }
 
-.tb-save {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
-  color: var(--muted-foreground);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
-.tb-save-action {
-  height: 26px;
-  padding: 0 12px;
-  border-color: transparent;
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.tb-save-action:hover {
-  background: color-mix(in srgb, var(--primary) 88%, black);
-  color: var(--primary-foreground);
-}
-
-/* Phones and tablets: a line of its own under the bar. */
-.tb-save-row {
-  justify-content: space-between;
-  padding: 4px 12px;
-  border-bottom: 0.5px solid var(--border);
-  font-size: 13px;
-}
-
-.tb-save-row .tb-save-action {
-  height: 44px;
-  font-size: 14px;
-}
-
 .tb-seg {
   display: inline-flex;
   align-items: center;
@@ -376,6 +338,32 @@ a {
   display: contents;
 }
 
+/* Web app: where the wiki is kept, and the button that saves it to an account. */
+.tb-save {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tb-save-action {
+  height: 26px;
+  padding: 0 12px;
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tb-save-action:hover {
+  background: color-mix(in srgb, var(--primary) 88%, black);
+  color: var(--primary-foreground);
+}
+
 .tb-brand {
   flex-shrink: 1;
   min-width: 0;
@@ -402,13 +390,13 @@ a {
 
   .tb-brand {
     flex: 1 1 0;
-    border-right: 0;
   }
 
   .tb-title {
     height: 44px;
   }
 
+  .tb-divider,
   .tb-crumb,
   .tb-spacer,
   .tb-icon > span:last-child,
@@ -437,6 +425,33 @@ a {
     order: 1;
     flex: none;
   }
+
+  /* The save line takes a second row, so nothing leaves the screen. */
+  .tb:has(> .tb-end > .tb-save) {
+    flex-wrap: wrap;
+    row-gap: 0;
+    height: auto;
+    min-height: 44px;
+  }
+
+  .tb:has(> .tb-end > .tb-save) .tb-brand {
+    height: 44px;
+  }
+
+  .tb-save {
+    order: 2;
+    flex: 0 0 calc(100% + 24px);
+    justify-content: space-between;
+    margin: 0 -12px;
+    padding: 4px 12px;
+    border-top: 0.5px solid var(--border);
+    font-size: 13px;
+  }
+
+  .tb-save-action {
+    height: 44px;
+    font-size: 14px;
+  }
 }
 
 /* The search box sits in the centre of the window. Both sides get the same width, so long names
@@ -448,7 +463,7 @@ a {
   }
 
   .tb-brand {
-    max-width: min(320px, calc(var(--tb-side) - 110px));
+    max-width: calc(var(--tb-side) - 110px);
   }
 
   .tb-crumb {
@@ -481,9 +496,10 @@ a {
   }
 }
 
-@media (min-width: 1024px) {
-  .tb-brand {
-    min-width: 204px;
+/* Too little room for the search box and the whole save line: the button says enough. */
+@media (min-width: 768px) and (max-width: 1199px) {
+  .tb-save > span {
+    display: none;
   }
 }
 
@@ -576,16 +592,7 @@ a {
   right: auto;
 }
 
-/* The wiki switcher spans the bar's full height: open its menu just under it. */
-.tb-brand .river-menu-wrap {
-  position: static;
-  display: flex;
-  flex: 1;
-  min-width: 0;
-}
-
 .tb-brand .river-menu {
-  top: calc(100% + 2px);
   max-width: 320px;
   max-height: 70vh;
   overflow-y: auto;
@@ -802,6 +809,12 @@ body.tc-body.tiddly-graph-locked .tc-title,
 body.tc-body.tiddly-graph-locked button[aria-label="Mark done"],
 body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
   display: none !important;
+}
+
+/* The graph covers the whole story column, whatever frame and padding it sits in. */
+main:has(.tiddly-graph-page) {
+  position: relative;
+  overflow: hidden;
 }
 
 /* Anchors (src/wiki/plugins/anchors.ts): places user plugins insert content. Hidden while

@@ -23,12 +23,10 @@ test("the Graph view draws the linked notes", async () => {
   const ui = wiki(app.page);
   await ui.click(button("Graph view"));
   await expect.poll(() => ui.text({ css: ".tb-crumb" })).toBe("Graph");
-  await expect
-    .poll(() => ui.count({ text: /3 visible \/ 3 total nodes · 3 visible \/ 3 total edges/ }), { timeout: 20_000 })
-    .toBe(1);
-  await expect.poll(() => ui.count({ css: ".tc-tiddler-frame canvas" })).toBeGreaterThan(0);
+  await expect.poll(() => ui.count({ text: /^3 notes, 3 links$/ }), { timeout: 20_000 }).toBe(1);
+  await expect.poll(() => ui.count({ css: ".tiddly-graph-page canvas" })).toBeGreaterThan(0);
   await capture(app.page, "graph-01-view", [
-    "The Graph view shows nodes for Alpha, Beta and Gamma joined by edges.",
+    "The graph fills the space between the sidebar and the details panel; Alpha, Beta and Gamma are joined by lines.",
     "No error message is shown.",
   ]);
 });
