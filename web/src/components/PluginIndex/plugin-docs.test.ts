@@ -18,8 +18,11 @@ test("every built-in plugin has one searchable reference page", () => {
     const dir = slugs.has(slug) ? "plugins" : "plugin-api";
     const page = readFileSync(`docs/reference/${dir}/${slug}.md`, "utf8");
     const headings = page.split(/^## /m).slice(1);
+    const id = (text: string) => text.split("\n")[0]?.toLowerCase().replaceAll(" ", "-");
+    const titleId = id(page.split(/^# /m)[1] ?? "");
     for (const [anchor, symbols] of Object.entries(sections)) {
-      const section = headings.find((text) => text.split("\n")[0]?.toLowerCase().replaceAll(" ", "-") === anchor);
+      assert.notEqual(anchor, titleId, `${slug} #${anchor} is the page title`);
+      const section = headings.find((text) => id(text) === anchor);
       assert.ok(section, `${slug} missing #${anchor}`);
       for (const symbol of symbols) assert.ok(section.includes(symbol), `${slug} missing ${symbol}`);
     }
