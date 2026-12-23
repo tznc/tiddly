@@ -15,6 +15,8 @@ export type SiteOptions = {
   mode: "static" | "interactive";
   excludeTags: string[];
   publicOrigin: string;
+  /** The note visitors see first; "" for the list of pages. */
+  home?: string;
 };
 
 type TwTiddler = { fields: Record<string, unknown> };
@@ -52,6 +54,30 @@ export const selectTiddlers = (tiddlers: Fields[], excludeTags: string[]): Selec
   };
   return { included: included.sort(byTitle), excluded: excluded.sort(byTitle) };
 };
+
+/** What the app writes into a new wiki's GettingStarted note (seed_defaults in mod.rs, WELCOME_TEXT in web.rs). */
+export const WELCOME_TEXTS = [
+  "Welcome to your local TiddlyWiki.\n\nChanges are persisted in the selected wiki folder.",
+  "Welcome to your vault.\n\nTiddly reads and writes this vault's notes directly, so it stays fully compatible with Obsidian.",
+  "Welcome to your graph.\n\nTiddly reads and writes this graph's pages directly, so it stays fully compatible with Logseq.",
+  "Welcome to Tiddly.\n\nThis wiki is kept in this browser. Use Save to account to keep it safe and open it on your other devices.",
+];
+
+/** The published notes that `$:/DefaultTiddlers` opens, without an unedited welcome note. */
+const defaultNotes = (tw: Tw, tiddlers: Fields[], included: string[]): string[] => {
+  const isPublic = new Set(included);
+  const w = new tw.Wiki();
+  for (const t of tiddlers) {
+    const title = t.title ?? "";
+    if (title === "GettingStarted" && WELCOME_TEXTS.includes(t.text?.trim() ?? "")) isPublic.delete(title);
+    if (isPublic.has(title) || SUPPORT_TITLE.test(title)) w.addTiddler(t);
+  }
+  const filter = tiddlers.find((t) => t.title === "$:/DefaultTiddlers")?.text ?? "";
+  return w.filterTiddlers(filter).filter((title) => isPublic.has(title));
+};
+
+export const defaultHome = (tw: Tw, tiddlers: Fields[], included: string[]): string =>
+  defaultNotes(tw, tiddlers, included)[0] ?? "";
 
 // Lowercase letters and digits (any script) joined by hyphens.
 const slugOf = (text: string) =>
@@ -234,8 +260,8 @@ export const buildStaticSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions
     });
   }
 
-  const defaults = tiddlers.find((t) => t.title === "$:/DefaultTiddlers")?.text ?? "";
-  const home = w.filterTiddlers(defaults).find((t) => slugs.has(t));
+  const wanted = options.home ?? defaultHome(tw, tiddlers, included);
+  const home = slugs.has(wanted) ? wanted : "";
   const nav = `<nav>\n<h2>Pages</h2>\n<ul>\n${included
     .map((t) => `<li><a href="${slugs.get(t)}/">${escapeHtml(t)}</a></li>`)
     .join("\n")}\n</ul>\n</nav>`;
@@ -281,6 +307,12 @@ export const buildInteractiveSite = (
 ): Record<string, string> => {
   const { included } = selectTiddlers(tiddlers, options.excludeTags);
   const w = renderWiki(tw, tiddlers, new Set(included), options.excludeTags);
+  const defaults = defaultNotes(tw, tiddlers, included);
+  const home = options.home ?? defaults[0];
+  const open = home === defaults[0] ? defaults : included.filter((t) => t === home);
+  w.addTiddler({ title: "$:/DefaultTiddlers", text: open.map((t) => `[[${t}]]`).join(" ") });
+  // With no note open, the sidebar lists the notes instead of an empty "Open" tab.
+  if (open.length === 0) w.addTiddler({ title: "$:/config/DefaultSidebarTab", text: "$:/core/ui/SideBar/Recent" });
   return {
     "index.html": w.renderTiddler("text/plain", "$:/core/save/offline-external-js"),
     [`tiddlywikicore-${tw.version}.js`]:
