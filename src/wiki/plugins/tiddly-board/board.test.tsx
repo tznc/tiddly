@@ -113,8 +113,8 @@ describe("BoardView", () => {
       column("Doing")
         .getAllByRole("option")
         .map((option) => option.textContent),
-    ).toEqual(["Create “ORDER”", "Order wood"]);
-    await user.keyboard("{ArrowDown}{Enter}");
+    ).toEqual(["Order wood", "Create “ORDER”"]);
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(cards("Doing")).toEqual(["Order wood"]));
     await user.type(input, "Sand  the door{Enter}");
     await waitFor(() => expect(cards("Doing")).toEqual(["Order wood", "Sand the door"]));
@@ -123,6 +123,40 @@ describe("BoardView", () => {
     await user.type(input, "buy paint{Enter}");
     expect(await column("Doing").findByText("“Buy paint” is already on this board.")).toBeTruthy();
     expect(cards("Doing")).toHaveLength(2);
+    await user.clear(input);
+    await user.type(input, "plan");
+    expect(column("Doing").getByText("A board cannot be a card on itself.")).toBeTruthy();
+    await user.keyboard("{Enter}{Escape}");
+    await waitFor(() => expect(focused()).toBe("Add card"));
+    expect(cards("Doing")).toHaveLength(2);
+  });
+
+  it("undoes a new card together with its note, unless the note is in use by then", async () => {
+    const user = await open();
+    const addNew = async (title: string) => {
+      await user.click(column("Doing").getByRole("button", { name: "Add card" }));
+      await user.type(column("Doing").getByRole("combobox"), `${title}{Enter}{Escape}`);
+      await waitFor(() => expect(cards("Doing")).toEqual([title]));
+    };
+    const undo = async () => {
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(cards("Doing")).toEqual([]));
+    };
+    await addNew("Unused");
+    await undo();
+    expect(tw.wiki.tiddlerExists("Unused")).toBe(false);
+    await addNew("Written");
+    await add({ ...tw.wiki.getTiddler("Written")!.fields, text: "Words" });
+    await undo();
+    expect(tw.wiki.tiddlerExists("Written")).toBe(true);
+    await addNew("Linked");
+    await add({ title: "Other", text: "[[Linked]]" });
+    await undo();
+    expect(tw.wiki.tiddlerExists("Linked")).toBe(true);
+    await addNew("Being edited");
+    await add({ title: "Draft of 'Being edited'", "draft.of": "Being edited", "draft.title": "Being edited" });
+    await undo();
+    expect(tw.wiki.tiddlerExists("Being edited")).toBe(true);
   });
 
   it("adds, renames and reorders columns", async () => {
