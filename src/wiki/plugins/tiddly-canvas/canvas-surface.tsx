@@ -1,4 +1,4 @@
-import { LinkIcon, XIcon } from "lucide-react";
+import { LinkIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import {
   useEffect,
   useRef,
@@ -299,11 +299,11 @@ export const CanvasSurface = ({
       )}
       <div className="absolute bottom-3 left-3 flex items-center gap-1">
         <Button aria-label="Zoom out" onClick={() => setView((v) => zoomAt(v, centre(), 1 / ZOOM_STEP))}>
-          −
+          <MinusIcon aria-hidden />
         </Button>
         <span className="min-w-12 text-center font-mono text-xs">{Math.round(view.zoom * 100)}%</span>
         <Button aria-label="Zoom in" onClick={() => setView((v) => zoomAt(v, centre(), ZOOM_STEP))}>
-          +
+          <PlusIcon aria-hidden />
         </Button>
         <Button onClick={fit}>Fit</Button>
       </div>

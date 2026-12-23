@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import App from "../src/App";
@@ -7,13 +9,16 @@ type SyncerWindow = Window & { $tw: { syncer: { updateDirtyStatus(): void } } };
 
 /* A late callback that throws after teardown makes vitest exit 1 with every test passing. */
 describe("test teardown", () => {
-  it("lets a sync end after the wiki's page is gone", async () => {
+  it("deletes the wiki's temporary page and lets a late sync end without it", async () => {
     render(<App />);
     const wiki = new TestWiki();
     const { iframe, iframeWin } = await wiki.open();
     const { syncer } = (iframeWin as SyncerWindow).$tw;
+    const page = fileURLToPath(iframe.src);
+    expect(existsSync(page)).toBe(true);
 
     wiki.disposeWikiShellIframe();
+    expect(existsSync(page)).toBe(false);
     iframe.remove();
     iframeWin.close();
 
