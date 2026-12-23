@@ -67,9 +67,9 @@ export const scanJavaScript = (code: string, { report, tick, isOwn, nested }: Sc
   const hosts = new Map<string, number>();
   const network: number[] = [];
 
-  const found = (kind: ScanKind, node: Node, detail?: string) => {
+  const found = (kind: ScanKind, node: Node) => {
     if (kind === "network") network.push(node.start);
-    else report(kind, node.start, detail);
+    else report(kind, node.start);
   };
   const methodOf = (node: Node, scope: Scope) => (node.type === "MemberExpression" ? keyOf(node, scope) : null);
   /** True when a name is put together from pieces or written in codes, so a reader cannot see it. */
@@ -99,7 +99,7 @@ export const scanJavaScript = (code: string, { report, tick, isOwn, nested }: Sc
     const path = pathOf(node, scope);
     const key = methodOf(node, scope);
     const kind = PATHS.get(path ?? "") ?? (key && ANYWHERE.has(key) ? PATHS.get(key) : undefined);
-    if (kind) found(kind, node, path);
+    if (kind) found(kind, node);
     const isHidden = node.computed && key !== null && TELLING.has(key) && isDisguised(node.property!, scope);
     if (isHidden || UNKNOWN_USE.test(path ?? "")) found("hidden", node);
   };

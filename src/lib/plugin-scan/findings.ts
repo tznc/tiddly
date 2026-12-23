@@ -30,7 +30,7 @@ export interface ScanFinding {
   line: number;
   /** The start of the code at that place. */
   excerpt: string;
-  /** The site, name or reason behind the finding, when the code states it. */
+  /** The site or the reason behind the finding, when it is known. */
   detail?: string;
 }
 
