@@ -161,7 +161,7 @@ function ShareDialogBody({
           <ActivityFeed onOpen={onOpen} />
         </DialogBody>
       )}
-      <DialogBody className="flex flex-col gap-4" hidden={tab !== "members"}>
+      <DialogBody className="flex flex-col gap-4 pt-4" hidden={tab !== "members"}>
         {error && (
           <p role="alert" className="text-destructive text-sm">
             {error}
