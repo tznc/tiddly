@@ -23,6 +23,8 @@ export interface TileToolsProps {
   move: (by: number) => void;
   drag: (handle: HTMLElement, event: PointerEvent) => void;
   resize: (size: string) => void;
+  /** Resizes the tile by its edge to one of `sizes`. */
+  dragEdge: (edge: HTMLElement, event: PointerEvent, sizes: string[]) => void;
   remove: () => void;
 }
 
@@ -107,6 +109,7 @@ export function TileTools({
   move,
   drag,
   resize,
+  dragEdge,
   remove,
 }: TileToolsProps): ReactElement {
   const [renaming, setRenaming] = useState(false);
@@ -181,6 +184,18 @@ export function TileTools({
       >
         <X aria-hidden />
       </Button>
+      {sizes.length > 0 && (
+        // The size menu does the same from the keyboard.
+        <div
+          aria-hidden
+          data-edge=""
+          title="Drag to resize"
+          className="tiddly-tile-edge"
+          onPointerDown={(event) => {
+            if (event.button === 0) dragEdge(event.currentTarget, event.nativeEvent, sizes);
+          }}
+        />
+      )}
     </>
   );
 }

@@ -415,6 +415,51 @@ describe("home integration", () => {
     await waitFor(() => expect(headings()).toEqual(["Spice"]));
   });
 
+  it("resizes a tile by its edge, and Escape or a change elsewhere does not spoil it", async () => {
+    const { iframeDoc, iframeWin } = await openTiles('<$tile note="Dune"/>');
+    const inFrame = iframeWin as unknown as { HTMLElement: typeof HTMLElement; MouseEvent: typeof MouseEvent };
+    inFrame.HTMLElement.prototype.setPointerCapture = () => {};
+    const readStyle = iframeWin.getComputedStyle.bind(iframeWin);
+    iframeWin.getComputedStyle = (element, pseudo) =>
+      element.classList.contains("home-grid-body")
+        ? ({ gridTemplateColumns: "300px 300px 300px", columnGap: "16px" } as CSSStyleDeclaration)
+        : readStyle(element, pseudo);
+    fireEvent.click(await frame(iframeDoc, "Reading").findByRole("button", { name: "Done" }));
+    fireEvent.click(await frame(iframeDoc, "Reading").findByRole("button", { name: "Edit tiles" }));
+    const card = () => iframeDoc.querySelector<HTMLElement>(".home-widget-card")!;
+    const point = (type: string, clientX: number) =>
+      fireEvent(
+        iframeDoc.querySelector("[data-edge]")!,
+        new inFrame.MouseEvent(type, { bubbles: true, button: 0, clientX }),
+      );
+    const savedText = () =>
+      (iframeWin as unknown as { $tw: { wiki: { getTiddlerText(title: string): string } } }).$tw.wiki.getTiddlerText(
+        "Reading",
+      );
+    await waitFor(() => expect(iframeDoc.querySelector("[data-edge]")).toBeTruthy());
+
+    point("pointerdown", 300);
+    point("pointermove", 420);
+    expect(card().dataset.size).toBeUndefined();
+    point("pointermove", 500);
+    expect(card().dataset.size).toBe("wide");
+    fireEvent.keyDown(iframeDoc.body, { key: "Escape" });
+    expect(card().dataset.size).toBeUndefined();
+
+    point("pointerdown", 300);
+    point("pointermove", 500);
+    await changeAnotherNote(iframeWin);
+    point("pointermove", 900);
+    expect(card().dataset.size).toBe("full");
+    point("pointerup", 900);
+    await waitFor(() => expect(savedText()).toContain('<$tile size="full" note="Dune"/>'));
+
+    point("pointerdown", 900);
+    point("pointermove", 300);
+    point("pointerup", 300);
+    await waitFor(() => expect(savedText()).toContain('<$tile note="Dune"/>'));
+  });
+
   it("fills an empty dashboard without anyone writing a filter", async () => {
     const { iframeDoc, iframeQueries, user } = await openHome({
       Reading: { ...DASHBOARD_FIELDS, text: dashboardText() },

@@ -50,7 +50,7 @@ import {
   START_TITLE,
 } from "./dashboard-actions";
 import { findDashboard, homeTiles, moveItem, parseLinks, readTiles, changeTile, type Tile } from "./dashboard-core";
-import { dragTile } from "./drag-tile";
+import { dragEdge, dragTile } from "./drag-tile";
 import { DashboardHeader } from "./header";
 import { tileChoices } from "./tile-choices";
 import { NEW_DASHBOARD_EVENT } from "./new-dashboard";
@@ -475,6 +475,16 @@ HomeGridWidget.prototype.renderHeader = function (
       this.redraw();
     }
   };
+  // Saving draws the tiles again. Without a save, a change that came meanwhile does.
+  const holdUntil = <T>(run: (end: (result?: T) => void) => void, save: (result: T) => void) => {
+    const hold = { changed: false };
+    this.hold = hold;
+    run((result) => {
+      this.hold = undefined;
+      if (result !== undefined) save(result);
+      else if (hold.changed) this.redraw();
+    });
+  };
   const tools = cards.map(({ card, slot, name, heading, ownName }, index) => ({
     slot,
     name,
@@ -485,16 +495,16 @@ HomeGridWidget.prototype.renderHeader = function (
     size: tiles[index].size ?? "",
     grid: card.parentElement as HTMLElement,
     move: (by: number) => move(index, index + by, name),
-    drag: (handle: HTMLElement, event: PointerEvent) => {
-      const drag = { changed: false };
-      this.hold = drag;
-      dragTile(card, handle, event, (to) => {
-        this.hold = undefined;
-        // Saving the new order draws the tiles again.
-        if (to !== undefined) move(index, to, name);
-        else if (drag.changed) this.redraw();
-      });
-    },
+    drag: (handle: HTMLElement, event: PointerEvent) =>
+      holdUntil<number>(
+        (end) => dragTile(card, handle, event, end),
+        (to) => move(index, to, name),
+      ),
+    dragEdge: (edge: HTMLElement, event: PointerEvent, sizes: string[]) =>
+      holdUntil<string>(
+        (end) => dragEdge(card, edge, event, sizes, end),
+        (size) => change(index, "size", size, `${name}: size changed`),
+      ),
     resize: (size: string) => change(index, "size", size, `${name}: size changed`, [index, "size"]),
     remove: () => remove(index, name),
   }));
