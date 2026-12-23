@@ -65,7 +65,7 @@ const openWiki = async () => {
 };
 
 const publish = async (slug: string, mode: PublishMode) => {
-  const { url } = await publishWiki(deps, { slug, mode, excludeTags: ["private"] });
+  const url = await publishWiki(deps, { slug, mode, excludeTags: ["private"] });
   expect(url).toBe(`https://pub.tiddly.app/alice/${slug}/`);
   return pub + new URL(url).pathname;
 };
