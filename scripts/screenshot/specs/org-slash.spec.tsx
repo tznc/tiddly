@@ -35,7 +35,11 @@ it("captures Org slash commands and Mod-Shift-T setting task fields", async () =
     if (!el) throw new Error("frame not mounted yet");
     return el as HTMLElement;
   };
-  const editor = await waitFor(() => frame().querySelector(".ProseMirror") as HTMLElement, { timeout: 15000 });
+  const editor = await waitFor(() => {
+    const el = frame().querySelector<HTMLElement>(".ProseMirror");
+    if (!el) throw new Error("editor not mounted yet");
+    return el;
+  });
 
   await user.click(editor);
   await user.keyboard("/todo{Enter}/priority{Enter}");
