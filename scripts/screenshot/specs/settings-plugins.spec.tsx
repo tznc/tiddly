@@ -35,7 +35,7 @@ it("captures turning a plugin off from the Settings dialog", async () => {
   });
 
   await shellUser.keyboard("{Escape}");
-  const src = screen.getByTitle("TiddlyWiki").getAttribute("src") ?? "";
+  const src = screen.getByLabelText("TiddlyWiki").getAttribute("src") ?? "";
   const second = await wiki.open({ search: src.slice(src.indexOf("?")) });
   await second.iframeQueries.findByText("All", { selector: "button *" });
   expect(second.iframeQueries.queryByLabelText("Graph view")).toBeNull();
