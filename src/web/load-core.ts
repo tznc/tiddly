@@ -20,7 +20,8 @@ type CoreModule = {
 const importAtRuntime = (url: string): Promise<CoreModule> => import(/* webpackIgnore: true */ /* @vite-ignore */ url);
 
 /** Reopens the wiki `loadSaved` returns (folder, device keys, sync
- * database), or starts a fresh wiki. */
+ * database), or starts a fresh wiki when nothing is saved. Fails when a saved
+ * record cannot be read: a fresh wiki would then be saved over it. */
 export const loadWebCore = async (
   base: string,
   loadSaved: (key: keyof SavedWiki) => Promise<SavedWiki[keyof SavedWiki] | undefined>,
@@ -28,28 +29,17 @@ export const loadWebCore = async (
 ): Promise<WasmCore> => {
   const core = await importModule(`${base}core/tiddly_web_core.js`);
   await core.default();
-  const load = (key: keyof SavedWiki) => loadSaved(key).catch(() => undefined);
-  const restore = (what: string, step: () => void) => {
-    try {
-      step();
-      return true;
-    } catch (error) {
-      console.error(`[tiddly] could not restore the saved ${what}`, error);
-      return false;
-    }
-  };
-  const files = await load("files");
-  let wiki: WasmCore | undefined;
   const { fromFiles } = core.WebCore;
-  if (typeof files === "string" && fromFiles) {
-    restore("wiki; starting a new one", () => {
-      wiki = fromFiles(files);
-    });
+  const files = await loadSaved("files");
+  const wiki = files !== undefined && fromFiles ? fromFiles(files as string) : new core.WebCore();
+  const secrets = await loadSaved("secrets");
+  try {
+    if (secrets !== undefined) wiki.importSecrets?.(secrets as string);
+  } catch (error) {
+    // The recovery key brings the device keys back; the notes do not need them.
+    console.error("[tiddly] could not restore the saved device keys", error);
   }
-  wiki ??= new core.WebCore();
-  const secrets = await load("secrets");
-  if (typeof secrets === "string") restore("device keys", () => wiki?.importSecrets?.(secrets));
-  const db = await load("db");
-  if (db instanceof Uint8Array) restore("sync database", () => wiki?.importDb?.(db));
+  const db = await loadSaved("db");
+  if (db !== undefined) wiki.importDb?.(db as Uint8Array);
   return wiki;
 };
