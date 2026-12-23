@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { Toolbar } from "radix-ui";
 import { Popper } from "radix-ui/internal";
-import { Fragment, useLayoutEffect, useRef, type FocusEvent, type ReactElement, type Ref } from "react";
+import { Fragment, useLayoutEffect, useRef, useState, type FocusEvent, type ReactElement, type Ref } from "react";
 
 import { Button } from "../components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
@@ -46,6 +46,9 @@ function clippingBoundary(element: HTMLElement | null): HTMLElement[] {
   return boundary;
 }
 
+/** A 260px card plus the toolbar. A narrower board has no room on either side of a card. */
+const MIN_BOARD_WIDTH = 320;
+
 interface CardToolbarProps {
   toolbarRef: Ref<HTMLDivElement>;
   /** Looks up the card's element. The element changes when the card moves to another column. */
@@ -59,7 +62,7 @@ interface CardToolbarProps {
   onBlur: (event: FocusEvent<HTMLElement>) => void;
 }
 
-/** Floating actions beside a card: right of it, or left when the right has no room. */
+/** Floating actions beside a card: right of it, left when the right has no room, below on a very narrow board. */
 export function CardToolbar({
   toolbarRef,
   getCard,
@@ -76,17 +79,27 @@ export function CardToolbar({
     anchorRef.current = getCard();
   });
 
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    if (!board) return;
+    const measure = () => setNarrow(board.clientWidth < MIN_BOARD_WIDTH);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(board);
+    return () => observer.disconnect();
+  }, [board]);
+
   return (
     <Popper.Root>
       <Popper.Anchor virtualRef={anchorRef} />
       <Popper.Content
-        side="right"
+        side={narrow ? "bottom" : "right"}
         align="start"
         collisionBoundary={clippingBoundary(board)}
         collisionPadding={{ top: 4, bottom: 4 }}
         hideWhenDetached
         // The padding belongs to the toolbar, so the pointer crosses no gap on its way from the card.
-        className="z-40 px-1"
+        className={cn("z-40", narrow ? "py-1" : "px-1")}
         onPointerEnter={() => onHover(true)}
         onPointerLeave={() => onHover(false)}
         // Keeps focus, and so the cursor, in the text being edited.
@@ -101,13 +114,18 @@ export function CardToolbar({
         <TooltipProvider delayDuration={300}>
           <Toolbar.Root
             ref={toolbarRef}
-            orientation="vertical"
+            orientation={narrow ? "horizontal" : "vertical"}
             aria-label="Card actions"
-            className="flex max-h-(--radix-popper-available-height) flex-col overflow-y-auto rounded-lg border border-border bg-background shadow-md"
+            className={cn(
+              "flex max-h-(--radix-popper-available-height) overflow-y-auto rounded-lg border border-border bg-background shadow-md",
+              narrow ? "max-w-(--radix-popper-available-width) flex-wrap" : "flex-col",
+            )}
           >
             {GROUPS.map((group, index) => (
               <Fragment key={group[0].id}>
-                {index > 0 && <Toolbar.Separator className="mx-2 my-0.5 h-px shrink-0 bg-border" />}
+                {index > 0 && (
+                  <Toolbar.Separator className={cn("shrink-0 bg-border", narrow ? "my-2 w-px" : "mx-2 my-0.5 h-px")} />
+                )}
                 {group.map(({ id, label, icon: Icon, shortcut }) => (
                   <Tooltip key={id}>
                     <TooltipTrigger asChild>
