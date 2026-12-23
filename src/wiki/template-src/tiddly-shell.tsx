@@ -31,6 +31,7 @@ import {
 import { runPreview } from "./plugin-preview";
 import { Anchor } from "../plugins/components/anchor";
 import { NewMenu } from "../plugins/components/new-menu";
+import { installConfirmDialog } from "../plugins/components/confirm-dialog";
 import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
 import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
@@ -98,6 +99,7 @@ import { Card, CardContent, CardHeader } from "../plugins/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "../plugins/components/ui/popover";
 import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
 import { useIsMobile } from "../plugins/hooks/use-mobile";
+import { confirmInWiki } from "../plugins/lib/confirm";
 import { cn } from "../plugins/lib/utils";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/sheet";
 import {
@@ -538,6 +540,8 @@ function Header({
                   className="river-menu-item"
                   type="button"
                   onClick={() => {
+                    // This item goes away with the menu, so the focus returns to the menu button.
+                    menuRootRef.current?.querySelector("button")?.focus();
                     setMenuOpen(false);
                     void deleteActiveSubwiki();
                   }}
@@ -2283,18 +2287,23 @@ class HeaderWidget extends ReactWidget {
     const bridge = (
       window as typeof window & {
         __TW_TAURI_BRIDGE__?: {
-          subwiki_list?: () => Promise<{ activeSubwikiId?: string | null }>;
+          subwiki_list?: () => Promise<{ activeSubwikiId?: string | null; subwikis?: HeaderSubwikiRecord[] }>;
           subwiki_delete?: (id: string) => Promise<void>;
         };
       }
     ).__TW_TAURI_BRIDGE__;
     if (!bridge?.subwiki_list || !bridge.subwiki_delete) return;
     const list = await bridge.subwiki_list();
-    const activeId = list.activeSubwikiId;
-    if (!activeId) return;
-    const proceed = window.confirm("Delete active subwiki? This removes the subwiki folder from disk.");
-    if (!proceed) return;
-    await bridge.subwiki_delete(activeId);
+    const active = list.subwikis?.find((entry) => entry.id === list.activeSubwikiId);
+    if (!active) return;
+    const confirmed = await confirmInWiki({
+      title: `Delete the subwiki “${active.name}”?`,
+      text: "This permanently deletes its folder and every note in it.",
+      action: "Delete subwiki",
+    });
+    if (!confirmed) return;
+    const { subwikis } = await bridge.subwiki_list();
+    if (subwikis?.some((entry) => entry.id === active.id)) await bridge.subwiki_delete(active.id);
     reloadPage();
   };
 
@@ -2633,6 +2642,7 @@ if ($tw.browser) {
   exports["tiddly-agent-board"] = AgentBoardWidget;
   exports["tiddly-agent-dock"] = AgentDockWidget;
   watchAgentBoard(installTiddlyAi($tw));
+  installConfirmDialog();
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
   installPluginTools(window, $tw as unknown as Parameters<typeof installPluginTools>[1]);
   installMarkdownConvert(window, $tw as unknown as Parameters<typeof installMarkdownConvert>[1]);
