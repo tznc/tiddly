@@ -55,7 +55,6 @@ import {
   INBOX_LABEL,
   INBOX_VIEW_TITLE,
   JOURNAL_MODE_STATE_TITLE,
-  JOURNAL_VIEW_TITLE,
   parseStore,
   TRASH_STORE_TITLE,
   TRASH_VIEW_TITLE,
@@ -94,7 +93,7 @@ import {
   saveOrchestrator,
 } from "../plugins/tiddly-ai/orchestrator";
 import { installTiddlyAi, type AiProvider, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
-import { journalTitles, openTodaysJournal, todaysJournalTitle } from "../plugins/tiddly-journal/journal-core";
+import { JOURNAL_VIEW_TITLE } from "../plugins/tiddly-journal/journal-core";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
 import { JournalManagerWidget } from "../plugins/tiddly-inbox/journal-manager-widget";
 import { buildTagTree, parseTwList, type TagTreeNode } from "../plugins/shared-tags";
@@ -141,7 +140,6 @@ declare const $tw: {
   Tiddler: new (...parts: unknown[]) => { fields: Record<string, unknown> };
   utils: {
     formatDateString(date: Date, template: string): string;
-    parseStringArray(value: unknown): string[] | null;
   };
   hooks?: { addHook(name: "th-page-refreshed", callback: () => void): void };
   popup?: { cancel(level: number): void };
@@ -1261,12 +1259,10 @@ interface SidebarProps {
   inboxCount: number;
   remindersCount: number;
   reviewCount: number;
-  journalMode: boolean;
   navigate: (title: string) => void;
   /** Replace the story river with this tiddler only (close all others). */
   navigateOpenSolo: (title: string) => void;
   navigateHome: () => void;
-  onOpenJournal: () => void;
 }
 
 interface InspectorPanelProps {
@@ -1435,11 +1431,9 @@ function Sidebar({
   inboxCount,
   remindersCount,
   reviewCount,
-  journalMode,
   navigate,
   navigateOpenSolo,
   navigateHome,
-  onOpenJournal,
 }: SidebarProps): ReactElement {
   const isMobile = useIsMobile();
   const isTablet = useIsTablet();
@@ -1514,7 +1508,10 @@ function Sidebar({
             )}
             {hasView(JOURNAL_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:journal">
-                <SidebarMenuButton isActive={journalMode} onClick={onOpenJournal}>
+                <SidebarMenuButton
+                  isActive={activeTiddler === JOURNAL_VIEW_TITLE}
+                  onClick={() => navigateOpenSolo(JOURNAL_VIEW_TITLE)}
+                >
                   <DocIcon />
                   <span>Journal</span>
                 </SidebarMenuButton>
@@ -2556,25 +2553,9 @@ class RiverHeaderWidget extends ReactWidget {
 // ─── Sidebar widget ─────────────────────────────────────────────────────────
 
 class SidebarWidget extends ReactWidget {
-  private openJournal = (): void => {
-    const wiki = $tw.wiki;
-    const titles = journalTitles($tw);
-    if (titles.length === 0) {
-      openTodaysJournal($tw, this.navigateOpenSolo);
-      return;
-    }
-    const prevMode = wiki.getTiddler(JOURNAL_MODE_STATE_TITLE);
-    wiki.addTiddler(new $tw.Tiddler(prevMode, { title: JOURNAL_MODE_STATE_TITLE, text: "yes" }));
-    const prevPage = wiki.getTiddler("$:/state/tiddly-ui/journal/page");
-    wiki.addTiddler(new $tw.Tiddler(prevPage, { title: "$:/state/tiddly-ui/journal/page", text: "1" }));
-    this.navigateOpenSolo(titles[0]);
-  };
-
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
     const activeTiddler = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
-    const journalMode =
-      wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "").trim() === "yes" || activeTiddler === todaysJournalTitle($tw);
     const inboxCount = listInboxTitles(wiki).length;
     const remindersStore = parseReminderStore(wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
     const remindersCount =
@@ -2586,11 +2567,9 @@ class SidebarWidget extends ReactWidget {
         inboxCount={inboxCount}
         remindersCount={remindersCount}
         reviewCount={loadDueCards().length}
-        journalMode={journalMode}
         navigate={closingDrawer(this.navigate)}
         navigateOpenSolo={closingDrawer(this.navigateOpenSolo)}
         navigateHome={closingDrawer(this.navigateHome)}
-        onOpenJournal={closingDrawer(this.openJournal)}
       />
     );
   }

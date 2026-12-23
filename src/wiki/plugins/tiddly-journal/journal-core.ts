@@ -12,6 +12,8 @@ export type JournalTw = UnwrittenNoteTw & {
   };
 };
 
+export const JOURNAL_VIEW_TITLE = "$:/plugins/tiddly-journal/ui/JournalView";
+
 const TITLE_CONFIG = "$:/config/NewJournal/Title";
 
 /** Titles always read as days: Obsidian's daily notes and Logseq's journal pages. */
@@ -80,7 +82,8 @@ export function titleReader(utils: JournalTw["utils"], template: string): TitleR
 export type Journal = {
   /** Entries by day, newest day first. A day can have more than one: any note with a journal tag counts. */
   days: Map<string, string[]>;
-  titleOf(day: string): string;
+  /** The note named after this day: the one that exists, or the title for a new one. */
+  entryOf(day: string): string;
 };
 
 export function readJournal(tw: JournalTw): Journal {
@@ -92,6 +95,7 @@ export function readJournal(tw: JournalTw): Journal {
   }));
   const tags = journalTags(tw);
   const found = new Map<string, string[]>();
+  const entries = new Map<string, string>();
   const used = new Map([[configured, 0]]);
 
   for (const title of wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")) {
@@ -103,8 +107,9 @@ export function readJournal(tw: JournalTw): Journal {
       used.set(template, (used.get(template) ?? 0) + 1);
       break;
     }
-    const named = day !== null;
-    if (!day) {
+    if (day) {
+      entries.set(day, title);
+    } else {
       const fields = wiki.getTiddler(title)?.fields ?? {};
       const created = fields.created ?? fields.modified;
       if (!(created instanceof Date)) continue;
@@ -116,7 +121,7 @@ export function readJournal(tw: JournalTw): Journal {
     }
     const titles = found.get(day);
     if (!titles) found.set(day, [title]);
-    else if (named) titles.unshift(title);
+    else if (entries.get(day) === title) titles.unshift(title);
     else titles.push(title);
   }
 
@@ -126,7 +131,7 @@ export function readJournal(tw: JournalTw): Journal {
   const template = wiki.tiddlerExists(TITLE_CONFIG) ? configured : mostUsed;
   return {
     days: new Map([...found].sort(([a], [b]) => b.localeCompare(a))),
-    titleOf: (day) => utils.formatDateString(dateOfDay(day), localTemplate(template)),
+    entryOf: (day) => entries.get(day) ?? utils.formatDateString(dateOfDay(day), localTemplate(template)),
   };
 }
 
@@ -139,18 +144,12 @@ function journalTags({ wiki, utils }: JournalTw): string[] {
 /** Every entry, newest day first. */
 export const journalTitles = (tw: JournalTw): string[] => [...readJournal(tw).days.values()].flat();
 
-export function todaysJournalTitle(tw: JournalTw): string {
-  return readJournal(tw).titleOf(formatDayKeyLocal(new Date()));
-}
-
-/** Opens today's entry, for the sidebar's Journal and the palette's "New journal". */
-export function openTodaysJournal(tw: JournalTw, navigate: (title: string) => void): void {
-  const title = todaysJournalTitle(tw);
+/** Makes a day's entry ready to type in. It is saved once something is typed. */
+export function prepareEntry(tw: JournalTw, journal: Journal, day: string): void {
   prepareUnwrittenNote(tw, {
-    title,
+    title: journal.entryOf(day),
     text: tw.wiki.getTiddlerText("$:/config/NewJournal/Text", ""),
     tags: journalTags(tw),
     type: "text/vnd.tiddlywiki",
   });
-  navigate(title);
 }

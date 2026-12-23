@@ -94,6 +94,13 @@ const CALENDAR_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const JOURNAL_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-journal/journal.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const CMDK_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-cmdk/cmdk.js",
   type: ADAPTOR_TIDDLER.type,
@@ -411,6 +418,7 @@ const generatedAllTid = path.join(tiddlersDir, "tiddly-all.tid");
 const generatedGraphTid = path.join(tiddlersDir, "tiddly-graph.tid");
 const generatedHomeTid = path.join(tiddlersDir, "tiddly-home.tid");
 const generatedCalendarTid = path.join(tiddlersDir, "tiddly-calendar.tid");
+const generatedJournalTid = path.join(tiddlersDir, "tiddly-journal.tid");
 const generatedWorkflowsTid = path.join(tiddlersDir, "tiddly-workflows.tid");
 const generatedCmdkTid = path.join(tiddlersDir, "tiddly-cmdk.tid");
 const generatedTagEditorTid = path.join(tiddlersDir, "tiddly-tag-editor.tid");
@@ -852,6 +860,25 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     const code = result.outputFiles[0].text;
     await fs.mkdir(tiddlersDir, { recursive: true });
     await fs.writeFile(generatedCalendarTid, `${CALENDAR_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateJournalTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [path.join(journalSourceDir, "index.tsx")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedJournalTid, `${JOURNAL_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
   async function generateWorkflowsTiddler() {
@@ -1388,6 +1415,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       generateGraphTiddler(),
       generateHomeTiddler(),
       generateCalendarTiddler(),
+      generateJournalTiddler(),
       generateZettelkastenTiddler(),
       generateOrgTiddler(),
       generateWorkflowsTiddler(),
