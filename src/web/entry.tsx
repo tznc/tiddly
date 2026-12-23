@@ -4,8 +4,10 @@
 import App from "../App";
 import { followThemePreference } from "../wiki/theme-mode";
 import { supabase } from "../sync/auth";
-import { openedWiki, resolveWiki, wikiParam } from "./open-wiki";
+import { openedWiki } from "./open-wiki";
+import { StartGate } from "./StartProblem";
 import { installTauriShim } from "./tauri-shim";
+import { openWikiLink } from "./wiki-link";
 import { connectWorkerCore } from "./worker-core";
 
 // App commands go to the wasm core in a worker (core-worker.ts), which also
@@ -13,7 +15,7 @@ import { connectWorkerCore } from "./worker-core";
 // The bundler only builds a worker written inline as below; the site's base
 // (e.g. /app/) and the wiki to open go to the worker as its name.
 installTauriShim(window as unknown as Record<string, unknown>, async () => {
-  openedWiki.id = await resolveWiki(wikiParam(window.location.search), supabase);
+  openedWiki.id = await openWikiLink(window.location.search, supabase);
   return connectWorkerCore(
     new Worker(new URL("./core-worker.ts", import.meta.url), {
       name: JSON.stringify({ base: import.meta.env.BASE_URL, wiki: openedWiki.id }),
@@ -22,4 +24,10 @@ installTauriShim(window as unknown as Record<string, unknown>, async () => {
 });
 followThemePreference();
 
-export default App;
+const WebApp = () => (
+  <StartGate>
+    <App />
+  </StartGate>
+);
+
+export default WebApp;
