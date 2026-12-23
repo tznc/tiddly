@@ -17,6 +17,9 @@ const props = (over: Partial<PublishDialogProps> = {}): PublishDialogProps => ({
   username: "alice",
   wikiName: "Garden Notes",
   defaultSlug: "notes",
+  saved: null,
+  ownSlugs: ["notes"],
+  conflict: null,
   published: [],
   snapshot: { tiddlers, defaultHome: () => "" },
   progress: null,
@@ -26,6 +29,8 @@ const props = (over: Partial<PublishDialogProps> = {}): PublishDialogProps => ({
   onClaim: vi.fn(async () => {}),
   onPublish: vi.fn(async () => {}),
   onUnpublish: vi.fn(async () => {}),
+  onReplace: vi.fn(),
+  onKeep: vi.fn(),
   ...over,
 });
 
@@ -126,8 +131,21 @@ describe("PublishDialog", () => {
   it("shows progress, then the public URL", () => {
     const { rerender } = render(<PublishDialog {...props({ progress: { step: "uploading", done: 3, total: 7 } })} />);
     expect(screen.getByText("Uploading 3 of 7 files…")).toBeTruthy();
-    rerender(<PublishDialog {...props({ result: "https://pub.tiddly.app/alice/notes/" })} />);
-    expect(screen.getByRole("link", { name: "https://pub.tiddly.app/alice/notes/" })).toBeTruthy();
+    const url = "https://pub.tiddly.app/alice/notes/";
+    rerender(<PublishDialog {...props({ result: { url, appOnly: [] } })} />);
+    expect(screen.getByRole("link", { name: url })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Have a note on the site" })).toBeNull();
+  });
+
+  it("names the tiddlers with parts that only work in the app", () => {
+    const url = "https://pub.tiddly.app/alice/notes/";
+    render(<PublishDialog {...props({ result: { url, appOnly: ["Agenda", "Sketch"] } })} />);
+    const affected = screen.getByRole("list", { name: "Have a note on the site" });
+    expect(
+      within(affected)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["Agenda", "Sketch"]);
   });
 
   it("lists published wikis and unpublishes after confirming", async () => {
@@ -179,12 +197,48 @@ describe("PublishDialog", () => {
     expect(p.onUnpublish).toHaveBeenCalledWith("notes");
   });
 
+  it("waits for the wiki's tiddlers before it can publish", () => {
+    render(<PublishDialog {...props({ snapshot: null })} />);
+    expect(screen.getByText("Reading your tiddlers…")).toBeTruthy();
+    expect((screen.getByLabelText("Leave out tiddlers tagged") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Publish" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it("starts from the wiki's saved settings", async () => {
+    const saved = { slug: "trips", mode: "interactive" as const, excludeTags: ["private", "drafts"], home: "Home" };
+    const p = props({ saved });
+    render(<PublishDialog {...p} />);
+    expect((screen.getByLabelText("Leave out tiddlers tagged") as HTMLInputElement).value).toBe("private, drafts");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Publish" }));
+    expect(p.onPublish).toHaveBeenCalledWith(saved);
+  });
+
+  it("keeps the tags that were typed when it opens again, so no note turns public unseen", async () => {
+    const p = props();
+    const { rerender } = render(<PublishDialog {...p} />);
+    await userEvent.setup().type(screen.getByLabelText("Leave out tiddlers tagged"), ", drafts");
+    rerender(<PublishDialog {...p} open={false} />);
+    rerender(<PublishDialog {...p} />);
+    expect((screen.getByLabelText("Leave out tiddlers tagged") as HTMLInputElement).value).toBe("private, drafts");
+  });
+
+  it("asks before it replaces a site that this device did not publish", async () => {
+    const p = props({ conflict: { slug: "notes" } });
+    render(<PublishDialog {...p} />);
+    const ask = await screen.findByRole("alertdialog", { name: "Replace the site at notes?" });
+    expect(ask.textContent).toContain("It was not published from Garden Notes on this device.");
+    const user = userEvent.setup();
+    await user.click(within(ask).getByRole("button", { name: "Replace site" }));
+    expect(p.onReplace).toHaveBeenCalled();
+    expect(p.onPublish).not.toHaveBeenCalled();
+  });
+
   it("links each live address and copies it", async () => {
     const live = { mode: "static" as const, publishedAt: "2026-12-18T00:00:00Z", sizeBytes: 1, live: true };
     render(
       <PublishDialog
         {...props({
-          result: "https://pub.tiddly.app/alice/notes/",
+          result: { url: "https://pub.tiddly.app/alice/notes/", appOnly: [] },
           published: [
             { slug: "notes", ...live },
             { slug: "trips", ...live },
