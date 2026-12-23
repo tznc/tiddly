@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
-import { approvePlugin, openDesktopPath, pluginBootState } from "../src/lib/api";
+import { approvePlugin, openDesktopPath, pluginBootState, pluginReview } from "../src/lib/api";
 import { TestWiki } from "./test-utils";
 
 const PACK = "$:/plugins/user/probe";
@@ -53,7 +53,7 @@ describe("plugin boot gate", () => {
     await openDesktopPath(wiki.rootPath);
     writeProbePack(wiki);
     await openDesktopPath(wiki.rootPath);
-    await approvePlugin(PACK);
+    await approvePlugin(PACK, (await pluginReview(PACK)).hash);
     const state = await pluginBootState();
     expect(state.pending).toEqual([]);
     expect(state.approved.map((fields) => fields.title)).toEqual([PACK]);
