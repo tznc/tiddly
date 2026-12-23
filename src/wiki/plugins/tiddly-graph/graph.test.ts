@@ -14,16 +14,7 @@ import {
 } from "./graph";
 import { GraphPage } from "./graph-page";
 
-const drawing = vi.hoisted(() => ({ low: false }));
-vi.mock("./graph-chart", async () => {
-  const { forwardRef, useImperativeHandle } = await import("react");
-  return {
-    GraphChart: forwardRef((_props, ref) => {
-      useImperativeHandle(ref, () => ({ isLow: () => drawing.low }));
-      return null;
-    }),
-  };
-});
+vi.mock("./graph-chart", () => ({ GraphChart: () => null }));
 
 type BridgeHost = Omit<Window, "__TW_TAURI_BRIDGE__"> & { __TW_TAURI_BRIDGE__?: Record<string, unknown> };
 
@@ -212,28 +203,6 @@ describe("GraphPage + GraphInspector", () => {
     expect(opened).toHaveBeenCalledWith("Node A");
   });
 
-  it("shows the selection on the page when no details panel is on screen", async () => {
-    openPage(exampleNetwork);
-    await screen.findByText("3 notes, 1 link, 1 tag");
-    act(() => selectGraphNode("Node A"));
-    expect(screen.getByRole("button", { name: "Open note" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
-    expect(screen.queryByRole("button", { name: "Open note" })).toBeNull();
-  });
-
-  it("puts the selection away from its node, so a tap or a second click does not land on it", async () => {
-    vi.spyOn(navigator, "userAgent", "get").mockReturnValue("a browser with a canvas");
-    openPage(exampleNetwork);
-    await screen.findByText("3 notes, 1 link, 1 tag");
-    const sideOf = (low: boolean, title: string) => {
-      drawing.low = low;
-      act(() => selectGraphNode(title));
-      return screen.getByRole("group", { name: "Selected" }).dataset.side;
-    };
-    expect(sideOf(true, "Node A")).toBe("top");
-    expect(sideOf(false, "Node B")).toBe("bottom");
-  });
-
   it("counts the links it lists, and calls a missing note missing", async () => {
     openPanel({
       ...exampleNetwork,
@@ -246,37 +215,6 @@ describe("GraphPage + GraphInspector", () => {
 
     act(() => selectGraphNode("Gone"));
     expect(screen.getByText("Missing note, linked from 1 note")).toBeTruthy();
-  });
-
-  it("leaves the selection to the details panel when there is one", async () => {
-    openPanel();
-    await screen.findByText("Most linked");
-    act(() => selectGraphNode("Node A"));
-    expect(screen.getAllByRole("button", { name: "Open note" })).toHaveLength(1);
-    expect(screen.queryByRole("button", { name: "Clear selection" })).toBeNull();
-  });
-
-  it("shows the selection on the page while the details panel is hidden", async () => {
-    let resized: (width: number) => void = () => undefined;
-    vi.stubGlobal(
-      "ResizeObserver",
-      class {
-        constructor(private readonly callback: (entries: Array<{ contentRect: { width: number } }>) => void) {}
-        observe(element: Element) {
-          if (element.tagName === "ASIDE") resized = (width) => this.callback([{ contentRect: { width } }]);
-        }
-        unobserve() {}
-        disconnect() {}
-      },
-    );
-    openPanel();
-    await screen.findByText("Most linked");
-    act(() => selectGraphNode("Node A"));
-    act(() => resized(0));
-    expect(screen.getByRole("button", { name: "Clear selection" })).toBeTruthy();
-    act(() => resized(304));
-    expect(screen.queryByRole("button", { name: "Clear selection" })).toBeNull();
-    vi.unstubAllGlobals();
   });
 
   it("shows no counts in the overview when the graph did not load", async () => {

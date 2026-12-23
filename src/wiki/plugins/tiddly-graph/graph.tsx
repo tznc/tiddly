@@ -1,5 +1,5 @@
 import { ChartNoAxesColumnIcon, FileTextIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader } from "../components/ui/card";
@@ -64,8 +64,6 @@ type GraphStoreState = {
   detail: GraphDetailLite | null;
   detailLoading: boolean;
   detailError: string | null;
-  /** How many details panels are on screen. With none, the page shows the selection itself. */
-  panels: number;
 };
 
 const initialState: GraphStoreState = {
@@ -75,7 +73,6 @@ const initialState: GraphStoreState = {
   detail: null,
   detailLoading: false,
   detailError: null,
-  panels: 0,
 };
 
 type GraphStore = {
@@ -172,12 +169,6 @@ export const resetGraphStoreForTests = (): void => {
   emit();
 };
 
-/** Counts a details panel in for as long as it is on screen. */
-export const registerPanel = (): (() => void) => {
-  setState((prev) => ({ ...prev, panels: prev.panels + 1 }));
-  return () => setState((prev) => ({ ...prev, panels: Math.max(0, prev.panels - 1) }));
-};
-
 /**
  * Opens a note in place of the graph. The shell sends other navigation back to the graph while it is open,
  * so this asks it for the note on its own.
@@ -226,7 +217,7 @@ function NodeRow({ title, note }: { title: string; note?: string | number }): Re
 }
 
 /** Opens the note behind a node. A tag need not have one. */
-export function OpenNoteButton({ title }: { title: string }): ReactElement | null {
+function OpenNoteButton({ title }: { title: string }): ReactElement | null {
   const { network } = useGraphStore();
   if (!network?.nodes.some((node) => node.id === title)) return null;
   return (
@@ -341,41 +332,18 @@ function Overview({ model }: { model: GraphModel }): ReactElement | null {
   );
 }
 
-/** The graph's side of the details panel. On narrow screens the page shows the selection instead. */
+/** The graph's side of the details panel. */
 export const GraphInspector = (_props: { navigate: (title: string) => void }): ReactElement | null => {
   const { network, selectedTitle } = useGraphStore();
   const [tab, setTab] = useState<"details" | "overview">("overview");
   const model = useFullModel(network);
   const hasRoom = useRoomForPanel();
 
-  const panelRef = useRef<HTMLElement | null>(null);
-
-  // The shell hides the panel with CSS and keeps it mounted, so its width tells whether it is on screen.
-  useEffect(() => {
-    if (!hasRoom || !panelRef.current) return;
-    let unregister: (() => void) | undefined = registerPanel();
-    const resize = new ResizeObserver(([{ contentRect }]) => {
-      if (contentRect.width > 0) {
-        unregister ??= registerPanel();
-      } else {
-        unregister?.();
-        unregister = undefined;
-      }
-    });
-    resize.observe(panelRef.current);
-    return () => {
-      resize.disconnect();
-      unregister?.();
-    };
-  }, [hasRoom]);
   useEffect(() => setTab(selectedTitle ? "details" : "overview"), [selectedTitle]);
 
   if (!hasRoom) return null;
   return (
-    <aside
-      ref={panelRef}
-      className="flex h-full w-[304px] shrink-0 flex-col overflow-hidden border-l border-border bg-background"
-    >
+    <aside className="flex h-full w-[304px] shrink-0 flex-col overflow-hidden border-l border-border bg-background">
       <Tabs className="insp-tabs">
         <TabsTrigger
           active={tab === "details"}

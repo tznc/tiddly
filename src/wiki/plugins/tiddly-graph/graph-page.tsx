@@ -1,8 +1,8 @@
-import { MaximizeIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
-import { OpenNoteButton, reloadNetwork, selectGraphNode, useFullModel, useGraphStore } from "./graph";
+import { reloadNetwork, selectGraphNode, useFullModel, useGraphStore } from "./graph";
 import { GraphChart, type GraphChartHandle } from "./graph-chart";
 import { describeCounts, describeNode, layoutGraph, type GraphModel, type Point } from "./graph-layout";
 
@@ -62,39 +62,12 @@ function ZoomButton({ label, onClick, children }: { label: string; onClick: () =
   );
 }
 
-/** The selection, for when no details panel shows it. */
-function SelectionCard({ title, about, side }: { title: string; about: string; side: "top" | "bottom" }): ReactElement {
-  return (
-    <div
-      role="group"
-      aria-label="Selected"
-      data-side={side}
-      className="pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-lg border border-border bg-card p-3 shadow-lg"
-    >
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-semibold text-foreground">{title}</p>
-        <p className="text-[13px] text-muted-foreground">{about}</p>
-      </div>
-      <OpenNoteButton title={title} />
-      <Button
-        type="button"
-        variant="ghost"
-        aria-label="Clear selection"
-        className="size-9 justify-center p-0 text-muted-foreground pointer-coarse:size-11 [&_svg]:size-4"
-        onClick={() => selectGraphNode("")}
-      >
-        <XIcon aria-hidden />
-      </Button>
-    </div>
-  );
-}
-
 interface GraphPageProps {
   navigate: (title: string) => void;
 }
 
 export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
-  const { network, networkError, selectedTitle, panels } = useGraphStore();
+  const { network, networkError, selectedTitle } = useGraphStore();
   const chartRef = useRef<GraphChartHandle | null>(null);
   const pageRef = useRef<HTMLElement | null>(null);
   const [aspect, setAspect] = useState(1.5);
@@ -129,21 +102,6 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
     "",
   );
   const isNote = (title: string): boolean => network?.nodes.some((node) => node.id === title) ?? false;
-
-  const hasCard = selectedTitle !== "" && panels === 0;
-  const [onTop, setOnTop] = useState(false);
-  // Away from the node: the click that follows a tap would press the card, and a double-click would miss the node.
-  useLayoutEffect(() => {
-    if (hasCard) setOnTop(chartRef.current?.isLow(selectedTitle) ?? false);
-  }, [hasCard, selectedTitle]);
-  const card =
-    hasCard && network ? (
-      <SelectionCard
-        title={selectedTitle}
-        about={describeNode(network, selectedTitle)}
-        side={onTop ? "top" : "bottom"}
-      />
-    ) : null;
 
   return (
     <section
@@ -191,22 +149,18 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
           <p role="status" className="sr-only">
             {selectedTitle ? `Selected ${selectedTitle}. ${describeNode(network, selectedTitle)}.` : ""}
           </p>
-          <div className="pointer-events-none absolute inset-x-4 top-4 flex flex-col gap-2.5">
-            <div className="flex items-start justify-between gap-x-6 gap-y-2.5 text-[13px] text-muted-foreground *:pointer-events-auto max-md:flex-col-reverse">
-              <div className="rounded-md bg-background/85">
-                <p>{counts}</p>
-                {network.edges.length === 0 && network.nodes.length > 1 ? (
-                  <p className="mt-1">
-                    Write <code className="font-mono text-foreground">[[{exampleTitle}]]</code> in another note to link
-                    them.
-                  </p>
-                ) : null}
-              </div>
+          <div className="pointer-events-none absolute inset-x-4 top-4 flex items-start justify-between gap-x-6 gap-y-2.5 text-[13px] text-muted-foreground *:pointer-events-auto max-md:flex-col-reverse">
+            <div className="rounded-md bg-background/85">
+              <p>{counts}</p>
+              {network.edges.length === 0 && network.nodes.length > 1 ? (
+                <p className="mt-1">
+                  Write <code className="font-mono text-foreground">[[{exampleTitle}]]</code> in another note to link
+                  them.
+                </p>
+              ) : null}
             </div>
-            {onTop ? card : null}
           </div>
           <div className="pointer-events-none absolute inset-x-4 bottom-4 flex flex-col items-start gap-2 *:pointer-events-auto max-lg:bottom-12">
-            {onTop ? null : card}
             <div className="flex gap-2">
               <div
                 role="group"
