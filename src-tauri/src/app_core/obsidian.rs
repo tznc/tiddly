@@ -22,7 +22,6 @@ use super::AppResult;
 use crate::TwFields;
 
 const OBSIDIAN_MARKER_DIR: &str = ".obsidian";
-const HIDDEN_STATE_SUBDIR: &str = "tiddly";
 
 /// Tiddler fields that are TW-internal bookkeeping and must never leak into
 /// a note's visible YAML frontmatter block.
@@ -35,15 +34,6 @@ const BOOKKEEPING_FIELDS: [&str; 7] = [
 /// positives on arbitrary markdown folders.
 pub(crate) fn is_vault(root_dir: &Path) -> bool {
     root_dir.join(OBSIDIAN_MARKER_DIR).is_dir()
-}
-
-/// Where TW-internal `$:/`-prefixed state tiddlers live for a vault-backed
-/// wiki, kept out of the vault's visible note tree by reusing Obsidian's own
-/// hidden-config convention.
-pub(crate) fn hidden_state_dir(vault_root: &Path) -> PathBuf {
-    vault_root
-        .join(OBSIDIAN_MARKER_DIR)
-        .join(HIDDEN_STATE_SUBDIR)
 }
 
 pub(crate) fn is_state_title(title: &str) -> bool {

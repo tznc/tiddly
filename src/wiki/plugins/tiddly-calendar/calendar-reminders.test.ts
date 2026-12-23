@@ -1,0 +1,143 @@
+import { describe, expect, it } from "vitest";
+
+import type { AgendaEntry } from "../tiddly-org/agenda-core";
+import type { ReminderV1 } from "../tiddly-reminders/reminders-core";
+import type { CalendarEvent } from "./calendar-core";
+import { groupAgendaByDay, reminderCalendarItems } from "./calendar-reminders";
+
+const MONDAY_AUG_10_NOON_LOCAL = new Date(2026, 7, 10, 12, 0);
+const local = (d: number, h: number, m = 0) => new Date(2026, 7, d, h, m).toISOString();
+
+function reminder(overrides: Partial<ReminderV1> = {}): ReminderV1 {
+  return {
+    id: "r1",
+    text: "Call Sam",
+    schedule: { type: "once", at: local(12, 9) },
+    createdAt: local(1, 9),
+    done: false,
+    ...overrides,
+  };
+}
+
+function deadline(overrides: Partial<AgendaEntry> = {}): AgendaEntry {
+  return { title: "Report", kind: "deadline", todo: "TODO", priority: "", daysDelta: 2, ...overrides };
+}
+
+function event(overrides: Partial<CalendarEvent> = {}): CalendarEvent {
+  return {
+    title: "Standup",
+    uid: "standup@tiddly.local",
+    start: "2026-08-10T10:00:00",
+    end: "2026-08-10T10:15:00",
+    allDay: false,
+    location: "",
+    description: "",
+    status: "",
+    organizer: "",
+    rrule: "",
+    source: "",
+    ...overrides,
+  };
+}
+
+describe("reminderCalendarItems", () => {
+  it("places an open reminder on the local day it is due", () => {
+    const [item] = reminderCalendarItems([reminder()], [], MONDAY_AUG_10_NOON_LOCAL);
+    expect(item).toMatchObject({
+      kind: "reminder",
+      id: "r1",
+      text: "Call Sam",
+      dayKey: "2026-08-12",
+      overdue: false,
+      done: false,
+      due: local(12, 9),
+    });
+  });
+
+  it("pins overdue reminders to today and flags them", () => {
+    const [item] = reminderCalendarItems(
+      [reminder({ schedule: { type: "once", at: local(7, 9) } })],
+      [],
+      MONDAY_AUG_10_NOON_LOCAL,
+    );
+    expect(item).toMatchObject({ dayKey: "2026-08-10", overdue: true });
+  });
+
+  it("does not flag a reminder due earlier today as overdue", () => {
+    const [item] = reminderCalendarItems(
+      [reminder({ schedule: { type: "once", at: local(10, 8) } })],
+      [],
+      MONDAY_AUG_10_NOON_LOCAL,
+    );
+    expect(item).toMatchObject({ dayKey: "2026-08-10", overdue: false });
+  });
+
+  it("shows only the next occurrence of a recurring reminder", () => {
+    const items = reminderCalendarItems(
+      [reminder({ schedule: { type: "interval", anchorAt: local(11, 9), everyDays: 1 } })],
+      [],
+      MONDAY_AUG_10_NOON_LOCAL,
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ dayKey: "2026-08-11", recurring: true });
+  });
+
+  it("keeps once-reminders completed today on today, and hides older completions", () => {
+    const items = reminderCalendarItems(
+      [
+        reminder({ id: "today", done: true, doneAt: local(10, 11) }),
+        reminder({ id: "old", done: true, doneAt: local(9, 11) }),
+      ],
+      [],
+      MONDAY_AUG_10_NOON_LOCAL,
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ id: "today", dayKey: "2026-08-10", done: true, overdue: false });
+  });
+
+  it("places deadline warnings on their deadline date, overdue ones on today", () => {
+    const items = reminderCalendarItems(
+      [],
+      [deadline({ daysDelta: 2 }), deadline({ title: "Late", daysDelta: -3 })],
+      MONDAY_AUG_10_NOON_LOCAL,
+    );
+    expect(items).toEqual([
+      expect.objectContaining({
+        kind: "deadline",
+        id: "Report",
+        linkedTiddler: "Report",
+        dayKey: "2026-08-12",
+        overdue: false,
+      }),
+      expect.objectContaining({ kind: "deadline", id: "Late", dayKey: "2026-08-10", overdue: true }),
+    ]);
+  });
+});
+
+describe("groupAgendaByDay", () => {
+  it("merges events and reminders into sorted day groups", () => {
+    const items = reminderCalendarItems([reminder()], [], MONDAY_AUG_10_NOON_LOCAL);
+    const groups = groupAgendaByDay([event()], items);
+    expect(groups.map((g) => g.dayKey)).toEqual(["2026-08-10", "2026-08-12"]);
+    expect(groups[1].entries).toEqual([{ type: "reminder", item: items[0] }]);
+  });
+
+  it("orders a day: overdue, then all-day and deadlines, then timed entries by time", () => {
+    const items = reminderCalendarItems(
+      [
+        reminder({ id: "late", text: "Late", schedule: { type: "once", at: local(3, 9) } }),
+        reminder({ id: "noon", text: "Noon", schedule: { type: "once", at: local(10, 12, 30) } }),
+        reminder({ id: "early", text: "Early", schedule: { type: "once", at: local(10, 9) } }),
+      ],
+      [deadline({ daysDelta: 0 })],
+      MONDAY_AUG_10_NOON_LOCAL,
+    );
+    const groups = groupAgendaByDay(
+      [event(), event({ title: "Holiday", start: "2026-08-10", end: "2026-08-11", allDay: true })],
+      items,
+    );
+    expect(groups).toHaveLength(1);
+    const labels = groups[0].entries.map((e) => (e.type === "event" ? e.event.title : e.item.text));
+    expect(labels).toEqual(["Late", "Holiday", "Report", "Early", "Standup", "Noon"]);
+  });
+});

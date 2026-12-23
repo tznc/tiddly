@@ -19,6 +19,8 @@ Start with a copy of your wiki. Check the templates, filters and plugins you rel
 
 For phone storage, browser output and other folder types, [compare platforms](./reference/platforms.md) or [check an Obsidian vault or Logseq graph](./guides/markdown-folders.md).
 
+Coming from another app? [Compare Tiddly](/docs/compare/) with [TiddlyDesktop](./compare/tiddlydesktop.md), [Obsidian](./compare/obsidian.md), [Logseq](./compare/logseq.md), [Notion](./compare/notion.md), [Joplin](./compare/joplin.md) or [Trilium Notes](./compare/trilium.md).
+
 For a guided trial, [test a customized wiki](./tutorials/test-an-existing-wiki.md) with two sample tiddlers and a filter.
 
 ## Customize your wiki
