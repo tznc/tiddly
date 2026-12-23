@@ -168,7 +168,7 @@ function Sidebar({
           </SheetHeader>
           <div className="flex h-full w-full flex-col">
             <SheetClose asChild>
-              <Button variant="ghost" size="icon-lg" className="mt-1 mr-1 shrink-0 self-end">
+              <Button variant="ghost" size="icon-sm" className="mt-2 mr-2 shrink-0 self-end">
                 <XIcon />
                 <span className="sr-only">Close sidebar</span>
               </Button>
