@@ -6,8 +6,8 @@ import { supabase } from "../sync/auth";
 import { addressFor } from "./address";
 import { claimUsername, publishWiki, unpublishWiki, type PublishOptions } from "./client";
 import { listPublished, type PublishedWiki, supabasePublishDeps } from "./deps";
-import { PublishDialog, type PublishProgress } from "./PublishDialog";
-import { defaultHome, selectTiddlers, type Fields, type Selection } from "./site";
+import { PublishDialog, type PublishProgress, type WikiSnapshot } from "./PublishDialog";
+import { defaultHome, type Fields } from "./site";
 
 /** Emitted by the native File > Publish… menu item. */
 export const OPEN_PUBLISH_EVENT = "open-publish";
@@ -28,10 +28,8 @@ export const PublishHost = () => {
   const [signedIn, setSignedIn] = useState(false);
   const [username, setUsername] = useState<string | null>(null);
   const [published, setPublished] = useState<PublishedWiki[]>([]);
-  const [tiddlers, setTiddlers] = useState<Fields[]>([]);
+  const [snapshot, setSnapshot] = useState<WikiSnapshot | null>(null);
   const [wikiName, setWikiName] = useState("");
-  const [selection, setSelection] = useState<Selection | null>(null);
-  const [home, setHome] = useState("");
   const [progress, setProgress] = useState<PublishProgress | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,24 +57,25 @@ export const PublishHost = () => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const preview = (all: Fields[], excludeTags: string[]) => {
-    const next = selectTiddlers(all, excludeTags);
-    setSelection(next);
-    setHome(deps ? defaultHome(deps.tw(), all, next.included) : "");
-  };
-
   useEffect(() => {
-    if (!open) return;
+    if (!open || !deps) return;
+    let current = true;
     setResult(null);
     setError(null);
+    setSnapshot(null);
     refresh().catch((e) => setError(message(e)));
     publishTiddlers()
-      .then(async (all) => {
-        setWikiName(await openWikiName(all));
-        setTiddlers(all);
-        preview(all, ["private"]);
+      .then(async (tiddlers) => {
+        const name = await openWikiName(tiddlers);
+        if (!current) return;
+        const tw = deps.tw();
+        setWikiName(name);
+        setSnapshot({ tiddlers, defaultHome: (included) => defaultHome(tw, tiddlers, included) });
       })
-      .catch((e) => setError(message(e)));
+      .catch((e) => current && setError(message(e)));
+    return () => {
+      current = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, refresh]);
 
@@ -105,7 +104,9 @@ export const PublishHost = () => {
         );
       }, 300);
       try {
-        const url = await publishWiki(deps, options, ({ step }) => {
+        // Upload the tiddlers the preview lists, not whatever the wiki holds by now.
+        const previewed = { ...deps, tiddlers: () => Promise.resolve(snapshot?.tiddlers ?? []) };
+        const url = await publishWiki(previewed, options, ({ step }) => {
           uploading = step === "uploading";
           setProgress({ step });
         });
@@ -126,9 +127,8 @@ export const PublishHost = () => {
       username={username}
       wikiName={wikiName}
       defaultSlug={addressFor(wikiName)}
-      defaultHome={home}
       published={published}
-      selection={selection}
+      snapshot={snapshot}
       progress={progress}
       result={result}
       error={error}
@@ -137,7 +137,6 @@ export const PublishHost = () => {
         window.postMessage({ type: "tiddly:open-sync" }, "*");
       }}
       onClaim={(name) => run(async () => setUsername(await claimUsername(deps, name)))}
-      onPreview={(tags) => preview(tiddlers, tags)}
       onPublish={onPublish}
       onUnpublish={(slug) =>
         run(async () => {
