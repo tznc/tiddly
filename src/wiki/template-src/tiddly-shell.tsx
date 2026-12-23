@@ -572,6 +572,18 @@ function Header({
                   New wiki…
                 </button>
               )}
+              {openIndex >= 0 && (
+                <button
+                  className="river-menu-item"
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    window.parent.postMessage({ type: "tiddly:delete-wiki" }, "*");
+                  }}
+                >
+                  Delete wiki…
+                </button>
+              )}
               {mainRootPath && (
                 <button
                   className="river-menu-item"

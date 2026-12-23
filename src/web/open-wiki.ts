@@ -84,12 +84,16 @@ export type Storage = {
 /** After Save to account: the browser wiki `from` becomes the account wiki `id`.
  * Nothing is removed until every record is copied, so a full store loses nothing. */
 export const moveBrowserWiki = async (storage: Storage, from: string, id: string) => {
-  const records = ["files", "db"] as const;
-  for (const record of records) {
+  for (const record of ["files", "db"] as const) {
     const value = await storage.get(storageKey(from, record));
     if (value !== undefined) await storage.put(storageKey(id, record), value);
   }
-  for (const record of records) await storage.remove(storageKey(from, record));
+  await deleteWiki(storage, from);
+};
+
+/** Removes a wiki's records from this browser. The device keys are every wiki's, so they stay. */
+export const deleteWiki = async (storage: Pick<Storage, "remove">, id: string) => {
+  for (const record of ["files", "db"] as const) await storage.remove(storageKey(id, record));
 };
 
 /** Where the web app opens the wiki `param` names: its id, or <owner>/<slug>. */
