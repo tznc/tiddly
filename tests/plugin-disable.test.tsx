@@ -27,7 +27,7 @@ describe("disabled first-party plugins", () => {
       search: `?disabledPlugins=${encodeURIComponent(JSON.stringify(disabled))}`,
     });
 
-    await iframeQueries.findByText("Trees", { selector: "button *" });
+    await iframeQueries.findByText("All", { selector: "button *" });
     const tw = twOf(iframeWin);
     expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-graph/ui/GraphView")).toBe(false);
     expect(tw.modules.titles["$:/plugins/tiddly-graph/graph.js"]).toBeUndefined();
@@ -36,14 +36,14 @@ describe("disabled first-party plugins", () => {
   });
 
   it("boots with Home and Editor disabled and hides the Home entry", async () => {
-    const disabled = ["$:/plugins/tiddly-home", "$:/plugins/tiddly-editor"];
+    const disabled = ["$:/plugins/tiddly-dashboard", "$:/plugins/tiddly-editor"];
     render(<App />);
     wiki = new TestWiki();
     const { iframeWin, iframeQueries } = await wiki.open({
       search: `?disabledPlugins=${encodeURIComponent(JSON.stringify(disabled))}`,
     });
 
-    await iframeQueries.findByText("Trees", { selector: "button *" });
+    await iframeQueries.findByText("All", { selector: "button *" });
     expect(iframeQueries.queryByText("Home", { selector: "button *" })).toBeNull();
     const tw = twOf(iframeWin);
     expect(tw.modules.titles["$:/plugins/tiddly-editor/widgets"]).toBeUndefined();
@@ -58,5 +58,43 @@ describe("disabled first-party plugins", () => {
     const tw = twOf(iframeWin);
     expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-graph/ui/GraphView")).toBe(true);
     expect(tw.modules.titles["$:/plugins/tiddly-graph/graph.js"]).toBeDefined();
+  });
+
+  const AGENT_BOARD = "$:/plugins/tiddly-ai/ui/BoardView";
+  const openAgentBoard = async (disabled: string[]) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const opened = await wiki.open({ search: `?disabledPlugins=${encodeURIComponent(JSON.stringify(disabled))}` });
+    await opened.iframeQueries.findByRole("button", { name: /^Agents/ });
+    await opened.iframeQueries.findByText("Settings", { selector: "button *" });
+    opened.iframeWin.dispatchEvent(
+      new (opened.iframeWin as unknown as { CustomEvent: typeof CustomEvent }).CustomEvent(
+        "tiddly-shell:navigate-open-solo",
+        {
+          detail: { title: AGENT_BOARD },
+        },
+      ),
+    );
+    return opened;
+  };
+
+  it.each([
+    ["Boards", ["$:/plugins/tiddly-board"]],
+    ["AI Agents", ["$:/plugins/tiddly-ai"]],
+    ["AI Agents and Boards", ["$:/plugins/tiddly-ai", "$:/plugins/tiddly-board"]],
+  ])("says to turn on %s in place of the agent board, and drops its button", async (names, disabled) => {
+    const { iframeQueries } = await openAgentBoard(disabled);
+    expect((await iframeQueries.findByText(/The agent board needs/)).textContent).toContain(`turn on ${names} in`);
+    expect(iframeQueries.queryByRole("button", { name: "Agent board" })).toBeNull();
+    expect(iframeQueries.queryByRole("region", { name: "Todo" })).toBeNull();
+  });
+
+  it("opens the agent board from the dock when both plugins are on", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, user } = await wiki.open();
+    await user.click(await iframeQueries.findByRole("button", { name: "Agent board" }));
+    await iframeQueries.findByRole("region", { name: "Todo" });
+    expect(iframeQueries.queryByText(/The agent board needs/)).toBeNull();
   });
 });

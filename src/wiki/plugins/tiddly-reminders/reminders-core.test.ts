@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   computeDueDate,
   countActiveReminders,
+  editReminder,
   emptyStore,
   formatScheduleSummary,
   generateReminderId,
@@ -133,6 +134,41 @@ describe("reminders-core: markReminderDone / restoreReminder", () => {
 
     const restored = restoreReminder(done);
     expect(restored.lastCompletedAt).toBeUndefined();
+  });
+});
+
+describe("reminders-core: editReminder", () => {
+  const completed = makeReminder({
+    schedule: { type: "once", at: "2026-08-13T12:00:35.120Z" },
+    done: true,
+    doneAt: "2026-08-13T14:00:00.000Z",
+  });
+
+  it("makes a completed reminder due again when its date changes", () => {
+    const edited = editReminder(completed, "Pay rent", { type: "once", at: "2026-09-01T09:00:00.000Z" });
+    expect(edited).toMatchObject({ text: "Pay rent", done: false });
+    expect(edited.doneAt).toBeUndefined();
+    expect(computeDueDate(edited, new Date()).toISOString()).toBe("2026-09-01T09:00:00.000Z");
+  });
+
+  it("counts from the completion when a completed reminder starts to repeat", () => {
+    const edited = editReminder(completed, "Pay rent", { type: "weekly", time: "09:00", daysOfWeek: [1] });
+    expect(edited.done).toBe(false);
+    expect(computeDueDate(edited, new Date()).getTime()).toBeGreaterThan(new Date(completed.doneAt!).getTime());
+  });
+
+  it("keeps a completed reminder completed when only its text changes", () => {
+    const edited = editReminder(completed, "Pay rent", { type: "once", at: "2026-08-13T12:00:00.000Z" });
+    expect(edited).toMatchObject({ text: "Pay rent", done: true, doneAt: completed.doneAt });
+  });
+
+  it("keeps the cycle of an open repeating reminder", () => {
+    const weekly = makeReminder({
+      schedule: { type: "weekly", time: "09:00", daysOfWeek: [1] },
+      lastCompletedAt: "2026-08-10T10:00:00.000Z",
+    });
+    const edited = editReminder(weekly, "Water ferns", { type: "weekly", time: "10:00", daysOfWeek: [1] });
+    expect(edited.lastCompletedAt).toBe(weekly.lastCompletedAt);
   });
 });
 

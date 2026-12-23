@@ -1,0 +1,506 @@
+import { fireEvent, render, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import App from "../../src/App";
+import { twPutTiddler, twReloadWikiStore } from "../../src/lib/api";
+import { ZETTELKASTEN_VIEW_TITLE } from "../../src/wiki/plugins/tiddly-zettelkasten/zettel-core";
+import { INBOX_VIEW_TITLE } from "../../src/wiki/plugins/tiddly-trash/trash-core";
+import { HOME_VIEW_TITLE } from "../../src/wiki/template-src/shell-home";
+import { openTitles, TestWiki, waitForTiddlerSynced } from "../test-utils";
+
+describe("home integration", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  function notesWidget(iframeDoc: Document) {
+    const el = iframeDoc.querySelector(".home-notes-widget");
+    if (!el) throw new Error("Notes widget not found on Home");
+    return within(el as HTMLElement);
+  }
+
+  it("navigates to Home and shows recent notes in the grid", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+    await twPutTiddler("Home Visible Note", { text: "home listing marker" });
+    await twReloadWikiStore();
+    await waitForTiddlerSynced(iframeWin, "Home Visible Note");
+
+    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+
+    const homeButton = (await iframeQueries.findByText("Home", { selector: "button *" })).closest("button");
+    expect(homeButton?.className ?? "").toContain("active");
+    await notesWidget(iframeDoc).findByText("Home Visible Note");
+  });
+
+  it("clicking a note card opens that note in place of Home", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+    await twPutTiddler("Home Card Note", { text: "home card body" });
+    await twReloadWikiStore();
+    await waitForTiddlerSynced(iframeWin, "Home Card Note");
+
+    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+    await user.click(await notesWidget(iframeDoc).findByRole("button", { name: "Home Card Note" }));
+
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual(["Home Card Note"]));
+  });
+
+  it.each([
+    ["Zettelkasten", ZETTELKASTEN_VIEW_TITLE],
+    ["Inbox", INBOX_VIEW_TITLE],
+  ])("the %s tile title on Home opens that page", async (label, viewTitle) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, user } = await wiki.open();
+
+    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+    await user.click(await iframeQueries.findByRole("link", { name: label }));
+
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual([viewTitle]));
+  });
+
+  it("pinning a note moves it into the Pinned section, out of Recent", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+    await twPutTiddler("Older Note", { text: "older note body" });
+    await twPutTiddler("Newest Note", { text: "newest note body" });
+    await twReloadWikiStore();
+    await waitForTiddlerSynced(iframeWin, "Older Note");
+    await waitForTiddlerSynced(iframeWin, "Newest Note");
+
+    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+    await notesWidget(iframeDoc).findByText("Older Note");
+    await notesWidget(iframeDoc).findByText("Newest Note");
+    expect(notesWidget(iframeDoc).queryByText("Pinned")).toBeNull();
+
+    const olderCard = Array.from(iframeDoc.querySelectorAll(".home-note-card")).find((el) =>
+      el.textContent?.includes("Older Note"),
+    ) as HTMLElement | undefined;
+    expect(olderCard).toBeTruthy();
+    const pinBtn = olderCard!.querySelector(".home-note-pin-btn") as HTMLElement;
+    await user.click(pinBtn);
+
+    await notesWidget(iframeDoc).findByText("Pinned");
+    const pinnedGrid = iframeDoc.querySelector(".home-note-grid-pinned");
+    expect(pinnedGrid?.textContent).toContain("Older Note");
+    const recentGrid = iframeDoc.querySelector(".home-note-grid-recent");
+    expect(recentGrid?.textContent ?? "").not.toContain("Older Note");
+    expect(recentGrid?.textContent).toContain("Newest Note");
+    const { $tw } = iframeWin as unknown as { $tw: { wiki: { getTiddlerList(title: string): string[] } } };
+    expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual([HOME_VIEW_TITLE]);
+  });
+
+  it("can remove the Notes tile from Home and add it again", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, user } = await wiki.open();
+    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Edit tiles" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Remove Notes" }));
+    await waitFor(() => expect(iframeDoc.querySelector(".home-notes-widget")).toBeNull());
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Add tile" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Notes" }));
+    await waitFor(() => expect(iframeDoc.querySelector(".home-notes-widget")).toBeTruthy());
+  });
+
+  const storyList = (iframeWin: Window): string[] =>
+    (iframeWin as unknown as { $tw: { wiki: { getTiddlerList(title: string): string[] } } }).$tw.wiki.getTiddlerList(
+      "$:/StoryList",
+    );
+
+  const openHome = async (tiddlers: Record<string, Record<string, string>> = {}) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const session = await wiki.open();
+    for (const [title, fields] of Object.entries(tiddlers)) await twPutTiddler(title, fields);
+    await twReloadWikiStore();
+    for (const title of Object.keys(tiddlers)) await waitForTiddlerSynced(session.iframeWin, title);
+    await session.user.click(await session.iframeQueries.findByText("Home", { selector: "button *" }));
+    await waitFor(() => expect(session.iframeDoc.querySelector(".home-notes-widget")).toBeTruthy());
+    return session;
+  };
+
+  it("links every built-in tile title to its page", async () => {
+    const { iframeQueries, iframeWin, user } = await openHome();
+    for (const name of ["Today", "Notes", "Flashcards", "Zettelkasten", "Inbox"]) {
+      await iframeQueries.findByRole("link", { name });
+    }
+    await user.click(await iframeQueries.findByRole("link", { name: "Zettelkasten" }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-zettelkasten/ui/ZettelkastenView"]));
+  });
+
+  it("opens a tile page with Enter, also from a tile copy saved before tile-page existed", async () => {
+    const { iframeQueries, iframeWin, user } = await openHome({
+      "$:/plugins/tiddly-inbox/ui/HomeWidget": {
+        tags: "$:/tags/HomeWidget",
+        caption: "Inbox",
+        "home-widget-priority": "1",
+        text: "<$tiddly-inbox-home-widget/>",
+      },
+    });
+    (await iframeQueries.findByRole("link", { name: "Inbox" })).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-inbox/ui/InboxView"]));
+  });
+
+  it("gives a third-party tile a linked title from tile-page and a plain one without it", async () => {
+    const tile = { tags: "$:/tags/HomeWidget", text: "Body" };
+    const { iframeQueries, iframeWin, user } = await openHome({
+      "Reading page": { text: "All my books" },
+      "Linked tile": { ...tile, caption: "Reading queue", "tile-page": "Reading page" },
+      "Plain tile": { ...tile, caption: "Quote" },
+      "Dead tile": { ...tile, caption: "Gone", "tile-page": "No such page" },
+    });
+    await iframeQueries.findByRole("heading", { name: "Quote" });
+    await iframeQueries.findByRole("heading", { name: "Gone" });
+    expect(iframeQueries.queryByRole("link", { name: "Quote" })).toBeNull();
+    expect(iframeQueries.queryByRole("link", { name: "Gone" })).toBeNull();
+    await user.click(await iframeQueries.findByRole("link", { name: "Reading queue" }));
+    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("Reading page"));
+  });
+
+  it("keeps a Home that was customised before the plugin was renamed", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
+      "$:/plugins/tiddly-home/widgets/notes": {
+        tags: "$:/tags/HomeWidget",
+        caption: "My notes",
+        "home-widget-priority": "10",
+        text: "<$tiddly-notes-home-widget/>",
+      },
+      "$:/plugins/tiddly-inbox/ui/HomeWidget": {
+        tags: "$:/tags/HomeWidget $:/tags/HomeWidgetHidden",
+        caption: "Inbox",
+        "home-widget-priority": "20",
+        text: "<$tiddly-inbox-home-widget/>",
+      },
+      "My page": { text: "<$tiddly-home-grid/>" },
+    });
+    await iframeQueries.findByRole("link", { name: "My notes" });
+    expect(iframeDoc.querySelectorAll(".home-notes-widget")).toHaveLength(1);
+    expect(iframeQueries.queryByRole("link", { name: "Inbox" })).toBeNull();
+
+    await user.click(notesWidget(iframeDoc).getByRole("button", { name: "My page" }));
+    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("My page"));
+    await waitFor(() =>
+      expect(iframeDoc.querySelector('[data-tiddler-title="My page"] .home-notes-widget')).toBeTruthy(),
+    );
+  });
+
+  const DASHBOARD_FIELDS = { tags: "$:/tags/Dashboard", type: "text/vnd.tiddlywiki" };
+  const dashboardText = (...tiles: string[]) => ["<$tiddly-dashboard>", ...tiles, "</$tiddly-dashboard>"].join("\n");
+  const frame = (iframeDoc: Document, title: string) => {
+    const element = iframeDoc.querySelector<HTMLElement>(`[data-tiddler-title="${title}"]`);
+    if (!element) throw new Error(`${title} is not open`);
+    return within(element);
+  };
+
+  it("lists a tagged tiddler in the sidebar and shows only its own tiles", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
+      Reading: {
+        ...DASHBOARD_FIELDS,
+        text: dashboardText(
+          '<$tile show="$:/plugins/tiddly-inbox/ui/HomeWidget"/>',
+          '<$tile list="[tag[Book]] Gone" title="To read" size="wide"/>',
+          '<$tile note="Weekly plan"/>',
+          '<$tile links="[[Weekly plan]] https://example.com" title="Links"/>',
+          '<$tile show="$:/plugins/gone/tile"/>',
+        ),
+      },
+      Dune: { tags: "Book", text: "Sand" },
+      "$:/TiddlyTrash": { text: '{"version":1,"items":{"Dune":{},"Gone":{}}}' },
+      "Weekly plan": { text: "Call the printers" },
+    });
+    expect(notesWidget(iframeDoc).queryByText("Reading")).toBeNull();
+    expect(within(iframeDoc.querySelector(".home-inbox-widget") as HTMLElement).queryByText("Reading")).toBeNull();
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Reading" }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["Reading"]));
+    const page = frame(iframeDoc, "Reading");
+    const headings = iframeDoc.querySelectorAll('[data-tiddler-title="Reading"] .home-grid-page :is(h1, h2)');
+    expect([...headings].map((heading) => heading.textContent)).toEqual([
+      "Reading",
+      "Inbox",
+      "To read",
+      "Weekly plan",
+      "Links",
+    ]);
+    page.getByText("Call the printers");
+    page.getByText(/plugin may be turned off/);
+    expect(page.getByRole("link", { name: "example.com" }).getAttribute("href")).toBe("https://example.com");
+
+    const list = page.getByRole("heading", { name: "To read" }).parentElement as HTMLElement;
+    expect(within(list).queryByText("Gone")).toBeNull();
+    await user.click(within(list).getByRole("button", { name: "Dune" }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["Dune"]));
+  });
+
+  const addTiddler = (iframeWin: Window, fields: Record<string, string>) =>
+    (
+      iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: Record<string, string>): void } } }
+    ).$tw.wiki.addTiddler(fields);
+
+  it("shows the rest of a long list and keeps it open when a note changes", async () => {
+    const books = Object.fromEntries([...Array(12)].map((_, index) => [`Book ${index + 10}`, { tags: "Book" }]));
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: dashboardText('<$tile list="[tag[Book]sort[]]" title="To read"/>') },
+      ...books,
+    });
+    await user.click(await iframeQueries.findByRole("button", { name: "Reading" }));
+    await waitFor(() => frame(iframeDoc, "Reading").getByRole("button", { name: "Show 2 more" }));
+    expect(frame(iframeDoc, "Reading").queryByRole("button", { name: "Book 21" })).toBeNull();
+    await user.click(frame(iframeDoc, "Reading").getByRole("button", { name: "Show 2 more" }));
+    expect(iframeDoc.activeElement?.textContent).toBe("Book 20");
+
+    addTiddler(iframeWin, { title: "Book 22", tags: "Book" });
+    await waitFor(() => frame(iframeDoc, "Reading").getByRole("button", { name: "Book 22" }));
+  });
+
+  it("does not draw a dashboard inside a dashboard", async () => {
+    const { iframeDoc, iframeQueries, user } = await openHome({
+      Loop: { ...DASHBOARD_FIELDS, text: dashboardText('<$tile note="Loop"/>') },
+    });
+    await user.click(await iframeQueries.findByRole("button", { name: "Loop" }));
+    await waitFor(() => frame(iframeDoc, "Loop").getByText("A dashboard cannot show another dashboard."));
+  });
+
+  it("orders Home by its saved list and still shows a tile it does not list", async () => {
+    const { iframeDoc } = await openHome({
+      "$:/plugins/tiddly-home/ui/HomeView": {
+        "editor.readonly": "yes",
+        type: "text/vnd.tiddlywiki",
+        text: '<$tiddly-home-grid>\n<$tile show="$:/plugins/tiddly-inbox/ui/HomeWidget"/>\n</$tiddly-home-grid>',
+      },
+    });
+    await waitFor(() => {
+      const names = [...iframeDoc.querySelectorAll(".home-widget-card > h2")].map((heading) => heading.textContent);
+      expect(names).toEqual(["Inbox", "Today", "Notes", "Flashcards", "Zettelkasten"]);
+    });
+  });
+
+  it("writes nothing to the wiki when Home and a dashboard open", async () => {
+    const { iframeQueries, iframeWin, user } = await openHome({
+      Empty: { ...DASHBOARD_FIELDS, text: dashboardText() },
+    });
+    await user.click(await iframeQueries.findByRole("button", { name: "Empty" }));
+    await iframeQueries.findByText(/^Nothing here yet/);
+    const { wiki: tw } = (iframeWin as unknown as { $tw: { wiki: { tiddlerExists(title: string): boolean } } }).$tw;
+    expect(tw.tiddlerExists("$:/plugins/tiddly-home/ui/HomeView")).toBe(false);
+  });
+
+  const titleExists = (iframeWin: Window, title: string) =>
+    (iframeWin as unknown as { $tw: { wiki: { tiddlerExists(title: string): boolean } } }).$tw.wiki.tiddlerExists(
+      title,
+    );
+
+  const focusedText = (iframeWin: Window) => iframeWin.document.activeElement?.textContent;
+
+  it("creates a dashboard from the sidebar with its name ready to edit, then moves it to the Trash", async () => {
+    const { iframeQueries, iframeWin, user } = await openHome();
+    await user.click(await iframeQueries.findByRole("button", { name: "New dashboard" }));
+    const name = await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
+    await waitFor(() => expect(name.ownerDocument.activeElement).toBe(name));
+    await user.clear(name);
+    await user.keyboard("GettingStarted{Enter}");
+    expect((await iframeQueries.findByRole("alert")).textContent).toMatch(/already exists/);
+    await user.clear(name);
+    await user.keyboard("Reading{Enter}");
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["Reading"]));
+    expect(titleExists(iframeWin, "New dashboard")).toBe(false);
+    await waitFor(() => expect(focusedText(iframeWin)).toBe("Reading"));
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Dashboard menu" }));
+    await user.click(await iframeQueries.findByRole("menuitem", { name: "Rename" }));
+    await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(focusedText(iframeWin)).toBe("Reading"));
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Dashboard menu" }));
+    await user.click(await iframeQueries.findByRole("menuitem", { name: "Move to Trash" }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-home/ui/HomeView"]));
+    expect(titleExists(iframeWin, "Reading")).toBe(false);
+  });
+
+  it("creates a dashboard from the command palette", async () => {
+    const { iframeQueries, iframeWin, user } = await openHome();
+    iframeWin.dispatchEvent(new CustomEvent("tiddly-ui-cmdk-open"));
+    await user.click(await iframeQueries.findByRole("option", { name: "New dashboard" }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["New dashboard"]));
+  });
+
+  it("moves, resizes and removes tiles on Home with the keyboard, and puts a removed tile back", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome();
+    const threeColumns = { display: "grid", gridTemplateColumns: "300px 300px 300px" } as CSSStyleDeclaration;
+    const computed = iframeWin.getComputedStyle.bind(iframeWin);
+    iframeWin.getComputedStyle = (element, pseudo) =>
+      element.matches(".home-grid-body") ? threeColumns : computed(element, pseudo);
+    const names = () => [...iframeDoc.querySelectorAll(".home-widget-card > h2")].map((heading) => heading.textContent);
+    const control = (role: string, name: RegExp) => iframeQueries.findByRole(role, { name });
+    await user.click(await control("button", /^Edit tiles$/));
+    (await control("button", /^Move Notes/)).focus();
+    await user.keyboard("{ArrowLeft}");
+    await waitFor(() => expect(names().slice(0, 2)).toEqual(["Notes", "Today"]));
+    expect(iframeDoc.activeElement).toBe(await control("button", /^Move Notes/));
+
+    await user.selectOptions(await control("combobox", /^Size of Notes$/), "Full width");
+    await waitFor(() => expect(iframeDoc.querySelector('[data-size="full"] .home-notes-widget')).toBeTruthy());
+
+    await user.click(await control("button", /^Remove Today$/));
+    await waitFor(() => expect(names()).not.toContain("Today"));
+    await user.click(await control("button", /^Undo$/));
+    await waitFor(() => expect(names().slice(0, 2)).toEqual(["Notes", "Today"]));
+    expect(iframeDoc.activeElement).toBe(await control("button", /^Move Today/));
+    await user.click(await control("button", /^Done$/));
+    await waitFor(() => expect(iframeQueries.queryByRole("button", { name: /^Move/ })).toBeNull());
+  });
+
+  it("fills an empty dashboard without anyone writing a filter", async () => {
+    const { iframeDoc, iframeQueries, user } = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: dashboardText() },
+      Dune: { tags: "Book", text: "Sand" },
+      "$:/TiddlyTrash": { text: '{"version":1,"items":{"Dune":{}}}' },
+    });
+    await user.click(await iframeQueries.findByRole("button", { name: "Reading" }));
+    const add = async (kind: string, ...options: string[]) => {
+      await user.click(await iframeQueries.findByRole("button", { name: "Add tile" }));
+      await user.click(await iframeQueries.findByRole("button", { name: kind }));
+      for (const name of options) await user.click(await iframeQueries.findByRole("option", { name }));
+    };
+    await add("Notes with a tag", "Book");
+    await waitFor(() => frame(iframeDoc, "Reading").getByRole("button", { name: "Dune" }));
+    await add("One note", "Dune");
+    await waitFor(() => frame(iframeDoc, "Reading").getByText("Sand"));
+    await add("Links", "Dune", "GettingStarted");
+    await user.click(await iframeQueries.findByRole("button", { name: "Add 2 links" }));
+    await waitFor(() =>
+      frame(iframeDoc, "Reading").getByRole("button", { name: "Move Links. Use the arrow keys or drag." }),
+    );
+  });
+
+  it("finishes a drag although a note changes meanwhile", async () => {
+    const { iframeDoc, iframeQueries, iframeWin } = await openHome();
+    const names = () => [...iframeDoc.querySelectorAll(".home-widget-card > h2")].map((heading) => heading.textContent);
+    const { HTMLElement } = iframeWin as unknown as { HTMLElement: { prototype: Element } };
+    HTMLElement.prototype.setPointerCapture = () => {};
+    fireEvent.click(await iframeQueries.findByRole("button", { name: "Edit tiles" }));
+    const handle = await iframeQueries.findByRole("button", { name: /^Move Notes/ });
+    const [today, notes] = iframeDoc.querySelectorAll(".home-widget-card");
+    iframeDoc.elementsFromPoint = () => [today];
+    const { MouseEvent } = iframeWin as unknown as { MouseEvent: typeof globalThis.MouseEvent };
+    const point = { bubbles: true, button: 0, clientX: 300, clientY: 300 };
+    fireEvent(handle, new MouseEvent("pointerdown", point));
+    await waitFor(() => expect((notes as HTMLElement).style.order).toBe("0"));
+    addTiddler(iframeWin, { title: "From another device", text: "" });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fireEvent(handle, new MouseEvent("pointerup", point));
+    await waitFor(() => expect(names().slice(0, 2)).toEqual(["Notes", "Today"]));
+    await notesWidget(iframeDoc).findByText("From another device");
+  });
+
+  it("says that no tag matches, takes a web address as typed, and keeps the picked links after Back", async () => {
+    const { iframeDoc, iframeQueries, user } = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: dashboardText() },
+      Dune: { tags: "Book", text: "Sand" },
+    });
+    const press = async (name: string) => user.click(await iframeQueries.findByRole("button", { name }));
+    await press("Reading");
+    await press("Add tile");
+    await press("Notes with a tag");
+    await user.type(await iframeQueries.findByRole("combobox"), "zzz");
+    await iframeQueries.findByText("No tag matches.");
+
+    await press("Back");
+    await press("Links");
+    await user.type(await iframeQueries.findByRole("combobox"), "example.com");
+    await user.click(await iframeQueries.findByRole("option", { name: "Add https://example.com" }));
+    await press("Back");
+    await press("Links");
+    await user.type(await iframeQueries.findByRole("combobox"), "https://tiddly.app/docs");
+    await press("Add 2 links");
+    await waitFor(() => frame(iframeDoc, "Reading").getByText("example.com"));
+    frame(iframeDoc, "Reading").getByText("tiddly.app/docs");
+  });
+
+  it("undoes only the removal when the dashboard changed since, and moves the focus along", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: dashboardText('<$tile note="A"/>') },
+    });
+    const button = (name: RegExp) => iframeQueries.findByRole("button", { name });
+    await user.click(await button(/^Reading$/));
+    await user.click(await button(/^Edit tiles$/));
+    await user.click(await button(/^Remove A$/));
+    const addTile = await button(/^Add tile$/);
+    await waitFor(() => expect(iframeDoc.activeElement).toBe(addTile));
+
+    addTiddler(iframeWin, { ...DASHBOARD_FIELDS, title: "Reading", text: dashboardText('<$tile note="B"/>') });
+    await button(/^Move B/);
+    await user.click(await button(/^Undo$/));
+    const moveA = await button(/^Move A/);
+    await button(/^Move B/);
+    await waitFor(() => expect(iframeDoc.activeElement).toBe(moveA));
+  });
+
+  const scrolledRiver = (iframeDoc: Document): Element => {
+    const river = iframeDoc.querySelector("main") as Element;
+    river.scrollTop = 400;
+    return river;
+  };
+
+  it("opens New Zettel and a rediscovered note from the tile, at the top", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({ "Old idea": { text: "x", tags: "Zettel" } });
+    let river = scrolledRiver(iframeDoc);
+    await user.click(await iframeQueries.findByRole("button", { name: "Rediscover a note" }));
+    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("Old idea"));
+    await waitFor(() => expect(river.scrollTop).toBe(0));
+
+    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+    river = scrolledRiver(iframeDoc);
+    await user.click(await iframeQueries.findByRole("button", { name: "New Zettel" }));
+    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("New Zettel"));
+    await waitFor(() => expect(river.scrollTop).toBe(0));
+  });
+
+  it("shows a note although Trash holds a deleted one with the same title", async () => {
+    const { iframeDoc } = await openHome({
+      Untitled: { text: "the live one" },
+      "$:/TiddlyTrash": {
+        type: "application/json",
+        text: JSON.stringify({
+          version: 1,
+          items: { Untitled: { trashedAt: "20260101000000000", fields: { title: "Untitled", text: "old" } } },
+        }),
+      },
+    });
+    await notesWidget(iframeDoc).findByRole("button", { name: "Untitled" });
+  });
+
+  it("offers the whole Inbox when the tile shows only a part of it", async () => {
+    const waiting = Object.fromEntries(
+      ["A", "B", "C", "D"].map((name) => [`Item ${name}`, { text: "", tags: "Inbox" }]),
+    );
+    const { iframeQueries, iframeWin, user } = await openHome(waiting);
+    await user.click(await iframeQueries.findByRole("button", { name: /^See all \d+$/ }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-inbox/ui/InboxView"]));
+  });
+
+  it("opens the agenda from the Today title", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome();
+    await user.click(await iframeQueries.findByRole("link", { name: "Today" }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-calendar/ui/CalendarView"]));
+    await waitFor(() => expect(iframeDoc.querySelector('[data-tiddly-part="org-agenda"]')).toBeTruthy());
+  });
+
+  it("keeps the keyboard focus on a note after pinning it", async () => {
+    const { iframeDoc, iframeQueries, user } = await openHome();
+    (await iframeQueries.findAllByRole("button", { name: "Pin note to top of Home" }))[0].focus();
+    await user.keyboard("{Enter}");
+    const unpin = await iframeQueries.findByRole("button", { name: "Unpin note" });
+    await waitFor(() => expect(iframeDoc.activeElement).toBe(unpin));
+  });
+});

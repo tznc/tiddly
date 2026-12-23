@@ -7,7 +7,7 @@ import { TestWiki } from "./test-utils";
 const PREVIEW_ROWS = ["AI Agents", "Trees", "Org-mode", "Collaboration", "Citations", "Canvas", "Flashcards"];
 
 const iframeDisabledPlugins = (): string[] => {
-  const frames = screen.getAllByTitle("TiddlyWiki") as HTMLIFrameElement[];
+  const frames = screen.getAllByLabelText("TiddlyWiki") as HTMLIFrameElement[];
   const src = frames[frames.length - 1].getAttribute("src") ?? "";
   const query = src.split("?")[1] ?? "";
   return JSON.parse(new URLSearchParams(query).get("disabledPlugins") ?? "[]");
@@ -46,8 +46,8 @@ describe("preview plugins in Settings > Plugins", () => {
       await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
     }
     expect(within(dialog).getByRole("switch", { name: "Excalidraw" })).toBeTruthy();
-    const home = within(dialog).getByRole("switch", { name: "Home" });
-    expect(within(rowOf(home)).queryByText("Preview")).toBeNull();
+    const dashboards = within(dialog).getByRole("switch", { name: "Dashboards" });
+    expect(within(rowOf(dashboards)).queryByText("Preview")).toBeNull();
   }, 30000);
 
   it("turning a preview plugin off saves it on this device and keeps it from booting", async () => {

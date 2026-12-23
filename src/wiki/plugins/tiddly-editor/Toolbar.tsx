@@ -1,4 +1,5 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import { AllSelection, TextSelection } from "@tiptap/pm/state";
 import {
   Bold,
   Italic,
@@ -25,6 +26,7 @@ import {
 
 import { chain } from "./Editor";
 import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
+import { askFor } from "./insert-dialog";
 
 declare const $tw: DrawingTw;
 
@@ -39,30 +41,6 @@ type ToolbarButtonDef = {
   isActive?: (editor: TiptapEditor) => boolean;
   run: (editor: TiptapEditor) => void;
 };
-
-function promptLink(editor: TiptapEditor): void {
-  const previousUrl = editor.getAttributes("link").href as string | undefined;
-  const url = typeof window !== "undefined" ? window.prompt("Link URL", previousUrl ?? "") : null;
-  if (url === null) return;
-  if (url === "") {
-    chain(editor).focus().extendMarkRange("link").unsetLink().run();
-    return;
-  }
-  chain(editor).focus().extendMarkRange("link").setLink({ href: url }).run();
-}
-
-function promptImage(editor: TiptapEditor): void {
-  const src = typeof window !== "undefined" ? window.prompt("Image URL") : null;
-  if (!src) return;
-  const alt = typeof window !== "undefined" ? (window.prompt("Alt text", "") ?? "") : "";
-  chain(editor).focus().setImage({ src, alt }).run();
-}
-
-function promptAsset(editor: TiptapEditor): void {
-  const title = typeof window !== "undefined" ? window.prompt("Tiddler title to embed") : null;
-  if (!title) return;
-  chain(editor).focus().insertContent(`{{${title}}}`).run();
-}
 
 const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
   [
@@ -167,15 +145,15 @@ const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
     },
   ],
   [
-    { id: "link", label: "Link", icon: LinkIcon, isActive: (e) => e.isActive("link"), run: promptLink },
-    { id: "image", label: "Image", icon: ImageIcon, run: promptImage },
+    { id: "link", label: "Link", icon: LinkIcon, isActive: (e) => e.isActive("link"), run: askFor("link") },
+    { id: "image", label: "Image", icon: ImageIcon, run: askFor("image") },
     {
       id: "table",
       label: "Table",
       icon: TableIcon,
       run: (e) => chain(e).focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
     },
-    { id: "asset", label: "Asset / Tiddler Embed", icon: FileSymlink, run: promptAsset },
+    { id: "asset", label: "Asset / Tiddler Embed", icon: FileSymlink, run: askFor("embed") },
     {
       id: "drawing",
       label: "Drawing",
@@ -190,10 +168,24 @@ const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
   ],
 ];
 
+/**
+ * After a heading, list or quote the editor keeps an empty last line, and Select All covers it.
+ * Leave that line out, or a button would format it too and could never switch off.
+ */
+function selectTextOnly({ state, view }: TiptapEditor): void {
+  const { doc, selection, tr } = state;
+  if (!(selection instanceof AllSelection)) return;
+  const last = doc.lastChild;
+  const end = doc.childCount > 1 && last?.isTextblock && last.content.size === 0 ? last.nodeSize : 0;
+  view.dispatch(tr.setSelection(TextSelection.between(doc.resolve(0), doc.resolve(doc.content.size - end))));
+}
+
 export function Toolbar({ editor }: ToolbarProps) {
   // Floats in the editor's top margin: in the flow, it would push the text down between the two clicks of a double-click.
   return (
     <div
+      role="toolbar"
+      aria-label="Formatting"
       onMouseDown={(event) => event.preventDefault()}
       className="absolute inset-x-0 bottom-full z-10 mb-1 hidden items-center gap-2 rounded-[10px] border border-border bg-card px-2 py-1.5 overflow-x-auto group-focus-within/editor:flex"
     >
@@ -214,7 +206,10 @@ export function Toolbar({ editor }: ToolbarProps) {
                   title={label}
                   aria-label={label}
                   aria-pressed={active}
-                  onClick={() => run(editor)}
+                  onClick={() => {
+                    selectTextOnly(editor);
+                    run(editor);
+                  }}
                   className={`flex h-7 w-7 items-center justify-center rounded-[6px] text-foreground transition-colors hover:bg-foreground/6 ${
                     active ? "bg-foreground/8 text-foreground" : ""
                   }`}

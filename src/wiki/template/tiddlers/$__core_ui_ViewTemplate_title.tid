@@ -27,9 +27,9 @@ tags: $:/tags/ViewTemplate
 			>
 				<$let condition={{{ [<listItem>get[condition]] }}}>
 					<%if [<condition>!is[blank]] :and[<currentTiddler>subfilter<condition>limit[1]] :else[<condition>is[blank]then[true]] %>
-						<$set name="tv-config-toolbar-class" filter="[<tv-config-toolbar-class>] [<listItem>encodeuricomponent[]addprefix[tc-btn-]]">
+						<$let tv-config-toolbar-class={{{ [enlist<tv-config-toolbar-class>] [<listItem>encodeuricomponent[]addprefix[tc-btn-]] +[join[ ]] }}}>
 							<$transclude tiddler=<<listItem>>/>
-						</$set>
+						</$let>
 					<%endif%>
 				</$let>
 			</$list>

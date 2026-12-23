@@ -221,8 +221,6 @@ async function record(app: App): Promise<void> {
   const ui = wiki(app.page);
   const btn = (name: string | RegExp, scope?: string): Target =>
     on(ui, { role: "button", name, ...(scope ? { in: scope } : {}) });
-  /** A view in the wiki's sidebar. */
-  const nav = (text: string | RegExp): Target => on(ui, { css: "[data-sidebar=menu-button]", text });
   const bodyOf = (title: string) => `${frame(title)} .ProseMirror`;
   /** Waits until the app has caught up with what xdotool typed. */
   const shows = (css: string, text: string) =>
@@ -265,7 +263,8 @@ async function record(app: App): Promise<void> {
   // A rough journal note, written in the rich editor.
   await r.start("note");
   await sleep(800);
-  await r.click(btn("New note"));
+  await r.click(btn("New…"));
+  await r.click(on(ui, { role: "menuitem", name: "Note" }));
   await r.click(on(ui, { css: `${frame("Untitled")} .tc-title` }));
   // Selects the title as a double click would, without a modifier key racing
   // the typing, once the click has focused it.
@@ -321,7 +320,7 @@ async function record(app: App): Promise<void> {
   await show(ui, "Reading list");
   await r.start("board");
   await sleep(800);
-  await r.click(nav("Board"));
+  await r.click(btn("Agent board"));
   const taskTitle = "input[placeholder='Task title']";
   const brief = "input[placeholder='What should the agent do?']";
   await box(on(ui, { css: taskTitle }));
