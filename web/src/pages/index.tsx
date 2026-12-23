@@ -48,12 +48,14 @@ export default function Home(): ReactNode {
               <li key={name}>{name}</li>
             ))}
           </ul>
-          <div className={styles.stage}>
-            <div className={styles.frame}>
-              <AppWindow />
-            </div>
-            <div className={styles.phone}>
-              <PhoneWindow />
+          <div className={styles.stage} data-testid="hero-stage">
+            <div className={styles.canvas}>
+              <div className={styles.frame}>
+                <AppWindow />
+              </div>
+              <div className={styles.phone}>
+                <PhoneWindow />
+              </div>
             </div>
           </div>
         </div>
