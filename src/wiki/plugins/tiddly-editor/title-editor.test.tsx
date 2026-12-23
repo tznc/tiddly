@@ -37,6 +37,7 @@ describe("title field", () => {
       Tiddler: FakeTiddler,
       wiki: {
         getTiddler: (title: string) => store.get(title),
+        filterTiddlers: () => [],
         tiddlerExists: (title: string) => store.has(title),
         isShadowTiddler: () => false,
         addTiddler: (tiddler: FakeTiddler) => store.set(String(tiddler.fields.title), tiddler),
