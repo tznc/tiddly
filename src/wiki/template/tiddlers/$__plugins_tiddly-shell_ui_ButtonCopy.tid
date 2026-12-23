@@ -7,7 +7,7 @@ description: Copy a link to this tiddler or to all open tiddlers
 \whitespace trim
 <span class="tc-popup-keep">
 	<$button popup=<<qualify "$:/state/popup/copy">> tooltip="Copy a link" aria-label="Copy" class=<<tv-config-toolbar-class>> selectedClass="tc-selected">
-		{{$:/core/images/copy-clipboard}}
+		{{$:/plugins/tiddly-shell/images/copy}}
 		<span class="tc-btn-text">Copy…</span>
 	</$button>
 </span>
@@ -15,12 +15,12 @@ description: Copy a link to this tiddler or to all open tiddlers
 	<div class="tc-drop-down">
 		<$button class="tc-btn-invisible" message="tm-permalink" aria-label={{$:/language/Buttons/Permalink/Caption}} tooltip={{$:/language/Buttons/Permalink/Hint}}>
 			<$action-popup/>
-			{{$:/core/images/permalink-button}}
+			{{$:/plugins/tiddly-shell/images/link}}
 			<span class="tc-btn-text"><$text text={{$:/language/Buttons/Permalink/Caption}}/></span>
 		</$button>
 		<$button class="tc-btn-invisible" message="tm-permaview" aria-label={{$:/language/Buttons/Permaview/Caption}} tooltip={{$:/language/Buttons/Permaview/Hint}}>
 			<$action-popup/>
-			{{$:/core/images/permaview-button}}
+			{{$:/plugins/tiddly-shell/images/list}}
 			<span class="tc-btn-text"><$text text={{$:/language/Buttons/Permaview/Caption}}/></span>
 		</$button>
 	</div>
