@@ -38,6 +38,12 @@ test("the editor toolbar shows only while the editor has focus", async () => {
   expect(await ui.count(undo), "hidden after leaving the editor").toBe(0);
 });
 
+test("a click on the empty space under the text starts editing", async () => {
+  const ui = wiki(app.page);
+  await ui.click({ css: `${frame("Untitled")} .tc-tiddler-body` });
+  expect(await ui.count(button("Undo", { in: frame("Untitled") })), "the editor has focus").toBe(1);
+});
+
 test("typing in the body saves the text to disk", async () => {
   const ui = wiki(app.page);
   await ui.caretAtEnd({ css: `${frame("Untitled")} .ProseMirror` });
