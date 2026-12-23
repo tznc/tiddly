@@ -61,14 +61,15 @@
 }
 
 svg.lucide,
-svg.tc-image-button {
+svg.tc-image-button:is([width="22pt"], [width="16px"]) {
   width: var(--icon-size);
   height: var(--icon-size);
   flex-shrink: 0;
 }
 
-/* TiddlyWiki's core images have no fill of their own, so they would stay black in dark mode. */
-svg.tc-image-button:not([fill]) {
+/* TiddlyWiki's core images have no fill of their own, so they would stay black in dark mode. Set
+   on the body, so any fill on a wrapper or class still wins. */
+:where(body) {
   fill: currentColor;
 }
 

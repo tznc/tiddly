@@ -84,9 +84,15 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"]) .river-hd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.75rem;
+  /* Some buttons sit in a reveal, where they would align to the text baseline. */
+  vertical-align: top;
+  /* A button that also shows text grows, so its label cannot cover the next icon. */
+  gap: 0.25rem;
+  width: auto;
+  min-width: 1.75rem;
   height: 1.75rem;
-  padding: 0;
+  padding: 0 0.2rem;
+  white-space: nowrap;
 }
 
 .tc-tiddler-controls img {
@@ -300,7 +306,7 @@ a {
    truncate on the left, and wide plugin buttons on the right shrink the search box. */
 @media (min-width: 768px) {
   .tb {
-    --tb-search: min(clamp(220px, 36vw, 460px), 100% - 2 * var(--tb-end-content, 0px) - 20px);
+    --tb-search: max(36px, min(clamp(220px, 36vw, 460px), 100% - 2 * var(--tb-end-content, 0px) - 20px));
     --tb-side: calc((100% - var(--tb-search)) / 2 - 10px);
   }
 

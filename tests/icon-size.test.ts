@@ -54,7 +54,7 @@ describe("icon size", () => {
         .filter(([, , body]) => /(^|[\s;])(width|height|stroke-width):/.test(body))
         .map(([, selector]) => selector.replace(/\/\*[\s\S]*?\*\//g, "").trim()),
     );
-    expect(rules).toEqual(["theme.css: svg.lucide,\nsvg.tc-image-button"]);
+    expect(rules).toEqual(['theme.css: svg.lucide,\nsvg.tc-image-button:is([width="22pt"], [width="16px"])']);
   });
 
   it("transcludes image tiddlers at their default size", () => {

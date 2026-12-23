@@ -31,6 +31,9 @@ describe("template icons", () => {
   });
 
   it("draws first-party buttons with lucide images, not TiddlyWiki's stock ones", () => {
-    for (const { name, text } of templates) expect(text, name).not.toContain("$:/core/images/");
+    // A template may replace a core image; its title is not a use of one.
+    for (const { name, text } of templates) {
+      expect(text.replace(/^title: .*$/m, ""), name).not.toContain("$:/core/images/");
+    }
   });
 });
