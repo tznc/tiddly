@@ -373,6 +373,7 @@ describe("home integration", () => {
       for (const name of options) await user.click(await iframeQueries.findByRole("option", { name }));
     };
     await add("Notes with a tag", "Book");
+    await user.click(await iframeQueries.findByRole("button", { name: "Add tile" }));
     await waitFor(() => frame(iframeDoc, "Reading").getByRole("button", { name: "Dune" }));
     await add("One note", "Dune");
     await waitFor(() => frame(iframeDoc, "Reading").getByText("Sand"));
@@ -401,6 +402,38 @@ describe("home integration", () => {
     fireEvent(handle, new MouseEvent("pointerup", point));
     await waitFor(() => expect(names().slice(0, 2)).toEqual(["Notes", "Today"]));
     await notesWidget(iframeDoc).findByText("From another device");
+  });
+
+  it("lists the notes that have all of the picked tags, or any of them", async () => {
+    const { iframeDoc, iframeQueries, user } = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: dashboardText() },
+      Dune: { tags: "Book [[To read]]" },
+      Emma: { tags: "Book" },
+      Essay: { tags: "[[To read]]" },
+    });
+    await user.click(await iframeQueries.findByRole("button", { name: "Reading" }));
+    const tile = (name: string) =>
+      [...iframeDoc.querySelectorAll<HTMLElement>(".home-widget-card")].find(
+        (card) => card.querySelector("h2")?.textContent === name,
+      );
+    const notes = (name: string) =>
+      [...(tile(name)?.querySelectorAll(".tiddly-tile-row") ?? [])].map((row) => row.textContent).sort();
+    const pick = async (...tags: string[]) => {
+      await user.click(await iframeQueries.findByRole("button", { name: "Add tile" }));
+      await user.click(await iframeQueries.findByRole("button", { name: "Notes with a tag" }));
+      expect(iframeQueries.queryByRole("combobox", { name: "Notes to list" })).toBeNull();
+      for (const name of tags) await user.click(await iframeQueries.findByRole("option", { name }));
+    };
+    const add = async () => user.click(await iframeQueries.findByRole("button", { name: "Add tile" }));
+
+    await pick("Book", "To read");
+    await add();
+    await waitFor(() => expect(notes("Book and To read")).toEqual(["Dune"]));
+
+    await pick("Book", "To read");
+    await user.selectOptions(await iframeQueries.findByRole("combobox", { name: "Notes to list" }), "any");
+    await add();
+    await waitFor(() => expect(notes("Book or To read")).toEqual(["Dune", "Emma", "Essay"]));
   });
 
   it("says that no tag matches, takes a web address as typed, and keeps the picked links after Back", async () => {
