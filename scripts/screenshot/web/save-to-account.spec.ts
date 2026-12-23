@@ -144,7 +144,7 @@ const deviceKeys = (page: Page) =>
 test("save-to-account: signing out in one tab removes the keys for every tab", async ({ page, context }) => {
   await signIn(page);
   await page.goto(APP_SHELL_BASE);
-  await page.getByRole("button", { name: "Save to account" }).click({ timeout: 30_000 });
+  await wiki(page).getByRole("button", { name: "Save to account" }).click({ timeout: 30_000 });
   await panel(page).getByRole("button", { name: "Create keys" }).click();
   await panel(page).getByRole("button", { name: "I saved my recovery key" }).click({ timeout: 30_000 });
   await panel(page).getByRole("button", { name: "Turn on sync for this wiki" }).click();
