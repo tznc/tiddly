@@ -1,5 +1,5 @@
 // Web Worker entry: hosts the wasm core (core-host.ts). Started by entry.tsx.
-import { serveCore } from "./core-host";
+import { RELOAD_KEYS, serveCore } from "./core-host";
 import { loadWebCore } from "./load-core";
 import { titleNewWiki } from "./browser-wikis";
 import { deleteWiki, moveBrowserWiki } from "./open-wiki";
@@ -20,15 +20,26 @@ const load = async () => {
   if (fresh && opened.name) titleNewWiki(core, opened.name);
   return core;
 };
+// Tabs share the device keys: the tab that changes them tells the others.
+const keysChanged = new BroadcastChannel("tiddly-device-keys");
 const handle = serveCore(
   load,
-  (saved) => saveWiki(wiki)(saved),
+  async (saved) => {
+    await saveWiki(wiki)(saved);
+    if (saved.secrets) keysChanged.postMessage("changed");
+  },
   async (wikiId) => {
     await moveBrowserWiki(idbStorage, wiki, wikiId);
     wiki = wikiId;
   },
+  () => loadSaved(wiki)("secrets"),
   () => deleteWiki(idbStorage, wiki),
 );
+
+keysChanged.addEventListener("message", async () => {
+  const { error } = await handle({ id: 0, cmd: RELOAD_KEYS, args: "{}" });
+  if (error) console.error("[tiddly] could not take the device keys from another tab", error);
+});
 
 scope.addEventListener("message", async (event: MessageEvent) => {
   scope.postMessage(await handle(event.data));

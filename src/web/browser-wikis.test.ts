@@ -4,7 +4,6 @@ import {
   browserWikiName,
   browserWikis,
   browserWikiUrl,
-  hasBrowserWiki,
   listedWikis,
   removeBrowserWiki,
   renameBrowserWiki,
@@ -108,28 +107,6 @@ describe("browserWikiUrl", () => {
     expect(browserWikiUrl("unsaved")).toBe("/somewhere/");
     expect(browserWikiUrl(`local-${ID}`)).toBe(`/somewhere/?wiki=local-${ID}`);
     vi.unstubAllEnvs();
-  });
-});
-
-describe("hasBrowserWiki", () => {
-  const records = (...keys: string[]) => ({ get: async (key: string) => (keys.includes(key) ? "{}" : undefined) });
-
-  it("knows a wiki on the list, or one whose notes are stored", async () => {
-    const store = memory();
-    const id = addBrowserWiki(store, "Recipes", ID);
-    await expect(hasBrowserWiki(id, store, records())).resolves.toBe(true);
-    await expect(hasBrowserWiki(id, memory(), records(`${id}/files`))).resolves.toBe(true);
-    await expect(hasBrowserWiki(id.toUpperCase(), store, records())).resolves.toBe(true);
-  });
-
-  it("does not know a local- wiki from another browser, or one moved to an account", async () => {
-    await expect(hasBrowserWiki(`local-${ID}`, memory(), records(`${ID}/files`))).resolves.toBe(false);
-  });
-
-  it("leaves the unsaved wiki and account wikis to open as usual", async () => {
-    await expect(hasBrowserWiki(null, memory(), records())).resolves.toBe(true);
-    await expect(hasBrowserWiki(ID, memory(), records())).resolves.toBe(true);
-    await expect(hasBrowserWiki("ada/garden", memory(), records())).resolves.toBe(true);
   });
 });
 
