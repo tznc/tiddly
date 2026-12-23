@@ -40,7 +40,7 @@ describe("graph integration", () => {
     });
     await iframeQueries.findByText("project", { selector: "aside button.tag" });
     await iframeQueries.findByText("research", { selector: "aside button.tag" });
-  }, 10000);
+  });
 
   it("lists backlinks with title and contextual snippet", async () => {
     render(<App />);
@@ -62,5 +62,5 @@ describe("graph integration", () => {
 
     await iframeQueries.findByText("Feedback loops are the medium");
     await iframeQueries.findByText(/Compare three workflows/i);
-  }, 10000);
+  });
 });
