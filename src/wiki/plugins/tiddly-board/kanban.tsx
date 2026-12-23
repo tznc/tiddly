@@ -66,7 +66,7 @@ const ColumnView = memo(function ColumnView({ column, dropIndex, dragged, sorted
     <section
       aria-label={column.name}
       className={cn(
-        "flex min-w-64 max-w-md flex-1 flex-col gap-2 rounded-md bg-muted/40 p-2",
+        "flex min-w-52 max-w-md flex-1 flex-col gap-2 rounded-md bg-muted/40 p-2",
         dropIndex !== null && "bg-accent",
       )}
       data-kanban-column={column.id}
@@ -189,7 +189,7 @@ export function Kanban({ columns, onMove, sorted = false, anchor, children }: Ka
   return (
     <div className="relative">
       <div
-        className="flex items-stretch gap-3 overflow-x-auto p-0.5 pb-2 [&>[data-tiddly-anchor]>*]:min-w-64 [&>[data-tiddly-anchor]>*]:max-w-md [&>[data-tiddly-anchor]>*]:flex-1"
+        className="flex items-stretch gap-3 overflow-x-auto p-0.5 pb-2 [&>[data-tiddly-anchor]>*]:min-w-52 [&>[data-tiddly-anchor]>*]:max-w-md [&>[data-tiddly-anchor]>*]:flex-1"
         onClickCapture={onClick}
         onKeyDown={onKeyDown}
         onPointerDown={(event) => {
