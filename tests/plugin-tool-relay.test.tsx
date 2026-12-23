@@ -151,7 +151,7 @@ describe("plugin tool relay", () => {
     const title = "$:/plugins/user/today";
     await putPack(title);
     await setPluginDisabled(title, true);
-    const frameWindow = (screen.getAllByTitle("TiddlyWiki").at(-1) as HTMLIFrameElement).contentWindow;
+    const frameWindow = (screen.getAllByLabelText("TiddlyWiki").at(-1) as HTMLIFrameElement).contentWindow;
     const ask = (source: Window | null, pack: string) =>
       act(async () => {
         window.dispatchEvent(

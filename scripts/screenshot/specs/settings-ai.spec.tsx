@@ -62,7 +62,7 @@ it("captures the Settings AI tab: free plan, Sync spend meter, price table and k
   const user = userEvent.setup();
   const openAi = async () => {
     await act(async () => {
-      const { contentWindow } = screen.getByTitle<HTMLIFrameElement>("TiddlyWiki");
+      const { contentWindow } = screen.getByLabelText<HTMLIFrameElement>("TiddlyWiki");
       const data = { type: "tiddly:open-settings", tab: "ai" };
       window.dispatchEvent(new MessageEvent("message", { data, source: contentWindow }));
     });

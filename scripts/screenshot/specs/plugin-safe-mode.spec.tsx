@@ -19,7 +19,7 @@ it("captures the safe mode banner after a plugin breaks boot", async () => {
   await wiki.open({ bootPlugins: (await pluginBootState()).approved });
 
   await act(async () => {
-    const { contentWindow } = screen.getByTitle<HTMLIFrameElement>("TiddlyWiki");
+    const { contentWindow } = screen.getByLabelText<HTMLIFrameElement>("TiddlyWiki");
     const data = { type: "tiddly:boot-error", message: "boom" };
     window.dispatchEvent(new MessageEvent("message", { data, source: contentWindow }));
   });

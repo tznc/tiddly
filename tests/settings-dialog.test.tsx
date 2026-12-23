@@ -274,7 +274,7 @@ describe("settings dialog plugin management", () => {
     wiki = new TestWiki();
     await wiki.open();
     await act(async () => {
-      const frame = screen.getAllByTitle<HTMLIFrameElement>("TiddlyWiki").at(-1);
+      const frame = screen.getAllByLabelText<HTMLIFrameElement>("TiddlyWiki").at(-1);
       const data = { type: "tiddly:open-settings", tab: "ai" };
       window.dispatchEvent(new MessageEvent("message", { data, source: frame?.contentWindow }));
     });

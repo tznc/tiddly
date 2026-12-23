@@ -87,7 +87,7 @@ describe("plugin safe mode", () => {
       act(async () => {
         window.dispatchEvent(new MessageEvent("message", { data, source }));
       });
-    const wikiFrame = screen.getByTitle<HTMLIFrameElement>("TiddlyWiki");
+    const wikiFrame = screen.getByLabelText<HTMLIFrameElement>("TiddlyWiki");
     const preview = document.body.appendChild(document.createElement("iframe"));
     await post(preview.contentWindow, { type: "tiddly:boot-error", message: "boom" });
     await post(preview.contentWindow, { type: "tiddly:open-settings" });
