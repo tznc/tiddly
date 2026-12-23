@@ -88,3 +88,19 @@ export async function refocus(pid: number): Promise<void> {
   xdo("windowfocus", "--sync", xdo("search", "--maxdepth", "0", ""));
   xdo("windowfocus", "--sync", app);
 }
+
+async function focusApp(pid: number): Promise<void> {
+  xdo("windowfocus", "--sync", await windowNamed(pid, "tiddly"));
+}
+
+/** Quit, the last item of the first menu. */
+export async function quit(pid: number): Promise<void> {
+  await focusApp(pid);
+  keys("F10", "Up", "Return");
+}
+
+/** Window > Reload Window, by its key. */
+export async function reload(pid: number): Promise<void> {
+  await focusApp(pid);
+  keys("ctrl+r");
+}

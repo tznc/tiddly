@@ -1,6 +1,16 @@
 // Opens the wiki that the page's address names, or says why it cannot.
 import { type OAuthClient, startGoogleSignIn } from "../sync/oauth";
-import { OpenWikiError, resolveWiki, type Storage, storageKey, type WikiClient, wikiParam } from "./open-wiki";
+import { browserWikiName } from "./browser-wikis";
+import {
+  isBrowserWiki,
+  OpenWikiError,
+  resolveWiki,
+  type Storage,
+  storageKey,
+  UNSAVED,
+  type WikiClient,
+  wikiParam,
+} from "./open-wiki";
 import { type Problem, showProblem } from "./StartProblem";
 import { idbStorage } from "./wiki-storage";
 
@@ -26,10 +36,13 @@ const findWiki = async (search: string, client: WikiClient | null, storage: Brow
       (files) => files !== undefined,
       () => false,
     );
-  if (param && (await kept(param.toLowerCase()))) return { id: param.toLowerCase() };
+  const named = param?.toLowerCase() ?? UNSAVED;
+  if (param && (await kept(named))) return { id: named };
+  // Not on this browser's list either: it is another browser's, deleted, or in an account by now.
+  if (param && isBrowserWiki(named) && !browserWikiName(localStorage, named)) return "not-here" as const;
   try {
     const id = await resolveWiki(param, client);
-    if (param) rememberId(param, id);
+    if (param?.includes("/")) rememberId(param, id);
     return { id };
   } catch (error) {
     if (!(error instanceof OpenWikiError)) throw error;
@@ -79,6 +92,7 @@ export const openWikiLink = (
         title: "This wiki is not in this browser",
         text: "Check the address. A wiki that is not saved to an account opens only in the browser that made it.",
         action: seeWikis,
+        other: { label: "Open this browser's wiki", run: () => go(import.meta.env.BASE_URL) },
       },
     });
     open().catch(reject);

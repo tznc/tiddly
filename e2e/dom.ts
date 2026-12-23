@@ -9,7 +9,7 @@ import type { TauriPage } from "@srsholmes/tauri-playwright";
 /** Finds elements by CSS, by role and accessible name, or by text. */
 export interface Query {
   css?: string;
-  role?: "button" | "dialog" | "option" | "heading";
+  role?: "button" | "dialog" | "option" | "menuitem" | "heading";
   name?: string | RegExp;
   text?: string | RegExp;
   /** CSS for an element to search in. */
@@ -24,6 +24,7 @@ var ROLES = {
   button: 'button,[role=button]',
   dialog: 'dialog,[role=dialog],[role=alertdialog]',
   option: '[role=option]',
+  menuitem: '[role=menuitem]',
   heading: 'h1,h2,h3,h4,h5,h6,[role=heading]'
 };
 function __frame() { return document.querySelector('iframe[aria-label="TiddlyWiki"]'); }

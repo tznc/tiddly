@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -68,7 +68,13 @@ it("opens from the wiki, previews the real tiddlers and publishes them", async (
   await twPutTiddler("Public Note", { title: "Public Note", text: "Visible to all" });
   await twPutTiddler("Diary", { title: "Diary", text: "keep out", tags: "private" });
 
-  window.postMessage({ type: "tiddly:open-publish" }, "*");
+  const ask = (source: Window | null) =>
+    act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { data: { type: "tiddly:open-publish" }, source }));
+    });
+  await ask(document.body.appendChild(document.createElement("iframe")).contentWindow);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await ask(session.iframeWin);
   const dialog = await screen.findByRole("dialog", { name: "Publish to the web" });
   const pub = await within(dialog).findByRole("list", { name: "Will be public" });
   expect(within(pub).getByText("Public Note")).toBeTruthy();
@@ -250,3 +256,33 @@ it("remembers each wiki's settings, and asks before one wiki replaces another's 
   trips.disposeWikiShellIframe();
   garden.disposeWikiShellIframe();
 }, 120000);
+
+it("uploads the images that public tiddlers show, and no other", async () => {
+  const uploads: { url: string; body: string; tiddler?: string }[] = [];
+  setCommandHandler("publish_upload", (args) => {
+    uploads.push(...(args as { files: { url: string; body: string; tiddler?: string }[] }).files);
+    return null;
+  });
+  render(<App />);
+  const wiki = new TestWiki();
+  await wiki.open();
+  for (const title of ["Photo", "Passport"])
+    await twPutTiddler(title, { title, type: "image/png", text: "iVBORw0KGgo=" });
+  await twPutTiddler("Trip", { title: "Trip", text: "{{Photo}}" });
+  await twPutTiddler("Diary", { title: "Diary", text: "{{Passport}}", tags: "private" });
+
+  window.postMessage({ type: "tiddly:open-publish" }, "*");
+  const dialog = await screen.findByRole("dialog", { name: "Publish to the web" });
+  const pub = await within(dialog).findByRole("list", { name: "Will be public" });
+  expect(within(pub).getByText("Trip")).toBeTruthy();
+  expect(within(pub).queryByText("Photo")).toBeNull();
+  await userEvent.setup().click(within(dialog).getByRole("button", { name: "Publish" }));
+  await within(dialog).findByRole("button", { name: "Republish" });
+
+  expect(uploads.filter((u) => u.tiddler).map((u) => [u.tiddler, u.url])).toEqual([
+    ["Photo", "https://r2.test/images/photo.png"],
+  ]);
+  expect(uploads.find((u) => u.url === "https://r2.test/trip/index.html")?.body).toContain('src="../images/photo.png"');
+  expect(uploads.some((u) => (u.url + u.body).toLowerCase().includes("passport"))).toBe(false);
+  wiki.disposeWikiShellIframe();
+}, 90000);

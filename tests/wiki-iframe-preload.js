@@ -20,6 +20,20 @@ window.__TW_WIKI_IFRAME_PRELOAD__ = true;
   };
 })();
 
+/* jsdom's postMessage leaves `event.source` null; a browser sets the window that posts. The shell
+ * posts to this window and this window posts to the shell, and each ignores other senders. */
+(function setPostMessageSource() {
+  function post(to, from) {
+    to.postMessage = function (data) {
+      setTimeout(function () {
+        to.dispatchEvent(new MessageEvent("message", { data: data, source: from }));
+      }, 0);
+    };
+  }
+  post(window, window.parent);
+  post(window.parent, window);
+})();
+
 /* jsdom has no layout engine, so it never implements the coordinate/rect APIs that
  * depend on one. Tiptap/ProseMirror call these unconditionally on selection changes
  * and clicks (coordsAtPos -> singleRect -> Range.getClientRects, and posAtCoords ->

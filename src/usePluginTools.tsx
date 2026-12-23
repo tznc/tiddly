@@ -1,9 +1,6 @@
 import { listen } from "@tauri-apps/api/event";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
-import { toast } from "sonner";
-
-import { bridge } from "./wiki/bridge";
 import { pluginToolReply, registryInstall, registrySearch, setPluginDisabled, twGetTiddler } from "./lib/api";
 import { SCAN_KINDS } from "./lib/plugin-scan/findings";
 import { scanPlugin } from "./lib/plugin-scan/run";
@@ -167,11 +164,7 @@ export const usePluginTools = ({
       if (event.source !== iframeRef.current?.contentWindow) return;
       // The workshop asks for this. Nothing runs before the user approves it in the dialog.
       if (event.data?.type === "tiddly:review-plugin" && String(event.data.title).startsWith(USER_NAMESPACE)) {
-        if (bridge.can_turn_on_plugins()) setReview({ id: null, title: String(event.data.title) });
-        else
-          toast.info("Plugin saved", {
-            description: "It stays off, because plugins cannot be turned on in the browser yet.",
-          });
+        setReview({ id: null, title: String(event.data.title) });
         return;
       }
       if (event.data?.type !== "tiddly:plugin-tool-result") return;

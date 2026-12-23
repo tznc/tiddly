@@ -2,6 +2,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 import { HistoryPanel } from "./history";
 import type { TwRequire } from "../lib/tw-widget";
+import { PreviewHost } from "../tiddly-editor/wikitext/WikitextPreview";
 
 declare const $tw: {
   browser: boolean;
@@ -23,7 +24,11 @@ class HistoryButtonWidget extends BaseWidget {
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
     this.root = createRoot(container);
-    this.root.render(<HistoryPanel title={this.getAttribute("tiddler")} />);
+    this.root.render(
+      <PreviewHost.Provider value={this}>
+        <HistoryPanel title={this.getAttribute("tiddler")} />
+      </PreviewHost.Provider>,
+    );
   }
 
   refresh(_changedTiddlers: Record<string, boolean>): boolean {

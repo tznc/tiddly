@@ -2,18 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { toast } from "sonner";
 
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "./components/alert-dialog";
 import { importCanvasFile, isCanvasPath } from "./canvas-import";
+import { importFiles } from "./file-import";
+import ImportDialog from "./ImportDialog";
 import { importTiddlerFiles, readPluginAssetFile } from "./lib/api";
+import { useFileDrop } from "./useFileDrop";
 import { basenameForDisplay, filterImportableTiddlerPaths, importedPluginTitles } from "./wiki-import";
 
 interface TiddlerImportDropzoneProps {
@@ -23,6 +16,8 @@ interface TiddlerImportDropzoneProps {
   onReviewPlugins?: () => void;
   /** The plugin workshop's window while a plugin is open there: dropped files then go to that plugin. */
   getWorkshop?: () => Window | null;
+  /** The wiki frame's document: on the web, files can be dropped there too. */
+  wikiDocument?: Document | null;
 }
 
 async function addToWorkshop(workshop: Window, paths: string[]) {
@@ -39,7 +34,14 @@ async function addToWorkshop(workshop: Window, paths: string[]) {
   workshop.postMessage({ type: "tiddly:workshop-files", files: files.flat() }, "*");
 }
 
-async function importAll(paths: string[]) {
+/** A path on the desktop, or a file on the web. */
+type Dropped = string | File;
+const pathOf = (dropped: Dropped) => (typeof dropped === "string" ? dropped : dropped.name);
+
+async function importAll(dropped: Dropped[]) {
+  const files = dropped.filter((item) => typeof item !== "string");
+  if (files.length > 0) return importFiles(files);
+  const paths = dropped.map(pathOf);
   const tiddlerPaths = paths.filter((path) => !isCanvasPath(path));
   const result =
     tiddlerPaths.length > 0 ? await importTiddlerFiles(tiddlerPaths) : { imported: [] as string[], errors: [] };
@@ -53,24 +55,23 @@ async function importAll(paths: string[]) {
   return result;
 }
 
-async function runImport(paths: string[], onImported: () => void, onReviewPlugins: () => void) {
+async function runImport(dropped: Dropped[], onImported: () => void, onReviewPlugins: () => void) {
+  const progress = toast.loading("Importing…");
   try {
-    const result = await importAll(paths);
+    const result = await importAll(dropped);
     const plugins = importedPluginTitles(result.imported);
+    const notes = result.imported.filter((title) => !plugins.includes(title));
+    if (notes.length > 0) {
+      toast.success(notes.length === 1 ? `Imported "${notes[0]}"` : `Imported ${notes.length} tiddlers`);
+    }
+    // Last, so no other message covers its Review button.
     if (plugins.length > 0) {
-      toast.info(plugins.length === 1 ? `"${plugins[0]}" is a plugin` : `${plugins.length} plugins imported`, {
+      toast.info(plugins.length === 1 ? "Plugin imported" : `${plugins.length} plugins imported`, {
         description: "Plugins stay off until you review them in Settings.",
         action: { label: "Review", onClick: onReviewPlugins },
       });
     }
-    if (result.imported.length > 0) {
-      toast.success(
-        result.imported.length === 1
-          ? `Imported "${result.imported[0]}"`
-          : `Imported ${result.imported.length} tiddlers`,
-      );
-      onImported();
-    }
+    if (result.imported.length > 0) onImported();
     for (const importError of result.errors) {
       toast.error(`Could not import ${importError.path}`, {
         description: importError.message,
@@ -78,6 +79,8 @@ async function runImport(paths: string[], onImported: () => void, onReviewPlugin
     }
   } catch (error) {
     toast.error("Import failed", { description: String(error) });
+  } finally {
+    toast.dismiss(progress);
   }
 }
 
@@ -91,9 +94,10 @@ async function runImport(paths: string[], onImported: () => void, onReviewPlugin
  * calendar files are imported the same way (one tiddler per event, see tiddly-calendar). Obsidian
  * `.canvas` files become a tiddly-canvas (see `canvas-import.ts`).
  */
-function TiddlerImportDropzone({ onImported, onReviewPlugins, getWorkshop }: TiddlerImportDropzoneProps) {
+function TiddlerImportDropzone({ onImported, onReviewPlugins, getWorkshop, wikiDocument }: TiddlerImportDropzoneProps) {
   const [dragging, setDragging] = useState<"import" | "plugin" | null>(null);
-  const [pendingPaths, setPendingPaths] = useState<string[] | null>(null);
+  const [pending, setPending] = useState<Dropped[] | null>(null);
+  const isDraggingFile = useFileDrop(wikiDocument, setPending);
   const onImportedRef = useRef(onImported);
   onImportedRef.current = onImported;
   const onReviewPluginsRef = useRef(onReviewPlugins);
@@ -139,7 +143,7 @@ function TiddlerImportDropzone({ onImported, onReviewPlugins, getWorkshop }: Tid
           });
           return;
         }
-        setPendingPaths(paths);
+        setPending(paths);
       })
       .then((fn) => {
         if (cancelled) {
@@ -160,7 +164,7 @@ function TiddlerImportDropzone({ onImported, onReviewPlugins, getWorkshop }: Tid
 
   return (
     <>
-      {dragging ? (
+      {dragging || isDraggingFile ? (
         <div
           aria-hidden="true"
           className="pointer-events-none absolute inset-0 z-50 grid place-items-center border-4 border-dashed border-primary bg-primary/10"
@@ -172,57 +176,27 @@ function TiddlerImportDropzone({ onImported, onReviewPlugins, getWorkshop }: Tid
             <p className="mt-1 text-sm text-muted-foreground">
               {dragging === "plugin"
                 ? "Images, MP3, CSS, JSON, CSV or text files up to 2 MB"
-                : ".tid, .md, .json, .ics, Anki .apkg, Obsidian .canvas or .pdf files"}
+                : isDraggingFile
+                  ? ".tid or .json files"
+                  : ".tid, .md, .json, .ics, Anki .apkg, Obsidian .canvas or .pdf files"}
             </p>
           </div>
         </div>
       ) : null}
 
-      <AlertDialog
-        open={pendingPaths !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingPaths(null);
+      <ImportDialog
+        paths={pending?.map(pathOf) ?? null}
+        onClose={() => setPending(null)}
+        onImport={() => {
+          if (!pending) return;
+          setPending(null);
+          void runImport(
+            pending,
+            () => onImportedRef.current?.(),
+            () => onReviewPluginsRef.current?.(),
+          );
         }}
-      >
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Import {pendingPaths?.length === 1 ? "1 file" : `${pendingPaths?.length ?? 0} files`}?
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              This content comes from outside the app and hasn't been checked. A tiddler (or a calendar event's
-              description) can contain wikitext macros or embedded scripts that run inside your wiki once imported, with
-              the same access as anything else you've written — only import files you trust.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          {pendingPaths ? (
-            <ul className="m-0 max-h-40 list-none space-y-1 overflow-y-auto rounded-md border border-border bg-muted/50 p-3 text-sm">
-              {pendingPaths.map((path) => (
-                <li className="truncate" key={path} title={path}>
-                  {basenameForDisplay(path)}
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                if (!pendingPaths) return;
-                const paths = pendingPaths;
-                setPendingPaths(null);
-                void runImport(
-                  paths,
-                  () => onImportedRef.current?.(),
-                  () => onReviewPluginsRef.current?.(),
-                );
-              }}
-            >
-              Import
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      />
     </>
   );
 }

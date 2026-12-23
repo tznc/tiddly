@@ -13,12 +13,11 @@ import {
   FileText,
   Funnel,
   Info,
+  LayoutDashboard,
   Link,
   List,
   Menu,
   Moon,
-  Network,
-  PanelLeft,
   PanelRight,
   Plus,
   Search,
@@ -26,19 +25,20 @@ import {
   Sun,
   Trash2,
   Waypoints,
-  Workflow,
   Zap,
 } from "lucide-react";
 
 import { installCoreConfirm } from "./core-confirm";
 import { installNoteMenu } from "./note-menu";
 import { runPreview } from "./plugin-preview";
-import { Anchor } from "../plugins/components/anchor";
+import { Anchor, HostWidget } from "../plugins/components/anchor";
+import { NewMenu } from "../plugins/components/new-menu";
 import { installConfirmDialog } from "../plugins/components/confirm-dialog";
 import { installLeaveWiki, type LeaveWiki } from "./leave-wiki";
 import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
-import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
+import { NEW_DASHBOARD_EVENT } from "../plugins/tiddly-dashboard/new-dashboard";
+import { DASHBOARD_TAG, HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
 import {
   applyThemeMode,
   applyThemeModeClass,
@@ -70,11 +70,9 @@ import {
 import { loadDeadlineWarnings } from "../plugins/tiddly-org/agenda-wiki";
 import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
 import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
-import { CANVAS_OPEN_STATE_TITLE, CANVAS_PANE_TITLE } from "../plugins/tiddly-canvas/canvas-core";
-import { openCanvasPane } from "../plugins/tiddly-canvas/canvas-wiki";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
-import { GraphInspector, useGraphSelectionCount } from "../plugins/tiddly-graph/graph";
+import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AgentDock, PLUGIN_INSTRUCTIONS, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
 import { AgentBoard, BOARD_VIEW_TITLE } from "../plugins/tiddly-ai/board";
@@ -94,14 +92,16 @@ import { installTiddlyAi, type AiProvider, type TiddlyAiApi } from "../plugins/t
 import { JOURNAL_VIEW_TITLE } from "../plugins/tiddly-journal/journal-core";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
 import { buildTagTree, parseTwList, type TagTreeNode } from "../plugins/shared-tags";
+import { NAME_NOTE_TITLE } from "../plugins/shared-utils";
 import { Badge } from "../plugins/components/ui/badge";
 import { Button } from "../plugins/components/ui/button";
 import { Card, CardContent, CardHeader } from "../plugins/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "../plugins/components/ui/popover";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../plugins/lib/publish-entry";
 import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
-import { useIsMobile, useIsTablet } from "../plugins/hooks/use-mobile";
+import { useIsCompact, useIsMobile } from "../plugins/hooks/use-mobile";
 import { confirmInWiki } from "../plugins/lib/confirm";
+import { onShellMessage } from "../plugins/lib/messages";
 import { cn } from "../plugins/lib/utils";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/sheet";
 import {
@@ -116,17 +116,17 @@ import {
   SidebarSeparator,
   useSidebar,
 } from "../../components/sidebar";
-import { revealDetailsPanel } from "./details-panel";
 import { DetailsPanelFrame } from "./details-panel-frame";
+import { focusNoteText } from "../plugins/lib/focus-note";
+import { createNote, listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeTw } from "../plugins/lib/note-types";
 import { DetailsPanelToggle } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
-import { setSidebarShown, useSidebarShown } from "./sidebar-shown";
 import type { TwRequire } from "../plugins/lib/tw-widget";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
 
 const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
 const NAVIGATE_OPEN_SOLO_EVENT = "tiddly-shell:navigate-open-solo";
-/** Opens or closes the phone sidebar drawer. The header and the sidebar are separate React roots. */
+/** Opens or closes the sidebar drawer on a phone or tablet. The header and the sidebar are separate React roots. */
 const SIDEBAR_DRAWER_EVENT = "tiddly-shell:sidebar-drawer";
 /** Holds the tiddler whose details sheet is open on a phone or tablet. `$:/temp/` tiddlers are never saved. */
 const DETAILS_TITLE = "$:/temp/tiddly-shell/details";
@@ -206,6 +206,7 @@ interface HeaderProps {
   navigate: (title: string) => void;
   navigateOpenSolo: (title: string) => void;
   openCmdk: () => void;
+  createFromType: (type: NoteType) => boolean;
   switchToMainWiki: () => Promise<void>;
   switchToSubwiki: (id: string) => Promise<void>;
   configureActiveSubwiki: () => Promise<void>;
@@ -260,7 +261,6 @@ type HeaderSubwikiRecord = {
 interface RiverHeaderProps {
   openCount: number;
   workspaceCount: number;
-  createNewNote: () => void;
   onFilterChange: (mode: RiverFilterMode) => void;
   onSortChange: (mode: RiverSortMode) => void;
   filterEnabled: boolean;
@@ -280,6 +280,7 @@ function Header({
   navigate: _navigate,
   navigateOpenSolo,
   openCmdk,
+  createFromType,
   switchToMainWiki,
   switchToSubwiki,
   configureActiveSubwiki,
@@ -290,6 +291,12 @@ function Header({
   const [subwikis, setSubwikis] = useState<HeaderSubwikiRecord[]>([]);
   const [activeSubwikiId, setActiveSubwikiId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  /** Web only: where this wiki is kept, and the action that saves it. The parent shell sends it (SaveToAccount). */
+  const [saveState, setSaveState] = useState<{ status: string; action: string } | null>(null);
+  /** Web only: the wikis kept in this browser, from the parent shell (BrowserWikisHost). */
+  const [browserWikis, setBrowserWikis] = useState<{ activeId: string; wikis: { id: string; name: string }[] } | null>(
+    null,
+  );
   const [exportOpen, setExportOpen] = useState(false);
   const [exportMode, setExportMode] = useState<"static" | "singleHtml">("singleHtml");
   const [exportTheme, setExportTheme] = useState<"tiddly-theme" | "vanilla">("tiddly-theme");
@@ -312,9 +319,7 @@ function Header({
   const menuRootRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const isMobile = useIsMobile();
-  const isTablet = useIsTablet();
-  const sidebarShown = useSidebarShown();
-  const sidebarAction = isMobile ? "Open sidebar" : sidebarShown ? "Hide sidebar" : "Show sidebar";
+  const isCompact = useIsCompact();
   const hasDetails = inspectedTitle($tw.wiki, currentTiddler) !== "";
 
   useEffect(() => {
@@ -351,37 +356,53 @@ function Header({
   }, [siteTitle]);
 
   useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      if (event.data?.type === "tiddly:open-export-modal") {
+    return onShellMessage((data) => {
+      if (data.type === "tiddly:open-export-modal") {
         setSelectedSubwikiIds(new Set(subwikis.map((entry) => entry.id)));
         setExportMode("singleHtml");
         setExportTheme("tiddly-theme");
         setExportOpen(true);
         return;
       }
-      if (event.data?.type === "tiddly:export-complete-toast") {
+      if (data.type === "tiddly:export-complete-toast") {
         setToast({
-          message: String(event.data?.message ?? "Export complete"),
-          outputDir: String(event.data?.outputDir ?? ""),
+          message: String(data.message ?? "Export complete"),
+          outputDir: String(data.outputDir ?? ""),
         });
         return;
       }
-      if (event.data?.type === NAVIGATE_OPEN_SOLO_MESSAGE) {
-        const title = typeof event.data?.title === "string" ? event.data.title : "";
+      if (data.type === NAVIGATE_OPEN_SOLO_MESSAGE) {
+        const title = typeof data.title === "string" ? data.title : "";
         if (!title) return;
         window.dispatchEvent(new CustomEvent(NAVIGATE_OPEN_SOLO_EVENT, { detail: { title } }));
         return;
       }
-      if (event.data?.type === "tiddly:tiddlers-imported" || event.data?.type === "tiddly:window-focused") {
+      if (
+        data.type === "tiddly:tiddlers-imported" ||
+        data.type === "tiddly:window-focused" ||
+        data.type === "tiddly:files-changed"
+      ) {
         // Nudge the syncer to pick up drag-and-drop imported tiddlers, or files
-        // changed while the window was in the background, immediately instead
-        // of waiting for its next poll interval.
+        // changed on disk or while the window was in the background, immediately
+        // instead of waiting for its next poll interval.
         $tw.syncer?.syncFromServer?.();
       }
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    });
   }, [subwikis]);
+
+  useEffect(() => {
+    const stop = onShellMessage((data) => {
+      if (data.type === "tiddly:save-state") setSaveState((data.state as typeof saveState) ?? null);
+      if (data.type === "tiddly:wiki-list") setBrowserWikis(data as unknown as typeof browserWikis);
+    });
+    window.parent.postMessage({ type: "tiddly:request-save-state" }, "*");
+    window.parent.postMessage({ type: "tiddly:request-wikis" }, "*");
+    return stop;
+  }, []);
+
+  useEffect(() => {
+    if (siteTitle) window.parent.postMessage({ type: "tiddly:wiki-title", title: siteTitle }, "*");
+  }, [siteTitle]);
 
   useEffect(() => {
     const onOpenConfigure = (event: Event) => {
@@ -408,7 +429,7 @@ function Header({
     });
     for (const child of end.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [isMobile]);
+  }, [isMobile, saveState]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -444,6 +465,21 @@ function Header({
   const canToggleColorScheme = colorScheme === "both";
   const effectiveDarkMode = canToggleColorScheme ? isDarkMode : colorScheme === "dark";
   const nextIsDarkMode = !isDarkMode;
+  const wikis = browserWikis?.wikis ?? [];
+  const openIndex = wikis.findIndex((w) => w.id === browserWikis?.activeId);
+  const browserWikiItem = (w: { id: string; name: string }) => (
+    <button
+      key={w.id}
+      className="river-menu-item"
+      type="button"
+      onClick={() => {
+        setMenuOpen(false);
+        window.parent.postMessage({ type: "tiddly:open-wiki", id: w.id }, "*");
+      }}
+    >
+      <span className="truncate">{w.name}</span>
+    </button>
+  );
 
   useEffect(() => {
     applyThemeMode(effectiveDarkMode);
@@ -463,16 +499,16 @@ function Header({
 
   return (
     <header className="tb [-webkit-app-region:drag]">
-      {(isMobile || isTablet) && (
+      {isCompact && (
         <Button
           variant="ghost"
           className="-ml-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
           type="button"
-          aria-label={sidebarAction}
-          title={sidebarAction}
-          onClick={() => (isMobile ? setSidebarDrawerOpen(true) : setSidebarShown(!sidebarShown))}
+          aria-label="Open sidebar"
+          title="Open sidebar"
+          onClick={() => setSidebarDrawerOpen(true)}
         >
-          {isMobile ? <Menu aria-hidden /> : <PanelLeft aria-hidden />}
+          <Menu aria-hidden />
         </Button>
       )}
       <div className="tb-brand [-webkit-app-region:no-drag]" ref={menuRootRef}>
@@ -496,6 +532,7 @@ function Header({
           </button>
           {menuOpen && (
             <div className="river-menu river-menu--left" role="menu" aria-label="Wiki selector">
+              {wikis.slice(0, Math.max(openIndex, 0)).map(browserWikiItem)}
               <button
                 className={cn("river-menu-item", !activeSubwikiId && "is-active")}
                 type="button"
@@ -504,7 +541,7 @@ function Header({
                   leaveWiki(() => switchToMainWiki().then(reloadPage)).catch(showError);
                 }}
               >
-                {siteTitle || "Main wiki"}
+                <span className="truncate">{siteTitle || "Main wiki"}</span>
               </button>
               {subwikis.map((entry) => (
                 <button
@@ -523,20 +560,48 @@ function Header({
                   {entry?.name}
                 </button>
               ))}
-              <button
-                className="river-menu-item"
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setCreateName("");
-                  setCreatePathDirty(false);
-                  setCreatePath(joinPath(mainRootPath, "subwiki"));
-                  setCreateError(null);
-                  setCreateOpen(true);
-                }}
-              >
-                Create sub wiki…
-              </button>
+              {wikis.slice(openIndex + 1).map(browserWikiItem)}
+              {(mainRootPath || browserWikis) && <div className="river-menu-separator" role="separator" />}
+              {browserWikis && (
+                <button
+                  className="river-menu-item"
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    window.parent.postMessage({ type: "tiddly:new-wiki" }, "*");
+                  }}
+                >
+                  New wiki…
+                </button>
+              )}
+              {openIndex >= 0 && (
+                <button
+                  className="river-menu-item"
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    window.parent.postMessage({ type: "tiddly:delete-wiki" }, "*");
+                  }}
+                >
+                  Delete wiki…
+                </button>
+              )}
+              {mainRootPath && (
+                <button
+                  className="river-menu-item"
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setCreateName("");
+                    setCreatePathDirty(false);
+                    setCreatePath(joinPath(mainRootPath, "subwiki"));
+                    setCreateError(null);
+                    setCreateOpen(true);
+                  }}
+                >
+                  New sub-wiki…
+                </button>
+              )}
               {canPublish() && (
                 <button
                   className="river-menu-item"
@@ -602,7 +667,20 @@ function Header({
         <span className="kbd">⌘K</span>
       </button>
       <div className="tb-end" ref={endRef}>
+        {saveState && (
+          <div className="tb-save [-webkit-app-region:no-drag]">
+            <span>{saveState.status}</span>
+            <Button
+              className="tb-save-action"
+              type="button"
+              onClick={() => window.parent.postMessage({ type: "tiddly:open-sync" }, "*")}
+            >
+              {saveState.action}
+            </Button>
+          </div>
+        )}
         <Anchor name="header-actions" className="tb-anchor [-webkit-app-region:no-drag]" />
+        <NewMenu listTypes={() => listNoteTypes($tw.wiki)} onCreate={createFromType} />
         <div
           className="tb-seg [-webkit-app-region:no-drag]"
           role="group"
@@ -638,7 +716,7 @@ function Header({
             </Button>
           )}
         </div>
-        {isTablet && (
+        {isCompact && !isMobile && (
           <Button
             variant="ghost"
             className="-mr-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
@@ -651,7 +729,7 @@ function Header({
             <PanelRight aria-hidden />
           </Button>
         )}
-        {!isMobile && !isTablet && <DetailsPanelToggle hasDetails={hasDetails} />}
+        {!isCompact && <DetailsPanelToggle hasDetails={hasDetails} />}
       </div>
       {createOpen && (
         <div
@@ -674,7 +752,7 @@ function Header({
               padding: "16px",
             }}
           >
-            <h3 style={{ margin: "0 0 10px 0" }}>Create SubWiki</h3>
+            <h3 style={{ margin: "0 0 10px 0" }}>New sub-wiki</h3>
             <div style={{ display: "grid", gap: "10px" }}>
               <label style={{ display: "grid", gap: "6px" }}>
                 <span style={{ fontWeight: 600 }}>Name</span>
@@ -1029,7 +1107,6 @@ function Header({
 function RiverHeader({
   openCount,
   workspaceCount,
-  createNewNote,
   onFilterChange,
   onSortChange,
   filterEnabled,
@@ -1235,15 +1312,6 @@ function RiverHeader({
         <button className="river-act" type="button" title="More" aria-label="More actions">
           <MoreIcon />
         </button>
-        <button
-          className="river-act river-act-new"
-          type="button"
-          title="New note"
-          aria-label="New note"
-          onClick={createNewNote}
-        >
-          <PlusIcon />
-        </button>
       </div>
     </div>
   );
@@ -1409,7 +1477,7 @@ const setSidebarDrawerOpen = (open: boolean): void => {
   window.dispatchEvent(new CustomEvent(SIDEBAR_DRAWER_EVENT, { detail: open }));
 };
 
-/** Wraps a sidebar action so that it also closes the phone drawer. */
+/** Wraps a sidebar action so that it also closes the drawer. */
 const closingDrawer =
   <Args extends unknown[]>(action: (...args: Args) => void) =>
   (...args: Args): void => {
@@ -1418,7 +1486,11 @@ const closingDrawer =
   };
 
 function SidebarDrawerListener(): null {
-  const { setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
+  // Else unfolding with the drawer open would bring it back on the next fold.
+  useEffect(() => {
+    if (!isMobile) setOpenMobile(false);
+  }, [isMobile, setOpenMobile]);
   useEffect(() => {
     const onDrawer = (event: Event) => setOpenMobile((event as CustomEvent<boolean>).detail);
     window.addEventListener(SIDEBAR_DRAWER_EVENT, onDrawer);
@@ -1436,10 +1508,7 @@ function Sidebar({
   navigateOpenSolo,
   navigateHome,
 }: SidebarProps): ReactElement {
-  const isMobile = useIsMobile();
-  const isTablet = useIsTablet();
-  const sidebarShown = useSidebarShown();
-  const hidden = isTablet && !sidebarShown;
+  const isCompact = useIsCompact();
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
   const showsReminders = hasView(REMINDERS_VIEW_TITLE) && remindersCount > 0;
@@ -1447,19 +1516,14 @@ function Sidebar({
   const userTiddlers = wiki
     .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
     .filter((t) => !trashed.has(t));
+  const dashboards = hasView(HOME_VIEW_TITLE)
+    ? userTiddlers.filter((title) => parseTwList(wiki.getTiddler(title)?.fields?.tags).includes(DASHBOARD_TAG))
+    : [];
 
   return (
-    <SidebarProvider
-      className={cn(
-        "shrink-0",
-        isTablet && "overflow-hidden transition-[width] duration-200 motion-reduce:transition-none",
-        isMobile || hidden ? "w-0" : "w-(--sidebar-width)",
-      )}
-      // React 18 has no `inert` prop, so it goes through as a plain attribute.
-      {...(hidden ? { inert: "" } : {})}
-    >
+    <SidebarProvider className={cn("shrink-0", isCompact ? "w-0" : "w-(--sidebar-width)")}>
       <SidebarDrawerListener />
-      <ShadcnSidebar collapsible={isMobile ? "offcanvas" : "none"} className="border-r border-sidebar-border">
+      <ShadcnSidebar collapsible={isCompact ? "offcanvas" : "none"} className="border-r border-sidebar-border">
         <SidebarContent className="pt-1">
           <SidebarMenu>
             {hasView(HOME_VIEW_TITLE) && (
@@ -1467,6 +1531,25 @@ function Sidebar({
                 <SidebarMenuButton isActive={activeTiddler === HOME_VIEW_TITLE} onClick={navigateHome}>
                   <DocIcon />
                   <span>Home</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
+            {dashboards.map((title) => (
+              <SidebarMenuItem key={title} data-tiddly-part="sidebar:dashboard">
+                <SidebarMenuButton isActive={activeTiddler === title} onClick={() => navigateOpenSolo(title)}>
+                  <DashboardIcon />
+                  <span>{title}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+            {hasView(HOME_VIEW_TITLE) && (
+              <SidebarMenuItem data-tiddly-part="sidebar:new-dashboard">
+                <SidebarMenuButton
+                  className="text-muted-foreground"
+                  onClick={closingDrawer(() => window.dispatchEvent(new CustomEvent(NEW_DASHBOARD_EVENT)))}
+                >
+                  <Plus aria-hidden />
+                  <span>New dashboard</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
@@ -1553,28 +1636,6 @@ function Sidebar({
                 >
                   <DocIcon />
                   <span>Zettelkasten</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            )}
-            {hasView(TREE_VIEW_TITLE) && (
-              <SidebarMenuItem data-tiddly-part="sidebar:trees">
-                <SidebarMenuButton
-                  isActive={activeTiddler === TREE_VIEW_TITLE}
-                  onClick={() => navigateOpenSolo(TREE_VIEW_TITLE)}
-                >
-                  <TreeIcon />
-                  <span>Trees</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            )}
-            {hasView(CANVAS_PANE_TITLE) && (
-              <SidebarMenuItem data-tiddly-part="sidebar:canvas">
-                <SidebarMenuButton
-                  isActive={wiki.getTiddlerText(CANVAS_OPEN_STATE_TITLE, "").trim() !== ""}
-                  onClick={closingDrawer(() => openCanvasPane())}
-                >
-                  <CanvasIcon />
-                  <span>Canvas</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
@@ -1777,29 +1838,17 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
   }
 };
 
-/** The panel is the only place that shows a selected node, so selecting one brings a hidden panel back. */
-function GraphSelectionReveal(): null {
-  const count = useGraphSelectionCount();
-  const seen = useRef(count);
-  useEffect(() => {
-    if (count === seen.current) return;
-    seen.current = count;
-    // Not in the effect itself: revealing flushes a render, which React does not allow there.
-    queueMicrotask(revealDetailsPanel);
-  }, [count]);
-  return null;
-}
-
 /** The right-hand pane on desktop; a sheet from the bottom on a phone, and from the right on a tablet. */
 function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement | null {
   const isMobile = useIsMobile();
-  const isTablet = useIsTablet();
-  const isSheet = isMobile || isTablet;
+  const isSheet = useIsCompact();
   const title = inspectedTitle($tw.wiki, (isSheet && detailsTitle) || focusedTitle);
+  useEffect(() => {
+    if (!isSheet && detailsTitle) closeDetails();
+  }, [isSheet, detailsTitle, closeDetails]);
   if (!isSheet)
     return title ? (
       <DetailsPanelFrame>
-        {title === GRAPH_VIEW_TITLE && <GraphSelectionReveal />}
         <InspectorPanel focusedTitle={title} navigate={navigate} className="border-l" />
       </DetailsPanelFrame>
     ) : null;
@@ -1947,16 +1996,12 @@ function DocIcon() {
   return <FileText aria-hidden className="text-muted-foreground" />;
 }
 
+function DashboardIcon() {
+  return <LayoutDashboard aria-hidden className="text-muted-foreground" />;
+}
+
 function GraphIcon() {
   return <Waypoints aria-hidden className="text-muted-foreground" />;
-}
-
-function CanvasIcon() {
-  return <Workflow aria-hidden className="text-muted-foreground" />;
-}
-
-function TreeIcon() {
-  return <Network aria-hidden className="text-muted-foreground" />;
 }
 
 function ChevronIcon() {
@@ -1999,14 +2044,11 @@ function MoreIcon() {
   return <Ellipsis aria-hidden />;
 }
 
-function PlusIcon() {
-  return <Plus aria-hidden />;
-}
-
 const RIVER_FILTER_MODE_TITLE = "$:/state/tiddly-ui/river/filter";
 const RIVER_SORT_MODE_TITLE = "$:/state/tiddly-ui/river/sort";
 const RIVER_FILTER_BACKUP_TITLE = "$:/state/tiddly-ui/river/filter-backup";
 const RIVER_STORY_TITLE = "$:/StoryList";
+const HISTORY_TITLE = "$:/HistoryList";
 const GRAPH_LOCKED_BODY_CLASS = "tiddly-graph-locked";
 const GRAPH_LOCK_STATE_TITLE = "$:/state/tiddly-ui/graph/locked";
 
@@ -2037,7 +2079,6 @@ function applyGraphLockedUi(locked: boolean): void {
     else element.removeAttribute("hidden");
   });
   const buttonSelectors = [
-    'button[aria-label="New note"]',
     'button[aria-label="Filter"]',
     'button[aria-label="Sort"]',
     'button[aria-label="More actions"]',
@@ -2090,6 +2131,23 @@ function extractAuthorCandidates(fields: Record<string, unknown>): string[] {
 class ReactWidget extends BaseWidget {
   protected _root: Root | null = null;
 
+  /** Links from plugins (see {@link Anchor}) navigate through here. Like the shell's own links,
+   *  they close the phone's sidebar drawer and replace the graph. */
+  dispatchEvent(event: Record<string, unknown>): boolean {
+    if (event.type === "tm-navigate" && event.widget && event.navigateTo) {
+      setSidebarDrawerOpen(false);
+      this.leaveGraph();
+    }
+    return super.dispatchEvent(event);
+  }
+
+  /** The graph page allows no other tiddler beside it, so leave it before opening one. */
+  protected leaveGraph(): void {
+    if (!storyContainsGraph(getStoryTitles($tw.wiki))) return;
+    writeStringState(GRAPH_LOCK_STATE_TITLE, "");
+    this.dispatchEvent({ type: "tm-close-tiddler", param: GRAPH_VIEW_TITLE, tiddlerTitle: GRAPH_VIEW_TITLE });
+  }
+
   protected renderReact(): ReactElement {
     return <></>;
   }
@@ -2101,7 +2159,12 @@ class ReactWidget extends BaseWidget {
     const container = document.createElement("div");
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
-    this._root = createRoot(container);
+    // Ids are per root. Without a prefix, a dialog in another root can take its name from this one.
+    const root = createRoot(container, { identifierPrefix: "shell" });
+    this._root = {
+      render: (tree) => root.render(<HostWidget.Provider value={this}>{tree}</HostWidget.Provider>),
+      unmount: () => root.unmount(),
+    };
     this._root.render(this.renderReact());
   }
 
@@ -2206,7 +2269,7 @@ class ReactWidget extends BaseWidget {
 // ─── Header widget ──────────────────────────────────────────────────────────
 
 class HeaderWidget extends ReactWidget {
-  private hasNavigateOpenSoloListener = false;
+  private hasListeners = false;
 
   private onNavigateOpenSolo = (event: Event): void => {
     const detail = (event as CustomEvent<{ title?: unknown }>).detail;
@@ -2215,24 +2278,49 @@ class HeaderWidget extends ReactWidget {
     this.navigateOpenSolo(title);
   };
 
-  private ensureNavigateOpenSoloListener = (): void => {
-    if (this.hasNavigateOpenSoloListener) return;
+  /** The command palette asks for a new note by its kind. */
+  private onNewNote = (event: Event): void => {
+    const id = (event as CustomEvent<string>).detail;
+    const type = listNoteTypes($tw.wiki).find((entry) => entry.id === id);
+    if (type) this.createFromType(type);
+  };
+
+  private ensureListeners = (): void => {
+    if (this.hasListeners) return;
     window.addEventListener(NAVIGATE_OPEN_SOLO_EVENT, this.onNavigateOpenSolo as EventListener);
-    this.hasNavigateOpenSoloListener = true;
+    window.addEventListener(NEW_NOTE_EVENT, this.onNewNote);
+    this.hasListeners = true;
   };
 
   execute(): void {
-    this.ensureNavigateOpenSoloListener();
+    this.ensureListeners();
     super.execute();
   }
 
   onDestroy(): void {
-    if (this.hasNavigateOpenSoloListener) {
+    if (this.hasListeners) {
       window.removeEventListener(NAVIGATE_OPEN_SOLO_EVENT, this.onNavigateOpenSolo as EventListener);
-      this.hasNavigateOpenSoloListener = false;
+      window.removeEventListener(NEW_NOTE_EVENT, this.onNewNote);
+      this.hasListeners = false;
     }
     super.onDestroy();
   }
+
+  /** Creates a note of this kind and opens it. Returns true when the note takes the focus. */
+  private createFromType = (type: NoteType): boolean => {
+    const { wiki } = $tw;
+    this.leaveGraph();
+    const topBefore = getStoryTitles(wiki)[0];
+    const historyBefore = wiki.getTiddler(HISTORY_TITLE);
+    const created = createNote($tw as unknown as NoteTypeTw, this, type);
+    if (created) this.navigate(created);
+    const top = getStoryTitles(wiki)[0];
+    const navigated = top !== topBefore || wiki.getTiddler(HISTORY_TITLE) !== historyBefore;
+    const title = created ?? (navigated ? top : undefined);
+    if (title && type.focus === "text") focusNoteText(document, title);
+    else if (title) wiki.addTiddler(new $tw.Tiddler({ title: NAME_NOTE_TITLE, text: title }));
+    return Boolean(title);
+  };
 
   private openCmdk = (): void => {
     window.dispatchEvent(new CustomEvent("tiddly-ui-cmdk-open"));
@@ -2357,6 +2445,7 @@ class HeaderWidget extends ReactWidget {
         navigate={this.navigate}
         navigateOpenSolo={this.navigateOpenSolo}
         openCmdk={this.openCmdk}
+        createFromType={this.createFromType}
         switchToMainWiki={this.switchToMainWiki}
         switchToSubwiki={this.switchToSubwiki}
         configureActiveSubwiki={this.configureActiveSubwiki}
@@ -2394,10 +2483,6 @@ class RiverHeaderWidget extends ReactWidget {
       }
     }
     return [...values].sort((a, b) => normalizeValue(a).localeCompare(normalizeValue(b)));
-  };
-
-  private createNewNote = (): void => {
-    window.dispatchEvent(new CustomEvent("tiddly-ui-new-note"));
   };
 
   private getFilterMode = (): RiverFilterMode => {
@@ -2508,7 +2593,6 @@ class RiverHeaderWidget extends ReactWidget {
       <RiverHeader
         openCount={openCount}
         workspaceCount={workspaceCount}
-        createNewNote={this.createNewNote}
         onFilterChange={this.setFilterMode}
         onSortChange={this.setSortMode}
         filterEnabled={openCount > 0}
@@ -2660,6 +2744,11 @@ if ($tw.browser) {
   leaveWiki = installLeaveWiki(window, () => $tw.syncer as ReturnType<Parameters<typeof installLeaveWiki>[1]>);
   installMarkdownConvert(window, $tw as unknown as Parameters<typeof installMarkdownConvert>[1]);
   void runPreview(window, $tw as unknown as Parameters<typeof runPreview>[1]);
+  // A form in a note has no submit handler, so it would load its address in place of the wiki.
+  window.addEventListener("submit", (event) => {
+    const method = event.submitter?.getAttribute("formmethod") ?? (event.target as Element).getAttribute("method");
+    if (method?.toLowerCase() !== "dialog") event.preventDefault();
+  });
 }
 function normalizeValue(value: string): string {
   return value.trim().toLowerCase();
