@@ -1,4 +1,4 @@
-import { render, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler, twReloadWikiStore } from "../../src/lib/api";
@@ -335,7 +335,11 @@ describe("home integration", () => {
   });
 
   it("moves, resizes and removes tiles on Home with the keyboard, and puts a removed tile back", async () => {
-    const { iframeDoc, iframeQueries, user } = await openHome();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome();
+    const threeColumns = { display: "grid", gridTemplateColumns: "300px 300px 300px" } as CSSStyleDeclaration;
+    const computed = iframeWin.getComputedStyle.bind(iframeWin);
+    iframeWin.getComputedStyle = (element, pseudo) =>
+      element.matches(".home-grid-body") ? threeColumns : computed(element, pseudo);
     const names = () => [...iframeDoc.querySelectorAll(".home-widget-card > h2")].map((heading) => heading.textContent);
     const control = (role: string, name: RegExp) => iframeQueries.findByRole(role, { name });
     await user.click(await control("button", /^Edit tiles$/));
@@ -377,6 +381,26 @@ describe("home integration", () => {
     await waitFor(() =>
       frame(iframeDoc, "Reading").getByRole("button", { name: "Move Links. Use the arrow keys or drag." }),
     );
+  });
+
+  it("finishes a drag although a note changes meanwhile", async () => {
+    const { iframeDoc, iframeQueries, iframeWin } = await openHome();
+    const names = () => [...iframeDoc.querySelectorAll(".home-widget-card > h2")].map((heading) => heading.textContent);
+    const { HTMLElement } = iframeWin as unknown as { HTMLElement: { prototype: Element } };
+    HTMLElement.prototype.setPointerCapture = () => {};
+    fireEvent.click(await iframeQueries.findByRole("button", { name: "Edit tiles" }));
+    const handle = await iframeQueries.findByRole("button", { name: /^Move Notes/ });
+    const [today, notes] = iframeDoc.querySelectorAll(".home-widget-card");
+    iframeDoc.elementsFromPoint = () => [today];
+    const { MouseEvent } = iframeWin as unknown as { MouseEvent: typeof globalThis.MouseEvent };
+    const point = { bubbles: true, button: 0, clientX: 300, clientY: 300 };
+    fireEvent(handle, new MouseEvent("pointerdown", point));
+    await waitFor(() => expect((notes as HTMLElement).style.order).toBe("0"));
+    addTiddler(iframeWin, { title: "From another device", text: "" });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    fireEvent(handle, new MouseEvent("pointerup", point));
+    await waitFor(() => expect(names().slice(0, 2)).toEqual(["Notes", "Today"]));
+    await notesWidget(iframeDoc).findByText("From another device");
   });
 
   it("says that no tag matches, takes a web address as typed, and keeps the picked links after Back", async () => {

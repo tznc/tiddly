@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { homeTiles, parseLinks, readTiles } from "./dashboard-core";
+import { homeTiles, parseLinks, readTiles, sizeChoices } from "./dashboard-core";
 
 const attr = (value: string) => ({ type: "string", value });
 const tile = (attributes: Record<string, string>) => ({
@@ -45,6 +45,15 @@ describe("homeTiles", () => {
       { note: "Plan" },
       { show: "$:/a" },
     ]);
+  });
+});
+
+describe("sizeChoices", () => {
+  it("offers only sizes that look different, and always the tile's own", () => {
+    expect(sizeChoices(1, "wide")).toEqual([]);
+    expect(sizeChoices(2, "")).toEqual(["", "wide"]);
+    expect(sizeChoices(2, "full")).toEqual(["", "full"]);
+    expect(sizeChoices(3, "")).toEqual(["", "wide", "full"]);
   });
 });
 
