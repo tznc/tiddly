@@ -49,7 +49,7 @@ SrsReviewWidget.prototype.execute = function () {};
 SrsReviewWidget.prototype.refresh = function () {
   return false;
 };
-SrsReviewWidget.prototype.destroy = function (this: WidgetInstance) {
+SrsReviewWidget.prototype.onDestroy = function (this: WidgetInstance) {
   this.__srsRoot?.unmount?.();
   this.__srsRoot = null;
 };
@@ -86,7 +86,7 @@ SrsHomeWidget.prototype.refresh = function (this: WidgetInstance, changedTiddler
   }
   return false;
 };
-SrsHomeWidget.prototype.destroy = SrsReviewWidget.prototype.destroy;
+SrsHomeWidget.prototype.onDestroy = SrsReviewWidget.prototype.onDestroy;
 
 if (typeof $tw !== "undefined" && $tw.browser) {
   exports["tiddly-srs-review"] = SrsReviewWidget;
