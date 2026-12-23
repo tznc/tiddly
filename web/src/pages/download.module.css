@@ -217,9 +217,17 @@
 
 .soon {
   margin-left: auto;
+  white-space: nowrap;
   font-size: var(--t-label);
 }
 
 .note {
   margin: var(--s-4) 0 0;
+}
+
+/* On the narrowest phones, a store button's label and "Coming soon" share one line. */
+@media (max-width: 400px) {
+  .row {
+    padding: 0 var(--s-4);
+  }
 }
