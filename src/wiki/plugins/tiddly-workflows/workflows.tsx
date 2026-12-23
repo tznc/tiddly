@@ -8,6 +8,7 @@ import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTi
 import { Input } from "../components/ui/input";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 
+import { takeNewRequest } from "../lib/note-types";
 import {
   ACTION_TYPES,
   ACTION_TYPE_LABELS,
@@ -24,6 +25,9 @@ import {
   type WorkflowActionType,
   type WorkflowDefinition,
 } from "./shared";
+
+/** The Workflow kind in the New… menu sets this tiddler. */
+export const NEW_WORKFLOW_TITLE = "$:/temp/tiddly-workflows/new";
 
 export interface WikiTiddler {
   fields: Record<string, unknown>;
@@ -499,6 +503,10 @@ export function WorkflowsPage({ wiki, Tiddler }: WorkflowsPageProps): ReactEleme
       return undefined;
     }
   }, []);
+
+  useEffect(() => {
+    if (takeNewRequest(wiki, NEW_WORKFLOW_TITLE)) setEditing("new");
+  }, [wiki, version]);
 
   const runNow = async (title: string) => {
     setRunError(null);
