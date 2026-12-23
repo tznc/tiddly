@@ -1,10 +1,10 @@
 ---
-description: "Import selected files on desktop, avoid replacing matching titles and verify partial imports."
+description: "Import selected files, avoid replacing matching titles and verify partial imports."
 ---
 
 # Import TiddlyWiki JSON and .tid files
 
-Open the destination wiki in Tiddly desktop. To work on an existing folder directly, [open its root](./open-tiddlywiki-folder.md) instead.
+Open the destination wiki in Tiddly. The web app takes `.tid` and `.json` files; the desktop app takes [more formats](../reference/file-formats.md). To work on an existing folder directly, [open its root](./open-tiddlywiki-folder.md) instead.
 
 :::warning[Check trust and title collisions]
 Only import trusted files. Wikitext, macros and scripts can run inside your wiki. An imported `.tid` or JSON record titled `Reading list` can replace the existing Reading list even if the filename differs. [Back up the wiki](./back-up-wiki.md) before continuing.

@@ -6,7 +6,7 @@ description: "Inspect a TiddlyWiki plugin pack, approve its exact contents and r
 
 Use a [working copy](./back-up-wiki.md) when testing imported code. Check [compatibility](../reference/compatibility.md) for server dependencies and look up any required [built-in widgets](../reference/plugins/index.md).
 
-1. [Import the pack](./import-tiddlers.md). A recognized plugin stays off pending review.
+1. Choose **Settings → Plugins → Add from file** and pick the pack’s `.json` or `.tid` file, or [drop it on the app](./import-tiddlers.md). A recognized plugin stays off pending review.
 2. Choose **Review** from the notification or open **Settings → Plugins** and select **Review** beside the pack.
 3. Check the title, source, JavaScript modules, replaced tiddlers and flagged capabilities. A stylesheet pack requesting network or native access deserves investigation. Leave it disabled if you cannot account for a capability.
 4. If you trust this exact version, choose **Approve and reload**. Reopen a page that depends on it and check the expected widget, filter or stylesheet.
