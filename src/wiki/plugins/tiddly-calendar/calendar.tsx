@@ -1,4 +1,4 @@
-import { BellIcon, CalendarDaysIcon, MapPinIcon, RepeatIcon } from "lucide-react";
+import { BellIcon, CalendarDaysIcon, MapPin, RepeatIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
@@ -394,7 +394,7 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
             <span>{formatEventTimeRange(event)}</span>
             {event.location ? (
               <span className="flex min-w-0 items-center gap-1">
-                <MapPinIcon aria-label="Location" className="size-3 shrink-0" />
+                <MapPin aria-hidden className="shrink-0" size={12} />
                 {event.location}
               </span>
             ) : null}
