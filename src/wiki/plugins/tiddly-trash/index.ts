@@ -32,7 +32,7 @@ import {
 } from "./trash-core";
 import { stashNotes } from "../lib/stash-notes";
 import { repointCard } from "../lib/tree-family";
-import { createdOrModifiedKey, isProtectedTitle } from "../shared-utils";
+import { isProtectedTitle } from "../shared-utils";
 
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -150,26 +150,12 @@ function addTitleToStoryTop(wiki: Wiki, storyTitle: string, title: string): void
   wiki.addTiddler(new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next }));
 }
 
-function pickFallbackTrashTitle(wiki: Wiki): string | undefined {
-  const candidates = wiki
-    .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]]")
-    .filter((title) => !isProtectedTitle(title) && !!wiki.getTiddler(title));
-  candidates.sort((a, b) => {
-    const af = wiki.getTiddler(a)?.fields ?? {};
-    const bf = wiki.getTiddler(b)?.fields ?? {};
-    return createdOrModifiedKey(bf).localeCompare(createdOrModifiedKey(af)) || a.localeCompare(b);
-  });
-  return candidates[0];
-}
-
 function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[]): void {
-  if (!titles.length) return;
   const { store, removed } = stashNotes(readStore(wiki), wiki, titles, tiddlerFieldsToSerializable);
-  writeStore(wiki, store);
-  for (const title of removed) {
-    removeTitleFromStoryList(wiki, storyTitle, title);
-    wiki.deleteTiddler(title);
-  }
+  if (removed.length) writeStore(wiki, store);
+  // A page without a tiddler has nothing to keep, so trashing it only closes it.
+  for (const title of new Set([...titles, ...removed])) removeTitleFromStoryList(wiki, storyTitle, title);
+  for (const title of removed) wiki.deleteTiddler(title);
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
 }
 
@@ -229,36 +215,9 @@ MoveToTrashWidget.prototype.refresh = function (this: WidgetInstance, changedTid
 };
 
 MoveToTrashWidget.prototype.invokeAction = function (this: WidgetInstance & MoveAttrs) {
-  const wiki = this.wiki;
-  const actionTitles = [...new Set(collectActionTitles(wiki, this, this.actionFilter, this.actionTiddler))];
-  const storyTitle = this.storyTitle;
-  let titles = actionTitles.filter((title) => !isProtectedTitle(title) && !!wiki.getTiddler(title));
-  if (!titles.length) {
-    const fallback = wiki
-      .getTiddlerList(storyTitle)
-      .find((title) => !isProtectedTitle(title) && !!wiki.getTiddler(title));
-    if (fallback) titles = [fallback];
-  }
-  if (!titles.length) {
-    const fallback = pickFallbackTrashTitle(wiki);
-    if (fallback) titles = [fallback];
-  }
-  if (!titles.length) {
-    const startedAt = Date.now();
-    const retry = () => {
-      const fallback = pickFallbackTrashTitle(wiki);
-      if (fallback && (fallback !== "GettingStarted" || Date.now() - startedAt > 1500)) {
-        moveTitlesToTrash(wiki, storyTitle, [fallback]);
-        return;
-      }
-      if (Date.now() - startedAt <= 1500) {
-        setTimeout(retry, 100);
-      }
-    };
-    setTimeout(retry, 100);
-    return true;
-  }
-  moveTitlesToTrash(wiki, storyTitle, titles);
+  const requested = [...new Set(collectActionTitles(this.wiki, this, this.actionFilter, this.actionTiddler))];
+  const titles = requested.filter((title) => !isProtectedTitle(title));
+  if (titles.length) moveTitlesToTrash(this.wiki, this.storyTitle, titles);
   return true;
 };
 

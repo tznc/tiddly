@@ -14,11 +14,7 @@ Snooze or archive Inbox items and contribute content above or below the list.
 
 ## action-markdone
 
-:::danger[Check the selection first]
-If **none** of the supplied titles belongs to the current Inbox, this action falls back to **the entire Inbox**. This includes an empty filter or a stale title. Avoid invoking it automatically from a template or timer.
-:::
-
-The action archives eligible items, clears `inbox-snooze-until` and removes the titles from the story. The triage code writes the singular `tag` field. Check this separately from the standard `tags` field.
+The action archives the supplied titles, in the Inbox or not, clears `inbox-snooze-until` and removes the titles from the story. The triage code writes the singular `tag` field. Check this separately from the standard `tags` field.
 
 ## action-snoozeinbox
 
