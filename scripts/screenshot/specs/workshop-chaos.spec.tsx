@@ -136,7 +136,7 @@ export default () => <h1>Sent</h1>;`);
   }),
 );
 
-it.concurrent(
+it(
   "stays quick under a flood of logs, saves and big files",
   withWorkshop(async (qa) => {
     await qa.create("Flood");
