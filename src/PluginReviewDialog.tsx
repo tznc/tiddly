@@ -80,6 +80,10 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
   };
 
   const name = summary?.name ?? title ?? "";
+  const access =
+    import.meta.env.MODE === "web"
+      ? "it can read, change and delete your notes, use your Tiddly account and send your notes to other websites"
+      : "it can run code on your computer";
   return (
     <AlertDialog open={title !== null} onOpenChange={(open) => !open && onClose()}>
       <AlertDialogContent>
@@ -87,7 +91,7 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
           <AlertDialogTitle>Review {name}</AlertDialogTitle>
           <AlertDialogDescription>
             {summary?.modules.length
-              ? "This plugin contains JavaScript. Once approved it runs inside your wiki with the same access as the app, so it can run code on your computer. Approve it only if you trust where it came from."
+              ? `This plugin contains JavaScript. Once approved it runs inside your wiki with the same access as the app, so ${access}. Approve it only if you trust where it came from.`
               : "This plugin has no JavaScript. It can change how your wiki looks and add wikitext."}
           </AlertDialogDescription>
         </AlertDialogHeader>
