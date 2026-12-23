@@ -241,7 +241,7 @@ function Wiki({ wikiId }: WikiProps) {
         {pluginReview}
       </section>
       <SyncPanelHost />
-      <PublishHost />
+      <PublishHost wikiId={wikiId} />
       <SettingsDialog
         open={settingsOpen}
         tab={settingsTab}

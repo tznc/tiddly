@@ -1419,6 +1419,7 @@ function Sidebar({
   const isMobile = useIsMobile();
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
+  const showsReminders = hasView(REMINDERS_VIEW_TITLE) && remindersCount > 0;
 
   const userTiddlers = wiki
     .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
@@ -1450,7 +1451,7 @@ function Sidebar({
                 {inboxCount > 0 && <SidebarMenuBadge>{inboxCount}</SidebarMenuBadge>}
               </SidebarMenuItem>
             )}
-            {hasView(REMINDERS_VIEW_TITLE) && (
+            {hasView(REMINDERS_VIEW_TITLE) && !hasView(CALENDAR_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:reminders">
                 <SidebarMenuButton
                   isActive={activeTiddler === REMINDERS_VIEW_TITLE}
@@ -1499,11 +1500,15 @@ function Sidebar({
                 <SidebarMenuButton
                   isActive={activeTiddler === CALENDAR_VIEW_TITLE}
                   aria-label="Calendar view"
+                  title={
+                    showsReminders ? `${remindersCount} reminder${remindersCount === 1 ? "" : "s"} due` : undefined
+                  }
                   onClick={() => navigateOpenSolo(CALENDAR_VIEW_TITLE)}
                 >
                   <CalendarIcon />
                   <span>Calendar</span>
                 </SidebarMenuButton>
+                {showsReminders && <SidebarMenuBadge>{remindersCount}</SidebarMenuBadge>}
               </SidebarMenuItem>
             )}
             {hasView(ZETTELKASTEN_VIEW_TITLE) && (
