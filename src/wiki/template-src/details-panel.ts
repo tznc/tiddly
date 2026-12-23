@@ -22,14 +22,23 @@ const subscribe = (listener: () => void) => {
 
 export const useDetailsPanelOpen = (): boolean => useSyncExternalStore(subscribe, () => open);
 
+const setOpen = (next: boolean): void => {
+  open = next;
+  keepingReadingPosition(() => flushSync(() => listeners.forEach((listener) => listener())));
+};
+
+/** Opens the panel for something the user asked to see. Not saved, as it is not a choice about the panel. */
+export const revealDetailsPanel = (): void => {
+  if (!open) setOpen(true);
+};
+
 export const toggleDetailsPanel = (): void => {
-  open = !open;
+  setOpen(!open);
   try {
     localStorage.setItem(DETAILS_PANEL_STORAGE_KEY, open ? "open" : "closed");
   } catch {
     // Storage is off: the choice lasts until the wiki closes.
   }
-  keepingReadingPosition(() => flushSync(() => listeners.forEach((listener) => listener())));
 };
 
 /** ⌘\ or Ctrl+\. With Alt it is AltGr, which types a backslash on some keyboards. */

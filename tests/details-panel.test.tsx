@@ -67,6 +67,22 @@ it("is what Enter runs after typing its name in the palette", async () => {
   expect(isPanelShown()).toBe(false);
   expect((iframeWin as unknown as TwWindow).$tw.wiki.getTiddler("Untitled")).toBeUndefined();
 }, 30000);
+
+it("shows a hidden panel when a graph node is selected, without changing the saved choice", async () => {
+  const { iframeQueries, iframeWin, isPanelShown, show, toggle, user } = await open();
+  await user.click(toggle);
+  show("$:/plugins/tiddly-graph/ui/GraphView");
+  await iframeQueries.findByText("Graph · all tiddlers");
+  const select = () =>
+    iframeWin.dispatchEvent(
+      new (iframeWin as unknown as typeof globalThis).CustomEvent("tiddly-graph:select-node", {
+        detail: { title: "GettingStarted" },
+      }),
+    );
+  await waitFor(() => {
+    select();
+    expect(isPanelShown()).toBe(true);
+  });
   expect(iframeWin.localStorage.getItem("tiddly-details-panel")).toBe("closed");
 
   await user.click(toggle);
