@@ -409,6 +409,36 @@ describe("Board: card toolbar", () => {
   });
 });
 
+describe("Board: typing", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it("does not read the tree again for each key, and keeps the text when a sync draws the board", async () => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+    stubLayout();
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    const { rerender } = render(<Board rootTitle="Root" onBack={() => {}} />);
+    const user = userEvent.setup();
+    await user.dblClick(screen.getByText("Alpha"));
+    const editor = screen.getByRole<HTMLTextAreaElement>("textbox");
+    const { wiki } = (globalThis as unknown as { $tw: { wiki: { filterTiddlers: () => string[] } } }).$tw;
+    const reads = vi.spyOn(wiki, "filterTiddlers");
+    await user.keyboard(" one");
+    expect(reads).not.toHaveBeenCalled();
+
+    seedCard(store, "Root/Card 1", "Alpha from another device", "Root", 1000);
+    rerender(<Board rootTitle="Root" onBack={() => {}} />);
+    await user.keyboard(" two");
+    expect(screen.getByRole("textbox")).toBe(editor);
+    expect(editor.value).toBe("Alpha one two");
+    await user.keyboard("{Control>}{Enter}{/Control}");
+    expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha one two");
+  });
+});
+
 describe("Board: leaving a card and the board", () => {
   beforeEach(() => {
     window.HTMLElement.prototype.scrollIntoView = vi.fn();
