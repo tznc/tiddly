@@ -13,6 +13,7 @@ import {
   tiddlyStyleTitle,
 } from "./themes/contract";
 import { FIRST_PARTY_THEMES, THEME_CONFIG_TITLE } from "./themes/first-party";
+import UiZoomSettings from "./UiZoomSettings";
 import { THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 
 const LAYOUT_TITLE = "$:/layout";
@@ -125,6 +126,7 @@ const AppearanceSettings = ({ onWikiChanged }: AppearanceSettingsProps) => {
           {error}
         </p>
       )}
+      <UiZoomSettings />
       <OptionGroup
         label="Theme"
         value={selection?.theme ?? ""}
