@@ -92,8 +92,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
   const [draftText, setDraftText] = useState("");
   const containerRef = useRef<HTMLDivElement | null>(null);
-  // The card under the first press of a double-click. Selecting it scrolls the columns, so by the second click
-  // another card can be under the pointer.
+  // The card under the first press of a click or double-click. Closing an editor and selecting a card both move the
+  // cards, so another card can be under the pointer by the release or the second click.
   const pressedCardRef = useRef<string | null>(null);
 
   const nodes = loadNodes(rootTitle);
@@ -306,9 +306,10 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
           pressedCardRef.current = card?.dataset.card ?? null;
         }}
         onClickCapture={(event) => {
-          if (event.detail !== 2 || pressedCardRef.current === null) return;
+          if (pressedCardRef.current === null) return;
           event.stopPropagation();
-          beginEdit(pressedCardRef.current);
+          if (event.detail === 2) beginEdit(pressedCardRef.current);
+          else select(pressedCardRef.current);
         }}
         className="flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden bg-muted/25 px-5 py-4 outline-none"
       >
@@ -326,7 +327,6 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
               selectedTitle={activePath[depth]}
               editingTitle={editingTitle}
               draftText={draftText}
-              onSelect={select}
               onBeginEdit={beginEdit}
               onCommitEdit={commitEdit}
               onCancelEdit={cancelEdit}
@@ -367,7 +367,6 @@ interface ColumnProps {
   selectedTitle: string | undefined;
   editingTitle: string | null;
   draftText: string;
-  onSelect: (title: string) => void;
   onBeginEdit: (title: string) => void;
   onCommitEdit: () => void;
   onCancelEdit: () => void;
@@ -387,7 +386,6 @@ function Column({
   selectedTitle,
   editingTitle,
   draftText,
-  onSelect,
   onBeginEdit,
   onCommitEdit,
   onCancelEdit,
@@ -423,7 +421,6 @@ function Column({
           editing={title === editingTitle}
           draftText={draftText}
           hasChildren={hasChildren(title)}
-          onSelect={() => onSelect(title)}
           onBeginEdit={() => onBeginEdit(title)}
           onCommitEdit={onCommitEdit}
           onCancelEdit={onCancelEdit}
@@ -455,7 +452,6 @@ interface CardProps {
   draftText: string;
   hasChildren: boolean;
   cardRef?: Ref<HTMLDivElement>;
-  onSelect: () => void;
   onBeginEdit: () => void;
   onCommitEdit: () => void;
   onCancelEdit: () => void;
@@ -476,7 +472,6 @@ function Card({
   draftText,
   hasChildren,
   cardRef,
-  onSelect,
   onBeginEdit,
   onCommitEdit,
   onCancelEdit,
@@ -512,10 +507,6 @@ function Card({
           ? "border-l-primary opacity-100 shadow-md"
           : "border-l-transparent opacity-55 shadow-sm hover:opacity-90")
       }
-      onClick={(event) => {
-        event.stopPropagation();
-        onSelect();
-      }}
     >
       {editing ? (
         <textarea
