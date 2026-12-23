@@ -257,12 +257,15 @@ const MAX_LIST_ROWS = 10;
 interface HomeGridInstance extends WidgetInstance {
   isDashboard: true;
   childWidgets: ChildWidget[];
+  /** Filters of the lists that show all their notes. */
+  openLists: Set<string>;
   headerRoot?: Root;
   onDestroy?(): void;
 }
 
 function HomeGridWidget(this: HomeGridInstance, parseTreeNode: unknown, options: unknown) {
   this.childWidgets = [];
+  this.openLists = new Set();
   this.initialise(parseTreeNode, options);
 }
 HomeGridWidget.prototype = new Widget(undefined, undefined);
@@ -387,8 +390,8 @@ HomeGridWidget.prototype.renderTitle = function (
 const openAlone = (title: string) =>
   window.dispatchEvent(new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title } }));
 
-/** The dashboard whose name is open for editing when it appears. */
-let nameless = "";
+/** What to do with a dashboard's name when the dashboard appears. */
+let arriving: { page: string; name: "edit" | "focus" } | undefined;
 
 /**
  * The dashboard being edited. It is not in the widget, because TiddlyWiki replaces the widget each time
@@ -458,8 +461,8 @@ HomeGridWidget.prototype.renderHeader = function (
     this.domNodes[0].prepend(header);
     this.headerRoot = createRoot(header);
   }
-  const startRenaming = nameless === page;
-  if (startRenaming) nameless = "";
+  const nameOnOpen = arriving?.page === page ? arriving.name : undefined;
+  if (nameOnOpen) arriving = undefined;
   const moveToTrash = () => {
     if (isStartPage(wiki, page)) setStartPage(wiki, HOME_VIEW_TITLE);
     this.invokeActionString("<$action-movetotrash $tiddler=<<dashboard>>/>", this, null, { dashboard: page });
@@ -472,12 +475,15 @@ HomeGridWidget.prototype.renderHeader = function (
     // The tiles can come from another note, or from a second list on the page. A change would not reach those.
     canEdit: findDashboard(wiki.parseTiddler(page).tree)?.start === this.parseTreeNode.start,
     isStart: isStartPage(wiki, page),
-    startRenaming,
+    nameOnOpen,
     widgets,
-    rename: (name) => {
+    rename: (name, keepFocus) => {
+      const next = name.trim();
       const problem = renameDashboard(wiki, page, name);
-      if (!problem && name.trim() !== page) openAlone(name.trim());
-      return problem;
+      if (problem || next === page) return problem;
+      if (keepFocus) arriving = { page: next, name: "focus" };
+      openAlone(next);
+      return null;
     },
     duplicate: () => openForNaming(duplicateDashboard(wiki, page, tiles)),
     openAtStart: () => setStartPage(wiki, page),
@@ -507,7 +513,7 @@ HomeGridWidget.prototype.renderHeader = function (
 };
 
 const openForNaming = (title: string) => {
-  nameless = title;
+  arriving = { page: title, name: "edit" };
   openAlone(title);
 };
 
@@ -517,7 +523,7 @@ HomeGridWidget.prototype.renderTransclusion = function (this: HomeGridInstance, 
   child.render(body, null);
 };
 
-/** Buttons that open notes, at most MAX_LIST_ROWS of them. */
+/** Buttons that open notes: MAX_LIST_ROWS of them, and a button for the rest. */
 HomeGridWidget.prototype.renderNoteRows = function (this: HomeGridInstance, body: HTMLElement, filter: string) {
   const wiki = this.wiki;
   try {
@@ -532,13 +538,23 @@ HomeGridWidget.prototype.renderNoteRows = function (this: HomeGridInstance, body
     body.appendChild(tileText("No notes match yet."));
     return;
   }
-  const rows = titles.slice(0, MAX_LIST_ROWS).map((title) => {
+  const rows = titles.map((title) => {
     const caption = wiki.getTiddler(title)?.fields.caption;
     const open = () => this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     return tileButton(typeof caption === "string" && caption ? caption : title, open, "tiddly-tile-row");
   });
-  body.appendChild(tileGroup("tiddly-tile-list", rows));
-  if (titles.length > rows.length) body.appendChild(tileText(`${titles.length - rows.length} more`));
+  const isLong = rows.length > MAX_LIST_ROWS && !this.openLists.has(filter);
+  const rest = isLong ? rows.splice(MAX_LIST_ROWS) : [];
+  const list = tileGroup("tiddly-tile-list", rows);
+  body.appendChild(list);
+  if (rest.length === 0) return;
+  const showRest = () => {
+    this.openLists.add(filter);
+    more.replaceWith(...rest);
+    rest[0].focus();
+  };
+  const more = tileButton(`Show ${rest.length} more`, showRest, "tiddly-tile-row");
+  list.append(more);
 };
 
 HomeGridWidget.prototype.renderLinks = function (this: HomeGridInstance, body: HTMLElement, value: string) {

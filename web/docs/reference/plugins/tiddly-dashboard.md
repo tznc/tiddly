@@ -31,7 +31,7 @@ type: text/vnd.tiddlywiki
 
 | Attribute | Value |
 | --- | --- |
-| `list` | A filter. The tile lists the first 10 notes that match. |
+| `list` | A filter. The tile lists the first 10 notes that match, and a button shows the rest. |
 | `note` | Title of a note to show in full. |
 | `links` | Note titles and web addresses, as a TiddlyWiki list. |
 | `show` | Title of a card tiddler, such as one tagged `$:/tags/HomeWidget`. |

@@ -226,6 +226,30 @@ describe("home integration", () => {
     await waitFor(() => expect(storyList(iframeWin)).toEqual(["Dune"]));
   });
 
+  const addTiddler = (iframeWin: Window, fields: Record<string, string>) =>
+    (
+      iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: Record<string, string>): void } } }
+    ).$tw.wiki.addTiddler(fields);
+
+  it("shows the rest of a long list and keeps it open when a note changes", async () => {
+    const books = Object.fromEntries(
+      Array.from({ length: 12 }, (_, index) => [`Book ${index + 10}`, { tags: "Book", text: "" }]),
+    );
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: dashboardText('<$tile list="[tag[Book]sort[]]" title="To read"/>') },
+      ...books,
+    });
+    await user.click(await iframeQueries.findByRole("button", { name: "Reading" }));
+    await waitFor(() => frame(iframeDoc, "Reading").getByRole("button", { name: "Show 2 more" }));
+    expect(frame(iframeDoc, "Reading").queryByRole("button", { name: "Book 21" })).toBeNull();
+    await user.click(frame(iframeDoc, "Reading").getByRole("button", { name: "Show 2 more" }));
+    const next = frame(iframeDoc, "Reading").getByRole("button", { name: "Book 20" });
+    expect(iframeDoc.activeElement).toBe(next);
+
+    addTiddler(iframeWin, { title: "Book 22", tags: "Book" });
+    await waitFor(() => frame(iframeDoc, "Reading").getByRole("button", { name: "Book 22" }));
+  });
+
   it("does not draw a dashboard inside a dashboard", async () => {
     const { iframeDoc, iframeQueries, user } = await openHome({
       Loop: { ...DASHBOARD_FIELDS, text: dashboardText('<$tile note="Loop"/>') },
@@ -263,6 +287,8 @@ describe("home integration", () => {
       title,
     );
 
+  const focusedText = (iframeWin: Window) => iframeWin.document.activeElement?.textContent;
+
   it("creates a dashboard from the sidebar with its name ready to edit, then moves it to the Trash", async () => {
     const { iframeQueries, iframeWin, user } = await openHome();
     await user.click(await iframeQueries.findByRole("button", { name: "New dashboard" }));
@@ -275,6 +301,13 @@ describe("home integration", () => {
     await user.keyboard("Reading{Enter}");
     await waitFor(() => expect(storyList(iframeWin)).toEqual(["Reading"]));
     expect(titleExists(iframeWin, "New dashboard")).toBe(false);
+    await waitFor(() => expect(focusedText(iframeWin)).toBe("Reading"));
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Dashboard menu" }));
+    await user.click(await iframeQueries.findByRole("menuitem", { name: "Rename" }));
+    await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(focusedText(iframeWin)).toBe("Reading"));
 
     await user.click(await iframeQueries.findByRole("button", { name: "Dashboard menu" }));
     await user.click(await iframeQueries.findByRole("menuitem", { name: "Move to Trash" }));
