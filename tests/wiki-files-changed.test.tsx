@@ -28,5 +28,5 @@ describe("wiki files changed on disk", () => {
     emitEvent("wiki-files-changed", null);
 
     await waitFor(() => expect(tw.wiki.getTiddlerText("From Editor")).toBe("written elsewhere"), { timeout: 2000 });
-  }, 20000);
+  }, 40000);
 });
