@@ -263,6 +263,88 @@ a {
   padding: 0;
 }
 
+.tb-end {
+  display: contents;
+}
+
+.tb-brand {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.tb-brand .river-menu-wrap {
+  min-width: 0;
+}
+
+.tb-mark {
+  flex-shrink: 0;
+}
+
+.tb-title {
+  max-width: 100%;
+}
+
+/* Phones have room for icons only. The search button stays last. */
+@media (max-width: 767px) {
+  .tb-divider,
+  .tb-crumb,
+  .tb-icon > span:last-child,
+  .tb-search > span {
+    display: none;
+  }
+
+  .tb-search {
+    order: 1;
+    flex: 0 0 36px;
+    justify-content: center;
+    min-width: 0;
+    height: 28px;
+    padding: 0;
+  }
+}
+
+/* The search box sits in the centre of the window. Both sides get the same width, so long names
+   truncate on the left, and wide plugin buttons on the right shrink the search box. */
+@media (min-width: 768px) {
+  .tb {
+    --tb-search: min(clamp(220px, 36vw, 460px), 100% - 2 * var(--tb-end-content, 0px) - 20px);
+    --tb-side: calc((100% - var(--tb-search)) / 2 - 10px);
+  }
+
+  .tb-brand {
+    max-width: calc(var(--tb-side) - 110px);
+  }
+
+  .tb-crumb {
+    flex: 1 1 0;
+  }
+
+  .tb-spacer {
+    display: none;
+  }
+
+  .tb-search {
+    flex: 0 0 var(--tb-search);
+    min-width: 0;
+    max-width: none;
+    overflow: hidden;
+  }
+
+  .tb-search > span:not(.kbd) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tb-end {
+    display: flex;
+    flex: 0 0 var(--tb-side);
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+}
+
 .river-hd {
   display: flex;
   align-items: center;
