@@ -290,6 +290,8 @@ function Header({
   const [subwikis, setSubwikis] = useState<HeaderSubwikiRecord[]>([]);
   const [activeSubwikiId, setActiveSubwikiId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  /** Web only: where this wiki is kept, and the action that saves it. The parent shell sends it (SaveToAccount). */
+  const [saveState, setSaveState] = useState<{ status: string; action: string } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportMode, setExportMode] = useState<"static" | "singleHtml">("singleHtml");
   const [exportTheme, setExportTheme] = useState<"tiddly-theme" | "vanilla">("tiddly-theme");
@@ -382,6 +384,15 @@ function Header({
   }, [subwikis]);
 
   useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type === "tiddly:save-state") setSaveState(event.data.state ?? null);
+    };
+    window.addEventListener("message", onMessage);
+    window.parent.postMessage({ type: "tiddly:request-save-state" }, "*");
+    return () => window.removeEventListener("message", onMessage);
+  }, []);
+
+  useEffect(() => {
     const onOpenConfigure = (event: Event) => {
       const detail = (event as CustomEvent<{ id?: unknown; name?: unknown; path?: unknown }>).detail;
       const id = typeof detail?.id === "string" ? detail.id : "";
@@ -406,7 +417,7 @@ function Header({
     });
     for (const child of end.children) observer.observe(child);
     return () => observer.disconnect();
-  }, [isMobile]);
+  }, [isMobile, saveState]);
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -521,20 +532,23 @@ function Header({
                   {entry?.name}
                 </button>
               ))}
-              <button
-                className="river-menu-item"
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  setCreateName("");
-                  setCreatePathDirty(false);
-                  setCreatePath(joinPath(mainRootPath, "subwiki"));
-                  setCreateError(null);
-                  setCreateOpen(true);
-                }}
-              >
-                Create sub wiki…
-              </button>
+              {mainRootPath && <div className="river-menu-separator" role="separator" />}
+              {mainRootPath && (
+                <button
+                  className="river-menu-item"
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setCreateName("");
+                    setCreatePathDirty(false);
+                    setCreatePath(joinPath(mainRootPath, "subwiki"));
+                    setCreateError(null);
+                    setCreateOpen(true);
+                  }}
+                >
+                  New sub-wiki…
+                </button>
+              )}
               {canPublish() && (
                 <button
                   className="river-menu-item"
@@ -600,6 +614,18 @@ function Header({
         <span className="kbd">⌘K</span>
       </button>
       <div className="tb-end" ref={endRef}>
+        {saveState && (
+          <div className="tb-save [-webkit-app-region:no-drag]">
+            <span>{saveState.status}</span>
+            <Button
+              className="tb-save-action"
+              type="button"
+              onClick={() => window.parent.postMessage({ type: "tiddly:open-sync" }, "*")}
+            >
+              {saveState.action}
+            </Button>
+          </div>
+        )}
         <Anchor name="header-actions" className="tb-anchor [-webkit-app-region:no-drag]" />
         <NewMenu listTypes={() => listNoteTypes($tw.wiki)} onCreate={createFromType} />
         <div
@@ -673,7 +699,7 @@ function Header({
               padding: "16px",
             }}
           >
-            <h3 style={{ margin: "0 0 10px 0" }}>Create SubWiki</h3>
+            <h3 style={{ margin: "0 0 10px 0" }}>New sub-wiki</h3>
             <div style={{ display: "grid", gap: "10px" }}>
               <label style={{ display: "grid", gap: "6px" }}>
                 <span style={{ fontWeight: 600 }}>Name</span>

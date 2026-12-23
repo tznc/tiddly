@@ -69,6 +69,49 @@ describe("subwiki", () => {
     });
   });
 
+  it("separates the wiki list from the actions in the wiki selector", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeQueries, user } = await wiki.open();
+
+    await user.click(iframeBody.querySelector(".tb-title") as HTMLButtonElement);
+    const menu = await iframeQueries.findByRole("menu", { name: "Wiki selector" });
+    const children = Array.from(menu.children) as Element[];
+    const separator = children.findIndex((el) => el.getAttribute("role") === "separator");
+    const newSubwiki = children.indexOf(await iframeQueries.findByRole("button", { name: "New sub-wiki…" }));
+    expect(separator).toBe(1);
+    expect(newSubwiki).toBeGreaterThan(separator);
+    expect(iframeQueries.queryByRole("button", { name: "Create sub wiki…" })).toBeNull();
+  });
+
+  it("shows where a browser wiki is saved, and the save button, at the end of the top bar", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+    expect(iframeQueries.queryByRole("button", { name: "Save to account" })).toBeNull();
+
+    const state = { status: "Saved in this browser", action: "Save to account" };
+    iframeWin.postMessage({ type: "tiddly:save-state", state }, "*");
+    const save = await iframeQueries.findByRole("button", { name: "Save to account" });
+    expect(iframeBody.querySelector("header.tb > .tb-end > .tb-save")?.textContent).toBe(
+      "Saved in this browserSave to account",
+    );
+
+    const opened = new Promise<unknown>((resolve) => {
+      const onMessage = (event: MessageEvent) => {
+        if (event.data?.type !== "tiddly:open-sync") return;
+        window.removeEventListener("message", onMessage);
+        resolve(event.data);
+      };
+      window.addEventListener("message", onMessage);
+    });
+    await user.click(save);
+    await expect(opened).resolves.toEqual({ type: "tiddly:open-sync" });
+
+    iframeWin.postMessage({ type: "tiddly:save-state", state: null }, "*");
+    await waitFor(() => expect(iframeQueries.queryByRole("button", { name: "Save to account" })).toBeNull());
+  });
+
   it("creates subwiki from UI and updates configure/delete lifecycle on disk", async () => {
     render(<App />);
     wiki = new TestWiki();
@@ -77,7 +120,7 @@ describe("subwiki", () => {
     const menuButton = iframeBody.querySelector(".tb-title") as HTMLButtonElement;
     expect(menuButton).toBeTruthy();
     await user.click(menuButton);
-    await user.click(await iframeQueries.findByRole("button", { name: "Create sub wiki…" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "New sub-wiki…" }));
 
     const nameInput = await iframeQueries.findByPlaceholderText("Subwiki name");
     await user.type(nameInput, "Focus");
