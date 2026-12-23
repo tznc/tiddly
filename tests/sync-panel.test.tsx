@@ -44,8 +44,8 @@ const actions = (): SyncPanelActions => ({
   signOut: vi.fn(async () => {}),
 });
 
-const renderPanel = (state: SyncDriverState, a = actions()) => {
-  render(<SyncPanel open onOpenChange={() => {}} state={state} actions={a} />);
+const renderPanel = (state: SyncDriverState, a = actions(), web?: { accountWikiId: string | null }) => {
+  render(<SyncPanel open onOpenChange={() => {}} state={state} actions={a} web={web} />);
   return { a, user: userEvent.setup() };
 };
 
@@ -187,6 +187,36 @@ describe("SyncPanel", () => {
 
     await user.click(screen.getByRole("button", { name: "Upload as a new synced wiki" }));
     expect(a.enable).toHaveBeenCalled();
+  });
+
+  it("saves a browser wiki as a new wiki, never into one the account already has", async () => {
+    const a = actions();
+    a.listWikis = vi.fn(async () => [{ id: "w1", createdAt: "2026-12-14T12:00:00Z" }]);
+    const { user } = renderPanel(withStatus({}), a, { accountWikiId: null });
+
+    expect(screen.getByRole("dialog", { name: "Save to account" })).toBeTruthy();
+    await user.click(await screen.findByRole("button", { name: "Open a wiki from your account" }));
+    expect(a.openWeb).toHaveBeenCalledWith("dashboard");
+    expect(screen.queryByText(/Synced wiki created/)).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "Save this wiki to your account" }));
+    expect(a.enable).toHaveBeenCalledOnce();
+    expect(a.join).not.toHaveBeenCalled();
+  });
+
+  it("asks for no invites on the web, where they are not supported yet", async () => {
+    const { a } = renderPanel(withStatus({ linkedWikiId: "w1" }), actions(), { accountWikiId: "w1" });
+    expect(await screen.findByText("This device")).toBeTruthy();
+    expect(a.listInvites).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("connects an account wiki instead of saving it as a new one", async () => {
+    const { a, user } = renderPanel(withStatus({}), actions(), { accountWikiId: "w1" });
+    expect(screen.queryByRole("button", { name: "Save this wiki to your account" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Connect to account" }));
+    expect(a.join).toHaveBeenCalledWith("w1");
+    expect(a.enable).not.toHaveBeenCalled();
   });
 
   it("offers a subscription when sync needs payment", async () => {

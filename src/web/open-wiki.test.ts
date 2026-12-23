@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   accountWikiUrl,
+  isAccountWiki,
   moveUnsavedWiki,
   resolveWiki,
   shouldJoin,
@@ -39,6 +40,14 @@ describe("resolveWiki", () => {
   it("refuses a wiki this account cannot see", async () => {
     await expect(resolveWiki("ada/other", client())).rejects.toThrow("ada/other");
     await expect(resolveWiki("ada/garden", null)).rejects.toThrow("Sign in");
+  });
+});
+
+describe("isAccountWiki", () => {
+  it("is true only for a wiki opened by its account id", () => {
+    expect(isAccountWiki(ID)).toBe(true);
+    expect(isAccountWiki("unsaved")).toBe(false);
+    expect(isAccountWiki(`local-${ID}`)).toBe(false);
   });
 });
 
