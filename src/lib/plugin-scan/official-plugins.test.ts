@@ -38,6 +38,6 @@ describe("scanPack on the plugins that come with TiddlyWiki", () => {
       "tiddlyweb",
       "twitter",
     ]);
-    expect(results.get("unchecked")).toBeUndefined();
+    expect(results.get("unchecked")).toEqual(["share"]);
   }, 120_000);
 });

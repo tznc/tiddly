@@ -5,7 +5,28 @@
 
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { ChevronDown, Menu } from "lucide-react";
+import {
+  Calendar,
+  ChevronDown,
+  ChevronRight,
+  Ellipsis,
+  FileText,
+  Funnel,
+  Info,
+  Link,
+  List,
+  Menu,
+  Moon,
+  Network,
+  Plus,
+  Search,
+  Settings,
+  SquareTerminal,
+  Sun,
+  Trash2,
+  Workflow,
+  Zap,
+} from "lucide-react";
 
 import { runPreview } from "./plugin-preview";
 import { Anchor } from "../plugins/components/anchor";
@@ -552,7 +573,7 @@ function Header({
               setIsDarkMode(nextIsDarkMode);
             }}
           >
-            <span aria-hidden="true">{nextIsDarkMode ? "☾" : "☀"}</span>
+            {nextIsDarkMode ? <Moon aria-hidden size={13} /> : <Sun aria-hidden size={13} />}
           </Button>
         )}
       </div>
@@ -563,9 +584,7 @@ function Header({
         aria-label="Open command menu"
         data-tiddly-part="header:search"
       >
-        <span className="tb-search-ico" aria-hidden="true">
-          ⌕
-        </span>
+        <Search aria-hidden className="tb-search-ico" size={13} />
         <span>Search, jump, or run a command…</span>
         <span className="kbd">⌘K</span>
       </button>
@@ -973,24 +992,11 @@ function RiverHeader({
   const filterLabel = filterMode.type === "all" ? "All" : `${filterMode.type}: ${filterMode.value}`;
 
   return (
-    <div
-      className={cn(
-        "river-hd sticky top-0 z-[3] mx-auto w-full max-w-[800px] border-b border-border bg-background px-7 py-2.5",
-      )}
-    >
-      <div className="river-tabs" role="tablist" aria-label="Story views">
-        <span className="river-tab active" role="tab" aria-selected="true">
-          <RiverIcon /> River
-        </span>
-        <span className="river-tab" role="tab" aria-selected="false">
-          <ListIcon /> List
-        </span>
-      </div>
-      <div className="river-hd-spacer" />
+    <div className={cn("river-hd sticky top-0 z-[3] mx-auto w-full border-b border-border bg-background px-5 py-2.5")}>
+      <span className="river-meta mono">
+        {openCount} open · {workspaceCount} in workspace
+      </span>
       <div className="river-actions" ref={menuRootRef}>
-        <span className="river-meta mono">
-          {openCount} open · {workspaceCount} in workspace
-        </span>
         <div className="river-menu-wrap">
           <button
             className={cn("river-act", filterMode.type !== "all" && "river-act-active")}
@@ -1025,7 +1031,7 @@ function RiverHeader({
                   type="button"
                   onClick={() => setOpenSubmenu((prev) => (prev === "status" ? null : "status"))}
                 >
-                  Status <span className="river-menu-arrow">›</span>
+                  Status <ChevronRight aria-hidden className="river-menu-arrow" size={12} />
                 </button>
                 {openSubmenu === "status" && (
                   <div className="river-submenu">
@@ -1059,7 +1065,7 @@ function RiverHeader({
                   type="button"
                   onClick={() => setOpenSubmenu((prev) => (prev === "author" ? null : "author"))}
                 >
-                  Author <span className="river-menu-arrow">›</span>
+                  Author <ChevronRight aria-hidden className="river-menu-arrow" size={12} />
                 </button>
                 {openSubmenu === "author" && (
                   <div className="river-submenu">
@@ -1553,6 +1559,16 @@ function isEligibleFocusedTiddler(wiki: typeof $tw.wiki, title: string): boolean
   return !tiddler.fields["draft.of"];
 }
 
+/** The tiddler to show details for: a draft stands for the note it edits. "" on plugin pages and with nothing open. */
+function inspectedTitle(wiki: typeof $tw.wiki, title: string): string {
+  if (title === GRAPH_VIEW_TITLE) return title;
+  const draftOf = wiki.getTiddler(title)?.fields["draft.of"];
+  const note = typeof draftOf === "string" ? draftOf : title;
+  if (isEligibleFocusedTiddler(wiki, note)) return note;
+  // Until it is saved, a new note has only its draft.
+  return note !== title && !note.startsWith("$:/") ? title : "";
+}
+
 function getWordCount(text: string): number {
   const words = text.trim().match(/\S+/g);
   return words ? words.length : 0;
@@ -1688,22 +1704,25 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
 };
 
 /** The right-hand pane on desktop; on a phone, a sheet opened from a tiddler's More menu. */
-function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement {
+function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement | null {
   const isMobile = useIsMobile();
+  const title = inspectedTitle($tw.wiki, (isMobile && detailsTitle) || focusedTitle);
   if (!isMobile)
-    return <InspectorPanel focusedTitle={focusedTitle} navigate={navigate} className="w-[304px] shrink-0 border-l" />;
+    return title ? (
+      <InspectorPanel focusedTitle={title} navigate={navigate} className="w-[304px] shrink-0 border-l" />
+    ) : null;
   return (
-    <Sheet open={detailsTitle !== ""} onOpenChange={(open) => !open && closeDetails()}>
+    <Sheet open={detailsTitle !== "" && title !== ""} onOpenChange={(open) => !open && closeDetails()}>
       <SheetContent side="bottom" className="max-h-[75vh] gap-0 rounded-t-xl">
         <SheetHeader>
           <SheetTitle>Details</SheetTitle>
           <SheetDescription className="sr-only">Properties, tags and backlinks of this tiddler.</SheetDescription>
         </SheetHeader>
         <InspectorPanel
-          focusedTitle={detailsTitle || focusedTitle}
-          navigate={(title) => {
+          focusedTitle={title}
+          navigate={(target) => {
             closeDetails();
-            navigate(title);
+            navigate(target);
           }}
           className="min-h-0"
         />
@@ -1718,12 +1737,8 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
     return <GraphInspector navigate={navigate} />;
   }
   const wiki = $tw.wiki;
-  const hasFocus = isEligibleFocusedTiddler(wiki, focusedTitle);
-
-  const effectiveTab = hasFocus ? tab : null;
-
-  const focused = hasFocus ? wiki.getTiddler(focusedTitle) : undefined;
-  const fields = focused?.fields ?? {};
+  const fields = wiki.getTiddler(focusedTitle)?.fields ?? {};
+  const name = String(fields["draft.title"] ?? focusedTitle);
   const rawText = String(fields.text ?? "");
   const wordCount = getWordCount(rawText);
 
@@ -1732,47 +1747,35 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
   const createdTimestamp = formatInspectorTimestamp(fields.created);
   const modifiedTimestamp = formatInspectorTimestamp(fields.modified);
 
-  const backlinkTitles = hasFocus
-    ? wiki
-        .getTiddlerBacklinks(focusedTitle)
-        .filter((title) => isEligibleFocusedTiddler(wiki, title))
-        .sort((a, b) => a.localeCompare(b))
-    : [];
+  const backlinkTitles = wiki
+    .getTiddlerBacklinks(focusedTitle)
+    .filter((title) => isEligibleFocusedTiddler(wiki, title))
+    .sort((a, b) => a.localeCompare(b));
 
   return (
     <aside className={cn("flex flex-col overflow-hidden border-border bg-background", className)}>
       <Tabs className="insp-tabs">
-        <TabsTrigger
-          active={effectiveTab === "info"}
-          className="insp-tab"
-          disabled={!hasFocus}
-          onClick={() => setTab("info")}
-        >
+        <TabsTrigger active={tab === "info"} className="insp-tab" onClick={() => setTab("info")}>
           <InfoIcon /> Info
         </TabsTrigger>
-        <TabsTrigger
-          active={effectiveTab === "links"}
-          className="insp-tab"
-          disabled={!hasFocus}
-          onClick={() => setTab("links")}
-        >
+        <TabsTrigger active={tab === "links"} className="insp-tab" onClick={() => setTab("links")}>
           <LinkIcon /> Backlinks <Badge className="ct">{backlinkTitles.length}</Badge>
         </TabsTrigger>
       </Tabs>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {effectiveTab === "info" && (
+        {tab === "info" && (
           <>
             <Card className="insp-sect">
               <CardHeader className="insp-sect-hd">Properties</CardHeader>
               <CardContent>
                 <div className="insp-row">
                   <span className="k">Title</span>
-                  <span className="v">{focusedTitle}</span>
+                  <span className="v">{name}</span>
                 </div>
                 <div className="insp-row">
                   <span className="k">Path</span>
-                  <span className="v mono">{focusedTitle}</span>
+                  <span className="v mono">{name}</span>
                 </div>
                 <div className="insp-row">
                   <span className="k">Type</span>
@@ -1815,7 +1818,7 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
           </>
         )}
 
-        {effectiveTab === "links" && (
+        {tab === "links" && (
           <Card className="insp-sect">
             <CardHeader className="insp-sect-hd">{backlinkTitles.length} references</CardHeader>
             <CardContent>
@@ -1840,39 +1843,19 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
             </CardContent>
           </Card>
         )}
-
-        {!hasFocus && <div className="p-4 text-[11.5px] text-muted-foreground">Open a tiddler to see its details.</div>}
       </div>
     </aside>
   );
 }
 
 function AgentsIcon() {
-  return (
-    <svg
-      viewBox="0 0 14 14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect x="1.5" y="3" width="11" height="8" rx="1.5" />
-      <path d="M4 6.2l1.6 1.3L4 8.8" />
-      <path d="M7.2 8.8h2.6" />
-    </svg>
-  );
+  return <SquareTerminal aria-hidden size={13} />;
 }
 
 function DocIcon() {
   return (
     <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5">
-        <rect x="2" y="1" width="10" height="12" rx="1" />
-        <line x1="4" y1="5" x2="10" y2="5" />
-        <line x1="4" y1="8" x2="10" y2="8" />
-        <line x1="4" y1="11" x2="7" y2="11" />
-      </svg>
+      <FileText aria-hidden />
     </span>
   );
 }
@@ -1880,11 +1863,7 @@ function DocIcon() {
 function CanvasIcon() {
   return (
     <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-        <rect x="1.5" y="1.5" width="5" height="4" rx="0.8" />
-        <rect x="7.5" y="8.5" width="5" height="4" rx="0.8" />
-        <path d="M6.5 3.5h3v5" />
-      </svg>
+      <Workflow aria-hidden />
     </span>
   );
 }
@@ -1892,40 +1871,19 @@ function CanvasIcon() {
 function TreeIcon() {
   return (
     <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-        <rect x="1.5" y="1.5" width="4" height="3" rx="0.6" />
-        <rect x="8.5" y="1.5" width="4" height="3" rx="0.6" />
-        <rect x="5" y="9.5" width="4" height="3" rx="0.6" />
-        <path d="M3.5 4.5v2a1 1 0 001 1h1M10.5 4.5v2a1 1 0 01-1 1h-1M7 7.5v2" />
-      </svg>
+      <Network aria-hidden />
     </span>
   );
 }
 
 function ChevronIcon() {
-  return (
-    <svg
-      viewBox="0 0 10 10"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M2 3.5L5 6.5L8 3.5" />
-    </svg>
-  );
+  return <ChevronDown aria-hidden className="size-full" />;
 }
 
 function CalendarIcon() {
   return (
     <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-        <rect x="1.5" y="2.5" width="11" height="10" rx="1" />
-        <line x1="1.5" y1="5.5" x2="12.5" y2="5.5" />
-        <line x1="4" y1="1.2" x2="4" y2="3.5" />
-        <line x1="10" y1="1.2" x2="10" y2="3.5" />
-      </svg>
+      <Calendar aria-hidden />
     </span>
   );
 }
@@ -1933,10 +1891,7 @@ function CalendarIcon() {
 function TrashIcon() {
   return (
     <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-        <path d="M3.5 4.5v8h7v-8M5.5 4.5V3a1 1 0 011-1h1a1 1 0 011 1v1.5M2 4.5h10" />
-        <path d="M5.5 7.5v3M8.5 7.5v3" />
-      </svg>
+      <Trash2 aria-hidden />
     </span>
   );
 }
@@ -1944,16 +1899,7 @@ function TrashIcon() {
 function WorkflowIcon() {
   return (
     <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <svg
-        viewBox="0 0 14 14"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M8 1L3 7.5h3.5L6 13l5-6.5H7.5L8 1z" />
-      </svg>
+      <Zap aria-hidden />
     </span>
   );
 }
@@ -1961,102 +1907,33 @@ function WorkflowIcon() {
 function SettingsIcon() {
   return (
     <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-        <circle cx="7" cy="7" r="2" />
-        <path d="M7 1v1.5M7 11.5V13M1 7h1.5M11.5 7H13M2.6 2.6l1.1 1.1M10.3 10.3l1.1 1.1M2.6 11.4l1.1-1.1M10.3 3.7l1.1-1.1" />
-      </svg>
+      <Settings aria-hidden />
     </span>
   );
 }
 
 function InfoIcon() {
-  return (
-    <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round">
-      <circle cx="7" cy="7" r="5.5" />
-      <path d="M7 6v3M7 4h.01" />
-    </svg>
-  );
+  return <Info aria-hidden size={13} />;
 }
 
 function LinkIcon() {
-  return (
-    <svg
-      viewBox="0 0 14 14"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M5.5 8.5l3-3" />
-      <path d="M4.2 9.8l-1.1 1.1a2 2 0 102.8 2.8L7 12.6" />
-      <path d="M9.8 4.2l1.1-1.1a2 2 0 10-2.8-2.8L7 1.4" />
-    </svg>
-  );
-}
-
-function RiverIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect x="3" y="4" width="18" height="4" rx="1" />
-      <rect x="3" y="11" width="18" height="4" rx="1" />
-      <rect x="3" y="18" width="18" height="3" rx="1" />
-    </svg>
-  );
+  return <Link aria-hidden size={13} />;
 }
 
 function ListIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-      <line x1="7" y1="6" x2="20" y2="6" />
-      <line x1="7" y1="12" x2="20" y2="12" />
-      <line x1="7" y1="18" x2="20" y2="18" />
-      <circle cx="4" cy="6" r="0.8" fill="currentColor" />
-      <circle cx="4" cy="12" r="0.8" fill="currentColor" />
-      <circle cx="4" cy="18" r="0.8" fill="currentColor" />
-    </svg>
-  );
+  return <List aria-hidden size={12} />;
 }
 
 function FilterIcon() {
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M4 6h16l-6 7v5l-4-2v-3L4 6z" />
-    </svg>
-  );
+  return <Funnel aria-hidden size={13} />;
 }
 
 function MoreIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor">
-      <circle cx="6" cy="12" r="1.6" />
-      <circle cx="12" cy="12" r="1.6" />
-      <circle cx="18" cy="12" r="1.6" />
-    </svg>
-  );
+  return <Ellipsis aria-hidden size={13} />;
 }
 
 function PlusIcon() {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-      <line x1="12" y1="5" x2="12" y2="19" />
-      <line x1="5" y1="12" x2="19" y2="12" />
-    </svg>
-  );
+  return <Plus aria-hidden size={13} />;
 }
 
 const RIVER_FILTER_MODE_TITLE = "$:/state/tiddly-ui/river/filter";
