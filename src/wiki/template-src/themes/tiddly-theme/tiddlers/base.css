@@ -505,6 +505,8 @@ a {
 .insp-row .v {
   color: color-mix(in srgb, var(--foreground) 78%, transparent);
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
