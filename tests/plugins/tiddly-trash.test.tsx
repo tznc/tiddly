@@ -163,8 +163,8 @@ describe("trash integration", () => {
     expect(fields("Book/Card 1 (from trash)")).toMatchObject({ "tree-root": "Book", "tree-parent": "Book" });
   });
 
-  it("says so when a new title is already taken, until the title is edited again", async () => {
-    const { add, fields, iframeQueries, user } = await openTree();
+  it("says so when a new title is already taken, and stays in the title to try another", async () => {
+    const { add, fields, iframeDoc, iframeQueries, iframeWin, user } = await openTree();
     add({ title: "Novel", text: "mine" });
     add({ title: "$:/StoryList", list: ["Book"] });
     const title = await iframeQueries.findByText("Book", { selector: ".tc-title" });
@@ -175,7 +175,12 @@ describe("trash integration", () => {
     );
     expect(title.textContent).toBe("Book");
     expect(fields("Novel")?.text).toBe("mine");
+    expect(iframeDoc.activeElement).toBe(title);
+    expect(iframeWin.getSelection()?.toString()).toBe("Book");
 
+    await user.tab();
+    expect(iframeDoc.activeElement).not.toBe(title);
+    expect(iframeQueries.getByRole("alert")).toBeTruthy();
     await user.type(title, "s");
     await waitFor(() => expect(iframeQueries.queryByRole("alert")).toBeNull());
   });
