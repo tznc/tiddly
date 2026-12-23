@@ -8,25 +8,24 @@ describe("computeHomeSections", () => {
       title: `Note${index + 1}`,
       modified: `2026010100000${String(index).padStart(2, "0")}`,
     }));
-    const { pinned, recent } = computeHomeSections(candidates, new Set());
+    const { pinned, recent } = computeHomeSections(candidates);
     expect(pinned).toEqual([]);
     expect(recent).toHaveLength(MAX_HOME_RECENTS);
     expect(recent[0]).toBe("Note12");
     expect(recent[9]).toBe("Note3");
   });
 
-  it("excludes system, drafts, trash artifacts, trashed titles, and Home itself", () => {
+  it("excludes system, drafts, trash artifacts, and Home itself", () => {
     const candidates = [
       { title: HOME_TITLE, modified: "20260102000000000" },
       { title: "$:/SiteTitle", modified: "20260102000000000" },
       { title: "$:/plugins/tiddly-trash/ui/TrashView", modified: "20260102000000000" },
       { title: "$:/TiddlyTrash", modified: "20260102000000000" },
       { title: "Draft A", modified: "20260102000000000", draftOf: "Real A" },
-      { title: "Trashed Note", modified: "20260102000000000" },
       { title: "Keep Me", modified: "20260103000000000" },
     ];
 
-    const { pinned, recent } = computeHomeSections(candidates, new Set(["Trashed Note"]));
+    const { pinned, recent } = computeHomeSections(candidates);
     expect(pinned).toEqual([]);
     expect(recent).toEqual(["Keep Me"]);
   });
@@ -38,7 +37,7 @@ describe("computeHomeSections", () => {
       { title: "Beta", modified: "", created: "20260103000000000" },
     ];
 
-    const { recent } = computeHomeSections(candidates, new Set());
+    const { recent } = computeHomeSections(candidates);
     expect(recent).toEqual(["Beta", "Alpha", "Zulu"]);
   });
 
@@ -50,7 +49,7 @@ describe("computeHomeSections", () => {
       { title: "Unpinned Old", modified: "20260102000000000" },
     ];
 
-    const { pinned, recent } = computeHomeSections(candidates, new Set());
+    const { pinned, recent } = computeHomeSections(candidates);
     expect(pinned).toEqual(["Pinned New", "Pinned Old"]);
     expect(recent).toEqual(["Unpinned New", "Unpinned Old"]);
   });
@@ -66,7 +65,7 @@ describe("computeHomeSections", () => {
       modified: `2026020100000${String(index).padStart(2, "0")}`,
     }));
 
-    const { pinned, recent } = computeHomeSections([...pinnedCandidates, ...recentCandidates], new Set());
+    const { pinned, recent } = computeHomeSections([...pinnedCandidates, ...recentCandidates]);
     expect(pinned).toHaveLength(3);
     expect(recent).toHaveLength(MAX_HOME_RECENTS);
   });
