@@ -13,12 +13,16 @@ import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
 import { PublishHost } from "./publish/PublishHost";
 import { SaveToAccount } from "./sync/SaveToAccountBanner";
+import { BrowserWikisHost } from "./web/BrowserWikisHost";
+import { openedWiki } from "./web/open-wiki";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
 import type { PresencePeer } from "./sync/realtime";
 import { SyncProvider } from "./sync/SyncProvider";
 import { applyThemeModeClass, THEME_MODE_STORAGE_KEY, THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
 import { onWikiMessage } from "./wiki/plugins/lib/messages";
+
+const goTo = (url: string, replace = false) => (replace ? window.location.replace(url) : window.location.assign(url));
 
 // Install the bridge on the parent window eagerly so window.parent.__TW_TAURI_BRIDGE__
 // is already set before any iframe element is created. This prevents a race where
@@ -157,6 +161,16 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   }, []);
 
   useEffect(() => {
+    // The Rust watcher saw files of this wiki change on disk.
+    const unlisten = listen("wiki-files-changed", () => {
+      iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:files-changed" }, "*");
+    });
+    return () => {
+      unlisten.then((fn) => fn());
+    };
+  }, []);
+
+  useEffect(() => {
     const unlisten = listen("open-export-wiki", () => {
       iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:open-export-modal" }, "*");
     });
@@ -211,7 +225,8 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
             </Button>
           </div>
         )}
-        <SaveToAccount />
+        <SaveToAccount frame={iframeRef} />
+        {import.meta.env.MODE === "web" && <BrowserWikisHost frame={iframeRef} activeId={openedWiki.id} go={goTo} />}
         {disabledPlugins && (
           <iframe
             className="block min-h-0 w-full flex-1 border-0 bg-background"

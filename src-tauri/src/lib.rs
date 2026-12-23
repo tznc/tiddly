@@ -39,6 +39,8 @@ mod e2e;
 pub mod graph;
 pub mod history;
 mod ics;
+#[cfg(desktop)]
+mod leaving;
 mod pdf_writeback;
 pub mod plugin_guide;
 mod publish;
@@ -49,17 +51,13 @@ mod sync_commands;
 #[cfg(any(target_os = "macos", test))]
 mod title_bar;
 pub mod tool_channel;
+#[cfg(desktop)]
+mod wiki_watch;
 mod zoom;
 mod zotero;
 // Named unqualified by the `tauri_test::setup` expansion of the sync commands.
 #[cfg(feature = "vitest")]
-use sync::engine::SyncReport;
-#[cfg(feature = "vitest")]
-use sync::session::DeviceInfo;
-#[cfg(feature = "vitest")]
-use sync::supabase::{Member, MyInvite, WikiInvite};
-#[cfg(feature = "vitest")]
-use sync_commands::{SyncAuthArgs, SyncStatus};
+use sync_commands::SyncAuthArgs;
 #[cfg(feature = "vitest")]
 use uuid::Uuid;
 mod terminal;
@@ -85,6 +83,12 @@ pub use app_core::{AppCore, PlatformMode, SharedAppState};
 const OPEN_FOLDER_EVENT: &str = "open-folder";
 #[cfg(desktop)]
 const APP_STATE_CHANGED_EVENT: &str = "app-state-changed";
+/// Sent to a window when files of the wiki it shows changed on disk.
+#[cfg(desktop)]
+const WIKI_FILES_CHANGED_EVENT: &str = "wiki-files-changed";
+/// How often the watcher picks up wikis opened or closed since.
+#[cfg(desktop)]
+const WIKI_WATCH_RECONCILE_SECS: u64 = 2;
 #[cfg(desktop)]
 const OPEN_WIKI_MENU_ID: &str = "file-open-wiki";
 #[cfg(desktop)]
@@ -100,6 +104,8 @@ const VIEW_ZOOM_OUT_MENU_ID: &str = "view-zoom-out";
 #[cfg(desktop)]
 const WINDOW_RELOAD_MENU_ID: &str = "window-reload";
 #[cfg(desktop)]
+const QUIT_MENU_ID: &str = "quit";
+#[cfg(desktop)]
 const FILE_REINDEX_SEARCH_MENU_ID: &str = "file-reindex-search";
 #[cfg(desktop)]
 const FILE_EXPORT_WIKIS_MENU_ID: &str = "file-export-wikis";
@@ -109,9 +115,13 @@ const OPEN_EXPORT_WIKI_EVENT: &str = "open-export-wiki";
 const FILE_SETTINGS_MENU_ID: &str = "file-settings";
 #[cfg(desktop)]
 const OPEN_SETTINGS_EVENT: &str = "open-settings";
+#[cfg(desktop)]
 const FILE_SYNC_MENU_ID: &str = "file-sync";
+#[cfg(desktop)]
 const OPEN_SYNC_EVENT: &str = "open-sync";
+#[cfg(desktop)]
 const FILE_PUBLISH_MENU_ID: &str = "file-publish";
+#[cfg(desktop)]
 const OPEN_PUBLISH_EVENT: &str = "open-publish";
 const WORKFLOW_RUN_EVENT: &str = "workflow-run-completed";
 const WORKFLOW_TICK_INTERVAL_SECS: u64 = 30;
@@ -1138,6 +1148,31 @@ fn workflow_history(
         title.as_deref(),
         limit.unwrap_or(50),
     )
+}
+
+/// Watches the folders of open wikis and tells their windows when another
+/// program changed the files, without waiting for the syncer's poll.
+#[cfg(desktop)]
+fn spawn_wiki_watcher(app: AppHandle) {
+    let emitter = app.clone();
+    let mut watch = wiki_watch::WikiWatch::new(StdDuration::from_millis(300), move |root| {
+        let edited = match emitter.state::<AppHost>().core.lock() {
+            Ok(mut core) => core.windows_with_outside_edits(root),
+            Err(_) => return,
+        };
+        // An unreadable file is reported by the next poll.
+        for label in edited.unwrap_or_default() {
+            let _ = emitter.emit_to(label.as_str(), WIKI_FILES_CHANGED_EVENT, ());
+        }
+    });
+    thread::spawn(move || loop {
+        let open = match app.state::<AppHost>().core.lock() {
+            Ok(core) => core.open_wiki_roots(),
+            Err(_) => return,
+        };
+        watch.reconcile(open);
+        thread::sleep(StdDuration::from_secs(WIKI_WATCH_RECONCILE_SECS));
+    });
 }
 
 /// Background scheduler: ticks every [`WORKFLOW_TICK_INTERVAL_SECS`]. Each tick first tops up
@@ -2664,7 +2699,7 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(title_bar::init());
     #[cfg(desktop)]
-    let builder = builder.plugin(zoom::init());
+    let builder = builder.plugin(zoom::init()).plugin(leaving::init());
     let builder = builder
         .plugin(tauri_plugin_deep_link::init())
         .setup(move |app| {
@@ -2710,6 +2745,8 @@ pub fn run() {
                 app.set_menu(menu)?;
             }
             spawn_workflow_scheduler(app.handle().clone());
+            #[cfg(desktop)]
+            spawn_wiki_watcher(app.handle().clone());
             Ok(())
         })
         .plugin(tauri_plugin_dialog::init())
@@ -2724,6 +2761,11 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .on_window_event(|window, event| {
+            #[cfg(desktop)]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                leaving::request(window.app_handle(), window.label(), leaving::Leave::Close);
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 if let Ok(mut core) = window.state::<AppHost>().core.lock() {
                     core.detach_window_binding(window.label());
@@ -2757,11 +2799,10 @@ pub fn run() {
                     eprintln!("[tiddly] could not change the zoom: {error}");
                 }
             }
+            QUIT_MENU_ID => leaving::quit(app),
             WINDOW_RELOAD_MENU_ID => {
                 let label = focused_webview_window_label(app);
-                if let Some(window) = app.get_webview_window(&label) {
-                    let _ = window.eval("window.location.reload()");
-                }
+                leaving::request(app, &label, leaving::Leave::Reload);
             }
             OPEN_WIKI_MENU_ID => {
                 let target = focused_webview_window_label(app);
@@ -2905,6 +2946,10 @@ pub fn run() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         #[cfg(target_os = "macos")]
         title_bar::title_bar_double_click,
+        #[cfg(desktop)]
+        leaving::leave_window,
+        #[cfg(desktop)]
+        leaving::stay_in_window,
         zoom::ui_zoom,
         zoom::set_ui_zoom,
         zoom::step_ui_zoom,
@@ -3085,6 +3130,14 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(
         None::<&str>,
     )?;
 
+    // The system's own Quit ends the app without closing its windows, so nothing could be saved.
+    let quit = MenuItem::with_id(
+        manager,
+        QUIT_MENU_ID,
+        "Quit tiddly",
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?;
     let app_menu = SubmenuBuilder::new(manager, "tiddly")
         .about(Some(AboutMetadata::default()))
         .separator()
@@ -3094,7 +3147,7 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(
         .hide_others()
         .show_all()
         .separator()
-        .quit()
+        .item(&quit)
         .build()?;
     let file_menu = {
         #[cfg(target_os = "macos")]

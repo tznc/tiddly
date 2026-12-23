@@ -69,7 +69,7 @@ describe("shell on a tablet", () => {
     await user.click(iframeQueries.getByRole("button", { name: "Graph view" }));
     await user.click(iframeQueries.getByRole("button", { name: "Show details" }));
     const graph = within(await iframeQueries.findByRole("dialog", { name: "Details" }));
-    expect(graph.getByText(/Select a node from the graph/)).toBeTruthy();
+    expect(await graph.findByText("In this wiki")).toBeTruthy();
     await user.keyboard("{Escape}");
     await waitFor(() => expect(iframeQueries.queryByRole("dialog")).toBeNull());
 
