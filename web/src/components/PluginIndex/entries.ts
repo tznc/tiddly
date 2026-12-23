@@ -17,6 +17,14 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     },
   ],
   [
+    "Boards",
+    "tiddly-board",
+    {
+      "board-text": ["$:/tags/Board"],
+      "tiddly-board-widget": ["tiddly-board"],
+    },
+  ],
+  [
     "Bullets",
     "tiddly-bullets",
     {
@@ -129,6 +137,14 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
       "action-markdone": ["action-markdone", "inbox-snooze-until"],
       "action-snoozeinbox": ["action-snoozeinbox"],
       views: ["tiddly-inbox-manager", "tiddly-inbox-home-widget", "inbox-top", "inbox-bottom"],
+    },
+  ],
+  [
+    "Journal",
+    "tiddly-journal",
+    {
+      views: ["tiddly-journal-page", "tiddly-journal-manager"],
+      "entry-titles": ["$:/config/NewJournal/Title", "$:/config/NewJournal/Tags", "$:/config/NewJournal/Text"],
     },
   ],
   [
@@ -258,13 +274,7 @@ export const shared: typeof entries = [
     "Shell",
     "shell",
     {
-      "shell-widgets": [
-        "tiddly-header",
-        "tiddly-river-header",
-        "tiddly-sidebar",
-        "tiddly-inspector",
-        "tiddly-journal-manager",
-      ],
+      "shell-widgets": ["tiddly-header", "tiddly-river-header", "tiddly-sidebar", "tiddly-inspector"],
       "story-and-history": ["$:/StoryList", "$:/HistoryList"],
     },
   ],
