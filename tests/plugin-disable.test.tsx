@@ -27,7 +27,7 @@ describe("disabled first-party plugins", () => {
       search: `?disabledPlugins=${encodeURIComponent(JSON.stringify(disabled))}`,
     });
 
-    await iframeQueries.findByText("Trees", { selector: "button *" });
+    await iframeQueries.findByText("All", { selector: "button *" });
     const tw = twOf(iframeWin);
     expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-graph/ui/GraphView")).toBe(false);
     expect(tw.modules.titles["$:/plugins/tiddly-graph/graph.js"]).toBeUndefined();
@@ -43,7 +43,7 @@ describe("disabled first-party plugins", () => {
       search: `?disabledPlugins=${encodeURIComponent(JSON.stringify(disabled))}`,
     });
 
-    await iframeQueries.findByText("Trees", { selector: "button *" });
+    await iframeQueries.findByText("All", { selector: "button *" });
     expect(iframeQueries.queryByText("Home", { selector: "button *" })).toBeNull();
     const tw = twOf(iframeWin);
     expect(tw.modules.titles["$:/plugins/tiddly-editor/widgets"]).toBeUndefined();

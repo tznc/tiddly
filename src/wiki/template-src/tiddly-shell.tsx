@@ -17,7 +17,6 @@ import {
   List,
   Menu,
   Moon,
-  Network,
   PanelLeft,
   PanelRight,
   Search,
@@ -25,7 +24,6 @@ import {
   Sun,
   Trash2,
   Waypoints,
-  Workflow,
   Zap,
 } from "lucide-react";
 
@@ -70,8 +68,6 @@ import {
 import { loadDeadlineWarnings } from "../plugins/tiddly-org/agenda-wiki";
 import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
 import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
-import { CANVAS_OPEN_STATE_TITLE, CANVAS_PANE_TITLE } from "../plugins/tiddly-canvas/canvas-core";
-import { openCanvasPane } from "../plugins/tiddly-canvas/canvas-wiki";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { GraphInspector, useGraphSelectionCount } from "../plugins/tiddly-graph/graph";
@@ -1551,28 +1547,6 @@ function Sidebar({
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
-            {hasView(TREE_VIEW_TITLE) && (
-              <SidebarMenuItem data-tiddly-part="sidebar:trees">
-                <SidebarMenuButton
-                  isActive={activeTiddler === TREE_VIEW_TITLE}
-                  onClick={() => navigateOpenSolo(TREE_VIEW_TITLE)}
-                >
-                  <TreeIcon />
-                  <span>Trees</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            )}
-            {hasView(CANVAS_PANE_TITLE) && (
-              <SidebarMenuItem data-tiddly-part="sidebar:canvas">
-                <SidebarMenuButton
-                  isActive={wiki.getTiddlerText(CANVAS_OPEN_STATE_TITLE, "").trim() !== ""}
-                  onClick={closingDrawer(() => openCanvasPane())}
-                >
-                  <CanvasIcon />
-                  <span>Canvas</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            )}
             {hasView(WORKFLOWS_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:workflows">
                 <SidebarMenuButton
@@ -1944,14 +1918,6 @@ function DocIcon() {
 
 function GraphIcon() {
   return <Waypoints aria-hidden className="text-muted-foreground" />;
-}
-
-function CanvasIcon() {
-  return <Workflow aria-hidden className="text-muted-foreground" />;
-}
-
-function TreeIcon() {
-  return <Network aria-hidden className="text-muted-foreground" />;
 }
 
 function ChevronIcon() {
