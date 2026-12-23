@@ -961,8 +961,15 @@ fn record_sync_save(
     }
 }
 
-fn record_sync_delete(connection: &rusqlite::Connection, wiki_root: &str, title: &str) {
-    if let Err(error) = sync::local::record_delete(connection, wiki_root, title, sync_wall_ms()) {
+fn record_sync_delete(
+    connection: &rusqlite::Connection,
+    wiki_root: &str,
+    title: &str,
+    old: &TwFields,
+) {
+    if let Err(error) =
+        sync::local::record_delete(connection, wiki_root, title, old, sync_wall_ms())
+    {
         eprintln!("[tiddly] sync: could not queue delete of {title:?}: {error}");
     }
 }
@@ -1294,7 +1301,7 @@ fn tw_delete_tiddler(
                 history::CHANGE_TYPE_DELETE,
                 &now,
             );
-            record_sync_delete(&connection, &wiki_root, &title);
+            record_sync_delete(&connection, &wiki_root, &title, &fields_before_delete);
         }
     }
     Ok(())
@@ -1603,8 +1610,10 @@ fn set_plugin_disabled(
                     before.as_ref(),
                     fields,
                 ),
-                None if before.is_some() => {
-                    record_sync_delete(&connection, &wiki_root, config_title)
+                None => {
+                    if let Some(before) = before {
+                        record_sync_delete(&connection, &wiki_root, config_title, before)
+                    }
                 }
                 _ => {}
             }
@@ -2408,7 +2417,12 @@ fn tw_rename_tiddler(
             history::CHANGE_TYPE_DELETE,
             &now,
         );
-        record_sync_delete(&connection, &wiki_root_path, &old_title);
+        record_sync_delete(
+            &connection,
+            &wiki_root_path,
+            &old_title,
+            &fields_before_delete,
+        );
         if let Some(saved_fields) = saved_fields {
             let _ = graph::incremental_upsert(
                 &connection,

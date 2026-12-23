@@ -4,7 +4,11 @@ import App from "../src/App";
 import { TestWiki } from "./test-utils";
 
 type BootedTw = {
-  wiki: { isShadowTiddler: (title: string) => boolean };
+  wiki: {
+    addTiddler: (fields: Record<string, string>) => void;
+    getTiddler: (title: string) => { fields: Record<string, unknown> } | undefined;
+    isShadowTiddler: (title: string) => boolean;
+  };
   modules: { titles: Record<string, unknown> };
 };
 
@@ -65,7 +69,6 @@ describe("disabled first-party plugins", () => {
     render(<App />);
     wiki = new TestWiki();
     const opened = await wiki.open({ search: `?disabledPlugins=${encodeURIComponent(JSON.stringify(disabled))}` });
-    await opened.iframeQueries.findByRole("button", { name: /^Agents/ });
     await opened.iframeQueries.findByText("Settings", { selector: "button *" });
     opened.iframeWin.dispatchEvent(
       new (opened.iframeWin as unknown as { CustomEvent: typeof CustomEvent }).CustomEvent(
@@ -83,10 +86,25 @@ describe("disabled first-party plugins", () => {
     ["AI Agents", ["$:/plugins/tiddly-ai"]],
     ["AI Agents and Boards", ["$:/plugins/tiddly-ai", "$:/plugins/tiddly-board"]],
   ])("says to turn on %s in place of the agent board, and drops its button", async (names, disabled) => {
-    const { iframeQueries } = await openAgentBoard(disabled);
+    const { iframeBody, iframeQueries } = await openAgentBoard(disabled);
     expect((await iframeQueries.findByText(/The agent board needs/)).textContent).toContain(`turn on ${names} in`);
     expect(iframeQueries.queryByRole("button", { name: "Agent board" })).toBeNull();
     expect(iframeQueries.queryByRole("region", { name: "Todo" })).toBeNull();
+    expect(iframeBody.querySelectorAll(`[data-tiddler-title="${AGENT_BOARD}"] .tc-titlebar`)).toHaveLength(0);
+    const dock = iframeQueries.queryByRole("button", { name: /^AI Agents/ });
+    expect(Boolean(dock)).toBe(!disabled.includes("$:/plugins/tiddly-ai"));
+  });
+
+  it("starts no agent while AI Agents is off", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const search = `?disabledPlugins=${encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-ai"]))}`;
+    const { iframeWin, iframeQueries } = await wiki.open({ search });
+    await iframeQueries.findByText("Settings", { selector: "button *" });
+    const tw = twOf(iframeWin);
+    tw.wiki.addTiddler({ title: "Tidy up", tags: "$:/tags/AgentTask", "agent-status": "todo" });
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(tw.wiki.getTiddler("Tidy up")?.fields["agent-status"]).toBe("todo");
   });
 
   it("opens the agent board from the dock when both plugins are on", async () => {

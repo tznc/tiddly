@@ -73,7 +73,7 @@ export const selectTiddlers = (tiddlers: Fields[], excludeTags: string[]): Selec
     const title = t.title ?? "";
     const tag = parseTags(t.tags).find((x) => blocked.has(x.toLowerCase()));
     if (title.startsWith("$:/")) excluded.push({ title, reason: "system" });
-    else if (t["draft.of"] !== undefined || title.startsWith("Draft of '")) excluded.push({ title, reason: "draft" });
+    else if (t["draft.of"] !== undefined) excluded.push({ title, reason: "draft" });
     else if (tag) excluded.push({ title, reason: `excluded tag: ${tag.toLowerCase()}` });
     else if (t.type?.startsWith("image/")) images.push(title);
     else included.push(title);

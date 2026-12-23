@@ -25,12 +25,12 @@ it("captures the agent chat dock: orchestrator, chats it opens, minimise, delete
 
   const tabLabels = Array.from(iframeDoc.querySelectorAll(".insp-tab"), (tab) => tab.textContent?.trim());
   expect(tabLabels.map((label) => label?.replace(/\d+$/, "").trim())).toEqual(["Info", "Backlinks"]);
-  const toggle = await iframeQueries.findByRole("button", { name: /^Agents/ });
+  const toggle = await iframeQueries.findByRole("button", { name: /^AI Agents/ });
   await captureDocument(iframeDoc, {
     name: "ai-dock-01-collapsed",
     expectations: [
       "The inspector shows only Info and Backlinks tabs.",
-      "A collapsed 'Agents' bar with an up chevron sits fixed at the bottom-right corner of the window.",
+      "A collapsed 'AI Agents' bar with an up chevron sits fixed at the bottom-right corner of the window.",
     ],
   });
 
@@ -42,7 +42,7 @@ it("captures the agent chat dock: orchestrator, chats it opens, minimise, delete
   await captureDocument(iframeDoc, {
     name: "ai-dock-02-orchestrator",
     expectations: [
-      "The expanded Agents panel has a settings (sliders) icon then a minus icon on the right of its bar, an 'Orchestrator' heading, and the orchestrator's prompt as the only input, at the bottom.",
+      "The expanded AI Agents panel has a settings (sliders) icon then a minus icon on the right of its bar, an 'Orchestrator' heading, and the orchestrator's prompt as the only input, at the bottom.",
       "The Orchestrator conversation sits inside the panel (no separate window); its status line reads '2.1.346 (Claude Code) · set in Agent settings'.",
       "Its prompt is a borderless shaded box: the typed question on the top row, a round send-arrow icon right-aligned on the bottom row.",
     ],
@@ -69,7 +69,7 @@ it("captures the agent chat dock: orchestrator, chats it opens, minimise, delete
     name: "ai-dock-03-streaming",
     expectations: [
       "The user's message is a shaded bubble on the right; a monospace '● Write Open questions.tid' tool line sits above the reply bubble, outside it, and the bordered bubble on the left holds only the partial text.",
-      "A spinning loader sits next to the Orchestrator heading and in the Agents bar badge; the send icon is replaced by a square Stop icon.",
+      "A spinning loader sits next to the Orchestrator heading and in the AI Agents bar badge; the send icon is replaced by a square Stop icon.",
     ],
   });
 
@@ -184,7 +184,7 @@ it("captures the agent chat dock: orchestrator, chats it opens, minimise, delete
   await captureDocument(iframeDoc, {
     name: "ai-dock-06-settings-provider",
     expectations: [
-      "Under the settings icon, the Agents panel shows 'Orchestrator provider' with a dropdown select reading 'Codex'.",
+      "Under the settings icon, the AI Agents panel shows 'Orchestrator provider' with a dropdown select reading 'Codex'.",
       "The Orchestrator now reads 'codex-cli 0.177.4 · set in Agent settings' and still shows the earlier conversation.",
     ],
   });

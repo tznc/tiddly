@@ -104,4 +104,15 @@ export default function Counter({ wiki, attributes }) {
     expect(outcomes.ok).toBeGreaterThan(50);
     expect(outcomes.failed).toBeGreaterThan(50);
   });
+
+  it("names both tags when they do not match", () => {
+    expect(compileJsx("export default () => (\n  <h1>Hello</h2>\n);")).toMatchObject({
+      ok: false,
+      message: "<h1> from line 2 is closed by </h2>.",
+      line: 2,
+    });
+    expect(compileJsx("export default () => <>Hello</b>;")).toMatchObject({ ok: false, line: 1 });
+    expect(compileJsx("export default () => <a.b>x</a.c>;")).toMatchObject({ ok: false, line: 1 });
+    expect(compileJsx('export default () => <a.b title="</b>"><><i>x</i ></></a.b>;').ok).toBe(true);
+  });
 });

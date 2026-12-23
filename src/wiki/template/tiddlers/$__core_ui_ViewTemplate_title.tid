@@ -17,7 +17,7 @@ tags: $:/tags/ViewTemplate
 <$transclude tiddler={{{ [<currentTiddler>] :cascade[all[shadows+tiddlers]tag[$:/tags/ViewTemplateTitleFilter]!is[draft]get[text]] :and[!is[blank]else[$:/core/ui/ViewTemplate/title/default]] }}} />
 \end
 
-<$list filter="[all[current]!field:editor.readonly[yes]]">
+<$list filter="[all[current]!field:editor.readonly[yes]!match[$:/plugins/tiddly-ai/ui/BoardView]]">
 <div class="tc-tiddler-title tc-clearfix">
 	<div class="tc-titlebar">
 		<span class="tc-tiddler-controls">

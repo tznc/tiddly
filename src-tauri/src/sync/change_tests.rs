@@ -116,12 +116,12 @@ fn per_device_and_draft_tiddlers_are_not_synced() {
         "$:/state/sidebar",
         "$:/temp/search",
         "$:/status/UserName",
-        "Draft of 'Note'",
     ] {
         assert!(!is_synced(title, &fields(&[])), "{title} should not sync");
     }
     assert!(!is_synced("Note 2", &fields(&[("draft.of", "Note")])));
     assert!(is_synced("Note", &fields(&[])));
+    assert!(is_synced("Draft of 'Note'", &fields(&[("text", "a note")])));
     assert!(is_synced("$:/SiteTitle", &fields(&[])));
     assert!(
         is_synced("$:/config/tiddly-excalidraw/library", &fields(&[])),

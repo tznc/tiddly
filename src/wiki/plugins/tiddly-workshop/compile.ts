@@ -1,4 +1,5 @@
 import { transform } from "sucrase";
+import { findSyntaxProblem } from "./syntax";
 
 export type CompileResult =
   { ok: true; code: string } | { ok: false; message: string; line: number | null; column: number | null };
@@ -30,6 +31,8 @@ export const compileJsx = (source: string): CompileResult => {
     const { message, loc } = error as Error & { loc?: { line: number; column: number } };
     return fail(message.replace(/\s*\(\d+:\d+\)$/, ""), loc?.line ?? null, loc?.column ?? null);
   }
+  const { tag, errorLine } = findSyntaxProblem(source);
+  if (tag) return fail(tag.message, tag.line);
   // Read from the compiled code: there every import is a `require` call, and one in a string is not.
   for (const [, name] of code.matchAll(/(?:^|[=;(])\s*require\('([^']+)'\)/gm)) {
     if (Object.hasOwn(IMPORTS, name)) continue;
@@ -43,7 +46,7 @@ export const compileJsx = (source: string): CompileResult => {
     // The JSX compiler lets some broken JavaScript through. This parses it and never calls it.
     new Function("kit", "exports", "require", code);
   } catch (error) {
-    return fail(error instanceof Error ? error.message : String(error));
+    return fail(error instanceof Error ? error.message : String(error), errorLine);
   }
   return { ok: true, code };
 };
