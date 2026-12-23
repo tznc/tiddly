@@ -1,5 +1,6 @@
 import { Component, type ComponentType, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { explainError } from "./react-errors";
 import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
 
 type Fields = Record<string, unknown>;
@@ -20,6 +21,8 @@ export interface PluginProps {
   wiki: PluginWiki;
   /** Attributes given where the widget is used, as in `<$user-books tag="Book"/>`. */
   attributes: Record<string, string>;
+  /** The plugin's files by name: a `src` URL for images and audio, the text of the others. */
+  assets: Record<string, string>;
 }
 
 declare const $tw: { Tiddler: new (...fields: unknown[]) => unknown };
@@ -42,18 +45,26 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
     if (!this.state.error) return this.props.children;
     return (
       <p role="alert" className="text-sm text-destructive">
-        This plugin stopped: {String(this.state.error.message ?? this.state.error)}
+        This plugin stopped: {explainError(String(this.state.error.message ?? this.state.error))}
       </p>
     );
   }
 }
 
+const assetValue = ({ type, text }: Fields) =>
+  type === "image/svg+xml"
+    ? `data:image/svg+xml,${encodeURIComponent(String(text))}`
+    : /^(image|audio)\//.test(String(type))
+      ? `data:${type};base64,${text}`
+      : String(text ?? "");
+
 /**
  * Turns a React component into a TiddlyWiki widget class that renders it, renders it again
  * when a tiddler changes, and unmounts it with the widget. `Base` is the core widget class:
- * `require("$:/core/modules/widgets/widget.js").widget`.
+ * `require("$:/core/modules/widgets/widget.js").widget`. Tiddlers whose title starts with
+ * `assetPrefix` become the component's `assets`.
  */
-export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>): TwWidgetClass =>
+export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>, assetPrefix = ""): TwWidgetClass =>
   class extends Base {
     root: Root | null = null;
 
@@ -72,10 +83,20 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>): T
       open: (title) => void this.dispatchEvent({ type: "tm-navigate", navigateTo: title }),
     };
 
+    assets: Record<string, string> = {};
+
+    readAssets() {
+      if (!assetPrefix) return;
+      const titles = this.api.filter(`[all[shadows+tiddlers]prefix[${assetPrefix}]]`);
+      this.assets = Object.fromEntries(
+        titles.map((title) => [title.slice(assetPrefix.length), assetValue(this.api.get(title) ?? {})]),
+      );
+    }
+
     paint() {
       this.root?.render(
         <ErrorBoundary>
-          <View wiki={this.api} attributes={{ ...this.host.attributes }} />
+          <View wiki={this.api} attributes={{ ...this.host.attributes }} assets={this.assets} />
         </ErrorBoundary>,
       );
     }
@@ -88,11 +109,14 @@ export const widget = (Base: TwWidgetClass, View: ComponentType<PluginProps>): T
       parent.insertBefore(node, nextSibling);
       this.domNodes.push(node);
       this.root = createRoot(node);
+      this.readAssets();
       this.paint();
     }
 
     refresh(changedTiddlers: Record<string, boolean>) {
-      if (Object.keys(changedTiddlers).length === 0) return false;
+      const changed = Object.keys(changedTiddlers);
+      if (changed.length === 0) return false;
+      if (assetPrefix && changed.some((title) => title.startsWith(assetPrefix))) this.readAssets();
       this.computeAttributes();
       this.paint();
       return false;

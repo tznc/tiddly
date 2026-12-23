@@ -69,4 +69,31 @@ describe("kit.widget", () => {
       modified: "now",
     });
   });
+
+  it("passes the plugin's files as URLs or text", () => {
+    const files: Record<string, object> = {
+      "$:/a/logo.png": { type: "image/png", text: "iVBORw==" },
+      "$:/a/icon.svg": { type: "image/svg+xml", text: '<svg fill="#f00"/>' },
+      "$:/a/books.json": { type: "application/json", text: '["Dune"]' },
+    };
+    let assets = {};
+    const Widget = kit.widget(
+      Base as never,
+      (props) => {
+        assets = props.assets;
+        return null;
+      },
+      "$:/a/",
+    );
+    const widget = new Widget();
+    Object.assign(widget, {
+      wiki: { filterTiddlers: () => Object.keys(files), getTiddler: (title: string) => ({ fields: files[title] }) },
+    });
+    act(() => widget.render(document.body, null));
+    expect(assets).toEqual({
+      "logo.png": "data:image/png;base64,iVBORw==",
+      "icon.svg": "data:image/svg+xml,%3Csvg%20fill%3D%22%23f00%22%2F%3E",
+      "books.json": '["Dune"]',
+    });
+  });
 });

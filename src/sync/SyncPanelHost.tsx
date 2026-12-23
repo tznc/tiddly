@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
@@ -19,6 +18,7 @@ import {
   collabAcceptInvite,
   collabMyInvites,
 } from "../lib/api";
+import { listenInWindow } from "../lib/listen-in-window";
 import { supabase } from "./auth";
 import { removeBrowserWiki } from "../web/browser-wikis";
 import { isAccountWiki, openedWiki, switchToAccountWiki } from "../web/open-wiki";
@@ -48,7 +48,7 @@ export const SyncPanelHost = () => {
   const [open, setOpen] = useState(returnedFromSignIn);
 
   useEffect(() => {
-    const unlisten = listen(OPEN_SYNC_EVENT, () => setOpen(true));
+    const unlisten = listenInWindow(OPEN_SYNC_EVENT, () => setOpen(true));
     // The wiki iframe asks for it too, e.g. the AI plugin's upgrade prompt.
     const stop = onWikiMessage(({ type }) => type === "tiddly:open-sync" && setOpen(true));
     return () => {

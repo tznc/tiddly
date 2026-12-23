@@ -12,7 +12,7 @@ import {
   startPage,
   type ActionWiki,
 } from "./dashboard-actions";
-import { readTiles, resizeTile } from "./dashboard-core";
+import { changeTile, readTiles } from "./dashboard-core";
 import { tileChoices } from "./tile-choices";
 
 const require = createRequire(import.meta.url);
@@ -78,13 +78,32 @@ describe("dashboard actions", () => {
     const [a, b, c] = addReading(
       `<!-- books -->\n<$tile   list=<<mine>> color='red'>in</$tile>\n!! Heading\n<$list filter="x"><$tile note="B" size=<<s>> z="1"/></$list>\n<$tile chart="c"/>\ntail`,
     );
-    saveTiles(wiki, "Reading", [c, resizeTile(a, "wide"), resizeTile(b, ""), { note: "New" }]);
+    saveTiles(wiki, "Reading", [c, changeTile(a, "size", "wide"), changeTile(b, "size", ""), { note: "New" }]);
     expect(text("Reading")).toBe(
       reading(
         `<!-- books -->\n<$tile chart="c"/>\n!! Heading\n<$list filter="x"><$tile size="wide"   list=<<mine>> color='red'>in</$tile></$list>\n<$tile note="B" z="1"/>\ntail\n<$tile note="New"/>`,
       ),
     );
     expect(wiki.getTiddler("Reading")?.fields.color).toBe("red");
+  });
+
+  it("renames a tile, or gives it back its own name, without a change to the rest of it", () => {
+    const names = [`Mum's "best"`, "", `"""It's"""`];
+    const tiles = addReading(
+      `<$tile list=<<mine>> z="1"/>\n<$tile title=<<old>> note="B"/>\n<$tile note='C' title="C"/>`,
+    );
+    saveTiles(
+      wiki,
+      "Reading",
+      tiles.map((tile, index) => changeTile(tile, "title", names[index])),
+    );
+    expect(text("Reading")).toBe(
+      reading(
+        `<$tile title="""Mum's "best" """ list=<<mine>> z="1"/>\n<$tile note="B"/>\n<$tile note='C' title="""""It's"" """/>`,
+      ),
+    );
+    const saved = readTiles(wiki.parseTiddler("Reading").tree);
+    expect(saved.map((tile) => tile.title)).toEqual([`Mum's "best" `, undefined, `""It's"" `]);
   });
 
   it("removes only the tile that was removed", () => {
@@ -135,8 +154,7 @@ describe("dashboard actions", () => {
     add("Reading", { tags: "$:/tags/Dashboard" });
     add("Mine", { tags: "$:/tags/Filter", filter: "[prefix[D]]", description: "Starts with D" });
     const { tags, filters, notes } = tileChoices(wiki);
-    expect(tags.map(({ label }) => label)).toEqual(["Book", "To read"]);
-    expect(wiki.filterTiddlers(tags[1].tile.list!)).toEqual(["Dune"]);
+    expect(tags).toEqual(["Book", "To read"]);
     const list = (label: string) => wiki.filterTiddlers(filters.find((choice) => choice.label === label)!.tile.list!);
     expect(list("Starts with D")).toEqual(["Dune"]);
     expect(list("Notes without a tag")).toEqual(["Plain"]);

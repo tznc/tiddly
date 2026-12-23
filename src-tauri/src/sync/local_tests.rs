@@ -57,7 +57,7 @@ fn put_op(pairs: &[(&str, Option<&str>)]) -> Op {
 fn unlinked_wikis_record_nothing() {
     let conn = conn();
     record_save(&conn, ROOT, "A", None, &fields(&[("text", "hi")]), 10).unwrap();
-    record_delete(&conn, ROOT, "A", 11).unwrap();
+    record_delete(&conn, ROOT, "A", &fields(&[]), 11).unwrap();
     assert!(queued(&conn).is_empty());
     assert_eq!(linked_wiki(&conn, ROOT).unwrap(), None);
 }
@@ -97,6 +97,16 @@ fn linking_queues_every_synced_tiddler() {
 }
 
 #[test]
+fn deleting_a_draft_is_not_synced_but_deleting_a_note_titled_like_one_is() {
+    let conn = conn();
+    link_wiki(&conn, ROOT, Uuid::from_u128(7), &[], 10).unwrap();
+    let draft = fields(&[("draft.of", "Plan")]);
+    assert!(!record_delete(&conn, ROOT, "Draft of 'Plan'", &draft, 10).unwrap());
+    let note = fields(&[("text", "a note")]);
+    assert!(record_delete(&conn, ROOT, "Draft of 'Act One'", &note, 11).unwrap());
+}
+
+#[test]
 fn saves_queue_only_changed_fields_with_increasing_clocks() {
     let conn = conn();
     link_wiki(&conn, ROOT, Uuid::from_u128(7), &[], 10).unwrap();
@@ -106,7 +116,7 @@ fn saves_queue_only_changed_fields_with_increasing_clocks() {
     record_save(&conn, ROOT, "A", Some(&v1), &v2, 10).unwrap();
     record_save(&conn, ROOT, "A", Some(&v2), &v2, 10).unwrap();
     record_save(&conn, ROOT, "$:/state/x", None, &v1, 10).unwrap();
-    record_delete(&conn, ROOT, "A", 5).unwrap();
+    record_delete(&conn, ROOT, "A", &fields(&[]), 5).unwrap();
 
     let changes = queued(&conn);
     assert_eq!(

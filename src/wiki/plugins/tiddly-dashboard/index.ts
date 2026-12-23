@@ -49,7 +49,7 @@ import {
   startPage,
   START_TITLE,
 } from "./dashboard-actions";
-import { findDashboard, homeTiles, moveItem, parseLinks, readTiles, resizeTile, type Tile } from "./dashboard-core";
+import { findDashboard, homeTiles, moveItem, parseLinks, readTiles, changeTile, type Tile } from "./dashboard-core";
 import { dragTile } from "./drag-tile";
 import { DashboardHeader } from "./header";
 import { tileChoices } from "./tile-choices";
@@ -254,8 +254,8 @@ interface HomeGridInstance extends WidgetInstance {
   /** Filters of the lists that show all their notes. */
   openLists: Set<string>;
   headerRoot?: Root;
-  /** Drawing the tiles again would end a drag, so a change waits until it is over. */
-  drag?: { changed: boolean };
+  /** Drawing the tiles again would end a drag or a rename, so a change waits until it is over. */
+  hold?: { changed: boolean };
   onDestroy?(): void;
 }
 
@@ -298,7 +298,7 @@ HomeGridWidget.prototype.refresh = function (this: HomeGridInstance, changedTidd
   const significant = Object.keys(changedTiddlers).some(
     (title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/popup/"),
   );
-  if (significant && this.drag) this.drag.changed = true;
+  if (significant && this.hold) this.hold.changed = true;
   else if (significant) this.redraw();
   return false;
 };
@@ -365,10 +365,11 @@ HomeGridWidget.prototype.renderTitle = function (
   card: HTMLElement,
   caption: string,
   page: string,
+  isOwnName: boolean,
 ) {
   if (!caption) return;
   const heading = document.createElement("h2");
-  heading.className = page ? "tiddly-tile-title" : "tiddly-tile-title tiddly-tile-title-plain";
+  heading.className = page || !isOwnName ? "tiddly-tile-title" : "tiddly-tile-title tiddly-tile-title-plain";
   card.appendChild(heading);
   if (!page) {
     heading.textContent = caption;
@@ -415,13 +416,18 @@ HomeGridWidget.prototype.renderHeader = function (
 ) {
   const wiki = this.wiki;
   const editing = session?.page === page ? session : undefined;
+  // Read again for each change, because a rename can be saved just before the click that ended it.
+  const tilesNow = (): Tile[] => {
+    const listed = readTiles(findDashboard(wiki.parseTiddler(page).tree)?.children, wiki.getTiddlerText(page, ""));
+    return isHome ? homeTiles(listed, widgets) : listed;
+  };
   const save = (next: Tile[], status: string, focus?: EditSession["focus"]) => {
     session = { page, status, focus };
     saveTiles(wiki, page, next);
   };
   const move = (from: number, to: number, name: string) => {
     if (to < 0 || to >= tiles.length) return;
-    save(moveItem(tiles, from, to), `${name}: position ${to + 1} of ${tiles.length}`, [to, "move"]);
+    save(moveItem(tilesNow(), from, to), `${name}: position ${to + 1} of ${tiles.length}`, [to, "move"]);
   };
   const remove = (index: number, name: string) => {
     const { show } = tiles[index];
@@ -430,7 +436,7 @@ HomeGridWidget.prototype.renderHeader = function (
     if (isHome && widgets.some((widget) => widget.title === show)) {
       session = { page, status, focus, undo: { index, run: () => toggleWidgetHidden(wiki, show, false) } };
       toggleWidgetHidden(wiki, show, true);
-    } else session = { page, status, focus, undo: { index, run: removeTile(wiki, page, tiles, index) } };
+    } else session = { page, status, focus, undo: { index, run: removeTile(wiki, page, tilesNow(), index) } };
   };
   const add = (tile: Tile, name: string) => {
     const status = `${name} added`;
@@ -438,30 +444,57 @@ HomeGridWidget.prototype.renderHeader = function (
       // Home shows it again in its old place.
       session = { page, status };
       toggleWidgetHidden(wiki, tile.show, false);
-    } else save([...tiles, tile], status, [tiles.length, "move"]);
+    } else save([...tilesNow(), tile], status, [tiles.length, "move"]);
   };
-  const tools = cards.map(({ card, slot, name }, index) => ({
+  const change = (
+    index: number,
+    attribute: "size" | "title",
+    value: string,
+    status: string,
+    focus?: [number, string],
+  ) =>
+    save(
+      tilesNow().map((tile, at) => (at === index ? changeTile(tile, attribute, value) : tile)),
+      status,
+      focus,
+    );
+  const rename = (index: number, typed: string | null, next?: Element | null) => {
+    const { name, heading, ownName } = cards[index];
+    const isChanged = this.hold?.changed;
+    this.hold = undefined;
+    const at = next ? cards.findIndex(({ slot }) => slot.contains(next)) : index;
+    const tool = next ? (next as HTMLElement).dataset.tool : "rename";
+    const focus: EditSession["focus"] = next !== null && at >= 0 && tool ? [at, tool] : undefined;
+    const value = typed?.trim() ?? heading;
+    if (value !== heading) {
+      const title = value === ownName ? "" : value;
+      change(index, "title", title, `${name} renamed to ${value || ownName || "no name"}`, focus);
+    } else if (next === undefined || isChanged) {
+      if (editing) editing.focus = focus;
+      this.redraw();
+    }
+  };
+  const tools = cards.map(({ card, slot, name, heading, ownName }, index) => ({
     slot,
     name,
+    heading,
+    ownName,
+    startRename: () => (this.hold = { changed: false }),
+    rename: (typed: string | null, next?: Element | null) => rename(index, typed, next),
     size: tiles[index].size ?? "",
     grid: card.parentElement as HTMLElement,
     move: (by: number) => move(index, index + by, name),
     drag: (handle: HTMLElement, event: PointerEvent) => {
       const drag = { changed: false };
-      this.drag = drag;
+      this.hold = drag;
       dragTile(card, handle, event, (to) => {
-        this.drag = undefined;
+        this.hold = undefined;
         // Saving the new order draws the tiles again.
         if (to !== undefined) move(index, to, name);
         else if (drag.changed) this.redraw();
       });
     },
-    resize: (size: string) =>
-      save(
-        tiles.map((tile, at) => (at === index ? resizeTile(tile, size) : tile)),
-        `${name}: size changed`,
-        [index, "size"],
-      ),
+    resize: (size: string) => change(index, "size", size, `${name}: size changed`, [index, "size"]),
     remove: () => remove(index, name),
   }));
   if (!this.headerRoot) {
@@ -596,6 +629,8 @@ interface TileCard {
   /** Holds the tile's controls while the dashboard is being edited. */
   slot: HTMLElement;
   name: string;
+  heading: string;
+  ownName: string;
 }
 
 HomeGridWidget.prototype.renderTile = function (this: HomeGridInstance, grid: HTMLElement, tile: Tile): TileCard {
@@ -609,12 +644,14 @@ HomeGridWidget.prototype.renderTile = function (this: HomeGridInstance, grid: HT
 
   const source = tile.show ?? tile.note;
   const fields = source ? wiki.getTiddler(source)?.fields : undefined;
-  const caption = tile.title ?? tile.note ?? (typeof fields?.caption === "string" ? fields.caption : "");
+  const ownCaption = tile.note ?? (typeof fields?.caption === "string" ? fields.caption : "");
+  const caption = tile.title ?? ownCaption;
   const page = tile.note ? (fields ? tile.note : "") : fields ? tilePage(wiki, tile.show, fields) : "";
   const slot = document.createElement("div");
   slot.className = "home-tile-tools";
   card.appendChild(slot);
-  this.renderTitle(card, caption || (page && source) || "", page);
+  const heading = caption || (page && source) || "";
+  this.renderTitle(card, heading, page, !tile.title);
   card.appendChild(body);
 
   if (tile.list) this.renderNoteRows(body, tile.list);
@@ -622,7 +659,8 @@ HomeGridWidget.prototype.renderTile = function (this: HomeGridInstance, grid: HT
   else if (fields) this.renderTransclusion(body, source);
   else if (tile.note) body.appendChild(tileText("This note does not exist."));
   else body.appendChild(tileText("This tile is not available. Its plugin may be turned off."));
-  return { card, slot, name: caption || source || "Tile" };
+  const ownName = ownCaption || (page && source) || "";
+  return { card, slot, name: caption || source || "Tile", heading, ownName };
 };
 
 HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, container: HTMLElement) {
