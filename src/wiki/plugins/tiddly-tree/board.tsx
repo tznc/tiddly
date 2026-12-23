@@ -10,6 +10,7 @@ import {
   type ReactElement,
   type RefObject,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { Button } from "../components/ui/button";
 import { CardToolbar } from "./card-toolbar";
@@ -146,7 +147,10 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     if (hoverNextRef.current === title) return;
     hoverNextRef.current = title;
     window.clearTimeout(hoverTimerRef.current);
-    hoverTimerRef.current = window.setTimeout(() => setHoveredTitle(title), HOVER_DELAY_MS);
+    hoverTimerRef.current = window.setTimeout(() => {
+      // While the keyboard is in the toolbar, it stays on its card.
+      if (!toolbarRef.current?.contains(document.activeElement)) setHoveredTitle(title);
+    }, HOVER_DELAY_MS);
   };
 
   const select = (title: string): void => {
@@ -275,6 +279,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
       case "F10": {
         if (!event.altKey) break;
         event.preventDefault();
+        // The pointer can rest on another card, but the keys act on the selected one.
+        flushSync(() => setHoveredTitle(null));
         focusToolbar();
         break;
       }
