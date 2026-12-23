@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 import { X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "./lib/utils";
@@ -18,9 +17,9 @@ import {
   type SharedAppState,
   stayInWindow,
   WikiSummary,
-  windowLabel,
 } from "./lib/api";
 import { leaveWiki } from "./lib/leave-wiki";
+import { listenInWindow } from "./lib/listen-in-window";
 
 /** Under the macOS title bar, screens scroll below it instead of behind the window buttons. */
 const SHELL_SCREEN = cn(
@@ -47,21 +46,12 @@ function App() {
     setSharedAppState(state);
 
     const toUnlisten = await Promise.all([
-      listen("app-state-changed", (event) => {
-        setSharedAppState(event.payload as SharedAppState);
+      listenInWindow<SharedAppState>("app-state-changed", (event) => setSharedAppState(event.payload)),
+      listenInWindow<string>("open-folder", (event) => {
+        void latestTransition.current(() => openDesktopPath(event.payload));
       }),
-      // Without a target, Tauri also delivers events meant for other windows.
-      listen<string>(
-        "open-folder",
-        (event) => {
-          void latestTransition.current(() => openDesktopPath(event.payload));
-        },
-        { target: windowLabel() },
-      ),
-      listen<Leave>("leave-window", (event) => void saveAndLeave(event.payload), { target: windowLabel() }),
-      listen<WikiSummary[]>("open-recent-wikis", (event) => setRecentPickerWikis(event.payload), {
-        target: windowLabel(),
-      }),
+      listenInWindow<Leave>("leave-window", (event) => void saveAndLeave(event.payload)),
+      listenInWindow<WikiSummary[]>("open-recent-wikis", (event) => setRecentPickerWikis(event.payload)),
     ]);
     setUnlistens(toUnlisten);
   };

@@ -136,4 +136,38 @@ describe("questions that TiddlyWiki core asks", () => {
     expect(wikiOf.tiddlerExists("Memo")).toBe(true);
     expect(iframeWin.confirm).toBe(confirmOnMacOs);
   });
+
+  it("runs the actions in $action-confirm only after the dialog", async () => {
+    const act = `<$button actions="""<$action-confirm $message="Reset it?"><$action-setfield $tiddler="Plan" text="reset"/></$action-confirm>""">Reset</$button>
+<$button actions="""<$action-confirm $prompt="no"><$action-setfield $tiddler="Plan" text="at once"/></$action-confirm>""">Now</$button>`;
+    const { answer, iframeQueries, quiet, send, user, wikiOf } = await openWith([
+      { title: "Plan", text: "body" },
+      { title: "Tools", text: act, type: "text/vnd.tiddlywiki", tags: "$:/tags/AboveStory" },
+    ]);
+    send("tm-navigate", "Plan");
+    const press = async (name: string) => user.click(await iframeQueries.findByRole("button", { name }));
+    await press("Reset");
+    await iframeQueries.findByText("Reset it?");
+    await answer("Are you sure?", "Cancel");
+    expect(wikiOf.getTiddlerText("Plan")).toBe("body");
+    await press("Reset");
+    await answer("Are you sure?", "Continue");
+    expect(wikiOf.getTiddlerText("Plan")).toBe("reset");
+    await press("Now");
+    expect(wikiOf.getTiddlerText("Plan")).toBe("at once");
+    quiet();
+  });
+
+  it("clears the password only after the dialog", async () => {
+    const { answer, iframeWin } = await openWith([]);
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.crypto.setPassword("secret");
+    const clear = () => $tw.rootWidget.dispatchEvent({ type: "tm-clear-password" });
+    clear();
+    await answer("Clear the password?", "Cancel");
+    expect($tw.crypto.hasPassword()).toBe(true);
+    clear();
+    await answer("Clear the password?", "Clear password");
+    expect($tw.crypto.hasPassword()).toBe(false);
+  });
 });

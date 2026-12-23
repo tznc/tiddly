@@ -21,7 +21,7 @@ it("captures the inspector shown for a tiddler and hidden on a plugin page", asy
     name: "inspector-visibility-03-closed",
     expectations: [
       "The inspector is gone and the note reaches the right edge.",
-      "A tab with a left arrow is on the right edge, above the agent dock.",
+      "A tab with a left arrow is on the right edge, beside the top of the note.",
     ],
   });
   await user.click(toggle);

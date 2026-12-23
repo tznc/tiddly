@@ -13,8 +13,9 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "../components/ui/dialog";
+import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import type { Tile } from "./dashboard-core";
-import type { TileChoices } from "./tile-choices";
+import { tagTile, type TileChoices } from "./tile-choices";
 
 export interface AddTileProps {
   /** Cards from plugins and notes that are not on this dashboard yet. */
@@ -40,12 +41,15 @@ interface PickerProps {
   kind: Kind;
   choices: TileChoices;
   add: AddTileProps["add"];
-  links: string[];
-  setLinks: (links: string[]) => void;
+  /** The picked links or tags. */
+  picks: string[];
+  setPicks: (picks: string[]) => void;
 }
 
-function Picker({ kind, choices, add, links, setLinks }: PickerProps) {
+function Picker({ kind, choices, add, picks, setPicks }: PickerProps) {
   const [query, setQuery] = useState("");
+  const [match, setMatch] = useState<"all" | "any">("all");
+  const isMany = kind === "links" || kind === "tag";
   const { hint } = KINDS[kind];
   const empty =
     kind === "tag" && choices.tags.length === 0 ? "No tags yet. Add a tag to a note first." : KINDS[kind].empty;
@@ -54,16 +58,16 @@ function Picker({ kind, choices, add, links, setLinks }: PickerProps) {
   const isAddress = kind === "links" && (isFull || /^([\w-]+\.)+[a-z]{2,}([/?#:]\S*)?$/i.test(typed));
   const address = isFull ? typed : `https://${typed}`;
   // A full address counts without choosing it first. "example.com" could also be a search for a note.
-  const picked = isAddress && isFull && !links.includes(address) ? [...links, address] : links;
+  const picked = isAddress && isFull && !picks.includes(address) ? [...picks, address] : picks;
   const rows = {
-    tag: choices.tags,
+    tag: choices.tags.map((title) => ({ label: title, tile: {} })),
     filter: choices.filters,
     note: choices.notes.map((title) => ({ label: title, tile: { note: title } })),
-    links: [...new Set([...links, ...choices.notes])].map((title) => ({ label: title, tile: {} })),
+    links: [...new Set([...picks, ...choices.notes])].map((title) => ({ label: title, tile: {} })),
   }[kind].filter(({ label }) => label.toLowerCase().includes(typed.toLowerCase()));
 
-  const toggle = (link: string) =>
-    setLinks(links.includes(link) ? links.filter((other) => other !== link) : [...links, link]);
+  const toggle = (pick: string) =>
+    setPicks(picks.includes(pick) ? picks.filter((other) => other !== pick) : [...picks, pick]);
   return (
     <>
       <Command shouldFilter={false} label={KINDS[kind].label} className="flex min-h-0 flex-1 flex-col">
@@ -75,7 +79,7 @@ function Picker({ kind, choices, add, links, setLinks }: PickerProps) {
           className="h-10 w-full shrink-0 rounded-md border border-input bg-transparent px-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring md:text-sm"
         />
         <Command.List className="mt-2 max-h-[40vh] overflow-y-auto">
-          {isAddress && !links.includes(address) && (
+          {isAddress && !picks.includes(address) && (
             <Command.Item
               className={ROW}
               onSelect={() => {
@@ -91,9 +95,9 @@ function Picker({ kind, choices, add, links, setLinks }: PickerProps) {
               key={`${index} ${label}`}
               value={`${index} ${label}`}
               className={ROW}
-              onSelect={() => (kind === "links" ? toggle(label) : add(tile, label))}
+              onSelect={() => (isMany ? toggle(label) : add(tile, label))}
             >
-              {kind === "links" && <Check aria-hidden className={links.includes(label) ? "" : "invisible"} />}
+              {isMany && <Check aria-hidden className={picks.includes(label) ? "" : "invisible"} />}
               <span className="truncate">{label}</span>
             </Command.Item>
           ))}
@@ -114,6 +118,30 @@ function Picker({ kind, choices, add, links, setLinks }: PickerProps) {
           </Button>
         </DialogFooter>
       )}
+      {kind === "tag" && (
+        <DialogFooter className="mt-2 flex-col">
+          {picks.length > 1 && (
+            <NativeSelect
+              aria-label="Notes to list"
+              value={match}
+              onChange={(event) => setMatch(event.target.value as typeof match)}
+            >
+              <NativeSelectOption value="all">Notes with all {picks.length} tags</NativeSelectOption>
+              <NativeSelectOption value="any">Notes with any of them</NativeSelectOption>
+            </NativeSelect>
+          )}
+          <Button
+            className="justify-center"
+            disabled={picks.length === 0}
+            onClick={() => {
+              const tile = tagTile(picks, match);
+              add(tile, tile.title!);
+            }}
+          >
+            Add tile
+          </Button>
+        </DialogFooter>
+      )}
     </>
   );
 }
@@ -121,7 +149,7 @@ function Picker({ kind, choices, add, links, setLinks }: PickerProps) {
 function AddTileBody({ cards, choices, add }: AddTileProps): ReactElement {
   const [kind, setKind] = useState<Kind>();
   // Kept here, so that Back does not lose them.
-  const [links, setLinks] = useState<string[]>([]);
+  const [picks, setPicks] = useState<{ [kind in Kind]?: string[] }>({});
   const [read] = useState(choices);
   return (
     <>
@@ -135,7 +163,14 @@ function AddTileBody({ cards, choices, add }: AddTileProps): ReactElement {
       </div>
       <DialogDescription className="sr-only">Choose what the tile shows.</DialogDescription>
       {kind ? (
-        <Picker key={kind} kind={kind} choices={read} add={add} links={links} setLinks={setLinks} />
+        <Picker
+          key={kind}
+          kind={kind}
+          choices={read}
+          add={add}
+          picks={picks[kind] ?? []}
+          setPicks={(next) => setPicks({ ...picks, [kind]: next })}
+        />
       ) : (
         <DialogBody>
           {Object.entries(KINDS).map(([name, { icon: Icon, label }]) => (

@@ -83,6 +83,12 @@ describe("selectTiddlers", () => {
       { title: "Secret Plan", reason: "excluded tag: private" },
     ]);
   });
+
+  it("includes a note that is only titled like a draft", () => {
+    expect(selectTiddlers([{ title: "Draft of 'Act One'", text: "A note" }], []).included).toEqual([
+      "Draft of 'Act One'",
+    ]);
+  });
 });
 
 describe("pageSlugs", () => {
