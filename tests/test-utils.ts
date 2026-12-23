@@ -86,10 +86,21 @@ export const typeInTiddlyEditor = async (wikiIframeBody: HTMLElement, text: stri
   await user.keyboard(text);
 };
 
+/**
+ * A browser stops the scripts of a closed or reloaded page. jsdom does not: a sync that ends
+ * later would read `document.body` of undefined and fail the run.
+ */
+const ignoreSyncsAfterClose = (iframeWin: Window): void => {
+  const { syncer } = (iframeWin as Window & { $tw: { syncer: { updateDirtyStatus(): void } } }).$tw;
+  const updateDirtyStatus = syncer.updateDirtyStatus.bind(syncer);
+  syncer.updateDirtyStatus = () => {
+    if (iframeWin.document) updateDirtyStatus();
+  };
+};
+
 export class TestWiki {
   readonly rootPath: string;
   private wikiIframeTmpDir: string | null = null;
-  private iframeWin: Window | null = null;
 
   constructor() {
     this.rootPath = createTempDir();
@@ -105,10 +116,6 @@ export class TestWiki {
 
   /** Drops temp HTML used by {@link TestWiki.open} file-URL iframe load. */
   disposeWikiShellIframe(): void {
-    // A sync that ends after jsdom is gone would read `document.body` of undefined and fail the run.
-    const tw = (this.iframeWin as (Window & { $tw?: { syncer?: { disableUI?: boolean } } }) | null)?.$tw;
-    if (tw?.syncer) tw.syncer.disableUI = true;
-    this.iframeWin = null;
     if (this.wikiIframeTmpDir) {
       rmSync(this.wikiIframeTmpDir, { recursive: true, force: true });
       this.wikiIframeTmpDir = null;
@@ -181,7 +188,7 @@ export class TestWiki {
     if (!iframeWin) {
       throw new Error("iframe window missing");
     }
-    this.iframeWin = iframeWin;
+    ignoreSyncsAfterClose(iframeWin);
 
     // The static sidebar (checked above) renders instantly from the bundled JS/HTML,
     // well before the syncer's initial getUpdatedTiddlers/loadTiddler sequence has

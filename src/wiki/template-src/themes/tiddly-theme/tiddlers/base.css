@@ -64,12 +64,54 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
 
 .tc-titlebar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
 }
 
+/* The title is a field. It fills the row up to the note's edges (the frame's padding) and its buttons. */
+.tc-titlebar > :has(.tc-title[contenteditable]) {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.tc-titlebar .tc-title[contenteditable] {
+  width: auto;
+  margin: -1rem -0.5rem 0 -1.25rem;
+  padding: 1rem 0.5rem 0.25rem 1.25rem;
+}
+
+/* In source, no date line keeps the title off the text. */
+.tc-tiddler-edit-title {
+  margin-bottom: 0.5rem;
+}
+
+/* The line under a field, drawn inside its padding so that nothing moves. */
+.tc-title[contenteditable] {
+  background:
+    linear-gradient(var(--title-line, transparent) 0 0) 0 calc(100% + 0.25rem) / 100% 2px no-repeat content-box
+    border-box;
+}
+
+@media (hover: hover) {
+  [data-title-hover] {
+    cursor: text;
+  }
+
+  .tc-title[contenteditable]:hover,
+  [data-title-hover] .tc-title[contenteditable] {
+    --title-line: color-mix(in srgb, var(--muted-foreground) 60%, transparent);
+  }
+}
+
+.tc-tiddler-frame .tc-title[contenteditable]:focus {
+  --title-line: var(--ring);
+}
+
+/* Long titles push the toolbar, and its More menu, to a second row instead of off screen. */
 .tc-tiddler-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.125rem;
   margin-left: auto;
@@ -94,6 +136,12 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
 .tc-tiddler-controls img {
   width: 1rem;
   height: 1rem;
+}
+
+/* Room for the editor's floating toolbar, which would cover the buttons in this row.
+   A margin would collapse into the editor's own. */
+.tc-tiddler-edit-title {
+  padding-bottom: 1.5rem;
 }
 
 /* Core icons have no fill of their own, so they would stay black in dark mode. */
@@ -129,12 +177,16 @@ a {
 
 /* macOS: the traffic lights sit in the header (src/title-bar.ts). A margin on the first item,
    not padding, keeps the search box in the centre of the window. */
+.overlay-title-bar .tb {
+  height: var(--title-bar-height);
+}
+
 .overlay-title-bar .tb > :first-child {
-  margin-left: 68px;
+  margin-left: calc(var(--window-buttons-width) - 12px);
 }
 
 .overlay-title-bar .tb-brand {
-  max-width: calc(var(--tb-side, 100vw) - 178px);
+  max-width: calc(var(--tb-side, 100vw) - 98px - var(--window-buttons-width));
 }
 
 .tb-brand {
@@ -516,6 +568,8 @@ a {
 .insp-row .v {
   color: color-mix(in srgb, var(--foreground) 78%, transparent);
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
@@ -638,12 +692,6 @@ body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  /* Long titles push the toolbar, and its More menu, to a second row instead of off screen. */
-  .tc-titlebar,
-  .tc-tiddler-controls {
-    flex-wrap: wrap;
   }
 
   .river-menu-item {
