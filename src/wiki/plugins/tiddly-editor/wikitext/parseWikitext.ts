@@ -160,7 +160,7 @@ function parseTable(lines: string[], startIdx: number): { node: WikiNodeJSON; ne
       const cellText = isHeader ? cell.slice(1) : cell;
       return {
         type: isHeader ? "tableHeader" : "tableCell",
-        content: [paragraph(parseInline(cellText.trim()))],
+        content: [paragraph(parseInline(cellText))],
       };
     });
     rows.push({ type: "tableRow", attrs: { rowType }, content: cells });
@@ -260,16 +260,12 @@ function buildGroup(items: ListLine[], depth: number, containerType: string): Wi
   return container;
 }
 
+/** Consecutive list lines. A change of marker starts another list, and a blank line ends them all, as in TiddlyWiki. */
 function parseListBlock(lines: string[], startIdx: number): { nodes: WikiNodeJSON[]; nextIdx: number } {
   const items: ListLine[] = [];
   let j = startIdx;
   while (j < lines.length) {
-    const line = lines[j];
-    if (line.trim() === "") {
-      j++;
-      continue;
-    }
-    const m = line.trim().match(LIST_ITEM_RE);
+    const m = lines[j].trim().match(LIST_ITEM_RE);
     if (!m) break;
     items.push({ markers: m[1], text: m[2].trim() });
     j++;
@@ -280,7 +276,7 @@ function parseListBlock(lines: string[], startIdx: number): { nodes: WikiNodeJSO
 function macroCallCandidate(trimmed: string): WikiNodeJSON | null {
   if (!trimmed.startsWith("<<") || trimmed.startsWith("<<<") || !trimmed.endsWith(">>")) return null;
   const inner = trimmed.slice(2, -2).trim();
-  if (!inner) return null;
+  if (!inner || inner.includes(">>")) return null;
   const spaceIdx = inner.indexOf(" ");
   const name = spaceIdx === -1 ? inner : inner.slice(0, spaceIdx);
   const argsSource = spaceIdx === -1 ? "" : inner.slice(spaceIdx + 1).trim();
@@ -290,7 +286,8 @@ function macroCallCandidate(trimmed: string): WikiNodeJSON | null {
 function transcludeCandidate(trimmed: string): WikiNodeJSON | null {
   if (!trimmed.startsWith("{{") || !trimmed.endsWith("}}")) return null;
   const inner = trimmed.slice(2, -2);
-  if (!inner) return null;
+  // Braces inside: a {{{ filter }}}, or several transclusions on one line.
+  if (!inner || /[{}]/.test(inner)) return null;
   const parts = inner.split("||");
   return { type: "transcludeBlock", attrs: { title: parts[0] ?? "", template: parts[1] ?? null } };
 }

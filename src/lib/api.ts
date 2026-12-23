@@ -89,6 +89,13 @@ export const openDesktopWiki = (path: string) =>
 export const openDesktopPath = (path: string) =>
   tauriInvoke<SharedAppState>("open_desktop_path", withWindowLabel({ path }));
 
+/** Closing the window, quitting and Window > Reload wait for the page to save. */
+export type Leave = "close" | "reload";
+
+export const leaveWindow = (asked: Leave) => tauriInvoke<void>("leave_window", { asked });
+
+export const stayInWindow = () => tauriInvoke<void>("stay_in_window");
+
 export const openRecentWiki = (id: string) => tauriInvoke<SharedAppState>("open_recent_wiki", withWindowLabel({ id }));
 
 export const listMobileWikis = () => tauriInvoke<WikiSummary[]>("list_mobile_wikis");
@@ -131,10 +138,12 @@ export interface PublishFile {
   url: string;
   body: string;
   contentType: string;
+  /** Upload the image this tiddler holds instead of `body`. */
+  tiddler?: string;
 }
 
 /** PUTs a built site to presigned R2 URLs; poll {@link publishUploadProgress} meanwhile. */
-export const publishUpload = (files: PublishFile[]) => tauriInvoke<void>("publish_upload", { files });
+export const publishUpload = (files: PublishFile[]) => tauriInvoke<void>("publish_upload", withWindowLabel({ files }));
 
 export const publishUploadProgress = () => tauriInvoke<{ done: number; total: number }>("publish_upload_progress");
 
