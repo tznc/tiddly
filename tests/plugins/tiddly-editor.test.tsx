@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../../src/App";
 import { twPutTiddler, twRenameTiddler } from "../../src/lib/api";
-import { openNote, TestWiki } from "../test-utils";
+import { openNote, TestWiki, waitForTiddlerSynced } from "../test-utils";
 
 const findTidFileByTitle = (wiki: TestWiki, title: string): string | null => {
   for (const basename of wiki.listTidBasenames()) {
@@ -155,6 +155,26 @@ describe("tiddly-editor integration", () => {
       expect(readTid(untitledPath!)).toContain("river-button-created-body");
       assertNoDraftFiles(wiki!);
     });
+  });
+
+  it("saves the text as soon as the editor loses focus, so a quick New note cannot reopen it", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin } = await wiki.open();
+    await twPutTiddler("Untitled", { text: "", type: "text/vnd.tiddlywiki" });
+    await waitForTiddlerSynced(iframeWin, "Untitled");
+    openNote(iframeWin, "Untitled");
+    const body = await waitFor(() => {
+      const element = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Untitled"] .ProseMirror');
+      if (!element) throw new Error("the editor is not open");
+      return element as HTMLElement & { editor: { commands: { insertContent(text: string): void } } };
+    });
+    const { $tw } = iframeWin as unknown as { $tw: { wiki: { getTiddlerText(title: string): string } } };
+
+    body.focus();
+    body.editor.commands.insertContent("Buy oat milk");
+    body.blur();
+    expect($tw.wiki.getTiddlerText("Untitled")).toBe("Buy oat milk");
   });
 
   it("keeps readonly untitled as live tiddler without creating draft files", async () => {
