@@ -186,7 +186,7 @@ export const openNote = (title: string): void => {
   window.dispatchEvent(new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title } }));
 };
 
-const EMPTY_NETWORK: GraphNetworkLite = { nodes: [], edges: [], stats: { nodeCount: 0, edgeCount: 0 } };
+export const EMPTY_NETWORK: GraphNetworkLite = { nodes: [], edges: [], stats: { nodeCount: 0, edgeCount: 0 } };
 
 export const useFullModel = (network: GraphNetworkLite | null): GraphModel =>
   useMemo(() => buildGraphModel(network ?? EMPTY_NETWORK, { links: true, tags: true }), [network]);

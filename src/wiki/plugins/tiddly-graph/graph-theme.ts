@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 export type GraphTheme = { note: string; tag: string; line: string; ink: string; background: string; font: string };
 
 const TOKENS = { note: "--primary", tag: "--chart-3", ink: "--foreground", background: "--background" } as const;
@@ -68,4 +70,10 @@ export const watchGraphTheme = (onChange: (theme: GraphTheme) => void): (() => v
   observer.observe(document.documentElement, { attributes: true, attributeFilter: ["class", "data-theme", "style"] });
   observer.observe(document.head, { childList: true, subtree: true, characterData: true });
   return () => observer.disconnect();
+};
+
+export const useGraphTheme = (): GraphTheme => {
+  const [theme, setTheme] = useState(readGraphTheme);
+  useEffect(() => watchGraphTheme(setTheme), []);
+  return theme;
 };

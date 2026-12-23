@@ -2,9 +2,19 @@ import { MaximizeIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
-import { OpenNoteButton, reloadNetwork, selectGraphNode, useFullModel, useGraphStore } from "./graph";
+import { EMPTY_NETWORK, OpenNoteButton, reloadNetwork, selectGraphNode, useFullModel, useGraphStore } from "./graph";
+import { FindNote } from "./find-note";
 import { GraphChart, type GraphChartHandle } from "./graph-chart";
-import { describeCounts, describeNode, layoutGraph, type GraphModel, type Point } from "./graph-layout";
+import {
+  buildGraphModel,
+  describeCounts,
+  describeNode,
+  layoutGraph,
+  type GraphModel,
+  type GraphShown,
+  type Point,
+} from "./graph-layout";
+import { useGraphTheme } from "./graph-theme";
 
 const GRAPH_SELECT_NODE_EVENT = "tiddly-graph:select-node";
 
@@ -58,6 +68,38 @@ function ZoomButton({ label, onClick, children }: { label: string; onClick: () =
       className="size-8 justify-center rounded-none p-0 text-muted-foreground pointer-coarse:size-11 [&_svg]:size-4"
     >
       {children}
+    </Button>
+  );
+}
+
+/** Names a kind of line and switches it on or off. */
+function LegendToggle({ kind, on, onToggle }: { kind: "Links" | "Tags"; on: boolean; onToggle: () => void }) {
+  const theme = useGraphTheme();
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      aria-pressed={on}
+      aria-label={`Show ${kind.toLowerCase()}`}
+      title={`Show ${kind.toLowerCase()}`}
+      onClick={onToggle}
+      className="h-8 gap-1.5 rounded-none px-2.5 py-0 text-[13px] text-foreground aria-[pressed=false]:text-muted-foreground aria-[pressed=false]:line-through aria-[pressed=false]:[&_svg]:opacity-40 pointer-coarse:h-11"
+    >
+      <svg aria-hidden viewBox="0 0 22 10" className="h-2.5 w-[22px] shrink-0">
+        {kind === "Links" ? (
+          <>
+            <path d="M5 5h12" stroke={theme.line} />
+            <circle cx="4" cy="5" r="3.5" fill={theme.note} />
+            <circle cx="18" cy="5" r="3.5" fill={theme.note} />
+          </>
+        ) : (
+          <>
+            <path d="M0 5h13" strokeDasharray="3 2" stroke={theme.tag} />
+            <rect x="14" y="1.5" width="7" height="7" rx="1.5" fill={theme.tag} />
+          </>
+        )}
+      </svg>
+      {kind}
     </Button>
   );
 }
@@ -122,12 +164,21 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
   }, []);
 
   const model = useFullModel(network);
-  const { layout, pending } = useLayout(model, aspect);
+  const [shown, setShown] = useState<GraphShown>({ links: true, tags: true });
+  const drawn = useMemo(() => (network ? buildGraphModel(network, shown) : model), [network, shown, model]);
+  const { layout, pending } = useLayout(drawn, aspect);
   const counts = network ? describeCounts(network) : "";
   const exampleTitle = (network?.nodes ?? []).reduce(
     (shortest, { title }) => (shortest && shortest.length <= title.length ? shortest : title),
     "",
   );
+  const toggle = (kind: keyof GraphShown): void => {
+    const next = { ...shown, [kind]: !shown[kind] };
+    setShown(next);
+    // A tag that is no longer drawn cannot stay selected.
+    const { nodes } = buildGraphModel(network ?? EMPTY_NETWORK, next);
+    if (selectedTitle && !nodes.some((node) => node.id === selectedTitle)) selectGraphNode("");
+  };
   const isNote = (title: string): boolean => network?.nodes.some((node) => node.id === title) ?? false;
 
   const hasCard = selectedTitle !== "" && panels === 0;
@@ -155,7 +206,7 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
         canDraw ? (
           <GraphChart
             ref={chartRef}
-            model={layout?.model ?? model}
+            model={layout?.model ?? drawn}
             positions={layout?.positions ?? NO_POSITIONS}
             selected={selectedTitle}
             label={`Graph of ${counts}`}
@@ -202,6 +253,14 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
                   </p>
                 ) : null}
               </div>
+              <FindNote
+                network={network}
+                model={drawn}
+                onPick={(id) => {
+                  selectGraphNode(id);
+                  chartRef.current?.reveal(id);
+                }}
+              />
             </div>
             {onTop ? card : null}
           </div>
@@ -223,6 +282,16 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
                   <MaximizeIcon aria-hidden />
                 </ZoomButton>
               </div>
+              {network.edges.length > 0 ? (
+                <div
+                  role="group"
+                  aria-label="Show"
+                  className="flex divide-x divide-border overflow-hidden rounded-md border border-border bg-card"
+                >
+                  <LegendToggle kind="Links" on={shown.links} onToggle={() => toggle("links")} />
+                  <LegendToggle kind="Tags" on={shown.tags} onToggle={() => toggle("tags")} />
+                </div>
+              ) : null}
             </div>
           </div>
         </>

@@ -1,6 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import React from "react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   GraphInspector,
@@ -81,6 +82,10 @@ describe("tiddly-graph bridge runtime", () => {
 });
 
 describe("GraphPage + GraphInspector", () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  });
+
   afterEach(() => {
     cleanup();
     setBridge(undefined);
@@ -110,6 +115,46 @@ describe("GraphPage + GraphInspector", () => {
 
     openPage({ nodes: [], edges: [], stats: { nodeCount: 0, edgeCount: 0 } });
     await screen.findByText("No notes yet");
+  });
+
+  it("finds a note by name with the keyboard and says what was selected", async () => {
+    const user = userEvent.setup();
+    openPage(exampleNetwork);
+    await user.type(await screen.findByRole("combobox", { name: "Find a note" }), "node a");
+    expect(screen.getAllByRole("option")).toHaveLength(1);
+    await user.keyboard("{Enter}");
+    expect(screen.getByText("Selected Node A. 1 link.")).toBeTruthy();
+    expect(screen.queryByRole("option")).toBeNull();
+  });
+
+  it("closes the list of names on Escape", async () => {
+    const user = userEvent.setup();
+    openPage(exampleNetwork);
+    await user.click(await screen.findByRole("combobox", { name: "Find a note" }));
+    expect(screen.getAllByRole("option").map((option) => option.textContent)).toEqual([
+      "Node B1 link, 1 tag",
+      "Node A1 link",
+      "Node CTag on 1 note",
+    ]);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("option")).toBeNull();
+  });
+
+  it("switches tags off and on from the legend", async () => {
+    const user = userEvent.setup();
+    openPage({
+      ...exampleNetwork,
+      edges: [...exampleNetwork.edges, { source: "Node A", target: "project", relation: "tag" }],
+    });
+    const tags = await screen.findByRole("button", { name: "Show tags" });
+    act(() => selectGraphNode("project"));
+    await user.click(screen.getByRole("button", { name: "Show links" }));
+    expect(screen.getByRole("status").textContent).toContain("Selected project");
+    await user.click(tags);
+    expect(tags.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("status").textContent).toBe("");
+    await user.type(screen.getByRole("combobox", { name: "Find a note" }), "project");
+    expect(screen.getByText("No note by that name")).toBeTruthy();
   });
 
   it("asks for the network again on each visit, so a new link shows", async () => {
