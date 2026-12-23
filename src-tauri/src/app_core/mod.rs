@@ -19,6 +19,8 @@ use crate::{graph, history, ics, rag, workflows};
 mod apkg;
 mod excalidraw;
 mod exports;
+#[cfg(test)]
+mod file_name_tests;
 mod logseq;
 mod markdown;
 mod obsidian;
@@ -1916,10 +1918,6 @@ pub(crate) fn sanitize_title_for_path(title: &str) -> String {
         sanitized.push('_');
     }
 
-    if sanitized.len() > 200 {
-        sanitized.truncate(200);
-    }
-
     if sanitized.is_empty() || sanitized.chars().all(|character| character == '_') {
         sanitized = title
             .chars()
@@ -1929,6 +1927,8 @@ pub(crate) fn sanitize_title_for_path(title: &str) -> String {
             .join("-");
     }
 
+    // Last, so that the codes above are cut too. `truncate` panics inside a character.
+    sanitized.truncate(sanitized.floor_char_boundary(200));
     sanitized
 }
 

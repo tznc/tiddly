@@ -2,7 +2,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, LockResult, Mutex, MutexGuard, PoisonError},
     thread,
     time::Duration as StdDuration,
 };
@@ -118,8 +118,18 @@ const FILE_NEW_WINDOW_MENU_ID: &str = "file-new-window";
 #[cfg_attr(feature = "vitest", tauri_test::setup(init = init_test_state, state = AppHost))]
 pub struct App;
 
+/// The core's lock. A panic while it is held does not stop every later command: the notes are in
+/// their files, and a panic leaves the core no worse than an error half-way through a command.
+struct CoreLock(Mutex<AppCore>);
+
+impl CoreLock {
+    fn lock(&self) -> LockResult<MutexGuard<'_, AppCore>> {
+        Ok(self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
 pub struct AppHost {
-    core: Mutex<AppCore>,
+    core: CoreLock,
     theme_enabled: Mutex<bool>,
     sync: Mutex<sync::session::SyncSession>,
     secrets: sync::session::FileSecretStore,
@@ -160,7 +170,7 @@ fn init_test_state() -> AppHost {
         .expect("failed to open test wiki for default window");
 
     AppHost {
-        core: Mutex::new(core),
+        core: CoreLock(Mutex::new(core)),
         theme_enabled: Mutex::new(true),
         sync: Mutex::default(),
         secrets: sync::session::FileSecretStore::new(data_root_secrets),
@@ -2618,7 +2628,9 @@ pub fn run() {
             let data_root = resolve_app_data_root(app)?;
             let secrets = sync::session::FileSecretStore::new(data_root.join("secrets"));
             app.manage(AppHost {
-                core: Mutex::new(AppCore::new(data_root, platform).map_err(std::io::Error::other)?),
+                core: CoreLock(Mutex::new(
+                    AppCore::new(data_root, platform).map_err(std::io::Error::other)?,
+                )),
                 theme_enabled: Mutex::new(true),
                 sync: Mutex::default(),
                 secrets,
@@ -3192,6 +3204,28 @@ mod tests {
             vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a]
         );
         assert!(write_drawing_export(&path, "not base64!").is_err());
+    }
+
+    #[test]
+    fn saves_work_after_another_command_panicked() {
+        let dir = tempdir().expect("create temp dir");
+        let mut core = AppCore::new(dir.path().join("data"), PlatformMode::Desktop).unwrap();
+        core.open_desktop_path(dir.path().join("wiki")).unwrap();
+        let core = CoreLock(Mutex::new(core));
+        let panicked = thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let _core = core.lock();
+                    panic!("a command fails");
+                })
+                .join()
+        });
+        assert!(panicked.is_err());
+
+        let mut core = core.lock().map_err(|error| error.to_string()).unwrap();
+        core.put_tiddler("Next", btree_map([("text", "kept")]))
+            .unwrap();
+        assert_eq!(core.get_tiddler("Next").unwrap()["text"], "kept");
     }
 
     #[test]
