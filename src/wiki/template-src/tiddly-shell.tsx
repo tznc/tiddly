@@ -24,12 +24,14 @@ import {
   SquareTerminal,
   Sun,
   Trash2,
+  Waypoints,
   Workflow,
   Zap,
 } from "lucide-react";
 
 import { runPreview } from "./plugin-preview";
 import { Anchor } from "../plugins/components/anchor";
+import { installConfirmDialog } from "../plugins/components/confirm-dialog";
 import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
 import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
@@ -87,6 +89,7 @@ import {
   saveOrchestrator,
 } from "../plugins/tiddly-ai/orchestrator";
 import { installTiddlyAi, type AiProvider, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
+import { openTodaysJournal, todaysJournalTitle } from "../plugins/tiddly-inbox/journal-entry";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
 import { JournalManagerWidget } from "../plugins/tiddly-inbox/journal-manager-widget";
@@ -95,8 +98,10 @@ import { Badge } from "../plugins/components/ui/badge";
 import { Button } from "../plugins/components/ui/button";
 import { Card, CardContent, CardHeader } from "../plugins/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "../plugins/components/ui/popover";
+import { canPublish, openPublish, PUBLISH_LABEL } from "../plugins/lib/publish-entry";
 import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
 import { useIsMobile } from "../plugins/hooks/use-mobile";
+import { confirmInWiki } from "../plugins/lib/confirm";
 import { cn } from "../plugins/lib/utils";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/sheet";
 import {
@@ -507,6 +512,18 @@ function Header({
               >
                 Create sub wiki…
               </button>
+              {canPublish() && (
+                <button
+                  className="river-menu-item"
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    openPublish();
+                  }}
+                >
+                  {PUBLISH_LABEL}
+                </button>
+              )}
               {activeSubwikiId && (
                 <button
                   className="river-menu-item"
@@ -524,6 +541,8 @@ function Header({
                   className="river-menu-item"
                   type="button"
                   onClick={() => {
+                    // This item goes away with the menu, so the focus returns to the menu button.
+                    menuRootRef.current?.querySelector("button")?.focus();
                     setMenuOpen(false);
                     void deleteActiveSubwiki();
                   }}
@@ -559,7 +578,7 @@ function Header({
             title="Graph"
             onClick={() => navigateOpenSolo(GRAPH_VIEW_TITLE)}
           >
-            <DocIcon />
+            <GraphIcon />
             <span>Graph</span>
           </button>
         )}
@@ -1880,6 +1899,14 @@ function DocIcon() {
   );
 }
 
+function GraphIcon() {
+  return (
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
+      <Waypoints aria-hidden />
+    </span>
+  );
+}
+
 function CanvasIcon() {
   return (
     <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
@@ -2258,18 +2285,23 @@ class HeaderWidget extends ReactWidget {
     const bridge = (
       window as typeof window & {
         __TW_TAURI_BRIDGE__?: {
-          subwiki_list?: () => Promise<{ activeSubwikiId?: string | null }>;
+          subwiki_list?: () => Promise<{ activeSubwikiId?: string | null; subwikis?: HeaderSubwikiRecord[] }>;
           subwiki_delete?: (id: string) => Promise<void>;
         };
       }
     ).__TW_TAURI_BRIDGE__;
     if (!bridge?.subwiki_list || !bridge.subwiki_delete) return;
     const list = await bridge.subwiki_list();
-    const activeId = list.activeSubwikiId;
-    if (!activeId) return;
-    const proceed = window.confirm("Delete active subwiki? This removes the subwiki folder from disk.");
-    if (!proceed) return;
-    await bridge.subwiki_delete(activeId);
+    const active = list.subwikis?.find((entry) => entry.id === list.activeSubwikiId);
+    if (!active) return;
+    const confirmed = await confirmInWiki({
+      title: `Delete the subwiki “${active.name}”?`,
+      text: "This permanently deletes its folder and every note in it.",
+      action: "Delete subwiki",
+    });
+    if (!confirmed) return;
+    const { subwikis } = await bridge.subwiki_list();
+    if (subwikis?.some((entry) => entry.id === active.id)) await bridge.subwiki_delete(active.id);
     reloadPage();
   };
 
@@ -2486,20 +2518,23 @@ class RiverHeaderWidget extends ReactWidget {
 class SidebarWidget extends ReactWidget {
   private openJournal = (): void => {
     const wiki = $tw.wiki;
+    const titles = listJournalTitles(wiki, $tw.utils.formatDateString.bind($tw.utils));
+    if (titles.length === 0) {
+      openTodaysJournal($tw, this.navigateOpenSolo);
+      return;
+    }
     const prevMode = wiki.getTiddler(JOURNAL_MODE_STATE_TITLE);
     wiki.addTiddler(new $tw.Tiddler(prevMode, { title: JOURNAL_MODE_STATE_TITLE, text: "yes" }));
     const prevPage = wiki.getTiddler("$:/state/tiddly-ui/journal/page");
     wiki.addTiddler(new $tw.Tiddler(prevPage, { title: "$:/state/tiddly-ui/journal/page", text: "1" }));
-    const titles = listJournalTitles(wiki, $tw.utils.formatDateString.bind($tw.utils));
-    const first = titles[0];
-    if (first) this.navigateOpenSolo(first);
-    else this.navigateOpenSolo(HOME_VIEW_TITLE);
+    this.navigateOpenSolo(titles[0]);
   };
 
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
     const activeTiddler = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
-    const journalMode = wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "").trim() === "yes";
+    const journalMode =
+      wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "").trim() === "yes" || activeTiddler === todaysJournalTitle($tw);
     const inboxCount = listInboxTitles(wiki).length;
     const remindersStore = parseReminderStore(wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
     const remindersCount =
@@ -2612,6 +2647,7 @@ if ($tw.browser) {
   exports["tiddly-agent-board"] = AgentBoardWidget;
   exports["tiddly-agent-dock"] = AgentDockWidget;
   watchAgentBoard(installTiddlyAi($tw));
+  installConfirmDialog();
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
   installPluginTools(window, $tw as unknown as Parameters<typeof installPluginTools>[1]);
   installMarkdownConvert(window, $tw as unknown as Parameters<typeof installMarkdownConvert>[1]);
