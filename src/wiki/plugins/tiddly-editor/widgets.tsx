@@ -6,6 +6,7 @@ import { Selection } from "@tiptap/pm/state";
 
 import Editor from "./Editor";
 import { TitleEditor } from "./title-editor";
+import { PreviewHost } from "./wikitext/WikitextPreview";
 import type { TwRequire } from "../lib/tw-widget";
 import { NAME_NOTE_TITLE } from "../shared-utils";
 
@@ -73,7 +74,11 @@ class TiddlyEditorWidget extends BaseWidget {
     this.title = title;
     this.editorText = String(tiddler?.fields.text ?? "");
 
-    const editor = <Editor tiddlerTitle={title} tiddler={tiddler} readonly={readonly} onSave={this.onSave} />;
+    const editor = (
+      <PreviewHost.Provider value={this}>
+        <Editor tiddlerTitle={title} tiddler={tiddler} readonly={readonly} onSave={this.onSave} />
+      </PreviewHost.Provider>
+    );
     if (renaming?.to !== title) {
       this.root.render(editor);
       return;

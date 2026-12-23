@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useState, type ReactElement } from "react";
+import { useCallback, useContext, useEffect, useMemo, useState, type ReactElement } from "react";
 import { History as HistoryIcon, RotateCcw } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
-import { WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
+import { PreviewHost, WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { buildChangeBlocks, type ChangeBlock, type CharDiffToken } from "./diff";
 
@@ -228,6 +228,19 @@ function RawChangeBlocks({ blocks }: { blocks: ChangeBlock[] }): ReactElement {
 
 export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactElement {
   const [open, setOpen] = useState(false);
+  const host = useContext(PreviewHost);
+  const closingHost = useMemo(
+    () =>
+      host && {
+        getVariable: (name: string) => host.getVariable(name),
+        dispatchEvent: (event: Record<string, unknown>) => {
+          // The note that a link opens would be behind this dialog.
+          if (event.type === "tm-navigate") setOpen(false);
+          return host.dispatchEvent(event);
+        },
+      },
+    [host],
+  );
   const [versions, setVersions] = useState<HistoryVersionLite[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [restoringId, setRestoringId] = useState<number | null>(null);
@@ -422,27 +435,29 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
                         </div>
                       </dl>
                     )}
-                    <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border bg-muted/20 p-3">
-                      {detailError && <p className="text-sm text-destructive">{detailError}</p>}
-                      {!detailError && !selectedFields && (
-                        <p className="text-sm text-muted-foreground">Loading version…</p>
-                      )}
-                      {selectedFields && tab === "preview" && <VersionContent fields={selectedFields} />}
-                      {selectedFields && tab === "diff" && changeBlocks && (
-                        <>
-                          {!previousVersion && (
-                            <p className="mb-2 text-xs text-muted-foreground">
-                              Earliest saved version — showing full content as added.
-                            </p>
-                          )}
-                          {isMarkdownTiddlerType(selectedFields) ? (
-                            <MarkdownChangeBlocks blocks={changeBlocks} />
-                          ) : (
-                            <RawChangeBlocks blocks={changeBlocks} />
-                          )}
-                        </>
-                      )}
-                    </div>
+                    <PreviewHost.Provider value={closingHost}>
+                      <div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border bg-muted/20 p-3">
+                        {detailError && <p className="text-sm text-destructive">{detailError}</p>}
+                        {!detailError && !selectedFields && (
+                          <p className="text-sm text-muted-foreground">Loading version…</p>
+                        )}
+                        {selectedFields && tab === "preview" && <VersionContent fields={selectedFields} />}
+                        {selectedFields && tab === "diff" && changeBlocks && (
+                          <>
+                            {!previousVersion && (
+                              <p className="mb-2 text-xs text-muted-foreground">
+                                Earliest saved version — showing full content as added.
+                              </p>
+                            )}
+                            {isMarkdownTiddlerType(selectedFields) ? (
+                              <MarkdownChangeBlocks blocks={changeBlocks} />
+                            ) : (
+                              <RawChangeBlocks blocks={changeBlocks} />
+                            )}
+                          </>
+                        )}
+                      </div>
+                    </PreviewHost.Provider>
                   </>
                 )}
               </div>
