@@ -3,22 +3,28 @@ name: Deploy Web
 on:
   # A manual run on main redeploys production, for example after the secrets change.
   workflow_dispatch:
-  # Only the Docusaurus site and the design tokens and icons it reads.
+  # The Docusaurus site, the design tokens and icons it reads, and the web app
+  # it hosts: the app's sources and its Rust core.
   push:
     branches:
       - main
-    paths:
+    paths: &paths
       - "web/**"
       - "design/**"
       - "e2e/demo/**"
+      - "src/**"
+      - "src-tauri/**"
+      - "scripts/build-wiki.ts"
+      - "scripts/build-app-css.ts"
+      - "scripts/vite-node.config.ts"
+      - "scripts/release/build-web-core.sh"
+      - "package.json"
+      - "package-lock.json"
       - ".github/workflows/deploy-web.yml"
   pull_request:
     branches:
       - main
-    paths:
-      - "web/**"
-      - "design/**"
-      - ".github/workflows/deploy-web.yml"
+    paths: *paths
 
 # Production deploys queue behind each other. PR previews get a group per PR,
 # so one PR's preview never cancels another's pending run.
@@ -119,7 +125,8 @@ jobs:
           retention-days: 7
 
   build:
-    timeout-minutes: 15
+    # A cold build of the wasm core takes about 15 minutes.
+    timeout-minutes: 40
     runs-on: ubuntu-latest
     needs: demo-video
     # A skipped or failed recording still deploys the site, without the video.
@@ -128,7 +135,8 @@ jobs:
       run:
         shell: bash
         working-directory: web
-    # A pull_request run has ref refs/pull/<n>/merge, so only push and manual runs on main reach production.
+    # A pull_request run has ref refs/pull/<n>/merge, so only push and
+    # manual runs on main reach production.
     environment:
       name: ${{ github.ref == 'refs/heads/main' && 'production' || 'preview' }}
       url: ${{ github.ref == 'refs/heads/main' && 'https://tiddly.app' || steps.preview.outputs.pages-deployment-alias-url }}
@@ -140,7 +148,13 @@ jobs:
         with:
           node-version: "24.3"
           cache: npm
-          cache-dependency-path: "web/package-lock.json"
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      # The site builds the web app's wiki iframe and stylesheet from the root.
+      - name: Install the app's dependencies
+        working-directory: ${{ github.workspace }}
+        run: npm ci
       - name: Install dependencies
         run: npm ci
       - name: Typecheck
@@ -155,14 +169,35 @@ jobs:
           path: web/static/video
       - name: Build docs
         run: npm run build
+        env:
+          # Public project URL and anon key, for sign-in and billing pages.
+          SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.SUPABASE_ANON_KEY }}
+      - name: Check documentation metadata, links and downloads
+        run: python3 scripts/check-docs.py
+      # The web app's Rust core as wasm, served at /app/core/.
+      # sqlite-wasm-rs compiles SQLite with the runner's clang.
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.94.1"
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+          key: web
+          workspaces: "src-tauri -> target"
+      - name: Build the wasm core
+        working-directory: ${{ github.workspace }}
+        run: bash scripts/release/build-web-core.sh web/build/app/core
       - name: Publish to Production
         if: github.ref == 'refs/heads/main'
         uses: cloudflare/wrangler-action@953926a2e2182532811c01a25e53647d93bf07c0 # v4.1.3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy build --project-name=tiddly --branch=main
-          workingDirectory: web
+          # The site is static: _redirects and _headers come from the build.
+          command: pages deploy web/build --project-name=tiddly --branch=main
       # A fork PR gets no secrets, so it builds and typechecks but skips the preview.
       - name: Publish Preview
         id: preview
@@ -171,5 +206,5 @@ jobs:
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-          command: pages deploy build --project-name=tiddly --branch=preview-${{ github.event.pull_request.number }}
-          workingDirectory: web
+          # The site is static: _redirects and _headers come from the build.
+          command: pages deploy web/build --project-name=tiddly --branch=preview-${{ github.event.pull_request.number }}

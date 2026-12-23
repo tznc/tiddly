@@ -111,7 +111,11 @@ export function toTiddlerFields(draft: CalendarEventDraft): Record<string, strin
 
 /** Dedupes `base` against `existingTitles`, ignoring a collision with `ignoreTitle` itself
  * (the tiddler being edited/renamed back to its own title). */
-export function uniqueEventTitle(base: string, existingTitles: ReadonlySet<string>, ignoreTitle?: string | null): string {
+export function uniqueEventTitle(
+  base: string,
+  existingTitles: ReadonlySet<string>,
+  ignoreTitle?: string | null,
+): string {
   if (base === ignoreTitle || !existingTitles.has(base)) return base;
   let counter = 2;
   let candidate = `${base} (${counter})`;
@@ -282,7 +286,10 @@ function escapeIcsText(value: string): string {
 }
 
 function toIcsUtcStamp(date: Date): string {
-  return `${date.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z")}`;
+  return `${date
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d+Z$/, "Z")}`;
 }
 
 function foldIcsLine(line: string): string {
@@ -296,7 +303,9 @@ export function buildIcsForEvent(event: CalendarEvent, now: Date = new Date()): 
   const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Tiddly//Calendar//EN", "BEGIN:VEVENT"];
   lines.push(`UID:${event.uid}`);
   lines.push(`DTSTAMP:${toIcsUtcStamp(now)}`);
-  lines.push(event.allDay ? `DTSTART;VALUE=DATE:${toCompactDate(event.start)}` : `DTSTART:${toCompactDateTime(event.start)}`);
+  lines.push(
+    event.allDay ? `DTSTART;VALUE=DATE:${toCompactDate(event.start)}` : `DTSTART:${toCompactDateTime(event.start)}`,
+  );
   lines.push(event.allDay ? `DTEND;VALUE=DATE:${toCompactDate(event.end)}` : `DTEND:${toCompactDateTime(event.end)}`);
   lines.push(`SUMMARY:${escapeIcsText(event.title)}`);
   if (event.location) lines.push(`LOCATION:${escapeIcsText(event.location)}`);

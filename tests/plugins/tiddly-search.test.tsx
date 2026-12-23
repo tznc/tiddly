@@ -25,9 +25,7 @@ describe("cmdk integration", () => {
     expect(iframeQueries.queryByText(title, { selector: ".tc-title" })).toBeNull();
 
     await user.keyboard("{Meta>}k{/Meta}");
-    const searchInput = await iframeQueries.findByPlaceholderText(
-      "Search, jump, or run a command…",
-    );
+    const searchInput = await iframeQueries.findByPlaceholderText("Search, jump, or run a command…");
 
     expect(iframeQueries.queryByText(title, { selector: ".tc-title" })).toBeNull();
 
@@ -40,9 +38,7 @@ describe("cmdk integration", () => {
 
     await iframeQueries.findByText(title, { selector: ".tc-title" });
     await waitFor(() => {
-      expect(
-        iframeQueries.queryByPlaceholderText("Search, jump, or run a command…"),
-      ).toBeNull();
+      expect(iframeQueries.queryByPlaceholderText("Search, jump, or run a command…")).toBeNull();
     });
   });
 });

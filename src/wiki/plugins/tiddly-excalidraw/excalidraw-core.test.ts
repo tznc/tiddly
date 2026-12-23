@@ -1,0 +1,167 @@
+import { describe, expect, it } from "vitest";
+import {
+  EXCALIDRAW_TYPE,
+  emptyScene,
+  linkToTitle,
+  newDrawingTitle,
+  parseLibrary,
+  resolveSource,
+  searchableText,
+  parseScene,
+  serializeLibrary,
+  serializeScene,
+  titleToLink,
+} from "./excalidraw-core";
+
+const rect = (id: string, extra: Record<string, unknown> = {}) => ({ id, type: "rectangle", x: 0, y: 0, ...extra });
+
+describe("scene load/save", () => {
+  it("uses the registered Excalidraw MIME type", () => {
+    expect(EXCALIDRAW_TYPE).toBe("application/vnd.excalidraw+json");
+  });
+
+  it("parses empty or invalid text as an empty scene", () => {
+    expect(parseScene("")).toEqual(emptyScene());
+    expect(parseScene("not json")).toEqual(emptyScene());
+    expect(parseScene('{"elements":"nope"}')).toEqual(emptyScene());
+  });
+
+  it("parses a .excalidraw file written by another tool", () => {
+    const text = JSON.stringify({
+      type: "excalidraw",
+      version: 2,
+      source: "https://excalidraw.com",
+      elements: [rect("a")],
+      appState: { viewBackgroundColor: "#fff", gridSize: 20 },
+    });
+    const scene = parseScene(text);
+    expect(scene.elements).toEqual([rect("a")]);
+    expect(scene.appState).toEqual({ viewBackgroundColor: "#fff", gridSize: 20 });
+    expect(scene.files).toEqual({});
+  });
+
+  it("serializes to the .excalidraw file format", () => {
+    const parsed = JSON.parse(serializeScene({ elements: [rect("a")], appState: {}, files: {} }));
+    expect(parsed).toMatchObject({ type: "excalidraw", version: 2, source: "tiddly", elements: [rect("a")] });
+  });
+
+  it("drops deleted elements and transient app state", () => {
+    const text = serializeScene({
+      elements: [rect("a"), rect("b", { isDeleted: true })],
+      appState: {
+        viewBackgroundColor: "#000",
+        gridSize: null,
+        zoom: { value: 2 },
+        selectedElementIds: { a: true },
+        theme: "dark",
+      },
+      files: {},
+    });
+    const parsed = JSON.parse(text);
+    expect(parsed.elements.map((el: { id: string }) => el.id)).toEqual(["a"]);
+    expect(parsed.appState).toEqual({ viewBackgroundColor: "#000", gridSize: null });
+  });
+
+  it("keeps only embedded image files that a live element still uses", () => {
+    const file = (id: string) => ({ id, mimeType: "image/png", dataURL: "data:image/png;base64,AA", created: 1 });
+    const text = serializeScene({
+      elements: [
+        { id: "i1", type: "image", fileId: "f1" },
+        { id: "i2", type: "image", fileId: "f2", isDeleted: true },
+      ],
+      appState: {},
+      files: { f1: file("f1"), f2: file("f2"), f3: file("f3") },
+    });
+    expect(Object.keys(JSON.parse(text).files)).toEqual(["f1"]);
+  });
+
+  it("round-trips: serialize(parse(serialize(x))) is stable", () => {
+    const once = serializeScene({ elements: [rect("a")], appState: { viewBackgroundColor: "#fff" }, files: {} });
+    expect(serializeScene(parseScene(once))).toBe(once);
+  });
+});
+
+describe("tiddler links", () => {
+  it("reads #Title links as tiddler titles", () => {
+    expect(linkToTitle("#My Note")).toBe("My Note");
+    expect(linkToTitle("#My%20Note")).toBe("My Note");
+    expect(linkToTitle("#$:/tags/Foo")).toBe("$:/tags/Foo");
+  });
+
+  it("ignores external and empty links", () => {
+    expect(linkToTitle("https://example.com/#x")).toBeNull();
+    expect(linkToTitle("#")).toBeNull();
+    expect(linkToTitle(null)).toBeNull();
+    expect(linkToTitle("#bad%E0%A4%A")).toBe("bad%E0%A4%A");
+  });
+
+  it("writes a title as a #Title link", () => {
+    expect(titleToLink("My Note")).toBe("#My Note");
+    expect(linkToTitle(titleToLink("A % B"))).toBe("A % B");
+  });
+});
+
+describe("drawing titles", () => {
+  it("picks the first free Drawing title", () => {
+    const taken = new Set(["Drawing", "Drawing 2"]);
+    expect(newDrawingTitle((title) => taken.has(title))).toBe("Drawing 3");
+    expect(newDrawingTitle(() => false)).toBe("Drawing");
+  });
+});
+
+describe("library", () => {
+  const item = { id: "l1", status: "unpublished", created: 1, elements: [rect("a")] };
+
+  it("parses an .excalidrawlib file and empty text", () => {
+    expect(parseLibrary("")).toEqual([]);
+    expect(parseLibrary("{}")).toEqual([]);
+    expect(parseLibrary(JSON.stringify({ type: "excalidrawlib", version: 2, libraryItems: [item] }))).toEqual([item]);
+  });
+
+  it("serializes items as an .excalidrawlib file", () => {
+    expect(JSON.parse(serializeLibrary([item]))).toEqual({
+      type: "excalidrawlib",
+      version: 2,
+      source: "tiddly",
+      libraryItems: [item],
+    });
+  });
+});
+
+describe("resolveSource", () => {
+  it("shows the drawing tiddler's live text when no text attribute is given", () => {
+    expect(resolveSource(undefined, "live", undefined)).toEqual({ text: "live", follows: true });
+  });
+
+  it("follows the drawing tiddler once the parsed text matched it, so transclusions update after edits", () => {
+    const first = resolveSource("v1", "v1", undefined);
+    expect(first).toEqual({ text: "v1", follows: true });
+    expect(resolveSource("v1", "v2", first.follows)).toEqual({ text: "v2", follows: true });
+  });
+
+  it("shows the given text, read-only, when the current tiddler is not that drawing", () => {
+    expect(resolveSource("other", null, undefined)).toEqual({ text: "other", follows: false });
+    expect(resolveSource("other", "host drawing", undefined)).toEqual({ text: "other", follows: false });
+  });
+});
+
+describe("searchableText", () => {
+  const scene = JSON.stringify({
+    elements: [
+      { id: "r", type: "rectangle", strokeColor: "#1971c2", link: "#Sleep%20notes" },
+      { id: "t", type: "text", text: "Hippo\ncampus", originalText: "Hippocampus" },
+      { id: "f", type: "frame", name: "Memory" },
+      { id: "d", type: "text", text: "gone", isDeleted: true },
+    ],
+    files: { f1: { dataURL: "data:image/png;base64,iVBORw0KGgo" } },
+  });
+
+  it("reads a drawing as its labels, frame names and linked tiddler titles", () => {
+    expect(searchableText({ type: EXCALIDRAW_TYPE, text: scene })).toBe("Sleep notes\nHippocampus\nMemory");
+  });
+
+  it("leaves other tiddlers' text as it is", () => {
+    expect(searchableText({ type: "text/x-markdown", text: "rectangle notes" })).toBe("rectangle notes");
+    expect(searchableText({})).toBe("");
+  });
+});

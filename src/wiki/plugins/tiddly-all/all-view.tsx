@@ -84,7 +84,10 @@ function AllListRow({ note, navigate }: AllListRowProps): ReactElement {
           className="flex w-full cursor-pointer items-center justify-between gap-2 px-3 py-2 text-left text-sm"
         >
           <span className="flex min-w-0 flex-1 items-center gap-2">
-            <span className={`shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`} aria-hidden>
+            <span
+              className={`shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`}
+              aria-hidden
+            >
               ▶
             </span>
             <span className="truncate font-medium text-foreground">{note.title}</span>
@@ -104,8 +107,14 @@ function AllListRow({ note, navigate }: AllListRowProps): ReactElement {
           </Button>
         </div>
         {loading ? <div className="text-xs text-muted-foreground">Loading…</div> : null}
-        {error ? <div className="rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">{error}</div> : null}
-        {body ? <WikitextPreview text={body.text} className="tiddly-all-body max-w-none text-sm" /> : null}
+        {error ? (
+          <div className="rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
+            {error}
+          </div>
+        ) : null}
+        {body ? (
+          <WikitextPreview text={body.text} title={note.title} className="tiddly-all-body max-w-none text-sm" />
+        ) : null}
       </Collapsible.Content>
     </Collapsible.Root>
   );

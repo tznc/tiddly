@@ -5,7 +5,7 @@ description: "How Tiddly stores a wiki on disk: one .tid file per tiddler in a p
 
 # Wiki folders
 
-Each wiki in Tiddly is a folder. Tiddly writes each tiddler to its own `.tid` file. On a computer, you choose the folder. On a phone, the folder is inside the app's storage.
+Each wiki in Tiddly is a folder. Ordinary wikitext tiddlers use individual `.tid` files. Other [file formats](../reference/file-formats.md) have their own storage rules. On a computer, you choose the folder. On a phone, the folder is inside the app's storage.
 
 ## Layout
 
@@ -32,10 +32,19 @@ modified: 20261211094100000
 Started //The Dispossessed//. Notes go in [[Le Guin]].
 ```
 
-## Changes from outside Tiddly
+## Local data
 
-On a computer, you can edit a `.tid` file in another editor. The wiki shows the change after its next sync with the disk.
+| Location | Contents |
+| --- | --- |
+| Wiki root | Project configuration in `tiddlywiki.info` and notes in `tiddlers/` |
+| `.tiddly/rag-index.json` inside the wiki | Semantic search index when built |
+| `tiddly.db` in app data | Wiki registry, version history and workflow runs |
 
-## Other formats
+| System | Default app data location |
+| --- | --- |
+| macOS | `~/Library/Application Support/com.tiddly.app/` |
+| Windows | `%APPDATA%\com.tiddly.app\` |
+| Linux | `~/.local/share/com.tiddly.app/` |
+| iOS and Android | Private app storage, with wiki folders under `wikis/` |
 
-On a computer, Tiddly also opens Obsidian vaults and Logseq graphs. To import single tiddlers on a computer, drag `.tid` or `.json` files onto the window. Tiddly names the files and asks you to confirm before it writes them.
+See [external edits](../guides/external-edits.md) for refresh behavior and [backup and recovery](../guides/back-up-wiki.md) for what to copy.

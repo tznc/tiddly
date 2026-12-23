@@ -1,0 +1,268 @@
+// Builds the files for a pub.tiddly.app site from a wiki's tiddlers, using
+// TiddlyWiki itself to render (the wiki iframe's `$tw` in the app, Node's in
+// tests).
+//
+// Rendering happens in a fresh `$tw.Wiki` that holds only TiddlyWiki's own
+// plugins, the wiki's global macros and config, and the tiddlers being
+// published. Excluded tiddlers are never added, so a published page cannot
+// transclude them.
+
+export type Fields = Record<string, string | undefined>;
+
+export type SiteOptions = {
+  username: string;
+  slug: string;
+  mode: "static" | "interactive";
+  excludeTags: string[];
+  publicOrigin: string;
+};
+
+type TwTiddler = { fields: Record<string, unknown> };
+type TwWiki = {
+  filterTiddlers: (filter: string) => string[];
+  getTiddler: (title: string) => TwTiddler | undefined;
+  addTiddler: (fields: TwTiddler | Fields) => void;
+  readPluginInfo: () => void;
+  registerPluginTiddlers: (type: string) => void;
+  unpackPluginTiddlers: () => void;
+  renderText: (out: string, type: string, text: string, options?: { variables?: Record<string, string> }) => string;
+  renderTiddler: (out: string, title: string) => string;
+};
+export type Tw = { version: string; Wiki: new () => TwWiki; wiki: TwWiki };
+
+export type Selection = { included: string[]; excluded: { title: string; reason: string }[] };
+
+const parseTags = (tags = "") => [...tags.matchAll(/\[\[(.*?)\]\]|(\S+)/g)].map((m) => m[1] ?? m[2]);
+
+export const selectTiddlers = (tiddlers: Fields[], excludeTags: string[]): Selection => {
+  const blocked = new Set(excludeTags.map((t) => t.toLowerCase()));
+  const included: string[] = [];
+  const excluded: Selection["excluded"] = [];
+  for (const t of tiddlers) {
+    const title = t.title ?? "";
+    const tag = parseTags(t.tags).find((x) => blocked.has(x.toLowerCase()));
+    if (title.startsWith("$:/")) excluded.push({ title, reason: "system" });
+    else if (t["draft.of"] !== undefined || title.startsWith("Draft of '")) excluded.push({ title, reason: "draft" });
+    else if (tag) excluded.push({ title, reason: `excluded tag: ${tag.toLowerCase()}` });
+    else included.push(title);
+  }
+  const byTitle = (a: { title: string } | string, b: { title: string } | string) => {
+    const [x, y] = [typeof a === "string" ? a : a.title, typeof b === "string" ? b : b.title];
+    return x < y ? -1 : x > y ? 1 : 0;
+  };
+  return { included: included.sort(byTitle), excluded: excluded.sort(byTitle) };
+};
+
+// Lowercase letters and digits (any script) joined by hyphens.
+export const pageSlugs = (titles: string[]) => {
+  const slugs = new Map<string, string>();
+  const used = new Set(["index", "404", "style", "sitemap"]);
+  for (const title of titles) {
+    const base =
+      title
+        .toLowerCase()
+        .normalize("NFC")
+        .replace(/[^\p{L}\p{N}]+/gu, "-")
+        .replace(/^-+|-+$/g, "") || "page";
+    let slug = base;
+    for (let n = 2; used.has(slug); n++) slug = `${base}-${n}`;
+    used.add(slug);
+    slugs.set(title, slug);
+  }
+  return slugs;
+};
+
+// TiddlyWiki's own plugins only: app plugins need the Tauri bridge.
+const PORTABLE_PLUGIN = /^\$:\/(core|plugins\/tiddlywiki\/[^/]+|themes\/tiddlywiki\/[^/]+|languages\/[^/]+)$/;
+const SUPPORT_TAGS = new Set(["$:/tags/Macro", "$:/tags/Global"]);
+const SUPPORT_TITLE = /^\$:\/(SiteTitle|SiteSubtitle|DefaultTiddlers|palette|config\/|language|theme$)/;
+
+const renderWiki = (tw: Tw, tiddlers: Fields[], included: Set<string>, excludeTags: string[]) => {
+  const w = new tw.Wiki();
+  for (const title of tw.wiki.filterTiddlers("[all[tiddlers]has[plugin-type]]")) {
+    const t = tw.wiki.getTiddler(title);
+    if (t && PORTABLE_PLUGIN.test(title) && t.fields.platform !== "server") w.addTiddler(t);
+  }
+  w.readPluginInfo();
+  w.registerPluginTiddlers("plugin");
+  w.registerPluginTiddlers("theme");
+  w.registerPluginTiddlers("language");
+  w.unpackPluginTiddlers();
+  const blocked = new Set(excludeTags.map((t) => t.toLowerCase()));
+  for (const t of tiddlers) {
+    const title = t.title ?? "";
+    const tags = parseTags(t.tags);
+    const support = title.startsWith("$:/") && (SUPPORT_TITLE.test(title) || tags.some((x) => SUPPORT_TAGS.has(x)));
+    if ((included.has(title) || support) && !tags.some((x) => blocked.has(x.toLowerCase()))) w.addTiddler(t);
+  }
+  return w;
+};
+
+const WITH_GLOBALS = "\\import [subfilter{$:/core/config/GlobalImportFilter}]\n";
+// The trailing newline makes TiddlyWiki parse the widget as a block.
+const renderBody = (w: TwWiki, title: string) =>
+  w.renderText(
+    "text/html",
+    "text/vnd.tiddlywiki",
+    `${WITH_GLOBALS}<$transclude tiddler=<<currentTiddler>> mode="block"/>\n`,
+    {
+      variables: { currentTiddler: title },
+    },
+  );
+
+const escapeHtml = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+
+// Plain text from rendered HTML; tags become spaces so blocks don't run together.
+const describe = (html: string) => {
+  const text = html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+([.,;:!?])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (text.length <= 160) return text;
+  return `${text.slice(0, 157).replace(/\s+\S*$/, "")}…`;
+};
+
+// TiddlyWiki renders internal links as href="#<title>"; point them at pages,
+// and unlink tiddlers that are not published.
+const relink = (html: string, slugs: Map<string, string>, rel: string) =>
+  html.replace(/<a ([^>]*?)href="#([^"]*)"([^>]*)>([\s\S]*?)<\/a>/g, (_m, pre, target, post, inner) => {
+    let title: string;
+    try {
+      title = decodeURIComponent(target);
+    } catch {
+      title = target;
+    }
+    const slug = slugs.get(title);
+    return slug
+      ? `<a ${pre}href="${rel}${slug}/"${post}>${inner}</a>`
+      : `<span class="tc-tiddlylink-missing">${inner}</span>`;
+  });
+
+const STYLE = `body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1c1d21;background:#fff}
+header,main,footer{max-width:46rem;margin:0 auto;padding:1rem 1.25rem}
+header{border-bottom:1px solid #e4e6ea}header a{font-weight:600;color:inherit;text-decoration:none}
+footer{color:#6b7080;font-size:.875rem;border-top:1px solid #e4e6ea}
+a{color:#1e66f5}img{max-width:100%}pre{overflow:auto;background:#f6f7f9;padding:.75rem;border-radius:6px}
+.tc-tiddlylink-missing{font-style:italic}nav ul{padding-left:1.25rem}
+@media (prefers-color-scheme:dark){body{color:#e6e7ea;background:#16171b}header,footer{border-color:#2c2e35}a{color:#8aadf4}pre{background:#202228}}
+`;
+
+const page = (o: {
+  title: string;
+  siteTitle: string;
+  description: string;
+  canonical: string;
+  css: string;
+  home: string;
+  body: string;
+}) =>
+  `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(o.title === o.siteTitle ? o.siteTitle : `${o.title} · ${o.siteTitle}`)}</title>
+<meta name="description" content="${escapeHtml(o.description)}">
+<link rel="canonical" href="${o.canonical}">
+<meta property="og:title" content="${escapeHtml(o.title)}">
+<meta property="og:description" content="${escapeHtml(o.description)}">
+<meta property="og:url" content="${o.canonical}">
+<link rel="stylesheet" href="${o.css}">
+</head>
+<body>
+<header><a href="${o.home}">${escapeHtml(o.siteTitle)}</a></header>
+<main>
+${o.body}
+</main>
+<footer>Published with <a href="https://tiddly.app">Tiddly</a></footer>
+</body>
+</html>
+`;
+
+const siteTitleOf = (tiddlers: Fields[], options: SiteOptions) =>
+  tiddlers.find((t) => t.title === "$:/SiteTitle")?.text?.trim() || options.slug;
+
+export const buildStaticSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions): Record<string, string> => {
+  const { included } = selectTiddlers(tiddlers, options.excludeTags);
+  const w = renderWiki(tw, tiddlers, new Set(included), options.excludeTags);
+  const slugs = pageSlugs(included);
+  const base = `${options.publicOrigin}/${options.username}/${options.slug}/`;
+  const siteTitle = siteTitleOf(tiddlers, options);
+  const files: Record<string, string> = { "style.css": STYLE };
+
+  for (const title of included) {
+    const slug = slugs.get(title)!;
+    const html = renderBody(w, title);
+    const body = relink(html, slugs, "../");
+    files[`${slug}/index.html`] = page({
+      title,
+      siteTitle,
+      description: describe(html),
+      canonical: `${base}${slug}/`,
+      css: "../style.css",
+      home: "../",
+      body: `<article>\n<h1>${escapeHtml(title)}</h1>\n${body}\n</article>`,
+    });
+  }
+
+  const defaults = tiddlers.find((t) => t.title === "$:/DefaultTiddlers")?.text ?? "";
+  const home = w.filterTiddlers(defaults).find((t) => slugs.has(t));
+  const nav = `<nav>\n<h2>Pages</h2>\n<ul>\n${included
+    .map((t) => `<li><a href="${slugs.get(t)}/">${escapeHtml(t)}</a></li>`)
+    .join("\n")}\n</ul>\n</nav>`;
+  const homeHtml = home ? renderBody(w, home) : "";
+  const homeBody = home ? `<article>\n${relink(homeHtml, slugs, "")}\n</article>\n` : "";
+  files["index.html"] = page({
+    title: siteTitle,
+    siteTitle,
+    description: home ? describe(homeHtml) : siteTitle,
+    canonical: base,
+    css: "style.css",
+    home: "",
+    body: homeBody + nav,
+  });
+
+  const root = `/${options.username}/${options.slug}/`;
+  files["404.html"] = page({
+    title: "Page not found",
+    siteTitle,
+    description: "This page does not exist.",
+    canonical: base,
+    css: `${root}style.css`,
+    home: root,
+    body: `<h1>Page not found</h1>\n<p><a href="${root}">Go to ${escapeHtml(siteTitle)}</a></p>`,
+  });
+
+  const urls = [base, ...included.map((t) => `${base}${slugs.get(t)}/`)];
+  files["sitemap.xml"] = `<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+${urls.map((u) => `<url><loc>${escapeHtml(u)}</loc></url>`).join("\n")}
+</urlset>
+`;
+  return files;
+};
+
+// `coreJs` is the external core the app's wiki loads (/wiki/tiddlywikicore-<v>.js);
+// in Node it can be rendered instead.
+export const buildInteractiveSite = (
+  tw: Tw,
+  tiddlers: Fields[],
+  options: SiteOptions,
+  coreJs?: string,
+): Record<string, string> => {
+  const { included } = selectTiddlers(tiddlers, options.excludeTags);
+  const w = renderWiki(tw, tiddlers, new Set(included), options.excludeTags);
+  return {
+    "index.html": w.renderTiddler("text/plain", "$:/core/save/offline-external-js"),
+    [`tiddlywikicore-${tw.version}.js`]:
+      coreJs ?? tw.wiki.renderTiddler("text/plain", "$:/core/templates/tiddlywiki5.js"),
+  };
+};

@@ -7,8 +7,11 @@ import { useEffect, useRef } from "react";
 declare const $tw: {
   rootWidget: unknown;
   wiki: {
-    parseText(type: string, text: string, options?: Record<string, unknown>): unknown;
-    makeWidget(parser: unknown, options?: Record<string, unknown>): {
+    parseText(type: string, text: string, options?: Record<string, unknown>): { tree: unknown[] };
+    makeWidget(
+      parser: unknown,
+      options?: Record<string, unknown>,
+    ): {
       render(parent: Element, nextSibling: Element | null): void;
       destroy(): void;
     };
@@ -22,11 +25,21 @@ interface WikitextPreviewProps {
   type?: string;
   inline?: boolean;
   className?: string;
+  /** Tiddler the text belongs to, set as `currentTiddler` so `{{!!field}}` and Org macros resolve. */
+  title?: string;
 }
 
-export function WikitextPreview({ text, type = "text/vnd.tiddlywiki", inline = false, className }: WikitextPreviewProps) {
+export function WikitextPreview({
+  text,
+  type = "text/vnd.tiddlywiki",
+  inline = false,
+  className,
+  title,
+}: WikitextPreviewProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const widgetRef = useRef<{ render(parent: Element, nextSibling: Element | null): void; destroy(): void } | null>(null);
+  const widgetRef = useRef<{ render(parent: Element, nextSibling: Element | null): void; destroy(): void } | null>(
+    null,
+  );
 
   useEffect(() => {
     const container = containerRef.current;
@@ -37,9 +50,19 @@ export function WikitextPreview({ text, type = "text/vnd.tiddlywiki", inline = f
 
     try {
       const parser = $tw.wiki.parseText(type, text, { parseAsInline: inline });
+      // Import global procedures and macros, as the page template does, so calls such as
+      // <<bibliography>> or <<tag>> work here too.
+      parser.tree = [
+        {
+          type: "importvariables",
+          attributes: { filter: { type: "indirect", textReference: "$:/core/config/GlobalImportFilter" } },
+          children: parser.tree,
+        },
+      ];
       const widgetNode = $tw.wiki.makeWidget(parser, {
         document,
         parentWidget: $tw.rootWidget,
+        variables: title === undefined ? undefined : { currentTiddler: title },
       });
       widgetNode.render(container, null);
       widgetRef.current = widgetNode;
@@ -53,7 +76,7 @@ export function WikitextPreview({ text, type = "text/vnd.tiddlywiki", inline = f
       widgetRef.current?.destroy();
       widgetRef.current = null;
     };
-  }, [text, type, inline]);
+  }, [text, type, inline, title]);
 
   return <div ref={containerRef} className={className} data-testid="wikitext-preview" />;
 }

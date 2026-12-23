@@ -62,23 +62,23 @@ export const readTasks = (wiki: BoardWiki): TaskCard[] =>
     .filterTiddlers(TASK_FILTER)
     .filter((title) => wiki.getTiddler(title)?.fields[ARCHIVED_FIELD] !== "yes")
     .map((title) => {
-    const fields = wiki.getTiddler(title)?.fields ?? {};
-    const status = String(fields["agent-status"] ?? "todo") as TaskStatus;
-    return {
-      title,
-      priority: TASK_PRIORITIES.find((priority) => priority === fields["agent-priority"]) ?? null,
-      labels: parseTwList(fields["agent-labels"]),
-      due: String(fields["agent-due"] ?? ""),
-      status: TASK_STATUSES.includes(status) ? status : "todo",
-      provider: fields["agent-provider"] === "codex" ? "codex" : "claude",
-      brief: String(fields.text ?? ""),
-      result: String(fields["agent-result"] ?? ""),
-      chatId: String(fields["agent-chat"] ?? ""),
-      owner: String(fields["agent-owner"] ?? ""),
-      needs: parseTwList(fields["agent-needs"]),
-      lease: Number(fields["agent-lease"] ?? 0) || 0,
-    };
-  });
+      const fields = wiki.getTiddler(title)?.fields ?? {};
+      const status = String(fields["agent-status"] ?? "todo") as TaskStatus;
+      return {
+        title,
+        priority: TASK_PRIORITIES.find((priority) => priority === fields["agent-priority"]) ?? null,
+        labels: parseTwList(fields["agent-labels"]),
+        due: String(fields["agent-due"] ?? ""),
+        status: TASK_STATUSES.includes(status) ? status : "todo",
+        provider: fields["agent-provider"] === "codex" ? "codex" : "claude",
+        brief: String(fields.text ?? ""),
+        result: String(fields["agent-result"] ?? ""),
+        chatId: String(fields["agent-chat"] ?? ""),
+        owner: String(fields["agent-owner"] ?? ""),
+        needs: parseTwList(fields["agent-needs"]),
+        lease: Number(fields["agent-lease"] ?? 0) || 0,
+      };
+    });
 
 /** The cards `task` needs that are not done yet, including ones missing from the board. */
 export const blockedBy = (task: TaskCard, tasks: TaskCard[]): string[] =>
@@ -94,7 +94,15 @@ export const addReply = (
   let title = base;
   for (let n = 1; wiki.getTiddler(title); n++) title = `${base}-${n}`;
   wiki.addTiddler(
-    new Tiddler({ title, tags: REPLY_TAG, "agent-reply-to": card, "agent-author": author, text, created: at, modified: at }),
+    new Tiddler({
+      title,
+      tags: REPLY_TAG,
+      "agent-reply-to": card,
+      "agent-author": author,
+      text,
+      created: at,
+      modified: at,
+    }),
   );
   return title;
 };
@@ -114,7 +122,12 @@ export const readReplies = (wiki: BoardWiki, card: string): CardReply[] =>
     }))
     .sort((a, b) => a.created - b.created);
 
-export const setTaskFields = (wiki: BoardWiki, Tiddler: TiddlerConstructor, title: string, fields: Record<string, unknown>) => {
+export const setTaskFields = (
+  wiki: BoardWiki,
+  Tiddler: TiddlerConstructor,
+  title: string,
+  fields: Record<string, unknown>,
+) => {
   const current = wiki.getTiddler(title);
   wiki.addTiddler(new Tiddler(current?.fields ?? { title, tags: AGENT_TASK_TAG }, fields, { modified: new Date() }));
 };
@@ -135,7 +148,9 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
   const notices: string[] = [];
   const lease = () => String(now() + LEASE_MS);
   const liveChat = (task: TaskCard) =>
-    store.getSnapshot().some((chat) => chat.id === task.chatId && chat.kind === "task" && chat.title === task.title && chat.running);
+    store
+      .getSnapshot()
+      .some((chat) => chat.id === task.chatId && chat.kind === "task" && chat.title === task.title && chat.running);
 
   const orchestrator = () => store.getSnapshot().find((chat) => chat.kind === "orchestrator");
   const flush = () => {
@@ -146,7 +161,12 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
 
   const start = (task: TaskCard) => {
     const chatId = store.addChat({ kind: "task", title: task.title, provider: task.provider });
-    setTaskFields(wiki, Tiddler, task.title, { "agent-status": "running", "agent-chat": chatId, "agent-result": "", "agent-lease": lease() });
+    setTaskFields(wiki, Tiddler, task.title, {
+      "agent-status": "running",
+      "agent-chat": chatId,
+      "agent-result": "",
+      "agent-lease": lease(),
+    });
     void store.send(chatId, task.brief || task.title);
   };
 
@@ -164,7 +184,8 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
   /** Extends the lease of every card whose chat is still running. Call it well within `LEASE_MS`. */
   const renew = () => {
     for (const task of readTasks(wiki)) {
-      if (task.status === "running" && !task.owner && liveChat(task)) setTaskFields(wiki, Tiddler, task.title, { "agent-lease": lease() });
+      if (task.status === "running" && !task.owner && liveChat(task))
+        setTaskFields(wiki, Tiddler, task.title, { "agent-lease": lease() });
     }
   };
 
@@ -189,7 +210,12 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
 
   // Answering a needs-input card in its task chat puts the card back to running.
   store.subscribe(() => {
-    const running = new Set(store.getSnapshot().filter((chat) => chat.kind === "task" && chat.running).map((chat) => chat.id));
+    const running = new Set(
+      store
+        .getSnapshot()
+        .filter((chat) => chat.kind === "task" && chat.running)
+        .map((chat) => chat.id),
+    );
     for (const task of readTasks(wiki)) {
       if (task.status === "needs-input" && running.has(task.chatId)) {
         setTaskFields(wiki, Tiddler, task.title, { "agent-status": "running" });
@@ -197,13 +223,16 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
     }
   });
 
-  const text = (input: Record<string, unknown>, key: string) => (typeof input[key] === "string" ? (input[key] as string).trim() : "");
+  const text = (input: Record<string, unknown>, key: string) =>
+    typeof input[key] === "string" ? (input[key] as string).trim() : "";
 
   /** Applies a chat's board tool call: its own cards, and messages about a card, go on the board. */
   const applyTool = (chat: Pick<AgentChat, "title">, name: TiddlyTool, input: Record<string, unknown>) => {
     const title = text(input, "title");
     if (name === "add_task" && title) {
-      const needs = Array.isArray(input.needs) ? input.needs.filter((need): need is string => typeof need === "string") : [];
+      const needs = Array.isArray(input.needs)
+        ? input.needs.filter((need): need is string => typeof need === "string")
+        : [];
       setTaskFields(wiki, Tiddler, title, {
         text: text(input, "brief"),
         "agent-owner": chat.title,
@@ -216,27 +245,46 @@ export const createCoordinator = ({ wiki, Tiddler, store, now = Date.now }: Coor
       const status = TASK_STATUSES.find((entry) => entry === input.status);
       if (!card || card.owner !== chat.title || !status) return;
       const note = text(input, "note");
-      setTaskFields(wiki, Tiddler, title, note ? { "agent-status": status, "agent-result": note } : { "agent-status": status });
+      setTaskFields(
+        wiki,
+        Tiddler,
+        title,
+        note ? { "agent-status": status, "agent-result": note } : { "agent-status": status },
+      );
       if (note) addReply(wiki, Tiddler, { card: title, author: chat.title, text: note, at: new Date(now()) });
     }
     const card = text(input, "task");
     if (name === "send_message" && card) {
-      addReply(wiki, Tiddler, { card, author: chat.title, text: `To ${text(input, "to")}: ${text(input, "message")}`, at: new Date(now()) });
+      addReply(wiki, Tiddler, {
+        card,
+        author: chat.title,
+        text: `To ${text(input, "to")}: ${text(input, "message")}`,
+        at: new Date(now()),
+      });
     }
   };
 
   return { tick, renew, handleTurnComplete, applyTool };
 };
 
-const priorityRank = (task: TaskCard) => (task.priority ? TASK_PRIORITIES.indexOf(task.priority) : TASK_PRIORITIES.length);
+const priorityRank = (task: TaskCard) =>
+  task.priority ? TASK_PRIORITIES.indexOf(task.priority) : TASK_PRIORITIES.length;
 
 /** Highest priority first; then the soonest due date, with undated cards last. */
 export const compareTasks = (a: TaskCard, b: TaskCard): number =>
-  priorityRank(a) - priorityRank(b) || (a.due || "9999").localeCompare(b.due || "9999") || a.title.localeCompare(b.title);
+  priorityRank(a) - priorityRank(b) ||
+  (a.due || "9999").localeCompare(b.due || "9999") ||
+  a.title.localeCompare(b.title);
 
 /** Tells a chat who it can message and which of its own cards are open. */
-export const boardPrompt = (chat: Pick<AgentChat, "title" | "kind">, chats: Pick<AgentChat, "title" | "kind">[], tasks: TaskCard[]): string => {
-  const others = chats.filter((entry) => entry.title !== chat.title && entry.kind !== "task").map((entry) => `"${entry.title}"`);
+export const boardPrompt = (
+  chat: Pick<AgentChat, "title" | "kind">,
+  chats: Pick<AgentChat, "title" | "kind">[],
+  tasks: TaskCard[],
+): string => {
+  const others = chats
+    .filter((entry) => entry.title !== chat.title && entry.kind !== "task")
+    .map((entry) => `"${entry.title}"`);
   const own = tasks
     .filter((task) => task.owner === chat.title && task.status !== "done")
     .map((task) => `- "${task.title}" (${task.status}${task.needs.length ? `, needs: ${task.needs.join(", ")}` : ""})`);

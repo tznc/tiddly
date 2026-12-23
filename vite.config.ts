@@ -7,6 +7,7 @@ import { tiddlyBuildPlugin } from "./src/build/vite-plugin-tiddlywiki";
 const host = process.env.TAURI_DEV_HOST;
 
 // https://vitejs.dev/config/
+// The tiddly.app web app is built by the Docusaurus site (web/plugins/app-shell.ts).
 export default defineConfig(async () => ({
   plugins: [react(), tiddlyBuildPlugin()],
 

@@ -19,11 +19,16 @@ export interface OAuthClient {
   };
 }
 
-/** Opens Google's consent page in the browser. */
-export const startGoogleSignIn = async (client: OAuthClient, open: (url: string) => Promise<void>) => {
+/** Opens Google's consent page. The desktop app returns through a deep link;
+ * the web app passes the page to come back to. */
+export const startGoogleSignIn = async (
+  client: OAuthClient,
+  open: (url: string) => Promise<void>,
+  redirectTo = OAUTH_REDIRECT,
+) => {
   const { data, error } = await client.auth.signInWithOAuth({
     provider: "google",
-    options: { redirectTo: OAUTH_REDIRECT, skipBrowserRedirect: true },
+    options: { redirectTo, skipBrowserRedirect: true },
   });
   if (error || !data.url) throw error ?? new Error("Google sign-in is unavailable right now.");
   await open(data.url);

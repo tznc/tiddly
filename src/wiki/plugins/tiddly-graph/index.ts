@@ -26,7 +26,11 @@ GraphPageWidget.prototype.render = function (this: GraphWidgetInstance, parent: 
   this.domNodes.push(container);
   const root: Root = createRoot(container);
   this.__graphPageRoot = root;
-  root.render(React.createElement(GraphPage, { navigate: (title: string) => this.dispatchEvent({ type: "tm-navigate", navigateTo: title }) }));
+  root.render(
+    React.createElement(GraphPage, {
+      navigate: (title: string) => this.dispatchEvent({ type: "tm-navigate", navigateTo: title }),
+    }),
+  );
 };
 GraphPageWidget.prototype.execute = function () {};
 GraphPageWidget.prototype.refresh = function () {
@@ -41,7 +45,11 @@ const GraphManagerWidget = function (this: GraphWidgetInstance, parseTreeNode: u
   this.initialise(parseTreeNode, options);
 };
 GraphManagerWidget.prototype = new Widget(undefined, undefined);
-GraphManagerWidget.prototype.render = function (this: GraphWidgetInstance, parent: Element, nextSibling: Element | null) {
+GraphManagerWidget.prototype.render = function (
+  this: GraphWidgetInstance,
+  parent: Element,
+  nextSibling: Element | null,
+) {
   this.parentDomNode = parent;
   this.computeAttributes();
   this.execute();

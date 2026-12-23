@@ -1,8 +1,8 @@
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Arc, Mutex},
     thread,
     time::Duration as StdDuration,
 };
@@ -11,43 +11,72 @@ use chrono::Utc;
 use log::LevelFilter;
 use serde::Serialize;
 #[cfg(desktop)]
-use tauri::menu::{AboutMetadata, CheckMenuItem, MenuBuilder, MenuItem, MenuItemKind, SubmenuBuilder};
+use tauri::menu::{
+    AboutMetadata, CheckMenuItem, MenuBuilder, MenuItem, MenuItemKind, SubmenuBuilder,
+};
 use tauri::{async_runtime::channel, AppHandle, Emitter, Manager, State};
 use tauri_plugin_dialog::{DialogExt, FilePath};
 use tauri_plugin_opener::OpenerExt;
 
 pub mod ai;
 mod ai_codex;
+pub mod ai_hosted;
+pub mod ai_http;
+pub mod ai_keys;
+pub mod ai_loop;
 pub mod ai_tools;
+pub mod ai_turns;
 mod anki;
 mod app_core;
+mod babel;
+mod babel_trust;
+pub mod catalog;
+mod cite;
+mod cite_sources;
+pub mod docs;
 #[cfg(feature = "e2e")]
 mod e2e;
 pub mod graph;
 pub mod history;
 mod ics;
+mod pdf_writeback;
+pub mod plugin_guide;
+mod publish;
 mod rag;
+pub mod registry;
 pub mod sync;
 mod sync_commands;
+pub mod tool_channel;
+mod zotero;
 // Named unqualified by the `tauri_test::setup` expansion of the sync commands.
 #[cfg(feature = "vitest")]
 use sync::engine::SyncReport;
 #[cfg(feature = "vitest")]
+use sync::session::DeviceInfo;
+#[cfg(feature = "vitest")]
+use sync::supabase::{Member, MyInvite, WikiInvite};
+#[cfg(feature = "vitest")]
 use sync_commands::{SyncAuthArgs, SyncStatus};
+#[cfg(feature = "vitest")]
+use uuid::Uuid;
 mod terminal;
 mod workflows;
 
-pub use terminal::{AgentProvider, TerminalSessionInfo, TerminalState};
 pub use ai::{AiProvider, AiProviderStatus, AiRunInfo, AiRunRequest, AiState};
+pub use ai_hosted::{AiUsage, HostedModel};
+pub use ai_keys::{AiKeyStatus, ByokProvider};
+pub use terminal::{AgentProvider, TerminalSessionInfo, TerminalState};
 
 pub type TwFields = BTreeMap<String, String>;
 
-pub use app_core::{AppCore, PlatformMode, SharedAppState};
 pub(crate) use app_core::{
-    tw_timestamp_now, AppResult, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, ExportMode,
-    ExportSubwikiResponse, ExportTheme, PluginList, PLUGIN_DISABLED_PREFIX, SubwikiListResponse, SubwikiRecord,
-    TwPutTiddlerResult, WikiSummary,
+    approval_key, tw_timestamp_now, user_approval_key, AppResult, ApprovalKey, ExportMode,
+    ExportSubwikiResponse, ExportTheme, MarkdownStorageState, OrgItem, OrgItemUpdate,
+    PluginBootState, PluginList, SubwikiListResponse, SubwikiRecord, TwPutTiddlerResult,
+    WikiSummary, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, MARKDOWN_STORAGE_SETTING,
+    PLUGIN_DISABLED_PREFIX,
 };
+pub use app_core::{AppCore, PlatformMode, SharedAppState};
 
 #[cfg(desktop)]
 const APP_STATE_CHANGED_EVENT: &str = "app-state-changed";
@@ -73,6 +102,8 @@ const FILE_SETTINGS_MENU_ID: &str = "file-settings";
 const OPEN_SETTINGS_EVENT: &str = "open-settings";
 const FILE_SYNC_MENU_ID: &str = "file-sync";
 const OPEN_SYNC_EVENT: &str = "open-sync";
+const FILE_PUBLISH_MENU_ID: &str = "file-publish";
+const OPEN_PUBLISH_EVENT: &str = "open-publish";
 const WORKFLOW_RUN_EVENT: &str = "workflow-run-completed";
 const WORKFLOW_TICK_INTERVAL_SECS: u64 = 30;
 /// macOS: Go → Recent… — emits recent desktop wikis to the focused window for in-app picker.
@@ -87,7 +118,7 @@ const FILE_NEW_WINDOW_MENU_ID: &str = "file-new-window";
 #[cfg_attr(feature = "vitest", tauri_test::setup(init = init_test_state, state = AppHost))]
 pub struct App;
 
-struct AppHost {
+pub struct AppHost {
     core: Mutex<AppCore>,
     theme_enabled: Mutex<bool>,
     sync: Mutex<sync::session::SyncSession>,
@@ -125,8 +156,7 @@ fn init_test_state() -> AppHost {
     let data_root_secrets = data_root.join("secrets");
     let mut core = AppCore::new(data_root.clone(), PlatformMode::Desktop)
         .expect("failed to initialize tauri-test app state");
-    core
-        .open_desktop_path_for_window(data_root, DEFAULT_DESKTOP_WINDOW_LABEL)
+    core.open_desktop_path_for_window(data_root, DEFAULT_DESKTOP_WINDOW_LABEL)
         .expect("failed to open test wiki for default window");
 
     AppHost {
@@ -268,8 +298,9 @@ struct HistoryVersionSummary {
     change_type: String,
     snapshot_at: String,
     revision: Option<String>,
+    /// The member whose signed change this was; `None` when made here.
+    author: Option<String>,
 }
-
 
 #[tauri::command]
 fn get_shared_app_state(
@@ -305,15 +336,10 @@ async fn open_desktop_wiki(
     let Some(folder) = ask_for_folder(&app).await? else {
         return app.state::<AppHost>().snapshot_for_window(&label);
     };
-    let path = folder
-        .into_path()
-        .map_err(|error| error.to_string())?;
+    let path = folder.into_path().map_err(|error| error.to_string())?;
     let host = app.state::<AppHost>();
     {
-        let mut core = host
-            .core
-            .lock()
-            .map_err(|error| error.to_string())?;
+        let mut core = host.core.lock().map_err(|error| error.to_string())?;
         core.open_desktop_path_for_window(path, label.as_str())?;
     }
     host.snapshot_for_window(&label)
@@ -373,6 +399,25 @@ fn switch_wiki(
     {
         let mut core = host.core.lock().map_err(|error| error.to_string())?;
         core.switch_wiki_for_window(&id, label.as_str())?;
+    }
+    host.snapshot_for_window(&label)
+}
+
+/// Opens the local folder synced to a remote wiki, for a tiddly://wiki/<id>
+/// link from the tiddly.app dashboard.
+#[tauri::command]
+fn open_synced_wiki(
+    remote_wiki_id: String,
+    host: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<SharedAppState> {
+    let label = window_label_from_invoke(window_label);
+    let wiki_id: uuid::Uuid = remote_wiki_id
+        .parse()
+        .map_err(|e| format!("invalid wiki id: {e}"))?;
+    {
+        let mut core = host.core.lock().map_err(|error| error.to_string())?;
+        core.open_synced_wiki_for_window(wiki_id, label.as_str())?;
     }
     host.snapshot_for_window(&label)
 }
@@ -478,6 +523,7 @@ async fn subwiki_export(
     subwiki_ids: Option<Vec<String>>,
     mode: Option<ExportMode>,
     theme: Option<ExportTheme>,
+    drawing_svgs: Option<HashMap<String, String>>,
     window_label: Option<String>,
 ) -> AppResult<ExportSubwikiResponse> {
     let Some(folder) = ask_for_folder(&app).await? else {
@@ -498,7 +544,20 @@ async fn subwiki_export(
         subwiki_ids.unwrap_or_default(),
         mode.unwrap_or(ExportMode::SingleHtml),
         theme.unwrap_or(ExportTheme::TiddlyTheme),
+        &drawing_svgs.unwrap_or_default(),
     )
+}
+
+/// Drawing scenes in the wikis an export would include, for the webview to render to SVG first.
+#[tauri::command]
+fn export_drawing_scenes(
+    state: State<'_, AppHost>,
+    subwiki_ids: Option<Vec<String>>,
+    window_label: Option<String>,
+) -> AppResult<Vec<String>> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    core.export_drawing_scenes_for_window(label.as_str(), subwiki_ids.unwrap_or_default())
 }
 
 #[tauri::command]
@@ -528,8 +587,100 @@ async fn pick_ics_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
     };
     files
         .into_iter()
-        .map(|file| file.into_path().map(|path| path.display().to_string()).map_err(|error| error.to_string()))
+        .map(|file| {
+            file.into_path()
+                .map(|path| path.display().to_string())
+                .map_err(|error| error.to_string())
+        })
         .collect()
+}
+
+/// Lets the user choose bibliography files for tiddly-cite (BibTeX, BibLaTeX, RIS or CSL-JSON).
+#[tauri::command]
+async fn pick_bibliography_files(app: tauri::AppHandle) -> AppResult<Vec<String>> {
+    let (sender, mut receiver) = channel(1);
+    app.dialog()
+        .file()
+        .add_filter("Bibliography", &["bib", "bibtex", "ris", "json"])
+        .pick_files(move |files| {
+            let _ = sender.try_send(files);
+        });
+    let Some(files) = receiver.recv().await.flatten() else {
+        return Ok(Vec::new());
+    };
+    files
+        .into_iter()
+        .map(|file| {
+            file.into_path()
+                .map(|path| path.display().to_string())
+                .map_err(|error| error.to_string())
+        })
+        .collect()
+}
+
+/// Saves a copy of a PDF tiddler with its annotations written in (`specs` from
+/// `writeback-core.ts`), through a Save dialog. Returns the saved path, or `None` if the user
+/// cancels. Reached from the wiki iframe: the stored PDF is not changed.
+#[tauri::command]
+async fn pdf_export_annotated(
+    title: String,
+    specs: Vec<pdf_writeback::AnnotSpec>,
+    app: tauri::AppHandle,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Option<String>> {
+    let fields = {
+        let mut core = state.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        core.wiki_store_for_invocation_mut(label.as_str())?
+            .get_tiddler(&title)?
+    };
+    let annotated = pdf_writeback::annotated_fields(fields, &specs, "")?;
+    let bytes = {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        STANDARD
+            .decode(annotated.get("text").cloned().unwrap_or_default())
+            .map_err(|error| error.to_string())?
+    };
+    let stem = title
+        .strip_suffix(".pdf")
+        .or_else(|| title.strip_suffix(".PDF"))
+        .unwrap_or(&title);
+    let (sender, mut receiver) = channel(1);
+    app.dialog()
+        .file()
+        .add_filter("PDF", &["pdf"])
+        .set_file_name(format!(
+            "{} (annotated).pdf",
+            stem.replace(['/', '\\'], "_")
+        ))
+        .save_file(move |path| {
+            let _ = sender.try_send(path);
+        });
+    let Some(path) = receiver.recv().await.flatten() else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    fs::write(&path, bytes).map_err(|error| error.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Rewrites a stored PDF tiddler with its annotations written in (the "keep the PDF in sync"
+/// setting), stamping `tiddly-pdf-written` so the viewer can tell its own write apart.
+#[tauri::command]
+fn pdf_sync_annotations(
+    title: String,
+    specs: Vec<pdf_writeback::AnnotSpec>,
+    stamp: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+    let fields = pdf_writeback::annotated_fields(store.get_tiddler(&title)?, &specs, &stamp)?;
+    store.save_tiddler(&title, fields)?;
+    Ok(())
 }
 
 /// Opens an `https://` URL in the system browser (used to hand a calendar event
@@ -540,7 +691,9 @@ fn calendar_open_url(url: String, app: tauri::AppHandle) -> AppResult<()> {
     if !url.starts_with("https://") {
         return Err("Only https URLs may be opened".to_string());
     }
-    app.opener().open_url(url, None::<&str>).map_err(|error| error.to_string())
+    app.opener()
+        .open_url(url, None::<&str>)
+        .map_err(|error| error.to_string())
 }
 
 /// Writes a single-event `.ics` file to a temp dir and opens it with the OS's
@@ -548,13 +701,128 @@ fn calendar_open_url(url: String, app: tauri::AppHandle) -> AppResult<()> {
 /// user can accept it into an external calendar. `file_name` is sanitized to a
 /// bare filename to prevent writing outside the temp dir.
 #[tauri::command]
-fn calendar_export_ics_file(file_name: String, contents: String, app: tauri::AppHandle) -> AppResult<String> {
+fn calendar_export_ics_file(
+    file_name: String,
+    contents: String,
+    app: tauri::AppHandle,
+) -> AppResult<String> {
     let path = std::env::temp_dir().join(sanitize_ics_file_name(&file_name));
     fs::write(&path, contents).map_err(|error| error.to_string())?;
     app.opener()
         .open_path(path.display().to_string(), None::<&str>)
         .map_err(|error| error.to_string())?;
     Ok(path.display().to_string())
+}
+
+/// Saves a drawing exported from the Excalidraw editor (PNG or SVG) where the user picks.
+/// Returns the saved path, or `None` when the user cancelled the dialog.
+#[tauri::command]
+async fn save_drawing_export(
+    app: tauri::AppHandle,
+    file_name: String,
+    format: String,
+    data_base64: String,
+) -> AppResult<Option<String>> {
+    if format != "png" && format != "svg" {
+        return Err(format!("Unsupported drawing export format: {format}"));
+    }
+    let suggested = drawing_export_file_name(&file_name, &format);
+    let Some(path) = ask_for_save_path(&app, suggested, &format).await? else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    write_drawing_export(&path, &data_base64)?;
+    Ok(Some(path.display().to_string()))
+}
+
+#[cfg(desktop)]
+async fn ask_for_save_path(
+    app: &AppHandle,
+    file_name: String,
+    format: &str,
+) -> AppResult<Option<FilePath>> {
+    let (sender, mut receiver) = channel(1);
+    let label = format.to_ascii_uppercase();
+    app.dialog()
+        .file()
+        .set_file_name(file_name)
+        .add_filter(label, &[format])
+        .save_file(move |path| {
+            let _ = sender.try_send(path);
+        });
+    Ok(receiver.recv().await.flatten())
+}
+
+#[cfg(mobile)]
+async fn ask_for_save_path(
+    _app: &AppHandle,
+    _file_name: String,
+    _format: &str,
+) -> AppResult<Option<FilePath>> {
+    Err("Saving a drawing export needs a computer".to_string())
+}
+
+/// The title as a file name: base name only, characters illegal on Windows/macOS replaced,
+/// and always ending in `.<format>`.
+fn drawing_export_file_name(title: &str, format: &str) -> String {
+    let base = title.rsplit(['/', '\\']).next().unwrap_or_default();
+    let cleaned: String = base
+        .chars()
+        .map(|c| {
+            if c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '|' | '?' | '*') {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
+    let cleaned = cleaned.trim().trim_start_matches('.');
+    let suffix = format!(".{format}");
+    let stem = cleaned.strip_suffix(suffix.as_str()).unwrap_or(cleaned);
+    let stem = if stem.is_empty() { "drawing" } else { stem };
+    format!("{stem}{suffix}")
+}
+
+fn write_drawing_export(path: &Path, data_base64: &str) -> AppResult<()> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let bytes = STANDARD
+        .decode(data_base64)
+        .map_err(|error| error.to_string())?;
+    fs::write(path, bytes).map_err(|error| error.to_string())
+}
+
+/// tiddly-docs (shell commands, not syncadaptor ones). Rendering can take
+/// seconds for a long PDF, so it runs off the main thread.
+#[tauri::command]
+fn docs_formats() -> Vec<docs::DocTarget> {
+    docs::targets()
+}
+
+/// Renders a text target (for example `html` for the live preview).
+#[tauri::command]
+async fn docs_render(request: docs::DocRequest, target: String) -> AppResult<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let bytes = docs::render(&request, &target)?;
+        String::from_utf8(bytes).map_err(|_| format!("'{target}' is a binary format"))
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+/// Writes each target into `folder`. Callers that show progress export one
+/// target per call.
+#[tauri::command]
+async fn docs_export(
+    request: docs::DocRequest,
+    targets: Vec<String>,
+    folder: String,
+    file_stem: String,
+) -> AppResult<Vec<docs::ExportResult>> {
+    tauri::async_runtime::spawn_blocking(move || {
+        docs::export_to_dir(&request, &targets, Path::new(&folder), &file_stem, |_| {})
+    })
+    .await
+    .map_err(|error| error.to_string())
 }
 
 fn sanitize_ics_file_name(file_name: &str) -> String {
@@ -570,17 +838,18 @@ fn sanitize_ics_file_name(file_name: &str) -> String {
     if !sanitized.is_empty() && sanitized.to_ascii_lowercase().ends_with(".ics") {
         return sanitized;
     }
-    let stem = if sanitized.is_empty() { "event".to_string() } else { sanitized };
+    let stem = if sanitized.is_empty() {
+        "event".to_string()
+    } else {
+        sanitized
+    };
     format!("{stem}.ics")
 }
 
 /// Fails when no wiki folder is open so the sync adaptor does not report `isReady` and queue saves
 /// that would only error with "No wiki is currently open".
 #[tauri::command]
-fn tw_get_status(
-    state: State<'_, AppHost>,
-    window_label: Option<String>,
-) -> AppResult<TwStatus> {
+fn tw_get_status(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<TwStatus> {
     let core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
     let store = core.wiki_store_for_invocation(label.as_str())?;
@@ -612,14 +881,13 @@ fn tw_get_skinny_tiddlers(
     let label = window_label_from_invoke(window_label);
     // The syncer polls this, so it is where edits made outside the app show up.
     core.reload_and_record_external_edits(label.as_str())?;
-    Ok(core.wiki_store_for_invocation(label.as_str())?.get_skinny_tiddlers())
+    Ok(core
+        .wiki_store_for_invocation(label.as_str())?
+        .get_skinny_tiddlers())
 }
 
 #[tauri::command]
-fn tw_reload_wiki_store(
-    state: State<'_, AppHost>,
-    window_label: Option<String>,
-) -> AppResult<()> {
+fn tw_reload_wiki_store(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<()> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
     core.reload_wiki_from_disk_for_window(label.as_str())
@@ -645,8 +913,16 @@ fn tw_get_tiddler(
 
 /// Queues a local save for upload when the wiki is linked to a sync server.
 /// Best-effort like history: a failure is logged and never fails the save.
-fn record_sync_save(connection: &rusqlite::Connection, wiki_root: &str, title: &str, old: Option<&TwFields>, new: &TwFields) {
-    if let Err(error) = sync::local::record_save(connection, wiki_root, title, old, new, sync_wall_ms()) {
+fn record_sync_save(
+    connection: &rusqlite::Connection,
+    wiki_root: &str,
+    title: &str,
+    old: Option<&TwFields>,
+    new: &TwFields,
+) {
+    if let Err(error) =
+        sync::local::record_save(connection, wiki_root, title, old, new, sync_wall_ms())
+    {
         eprintln!("[tiddly] sync: could not queue save of {title:?}: {error}");
     }
 }
@@ -680,11 +956,29 @@ fn tw_put_tiddler(
     };
     if let Some(saved_fields) = &saved_fields {
         let now = tw_timestamp_now();
-        let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), &title, saved_fields, &now);
+        let _ = rag::incremental_upsert(
+            PathBuf::from(&wiki_root).as_path(),
+            &title,
+            saved_fields,
+            &now,
+        );
         if let Ok(connection) = core.connection() {
             let _ = graph::incremental_upsert(&connection, &wiki_root, &title, saved_fields, &now);
-            let _ = history::record_snapshot(&connection, &wiki_root, &title, saved_fields, history::CHANGE_TYPE_SAVE, &now);
-            record_sync_save(&connection, &wiki_root, &title, fields_before_save.as_ref(), saved_fields);
+            let _ = history::record_snapshot(
+                &connection,
+                &wiki_root,
+                &title,
+                saved_fields,
+                history::CHANGE_TYPE_SAVE,
+                &now,
+            );
+            record_sync_save(
+                &connection,
+                &wiki_root,
+                &title,
+                fields_before_save.as_ref(),
+                saved_fields,
+            );
         }
         run_due_onsave_workflows(&mut core, label.as_str(), &title, saved_fields, &wiki_root);
     }
@@ -695,9 +989,17 @@ fn tw_put_tiddler(
 /// just saved (see `workflows::matches_onsave`). Best-effort: a workflow that errors during
 /// execution is still recorded to history (see `workflows::run_workflow`), and a workflow
 /// that can't be looked up or run at all is silently skipped rather than failing the save.
-fn run_due_onsave_workflows(core: &mut AppCore, label: &str, saved_title: &str, saved_fields: &TwFields, wiki_root: &str) {
+fn run_due_onsave_workflows(
+    core: &mut AppCore,
+    label: &str,
+    saved_title: &str,
+    saved_fields: &TwFields,
+    wiki_root: &str,
+) {
     let due_titles = {
-        let Ok(store) = core.wiki_store_for_invocation(label) else { return };
+        let Ok(store) = core.wiki_store_for_invocation(label) else {
+            return;
+        };
         workflows::matches_onsave(store, saved_title, saved_fields)
     };
     for workflow_title in due_titles {
@@ -706,9 +1008,20 @@ fn run_due_onsave_workflows(core: &mut AppCore, label: &str, saved_title: &str, 
         let Ok(outcome) = outcome else { continue };
         let finished_at = tw_timestamp_now();
         for (touched_title, touched_fields) in &outcome.touched {
-            let _ = rag::incremental_upsert(PathBuf::from(wiki_root).as_path(), touched_title, touched_fields, &finished_at);
+            let _ = rag::incremental_upsert(
+                PathBuf::from(wiki_root).as_path(),
+                touched_title,
+                touched_fields,
+                &finished_at,
+            );
             if let Ok(connection) = core.connection() {
-                let _ = graph::incremental_upsert(&connection, wiki_root, touched_title, touched_fields, &finished_at);
+                let _ = graph::incremental_upsert(
+                    &connection,
+                    wiki_root,
+                    touched_title,
+                    touched_fields,
+                    &finished_at,
+                );
             }
         }
         if let Ok(connection) = core.connection() {
@@ -736,12 +1049,27 @@ fn workflow_run_now(
     let label = window_label_from_invoke(window_label);
     let started_at = tw_timestamp_now();
     let outcome = core.run_workflow_for_window(label.as_str(), &title, &started_at)?;
-    let wiki_root = core.wiki_store_for_invocation(label.as_str())?.wiki_root().display().to_string();
+    let wiki_root = core
+        .wiki_store_for_invocation(label.as_str())?
+        .wiki_root()
+        .display()
+        .to_string();
     let finished_at = tw_timestamp_now();
     for (touched_title, touched_fields) in &outcome.touched {
-        let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), touched_title, touched_fields, &finished_at);
+        let _ = rag::incremental_upsert(
+            PathBuf::from(&wiki_root).as_path(),
+            touched_title,
+            touched_fields,
+            &finished_at,
+        );
         if let Ok(connection) = core.connection() {
-            let _ = graph::incremental_upsert(&connection, &wiki_root, touched_title, touched_fields, &finished_at);
+            let _ = graph::incremental_upsert(
+                &connection,
+                &wiki_root,
+                touched_title,
+                touched_fields,
+                &finished_at,
+            );
         }
     }
     let connection = core.connection()?;
@@ -780,7 +1108,12 @@ fn workflow_history(
         store.wiki_root().display().to_string()
     };
     let connection = core.connection()?;
-    workflows::history(&connection, &wiki_root, title.as_deref(), limit.unwrap_or(50))
+    workflows::history(
+        &connection,
+        &wiki_root,
+        title.as_deref(),
+        limit.unwrap_or(50),
+    )
 }
 
 /// Background scheduler: ticks every [`WORKFLOW_TICK_INTERVAL_SECS`]. Each tick first tops up
@@ -800,11 +1133,15 @@ fn spawn_workflow_scheduler(app: AppHandle) {
 
 fn run_workflow_tick(app: &AppHandle) {
     let host = app.state::<AppHost>();
-    let Ok(mut core) = host.core.lock() else { return };
+    let Ok(mut core) = host.core.lock() else {
+        return;
+    };
     let now = Utc::now().naive_utc();
 
     for wiki_id in core.active_wiki_ids() {
-        let Ok(connection) = core.connection() else { continue };
+        let Ok(connection) = core.connection() else {
+            continue;
+        };
         let wiki_root = match core.wiki_store_by_id(&wiki_id) {
             Ok(store) => store.wiki_root().display().to_string(),
             Err(_) => continue,
@@ -815,18 +1152,37 @@ fn run_workflow_tick(app: &AppHandle) {
         }
 
         let dispatched = {
-            let Ok(store) = core.wiki_store_by_id_mut(&wiki_id) else { continue };
+            let Ok(store) = core.wiki_store_by_id_mut(&wiki_id) else {
+                continue;
+            };
             match workflows::dispatch_due_jobs(&connection, store, &wiki_root, now) {
                 Ok(dispatched) => dispatched,
                 Err(_) => continue,
             }
         };
 
-        for workflows::DispatchedJob { workflow_title, outcome, started_at, finished_at } in dispatched {
+        for workflows::DispatchedJob {
+            workflow_title,
+            outcome,
+            started_at,
+            finished_at,
+        } in dispatched
+        {
             for (touched_title, touched_fields) in &outcome.touched {
-                let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), touched_title, touched_fields, &finished_at);
+                let _ = rag::incremental_upsert(
+                    PathBuf::from(&wiki_root).as_path(),
+                    touched_title,
+                    touched_fields,
+                    &finished_at,
+                );
                 if let Ok(graph_connection) = core.connection() {
-                    let _ = graph::incremental_upsert(&graph_connection, &wiki_root, touched_title, touched_fields, &finished_at);
+                    let _ = graph::incremental_upsert(
+                        &graph_connection,
+                        &wiki_root,
+                        touched_title,
+                        touched_fields,
+                        &finished_at,
+                    );
                 }
             }
             let _ = workflows::record_run(
@@ -871,7 +1227,14 @@ fn tw_delete_tiddler(
         let now = tw_timestamp_now();
         let _ = graph::incremental_delete(&connection, &wiki_root, &title, &now);
         if let Some(fields_before_delete) = fields_before_delete {
-            let _ = history::record_snapshot(&connection, &wiki_root, &title, &fields_before_delete, history::CHANGE_TYPE_DELETE, &now);
+            let _ = history::record_snapshot(
+                &connection,
+                &wiki_root,
+                &title,
+                &fields_before_delete,
+                history::CHANGE_TYPE_DELETE,
+                &now,
+            );
             record_sync_delete(&connection, &wiki_root, &title);
         }
     }
@@ -890,6 +1253,60 @@ struct ImportedTiddlerFileError {
 struct ImportTiddlerFilesResult {
     imported: Vec<String>,
     errors: Vec<ImportedTiddlerFileError>,
+}
+
+/// Reads a dropped Obsidian `.canvas` file. The shell converts it into canvas tiddlers in
+/// TypeScript (`json-canvas-import.ts`), so this only hands back the text, and refuses any
+/// other kind of file.
+fn read_canvas_source(path: &Path) -> AppResult<String> {
+    let is_canvas = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("canvas"));
+    if !is_canvas {
+        return Err(format!("Not a .canvas file: {}", path.display()));
+    }
+    fs::read_to_string(path).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn read_canvas_file(path: String) -> AppResult<String> {
+    read_canvas_source(Path::new(&path))
+}
+
+/// Every tiddler of the active wiki with all its fields, for the pub.tiddly.app site builder.
+#[tauri::command]
+fn publish_tiddlers(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<TwFields>> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let store =
+        core.wiki_store_for_invocation_mut(window_label_from_invoke(window_label).as_str())?;
+    store.reload_from_disk()?;
+    Ok(publish::all_tiddlers(store.note_snapshot()))
+}
+
+/// Uploads a built site to presigned R2 URLs; poll `publish_upload_progress` meanwhile.
+#[tauri::command]
+async fn publish_upload(files: Vec<publish::PublishFile>) -> AppResult<()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        publish::upload(&files, publish::http_put, |progress| {
+            if let Ok(mut p) = publish::PROGRESS.lock() {
+                *p = progress;
+            }
+        })
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+fn publish_upload_progress() -> AppResult<publish::PublishProgress> {
+    publish::PROGRESS
+        .lock()
+        .map(|p| *p)
+        .map_err(|error| error.to_string())
 }
 
 /// Imports dropped `.tid` / `.json` files into the active wiki. The frontend feeds this the
@@ -929,15 +1346,17 @@ fn import_tiddler_files(
     };
     for (title, fields) in &to_index {
         let now = tw_timestamp_now();
-        let _ = rag::incremental_upsert(
-            PathBuf::from(&wiki_root).as_path(),
-            title,
-            fields,
-            &now,
-        );
+        let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), title, fields, &now);
         if let Ok(connection) = core.connection() {
             let _ = graph::incremental_upsert(&connection, &wiki_root, title, fields, &now);
-            let _ = history::record_snapshot(&connection, &wiki_root, title, fields, history::CHANGE_TYPE_SAVE, &now);
+            let _ = history::record_snapshot(
+                &connection,
+                &wiki_root,
+                title,
+                fields,
+                history::CHANGE_TYPE_SAVE,
+                &now,
+            );
             record_sync_save(&connection, &wiki_root, title, None, fields);
         }
     }
@@ -950,7 +1369,91 @@ fn import_tiddler_files(
 fn list_plugins(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<PluginList> {
     let core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    Ok(core.wiki_store_for_invocation(label.as_str())?.list_plugins())
+    Ok(core
+        .wiki_store_for_invocation(label.as_str())?
+        .list_plugins())
+}
+
+/// Whether the open wiki stores notes as Markdown files. Shell-only (Settings dialog).
+#[tauri::command]
+fn get_markdown_storage(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<MarkdownStorageState> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    Ok(core
+        .wiki_store_for_invocation(label.as_str())?
+        .markdown_storage())
+}
+
+/// Every heading of every `.org` file in the open wiki, as agenda items. Shell-only.
+#[tauri::command]
+fn org_items(state: State<'_, AppHost>, window_label: Option<String>) -> AppResult<Vec<OrgItem>> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    Ok(core.wiki_store_for_invocation(label.as_str())?.org_items())
+}
+
+/// Sets a heading's TODO keyword, priority or planning dates by patching its `.org` file.
+#[tauri::command]
+fn org_item_update(
+    update: OrgItemUpdate,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<OrgItem> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    core.wiki_store_for_invocation_mut(label.as_str())?
+        .org_item_update(&update)
+}
+
+/// Resolves an Org `id:` or `denote:` link to `Title` or `Title#Heading`. Shell-only.
+#[tauri::command]
+fn org_resolve_link(
+    link: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Option<String>> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    Ok(core
+        .wiki_store_for_invocation(label.as_str())?
+        .resolve_org_link(&link))
+}
+
+/// Turns Markdown storage on or off for the open wiki via its config tiddler. Notes change
+/// format the next time they are saved.
+#[tauri::command]
+fn set_markdown_storage(
+    enabled: bool,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<MarkdownStorageState> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let (wiki_root, before, after, result) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let before = store.get_tiddler(MARKDOWN_STORAGE_SETTING).ok();
+        store.set_markdown_storage(enabled)?;
+        let after = store.get_tiddler(MARKDOWN_STORAGE_SETTING)?;
+        (
+            store.wiki_root().display().to_string(),
+            before,
+            after,
+            store.markdown_storage(),
+        )
+    };
+    if let Ok(connection) = core.connection() {
+        record_sync_save(
+            &connection,
+            &wiki_root,
+            MARKDOWN_STORAGE_SETTING,
+            before.as_ref(),
+            &after,
+        );
+    }
+    Ok(result)
 }
 
 /// Marks a plugin disabled or enabled via `$:/config/Plugins/Disabled/<title>`. The change
@@ -974,7 +1477,13 @@ fn set_plugin_disabled(
     };
     if let Ok(connection) = core.connection() {
         match &after {
-            Some(fields) => record_sync_save(&connection, &wiki_root, &config_title, before.as_ref(), fields),
+            Some(fields) => record_sync_save(
+                &connection,
+                &wiki_root,
+                &config_title,
+                before.as_ref(),
+                fields,
+            ),
             None if before.is_some() => record_sync_delete(&connection, &wiki_root, &config_title),
             None => {}
         }
@@ -982,8 +1491,429 @@ fn set_plugin_disabled(
     Ok(())
 }
 
+/// The keys whose approvals count for this user: the signed-in user's key (derived from
+/// their account identity key, so it is the same on each of their devices) first, then
+/// this wiki's local key. Takes the sync lock alone, never under the core lock.
+fn plugin_approval_keys(state: &AppHost, wiki_root: &str) -> AppResult<Vec<ApprovalKey>> {
+    let user_secret = state
+        .sync
+        .lock()
+        .map_err(|error| error.to_string())?
+        .local_keys(&state.secrets)
+        .ok()
+        .map(|keys| keys.identity.secret());
+    let mut keys: Vec<ApprovalKey> = user_secret.iter().map(user_approval_key).collect();
+    keys.push(approval_key(&state.secrets, wiki_root)?);
+    Ok(keys)
+}
+
+fn invocation_wiki_root(state: &AppHost, label: &str) -> AppResult<String> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    Ok(core
+        .wiki_store_for_invocation(label)?
+        .wiki_root()
+        .display()
+        .to_string())
+}
+
+/// Plugin packs to preload before boot, and titles to boot disabled (user-disabled or
+/// pending approval). Shell-only: the React shell reads it before mounting the iframe.
+#[tauri::command]
+fn plugin_boot_state(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<PluginBootState> {
+    let label = window_label_from_invoke(window_label);
+    let keys = plugin_approval_keys(&state, &invocation_wiki_root(&state, &label)?)?;
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    Ok(core
+        .wiki_store_for_invocation(label.as_str())?
+        .plugin_boot_state(&keys))
+}
+
+/// Approves a plugin pack's current content so it loads at the next boot. Shell-only:
+/// only the review dialog calls it, never the iframe or an agent tool.
+#[tauri::command]
+fn approve_plugin(
+    title: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    let label = window_label_from_invoke(window_label);
+    let wiki_root = invocation_wiki_root(&state, &label)?;
+    let key = plugin_approval_keys(&state, &wiki_root)?[0];
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let (approval_title, before, after) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let before = store.approval_for(&key, &title);
+        let approval_title = store.approve_plugin(&key, &title)?;
+        let after = store.get_tiddler(&approval_title)?;
+        (approval_title, before, after)
+    };
+    if let Ok(connection) = core.connection() {
+        record_sync_save(
+            &connection,
+            &wiki_root,
+            &approval_title,
+            before.as_ref(),
+            &after,
+        );
+    }
+    Ok(())
+}
+
+/// Saves a plugin pack as a `.json` file the user picks, for sharing. The file imports
+/// back by drag and drop, and lands pending review. Shell-only. Returns the saved path.
+#[tauri::command]
+async fn export_plugin(
+    title: String,
+    app: AppHandle,
+    window_label: Option<String>,
+) -> AppResult<Option<String>> {
+    let json = {
+        let host = app.state::<AppHost>();
+        let core = host.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        core.wiki_store_for_invocation(label.as_str())?
+            .export_plugin_json(&title)?
+    };
+    let slug = title.rsplit('/').next().unwrap_or("plugin").to_string();
+    let (sender, mut receiver) = channel(1);
+    app.dialog()
+        .file()
+        .add_filter("TiddlyWiki plugin", &["json"])
+        .set_file_name(format!("{slug}.json"))
+        .save_file(move |path| {
+            let _ = sender.try_send(path);
+        });
+    let Some(path) = receiver.recv().await.flatten() else {
+        return Ok(None);
+    };
+    let path = path.into_path().map_err(|error| error.to_string())?;
+    fs::write(&path, json).map_err(|error| error.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
+/// Runs a code block through a local interpreter in the invoking window's wiki root.
+/// Shell-only; desktop only. Refused unless code blocks are allowed on this device; each
+/// run is logged with the block's hash. Trust prompts are the caller's job: this command
+/// never runs on its own, only when the user clicks Run.
+#[tauri::command]
+async fn babel_run(
+    request: babel::BabelRequest,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<babel::BabelResponse> {
+    let (root, wiki_id, connection) = {
+        let core = state.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        let root = core
+            .wiki_store_for_invocation(label.as_str())?
+            .wiki_root()
+            .to_path_buf();
+        (
+            root,
+            core.wiki_id_for_invocation(label.as_str())?,
+            core.connection()?,
+        )
+    };
+    if !babel_trust::is_enabled(&connection)? {
+        return Err(
+            "Code blocks are not allowed to run on this device. Turn this on in Settings.".into(),
+        );
+    }
+    let hash = babel_trust::block_hash(&request.lang, &request.header_args, &request.code);
+    let (title, lang) = (request.title.clone(), request.lang.clone());
+    let response = tauri::async_runtime::spawn_blocking(move || babel::run(&root, request))
+        .await
+        .map_err(|error| error.to_string())??;
+    let run = babel_trust::BabelRunRecord {
+        title,
+        hash,
+        lang,
+        exit_code: response.exit_code,
+        timed_out: response.timed_out,
+        duration_ms: response.duration_ms,
+        ran_at: tw_timestamp_now(),
+    };
+    babel_trust::record_run(&connection, &wiki_id, &run)?;
+    Ok(response)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BabelSettings {
+    enabled: bool,
+}
+
+/// Device setting: whether code blocks may run here. Off by default; never synced.
+#[tauri::command]
+fn babel_settings_get(state: State<'_, AppHost>) -> AppResult<BabelSettings> {
+    let connection = state
+        .core
+        .lock()
+        .map_err(|error| error.to_string())?
+        .connection()?;
+    Ok(BabelSettings {
+        enabled: babel_trust::is_enabled(&connection)?,
+    })
+}
+
+#[tauri::command]
+fn babel_settings_set(enabled: bool, state: State<'_, AppHost>) -> AppResult<BabelSettings> {
+    let connection = state
+        .core
+        .lock()
+        .map_err(|error| error.to_string())?
+        .connection()?;
+    babel_trust::set_enabled(&connection, enabled)?;
+    Ok(BabelSettings { enabled })
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct BabelBlockRef {
+    title: String,
+    lang: String,
+    #[serde(default)]
+    header_args: String,
+    code: String,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct BabelTrust {
+    hash: String,
+    trusted: bool,
+}
+
+fn babel_trust_context(
+    state: &AppHost,
+    window_label: Option<String>,
+) -> AppResult<(String, rusqlite::Connection)> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    Ok((
+        core.wiki_id_for_invocation(label.as_str())?,
+        core.connection()?,
+    ))
+}
+
+/// Whether this device trusts the block (wiki, title, hash of lang + header args + code).
+#[tauri::command]
+fn babel_trust_check(
+    block: BabelBlockRef,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<BabelTrust> {
+    let (wiki_id, connection) = babel_trust_context(&state, window_label)?;
+    let hash = babel_trust::block_hash(&block.lang, &block.header_args, &block.code);
+    let trusted = babel_trust::is_trusted(&connection, &wiki_id, &block.title, &hash)?;
+    Ok(BabelTrust { hash, trusted })
+}
+
+/// Trusts the block as it is now; any edit changes the hash and asks again.
+#[tauri::command]
+fn babel_trust_grant(
+    block: BabelBlockRef,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<BabelTrust> {
+    let (wiki_id, connection) = babel_trust_context(&state, window_label)?;
+    let hash = babel_trust::block_hash(&block.lang, &block.header_args, &block.code);
+    babel_trust::grant(
+        &connection,
+        &wiki_id,
+        &block.title,
+        &hash,
+        &tw_timestamp_now(),
+    )?;
+    Ok(BabelTrust {
+        hash,
+        trusted: true,
+    })
+}
+
+/// Run log for the invoking window's wiki, newest first.
+#[tauri::command]
+fn babel_runs_list(
+    title: Option<String>,
+    limit: Option<u32>,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<babel_trust::BabelRunRecord>> {
+    let (wiki_id, connection) = babel_trust_context(&state, window_label)?;
+    babel_trust::list_runs(
+        &connection,
+        &wiki_id,
+        title.as_deref(),
+        limit.unwrap_or(100),
+    )
+}
+
+fn registry_auth(state: &AppHost) -> AppResult<ai_hosted::HostedAuth> {
+    ai::hosted_auth(state)?.ok_or_else(|| "Sign in to use the plugin registry.".to_string())
+}
+
+fn registry_json(call: &ai_http::HttpCall) -> AppResult<serde_json::Value> {
+    let mut body = String::new();
+    std::io::Read::read_to_string(&mut ai_http::send(call)?, &mut body)
+        .map_err(|error| error.to_string())?;
+    serde_json::from_str(&body).map_err(|error| error.to_string())
+}
+
+/// Plugins in the registry, newest first. Shell-only (the Browse dialog and agent tools).
+#[tauri::command]
+async fn registry_search(
+    query: String,
+    state: State<'_, AppHost>,
+) -> AppResult<Vec<registry::RegistryListing>> {
+    let call = registry::search_call(&registry_auth(&state)?, &query);
+    let body = tauri::async_runtime::spawn_blocking(move || registry_json(&call))
+        .await
+        .map_err(|error| error.to_string())??;
+    serde_json::from_value(body).map_err(|error| error.to_string())
+}
+
+/// Downloads a registry plugin into the wiki folder, where it waits for review like any
+/// other new pack. Shell-only. Returns the installed title.
+#[tauri::command]
+async fn registry_install(
+    slug: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<String> {
+    let call = registry::pack_call(&registry_auth(&state)?, &slug);
+    let body = tauri::async_runtime::spawn_blocking(move || registry_json(&call))
+        .await
+        .map_err(|error| error.to_string())??;
+    let row = body
+        .as_array()
+        .and_then(|rows| rows.first())
+        .ok_or("No such plugin in the registry.")?;
+    let fields = registry::verify_download(&slug, row)?;
+    save_downloaded_pack(&state, window_label, fields)
+}
+
+/// Saves a downloaded plugin pack into the wiki folder, where it waits for review.
+fn save_downloaded_pack(
+    state: &AppHost,
+    window_label: Option<String>,
+    fields: TwFields,
+) -> AppResult<String> {
+    let title = fields.get("title").cloned().unwrap_or_default();
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let (wiki_root, before, after) = {
+        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
+        let before = store.get_tiddler(&title).ok();
+        store.save_tiddler(&title, fields)?;
+        (
+            store.wiki_root().display().to_string(),
+            before,
+            store.get_tiddler(&title)?,
+        )
+    };
+    if let Ok(connection) = core.connection() {
+        let _ = history::record_snapshot(
+            &connection,
+            &wiki_root,
+            &title,
+            &after,
+            history::CHANGE_TYPE_SAVE,
+            &tw_timestamp_now(),
+        );
+        record_sync_save(&connection, &wiki_root, &title, before.as_ref(), &after);
+    }
+    Ok(title)
+}
+
+/// First-party plugins and themes from the pinned catalog. Shell-only; no sign-in.
+#[tauri::command]
+async fn catalog_list() -> AppResult<Vec<catalog::CatalogEntry>> {
+    tauri::async_runtime::spawn_blocking(|| catalog::parse(&catalog::load(&catalog::location())?))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+/// Downloads a catalog pack and saves it only when its SHA-256 matches the catalog. It
+/// then waits for review like any other new pack. Shell-only. Returns the installed title.
+#[tauri::command]
+async fn catalog_install(
+    id: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<String> {
+    let fields = tauri::async_runtime::spawn_blocking(move || {
+        let location = catalog::location();
+        let entry = catalog::parse(&catalog::load(&location)?)?
+            .into_iter()
+            .find(|entry| entry.id == id)
+            .ok_or_else(|| format!("{id} is not in the plugin catalog."))?;
+        if !catalog::pack_allowed(&location, &entry.url) {
+            return Err(format!("{} is not served over HTTPS.", entry.url));
+        }
+        catalog::verify_pack(&entry, &catalog::load(&entry.url)?)
+    })
+    .await
+    .map_err(|error| error.to_string())??;
+    save_downloaded_pack(&state, window_label, fields)
+}
+
+#[derive(Serialize)]
+struct RegistryPublished {
+    slug: String,
+    version: String,
+}
+
+/// Publishes a user plugin's current content to the registry. Shell-only: the UI asks
+/// the user to confirm first, for agent requests too.
+#[tauri::command]
+async fn registry_publish(
+    title: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<RegistryPublished> {
+    let fields = {
+        let core = state.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        core.wiki_store_for_invocation(label.as_str())?
+            .get_tiddler(&title)?
+    };
+    let (slug, pack) = registry::to_registry_pack(&fields)?;
+    let call = registry::publish_call(&registry_auth(&state)?, &slug, &fields, &pack);
+    let body = tauri::async_runtime::spawn_blocking(move || registry_json(&call))
+        .await
+        .map_err(|error| error.to_string())??;
+    let version = body["version"].as_str().unwrap_or_default().to_string();
+    Ok(RegistryPublished { slug, version })
+}
+
+/// The app's agent tool channel (see [`tool_channel`]).
+pub(crate) struct ToolChannelState(pub Arc<tool_channel::ToolChannel>);
+
+/// Emitted to a wiki window with a [`tool_channel::ToolRequest`] for its iframe to run.
+pub(crate) const PLUGIN_TOOL_REQUEST_EVENT: &str = "plugin-tool-request";
+
+/// The wiki window's answer to a [`PLUGIN_TOOL_REQUEST_EVENT`]. Shell-only.
+#[tauri::command]
+fn plugin_tool_reply(
+    id: u64,
+    result: Option<serde_json::Value>,
+    error: Option<String>,
+    channel: State<'_, ToolChannelState>,
+) -> AppResult<()> {
+    channel.0.reply(
+        id,
+        error.map_or_else(|| Ok(result.unwrap_or_default()), Err),
+    );
+    Ok(())
+}
+
 /// Runs a blocking AnkiConnect call off the async runtime's worker threads.
-async fn anki_blocking<T: Send + 'static>(work: impl FnOnce(&str) -> AppResult<T> + Send + 'static) -> AppResult<T> {
+async fn anki_blocking<T: Send + 'static>(
+    work: impl FnOnce(&str) -> AppResult<T> + Send + 'static,
+) -> AppResult<T> {
     tauri::async_runtime::spawn_blocking(move || work(&anki::base_url()))
         .await
         .map_err(|error| error.to_string())?
@@ -1010,13 +1940,205 @@ async fn anki_card(card_id: String) -> AppResult<anki::AnkiCard> {
 }
 
 #[tauri::command]
-async fn anki_answer(card_id: String, rating: String, state_token: String, elapsed_ms: Option<u64>) -> AppResult<()> {
-    anki_blocking(move |base| anki::answer(base, &card_id, &rating, &state_token, elapsed_ms.unwrap_or(0))).await
+async fn anki_answer(
+    card_id: String,
+    rating: String,
+    state_token: String,
+    elapsed_ms: Option<u64>,
+) -> AppResult<()> {
+    anki_blocking(move |base| {
+        anki::answer(
+            base,
+            &card_id,
+            &rating,
+            &state_token,
+            elapsed_ms.unwrap_or(0),
+        )
+    })
+    .await
 }
 
 #[tauri::command]
 async fn anki_media(filename: String) -> AppResult<String> {
     anki_blocking(move |base| anki::media_data_url(base, &filename)).await
+}
+
+/// The open wiki's root and a database connection, for the `cite_*` commands.
+fn cite_wiki(
+    state: &AppHost,
+    window_label: Option<String>,
+) -> AppResult<(rusqlite::Connection, String)> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let root = core
+        .wiki_store_for_invocation_mut(label.as_str())?
+        .wiki_root()
+        .display()
+        .to_string();
+    Ok((core.connection()?, root))
+}
+
+/// Runs library work off the main thread: parsing a large library can take a while.
+async fn cite_blocking<T: Send + 'static>(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+    work: impl FnOnce(&rusqlite::Connection, &str, &mut cite_sources::LibraryCache) -> AppResult<T>
+        + Send
+        + 'static,
+) -> AppResult<T> {
+    let (connection, root) = cite_wiki(&state, window_label)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        let mut cache = cite_sources::shared_cache()
+            .lock()
+            .map_err(|error| error.to_string())?;
+        work(&connection, &root, &mut cache)
+    })
+    .await
+    .map_err(|error| error.to_string())?
+}
+
+fn cite_status(
+    connection: &rusqlite::Connection,
+    root: &str,
+    cache: &mut cite_sources::LibraryCache,
+) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
+    let paths = cite_sources::source_paths(connection, root)?;
+    let mut files = cache.library(&paths).1.into_iter();
+    // Keep the order the sources were added in; Zotero reports its own connection state.
+    Ok(paths
+        .iter()
+        .filter_map(|path| {
+            if path == cite_sources::ZOTERO_SOURCE {
+                let zotero = zotero::status(&zotero::base_url());
+                return Some(cite_sources::CiteSourceStatus {
+                    path: path.clone(),
+                    entries: 0,
+                    error: zotero.error,
+                });
+            }
+            files.next()
+        })
+        .collect())
+}
+
+#[tauri::command]
+async fn cite_sources(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
+    cite_blocking(state, window_label, cite_status).await
+}
+
+#[tauri::command]
+async fn cite_add_source(
+    path: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
+    cite_blocking(state, window_label, move |connection, root, cache| {
+        cite_sources::add_source(connection, root, &path)?;
+        cite_status(connection, root, cache)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn cite_remove_source(
+    path: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<cite_sources::CiteSourceStatus>> {
+    cite_blocking(state, window_label, move |connection, root, cache| {
+        cite_sources::remove_source(connection, root, &path)?;
+        cite_status(connection, root, cache)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn cite_library(
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<serde_json::Value>> {
+    cite_blocking(state, window_label, |connection, root, cache| {
+        Ok(cache
+            .library(&cite_sources::source_paths(connection, root)?)
+            .0)
+    })
+    .await
+}
+
+/// The citation styles that ship with the app; the first is the default.
+#[tauri::command]
+fn cite_styles() -> Vec<cite::BundledStyle> {
+    cite::BUNDLED_STYLES.to_vec()
+}
+
+#[tauri::command]
+async fn cite_render(
+    groups: Vec<Vec<cite::CiteItem>>,
+    style: Option<String>,
+    saved: Option<Vec<serde_json::Value>>,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<cite::Rendered> {
+    cite_blocking(state, window_label, move |connection, root, cache| {
+        let style = cite::resolve_style(style.as_deref())?;
+        let paths = cite_sources::source_paths(connection, root)?;
+        let mut keys: Vec<String> = Vec::new();
+        for item in groups.iter().flatten() {
+            if !keys.contains(&item.key) {
+                keys.push(item.key.clone());
+            }
+        }
+        let saved = saved.unwrap_or_default();
+        let found = cache.references(&paths, &keys, &saved, |missing| {
+            zotero::export(&zotero::base_url(), missing)
+        });
+        let mut rendered = cite::render(&groups, &found.items, Some(&style))?;
+        rendered.warning = found.warning;
+        Ok(rendered)
+    })
+    .await
+}
+
+/// CSL items for citation keys: library files first, then Zotero when it is a source.
+#[tauri::command]
+async fn cite_references(
+    keys: Vec<String>,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<cite_sources::Found> {
+    cite_blocking(state, window_label, move |connection, root, cache| {
+        let paths = cite_sources::source_paths(connection, root)?;
+        Ok(cache.references(&paths, &keys, &[], |missing| {
+            zotero::export(&zotero::base_url(), missing)
+        }))
+    })
+    .await
+}
+
+async fn zotero_blocking<T: Send + 'static>(
+    work: impl FnOnce(&str) -> AppResult<T> + Send + 'static,
+) -> AppResult<T> {
+    tauri::async_runtime::spawn_blocking(move || work(&zotero::base_url()))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+async fn zotero_status() -> AppResult<zotero::ZoteroStatus> {
+    zotero_blocking(|base| Ok(zotero::status(base))).await
+}
+
+#[tauri::command]
+async fn zotero_search(query: String) -> AppResult<Vec<serde_json::Value>> {
+    zotero_blocking(move |base| zotero::search(base, &query)).await
+}
+
+#[tauri::command]
+async fn zotero_cayw() -> AppResult<String> {
+    zotero_blocking(zotero::pick).await
 }
 
 #[tauri::command]
@@ -1096,7 +2218,11 @@ fn rag_reindex(
     let store = core.wiki_store_for_invocation_mut(label.as_str())?;
     store.reload_from_disk()?;
     let notes = store.note_snapshot();
-    let mode = if full.unwrap_or(false) { "manual_full" } else { "manual" };
+    let mode = if full.unwrap_or(false) {
+        "manual_full"
+    } else {
+        "manual"
+    };
     let _ = rag::reindex(store.wiki_root(), &notes, &tw_timestamp_now(), mode)?;
     Ok(RagReindexResponse {
         status: if full.unwrap_or(false) {
@@ -1126,19 +2252,55 @@ fn tw_rename_tiddler(
         let saved_fields = store.get_tiddler(&new_title).ok();
         let _ = rag::incremental_delete(store.wiki_root(), &old_title, &tw_timestamp_now());
         if let Some(ref current_fields) = saved_fields {
-            let _ = rag::incremental_upsert(store.wiki_root(), &new_title, current_fields, &tw_timestamp_now());
+            let _ = rag::incremental_upsert(
+                store.wiki_root(),
+                &new_title,
+                current_fields,
+                &tw_timestamp_now(),
+            );
         }
-        (result, fields_before_delete, saved_fields, store.wiki_root().display().to_string())
+        (
+            result,
+            fields_before_delete,
+            saved_fields,
+            store.wiki_root().display().to_string(),
+        )
     };
     if let Ok(connection) = core.connection() {
         let now = tw_timestamp_now();
         let _ = graph::incremental_delete(&connection, &wiki_root_path, &old_title, &now);
-        let _ = history::record_snapshot(&connection, &wiki_root_path, &old_title, &fields_before_delete, history::CHANGE_TYPE_DELETE, &now);
+        let _ = history::record_snapshot(
+            &connection,
+            &wiki_root_path,
+            &old_title,
+            &fields_before_delete,
+            history::CHANGE_TYPE_DELETE,
+            &now,
+        );
         record_sync_delete(&connection, &wiki_root_path, &old_title);
         if let Some(saved_fields) = saved_fields {
-            let _ = graph::incremental_upsert(&connection, &wiki_root_path, &new_title, &saved_fields, &now);
-            let _ = history::record_snapshot(&connection, &wiki_root_path, &new_title, &saved_fields, history::CHANGE_TYPE_SAVE, &now);
-            record_sync_save(&connection, &wiki_root_path, &new_title, None, &saved_fields);
+            let _ = graph::incremental_upsert(
+                &connection,
+                &wiki_root_path,
+                &new_title,
+                &saved_fields,
+                &now,
+            );
+            let _ = history::record_snapshot(
+                &connection,
+                &wiki_root_path,
+                &new_title,
+                &saved_fields,
+                history::CHANGE_TYPE_SAVE,
+                &now,
+            );
+            record_sync_save(
+                &connection,
+                &wiki_root_path,
+                &new_title,
+                None,
+                &saved_fields,
+            );
         }
     }
     Ok(result)
@@ -1177,10 +2339,19 @@ fn graph_reindex(
     let (wiki_root, notes) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         store.reload_from_disk()?;
-        (store.wiki_root().display().to_string(), store.note_snapshot())
+        (
+            store.wiki_root().display().to_string(),
+            store.note_snapshot(),
+        )
     };
     let connection = core.connection()?;
-    graph::full_reindex(&connection, &wiki_root, &notes, &tw_timestamp_now(), "manual_full")?;
+    graph::full_reindex(
+        &connection,
+        &wiki_root,
+        &notes,
+        &tw_timestamp_now(),
+        "manual_full",
+    )?;
     let status = graph::status(&connection, &wiki_root)?;
     Ok(GraphIndexStatus {
         ready: status.ready,
@@ -1242,7 +2413,10 @@ fn graph_node_detail(
     let label = window_label_from_invoke(window_label);
     let (wiki_root, notes) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-        (store.wiki_root().display().to_string(), store.note_snapshot())
+        (
+            store.wiki_root().display().to_string(),
+            store.note_snapshot(),
+        )
     };
     let connection = core.connection()?;
     let detail = graph::node_detail(&connection, &wiki_root, &title, &notes)?;
@@ -1282,8 +2456,50 @@ fn history_list_versions(
             change_type: version.change_type,
             snapshot_at: version.snapshot_at,
             revision: version.revision,
+            author: version.author,
         })
         .collect())
+}
+
+/// One version in the wiki-wide activity feed.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryActivityEntry {
+    id: i64,
+    title: String,
+    change_type: String,
+    snapshot_at: String,
+    /// The member whose signed change this was; `None` when made here.
+    author: Option<String>,
+}
+
+/// Recent versions across the open wiki's tiddlers, newest first.
+#[tauri::command]
+fn history_recent_activity(
+    limit: i64,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<Vec<HistoryActivityEntry>> {
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    let wiki_root = core
+        .wiki_store_for_invocation_mut(label.as_str())?
+        .wiki_root()
+        .display()
+        .to_string();
+    let connection = core.connection()?;
+    Ok(
+        history::recent_activity(&connection, &wiki_root, limit.clamp(1, 500))?
+            .into_iter()
+            .map(|entry| HistoryActivityEntry {
+                id: entry.id,
+                title: entry.title,
+                change_type: entry.change_type,
+                snapshot_at: entry.snapshot_at,
+                author: entry.author,
+            })
+            .collect(),
+    )
 }
 
 #[tauri::command]
@@ -1332,11 +2548,29 @@ fn history_restore_version(
     };
     if let Some(saved_fields) = saved_fields {
         let now = tw_timestamp_now();
-        let _ = rag::incremental_upsert(PathBuf::from(&wiki_root).as_path(), &title, &saved_fields, &now);
+        let _ = rag::incremental_upsert(
+            PathBuf::from(&wiki_root).as_path(),
+            &title,
+            &saved_fields,
+            &now,
+        );
         if let Ok(connection) = core.connection() {
             let _ = graph::incremental_upsert(&connection, &wiki_root, &title, &saved_fields, &now);
-            let _ = history::record_snapshot(&connection, &wiki_root, &title, &saved_fields, history::CHANGE_TYPE_SAVE, &now);
-            record_sync_save(&connection, &wiki_root, &title, fields_before_save.as_ref(), &saved_fields);
+            let _ = history::record_snapshot(
+                &connection,
+                &wiki_root,
+                &title,
+                &saved_fields,
+                history::CHANGE_TYPE_SAVE,
+                &now,
+            );
+            record_sync_save(
+                &connection,
+                &wiki_root,
+                &title,
+                fields_before_save.as_ref(),
+                &saved_fields,
+            );
         }
     }
     Ok(result)
@@ -1391,6 +2625,18 @@ pub fn run() {
             });
             app.manage(TerminalState::default());
             app.manage(ai::AiState::default());
+            let handle = app.handle().clone();
+            let executor: Arc<tool_channel::Executor> = Arc::new(move |label: &str, request| {
+                handle
+                    .emit_to(label, PLUGIN_TOOL_REQUEST_EVENT, request)
+                    .map_err(|error| error.to_string())
+            });
+            match tool_channel::ToolChannel::start(executor) {
+                Ok(channel) => {
+                    app.manage(ToolChannelState(channel));
+                }
+                Err(error) => eprintln!("[tiddly] agent tool channel unavailable: {error}"),
+            }
             #[cfg(desktop)]
             if platform == PlatformMode::Desktop {
                 let menu = build_desktop_menu(app)?;
@@ -1419,101 +2665,149 @@ pub fn run() {
         });
     // Menus exist on desktop only.
     #[cfg(desktop)]
-    let builder = builder
-        .on_menu_event(|app, event| {
-            match event.id().as_ref() {
-                VIEW_TOGGLE_THEME_MENU_ID => {
-                    let new_enabled = {
-                        let state = app.state::<AppHost>();
-                        let mut enabled = state.theme_enabled.lock().unwrap_or_else(|p| p.into_inner());
-                        *enabled = !*enabled;
-                        *enabled
-                    };
-                    // Best-effort checkmark update.
-                    if let Some(menu) = app.menu() {
-                        if let Some(MenuItemKind::Check(check)) = menu.get(VIEW_TOGGLE_THEME_MENU_ID) {
-                            let _ = check.set_checked(new_enabled);
-                        }
-                    }
-                    let _ = app.emit(TOGGLE_THEME_EVENT, new_enabled);
-                }
-                WINDOW_RELOAD_MENU_ID => {
-                    let label = focused_webview_window_label(app);
-                    if let Some(window) = app.get_webview_window(&label) {
-                        let _ = window.eval("window.location.reload()");
-                    }
-                }
-                OPEN_WIKI_MENU_ID => {
-                    let target = focused_webview_window_label(app);
-                    let app_handle = app.clone();
-                    app.dialog().file().pick_folder(move |folder| {
-                        let Some(folder) = folder else {
-                            return;
-                        };
-                        let Ok(path) = folder.into_path() else {
-                            return;
-                        };
-
-                        if let Ok(state) =
-                            open_desktop_path_from_menu(&app_handle, path, &target)
-                        {
-                            let _ = app_handle.emit_to(&target, APP_STATE_CHANGED_EVENT, state);
-                        }
-                    });
-                }
-                FILE_REINDEX_SEARCH_MENU_ID => {
-                    let target = focused_webview_window_label(app);
+    let builder = builder.on_menu_event(|app, event| {
+        match event.id().as_ref() {
+            VIEW_TOGGLE_THEME_MENU_ID => {
+                let new_enabled = {
                     let state = app.state::<AppHost>();
-                    let mut core = match state.core.lock() {
-                        Ok(core) => core,
-                        Err(_) => return,
+                    let mut enabled = state
+                        .theme_enabled
+                        .lock()
+                        .unwrap_or_else(|p| p.into_inner());
+                    *enabled = !*enabled;
+                    *enabled
+                };
+                // Best-effort checkmark update.
+                if let Some(menu) = app.menu() {
+                    if let Some(MenuItemKind::Check(check)) = menu.get(VIEW_TOGGLE_THEME_MENU_ID) {
+                        let _ = check.set_checked(new_enabled);
+                    }
+                }
+                let _ = app.emit(TOGGLE_THEME_EVENT, new_enabled);
+            }
+            WINDOW_RELOAD_MENU_ID => {
+                let label = focused_webview_window_label(app);
+                if let Some(window) = app.get_webview_window(&label) {
+                    let _ = window.eval("window.location.reload()");
+                }
+            }
+            OPEN_WIKI_MENU_ID => {
+                let target = focused_webview_window_label(app);
+                let app_handle = app.clone();
+                app.dialog().file().pick_folder(move |folder| {
+                    let Some(folder) = folder else {
+                        return;
                     };
-                    if let Ok(store) = core.wiki_store_for_invocation_mut(&target) {
-                        let _ = store.reload_from_disk();
-                        let notes = store.note_snapshot();
-                        let _ = rag::reindex(
-                            store.wiki_root(),
-                            &notes,
-                            &tw_timestamp_now(),
-                            "manual_full",
-                        );
+                    let Ok(path) = folder.into_path() else {
+                        return;
                     };
+
+                    if let Ok(state) = open_desktop_path_from_menu(&app_handle, path, &target) {
+                        let _ = app_handle.emit_to(&target, APP_STATE_CHANGED_EVENT, state);
+                    }
+                });
+            }
+            FILE_REINDEX_SEARCH_MENU_ID => {
+                let target = focused_webview_window_label(app);
+                let state = app.state::<AppHost>();
+                let mut core = match state.core.lock() {
+                    Ok(core) => core,
+                    Err(_) => return,
+                };
+                if let Ok(store) = core.wiki_store_for_invocation_mut(&target) {
+                    let _ = store.reload_from_disk();
+                    let notes = store.note_snapshot();
+                    let _ = rag::reindex(
+                        store.wiki_root(),
+                        &notes,
+                        &tw_timestamp_now(),
+                        "manual_full",
+                    );
+                };
+            }
+            FILE_EXPORT_WIKIS_MENU_ID => {
+                let target = focused_webview_window_label(app);
+                let _ = app.emit_to(&target, OPEN_EXPORT_WIKI_EVENT, true);
+            }
+            FILE_SETTINGS_MENU_ID => {
+                let target = focused_webview_window_label(app);
+                let _ = app.emit_to(&target, OPEN_SETTINGS_EVENT, true);
+            }
+            FILE_SYNC_MENU_ID => {
+                let target = focused_webview_window_label(app);
+                let _ = app.emit_to(&target, OPEN_SYNC_EVENT, true);
+            }
+            FILE_PUBLISH_MENU_ID => {
+                let target = focused_webview_window_label(app);
+                let _ = app.emit_to(&target, OPEN_PUBLISH_EVENT, true);
+            }
+            #[cfg(target_os = "macos")]
+            GO_RECENT_WIKIS_MENU_ID => {
+                let target = focused_webview_window_label(app);
+                let recents = {
+                    let state = app.state::<AppHost>();
+                    let core = state.core.lock().ok();
+                    core.and_then(|c| c.recent_desktop_wikis().ok())
+                        .unwrap_or_default()
+                };
+                let _ = app.emit_to(&target, OPEN_RECENT_WIKIS_PICKER_EVENT, recents);
+            }
+            #[cfg(target_os = "macos")]
+            FILE_NEW_WINDOW_MENU_ID => {
+                let app_handle = app.clone();
+                let label = format!(
+                    "n{}",
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_nanos())
+                        .unwrap_or(0)
+                );
+                let shared_result = app_handle.state::<AppHost>().snapshot_for_window(&label);
+                let Ok(shared) = shared_result else {
+                    return;
+                };
+                if tauri::WebviewWindowBuilder::new(
+                    &app_handle,
+                    &label,
+                    tauri::WebviewUrl::App("index.html".into()),
+                )
+                .title("tiddly")
+                .build()
+                .is_err()
+                {
+                    return;
                 }
-                FILE_EXPORT_WIKIS_MENU_ID => {
-                    let target = focused_webview_window_label(app);
-                    let _ = app.emit_to(&target, OPEN_EXPORT_WIKI_EVENT, true);
-                }
-                FILE_SETTINGS_MENU_ID => {
-                    let target = focused_webview_window_label(app);
-                    let _ = app.emit_to(&target, OPEN_SETTINGS_EVENT, true);
-                }
-                FILE_SYNC_MENU_ID => {
-                    let target = focused_webview_window_label(app);
-                    let _ = app.emit_to(&target, OPEN_SYNC_EVENT, true);
-                }
-                #[cfg(target_os = "macos")]
-                GO_RECENT_WIKIS_MENU_ID => {
-                    let target = focused_webview_window_label(app);
-                    let recents = {
-                        let state = app.state::<AppHost>();
-                        let core = state.core.lock().ok();
-                        core.and_then(|c| c.recent_desktop_wikis().ok())
-                            .unwrap_or_default()
+                let _ = app_handle.emit_to(&label, APP_STATE_CHANGED_EVENT, shared);
+            }
+            OPEN_WIKI_NEW_WINDOW_MENU_ID => {
+                let app_handle = app.clone();
+                app.dialog().file().pick_folder(move |folder| {
+                    let Some(folder) = folder else {
+                        return;
                     };
-                    let _ = app.emit_to(&target, OPEN_RECENT_WIKIS_PICKER_EVENT, recents);
-                }
-                #[cfg(target_os = "macos")]
-                FILE_NEW_WINDOW_MENU_ID => {
-                    let app_handle = app.clone();
+                    let Ok(path) = folder.into_path() else {
+                        return;
+                    };
                     let label = format!(
-                        "n{}",
+                        "w{}",
                         std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
                             .map(|d| d.as_nanos())
                             .unwrap_or(0)
                     );
-                    let shared_result =
-                        app_handle.state::<AppHost>().snapshot_for_window(&label);
+                    let shared_result: AppResult<SharedAppState> = (|| {
+                        let host = app_handle.state::<AppHost>();
+                        {
+                            let mut core = host.core.lock().map_err(|error| error.to_string())?;
+                            let wiki_id = core.prepare_desktop_wiki_at_path(path)?;
+                            core.open_wiki_by_id_and_platform_for_window(
+                                &wiki_id,
+                                PlatformMode::Desktop,
+                                &label,
+                            )?;
+                        }
+                        host.snapshot_for_window(&label)
+                    })();
                     let Ok(shared) = shared_result else {
                         return;
                     };
@@ -1526,128 +2820,151 @@ pub fn run() {
                     .build()
                     .is_err()
                     {
+                        let state = app_handle.state::<AppHost>();
+                        if let Ok(mut core) = state.core.lock() {
+                            core.detach_window_binding(&label);
+                        }
                         return;
                     }
                     let _ = app_handle.emit_to(&label, APP_STATE_CHANGED_EVENT, shared);
-                }
-                OPEN_WIKI_NEW_WINDOW_MENU_ID => {
-                    let app_handle = app.clone();
-                    app.dialog().file().pick_folder(move |folder| {
-                        let Some(folder) = folder else {
-                            return;
-                        };
-                        let Ok(path) = folder.into_path() else {
-                            return;
-                        };
-                        let label = format!(
-                            "w{}",
-                            std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)
-                                .map(|d| d.as_nanos())
-                                .unwrap_or(0)
-                        );
-                        let shared_result: AppResult<SharedAppState> = (|| {
-                            let host = app_handle.state::<AppHost>();
-                            {
-                                let mut core = host.core.lock().map_err(|error| error.to_string())?;
-                                let wiki_id = core.prepare_desktop_wiki_at_path(path)?;
-                                core.open_wiki_by_id_and_platform_for_window(
-                                    &wiki_id,
-                                    PlatformMode::Desktop,
-                                    &label,
-                                )?;
-                            }
-                            host.snapshot_for_window(&label)
-                        })();
-                        let Ok(shared) = shared_result else {
-                            return;
-                        };
-                        if tauri::WebviewWindowBuilder::new(
-                            &app_handle,
-                            &label,
-                            tauri::WebviewUrl::App("index.html".into()),
-                        )
-                        .title("tiddly")
-                        .build()
-                        .is_err()
-                        {
-                            let state = app_handle.state::<AppHost>();
-                            if let Ok(mut core) = state.core.lock() {
-                                core.detach_window_binding(&label);
-                            }
-                            return;
-                        }
-                        let _ = app_handle.emit_to(&label, APP_STATE_CHANGED_EVENT, shared);
-                    });
-                }
-                _ => {}
+                });
             }
-        });
+            _ => {}
+        }
+    });
     let builder = builder.invoke_handler(tauri::generate_handler![
-            sync_commands::sync_set_auth,
-            sync_commands::sync_status,
-            sync_commands::sync_setup_keys,
-            sync_commands::sync_restore_keys,
-            sync_commands::sync_enable,
-            sync_commands::sync_join,
-            sync_commands::sync_now,
-            get_shared_app_state,
-            open_desktop_wiki,
-            open_desktop_path,
-            open_recent_wiki,
-            list_mobile_wikis,
-            create_mobile_wiki,
-            switch_wiki,
-            open_directory,
-            pick_folder,
-            pick_ics_files,
-            calendar_open_url,
-            calendar_export_ics_file,
-            subwiki_list,
-            subwiki_add,
-            subwiki_rename,
-            subwiki_configure,
-            subwiki_switch,
-            subwiki_delete,
-            subwiki_move_tiddler,
-            subwiki_export,
-            tw_get_status,
-            tw_get_skinny_tiddlers,
-            tw_reload_wiki_store,
-            tw_get_tiddler,
-            tw_put_tiddler,
-            tw_delete_tiddler,
-            tw_rename_tiddler,
-            import_tiddler_files,
-            list_plugins,
-            set_plugin_disabled,
-            anki_status,
-            anki_decks,
-            anki_due_cards,
-            anki_card,
-            anki_answer,
-            anki_media,
-            semantic_search,
-            rag_index_status,
-            rag_reindex,
-            graph_index_status,
-            graph_reindex,
-            graph_network,
-            graph_node_detail,
-            history_list_versions,
-            history_get_version,
-            history_restore_version,
-            workflow_run_now,
-            workflow_history,
-            terminal::terminal_spawn,
-            terminal::terminal_write,
-            terminal::terminal_resize,
-            terminal::terminal_kill,
-            terminal::terminal_list,
-            ai::ai_run,
-            ai::ai_cancel,
-            ai::ai_provider_status
-        ]);
+        sync_commands::sync_set_auth,
+        sync_commands::sync_sign_out,
+        sync_commands::sync_status,
+        sync_commands::sync_setup_keys,
+        sync_commands::sync_restore_keys,
+        sync_commands::sync_request_link,
+        sync_commands::sync_finish_link,
+        sync_commands::sync_approve_link,
+        sync_commands::sync_list_devices,
+        sync_commands::sync_unlink_device,
+        sync_commands::sync_safety_number,
+        sync_commands::sync_confirm_identity,
+        sync_commands::collab_members,
+        sync_commands::collab_wiki_invites,
+        sync_commands::collab_invite,
+        sync_commands::collab_cancel_invite,
+        sync_commands::collab_add_accepted,
+        sync_commands::collab_remove_member,
+        sync_commands::collab_my_invites,
+        sync_commands::collab_accept_invite,
+        sync_commands::collab_seal_presence,
+        sync_commands::collab_open_presence,
+        sync_commands::sync_enable,
+        sync_commands::sync_join,
+        open_synced_wiki,
+        sync_commands::sync_now,
+        get_shared_app_state,
+        open_desktop_wiki,
+        open_desktop_path,
+        open_recent_wiki,
+        list_mobile_wikis,
+        create_mobile_wiki,
+        switch_wiki,
+        open_directory,
+        pick_folder,
+        pick_ics_files,
+        pick_bibliography_files,
+        calendar_open_url,
+        calendar_export_ics_file,
+        pdf_export_annotated,
+        pdf_sync_annotations,
+        docs_formats,
+        docs_render,
+        docs_export,
+        subwiki_list,
+        subwiki_add,
+        subwiki_rename,
+        subwiki_configure,
+        subwiki_switch,
+        subwiki_delete,
+        subwiki_move_tiddler,
+        subwiki_export,
+        export_drawing_scenes,
+        save_drawing_export,
+        tw_get_status,
+        tw_get_skinny_tiddlers,
+        tw_reload_wiki_store,
+        tw_get_tiddler,
+        tw_put_tiddler,
+        tw_delete_tiddler,
+        tw_rename_tiddler,
+        import_tiddler_files,
+        publish_tiddlers,
+        publish_upload,
+        publish_upload_progress,
+        read_canvas_file,
+        list_plugins,
+        set_plugin_disabled,
+        get_markdown_storage,
+        set_markdown_storage,
+        org_items,
+        org_item_update,
+        org_resolve_link,
+        plugin_boot_state,
+        approve_plugin,
+        plugin_tool_reply,
+        export_plugin,
+        registry_search,
+        babel_run,
+        babel_settings_get,
+        babel_settings_set,
+        babel_trust_check,
+        babel_trust_grant,
+        babel_runs_list,
+        registry_install,
+        catalog_list,
+        catalog_install,
+        registry_publish,
+        anki_status,
+        anki_decks,
+        anki_due_cards,
+        anki_card,
+        anki_answer,
+        anki_media,
+        cite_sources,
+        cite_add_source,
+        cite_remove_source,
+        cite_library,
+        cite_render,
+        cite_references,
+        cite_styles,
+        zotero_status,
+        zotero_search,
+        zotero_cayw,
+        semantic_search,
+        rag_index_status,
+        rag_reindex,
+        graph_index_status,
+        graph_reindex,
+        graph_network,
+        graph_node_detail,
+        history_list_versions,
+        history_recent_activity,
+        history_get_version,
+        history_restore_version,
+        workflow_run_now,
+        workflow_history,
+        terminal::terminal_spawn,
+        terminal::terminal_write,
+        terminal::terminal_resize,
+        terminal::terminal_kill,
+        terminal::terminal_list,
+        ai::ai_run,
+        ai::ai_cancel,
+        ai::ai_provider_status,
+        ai::ai_test_connection,
+        ai::ai_usage,
+        ai::ai_hosted_models,
+        ai_keys::ai_set_key,
+        ai_keys::ai_clear_key,
+        ai_keys::ai_key_status
+    ]);
     #[cfg(feature = "e2e")]
     let builder = e2e::register(builder);
     builder
@@ -1679,7 +2996,9 @@ fn focused_webview_window_label<R: tauri::Runtime>(app: &tauri::AppHandle<R>) ->
 }
 
 #[cfg(desktop)]
-fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(manager: &M) -> tauri::Result<tauri::menu::Menu<R>> {
+fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(
+    manager: &M,
+) -> tauri::Result<tauri::menu::Menu<R>> {
     let selection_expand = MenuItem::with_id(
         manager,
         "selection-expand",
@@ -1724,6 +3043,7 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(manager: &M) -> tauri::R
             true,
             None::<&str>,
         )?;
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
         let mut b = SubmenuBuilder::new(manager, "File").text(OPEN_WIKI_MENU_ID, "Open...");
         #[cfg(target_os = "macos")]
         {
@@ -1734,6 +3054,7 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(manager: &M) -> tauri::R
             .text(FILE_EXPORT_WIKIS_MENU_ID, "Export Wiki…")
             .separator()
             .text(FILE_SYNC_MENU_ID, "Sync…")
+            .text(FILE_PUBLISH_MENU_ID, "Publish to the Web…")
             .text(FILE_SETTINGS_MENU_ID, "Settings...")
             .separator()
             .close_window()
@@ -1777,6 +3098,7 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(manager: &M) -> tauri::R
             true,
             None::<&str>,
         )?;
+        #[cfg_attr(not(target_os = "macos"), allow(unused_mut))]
         let mut builder = SubmenuBuilder::new(manager, "Go")
             .item(&go_back)
             .item(&go_forward)
@@ -1788,7 +3110,13 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(manager: &M) -> tauri::R
         }
         builder.build()?
     };
-    let reload_window = MenuItem::with_id(manager, WINDOW_RELOAD_MENU_ID, "Reload Window", true, Some("CmdOrCtrl+R"))?;
+    let reload_window = MenuItem::with_id(
+        manager,
+        WINDOW_RELOAD_MENU_ID,
+        "Reload Window",
+        true,
+        Some("CmdOrCtrl+R"),
+    )?;
     let window_menu = SubmenuBuilder::new(manager, "Window")
         .minimize()
         .maximize()
@@ -1818,7 +3146,6 @@ fn resolve_app_data_root<R: tauri::Runtime, M: Manager<R>>(manager: &M) -> tauri
     manager.path().app_data_dir()
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1826,12 +3153,60 @@ mod tests {
     use tempfile::tempdir;
 
     #[test]
+    fn read_canvas_source_reads_only_canvas_files() {
+        let dir = tempdir().expect("create temp dir");
+        let canvas = dir.path().join("Map.canvas");
+        fs::write(&canvas, r#"{"nodes":[]}"#).expect("write canvas");
+        assert_eq!(
+            read_canvas_source(&canvas).expect("reads"),
+            r#"{"nodes":[]}"#
+        );
+
+        let other = dir.path().join("secret.txt");
+        fs::write(&other, "no").expect("write other");
+        assert!(read_canvas_source(&other).unwrap_err().contains(".canvas"));
+    }
+
+    #[test]
+    fn drawing_export_file_names_keep_the_title_and_force_the_format_extension() {
+        assert_eq!(
+            drawing_export_file_name("My Diagram.png", "png"),
+            "My Diagram.png"
+        );
+        assert_eq!(
+            drawing_export_file_name("../etc/passwd", "svg"),
+            "passwd.svg"
+        );
+        assert_eq!(drawing_export_file_name("a:b/c?.svg", "svg"), "c_.svg");
+        assert_eq!(drawing_export_file_name("", "png"), "drawing.png");
+        assert_eq!(drawing_export_file_name("x.exe", "svg"), "x.exe.svg");
+    }
+
+    #[test]
+    fn writes_decoded_drawing_export_bytes() {
+        let dir = tempdir().expect("create temp dir");
+        let path = dir.path().join("out.png");
+        write_drawing_export(&path, "iVBORw0K").expect("writes");
+        assert_eq!(
+            fs::read(&path).unwrap(),
+            vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a]
+        );
+        assert!(write_drawing_export(&path, "not base64!").is_err());
+    }
+
+    #[test]
     fn static_export_uses_safe_filenames_for_special_titles() {
         let dir = tempdir().expect("create temp dir");
         let notes = vec![
-            ("A title with spaces".to_string(), btree_map([("text", "alpha")])),
+            (
+                "A title with spaces".to_string(),
+                btree_map([("text", "alpha")]),
+            ),
             ("quote's and %".to_string(), btree_map([("text", "beta")])),
-            ("path/with:chars".to_string(), btree_map([("text", "gamma")])),
+            (
+                "path/with:chars".to_string(),
+                btree_map([("text", "gamma")]),
+            ),
         ];
 
         export_static_site_dir(dir.path(), &notes, ExportTheme::Vanilla).expect("export succeeds");
@@ -1872,8 +3247,10 @@ mod tests {
         let dir = tempdir().expect("create temp dir");
         let notes = vec![("Example".to_string(), btree_map([("text", "<p>hello</p>")]))];
 
-        export_static_site_dir(dir.path(), &notes, ExportTheme::TiddlyTheme).expect("export succeeds");
-        let page = fs::read_to_string(dir.path().join("static").join("example.html")).expect("page exists");
+        export_static_site_dir(dir.path(), &notes, ExportTheme::TiddlyTheme)
+            .expect("export succeeds");
+        let page = fs::read_to_string(dir.path().join("static").join("example.html"))
+            .expect("page exists");
 
         assert!(dir.path().join("static").join("static.css").exists());
         assert!(dir.path().join("static").join("runtime.js").exists());
@@ -1888,8 +3265,10 @@ mod tests {
         let notes = vec![("Interactive".to_string(), btree_map([("text", html)]))];
 
         export_static_site_dir(dir.path(), &notes, ExportTheme::Vanilla).expect("export succeeds");
-        let page = fs::read_to_string(dir.path().join("static").join("interactive.html")).expect("page exists");
-        let runtime = fs::read_to_string(dir.path().join("static").join("runtime.js")).expect("runtime exists");
+        let page = fs::read_to_string(dir.path().join("static").join("interactive.html"))
+            .expect("page exists");
+        let runtime = fs::read_to_string(dir.path().join("static").join("runtime.js"))
+            .expect("runtime exists");
 
         assert!(page.contains("<button id=\"b\">Tap</button>"));
         assert!(page.contains("<script>window.__x=1;</script>"));

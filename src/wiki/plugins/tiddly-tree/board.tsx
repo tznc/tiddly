@@ -47,10 +47,7 @@ function loadNodes(rootTitle: string): TreeNodeMap {
   return buildNodeMap(tiddlers);
 }
 
-function writeNodeFields(
-  title: string,
-  changes: Partial<{ text: string; parent: string; order: number }>,
-): void {
+function writeNodeFields(title: string, changes: Partial<{ text: string; parent: string; order: number }>): void {
   const prev = $tw.wiki.getTiddler(title);
   const fields: Record<string, unknown> = {};
   if (changes.text !== undefined) fields.text = changes.text;

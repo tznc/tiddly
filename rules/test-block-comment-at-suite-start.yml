@@ -12,14 +12,16 @@ rule:
   kind: comment
   regex: ^/\*
   not:
-    all:
-      - inside:
-          kind: program
-          field: null
-      - precedes:
-          kind: expression_statement
-          has:
-            kind: call_expression
-            has:
-              field: function
-              regex: ^(describe|test\.describe)$
+    any:
+      - regex: ^/\* @vite-ignore \*/$
+      - all:
+          - inside:
+              kind: program
+              field: null
+          - precedes:
+              kind: expression_statement
+              has:
+                kind: call_expression
+                has:
+                  field: function
+                  regex: ^(describe|test\.describe)$

@@ -127,6 +127,16 @@ describe("tree-core", () => {
     expect(descendantsOf(nodes, "B")).toEqual([]);
   });
 
+  it("descendantsOf terminates on a tree-parent cycle, listing each card once", () => {
+    const nodes = tree({
+      X: { parent: "Y", order: 1000 },
+      Y: { parent: "X", order: 1000 },
+      Self: { parent: "Self", order: 1000 },
+    });
+    expect(descendantsOf(nodes, "X")).toEqual(["Y"]);
+    expect(descendantsOf(nodes, "Self")).toEqual([]);
+  });
+
   it("nextSelectionAfterDelete prefers previous sibling, then next, then null", () => {
     const nodes = tree({
       A: { parent: ROOT, order: 1000 },
@@ -149,6 +159,17 @@ describe("tree-core", () => {
     expect(pathToRoot(nodes, ROOT, "A")).toEqual([]);
   });
 
+  it("pathToRoot terminates on a tree-parent cycle", () => {
+    const nodes = tree({
+      X: { parent: "Y", order: 1000 },
+      Y: { parent: "Z", order: 1000 },
+      Z: { parent: "Y", order: 1000 },
+      Self: { parent: "Self", order: 1000 },
+    });
+    expect(pathToRoot(nodes, ROOT, "X")).toEqual(["Z", "Y"]);
+    expect(pathToRoot(nodes, ROOT, "Self")).toEqual([]);
+  });
+
   it("columnsForSelection fans out along the selected path and stops at leaves", () => {
     const nodes = tree({
       A: { parent: ROOT, order: 1000 },
@@ -157,9 +178,15 @@ describe("tree-core", () => {
       A2: { parent: "A", order: 2000 },
     });
     expect(columnsForSelection(nodes, ROOT, [])).toEqual([["A", "B"]]);
-    expect(columnsForSelection(nodes, ROOT, ["A"])).toEqual([["A", "B"], ["A1", "A2"]]);
+    expect(columnsForSelection(nodes, ROOT, ["A"])).toEqual([
+      ["A", "B"],
+      ["A1", "A2"],
+    ]);
     expect(columnsForSelection(nodes, ROOT, ["B"])).toEqual([["A", "B"]]);
-    expect(columnsForSelection(nodes, ROOT, ["A", "A1"])).toEqual([["A", "B"], ["A1", "A2"]]);
+    expect(columnsForSelection(nodes, ROOT, ["A", "A1"])).toEqual([
+      ["A", "B"],
+      ["A1", "A2"],
+    ]);
   });
 
   it("nextCardTitle skips already-used titles", () => {

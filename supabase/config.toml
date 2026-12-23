@@ -26,8 +26,14 @@ verify_jwt = false
 
 [auth]
 site_url = "http://localhost:1420"
-# The desktop app finishes Google sign-in through this deep link.
-additional_redirect_urls = ["tiddly://auth/callback"]
+# The desktop app finishes sign-in through the deep link; the web app on
+# tiddly.app (and its local dev server) through /auth/callback.
+additional_redirect_urls = [
+  "tiddly://auth/callback",
+  "https://tiddly.app/auth/callback",
+  "http://127.0.0.1:8788/auth/callback",
+  "http://localhost:1420/auth/callback",
+]
 
 # Create an OAuth client in Google Cloud with the redirect URI
 # http://127.0.0.1:54321/auth/v1/callback, then put its id and secret in
@@ -37,3 +43,11 @@ enabled = true
 client_id = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_CLIENT_ID)"
 secret = "env(SUPABASE_AUTH_EXTERNAL_GOOGLE_SECRET)"
 skip_nonce_check = false
+
+# Sign in with Apple needs an Apple Developer Services ID (client_id), a key,
+# and domain verification for tiddly.app. Put the Services ID and the signed
+# client secret in supabase/.env (not committed).
+[auth.external.apple]
+enabled = true
+client_id = "env(SUPABASE_AUTH_EXTERNAL_APPLE_CLIENT_ID)"
+secret = "env(SUPABASE_AUTH_EXTERNAL_APPLE_SECRET)"

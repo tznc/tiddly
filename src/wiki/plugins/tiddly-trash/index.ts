@@ -310,7 +310,10 @@ DeleteForeverFromTrashWidget.prototype.execute = function (this: WidgetInstance 
   this.actionTiddler = this.getAttribute("$tiddler");
 };
 
-DeleteForeverFromTrashWidget.prototype.refresh = function (this: WidgetInstance, changedTiddlers: Record<string, boolean>) {
+DeleteForeverFromTrashWidget.prototype.refresh = function (
+  this: WidgetInstance,
+  changedTiddlers: Record<string, boolean>,
+) {
   const changedAttributes = this.computeAttributes();
   if (changedAttributes.$filter || changedAttributes.$tiddler) {
     this.refreshSelf();

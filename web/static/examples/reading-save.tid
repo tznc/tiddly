@@ -1,0 +1,16 @@
+title: $:/plugins/user/reading-save
+name: Reading demo save
+version: 1.0.0
+type: application/json
+plugin-type: plugin
+
+{
+  "tiddlers": {
+    "$:/plugins/user/reading-save/reading-save.js": {
+      "title": "$:/plugins/user/reading-save/reading-save.js",
+      "type": "application/javascript",
+      "module-type": "startup",
+      "text": "exports.name = \"reading-demo-save\"\nexports.synchronous = true\nexports.startup = function() {\n  $tw.hooks.addHook(\"th-saving-tiddler\", function(note, draft) {\n    if (note.fields.title !== \"Reading demo\") return note\n    return new $tw.Tiddler(note, {\"demo-reviewed\": \"yes\"})\n  })\n}"
+    }
+  }
+}

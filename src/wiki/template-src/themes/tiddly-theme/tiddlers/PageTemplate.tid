@@ -11,6 +11,9 @@ title: $:/core/ui/PageTemplate
 <$tiddly-cmdk/>
 <div class="flex min-h-0 flex-1 overflow-hidden">
 <$tiddly-sidebar/>
+<$list filter="[all[shadows+tiddlers]tag[$:/tags/tiddly/MainPane]!has[draft.of]]" variable="listItem">
+<$transclude tiddler=<<listItem>>/>
+</$list>
 <main class="min-w-0 flex-1 overflow-y-auto">
 <$list filter="[all[shadows+tiddlers]tag[$:/tags/PageTemplate]!has[draft.of]!is[system]]" variable="listItem">
 <$transclude tiddler=<<listItem>>/>

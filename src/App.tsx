@@ -1,30 +1,29 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { toast } from "sonner";
 import { cn } from "./lib/utils";
 import { Toaster } from "./components/sonner";
 import { Button } from "./wiki/plugins/components/ui/button";
 import Wiki from "./Wiki";
+import { useWikiDeepLinks } from "./deep-link";
 import {
   getSharedAppState,
   openDesktopPath,
   openRecentWiki,
+  openSyncedWiki,
   pickFolder,
   type SharedAppState,
   WikiSummary,
 } from "./lib/api";
 
 function App() {
-  const [sharedAppState, setSharedAppState] = useState<SharedAppState | null>(
-    null,
-  );
+  const [sharedAppState, setSharedAppState] = useState<SharedAppState | null>(null);
   const [wikiRebuildVersion, setWikiRebuildVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [isMutating, setIsMutating] = useState(false);
   const [unlistens, setUnlistens] = useState<(() => void)[]>([]);
   // Set by the native "Recent Wikis" menu item. Null keeps the picker closed.
-  const [recentPickerWikis, setRecentPickerWikis] = useState<
-    WikiSummary[] | null
-  >(null);
+  const [recentPickerWikis, setRecentPickerWikis] = useState<WikiSummary[] | null>(null);
   const startup = async () => {
     // fetch app initial state
     const state = await getSharedAppState();
@@ -48,6 +47,13 @@ function App() {
     };
   }, []);
 
+  // "Open in app" on the tiddly.app dashboard.
+  useWikiDeepLinks((wikiId) => {
+    openSyncedWiki(wikiId).then(setSharedAppState, (reason: unknown) => {
+      toast.error(String(reason));
+    });
+  });
+
   useEffect(() => {
     if (!import.meta.hot) return;
     const onRebuilt = () => {
@@ -58,7 +64,6 @@ function App() {
       import.meta.hot?.off?.("tiddlywiki:rebuilt", onRebuilt);
     };
   }, []);
-
 
   async function runTransition(factory: () => Promise<SharedAppState>) {
     setError(null);
@@ -92,12 +97,8 @@ function App() {
       <>
         <main className="grid min-h-screen place-items-center p-4 md:p-8">
           <section className="w-full max-w-xl rounded-3xl border border-border bg-card p-8 shadow-2xl">
-            <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">
-              Error
-            </p>
-            <h1 className="m-0 text-4xl leading-none text-foreground md:text-5xl">
-              Could not open the workspace
-            </h1>
+            <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">Error</p>
+            <h1 className="m-0 text-4xl leading-none text-foreground md:text-5xl">Could not open the workspace</h1>
             <p className="mt-4 leading-relaxed text-muted-foreground">{error}</p>
           </section>
         </main>
@@ -111,12 +112,8 @@ function App() {
       <>
         <main className="grid min-h-screen place-items-center p-4 md:p-8">
           <section className="w-full max-w-xl rounded-3xl border border-border bg-card p-8 shadow-2xl">
-            <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">
-              Starting
-            </p>
-            <h1 className="m-0 text-4xl leading-none text-foreground md:text-5xl">
-              Preparing your workspace
-            </h1>
+            <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">Starting</p>
+            <h1 className="m-0 text-4xl leading-none text-foreground md:text-5xl">Preparing your workspace</h1>
             <p className="mt-4 leading-relaxed text-muted-foreground">
               Loading wiki metadata and selecting the active folder.
             </p>
@@ -133,15 +130,10 @@ function App() {
         <main className="grid min-h-screen place-items-center p-4 md:p-8">
           <section className="grid w-full max-w-6xl overflow-hidden rounded-3xl border border-border bg-card shadow-2xl md:grid-cols-[1.2fr_0.8fr]">
             <div className="bg-secondary p-6 md:p-12">
-              <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">
-                Desktop
-              </p>
-              <h1 className="m-0 text-4xl leading-none text-foreground md:text-5xl">
-                Open a wiki folder
-              </h1>
+              <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">Desktop</p>
+              <h1 className="m-0 text-4xl leading-none text-foreground md:text-5xl">Open a wiki folder</h1>
               <p className="mt-4 leading-relaxed text-muted-foreground">
-                Choose an existing TiddlyWiki folder or any empty folder to
-                provision a new wiki in place.
+                Choose an existing TiddlyWiki folder or any empty folder to provision a new wiki in place.
               </p>
               <Button
                 className="mt-6 rounded-full border-0 bg-primary px-6 py-3 text-sm text-primary-foreground shadow-lg transition-all duration-150 hover:-translate-y-0.5 disabled:translate-y-0 disabled:opacity-60"
@@ -160,13 +152,9 @@ function App() {
               className="border-t border-border bg-card p-6 md:border-l md:border-t-0 md:p-8"
               aria-label="Recent wikis"
             >
-              <h2 className="mb-4 text-lg text-foreground">
-                Recent Wikis
-              </h2>
+              <h2 className="mb-4 text-lg text-foreground">Recent Wikis</h2>
               {sharedAppState.recentWikis.length === 0 ? (
-                <p className="leading-relaxed text-muted-foreground">
-                  No recent folders yet.
-                </p>
+                <p className="leading-relaxed text-muted-foreground">No recent folders yet.</p>
               ) : (
                 <ul className="m-0 list-none space-y-3 p-0">
                   {sharedAppState.recentWikis.map((wiki) => (
@@ -180,9 +168,7 @@ function App() {
                         type="button"
                       >
                         <span>{wiki.displayName}</span>
-                        <code className="block text-xs text-muted-foreground">
-                          {wiki.rootPath}
-                        </code>
+                        <code className="block text-xs text-muted-foreground">{wiki.rootPath}</code>
                       </Button>
                     </li>
                   ))}
@@ -192,6 +178,7 @@ function App() {
           </section>
         </main>
         {recentPickerModal}
+        <Toaster />
       </>
     );
   }
@@ -218,12 +205,7 @@ type RecentWikisPickerModalProps = {
   isMutating: boolean;
 };
 
-function RecentWikisPickerModal({
-  wikis,
-  onClose,
-  onPick,
-  isMutating,
-}: RecentWikisPickerModalProps) {
+function RecentWikisPickerModal({ wikis, onClose, onPick, isMutating }: RecentWikisPickerModalProps) {
   if (wikis === null) {
     return null;
   }
@@ -238,15 +220,9 @@ function RecentWikisPickerModal({
       }}
       role="presentation"
     >
-      <div
-        className="w-full max-w-2xl rounded-3xl border border-border bg-card p-6 shadow-2xl"
-        role="dialog"
-      >
+      <div className="w-full max-w-2xl rounded-3xl border border-border bg-card p-6 shadow-2xl" role="dialog">
         <header className="mb-4 flex items-center justify-between gap-3">
-          <h2
-            className="mb-0 text-lg text-foreground"
-            id="recent-wikis-picker-title"
-          >
+          <h2 className="mb-0 text-lg text-foreground" id="recent-wikis-picker-title">
             Recent wikis
           </h2>
           <Button
@@ -260,9 +236,7 @@ function RecentWikisPickerModal({
           </Button>
         </header>
         {wikis.length === 0 ? (
-          <p className="leading-relaxed text-muted-foreground">
-            No recent folders yet.
-          </p>
+          <p className="leading-relaxed text-muted-foreground">No recent folders yet.</p>
         ) : (
           <ul className="m-0 list-none space-y-3 p-0">
             {wikis.map((wiki) => (
@@ -270,16 +244,14 @@ function RecentWikisPickerModal({
                 <Button
                   className={cn(
                     "grid w-full gap-1 rounded-2xl border border-border",
-                    "bg-secondary px-4 py-4 text-left text-sm text-foreground shadow-none"
+                    "bg-secondary px-4 py-4 text-left text-sm text-foreground shadow-none",
                   )}
                   disabled={isMutating}
                   onClick={() => onPick(wiki.id)}
                   type="button"
                 >
                   <span>{wiki.displayName}</span>
-                  <code className="block text-xs text-muted-foreground">
-                    {wiki.rootPath}
-                  </code>
+                  <code className="block text-xs text-muted-foreground">{wiki.rootPath}</code>
                 </Button>
               </li>
             ))}

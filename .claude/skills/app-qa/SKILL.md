@@ -25,6 +25,21 @@ description: >-
   or a `tw_*`/`semantic_search`/`rag_*` Tauri command in `src-tauri/src/lib.rs`
   that a UI flow depends on — don't wait to be asked.
 
+## Where QA scripts live
+
+Use the QA scripts under `scripts/`, and put new ones there. Do not add QA or
+screenshot scripts under `web/`, `tests/` or next to source files.
+
+- `scripts/screenshot/specs/`: desktop app specs (this skill), run with
+  `npm run screenshot`.
+- `scripts/screenshot/web/`: Playwright QA scripts for tiddly.app and the web
+  app, run with `npm run qa:web` (see the web-qa skill).
+
+A QA script never skips itself (no `test.skip`, `skipIf` or `runIf`). A script
+that needs a service, such as the local Supabase stack, fails with a clear
+error when the service is missing. Leave a project out of a script with
+`testIgnore` in the Playwright config, not with a skip in the script.
+
 ## Delegate grunt work and discovery to cheaper subagents
 
 Most of the cost of an app-qa run is search and mechanical legwork, not

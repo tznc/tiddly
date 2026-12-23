@@ -1,0 +1,98 @@
+/* The pricing page: three plans side by side, one column on phones. */
+
+.page {
+  width: min(100% - 2 * var(--s-5), 1080px);
+  margin: 0 auto;
+  padding: var(--s-9) 0;
+}
+
+.title {
+  margin: 0 0 var(--s-4);
+  font-size: var(--t-h1);
+  line-height: 1.05;
+}
+
+.lead {
+  max-width: 52ch;
+  margin: 0 0 var(--s-6);
+  font-size: var(--t-lead);
+}
+
+.toggle {
+  display: inline-flex;
+  margin-bottom: var(--s-6);
+  padding: 4px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--r-lg);
+}
+
+.toggle button {
+  min-height: 40px;
+  padding: 0 var(--s-4);
+  border: 0;
+  border-radius: var(--r-md);
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.toggle button[aria-pressed="true"] {
+  background: var(--color-surface);
+  font-weight: 600;
+}
+
+.plans {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--s-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+@media (max-width: 860px) {
+  .plans {
+    grid-template-columns: 1fr;
+  }
+}
+
+.plan {
+  display: flex;
+  flex-direction: column;
+  padding: var(--s-6);
+  border: 1px solid var(--color-line);
+  border-radius: var(--r-lg);
+  background: var(--color-surface);
+}
+
+.plan h2 {
+  margin: 0 0 var(--s-2);
+  font-size: var(--t-h3);
+}
+
+.price {
+  margin: var(--s-3) 0;
+  font-size: var(--t-h2);
+  font-weight: 600;
+}
+
+.plan ul {
+  flex: 1;
+  margin: 0 0 var(--s-5);
+  padding-left: 1.2em;
+}
+
+.plan li {
+  margin-bottom: var(--s-2);
+}
+
+.note {
+  margin-top: var(--s-6);
+  color: var(--color-muted);
+  font-size: var(--t-small);
+}
+
+.error {
+  color: var(--ifm-color-danger);
+}

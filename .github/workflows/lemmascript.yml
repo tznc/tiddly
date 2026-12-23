@@ -1,0 +1,58 @@
+name: LemmaScript LEAN verification
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  merge_group:
+
+permissions:
+  contents: read
+
+jobs:
+  # Runs Lean verification only when verified logic changes. Filtering per job,
+  # plus the result job below, keeps a check reporting in the merge queue.
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      lean: ${{ steps.diff.outputs.lean }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+        run: |
+          # Keep the verified sources in step with LemmaScript-files.txt.
+          echo "lean=$(scripts/ci/changed.sh "$BASE" "$GITHUB_SHA" \
+            LemmaScript-files.txt lakefile.lean lake-manifest.json lean-toolchain ':(glob)**/*.lean' \
+            src/wiki/plugins/tiddly-history/diff.ts \
+            src/wiki/plugins/tiddly-trash/trash-core.ts \
+            src/wiki/plugins/tiddly-bullets/bullets-core.ts \
+            src/wiki/plugins/tiddly-tree/tree-core.ts \
+            src/wiki/plugins/shared-tags.ts \
+            .github/workflows/lemmascript.yml scripts/ci/changed.sh)" >> "$GITHUB_OUTPUT"
+
+  verify-lean:
+    needs: changes
+    if: needs.changes.outputs.lean == 'true'
+    uses: midspiral/LemmaScript/.github/workflows/verify.yml@main
+    with:
+      backend: lean
+      # Keep in step with the `lemmascript@…` pin in package.json's verify:gen script.
+      ls-ref: v0.6.22
+      # tiddly has no `typecheck` script; tsc runs in the regular build.
+      typecheck: false
+
+  # A skipped reusable-workflow job reports under a different check name, so the
+  # merge queue requires this job instead of verify-lean / verify.
+  result:
+    name: LemmaScript / result
+    needs: [changes, verify-lean]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      # A failed changes job skips verify-lean, so it must not pass as a skip.
+      - run: '[[ "${{ needs.changes.result }}" == success && "${{ needs.verify-lean.result }}" =~ ^(success|skipped)$ ]]'

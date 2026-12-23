@@ -57,6 +57,10 @@ export function focusBlock(editor: TiptapEditor, getPos: () => number | undefine
   if (node?.isAtom) {
     editor.chain().focus().setNodeSelection(pos).run();
   } else {
-    editor.chain().focus().setTextSelection(pos + 1).run();
+    editor
+      .chain()
+      .focus()
+      .setTextSelection(pos + 1)
+      .run();
   }
 }
