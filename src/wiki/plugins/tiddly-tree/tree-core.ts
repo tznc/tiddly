@@ -153,17 +153,14 @@ export function computeMoveDown(nodes: TreeNodeMap, title: string): Placement | 
 
 /** All descendants of `title`, breadth-first. Each card is listed once, even under a `tree-parent` cycle. */
 export function descendantsOf(nodes: TreeNodeMap, title: string): string[] {
-  const out: string[] = [];
   const seen = new Set<string>([title]);
-  const queue = [...childrenOf(nodes, title)];
-  while (queue.length) {
-    const next = queue.shift() as string;
-    if (seen.has(next)) continue;
-    seen.add(next);
-    out.push(next);
-    queue.push(...childrenOf(nodes, next));
+  let level = [title];
+  while (level.length > 0) {
+    level = childrenOfAll(nodes, level).filter((child) => !seen.has(child));
+    for (const child of level) seen.add(child);
   }
-  return out;
+  seen.delete(title);
+  return [...seen];
 }
 
 /** Selection to fall back to once `title` is removed. */

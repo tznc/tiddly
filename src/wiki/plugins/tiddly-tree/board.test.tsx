@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -49,52 +49,106 @@ function seedCard(store: Map<string, FakeTiddler>, title: string, text: string, 
   );
 }
 
-describe("Board: selection centers the active card", () => {
-  let scrollIntoViewSpy: ReturnType<typeof vi.fn>;
-
-  beforeEach(() => {
-    scrollIntoViewSpy = vi.fn();
-    window.HTMLElement.prototype.scrollIntoView = scrollIntoViewSpy;
-  });
-
+describe("Board: every column shows every card", () => {
   afterEach(() => {
     cleanup();
     vi.restoreAllMocks();
+    Reflect.deleteProperty(Element.prototype, "scrollTo");
   });
 
-  it("scrolls the newly selected card to the vertical center on click", async () => {
+  const setup = () => {
     const store = installFakeWiki();
     seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
     seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
+    seedCard(store, "Root/Card 3", "Gamma", "Root", 3000);
+    seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 1", 1000);
+    seedCard(store, "Root/Card 1b", "Alpha two", "Root/Card 1", 2000);
+    seedCard(store, "Root/Card 3a", "Gamma one", "Root/Card 3", 1000);
+    render(<Board rootTitle="Root" />);
+    return { store, user: userEvent.setup() };
+  };
+  const cardOf = (text: string) => screen.getByText(text).closest<HTMLElement>("[data-card]");
+  const selected = () => document.querySelector<HTMLElement>('[data-card][aria-current="true"]')?.dataset.card;
+  const groups = () => [...document.querySelectorAll<HTMLElement>("[data-group]")].map((group) => group.dataset.group);
 
-    render(<Board rootTitle="Root" onBack={() => {}} />);
-    const user = userEvent.setup();
-
-    expect(scrollIntoViewSpy).not.toHaveBeenCalled();
-
-    await user.click(screen.getByText("Alpha"));
-    expect(scrollIntoViewSpy).toHaveBeenCalledTimes(1);
-    expect(scrollIntoViewSpy).toHaveBeenLastCalledWith({ behavior: "smooth", block: "center" });
-
+  it("keeps the children of other cards visible, and offers a first child for the selected one", async () => {
+    const { user } = setup();
+    expect(groups()).toEqual(["Root", "Root/Card 1", "Root/Card 3"]);
     await user.click(screen.getByText("Beta"));
-    expect(scrollIntoViewSpy).toHaveBeenCalledTimes(2);
-    expect(scrollIntoViewSpy).toHaveBeenLastCalledWith({ behavior: "smooth", block: "center" });
+    expect(screen.getByText("Alpha one")).toBeTruthy();
+    expect(screen.getByText("Gamma one")).toBeTruthy();
+    expect(groups()).toEqual(["Root", "Root/Card 1", "Root/Card 2", "Root/Card 3"]);
+    expect(screen.queryByText(/has nested cards/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "← Trees" })).toBeNull();
   });
 
-  it("re-centers a fanned-out child column as soon as it appears", async () => {
-    const store = installFakeWiki();
-    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
-    seedCard(store, "Root/Card 1a", "Alpha Child", "Root/Card 1", 1000);
-
-    render(<Board rootTitle="Root" onBack={() => {}} />);
-    const user = userEvent.setup();
-
+  it("dims only the cards outside the selected card's branch", async () => {
+    const { user } = setup();
     await user.click(screen.getByText("Alpha"));
-    const callsAfterParentSelect = scrollIntoViewSpy.mock.calls.length;
+    const dimmed = [...document.querySelectorAll<HTMLElement>("[data-card].opacity-70")].map(
+      (card) => card.dataset.card,
+    );
+    expect(dimmed).toEqual(["Root/Card 2", "Root/Card 3", "Root/Card 3a"]);
+  });
 
-    await user.click(screen.getByText("Alpha Child"));
-    expect(scrollIntoViewSpy.mock.calls.length).toBeGreaterThan(callsAfterParentSelect);
-    expect(scrollIntoViewSpy).toHaveBeenLastCalledWith({ behavior: "smooth", block: "center" });
+  it("adds a card at the end of its own group", async () => {
+    const { store, user } = setup();
+    const group = document.querySelector<HTMLElement>('[data-group="Root/Card 1"]') as HTMLElement;
+    await user.click(within(group).getByRole("button", { name: "+ Add card" }));
+    const added = document.activeElement?.closest<HTMLElement>("[data-card]")?.dataset.card ?? "";
+    expect(store.get(added)?.fields[TREE_PARENT_FIELD]).toBe("Root/Card 1");
+    expect([...group.querySelectorAll<HTMLElement>("[data-card]")].at(-1)?.dataset.card).toBe(added);
+  });
+
+  it("adds to the group whose button has focus when Enter is pressed", async () => {
+    const { store, user } = setup();
+    const group = document.querySelector<HTMLElement>('[data-group="Root/Card 1"]') as HTMLElement;
+    within(group).getByRole("button", { name: "+ Add card" }).focus();
+    await user.keyboard("{Enter}");
+    const added = document.activeElement?.closest<HTMLElement>("[data-card]")?.dataset.card ?? "";
+    expect(store.get(added)?.fields[TREE_PARENT_FIELD]).toBe("Root/Card 1");
+  });
+
+  it("moves up and down across groups, and left and right between parent and last visited child", async () => {
+    const { user } = setup();
+    await user.click(screen.getByText("Alpha two"));
+    cardOf("Alpha two")?.closest<HTMLElement>("[tabindex]")?.focus();
+    await user.keyboard("{ArrowDown}");
+    expect(selected()).toBe("Root/Card 3a");
+    await user.keyboard("{ArrowUp}{ArrowLeft}");
+    expect(selected()).toBe("Root/Card 1");
+    await user.keyboard("{ArrowRight}");
+    expect(selected()).toBe("Root/Card 1b");
+  });
+
+  it("lines up the parent and the children with the selected card, without motion when asked", async () => {
+    const tops: Record<string, number> = {
+      "Root/Card 1": 100,
+      "Root/Card 1a": 400,
+      "Root/Card 3": 250,
+      "Root/Card 3a": 700,
+    };
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      return new DOMRect(0, tops[(this as HTMLElement).dataset.card ?? ""] ?? 0, 100, 40);
+    });
+    vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(1000);
+    const scrollTo = vi.fn();
+    Object.defineProperty(Element.prototype, "scrollTo", { value: scrollTo, configurable: true });
+    const { user } = setup();
+    await user.click(screen.getByText("Gamma"));
+    const vertical = () => scrollTo.mock.calls.map(([options]) => options).filter((options) => "top" in options);
+    expect(vertical()).toEqual([
+      { top: 0, behavior: "smooth" },
+      { top: 450, behavior: "smooth" },
+    ]);
+    scrollTo.mockClear();
+    vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
+    await user.click(screen.getByText("Alpha one"));
+    expect(vertical()).toEqual([
+      { top: -300, behavior: "auto" },
+      { top: 0, behavior: "auto" },
+      { top: -400, behavior: "auto" },
+    ]);
   });
 });
 

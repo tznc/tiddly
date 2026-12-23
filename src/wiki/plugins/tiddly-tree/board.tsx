@@ -9,13 +9,13 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactElement,
-  type Ref,
   type RefObject,
 } from "react";
 import { flushSync } from "react-dom";
 
 import { Button } from "../components/ui/button";
 import { CardToolbar } from "./card-toolbar";
+import { alignColumns, usePaneHeight } from "./column-scroll";
 import {
   TREE_ORDER_FIELD,
   TREE_PARENT_FIELD,
@@ -29,9 +29,11 @@ import {
   computeMoveUp,
   computeOutdent,
   descendantsOf,
+  groupedColumns,
   nextCardTitle,
   nextSelectionAfterDelete,
   pathToRoot,
+  type CardGroup,
   type Placement,
   type TreeNodeMap,
 } from "./tree-core";
@@ -84,10 +86,6 @@ function deleteCardCascade(nodes: TreeNodeMap, title: string): void {
   for (const t of [title, ...descendantsOf(nodes, title)]) $tw.wiki.deleteTiddler(t);
 }
 
-function pathFor(nodes: TreeNodeMap, rootTitle: string, title: string): string[] {
-  return [...pathToRoot(nodes, rootTitle, title), title];
-}
-
 /** Time for the pointer to cross other cards on its way to the toolbar, or to come back to it. */
 const HOVER_DELAY_MS = 200;
 
@@ -97,11 +95,12 @@ export type CardAction = "edit" | "addChild" | "addAfter" | "outdent" | "indent"
 
 interface BoardProps {
   rootTitle: string;
-  onBack: () => void;
+  /** Shows a button back to the list of trees. */
+  onBack?: () => void;
 }
 
 export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
-  const [selectedPath, setSelectedPath] = useState<string[]>([]);
+  const [selectedTitle, setSelectedTitle] = useState("");
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
   const [hoveredTitle, setHoveredTitle] = useState<string | null>(null);
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
@@ -120,32 +119,24 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const pressedCardRef = useRef<string | null>(null);
 
   const nodes = loadNodes(rootTitle);
-  const topLevel = childrenOf(nodes, rootTitle);
+  // A card deleted elsewhere (or by another window) cannot stay selected.
+  const selected = nodes[selectedTitle] ? selectedTitle : "";
+  const columns = groupedColumns(nodes, rootTitle, selected);
+  const cardColumns = columns.map((groups) => groups.flatMap((group) => group.cards));
+  const path = selected ? [...pathToRoot(nodes, rootTitle, selected), selected] : [];
+  const branch = new Set(selected ? [...path, ...descendantsOf(nodes, selected)] : []);
 
-  // Clamp the remembered selection against the tree as it exists right now,
-  // so a card deleted elsewhere (or by another window) can't leave a dangling
-  // selection.
-  const activePath: string[] = [];
-  let parent = rootTitle;
-  for (const candidate of selectedPath) {
-    const kids = childrenOf(nodes, parent);
-    if (!kids.includes(candidate)) break;
-    activePath.push(candidate);
-    parent = candidate;
-  }
-  const columns: string[][] = [];
-  {
-    let colParent = rootTitle;
-    for (let depth = 0; ; depth += 1) {
-      const kids = childrenOf(nodes, colParent);
-      if (kids.length === 0) break;
-      columns.push(kids);
-      const next = activePath[depth];
-      if (!next) break;
-      colParent = next;
-    }
-  }
-  const selected = activePath[activePath.length - 1] ?? "";
+  // The card of each column that lines up with the selected one: its ancestors, then its first descendants.
+  const lineUp = columns.map((_, depth) => path[depth] ?? cardColumns[depth].find((title) => branch.has(title)));
+  const { rootRef, height } = usePaneHeight();
+  const lastChildRef = useRef(new Map<string, string>());
+  const position = selected ? `${path.join("\n")}\n${childrenOf(nodes, nodes[selected].parent).indexOf(selected)}` : "";
+  useLayoutEffect(() => {
+    for (const title of path) lastChildRef.current.set(nodes[title].parent, title);
+    if (container) alignColumns(container, lineUp, path.length - 1);
+    // Runs when the selected card changes or moves, never while typing or when a sync changes other cards.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [container, height, position]);
 
   const focusBoard = (): void => {
     container?.focus();
@@ -163,13 +154,9 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   };
 
   const select = (title: string): void => {
-    setSelectedPath(pathFor(nodes, rootTitle, title));
+    setSelectedTitle(title);
   };
 
-  // Opens the editor without touching selection — the caller already knows
-  // the right selectedPath (e.g. a card just created via createCard(), which
-  // the closed-over `nodes` snapshot predates and so can't recompute a path
-  // for).
   const openEditor = (title: string, overrideText?: string): void => {
     cursorRef.current = null;
     setEditingTitle(title);
@@ -227,7 +214,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     if (!placement) return;
     saveDraft();
     const created = createCard(rootTitle, placement);
-    setSelectedPath(pathFor(nodes, rootTitle, title).slice(0, -1).concat(created));
+    select(created);
     openEditor(created, "");
   };
 
@@ -235,8 +222,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     const placement = computeAddChild(nodes, parentTitle);
     saveDraft();
     const created = createCard(rootTitle, placement);
-    const parentPath = parentTitle === rootTitle ? [] : pathFor(nodes, rootTitle, parentTitle);
-    setSelectedPath([...parentPath, created]);
+    select(created);
     openEditor(created, "");
   };
 
@@ -247,7 +233,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const placeCard = (title: string, placement: Placement | null): void => {
     if (!placement) return;
     writeNodeFields(title, placement);
-    setSelectedPath(pathFor(loadNodes(rootTitle), rootTitle, title));
+    select(title);
   };
 
   const deleteCard = (title: string): void => {
@@ -261,17 +247,13 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     const fallback = nextSelectionAfterDelete(nodes, title);
     deleteCardCascade(nodes, title);
     setEditingTitle(null);
-    if (fallback) {
-      setSelectedPath(pathFor(loadNodes(rootTitle), rootTitle, fallback));
-    } else {
-      setSelectedPath(pathToRoot(nodes, rootTitle, title));
-    }
+    select(fallback ?? nodes[title].parent);
     focusBoard();
   };
 
   // The edited card keeps the toolbar, so passing over another card cannot take it away mid-edit.
   const shownTitles = [editingTitle, hoveredTitle, selected];
-  const toolbarTitle = shownTitles.find((title) => title && columns.some((column) => column.includes(title)));
+  const toolbarTitle = shownTitles.find((title) => title && nodes[title]);
 
   const runAction = (title: string, action: CardAction): void => {
     if (action === "edit") beginEdit(title);
@@ -299,36 +281,27 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
       case "ArrowUp":
       case "ArrowDown": {
         event.preventDefault();
-        if (!selected) {
-          if (topLevel.length) setSelectedPath([topLevel[0]]);
-          break;
-        }
-        const depth = activePath.length - 1;
-        const sibs = childrenOf(nodes, depth === 0 ? rootTitle : activePath[depth - 1]);
-        const idx = sibs.indexOf(selected);
-        const nextIdx = event.key === "ArrowUp" ? idx - 1 : idx + 1;
-        if (nextIdx >= 0 && nextIdx < sibs.length) {
-          setSelectedPath([...activePath.slice(0, depth), sibs[nextIdx]]);
-        }
+        const column = cardColumns[Math.max(path.length - 1, 0)] ?? [];
+        const next = selected ? column.indexOf(selected) + (event.key === "ArrowUp" ? -1 : 1) : 0;
+        if (column[next]) select(column[next]);
         break;
       }
       case "ArrowLeft": {
         event.preventDefault();
-        if (activePath.length <= 1) setSelectedPath([]);
-        else setSelectedPath(activePath.slice(0, -1));
+        select(path[path.length - 2] ?? "");
         break;
       }
       case "ArrowRight": {
         event.preventDefault();
-        if (!selected) {
-          if (topLevel.length) setSelectedPath([topLevel[0]]);
-          break;
-        }
-        const kids = childrenOf(nodes, selected);
-        if (kids.length) setSelectedPath([...activePath, kids[0]]);
+        const kids = childrenOf(nodes, selected || rootTitle);
+        const last = lastChildRef.current.get(selected || rootTitle);
+        const next = last && kids.includes(last) ? last : kids[0];
+        if (next) select(next);
         break;
       }
       case "Enter": {
+        // An "+ Add card" button has the focus and adds to its own group.
+        if (event.target !== event.currentTarget) break;
         event.preventDefault();
         if (event.metaKey || event.ctrlKey) {
           if (selected) addSiblingAfter(selected);
@@ -342,7 +315,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
       }
       // Without a selected card, Tab moves on to the next control on the page.
       case "Escape": {
-        setSelectedPath([]);
+        select("");
         break;
       }
       case "Tab": {
@@ -363,6 +336,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   };
 
   const handlers: CardHandlers = {
+    addChild,
     cancelEdit,
     editBlur: handleEditBlur,
     leaveToToolbar: focusToolbar,
@@ -375,14 +349,16 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   handlersRef.current = handlers;
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
+    <div ref={rootRef} style={{ height }} className="flex h-full flex-col overflow-hidden">
       <div className="flex shrink-0 items-center gap-3 border-b border-border px-5 py-2.5">
-        <Button type="button" variant="ghost" className="h-7 px-2 text-[12.5px]" onClick={onBack}>
-          ← Trees
-        </Button>
+        {onBack && (
+          <Button type="button" variant="ghost" className="h-7 px-2 text-[12.5px]" onClick={onBack}>
+            ← Trees
+          </Button>
+        )}
         <span className="truncate text-[13.5px] font-semibold text-foreground">{rootTitle}</span>
         <span className="ml-auto text-[11px] text-muted-foreground">
-          ↑↓ move · →/Enter open/edit · ⌘Enter new card · Tab indent · ⇧Tab outdent · ⌥F10 actions
+          ↑↓←→ move · Enter edit · ⌘Enter new card · Tab indent · ⇧Tab outdent · ⌥F10 actions
         </span>
       </div>
       <div
@@ -410,15 +386,14 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
             </Button>
           </div>
         ) : (
-          columns.map((columnTitles, depth) => (
+          columns.map((groups, depth) => (
             <Column
               key={depth}
-              titles={columnTitles}
-              selectedTitle={activePath[depth]}
+              groups={groups}
+              selectedTitle={selected}
               editingTitle={editingTitle}
+              branch={branch}
               handlersRef={handlersRef}
-              onAddSiblingAfter={addSiblingAfter}
-              hasChildren={(title) => childrenOf(nodes, title).length > 0}
             />
           ))
         )}
@@ -452,6 +427,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 
 /** What a card needs from the board. */
 interface CardHandlers {
+  addChild: (parent: string) => void;
   cancelEdit: () => void;
   editBlur: (event: ReactFocusEvent<HTMLElement>) => void;
   leaveToToolbar: () => void;
@@ -462,54 +438,43 @@ interface CardHandlers {
 }
 
 interface ColumnProps {
-  titles: string[];
-  selectedTitle: string | undefined;
+  groups: CardGroup[];
+  selectedTitle: string;
   editingTitle: string | null;
+  branch: ReadonlySet<string>;
   handlersRef: RefObject<CardHandlers>;
-  onAddSiblingAfter: (title: string) => void;
-  hasChildren: (title: string) => boolean;
 }
 
-function Column({
-  titles,
-  selectedTitle,
-  editingTitle,
-  handlersRef,
-  onAddSiblingAfter,
-  hasChildren,
-}: ColumnProps): ReactElement {
-  const selectedCardRef = useRef<HTMLDivElement | null>(null);
-
-  // Gingko-style focus: whichever card is the spine of this column scrolls
-  // to the vertical middle of the screen, same as every other selected card
-  // down the row — so the active branch reads as one horizontal line. The
-  // generous top/bottom padding below gives even the first/last card room
-  // to reach true center instead of clamping at the scroll edge.
-  useEffect(() => {
-    selectedCardRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [selectedTitle]);
-
+function Column({ groups, selectedTitle, editingTitle, branch, handlersRef }: ColumnProps): ReactElement {
+  // The spacers let any card, first or last, line up with the selected one.
   return (
-    <div className="flex w-[260px] shrink-0 flex-col gap-1.5 overflow-y-auto py-[35vh]">
-      {titles.map((title) => (
-        <Card
-          key={title}
-          handlersRef={handlersRef}
-          text={$tw.wiki.getTiddlerText(title, "")}
-          cardRef={title === selectedTitle ? selectedCardRef : undefined}
-          title={title}
-          selected={title === selectedTitle}
-          editing={title === editingTitle}
-          hasChildren={hasChildren(title)}
-        />
-      ))}
-      <button
-        type="button"
-        className="rounded-md border border-dashed border-border px-3 py-2 text-left text-[12px] text-muted-foreground hover:border-foreground/30 hover:text-foreground"
-        onClick={() => onAddSiblingAfter(titles[titles.length - 1])}
-      >
-        + Add card
-      </button>
+    <div data-column className="relative w-[260px] shrink-0 overflow-y-auto">
+      <div data-spacer aria-hidden className="h-[60%]" />
+      <div className="flex flex-col gap-7">
+        {groups.map(({ parent, cards }) => (
+          <div key={parent} data-group={parent} className="flex flex-col gap-1.5">
+            {cards.map((title) => (
+              <Card
+                key={title}
+                title={title}
+                text={$tw.wiki.getTiddlerText(title, "")}
+                selected={title === selectedTitle}
+                editing={title === editingTitle}
+                dimmed={selectedTitle !== "" && !branch.has(title)}
+                handlersRef={handlersRef}
+              />
+            ))}
+            <button
+              type="button"
+              className="rounded-md border border-dashed border-border px-3 py-2 text-left text-[12px] text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+              onClick={() => handlersRef.current?.addChild(parent)}
+            >
+              {cards.length > 0 ? "+ Add card" : "+ Add child card"}
+            </button>
+          </div>
+        ))}
+      </div>
+      <div aria-hidden className="h-full" />
     </div>
   );
 }
@@ -519,21 +484,12 @@ interface CardProps {
   text: string;
   selected: boolean;
   editing: boolean;
-  hasChildren: boolean;
-  cardRef?: Ref<HTMLDivElement>;
+  dimmed: boolean;
   handlersRef: RefObject<CardHandlers>;
 }
 
 /** Drawn again only when its own props change. `handlersRef` keeps the handlers current without a new prop. */
-const Card = memo(function Card({
-  title,
-  text,
-  selected,
-  editing,
-  hasChildren,
-  cardRef,
-  handlersRef,
-}: CardProps): ReactElement {
+const Card = memo(function Card({ title, text, selected, editing, dimmed, handlersRef }: CardProps): ReactElement {
   const board = () => handlersRef.current as CardHandlers;
 
   // Browsers focus a new textarea with the cursor at the start. Runs only when editing starts, so a later click
@@ -550,14 +506,14 @@ const Card = memo(function Card({
 
   return (
     <div
-      ref={cardRef}
       data-card={title}
+      aria-current={selected || undefined}
       className={
-        "scroll-mx-[56px] rounded-lg border border-l-4 border-border bg-background px-3 py-2.5 text-[13px] leading-[1.45] text-foreground" +
+        "rounded-lg border border-l-4 border-border bg-background px-3 py-2.5 text-[13px] leading-[1.45] text-foreground" +
         " transition-[opacity,box-shadow,border-color] duration-150 " +
         (selected || editing
-          ? "border-l-primary opacity-100 shadow-md"
-          : "border-l-transparent opacity-55 shadow-sm hover:opacity-90")
+          ? "border-l-primary shadow-md"
+          : `border-l-transparent shadow-sm ${dimmed ? "opacity-70 hover:opacity-100" : ""}`)
       }
       onPointerMove={({ pointerType, nativeEvent }: ReactPointerEvent) => {
         // Selecting a card scrolls the column. A card that slides under a still pointer is not hovered.
@@ -596,7 +552,6 @@ const Card = memo(function Card({
       ) : (
         <div className="italic text-muted-foreground">Empty card</div>
       )}
-      {hasChildren && !editing && <div className="mt-1 text-[10.5px] text-muted-foreground">has nested cards →</div>}
     </div>
   );
 });
