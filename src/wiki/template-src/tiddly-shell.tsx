@@ -72,7 +72,7 @@ import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
 import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
-import { GraphInspector, useGraphSelectionCount } from "../plugins/tiddly-graph/graph";
+import { GraphInspector } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AgentDock, PLUGIN_INSTRUCTIONS, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
 import { AgentBoard, BOARD_VIEW_TITLE } from "../plugins/tiddly-ai/board";
@@ -115,7 +115,6 @@ import {
   SidebarSeparator,
   useSidebar,
 } from "../../components/sidebar";
-import { revealDetailsPanel } from "./details-panel";
 import { DetailsPanelFrame } from "./details-panel-frame";
 import { focusNoteText } from "../plugins/lib/focus-note";
 import { createNote, listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeTw } from "../plugins/lib/note-types";
@@ -496,19 +495,7 @@ function Header({
     return subscribeSystemDarkMode(setIsDarkMode);
   }, []);
 
-  const saveLine = saveState && (
-    <div className={cn("tb-save [-webkit-app-region:no-drag]", isCompact && "tb-save-row")}>
-      <span>{saveState.status}</span>
-      <Button
-        className="tb-save-action"
-        type="button"
-        onClick={() => window.parent.postMessage({ type: "tiddly:open-sync" }, "*")}
-      >
-        {saveState.action}
-      </Button>
-    </div>
-  );
-  const bar = (
+  return (
     <header className="tb [-webkit-app-region:drag]">
       {isCompact && (
         <Button
@@ -528,7 +515,7 @@ function Header({
           <button
             aria-expanded={menuOpen}
             aria-haspopup="menu"
-            className="tb-title"
+            className="tb-title inline-flex items-center gap-1"
             type="button"
             onClick={() => setMenuOpen((open) => !open)}
           >
@@ -536,7 +523,7 @@ function Header({
             <ChevronDown
               aria-hidden
               className={cn(
-                "tb-title-chevron ml-auto transition-transform duration-200 motion-reduce:transition-none",
+                "tb-title-chevron transition-transform duration-200 motion-reduce:transition-none",
                 menuOpen && "rotate-180",
               )}
             />
@@ -655,6 +642,7 @@ function Header({
           )}
         </div>
       </div>
+      <div className="tb-divider" />
       <nav className="tb-crumb" aria-label="Breadcrumb">
         {currentTiddler && (
           <>
@@ -677,6 +665,18 @@ function Header({
         <span className="kbd">⌘K</span>
       </button>
       <div className="tb-end" ref={endRef}>
+        {saveState && (
+          <div className="tb-save [-webkit-app-region:no-drag]">
+            <span>{saveState.status}</span>
+            <Button
+              className="tb-save-action"
+              type="button"
+              onClick={() => window.parent.postMessage({ type: "tiddly:open-sync" }, "*")}
+            >
+              {saveState.action}
+            </Button>
+          </div>
+        )}
         <Anchor name="header-actions" className="tb-anchor [-webkit-app-region:no-drag]" />
         <NewMenu listTypes={() => listNoteTypes($tw.wiki)} onCreate={createFromType} />
         <div
@@ -728,7 +728,6 @@ function Header({
           </Button>
         )}
         {!isCompact && <DetailsPanelToggle hasDetails={hasDetails} />}
-        {!isCompact && saveLine}
       </div>
       {createOpen && (
         <div
@@ -1100,13 +1099,6 @@ function Header({
         </div>
       )}
     </header>
-  );
-  // A phone or tablet bar has no room for the save line, so it goes below.
-  return (
-    <>
-      {bar}
-      {isCompact && saveLine}
-    </>
   );
 }
 
@@ -1844,19 +1836,6 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
   }
 };
 
-/** The panel is the only place that shows a selected node, so selecting one brings a hidden panel back. */
-function GraphSelectionReveal(): null {
-  const count = useGraphSelectionCount();
-  const seen = useRef(count);
-  useEffect(() => {
-    if (count === seen.current) return;
-    seen.current = count;
-    // Not in the effect itself: revealing flushes a render, which React does not allow there.
-    queueMicrotask(revealDetailsPanel);
-  }, [count]);
-  return null;
-}
-
 /** The right-hand pane on desktop; a sheet from the bottom on a phone, and from the right on a tablet. */
 function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement | null {
   const isMobile = useIsMobile();
@@ -1868,7 +1847,6 @@ function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: Inspe
   if (!isSheet)
     return title ? (
       <DetailsPanelFrame>
-        {title === GRAPH_VIEW_TITLE && <GraphSelectionReveal />}
         <InspectorPanel focusedTitle={title} navigate={navigate} className="border-l" />
       </DetailsPanelFrame>
     ) : null;

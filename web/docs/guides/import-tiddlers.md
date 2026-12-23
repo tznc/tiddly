@@ -7,7 +7,7 @@ description: "Import selected files on desktop, avoid replacing matching titles 
 Open the destination wiki in Tiddly desktop. To work on an existing folder directly, [open its root](./open-tiddlywiki-folder.md) instead.
 
 :::warning[Check trust and title collisions]
-Only import trusted files. Wikitext, macros and scripts can run inside your wiki. An imported `.tid` or JSON record titled `Reading list` can replace the existing Reading list even if the filename differs. [Back up the wiki](./back-up-wiki.md) before continuing.
+Only import trusted files. Wikitext and macros run inside your wiki, and a plugin you approve can run code. An imported `.tid` or JSON record titled `Reading list` can replace the existing Reading list even if the filename differs. [Back up the wiki](./back-up-wiki.md) before continuing.
 :::
 
 1. Inspect the exported titles. Use a temporary empty wiki if you need to compare several hundred records first.
