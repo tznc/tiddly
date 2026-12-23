@@ -85,19 +85,25 @@ describe("serveCore", () => {
     expect(save.mock.calls).toEqual([[{ secrets: '{"device-key":"AAEC"}' }]]);
   });
 
-  it("answers an error when the changed keys cannot be saved", async () => {
-    const wiki = core();
+  it("still shows the recovery key when the new keys were not saved, and saves them with the next command", async () => {
+    const wiki = core(() => '"RECOVERY-KEY"');
     wiki.exportSecrets.mockReturnValueOnce("{}");
-    const handle = serveCore(
-      async () => wiki,
-      async () => {
-        throw new Error("storage is full");
-      },
-    );
-    await expect(handle({ id: 1, cmd: "sync_setup_keys", args: "{}" })).resolves.toEqual({
-      id: 1,
-      error: "storage is full",
-    });
+    const save = vi.fn(async (_saved: object) => {}).mockRejectedValueOnce(new Error("storage is full"));
+    const handle = serveCore(async () => wiki, save);
+    const shown = { id: 1, result: '"RECOVERY-KEY"' };
+    await expect(handle({ id: 1, cmd: "sync_setup_keys", args: "{}" })).resolves.toEqual(shown);
+    save.mockClear();
+    await handle({ id: 2, cmd: "sync_status", args: "{}" });
+    expect(save).toHaveBeenCalledExactlyOnceWith({ secrets: '{"device-key":"AAEC"}' });
+  });
+
+  it("answers an error when signing out could not remove the keys from this browser", async () => {
+    const wiki = core();
+    wiki.exportSecrets.mockReturnValueOnce('{"device-key":"AAEC"}').mockReturnValue("{}");
+    const save = async () => Promise.reject(new Error("storage is full"));
+    const handle = serveCore(async () => wiki, save);
+    const failed = { id: 1, error: "storage is full" };
+    await expect(handle({ id: 1, cmd: "sync_sign_out", args: "{}" })).resolves.toEqual(failed);
   });
 
   it("does not save after a failed command", async () => {

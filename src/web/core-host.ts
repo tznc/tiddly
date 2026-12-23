@@ -92,8 +92,12 @@ export const serveCore = (
       try {
         result = loaded.invoke(cmd, args);
       } finally {
-        // Setting up keys can fail after the server has them.
-        await saveKeys(loaded);
+        // Setting up keys can fail after the server has them. The next command
+        // saves again; an error here would hide the new recovery key.
+        await saveKeys(loaded).catch((error) => {
+          if (cmd === "sync_sign_out") throw error;
+          console.error("[tiddly] could not save the device keys", error);
+        });
       }
       const saved = toSave(loaded, cmd);
       if (saved) await save(saved).catch((error) => console.error("[tiddly] could not save the wiki", error));
