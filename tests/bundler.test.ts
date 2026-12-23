@@ -181,6 +181,7 @@ function evalWidgetBundle(
       formatDateString: () => string;
     };
     rootWidget: { dispatchEvent: () => void };
+    modules: { execute: () => unknown };
     hooks: { addHook: () => void };
     wiki: { addEventListener: () => void; getTiddler: () => undefined };
   },
@@ -212,6 +213,7 @@ for (const { moduleTitle, browserExportKeys } of widgetBundleCases) {
           formatDateString: () => "",
         },
         rootWidget: { dispatchEvent: () => {} },
+        modules: { execute: () => ({ navigator: { prototype: {} } }) },
         hooks: { addHook: () => {} },
         wiki: { addEventListener: () => {}, getTiddler: () => undefined },
       });
