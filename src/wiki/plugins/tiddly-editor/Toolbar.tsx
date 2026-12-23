@@ -191,8 +191,12 @@ const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
 ];
 
 export function Toolbar({ editor }: ToolbarProps) {
+  // Floats in the editor's top margin: in the flow, it would push the text down between the two clicks of a double-click.
   return (
-    <div className="flex flex-wrap items-center gap-2 rounded-[10px] border border-border bg-card px-2 py-1.5">
+    <div
+      onMouseDown={(event) => event.preventDefault()}
+      className="absolute inset-x-0 bottom-full z-10 mb-1 hidden items-center gap-2 rounded-[10px] border border-border bg-card px-2 py-1.5 overflow-x-auto group-focus-within/editor:flex"
+    >
       {TOOLBAR_GROUPS.map((group, groupIndex) => (
         <div
           key={groupIndex}
@@ -210,7 +214,6 @@ export function Toolbar({ editor }: ToolbarProps) {
                   title={label}
                   aria-label={label}
                   aria-pressed={active}
-                  onMouseDown={(event) => event.preventDefault()}
                   onClick={() => run(editor)}
                   className={`flex h-7 w-7 items-center justify-center rounded-[6px] text-foreground transition-colors hover:bg-foreground/6 ${
                     active ? "bg-foreground/8 text-foreground" : ""

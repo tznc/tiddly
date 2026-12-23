@@ -110,7 +110,10 @@ export const useLivePreview = (draft: Draft) => {
     markRunning(latest.current.slug);
     frame.current?.contentWindow?.postMessage(message, "*");
     window.clearTimeout(answer.current);
-    answer.current = window.setTimeout(() => setState("stuck"), ANSWER_LIMIT_MS);
+    answer.current = window.setTimeout(() => {
+      answer.current = 0;
+      setState("stuck");
+    }, ANSWER_LIMIT_MS);
   }, []);
 
   const reset = useCallback(() => {
@@ -147,10 +150,17 @@ export const useLivePreview = (draft: Draft) => {
         setLogs((entries) => addLog(entries, data.level, String(data.text).slice(0, LOG_TEXT_LIMIT)));
       }
     };
+    // Leaving is no hang. A run that already took too long keeps its mark, and so does a paused one.
+    const onLeave = () => {
+      if (answer.current) markRunning(null);
+      window.clearTimeout(answer.current);
+    };
     window.addEventListener("tiddly:sandbox-message", onMessage);
+    window.addEventListener("pagehide", onLeave);
     return () => {
       window.removeEventListener("tiddly:sandbox-message", onMessage);
-      window.clearTimeout(answer.current);
+      window.removeEventListener("pagehide", onLeave);
+      onLeave();
     };
   }, []);
 
