@@ -4,7 +4,6 @@ caption: Canvas
 description: Arrange and link notes on a board
 icon: layout-dashboard
 order: 50
-new-title: Untitled canvas
 new-tags: $:/tags/Canvas
 new-type: application/json
 new-text: {}

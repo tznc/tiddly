@@ -40,13 +40,12 @@ it("captures creating a new fleeting note via quick capture", async () => {
   });
 
   await user.click(newFleetingBtn);
-  const newZettelTitles = await iframeQueries.findAllByText("New Zettel");
-  expect(newZettelTitles.length).toBeGreaterThan(0);
+  await waitFor(() => expect(iframeDoc.querySelector('[data-tiddler-title="Untitled"] .tc-title')).toBeTruthy());
 
   await captureDocument(iframeDoc, {
     name: "zettelkasten-03-after-new-fleeting",
     expectations: [
-      "The story river's top-most open note is titled 'New Zettel' with today's date as its created time, proving the quick-capture button created and navigated to a new note.",
+      "The story river's top-most open note has an empty title, 'Untitled' in grey, with today's date as its created time, proving the quick-capture button created and navigated to a new note.",
     ],
   });
 

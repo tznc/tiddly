@@ -42,9 +42,9 @@ Tag a tiddler `$:/tags/tiddly/note-type` to offer a kind of note. The **New…**
 | `icon` | [lucide](https://lucide.dev/icons) icon name, such as `chef-hat`. |
 | `order` | Number. Lower comes first; the default is 100. Note is always first. |
 | `command` | Command palette label. The default is `New` and the caption. |
-| `new-title` | Title of the new tiddler. `{YYYY-0MM-0DD}` becomes today's date. The default is the caption. |
+| `new-title` | Title of the new tiddler. `{YYYY-0MM-0DD}` becomes today's date. Leave it out to start with an empty title. |
 | `new-tags`, `new-text`, `new-<field>` | Every other field of the new tiddler. |
-| `if-exists` | `open` opens a tiddler that already has the title. Otherwise the new title gets a number. |
+| `if-exists` | `open` opens a tiddler that already has the title, which is then the caption by default. Otherwise the new title gets a number. |
 | `focus` | `text` puts the cursor in the body. The default is the title. |
 
 ```text
@@ -53,7 +53,6 @@ tags: $:/tags/tiddly/note-type
 caption: Recipe
 description: Ingredients and steps
 icon: chef-hat
-new-title: New recipe
 new-tags: Recipe
 ```
 

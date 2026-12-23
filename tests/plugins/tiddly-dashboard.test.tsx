@@ -462,7 +462,7 @@ describe("home integration", () => {
     await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
     river = scrolledRiver(iframeDoc);
     await user.click(await iframeQueries.findByRole("button", { name: "New Zettel" }));
-    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("New Zettel"));
+    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("Untitled"));
     await waitFor(() => expect(river.scrollTop).toBe(0));
   });
 

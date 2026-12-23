@@ -31,10 +31,10 @@ describe("trees as notes", () => {
     const { frame, iframeQueries, iframeWin, user } = await openWiki();
     await user.click(await iframeQueries.findByRole("button", { name: "New…" }));
     await user.click(await iframeQueries.findByRole("menuitem", { name: "Tree" }));
-    const tree = await frame("Untitled Tree");
+    const tree = await frame("Untitled");
     expect(await tree.findByRole("button", { name: "+ Add first card" })).toBeTruthy();
     expect(await tree.findByTitle("Move to trash")).toBeTruthy();
-    const title = tree.getByText("Untitled Tree", { selector: ".tc-title" });
+    const title = tree.getByText("", { selector: ".tc-title" });
     await waitFor(() => expect(iframeWin.document.activeElement).toBe(title));
   });
 

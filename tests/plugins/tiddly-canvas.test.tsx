@@ -36,9 +36,9 @@ describe("canvases as notes", () => {
     const { frame, iframeQueries, iframeWin, pane, user } = await openWiki();
     await user.click(await iframeQueries.findByRole("button", { name: "New…" }));
     await user.click(await iframeQueries.findByRole("menuitem", { name: "Canvas" }));
-    const title = (await frame("Untitled canvas")).getByText("Untitled canvas", { selector: ".tc-title" });
+    const title = (await frame("Untitled")).getByText("", { selector: ".tc-title" });
     await waitFor(() => expect(iframeWin.document.activeElement).toBe(title));
-    expect(pane()).toBe("Untitled canvas");
+    expect(pane()).toBe("Untitled");
   });
 
   it("opens from search, and stays open with its links through a rename, Trash and back", async () => {
