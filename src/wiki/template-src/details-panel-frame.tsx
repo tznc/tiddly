@@ -44,7 +44,7 @@ export const widestPanel = (row: Element, panel: Element): number => {
 export const DetailsPanelFrame = ({ children }: { children: ReactNode }) => {
   const isOpen = useDetailsPanelOpen();
   const frame = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; width: number; restore: () => void } | null>(null);
+  const drag = useRef<{ x: number; width: number; chosen: number; restore: () => void } | null>(null);
   const [chosen, setChosen] = useState(readWidth);
   const [max, setMax] = useState(MAX_WIDTH);
   const width = clamp(chosen, max);
@@ -61,61 +61,69 @@ export const DetailsPanelFrame = ({ children }: { children: ReactNode }) => {
     return () => observer.disconnect();
   }, []);
 
-  const resize = (next: number, restore = holdReadingPosition()) => {
-    flushSync(() => setChosen(clamp(next, max)));
+  const choose = (next: number, restore = holdReadingPosition()) => {
+    flushSync(() => setChosen(next));
     restore();
+  };
+  /** Does nothing at a limit, so a wide choice survives a window too narrow to show it. */
+  const resize = (next: number, restore?: () => void) => {
+    const allowed = clamp(next, max);
+    if (allowed !== width) choose(allowed, restore);
+    return allowed;
   };
 
   const onPointerDown = (event: PointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     // Keeps the drag when the pointer crosses the note, an embedded page or the window's edge.
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    drag.current = { x: event.clientX, width, restore: holdReadingPosition() };
+    drag.current = { x: event.clientX, width, chosen, restore: holdReadingPosition() };
   };
   const onPointerMove = (event: PointerEvent) => {
     if (drag.current) resize(drag.current.width + drag.current.x - event.clientX, drag.current.restore);
   };
   const endDrag = () => {
-    if (drag.current && drag.current.width !== width) saveWidth(width);
+    if (drag.current?.width === width) setChosen(drag.current.chosen);
+    else if (drag.current) saveWidth(width);
     drag.current = null;
   };
   const onKeyDown = (event: KeyboardEvent) => {
     const step = { ArrowLeft: KEY_STEP, ArrowRight: -KEY_STEP }[event.key];
     if (!step) return;
     event.preventDefault();
-    const next = clamp(width + step, max);
-    resize(next);
-    saveWidth(next);
+    const next = resize(width + step);
+    if (next !== width) saveWidth(next);
   };
 
   return (
-    // Hidden, not unmounted, so the panel comes back on the tab it was on.
+    // Hidden, not unmounted, so the panel comes back on the tab it was on. No frame without a panel inside.
     <div
       ref={frame}
-      className={cn("relative h-full shrink-0 [&>aside]:w-full", isOpen ? "flex" : "hidden")}
+      className={cn("relative h-full shrink-0 not-has-[>aside]:hidden [&>aside]:w-full", isOpen ? "flex" : "hidden")}
       style={{ width }}
     >
-      <div
-        role="separator"
-        aria-label="Resize details panel"
-        aria-orientation="vertical"
-        aria-valuemin={MIN_WIDTH}
-        aria-valuemax={max}
-        aria-valuenow={width}
-        tabIndex={0}
-        className="absolute inset-y-0 left-0 z-10 w-2 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:left-0 after:w-0.5 after:bg-primary after:opacity-0 after:transition-opacity hover:after:opacity-60 focus-visible:after:opacity-100 active:after:opacity-100"
-        // Keeps the caret in the note, and does not select text while dragging.
-        onMouseDown={(event) => event.preventDefault()}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={endDrag}
-        onLostPointerCapture={endDrag}
-        onDoubleClick={() => {
-          resize(DEFAULT_WIDTH);
-          saveWidth(DEFAULT_WIDTH);
-        }}
-        onKeyDown={onKeyDown}
-      />
+      {max > MIN_WIDTH && (
+        <div
+          role="separator"
+          aria-label="Resize details panel"
+          aria-orientation="vertical"
+          aria-valuemin={MIN_WIDTH}
+          aria-valuemax={max}
+          aria-valuenow={width}
+          tabIndex={0}
+          className="absolute inset-y-0 left-0 z-10 w-2 cursor-col-resize touch-none outline-none after:absolute after:inset-y-0 after:left-0 after:w-0.5 after:bg-primary after:opacity-0 after:transition-opacity hover:after:opacity-60 focus-visible:after:opacity-100 active:after:opacity-100"
+          // Keeps the caret in the note, and does not select text while dragging.
+          onMouseDown={(event) => event.preventDefault()}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={endDrag}
+          onLostPointerCapture={endDrag}
+          onDoubleClick={() => {
+            choose(DEFAULT_WIDTH);
+            saveWidth(DEFAULT_WIDTH);
+          }}
+          onKeyDown={onKeyDown}
+        />
+      )}
       {children}
     </div>
   );

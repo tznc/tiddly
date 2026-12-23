@@ -1,13 +1,22 @@
-import { cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, createEvent, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { DETAILS_WIDTH_STORAGE_KEY, DetailsPanelFrame, widestPanel } from "./details-panel-frame";
+
+let setRoom: (panel: number) => void = () => {};
 
 beforeEach(() => {
   vi.stubGlobal(
     "ResizeObserver",
     class {
-      observe() {}
+      constructor(private resized: () => void) {}
+      observe(row: Element) {
+        if (row.tagName !== "SECTION") return;
+        setRoom = (panel) => {
+          Object.defineProperty(row, "clientWidth", { value: 400 + panel, configurable: true });
+          act(() => this.resized());
+        };
+      }
       disconnect() {}
     },
   );
@@ -19,14 +28,28 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const show = () => {
+const show = (room = 600) => {
   render(
-    <DetailsPanelFrame>
-      <aside />
-    </DetailsPanelFrame>,
+    <section>
+      <main
+        style={{ flexGrow: 1 }}
+        ref={(main) => {
+          if (main) Object.defineProperty(main, "offsetWidth", { value: 400 });
+        }}
+      />
+      <div>
+        <DetailsPanelFrame>
+          <aside />
+        </DetailsPanelFrame>
+      </div>
+    </section>,
   );
-  const handle = screen.getByRole("separator", { name: "Resize details panel" });
-  return { handle, width: () => Number(handle.getAttribute("aria-valuenow")) };
+  setRoom(room);
+  const handle = screen.queryByRole("separator", { name: "Resize details panel" }) as HTMLElement;
+  return {
+    handle,
+    width: () => Number(screen.getByRole("separator").getAttribute("aria-valuenow")),
+  };
 };
 
 const pointer = (type: "pointerDown" | "pointerMove" | "pointerUp", target: Element, clientX: number) => {
@@ -73,6 +96,35 @@ it("resizes with the arrow keys, resets on double-click, and starts at the saved
 it("ignores a saved width that is not a number", () => {
   localStorage.setItem(DETAILS_WIDTH_STORAGE_KEY, "wide");
   expect(show().width()).toBe(304);
+});
+
+it("keeps the saved width when a narrow window holds the panel below it", async () => {
+  localStorage.setItem(DETAILS_WIDTH_STORAGE_KEY, "500");
+  const user = userEvent.setup();
+  const { handle, width } = show(300);
+  expect(width()).toBe(300);
+  await user.tab();
+  await user.keyboard("{ArrowLeft}");
+  pointer("pointerDown", handle, 1000);
+  pointer("pointerMove", handle, 900);
+  pointer("pointerMove", handle, 1020);
+  pointer("pointerMove", handle, 1000);
+  pointer("pointerUp", handle, 1000);
+  expect(localStorage.getItem(DETAILS_WIDTH_STORAGE_KEY)).toBe("500");
+  setRoom(600);
+  expect(width()).toBe(500);
+  setRoom(300);
+  await user.dblClick(handle);
+  expect(localStorage.getItem(DETAILS_WIDTH_STORAGE_KEY)).toBeNull();
+  setRoom(600);
+  expect(width()).toBe(304);
+});
+
+it("draws no handle when there is no room to resize", () => {
+  show(240);
+  expect(screen.queryByRole("separator")).toBeNull();
+  setRoom(300);
+  expect(screen.queryByRole("separator")).not.toBeNull();
 });
 
 it("leaves the note, and a pane open beside it, 400px each", () => {
