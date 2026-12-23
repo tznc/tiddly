@@ -16,7 +16,7 @@ import { Input } from "../components/input";
 import { RadioGroup, RadioGroupItem } from "../components/radio-group";
 import type { PublishMode, PublishOptions } from "./client";
 import type { PublishedWiki } from "./deps";
-import type { Selection } from "./site";
+import { type Fields, selectTiddlers } from "./site";
 
 export type PublishProgress = { step: "building" | "uploading" | "finishing"; done?: number; total?: number };
 
@@ -27,13 +27,13 @@ export interface PublishDialogProps {
   username: string | null;
   defaultSlug: string;
   published: PublishedWiki[];
-  selection: Selection | null;
+  /** The wiki as it was when the dialog opened; null while it loads. */
+  tiddlers: Fields[] | null;
   progress: PublishProgress | null;
   result: string | null;
   error: string | null;
   onSignIn: () => void;
   onClaim: (name: string) => Promise<void>;
-  onPreview: (excludeTags: string[]) => void;
   onPublish: (options: PublishOptions) => Promise<void>;
   onUnpublish: (slug: string) => Promise<void>;
 }
@@ -93,12 +93,14 @@ const ClaimUsername = ({ onClaim }: { onClaim: (name: string) => Promise<void> }
 };
 
 export const PublishDialog = (props: PublishDialogProps) => {
-  const { username, selection, progress, published } = props;
+  const { username, tiddlers, progress, published } = props;
   const [slug, setSlug] = useState(props.defaultSlug);
   const [mode, setMode] = useState<PublishMode>("static");
   const [tagText, setTagText] = useState("private");
   const [confirm, setConfirm] = useState<string | null>(null);
   useEffect(() => setSlug(props.defaultSlug), [props.defaultSlug]);
+  const excludeTags = parseTags(tagText);
+  const selection = tiddlers && selectTiddlers(tiddlers, excludeTags);
   const busy = progress !== null;
   const slugValid = NAME.test(slug) && slug.length <= 64;
 
@@ -151,17 +153,10 @@ export const PublishDialog = (props: PublishDialogProps) => {
             </RadioGroup>
 
             <Field id="publish-tags" label="Leave out tiddlers tagged">
-              <Input
-                id="publish-tags"
-                value={tagText}
-                disabled={busy}
-                onChange={(e) => {
-                  setTagText(e.target.value);
-                  props.onPreview(parseTags(e.target.value));
-                }}
-              />
+              <Input id="publish-tags" value={tagText} disabled={busy} onChange={(e) => setTagText(e.target.value)} />
             </Field>
 
+            {!selection && !props.error && <p className="text-sm">Reading your tiddlers…</p>}
             {selection && (
               <div className="grid gap-2 rounded-md border p-3 text-sm">
                 <p className="font-medium">
@@ -201,8 +196,8 @@ export const PublishDialog = (props: PublishDialogProps) => {
             )}
 
             <Button
-              disabled={busy || !slugValid}
-              onClick={() => void props.onPublish({ slug, mode, excludeTags: parseTags(tagText) })}
+              disabled={busy || !slugValid || !selection}
+              onClick={() => void props.onPublish({ slug, mode, excludeTags })}
             >
               {published.some((w) => w.slug === slug) ? "Republish" : "Publish"}
             </Button>

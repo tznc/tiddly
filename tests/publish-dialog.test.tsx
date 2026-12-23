@@ -11,19 +11,17 @@ const props = (over: Partial<PublishDialogProps> = {}): PublishDialogProps => ({
   username: "alice",
   defaultSlug: "notes",
   published: [],
-  selection: {
-    included: ["Getting Started", "Home"],
-    excluded: [
-      { title: "$:/StoryList", reason: "system" },
-      { title: "Secret Plan", reason: "excluded tag: private" },
-    ],
-  },
+  tiddlers: [
+    { title: "Home" },
+    { title: "Getting Started", tags: "drafts" },
+    { title: "$:/StoryList" },
+    { title: "Secret Plan", tags: "private" },
+  ],
   progress: null,
   result: null,
   error: null,
   onSignIn: vi.fn(),
   onClaim: vi.fn(async () => {}),
-  onPreview: vi.fn(),
   onPublish: vi.fn(async () => {}),
   onUnpublish: vi.fn(async () => {}),
   ...over,
@@ -63,14 +61,32 @@ describe("PublishDialog", () => {
     expect(screen.getByText("pub.tiddly.app/alice/notes/")).toBeTruthy();
   });
 
-  it("re-previews when the excluded tags change", async () => {
+  it("previews and publishes with the same excluded tags", async () => {
     const p = props();
     render(<PublishDialog {...p} />);
     const user = userEvent.setup();
     const tags = screen.getByLabelText("Leave out tiddlers tagged");
+    const listed = () =>
+      within(screen.getByRole("list", { name: "Will be public" }))
+        .getAllByRole("listitem")
+        .map((li) => li.textContent);
     await user.clear(tags);
+    expect(listed()).toEqual(["Getting Started", "Home", "Secret Plan"]);
     await user.type(tags, "private, drafts");
-    expect(p.onPreview).toHaveBeenLastCalledWith(["private", "drafts"]);
+    expect(listed()).toEqual(["Home"]);
+    await user.click(screen.getByRole("button", { name: "Publish" }));
+    expect(p.onPublish).toHaveBeenCalledWith({
+      slug: "notes",
+      mode: "static",
+      excludeTags: ["private", "drafts"],
+    });
+  });
+
+  it("waits for the preview before it can publish", () => {
+    render(<PublishDialog {...props({ tiddlers: null })} />);
+    expect(screen.getByText("Reading your tiddlers…")).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Will be public" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Publish" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("publishes with the chosen slug and mode", async () => {

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -45,6 +45,7 @@ vi.mock("../src/sync/auth", async (importOriginal) => {
 });
 
 afterEach(() => {
+  calls.length = 0;
   cleanup();
   resetTauriMocks();
 });
@@ -75,4 +76,40 @@ it("opens from the wiki, previews the real tiddlers and publishes them", async (
   expect(page?.body).toContain("Visible to all");
   expect(uploads.some((u) => u.body.includes("keep out"))).toBe(false);
   session.iframe && wiki.disposeWikiShellIframe();
+}, 90000);
+
+it("publishes exactly the notes the preview lists after the dialog is reopened", async () => {
+  const uploads: { url: string; body: string }[] = [];
+  setCommandHandler("publish_upload", (args) => {
+    uploads.push(...(args as { files: { url: string; body: string }[] }).files);
+    return null;
+  });
+  render(<App />);
+  const wiki = new TestWiki();
+  await wiki.open();
+  await twPutTiddler("Diary", { title: "Diary", text: "dear diary", tags: "private" });
+  await twPutTiddler("Plans", { title: "Plans", text: "secret plans", tags: "internal" });
+  const user = userEvent.setup();
+
+  window.postMessage({ type: "tiddly:open-publish" }, "*");
+  const tags = await screen.findByLabelText<HTMLInputElement>("Leave out tiddlers tagged");
+  await user.clear(tags);
+  await user.type(tags, "internal");
+  await user.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+  window.postMessage({ type: "tiddly:open-publish" }, "*");
+  const pub = await screen.findByRole("list", { name: "Will be public" });
+  expect(screen.getByLabelText<HTMLInputElement>("Leave out tiddlers tagged").value).toBe("internal");
+  expect(within(pub).getByText("Diary")).toBeTruthy();
+  expect(within(pub).queryByText("Plans")).toBeNull();
+
+  await twPutTiddler("Late Note", { title: "Late Note", text: "written after the preview" });
+  await user.click(screen.getByRole("button", { name: "Publish" }));
+  await screen.findByRole("link", { name: "https://pub.tiddly.app/alice/notes/" });
+  const site = uploads.map((u) => u.body).join("\n");
+  expect(site).toContain("dear diary");
+  expect(site).not.toContain("secret plans");
+  expect(site).not.toContain("written after the preview");
+  wiki.disposeWikiShellIframe();
 }, 90000);

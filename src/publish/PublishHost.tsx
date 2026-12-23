@@ -6,7 +6,7 @@ import { supabase } from "../sync/auth";
 import { claimUsername, publishWiki, unpublishWiki, type PublishOptions } from "./client";
 import { listPublished, type PublishedWiki, supabasePublishDeps } from "./deps";
 import { PublishDialog, type PublishProgress } from "./PublishDialog";
-import { pageSlugs, selectTiddlers, type Fields, type Selection } from "./site";
+import { pageSlugs, type Fields } from "./site";
 
 /** Emitted by the native File > Publish… menu item. */
 export const OPEN_PUBLISH_EVENT = "open-publish";
@@ -29,8 +29,8 @@ export const PublishHost = () => {
   const [signedIn, setSignedIn] = useState(false);
   const [username, setUsername] = useState<string | null>(null);
   const [published, setPublished] = useState<PublishedWiki[]>([]);
-  const [tiddlers, setTiddlers] = useState<Fields[]>([]);
-  const [selection, setSelection] = useState<Selection | null>(null);
+  const [tiddlers, setTiddlers] = useState<Fields[] | null>(null);
+  const [defaultSlug, setDefaultSlug] = useState("wiki");
   const [progress, setProgress] = useState<PublishProgress | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -60,16 +60,22 @@ export const PublishHost = () => {
 
   useEffect(() => {
     if (!open) return;
+    let current = true;
     setResult(null);
     setError(null);
+    setTiddlers(null);
     refresh().catch((e) => setError(message(e)));
     publishTiddlers().then(
       (all) => {
+        if (!current) return;
         setTiddlers(all);
-        setSelection(selectTiddlers(all, ["private"]));
+        setDefaultSlug(slugFor(all));
       },
       (e) => setError(message(e)),
     );
+    return () => {
+      current = false;
+    };
   }, [open, refresh]);
 
   if (!supabase || !deps) return null;
@@ -97,7 +103,9 @@ export const PublishHost = () => {
         );
       }, 300);
       try {
-        const url = await publishWiki(deps, options, ({ step }) => {
+        // Upload the tiddlers the preview lists, not whatever the wiki holds by now.
+        const previewed = { ...deps, tiddlers: () => Promise.resolve(tiddlers ?? []) };
+        const url = await publishWiki(previewed, options, ({ step }) => {
           uploading = step === "uploading";
           setProgress({ step });
         });
@@ -115,9 +123,9 @@ export const PublishHost = () => {
       onOpenChange={setOpen}
       signedIn={signedIn}
       username={username}
-      defaultSlug={slugFor(tiddlers)}
+      defaultSlug={defaultSlug}
       published={published}
-      selection={selection}
+      tiddlers={tiddlers}
       progress={progress}
       result={result}
       error={error}
@@ -126,7 +134,6 @@ export const PublishHost = () => {
         window.postMessage({ type: "tiddly:open-sync" }, "*");
       }}
       onClaim={(name) => run(async () => setUsername(await claimUsername(deps, name)))}
-      onPreview={(tags) => setSelection(selectTiddlers(tiddlers, tags))}
       onPublish={onPublish}
       onUnpublish={(slug) =>
         run(async () => {
