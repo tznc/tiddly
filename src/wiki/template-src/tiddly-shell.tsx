@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 
 import { installCoreConfirm } from "./core-confirm";
+import { installNoteMenu } from "./note-menu";
 import { runPreview } from "./plugin-preview";
 import { Anchor } from "../plugins/components/anchor";
 import { installConfirmDialog } from "../plugins/components/confirm-dialog";
@@ -142,6 +143,8 @@ declare const $tw: {
   utils: {
     formatDateString(date: Date, template: string): string;
   };
+  hooks?: { addHook(name: "th-page-refreshed", callback: () => void): void };
+  popup?: { cancel(level: number): void };
   syncer?: {
     tiddlerInfo?: Record<string, unknown>;
     syncFromServer?(): void;
@@ -2675,6 +2678,13 @@ class AiActionsWidget extends BaseWidget {
 // ─── Register ───────────────────────────────────────────────────────────────
 
 if ($tw.browser) {
+  if ($tw.browser && $tw.hooks) {
+    installNoteMenu(
+      (callback) => $tw.hooks?.addHook("th-page-refreshed", callback),
+      () => $tw.popup?.cancel(0),
+    );
+  }
+
   exports["tiddly-header"] = HeaderWidget;
   exports["tiddly-river-header"] = RiverHeaderWidget;
   exports["tiddly-sidebar"] = SidebarWidget;
