@@ -10,7 +10,6 @@ import { TestWiki } from "../../../tests/test-utils";
 import type { PublishOptions, PublishResult } from "../../../src/publish/client";
 import type { PublishedWiki } from "../../../src/publish/deps";
 import { PublishDialog, type PublishProgress } from "../../../src/publish/PublishDialog";
-import { selectTiddlers } from "../../../src/publish/site";
 import { captureDocument } from "../capture";
 
 afterEach(cleanup);
@@ -44,9 +43,10 @@ const TIDDLERS = [
   { title: "$:/StoryList", text: "" },
 ];
 
+const SNAPSHOT = { tiddlers: TIDDLERS, defaultHome: () => "Home" };
+
 const Harness = ({ gate }: { gate: Promise<void> }) => {
   const [username, setUsername] = useState<string | null>(null);
-  const [selection, setSelection] = useState(selectTiddlers(TIDDLERS, ["private"]));
   const [progress, setProgress] = useState<PublishProgress | null>(null);
   const [result, setResult] = useState<PublishResult | null>(null);
   const [published, setPublished] = useState<PublishedWiki[]>([]);
@@ -57,16 +57,14 @@ const Harness = ({ gate }: { gate: Promise<void> }) => {
       signedIn
       username={username}
       wikiName="Garden Notes"
-      defaultHome="Home"
       defaultSlug="notes"
       published={published}
-      selection={selection}
+      snapshot={SNAPSHOT}
       progress={progress}
       result={result}
       error={null}
       onSignIn={() => {}}
       onClaim={async (name) => setUsername(name)}
-      onPreview={(tags) => setSelection(selectTiddlers(TIDDLERS, tags))}
       onPublish={async (o: PublishOptions) => {
         setProgress({ step: "uploading", done: 4, total: 7 });
         await gate;
