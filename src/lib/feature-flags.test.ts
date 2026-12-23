@@ -15,9 +15,9 @@ const dev = { dev: true };
 describe("feature flags", () => {
   afterEach(() => localStorage.clear());
 
-  it("lists boards, tree, org, collab, cite, canvas, srs and workshop as previews, each with a package.json flag", () => {
+  it("lists ai, tree, org, collab, cite, canvas, srs and workshop as previews, each with a package.json flag", () => {
     expect(PREVIEW_FEATURES.map((feature) => feature.id)).toEqual([
-      "boards",
+      "ai",
       "tree",
       "org",
       "collab",
@@ -56,6 +56,13 @@ describe("feature flags", () => {
     expect(isFeatureEnabled("tree", dev)).toBe(false);
   });
 
+  it("keeps the choice a user made for AI Agents under its old name, until they choose again", () => {
+    localStorage.setItem("tiddly.featurePreview.boards", "true");
+    expect(isFeatureEnabled("ai", release)).toBe(true);
+    setFeatureEnabled("ai", false);
+    expect(isFeatureEnabled("ai", release)).toBe(false);
+  });
+
   it("ignores a stored value that is not true or false", () => {
     localStorage.setItem("tiddly.featurePreview.tree", "maybe");
     expect(isFeatureEnabled("tree", dev)).toBe(true);
@@ -77,7 +84,7 @@ describe("feature flags", () => {
   });
 
   it("disables the plugins of previews that are off", () => {
-    setFeatureEnabled("boards", false);
+    setFeatureEnabled("ai", false);
     setFeatureEnabled("cite", false);
     expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-ai", "$:/plugins/tiddly-cite"]);
   });
