@@ -10,6 +10,7 @@ import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 
 import type { TauriBridge } from "../../bridge";
 import { OPEN_SETTINGS_EVENT } from "../tiddly-cite/config";
+import { menuRowClass } from "./menu-row";
 
 export type PickerItem = { id: string; [field: string]: unknown };
 
@@ -177,18 +178,19 @@ export const createCitationExtension = () =>
               }
               for (const entry of current.items) {
                 const row = document.createElement(entry.kind === "note" ? "div" : "button");
+                const isSelected = choosable()[selected] === entry;
                 row.className =
                   entry.kind === "note"
                     ? "px-[0.55rem] py-[0.45rem] text-sm text-muted-foreground"
-                    : "w-full cursor-pointer rounded-[6px] bg-transparent px-[0.55rem] py-[0.45rem] text-left text-foreground";
+                    : menuRowClass(isSelected);
                 if (entry.kind !== "item" && entry.kind !== "note") row.classList.add("border-t", "border-border");
-                if (choosable()[selected] === entry) row.classList.add("bg-foreground/4");
                 row.textContent = entryText(entry);
                 row.addEventListener("mousedown", (event) => {
                   event.preventDefault();
                   current?.command(entry);
                 });
                 root.appendChild(row);
+                if (isSelected) row.scrollIntoView({ block: "nearest" });
               }
             };
             return {

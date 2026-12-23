@@ -25,8 +25,8 @@ h3,
 }
 
 ::selection {
-  background: color-mix(in srgb, var(--ring) 30%, transparent);
-  color: var(--foreground);
+  background: var(--ring);
+  color: var(--primary-foreground);
 }
 
 .tc-sidebar-wrapper,
