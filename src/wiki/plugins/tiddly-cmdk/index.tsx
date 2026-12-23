@@ -7,6 +7,7 @@ import { toPlainSnippet } from "./snippet";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeWiki } from "../lib/note-types";
+import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
 import type { TwRequire } from "../lib/tw-widget";
 
 declare const $tw: {
@@ -138,12 +139,16 @@ function Palette({ navigate }: PaletteProps): ReactElement {
 
   const visibleSemantic = semanticResults.slice(0, 25);
   const visibleLexical = lexicalResults.slice(0, 25);
-  const tiddlerCommands = target
-    ? listPaletteCommands($tw as unknown as Record<string, unknown>).filter((command) =>
-        command.label.toLowerCase().includes(lowered),
-      )
-    : [];
-  const visibleNoteTypes = noteTypes.filter((type) => type.command.toLowerCase().includes(lowered));
+  const matches = (label: string) => label.toLowerCase().includes(lowered);
+  const commands = listPaletteCommands($tw as unknown as Record<string, unknown>).filter(
+    (command) => !command.disabled && matches(command.label),
+  );
+  const tiddlerCommands = target ? commands.filter((command) => command.scope !== "app") : [];
+  const appCommands = commands.filter((command) => command.scope === "app");
+  const actions = [
+    ...noteTypes.map((type) => ({ id: `new:${type.id}`, label: type.command, run: () => create(type) })),
+    ...(canPublish() ? [{ id: "publish", label: PUBLISH_LABEL, run: openPublish }] : []),
+  ].filter((action) => matches(action.label));
   const pendingOptions = pending?.options?.(target, query) ?? [];
 
   const closeAndReset = () => {
@@ -162,7 +167,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     " [&_[cmdk-group-heading]]:text-muted-foreground/75 [&_[cmdk-group-heading]]:select-none";
 
   const itemCls =
-    "cmdk-item flex items-center gap-2 h-8 px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
+    "cmdk-item flex items-center gap-2 h-8 max-md:h-[44px] px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
     " select-none outline-none data-[selected=true]:bg-foreground/[0.06] data-[selected=true]:text-foreground";
 
   return (
@@ -232,20 +237,39 @@ function Palette({ navigate }: PaletteProps): ReactElement {
                     ))}
                   </Command.Group>
                 )}
-                {visibleNoteTypes.length > 0 && (
-                  <Command.Group heading="Actions" className={groupCls}>
-                    {visibleNoteTypes.map((type) => (
+                {appCommands.length > 0 && (
+                  <Command.Group heading="View" className={groupCls}>
+                    {appCommands.map((command) => (
                       <Command.Item
-                        key={type.id}
+                        key={command.id}
                         className={itemCls}
-                        value={`new:${type.id}`}
+                        value={command.id}
                         onSelect={() => {
-                          create(type);
+                          command.run(target);
                           closeAndReset();
                         }}
                       >
                         <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
-                          {type.command}
+                          {command.label}
+                        </span>
+                      </Command.Item>
+                    ))}
+                  </Command.Group>
+                )}
+                {actions.length > 0 && (
+                  <Command.Group heading="Actions" className={groupCls}>
+                    {actions.map((action) => (
+                      <Command.Item
+                        key={action.id}
+                        className={itemCls}
+                        value={action.id}
+                        onSelect={() => {
+                          action.run();
+                          closeAndReset();
+                        }}
+                      >
+                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+                          {action.label}
                         </span>
                       </Command.Item>
                     ))}
