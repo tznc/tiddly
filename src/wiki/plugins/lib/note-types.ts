@@ -36,8 +36,8 @@ export interface NoteType {
   fields: Record<string, string>;
   /** Which tiddler that already has the title to open, instead of numbering a new one. */
   reuse: "any" | "blank" | "none";
-  /** Where the cursor goes. */
-  focus: "title" | "text";
+  /** Where the cursor goes. "none" leaves it to the page that the kind's actions open. */
+  focus: "title" | "text" | "none";
   /** Action wikitext that creates the tiddler, or "". */
   actions: string;
 }
@@ -109,7 +109,7 @@ const parseNoteType = (id: string, tiddler: Fields): NoteType | null => {
     titlePattern: String(tiddler["new-title"] ?? ""),
     fields: { text: "", ...fields },
     reuse: tiddler["if-exists"] === "open" ? "any" : "none",
-    focus: tiddler.focus === "text" ? "text" : "title",
+    focus: tiddler.focus === "text" || tiddler.focus === "none" ? tiddler.focus : "title",
     actions: String(tiddler.text ?? "").trim(),
   };
 };

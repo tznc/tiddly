@@ -45,7 +45,7 @@ Tag a tiddler `$:/tags/tiddly/note-type` to offer a kind of note. The **New…**
 | `new-title` | Title of the new tiddler. `{YYYY-0MM-0DD}` becomes today's date. Leave it out to start with an empty title. |
 | `new-tags`, `new-text`, `new-<field>` | Every other field of the new tiddler. |
 | `if-exists` | `open` opens a tiddler that already has the title, which is then the caption by default. Otherwise the new title gets a number. |
-| `focus` | `text` puts the cursor in the body. The default is the title. |
+| `focus` | `text` puts the cursor in the body. `none` leaves the cursor to the page that `text` opens. The default is the title. |
 
 ```text
 title: $:/plugins/user/recipes/note-types/recipe

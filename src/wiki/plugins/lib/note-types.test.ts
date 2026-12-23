@@ -202,6 +202,7 @@ describe("built-in note types", () => {
       "Drawing",
       "Tree",
       "Canvas",
+      "Dashboard",
       "Workflow",
     ]);
     for (const type of types) {
