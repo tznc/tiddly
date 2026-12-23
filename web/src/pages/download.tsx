@@ -70,6 +70,11 @@ const Focus = ({ platform, detected }: { platform: PlatformDownloads; detected: 
         />
       ))}
     </div>
+    {platform.installers.every((installer) => installer.disabled) ? (
+      <p className={styles.note}>
+        Tiddly is not in the App Store yet. You can install it on a computer or an Android phone today.
+      </p>
+    ) : null}
   </section>
 );
 
@@ -95,7 +100,7 @@ const Others = ({ platforms }: { platforms: PlatformDownloads[] }): ReactNode =>
 // Ported from treq's download page: the visitor's platform in front, the others below.
 export default function DownloadPage(): ReactNode {
   const { siteConfig } = useDocusaurusContext();
-  const version = String(siteConfig.customFields?.appVersion);
+  const version = String(siteConfig.customFields?.releaseVersion);
   const isBrowser = useIsBrowser();
   // The server render has no user agent, so it shows macOS first. The visitor's platform moves
   // to the front after hydration.

@@ -1,12 +1,13 @@
 // The download page's data: which installer goes with which platform, and where to get it.
 // Ported from treq's web/src/lib/downloads.ts.
 
-export const RELEASES_HREF = "https://github.com/tznc/tiddly/releases/latest";
+const REPO_RELEASES = "https://github.com/tznc/tiddly/releases";
+export const RELEASES_HREF = `${REPO_RELEASES}/latest`;
 
-// The repo has no release workflow yet, so these are the file names Tauri's bundler gives each
-// target in src-tauri/tauri.conf.json: productName "tiddly", bundle targets "all". Tauri names the
-// Android build app-universal-release.apk. tauri-action uploads it as <productName>_<version>_universal.apk
-// and keeps the desktop names. Change this list if a release workflow renames them.
+// These are the file names Tauri's bundler gives each target in src-tauri/tauri.conf.json:
+// productName "tiddly", bundle targets "all". Tauri names the Android build app-universal-release.apk.
+// The release workflow uploads it as tiddly_<version>_universal.apk and keeps the desktop names.
+// Change this list if the workflow renames them.
 export const TAURI_BUNDLE_ASSET_NAMES = [
   "tiddly_{version}_aarch64.dmg",
   "tiddly_{version}_x64.dmg",
@@ -31,13 +32,26 @@ export const STORE_LINKS = {
 // once both listings are published.
 export const STORES_LIVE = false;
 
+// The site build uses this version when it cannot reach GitHub. Its files stay online.
+export const FALLBACK_VERSION = "0.1.0";
+
+// The newest published release's version, read from the tag that GitHub sends /releases/latest to.
+// tauri.conf.json already names the next version, which has no files until its release is published.
+export const publishedVersion = async (get: typeof fetch = fetch): Promise<string> => {
+  const response = await get(RELEASES_HREF, { signal: AbortSignal.timeout(10_000) }).catch(() => null);
+  const version = response?.url.match(/\/releases\/tag\/v([^/]+)$/)?.[1];
+  if (version) return version;
+  console.warn(`No published release found at ${RELEASES_HREF}. The download page links ${FALLBACK_VERSION}.`);
+  return FALLBACK_VERSION;
+};
+
 export type ReleaseAsset = { name: string; url: string };
 
-// Links each asset from the latest release, which GitHub resolves to a file in that release.
+// Links each file by its release tag, so the links keep working after a newer release.
 export const releaseAssets = (version: string): ReleaseAsset[] =>
   TAURI_BUNDLE_ASSET_NAMES.map((pattern) => {
     const name = pattern.replace("{version}", version);
-    return { name, url: `${RELEASES_HREF}/download/${name}` };
+    return { name, url: `${REPO_RELEASES}/download/v${version}/${name}` };
   });
 
 export type PlatformId = "macos" | "windows" | "linux" | "ios" | "android";
