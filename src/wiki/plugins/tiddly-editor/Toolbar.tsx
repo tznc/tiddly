@@ -1,4 +1,5 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
+import { AllSelection, TextSelection } from "@tiptap/pm/state";
 import {
   Bold,
   Italic,
@@ -190,6 +191,18 @@ const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
   ],
 ];
 
+/**
+ * After a heading, list or quote the editor keeps an empty last line, and Select All covers it.
+ * Leave that line out, or a button would format it too and could never switch off.
+ */
+function selectTextOnly({ state, view }: TiptapEditor): void {
+  const { doc, selection, tr } = state;
+  if (!(selection instanceof AllSelection)) return;
+  const last = doc.lastChild;
+  const end = doc.childCount > 1 && last?.isTextblock && last.content.size === 0 ? last.nodeSize : 0;
+  view.dispatch(tr.setSelection(TextSelection.between(doc.resolve(0), doc.resolve(doc.content.size - end))));
+}
+
 export function Toolbar({ editor }: ToolbarProps) {
   // Floats in the editor's top margin: in the flow, it would push the text down between the two clicks of a double-click.
   return (
@@ -216,7 +229,10 @@ export function Toolbar({ editor }: ToolbarProps) {
                   title={label}
                   aria-label={label}
                   aria-pressed={active}
-                  onClick={() => run(editor)}
+                  onClick={() => {
+                    selectTextOnly(editor);
+                    run(editor);
+                  }}
                   className={`flex h-7 w-7 items-center justify-center rounded-[6px] text-foreground transition-colors hover:bg-foreground/6 ${
                     active ? "bg-foreground/8 text-foreground" : ""
                   }`}

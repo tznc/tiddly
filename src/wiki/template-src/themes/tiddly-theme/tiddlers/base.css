@@ -169,6 +169,16 @@ a {
   border-bottom: 0.5px solid var(--border);
 }
 
+/* macOS: the traffic lights sit in the header (src/title-bar.ts). A margin on the first item,
+   not padding, keeps the search box in the centre of the window. */
+.overlay-title-bar .tb > :first-child {
+  margin-left: 68px;
+}
+
+.overlay-title-bar .tb-brand {
+  max-width: calc(var(--tb-side, 100vw) - 178px);
+}
+
 .tb-brand {
   display: flex;
   align-items: center;
@@ -661,6 +671,10 @@ body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
 }
 
 @media (max-width: 767px) {
+  .river-menu-item {
+    height: 44px;
+  }
+
   .tc-tiddler-controls .tc-drop-down {
     max-height: 60vh;
     overflow-y: auto;

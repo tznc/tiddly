@@ -117,6 +117,7 @@ interface SyncAdaptor {
   isLoggedIn: boolean;
   isReadOnly: boolean;
   isAnonymous: boolean;
+  wikiRootPath?: string | null;
   wiki: Wiki;
   isReady(): boolean;
   getTiddlerInfo(tiddler: Tiddler): { bag: string };
@@ -216,7 +217,7 @@ type PendingSaveEntry = {
     return result;
   }
 
-  function isDraftTiddler(fields: TwFields): boolean {
+  function isDraftTiddler(fields: Record<string, unknown>): boolean {
     const title = String(fields.title ?? "");
     return title.startsWith("Draft of ") || Boolean(fields["draft.of"]);
   }
@@ -394,6 +395,7 @@ type PendingSaveEntry = {
     b.tw_get_status()
       .then((status) => {
         this.hasStatus = true;
+        this.wikiRootPath = status.wikiRootPath;
         this.recipe = status.space.recipe;
         this.isLoggedIn = status.username !== "GUEST";
         this.isReadOnly = Boolean(status.readOnly);
@@ -437,6 +439,8 @@ type PendingSaveEntry = {
    * Preferred path for SyncFromServerTask when present (syncer.js).
    * `tw_get_skinny_tiddlers` rescans `tiddlers/` on disk before returning; we diff that list
    * against the syncer's last-known state for modifications and deletions.
+   * Drafts are never on disk, so a missing draft is not a deletion. After a switch to a sub wiki
+   * it is one: this frame stays, and saving the draft would write it into the other wiki.
    */
   LocalTauriAdaptor.prototype.getUpdatedTiddlers = function (
     this: LocalAdaptorInstance,
@@ -445,9 +449,13 @@ type PendingSaveEntry = {
   ) {
     const tracked = Object.keys(syncer.tiddlerInfo).length;
     this.logger.log("getUpdatedTiddlers: start, syncer tiddlerInfo count", tracked);
-    getBridge()
+    const bridge = getBridge();
+    bridge
       .tw_get_skinny_tiddlers()
-      .then((tiddlers) => {
+      .then(async (tiddlers) => {
+        const { wikiRootPath } = await bridge.tw_get_status();
+        const sameWiki = wikiRootPath === this.wikiRootPath;
+        this.wikiRootPath = wikiRootPath;
         const incomingByTitle: Record<string, TwFields> = Object.create(null) as Record<string, TwFields>;
         const modifications: string[] = [];
         $tw.utils.each(tiddlers, (fields) => {
@@ -466,9 +474,10 @@ type PendingSaveEntry = {
         });
         const deletions: string[] = [];
         $tw.utils.each(Object.keys(syncer.tiddlerInfo), (title) => {
-          if (!incomingByTitle[title]) {
-            deletions.push(title);
-          }
+          if (incomingByTitle[title]) return;
+          const fields = this.wiki.getTiddler(title)?.fields;
+          if (sameWiki && fields && isDraftTiddler(fields)) return;
+          deletions.push(title);
         });
         this.logger.log("getUpdatedTiddlers: ok", {
           onDiskSkinny: tiddlers.length,

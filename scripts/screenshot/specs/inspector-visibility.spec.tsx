@@ -14,6 +14,18 @@ it("captures the inspector shown for a tiddler and hidden on a plugin page", asy
     expectations: ["With GettingStarted open, the right-hand inspector shows Info and Backlinks tabs."],
   });
 
+  const toggle = await iframeQueries.findByRole("button", { name: "Details panel" });
+  await user.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  await captureDocument(iframeDoc, {
+    name: "inspector-visibility-03-closed",
+    expectations: [
+      "The inspector is gone and the note reaches the right edge.",
+      "The panel button is still at the far right of the header.",
+    ],
+  });
+  await user.click(toggle);
+
   await user.click(await iframeQueries.findByLabelText("Calendar view"));
   await iframeQueries.findByText("New event", { selector: "button" });
   expect(iframeDoc.querySelector(".insp-tab")).toBeNull();
