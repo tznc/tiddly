@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "macos-title-bar",
+  "description": "Lets the app header move the window on macOS, where it replaces the title bar",
+  "platforms": ["macOS"],
+  "windows": ["*"],
+  "permissions": ["core:window:allow-start-dragging"]
+}

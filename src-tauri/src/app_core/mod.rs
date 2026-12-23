@@ -19,12 +19,16 @@ use crate::{graph, history, ics, rag, workflows};
 mod apkg;
 mod excalidraw;
 mod exports;
+#[cfg(test)]
+mod file_name_tests;
 mod logseq;
 mod markdown;
 mod obsidian;
 mod org;
 mod plugin_approvals;
 mod plugins;
+#[cfg(test)]
+mod revision_tests;
 mod subwikis;
 mod sync;
 mod vfs;
@@ -160,6 +164,8 @@ pub(crate) struct WikiStore {
     format: WikiFormat,
     /// Native `.org` files as last read or written, to notice edits made in Emacs.
     org_stamps: BTreeMap<PathBuf, org::FileStamp>,
+    /// Size and time of every file as last read or written, for `window_revision`.
+    file_stamps: BTreeMap<PathBuf, String>,
 }
 
 pub struct AppCore {
@@ -820,6 +826,7 @@ impl WikiStore {
             tiddlers: BTreeMap::new(),
             format,
             org_stamps: BTreeMap::new(),
+            file_stamps: BTreeMap::new(),
         };
         store.reload()?;
         if store.tiddlers.is_empty() {
@@ -831,16 +838,58 @@ impl WikiStore {
     }
 
     fn reload(&mut self) -> AppResult<()> {
-        match self.format {
+        let stamps = std::mem::take(&mut self.file_stamps);
+        let result = match self.format {
             WikiFormat::Native => self.reload_native(),
             WikiFormat::ObsidianVault => self.reload_vault(),
             WikiFormat::LogseqGraph => self.reload_graph(),
+        };
+        if result.is_err() {
+            self.file_stamps = stamps;
         }
+        result
+    }
+
+    /// Walks `root` and stamps each file before the caller reads it.
+    fn walk_stamped(&mut self, root: PathBuf, keep: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
+        let paths = self.fs.walk_files(&root, keep);
+        for path in &paths {
+            self.stamp(path);
+        }
+        paths
+    }
+
+    fn stamp(&mut self, path: &Path) {
+        let Ok(meta) = self.fs.metadata(path) else {
+            self.file_stamps.remove(path);
+            return;
+        };
+        let time = meta
+            .modified
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        let stamp = format!("{:x}.{:x}", meta.len, time.as_nanos());
+        self.file_stamps.insert(path.to_path_buf(), stamp);
+    }
+
+    /// What a window compares to tell whether a note changed: the revision its file stores, and the
+    /// size and time of the file and its `.meta`. Obsidian, Logseq, Org and plain files store no
+    /// revision, and other programs leave a stored one as it is.
+    fn window_revision(&self, stored: &StoredTiddler) -> String {
+        let stamp = |path: &Path| self.file_stamps.get(path).map_or("", String::as_str);
+        let meta = stamp(&meta_path(&stored.path));
+        let is_tid = stored.path.extension().is_some_and(|ext| ext == "tid");
+        let own = stored
+            .fields
+            .get("revision")
+            .filter(|_| is_tid || !meta.is_empty())
+            .map_or("", String::as_str);
+        format!("{own}-{}-{meta}", stamp(&stored.path))
     }
 
     fn reload_native(&mut self) -> AppResult<()> {
         let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
-        for path in self.fs.walk_files(&self.tiddlers_dir, &|_| true) {
+        for path in self.walk_stamped(self.tiddlers_dir.clone(), &|_| true) {
             if org::is_side_file(&path) {
                 continue;
             }
@@ -888,7 +937,7 @@ impl WikiStore {
         let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
         let mut titles: HashSet<String> = HashSet::new();
 
-        for path in self.fs.walk_files(&self.tiddlers_dir, &|_| true) {
+        for path in self.walk_stamped(self.tiddlers_dir.clone(), &|_| true) {
             if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
                 continue;
             }
@@ -905,7 +954,7 @@ impl WikiStore {
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| !name.starts_with('.'))
         };
-        for path in vfs::shallow_first(self.fs.walk_files(&self.root_dir, &not_hidden)) {
+        for path in vfs::shallow_first(self.walk_stamped(self.root_dir.clone(), &not_hidden)) {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
             };
@@ -961,7 +1010,7 @@ impl WikiStore {
         let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
         let mut titles: HashSet<String> = HashSet::new();
 
-        for path in self.fs.walk_files(&self.tiddlers_dir, &|_| true) {
+        for path in self.walk_stamped(self.tiddlers_dir.clone(), &|_| true) {
             if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
                 continue;
             }
@@ -974,7 +1023,7 @@ impl WikiStore {
         }
 
         let pages_dir = self.root_dir.join(logseq::PAGES_DIR);
-        for path in vfs::shallow_first(self.fs.walk_files(&pages_dir, &|_| true)) {
+        for path in vfs::shallow_first(self.walk_stamped(pages_dir.clone(), &|_| true)) {
             if excalidraw::is_excalidraw_path(&path) {
                 let Ok(fields) = excalidraw::read_file(&path) else {
                     continue;
@@ -1006,7 +1055,7 @@ impl WikiStore {
 
         let journals_dir = self.root_dir.join(logseq::JOURNALS_DIR);
         let journal_formats = logseq::read_journal_formats(&self.root_dir);
-        for path in vfs::shallow_first(self.fs.walk_files(&journals_dir, &|_| true)) {
+        for path in vfs::shallow_first(self.walk_stamped(journals_dir.clone(), &|_| true)) {
             if path
                 .extension()
                 .and_then(|ext| ext.to_str())
@@ -1033,7 +1082,7 @@ impl WikiStore {
         }
 
         let assets_dir = self.root_dir.join(logseq::ASSETS_DIR);
-        for path in vfs::shallow_first(self.fs.walk_files(&assets_dir, &|_| true)) {
+        for path in vfs::shallow_first(self.walk_stamped(assets_dir.clone(), &|_| true)) {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
             };
@@ -1129,9 +1178,20 @@ impl WikiStore {
                 let mut fields = stored.fields.clone();
                 fields.remove("text");
                 fields.insert("bag".to_string(), DEFAULT_BAG.to_string());
+                fields.insert("revision".to_string(), self.window_revision(stored));
                 fields
             })
             .collect()
+    }
+
+    /// A tiddler as a window loads it, with the revision `get_skinny_tiddlers` reports.
+    pub(crate) fn window_tiddler(&self, title: &str) -> AppResult<TwFields> {
+        let mut fields = self.get_tiddler(title)?;
+        fields.insert(
+            "revision".to_string(),
+            self.window_revision(&self.tiddlers[title]),
+        );
+        Ok(fields)
     }
 
     pub(crate) fn get_tiddler(&self, title: &str) -> AppResult<TwFields> {
@@ -1165,6 +1225,7 @@ impl WikiStore {
             WikiFormat::LogseqGraph if !logseq::is_state_title(title) => "text/x-markdown",
             _ => "text/vnd.tiddlywiki",
         };
+        let sent_type = incoming_fields.get("type").cloned();
         incoming_fields
             .entry("type".to_string())
             .or_insert_with(|| default_type.to_string());
@@ -1185,14 +1246,22 @@ impl WikiStore {
             .canonicalize()
             .map(|canonical| canonical.display().to_string())
             .unwrap_or_else(|_| path.display().to_string());
+        // Whether the file holds what the window sent, and so what the window goes on showing.
+        let kept_as_sent;
         if self.format == WikiFormat::Native && org::is_org_path(&path) {
             let previous = existing
                 .as_ref()
                 .filter(|stored| stored.path == path)
                 .map(|stored| &stored.fields);
-            incoming_fields = self.write_org_tiddler(&path, &incoming_fields, previous)?;
+            let stored = self.write_org_tiddler(&path, &incoming_fields, previous)?;
+            kept_as_sent = stored == incoming_fields;
+            incoming_fields = stored;
         } else {
             self.write_tiddler_file(title, &path, &incoming_fields)?;
+            // The `.md` notes of a vault or graph read back as Markdown, whatever type was sent.
+            kept_as_sent = self.format == WikiFormat::Native
+                || !markdown::is_markdown_path(&path)
+                || sent_type.as_deref() == Some(default_type);
         }
         if let Some(old) = replaced_path {
             remove_note_files(self.fs.as_ref(), &old)?;
@@ -1202,17 +1271,23 @@ impl WikiStore {
         eprintln!("[tiddly] saved tiddler {:?} -> {}", title, saved_path);
         info!("saved tiddler {:?} -> {}", title, saved_path);
 
-        self.tiddlers.insert(
-            title.to_string(),
-            StoredTiddler {
-                fields: incoming_fields,
-                path,
-            },
-        );
+        self.stamp(&path);
+        self.stamp(&meta_path(&path));
+        let stored = StoredTiddler {
+            fields: incoming_fields,
+            path,
+        };
+        // A bare number matches no `window_revision`, so the next sync loads the note.
+        let revision = if kept_as_sent {
+            self.window_revision(&stored)
+        } else {
+            next_revision.to_string()
+        };
+        self.tiddlers.insert(title.to_string(), stored);
 
         Ok(TwPutTiddlerResult {
             bag: DEFAULT_BAG.to_string(),
-            revision: next_revision.to_string(),
+            revision,
             saved_path,
         })
     }
@@ -1911,10 +1986,6 @@ pub(crate) fn sanitize_title_for_path(title: &str) -> String {
         sanitized.push('_');
     }
 
-    if sanitized.len() > 200 {
-        sanitized.truncate(200);
-    }
-
     if sanitized.is_empty() || sanitized.chars().all(|character| character == '_') {
         sanitized = title
             .chars()
@@ -1924,6 +1995,8 @@ pub(crate) fn sanitize_title_for_path(title: &str) -> String {
             .join("-");
     }
 
+    // Last, so that the codes above are cut too. `truncate` panics inside a character.
+    sanitized.truncate(sanitized.floor_char_boundary(200));
     sanitized
 }
 
