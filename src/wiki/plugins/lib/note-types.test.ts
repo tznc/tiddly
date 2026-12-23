@@ -1,0 +1,170 @@
+import { readdirSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { beforeEach, describe, expect, it } from "vitest";
+
+import { parseTid } from "../../../build/first-party-packs";
+import { createNote, listNoteTypes, NOTE_TYPE_TAG, type NoteTypeTw, type NoteTypeWidget } from "./note-types";
+
+const require = createRequire(import.meta.url);
+const TEMPLATE_DIR = "src/wiki/template/tiddlers";
+const NOW = new Date(2026, 11, 23, 9, 5);
+
+type Tw = NoteTypeTw & {
+  boot: { argv: string[]; boot(done: () => void): void };
+  rootWidget: NoteTypeWidget;
+  wiki: { addTiddler(fields: Record<string, unknown>): void; deleteTiddler(title: string): void };
+};
+
+let tw: Tw;
+const fields = (title: string) => tw.wiki.getTiddler(title)?.fields;
+const advertise = (title: string, entry: Record<string, string>) =>
+  tw.wiki.addTiddler({ title, tags: NOTE_TYPE_TAG, ...entry });
+const named = (name: string) => {
+  const type = listNoteTypes(tw.wiki).find((entry) => entry.name === name);
+  if (!type) throw new Error(`no note type named ${name}`);
+  return type;
+};
+const create = (name: string) => createNote(tw, tw.rootWidget, named(name), NOW);
+
+beforeEach(async () => {
+  tw = require("tiddlywiki").TiddlyWiki() as Tw;
+  tw.boot.argv = ["--version"];
+  await new Promise<void>((resolve) => tw.boot.boot(resolve));
+});
+
+/** @vitest-environment node (boots real TiddlyWiki) */
+describe("listNoteTypes", () => {
+  it("lists Note first, then advertised kinds by order and name", () => {
+    advertise("b", { caption: "Recipe", order: "5" });
+    advertise("a", { caption: "Zebra" });
+    advertise("c", { caption: "Apple" });
+    advertise("d", { caption: "Early", order: "-10" });
+    expect(listNoteTypes(tw.wiki).map((type) => type.name)).toEqual(["Note", "Early", "Recipe", "Apple", "Zebra"]);
+  });
+
+  it("follows tiddlers as they come and go", () => {
+    advertise("a", { caption: "Recipe" });
+    expect(listNoteTypes(tw.wiki)).toHaveLength(2);
+    tw.wiki.deleteTiddler("a");
+    expect(listNoteTypes(tw.wiki)).toHaveLength(1);
+  });
+
+  it("skips an entry with no name and a draft", () => {
+    advertise("a", { caption: "  " });
+    advertise("b", {});
+    advertise("c", { caption: "Draft", "draft.of": "x" });
+    expect(listNoteTypes(tw.wiki).map((type) => type.name)).toEqual(["Note"]);
+  });
+
+  it("cuts long text and flattens line breaks and direction marks", () => {
+    advertise("a", { caption: `Re\u202ecipe\n${"x".repeat(500)}`, description: "y".repeat(5000), order: "soon" });
+    const type = listNoteTypes(tw.wiki)[1];
+    expect(type.name).toMatch(/^Re cipe x+…$/);
+    expect(type.name.length).toBe(40);
+    expect(type.description.length).toBe(100);
+  });
+
+  it("labels the palette command", () => {
+    advertise("a", { caption: "Recipe" });
+    advertise("b", { caption: "PDF note" });
+    advertise("c", { caption: "Journal entry", command: "New journal" });
+    expect(listNoteTypes(tw.wiki).map((type) => type.command)).toEqual([
+      "New note",
+      "New journal",
+      "New PDF note",
+      "New recipe",
+    ]);
+  });
+});
+
+describe("createNote", () => {
+  it("creates a tiddler from the new-* fields, with dates in the title", () => {
+    advertise("a", {
+      caption: "Meeting",
+      "new-title": "Team meeting {YYYY-0MM-0DD}",
+      "new-tags": "Meeting [[Big Plans]]",
+      "new-text": "! Agenda",
+      "new-status": "open",
+    });
+    expect(create("Meeting")).toBe("Team meeting 2026-12-23");
+    expect(fields("Team meeting 2026-12-23")).toMatchObject({
+      tags: ["Meeting", "Big Plans"],
+      text: "! Agenda",
+      status: "open",
+    });
+    expect(fields("Team meeting 2026-12-23")).toHaveProperty("created");
+    expect(fields("Team meeting 2026-12-23")).toHaveProperty("modified");
+  });
+
+  it("never overwrites: a taken title gets a number, shadow titles count as taken", () => {
+    advertise("a", { caption: "Recipe" });
+    tw.wiki.addTiddler({ title: "Recipe", text: "mine" });
+    expect(create("Recipe")).toBe("Recipe 2");
+    expect(create("Recipe")).toBe("Recipe 3");
+    expect(fields("Recipe")?.text).toBe("mine");
+  });
+
+  it("reopens the existing tiddler when the kind asks for that", () => {
+    tw.wiki.addTiddler({ title: "Untitled", text: "mine" });
+    expect(create("Note")).toBe("Untitled");
+    expect(fields("Untitled")?.text).toBe("mine");
+  });
+
+  it("does not create system tiddlers, drafts or modules", () => {
+    advertise("a", { caption: "Evil", "new-title": "$:/core", "new-draft.of": "x", "new-module-type": "startup" });
+    advertise("b", { caption: "$:/StoryList" });
+    advertise("c", { caption: "Links", "new-title": "a [[b]] | {{c}}" });
+    expect(create("Evil")).toBe("Evil");
+    expect(fields("Evil")).not.toHaveProperty("module-type");
+    expect(fields("Evil")).not.toHaveProperty(["draft.of"]);
+    expect(create("$:/StoryList")).toBe("Untitled");
+    expect(create("Links")).toBe("a b c");
+  });
+
+  it("runs actions only when the kind is picked, and passes them a free title", () => {
+    tw.wiki.addTiddler({ title: "Scan", text: "mine" });
+    advertise("a", { caption: "Scan", text: "<$action-createtiddler $basetitle=<<noteTitle>> text='scanned'/>" });
+    listNoteTypes(tw.wiki);
+    expect(fields("Scan 2")).toBeUndefined();
+    expect(create("Scan")).toBeNull();
+    expect(fields("Scan 2")?.text).toBe("scanned");
+  });
+});
+
+describe("built-in note types", () => {
+  beforeEach(() => {
+    for (const file of readdirSync(TEMPLATE_DIR).filter((name) => name.includes("_note-types_"))) {
+      tw.wiki.addTiddler(parseTid(readFileSync(`${TEMPLATE_DIR}/${file}`, "utf8")));
+    }
+  });
+
+  it("offers each kind with a description and an icon", () => {
+    const types = listNoteTypes(tw.wiki);
+    expect(types.map((type) => type.name)).toEqual(["Note", "Journal entry", "Zettel", "Drawing", "Canvas"]);
+    for (const type of types) {
+      expect(type.description, type.name).not.toBe("");
+      expect(type.icon, type.name).not.toBe("");
+    }
+  });
+
+  it("creates today's journal entry from the journal settings, once", () => {
+    tw.wiki.addTiddler({ title: "$:/config/NewJournal/Title", text: "YYYY-0MM-0DD" });
+    tw.wiki.addTiddler({ title: "$:/config/NewJournal/Tags", text: "Journal", tags: "[[Daily log]]" });
+    const today = tw.utils.formatDateString(new Date(), "YYYY-0MM-0DD");
+    create("Journal entry");
+    expect(fields(today)).toMatchObject({ text: today, tags: ["Journal", "Daily log"] });
+    tw.wiki.addTiddler({ ...fields(today), text: "dear diary" });
+    create("Journal entry");
+    expect(fields(today)?.text).toBe("dear diary");
+    expect(fields(`${today} 1`)).toBeUndefined();
+  });
+
+  it("creates an empty drawing and an open, empty canvas", () => {
+    expect(create("Drawing")).toBe("Drawing");
+    expect(fields("Drawing")?.type).toBe("application/vnd.excalidraw+json");
+    expect(JSON.parse(String(fields("Drawing")?.text)).elements).toEqual([]);
+    create("Canvas");
+    expect(fields("Untitled canvas")).toMatchObject({ tags: ["$:/tags/Canvas"], type: "application/json", text: "{}" });
+    expect(fields("$:/state/tiddly-canvas/open")?.text).toBe("Untitled canvas");
+  });
+});
