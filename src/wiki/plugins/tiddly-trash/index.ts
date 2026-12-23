@@ -29,8 +29,9 @@ import {
   serializeStore,
   TRASH_VIEW_TITLE,
   uniqueRestoreTitle,
-  upsertItem,
 } from "./trash-core";
+import { stashNotes } from "../lib/stash-notes";
+import { repointCard } from "../lib/tree-family";
 import { confirmInWiki } from "../lib/confirm";
 import { isProtectedTitle } from "../shared-utils";
 
@@ -150,20 +151,40 @@ function addTitleToStoryTop(wiki: Wiki, storyTitle: string, title: string): void
 }
 
 function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[]): void {
-  const existing = titles.filter((title) => !!wiki.getTiddler(title));
-  if (existing.length) {
-    let store = readStore(wiki);
-    const now = new Date().toISOString();
-    for (const title of existing) {
-      const fieldsSnap = tiddlerFieldsToSerializable(wiki.getTiddler(title)!.fields);
-      fieldsSnap.title = title;
-      store = upsertItem(store, title, fieldsSnap, now);
-    }
-    writeStore(wiki, store);
-  }
+  const { store, removed } = stashNotes(readStore(wiki), wiki, titles, tiddlerFieldsToSerializable);
+  if (removed.length) writeStore(wiki, store);
   // A page without a tiddler has nothing to keep, so trashing it only closes it.
-  for (const title of titles) removeTitleFromStoryList(wiki, storyTitle, title);
-  for (const title of existing) wiki.deleteTiddler(title);
+  for (const title of new Set([...titles, ...removed])) removeTitleFromStoryList(wiki, storyTitle, title);
+  for (const title of removed) wiki.deleteTiddler(title);
+  $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
+}
+
+/** Puts trashed notes back with their tree cards. A title that is taken gets a new one, and the cards follow it. */
+function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[]): void {
+  let store = readStore(wiki);
+  const existing = new Set(wiki.filterTiddlers("[all[tiddlers]]"));
+  for (const key of titles) {
+    const entry = store.items[key];
+    if (!entry) continue;
+    const renamed = new Map<string, string>();
+    const claim = (title: string) => {
+      const free = uniqueRestoreTitle(title, existing);
+      existing.add(free);
+      renamed.set(title, free);
+      return free;
+    };
+    const title = entry.fields.title || key;
+    const target = claim(title);
+    const cards = entry.cards ?? [];
+    for (const card of cards) claim(String(card.title));
+    for (const card of cards) {
+      wiki.addTiddler(new $tw.Tiddler(card, { title: renamed.get(String(card.title)) }, repointCard(card, renamed)));
+    }
+    wiki.addTiddler(new $tw.Tiddler(entry.fields, { title: target }));
+    addTitleToStoryTop(wiki, storyTitle, target);
+    store = removeTitles(store, [key]);
+  }
+  writeStore(wiki, store);
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
 }
 

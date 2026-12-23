@@ -35,7 +35,7 @@ Set `class="reading-link"` on your [sidebar contribution](./anchors.md). Check b
 | Part | Available suffixes or values |
 | --- | --- |
 | `sidebar:` | `home`, `inbox`, `review`, `journal`, `all`, `calendar`, `zettelkasten`, `trees`, `canvas`, `workflows`, `trash`, `settings`; `reminders` only while the Calendar plugin is off |
-| `header:` | `controls`, `search` |
+| `header:` | `controls`, `search`, `new` |
 | `inbox:` | `tabs`, `count`, `list`, `item` |
 | `board:column:` | `todo`, `running`, `needs-input`, `done` |
 

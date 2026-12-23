@@ -13,6 +13,18 @@ type: text/css
   height: 100%;
 }
 
+/* Too narrow for both side by side: the pane goes above the river. */
+@media (max-width: 1100px) {
+  .tiddly-main:has(> .tiddly-canvas-slot) {
+    flex-direction: column;
+  }
+
+  .tiddly-canvas-slot {
+    min-width: 0;
+    min-height: 0;
+  }
+}
+
 /* Canvas links written into a tiddler's text: marked so they read as canvas links, not prose. */
 .tiddly-canvas-links {
   display: flex;
