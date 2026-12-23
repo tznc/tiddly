@@ -39,10 +39,10 @@ describe("ui theme", () => {
   });
 
   it("applies the wiki's saved theme to the iframe and the shell", async () => {
-    render(<App />);
     wiki = new TestWiki();
     await openDesktopPath(wiki.rootPath);
     await twPutTiddler(THEME_CONFIG_TITLE, { text: "nord" });
+    render(<App />);
     const { iframeDoc } = await wiki.open();
 
     await waitFor(() => expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe("nord"));
@@ -61,10 +61,10 @@ describe("ui theme", () => {
   }, 30000);
 
   it("applies the selected style of the Tiddly theme and keeps the light/dark toggle", async () => {
-    render(<App />);
     wiki = new TestWiki();
     await openDesktopPath(wiki.rootPath);
     await twPutTiddler(STYLE_CONFIG_TITLE, { text: tiddlyStyleTitle("sepia") });
+    render(<App />);
     const { iframeDoc } = await wiki.open();
 
     await waitFor(() => expect(iframeDoc.documentElement.dataset.tiddlyTheme).toBe("sepia"));
