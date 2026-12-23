@@ -44,11 +44,6 @@ export const createCanvas = (): string => {
   return title;
 };
 
-/** Opens the canvas pane on the first canvas, creating one in a wiki that has none. */
-export const openCanvasPane = (): void => {
-  openCanvas(listCanvases()[0] ?? createCanvas());
-};
-
 /** Rewrites a canvas's layout, keeping its other fields. */
 export const updateLayout = (canvas: string, change: (layout: Layout) => Layout): void => {
   const prev = $tw.wiki.getTiddler(canvas);

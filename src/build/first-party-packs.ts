@@ -10,6 +10,7 @@ export interface PackablePlugin {
   slug: string;
   name: string;
   description: string;
+  formerSlug?: string;
 }
 
 export interface FoldResult {
@@ -42,7 +43,7 @@ export const foldIntoPluginPacks = (files: Map<string, string>, plugins: Packabl
 
   for (const plugin of plugins) {
     const packTitle = `$:/plugins/${plugin.slug}`;
-    const prefix = `${packTitle}/`;
+    const prefixes = [plugin.slug, plugin.formerSlug].flatMap((slug) => (slug ? [`$:/plugins/${slug}/`] : []));
     let header: Fields = {
       title: packTitle,
       name: plugin.name,
@@ -59,7 +60,7 @@ export const foldIntoPluginPacks = (files: Map<string, string>, plugins: Packabl
         header = { ...header, ...existingHeader };
         const packed = (JSON.parse(text) as { tiddlers: Record<string, Fields> }).tiddlers;
         for (const [title, tiddler] of Object.entries(packed)) inner[title] ??= tiddler;
-      } else if (fields.title?.startsWith(prefix)) {
+      } else if (prefixes.some((prefix) => fields.title?.startsWith(prefix))) {
         inner[fields.title] = fields; // loose tiddlers win over a pack's copy
       } else {
         continue;

@@ -13,19 +13,18 @@ import {
   FileText,
   Funnel,
   Info,
+  LayoutDashboard,
   Link,
   List,
   Menu,
   Moon,
-  Network,
-  PanelLeft,
   PanelRight,
+  Plus,
   Search,
   Settings,
   Sun,
   Trash2,
   Waypoints,
-  Workflow,
   Zap,
 } from "lucide-react";
 
@@ -38,7 +37,8 @@ import { installConfirmDialog } from "../plugins/components/confirm-dialog";
 import { installLeaveWiki, type LeaveWiki } from "./leave-wiki";
 import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
-import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
+import { NEW_DASHBOARD_EVENT } from "../plugins/tiddly-dashboard/new-dashboard";
+import { DASHBOARD_TAG, HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
 import {
   applyThemeMode,
   applyThemeModeClass,
@@ -70,8 +70,6 @@ import {
 import { loadDeadlineWarnings } from "../plugins/tiddly-org/agenda-wiki";
 import { SRS_REVIEW_VIEW_TITLE } from "../plugins/tiddly-srs/srs-core";
 import { loadDueCards } from "../plugins/tiddly-srs/wiki-cards";
-import { CANVAS_OPEN_STATE_TITLE, CANVAS_PANE_TITLE } from "../plugins/tiddly-canvas/canvas-core";
-import { openCanvasPane } from "../plugins/tiddly-canvas/canvas-wiki";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
 import { GraphInspector, useGraphSelectionCount } from "../plugins/tiddly-graph/graph";
@@ -101,7 +99,7 @@ import { Card, CardContent, CardHeader } from "../plugins/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "../plugins/components/ui/popover";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../plugins/lib/publish-entry";
 import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
-import { useIsMobile, useIsTablet } from "../plugins/hooks/use-mobile";
+import { useIsCompact, useIsMobile } from "../plugins/hooks/use-mobile";
 import { confirmInWiki } from "../plugins/lib/confirm";
 import { cn } from "../plugins/lib/utils";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/sheet";
@@ -123,13 +121,12 @@ import { focusNoteText } from "../plugins/lib/focus-note";
 import { createNote, listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeTw } from "../plugins/lib/note-types";
 import { DetailsPanelToggle } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
-import { setSidebarShown, useSidebarShown } from "./sidebar-shown";
 import type { TwRequire } from "../plugins/lib/tw-widget";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
 
 const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
 const NAVIGATE_OPEN_SOLO_EVENT = "tiddly-shell:navigate-open-solo";
-/** Opens or closes the phone sidebar drawer. The header and the sidebar are separate React roots. */
+/** Opens or closes the sidebar drawer on a phone or tablet. The header and the sidebar are separate React roots. */
 const SIDEBAR_DRAWER_EVENT = "tiddly-shell:sidebar-drawer";
 /** Holds the tiddler whose details sheet is open on a phone or tablet. `$:/temp/` tiddlers are never saved. */
 const DETAILS_TITLE = "$:/temp/tiddly-shell/details";
@@ -316,9 +313,7 @@ function Header({
   const menuRootRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const isMobile = useIsMobile();
-  const isTablet = useIsTablet();
-  const sidebarShown = useSidebarShown();
-  const sidebarAction = isMobile ? "Open sidebar" : sidebarShown ? "Hide sidebar" : "Show sidebar";
+  const isCompact = useIsCompact();
   const hasDetails = inspectedTitle($tw.wiki, currentTiddler) !== "";
 
   useEffect(() => {
@@ -467,16 +462,16 @@ function Header({
 
   return (
     <header className="tb [-webkit-app-region:drag]">
-      {(isMobile || isTablet) && (
+      {isCompact && (
         <Button
           variant="ghost"
           className="-ml-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
           type="button"
-          aria-label={sidebarAction}
-          title={sidebarAction}
-          onClick={() => (isMobile ? setSidebarDrawerOpen(true) : setSidebarShown(!sidebarShown))}
+          aria-label="Open sidebar"
+          title="Open sidebar"
+          onClick={() => setSidebarDrawerOpen(true)}
         >
-          {isMobile ? <Menu aria-hidden /> : <PanelLeft aria-hidden />}
+          <Menu aria-hidden />
         </Button>
       )}
       <div className="tb-brand [-webkit-app-region:no-drag]" ref={menuRootRef}>
@@ -643,7 +638,7 @@ function Header({
             </Button>
           )}
         </div>
-        {isTablet && (
+        {isCompact && !isMobile && (
           <Button
             variant="ghost"
             className="-mr-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
@@ -656,7 +651,7 @@ function Header({
             <PanelRight aria-hidden />
           </Button>
         )}
-        {!isMobile && !isTablet && <DetailsPanelToggle hasDetails={hasDetails} />}
+        {!isCompact && <DetailsPanelToggle hasDetails={hasDetails} />}
       </div>
       {createOpen && (
         <div
@@ -1404,7 +1399,7 @@ const setSidebarDrawerOpen = (open: boolean): void => {
   window.dispatchEvent(new CustomEvent(SIDEBAR_DRAWER_EVENT, { detail: open }));
 };
 
-/** Wraps a sidebar action so that it also closes the phone drawer. */
+/** Wraps a sidebar action so that it also closes the drawer. */
 const closingDrawer =
   <Args extends unknown[]>(action: (...args: Args) => void) =>
   (...args: Args): void => {
@@ -1413,7 +1408,11 @@ const closingDrawer =
   };
 
 function SidebarDrawerListener(): null {
-  const { setOpenMobile } = useSidebar();
+  const { isMobile, setOpenMobile } = useSidebar();
+  // Else unfolding with the drawer open would bring it back on the next fold.
+  useEffect(() => {
+    if (!isMobile) setOpenMobile(false);
+  }, [isMobile, setOpenMobile]);
   useEffect(() => {
     const onDrawer = (event: Event) => setOpenMobile((event as CustomEvent<boolean>).detail);
     window.addEventListener(SIDEBAR_DRAWER_EVENT, onDrawer);
@@ -1431,10 +1430,7 @@ function Sidebar({
   navigateOpenSolo,
   navigateHome,
 }: SidebarProps): ReactElement {
-  const isMobile = useIsMobile();
-  const isTablet = useIsTablet();
-  const sidebarShown = useSidebarShown();
-  const hidden = isTablet && !sidebarShown;
+  const isCompact = useIsCompact();
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
   const showsReminders = hasView(REMINDERS_VIEW_TITLE) && remindersCount > 0;
@@ -1442,19 +1438,14 @@ function Sidebar({
   const userTiddlers = wiki
     .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
     .filter((t) => !trashed.has(t));
+  const dashboards = hasView(HOME_VIEW_TITLE)
+    ? userTiddlers.filter((title) => parseTwList(wiki.getTiddler(title)?.fields?.tags).includes(DASHBOARD_TAG))
+    : [];
 
   return (
-    <SidebarProvider
-      className={cn(
-        "shrink-0",
-        isTablet && "overflow-hidden transition-[width] duration-200 motion-reduce:transition-none",
-        isMobile || hidden ? "w-0" : "w-(--sidebar-width)",
-      )}
-      // React 18 has no `inert` prop, so it goes through as a plain attribute.
-      {...(hidden ? { inert: "" } : {})}
-    >
+    <SidebarProvider className={cn("shrink-0", isCompact ? "w-0" : "w-(--sidebar-width)")}>
       <SidebarDrawerListener />
-      <ShadcnSidebar collapsible={isMobile ? "offcanvas" : "none"} className="border-r border-sidebar-border">
+      <ShadcnSidebar collapsible={isCompact ? "offcanvas" : "none"} className="border-r border-sidebar-border">
         <SidebarContent className="pt-1">
           <SidebarMenu>
             {hasView(HOME_VIEW_TITLE) && (
@@ -1462,6 +1453,25 @@ function Sidebar({
                 <SidebarMenuButton isActive={activeTiddler === HOME_VIEW_TITLE} onClick={navigateHome}>
                   <DocIcon />
                   <span>Home</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
+            {dashboards.map((title) => (
+              <SidebarMenuItem key={title} data-tiddly-part="sidebar:dashboard">
+                <SidebarMenuButton isActive={activeTiddler === title} onClick={() => navigateOpenSolo(title)}>
+                  <DashboardIcon />
+                  <span>{title}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
+            {hasView(HOME_VIEW_TITLE) && (
+              <SidebarMenuItem data-tiddly-part="sidebar:new-dashboard">
+                <SidebarMenuButton
+                  className="text-muted-foreground"
+                  onClick={closingDrawer(() => window.dispatchEvent(new CustomEvent(NEW_DASHBOARD_EVENT)))}
+                >
+                  <Plus aria-hidden />
+                  <span>New dashboard</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
@@ -1548,28 +1558,6 @@ function Sidebar({
                 >
                   <DocIcon />
                   <span>Zettelkasten</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            )}
-            {hasView(TREE_VIEW_TITLE) && (
-              <SidebarMenuItem data-tiddly-part="sidebar:trees">
-                <SidebarMenuButton
-                  isActive={activeTiddler === TREE_VIEW_TITLE}
-                  onClick={() => navigateOpenSolo(TREE_VIEW_TITLE)}
-                >
-                  <TreeIcon />
-                  <span>Trees</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            )}
-            {hasView(CANVAS_PANE_TITLE) && (
-              <SidebarMenuItem data-tiddly-part="sidebar:canvas">
-                <SidebarMenuButton
-                  isActive={wiki.getTiddlerText(CANVAS_OPEN_STATE_TITLE, "").trim() !== ""}
-                  onClick={closingDrawer(() => openCanvasPane())}
-                >
-                  <CanvasIcon />
-                  <span>Canvas</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
@@ -1788,9 +1776,11 @@ function GraphSelectionReveal(): null {
 /** The right-hand pane on desktop; a sheet from the bottom on a phone, and from the right on a tablet. */
 function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement | null {
   const isMobile = useIsMobile();
-  const isTablet = useIsTablet();
-  const isSheet = isMobile || isTablet;
+  const isSheet = useIsCompact();
   const title = inspectedTitle($tw.wiki, (isSheet && detailsTitle) || focusedTitle);
+  useEffect(() => {
+    if (!isSheet && detailsTitle) closeDetails();
+  }, [isSheet, detailsTitle, closeDetails]);
   if (!isSheet)
     return title ? (
       <DetailsPanelFrame>
@@ -1942,16 +1932,12 @@ function DocIcon() {
   return <FileText aria-hidden className="text-muted-foreground" />;
 }
 
+function DashboardIcon() {
+  return <LayoutDashboard aria-hidden className="text-muted-foreground" />;
+}
+
 function GraphIcon() {
   return <Waypoints aria-hidden className="text-muted-foreground" />;
-}
-
-function CanvasIcon() {
-  return <Workflow aria-hidden className="text-muted-foreground" />;
-}
-
-function TreeIcon() {
-  return <Network aria-hidden className="text-muted-foreground" />;
 }
 
 function ChevronIcon() {

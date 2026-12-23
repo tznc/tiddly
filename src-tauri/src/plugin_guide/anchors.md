@@ -22,7 +22,9 @@ Anchors in wikitext views (`inbox-*`, `board-top`) and `calendar-views` tabs ren
 render inline, so keep them to links, buttons and spans.
 
 Home page cards are a separate hook: tag a tiddler `$:/tags/HomeWidget` (with a `caption`
-field) and it becomes a card on Home.
+field) and it becomes a card on Home. The caption is the card's title; add a `tile-page` field with
+the title of one of your views to make it a link. Style the card's content with the classes
+`tiddly-tile-text`, `tiddly-tile-list` > `tiddly-tile-row` and `tiddly-tile-actions` > `tiddly-tile-action`.
 
 A board column listing cards labelled "review" (tasks are tiddlers tagged `$:/tags/AgentTask`):
 
@@ -45,7 +47,7 @@ Built-in parts carry `data-tiddly-part` attributes. Hide one with a stylesheet t
     [data-tiddly-part="sidebar:zettelkasten"] { display: none; }
 
 Parts: `sidebar:<view>` for each sidebar entry (`home`, `inbox`, `review`, `journal`,
-`all`, `calendar`, `zettelkasten`, `trees`, `canvas`, `workflows`, `trash`,
+`all`, `calendar`, `zettelkasten`, `workflows`, `trash`,
 `settings`, and `reminders` only while the Calendar plugin is off), `header:controls`,
 `header:search`, `header:new`, `inbox:tabs`, `inbox:count`, `inbox:list`, `inbox:item` (with
 `data-tiddly-title`), `board:column:<name>` (`todo`, `running`, `needs-input`, `done`) and

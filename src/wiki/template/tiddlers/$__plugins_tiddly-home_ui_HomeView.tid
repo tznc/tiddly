@@ -3,4 +3,4 @@ caption: Home
 type: text/vnd.tiddlywiki
 editor.readonly: yes
 
-<$tiddly-home-grid/>
+<$tiddly-dashboard/>
