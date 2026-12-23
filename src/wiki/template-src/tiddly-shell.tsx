@@ -74,6 +74,7 @@ import { Badge } from "../plugins/components/ui/badge";
 import { Button } from "../plugins/components/ui/button";
 import { Card, CardContent, CardHeader } from "../plugins/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "../plugins/components/ui/popover";
+import { canPublish, openPublish, PUBLISH_LABEL } from "../plugins/lib/publish-entry";
 import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
 import { useIsMobile } from "../plugins/hooks/use-mobile";
 import { cn } from "../plugins/lib/utils";
@@ -483,6 +484,18 @@ function Header({
               >
                 Create sub wiki…
               </button>
+              {canPublish() && (
+                <button
+                  className="river-menu-item"
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    openPublish();
+                  }}
+                >
+                  {PUBLISH_LABEL}
+                </button>
+              )}
               {activeSubwikiId && (
                 <button
                   className="river-menu-item"

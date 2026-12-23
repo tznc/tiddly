@@ -6,6 +6,8 @@ description: Host a public TiddlyWiki on pub.tiddly.app, choose pages or interac
 
 Publishing puts a public version of your wiki at `https://pub.tiddly.app/<username>/<address>/`. Anyone with the URL can read it. Search engines may index it. For access restricted to named readers use [private sharing](./share.md).
 
+Start from **File → Publish to the Web…**, or choose **Publish to the web…** in the wiki menu or the command palette. The web app cannot publish yet.
+
 ## Choose an address and format
 
 1. In the desktop app open **File → Publish to the Web…**. If prompted, choose **Sign in to publish**.

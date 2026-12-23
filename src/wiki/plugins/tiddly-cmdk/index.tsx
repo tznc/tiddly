@@ -7,6 +7,7 @@ import { buildSearchEntries } from "./search-entries";
 import { toPlainSnippet } from "./snippet";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
+import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
 import type { TwRequire } from "../lib/tw-widget";
 
 declare const $tw: {
@@ -155,6 +156,11 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
         command.label.toLowerCase().includes(lowered),
       )
     : [];
+  const actions = [
+    { label: "New note", run: createNewNote },
+    { label: "New journal", run: createNewJournal },
+    ...(canPublish() ? [{ label: PUBLISH_LABEL, run: openPublish }] : []),
+  ].filter((action) => action.label.toLowerCase().includes(lowered));
   const pendingOptions = pending?.options?.(target, query) ?? [];
 
   const closeAndReset = () => {
@@ -243,26 +249,24 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
                     ))}
                   </Command.Group>
                 )}
-                <Command.Group heading="Actions" className={groupCls}>
-                  <Command.Item
-                    className={itemCls}
-                    onSelect={() => {
-                      createNewNote();
-                      closeAndReset();
-                    }}
-                  >
-                    <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New note</span>
-                  </Command.Item>
-                  <Command.Item
-                    className={itemCls}
-                    onSelect={() => {
-                      createNewJournal();
-                      closeAndReset();
-                    }}
-                  >
-                    <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New journal</span>
-                  </Command.Item>
-                </Command.Group>
+                {actions.length > 0 && (
+                  <Command.Group heading="Actions" className={groupCls}>
+                    {actions.map((action) => (
+                      <Command.Item
+                        key={action.label}
+                        className={itemCls}
+                        onSelect={() => {
+                          action.run();
+                          closeAndReset();
+                        }}
+                      >
+                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+                          {action.label}
+                        </span>
+                      </Command.Item>
+                    ))}
+                  </Command.Group>
+                )}
                 <Command.Group heading="Notes" className={groupCls}>
                   {visibleSemantic.length > 0
                     ? visibleSemantic.map((entry) => (
