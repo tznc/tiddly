@@ -306,7 +306,7 @@ a {
    truncate on the left, and wide plugin buttons on the right shrink the search box. */
 @media (min-width: 768px) {
   .tb {
-    --tb-search: min(clamp(220px, 36vw, 460px), 100% - 2 * var(--tb-end-content, 0px) - 20px);
+    --tb-search: max(36px, min(clamp(220px, 36vw, 460px), 100% - 2 * var(--tb-end-content, 0px) - 20px));
     --tb-side: calc((100% - var(--tb-search)) / 2 - 10px);
   }
 
