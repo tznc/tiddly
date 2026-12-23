@@ -194,7 +194,7 @@ it.concurrent(
       source: "export default () => <h1",
     });
     await qa.shot("workshop-06-list", [
-      "The list shows 'My draft' with the description 'Half done' and Edit and Delete buttons.",
+      "The list shows 'My draft', marked 'Draft', with the description 'Half done' and Edit and Delete buttons.",
       "A field to name a new plugin is above the list.",
     ]);
     await qa.page.getByRole("button", { name: "Edit My draft" }).click();
@@ -235,6 +235,15 @@ it.concurrent(
     );
     await qa.approve();
     await qa.page.getByRole("button", { name: "All plugins" }).click();
+    await qa.page.getByRole("listitem").getByText("On", { exact: true }).waitFor();
+    await qa.page.getByRole("button", { name: "Delete Reading list" }).click();
+    await qa.page.getByRole("dialog").getByText("It is on. Notes that use it will stop showing it.").waitFor();
+    await qa.shot("workshop-13-delete-on", [
+      "The dialog warns that the plugin is on, and that notes that use it will stop showing it.",
+      "Cancel is quiet text and 'Delete plugin' is outlined in red.",
+      "Behind the dialog, the plugin in the list is marked 'On'.",
+    ]);
+    await qa.page.getByRole("button", { name: "Cancel" }).click();
     await qa.page.getByRole("button", { name: "Edit Reading list" }).click();
     await qa.page.getByText("On", { exact: true }).waitFor();
     expect(await qa.page.getByRole("button", { name: "Update" }).count()).toBe(0);
@@ -246,6 +255,25 @@ it.concurrent(
     );
     await qa.page.getByText("Starting the preview…").waitFor({ state: "detached" });
     expect(await qa.console.getByRole("listitem").count()).toBe(0);
+  }),
+);
+
+it.concurrent(
+  "only saves a plugin where plugins cannot be turned on",
+  withWorkshop(async (qa) => {
+    await qa.shell(false);
+    await qa.create("Reading list");
+    await qa.page.getByRole("button", { name: "Save plugin" }).click();
+    await qa.page.getByText("Saved, off").waitFor();
+    expect(await qa.titles("[prefix[$:/plugins/user/]]")).toContain("$:/plugins/user/reading-list");
+    await qa.shot("workshop-14-saved", ["The top bar says 'Saved, off' and has no 'Turn on' button."]);
+    await qa.page.setViewportSize({ width: 360, height: 780 });
+    await qa.page.getByRole("button", { name: "All plugins" }).click();
+    await qa.page.getByRole("listitem").getByText("Saved, off").waitFor();
+    await qa.shot("workshop-15-list-phone", [
+      "The list marks 'Reading list' as 'Saved, off'. Its name and buttons fit on the screen.",
+    ]);
+    expect(await qa.page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   }),
 );
 
