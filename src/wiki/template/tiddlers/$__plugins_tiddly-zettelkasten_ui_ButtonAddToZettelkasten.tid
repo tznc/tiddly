@@ -7,6 +7,6 @@ description: Convert this note into a Zettel (assigns an ID and starts it at the
 <%if [<currentTiddler>!has[zettel-id]] %>
 <$button tooltip="Convert to Zettel" aria-label="Convert to Zettel" class="tc-btn-invisible">
 <$action-addtozettelkasten $tiddler=<<currentTiddler>>/>
-{{$:/core/images/star-filled}}
+{{$:/plugins/tiddly-zettelkasten/images/star}}
 </$button>
 <%endif%>

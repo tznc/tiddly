@@ -6,6 +6,6 @@ description: Edit this Org note as source text
 \whitespace trim
 <%if [<currentTiddler>type[text/x-org]] %>
 <$button message="tm-edit-tiddler" tooltip="Edit Org source" aria-label="Edit Org source" class="tc-btn-invisible">
-{{$:/core/images/edit-button}}
+{{$:/plugins/tiddly-org/images/edit}}
 </$button>
 <%endif%>
