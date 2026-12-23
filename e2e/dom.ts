@@ -26,7 +26,7 @@ var ROLES = {
   option: '[role=option]',
   heading: 'h1,h2,h3,h4,h5,h6,[role=heading]'
 };
-function __frame() { return document.querySelector('iframe[title="TiddlyWiki"]'); }
+function __frame() { return document.querySelector('iframe[aria-label="TiddlyWiki"]'); }
 function __doc(scope) {
   if (scope === 'app') return document;
   var f = __frame();
