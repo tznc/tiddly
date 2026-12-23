@@ -255,6 +255,14 @@ const TREE_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+/** The UI kit plugins require: React, a mount helper and the shadcn components. */
+const UI_KIT_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-ui/kit.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "library",
+  ...TiddlerBuilder,
+};
+
 const CANVAS_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-canvas/canvas.js",
   type: ADAPTOR_TIDDLER.type,
@@ -341,7 +349,14 @@ const shellHomeSourceFile = path.join(buildDir, "..", "wiki", "template-src", "s
 const trashCoreSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "trash-core.ts");
 const sharedUtilsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-utils.ts");
 const journalListSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "journal-list.ts");
-const journalManagerWidgetSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "journal-manager-widget.ts");
+const journalManagerWidgetSourceFile = path.join(
+  buildDir,
+  "..",
+  "wiki",
+  "plugins",
+  "tiddly-inbox",
+  "journal-manager-widget.ts",
+);
 const cmdkSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cmdk");
 const remindersSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-reminders");
 const bulletsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-bullets", "index.tsx");
@@ -349,7 +364,16 @@ const treeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-tree"
 const canvasSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-canvas");
 const excalidrawSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-excalidraw");
 const pdfSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-pdf");
-const pdfjsWorkerFile = path.join(buildDir, "..", "..", "node_modules", "pdfjs-dist", "legacy", "build", "pdf.worker.mjs");
+const pdfjsWorkerFile = path.join(
+  buildDir,
+  "..",
+  "..",
+  "node_modules",
+  "pdfjs-dist",
+  "legacy",
+  "build",
+  "pdf.worker.mjs",
+);
 const editorSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-editor");
 const uiComponentsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "components");
 const uiLibSourceDir = path.join(buildDir, "..", "wiki", "plugins", "lib");
@@ -368,6 +392,7 @@ const srsSourceFile = path.join(srsSourceDir, "index.tsx");
 const srsClozeRuleSourceFile = path.join(srsSourceDir, "cloze-rule.ts");
 const babelSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-org");
 const treeSourceFile = path.join(treeSourceDir, "index.tsx");
+const uiKitSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-ui");
 const citeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cite");
 const sharedPluginSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-tags.ts");
 const pluginRegistrySourceFile = path.join(buildDir, "..", "wiki", "plugins", "registry.ts");
@@ -408,6 +433,7 @@ const generatedOrgTid = path.join(tiddlersDir, "tiddly-org.tid");
 const generatedOrgParserTid = path.join(tiddlersDir, "tiddly-org-parser.tid");
 const generatedOrgEditorTid = path.join(tiddlersDir, "tiddly-org-editor.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
+const generatedUiKitTid = path.join(tiddlersDir, "tiddly-ui-kit.tid");
 const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
 const generatedExcalidrawLibTid = path.join(tiddlersDir, "tiddly-excalidraw-editor.tid");
 const generatedPdfTid = path.join(tiddlersDir, "tiddly-pdf.tid");
@@ -453,6 +479,7 @@ const watchTargets = [
   citeSourceDir,
   bulletsSourceFile,
   treeSourceDir,
+  uiKitSourceDir,
   canvasSourceDir,
   excalidrawSourceDir,
   pdfSourceDir,
@@ -471,9 +498,9 @@ const normalizedWatchTargets = watchTargets.map(normalizePath);
 
 const isWatchedPath = (filePath: string): boolean => {
   const normalizedFilePath = normalizePath(filePath);
-  return normalizedWatchTargets.some((target) => (
-    normalizedFilePath === target || normalizedFilePath.startsWith(`${target}/`)
-  ));
+  return normalizedWatchTargets.some(
+    (target) => normalizedFilePath === target || normalizedFilePath.startsWith(`${target}/`),
+  );
 };
 
 type PluginPackConfig = {
@@ -595,10 +622,7 @@ async function generatePluginPack(config: PluginPackConfig): Promise<void> {
   for (const cssFile of cssFiles) {
     const sourceCssPath = path.join(tiddlersSourceDir, cssFile);
     const metaPath = path.join(tiddlersSourceDir, `${cssFile}.meta`);
-    const [text, metaText] = await Promise.all([
-      fs.readFile(sourceCssPath, "utf8"),
-      fs.readFile(metaPath, "utf8"),
-    ]);
+    const [text, metaText] = await Promise.all([fs.readFile(sourceCssPath, "utf8"), fs.readFile(metaPath, "utf8")]);
     const compiled = await compileCss(sourceCssPath, text, config.tailwindSources);
     const fields: Record<string, string> = { text: compiled };
     parseMetaLines(metaText.trim(), fields);
@@ -920,7 +944,11 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     ]);
     await fs.mkdir(tiddlersDir, { recursive: true });
     await fs.writeFile(generatedBabelTid, `${BABEL_TIDDLER.toHeader()}\n\n${babel.outputFiles[0].text}\n`, "utf8");
-    await fs.writeFile(generatedBabelRuleTid, `${BABEL_RULE_TIDDLER.toHeader()}\n\n${rule.outputFiles[0].text}\n`, "utf8");
+    await fs.writeFile(
+      generatedBabelRuleTid,
+      `${BABEL_RULE_TIDDLER.toHeader()}\n\n${rule.outputFiles[0].text}\n`,
+      "utf8",
+    );
   }
 
   async function generateSrsClozeRuleTiddler() {
@@ -1173,6 +1201,23 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     await fs.writeFile(generatedTreeTid, `${TREE_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateUiKitTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [path.join(uiKitSourceDir, "kit.ts")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedUiKitTid, `${UI_KIT_TIDDLER.toHeader()}\n\n${result.outputFiles[0].text}\n`, "utf8");
+  }
+
   async function generateCanvasTiddler() {
     const result = await esbuildBuild({
       entryPoints: [path.join(canvasSourceDir, "index.tsx")],
@@ -1234,7 +1279,13 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       esbuildBuild({ ...common, entryPoints: [path.join(pdfSourceDir, "pdfjs.ts")], minify: true }),
       // Classic script, not a module: it runs in a blob-URL Worker or, as a fallback, on the
       // main thread; either way it defines `pdfjsWorker`.
-      esbuildBuild({ ...common, entryPoints: [pdfjsWorkerFile], format: "iife", globalName: "pdfjsWorker", minify: true }),
+      esbuildBuild({
+        ...common,
+        entryPoints: [pdfjsWorkerFile],
+        format: "iife",
+        globalName: "pdfjsWorker",
+        minify: true,
+      }),
       // Annotation write-back without the app (published wikis); required only when used.
       esbuildBuild({ ...common, entryPoints: [path.join(pdfSourceDir, "pdflib.ts")], minify: true }),
       esbuildBuild({ ...common, entryPoints: [path.join(pdfSourceDir, "snapshot-gc-startup.ts")] }),
@@ -1242,10 +1293,18 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     await fs.mkdir(tiddlersDir, { recursive: true });
     await Promise.all([
       fs.writeFile(generatedPdfTid, `${PDF_TIDDLER.toHeader()}\n\n${viewer.outputFiles[0].text}\n`, "utf8"),
-      fs.writeFile(generatedPdfSnapshotGcTid, `${PDF_SNAPSHOT_GC_TIDDLER.toHeader()}\n\n${snapshotGc.outputFiles[0].text}\n`, "utf8"),
+      fs.writeFile(
+        generatedPdfSnapshotGcTid,
+        `${PDF_SNAPSHOT_GC_TIDDLER.toHeader()}\n\n${snapshotGc.outputFiles[0].text}\n`,
+        "utf8",
+      ),
       fs.writeFile(generatedPdfLibTid, `${PDFLIB_TIDDLER.toHeader()}\n\n${pdfLib.outputFiles[0].text}\n`, "utf8"),
       fs.writeFile(generatedPdfjsTid, `${PDFJS_TIDDLER.toHeader()}\n\n${pdfjs.outputFiles[0].text}\n`, "utf8"),
-      fs.writeFile(generatedPdfWorkerTid, `title: $:/plugins/tiddly-pdf/pdf.worker.js\ntype: text/plain\n\n${worker.outputFiles[0].text}\n`, "utf8"),
+      fs.writeFile(
+        generatedPdfWorkerTid,
+        `title: $:/plugins/tiddly-pdf/pdf.worker.js\ntype: text/plain\n\n${worker.outputFiles[0].text}\n`,
+        "utf8",
+      ),
     ]);
   }
 
@@ -1300,11 +1359,15 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
   async function packFirstPartyPlugins() {
     const names = (await fs.readdir(tiddlersDir)).filter((name) => name.endsWith(".tid"));
     const files = new Map(
-      await Promise.all(names.map(async (name) => [name, await fs.readFile(path.join(tiddlersDir, name), "utf8")] as const)),
+      await Promise.all(
+        names.map(async (name) => [name, await fs.readFile(path.join(tiddlersDir, name), "utf8")] as const),
+      ),
     );
     const { remove, write } = foldIntoPluginPacks(files, FIRST_PARTY_PLUGINS);
     await Promise.all(remove.map((name) => fs.rm(path.join(tiddlersDir, name))));
-    await Promise.all(write.map(({ fileName, content }) => fs.writeFile(path.join(tiddlersDir, fileName), content, "utf8")));
+    await Promise.all(
+      write.map(({ fileName, content }) => fs.writeFile(path.join(tiddlersDir, fileName), content, "utf8")),
+    );
   }
 
   async function buildWiki() {
@@ -1340,6 +1403,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       }),
       generateBulletsTiddler(),
       generateTreeTiddler(),
+      generateUiKitTiddler(),
       generateCanvasTiddler(),
       generateExcalidrawLibTiddler(),
       generatePdfTiddlers(),
@@ -1379,9 +1443,13 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     await fs.rm(outputDir, { recursive: true, force: true });
     await fs.mkdir(outputDir, { recursive: true });
 
-    await execFileAsync(process.execPath, [tiddlyWikiCli, generatedTemplateDir, "--output", outputDir, "--build", "app"], {
-      cwd: path.join(buildDir, "..", ".."),
-    });
+    await execFileAsync(
+      process.execPath,
+      [tiddlyWikiCli, generatedTemplateDir, "--output", outputDir, "--build", "app"],
+      {
+        cwd: path.join(buildDir, "..", ".."),
+      },
+    );
 
     const indexPath = path.join(outputDir, "index.html");
     await fs.access(indexPath);

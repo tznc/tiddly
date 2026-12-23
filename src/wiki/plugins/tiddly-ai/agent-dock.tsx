@@ -1,5 +1,13 @@
 import { ChevronUp, Minus, SendHorizontal, Settings2, Square, Trash2, X } from "lucide-react";
-import { Fragment, useEffect, useState, useSyncExternalStore, type DragEvent, type FormEvent, type ReactElement } from "react";
+import {
+  Fragment,
+  useEffect,
+  useState,
+  useSyncExternalStore,
+  type DragEvent,
+  type FormEvent,
+  type ReactElement,
+} from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -76,7 +84,8 @@ const useProviderStatus = (api: TiddlyAiApi, provider: AiProvider) => {
     api.status(provider).then(
       (status) => !cancelled && setStatuses((prev) => ({ ...prev, [provider]: status })),
       (error: unknown) =>
-        !cancelled && setStatuses((prev) => ({ ...prev, [provider]: { available: false, version: null, error: String(error) } })),
+        !cancelled &&
+        setStatuses((prev) => ({ ...prev, [provider]: { available: false, version: null, error: String(error) } })),
     );
     return () => {
       cancelled = true;
@@ -97,7 +106,7 @@ function ProviderSelect({
   "aria-label"?: string;
 }) {
   return (
-    <NativeSelect {...props} onChange={(event) => onChange(event.target.value as AiProvider)} value={value}>
+    <NativeSelect size="sm" {...props} onChange={(event) => onChange(event.target.value as AiProvider)} value={value}>
       {providers.map((entry) => (
         <NativeSelectOption key={entry.id} value={entry.id}>
           {entry.label}
@@ -108,7 +117,15 @@ function ProviderSelect({
 }
 
 /** Model choice for providers that need one; locked hosted models are shown but disabled. */
-function ModelSelect({ api, chat, store }: { api: TiddlyAiApi; chat: AgentChat; store: AgentStore }): ReactElement | null {
+function ModelSelect({
+  api,
+  chat,
+  store,
+}: {
+  api: TiddlyAiApi;
+  chat: AgentChat;
+  store: AgentStore;
+}): ReactElement | null {
   const [models, setModels] = useState<{ id: string; locked: boolean; tier?: string }[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const provider = chat.provider;
@@ -136,7 +153,11 @@ function ModelSelect({ api, chat, store }: { api: TiddlyAiApi; chat: AgentChat; 
   return (
     <label className="flex items-center gap-3 py-2 text-sm">
       <span className="text-muted-foreground">Model</span>
-      <NativeSelect onChange={(event) => store.setModel(chat.id, event.target.value)} value={chat.model ?? ""}>
+      <NativeSelect
+        size="sm"
+        onChange={(event) => store.setModel(chat.id, event.target.value)}
+        value={chat.model ?? ""}
+      >
         <NativeSelectOption disabled value="">
           Choose a model
         </NativeSelectOption>
@@ -236,13 +257,22 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
           const streaming = chat.running && isLast;
           // A card is answered once the user has sent anything after it.
           const { text, questions } =
-            message.role === "assistant" && !streaming ? parseOptionsBlock(message.text) : { text: message.text, questions: [] };
+            message.role === "assistant" && !streaming
+              ? parseOptionsBlock(message.text)
+              : { text: message.text, questions: [] };
           const showBubble =
-            message.role === "user" || Boolean(text) || questions.length > 0 || Boolean(message.error) || (streaming && message.tools.length === 0);
+            message.role === "user" ||
+            Boolean(text) ||
+            questions.length > 0 ||
+            Boolean(message.error) ||
+            (streaming && message.tools.length === 0);
           return (
             <Fragment key={index}>
               {message.tools.length > 0 && (
-                <ul aria-label="Tool calls" className="flex flex-col gap-0.5 px-1 font-mono text-[11px] text-muted-foreground">
+                <ul
+                  aria-label="Tool calls"
+                  className="flex flex-col gap-0.5 px-1 font-mono text-[11px] text-muted-foreground"
+                >
                   {message.tools.map((tool, toolIndex) => (
                     <li className="truncate before:mr-1 before:text-emerald-600 before:content-['●']" key={toolIndex}>
                       {tool}
@@ -254,7 +284,9 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
                 <div
                   className={cn(
                     "w-fit max-w-[90%] whitespace-pre-wrap rounded-lg px-2.5 py-1.5",
-                    message.role === "user" ? "ml-auto rounded-br-sm bg-muted" : "rounded-bl-sm border border-border bg-card",
+                    message.role === "user"
+                      ? "ml-auto rounded-br-sm bg-muted"
+                      : "rounded-bl-sm border border-border bg-card",
                   )}
                 >
                   {text}
@@ -266,7 +298,9 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
                     />
                   )}
                   {message.error && <div className="text-destructive">{message.error}</div>}
-                  {message.role === "assistant" && streaming && !message.text && <Spinner aria-label="Replying" className="size-3.5 text-muted-foreground" />}
+                  {message.role === "assistant" && streaming && !message.text && (
+                    <Spinner aria-label="Replying" className="size-3.5 text-muted-foreground" />
+                  )}
                 </div>
               )}
               {message.role === "assistant" && streaming && !message.text && message.tools.length > 0 && (
@@ -293,22 +327,34 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
           value={draft}
         />
         <div className="flex items-center justify-end px-1.5 pb-1.5">
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
-              {chat.running ? (
-                <Button aria-label="Stop" className="size-7 justify-center rounded-full p-0" onClick={() => store.stop(chat.id)} type="button">
-                  <Square className="size-3.5" />
-                </Button>
-              ) : (
-                <Button aria-label="Send" className="size-7 justify-center rounded-full p-0" disabled={blocked || !draft.trim()} type="submit">
-                  <SendHorizontal className="size-3.5" />
-                </Button>
-              )}
-            </TooltipTrigger>
-            <TooltipContent side="top">{chat.running ? "Stop" : "Send (Enter) · new line (Shift+Enter)"}</TooltipContent>
-          </Tooltip>
-        </TooltipProvider>
+          <TooltipProvider>
+            <Tooltip>
+              <TooltipTrigger asChild>
+                {chat.running ? (
+                  <Button
+                    aria-label="Stop"
+                    className="size-7 justify-center rounded-full p-0"
+                    onClick={() => store.stop(chat.id)}
+                    type="button"
+                  >
+                    <Square className="size-3.5" />
+                  </Button>
+                ) : (
+                  <Button
+                    aria-label="Send"
+                    className="size-7 justify-center rounded-full p-0"
+                    disabled={blocked || !draft.trim()}
+                    type="submit"
+                  >
+                    <SendHorizontal className="size-3.5" />
+                  </Button>
+                )}
+              </TooltipTrigger>
+              <TooltipContent side="top">
+                {chat.running ? "Stop" : "Send (Enter) · new line (Shift+Enter)"}
+              </TooltipContent>
+            </Tooltip>
+          </TooltipProvider>
         </div>
       </form>
     </>
@@ -338,7 +384,14 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
           <span className="truncate font-medium">{chat.title}</span>
           {chat.running && <Spinner aria-label="Working" className="size-3 shrink-0 text-muted-foreground" />}
         </button>
-        <Button aria-label="Configure" className="size-6 justify-center p-0" onClick={() => setConfiguring(true)} title="Configure" type="button" variant="ghost">
+        <Button
+          aria-label="Configure"
+          className="size-6 justify-center p-0"
+          onClick={() => setConfiguring(true)}
+          title="Configure"
+          type="button"
+          variant="ghost"
+        >
           <Settings2 className="size-3.5" />
         </Button>
         <ChatConfigDialog api={api} chat={chat} onOpenChange={setConfiguring} open={configuring} store={store} />
@@ -351,7 +404,13 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
         >
           {chat.minimized ? <ChevronUp className="size-3.5" /> : <Minus className="size-3.5" />}
         </Button>
-        <Button aria-label="Close chat" className="size-6 justify-center p-0" onClick={() => store.setOpen(chat.id, false)} type="button" variant="ghost">
+        <Button
+          aria-label="Close chat"
+          className="size-6 justify-center p-0"
+          onClick={() => store.setOpen(chat.id, false)}
+          type="button"
+          variant="ghost"
+        >
           <X className="size-3.5" />
         </Button>
       </header>
@@ -414,7 +473,13 @@ export function AgentDock({
               >
                 <Settings2 className="size-3.5" />
               </Button>
-              <Button aria-label="Minimise agents" className="size-6 justify-center p-0" onClick={() => setExpanded(false)} type="button" variant="ghost">
+              <Button
+                aria-label="Minimise agents"
+                className="size-6 justify-center p-0"
+                onClick={() => setExpanded(false)}
+                type="button"
+                variant="ghost"
+              >
                 <Minus className="size-3.5" />
               </Button>
             </>
@@ -433,7 +498,9 @@ export function AgentDock({
                     value={orchestratorProvider ?? "claude"}
                   />
                 </label>
-                <p className="mt-1 text-[11px] text-muted-foreground">Switching starts a new session; the transcript stays.</p>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Switching starts a new session; the transcript stays.
+                </p>
                 <Button
                   className="mt-2 h-7 w-full justify-center border border-border text-xs"
                   onClick={openAiSettings}
@@ -444,9 +511,16 @@ export function AgentDock({
                 </Button>
               </div>
             )}
-            <ul aria-label="Agent chats" className="max-h-40 shrink-0 overflow-y-auto border-t border-border py-1 text-xs empty:hidden">
+            <ul
+              aria-label="Agent chats"
+              className="max-h-40 shrink-0 overflow-y-auto border-t border-border py-1 text-xs empty:hidden"
+            >
               {others.map((chat) => (
-                <li className="group flex items-center gap-1 px-1.5 hover:bg-muted/60" key={chat.id} {...reorderProps(store, chat)}>
+                <li
+                  className="group flex items-center gap-1 px-1.5 hover:bg-muted/60"
+                  key={chat.id}
+                  {...reorderProps(store, chat)}
+                >
                   <button
                     className={cn("min-w-0 flex-1 truncate py-1.5 pl-1.5 text-left", chat.open && "font-medium")}
                     onClick={() => store.setOpen(chat.id, true)}
@@ -468,7 +542,11 @@ export function AgentDock({
               ))}
             </ul>
             {orchestrator && (
-              <div aria-label="Orchestrator" className="flex h-[400px] min-h-0 flex-col border-t border-border" role="group">
+              <div
+                aria-label="Orchestrator"
+                className="flex h-[400px] min-h-0 flex-col border-t border-border"
+                role="group"
+              >
                 <div className="flex shrink-0 items-center gap-1.5 px-3 pt-2 text-xs font-medium">
                   Orchestrator
                   {orchestrator.running && <Spinner aria-label="Working" className="size-3 text-muted-foreground" />}

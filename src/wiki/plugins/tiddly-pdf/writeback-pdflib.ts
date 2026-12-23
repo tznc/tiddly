@@ -11,7 +11,11 @@ const NAME_PREFIX = "tiddly:";
 /** pdf-lib, bundled as a `library` module the viewer requires on first write-back. */
 export const PDFLIB_MODULE_TITLE = "$:/plugins/tiddly-pdf/pdf-lib.js";
 
-export const writeAnnotations = async (lib: typeof PdfLib, bytes: Uint8Array, specs: AnnotSpec[]): Promise<Uint8Array> => {
+export const writeAnnotations = async (
+  lib: typeof PdfLib,
+  bytes: Uint8Array,
+  specs: AnnotSpec[],
+): Promise<Uint8Array> => {
   const { PDFDocument, PDFName, PDFDict, PDFArray, PDFHexString, PDFString } = lib;
   const doc = await PDFDocument.load(bytes);
   const pages = doc.getPages();

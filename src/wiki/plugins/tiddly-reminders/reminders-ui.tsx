@@ -3,7 +3,14 @@ import { useMemo, useState, type ReactElement } from "react";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
@@ -114,7 +121,12 @@ function defaultEditorState(text = "", schedule?: ReminderSchedule): EditorState
   if (!schedule) return base;
   if (schedule.type === "once") return { ...base, mode: "once", onceAt: toDatetimeLocalValue(schedule.at) };
   if (schedule.type === "interval") {
-    return { ...base, mode: "interval", intervalAt: toDatetimeLocalValue(schedule.anchorAt), everyDays: schedule.everyDays };
+    return {
+      ...base,
+      mode: "interval",
+      intervalAt: toDatetimeLocalValue(schedule.anchorAt),
+      everyDays: schedule.everyDays,
+    };
   }
   return { ...base, mode: "weekly", weeklyTime: schedule.time, weeklyDays: new Set(schedule.daysOfWeek) };
 }
@@ -122,7 +134,11 @@ function defaultEditorState(text = "", schedule?: ReminderSchedule): EditorState
 function editorStateToSchedule(state: EditorState): ReminderSchedule {
   if (state.mode === "once") return { type: "once", at: fromDatetimeLocalValue(state.onceAt) };
   if (state.mode === "interval") {
-    return { type: "interval", anchorAt: fromDatetimeLocalValue(state.intervalAt), everyDays: Math.max(1, state.everyDays) };
+    return {
+      type: "interval",
+      anchorAt: fromDatetimeLocalValue(state.intervalAt),
+      everyDays: Math.max(1, state.everyDays),
+    };
   }
   const days = [...state.weeklyDays].sort((a, b) => a - b);
   return { type: "weekly", time: state.weeklyTime || "09:00", daysOfWeek: days.length ? days : [new Date().getDay()] };
@@ -173,7 +189,10 @@ function ScheduleEditorDialog({ open, initial, title, onCancel, onSave }: Schedu
             <TabsTrigger active={state.mode === "once"} onClick={() => setState((s) => ({ ...s, mode: "once" }))}>
               Once
             </TabsTrigger>
-            <TabsTrigger active={state.mode === "interval"} onClick={() => setState((s) => ({ ...s, mode: "interval" }))}>
+            <TabsTrigger
+              active={state.mode === "interval"}
+              onClick={() => setState((s) => ({ ...s, mode: "interval" }))}
+            >
               Recurring
             </TabsTrigger>
             <TabsTrigger active={state.mode === "weekly"} onClick={() => setState((s) => ({ ...s, mode: "weekly" }))}>
@@ -242,7 +261,9 @@ function ScheduleEditorDialog({ open, initial, title, onCancel, onSave }: Schedu
                       aria-label={`Toggle day ${day}`}
                       className={cn(
                         "grid size-8 cursor-pointer place-items-center rounded-full border border-input text-xs font-medium",
-                        active ? "border-primary bg-primary text-primary-foreground" : "bg-background text-foreground/70 hover:bg-accent",
+                        active
+                          ? "border-primary bg-primary text-primary-foreground"
+                          : "bg-background text-foreground/70 hover:bg-accent",
                       )}
                       onClick={() =>
                         setState((s) => {
@@ -347,10 +368,7 @@ function ReminderRow({ reminder, bucket, navigate, onEdit, onToggleDone, onDelet
       />
       <div className="min-w-0 flex-1">
         <div
-          className={cn(
-            "truncate text-[13px] text-foreground",
-            isCompleted && "text-muted-foreground line-through",
-          )}
+          className={cn("truncate text-[13px] text-foreground", isCompleted && "text-muted-foreground line-through")}
         >
           {reminder.text}
         </div>
@@ -495,8 +513,13 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
           <div className="text-[10.5px] font-semibold tracking-[0.06em] text-muted-foreground uppercase">Deadlines</div>
           <Card className="overflow-hidden py-0">
             {deadlines.map((entry) => (
-              <div key={entry.title} className="flex items-center gap-2.5 border-b border-border/70 px-3 py-2.5 last:border-b-0">
-                {entry.todo && <span className="rounded border border-current px-1.5 text-[11px] font-semibold">{entry.todo}</span>}
+              <div
+                key={entry.title}
+                className="flex items-center gap-2.5 border-b border-border/70 px-3 py-2.5 last:border-b-0"
+              >
+                {entry.todo && (
+                  <span className="rounded border border-current px-1.5 text-[11px] font-semibold">{entry.todo}</span>
+                )}
                 <button
                   type="button"
                   className="min-w-0 flex-1 cursor-pointer truncate text-left text-[13px] text-foreground hover:underline"
@@ -504,7 +527,9 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
                 >
                   {entry.title}
                 </button>
-                <Badge className={cn(entry.daysDelta <= 0 && "bg-destructive/15 text-destructive")}>{deadlineLabel(entry)}</Badge>
+                <Badge className={cn(entry.daysDelta <= 0 && "bg-destructive/15 text-destructive")}>
+                  {deadlineLabel(entry)}
+                </Badge>
               </div>
             ))}
           </Card>

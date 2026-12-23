@@ -3,12 +3,26 @@ import { useReducer, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
-import { addCanvasLink, CANVAS_LOCATE_STATE_TITLE, parseLayout, placeNode, removeCanvasLink, removeNode } from "./canvas-core";
+import {
+  addCanvasLink,
+  CANVAS_LOCATE_STATE_TITLE,
+  parseLayout,
+  placeNode,
+  removeCanvasLink,
+  removeNode,
+} from "./canvas-core";
 import { CanvasSurface } from "./canvas-surface";
-import { createCanvas, listCanvases, openCanvas, readOpenCanvas, updateLayout, updateText, writeState } from "./canvas-wiki";
+import {
+  createCanvas,
+  listCanvases,
+  openCanvas,
+  readOpenCanvas,
+  updateLayout,
+  updateText,
+  writeState,
+} from "./canvas-wiki";
 
 declare const $tw: { wiki: { getTiddlerText(title: string, defaultText?: string): string } };
-
 
 /** The canvas pane shown beside the story river while a canvas is open. */
 export const CanvasPane = ({ onOpen }: { onOpen?: (title: string) => void }): ReactElement => {
@@ -26,6 +40,7 @@ export const CanvasPane = ({ onOpen }: { onOpen?: (title: string) => void }): Re
     <section aria-label="Canvas" className="flex h-full flex-col border-r border-border bg-background">
       <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3">
         <NativeSelect
+          size="sm"
           aria-label="Canvas"
           value={open}
           onChange={(event) => {
@@ -41,9 +56,7 @@ export const CanvasPane = ({ onOpen }: { onOpen?: (title: string) => void }): Re
         </NativeSelect>
         <span className="text-xs text-muted-foreground">{cardCount} cards</span>
         <div className="flex-1" />
-        <Button onClick={act(() => openCanvas(createCanvas()))}>
-          New canvas
-        </Button>
+        <Button onClick={act(() => openCanvas(createCanvas()))}>New canvas</Button>
         <Button variant="ghost" aria-label="Close canvas" onClick={act(() => openCanvas(""))}>
           <XIcon aria-hidden className="size-4" />
         </Button>

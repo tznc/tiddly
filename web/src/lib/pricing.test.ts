@@ -3,7 +3,10 @@ import { test } from "node:test";
 import { PLANS, checkoutIntent, intentSearch, priceLabel } from "./pricing.ts";
 
 test("lists Free, Sync and Pro in order", () => {
-  assert.deepEqual(PLANS.map((p) => p.id), ["free", "sync", "pro"]);
+  assert.deepEqual(
+    PLANS.map((p) => p.id),
+    ["free", "sync", "pro"],
+  );
 });
 
 test("price labels follow the interval", () => {

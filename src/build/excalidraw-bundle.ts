@@ -43,7 +43,8 @@ export const STUBS = {
     };
     export const subsetToBinary = async (data) => data;
     export const subsetToBase64 = (data) => toBase64(data);`,
-  mermaid: 'export const parseMermaidToExcalidraw = async () => { throw new Error("Mermaid import is not available in Tiddly"); };',
+  mermaid:
+    'export const parseMermaidToExcalidraw = async () => { throw new Error("Mermaid import is not available in Tiddly"); };',
   locale: "export default {};",
 };
 
@@ -57,7 +58,13 @@ export const excalidrawBundlePlugin = (): Plugin => ({
       const stub = isStubbedExcalidrawImport(args.path);
       if (!stub) return undefined;
       const kind =
-        stub === "subset" ? (args.path.includes("worker") ? "subset-worker" : "subset-shared") : args.path.includes("mermaid") ? "mermaid" : "locale";
+        stub === "subset"
+          ? args.path.includes("worker")
+            ? "subset-worker"
+            : "subset-shared"
+          : args.path.includes("mermaid")
+            ? "mermaid"
+            : "locale";
       return { path: kind, namespace: "excalidraw-stub" };
     });
     build.onLoad({ filter: /.*/, namespace: "excalidraw-stub" }, (args) => ({
@@ -65,8 +72,14 @@ export const excalidrawBundlePlugin = (): Plugin => ({
       loader: "js",
     }));
     build.onLoad({ filter: /@excalidraw[/\\]excalidraw[/\\]dist[/\\]prod[/\\].*\.(js|css)$/ }, (args) => {
-      const fontsDir = path.join(args.path.slice(0, args.path.lastIndexOf(`${path.sep}prod${path.sep}`)), "prod", "fonts");
-      const source = inlineExcalidrawFonts(readFileSync(args.path, "utf8"), (rel) => readFileSync(path.join(fontsDir, rel)));
+      const fontsDir = path.join(
+        args.path.slice(0, args.path.lastIndexOf(`${path.sep}prod${path.sep}`)),
+        "prod",
+        "fonts",
+      );
+      const source = inlineExcalidrawFonts(readFileSync(args.path, "utf8"), (rel) =>
+        readFileSync(path.join(fontsDir, rel)),
+      );
       return { contents: source, loader: args.path.endsWith(".css") ? "text" : "js" };
     });
   },

@@ -1,10 +1,4 @@
-import {
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { createRequire } from "node:module";
@@ -22,8 +16,15 @@ const randomString = () => Math.random().toString(36).substring(2, 15);
 
 const wikiIframeHeadPreload = readFileSync(
   join(dirname(fileURLToPath(import.meta.url)), "wiki-iframe-preload.js"),
-  "utf8"
+  "utf8",
 );
+
+const phoneMatchMedia = `window.matchMedia = (media) => ({
+  media,
+  matches: media.includes("max-width"),
+  addEventListener() {},
+  removeEventListener() {},
+});`;
 
 export type WikiOpenSession = {
   iframe: HTMLIFrameElement;
@@ -58,10 +59,7 @@ export const waitForTiddlerSynced = async (iframeWin: Window, title: string): Pr
   });
 };
 
-export const typeInTiddlyEditor = async (
-  wikiIframeBody: HTMLElement,
-  text: string
-): Promise<void> => {
+export const typeInTiddlyEditor = async (wikiIframeBody: HTMLElement, text: string): Promise<void> => {
   const proseMirror = await waitFor(() => {
     const editor = wikiIframeBody.querySelector(".ProseMirror") as HTMLElement | null;
     expect(editor).toBeTruthy();
@@ -100,8 +98,17 @@ export class TestWiki {
    * `search` keeps a query string (e.g. `?disabledPlugins=...`) on the file-URL iframe load.
    * `bootPlugins` stands in for the shell's `__TIDDLY_BOOT_PLUGINS__`: jsdom does not expose
    * the test window as the file-URL iframe's parent.
+   * `phone` makes the wiki's max-width media queries match, as on a phone screen.
    */
-  async open({ search = "", bootPlugins }: { search?: string; bootPlugins?: Record<string, string>[] } = {}): Promise<WikiOpenSession> {
+  async open({
+    search = "",
+    bootPlugins,
+    phone = false,
+  }: {
+    search?: string;
+    bootPlugins?: Record<string, string>[];
+    phone?: boolean;
+  } = {}): Promise<WikiOpenSession> {
     await openDesktopPath(this.rootPath);
 
     await act(async () => {
@@ -109,9 +116,7 @@ export class TestWiki {
     });
 
     const iframe = await waitFor(() => {
-      const iframeCandidates = screen.getAllByTitle(
-        "TiddlyWiki"
-      ) as HTMLIFrameElement[];
+      const iframeCandidates = screen.getAllByTitle("TiddlyWiki") as HTMLIFrameElement[];
       const candidate = iframeCandidates[iframeCandidates.length - 1];
       expect(candidate).toBeTruthy();
       return candidate;
@@ -124,7 +129,7 @@ export class TestWiki {
       "<head>",
       `<head><base href="${baseHref}"><script>${wikiIframeHeadPreload}${
         bootPlugins ? `\nwindow.__TIDDLY_BOOT_PLUGINS__ = ${JSON.stringify(bootPlugins).replace(/</g, "\\u003c")};` : ""
-      }</script>`
+      }${phone ? `\n${phoneMatchMedia}` : ""}</script>`,
     );
     const tmpDir = mkdtempSync(join(tmpdir(), "tiddly-iframe-html-"));
     const tmpHtmlPath = join(tmpDir, "index.html");
@@ -142,18 +147,16 @@ export class TestWiki {
     });
     const iframeWin = iframe.contentWindow;
     expect(
-      iframeWin &&
-        (iframeWin as Window & { __TW_WIKI_IFRAME_PRELOAD__?: boolean })
-          .__TW_WIKI_IFRAME_PRELOAD__
+      iframeWin && (iframeWin as Window & { __TW_WIKI_IFRAME_PRELOAD__?: boolean }).__TW_WIKI_IFRAME_PRELOAD__,
     ).toBe(true);
 
-    const iframeBody =
-      iframe.contentDocument?.body ?? iframeWin?.document?.body;
+    const iframeBody = iframe.contentDocument?.body ?? iframeWin?.document?.body;
     if (!iframeBody) {
       throw new Error("iframe body missing");
     }
     const iframeQueries = within(iframeBody);
-    await iframeQueries.findByText("Settings");
+    if (phone) await iframeQueries.findByRole("button", { name: "Open sidebar" });
+    else await iframeQueries.findByText("Settings");
 
     if (!iframeWin) {
       throw new Error("iframe window missing");
@@ -165,7 +168,11 @@ export class TestWiki {
     // Wait for that seed tiddler's real body so callers can rely on $tw.wiki content
     // -- not just chrome -- being present once open() resolves.
     await waitFor(() => {
-      const tw = (iframeWin as Window & { $tw?: { wiki?: { getTiddler(title: string): { fields?: Record<string, unknown> } | undefined } } }).$tw;
+      const tw = (
+        iframeWin as Window & {
+          $tw?: { wiki?: { getTiddler(title: string): { fields?: Record<string, unknown> } | undefined } };
+        }
+      ).$tw;
       const text = tw?.wiki?.getTiddler("GettingStarted")?.fields?.text;
       expect(typeof text === "string" && text.length > 0).toBe(true);
     });
@@ -189,9 +196,7 @@ export class TestWiki {
     };
   }
 
-  createTiddler(
-    overrides: { title?: string; fields?: Partial<TwFields> } = {}
-  ) {
+  createTiddler(overrides: { title?: string; fields?: Partial<TwFields> } = {}) {
     const { title, ...fieldOverrides } = overrides;
     return twPutTiddler(title ?? randomString(), {
       text: randomString(),
@@ -199,7 +204,6 @@ export class TestWiki {
     } as unknown as TwFields);
   }
 }
-
 
 export namespace Verifier {
   export const tiddlerContains = (path: string, text: string) => {

@@ -31,16 +31,11 @@ it("captures Org slash commands and Mod-Shift-T setting task fields", async () =
   );
   const fields = () => tw.wiki.getTiddler("Renew passport").fields;
   const frame = () => {
-    const el = iframeDoc.querySelector(
-      '.tc-tiddler-frame[data-tiddler-title="Renew passport"]',
-    );
+    const el = iframeDoc.querySelector('.tc-tiddler-frame[data-tiddler-title="Renew passport"]');
     if (!el) throw new Error("frame not mounted yet");
     return el as HTMLElement;
   };
-  const editor = await waitFor(
-    () => frame().querySelector(".ProseMirror") as HTMLElement,
-    { timeout: 15000 },
-  );
+  const editor = await waitFor(() => frame().querySelector(".ProseMirror") as HTMLElement, { timeout: 15000 });
 
   await user.click(editor);
   await user.keyboard("/todo{Enter}/priority{Enter}");
@@ -48,9 +43,7 @@ it("captures Org slash commands and Mod-Shift-T setting task fields", async () =
   expect(fields().todo).toBe("TODO");
   await user.keyboard("/dead");
   const menu = await waitFor(() => {
-    const items = Array.from(
-      iframeDoc.querySelectorAll("body > div.fixed button"),
-    ).map((b) => b.textContent);
+    const items = Array.from(iframeDoc.querySelectorAll("body > div.fixed button")).map((b) => b.textContent);
     expect(items).toContain("Deadline");
     return items;
   });
@@ -66,9 +59,7 @@ it("captures Org slash commands and Mod-Shift-T setting task fields", async () =
 
   await user.keyboard("{Enter}");
   const dateInput = await waitFor(() => {
-    const el = iframeDoc.querySelector<HTMLInputElement>(
-      'input[aria-label="Deadline date"]',
-    );
+    const el = iframeDoc.querySelector<HTMLInputElement>('input[aria-label="Deadline date"]');
     expect(el).toBeTruthy();
     return el as HTMLInputElement;
   });
@@ -81,11 +72,7 @@ it("captures Org slash commands and Mod-Shift-T setting task fields", async () =
     ],
   });
 
-  await user.click(
-    within(
-      iframeDoc.querySelector(".tiddly-org-date-picker") as HTMLElement,
-    ).getByText("Set"),
-  );
+  await user.click(within(iframeDoc.querySelector(".tiddly-org-date-picker") as HTMLElement).getByText("Set"));
   await waitFor(() => expect(fields().deadline).toBe("2026-12-20"));
   await user.keyboard("{Control>}{Shift>}t{/Shift}{/Control}");
   await waitFor(() => expect(fields().todo).toBe("NEXT"));

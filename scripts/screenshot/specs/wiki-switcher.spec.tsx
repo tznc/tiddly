@@ -1,5 +1,5 @@
 import { cleanup, render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { it } from "vitest";
 import App from "../../../src/App";
 import { BrowserWikisHost } from "../../../src/web/BrowserWikisHost";
 import { TestWiki } from "../../../tests/test-utils";
@@ -13,7 +13,9 @@ it("captures the wiki switcher chevron closed and rotated open", async () => {
   const switcher = iframeDoc.querySelector(".tb-title") as HTMLButtonElement;
   await captureDocument(iframeDoc, {
     name: "wiki-switcher-01-closed",
-    expectations: ["At the top left, the wiki name is followed by a small down-pointing chevron icon (no '▾' character)."],
+    expectations: [
+      "At the top left, the wiki name is followed by a small down-pointing chevron icon (no '▾' character).",
+    ],
   });
   await user.click(switcher);
   await iframeQueries.findByRole("menu", { name: "Wiki selector" });
@@ -24,20 +26,23 @@ it("captures the wiki switcher chevron closed and rotated open", async () => {
   wiki.disposeWikiShellIframe();
 }, 60000);
 
-it("captures the top bar's Save button and the wiki switcher menu", async () => {
+const browserWiki = {
+  type: "tiddly:save-state",
+  state: { status: "Saved in this browser", action: "Save to account" },
+};
+
+it("captures the top bar's save status and the wiki switcher menu", async () => {
   render(<App />);
   const wiki = new TestWiki();
   const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
 
-  // The web shell sends this for a wiki kept only in the browser (SaveToAccount).
-  iframeWin.postMessage({ type: "tiddly:save-state", label: "Save…" }, "*");
-  const save = await iframeQueries.findByRole("button", { name: "Save…" });
-  expect(iframeDoc.querySelector("header.tb")?.lastElementChild).toBe(save);
+  iframeWin.postMessage(browserWiki, "*");
+  await iframeQueries.findByRole("button", { name: "Save to account" });
   await captureDocument(iframeDoc, {
-    name: "wiki-switcher-03-save-button",
+    name: "wiki-switcher-03-save-to-account",
     viewport: { width: 1280, height: 400 },
     expectations: [
-      'A filled "Save…" button sits at the far right end of the top bar, after the search box.',
+      '"Saved in this browser" and a filled "Save to account" button sit at the right end of the top bar.',
       "The wiki switcher (mark, title, chevron) is at least 200px wide, with its chevron at its right edge.",
       "A full-height vertical divider separates the switcher from the breadcrumb.",
     ],
@@ -58,12 +63,30 @@ it("captures the top bar's Save button and the wiki switcher menu", async () => 
   wiki.disposeWikiShellIframe();
 }, 60000);
 
+it("captures the save status on a phone", async () => {
+  render(<App />);
+  const wiki = new TestWiki();
+  const { iframeDoc, iframeQueries, iframeWin } = await wiki.open({ phone: true });
+
+  iframeWin.postMessage(browserWiki, "*");
+  await iframeQueries.findByRole("button", { name: "Save to account" });
+  await captureDocument(iframeDoc, {
+    name: "wiki-switcher-05-save-to-account-phone",
+    viewport: { width: 390, height: 844 },
+    expectations: [
+      'A second row of the top bar holds "Saved in this browser" and the "Save to account" button.',
+      "Nothing is cut off at the right edge.",
+    ],
+  });
+
+  wiki.disposeWikiShellIframe();
+}, 60000);
+
 it("captures the browser's wikis in the switcher and the New wiki dialog", async () => {
   render(<App />);
   const wiki = new TestWiki();
   const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
 
-  // The web shell sends this browser's wikis (BrowserWikisHost).
   iframeWin.postMessage(
     {
       type: "tiddly:wiki-list",
@@ -79,7 +102,7 @@ it("captures the browser's wikis in the switcher and the New wiki dialog", async
   await iframeQueries.findByRole("button", { name: "Recipes" });
   await iframeQueries.findByRole("button", { name: "New wiki…" });
   await captureDocument(iframeDoc, {
-    name: "wiki-switcher-05-browser-wikis",
+    name: "wiki-switcher-06-browser-wikis",
     viewport: { width: 1280, height: 400 },
     expectations: [
       'The menu lists the open wiki (highlighted) and then "Recipes".',
@@ -94,7 +117,7 @@ it("captures the browser's wikis in the switcher and the New wiki dialog", async
   window.dispatchEvent(new MessageEvent("message", { data: { type: "tiddly:new-wiki" } }));
   await screen.findByRole("dialog", { name: "New wiki" });
   await captureDocument(document, {
-    name: "wiki-switcher-06-new-wiki-dialog",
+    name: "wiki-switcher-07-new-wiki-dialog",
     viewport: { width: 1280, height: 500 },
     expectations: [
       'A centered dialog titled "New wiki" with a Name field.',

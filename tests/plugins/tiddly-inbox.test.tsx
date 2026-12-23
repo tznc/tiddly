@@ -7,19 +7,17 @@ import { TestWiki } from "../test-utils";
 const clickInboxItemAction = async (
   iframeBody: HTMLElement,
   title: string,
-  actionLabel: "Done" | "Trash" | "Snooze"
+  actionLabel: "Done" | "Trash" | "Snooze",
 ) => {
-  const cards = Array.from(
-    iframeBody.querySelectorAll(".tiddly-inbox-manager div")
-  ) as HTMLElement[];
+  const cards = Array.from(iframeBody.querySelectorAll(".tiddly-inbox-manager div")) as HTMLElement[];
   const card = cards.find((el) => {
     const strong = el.querySelector("strong");
     return strong?.textContent?.trim() === title;
   });
   if (!card) throw new Error(`Inbox card not found for ${title}`);
-  const btn = Array.from(card.querySelectorAll("button")).find(
-    (el) => el.textContent?.trim() === actionLabel
-  ) as HTMLButtonElement | undefined;
+  const btn = Array.from(card.querySelectorAll("button")).find((el) => el.getAttribute("aria-label") === actionLabel) as
+    | HTMLButtonElement
+    | undefined;
   if (!btn) throw new Error(`${actionLabel} button not found for ${title}`);
   btn.click();
 };
@@ -40,9 +38,7 @@ describe("inbox integration", () => {
     const { iframeBody, iframeQueries, user } = await wiki.open();
     await twPutTiddler(title, { text: "needs triage", tag: "inbox" });
 
-    await user.click(
-      await iframeQueries.findByText("Inbox", { selector: "button *" })
-    );
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
     await iframeQueries.findByText(title);
 
     await clickInboxItemAction(iframeBody, title, "Done");
@@ -63,15 +59,11 @@ describe("inbox integration", () => {
     const { iframeQueries, user } = await wiki.open();
     await twPutTiddler(title, { text: "archive target", tag: "inbox" });
 
-    await user.click(
-      await iframeQueries.findByText("Inbox", { selector: "button *" })
-    );
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
     await iframeQueries.findByText(title);
     await user.click((await iframeQueries.findAllByRole("button", { name: "Done" }))[0]);
 
-    await user.click(
-      await iframeQueries.findByText("All", { selector: "button *" })
-    );
+    await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
     await (await iframeQueries.findAllByText(title))[0];
   });
 
@@ -83,15 +75,11 @@ describe("inbox integration", () => {
     const { iframeBody, iframeQueries, user } = await wiki.open();
     await twPutTiddler(title, { text: "trash me", tag: "inbox" });
 
-    await user.click(
-      await iframeQueries.findByText("Inbox", { selector: "button *" })
-    );
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
     await iframeQueries.findByText(title);
     await clickInboxItemAction(iframeBody, title, "Trash");
 
-    await user.click(
-      await iframeQueries.findByText("Trash", { selector: "button *" })
-    );
+    await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
     await (await iframeQueries.findAllByText(title))[0];
   });
 
@@ -103,15 +91,11 @@ describe("inbox integration", () => {
     const { iframeBody, iframeQueries, user } = await wiki.open();
     await twPutTiddler(title, { text: "snooze me", tag: "inbox" });
 
-    await user.click(
-      await iframeQueries.findByText("Inbox", { selector: "button *" })
-    );
+    await user.click(await iframeQueries.findByText("Inbox", { selector: "button *" }));
     await iframeQueries.findByText(title);
     await clickInboxItemAction(iframeBody, title, "Snooze");
 
-    await user.click(
-      await iframeQueries.findByRole("tab", { name: "Snoozed" })
-    );
+    await user.click(await iframeQueries.findByRole("tab", { name: "Snoozed" }));
     await iframeQueries.findByText("1 snoozed item");
   });
 });

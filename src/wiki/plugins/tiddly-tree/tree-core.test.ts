@@ -128,7 +128,6 @@ describe("tree-core", () => {
   });
 
   it("descendantsOf terminates on a tree-parent cycle, listing each card once", () => {
-    // Hand-edited fields can make cards each other's parents; neither reaches the root.
     const nodes = tree({
       X: { parent: "Y", order: 1000 },
       Y: { parent: "X", order: 1000 },
@@ -179,9 +178,15 @@ describe("tree-core", () => {
       A2: { parent: "A", order: 2000 },
     });
     expect(columnsForSelection(nodes, ROOT, [])).toEqual([["A", "B"]]);
-    expect(columnsForSelection(nodes, ROOT, ["A"])).toEqual([["A", "B"], ["A1", "A2"]]);
+    expect(columnsForSelection(nodes, ROOT, ["A"])).toEqual([
+      ["A", "B"],
+      ["A1", "A2"],
+    ]);
     expect(columnsForSelection(nodes, ROOT, ["B"])).toEqual([["A", "B"]]);
-    expect(columnsForSelection(nodes, ROOT, ["A", "A1"])).toEqual([["A", "B"], ["A1", "A2"]]);
+    expect(columnsForSelection(nodes, ROOT, ["A", "A1"])).toEqual([
+      ["A", "B"],
+      ["A1", "A2"],
+    ]);
   });
 
   it("nextCardTitle skips already-used titles", () => {

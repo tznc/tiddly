@@ -46,17 +46,10 @@ describe("cite commands with Zotero", () => {
       error: null,
     });
 
-    expect(await citeAddSource("zotero")).toEqual([
-      { path: "zotero", entries: 0, error: null },
-    ]);
-    const rendered = await citeRender([
-      [{ key: "smith2024" }],
-      [{ key: "nope" }],
-    ]);
+    expect(await citeAddSource("zotero")).toEqual([{ path: "zotero", entries: 0, error: null }]);
+    const rendered = await citeRender([[{ key: "smith2024" }], [{ key: "nope" }]]);
     expect(rendered.citations[0]).toContain("Smith");
-    expect(rendered.bibliography.map((entry) => entry.key)).toEqual([
-      "smith2024",
-    ]);
+    expect(rendered.bibliography.map((entry) => entry.key)).toEqual(["smith2024"]);
     expect(rendered.missing).toEqual(["nope"]);
     expect(zotero.exports[0]).toEqual(["smith2024", "nope"]);
   });
@@ -91,9 +84,7 @@ describe("cite commands with Zotero", () => {
     await openDesktopPath(wiki.rootPath);
     await citeAddSource("zotero");
     await zotero.close();
-    const rendered = await citeRender([[{ key: "smith2024" }]], undefined, [
-      SMITH,
-    ]);
+    const rendered = await citeRender([[{ key: "smith2024" }]], undefined, [SMITH]);
     expect(rendered.citations[0]).toContain("Smith");
     expect(rendered.missing).toEqual([]);
     expect(rendered.warning).toMatch(/Zotero is not running/);

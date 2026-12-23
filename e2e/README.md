@@ -69,17 +69,19 @@ where the video zooms) in `web/demo/public/clips/` (`DEMO_OUT` overrides).
 
 ## Sync specs
 
-`11-two-device-sync.spec.ts` runs two apps side by side as two devices
-signed in to one account. Each has its own home and app data. It needs the
-local Supabase stack (`npx supabase start` on the server branch) and an app
-built against it, with the e2e sign-in hook:
+The specs in `tests/supabase/` need the local Supabase stack (`npx supabase
+start`) and an app built against it, with the e2e sign-in hook. The default
+run leaves them out; they fail, never skip, when `TIDDLY_SUPABASE_URL` is
+unset. CI runs them in the `supabase-tests` workflow.
+`11-two-device-sync.spec.ts` runs two apps side by side as two devices signed
+in to one account, each with its own home and app data.
 
 ```sh
 export VITE_E2E=1 VITE_SUPABASE_URL=http://127.0.0.1:54321 \
   VITE_SUPABASE_ANON_KEY=<ANON_KEY from `npx supabase status`>
 npm run build:app
 TIDDLY_SUPABASE_URL=http://127.0.0.1:54321 \
-  xvfb-run -a -s "-screen 0 2600x880x24" npx playwright test tests/11-two-device-sync.spec.ts
+  xvfb-run -a -s "-screen 0 2600x880x24" npm run test:supabase
 ```
 
 Google sign-in cannot run in a test. The spec checks that "Continue with

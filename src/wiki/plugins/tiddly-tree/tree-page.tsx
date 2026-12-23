@@ -26,7 +26,10 @@ function writeActiveRoot(title: string): void {
 }
 
 function listTreeRoots(): string[] {
-  return $tw.wiki.getTiddlersWithTag(TREE_ROOT_TAG).slice().sort((a, b) => a.localeCompare(b));
+  return $tw.wiki
+    .getTiddlersWithTag(TREE_ROOT_TAG)
+    .slice()
+    .sort((a, b) => a.localeCompare(b));
 }
 
 function nextTreeTitle(existing: ReadonlySet<string>): string {
@@ -99,8 +102,11 @@ function TreeDocList({ onOpen }: { onOpen: (title: string) => void }): ReactElem
         </Button>
       </div>
       <p className="mb-5 text-[12.5px] text-muted-foreground">
-        Fan out an idea into cards: start a root, then branch children column by column — the
-        way <a className="underline" href="https://gingkowriter.com/" target="_blank" rel="noreferrer">Gingko Writer</a> organizes drafts and outlines.
+        Fan out an idea into cards: start a root, then branch children column by column — the way{" "}
+        <a className="underline" href="https://gingkowriter.com/" target="_blank" rel="noreferrer">
+          Gingko Writer
+        </a>{" "}
+        organizes drafts and outlines.
       </p>
       {roots.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-8 text-center text-[13px] text-muted-foreground">

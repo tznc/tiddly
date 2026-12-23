@@ -5,13 +5,7 @@
 // `:results value` (the value of the last expression) is not supported: only `output`
 // (stdout) and `silent`. Filter `:var` values are the result titles joined by newlines.
 
-export const BABEL_LANGUAGES = [
-  "sh",
-  "bash",
-  "python",
-  "node",
-  "filter",
-] as const;
+export const BABEL_LANGUAGES = ["sh", "bash", "python", "node", "filter"] as const;
 export type BabelLanguage = (typeof BABEL_LANGUAGES)[number];
 
 export type VarRef =
@@ -44,8 +38,7 @@ export type CodeBlock = {
 
 type Fence = { info: string; body: string; start: number; end: number };
 
-const isBabelLanguage = (lang: string): lang is BabelLanguage =>
-  (BABEL_LANGUAGES as readonly string[]).includes(lang);
+const isBabelLanguage = (lang: string): lang is BabelLanguage => (BABEL_LANGUAGES as readonly string[]).includes(lang);
 
 /** All closed ``` fences in order. */
 const scanFences = (text: string): Fence[] => {
@@ -83,10 +76,7 @@ export const findCodeBlocks = (text: string): CodeBlock[] => {
     const [lang = "", ...rest] = fence.info.split(/\s+/);
     if (!isBabelLanguage(lang)) return;
     const next = fences[i + 1];
-    const attached =
-      next &&
-      next.info === "results" &&
-      text.slice(fence.end, next.start).trim() === "";
+    const attached = next && next.info === "results" && text.slice(fence.end, next.start).trim() === "";
     blocks.push({
       index: blocks.length,
       lang,
@@ -94,9 +84,7 @@ export const findCodeBlocks = (text: string): CodeBlock[] => {
       code: fence.body,
       start: fence.start,
       end: fence.end,
-      results: attached
-        ? { start: next.start, end: next.end, text: next.body }
-        : undefined,
+      results: attached ? { start: next.start, end: next.end, text: next.body } : undefined,
     });
   });
   return blocks;
@@ -149,17 +137,12 @@ export const parseHeaderArgs = (raw: string): HeaderArgs => {
   for (let i = 0; i < tokens.length; i++) {
     const key = tokens[i];
     const values: string[] = [];
-    while (i + 1 < tokens.length && !tokens[i + 1].startsWith(":"))
-      values.push(tokens[++i]);
+    while (i + 1 < tokens.length && !tokens[i + 1].startsWith(":")) values.push(tokens[++i]);
     if (key === ":results") {
       for (const value of values) {
         if (value === "output" || value === "silent") args.results.mode = value;
-        else if (value === "replace" || value === "append")
-          args.results.insert = value;
-        else
-          throw new Error(
-            `:results ${value} is not supported (use output, silent, replace or append)`,
-          );
+        else if (value === "replace" || value === "append") args.results.insert = value;
+        else throw new Error(`:results ${value} is not supported (use output, silent, replace or append)`);
       }
     } else if (key === ":var") {
       for (const value of values) {
@@ -181,29 +164,18 @@ export type VarContext = {
 };
 
 /** Resolves :var references; `#name` reads the results of the block with `:name name`. */
-export const resolveVars = (
-  vars: HeaderArgs["vars"],
-  blocks: CodeBlock[],
-  ctx: VarContext,
-): Record<string, string> => {
+export const resolveVars = (vars: HeaderArgs["vars"], blocks: CodeBlock[], ctx: VarContext): Record<string, string> => {
   const resolved: Record<string, string> = {};
   for (const { name, ref } of vars) {
     if (ref.kind === "literal") resolved[name] = ref.value;
-    else if (ref.kind === "filter")
-      resolved[name] = ctx.filter(ref.filter).join("\n");
+    else if (ref.kind === "filter") resolved[name] = ctx.filter(ref.filter).join("\n");
     else if (ref.kind === "field") {
       const value = ctx.getField(ref.title, ref.field);
-      if (value === undefined)
-        throw new Error(`:var ${name}: ${ref.title}!${ref.field} not found`);
+      if (value === undefined) throw new Error(`:var ${name}: ${ref.title}!${ref.field} not found`);
       resolved[name] = value;
     } else {
-      const source = blocks.find(
-        (block) => safeArgs(block.headerArgs)?.name === ref.name,
-      );
-      if (!source?.results)
-        throw new Error(
-          `:var ${name}: no results for block #${ref.name} (missing)`,
-        );
+      const source = blocks.find((block) => safeArgs(block.headerArgs)?.name === ref.name);
+      if (!source?.results) throw new Error(`:var ${name}: no results for block #${ref.name} (missing)`);
       resolved[name] = source.results.text;
     }
   }
@@ -221,11 +193,7 @@ const safeArgs = (raw: string): HeaderArgs | undefined => {
 const shellQuote = (value: string) => `'${value.replace(/'/g, "'\\''")}'`;
 
 /** Prepends one assignment per var in the block's language. Filter blocks get vars as TW variables instead. */
-export const expandVars = (
-  lang: BabelLanguage,
-  code: string,
-  vars: Record<string, string>,
-): string => {
+export const expandVars = (lang: BabelLanguage, code: string, vars: Record<string, string>): string => {
   const lines = Object.entries(vars).map(([name, value]) => {
     if (lang === "sh" || lang === "bash") return `${name}=${shellQuote(value)}`;
     if (lang === "python") return `${name} = ${JSON.stringify(value)}`;
@@ -237,10 +205,7 @@ export const expandVars = (
 };
 
 const resultsFence = (output: string) => {
-  const longest = Math.max(
-    0,
-    ...(output.match(/`+/g) ?? []).map((run) => run.length),
-  );
+  const longest = Math.max(0, ...(output.match(/`+/g) ?? []).map((run) => run.length));
   const fence = "`".repeat(Math.max(3, longest + 1));
   return `${fence}results\n${output ? `${output}\n` : ""}${fence}`;
 };
@@ -254,13 +219,8 @@ export const writeResults = (
 ): string => {
   let body = output.replace(/\n$/, "");
   if (block.results) {
-    if (insert === "append" && block.results.text)
-      body = body ? `${block.results.text}\n${body}` : block.results.text;
-    return (
-      text.slice(0, block.results.start) +
-      resultsFence(body) +
-      text.slice(block.results.end)
-    );
+    if (insert === "append" && block.results.text) body = body ? `${block.results.text}\n${body}` : block.results.text;
+    return text.slice(0, block.results.start) + resultsFence(body) + text.slice(block.results.end);
   }
   return `${text.slice(0, block.end)}\n\n${resultsFence(body)}${text.slice(block.end)}`;
 };

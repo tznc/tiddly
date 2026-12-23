@@ -4,8 +4,7 @@ import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 const WIKI_LINK = /^tiddly:\/\/wiki\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/?$/i;
 
 /** The remote wiki id in a tiddly://wiki/<id> link, or null for any other link. */
-export const parseWikiLink = (url: string): string | null =>
-  WIKI_LINK.exec(url)?.[1]?.toLowerCase() ?? null;
+export const parseWikiLink = (url: string): string | null => WIKI_LINK.exec(url)?.[1]?.toLowerCase() ?? null;
 
 /**
  * Calls `open` with the wiki id of each tiddly://wiki/<id> link: the link

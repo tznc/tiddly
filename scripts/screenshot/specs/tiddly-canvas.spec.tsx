@@ -27,7 +27,9 @@ it("captures opening the canvas pane beside the story river", async () => {
 
   await user.click(iframeQueries.getByRole("button", { name: "New canvas" }));
   await iframeQueries.findByRole("option", { name: "Untitled canvas 2" });
-  expect((iframeQueries.getByRole("combobox", { name: "Canvas" }) as HTMLSelectElement).value).toBe("Untitled canvas 2");
+  expect((iframeQueries.getByRole("combobox", { name: "Canvas" }) as HTMLSelectElement).value).toBe(
+    "Untitled canvas 2",
+  );
   await captureDocument(iframeDoc, {
     name: "tiddly-canvas-02-new-canvas",
     expectations: ["The canvas switcher now shows 'Untitled canvas 2'."],
@@ -47,7 +49,9 @@ it("captures cards on a canvas", async () => {
   render(<App />);
   const wiki = new TestWiki();
   const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
-  await twPutTiddler("Memory consolidation", { text: "Sleep moves new memories from the hippocampus into the neocortex." });
+  await twPutTiddler("Memory consolidation", {
+    text: "Sleep moves new memories from the hippocampus into the neocortex.",
+  });
   await twPutTiddler("Sleep spindles", { text: "12 to 15 Hz bursts in stage 2 sleep." });
   await twPutTiddler("Walker 2017", { text: "Sleep after learning protects new memories from interference." });
   await twPutTiddler("Thesis map", {
@@ -77,7 +81,8 @@ it("captures cards on a canvas", async () => {
   });
 
   await user.click(iframeQueries.getByRole("button", { name: /Sleep spindles/ }));
-  const riverFrame = (title: string) => iframeDoc.querySelector(`.tc-tiddler-frame[data-tiddler-title="${title}"]`) as HTMLElement | null;
+  const riverFrame = (title: string) =>
+    iframeDoc.querySelector(`.tc-tiddler-frame[data-tiddler-title="${title}"]`) as HTMLElement | null;
   await waitFor(() => expect(riverFrame("Sleep spindles")).toBeTruthy(), { timeout: 10000 });
   await captureDocument(iframeDoc, {
     name: "tiddly-canvas-06-open-in-river",
@@ -87,20 +92,21 @@ it("captures cards on a canvas", async () => {
     ],
   });
 
-  // Select another card, then locate Sleep spindles from its toolbar in the river.
   await user.click(iframeQueries.getByRole("button", { name: /Walker 2017/ }));
   await waitFor(() => expect(riverFrame("Walker 2017")).toBeTruthy());
-  await user.click(within(riverFrame("Sleep spindles") as HTMLElement).getByRole("button", { name: "Locate on canvas" }));
+  await user.click(
+    within(riverFrame("Sleep spindles") as HTMLElement).getByRole("button", { name: "Locate on canvas" }),
+  );
   await waitFor(() =>
     expect(iframeQueries.getByRole("button", { name: /Sleep spindles/, pressed: true })).toBeTruthy(),
   );
   expect(iframeQueries.getByRole("button", { name: /Walker 2017/ }).getAttribute("aria-pressed")).toBe("false");
 
-  // The river offers a drag handle while a canvas is open.
   expect(within(riverFrame("Sleep spindles") as HTMLElement).getByRole("img", { name: "Drag to canvas" })).toBeTruthy();
 
-  // Move the Walker card with the pointer, then remove it from the canvas.
-  const twWiki = (iframeWin as unknown as { $tw: { wiki: { getTiddlerText(t: string): string; tiddlerExists(t: string): boolean } } }).$tw.wiki;
+  const twWiki = (
+    iframeWin as unknown as { $tw: { wiki: { getTiddlerText(t: string): string; tiddlerExists(t: string): boolean } } }
+  ).$tw.wiki;
   const walker = iframeQueries.getByRole("button", { name: /^Walker 2017/ });
   await user.pointer([
     { keys: "[MouseLeft>]", target: walker, coords: { clientX: 20, clientY: 20 } },

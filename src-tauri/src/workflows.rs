@@ -171,8 +171,13 @@ fn next_occurrence(fields: &TwFields, now: NaiveDateTime) -> Option<NaiveDateTim
     if fields.get(FIELD_ENABLED).map(String::as_str) != Some("yes") {
         return None;
     }
-    let trigger = fields.get(FIELD_TRIGGER).map(String::as_str).unwrap_or("manual");
-    let last_run = fields.get(FIELD_LAST_RUN).and_then(|value| parse_tw_ts(value));
+    let trigger = fields
+        .get(FIELD_TRIGGER)
+        .map(String::as_str)
+        .unwrap_or("manual");
+    let last_run = fields
+        .get(FIELD_LAST_RUN)
+        .and_then(|value| parse_tw_ts(value));
 
     match trigger {
         "interval" => {
@@ -181,14 +186,27 @@ fn next_occurrence(fields: &TwFields, now: NaiveDateTime) -> Option<NaiveDateTim
                 .and_then(|value| value.parse::<i64>().ok())
                 .unwrap_or(60)
                 .max(1);
-            Some(last_run.map(|last| last + Duration::minutes(minutes)).unwrap_or(now))
+            Some(
+                last_run
+                    .map(|last| last + Duration::minutes(minutes))
+                    .unwrap_or(now),
+            )
         }
         "daily" => {
-            let time_str = fields.get(FIELD_DAILY_TIME).map(String::as_str).unwrap_or("09:00");
+            let time_str = fields
+                .get(FIELD_DAILY_TIME)
+                .map(String::as_str)
+                .unwrap_or("09:00");
             let (hour, minute) = parse_hh_mm(time_str)?;
             let today_trigger = now.date().and_hms_opt(hour, minute, 0)?;
-            let has_run_today = last_run.map(|last| last.date() >= today_trigger.date()).unwrap_or(false);
-            Some(if has_run_today { today_trigger + Duration::days(1) } else { today_trigger })
+            let has_run_today = last_run
+                .map(|last| last.date() >= today_trigger.date())
+                .unwrap_or(false);
+            Some(if has_run_today {
+                today_trigger + Duration::days(1)
+            } else {
+                today_trigger
+            })
         }
         _ => None,
     }
@@ -201,13 +219,22 @@ fn next_occurrence(fields: &TwFields, now: NaiveDateTime) -> Option<NaiveDateTim
 /// that job was dispatched) rather than a second row; a workflow with no queued job gets one
 /// inserted. Called on every scheduler tick (see `run_workflow_tick` in `lib.rs`), which is the
 /// "regular interval" at which the queue is populated in advance of jobs actually becoming due.
-pub(crate) fn populate_jobs(connection: &Connection, store: &WikiStore, wiki_root: &str, now: NaiveDateTime) -> AppResult<()> {
+pub(crate) fn populate_jobs(
+    connection: &Connection,
+    store: &WikiStore,
+    wiki_root: &str,
+    now: NaiveDateTime,
+) -> AppResult<()> {
     for fields in store.get_skinny_tiddlers() {
         if !has_tag(&fields, WORKFLOW_TAG) {
             continue;
         }
-        let Some(title) = fields.get("title") else { continue };
-        let Some(next) = next_occurrence(&fields, now) else { continue };
+        let Some(title) = fields.get("title") else {
+            continue;
+        };
+        let Some(next) = next_occurrence(&fields, now) else {
+            continue;
+        };
         let trigger = fields.get(FIELD_TRIGGER).cloned().unwrap_or_default();
         let scheduled_at = next.format("%Y%m%d%H%M%S%3f").to_string();
         connection
@@ -238,14 +265,21 @@ pub(crate) struct DispatchedJob {
 /// [`DispatchedJob`]), and the next [`populate_jobs`] pass re-queues the workflow's following
 /// occurrence from its freshly-updated `workflow-last-run`. A job whose workflow was disabled or
 /// deleted since it was queued is dropped without running.
-pub(crate) fn dispatch_due_jobs(connection: &Connection, store: &mut WikiStore, wiki_root: &str, now: NaiveDateTime) -> AppResult<Vec<DispatchedJob>> {
+pub(crate) fn dispatch_due_jobs(
+    connection: &Connection,
+    store: &mut WikiStore,
+    wiki_root: &str,
+    now: NaiveDateTime,
+) -> AppResult<Vec<DispatchedJob>> {
     let now_ts = now.format("%Y%m%d%H%M%S%3f").to_string();
     let due: Vec<(i64, String)> = {
         let mut statement = connection
             .prepare("SELECT id, workflow_title FROM workflow_jobs WHERE wiki_root = ?1 AND scheduled_at <= ?2 ORDER BY scheduled_at")
             .map_err(|error| error.to_string())?;
         let rows = statement
-            .query_map(params![wiki_root, now_ts], |row| Ok((row.get(0)?, row.get(1)?)))
+            .query_map(params![wiki_root, now_ts], |row| {
+                Ok((row.get(0)?, row.get(1)?))
+            })
             .map_err(|error| error.to_string())?
             .collect::<Result<Vec<_>, _>>()
             .map_err(|error| error.to_string())?;
@@ -271,7 +305,12 @@ pub(crate) fn dispatch_due_jobs(connection: &Connection, store: &mut WikiStore, 
             continue;
         };
         let finished_at = tw_timestamp_now();
-        dispatched.push(DispatchedJob { workflow_title, outcome, started_at, finished_at });
+        dispatched.push(DispatchedJob {
+            workflow_title,
+            outcome,
+            started_at,
+            finished_at,
+        });
     }
     Ok(dispatched)
 }
@@ -292,7 +331,11 @@ fn onsave_filter_matches(filter: &str, saved_title: &str, saved_tags: Option<&st
 /// Titles of enabled `onSave`-triggered workflows whose filter matches
 /// `saved_title`. Excludes the saved tiddler itself when it is a workflow,
 /// so a workflow can never trigger itself into a loop.
-pub(crate) fn matches_onsave(store: &WikiStore, saved_title: &str, saved_fields: &TwFields) -> Vec<String> {
+pub(crate) fn matches_onsave(
+    store: &WikiStore,
+    saved_title: &str,
+    saved_fields: &TwFields,
+) -> Vec<String> {
     let saved_tags = saved_fields.get("tags").map(String::as_str);
     store
         .get_skinny_tiddlers()
@@ -311,7 +354,11 @@ pub(crate) fn matches_onsave(store: &WikiStore, saved_title: &str, saved_fields:
         .collect()
 }
 
-fn apply_action(store: &mut WikiStore, action: &WorkflowAction, now: NaiveDateTime) -> Result<Option<(String, TwFields)>, String> {
+fn apply_action(
+    store: &mut WikiStore,
+    action: &WorkflowAction,
+    now: NaiveDateTime,
+) -> Result<Option<(String, TwFields)>, String> {
     match action {
         WorkflowAction::CreateTiddler { title, text, tags } => {
             let resolved_title = apply_placeholders(title, now);
@@ -319,7 +366,10 @@ fn apply_action(store: &mut WikiStore, action: &WorkflowAction, now: NaiveDateTi
                 return Err("createTiddler: title resolved to an empty string".to_string());
             }
             let mut fields: TwFields = BTreeMap::new();
-            fields.insert("text".to_string(), apply_placeholders(text.as_deref().unwrap_or(""), now));
+            fields.insert(
+                "text".to_string(),
+                apply_placeholders(text.as_deref().unwrap_or(""), now),
+            );
             if let Some(tags) = tags {
                 fields.insert("tags".to_string(), tags.clone());
             }
@@ -327,7 +377,11 @@ fn apply_action(store: &mut WikiStore, action: &WorkflowAction, now: NaiveDateTi
             let saved = store.get_tiddler(&resolved_title)?;
             Ok(Some((resolved_title, saved)))
         }
-        WorkflowAction::AppendText { title, text, separator } => {
+        WorkflowAction::AppendText {
+            title,
+            text,
+            separator,
+        } => {
             let title = apply_placeholders(title, now);
             let mut fields = store.get_tiddler(&title).unwrap_or_default();
             let existing = fields.get("text").cloned().unwrap_or_default();
@@ -335,14 +389,21 @@ fn apply_action(store: &mut WikiStore, action: &WorkflowAction, now: NaiveDateTi
             let combined = if existing.is_empty() {
                 addition
             } else {
-                format!("{existing}{}{addition}", separator.clone().unwrap_or_else(|| "\n".to_string()))
+                format!(
+                    "{existing}{}{addition}",
+                    separator.clone().unwrap_or_else(|| "\n".to_string())
+                )
             };
             fields.insert("text".to_string(), combined);
             store.save_tiddler(&title, fields)?;
             let saved = store.get_tiddler(&title)?;
             Ok(Some((title, saved)))
         }
-        WorkflowAction::SetField { title, field, value } => {
+        WorkflowAction::SetField {
+            title,
+            field,
+            value,
+        } => {
             if field == "title" {
                 return Err("setField: cannot set the title field".to_string());
             }
@@ -381,7 +442,11 @@ fn apply_action(store: &mut WikiStore, action: &WorkflowAction, now: NaiveDateTi
 /// (bad JSON, a failing action) are captured as an `"error"` outcome rather
 /// than propagated, so a run is always recorded — the only propagated error
 /// is the workflow tiddler itself not existing.
-pub(crate) fn run_workflow(store: &mut WikiStore, title: &str, now_ts: &str) -> AppResult<WorkflowRunOutcome> {
+pub(crate) fn run_workflow(
+    store: &mut WikiStore,
+    title: &str,
+    now_ts: &str,
+) -> AppResult<WorkflowRunOutcome> {
     let fields = store.get_tiddler(title)?;
     let now = parse_tw_ts(now_ts).unwrap_or_else(|| Utc::now().naive_utc());
 
@@ -482,7 +547,8 @@ pub(crate) fn history(
     workflow_title: Option<&str>,
     limit: usize,
 ) -> AppResult<Vec<WorkflowRunRecord>> {
-    const COLUMNS: &str = "id, workflow_title, started_at, finished_at, status, message, actions_run";
+    const COLUMNS: &str =
+        "id, workflow_title, started_at, finished_at, status, message, actions_run";
     let mut statement = if workflow_title.is_some() {
         connection.prepare(&format!(
             "SELECT {COLUMNS} FROM workflow_runs WHERE wiki_root = ?1 AND workflow_title = ?2 ORDER BY id DESC LIMIT ?3"
@@ -501,7 +567,8 @@ pub(crate) fn history(
     }
     .map_err(|error| error.to_string())?;
 
-    rows.collect::<Result<Vec<_>, _>>().map_err(|error| error.to_string())
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -533,36 +600,67 @@ mod tests {
 
     #[test]
     fn interval_workflow_next_occurrence_is_last_run_plus_interval() {
-        let mut fields = btree_map([(FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "interval"), (FIELD_INTERVAL_MINUTES, "30")]);
+        let mut fields = btree_map([
+            (FIELD_ENABLED, "yes"),
+            (FIELD_TRIGGER, "interval"),
+            (FIELD_INTERVAL_MINUTES, "30"),
+        ]);
         fields.insert(FIELD_LAST_RUN.to_string(), ts("2026-08-15 09:00:00"));
 
-        assert_eq!(next_occurrence(&fields, now("2026-08-15 09:05:00")), Some(now("2026-08-15 09:30:00")));
+        assert_eq!(
+            next_occurrence(&fields, now("2026-08-15 09:05:00")),
+            Some(now("2026-08-15 09:30:00"))
+        );
     }
 
     #[test]
     fn interval_workflow_with_no_last_run_is_due_immediately() {
-        let fields = btree_map([(FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "interval"), (FIELD_INTERVAL_MINUTES, "60")]);
-        assert_eq!(next_occurrence(&fields, now("2026-08-15 09:00:00")), Some(now("2026-08-15 09:00:00")));
+        let fields = btree_map([
+            (FIELD_ENABLED, "yes"),
+            (FIELD_TRIGGER, "interval"),
+            (FIELD_INTERVAL_MINUTES, "60"),
+        ]);
+        assert_eq!(
+            next_occurrence(&fields, now("2026-08-15 09:00:00")),
+            Some(now("2026-08-15 09:00:00"))
+        );
     }
 
     #[test]
     fn daily_workflow_next_occurrence_is_todays_time_unless_already_run_today() {
-        let mut fields = btree_map([(FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "daily"), (FIELD_DAILY_TIME, "09:00")]);
+        let mut fields = btree_map([
+            (FIELD_ENABLED, "yes"),
+            (FIELD_TRIGGER, "daily"),
+            (FIELD_DAILY_TIME, "09:00"),
+        ]);
 
         // Not yet run today: next occurrence is today's slot, whether that's still ahead...
-        assert_eq!(next_occurrence(&fields, now("2026-08-15 08:00:00")), Some(now("2026-08-15 09:00:00")));
+        assert_eq!(
+            next_occurrence(&fields, now("2026-08-15 08:00:00")),
+            Some(now("2026-08-15 09:00:00"))
+        );
         // ...or already in the past (due now).
-        assert_eq!(next_occurrence(&fields, now("2026-08-15 10:00:00")), Some(now("2026-08-15 09:00:00")));
+        assert_eq!(
+            next_occurrence(&fields, now("2026-08-15 10:00:00")),
+            Some(now("2026-08-15 09:00:00"))
+        );
 
         // Already run today: next occurrence rolls to tomorrow's slot.
         fields.insert(FIELD_LAST_RUN.to_string(), ts("2026-08-15 09:00:05"));
-        assert_eq!(next_occurrence(&fields, now("2026-08-15 12:00:00")), Some(now("2026-08-16 09:00:00")));
+        assert_eq!(
+            next_occurrence(&fields, now("2026-08-15 12:00:00")),
+            Some(now("2026-08-16 09:00:00"))
+        );
     }
 
     #[test]
     fn manual_and_onsave_triggers_have_no_next_occurrence() {
         let manual = btree_map([(FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "manual")]);
-        let onsave = btree_map([(FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "onSave"), (FIELD_ONSAVE_FILTER, "Foo")]);
+        let onsave = btree_map([
+            (FIELD_ENABLED, "yes"),
+            (FIELD_TRIGGER, "onSave"),
+            (FIELD_ONSAVE_FILTER, "Foo"),
+        ]);
         assert_eq!(next_occurrence(&manual, now("2026-08-15 09:00:00")), None);
         assert_eq!(next_occurrence(&onsave, now("2026-08-15 09:00:00")), None);
     }
@@ -571,8 +669,16 @@ mod tests {
     fn onsave_matches_exact_title_or_tag_prefix() {
         assert!(onsave_filter_matches("Daily Note", "Daily Note", None));
         assert!(!onsave_filter_matches("Daily Note", "Other Note", None));
-        assert!(onsave_filter_matches("tag:Journal", "Some Entry", Some("Journal Personal")));
-        assert!(!onsave_filter_matches("tag:Journal", "Some Entry", Some("Personal")));
+        assert!(onsave_filter_matches(
+            "tag:Journal",
+            "Some Entry",
+            Some("Journal Personal")
+        ));
+        assert!(!onsave_filter_matches(
+            "tag:Journal",
+            "Some Entry",
+            Some("Personal")
+        ));
         assert!(!onsave_filter_matches("", "Some Entry", Some("Journal")));
     }
 
@@ -603,7 +709,7 @@ mod tests {
                 {"type":"appendText","title":"Note {{date}}","text":"world"},
                 {"type":"addTag","title":"Note {{date}}","tag":"Auto"}
             ]}"#
-                .to_string(),
+            .to_string(),
         );
         store.save_tiddler("My Workflow", wf_fields).unwrap();
 
@@ -617,8 +723,11 @@ mod tests {
         assert_eq!(note.get("tags").map(String::as_str), Some("Auto"));
 
         let workflow = store.get_tiddler("My Workflow").unwrap();
-        assert_eq!(workflow.get(FIELD_LAST_STATUS).map(String::as_str), Some("success"));
-        assert!(workflow.get(FIELD_LAST_RUN).is_some());
+        assert_eq!(
+            workflow.get(FIELD_LAST_STATUS).map(String::as_str),
+            Some("success")
+        );
+        assert!(workflow.contains_key(FIELD_LAST_RUN));
     }
 
     #[test]
@@ -628,7 +737,11 @@ mod tests {
         store
             .save_tiddler(
                 "Bad Workflow",
-                btree_map([("tags", WORKFLOW_TAG), (FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "manual")]),
+                btree_map([
+                    ("tags", WORKFLOW_TAG),
+                    (FIELD_ENABLED, "yes"),
+                    (FIELD_TRIGGER, "manual"),
+                ]),
             )
             .unwrap();
         let mut fields = store.get_tiddler("Bad Workflow").unwrap();
@@ -640,7 +753,10 @@ mod tests {
         assert!(outcome.message.contains("Invalid workflow JSON"));
 
         let workflow = store.get_tiddler("Bad Workflow").unwrap();
-        assert_eq!(workflow.get(FIELD_LAST_STATUS).map(String::as_str), Some("error"));
+        assert_eq!(
+            workflow.get(FIELD_LAST_STATUS).map(String::as_str),
+            Some("error")
+        );
     }
 
     #[test]
@@ -658,7 +774,9 @@ mod tests {
                 ]),
             )
             .unwrap();
-        store.save_tiddler("Not A Workflow", btree_map([("text", "hi")])).unwrap();
+        store
+            .save_tiddler("Not A Workflow", btree_map([("text", "hi")]))
+            .unwrap();
 
         let saved_fields = btree_map([("title", "Journal Entry"), ("tags", "Journal")]);
         let matched = matches_onsave(&store, "Journal Entry", &saved_fields);
@@ -670,7 +788,11 @@ mod tests {
         assert!(matched_self.is_empty());
     }
 
-    fn queued_job(connection: &Connection, wiki_root: &str, title: &str) -> Option<(String, String)> {
+    fn queued_job(
+        connection: &Connection,
+        wiki_root: &str,
+        title: &str,
+    ) -> Option<(String, String)> {
         connection
             .query_row(
                 "SELECT trigger, scheduled_at FROM workflow_jobs WHERE wiki_root = ?1 AND workflow_title = ?2",
@@ -689,19 +811,47 @@ mod tests {
         init_schema(&connection).unwrap();
 
         store
-            .save_tiddler("Interval WF", btree_map([("tags", WORKFLOW_TAG), (FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "interval"), (FIELD_INTERVAL_MINUTES, "5")]))
+            .save_tiddler(
+                "Interval WF",
+                btree_map([
+                    ("tags", WORKFLOW_TAG),
+                    (FIELD_ENABLED, "yes"),
+                    (FIELD_TRIGGER, "interval"),
+                    (FIELD_INTERVAL_MINUTES, "5"),
+                ]),
+            )
             .unwrap();
         store
-            .save_tiddler("Disabled WF", btree_map([("tags", WORKFLOW_TAG), (FIELD_ENABLED, "no"), (FIELD_TRIGGER, "interval"), (FIELD_INTERVAL_MINUTES, "5")]))
+            .save_tiddler(
+                "Disabled WF",
+                btree_map([
+                    ("tags", WORKFLOW_TAG),
+                    (FIELD_ENABLED, "no"),
+                    (FIELD_TRIGGER, "interval"),
+                    (FIELD_INTERVAL_MINUTES, "5"),
+                ]),
+            )
             .unwrap();
         store
-            .save_tiddler("Manual WF", btree_map([("tags", WORKFLOW_TAG), (FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "manual")]))
+            .save_tiddler(
+                "Manual WF",
+                btree_map([
+                    ("tags", WORKFLOW_TAG),
+                    (FIELD_ENABLED, "yes"),
+                    (FIELD_TRIGGER, "manual"),
+                ]),
+            )
             .unwrap();
-        store.save_tiddler("Not A Workflow", btree_map([("text", "hi")])).unwrap();
+        store
+            .save_tiddler("Not A Workflow", btree_map([("text", "hi")]))
+            .unwrap();
 
         populate_jobs(&connection, &store, "/wiki", now("2026-08-15 09:00:00")).unwrap();
 
-        assert_eq!(queued_job(&connection, "/wiki", "Interval WF"), Some(("interval".to_string(), ts("2026-08-15 09:00:00"))));
+        assert_eq!(
+            queued_job(&connection, "/wiki", "Interval WF"),
+            Some(("interval".to_string(), ts("2026-08-15 09:00:00")))
+        );
         assert_eq!(queued_job(&connection, "/wiki", "Disabled WF"), None);
         assert_eq!(queued_job(&connection, "/wiki", "Manual WF"), None);
         assert_eq!(queued_job(&connection, "/wiki", "Not A Workflow"), None);
@@ -714,11 +864,22 @@ mod tests {
         let connection = Connection::open_in_memory().unwrap();
         init_schema(&connection).unwrap();
         store
-            .save_tiddler("WF", btree_map([("tags", WORKFLOW_TAG), (FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "interval"), (FIELD_INTERVAL_MINUTES, "60")]))
+            .save_tiddler(
+                "WF",
+                btree_map([
+                    ("tags", WORKFLOW_TAG),
+                    (FIELD_ENABLED, "yes"),
+                    (FIELD_TRIGGER, "interval"),
+                    (FIELD_INTERVAL_MINUTES, "60"),
+                ]),
+            )
             .unwrap();
 
         populate_jobs(&connection, &store, "/wiki", now("2026-08-15 09:00:00")).unwrap();
-        assert_eq!(queued_job(&connection, "/wiki", "WF"), Some(("interval".to_string(), ts("2026-08-15 09:00:00"))));
+        assert_eq!(
+            queued_job(&connection, "/wiki", "WF"),
+            Some(("interval".to_string(), ts("2026-08-15 09:00:00")))
+        );
 
         // Editing the interval before the job is dispatched reschedules it in place on the next populate pass.
         let mut fields = store.get_tiddler("WF").unwrap();
@@ -729,7 +890,10 @@ mod tests {
         let count: i64 = connection
             .query_row("SELECT COUNT(*) FROM workflow_jobs WHERE wiki_root = '/wiki' AND workflow_title = 'WF'", [], |row| row.get(0))
             .unwrap();
-        assert_eq!(count, 1, "editing config before dispatch must update the existing row, not add a second one");
+        assert_eq!(
+            count, 1,
+            "editing config before dispatch must update the existing row, not add a second one"
+        );
     }
 
     #[test]
@@ -739,18 +903,29 @@ mod tests {
         let connection = Connection::open_in_memory().unwrap();
         init_schema(&connection).unwrap();
         store
-            .save_tiddler("WF", btree_map([("tags", WORKFLOW_TAG), (FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "interval"), (FIELD_INTERVAL_MINUTES, "60")]))
+            .save_tiddler(
+                "WF",
+                btree_map([
+                    ("tags", WORKFLOW_TAG),
+                    (FIELD_ENABLED, "yes"),
+                    (FIELD_TRIGGER, "interval"),
+                    (FIELD_INTERVAL_MINUTES, "60"),
+                ]),
+            )
             .unwrap();
 
         populate_jobs(&connection, &store, "/wiki", now("2026-08-15 09:00:00")).unwrap();
 
         // Not due yet: dispatching before the scheduled time runs nothing and leaves the job queued.
-        let none_due = dispatch_due_jobs(&connection, &mut store, "/wiki", now("2026-08-15 08:00:00")).unwrap();
+        let none_due =
+            dispatch_due_jobs(&connection, &mut store, "/wiki", now("2026-08-15 08:00:00"))
+                .unwrap();
         assert!(none_due.is_empty());
         assert!(queued_job(&connection, "/wiki", "WF").is_some());
 
         // Due: dispatching at/after the scheduled time runs it and removes it from the queue.
-        let due = dispatch_due_jobs(&connection, &mut store, "/wiki", now("2026-08-15 09:00:00")).unwrap();
+        let due = dispatch_due_jobs(&connection, &mut store, "/wiki", now("2026-08-15 09:00:00"))
+            .unwrap();
         assert_eq!(due.len(), 1);
         assert_eq!(due[0].workflow_title, "WF");
         assert_eq!(due[0].outcome.status, "success");
@@ -764,10 +939,26 @@ mod tests {
         let connection = Connection::open_in_memory().unwrap();
         init_schema(&connection).unwrap();
         store
-            .save_tiddler("Disable Me", btree_map([("tags", WORKFLOW_TAG), (FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "interval"), (FIELD_INTERVAL_MINUTES, "60")]))
+            .save_tiddler(
+                "Disable Me",
+                btree_map([
+                    ("tags", WORKFLOW_TAG),
+                    (FIELD_ENABLED, "yes"),
+                    (FIELD_TRIGGER, "interval"),
+                    (FIELD_INTERVAL_MINUTES, "60"),
+                ]),
+            )
             .unwrap();
         store
-            .save_tiddler("Delete Me", btree_map([("tags", WORKFLOW_TAG), (FIELD_ENABLED, "yes"), (FIELD_TRIGGER, "interval"), (FIELD_INTERVAL_MINUTES, "60")]))
+            .save_tiddler(
+                "Delete Me",
+                btree_map([
+                    ("tags", WORKFLOW_TAG),
+                    (FIELD_ENABLED, "yes"),
+                    (FIELD_TRIGGER, "interval"),
+                    (FIELD_INTERVAL_MINUTES, "60"),
+                ]),
+            )
             .unwrap();
         populate_jobs(&connection, &store, "/wiki", now("2026-08-15 09:00:00")).unwrap();
 
@@ -776,7 +967,9 @@ mod tests {
         store.save_tiddler("Disable Me", fields).unwrap();
         store.delete_tiddler("Delete Me").unwrap();
 
-        let dispatched = dispatch_due_jobs(&connection, &mut store, "/wiki", now("2026-08-15 09:00:00")).unwrap();
+        let dispatched =
+            dispatch_due_jobs(&connection, &mut store, "/wiki", now("2026-08-15 09:00:00"))
+                .unwrap();
         assert!(dispatched.is_empty());
         assert_eq!(queued_job(&connection, "/wiki", "Disable Me"), None);
         assert_eq!(queued_job(&connection, "/wiki", "Delete Me"), None);
@@ -787,7 +980,17 @@ mod tests {
         let connection = Connection::open_in_memory().unwrap();
         init_schema(&connection).unwrap();
         for index in 0..3 {
-            record_run(&connection, "/wiki", "WF", &ts("2026-08-15 09:00:00"), &ts("2026-08-15 09:00:01"), "success", &format!("run {index}"), 1).unwrap();
+            record_run(
+                &connection,
+                "/wiki",
+                "WF",
+                &ts("2026-08-15 09:00:00"),
+                &ts("2026-08-15 09:00:01"),
+                "success",
+                &format!("run {index}"),
+                1,
+            )
+            .unwrap();
         }
         let all = history(&connection, "/wiki", None, 10).unwrap();
         assert_eq!(all.len(), 3);

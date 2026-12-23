@@ -5,6 +5,8 @@ import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./tests",
+  // tests/supabase/ needs the local Supabase stack: `npm run test:supabase` runs it.
+  testIgnore: "supabase/**",
   // One X display, native dialogs found by window name: one app at a time.
   workers: 1,
   fullyParallel: false,

@@ -30,14 +30,21 @@ export const meterDeps = (db: SupabaseClient, stripe: Stripe): MeterDeps & CallD
     return data as PendingCall[];
   },
   call: async (usageId) => {
-    const { data: usage, error } = await db.from("ai_usage")
+    const { data: usage, error } = await db
+      .from("ai_usage")
       .select("user_id, billed_microdollars, created_at")
-      .eq("id", usageId).eq("status", "settled").gt("billed_microdollars", 0).is("meter_reported_at", null)
+      .eq("id", usageId)
+      .eq("status", "settled")
+      .gt("billed_microdollars", 0)
+      .is("meter_reported_at", null)
       .maybeSingle();
     if (error) throw error;
     if (!usage) return null;
-    const { data: ent, error: entError } = await db.from("entitlements")
-      .select("stripe_customer_id").eq("user_id", usage.user_id).maybeSingle();
+    const { data: ent, error: entError } = await db
+      .from("entitlements")
+      .select("stripe_customer_id")
+      .eq("user_id", usage.user_id)
+      .maybeSingle();
     if (entError) throw entError;
     if (!ent?.stripe_customer_id) return null;
     return {

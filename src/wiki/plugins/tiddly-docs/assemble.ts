@@ -25,12 +25,9 @@ const SOURCE_FORMATS: Record<string, string> = {
  * The Weavon reader for a tiddler type. Formats Weavon reads pass through as source;
  * anything else (wikitext above all) is rendered to HTML by TiddlyWiki first.
  */
-export const sectionFormat = (type: unknown): string =>
-  (typeof type === "string" && SOURCE_FORMATS[type]) || "html";
+export const sectionFormat = (type: unknown): string => (typeof type === "string" && SOURCE_FORMATS[type]) || "html";
 
-export type Block =
-  | { kind: "text"; text: string }
-  | { kind: "transclude"; title: string; template: string | null };
+export type Block = { kind: "text"; text: string } | { kind: "transclude"; title: string; template: string | null };
 
 const TRANSCLUSION_LINE = /^\{\{([^{}|]+?)(?:\|\|([^{}]+?))?\}\}$/;
 
@@ -60,8 +57,7 @@ export const splitBlocks = (text: string): Block[] => {
   return blocks;
 };
 
-const MULTILINE_DEFINITION =
-  /^\\(define|procedure|function|widget)\s+\S+\([^)]*\)\s*$/;
+const MULTILINE_DEFINITION = /^\\(define|procedure|function|widget)\s+\S+\([^)]*\)\s*$/;
 
 /** The pragma lines (`\define`, `\whitespace`, …) at the top of a wikitext body. */
 export const leadingPragmas = (text: string): string => {
@@ -81,11 +77,7 @@ export const leadingPragmas = (text: string): string => {
   return kept.join("\n").trim();
 };
 
-const renderWikitext = (
-  wiki: DocWiki,
-  owner: string,
-  text: string,
-): DocSection => ({
+const renderWikitext = (wiki: DocWiki, owner: string, text: string): DocSection => ({
   title: null,
   format: "html",
   source: wiki.renderText("text/html", "text/vnd.tiddlywiki", text, {
@@ -97,9 +89,7 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
   const tiddler = wiki.getTiddler(title);
   if (!tiddler) {
     throw new Error(
-      path.length
-        ? `Transcluded tiddler not found: ${title} (in ${path.at(-1)})`
-        : `Tiddler not found: ${title}`,
+      path.length ? `Transcluded tiddler not found: ${title} (in ${path.at(-1)})` : `Tiddler not found: ${title}`,
     );
   }
   const body = String(tiddler.fields.text ?? "");
@@ -107,23 +97,15 @@ const expand = (wiki: DocWiki, title: string, path: string[]): DocSection[] => {
   const pragmas = format === "html" ? leadingPragmas(body) : "";
   return splitBlocks(body).flatMap((block): DocSection[] => {
     if (block.kind === "transclude") {
-      if (block.template)
-        return [
-          renderWikitext(wiki, title, `{{${block.title}||${block.template}}}`),
-        ];
+      if (block.template) return [renderWikitext(wiki, title, `{{${block.title}||${block.template}}}`)];
       if ([...path, title].includes(block.title)) {
-        throw new Error(
-          `Circular transclusion: ${[...path, title, block.title].join(" → ")}`,
-        );
+        throw new Error(`Circular transclusion: ${[...path, title, block.title].join(" → ")}`);
       }
       return expand(wiki, block.title, [...path, title]);
     }
     if (format !== "html") return [{ title: null, format, source: block.text }];
     if (block.text === pragmas) return [];
-    const text =
-      pragmas && !block.text.startsWith(pragmas)
-        ? `${pragmas}\n${block.text}`
-        : block.text;
+    const text = pragmas && !block.text.startsWith(pragmas) ? `${pragmas}\n${block.text}` : block.text;
     return [renderWikitext(wiki, title, text)];
   });
 };
@@ -139,10 +121,7 @@ export const buildDocRequest = (wiki: DocWiki, title: string): DocRequest => {
   if (!tiddler) throw new Error(`Tiddler not found: ${title}`);
   const { fields } = tiddler;
   return {
-    title:
-      typeof fields["doc-title"] === "string" && fields["doc-title"]
-        ? fields["doc-title"]
-        : title,
+    title: typeof fields["doc-title"] === "string" && fields["doc-title"] ? fields["doc-title"] : title,
     authors: parseTwList(fields["doc-authors"]),
     sections: expand(wiki, title, []),
   };
@@ -153,20 +132,13 @@ export const buildDocRequest = (wiki: DocWiki, title: string): DocRequest => {
  * (and template) it transcludes at block level. No rendering, so cheap enough to
  * decide on each wiki change whether a preview needs refreshing.
  */
-export const docTitles = (
-  wiki: DocWiki,
-  title: string,
-  seen: string[] = [],
-): string[] => {
+export const docTitles = (wiki: DocWiki, title: string, seen: string[] = []): string[] => {
   if (seen.includes(title)) return seen;
   seen.push(title);
-  for (const block of splitBlocks(
-    String(wiki.getTiddler(title)?.fields.text ?? ""),
-  )) {
+  for (const block of splitBlocks(String(wiki.getTiddler(title)?.fields.text ?? ""))) {
     if (block.kind !== "transclude") continue;
     docTitles(wiki, block.title, seen);
-    if (block.template && !seen.includes(block.template))
-      seen.push(block.template);
+    if (block.template && !seen.includes(block.template)) seen.push(block.template);
   }
   return seen;
 };

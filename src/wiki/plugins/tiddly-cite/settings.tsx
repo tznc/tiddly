@@ -3,32 +3,12 @@
  * list at the end of notes. Sources are kept per wiki by the Rust side; style and reference list
  * are config tiddlers in the wiki.
  */
-import {
-  type ReactElement,
-  useCallback,
-  useEffect,
-  useId,
-  useState,
-} from "react";
+import { type ReactElement, useCallback, useEffect, useId, useState } from "react";
 
-import type {
-  CiteSourceStatus,
-  CiteStyle,
-  TauriBridge,
-  ZoteroStatus,
-} from "../../bridge";
+import type { CiteSourceStatus, CiteStyle, TauriBridge, ZoteroStatus } from "../../bridge";
 import { Button } from "../components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from "../components/ui/dialog";
-import {
-  NativeSelect,
-  NativeSelectOption,
-} from "../components/ui/native-select";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { Switch } from "../components/ui/switch";
 import { AUTO_BIBLIOGRAPHY_CONFIG, STYLE_CONFIG } from "./config";
 
@@ -70,9 +50,7 @@ function SettingRow({
         ) : (
           <p className="text-sm">{label}</p>
         )}
-        {description ? (
-          <p className="text-xs text-muted-foreground">{description}</p>
-        ) : null}
+        {description ? <p className="text-xs text-muted-foreground">{description}</p> : null}
       </div>
       {control}
     </div>
@@ -93,19 +71,13 @@ export function CitationSettingsDialog({
   const [sources, setSources] = useState<CiteSourceStatus[]>([]);
   const [zotero, setZotero] = useState<ZoteroStatus | null>(null);
   const [styles, setStyles] = useState<CiteStyle[]>([]);
-  const [style, setStyle] = useState(
-    () => wiki.getText(STYLE_CONFIG).trim() || "apa",
-  );
-  const [autoList, setAutoList] = useState(
-    () => wiki.getText(AUTO_BIBLIOGRAPHY_CONFIG).trim() === "yes",
-  );
+  const [style, setStyle] = useState(() => wiki.getText(STYLE_CONFIG).trim() || "apa");
+  const [autoList, setAutoList] = useState(() => wiki.getText(AUTO_BIBLIOGRAPHY_CONFIG).trim() === "yes");
   const [error, setError] = useState<string | null>(null);
   const styleId = useId();
 
   const refresh = useCallback(() => {
-    api
-      .cite_sources()
-      .then(setSources, (reason: unknown) => setError(String(reason)));
+    api.cite_sources().then(setSources, (reason: unknown) => setError(String(reason)));
     api.zotero_status().then(setZotero, () => setZotero(null));
   }, [api]);
   useEffect(() => {
@@ -125,15 +97,11 @@ export function CitationSettingsDialog({
 
   const zoteroOn = sources.some((source) => source.path === ZOTERO_SOURCE);
   const files = sources.filter((source) => source.path !== ZOTERO_SOURCE);
-  const zoteroNote =
-    zotero?.error ??
-    (zotero ? "Zotero is running with Better BibTeX." : "Checking Zotero…");
-  const customStyle =
-    style !== "" && !styles.some((entry) => entry.id === style);
+  const zoteroNote = zotero?.error ?? (zotero ? "Zotero is running with Better BibTeX." : "Checking Zotero…");
+  const customStyle = style !== "" && !styles.some((entry) => entry.id === style);
 
   const addFiles = async () => {
-    for (const path of await api.pick_bibliography_files())
-      await run(api.cite_add_source(path));
+    for (const path of await api.pick_bibliography_files()) await run(api.cite_add_source(path));
   };
 
   return (
@@ -141,9 +109,7 @@ export function CitationSettingsDialog({
       <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Citations</DialogTitle>
-          <DialogDescription>
-            Where your sources come from and how citations look in this wiki.
-          </DialogDescription>
+          <DialogDescription>Where your sources come from and how citations look in this wiki.</DialogDescription>
         </DialogHeader>
         <div className="space-y-5 pt-1">
           <section className="space-y-2">
@@ -154,11 +120,7 @@ export function CitationSettingsDialog({
                   aria-label="Use Zotero on this computer"
                   checked={zoteroOn}
                   onCheckedChange={(on) =>
-                    run(
-                      on
-                        ? api.cite_add_source(ZOTERO_SOURCE)
-                        : api.cite_remove_source(ZOTERO_SOURCE),
-                    ).then(refresh)
+                    run(on ? api.cite_add_source(ZOTERO_SOURCE) : api.cite_remove_source(ZOTERO_SOURCE)).then(refresh)
                   }
                 />
               }
@@ -169,8 +131,8 @@ export function CitationSettingsDialog({
           <section className="space-y-2">
             <h3 className="text-sm font-medium">Library files</h3>
             <p className="text-xs text-muted-foreground">
-              BibTeX, BibLaTeX, RIS or CSL-JSON files, for example a Better
-              BibTeX auto-export. They reload when they change.
+              BibTeX, BibLaTeX, RIS or CSL-JSON files, for example a Better BibTeX auto-export. They reload when they
+              change.
             </p>
             <ul className="space-y-1">
               {files.map((file) => (
@@ -180,20 +142,11 @@ export function CitationSettingsDialog({
                 >
                   <div className="min-w-0">
                     <p className="truncate text-sm">{file.path}</p>
-                    <p
-                      className={
-                        file.error
-                          ? "text-xs text-destructive"
-                          : "text-xs text-muted-foreground"
-                      }
-                    >
+                    <p className={file.error ? "text-xs text-destructive" : "text-xs text-muted-foreground"}>
                       {file.error ?? `${file.entries} sources`}
                     </p>
                   </div>
-                  <Button
-                    onClick={() => run(api.cite_remove_source(file.path))}
-                    variant="ghost"
-                  >
+                  <Button onClick={() => run(api.cite_remove_source(file.path))} variant="ghost">
                     Remove
                   </Button>
                 </li>
@@ -206,6 +159,7 @@ export function CitationSettingsDialog({
             <SettingRow
               control={
                 <NativeSelect
+                  size="sm"
                   id={styleId}
                   onChange={(event) => {
                     setStyle(event.target.value);
@@ -218,11 +172,7 @@ export function CitationSettingsDialog({
                       {entry.title}
                     </NativeSelectOption>
                   ))}
-                  {customStyle ? (
-                    <NativeSelectOption value={style}>
-                      {style}
-                    </NativeSelectOption>
-                  ) : null}
+                  {customStyle ? <NativeSelectOption value={style}>{style}</NativeSelectOption> : null}
                 </NativeSelect>
               }
               htmlFor={styleId}

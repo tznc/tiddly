@@ -20,7 +20,11 @@ export const FIRST_PARTY_PLUGINS: FirstPartyPlugin[] = [
   { slug: "tiddly-cite", name: "Citations", description: "Pandoc citations from BibTeX, CSL-JSON and Zotero." },
   { slug: "tiddly-excalidraw", name: "Drawings", description: "Excalidraw drawings in tiddlers." },
   { slug: "tiddly-cmdk", name: "Command palette", description: "Keyboard command palette and quick search." },
-  { slug: "tiddly-docs", name: "Documents", description: "Export tiddlers and documents as PDF, Word, LaTeX and more." },
+  {
+    slug: "tiddly-docs",
+    name: "Documents",
+    description: "Export tiddlers and documents as PDF, Word, LaTeX and more.",
+  },
   { slug: "tiddly-graph", name: "Graph", description: "Graph of links between tiddlers." },
   { slug: "tiddly-history", name: "Version history", description: "Browse and restore earlier versions of a tiddler." },
   { slug: "tiddly-inbox", name: "Inbox", description: "Inbox, snooze and daily journal." },
@@ -31,6 +35,7 @@ export const FIRST_PARTY_PLUGINS: FirstPartyPlugin[] = [
   { slug: "tiddly-tag-editor", name: "Tag editor", description: "Inline tag editing." },
   { slug: "tiddly-trash", name: "Trash", description: "Move tiddlers to trash and restore them." },
   { slug: "tiddly-tree", name: "Trees", description: "Tree view of tiddler hierarchies." },
+  { slug: "tiddly-ui", name: "UI kit", description: "React components for building plugin interfaces." },
   { slug: "tiddly-workflows", name: "Workflows", description: "Scheduled and on-save workflows." },
   { slug: "tiddly-zettelkasten", name: "Zettelkasten", description: "Zettelkasten notes and views." },
 ];

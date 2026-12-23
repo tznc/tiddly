@@ -38,7 +38,12 @@ const toQuestion = (raw: unknown): OptionsQuestion | null => {
       return null;
     })
     .filter((option): option is OptionChoice => option !== null);
-  return { question: value.question, multiple: value.multiple === true, allowOther: value.allowOther !== false, options };
+  return {
+    question: value.question,
+    multiple: value.multiple === true,
+    allowOther: value.allowOther !== false,
+    options,
+  };
 };
 
 /** Splits a trailing ```options block off an assistant reply. Malformed blocks stay as text. */

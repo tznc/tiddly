@@ -49,14 +49,7 @@ function TagEditor({ tiddlerTitle, onChange }: TagEditorProps): ReactElement {
     return parseTwList(fields?.tags);
   }, [tiddlerTitle]);
 
-  return (
-    <MultiSelect
-      options={options}
-      defaultValue={defaultValue}
-      onValueChange={onChange}
-      placeholder="Add tags"
-    />
-  );
+  return <MultiSelect options={options} defaultValue={defaultValue} onValueChange={onChange} placeholder="Add tags" />;
 }
 
 class TagEditorWidget extends BaseWidget {
@@ -70,9 +63,7 @@ class TagEditorWidget extends BaseWidget {
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
     this.root = createRoot(container);
-    this.root.render(
-      <TagEditor tiddlerTitle={this.getAttribute("tiddler")} onChange={this.updateTags} />,
-    );
+    this.root.render(<TagEditor tiddlerTitle={this.getAttribute("tiddler")} onChange={this.updateTags} />);
   }
 
   refresh(_changedTiddlers: Record<string, boolean>): boolean {

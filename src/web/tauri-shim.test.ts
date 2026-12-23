@@ -1,13 +1,19 @@
 import { describe, expect, it, vi } from "vitest";
 import { type WebCore, installTauriShim } from "./tauri-shim";
 
-// The test reaches into the untyped globals the shim installs.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Loose = Record<string, any>;
+type Internals = {
+  invoke: (cmd: string, args: unknown) => Promise<unknown>;
+  transformCallback: (callback: (response: unknown) => void) => number;
+  unregisterCallback: (id: number) => void;
+  metadata: { currentWindow: { label: string }; currentWebview: { label: string } };
+};
 
-const fakeCore = (
-  answer: (cmd: string, args: unknown) => unknown,
-): WebCore => ({
+type Loose = Record<string, unknown> & {
+  __TAURI_INTERNALS__: Internals;
+  __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener: (event: string, id: unknown) => void };
+} & Record<`_${number}`, (response: unknown) => void>;
+
+const fakeCore = (answer: (cmd: string, args: unknown) => unknown): WebCore => ({
   invoke: (cmd, args) => {
     const result = answer(cmd, JSON.parse(args));
     if (result instanceof Error) throw result;
@@ -15,10 +21,8 @@ const fakeCore = (
   },
 });
 
-const setup = (
-  answer: (cmd: string, args: unknown) => unknown = () => null,
-) => {
-  const target: Loose = {};
+const setup = (answer: (cmd: string, args: unknown) => unknown = () => null) => {
+  const target = {} as Loose;
   const loadCore = vi.fn(async () => fakeCore(answer));
   installTauriShim(target, loadCore);
   return { internals: target.__TAURI_INTERNALS__, target, loadCore };
@@ -31,9 +35,7 @@ describe("installTauriShim", () => {
       text: "hi",
     }));
     const { internals } = setup(answer);
-    await expect(
-      internals.invoke("tw_get_tiddler", { title: "A" }),
-    ).resolves.toEqual({
+    await expect(internals.invoke("tw_get_tiddler", { title: "A" })).resolves.toEqual({
       title: "A",
       text: "hi",
     });
@@ -49,12 +51,8 @@ describe("installTauriShim", () => {
   });
 
   it("rejects when the core refuses a command", async () => {
-    const { internals } = setup(
-      () => new Error("save_wiki is not available on the web"),
-    );
-    await expect(internals.invoke("save_wiki", {})).rejects.toBe(
-      "save_wiki is not available on the web",
-    );
+    const { internals } = setup(() => new Error("save_wiki is not available on the web"));
+    await expect(internals.invoke("save_wiki", {})).rejects.toBe("save_wiki is not available on the web");
   });
 
   it("answers event listen/unlisten without the core", async () => {
@@ -64,20 +62,14 @@ describe("installTauriShim", () => {
       event: "b",
     });
     expect(second).not.toBe(first);
-    await expect(
-      internals.invoke("plugin:event|unlisten", {}),
-    ).resolves.toBeNull();
-    expect(() =>
-      target.__TAURI_EVENT_PLUGIN_INTERNALS__.unregisterListener("a", first),
-    ).not.toThrow();
+    await expect(internals.invoke("plugin:event|unlisten", {})).resolves.toBeNull();
+    expect(() => target.__TAURI_EVENT_PLUGIN_INTERNALS__.unregisterListener("a", first)).not.toThrow();
     expect(loadCore).not.toHaveBeenCalled();
   });
 
   it("rejects other plugin commands", async () => {
     const { internals } = setup();
-    await expect(
-      internals.invoke("plugin:deep-link|get_current", {}),
-    ).rejects.toMatch(/not available on the web/);
+    await expect(internals.invoke("plugin:deep-link|get_current", {})).rejects.toMatch(/not available on the web/);
   });
 
   it("registers callbacks under ids and drops them on unregister", () => {
@@ -97,10 +89,8 @@ describe("installTauriShim", () => {
   });
 
   it("waits for a core that answers asynchronously, like the worker", async () => {
-    const target: Loose = {};
+    const target = {} as Loose;
     installTauriShim(target, async () => ({ invoke: async () => '{"a":1}' }));
-    await expect(
-      target.__TAURI_INTERNALS__.invoke("tw_get_status", {}),
-    ).resolves.toEqual({ a: 1 });
+    await expect(target.__TAURI_INTERNALS__.invoke("tw_get_status", {})).resolves.toEqual({ a: 1 });
   });
 });

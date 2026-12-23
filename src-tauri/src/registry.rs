@@ -32,18 +32,28 @@ fn rest(auth: &HostedAuth, method: &'static str, path: &str, body: Option<Value>
     let mut headers = vec![
         ("content-type".to_string(), "application/json".to_string()),
         ("apikey".to_string(), auth.api_key.clone()),
-        ("authorization".to_string(), format!("Bearer {}", auth.access_token)),
+        (
+            "authorization".to_string(),
+            format!("Bearer {}", auth.access_token),
+        ),
     ];
     if method == "POST" {
         headers.push(("prefer".to_string(), "return=representation".to_string()));
     }
-    HttpCall { method, url: format!("{}/rest/v1/{path}", auth.project_url.trim_end_matches('/')), headers, body }
+    HttpCall {
+        method,
+        url: format!("{}/rest/v1/{path}", auth.project_url.trim_end_matches('/')),
+        headers,
+        body,
+    }
 }
 
 fn encode(text: &str) -> String {
     text.bytes()
         .map(|byte| match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => (byte as char).to_string(),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (byte as char).to_string()
+            }
             _ => format!("%{byte:02X}"),
         })
         .collect()
@@ -52,10 +62,15 @@ fn encode(text: &str) -> String {
 /// Visible plugins, newest first; `query` matches name or description.
 pub fn search_call(auth: &HostedAuth, query: &str) -> HttpCall {
     let mut path = "registry_plugins?select=slug,name,description,latest_version,has_javascript,updated_at&order=updated_at.desc&limit=50".to_string();
-    let query: String = query.chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-').collect();
+    let query: String = query
+        .chars()
+        .filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-')
+        .collect();
     if !query.trim().is_empty() {
         let pattern = encode(&format!("*{}*", query.trim()));
-        path.push_str(&format!("&or=(name.ilike.{pattern},description.ilike.{pattern})"));
+        path.push_str(&format!(
+            "&or=(name.ilike.{pattern},description.ilike.{pattern})"
+        ));
     }
     rest(auth, "GET", &path, None)
 }
@@ -111,13 +126,22 @@ pub fn to_registry_pack(fields: &TwFields) -> Result<(String, String), String> {
 /// Checks a downloaded pack against its hash and namespace and returns its fields.
 pub fn verify_download(slug: &str, row: &Value) -> Result<TwFields, String> {
     let pack = row["pack"].as_str().ok_or("The registry sent no plugin.")?;
-    let hash: String = Sha256::digest(pack.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
+    let hash: String = Sha256::digest(pack.as_bytes())
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     if row["sha256"].as_str() != Some(hash.as_str()) {
         return Err("The downloaded plugin does not match its published hash.".into());
     }
-    let mut tiddlers: Vec<TwFields> = serde_json::from_str(pack).map_err(|_| "The plugin is not a TiddlyWiki JSON export.")?;
-    let fields = tiddlers.pop().filter(|_| tiddlers.is_empty()).ok_or("The plugin must be exactly one tiddler.")?;
-    if fields.get("title").map(String::as_str) != Some(&format!("{REGISTRY_PREFIX}{slug}")) || !fields.contains_key("plugin-type") {
+    let mut tiddlers: Vec<TwFields> =
+        serde_json::from_str(pack).map_err(|_| "The plugin is not a TiddlyWiki JSON export.")?;
+    let fields = tiddlers
+        .pop()
+        .filter(|_| tiddlers.is_empty())
+        .ok_or("The plugin must be exactly one tiddler.")?;
+    if fields.get("title").map(String::as_str) != Some(&format!("{REGISTRY_PREFIX}{slug}"))
+        || !fields.contains_key("plugin-type")
+    {
         return Err(format!("The plugin is not titled {REGISTRY_PREFIX}{slug}."));
     }
     Ok(fields)
@@ -128,7 +152,11 @@ mod tests {
     use super::*;
 
     fn auth() -> HostedAuth {
-        HostedAuth { project_url: "https://x.supabase.co/".into(), api_key: "anon".into(), access_token: "jwt".into() }
+        HostedAuth {
+            project_url: "https://x.supabase.co/".into(),
+            api_key: "anon".into(),
+            access_token: "jwt".into(),
+        }
     }
 
     fn user_pack() -> TwFields {
@@ -149,9 +177,18 @@ mod tests {
     #[test]
     fn search_filters_by_name_or_description_and_strips_operators() {
         let call = search_call(&auth(), "habit) or(");
-        assert!(call.url.starts_with("https://x.supabase.co/rest/v1/registry_plugins?select="));
-        assert!(call.url.ends_with("&or=(name.ilike.%2Ahabit%20or%2A,description.ilike.%2Ahabit%20or%2A)"), "{}", call.url);
-        assert!(call.headers.contains(&("authorization".into(), "Bearer jwt".into())));
+        assert!(call
+            .url
+            .starts_with("https://x.supabase.co/rest/v1/registry_plugins?select="));
+        assert!(
+            call.url
+                .ends_with("&or=(name.ilike.%2Ahabit%20or%2A,description.ilike.%2Ahabit%20or%2A)"),
+            "{}",
+            call.url
+        );
+        assert!(call
+            .headers
+            .contains(&("authorization".into(), "Bearer jwt".into())));
         assert!(!search_call(&auth(), " ").url.contains("&or="));
     }
 
@@ -161,10 +198,15 @@ mod tests {
         assert_eq!(slug, "habits");
         let shared: Vec<TwFields> = serde_json::from_str(&pack).unwrap();
         assert_eq!(shared[0]["title"], "$:/plugins/registry/habits");
-        assert!(shared[0]["text"].contains(r#""$:/plugins/registry/habits/page":{"text":"{{$:/plugins/registry/habits/grid}}"}"#));
+        assert!(shared[0]["text"].contains(
+            r#""$:/plugins/registry/habits/page":{"text":"{{$:/plugins/registry/habits/grid}}"}"#
+        ));
         assert!(!shared[0].contains_key("revision"));
         let call = publish_call(&auth(), &slug, &user_pack(), &pack);
-        assert_eq!(call.url, "https://x.supabase.co/rest/v1/rpc/registry_publish");
+        assert_eq!(
+            call.url,
+            "https://x.supabase.co/rest/v1/rpc/registry_publish"
+        );
         assert_eq!(call.body.unwrap()["p_version"], "0.0.3");
     }
 
@@ -178,7 +220,10 @@ mod tests {
     #[test]
     fn downloads_must_match_their_hash_and_namespace() {
         let (_, pack) = to_registry_pack(&user_pack()).unwrap();
-        let hash: String = Sha256::digest(pack.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect();
+        let hash: String = Sha256::digest(pack.as_bytes())
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
         let fields = verify_download("habits", &json!({ "pack": pack, "sha256": hash })).unwrap();
         assert_eq!(fields["title"], "$:/plugins/registry/habits");
 

@@ -19,7 +19,9 @@ describe("first-party view titles", () => {
 
     await user.click(await iframeQueries.findByText("Reminders", { selector: "button *" }));
     const frame = await waitFor(() => {
-      const element = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="$:/plugins/tiddly-reminders/ui/RemindersView"]');
+      const element = iframeBody.querySelector(
+        '.tc-tiddler-frame[data-tiddler-title="$:/plugins/tiddly-reminders/ui/RemindersView"]',
+      );
       expect(element).toBeTruthy();
       return element as HTMLElement;
     });

@@ -13,7 +13,6 @@ beforeAll(
       const $tw = require("tiddlywiki").TiddlyWiki();
       $tw.boot.argv = ["--version"];
       $tw.boot.boot(() => {
-        // The app's wiki ships the Markdown plugin (src/wiki/template/tiddlywiki.info).
         $tw.wiki.addTiddler($tw.loadPluginFolder(`${$tw.boot.corePath}/../plugins/tiddlywiki/markdown`));
         $tw.wiki.addTiddler($tw.loadPluginFolder(`${$tw.boot.corePath}/../themes/tiddlywiki/vanilla`));
         tw = $tw;
@@ -61,7 +60,14 @@ describe("selectTiddlers", () => {
 describe("pageSlugs", () => {
   it("makes readable, unique, path-safe slugs", () => {
     const slugs = pageSlugs(["Getting Started", "getting-started", "Ünïcode Title", "a/b", "...", "index"]);
-    expect([...slugs.values()]).toEqual(["getting-started", "getting-started-2", "ünïcode-title", "a-b", "page", "index-2"]);
+    expect([...slugs.values()]).toEqual([
+      "getting-started",
+      "getting-started-2",
+      "ünïcode-title",
+      "a-b",
+      "page",
+      "index-2",
+    ]);
   });
 });
 
