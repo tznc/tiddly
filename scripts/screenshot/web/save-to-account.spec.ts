@@ -15,7 +15,7 @@ const savedKeys = (page: Page) =>
         };
       }),
   );
-const panel = (page: Page) => page.getByRole("dialog", { name: "Sync" });
+const panel = (page: Page) => page.getByRole("dialog", { name: /^(Save to account|Connect to account|Sync)$/ });
 
 test("save-to-account: an unsaved wiki moves to a free account", async ({
   browser,
@@ -52,13 +52,13 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
   await capture(page, {
     name: `save-to-account-02-recovery-key-${info.project.name}`,
     expectations: [
-      "A Sync sheet on the right shows a one-time recovery key in groups of four characters.",
+      "A Save to account sheet on the right shows a one-time recovery key in groups of four characters.",
       'Below it are Copy and "I saved my recovery key" buttons.',
     ],
   });
 
   await panel(page).getByRole("button", { name: "I saved my recovery key" }).click();
-  await panel(page).getByRole("button", { name: "Turn on sync for this wiki" }).click();
+  await panel(page).getByRole("button", { name: "Save this wiki to your account" }).click();
   await page.waitForURL(/\/app\/\?wiki=/, { timeout: 30_000 });
   const [{ id }] = await admin(`/rest/v1/wikis?select=id&created_by=eq.${userId}`);
   expect(page.url()).toContain(`/app/?wiki=${id}`);
@@ -144,7 +144,7 @@ test("save-to-account: signing out in one tab removes the keys for every tab", a
   await page.getByRole("button", { name: "Save to account" }).click({ timeout: 30_000 });
   await panel(page).getByRole("button", { name: "Create keys" }).click();
   await panel(page).getByRole("button", { name: "I saved my recovery key" }).click({ timeout: 30_000 });
-  await panel(page).getByRole("button", { name: "Turn on sync for this wiki" }).click();
+  await panel(page).getByRole("button", { name: "Save this wiki to your account" }).click();
   await page.waitForURL(/\?wiki=/, { timeout: 30_000 });
   await expect(wiki(page).getByText("My wiki").first()).toBeVisible({ timeout: 30_000 });
 
