@@ -16,7 +16,7 @@ type Tw = {
 const bootTiddlyWikiInNodeThenAddTheDomThatMarkdownNeeds = async () => {
   const tw = require("tiddlywiki").TiddlyWiki() as Tw;
   tw.preloadTiddlers = [{ title: "$:/config/markdown/renderWikiText", text: "true" }];
-  tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
+  tw.boot.argv = ["+plugins/tiddlywiki/markdown", "+plugins/tiddlywiki/katex", "--version"];
   await new Promise<void>((resolve) => tw.boot.boot(resolve));
   const { window } = new (require("jsdom").JSDOM)("");
   Object.assign(globalThis, { $tw: tw, window, document: window.document, Node: window.Node });
@@ -54,6 +54,42 @@ describe("readsTheSame", () => {
 
 describe("readRichNote", () => {
   it.each([
+    ["a macro in a sentence", "Total <<sum 1 2>> today"],
+    ["a macro in a heading", "! Notes for <<now YYYY>>"],
+    ["a macro around marked words", "See <<ref \"''Dune'' p. 3\">> there"],
+    ["two macros on one line", "<<tag one>> and <<tag two>>"],
+    ["a transclusion in a list", "* {{Note!!status}}\n* other"],
+    ["two transclusions on one line", "{{One}} and {{Two}}"],
+    ["a filter", "{{{ [tag[x]] }}}"],
+    ["a widget in a table", "|!Name|!Done|\n|a|<$checkbox tag='done'/>|"],
+    ["HTML in a sentence", "Press <kbd>Enter</kbd> now"],
+    ["an [ext[]] link", "Go to [ext[the site|https://example.com]]"],
+    ["an image with a size", "[img width=32 [x.png]]"],
+    ["a formula of the maths plugin", "Euler: $$e^{i\\pi}+1=0$$"],
+    ["a macro inside bold words", "''it's <<x>>''"],
+    ["a condition", "<% if [tag[x]] %>yes<% endif %>"],
+    ["a white space rule", "\\whitespace trim\n\nText"],
+  ])("refuses %s, which would show as source", (_label, text) => {
+    expect(keeps(text)).toBe(false);
+  });
+
+  it.each([
+    ["a transclusion", "Status: {{Note!!status}}"],
+    ["a formula of the maths plugin", "Euler: $$e^{i\\pi}$$"],
+  ])("refuses %s in a Markdown sentence", (_label, text) => {
+    expect(keeps(text, "text/x-markdown")).toBe(false);
+  });
+
+  it.each([
+    ["words that only look like syntax", "Use <name> -- 2 < 3 && 5 > 4 {x} [y] CamelCase ~NotALink $5 & co"],
+    ["source in code", "Write `<<now>>` or:\n\n```\n{{Note}} <$list/>\n```"],
+    ["other alphabets", "日本語のノート。 Привет, мир"],
+    ["formatting inside formatting", "//''both''// and ''//both//''"],
+  ])("keeps the rich editor for %s", (_label, text) => {
+    expect(keeps(text)).toBe(true);
+  });
+
+  it.each([
     ["a widget that shows its title when empty", "<$link/>"],
     ["the lines of a formula", "$$\na\nb\n$$"],
   ])("refuses a note that would lose %s", (_label, text) => {
@@ -90,6 +126,7 @@ describe("readRichNote", () => {
   });
 
   it.each([
+    ["source in code", "Write `<<now>>` or:\n\n```\n{{Note}} <$list/>\n```"],
     ["prose", "Title\n===\n\nOne **bold** word\nand the next, with `code`\nand 2 < 3 [sic] a_b"],
     ["lists and tasks", "* a\n    * b\n\n1. one\n2. two\n\n- [ ] open\n- [x] done"],
     ["links and a table", "[Note](<#Some Note>) <https://example.com>\n\n|a|b|\n|-|-|\n|1|2|"],

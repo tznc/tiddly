@@ -16,9 +16,9 @@ import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
 import { wikitextExtensions } from "./wikitext/extensions";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
-import { readsTheSame, type ParseNode } from "./wikitext/roundTrip";
+import { readsTheSame, showsSource, type ParseNode } from "./wikitext/roundTrip";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
-import type { WikiDocJSON } from "./wikitext/types";
+import type { WikiDocJSON, WikiNodeJSON } from "./wikitext/types";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
 import { createCitationChipsExtension } from "./citation-chips";
@@ -31,7 +31,9 @@ import { EmbedBlock } from "./markdown-embed";
 import { BabelCodeBlock } from "./babel-codeblock-view";
 import { selectTitle } from "./title-editor";
 
-declare const $tw: UnwrittenNoteTw & { wiki: { parseText(type: string, text: string): { tree: ParseNode[] } } };
+declare const $tw: UnwrittenNoteTw & {
+  wiki: { parseText(type: string, text: string, options?: { parseAsInline: boolean }): { tree: ParseNode[] } };
+};
 
 type Tiddler = {
   fields?: Record<string, unknown>;
@@ -523,14 +525,20 @@ const openNote = (title: string, fields: Record<string, unknown> | undefined): R
   return note;
 };
 
-/** Undefined when the first key press in the rich editor would change what TiddlyWiki reads in the note. */
+/** Undefined when the rich editor would show plugin source, or its first key press would change what TiddlyWiki reads. */
 export const readRichNote = (title: string, fields: Record<string, unknown> | undefined): RichNote | undefined => {
   const type = isMarkdownTiddler(fields) ? "text/x-markdown" : "text/vnd.tiddlywiki";
   const parse = (source: string) => $tw.wiki.parseText(type, source).tree;
+  const parseInline = (source: string) =>
+    $tw.wiki.parseText("text/vnd.tiddlywiki", source, { parseAsInline: true }).tree;
   try {
     const note = openNote(title, fields);
     // A note that does not exist yet has nothing to lose, and TiddlyWiki has nothing to draw.
-    return !fields || readsTheSame(String(fields.text ?? ""), note.text, parse) ? note : undefined;
+    if (!fields) return note;
+    if (!readsTheSame(String(fields.text ?? ""), note.text, parse)) return undefined;
+    // TiddlyWiki draws `[ ]` as text: only the rich editor has a box to tick.
+    const hasTasks = JSON.stringify(note.content).includes('"type":"taskItem"');
+    return hasTasks || !showsSource(note.content as WikiNodeJSON, parseInline) ? note : undefined;
   } catch {
     return undefined;
   }

@@ -1,6 +1,9 @@
 // Can the rich editor save this note without changing what TiddlyWiki reads in it? Compares
 // TiddlyWiki's own parse trees, not rendered HTML: HTML leaves out the text of a closed
 // <$reveal> or an empty <$list>, so a loss there would go unseen.
+import { serializeInline } from "./inline";
+import type { WikiNodeJSON } from "./types";
+
 export type ParseNode = { type?: string; tag?: string; text?: string; children?: ParseNode[]; [key: string]: unknown };
 
 const POSITIONS = new Set(["start", "end", "rule", "openTagStart", "openTagEnd", "closeTagStart", "closeTagEnd"]);
@@ -63,4 +66,35 @@ export function readsTheSame(text: string, saved: string, parse: (text: string) 
   const hidden = (source: string) => (source.match(HIDDEN_RE) ?? []).join("\n");
   const tree = (source: string) => JSON.stringify(children(parse(source)));
   return hidden(saved) === hidden(text) && tree(saved) === tree(text);
+}
+
+// Wikitext rules that the rich editor draws itself, or that still read well as typed, such as a
+// flashcard's {{c1::word}}. Any other rule, a plugin's included, would show the reader its source.
+const READABLE_RULES = new Set(
+  (
+    "bold italic underscore strikethrough superscript subscript styleinline codeinline " +
+    "prettylink extlink wikilink wikilinkprefix syslink dash entity commentinline tiddlycite tiddlycloze orgcookie"
+  ).split(" "),
+);
+
+const isPlaceholder = ({ rule, type, tag = "" }: ParseNode): boolean =>
+  rule === "html" && type === "element" && String(document.createElement(tag)) === "[object HTMLUnknownElement]";
+
+const isSource = (node: ParseNode): boolean =>
+  (node.rule !== undefined && !READABLE_RULES.has(String(node.rule)) && !isPlaceholder(node)) ||
+  (node.children ?? []).some(isSource);
+
+/** True when the rich editor would show the source of a macro, widget, transclusion or plugin rule in `node`. */
+export function showsSource(node: WikiNodeJSON, parseInline: (text: string) => ParseNode[]): boolean {
+  // A widget block draws its own content.
+  if (node.type === "widgetBlock" || node.type === "codeBlock") return false;
+  const content = node.content ?? [];
+  const text = content.filter(({ type }) => type === "text");
+  if (text.length === 0) return content.some((child) => showsSource(child, parseInline));
+  const source = serializeInline(text);
+  // Letters, digits and plain punctuation need no parser.
+  if (!/[^\p{L}\p{N}\s.,;:'"()?!-]/u.test(source)) return false;
+  const nodes = parseInline(source);
+  // A pragma, such as \whitespace, reads as nothing.
+  return nodes.length === 0 || nodes.some(isSource);
 }

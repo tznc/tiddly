@@ -486,6 +486,9 @@ describe("tiddly-editor integration", () => {
       Lists: "* a\n** b\n\n* c\n  \n# one\n# two",
       Table: "|!Name | Age|\n|Alice| 30 |",
       Code: "```js\nlet a = 1;\n```",
+      Citation: "As shown [@smith2020, p. 3].",
+      Flashcard: "The {{c1::cell}} divides",
+      Tasks: "Done [/]\n\n* [ ] Call {{Bob}}\n* [x] Print <<now>>",
     };
     const afterClick: Record<string, unknown> = {};
     for (const [title, text] of Object.entries(ordinary)) {
@@ -496,5 +499,23 @@ describe("tiddly-editor integration", () => {
       afterClick[title] = frame.querySelector(".ProseMirror") && textOf(iframeWin, title);
     }
     expect(afterClick).toEqual(ordinary);
+  });
+
+  it("shows the result of macros, transclusions and widgets inside a sentence, and their source with Edit", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, user } = await wiki.open();
+    wikiOf(iframeWin).addTiddler({ title: "Dune", pages: "412" });
+    const text =
+      'Read {{Dune!!pages}} pages, printed in <<now "YYYY">>, and press <kbd>Enter</kbd>.\n\n* {{{ [[Dune]get[pages]] }}} in a list';
+    const frame = await showNote(iframeBody, iframeWin, "Reading", text);
+
+    const shown = frame.querySelector(".tiddly-source-note")?.textContent;
+    expect(shown).toMatch(/Read 412 pages, printed in \d{4}, and press Enter\./);
+    expect(shown).toContain("412 in a list");
+    expect(frame.querySelector("kbd")?.textContent).toBe("Enter");
+
+    await user.click(Array.from(frame.querySelectorAll("button")).find((b) => b.textContent?.trim() === "Edit")!);
+    expect((await waitFor(() => frame.querySelector("textarea")!)).value).toBe(text);
   });
 });
