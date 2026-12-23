@@ -386,6 +386,9 @@ a {
 
 .tb-brand .river-menu {
   top: calc(100% + 2px);
+  max-width: 320px;
+  max-height: 70vh;
+  overflow-y: auto;
 }
 
 .river-menu-item {
