@@ -219,7 +219,7 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
     pinBtn.setAttribute("aria-label", isPinned ? "Unpin note" : "Pin note to top of Home");
     pinBtn.dataset.focusKey = `pin:${title}`;
     pinBtn.title = isPinned ? "Unpin" : "Pin to top";
-    pinBtn.append(lucideSvg(isPinned ? pinOffIcon : pinIcon, 14));
+    pinBtn.append(lucideSvg(isPinned ? pinOffIcon : pinIcon));
     pinBtn.onclick = () => {
       toggleNotePinned(wiki, title);
       this.redraw(container);
@@ -370,7 +370,7 @@ HomeGridWidget.prototype.renderTitle = function (
   });
   this.childWidgets.push(link);
   link.render(heading, null);
-  heading.querySelector("a")?.append(lucideSvg(chevronRightIcon, 14));
+  heading.querySelector("a")?.append(lucideSvg(chevronRightIcon));
 };
 
 const openAlone = (title: string) =>

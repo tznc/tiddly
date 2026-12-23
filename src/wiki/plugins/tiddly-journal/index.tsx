@@ -1,0 +1,118 @@
+/**
+ * The Journal page for TiddlyWiki 5.
+ * Built to `$:/plugins/tiddly-journal/journal.js` (module-type: widget).
+ */
+import { createRoot, type Root } from "react-dom/client";
+import type { TwRequire, TwWidget } from "../lib/tw-widget";
+import { formatDayKeyLocal } from "../tiddly-calendar/calendar-core";
+import { JOURNAL_VIEW_TITLE, type JournalTw, prepareEntry, readJournal } from "./journal-core";
+import { readUnwrittenNote } from "../unwritten-note";
+import { JournalPage } from "./journal-page";
+
+declare const require: TwRequire;
+declare const exports: Record<string, unknown>;
+declare const $tw: JournalTw & {
+  browser?: boolean;
+  wiki: {
+    getTiddlerList(title: string): string[];
+    isShadowTiddler(title: string): boolean;
+    makeTranscludeWidget(title: string, options: Record<string, unknown>): TwWidget;
+  };
+  hooks: { addHook(name: string, hook: (event: { navigateTo?: string }) => unknown): void };
+};
+
+const EDITOR_TITLE = "$:/plugins/tiddly-editor/ViewTemplateBody";
+const STORY_TITLE = "$:/StoryList";
+const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
+
+class JournalPageWidget extends BaseWidget {
+  private root: Root | null = null;
+  private today = "";
+  private clock: ReturnType<typeof setInterval> | undefined;
+  private entries = new Set<TwWidget>();
+
+  render(parent: Element, nextSibling: Element | null): void {
+    this.parentDomNode = parent;
+    this.computeAttributes();
+    this.execute();
+    const container = document.createElement("div");
+    parent.insertBefore(container, nextSibling);
+    this.domNodes.push(container);
+    this.root = createRoot(container);
+    this.update();
+    // Timers stop while a computer sleeps, so the window's focus also checks for a new day.
+    this.clock = setInterval(this.checkDay, 30_000);
+    window.addEventListener("focus", this.checkDay);
+  }
+
+  private checkDay = (): void => {
+    if (formatDayKeyLocal(new Date()) !== this.today) this.update();
+  };
+
+  private update(): void {
+    this.today = formatDayKeyLocal(new Date());
+    const journal = readJournal($tw);
+    prepareEntry($tw, journal, this.today);
+    this.root?.render(
+      <JournalPage
+        journal={journal}
+        today={this.today}
+        writeEntry={$tw.wiki.isShadowTiddler(EDITOR_TITLE) ? undefined : this.writeEntry}
+        mountEntry={this.mountEntry}
+        openNote={this.openNote}
+      />,
+    );
+  }
+
+  /** Renders a note's body as the story does, so every type of note shows and edits as usual. */
+  private mountEntry = (container: HTMLElement, title: string): (() => void) => {
+    const entry = $tw.wiki.makeTranscludeWidget("$:/plugins/tiddly-journal/ui/Entry", {
+      document,
+      parentWidget: this,
+      variables: { entry: title },
+    });
+    entry.render(container, null);
+    this.entries.add(entry);
+    return () => {
+      this.entries.delete(entry);
+      entry.destroy?.();
+      container.replaceChildren();
+    };
+  };
+
+  private writeEntry = (): void => {
+    const entry = readUnwrittenNote($tw.wiki, readJournal($tw).entryOf(this.today));
+    this.dispatchEvent({ type: "tm-new-tiddler", paramObject: entry });
+  };
+
+  private openNote = (title: string): void => {
+    this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+  };
+
+  refresh(changedTiddlers: Record<string, boolean>): boolean {
+    if (Object.keys(changedTiddlers).some((title) => !/^\$:\/(temp|state)\//.test(title))) this.update();
+    for (const entry of this.entries) entry.refresh(changedTiddlers);
+    return false;
+  }
+
+  onDestroy(): void {
+    clearInterval(this.clock);
+    window.removeEventListener("focus", this.checkDay);
+    this.root?.unmount();
+    this.root = null;
+  }
+}
+
+if ($tw.browser) {
+  exports["tiddly-journal-page"] = JournalPageWidget;
+
+  $tw.hooks.addHook("th-navigating", (event) => {
+    if (!event?.navigateTo || event.navigateTo === JOURNAL_VIEW_TITLE) return event;
+    const story = $tw.wiki.getTiddlerList(STORY_TITLE);
+    if (story.includes(JOURNAL_VIEW_TITLE)) {
+      const list = story.filter((title) => title !== JOURNAL_VIEW_TITLE);
+      $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(STORY_TITLE), { title: STORY_TITLE, list }));
+    }
+    return event;
+  });
+}
