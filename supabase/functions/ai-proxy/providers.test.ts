@@ -79,6 +79,13 @@ Deno.test("openai-compatible requests ask for usage in the stream", async () => 
   assertEquals(upstreamRequest("openai", "gpt-x", CHAT, KEYS).url, "https://api.openai.com/v1/chat/completions");
 });
 
+Deno.test("openai caps output with max_completion_tokens; openrouter keeps max_tokens", async () => {
+  const openai = await upstreamRequest("openai", "gpt-x", CHAT, KEYS).json();
+  assertEquals([openai.max_completion_tokens, openai.max_tokens], [50, undefined]);
+  const openrouter = await upstreamRequest("openrouter", "vendor/model", CHAT, KEYS).json();
+  assertEquals([openrouter.max_tokens, openrouter.max_completion_tokens], [50, undefined]);
+});
+
 Deno.test("parses anthropic text and usage", async () => {
   const events = await collect(
     parseStream(

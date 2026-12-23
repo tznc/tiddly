@@ -26,7 +26,7 @@ h3,
 
 ::selection {
   background: var(--ring);
-  color: var(--foreground);
+  color: var(--primary-foreground);
 }
 
 .tc-sidebar-wrapper,
@@ -55,9 +55,10 @@ h3,
   max-width: 800px;
 }
 
-/* Pages such as Home and Calendar use the whole width, and so does the toolbar above them. */
-.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"],
-main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"]) .river-hd {
+/* Pages such as Home and Calendar use the whole width, and so does the toolbar above them.
+   A note's view asks for the same with the class tiddly-wide. */
+.tc-tiddler-frame:is([data-tiddler-title^="$:/plugins/"], :has(.tiddly-wide)),
+main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame .tiddly-wide) .river-hd {
   max-width: none;
 }
 
