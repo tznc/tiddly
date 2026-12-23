@@ -86,7 +86,8 @@ export type Journal = {
   entryOf(day: string): string;
 };
 
-export function readJournal(tw: JournalTw): Journal {
+/** `now` is the time that today's title gets, if its format has one. */
+export function readJournal(tw: JournalTw, now = new Date()): Journal {
   const { wiki, utils } = tw;
   const configured = wiki.getTiddlerText(TITLE_CONFIG, KNOWN_TITLES[0]);
   const readers = [...new Set([configured, ...KNOWN_TITLES])].map((template) => ({
@@ -131,7 +132,9 @@ export function readJournal(tw: JournalTw): Journal {
   const template = wiki.tiddlerExists(TITLE_CONFIG) ? configured : mostUsed;
   return {
     days: new Map([...found].sort(([a], [b]) => b.localeCompare(a))),
-    entryOf: (day) => entries.get(day) ?? utils.formatDateString(dateOfDay(day), localTemplate(template)),
+    entryOf: (day) =>
+      entries.get(day) ??
+      utils.formatDateString(day === formatDayKeyLocal(now) ? now : dateOfDay(day), localTemplate(template)),
   };
 }
 

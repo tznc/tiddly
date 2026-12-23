@@ -115,6 +115,21 @@ describe("readJournal", () => {
   );
 });
 
+describe("entryOf", () => {
+  it("finds today's entry under another known title format", () => {
+    add({ title: "$:/config/NewJournal/Title", text: "YYYY.0MM.0DD" });
+    add({ title: "2026-12-23" });
+    expect(readJournal(tw).entryOf("2026-12-23")).toBe("2026-12-23");
+  });
+
+  it("puts the time in today's title only", () => {
+    add({ title: "$:/config/NewJournal/Title", text: "YYYY-0MM-0DD 0hh:0mm" });
+    const { entryOf } = readJournal(tw);
+    expect(entryOf("2026-12-23")).toBe("2026-12-23 10:30");
+    expect(entryOf("2026-12-22")).toBe("2026-12-22 12:00");
+  });
+});
+
 describe("prepareEntry", () => {
   it("uses the configured title, tags and text", () => {
     add({ title: "$:/config/NewJournal/Tags", text: "[[My diary]] log" });
