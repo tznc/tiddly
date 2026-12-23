@@ -20,6 +20,7 @@ import {
   Moon,
   PanelLeft,
   PanelRight,
+  Plus,
   Search,
   Settings,
   Sun,
@@ -1480,9 +1481,7 @@ function Sidebar({
                   className="text-muted-foreground"
                   onClick={closingDrawer(() => window.dispatchEvent(new CustomEvent(NEW_DASHBOARD_EVENT)))}
                 >
-                  <span className="grid size-[14px] shrink-0 place-items-center [&_svg]:size-[13px]">
-                    <Plus aria-hidden />
-                  </span>
+                  <Plus aria-hidden />
                   <span>New dashboard</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
@@ -1943,11 +1942,7 @@ function DocIcon() {
 }
 
 function DashboardIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <LayoutDashboard aria-hidden />
-    </span>
-  );
+  return <LayoutDashboard aria-hidden className="text-muted-foreground" />;
 }
 
 function GraphIcon() {
