@@ -149,6 +149,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     container?.focus();
   };
 
+  useEffect(() => () => window.clearTimeout(hoverTimerRef.current), []);
   const hover = (title: string | null): void => {
     if (hoverNextRef.current === title) return;
     hoverNextRef.current = title;
@@ -530,8 +531,8 @@ function Card({
 }: CardProps): ReactElement {
   const text = editing ? draftText : $tw.wiki.getTiddlerText(title, "");
 
-  // Browsers focus a new textarea with the cursor at the start. Runs only when the textarea appears, so a later
-  // click in the text puts the cursor where the user clicked.
+  // Browsers focus a new textarea with the cursor at the start. Runs only when editing starts, so a later click
+  // in the text puts the cursor where the user clicked.
   useLayoutEffect(() => {
     const editor = editorRef.current;
     if (!editing || !editor) return;
