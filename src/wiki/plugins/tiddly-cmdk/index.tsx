@@ -6,7 +6,7 @@ import { findExistingUntitledTitle, getUntitledNoteTitle } from "./quick-capture
 import { buildSearchEntries } from "./search-entries";
 import { toPlainSnippet } from "./snippet";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
-import { openTodaysJournal } from "../tiddly-journal/journal-core";
+import { JOURNAL_VIEW_TITLE } from "../tiddly-journal/journal-core";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
 import type { TwRequire } from "../lib/tw-widget";
@@ -20,12 +20,10 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     addTiddler(tiddler: unknown): void;
-    tiddlerExists(title: string): boolean;
-    deleteTiddler(title: string): void;
+    isShadowTiddler(title: string): boolean;
   };
   utils: {
     formatDateString(date: Date, template: string): string;
-    parseStringArray(value: unknown): string[] | null;
   };
 };
 
@@ -43,10 +41,10 @@ type SemanticSearchResult = {
 interface PaletteProps {
   navigate: (title: string) => void;
   createNewNote: () => void;
-  createNewJournal: () => void;
+  openJournal: () => void;
 }
 
-function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): ReactElement {
+function Palette({ navigate, createNewNote, openJournal }: PaletteProps): ReactElement {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [semanticResults, setSemanticResults] = useState<SemanticSearchResult[]>([]);
@@ -158,7 +156,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
   const appCommands = commands.filter((command) => command.scope === "app");
   const actions = [
     { label: "New note", run: createNewNote },
-    { label: "New journal", run: createNewJournal },
+    ...($tw.wiki.isShadowTiddler(JOURNAL_VIEW_TITLE) ? [{ label: "New journal", run: openJournal }] : []),
     ...(canPublish() ? [{ label: PUBLISH_LABEL, run: openPublish }] : []),
   ].filter((action) => matches(action.label));
   const pendingOptions = pending?.options?.(target, query) ?? [];
@@ -386,7 +384,7 @@ class CmdkWidget extends BaseWidget {
     this.domNodes.push(container);
     this.root = createRoot(container);
     this.root.render(
-      <Palette navigate={this.navigate} createNewNote={this.createNewNote} createNewJournal={this.createNewJournal} />,
+      <Palette navigate={this.navigate} createNewNote={this.createNewNote} openJournal={this.openJournal} />,
     );
   }
 
@@ -414,7 +412,7 @@ class CmdkWidget extends BaseWidget {
     this.navigate(untitledTitle);
   };
 
-  private createNewJournal = (): void => openTodaysJournal($tw, this.navigate);
+  private openJournal = (): void => this.navigate(JOURNAL_VIEW_TITLE);
 }
 
 if ($tw.browser) {
