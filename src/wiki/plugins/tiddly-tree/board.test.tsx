@@ -561,6 +561,7 @@ describe("Board: Cmd+Enter while typing", () => {
     expect(texts()).toEqual(["Alpha one!", "Alpha two", "[]"]);
     await user.click(add("Root/Card 1"));
     expect(texts()).toEqual(["Alpha one!", "Alpha two", "[]"]);
+    expect(document.activeElement).toBe(editor());
     const parent = editor().closest<HTMLElement>("[data-card]")?.dataset.card ?? "";
     await user.click(add(parent));
     const child = editor().closest<HTMLElement>("[data-card]")?.dataset.card ?? "";
