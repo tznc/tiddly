@@ -326,7 +326,10 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
           if (pressedCardRef.current === null) return;
           event.stopPropagation();
           if (event.detail === 2) beginEdit(pressedCardRef.current);
-          else select(pressedCardRef.current);
+          else {
+            select(pressedCardRef.current);
+            focusBoard();
+          }
         }}
         className="flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden bg-muted/25 px-5 py-4 outline-none"
       >
