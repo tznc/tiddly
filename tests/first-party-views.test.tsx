@@ -23,26 +23,22 @@ describe("first-party views", () => {
     wiki = undefined;
   });
 
-  it.each(views)(
-    "%s opens %s without an editable body",
-    async (name, title) => {
-      render(<App />);
-      wiki = new TestWiki();
-      const { iframeBody, iframeQueries, user } = await wiki.open();
+  it.each(views)("%s opens %s without an editable body", async (name, title) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeQueries, user } = await wiki.open();
 
-      await user.click(await iframeQueries.findByRole("button", { name }));
-      const frame = await waitFor(() => {
-        const element = iframeBody.querySelector<HTMLElement>(`.tc-tiddler-frame[data-tiddler-title="${title}"]`);
-        expect(element?.querySelector(".tc-tiddler-body > *")).toBeTruthy();
-        return element!;
-      });
+    await user.click(await iframeQueries.findByRole("button", { name }));
+    const frame = await waitFor(() => {
+      const element = iframeBody.querySelector<HTMLElement>(`.tc-tiddler-frame[data-tiddler-title="${title}"]`);
+      expect(element?.querySelector(".tc-tiddler-body > *")).toBeTruthy();
+      return element!;
+    });
 
-      const editable = [...frame.querySelectorAll('.ProseMirror[contenteditable="true"]')].filter(
-        (el) => !el.parentElement?.closest(".ProseMirror"),
-      );
-      expect(editable).toHaveLength(0);
-      expect(wiki.listTidBasenames()).not.toContain(tidBasename(title));
-    },
-    20000,
-  );
+    const editable = [...frame.querySelectorAll('.ProseMirror[contenteditable="true"]')].filter(
+      (el) => !el.parentElement?.closest(".ProseMirror"),
+    );
+    expect(editable).toHaveLength(0);
+    expect(wiki.listTidBasenames()).not.toContain(tidBasename(title));
+  });
 });
