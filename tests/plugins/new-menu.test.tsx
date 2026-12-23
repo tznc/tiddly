@@ -42,12 +42,33 @@ describe("New… menu", () => {
     });
     await waitForTiddlerSynced(iframeWin, "Odd kind");
     await user.click(button);
-    for (const name of ["Journal entry", "Zettel", "Drawing", "Canvas"]) {
+    for (const name of ["Journal entry", "Event", "Zettel", "Drawing", "Canvas", "Workflow"]) {
       expect(await iframeQueries.findByRole("menuitem", { name })).toBeTruthy();
     }
     const odd = iframeQueries.getByRole("menuitem", { name: "<b>Odd</b>", description: "Has no such icon" });
     expect(odd.querySelector("b")).toBeNull();
     expect(odd.querySelector("svg.lucide-file-text")).toBeTruthy();
+  });
+
+  it("opens the dialog of a kind that needs more than a title, each time it is picked", async () => {
+    const { button, iframeQueries, user } = await openWiki();
+    const pick = async (name: string) => {
+      await user.click(button);
+      await user.click(await iframeQueries.findByRole("menuitem", { name }));
+    };
+    await pick("Event");
+    await iframeQueries.findByRole("dialog", { name: "New event" });
+    await user.type(await iframeQueries.findByPlaceholderText("Team sync"), "Lab meeting{Enter}");
+    await iframeQueries.findByText("Lab meeting");
+    await waitFor(() => expect(iframeQueries.queryByRole("dialog")).toBeNull());
+
+    await pick("Event");
+    await iframeQueries.findByRole("dialog", { name: "New event" });
+    await user.click(iframeQueries.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(iframeQueries.queryByRole("dialog")).toBeNull());
+
+    await pick("Workflow");
+    await iframeQueries.findByRole("dialog", { name: "New workflow" });
   });
 
   it("moves by arrow keys and typing, and Escape returns to the button", async () => {

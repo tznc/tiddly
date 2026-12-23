@@ -125,6 +125,19 @@ export const listNoteTypes = (wiki: NoteTypeWiki): NoteType[] => {
 };
 
 /**
+ * True once after a kind's actions set `title`. A page whose dialog creates the note opens the
+ * dialog then.
+ */
+export const takeNewRequest = (
+  wiki: { getTiddler(title: string): unknown; deleteTiddler(title: string): void },
+  title: string,
+): boolean => {
+  if (!wiki.getTiddler(title)) return false;
+  wiki.deleteTiddler(title);
+  return true;
+};
+
+/**
  * The kind of an existing note: the first kind whose tags it has. A kind without tags is known by
  * its content type, unless that is text, which any note can have.
  */

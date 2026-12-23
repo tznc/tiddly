@@ -30,6 +30,8 @@ export interface CalendarWikiAdapter {
   saveTiddler(title: string, fields: Record<string, string>): void;
   deleteTiddler(title: string): void;
   navigate(title: string): void;
+  /** True once after the New… menu asks for an event. */
+  takeNewRequest(): boolean;
   /** Tiddlers tagged for the `calendar-views` anchor, shown as tabs after Events. */
   listViews(): { title: string; caption: string }[];
   /** Renders a view tiddler into `container`; returns a cleanup function. */
@@ -433,6 +435,10 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     setForm(blankForm());
     setDialogOpen(true);
   };
+
+  useEffect(() => {
+    if (wiki.takeNewRequest()) openCreateDialog();
+  }, [wiki, refreshToken]);
 
   const openEditDialog = (event: CalendarEvent) => {
     setEditingTitle(event.title);
