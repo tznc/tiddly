@@ -30,7 +30,7 @@ export const runPluginPreview = (args: ToolArgs, id: number, iframeSrc: string) 
         frame.title = "Plugin preview";
         frame.setAttribute("sandbox", "allow-scripts");
         frame.setAttribute("aria-hidden", "true");
-        frame.style.cssText = `position:fixed;left:-20000px;top:0;width:${width}px;height:${height}px;border:0`;
+        frame.style.cssText = `position:fixed;inset:0;width:${width}px;height:${height}px;border:0;opacity:0;pointer-events:none;z-index:-1`;
         frame.name = JSON.stringify({
           id,
           open: args.open ?? null,

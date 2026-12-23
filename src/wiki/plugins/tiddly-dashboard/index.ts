@@ -54,7 +54,6 @@ import { dragTile } from "./drag-tile";
 import { DashboardHeader } from "./header";
 import { tileChoices } from "./tile-choices";
 import { NEW_DASHBOARD_EVENT } from "./new-dashboard";
-import { registerPaletteCommands } from "../tiddly-cmdk/commands";
 import {
   computeHomeSections,
   HOME_PINNED_FIELD,
@@ -694,21 +693,24 @@ const scrollToNewTopItem = (wiki: Wiki) => {
   });
 };
 
+/** `<$action-new-dashboard/>` creates a dashboard and opens it with its name ready to edit. */
+function NewDashboardWidget(this: WidgetInstance, parseTreeNode: unknown, options: unknown) {
+  this.initialise(parseTreeNode, options);
+}
+NewDashboardWidget.prototype = new Widget(undefined, undefined);
+NewDashboardWidget.prototype.invokeAction = function (this: WidgetInstance) {
+  openForNaming(createDashboard(this.wiki));
+  return true;
+};
+
 if (typeof $tw !== "undefined" && $tw.browser) {
+  exports["action-new-dashboard"] = NewDashboardWidget;
   exports["tiddly-notes-home-widget"] = NotesHomeWidget;
   exports["tiddly-dashboard"] = HomeGridWidget;
   // The name before the rename. Saved copies of the Home page and user pages still embed it.
   exports["tiddly-home-grid"] = HomeGridWidget;
   if ($tw.wiki) scrollToNewTopItem($tw.wiki);
   window.addEventListener(NEW_DASHBOARD_EVENT, () => openForNaming(createDashboard($tw.wiki)));
-  registerPaletteCommands($tw, [
-    {
-      id: "dashboard-new",
-      label: "New dashboard",
-      scope: "app",
-      run: () => window.dispatchEvent(new CustomEvent(NEW_DASHBOARD_EVENT)),
-    },
-  ]);
   if ($tw.wiki) openStartPage($tw.wiki);
   if ($tw.hooks) {
     $tw.hooks.addHook("th-navigating", function (event) {
