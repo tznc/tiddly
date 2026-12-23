@@ -5,7 +5,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import App from "../../../src/App";
 import { twPutTiddler, twReloadWikiStore } from "../../../src/lib/api";
-import { TestWiki, waitForTiddlerSynced } from "../../../tests/test-utils";
+import { openFromAll, TestWiki, waitForTiddlerSynced } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
 type DragDropPayload =
@@ -56,7 +56,7 @@ it("captures importing an Obsidian canvas by dropping it on the app", async () =
   await screen.findByText("Imported 2 tiddlers");
 
   await waitForTiddlerSynced(iframeWin, "Thesis map");
-  await user.click(await iframeQueries.findByText("Canvas", { selector: "button *" }));
+  await openFromAll(iframeQueries, user, "Thesis map");
   await iframeQueries.findByRole("button", { name: /^Do naps count\?/ }, { timeout: 10000 });
   await iframeQueries.findByTestId("edge Do naps count?→Memory consolidation");
   await waitFor(() => expect(iframeDoc.body.textContent).toContain("Sleep moves new memories"));
