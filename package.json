@@ -6,6 +6,7 @@
   "type": "module",
   "featureFlags": {
     "ai": false,
+    "kanban": false,
     "tree": false,
     "org": false,
     "collab": false,
@@ -69,6 +70,7 @@
     "@tiptap/react": "3.22.5",
     "@tiptap/starter-kit": "3.22.5",
     "@tiptap/suggestion": "3.22.5",
+    "acorn": "^8.19.2",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -84,6 +86,7 @@
     "pdfjs-dist": "6.5.438",
     "radix-ui": "^1.4.3",
     "react": "^18.3.1",
+    "react-day-picker": "^10.0.3",
     "react-dom": "^18.3.1",
     "shadcn": "^4.7.0",
     "sonner": "^2.0.7",
