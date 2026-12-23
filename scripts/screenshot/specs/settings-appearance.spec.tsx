@@ -4,7 +4,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, expect, it } from "vitest";
 import App from "../../../src/App";
-import { approvePlugin, openDesktopPath, pluginBootState } from "../../../src/lib/api";
+import { approvePlugin, openDesktopPath, pluginBootState, pluginReview } from "../../../src/lib/api";
 import { LAYOUT_TAG, STYLE_TAG } from "../../../src/themes/contract";
 import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
@@ -53,7 +53,7 @@ it("captures a custom theme with its styles and layouts", async () => {
     `title: ${DUSK}\ntype: application/json\nplugin-type: theme\nname: Dusk\ndescription: Low light for late reading.\ntiddly-color-schemes: dark\ndependents: $:/themes/tiddly-theme\n\n${JSON.stringify({ tiddlers: duskTiddlers })}\n`,
   );
   await openDesktopPath(wiki.rootPath);
-  await approvePlugin(DUSK);
+  await approvePlugin(DUSK, (await pluginReview(DUSK)).hash);
   render(<App />);
   const { iframeQueries, iframeDoc, user } = await wiki.open({ bootPlugins: (await pluginBootState()).approved });
 
