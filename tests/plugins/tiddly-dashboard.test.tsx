@@ -96,25 +96,18 @@ describe("home integration", () => {
     expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual([HOME_VIEW_TITLE]);
   });
 
-  it("Customize panel can hide the Notes widget from Home", async () => {
+  it("can remove the Notes tile from Home and add it again", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
-    await twPutTiddler("Toggle Note", { text: "toggle marker" });
-    await twReloadWikiStore();
-    await waitForTiddlerSynced(iframeWin, "Toggle Note");
-
+    const { iframeDoc, iframeQueries, user } = await wiki.open();
     await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
-    await notesWidget(iframeDoc).findByText("Toggle Note");
+    await user.click(await iframeQueries.findByRole("button", { name: "Edit tiles" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Remove Notes" }));
+    await waitFor(() => expect(iframeDoc.querySelector(".home-notes-widget")).toBeNull());
 
-    await user.click(await iframeQueries.findByText("Customize"));
-    const panel = await iframeQueries.findByText("Show on Home");
-    const notesCheckbox = within(panel.parentElement as HTMLElement).getByText("Notes")
-      .previousElementSibling as HTMLInputElement;
-    expect(notesCheckbox.checked).toBe(true);
-    await user.click(notesCheckbox);
-
-    expect(iframeDoc.querySelector(".home-notes-widget")).toBeNull();
+    await user.click(await iframeQueries.findByRole("button", { name: "Add tile" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Notes" }));
+    await waitFor(() => expect(iframeDoc.querySelector(".home-notes-widget")).toBeTruthy());
   });
 
   const storyList = (iframeWin: Window): string[] =>
@@ -296,7 +289,7 @@ describe("home integration", () => {
       Empty: { ...DASHBOARD_FIELDS, text: dashboardText() },
     });
     await user.click(await iframeQueries.findByRole("button", { name: "Empty" }));
-    await iframeQueries.findByText("This dashboard has no tiles yet.");
+    await iframeQueries.findByText(/^Nothing here yet/);
     const { wiki: tw } = (iframeWin as unknown as { $tw: { wiki: { tiddlerExists(title: string): boolean } } }).$tw;
     expect(tw.tiddlerExists("$:/plugins/tiddly-home/ui/HomeView")).toBe(false);
   });
@@ -363,6 +356,53 @@ describe("home integration", () => {
     await waitFor(() => expect(iframeQueries.queryByRole("button", { name: /^Move/ })).toBeNull());
   });
 
+  it("fills an empty dashboard without anyone writing a filter", async () => {
+    const { iframeDoc, iframeQueries, user } = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: dashboardText() },
+      Dune: { tags: "Book", text: "Sand" },
+      "$:/TiddlyTrash": { text: '{"version":1,"items":{"Dune":{}}}' },
+    });
+    await user.click(await iframeQueries.findByRole("button", { name: "Reading" }));
+    const add = async (kind: string, ...options: string[]) => {
+      await user.click(await iframeQueries.findByRole("button", { name: "Add tile" }));
+      await user.click(await iframeQueries.findByRole("button", { name: kind }));
+      for (const name of options) await user.click(await iframeQueries.findByRole("option", { name }));
+    };
+    await add("Notes with a tag", "Book");
+    await waitFor(() => frame(iframeDoc, "Reading").getByRole("button", { name: "Dune" }));
+    await add("One note", "Dune");
+    await waitFor(() => frame(iframeDoc, "Reading").getByText("Sand"));
+    await add("Links", "Dune", "GettingStarted");
+    await user.click(await iframeQueries.findByRole("button", { name: "Add 2 links" }));
+    await waitFor(() =>
+      frame(iframeDoc, "Reading").getByRole("button", { name: "Move Links. Use the arrow keys or drag." }),
+    );
+  });
+
+  it("says that no tag matches, takes a web address as typed, and keeps the picked links after Back", async () => {
+    const { iframeDoc, iframeQueries, user } = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: dashboardText() },
+      Dune: { tags: "Book", text: "Sand" },
+    });
+    const press = async (name: string) => user.click(await iframeQueries.findByRole("button", { name }));
+    await press("Reading");
+    await press("Add tile");
+    await press("Notes with a tag");
+    await user.type(await iframeQueries.findByRole("combobox"), "zzz");
+    await iframeQueries.findByText("No tag matches.");
+
+    await press("Back");
+    await press("Links");
+    await user.type(await iframeQueries.findByRole("combobox"), "example.com");
+    await user.click(await iframeQueries.findByRole("option", { name: "Add https://example.com" }));
+    await press("Back");
+    await press("Links");
+    await user.type(await iframeQueries.findByRole("combobox"), "https://tiddly.app/docs");
+    await press("Add 2 links");
+    await waitFor(() => frame(iframeDoc, "Reading").getByText("example.com"));
+    frame(iframeDoc, "Reading").getByText("tiddly.app/docs");
+  });
+
   it("undoes only the removal when the dashboard changed since, and moves the focus along", async () => {
     const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
       Reading: { ...DASHBOARD_FIELDS, text: dashboardText('<$tile note="A"/>') },
@@ -371,8 +411,8 @@ describe("home integration", () => {
     await user.click(await button(/^Reading$/));
     await user.click(await button(/^Edit tiles$/));
     await user.click(await button(/^Remove A$/));
-    const undo = await button(/^Undo$/);
-    await waitFor(() => expect(iframeDoc.activeElement).toBe(undo));
+    const addTile = await button(/^Add tile$/);
+    await waitFor(() => expect(iframeDoc.activeElement).toBe(addTile));
 
     addTiddler(iframeWin, { ...DASHBOARD_FIELDS, title: "Reading", text: dashboardText('<$tile note="B"/>') });
     await button(/^Move B/);
@@ -432,18 +472,11 @@ describe("home integration", () => {
     await waitFor(() => expect(iframeDoc.querySelector('[data-tiddly-part="org-agenda"]')).toBeTruthy());
   });
 
-  it("keeps Customize open and the keyboard focus in place after a change", async () => {
+  it("keeps the keyboard focus on a note after pinning it", async () => {
     const { iframeDoc, iframeQueries, user } = await openHome();
-    const focused = () => iframeDoc.activeElement;
-    await user.click(await iframeQueries.findByText("Customize"));
-    const box = await iframeQueries.findByRole("checkbox", { name: "Zettelkasten" });
-    await user.click(box);
-    await waitFor(() => expect(iframeDoc.querySelector(".home-zettelkasten-widget")).toBeNull());
-    expect(focused()).toBe(iframeQueries.getByRole("checkbox", { name: "Zettelkasten" }));
-
     (await iframeQueries.findAllByRole("button", { name: "Pin note to top of Home" }))[0].focus();
     await user.keyboard("{Enter}");
     const unpin = await iframeQueries.findByRole("button", { name: "Unpin note" });
-    await waitFor(() => expect(focused()).toBe(unpin));
+    await waitFor(() => expect(iframeDoc.activeElement).toBe(unpin));
   });
 });

@@ -52,6 +52,7 @@ import {
 import { findDashboard, homeTiles, moveItem, parseLinks, readTiles, resizeTile, type Tile } from "./dashboard-core";
 import { dragTile } from "./drag-tile";
 import { DashboardHeader } from "./header";
+import { tileChoices } from "./tile-choices";
 import { NEW_DASHBOARD_EVENT } from "./new-dashboard";
 import { registerPaletteCommands } from "../tiddly-cmdk/commands";
 import {
@@ -408,6 +409,7 @@ HomeGridWidget.prototype.renderHeader = function (
   tiles: Tile[],
   widgets: HomeWidgetDescriptor[],
   cards: TileCard[],
+  emptySlot?: HTMLElement,
 ) {
   const wiki = this.wiki;
   const editing = session?.page === page ? session : undefined;
@@ -423,10 +425,18 @@ HomeGridWidget.prototype.renderHeader = function (
     const { show } = tiles[index];
     const status = `${name} removed`;
     const focus: EditSession["focus"] = [Math.min(index, tiles.length - 2), "remove"];
-    if (show && widgets.some((widget) => widget.title === show)) {
+    if (isHome && widgets.some((widget) => widget.title === show)) {
       session = { page, status, focus, undo: { index, run: () => toggleWidgetHidden(wiki, show, false) } };
       toggleWidgetHidden(wiki, show, true);
     } else session = { page, status, focus, undo: { index, run: removeTile(wiki, page, tiles, index) } };
+  };
+  const add = (tile: Tile, name: string) => {
+    const status = `${name} added`;
+    if (isHome && widgets.some((widget) => widget.title === tile.show)) {
+      // Home shows it again in its old place.
+      session = { page, status };
+      toggleWidgetHidden(wiki, tile.show, false);
+    } else save([...tiles, tile], status, [tiles.length, "move"]);
   };
   const tools = cards.map(({ card, slot, name }, index) => ({
     slot,
@@ -463,7 +473,6 @@ HomeGridWidget.prototype.renderHeader = function (
     canEdit: findDashboard(wiki.parseTiddler(page).tree)?.start === this.parseTreeNode.start,
     isStart: isStartPage(wiki, page),
     nameOnOpen,
-    widgets,
     rename: (name, keepFocus) => {
       const next = name.trim();
       const problem = renameDashboard(wiki, page, name);
@@ -476,7 +485,12 @@ HomeGridWidget.prototype.renderHeader = function (
     openAtStart: () => setStartPage(wiki, page),
     moveToTrash: wiki.isShadowTiddler(TRASH_VIEW_TITLE) ? moveToTrash : undefined,
     reset: () => resetHome(wiki),
-    setHidden: (title, hidden) => toggleWidgetHidden(wiki, title, hidden),
+    addTile: {
+      cards: widgets.filter(({ title }) => title !== page && !tiles.some((tile) => tile.show === title)),
+      choices: () => tileChoices(wiki),
+      add,
+    },
+    emptySlot,
     editing: Boolean(editing),
     setEditing: (on) => {
       session = on ? { page, status: "" } : undefined;
@@ -611,7 +625,7 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   const isPage = isDashboard(wiki, page);
   // An empty widget in an ordinary note has always shown Home's tiles.
   const isHome = page === HOME_VIEW_TITLE || (!isPage && listed.length === 0);
-  const widgets = isHome ? listHomeWidgets(wiki) : [];
+  const widgets = listHomeWidgets(wiki);
   const tiles = isHome ? homeTiles(listed, widgets) : listed;
   const body = document.createElement("div");
   body.className = "home-grid-body";
@@ -621,11 +635,18 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
     body.dataset.editing = "";
     for (const { card, slot } of cards) for (const part of card.children) part.inert = part !== slot;
   }
-  if (isPage || isHome) this.renderHeader(page, isHome, tiles, widgets, cards);
-  if (tiles.length > 0) return;
-  body.appendChild(
-    tileText(isHome ? "All Home widgets are hidden. Use Customize to show one." : "This dashboard has no tiles yet."),
-  );
+  const emptySlot = document.createElement("div");
+  if (tiles.length === 0) {
+    const hint = isHome
+      ? "Home has no tiles. Add one to get started."
+      : "Nothing here yet. Add a list of notes, one note, links, or a card from a plugin.";
+    emptySlot.className = "home-empty";
+    emptySlot.append(tileText(isPage ? hint : "Home has no tiles."));
+    body.appendChild(emptySlot);
+  }
+  if (isPage || isHome) {
+    this.renderHeader(page, isHome, tiles, widgets, cards, tiles.length === 0 && isPage ? emptySlot : undefined);
+  }
 };
 
 /** Opens the page chosen with "Open at start" when the wiki folder has loaded, unless a note was opened first. */
