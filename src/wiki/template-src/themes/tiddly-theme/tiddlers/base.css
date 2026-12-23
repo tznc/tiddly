@@ -338,6 +338,22 @@ a {
   display: contents;
 }
 
+/* Plugin buttons that do not fit scroll here. They never push the search box or leave the window. */
+.tb-anchor {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.tb-anchor > * {
+  flex-shrink: 0;
+}
+
+.tb-anchor[data-crowded] {
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
 /* Web app: where the wiki is kept, and the button that saves it to an account. */
 .tb-save {
   display: flex;
@@ -388,8 +404,9 @@ a {
     height: 44px;
   }
 
+  /* Always room for the mark and the arrow of the wiki menu. */
   .tb-brand {
-    flex: 1 1 0;
+    flex: 1 0 62px;
   }
 
   .tb-title {
@@ -490,6 +507,7 @@ a {
   .tb-end {
     display: flex;
     flex: 0 0 var(--tb-side);
+    min-width: 0;
     align-items: center;
     justify-content: flex-end;
     gap: 10px;

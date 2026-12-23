@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 
 import { installCoreConfirm } from "./core-confirm";
+import { fitHeaderEnd } from "./header-fit";
 import { installNoteMenu } from "./note-menu";
 import { runPreview } from "./plugin-preview";
 import { Anchor, HostWidget } from "../plugins/components/anchor";
@@ -419,17 +420,8 @@ function Header({
     return () => window.removeEventListener("tiddly:open-configure-subwiki-modal", onOpenConfigure as EventListener);
   }, []);
 
-  // Plugins can add any number of buttons here; the search box gives way to them (base.css).
-  useEffect(() => {
-    const end = endRef.current;
-    if (!end || typeof ResizeObserver === "undefined") return;
-    const observer = new ResizeObserver(() => {
-      const width = [...end.children].reduce((sum, child) => sum + child.getBoundingClientRect().width + 10, 0);
-      end.parentElement?.style.setProperty("--tb-end-content", `${Math.ceil(width)}px`);
-    });
-    for (const child of end.children) observer.observe(child);
-    return () => observer.disconnect();
-  }, [isMobile, saveState]);
+  // Plugins can add any number of buttons here.
+  useEffect(() => (endRef.current ? fitHeaderEnd(endRef.current) : undefined), [isMobile, saveState]);
 
   useEffect(() => {
     if (!menuOpen) return;
