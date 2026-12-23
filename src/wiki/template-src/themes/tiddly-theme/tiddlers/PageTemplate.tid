@@ -14,7 +14,7 @@ title: $:/core/ui/PageTemplate
 <$list filter="[all[shadows+tiddlers]tag[$:/tags/tiddly/MainPane]!has[draft.of]]" variable="listItem">
 <$transclude tiddler=<<listItem>>/>
 </$list>
-<main class="min-w-0 flex-1 overflow-y-auto pr-[32px]">
+<main class="min-w-0 flex-1 overflow-y-auto px-[12px] md:px-[32px]">
 <$list filter="[all[shadows+tiddlers]tag[$:/tags/PageTemplate]!has[draft.of]!is[system]]" variable="listItem">
 <$transclude tiddler=<<listItem>>/>
 </$list>

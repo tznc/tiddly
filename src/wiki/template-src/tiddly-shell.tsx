@@ -1372,7 +1372,7 @@ function Sidebar({
     .filter((t) => !trashed.has(t));
 
   return (
-    <SidebarProvider className={cn("shrink-0", isMobile ? "w-0" : "w-[248px]")}>
+    <SidebarProvider className={cn("shrink-0", isMobile ? "w-0" : "w-(--sidebar-width)")}>
       <SidebarDrawerListener />
       <ShadcnSidebar collapsible={isMobile ? "offcanvas" : "none"} className="border-r border-sidebar-border">
         <SidebarContent className="pt-1">
