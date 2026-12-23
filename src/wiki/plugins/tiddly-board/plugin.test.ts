@@ -3,22 +3,23 @@ import { createRequire } from "node:module";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { parseTid } from "../../../build/first-party-packs";
+import { createNote, listNoteTypes, type NoteTypeTw, type NoteTypeWidget } from "../lib/note-types";
 import { BOARD_TAG, parseBoard } from "./board-core";
 import { relink } from "./relinker";
 
 const DIR = "src/wiki/plugins/tiddly-board/tiddlers";
 const BODY = "[all[shadows+tiddlers]tag[$:/tags/ViewTemplateBodyFilter]!is[draft]get[text]]";
 
-interface Tw {
+interface Tw extends NoteTypeTw {
   boot: { argv: string[]; boot(done: () => void): void };
-  rootWidget: {
-    invokeActionString(actions: string, widget: unknown, event: unknown, variables: Record<string, string>): void;
+  rootWidget: NoteTypeWidget & {
     makeFakeWidgetWithVariables(variables: Record<string, string>): unknown;
   };
-  wiki: Parameters<typeof relink>[0] & {
-    filterTiddlers(filter: string, widget: unknown): string[];
-    getTiddlerText(title: string): string;
-  };
+  wiki: Parameters<typeof relink>[0] &
+    NoteTypeTw["wiki"] & {
+      filterTiddlers(filter: string, widget?: unknown): string[];
+      getTiddlerText(title: string): string;
+    };
 }
 
 let tw: Tw;
@@ -54,9 +55,9 @@ describe("tiddly-board plugin", () => {
   });
 
   it("offers a Board kind of note that starts with three columns", () => {
-    const kind = tw.wiki.getTiddler("$:/plugins/tiddly-board/note-types/board")!.fields;
-    expect(kind).toMatchObject({ caption: "Board", icon: "square-kanban", tags: ["$:/tags/tiddly/note-type"] });
-    tw.rootWidget.invokeActionString(String(kind.text), tw.rootWidget, null, { noteTitle: "Untitled board" });
+    const kind = listNoteTypes(tw.wiki).find((type) => type.name === "Board")!;
+    expect(kind).toMatchObject({ icon: "square-kanban", command: "New board" });
+    createNote(tw, tw.rootWidget, kind);
     const { text, tags } = tw.wiki.getTiddler("Untitled board")!.fields;
     expect(tags).toEqual([BOARD_TAG]);
     expect(parseBoard({ text: String(text), type: "" }).columns.map((column) => column.name)).toEqual([
