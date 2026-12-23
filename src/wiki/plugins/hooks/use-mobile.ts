@@ -16,10 +16,4 @@ const mediaQueryHook = (media: string) => {
 export const useIsMobile = mediaQueryHook("(max-width: 767px)");
 
 /** Phones, narrow windows, and touch screens up to a landscape tablet. base.css repeats this query. */
-const useIsCompact = mediaQueryHook("(max-width: 1023px), (max-width: 1279px) and (pointer: coarse)");
-
-/** True where the sidebar fits beside a note but the inspector does not. */
-export const useIsTablet = (): boolean => {
-  const isMobile = useIsMobile();
-  return useIsCompact() && !isMobile;
-};
+export const useIsCompact = mediaQueryHook("(max-width: 1023px), (max-width: 1279px) and (pointer: coarse)");

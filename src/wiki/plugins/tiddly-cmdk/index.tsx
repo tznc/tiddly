@@ -2,29 +2,18 @@ import { useEffect, useMemo, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { Command } from "cmdk";
 import { Search } from "lucide-react";
-import { findExistingUntitledTitle, getUntitledNoteTitle } from "./quick-capture";
 import { buildSearchEntries } from "./search-entries";
 import { toPlainSnippet } from "./snippet";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
-import { JOURNAL_VIEW_TITLE } from "../tiddly-journal/journal-core";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
+import { NoteKind } from "../components/note-type-icon";
+import { listNoteTypes, NEW_NOTE_EVENT, noteTypeOf, type NoteType, type NoteTypeWiki } from "../lib/note-types";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
 import type { TwRequire } from "../lib/tw-widget";
-import { NAME_NOTE_TITLE } from "../shared-utils";
 
 declare const $tw: {
   browser: boolean;
-  Tiddler: new (...parts: unknown[]) => unknown;
-  wiki: {
-    filterTiddlers(filter: string): string[];
-    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
-    getTiddlerText(title: string, defaultText?: string): string;
-    addTiddler(tiddler: unknown): void;
-    isShadowTiddler(title: string): boolean;
-  };
-  utils: {
-    formatDateString(date: Date, template: string): string;
-  };
+  wiki: NoteTypeWiki & { getTiddlerText(title: string, defaultText?: string): string };
 };
 
 declare const require: TwRequire;
@@ -38,13 +27,16 @@ type SemanticSearchResult = {
   matchKinds: string[];
 };
 
+/** The shell creates and opens the note, as its New… menu does. */
+const create = (type: NoteType): void => {
+  window.dispatchEvent(new CustomEvent(NEW_NOTE_EVENT, { detail: type.id }));
+};
+
 interface PaletteProps {
   navigate: (title: string) => void;
-  createNewNote: () => void;
-  openJournal: () => void;
 }
 
-function Palette({ navigate, createNewNote, openJournal }: PaletteProps): ReactElement {
+function Palette({ navigate }: PaletteProps): ReactElement {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [semanticResults, setSemanticResults] = useState<SemanticSearchResult[]>([]);
@@ -58,8 +50,11 @@ function Palette({ navigate, createNewNote, openJournal }: PaletteProps): ReactE
     return top && !top.startsWith("$:/") ? top : "";
   }, [open]);
   const [pending, setPending] = useState<PaletteCommand | null>(null);
+  const noteTypes = useMemo(() => (open ? listNoteTypes($tw.wiki) : []), [open]);
 
   useEffect(() => {
+    // The plain note is always the first kind.
+    const createNewNote = () => create(listNoteTypes($tw.wiki)[0]);
     const onKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -77,16 +72,13 @@ function Palette({ navigate, createNewNote, openJournal }: PaletteProps): ReactE
     };
 
     const onOpen = () => setOpen(true);
-    const onNewNote = () => createNewNote();
     window.addEventListener("keydown", onKey);
     window.addEventListener("tiddly-ui-cmdk-open", onOpen as EventListener);
-    window.addEventListener("tiddly-ui-new-note", onNewNote as EventListener);
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("tiddly-ui-cmdk-open", onOpen as EventListener);
-      window.removeEventListener("tiddly-ui-new-note", onNewNote as EventListener);
     };
-  }, [open, createNewNote]);
+  }, [open]);
 
   useEffect(() => {
     if (!open || pending) return;
@@ -155,10 +147,14 @@ function Palette({ navigate, createNewNote, openJournal }: PaletteProps): ReactE
   const tiddlerCommands = target ? commands.filter((command) => command.scope !== "app") : [];
   const appCommands = commands.filter((command) => command.scope === "app");
   const actions = [
-    { label: "New note", run: createNewNote },
-    ...($tw.wiki.isShadowTiddler(JOURNAL_VIEW_TITLE) ? [{ label: "New journal", run: openJournal }] : []),
-    ...(canPublish() ? [{ label: PUBLISH_LABEL, run: openPublish }] : []),
+    ...noteTypes.map((type) => ({ id: `new:${type.id}`, label: type.command, run: () => create(type) })),
+    ...(canPublish() ? [{ id: "publish", label: PUBLISH_LABEL, run: openPublish }] : []),
   ].filter((action) => matches(action.label));
+  const kindOf = (title: string) => noteTypeOf(noteTypes, $tw.wiki.getTiddler(title)?.fields ?? {});
+  const kindMark = (title: string) => {
+    const kind = kindOf(title);
+    return kind && <NoteKind type={kind} />;
+  };
   const pendingOptions = pending?.options?.(target, query) ?? [];
 
   const closeAndReset = () => {
@@ -196,7 +192,7 @@ function Palette({ navigate, createNewNote, openJournal }: PaletteProps): ReactE
         <DialogDescription className="sr-only">Search notes and run quick actions.</DialogDescription>
         <Command shouldFilter={false} className="flex flex-col overflow-hidden">
           <div className="flex items-center gap-[9px] px-3.5 h-[46px] border-b border-border shrink-0">
-            <Search className="size-[15px] text-muted-foreground shrink-0" />
+            <Search className="text-muted-foreground" />
             <Command.Input
               className="flex-1 bg-transparent border-0 outline-none text-[13.5px] text-foreground placeholder:text-muted-foreground p-0 font-[inherit]"
               value={query}
@@ -270,8 +266,9 @@ function Palette({ navigate, createNewNote, openJournal }: PaletteProps): ReactE
                   <Command.Group heading="Actions" className={groupCls}>
                     {actions.map((action) => (
                       <Command.Item
-                        key={action.label}
+                        key={action.id}
                         className={itemCls}
+                        value={action.id}
                         onSelect={() => {
                           action.run();
                           closeAndReset();
@@ -313,7 +310,8 @@ function Palette({ navigate, createNewNote, openJournal }: PaletteProps): ReactE
                               </span>
                             ) : null}
                           </span>
-                          {entry.snippet ? (
+                          {kindMark(entry.title)}
+                          {entry.snippet && !kindOf(entry.title)?.fields.type?.startsWith("application/") ? (
                             <span className="text-[11.5px] text-muted-foreground overflow-hidden text-ellipsis whitespace-nowrap max-w-[200px]">
                               {toPlainSnippet(entry.snippet)}
                             </span>
@@ -333,6 +331,7 @@ function Palette({ navigate, createNewNote, openJournal }: PaletteProps): ReactE
                           <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
                             {entry.title}
                           </span>
+                          {kindMark(entry.title)}
                         </Command.Item>
                       ))}
                 </Command.Group>
@@ -383,9 +382,7 @@ class CmdkWidget extends BaseWidget {
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
     this.root = createRoot(container);
-    this.root.render(
-      <Palette navigate={this.navigate} createNewNote={this.createNewNote} openJournal={this.openJournal} />,
-    );
+    this.root.render(<Palette navigate={this.navigate} />);
   }
 
   refresh(_changedTiddlers: Record<string, boolean>): boolean {
@@ -400,19 +397,6 @@ class CmdkWidget extends BaseWidget {
   private navigate = (title: string): void => {
     this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
   };
-
-  // Tiddlers are edited directly in view mode (no draft/edit-mode split), so creating a
-  // note is just: ensure the tiddler exists, then navigate to it.
-  private createNewNote = (): void => {
-    const untitledTitle = getUntitledNoteTitle();
-    if (!findExistingUntitledTitle($tw.wiki, untitledTitle)) {
-      $tw.wiki.addTiddler(new $tw.Tiddler({ title: untitledTitle, text: "", type: "text/vnd.tiddlywiki" }));
-    }
-    $tw.wiki.addTiddler(new $tw.Tiddler({ title: NAME_NOTE_TITLE, text: untitledTitle }));
-    this.navigate(untitledTitle);
-  };
-
-  private openJournal = (): void => this.navigate(JOURNAL_VIEW_TITLE);
 }
 
 if ($tw.browser) {
