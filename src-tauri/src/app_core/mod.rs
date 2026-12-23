@@ -28,6 +28,8 @@ mod plugin_approvals;
 mod plugins;
 #[cfg(test)]
 mod reload_tests;
+#[cfg(test)]
+mod revision_tests;
 mod subwikis;
 mod sync;
 mod vfs;
@@ -163,6 +165,8 @@ pub(crate) struct WikiStore {
     format: WikiFormat,
     /// Native `.org` files as last read or written, to notice edits made in Emacs.
     org_stamps: BTreeMap<PathBuf, org::FileStamp>,
+    /// Every file as last read or written, for `window_revision`.
+    file_stamps: HashMap<OsString, DiskStamp>,
     /// Every file as of the last reload, so the next one reads only the changed ones.
     disk_stamps: HashMap<OsString, DiskStamp>,
 }
@@ -729,7 +733,7 @@ impl AppCore {
             .map_err(|error| error.to_string())
     }
 
-    fn set_setting(&self, key: &str, value: &str) -> AppResult<()> {
+    pub(crate) fn set_setting(&self, key: &str, value: &str) -> AppResult<()> {
         let connection = self.connection()?;
         connection
             .execute(
@@ -744,7 +748,7 @@ impl AppCore {
             .map_err(|error| error.to_string())
     }
 
-    fn get_setting(&self, key: &str) -> AppResult<Option<String>> {
+    pub(crate) fn get_setting(&self, key: &str) -> AppResult<Option<String>> {
         let connection = self.connection()?;
         connection
             .query_row(
@@ -906,6 +910,7 @@ impl WikiStore {
             tiddlers: BTreeMap::new(),
             format,
             org_stamps: BTreeMap::new(),
+            file_stamps: HashMap::new(),
             disk_stamps: HashMap::new(),
         };
         store.reload()?;
@@ -948,9 +953,42 @@ impl WikiStore {
             .chain(previous.keys())
             .cloned()
             .collect();
+        self.file_stamps = stamps.clone();
         self.disk_stamps = stamps;
         self.tiddlers = loaded;
         Ok(Reloaded { previous, reread })
+    }
+
+    fn stamp(&mut self, path: &Path) {
+        if let Some(stamp) = DiskStamp::of(self.fs.as_ref(), path) {
+            self.file_stamps.insert(path.as_os_str().to_owned(), stamp);
+        }
+    }
+
+    /// What a window compares to tell whether a note changed: the revision its file stores, and the
+    /// size and time of the file and its `.meta`. Obsidian, Logseq, Org and plain files store no
+    /// revision, and other programs leave a stored one as it is.
+    fn window_revision(&self, stored: &StoredTiddler) -> String {
+        let stamp = self.file_stamps.get(stored.path.as_os_str());
+        let has_meta = stamp.is_some_and(|stamp| stamp.meta.is_some());
+        let is_tid = stored.path.extension().is_some_and(|ext| ext == "tid");
+        let own = stored
+            .fields
+            .get("revision")
+            .filter(|_| is_tid || has_meta)
+            .map_or("", String::as_str);
+        let id = |(len, modified): (u64, std::time::SystemTime)| {
+            let time = modified
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default();
+            format!("{len:x}.{:x}", time.as_nanos())
+        };
+        let file = stamp.map(|stamp| id(stamp.file)).unwrap_or_default();
+        let meta = stamp
+            .and_then(|stamp| stamp.meta)
+            .map(id)
+            .unwrap_or_default();
+        format!("{own}-{file}-{meta}")
     }
 
     fn reload_native(
@@ -1270,9 +1308,20 @@ impl WikiStore {
                 let mut fields = stored.fields.clone();
                 fields.remove("text");
                 fields.insert("bag".to_string(), DEFAULT_BAG.to_string());
+                fields.insert("revision".to_string(), self.window_revision(stored));
                 fields
             })
             .collect()
+    }
+
+    /// A tiddler as a window loads it, with the revision `get_skinny_tiddlers` reports.
+    pub(crate) fn window_tiddler(&self, title: &str) -> AppResult<TwFields> {
+        let mut fields = self.get_tiddler(title)?;
+        fields.insert(
+            "revision".to_string(),
+            self.window_revision(&self.tiddlers[title]),
+        );
+        Ok(fields)
     }
 
     pub(crate) fn get_tiddler(&self, title: &str) -> AppResult<TwFields> {
@@ -1306,6 +1355,7 @@ impl WikiStore {
             WikiFormat::LogseqGraph if !logseq::is_state_title(title) => "text/x-markdown",
             _ => "text/vnd.tiddlywiki",
         };
+        let sent_type = incoming_fields.get("type").cloned();
         incoming_fields
             .entry("type".to_string())
             .or_insert_with(|| default_type.to_string());
@@ -1326,14 +1376,22 @@ impl WikiStore {
             .canonicalize()
             .map(|canonical| canonical.display().to_string())
             .unwrap_or_else(|_| path.display().to_string());
+        // Whether the file holds what the window sent, and so what the window goes on showing.
+        let kept_as_sent;
         if self.format == WikiFormat::Native && org::is_org_path(&path) {
             let previous = existing
                 .as_ref()
                 .filter(|stored| stored.path == path)
                 .map(|stored| &stored.fields);
-            incoming_fields = self.write_org_tiddler(&path, &incoming_fields, previous)?;
+            let stored = self.write_org_tiddler(&path, &incoming_fields, previous)?;
+            kept_as_sent = stored == incoming_fields;
+            incoming_fields = stored;
         } else {
             self.write_tiddler_file(title, &path, &incoming_fields)?;
+            // The `.md` notes of a vault or graph read back as Markdown, whatever type was sent.
+            kept_as_sent = self.format == WikiFormat::Native
+                || !markdown::is_markdown_path(&path)
+                || sent_type.as_deref() == Some(default_type);
         }
         if let Some(old) = replaced_path {
             remove_note_files(self.fs.as_ref(), &old)?;
@@ -1343,17 +1401,22 @@ impl WikiStore {
         eprintln!("[tiddly] saved tiddler {:?} -> {}", title, saved_path);
         info!("saved tiddler {:?} -> {}", title, saved_path);
 
-        self.tiddlers.insert(
-            title.to_string(),
-            StoredTiddler {
-                fields: incoming_fields,
-                path,
-            },
-        );
+        self.stamp(&path);
+        let stored = StoredTiddler {
+            fields: incoming_fields,
+            path,
+        };
+        // A bare number matches no `window_revision`, so the next sync loads the note.
+        let revision = if kept_as_sent {
+            self.window_revision(&stored)
+        } else {
+            next_revision.to_string()
+        };
+        self.tiddlers.insert(title.to_string(), stored);
 
         Ok(TwPutTiddlerResult {
             bag: DEFAULT_BAG.to_string(),
-            revision: next_revision.to_string(),
+            revision,
             saved_path,
         })
     }
