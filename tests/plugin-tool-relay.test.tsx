@@ -118,9 +118,9 @@ describe("plugin tool relay", () => {
     });
 
   it("adds what the scanner finds to a validation from the wiki", async () => {
-    const replies: { result: { risks?: unknown; validation?: { risks: unknown } } }[] = [];
+    const replies = new Map<unknown, unknown>();
     setCommandHandler("plugin_tool_reply", (args) => {
-      replies.push(args as (typeof replies)[number]);
+      replies.set(args?.id, args?.result);
     });
     render(<App />);
     wiki = new TestWiki();
@@ -141,9 +141,9 @@ describe("plugin tool relay", () => {
     });
 
     const risks = [{ tiddler: `${plugin}/a.js`, message: "Connect to the internet (line 1)." }];
-    await waitFor(() => expect(replies).toHaveLength(2));
-    expect(replies[0].result).toEqual({ ok: true, risks });
-    expect(replies[1].result).toEqual({ title: plugin, validation: { ok: true, risks } });
+    await waitFor(() => expect(replies.size).toBe(2));
+    expect(replies.get(9)).toEqual({ ok: true, risks });
+    expect(replies.get(10)).toEqual({ title: plugin, validation: { ok: true, risks } });
   }, 30000);
 
   it("asks the user to approve a pack and tells the agent the answer", async () => {
