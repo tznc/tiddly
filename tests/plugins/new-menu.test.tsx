@@ -65,4 +65,11 @@ describe("New… menu", () => {
     await waitFor(() => expect(iframeQueries.queryByRole("menu")).toBeNull());
     await waitFor(() => expect(iframeWin.document.activeElement).toBe(button));
   });
+
+  it("leaves other dialogs their own names", async () => {
+    const { iframeQueries, user } = await openWiki();
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    await user.click(await iframeQueries.findByRole("button", { name: "New event" }));
+    await iframeQueries.findByRole("dialog", { name: "New event" });
+  });
 });
