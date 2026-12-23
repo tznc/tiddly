@@ -1500,7 +1500,7 @@ function Sidebar({
               </SidebarMenuItem>
             )}
             {hasView(WORKSHOP_VIEW_TITLE) && (
-              <SidebarMenuItem data-tiddly-part="sidebar:workflows">
+              <SidebarMenuItem data-tiddly-part="sidebar:workshop">
                 <SidebarMenuButton
                   isActive={activeTiddler === WORKSHOP_VIEW_TITLE}
                   aria-label="Workshop view"

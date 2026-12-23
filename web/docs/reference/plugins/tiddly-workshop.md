@@ -60,7 +60,7 @@ The preview is a sandboxed frame. It cannot read or change your notes.
 
 Select **Turn on**. Tiddly saves the plugin and shows what it contains. After you approve it, the wiki reloads and the plugin runs with the same access as the app. Every update needs your approval again.
 
-You can turn plugins on in the desktop app only. In the web app you can write and preview them.
+The web app cannot turn plugins on yet. There you can write and preview them, and **Save plugin** adds one to your wiki, turned off.
 
 Widget module in this build — `$:/plugins/tiddly-workshop/workshop.js`.
 
