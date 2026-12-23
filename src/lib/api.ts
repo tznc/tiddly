@@ -89,6 +89,13 @@ export const openDesktopWiki = (path: string) =>
 export const openDesktopPath = (path: string) =>
   tauriInvoke<SharedAppState>("open_desktop_path", withWindowLabel({ path }));
 
+/** Closing the window, quitting and Window > Reload wait for the page to save. */
+export type Leave = "close" | "reload";
+
+export const leaveWindow = (asked: Leave) => tauriInvoke<void>("leave_window", { asked });
+
+export const stayInWindow = () => tauriInvoke<void>("stay_in_window");
+
 export const openRecentWiki = (id: string) => tauriInvoke<SharedAppState>("open_recent_wiki", withWindowLabel({ id }));
 
 export const listMobileWikis = () => tauriInvoke<WikiSummary[]>("list_mobile_wikis");
@@ -761,6 +768,9 @@ export const syncJoin = (remoteWikiId: string) => tauriInvoke<void>("sync_join",
 
 /** Web only: after Save to account, keeps the browser's records under the account wiki `wikiId`. */
 export const webMoveToAccount = (wikiId: string) => tauriInvoke<void>("web_move_to_account", { wikiId });
+
+/** Web only: removes the open wiki's records from this browser. */
+export const webDeleteWiki = () => tauriInvoke<void>("web_delete_wiki", {});
 
 /** Runs one push/pull round for the open wiki. */
 export const syncNow = () => tauriInvoke<SyncReport>("sync_now", withWindowLabel());

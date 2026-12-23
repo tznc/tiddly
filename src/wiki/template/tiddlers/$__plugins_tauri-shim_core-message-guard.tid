@@ -1,0 +1,18 @@
+title: $:/plugins/tauri-shim/core-message-guard
+tags: $:/tags/RawMarkup
+type: text/plain
+
+<script>
+/* TiddlyWiki core obeys a message with a `verb` from any window: it saves the tiddler that one
+ * sends (GET-RESPONSE) and hands saves to one that asks for them (SUBSCRIBE). So a page or a
+ * plugin preview inside the wiki could write notes. Only the window that holds the wiki and a
+ * plugin library that the user opened may send these. Core also breaks on a `null` message, so
+ * the same rule holds for that. Runs before core adds its listeners. */
+window.addEventListener("message", function (event) {
+  var from = event.source, data = event.data;
+  if ((data != null && data.verb === undefined) || (from && from === window.parent)) return;
+  var frames = Object.values((window.$tw && window.$tw.browserMessaging && window.$tw.browserMessaging.iframeInfoMap) || {});
+  var isLibrary = frames.some(function (info) { return from && info && info.domNode.contentWindow === from; });
+  if (!isLibrary) event.stopImmediatePropagation();
+}, true);
+</script>

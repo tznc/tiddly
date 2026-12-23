@@ -1,11 +1,20 @@
-import { render, waitFor } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { twPutTiddler } from "../src/lib/api";
 import { ANCHORS, anchorTag } from "../src/wiki/plugins/anchors";
-import { TestWiki, waitForTiddlerSynced } from "./test-utils";
+import { CALENDAR_VIEW_TITLE } from "../src/wiki/plugins/tiddly-calendar/calendar-core";
+import { GRAPH_VIEW_TITLE } from "../src/wiki/plugins/tiddly-graph/shared";
+import { openTitles, TestWiki, waitForTiddlerSynced } from "./test-utils";
+
+const readingViewsFromDocs = () => {
+  const [header, text] = readFileSync(join(process.cwd(), "web/static/examples/reading-views.tid"), "utf8").split(
+    /\n\n([^]*)/,
+  );
+  return { ...Object.fromEntries(header.split("\n").map((line) => line.split(": "))), text } as Record<string, string>;
+};
 
 /* Built-in anchors render tiddlers tagged by user plugins, and data-tiddly-part hooks allow restyling. */
 describe("plugin anchors", () => {
@@ -72,6 +81,69 @@ describe("plugin anchors", () => {
     await waitFor(() =>
       expect(iframeDoc.querySelector('[data-tiddly-anchor="board-columns"] .probe-column')?.textContent).toBe("Review"),
     );
+  }, 30000);
+
+  it("opens the example's Calendar tab from its own sidebar link", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open({ bootPlugins: [readingViewsFromDocs()] });
+    await twPutTiddler("A quiet orchard", { tags: "Reading", text: "Field notes." });
+    await waitForTiddlerSynced(iframeWin, "A quiet orchard");
+
+    await user.click(await iframeQueries.findByText("Unread books"));
+    await user.click(
+      await iframeQueries.findByText("A quiet orchard", { selector: '[data-tiddly-part="calendar:view"] a' }),
+    );
+    await waitFor(() => expect(openTitles(iframeDoc)).toContain("A quiet orchard"));
+  }, 30000);
+
+  it.each(["header-actions", "board-columns"])(
+    "opens a page from a plugin's link in %s",
+    async (name) => {
+      render(<App />);
+      wiki = new TestWiki();
+      const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+      await twPutTiddler("Plugin link", {
+        tags: `[[${anchorTag(name)}]]`,
+        text: `<$link to="Plugin page">Open my page</$link>`,
+      });
+      await twPutTiddler("Plugin page", { text: "Here it is." });
+      await waitForTiddlerSynced(iframeWin, "Plugin page");
+      await waitForTiddlerSynced(iframeWin, "Plugin link");
+
+      if (name === "board-columns") await user.click(await iframeQueries.findByLabelText("Agent board"));
+      await user.click(await iframeQueries.findByText("Open my page"));
+      await waitFor(() => expect(openTitles(iframeDoc)).toContain("Plugin page"));
+    },
+    30000,
+  );
+
+  it("leaves the graph for the page of a plugin's sidebar link", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, user } = await wiki.open({ bootPlugins: [readingViewsFromDocs()] });
+
+    await user.click(await iframeQueries.findByRole("button", { name: "Graph view" }));
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual([GRAPH_VIEW_TITLE]));
+    await user.click(iframeQueries.getByText("Unread books"));
+
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual([CALENDAR_VIEW_TITLE]));
+  }, 30000);
+
+  it("closes the phone's sidebar drawer over the page that a plugin's link opened", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, user } = await wiki.open({
+      bootPlugins: [readingViewsFromDocs()],
+      phone: true,
+    });
+
+    await user.click(iframeQueries.getByRole("button", { name: "Open sidebar" }));
+    const drawer = within(await iframeQueries.findByRole("dialog", { name: "Sidebar" }));
+    await user.click(await drawer.findByText("Unread books"));
+
+    await waitFor(() => expect(openTitles(iframeDoc)[0]).toBe(CALENDAR_VIEW_TITLE));
+    await waitFor(() => expect(iframeQueries.queryAllByRole("dialog")).toHaveLength(0));
   }, 30000);
 
   it("documents every anchor in the agent guide", () => {

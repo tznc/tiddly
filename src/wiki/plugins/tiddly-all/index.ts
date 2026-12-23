@@ -26,6 +26,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 import { AllListPage } from "./all-view";
 import { ALL_VIEW_TITLE } from "./all-core";
+import { PreviewHost } from "../tiddly-editor/wikitext/WikitextPreview";
 
 type Wiki = {
   addTiddler(tiddler: unknown): void;
@@ -75,10 +76,14 @@ AllManagerWidget.prototype = new Widget(undefined, undefined);
 AllManagerWidget.prototype.renderPage = function (this: AllManager) {
   const self = this;
   this.__root?.render(
-    React.createElement(AllListPage, {
-      navigate: (title: string) => self.dispatchEvent({ type: "tm-navigate", navigateTo: title }),
-      version: this.__version,
-    }),
+    React.createElement(
+      PreviewHost.Provider,
+      { value: this },
+      React.createElement(AllListPage, {
+        navigate: (title: string) => self.dispatchEvent({ type: "tm-navigate", navigateTo: title }),
+        version: this.__version,
+      }),
+    ),
   );
 };
 

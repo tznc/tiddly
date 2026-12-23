@@ -24,6 +24,8 @@ defaults:
 
 env:
   CARGO_INCREMENTAL: 0
+  # Fail on compiler warnings in the mobile-only cfg code.
+  RUSTFLAGS: -D warnings
 
 jobs:
   android:

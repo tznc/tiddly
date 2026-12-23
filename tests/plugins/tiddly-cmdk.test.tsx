@@ -86,6 +86,36 @@ describe("cmdk integration", () => {
     expect(found.textContent).not.toContain("1,2");
   });
 
+  it("never lists the results of an earlier search under the text typed now", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await wiki.open();
+    await twPutTiddler("Garden plan", { text: "beds and paths" });
+    await twPutTiddler("Meeting notes", { text: "agenda" });
+    iframeWin.postMessage({ type: "tiddly:window-focused" }, "*");
+    await waitForTiddlerSynced(iframeWin, "Garden plan");
+    await waitForTiddlerSynced(iframeWin, "Meeting notes");
+    const bridge = (iframeWin as unknown as { __TW_TAURI_BRIDGE__: { semantic_search: unknown } }).__TW_TAURI_BRIDGE__;
+    const searches: string[] = [];
+    bridge.semantic_search = (query: string) => {
+      searches.push(query);
+      if (query !== "garden") return new Promise(() => undefined);
+      return Promise.resolve({ results: [{ title: "Garden plan", score: 1, snippet: "", matchKinds: ["title"] }] });
+    };
+
+    await user.keyboard("{Meta>}k{/Meta}");
+    const searchInput = await iframeQueries.findByPlaceholderText("Search, jump, or run a command…");
+    await user.type(searchInput, "garden");
+    await iframeQueries.findByLabelText("Match kinds");
+    await user.clear(searchInput);
+    await user.type(searchInput, "meet");
+
+    expect(iframeQueries.getByRole("option", { name: "Meeting notes" })).toBeTruthy();
+    expect(iframeQueries.queryByRole("option", { name: /Garden plan/ })).toBeNull();
+    await waitFor(() => expect(searches).toEqual(["garden", "meet"]));
+    expect(iframeQueries.queryByRole("option", { name: /Garden plan/ })).toBeNull();
+  });
+
   it("Ctrl+K opens the command menu and Escape closes it", async () => {
     render(<App />);
     wiki = new TestWiki();
