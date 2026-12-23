@@ -50,7 +50,7 @@ describe("loadWebCore", () => {
     await expect(open(async (key) => (key === "files" ? "bad" : undefined))).rejects.toThrow("not JSON");
     await expect(open(async () => Promise.reject(new Error("no read")))).rejects.toThrow("no read");
     const db = new Uint8Array([1]);
-    await expect(open(async (key) => ({ files: "{}", secrets: undefined, approval: undefined, db })[key])).rejects.toThrow("not a database");
+    await expect(open(async (key) => ({ files: "{}", db })[key as "db"])).rejects.toThrow("not a database");
   });
 
   it("restores the saved device keys, approval key and sync database", async () => {
