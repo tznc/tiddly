@@ -83,22 +83,22 @@ function LegendToggle({ kind, on, onToggle }: { kind: "Links" | "Tags"; on: bool
       aria-label={`Show ${kind.toLowerCase()}`}
       title={`Show ${kind.toLowerCase()}`}
       onClick={onToggle}
-      className="h-8 gap-1.5 rounded-none px-2.5 py-0 text-[13px] text-foreground aria-[pressed=false]:text-muted-foreground aria-[pressed=false]:line-through aria-[pressed=false]:[&_svg]:opacity-40 pointer-coarse:h-11"
+      className="h-8 gap-1.5 rounded-none px-2.5 py-0 text-[13px] text-foreground aria-[pressed=false]:text-muted-foreground aria-[pressed=false]:line-through aria-[pressed=false]:[&>span]:opacity-40 pointer-coarse:h-11"
     >
-      <svg aria-hidden viewBox="0 0 22 10" className="h-2.5 w-[22px] shrink-0">
+      <span aria-hidden className="flex w-[22px] shrink-0 items-center">
         {kind === "Links" ? (
           <>
-            <path d="M5 5h12" stroke={theme.line} />
-            <circle cx="4" cy="5" r="3.5" fill={theme.note} />
-            <circle cx="18" cy="5" r="3.5" fill={theme.note} />
+            <span className="size-[7px] rounded-full" style={{ background: theme.note }} />
+            <span className="flex-1 border-t" style={{ borderColor: theme.line }} />
+            <span className="size-[7px] rounded-full" style={{ background: theme.note }} />
           </>
         ) : (
           <>
-            <path d="M0 5h13" strokeDasharray="3 2" stroke={theme.tag} />
-            <rect x="14" y="1.5" width="7" height="7" rx="1.5" fill={theme.tag} />
+            <span className="mr-px flex-1 border-t border-dashed" style={{ borderColor: theme.tag }} />
+            <span className="size-[7px] rounded-[1.5px]" style={{ background: theme.tag }} />
           </>
         )}
-      </svg>
+      </span>
       {kind}
     </Button>
   );
