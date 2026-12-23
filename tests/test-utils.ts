@@ -139,6 +139,7 @@ export class TestWiki {
       }${phone || tablet ? `\n${narrowMatchMedia(phone ? "max-width" : "1023px")}` : ""}</script>`,
     );
     const tmpDir = mkdtempSync(join(tmpdir(), "tiddly-iframe-html-"));
+    this.wikiIframeTmpDir = tmpDir;
     const tmpHtmlPath = join(tmpDir, "index.html");
     writeFileSync(tmpHtmlPath, wikiHtml, "utf8");
     const tmpWikiHref = `${pathToFileURL(tmpHtmlPath).href}${search}`;

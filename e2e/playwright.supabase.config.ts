@@ -4,6 +4,5 @@ import base from "./playwright.config.ts";
 
 export default defineConfig({
   ...base,
-  testDir: "./tests/supabase",
-  testIgnore: [],
+  projects: [{ name: "supabase", testDir: "./tests/supabase" }],
 });

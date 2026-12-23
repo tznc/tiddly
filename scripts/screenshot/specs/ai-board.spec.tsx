@@ -98,7 +98,7 @@ it("captures a board task card run by a subagent and reported to the orchestrato
   await captureDocument(iframeDoc, {
     name: "ai-board-04-card-menu",
     expectations: [
-      "A small menu opens under the Done card's '⋯' button with 'Move to Todo', 'Move to Needs input' and 'Archive'.",
+      "A small menu opens under the Done card's actions (ellipsis) button with 'Move to Todo', 'Move to Needs input' and 'Archive'.",
       "The Done column header shows an 'Archive done' button next to its count.",
     ],
   });
