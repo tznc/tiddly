@@ -145,3 +145,15 @@ fn a_failed_reload_keeps_the_tiddlers_and_reads_everything_next_time() {
     store.reload_from_disk().unwrap();
     assert!(fs.take_reads() >= 2);
 }
+
+#[test]
+fn changes_beside_an_unreadable_file_are_reported_once_it_is_gone() {
+    let (fs, mut store) = store_with(&["A", "C"]);
+    write_note(&fs, "A", "edited elsewhere");
+    write_note(&fs, "Added", "hello");
+    fs.write(&note_path("Broken"), &[0xff, 0xfe]).unwrap();
+    assert!(store.reload_with_external_edits().is_err());
+    assert_eq!(store.get_tiddler("C").unwrap()["text"], "first");
+    fs.remove_file(&note_path("Broken")).unwrap();
+    assert_eq!(edited_titles(&mut store), vec!["A", "Added"]);
+}

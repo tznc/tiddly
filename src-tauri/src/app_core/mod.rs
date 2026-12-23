@@ -188,6 +188,10 @@ impl DiskStamp {
 /// of the files seen so far. Paths are keyed by their bytes, which hash
 /// much faster than `Path`'s components.
 struct ReloadPlan {
+    fs: Arc<dyn Fs>,
+    /// The tiddlers of the last load that no file seen so far carried over.
+    previous: BTreeMap<String, StoredTiddler>,
+    known_stamps: HashMap<OsString, DiskStamp>,
     title_by_path: HashMap<OsString, String>,
     stamps: HashMap<OsString, DiskStamp>,
     /// Files read again rather than carried over.
@@ -195,15 +199,45 @@ struct ReloadPlan {
 }
 
 impl ReloadPlan {
-    fn new(previous: &BTreeMap<String, StoredTiddler>) -> Self {
+    fn new(store: &mut WikiStore) -> Self {
+        let previous = std::mem::take(&mut store.tiddlers);
         Self {
+            fs: store.fs.clone(),
             title_by_path: previous
                 .iter()
                 .map(|(title, stored)| (stored.path.as_os_str().to_owned(), title.clone()))
                 .collect(),
+            previous,
+            known_stamps: std::mem::take(&mut store.disk_stamps),
             stamps: HashMap::new(),
             fresh: HashSet::new(),
         }
+    }
+
+    /// Pairs each path with its fields, moved out of `previous`, when
+    /// neither it nor its sidecar changed since the last reload; `None`
+    /// means read it again. Lazy, so a reload that stops at a broken file
+    /// leaves the rest in `previous`.
+    fn pair(
+        &mut self,
+        paths: Vec<PathBuf>,
+    ) -> impl Iterator<Item = (PathBuf, Option<TwFields>)> + '_ {
+        paths.into_iter().map(|path| {
+            let key = path.as_os_str();
+            let stamp = DiskStamp::of(self.fs.as_ref(), &path);
+            let cached = stamp
+                .filter(|stamp| self.known_stamps.get(key) == Some(stamp))
+                .and_then(|_| self.title_by_path.get(key))
+                .and_then(|title| self.previous.remove(title))
+                .map(|stored| stored.fields);
+            if let Some(stamp) = stamp {
+                self.stamps.insert(key.to_owned(), stamp);
+            }
+            if cached.is_none() {
+                self.fresh.insert(key.to_owned());
+            }
+            (path, cached)
+        })
     }
 }
 
@@ -890,46 +924,48 @@ impl WikiStore {
     }
 
     /// Reads the files that changed since the last reload and carries the
-    /// rest over from memory. On an error, keeps the tiddlers as they were
-    /// (plus any already read again) and forgets the stamps, so the next
-    /// reload reads every file.
+    /// rest over from memory. On an error, keeps the tiddlers as they were,
+    /// so the next reload reads every file and reports what changed.
     fn reload(&mut self) -> AppResult<Reloaded> {
-        let mut previous = std::mem::take(&mut self.tiddlers);
+        let mut plan = ReloadPlan::new(self);
         let mut loaded = BTreeMap::new();
-        let mut plan = ReloadPlan::new(&previous);
         let result = match self.format {
-            WikiFormat::Native => self.reload_native(&mut previous, &mut loaded, &mut plan),
-            WikiFormat::ObsidianVault => self.reload_vault(&mut previous, &mut loaded, &mut plan),
-            WikiFormat::LogseqGraph => self.reload_graph(&mut previous, &mut loaded, &mut plan),
+            WikiFormat::Native => self.reload_native(&mut loaded, &mut plan),
+            WikiFormat::ObsidianVault => self.reload_vault(&mut loaded, &mut plan),
+            WikiFormat::LogseqGraph => self.reload_graph(&mut loaded, &mut plan),
         };
+        let ReloadPlan {
+            mut previous,
+            stamps,
+            fresh,
+            ..
+        } = plan;
+        let is_fresh = |stored: &StoredTiddler| fresh.contains(stored.path.as_os_str());
         if let Err(error) = result {
-            for (title, stored) in loaded {
-                previous.entry(title).or_insert(stored);
-            }
+            loaded.retain(|_, stored| !is_fresh(stored));
+            previous.append(&mut loaded);
             self.tiddlers = previous;
-            self.disk_stamps.clear();
             return Err(error);
         }
         let reread = loaded
             .iter()
-            .filter(|(_, stored)| plan.fresh.contains(stored.path.as_os_str()))
+            .filter(|(_, stored)| is_fresh(stored))
             .map(|(title, _)| title)
             .chain(previous.keys())
             .cloned()
             .collect();
-        self.disk_stamps = plan.stamps;
+        self.disk_stamps = stamps;
         self.tiddlers = loaded;
         Ok(Reloaded { previous, reread })
     }
 
     fn reload_native(
         &mut self,
-        previous: &mut BTreeMap<String, StoredTiddler>,
         loaded: &mut BTreeMap<String, StoredTiddler>,
         plan: &mut ReloadPlan,
     ) -> AppResult<()> {
         let paths = self.fs.walk_files(&self.tiddlers_dir, &|_| true);
-        for (path, cached) in self.plan_reload(previous, plan, paths) {
+        for (path, cached) in plan.pair(paths) {
             if org::is_side_file(&path) {
                 continue;
             }
@@ -976,14 +1012,13 @@ impl WikiStore {
     /// skipped entirely — never read, never modified.
     fn reload_vault(
         &mut self,
-        previous: &mut BTreeMap<String, StoredTiddler>,
         loaded: &mut BTreeMap<String, StoredTiddler>,
         plan: &mut ReloadPlan,
     ) -> AppResult<()> {
         let mut titles: HashSet<String> = HashSet::new();
 
         let paths = self.fs.walk_files(&self.tiddlers_dir, &|_| true);
-        for (path, cached) in self.plan_reload(previous, plan, paths) {
+        for (path, cached) in plan.pair(paths) {
             if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
                 continue;
             }
@@ -1004,7 +1039,7 @@ impl WikiStore {
                 .is_some_and(|name| !name.starts_with('.'))
         };
         let paths = vfs::shallow_first(self.fs.walk_files(&self.root_dir, &not_hidden));
-        for (path, cached) in self.plan_reload(previous, plan, paths) {
+        for (path, cached) in plan.pair(paths) {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
             };
@@ -1060,14 +1095,13 @@ impl WikiStore {
     /// ever read or modified.
     fn reload_graph(
         &mut self,
-        previous: &mut BTreeMap<String, StoredTiddler>,
         loaded: &mut BTreeMap<String, StoredTiddler>,
         plan: &mut ReloadPlan,
     ) -> AppResult<()> {
         let mut titles: HashSet<String> = HashSet::new();
 
         let paths = self.fs.walk_files(&self.tiddlers_dir, &|_| true);
-        for (path, cached) in self.plan_reload(previous, plan, paths) {
+        for (path, cached) in plan.pair(paths) {
             if path.extension().and_then(|ext| ext.to_str()) != Some("tid") {
                 continue;
             }
@@ -1084,7 +1118,7 @@ impl WikiStore {
 
         let pages_dir = self.root_dir.join(logseq::PAGES_DIR);
         let paths = vfs::shallow_first(self.fs.walk_files(&pages_dir, &|_| true));
-        for (path, cached) in self.plan_reload(previous, plan, paths) {
+        for (path, cached) in plan.pair(paths) {
             if excalidraw::is_excalidraw_path(&path) {
                 let Ok(fields) = cached.map_or_else(|| excalidraw::read_file(&path), Ok) else {
                     continue;
@@ -1117,7 +1151,7 @@ impl WikiStore {
         let journals_dir = self.root_dir.join(logseq::JOURNALS_DIR);
         let journal_formats = logseq::read_journal_formats(&self.root_dir);
         let paths = vfs::shallow_first(self.fs.walk_files(&journals_dir, &|_| true));
-        for (path, cached) in self.plan_reload(previous, plan, paths) {
+        for (path, cached) in plan.pair(paths) {
             if path
                 .extension()
                 .and_then(|ext| ext.to_str())
@@ -1145,7 +1179,7 @@ impl WikiStore {
 
         let assets_dir = self.root_dir.join(logseq::ASSETS_DIR);
         let paths = vfs::shallow_first(self.fs.walk_files(&assets_dir, &|_| true));
-        for (path, cached) in self.plan_reload(previous, plan, paths) {
+        for (path, cached) in plan.pair(paths) {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
             };
@@ -1169,36 +1203,6 @@ impl WikiStore {
     /// Rescan `tiddlers/` from disk so sync-from-server sees external edits.
     pub(crate) fn reload_from_disk(&mut self) -> AppResult<()> {
         self.reload().map(|_| ())
-    }
-
-    /// Pairs each path with its fields, moved out of `previous`, when
-    /// neither it nor its sidecar changed since the last reload; `None`
-    /// means read it again.
-    fn plan_reload(
-        &self,
-        previous: &mut BTreeMap<String, StoredTiddler>,
-        plan: &mut ReloadPlan,
-        paths: Vec<PathBuf>,
-    ) -> Vec<(PathBuf, Option<TwFields>)> {
-        paths
-            .into_iter()
-            .map(|path| {
-                let key = path.as_os_str();
-                let stamp = DiskStamp::of(self.fs.as_ref(), &path);
-                let cached = stamp
-                    .filter(|stamp| self.disk_stamps.get(key) == Some(stamp))
-                    .and_then(|_| plan.title_by_path.get(key))
-                    .and_then(|title| previous.remove(title))
-                    .map(|stored| stored.fields);
-                if let Some(stamp) = stamp {
-                    plan.stamps.insert(key.to_owned(), stamp);
-                }
-                if cached.is_none() {
-                    plan.fresh.insert(key.to_owned());
-                }
-                (path, cached)
-            })
-            .collect()
     }
 
     fn seed_defaults(&mut self) -> AppResult<()> {
