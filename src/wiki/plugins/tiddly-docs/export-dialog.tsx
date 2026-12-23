@@ -153,9 +153,9 @@ function ExportForm({ title }: { title: string }): ReactElement {
             {results.map((r) => (
               <li key={r.target} className="flex min-w-0 items-start gap-2">
                 {r.error ? (
-                  <CircleAlert className="mt-0.5 size-4 shrink-0 text-destructive" aria-label="Failed" />
+                  <CircleAlert className="mt-0.5 text-destructive" aria-label="Failed" />
                 ) : (
-                  <CircleCheck className="mt-0.5 size-4 shrink-0 text-emerald-600" aria-label="Saved" />
+                  <CircleCheck className="mt-0.5 text-emerald-600" aria-label="Saved" />
                 )}
                 <span className="min-w-0 break-all">{r.error ?? r.path}</span>
               </li>
@@ -174,7 +174,7 @@ function ExportForm({ title }: { title: string }): ReactElement {
                 .catch((e) => setError(message(e)))
             }
           >
-            <FolderOpen className="size-4" aria-hidden="true" />
+            <FolderOpen aria-hidden="true" />
             Open folder
           </Button>
         )}
@@ -199,7 +199,7 @@ export function ExportButton({ title }: { title: string }): ReactElement {
         className="tc-btn-invisible !border-0 !bg-transparent !shadow-none"
         onClick={() => setOpen(true)}
       >
-        <FileDown className="size-4" aria-hidden="true" />
+        <FileDown aria-hidden="true" />
       </Button>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>

@@ -387,7 +387,7 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
   return (
     <Card data-tiddly-part="calendar:event" className={CARD_ROW} style={{ borderLeftColor: color.bar }}>
       <span className={CARD_MARKER}>
-        <CalendarDaysIcon aria-hidden className="size-4" style={{ color: color.dot }} />
+        <CalendarDaysIcon aria-hidden style={{ color: color.dot }} />
       </span>
       <div className={CARD_BODY}>
         <div className="min-w-0 @lg:flex-1">
@@ -398,7 +398,7 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
             <span>{formatEventTimeRange(event)}</span>
             {event.location ? (
               <span className="flex min-w-0 items-center gap-1">
-                <MapPin aria-hidden className="shrink-0" size={12} />
+                <MapPin aria-hidden className="shrink-0" />
                 {event.location}
               </span>
             ) : null}
@@ -466,7 +466,7 @@ function ReminderCard({
         </label>
       ) : (
         <span className={CARD_MARKER}>
-          <BellIcon aria-hidden className="size-4 text-muted-foreground" />
+          <BellIcon aria-hidden className="text-muted-foreground" />
         </span>
       )}
       <div className={CARD_BODY}>
@@ -481,9 +481,7 @@ function ReminderCard({
           {item.overdue ? (
             <Badge className="border-transparent bg-destructive/15 text-destructive">Overdue</Badge>
           ) : null}
-          {item.kind === "reminder" && item.recurring ? (
-            <RepeatIcon aria-label="Repeats" className="size-3.5 shrink-0" />
-          ) : null}
+          {item.kind === "reminder" && item.recurring ? <RepeatIcon aria-label="Repeats" className="shrink-0" /> : null}
           <span>{reminderWhen(item)}</span>
         </div>
       </div>
