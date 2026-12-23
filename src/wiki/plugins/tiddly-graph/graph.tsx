@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactE
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader } from "../components/ui/card";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
-import { useIsCompact } from "../hooks/use-mobile";
 import { buildGraphModel, describeNode, type GraphModel } from "./graph-layout";
 
 export type GraphNodeLite = { id: string; title: string; degree: number; nodeType: string };
@@ -329,18 +328,17 @@ function Overview({ model }: { model: GraphModel }): ReactElement | null {
   );
 }
 
-/** The graph's side of the details panel. On narrow screens the page shows the selection instead. */
-export const GraphInspector = (_props: { navigate: (title: string) => void }): ReactElement | null => {
+/** The graph's side of the details panel. While none is on screen, the page shows the selection instead. */
+export const GraphInspector = (_props: { navigate: (title: string) => void }): ReactElement => {
   const { network, selectedTitle } = useGraphStore();
   const [tab, setTab] = useState<"details" | "overview">("overview");
   const model = useFullModel(network);
-  const hasRoom = !useIsCompact();
 
   const panelRef = useRef<HTMLElement | null>(null);
 
   // The shell hides the panel with CSS and keeps it mounted, so its width tells whether it is on screen.
   useEffect(() => {
-    if (!hasRoom || !panelRef.current) return;
+    if (!panelRef.current) return;
     let unregister: (() => void) | undefined = registerPanel();
     const resize = new ResizeObserver(([{ contentRect }]) => {
       if (contentRect.width > 0) {
@@ -355,10 +353,9 @@ export const GraphInspector = (_props: { navigate: (title: string) => void }): R
       resize.disconnect();
       unregister?.();
     };
-  }, [hasRoom]);
+  }, []);
   useEffect(() => setTab(selectedTitle ? "details" : "overview"), [selectedTitle]);
 
-  if (!hasRoom) return null;
   return (
     <aside
       ref={panelRef}
