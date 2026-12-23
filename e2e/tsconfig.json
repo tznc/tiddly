@@ -12,5 +12,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["*.ts", "tests/**/*.ts", "demo/**/*.ts"]
+  "include": ["*.ts", "tests/**/*.ts", "qa/**/*.ts", "demo/**/*.ts"]
 }

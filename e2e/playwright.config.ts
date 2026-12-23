@@ -4,9 +4,13 @@
 import { defineConfig } from "@playwright/test";
 
 export default defineConfig({
-  testDir: "./tests",
+  // tests/: critical user flows. CI runs them (`npm test`) and they must pass.
   // tests/supabase/ needs the local Supabase stack: `npm run test:supabase` runs it.
-  testIgnore: "supabase/**",
+  // qa/: ad-hoc checks and screenshots for local QA (`npm run qa`). CI skips them.
+  projects: [
+    { name: "critical", testDir: "./tests", testIgnore: "supabase/**" },
+    { name: "qa", testDir: "./qa" },
+  ],
   // One X display, native dialogs found by window name: one app at a time.
   workers: 1,
   fullyParallel: false,
