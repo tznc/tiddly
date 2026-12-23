@@ -344,7 +344,7 @@ HomeGridWidget.prototype.renderTitle = function (
   });
   this.childWidgets.push(link);
   link.render(heading, null);
-  heading.querySelector("a")?.append(lucideSvg(chevronRightIcon, 14));
+  heading.querySelector("a")?.append(lucideSvg(chevronRightIcon));
 };
 
 HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, container: HTMLElement) {
