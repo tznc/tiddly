@@ -81,6 +81,7 @@ describe("saveSecrets", () => {
     const storage = memory();
     const shared = locks();
     await Promise.all([saveSecrets('{"a":"AA"}', storage, shared), saveSealed("approval", SECRETS, storage, shared)]);
+    expect(new Set(shared.request.mock.calls.map(([name]) => name)).size).toBe(1);
     expect(await saved(storage)).toEqual({ a: "AA" });
     await expect(openSecrets(await storage.get("approval"), storage)).resolves.toBe(SECRETS);
   });
