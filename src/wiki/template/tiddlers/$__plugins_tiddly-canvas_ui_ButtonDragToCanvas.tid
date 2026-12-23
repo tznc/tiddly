@@ -4,7 +4,7 @@ caption: Drag to canvas
 description: Drag this tiddler onto the open canvas
 
 \whitespace trim
-<$list filter="[{$:/state/tiddly-canvas/open}!is[blank]]" variable="openCanvas">
+<$list filter="[{$:/state/tiddly-canvas/open}is[tiddler]]" variable="openCanvas">
 <$draggable tiddler=<<currentTiddler>> tag="span" class="tc-btn-invisible tiddly-canvas-drag-handle">
 <span title="Drag to canvas" aria-label="Drag to canvas" role="img">
 {{$:/plugins/tiddly-canvas/images/grip}}

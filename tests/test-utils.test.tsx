@@ -26,6 +26,19 @@ describe("test teardown", () => {
     expect(() => syncer.updateDirtyStatus()).not.toThrow();
   });
 
+  it("lets a late sync end after the page it belongs to was replaced", async () => {
+    render(<App />);
+    const wiki = new TestWiki();
+    const { iframe, iframeWin } = await wiki.open();
+    const { syncer } = (iframeWin as SyncerWindow).$tw;
+
+    iframe.src = "about:blank";
+    await waitFor(() => expect(iframeWin.document).toBeUndefined());
+
+    expect(() => syncer.updateDirtyStatus()).not.toThrow();
+    wiki.disposeWikiShellIframe();
+  });
+
   it("unmounts the app that the previous test rendered", () => {
     expect(document.body.childElementCount).toBe(0);
   });

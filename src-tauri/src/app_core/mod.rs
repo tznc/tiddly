@@ -20,6 +20,8 @@ use crate::{graph, history, ics, rag, workflows};
 mod apkg;
 mod excalidraw;
 mod exports;
+#[cfg(test)]
+mod file_name_tests;
 mod logseq;
 mod markdown;
 mod obsidian;
@@ -44,8 +46,10 @@ pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 pub(crate) use markdown::{MarkdownStorageState, SETTING_TITLE as MARKDOWN_STORAGE_SETTING};
 pub(crate) use org::link_aliases as org_link_aliases;
 pub(crate) use org::{OrgItem, OrgItemUpdate};
-pub(crate) use plugin_approvals::{approval_key, user_approval_key, ApprovalKey, PluginBootState};
-pub(crate) use plugins::{PluginList, DISABLED_PREFIX as PLUGIN_DISABLED_PREFIX};
+pub(crate) use plugin_approvals::{
+    approval_key, user_approval_key, ApprovalKey, PluginBootState, PluginReview,
+};
+pub(crate) use plugins::{disabled_config_titles, PluginList};
 pub(crate) use subwikis::{SubwikiListResponse, SubwikiRecord};
 pub(crate) use sync::{CoreLocal, SYNC_BATCH_SIZE};
 // Only web.rs uses it, and only the web-core crate compiles web.rs.
@@ -1041,7 +1045,9 @@ impl WikiStore {
     /// everything else the user sees is read directly from the vault's own
     /// `.md` notes and image/PDF attachments. Any dotfile/dot-directory
     /// (`.obsidian/`, `.git/`, `.trash/`, …) and any other file type is
-    /// skipped entirely — never read, never modified.
+    /// skipped entirely — never read, never modified. So is `<vault>/exports`,
+    /// where the app writes documents: read back, they would be new notes
+    /// without the original's tags, and a private one would be published.
     fn reload_vault(
         &mut self,
         loaded: &mut BTreeMap<String, StoredTiddler>,
@@ -1070,7 +1076,14 @@ impl WikiStore {
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| !name.starts_with('.'))
         };
-        let paths = vfs::shallow_first(self.fs.walk_files(&self.root_dir, &not_hidden));
+        let is_exports = |path: &Path| {
+            path.parent() == Some(self.root_dir.as_path())
+                && path
+                    .file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("exports"))
+        };
+        let keep = |path: &Path| not_hidden(path) && !is_exports(path);
+        let paths = vfs::shallow_first(self.fs.walk_files(&self.root_dir, &keep));
         for (path, cached) in plan.pair(paths) {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
@@ -1834,7 +1847,38 @@ impl WikiStore {
             .map(|(title, stored)| (title.clone(), stored.fields.clone()))
             .collect()
     }
+
+    /// Image tiddlers for publishing, with their file size as `_size` in place of the bytes.
+    pub(crate) fn image_snapshot(&self) -> Vec<(String, TwFields)> {
+        self.tiddlers
+            .iter()
+            .filter(|(_, stored)| {
+                let type_ = stored.fields.get("type");
+                type_.is_some_and(|type_| type_.starts_with("image/"))
+            })
+            .map(|(title, stored)| {
+                let mut fields = stored.fields.clone();
+                let text = fields.remove("text").unwrap_or_default();
+                let size = image_bytes(&text).len();
+                fields.insert("_size".to_string(), size.to_string());
+                (title.clone(), fields)
+            })
+            .collect()
+    }
 }
+
+/// The file an image tiddler holds. SVG is plain text in a wiki and base64 in a
+/// vault. Text that is neither goes up as it is: a broken image must not stop a publish.
+pub(crate) fn image_bytes(text: &str) -> Vec<u8> {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    if text.trim_start().starts_with('<') {
+        return text.as_bytes().to_vec();
+    }
+    STANDARD
+        .decode(text.split_whitespace().collect::<String>())
+        .unwrap_or_else(|_| text.as_bytes().to_vec())
+}
+
 fn ensure_wiki_info(fs: &dyn Fs, root_dir: &Path) -> AppResult<()> {
     let wiki_info_path = root_dir.join("tiddlywiki.info");
     if fs.exists(&wiki_info_path) {
@@ -2115,10 +2159,6 @@ pub(crate) fn sanitize_title_for_path(title: &str) -> String {
         sanitized.push('_');
     }
 
-    if sanitized.len() > 200 {
-        sanitized.truncate(200);
-    }
-
     if sanitized.is_empty() || sanitized.chars().all(|character| character == '_') {
         sanitized = title
             .chars()
@@ -2128,6 +2168,8 @@ pub(crate) fn sanitize_title_for_path(title: &str) -> String {
             .join("-");
     }
 
+    // Last, so that the codes above are cut too. `truncate` panics inside a character.
+    sanitized.truncate(sanitized.floor_char_boundary(200));
     sanitized
 }
 
@@ -2229,6 +2271,18 @@ pub(crate) fn btree_map<const N: usize>(pairs: [(&str, &str); N]) -> TwFields {
         .into_iter()
         .map(|(name, value)| (name.to_string(), value.to_string()))
         .collect()
+}
+
+#[cfg(test)]
+mod image_bytes_tests {
+    use super::image_bytes;
+
+    #[test]
+    fn image_bytes_reads_svg_text_and_base64() {
+        assert_eq!(image_bytes("<svg/>"), b"<svg/>");
+        assert_eq!(image_bytes("PHN2\nZy8+"), b"<svg/>");
+        assert_eq!(image_bytes("not an image"), b"not an image");
+    }
 }
 
 #[cfg(test)]

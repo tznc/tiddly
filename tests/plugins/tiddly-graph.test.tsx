@@ -31,8 +31,7 @@ describe("graph integration", () => {
     await twReloadWikiStore();
 
     await user.click(await iframeQueries.findByText("Graph", { selector: "button *" }));
-    await iframeQueries.findByText("Graph · all tiddlers");
-    await iframeQueries.findByText(/\d+ visible \/ \d+ total nodes · \d+ visible \/ \d+ total edges/);
+    await iframeQueries.findByText(/^\d+ notes?, no links yet, 2 tags$/);
     await iframeQueries.findByText("Graph canvas unavailable in this environment.");
 
     await act(async () => {
