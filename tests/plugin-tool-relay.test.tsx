@@ -22,7 +22,7 @@ describe("plugin tool relay", () => {
     render(<App />);
     wiki = new TestWiki();
     await wiki.open();
-    const frameWindow = (screen.getAllByTitle("TiddlyWiki").at(-1) as HTMLIFrameElement).contentWindow as Window;
+    const frameWindow = (screen.getAllByLabelText("TiddlyWiki").at(-1) as HTMLIFrameElement).contentWindow as Window;
     const post = vi.spyOn(frameWindow, "postMessage");
 
     await act(async () => {
@@ -49,7 +49,7 @@ describe("plugin tool relay", () => {
     render(<App />);
     wiki = new TestWiki();
     await wiki.open();
-    const frameWindow = (screen.getAllByTitle("TiddlyWiki").at(-1) as HTMLIFrameElement).contentWindow as Window;
+    const frameWindow = (screen.getAllByLabelText("TiddlyWiki").at(-1) as HTMLIFrameElement).contentWindow as Window;
 
     await act(async () => {
       window.dispatchEvent(

@@ -45,7 +45,7 @@ describe("settings dialog plugin management", () => {
     await waitFor(() => expect(graph.getAttribute("aria-checked")).toBe("false"));
     expect((await listPlugins()).disabled).toEqual(["$:/plugins/tiddly-graph"]);
     await waitFor(() => {
-      const src = screen.getByTitle("TiddlyWiki").getAttribute("src") ?? "";
+      const src = screen.getByLabelText("TiddlyWiki").getAttribute("src") ?? "";
       expect(new URL(src, "http://localhost").searchParams.get("disabledPlugins")).toBe(
         JSON.stringify(["$:/plugins/tiddly-graph"]),
       );

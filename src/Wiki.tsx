@@ -209,7 +209,7 @@ function Wiki({ wikiId }: WikiProps) {
         {safeMode && (
           <div
             role="status"
-            className="flex items-center justify-between gap-4 border-b border-border bg-muted px-4 py-2 text-sm"
+            className="flex items-center justify-between gap-4 border-b border-border bg-muted px-4 py-2 text-sm in-[.overlay-title-bar]:pl-20"
           >
             <span>Safe mode: an installed plugin stopped the wiki from starting, so installed plugins are off.</span>
             <Button size="sm" variant="outline" onClick={() => setSafeMode(false)}>
@@ -233,7 +233,7 @@ function Wiki({ wikiId }: WikiProps) {
             }}
             sandbox="allow-scripts allow-same-origin allow-modals"
             src={wikiIframeSrc(disabledPlugins)}
-            title="TiddlyWiki"
+            aria-label="TiddlyWiki"
           />
         )}
         <TiddlerImportDropzone
