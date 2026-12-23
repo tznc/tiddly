@@ -2,6 +2,8 @@ import { listen } from "@tauri-apps/api/event";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { pluginToolReply, registryInstall, registrySearch, setPluginDisabled, twGetTiddler } from "./lib/api";
+import { SCAN_KINDS } from "./lib/plugin-scan/findings";
+import { scanPlugin } from "./lib/plugin-scan/run";
 import PluginReviewDialog from "./PluginReviewDialog";
 import PublishPluginDialog from "./PublishPluginDialog";
 
@@ -59,6 +61,20 @@ export const runPluginPreview = (args: ToolArgs, id: number, iframeSrc: string) 
 
 const reply = (id: number, result: unknown, error: string | null = null) =>
   pluginToolReply(id, result, error).catch((err) => console.error("[tiddly] failed to answer a plugin tool call", err));
+
+/** Adds what the scanner finds to a validation from the wiki page, which does not carry the scanner. */
+const withRisks = async (title: string, validation: object) => {
+  const fields = await twGetTiddler(title).catch(() => null);
+  // Built-in plugins are not in the wiki folder.
+  if (!fields)
+    return { ...validation, risks: [{ tiddler: title, message: "Not checked: this wiki has no saved copy of it." }] };
+  const findings = await scanPlugin(fields);
+  const risks = findings.map(({ kind, tiddler, line }) => ({
+    tiddler,
+    message: `${SCAN_KINDS[kind].text} (line ${line}).`,
+  }));
+  return { ...validation, risks };
+};
 
 /**
  * Runs the app's agent plugin tool calls (`plugin-tool-request`, from the tool channel).
@@ -123,6 +139,8 @@ export const usePluginTools = ({
       },
     };
 
+    /** Plugins the wiki page is validating, by call id. */
+    const validating = new Map<number, string>();
     const unlisten = listen<{ id: number; name: string; arguments: ToolArgs }>("plugin-tool-request", (event) => {
       const { id, name, arguments: args } = event.payload;
       const shellTool = shellTools[name];
@@ -135,6 +153,7 @@ export const usePluginTools = ({
         reply(id, null, "The wiki is not open.");
         return;
       }
+      if (name === "plugin_validate") validating.set(id, String(args?.plugin ?? ""));
       frame.postMessage(
         { type: "tiddly:plugin-tool", id, name, arguments: args, context: { pending: pending.current } },
         "*",
@@ -144,7 +163,18 @@ export const usePluginTools = ({
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type !== "tiddly:plugin-tool-result" || event.source !== iframeRef.current?.contentWindow) return;
       const { id, result, error } = event.data as { id: number; result?: unknown; error?: string };
-      reply(id, result ?? null, error ?? null);
+      const written = result as { title: string; validation?: object } | undefined;
+      const title = validating.get(id);
+      validating.delete(id);
+      const answer = async () => {
+        if (title && result) return withRisks(title, result);
+        if (!written?.validation) return result ?? null;
+        return { ...written, validation: await withRisks(written.title, written.validation) };
+      };
+      answer().then(
+        (full) => reply(id, full, error ?? null),
+        (err) => reply(id, null, String(err)),
+      );
     };
     window.addEventListener("message", onMessage);
     return () => {
