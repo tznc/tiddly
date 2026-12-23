@@ -87,7 +87,7 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
       }
       setReview(latest);
       setError(
-        "This plugin changed while you were reviewing it, so it was not approved. Check the new version below before you approve it.",
+        "This plugin changed while you were reviewing it, so it was not approved. Check the new version above before you approve it.",
       );
     }
   };
@@ -105,11 +105,6 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
               : "This plugin has no JavaScript. It can change how your wiki looks and add wikitext."}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
         {summary && (
           <div className="flex flex-col gap-3 text-sm">
             {summary.description && <p className="m-0">{summary.description}</p>}
@@ -130,6 +125,12 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
             <TitleList heading="Replaces tiddlers from other plugins" titles={summary.overrides} />
             <TitleList heading="Content and styles" titles={summary.content} />
           </div>
+        )}
+        {/* Next to the buttons: the top of a long review is scrolled out of view there. */}
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
         )}
         <AlertDialogFooter>
           <AlertDialogCancel>Not now</AlertDialogCancel>

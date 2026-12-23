@@ -43,7 +43,9 @@ describe("plugin review", () => {
 
     await user.click(approve);
 
-    expect((await within(review).findByRole("alert")).textContent).toMatch(/changed .* was not approved/);
+    const refusal = await within(review).findByRole("alert");
+    expect(refusal.textContent).toMatch(/changed .* was not approved/);
+    expect(refusal.nextElementSibling?.contains(approve)).toBe(true);
     expect(within(review).getByText(ADDED)).toBeTruthy();
     expect(onApproved).not.toHaveBeenCalled();
     expect((await pluginBootState()).pending).toEqual([PACK]);
