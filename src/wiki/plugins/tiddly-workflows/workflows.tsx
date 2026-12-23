@@ -5,6 +5,7 @@ import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader } from "../components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
+import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 
 import {
   ACTION_TYPES,
@@ -320,19 +321,18 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
 
           <div>
             <label className="mb-1 block text-xs font-semibold text-muted-foreground">Trigger</label>
-            <select
-              className="w-full rounded-md border border-input bg-background px-3 py-1.5 text-sm shadow-sm"
+            <NativeSelect
               value={draft.trigger}
               onChange={(event) =>
                 setDraft((prev) => ({ ...prev, trigger: event.currentTarget.value as WorkflowDefinition["trigger"] }))
               }
             >
               {TRIGGER_TYPES.map((trigger) => (
-                <option key={trigger} value={trigger}>
+                <NativeSelectOption key={trigger} value={trigger}>
                   {TRIGGER_LABELS[trigger]}
-                </option>
+                </NativeSelectOption>
               ))}
-            </select>
+            </NativeSelect>
           </div>
 
           {draft.trigger === "interval" && (
