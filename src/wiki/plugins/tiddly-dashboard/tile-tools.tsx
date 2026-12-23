@@ -1,12 +1,15 @@
 import { GripVertical, X } from "lucide-react";
-import type { ReactElement } from "react";
+import { useEffect, useState, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
+import { sizeChoices } from "./dashboard-core";
 
 export interface TileToolsProps {
   name: string;
   size: string;
+  /** The element that lays out the tiles. */
+  grid: HTMLElement;
   /** Moves the tile by this many places. */
   move: (by: number) => void;
   drag: (handle: HTMLElement, event: PointerEvent) => void;
@@ -16,8 +19,22 @@ export interface TileToolsProps {
 
 const STEPS: Record<string, number> = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 };
 
+const SIZES: Record<string, string> = { "": "Normal", wide: "Wide", full: "Full width" };
+
+const useColumns = (grid: HTMLElement): number => {
+  const count = () => getComputedStyle(grid).gridTemplateColumns.split(" ").length;
+  const [columns, setColumns] = useState(count);
+  useEffect(() => {
+    const observer = new ResizeObserver(() => setColumns(count()));
+    observer.observe(grid);
+    return () => observer.disconnect();
+  }, [grid]);
+  return columns;
+};
+
 /** The row of controls on a tile while its dashboard is being edited. */
-export function TileTools({ name, size, move, drag, resize, remove }: TileToolsProps): ReactElement {
+export function TileTools({ name, size, grid, move, drag, resize, remove }: TileToolsProps): ReactElement {
+  const sizes = sizeChoices(useColumns(grid), size);
   return (
     <>
       <Button
@@ -39,17 +56,21 @@ export function TileTools({ name, size, move, drag, resize, remove }: TileToolsP
         <GripVertical aria-hidden />
       </Button>
       <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
-      <NativeSelect
-        size="sm"
-        data-tool="size"
-        aria-label={`Size of ${name}`}
-        value={size}
-        onChange={(event) => resize(event.target.value)}
-      >
-        <NativeSelectOption value="">Normal</NativeSelectOption>
-        <NativeSelectOption value="wide">Wide</NativeSelectOption>
-        <NativeSelectOption value="full">Full width</NativeSelectOption>
-      </NativeSelect>
+      {sizes.length > 0 && (
+        <NativeSelect
+          size="sm"
+          data-tool="size"
+          aria-label={`Size of ${name}`}
+          value={size}
+          onChange={(event) => resize(event.target.value)}
+        >
+          {sizes.map((value) => (
+            <NativeSelectOption key={value} value={value}>
+              {SIZES[value]}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+      )}
       <Button
         variant="ghost"
         data-tool="remove"
