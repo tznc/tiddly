@@ -16,7 +16,6 @@
 
 export const TREE_ROOT_TAG = "$:/tags/TreeRoot" as const;
 export const TREE_VIEW_TITLE = "$:/plugins/tiddly-tree/ui/TreeView" as const;
-export const TREE_ACTIVE_ROOT_STATE_TITLE = "$:/state/tiddly-tree/active-root" as const;
 
 export const TREE_PARENT_FIELD = "tree-parent" as const;
 export const TREE_ROOT_FIELD = "tree-root" as const;
