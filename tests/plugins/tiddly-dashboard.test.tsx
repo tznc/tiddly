@@ -340,6 +340,7 @@ describe("home integration", () => {
     const { iframeDoc, iframeQueries, user } = await openHome({
       Reading: { ...DASHBOARD_FIELDS, text: dashboardText() },
       Dune: { tags: "Book", text: "Sand" },
+      "$:/TiddlyTrash": { text: '{"version":1,"items":{"Dune":{}}}' },
     });
     await user.click(await iframeQueries.findByRole("button", { name: "Reading" }));
     const add = async (kind: string, ...options: string[]) => {

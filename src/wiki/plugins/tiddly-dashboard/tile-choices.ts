@@ -13,7 +13,7 @@ export interface TileChoices {
 }
 
 /** What "Add tile" offers, so that nobody has to write a filter. */
-export const tileChoices = (wiki: ActionWiki, trashed: ReadonlySet<string>): TileChoices => {
+export const tileChoices = (wiki: ActionWiki): TileChoices => {
   const saved = wiki.filterTiddlers("[tag[$:/tags/Filter]has[filter]!has[draft.of]]").map((title) => {
     const fields = wiki.getTiddler(title)?.fields ?? {};
     return { label: String(fields.description || fields.caption || title), filter: String(fields.filter) };
@@ -30,6 +30,6 @@ export const tileChoices = (wiki: ActionWiki, trashed: ReadonlySet<string>): Til
   return {
     tags: tags.map((tag) => ({ label: tag, tile: { list: `[tag[${tag}]!has[draft.of]]`, title: tag } })),
     filters: filters.map(({ label, filter }) => ({ label, tile: { list: filter, title: label } })),
-    notes: notes.filter((title) => !trashed.has(title) && !isDashboard(wiki, title)),
+    notes: notes.filter((title) => !isDashboard(wiki, title)),
   };
 };

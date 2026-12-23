@@ -501,7 +501,7 @@ HomeGridWidget.prototype.renderHeader = function (
     reset: () => resetHome(wiki),
     addTile: {
       cards: widgets.filter(({ title }) => title !== page && !tiles.some((tile) => tile.show === title)),
-      choices: () => tileChoices(wiki, trashedTitleSet(wiki)),
+      choices: () => tileChoices(wiki),
       add,
     },
     emptySlot,
