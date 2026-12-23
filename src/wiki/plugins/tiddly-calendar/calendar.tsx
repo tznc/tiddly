@@ -348,7 +348,7 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
 
   return (
     <Card className="flex items-stretch gap-3 overflow-hidden p-0" style={{ borderLeft: `4px solid ${color.bar}` }}>
-      <div className="flex-1 py-2.5 pr-3">
+      <div className="flex-1 py-2.5 pr-3 pl-3">
         <div className="flex items-start justify-between gap-2">
           <button
             type="button"

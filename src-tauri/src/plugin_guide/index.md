@@ -16,5 +16,6 @@ Loop:
 7. To share: `plugin_export` gives a JSON file; `plugin_publish` puts it in the registry after
    the user confirms (they must be signed in).
 
-Topics: structure, widgets, filters-and-macros, data, theme, anchors, safety.
+Topics: structure, widgets, filters-and-macros, data, theme, anchors, ui-kit, safety.
+For a widget with forms or dialogs, read ui-kit: it renders Tiddly's React components.
 Templates: template:panel, template:view, template:toolbar-button, template:data-app.
