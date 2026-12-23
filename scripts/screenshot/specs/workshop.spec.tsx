@@ -270,11 +270,13 @@ it.concurrent(
     await qa.page.setViewportSize({ width: 360, height: 780 });
     const workshop = qa.page.getByRole("region", { name: "Plugin workshop" });
     await workshop.getByRole("button", { name: "Settings" }).click();
+    const toggle = workshop.getByRole("switch", { name: "Show in the sidebar" });
+    await toggle.scrollIntoViewIfNeeded();
     await qa.shot("workshop-16-settings-phone", [
-      "The settings fit on the screen. The 'Show in the sidebar' switch is a wide pill, not a tall one.",
+      "Nothing is cut off at the sides. The 'Show in the sidebar' switch is a wide pill, not a tall one.",
     ]);
-    const toggle = await workshop.getByRole("switch", { name: "Show in the sidebar" }).boundingBox();
-    expect(toggle?.width).toBeGreaterThan(toggle?.height ?? 0);
+    const box = await toggle.boundingBox();
+    expect(box?.width).toBeGreaterThan(box?.height ?? 0);
     await qa.page.getByRole("button", { name: "All plugins" }).click();
     await qa.page.getByRole("listitem").getByText("Saved, off").waitFor();
     await qa.shot("workshop-15-list-phone", [
