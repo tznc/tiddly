@@ -7,7 +7,7 @@ declare const $tw: {
 
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { notifyWorkflowsChanged, WorkflowsPage, type WorkflowWiki } from "./workflows";
+import { NEW_WORKFLOW_TITLE, notifyWorkflowsChanged, WorkflowsPage, type WorkflowWiki } from "./workflows";
 import type { TwRequire } from "../lib/tw-widget";
 
 const Widget = require("$:/core/modules/widgets/widget.js").widget;
@@ -57,7 +57,7 @@ WorkflowsPageWidget.prototype.refresh = function (
   changedTiddlers: Record<string, boolean>,
 ) {
   const relevant = Object.keys(changedTiddlers).some(
-    (title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/"),
+    (title) => title === NEW_WORKFLOW_TITLE || (!title.startsWith("$:/temp/") && !title.startsWith("$:/state/")),
   );
   if (relevant) {
     notifyWorkflowsChanged();
