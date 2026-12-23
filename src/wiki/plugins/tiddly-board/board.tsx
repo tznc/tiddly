@@ -157,6 +157,8 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
   const root = useRef<HTMLDivElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
   const addColumnButton = useRef<HTMLButtonElement>(null);
+  /** The menu button of the column that the delete question is about. */
+  const askedFrom = useRef<HTMLElement | null>(null);
   const source = readSource(wiki, title);
   const { text, type } = source;
   const board = useMemo(() => parseBoard({ text, type }), [text, type]);
@@ -261,6 +263,11 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
       return menus?.[index] ?? addColumnButton.current;
     });
   };
+  const askToDelete = (column: BoardColumn, index: number) => {
+    askedFrom.current =
+      root.current?.querySelectorAll<HTMLElement>('[aria-label^="Column actions for "]')[index] ?? null;
+    setDeleting(column);
+  };
   const columnMenu = (column: BoardColumn, index: number): [string, () => void][] => [
     ["Rename", () => setNaming(column.key)],
     ...(index > 0
@@ -273,7 +280,7 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
       "Delete column",
       () =>
         column.cards.length || column.text
-          ? setDeleting(column)
+          ? askToDelete(column, index)
           : editAndOfferUndo((current) => deleteColumn(current, column.key)),
     ],
   ];
@@ -350,7 +357,13 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
         </div>
       </Kanban>
       <Dialog onOpenChange={(open) => !open && setDeleting(null)} open={deleting !== null}>
-        <DialogContent className="sm:max-w-md">
+        <DialogContent
+          className="sm:max-w-md"
+          onCloseAutoFocus={(event) => {
+            event.preventDefault();
+            (askedFrom.current?.isConnected ? askedFrom.current : undoButton.current)?.focus();
+          }}
+        >
           <DialogHeader>
             <DialogTitle>Delete “{deleting?.name}”?</DialogTitle>
             <DialogDescription>
