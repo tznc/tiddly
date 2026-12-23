@@ -46,7 +46,13 @@ export const publishWiki = async (
   onStep({ step: "building" });
   const tw = deps.tw();
   const tiddlers = await deps.tiddlers();
-  const site = { username, slug: options.slug, mode: options.mode, excludeTags: options.excludeTags, publicOrigin: PUBLIC_ORIGIN };
+  const site = {
+    username,
+    slug: options.slug,
+    mode: options.mode,
+    excludeTags: options.excludeTags,
+    publicOrigin: PUBLIC_ORIGIN,
+  };
   const files =
     options.mode === "static"
       ? buildStaticSite(tw, tiddlers, site)

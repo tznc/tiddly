@@ -62,7 +62,9 @@ it("captures reviewing and approving a plugin pack from Settings", async () => {
   await captureDocument(document, {
     name: "plugin-review-03-approved",
     viewport: TALL_ENOUGH_TO_SHOW_INSTALLED_PLUGINS,
-    expectations: ["The 'Habits' row now shows an 'Export' button and a switch, turned on, instead of the Review button."],
+    expectations: [
+      "The 'Habits' row now shows an 'Export' button and a switch, turned on, instead of the Review button.",
+    ],
   });
 
   wiki.disposeWikiShellIframe();

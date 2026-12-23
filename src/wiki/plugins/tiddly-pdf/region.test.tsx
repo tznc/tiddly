@@ -38,7 +38,11 @@ describe("regionText", () => {
     sized(page, { left: 0, top: 0, width: 200, height: 400 });
     const layer = document.createElement("div");
     layer.className = "textLayer";
-    for (const [text, left, top] of [["Figure", 20, 40], ["1", 90, 40], ["Body text", 20, 300]] as const) {
+    for (const [text, left, top] of [
+      ["Figure", 20, 40],
+      ["1", 90, 40],
+      ["Body text", 20, 300],
+    ] as const) {
       const span = document.createElement("span");
       span.textContent = text;
       sized(span, { left, top, width: 60, height: 10 });

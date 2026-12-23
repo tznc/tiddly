@@ -67,7 +67,10 @@ pub struct Head {
 
 impl Head {
     pub fn of(leaves: &[Hash]) -> Self {
-        Self { size: leaves.len() as u64, root: root(leaves) }
+        Self {
+            size: leaves.len() as u64,
+            root: root(leaves),
+        }
     }
 
     /// Whether `leaves` extends the log this head describes.

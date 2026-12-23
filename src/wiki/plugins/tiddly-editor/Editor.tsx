@@ -46,15 +46,15 @@ interface EditorProps {
 const WIKI_BLOCK_SNIPPETS = [
   {
     title: "Custom Block",
-    text: "<$macrocall $name=\"my-macro\" />",
+    text: '<$macrocall $name="my-macro" />',
   },
   {
     title: "Data Block",
-    text: "<$data $tiddler=\"\" $filter=\"\">\n\n</$data>",
+    text: '<$data $tiddler="" $filter="">\n\n</$data>',
   },
   {
     title: "List Block",
-    text: "<$list filter=\"[tag[]]\">\n\n</$list>",
+    text: '<$list filter="[tag[]]">\n\n</$list>',
   },
 ] as const;
 
@@ -129,7 +129,7 @@ function insertImageBlock(editor: TiptapEditor, range: { from: number; to: numbe
     chain(editor).focus().deleteRange(range).run();
     return;
   }
-  const alt = typeof window !== "undefined" ? window.prompt("Alt text", "") ?? "" : "";
+  const alt = typeof window !== "undefined" ? (window.prompt("Alt text", "") ?? "") : "";
   chain(editor).focus().deleteRange(range).setImage({ src, alt }).run();
 }
 
@@ -148,32 +148,80 @@ function insertDrawingBlock(editor: TiptapEditor, range: { from: number; to: num
 }
 
 function insertTableBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
-  chain(editor)
-    .focus()
-    .deleteRange(range)
-    .insertTable({ rows: 3, cols: 3, withHeaderRow: true })
-    .run();
+  chain(editor).focus().deleteRange(range).insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
 }
 
 export const SLASH_ITEMS: SlashItem[] = [
-  { id: "paragraph", title: "Paragraph", run: (editor, range) => chain(editor).focus().deleteRange(range).setParagraph().run() },
-  { id: "heading1", title: "Heading 1", run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 1 }).run() },
-  { id: "heading2", title: "Heading 2", run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 2 }).run() },
-  { id: "heading3", title: "Heading 3", run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 3 }).run() },
-  { id: "bullet", title: "Bullet List", run: (editor, range) => chain(editor).focus().deleteRange(range).toggleBulletList().run() },
-  { id: "numbered", title: "Numbered List", run: (editor, range) => chain(editor).focus().deleteRange(range).toggleOrderedList().run() },
-  { id: "task", title: "Task List", run: (editor, range) => chain(editor).focus().deleteRange(range).toggleTaskList().run() },
-  { id: "quote", title: "Quote", run: (editor, range) => chain(editor).focus().deleteRange(range).toggleBlockquote().run() },
-  { id: "code", title: "Code Block", run: (editor, range) => chain(editor).focus().deleteRange(range).toggleCodeBlock().run() },
-  { id: "divider", title: "Divider", run: (editor, range) => chain(editor).focus().deleteRange(range).setHorizontalRule().run() },
+  {
+    id: "paragraph",
+    title: "Paragraph",
+    run: (editor, range) => chain(editor).focus().deleteRange(range).setParagraph().run(),
+  },
+  {
+    id: "heading1",
+    title: "Heading 1",
+    run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 1 }).run(),
+  },
+  {
+    id: "heading2",
+    title: "Heading 2",
+    run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 2 }).run(),
+  },
+  {
+    id: "heading3",
+    title: "Heading 3",
+    run: (editor, range) => chain(editor).focus().deleteRange(range).toggleHeading({ level: 3 }).run(),
+  },
+  {
+    id: "bullet",
+    title: "Bullet List",
+    run: (editor, range) => chain(editor).focus().deleteRange(range).toggleBulletList().run(),
+  },
+  {
+    id: "numbered",
+    title: "Numbered List",
+    run: (editor, range) => chain(editor).focus().deleteRange(range).toggleOrderedList().run(),
+  },
+  {
+    id: "task",
+    title: "Task List",
+    run: (editor, range) => chain(editor).focus().deleteRange(range).toggleTaskList().run(),
+  },
+  {
+    id: "quote",
+    title: "Quote",
+    run: (editor, range) => chain(editor).focus().deleteRange(range).toggleBlockquote().run(),
+  },
+  {
+    id: "code",
+    title: "Code Block",
+    run: (editor, range) => chain(editor).focus().deleteRange(range).toggleCodeBlock().run(),
+  },
+  {
+    id: "divider",
+    title: "Divider",
+    run: (editor, range) => chain(editor).focus().deleteRange(range).setHorizontalRule().run(),
+  },
   { id: "link", title: "Link", run: insertLinkBlock },
   { id: "image", title: "Image", run: insertImageBlock },
   { id: "table", title: "Table", run: insertTableBlock },
   { id: "asset", title: "Asset / Tiddler Embed", run: insertAssetBlock },
   { id: "drawing", title: "Drawing", run: insertDrawingBlock },
-  { id: "custom", title: WIKI_BLOCK_SNIPPETS[0].title, run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[0].text) },
-  { id: "snippet:data", title: WIKI_BLOCK_SNIPPETS[1].title, run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[1].text) },
-  { id: "snippet:list", title: WIKI_BLOCK_SNIPPETS[2].title, run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[2].text) },
+  {
+    id: "custom",
+    title: WIKI_BLOCK_SNIPPETS[0].title,
+    run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[0].text),
+  },
+  {
+    id: "snippet:data",
+    title: WIKI_BLOCK_SNIPPETS[1].title,
+    run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[1].text),
+  },
+  {
+    id: "snippet:list",
+    title: WIKI_BLOCK_SNIPPETS[2].title,
+    run: (editor, range) => insertPlainBlock(editor, range, WIKI_BLOCK_SNIPPETS[2].text),
+  },
 ];
 
 // The wikitext pipeline has real structured node types for constructs the Markdown
@@ -185,13 +233,21 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
     id: "quoteblock",
     title: "Quoteblock",
     run: (editor, range) =>
-      chain(editor).focus().deleteRange(range).insertContent({ type: "quoteblock", content: [{ type: "paragraph" }] }).run(),
+      chain(editor)
+        .focus()
+        .deleteRange(range)
+        .insertContent({ type: "quoteblock", content: [{ type: "paragraph" }] })
+        .run(),
   },
   {
     id: "htmlBlock",
     title: "HTML Block",
     run: (editor, range) =>
-      chain(editor).focus().deleteRange(range).insertContent({ type: "htmlBlock", attrs: { source: "<div>\n\n</div>" } }).run(),
+      chain(editor)
+        .focus()
+        .deleteRange(range)
+        .insertContent({ type: "htmlBlock", attrs: { source: "<div>\n\n</div>" } })
+        .run(),
   },
   {
     id: "widgetBlock",
@@ -200,20 +256,32 @@ export const WIKITEXT_SLASH_ITEMS: SlashItem[] = [
       chain(editor)
         .focus()
         .deleteRange(range)
-        .insertContent({ type: "widgetBlock", attrs: { tag: "list", attrsSource: 'filter="[tag[]]"' }, content: [{ type: "paragraph" }] })
+        .insertContent({
+          type: "widgetBlock",
+          attrs: { tag: "list", attrsSource: 'filter="[tag[]]"' },
+          content: [{ type: "paragraph" }],
+        })
         .run(),
   },
   {
     id: "macroCallBlock",
     title: "Macro Call",
     run: (editor, range) =>
-      chain(editor).focus().deleteRange(range).insertContent({ type: "macroCallBlock", attrs: { name: "", argsSource: "" } }).run(),
+      chain(editor)
+        .focus()
+        .deleteRange(range)
+        .insertContent({ type: "macroCallBlock", attrs: { name: "", argsSource: "" } })
+        .run(),
   },
   {
     id: "transcludeBlock",
     title: "Transclusion",
     run: (editor, range) =>
-      chain(editor).focus().deleteRange(range).insertContent({ type: "transcludeBlock", attrs: { title: "", template: null } }).run(),
+      chain(editor)
+        .focus()
+        .deleteRange(range)
+        .insertContent({ type: "transcludeBlock", attrs: { title: "", template: null } })
+        .run(),
   },
   {
     id: "outlineBlock",
@@ -264,7 +332,10 @@ function saveText(title: string, text: string, markdown: boolean): void {
   $tw.wiki.addTiddler(new $tw.Tiddler(existing, fields));
 }
 
-function createDebouncedSaver(save: (text: string) => void, delayMs: number): { schedule: (text: string) => void; clear: () => void } {
+function createDebouncedSaver(
+  save: (text: string) => void,
+  delayMs: number,
+): { schedule: (text: string) => void; clear: () => void } {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pendingText = "";
   return {
@@ -427,7 +498,9 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
     onUpdate: ({ editor: nextEditor }) => {
       forceToolbarUpdate((n) => n + 1);
       if (readonly) return;
-      const text = markdown ? keepCitations(serializeEditorContent(nextEditor)) : serializeDocToWikitext(nextEditor.getJSON());
+      const text = markdown
+        ? keepCitations(serializeEditorContent(nextEditor))
+        : serializeDocToWikitext(nextEditor.getJSON());
       saver.schedule(text);
     },
     onSelectionUpdate: () => forceToolbarUpdate((n) => n + 1),
@@ -442,13 +515,13 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
   if (!editor) return null;
 
   return (
-    <div className="flex w-full flex-col gap-3">
+    <div className={`group/editor relative w-full ${readonly ? "" : "mt-6"}`}>
       {!readonly ? <Toolbar editor={editor} /> : null}
       <div className="rounded-[10px] border border-border bg-card px-4 py-3.5">
         {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent
           editor={editor}
-          className="min-h-32 outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline"
+          className="min-h-32 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline"
         />
       </div>
     </div>

@@ -4,10 +4,13 @@ import { STORE_LINKS, detectPlatform, listPlatforms, releaseAssets } from "./dow
 
 const UA = {
   mac: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
-  windows: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+  windows:
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
   linux: "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
-  android: "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
-  iphone: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
+  android:
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+  iphone:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
   ipad: "Mozilla/5.0 (iPad; CPU OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1",
 };
 
@@ -49,24 +52,40 @@ test("groups installers by platform in a fixed order", () => {
     p.installers.map((i) => [i.label, i.format, i.href.replace(latest(""), "")]),
   ]);
   assert.deepEqual(rows, [
-    ["macos", "macOS", [
-      ["Apple silicon", ".dmg", "tiddly_0.1.0_aarch64.dmg"],
-      ["Intel", ".dmg", "tiddly_0.1.0_x64.dmg"],
-    ]],
-    ["windows", "Windows", [
-      ["Installer", ".exe", "tiddly_0.1.0_x64-setup.exe"],
-      ["MSI package", ".msi", "tiddly_0.1.0_x64_en-US.msi"],
-    ]],
-    ["linux", "Linux", [
-      ["AppImage", ".AppImage", "tiddly_0.1.0_amd64.AppImage"],
-      ["Debian and Ubuntu", ".deb", "tiddly_0.1.0_amd64.deb"],
-      ["Fedora and Red Hat", ".rpm", "tiddly-0.1.0-1.x86_64.rpm"],
-    ]],
+    [
+      "macos",
+      "macOS",
+      [
+        ["Apple silicon", ".dmg", "tiddly_0.1.0_aarch64.dmg"],
+        ["Intel", ".dmg", "tiddly_0.1.0_x64.dmg"],
+      ],
+    ],
+    [
+      "windows",
+      "Windows",
+      [
+        ["Installer", ".exe", "tiddly_0.1.0_x64-setup.exe"],
+        ["MSI package", ".msi", "tiddly_0.1.0_x64_en-US.msi"],
+      ],
+    ],
+    [
+      "linux",
+      "Linux",
+      [
+        ["AppImage", ".AppImage", "tiddly_0.1.0_amd64.AppImage"],
+        ["Debian and Ubuntu", ".deb", "tiddly_0.1.0_amd64.deb"],
+        ["Fedora and Red Hat", ".rpm", "tiddly-0.1.0-1.x86_64.rpm"],
+      ],
+    ],
     ["ios", "iOS", [["App Store", "", STORE_LINKS.appStore]]],
-    ["android", "Android", [
-      ["Google Play", "", STORE_LINKS.googlePlay],
-      ["APK file", ".apk", "tiddly_0.1.0_universal.apk"],
-    ]],
+    [
+      "android",
+      "Android",
+      [
+        ["Google Play", "", STORE_LINKS.googlePlay],
+        ["APK file", ".apk", "tiddly_0.1.0_universal.apk"],
+      ],
+    ],
   ]);
 });
 
@@ -77,12 +96,18 @@ test("puts the visitor's platform first", () => {
 
 test("leaves out a platform with no installer, and keeps the store links", () => {
   const macOnly = releaseAssets("0.1.0").filter((a) => a.name.endsWith(".dmg"));
-  assert.deepEqual(listPlatforms(macOnly, "windows").map((p) => p.id), ["macos", "ios", "android"]);
+  assert.deepEqual(
+    listPlatforms(macOnly, "windows").map((p) => p.id),
+    ["macos", "ios", "android"],
+  );
   const phones = listPlatforms([], null);
-  assert.deepEqual(phones.map((p) => [p.id, p.installers.map((i) => i.label)]), [
-    ["ios", ["App Store"]],
-    ["android", ["Google Play"]],
-  ]);
+  assert.deepEqual(
+    phones.map((p) => [p.id, p.installers.map((i) => i.label)]),
+    [
+      ["ios", ["App Store"]],
+      ["android", ["Google Play"]],
+    ],
+  );
 });
 
 test("links each store listing", () => {

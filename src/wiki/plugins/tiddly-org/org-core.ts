@@ -38,8 +38,7 @@ export type Timestamp = {
   warning?: Warning;
 };
 
-const str = (value: unknown): string =>
-  typeof value === "string" ? value.trim() : "";
+const str = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
 /** Parses an Org `#+TODO:` value, e.g. `TODO(t) WAIT(w@/!) | DONE(d!)`. */
 export const parseTodoSequence = (spec: string): TodoSequence => {
@@ -56,8 +55,7 @@ export const parseTodoSequence = (spec: string): TodoSequence => {
   return { active: active.slice(0, -1), done: active.slice(-1) };
 };
 
-export const isDoneKeyword = (keyword: string, seq: TodoSequence): boolean =>
-  seq.done.includes(keyword);
+export const isDoneKeyword = (keyword: string, seq: TodoSequence): boolean => seq.done.includes(keyword);
 
 /** The item's keyword, reading the legacy bullets done flag when `todo` is unset. */
 export const effectiveTodo = (fields: Fields): string => {
@@ -92,11 +90,7 @@ const validDate = (date: string): boolean => {
   const m = DATE_RE.exec(date);
   if (!m) return false;
   const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
-  return (
-    d.getUTCFullYear() === +m[1] &&
-    d.getUTCMonth() === +m[2] - 1 &&
-    d.getUTCDate() === +m[3]
-  );
+  return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3];
 };
 
 /**
@@ -142,12 +136,8 @@ export const parseTimestamp = (input: string): Timestamp | null => {
 /** Field form: `YYYY-MM-DD[THH:MM][ repeater][ warning]`. */
 export const formatTimestamp = (ts: Timestamp): string => {
   const parts = [ts.time ? `${ts.date}T${ts.time}` : ts.date];
-  if (ts.repeater)
-    parts.push(`${ts.repeater.kind}${ts.repeater.value}${ts.repeater.unit}`);
-  if (ts.warning)
-    parts.push(
-      `${ts.warning.first ? "--" : "-"}${ts.warning.value}${ts.warning.unit}`,
-    );
+  if (ts.repeater) parts.push(`${ts.repeater.kind}${ts.repeater.value}${ts.repeater.unit}`);
+  if (ts.warning) parts.push(`${ts.warning.first ? "--" : "-"}${ts.warning.value}${ts.warning.unit}`);
   return parts.join(" ");
 };
 
@@ -170,20 +160,12 @@ const shift = (at: Date, value: number, unit: RepeatUnit): Date => {
 };
 
 /** `YYYY-MM-DD` moved by `value` units, with the same overflow rules as repeaters. */
-export const shiftDate = (
-  date: string,
-  value: number,
-  unit: RepeatUnit,
-): string => {
+export const shiftDate = (date: string, value: number, unit: RepeatUnit): string => {
   const at = shift(toCalendar(date), value, unit);
   return `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`;
 };
 
-const fromCalendar = (
-  at: Date,
-  base: Timestamp,
-  withTime: boolean,
-): Timestamp => {
+const fromCalendar = (at: Date, base: Timestamp, withTime: boolean): Timestamp => {
   const date = `${at.getUTCFullYear()}-${pad(at.getUTCMonth() + 1)}-${pad(at.getUTCDate())}`;
   const ts: Timestamp = { date };
   if (withTime) ts.time = `${pad(at.getUTCHours())}:${pad(at.getUTCMinutes())}`;
@@ -197,25 +179,16 @@ const fromCalendar = (
  * (`YYYY-MM-DDTHH:MM`). Org semantics: `+` shifts once, `++` shifts until
  * the date is in the future, `.+` shifts from now. Null without a repeater.
  */
-export const advanceTimestamp = (
-  ts: Timestamp,
-  nowFloating: string,
-): Timestamp | null => {
+export const advanceTimestamp = (ts: Timestamp, nowFloating: string): Timestamp | null => {
   const rep = ts.repeater;
   if (!rep) return null;
   const withTime = Boolean(ts.time) || rep.unit === "h";
   const [nowDate, nowTime = "00:00"] = nowFloating.split("T");
   const now = toCalendar(nowDate, nowTime);
   // Without a time of day, "in the future" means after today.
-  const isFuture = (at: Date) =>
-    withTime ? at > now : at > toCalendar(nowDate);
+  const isFuture = (at: Date) => (withTime ? at > now : at > toCalendar(nowDate));
 
-  if (rep.kind === "+")
-    return fromCalendar(
-      shift(toCalendar(ts.date, ts.time), rep.value, rep.unit),
-      ts,
-      withTime,
-    );
+  if (rep.kind === "+") return fromCalendar(shift(toCalendar(ts.date, ts.time), rep.value, rep.unit), ts, withTime);
   if (rep.kind === ".+") {
     const base = rep.unit === "h" ? now : toCalendar(nowDate, ts.time);
     return fromCalendar(shift(base, rep.value, rep.unit), ts, withTime);
@@ -231,12 +204,7 @@ export const advanceTimestamp = (
  * repeater: then the dates advance, the keyword resets to the first active
  * state and `last-repeat` is stamped, as Org does.
  */
-export const applyTodoState = (
-  fields: Fields,
-  next: string,
-  seq: TodoSequence,
-  nowFloating: string,
-): FieldPatch => {
+export const applyTodoState = (fields: Fields, next: string, seq: TodoSequence, nowFloating: string): FieldPatch => {
   const prev = effectiveTodo(fields);
   const hasClosed = str(fields[CLOSED_FIELD]) !== "";
   const patch: FieldPatch = { [TODO_FIELD]: next || undefined };

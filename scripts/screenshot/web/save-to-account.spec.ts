@@ -1,0 +1,125 @@
+import { expect, type Page, test } from "@playwright/test";
+import { capture } from "./capture";
+import { admin, signInAs } from "./supabase";
+
+const wiki = (page: Page) => page.frameLocator('iframe[src*="/app/wiki/"]');
+const savedKeys = (page: Page) =>
+  page.evaluate(
+    () =>
+      new Promise<string[]>((resolve) => {
+        const open = indexedDB.open("tiddly-web");
+        open.onsuccess = () => {
+          const keys = open.result.transaction("wiki").objectStore("wiki").getAllKeys();
+          keys.onsuccess = () => resolve(keys.result.map(String));
+        };
+      }),
+  );
+const panel = (page: Page) => page.getByRole("dialog", { name: "Sync" });
+
+test("save-to-account: an unsaved wiki moves to a free account", async ({
+  browser,
+  page,
+  baseURL,
+  colorScheme,
+  viewport,
+}, info) => {
+  const email = `qa-${crypto.randomUUID()}@test.local`;
+  const password = crypto.randomUUID();
+  const { id: userId } = await admin("/auth/v1/admin/users", {
+    method: "POST",
+    body: JSON.stringify({ email, password, email_confirm: true }),
+  });
+  await signInAs(page, email, password);
+
+  await page.goto("/try/");
+  await expect(wiki(page).getByText("Unsaved wiki").first()).toBeVisible({ timeout: 30_000 });
+  const banner = page.getByRole("status").filter({ hasText: "saved in this browser only" });
+  await expect(banner).toBeVisible();
+  await capture(page, {
+    name: `save-to-account-01-banner-${info.project.name}`,
+    expectations: [
+      'A bar above the wiki reads "This wiki is saved in this browser only." with a "Save to account" button.',
+      'The wiki header reads "Unsaved wiki".',
+    ],
+  });
+
+  await banner.getByRole("button", { name: "Save to account" }).click();
+  await panel(page).getByRole("button", { name: "Create keys" }).click();
+  const shownKey = panel(page).getByText(/[A-Z0-9]{4}(-[A-Z0-9]{4}){7}/);
+  await expect(shownKey).toBeVisible({ timeout: 30_000 });
+  const recoveryKey = (await shownKey.textContent())!.trim();
+  await capture(page, {
+    name: `save-to-account-02-recovery-key-${info.project.name}`,
+    expectations: [
+      "A Sync sheet on the right shows a one-time recovery key in groups of four characters.",
+      'Below it are Copy and "I saved my recovery key" buttons.',
+    ],
+  });
+
+  await panel(page).getByRole("button", { name: "I saved my recovery key" }).click();
+  await panel(page).getByRole("button", { name: "Turn on sync for this wiki" }).click();
+  await page.waitForURL(/\/app\/\?wiki=/, { timeout: 30_000 });
+  const [{ id }] = await admin(`/rest/v1/wikis?select=id&created_by=eq.${userId}`);
+  expect(page.url()).toContain(`/app/?wiki=${id}`);
+  await expect(wiki(page).getByText("My wiki").first()).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(3_000);
+  await expect(banner).toBeHidden();
+  expect(await savedKeys(page)).toEqual(expect.arrayContaining([`${id}/files`, `${id}/db`, "secrets"]));
+  expect(await savedKeys(page)).not.toContain("files");
+  expect(
+    await page.evaluate(
+      () =>
+        new Promise<string>((resolve) => {
+          const open = indexedDB.open("tiddly-web");
+          open.onsuccess = () => {
+            const get = open.result.transaction("wiki").objectStore("wiki").get("secrets");
+            get.onsuccess = () => resolve(typeof get.result);
+          };
+        }),
+    ),
+  ).toBe("object");
+  await capture(page, {
+    name: `save-to-account-03-account-wiki-${info.project.name}`,
+    expectations: [
+      'The page is the account wiki: its header reads "My wiki", not "Unsaved wiki".',
+      'No "saved in this browser only" bar.',
+    ],
+  });
+
+  await page.reload();
+  await expect(wiki(page).getByText("My wiki").first()).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(3_000);
+  await expect(banner).toBeHidden();
+
+  await page.goto("/try/");
+  await expect(wiki(page).getByText("Unsaved wiki").first()).toBeVisible({ timeout: 30_000 });
+  await expect(banner).toBeVisible();
+  await capture(page, {
+    name: `save-to-account-04-try-starts-fresh-${info.project.name}`,
+    expectations: ['/try opens a new "Unsaved wiki" with the "saved in this browser only" bar again.'],
+  });
+
+  const other = await browser.newPage({ baseURL, colorScheme, viewport, deviceScaleFactor: 1 });
+  await signInAs(other, email, password);
+  await other.goto(`/app/?wiki=${id}`);
+  const connect = other.getByRole("status").filter({ hasText: "Connect this browser" });
+  await expect(connect).toBeVisible({ timeout: 30_000 });
+  await capture(other, {
+    name: `save-to-account-05-other-browser-${info.project.name}`,
+    expectations: ['A bar reads "Connect this browser to your account to open this wiki." with a Connect button.'],
+  });
+  await connect.getByRole("button", { name: "Connect" }).click();
+  await panel(other).getByRole("button", { name: "I already use sync on another device" }).click();
+  await panel(other).getByRole("button", { name: "Use my recovery key instead" }).click();
+  await panel(other).getByLabel("Recovery key").fill(recoveryKey);
+  await panel(other).getByRole("button", { name: "Restore keys" }).click();
+  await expect(panel(other).getByText("Sync is on")).toBeVisible({ timeout: 30_000 });
+  await other.keyboard.press("Escape");
+  await expect(wiki(other).getByText("My wiki").first()).toBeVisible({ timeout: 30_000 });
+  await expect(connect).toBeHidden();
+  await capture(other, {
+    name: `save-to-account-06-other-browser-joined-${info.project.name}`,
+    expectations: ['The second browser shows the account wiki, its header reading "My wiki", with no bar above it.'],
+  });
+  await other.close();
+});

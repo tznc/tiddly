@@ -35,9 +35,11 @@ test("importMetaEnv gives the app its Vite env from the site's Supabase settings
 });
 
 test("supabaseConfig falls back to the production project when the build sets none", () => {
-  const prod = { url: "https://pqoldiiespnalbzbjlzy.supabase.co", anonKey: "sb_publishable_dXGkX8LVNRvBmRwrTSUH6g_sijoL8RM" };
+  const prod = {
+    url: "https://pqoldiiespnalbzbjlzy.supabase.co",
+    anonKey: "sb_publishable_dXGkX8LVNRvBmRwrTSUH6g_sijoL8RM",
+  };
   assert.deepEqual(supabaseConfig({}), prod);
-  // An unset GitHub Actions variable arrives as an empty string.
   assert.deepEqual(supabaseConfig({ SUPABASE_URL: "", SUPABASE_ANON_KEY: "" }), prod);
   assert.equal(importMetaEnv({}).VITE_SUPABASE_URL, prod.url);
 });
@@ -69,8 +71,12 @@ test("inlineScriptHashes hashes each inline script and skips external ones", asy
   assert.deepEqual(await inlineScriptHashes(html), [`'sha256-${digest}'`]);
 });
 
+test("pagesHeaders caches content-hashed build assets for a year", () => {
+  assert.match(pagesHeaders([], []), /^\/assets\/\*\n {2}Cache-Control: public, max-age=31536000, immutable\n/);
+});
+
 test("pagesHeaders gives every app page the CSP and noindex, but not the wiki iframe", () => {
-  const headers = pagesHeaders(["/try", "/invite/*"], ["'sha256-abc='"]);
+  const headers = pagesHeaders(["/try", "/invite/*"], ["'sha256-abc='"]).replace(/^\/assets\/\*\n.*\n/, "");
   assert.equal(
     headers,
     ["/app/", "/try/", "/invite/*"]

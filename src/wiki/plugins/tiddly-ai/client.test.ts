@@ -1,6 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { installTiddlyAi, requireAiBridge, runAi, type AiBridge, type AiEventPayload, type AiExitPayload } from "./client";
+import {
+  installTiddlyAi,
+  requireAiBridge,
+  runAi,
+  type AiBridge,
+  type AiEventPayload,
+  type AiExitPayload,
+} from "./client";
 
 type BridgeHost = Omit<Window, "__TW_TAURI_BRIDGE__"> & { __TW_TAURI_BRIDGE__?: Record<string, unknown> };
 
@@ -66,7 +73,12 @@ describe("runAi", () => {
     fake.emit("r1", { kind: "done", result: "hello", isError: false, providerSessionId: "s1", costUsd: 0.01 });
     fake.exit("r1", 0);
 
-    await expect(promise).resolves.toEqual({ text: "hello", providerSessionId: "s1", costUsd: 0.01, editedFiles: false });
+    await expect(promise).resolves.toEqual({
+      text: "hello",
+      providerSessionId: "s1",
+      costUsd: 0.01,
+      editedFiles: false,
+    });
     expect(fake.bridge.ai_run).toHaveBeenCalledWith({ provider: "claude", cwd: "/wiki", prompt: "hi" });
     expect(deltas).toEqual(["he", "llo"]);
     expect(fake.unsubscribe).toHaveBeenCalled();
@@ -139,7 +151,12 @@ describe("installTiddlyAi", () => {
     fake.exit("r1", 0);
 
     await expect(promise).resolves.toBe("hello");
-    expect(fake.bridge.ai_run).toHaveBeenCalledWith({ provider: "claude", cwd: "/wiki", prompt: "hi", model: "sonnet" });
+    expect(fake.bridge.ai_run).toHaveBeenCalledWith({
+      provider: "claude",
+      cwd: "/wiki",
+      prompt: "hi",
+      model: "sonnet",
+    });
     expect(syncFromServer).toHaveBeenCalled();
   });
 

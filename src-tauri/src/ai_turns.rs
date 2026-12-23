@@ -153,7 +153,8 @@ impl CallCollector {
         if let Some(position) = self.calls.iter().position(|call| call.0 == index) {
             return &mut self.calls[position];
         }
-        self.calls.push((index, String::new(), String::new(), String::new()));
+        self.calls
+            .push((index, String::new(), String::new(), String::new()));
         self.calls.last_mut().expect("just pushed")
     }
 
@@ -162,11 +163,20 @@ impl CallCollector {
         match event["type"].as_str() {
             Some("content_block_start") if event["content_block"]["type"] == "tool_use" => {
                 let entry = self.entry(index);
-                entry.1 = event["content_block"]["id"].as_str().unwrap_or_default().to_string();
-                entry.2 = event["content_block"]["name"].as_str().unwrap_or_default().to_string();
+                entry.1 = event["content_block"]["id"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
+                entry.2 = event["content_block"]["name"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
             }
             Some("content_block_delta") if event["delta"]["type"] == "input_json_delta" => {
-                let piece = event["delta"]["partial_json"].as_str().unwrap_or_default().to_string();
+                let piece = event["delta"]["partial_json"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .to_string();
                 self.entry(index).3.push_str(&piece);
             }
             _ => {}
@@ -174,7 +184,12 @@ impl CallCollector {
     }
 
     pub fn openai_event(&mut self, event: &Value) {
-        let Some(deltas) = event.pointer("/choices/0/delta/tool_calls").and_then(Value::as_array) else { return };
+        let Some(deltas) = event
+            .pointer("/choices/0/delta/tool_calls")
+            .and_then(Value::as_array)
+        else {
+            return;
+        };
         for delta in deltas {
             let entry = self.entry(delta["index"].as_u64().unwrap_or(0));
             if let Some(id) = delta["id"].as_str() {
@@ -206,7 +221,11 @@ impl CallCollector {
             .iter()
             .filter(|(_, _, name, _)| !name.is_empty())
             .map(|(index, id, name, arguments)| ToolCall {
-                id: if id.is_empty() { format!("call_{index}") } else { id.clone() },
+                id: if id.is_empty() {
+                    format!("call_{index}")
+                } else {
+                    id.clone()
+                },
                 name: name.clone(),
                 input: serde_json::from_str::<Value>(arguments)
                     .ok()
@@ -226,19 +245,37 @@ mod tests {
             Turn::User("Build a habit tracker".into()),
             Turn::Assistant {
                 text: "Reading the guide.".into(),
-                calls: vec![ToolCall { id: "t1".into(), name: "plugin_guide".into(), input: json!({ "topic": "data" }) }],
+                calls: vec![ToolCall {
+                    id: "t1".into(),
+                    name: "plugin_guide".into(),
+                    input: json!({ "topic": "data" }),
+                }],
             },
-            Turn::Tools(vec![ToolOutput { id: "t1".into(), text: "# Storing app data".into(), image_png: Some("AAAA".into()), is_error: false }]),
+            Turn::Tools(vec![ToolOutput {
+                id: "t1".into(),
+                text: "# Storing app data".into(),
+                image_png: Some("AAAA".into()),
+                is_error: false,
+            }]),
         ]
     }
 
     #[test]
     fn anthropic_history_uses_tool_use_and_tool_result_blocks() {
         let messages = anthropic_messages(&history());
-        assert_eq!(messages[0], json!({ "role": "user", "content": "Build a habit tracker" }));
-        assert_eq!(messages[1]["content"][1], json!({ "type": "tool_use", "id": "t1", "name": "plugin_guide", "input": { "topic": "data" } }));
+        assert_eq!(
+            messages[0],
+            json!({ "role": "user", "content": "Build a habit tracker" })
+        );
+        assert_eq!(
+            messages[1]["content"][1],
+            json!({ "type": "tool_use", "id": "t1", "name": "plugin_guide", "input": { "topic": "data" } })
+        );
         let result = &messages[2]["content"][0];
-        assert_eq!((result["type"].as_str(), result["tool_use_id"].as_str()), (Some("tool_result"), Some("t1")));
+        assert_eq!(
+            (result["type"].as_str(), result["tool_use_id"].as_str()),
+            (Some("tool_result"), Some("t1"))
+        );
         assert_eq!(result["content"][0]["source"]["data"], "AAAA");
         assert_eq!(result["content"][1]["text"], "# Storing app data");
     }
@@ -246,16 +283,31 @@ mod tests {
     #[test]
     fn openai_history_uses_tool_calls_and_tool_messages() {
         let messages = openai_messages(&history());
-        assert_eq!(messages[1]["tool_calls"][0]["function"], json!({ "name": "plugin_guide", "arguments": "{\"topic\":\"data\"}" }));
+        assert_eq!(
+            messages[1]["tool_calls"][0]["function"],
+            json!({ "name": "plugin_guide", "arguments": "{\"topic\":\"data\"}" })
+        );
         assert_eq!(messages[2]["role"], "tool");
         assert_eq!(messages[2]["tool_call_id"], "t1");
-        assert!(messages[2]["content"].as_str().unwrap().contains("cannot see images"));
+        assert!(messages[2]["content"]
+            .as_str()
+            .unwrap()
+            .contains("cannot see images"));
     }
 
     #[test]
     fn plain_text_history_is_the_same_in_every_form() {
-        let turns = vec![Turn::User("hi".into()), Turn::Assistant { text: "hello".into(), calls: vec![] }];
-        let plain = vec![json!({ "role": "user", "content": "hi" }), json!({ "role": "assistant", "content": "hello" })];
+        let turns = vec![
+            Turn::User("hi".into()),
+            Turn::Assistant {
+                text: "hello".into(),
+                calls: vec![],
+            },
+        ];
+        let plain = vec![
+            json!({ "role": "user", "content": "hi" }),
+            json!({ "role": "assistant", "content": "hello" }),
+        ];
         assert_eq!(anthropic_messages(&turns), plain);
         assert_eq!(openai_messages(&turns), plain);
         assert_eq!(neutral_messages(&turns), plain);
@@ -271,7 +323,14 @@ mod tests {
         ] {
             collector.anthropic_event(&event);
         }
-        assert_eq!(collector.finish(), vec![ToolCall { id: "t1".into(), name: "plugin_list".into(), input: json!({ "query": "inbox" }) }]);
+        assert_eq!(
+            collector.finish(),
+            vec![ToolCall {
+                id: "t1".into(),
+                name: "plugin_list".into(),
+                input: json!({ "query": "inbox" })
+            }]
+        );
     }
 
     #[test]
@@ -279,7 +338,14 @@ mod tests {
         let mut collector = CallCollector::default();
         collector.openai_event(&json!({ "choices": [{ "delta": { "tool_calls": [{ "index": 0, "id": "c1", "function": { "name": "plugin_guide", "arguments": "" } }] } }] }));
         collector.openai_event(&json!({ "choices": [{ "delta": { "tool_calls": [{ "index": 0, "function": { "arguments": "{}" } }] } }] }));
-        assert_eq!(collector.finish(), vec![ToolCall { id: "c1".into(), name: "plugin_guide".into(), input: json!({}) }]);
+        assert_eq!(
+            collector.finish(),
+            vec![ToolCall {
+                id: "c1".into(),
+                name: "plugin_guide".into(),
+                input: json!({})
+            }]
+        );
     }
 
     #[test]
@@ -290,14 +356,34 @@ mod tests {
         assert_eq!(collector.finish()[0].input, json!({ "query": "x" }));
         let mut broken = CallCollector::default();
         broken.openai_event(&json!({ "choices": [{ "delta": { "tool_calls": [{ "index": 0, "function": { "name": "plugin_list", "arguments": "{oops" } }] } }] }));
-        assert_eq!(broken.finish(), vec![ToolCall { id: "call_0".into(), name: "plugin_list".into(), input: json!({}) }]);
+        assert_eq!(
+            broken.finish(),
+            vec![ToolCall {
+                id: "call_0".into(),
+                name: "plugin_list".into(),
+                input: json!({})
+            }]
+        );
     }
 
     #[test]
     fn tool_specs_use_each_wire_shape() {
-        let tools = [ToolSpec { name: "plugin_guide".into(), description: "Guide".into(), schema: json!({ "type": "object" }) }];
-        assert_eq!(anthropic_tools(&tools)[0]["input_schema"], json!({ "type": "object" }));
-        assert_eq!(openai_tools(&tools)[0]["function"]["parameters"], json!({ "type": "object" }));
-        assert_eq!(neutral_tools(&tools)[0]["schema"], json!({ "type": "object" }));
+        let tools = [ToolSpec {
+            name: "plugin_guide".into(),
+            description: "Guide".into(),
+            schema: json!({ "type": "object" }),
+        }];
+        assert_eq!(
+            anthropic_tools(&tools)[0]["input_schema"],
+            json!({ "type": "object" })
+        );
+        assert_eq!(
+            openai_tools(&tools)[0]["function"]["parameters"],
+            json!({ "type": "object" })
+        );
+        assert_eq!(
+            neutral_tools(&tools)[0]["schema"],
+            json!({ "type": "object" })
+        );
     }
 }

@@ -81,9 +81,7 @@ export function removeTitles(store: TrashStoreV1, titles: string[]): TrashStoreV
 }
 
 export function listTrashedTitles(store: TrashStoreV1): string[] {
-  return Object.keys(store.items).sort((a, b) =>
-    a.localeCompare(b, undefined, { sensitivity: "base" }),
-  );
+  return Object.keys(store.items).sort((a, b) => a.localeCompare(b, undefined, { sensitivity: "base" }));
 }
 
 /**

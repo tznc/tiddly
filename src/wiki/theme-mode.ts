@@ -9,8 +9,7 @@ export const storedThemeExplicit = (rawValue: string | null): "light" | "dark" |
   return null;
 };
 
-export const isDarkModeFromStorage = (rawValue: string | null): boolean =>
-  rawValue === "false";
+export const isDarkModeFromStorage = (rawValue: string | null): boolean => rawValue === "false";
 
 export const systemPrefersDark = (): boolean => {
   if (typeof window === "undefined") return false;

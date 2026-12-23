@@ -1,0 +1,13 @@
+id: test-block-comment-single-line
+language: Tsx
+severity: error
+message: A test suite comment must fit on one line.
+files:
+  - "**/*.test.ts"
+  - "**/*.test.tsx"
+  - "**/*.spec.ts"
+  - "**/*.spec.tsx"
+  - "**/*.test.mjs"
+rule:
+  kind: comment
+  regex: ^/\*[^\n]*\n

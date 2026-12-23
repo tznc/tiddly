@@ -14,9 +14,7 @@ describe("serveCore", () => {
   it("answers a request with the core's JSON result", async () => {
     const wiki = core(() => '{"ok":1}');
     const handle = serveCore(async () => wiki, vi.fn());
-    await expect(
-      handle({ id: 7, cmd: "tw_get_status", args: "{}" }),
-    ).resolves.toEqual({
+    await expect(handle({ id: 7, cmd: "tw_get_status", args: "{}" })).resolves.toEqual({
       id: 7,
       result: '{"ok":1}',
     });
@@ -54,10 +52,7 @@ describe("serveCore", () => {
   it("loads the core once", async () => {
     const load = vi.fn(async () => core());
     const handle = serveCore(load, vi.fn());
-    await Promise.all([
-      handle({ id: 1, cmd: "a", args: "{}" }),
-      handle({ id: 2, cmd: "b", args: "{}" }),
-    ]);
+    await Promise.all([handle({ id: 1, cmd: "a", args: "{}" }), handle({ id: 2, cmd: "b", args: "{}" })]);
     expect(load).toHaveBeenCalledOnce();
   });
 
@@ -89,9 +84,10 @@ describe("serveCore", () => {
     const wiki = core();
     const moveTo = vi.fn(async () => {});
     const handle = serveCore(async () => wiki, vi.fn(), moveTo);
-    await expect(
-      handle({ id: 1, cmd: "web_move_to_account", args: '{"wikiId":"w-1"}' }),
-    ).resolves.toEqual({ id: 1, result: "null" });
+    await expect(handle({ id: 1, cmd: "web_move_to_account", args: '{"wikiId":"w-1"}' })).resolves.toEqual({
+      id: 1,
+      result: "null",
+    });
     expect(moveTo).toHaveBeenCalledWith("w-1");
     expect(wiki.invoke).not.toHaveBeenCalled();
   });

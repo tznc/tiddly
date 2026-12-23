@@ -21,9 +21,12 @@ export async function wikiReady(app: App, dir: string): Promise<void> {
     .toBe(true);
   const titles = JSON.stringify([...tidFiles(dir).keys()]);
   await expect
-    .poll(() => ui.eval<string[]>(`return ${titles}.filter(function (t) { return !win.$tw.wiki.tiddlerExists(t); });`), {
-      message: "every .tid file on disk is loaded",
-    })
+    .poll(
+      () => ui.eval<string[]>(`return ${titles}.filter(function (t) { return !win.$tw.wiki.tiddlerExists(t); });`),
+      {
+        message: "every .tid file on disk is loaded",
+      },
+    )
     .toEqual([]);
 }
 

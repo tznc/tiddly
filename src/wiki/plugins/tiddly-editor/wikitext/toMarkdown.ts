@@ -13,7 +13,16 @@ export type RenderText = (text: string, type: string) => string;
 // Wikitext-only constructs. The editor parser leaves some of them as plain text, and
 // TiddlyWiki's Markdown plugin would still run them, but other Markdown tools would not.
 const WIKITEXT_ONLY_RE = /\{\{|\}\}|<<|>>|<\$|<\/?[A-Za-z!]|\[ext\[|@@|^\s*\\[a-z]/m;
-const BLOCK_TYPES = new Set(["paragraph", "heading", "bulletList", "orderedList", "listItem", "codeBlock", "horizontalRule", "table"]);
+const BLOCK_TYPES = new Set([
+  "paragraph",
+  "heading",
+  "bulletList",
+  "orderedList",
+  "listItem",
+  "codeBlock",
+  "horizontalRule",
+  "table",
+]);
 const MARK_TYPES = new Set(["bold", "italic", "strike", "code", "link"]);
 const URL_RE = /(?:file|https?|mailto|ftp):[^\s<>{}[\]`|"\\^]+/g;
 
@@ -88,7 +97,11 @@ function table(node: WikiNodeJSON): string {
     throw new Unsupported();
   }
   const line = (cells: string[]) => `| ${cells.join(" | ")} |`;
-  return [line(header.map(cellText)), line(header.map(() => "---")), ...body.map((row) => line(row.map(cellText)))].join("\n");
+  return [
+    line(header.map(cellText)),
+    line(header.map(() => "---")),
+    ...body.map((row) => line(row.map(cellText))),
+  ].join("\n");
 }
 
 function block(node: WikiNodeJSON): string {
@@ -153,6 +166,7 @@ export function markdownStorageFields(
   const text = fields.text ?? "";
   const markdown = wikitextToMarkdown(text);
   if (markdown === null) return null;
-  const same = normalizeRenderedHtml(render(markdown, MARKDOWN_TYPE)) === normalizeRenderedHtml(render(text, WIKITEXT_TYPE));
+  const same =
+    normalizeRenderedHtml(render(markdown, MARKDOWN_TYPE)) === normalizeRenderedHtml(render(text, WIKITEXT_TYPE));
   return same ? { ...fields, text: markdown, type: MARKDOWN_TYPE } : null;
 }

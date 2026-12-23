@@ -29,7 +29,12 @@ export const runPluginPreview = (args: ToolArgs, id: number, iframeSrc: string) 
         frame.setAttribute("sandbox", "allow-scripts");
         frame.setAttribute("aria-hidden", "true");
         frame.style.cssText = `position:fixed;left:-20000px;top:0;width:${width}px;height:${height}px;border:0`;
-        frame.name = JSON.stringify({ id, open: args.open ?? null, packs: [pack], seed: Object.values(args.seed ?? {}) });
+        frame.name = JSON.stringify({
+          id,
+          open: args.open ?? null,
+          packs: [pack],
+          seed: Object.values(args.seed ?? {}),
+        });
         const finish = (action: () => void) => {
           window.clearTimeout(timer);
           window.removeEventListener("message", onMessage);
@@ -130,7 +135,10 @@ export const usePluginTools = ({
         reply(id, null, "The wiki is not open.");
         return;
       }
-      frame.postMessage({ type: "tiddly:plugin-tool", id, name, arguments: args, context: { pending: pending.current } }, "*");
+      frame.postMessage(
+        { type: "tiddly:plugin-tool", id, name, arguments: args, context: { pending: pending.current } },
+        "*",
+      );
     });
 
     const onMessage = (event: MessageEvent) => {

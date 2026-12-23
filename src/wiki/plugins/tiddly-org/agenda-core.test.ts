@@ -1,22 +1,13 @@
 import { describe, expect, it } from "vitest";
 
-import {
-  type AgendaEntry,
-  buildAgenda,
-  deadlineLabel,
-  deadlineWarnings,
-  entryLabel,
-  startOfWeek,
-} from "./agenda-core";
+import { type AgendaEntry, buildAgenda, deadlineLabel, deadlineWarnings, entryLabel, startOfWeek } from "./agenda-core";
 import { DEFAULT_TODO_SEQUENCE, type Fields } from "./org-core";
 
 const today = "2026-12-18";
 const item = (title: string, fields: Fields) => ({ title, fields });
 const opts = { start: today, days: 7, today, seq: DEFAULT_TODO_SEQUENCE };
 const day = (agenda: ReturnType<typeof buildAgenda>, date: string) =>
-  agenda
-    .find((d) => d.date === date)
-    ?.entries.map((e: AgendaEntry) => `${e.kind}:${e.title}`) ?? [];
+  agenda.find((d) => d.date === date)?.entries.map((e: AgendaEntry) => `${e.kind}:${e.title}`) ?? [];
 
 describe("buildAgenda", () => {
   it("returns one bucket per day in the range", () => {
@@ -33,10 +24,7 @@ describe("buildAgenda", () => {
 
   it("places scheduled and deadline items on their dates", () => {
     const agenda = buildAgenda(
-      [
-        item("Call", { todo: "TODO", scheduled: "2026-12-19" }),
-        item("Grant", { deadline: "2026-12-21" }),
-      ],
+      [item("Call", { todo: "TODO", scheduled: "2026-12-19" }), item("Grant", { deadline: "2026-12-21" })],
       opts,
     );
     expect(day(agenda, "2026-12-19")).toEqual(["scheduled:Call"]);
@@ -62,15 +50,9 @@ describe("buildAgenda", () => {
   });
 
   it("honours a deadline's own warning period", () => {
-    const agenda = buildAgenda(
-      [item("Tax", { todo: "TODO", deadline: "2026-12-23 -2d" })],
-      opts,
-    );
+    const agenda = buildAgenda([item("Tax", { todo: "TODO", deadline: "2026-12-23 -2d" })], opts);
     expect(day(agenda, today)).toEqual([]);
-    const later = buildAgenda(
-      [item("Tax", { todo: "TODO", deadline: "2026-12-23 -1w" })],
-      opts,
-    );
+    const later = buildAgenda([item("Tax", { todo: "TODO", deadline: "2026-12-23 -1w" })], opts);
     expect(day(later, today)).toEqual(["deadline-upcoming:Tax"]);
   });
 
@@ -89,10 +71,7 @@ describe("buildAgenda", () => {
   });
 
   it("shows each repeat occurrence in the range", () => {
-    const agenda = buildAgenda(
-      [item("Standup", { todo: "TODO", scheduled: "2026-12-14T09:30 +2d" })],
-      opts,
-    );
+    const agenda = buildAgenda([item("Standup", { todo: "TODO", scheduled: "2026-12-14T09:30 +2d" })], opts);
     expect(agenda.filter((d) => d.entries.length).map((d) => d.date)).toEqual([
       "2026-12-18",
       "2026-12-20",
@@ -116,30 +95,16 @@ describe("buildAgenda", () => {
       ],
       { ...opts, days: 1 },
     );
-    expect(agenda[0].entries.map((e) => e.title)).toEqual([
-      "early",
-      "meeting",
-      "urgent",
-      "a",
-      "b",
-    ]);
+    expect(agenda[0].entries.map((e) => e.title)).toEqual(["early", "meeting", "urgent", "a", "b"]);
   });
 
   it("ignores unparseable dates", () => {
-    expect(
-      buildAgenda([item("x", { scheduled: "someday" })], opts).flatMap(
-        (d) => d.entries,
-      ),
-    ).toEqual([]);
+    expect(buildAgenda([item("x", { scheduled: "someday" })], opts).flatMap((d) => d.entries)).toEqual([]);
   });
 });
 
 describe("entryLabel", () => {
-  const e = (
-    kind: AgendaEntry["kind"],
-    daysDelta = 0,
-    time?: string,
-  ): AgendaEntry => ({
+  const e = (kind: AgendaEntry["kind"], daysDelta = 0, time?: string): AgendaEntry => ({
     title: "x",
     kind,
     todo: "",
@@ -180,17 +145,16 @@ describe("deadlineWarnings", () => {
   ];
 
   it("lists overdue, due and warned deadlines, most urgent first", () => {
-    expect(
-      deadlineWarnings(items, today, seq).map(
-        (e) => `${e.daysDelta}:${e.title}`,
-      ),
-    ).toEqual(["-3:Overdue", "0:Due today", "2:Short warning hit", "10:In window"]);
+    expect(deadlineWarnings(items, today, seq).map((e) => `${e.daysDelta}:${e.title}`)).toEqual([
+      "-3:Overdue",
+      "0:Due today",
+      "2:Short warning hit",
+      "10:In window",
+    ]);
   });
 
   it("honours a custom default warning period", () => {
-    expect(
-      deadlineWarnings(items, today, seq, 30).map((e) => e.title),
-    ).toContain("Outside default window");
+    expect(deadlineWarnings(items, today, seq, 30).map((e) => e.title)).toContain("Outside default window");
   });
 });
 

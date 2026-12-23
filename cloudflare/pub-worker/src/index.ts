@@ -76,7 +76,10 @@ const SECURITY_HEADERS = {
 const ROBOTS = "User-agent: *\nAllow: /\n";
 
 const text = (body: string, status: number, extra: Record<string, string> = {}) =>
-  new Response(body, { status, headers: { "content-type": "text/plain; charset=utf-8", ...SECURITY_HEADERS, ...extra } });
+  new Response(body, {
+    status,
+    headers: { "content-type": "text/plain; charset=utf-8", ...SECURITY_HEADERS, ...extra },
+  });
 
 const notFound = () => text("Not found\n", 404, { "cache-control": "public, max-age=60" });
 
@@ -123,7 +126,8 @@ const serve = (obj: R2ObjectBody | R2Object, key: string, route: Route, status: 
   headers.set("x-frame-options", "DENY");
   // URLs are not versioned, so keep caches short; a republish shows within a minute.
   headers.set("cache-control", key.endsWith(".html") ? "public, max-age=60, must-revalidate" : "public, max-age=300");
-  if (status === 200 && req.headers.get("if-none-match") === obj.httpEtag) return new Response(null, { status: 304, headers });
+  if (status === 200 && req.headers.get("if-none-match") === obj.httpEtag)
+    return new Response(null, { status: 304, headers });
   const body = req.method === "HEAD" || !("body" in obj) ? null : obj.body;
   return new Response(body, { status, headers });
 };

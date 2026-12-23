@@ -1,6 +1,14 @@
 import type { Editor as TiptapEditor } from "@tiptap/core";
 import { BubbleMenu } from "@tiptap/react/menus";
-import { ArrowUpToLine, ArrowDownToLine, ArrowLeftToLine, ArrowRightToLine, Rows3, Columns3, Trash2 } from "lucide-react";
+import {
+  ArrowUpToLine,
+  ArrowDownToLine,
+  ArrowLeftToLine,
+  ArrowRightToLine,
+  Rows3,
+  Columns3,
+  Trash2,
+} from "lucide-react";
 
 import { chain } from "./Editor";
 
@@ -19,8 +27,18 @@ type TableButtonDef = {
 
 const TABLE_TOOLBAR_GROUPS: TableButtonDef[][] = [
   [
-    { id: "row-before", label: "Insert row above", icon: ArrowUpToLine, run: (e) => chain(e).focus().addRowBefore().run() },
-    { id: "row-after", label: "Insert row below", icon: ArrowDownToLine, run: (e) => chain(e).focus().addRowAfter().run() },
+    {
+      id: "row-before",
+      label: "Insert row above",
+      icon: ArrowUpToLine,
+      run: (e) => chain(e).focus().addRowBefore().run(),
+    },
+    {
+      id: "row-after",
+      label: "Insert row below",
+      icon: ArrowDownToLine,
+      run: (e) => chain(e).focus().addRowAfter().run(),
+    },
     {
       id: "delete-row",
       label: "Delete row",
@@ -30,8 +48,18 @@ const TABLE_TOOLBAR_GROUPS: TableButtonDef[][] = [
     },
   ],
   [
-    { id: "col-before", label: "Insert column left", icon: ArrowLeftToLine, run: (e) => chain(e).focus().addColumnBefore().run() },
-    { id: "col-after", label: "Insert column right", icon: ArrowRightToLine, run: (e) => chain(e).focus().addColumnAfter().run() },
+    {
+      id: "col-before",
+      label: "Insert column left",
+      icon: ArrowLeftToLine,
+      run: (e) => chain(e).focus().addColumnBefore().run(),
+    },
+    {
+      id: "col-after",
+      label: "Insert column right",
+      icon: ArrowRightToLine,
+      run: (e) => chain(e).focus().addColumnAfter().run(),
+    },
     {
       id: "delete-col",
       label: "Delete column",

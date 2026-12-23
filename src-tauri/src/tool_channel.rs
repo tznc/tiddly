@@ -100,7 +100,11 @@ impl ToolChannel {
 
     /// Delivers the result of call `id`. Unknown or finished ids are ignored.
     pub fn reply(&self, id: u64, result: Reply) {
-        let sender = self.pending.lock().ok().and_then(|mut pending| pending.remove(&id));
+        let sender = self
+            .pending
+            .lock()
+            .ok()
+            .and_then(|mut pending| pending.remove(&id));
         if let Some(sender) = sender {
             let _ = sender.send(result);
         }
@@ -116,8 +120,15 @@ impl ToolChannel {
             .ok_or("unauthorized")?;
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (sender, receiver) = channel();
-        self.pending.lock().map_err(|e| e.to_string())?.insert(id, sender);
-        let request = ToolRequest { id, name: body.name, arguments: body.arguments };
+        self.pending
+            .lock()
+            .map_err(|e| e.to_string())?
+            .insert(id, sender);
+        let request = ToolRequest {
+            id,
+            name: body.name,
+            arguments: body.arguments,
+        };
         if let Err(error) = executor(&label, request) {
             self.reply(id, Err(error));
         }
@@ -136,7 +147,9 @@ impl ToolChannel {
         let (status, body) = match read_request(&mut reader) {
             Err(error) => (400, json!({ "ok": false, "error": error })),
             Ok((token, body)) => match self.call(&token, body, executor) {
-                Err(error) if error == "unauthorized" => (401, json!({ "ok": false, "error": error })),
+                Err(error) if error == "unauthorized" => {
+                    (401, json!({ "ok": false, "error": error }))
+                }
                 Err(error) => (200, json!({ "ok": false, "error": error })),
                 Ok(result) => (200, json!({ "ok": true, "result": result })),
             },
@@ -165,7 +178,9 @@ fn read_request(reader: &mut impl BufRead) -> Result<(String, CallBody), String>
         if header.is_empty() {
             break;
         }
-        let Some((name, value)) = header.split_once(':') else { continue };
+        let Some((name, value)) = header.split_once(':') else {
+            continue;
+        };
         match name.trim().to_ascii_lowercase().as_str() {
             "authorization" => token = value.trim().trim_start_matches("Bearer ").to_string(),
             "content-length" => length = value.trim().parse().map_err(|_| "bad content-length")?,
@@ -198,27 +213,31 @@ pub fn forward(url: &str, token: &str, name: &str, arguments: Value) -> Result<V
     if body["ok"] == Value::Bool(true) {
         Ok(body["result"].clone())
     } else {
-        Err(body["error"].as_str().unwrap_or("Tool call failed").to_string())
+        Err(body["error"]
+            .as_str()
+            .unwrap_or("Tool call failed")
+            .to_string())
     }
 }
 
 /// A channel that answers every call with the window label and the call it got.
 #[cfg(test)]
 pub(crate) fn echo_channel() -> Arc<ToolChannel> {
-        let slot: Arc<Mutex<Option<Arc<ToolChannel>>>> = Arc::new(Mutex::new(None));
-        let for_executor = slot.clone();
-        let executor: Arc<Executor> = Arc::new(move |label: &str, request: ToolRequest| {
-            let channel = for_executor.lock().unwrap().clone().unwrap();
-            let label = label.to_string();
-            std::thread::spawn(move || {
-                let answer = json!({ "label": label, "name": request.name, "arguments": request.arguments });
-                channel.reply(request.id, Ok(answer));
-            });
-            Ok(())
+    let slot: Arc<Mutex<Option<Arc<ToolChannel>>>> = Arc::new(Mutex::new(None));
+    let for_executor = slot.clone();
+    let executor: Arc<Executor> = Arc::new(move |label: &str, request: ToolRequest| {
+        let channel = for_executor.lock().unwrap().clone().unwrap();
+        let label = label.to_string();
+        std::thread::spawn(move || {
+            let answer =
+                json!({ "label": label, "name": request.name, "arguments": request.arguments });
+            channel.reply(request.id, Ok(answer));
         });
-        let channel = ToolChannel::start(executor).expect("start");
-        *slot.lock().unwrap() = Some(channel.clone());
-        channel
+        Ok(())
+    });
+    let channel = ToolChannel::start(executor).expect("start");
+    *slot.lock().unwrap() = Some(channel.clone());
+    channel
 }
 
 #[cfg(test)]
@@ -229,7 +248,13 @@ mod tests {
     fn forwards_a_call_to_the_window_that_owns_the_token() {
         let channel = echo_channel();
         let token = channel.issue_token("main");
-        let result = forward(channel.url(), &token, "plugin_list", json!({ "query": "inbox" })).expect("call");
+        let result = forward(
+            channel.url(),
+            &token,
+            "plugin_list",
+            json!({ "query": "inbox" }),
+        )
+        .expect("call");
         assert_eq!(
             result,
             json!({ "label": "main", "name": "plugin_list", "arguments": { "query": "inbox" } })
@@ -239,15 +264,22 @@ mod tests {
     #[test]
     fn refuses_unknown_and_revoked_tokens() {
         let channel = echo_channel();
-        assert_eq!(forward(channel.url(), "nope", "plugin_list", json!({})), Err("unauthorized".into()));
+        assert_eq!(
+            forward(channel.url(), "nope", "plugin_list", json!({})),
+            Err("unauthorized".into())
+        );
         let token = channel.issue_token("main");
         channel.revoke_token(&token);
-        assert_eq!(forward(channel.url(), &token, "plugin_list", json!({})), Err("unauthorized".into()));
+        assert_eq!(
+            forward(channel.url(), &token, "plugin_list", json!({})),
+            Err("unauthorized".into())
+        );
     }
 
     #[test]
     fn executor_errors_fail_the_call() {
-        let executor: Arc<Executor> = Arc::new(|_: &str, _: ToolRequest| Err("No wiki window is open.".into()));
+        let executor: Arc<Executor> =
+            Arc::new(|_: &str, _: ToolRequest| Err("No wiki window is open.".into()));
         let channel = ToolChannel::start(executor).expect("start");
         let token = channel.issue_token("main");
         assert_eq!(
@@ -268,6 +300,9 @@ mod tests {
         let channel = ToolChannel::start(executor).expect("start");
         *slot.lock().unwrap() = Some(channel.clone());
         let token = channel.issue_token("main");
-        assert_eq!(forward(channel.url(), &token, "plugin_read", json!({})), Err("No such plugin".into()));
+        assert_eq!(
+            forward(channel.url(), &token, "plugin_read", json!({})),
+            Err("No such plugin".into())
+        );
     }
 }

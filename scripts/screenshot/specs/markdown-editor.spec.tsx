@@ -12,11 +12,16 @@ it("captures the always-editable markdown card (no draft/edit-mode split)", asyn
 
   await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
 
-  const frame = await waitFor(() => {
-    const element = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Untitled"]') as HTMLElement | null;
-    expect(element?.querySelector(".ProseMirror")).toBeTruthy();
-    return element as HTMLElement;
-  }, { timeout: 15000 });
+  const frame = await waitFor(
+    () => {
+      const element = iframeBody.querySelector(
+        '.tc-tiddler-frame[data-tiddler-title="Untitled"]',
+      ) as HTMLElement | null;
+      expect(element?.querySelector(".ProseMirror")).toBeTruthy();
+      return element as HTMLElement;
+    },
+    { timeout: 15000 },
+  );
 
   expect(frame.querySelector(".ProseMirror")?.getAttribute("contenteditable")).toBe("true");
   expect(frame.querySelector('button[title="Bold"]')).toBeTruthy();
@@ -26,7 +31,7 @@ it("captures the always-editable markdown card (no draft/edit-mode split)", asyn
   await captureDocument(iframeDoc, {
     name: "markdown-editor-01-editable-card",
     expectations: [
-      "A note card has visible padding around its content, a formatting toolbar (headings, bold, italic, lists, link, image, table) directly above an editable body — no 'Edit this tiddler' button and no 'Draft of' title anywhere.",
+      "A note card has visible padding around its editable content and, without focus, no formatting toolbar — no 'Edit this tiddler' button and no 'Draft of' title anywhere.",
       "The card's icon buttons (delete/trash, more-actions, close) are grouped and right-aligned at the end of the title row, with the 3-dot 'more actions' button as the rightmost icon.",
     ],
   });
@@ -45,20 +50,27 @@ it("captures a read-only card with no toolbar or edit affordance", async () => {
     "editor.readonly": "yes",
   });
 
-  const tw = (iframeWin as unknown as {
-    $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } };
-  }).$tw;
+  const tw = (
+    iframeWin as unknown as {
+      $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } };
+    }
+  ).$tw;
   await waitFor(() => {
     expect(tw.wiki.getTiddler("Untitled")?.fields?.["editor.readonly"]).toBe("yes");
   });
 
   await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
 
-  const frame = await waitFor(() => {
-    const element = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Untitled"]') as HTMLElement | null;
-    expect(element?.querySelector(".ProseMirror")).toBeTruthy();
-    return element as HTMLElement;
-  }, { timeout: 15000 });
+  const frame = await waitFor(
+    () => {
+      const element = iframeBody.querySelector(
+        '.tc-tiddler-frame[data-tiddler-title="Untitled"]',
+      ) as HTMLElement | null;
+      expect(element?.querySelector(".ProseMirror")).toBeTruthy();
+      return element as HTMLElement;
+    },
+    { timeout: 15000 },
+  );
 
   expect(frame.querySelector(".ProseMirror")?.getAttribute("contenteditable")).toBe("false");
   expect(frame.querySelector('button[title="Bold"]')).toBeNull();

@@ -18,27 +18,31 @@ serves `web/build/`, so a stale or partial build gives stale screenshots.
 
 1. **Build.** From `web/`, run `npm ci` once. Run `npm run build` after every
    change.
-2. **Pick or write a spec** in `web/qa/<area>.spec.ts`. Extend an existing
+2. **Pick or write a spec** in `scripts/screenshot/web/<area>.spec.ts`. Extend an existing
    file before you add a new one. Use `getByRole`, `getByLabel` and
    `getByText` locators. Keep real `expect(...)` assertions in the spec. They
    prove the state before the capture.
 3. **Capture with expectations.** `capture(page, { name, expectations })`
-   in `qa/capture.ts` writes `<name>-<theme>.png` and a `.json` to
-   `web/qa/.shots/`, or to `QA_OUT`. Name captures
+   in `scripts/screenshot/web/capture.ts` writes `<name>-<theme>.png` and a
+   `.json` to `scripts/screenshot/web/.shots/`, or to `QA_OUT`. Name captures
    `<area>-<NN>-<what-it-shows>-${info.project.name}`. Give one to three
    plain claims about what the picture shows.
 4. **Run both themes.** The `desktop` project is 1440×900 and the `phone`
    project is 390×844.
 
+   From the repository root:
+
    ```bash
-   cd web
-   rm -rf qa/.shots
-   QA_THEME=light npm run qa -- --trace off
-   QA_THEME=dark npm run qa -- --trace off
+   rm -rf scripts/screenshot/web/.shots
+   QA_THEME=light npm run qa:web -- --trace off
+   QA_THEME=dark npm run qa:web -- --trace off
    ```
 
    Add `--grep <area>` to run one area. Playwright starts
-   `npm run serve` on port 3003, or reuses a server already on that port.
+   `npm run serve` in `web/` on port 3003, or reuses a server already on that
+   port. The account, dashboard and save-to-account specs need the local
+   Supabase stack (`SUPABASE_URL`, `SUPABASE_ANON_KEY`,
+   `QA_SUPABASE_SERVICE_KEY`) and fail without it; they never skip.
 5. **Verify every capture.** Read each `.json`, then open its `.png` with the
    Read tool. Confirm or refute each claim. Check the fonts, the ground
    colour in each theme, clipped text and overflow on the phone. A passing
@@ -47,11 +51,10 @@ serves `web/build/`, so a stale or partial build gives stale screenshots.
    folder with `publish_files`:
 
    ```bash
-   cd web
-   npm run qa:gallery -- --title "tiddly.app QA: <change>"
+   npm run qa:web:gallery -- --title "tiddly.app QA: <change>"
    ```
 
-   The command writes `web/qa/.shots/gallery/index.html` and copies the PNGs
+   The command writes `scripts/screenshot/web/.shots/gallery/index.html` and copies the PNGs
    beside it. Publish `index.html` and every PNG with their file names as
    `as`. Before you build the gallery, add an `"issue"` string to the `.json`
    of any capture that failed a claim. The gallery flags it. Give the user
@@ -59,5 +62,5 @@ serves `web/build/`, so a stale or partial build gives stale screenshots.
 
 ## Finish
 
-Run `npm run typecheck` and `npm test` in `web/`. Keep the specs. `web/qa/`
-is a growing visual-regression library, not scratch.
+Run `npm run typecheck` and `npm test` in `web/`. Keep the specs.
+`scripts/screenshot/web/` is a growing visual-regression library, not scratch.
