@@ -70,7 +70,7 @@ describe("settings appearance", () => {
       within(tabs)
         .getAllByRole("tab")
         .map((tab) => tab.textContent),
-    ).toEqual(["Plugins", "Appearance"]);
+    ).toEqual(["Plugins", "Behaviour", "Appearance", "AI"]);
     expect(within(tabs).getByRole("tab", { name: "Plugins" }).getAttribute("aria-selected")).toBe("true");
   }, 30000);
 

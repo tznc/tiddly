@@ -428,7 +428,8 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
   const tabRow = document.createElement("div");
   tabRow.setAttribute("role", "tablist");
   tabRow.setAttribute("aria-label", "Inbox views");
-  tabRow.style.cssText = "display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;";
+  tabRow.className = "river-tabs";
+  tabRow.style.cssText = "display:inline-flex;margin-bottom:12px;";
 
   const rerender = () => {
     container.replaceChildren();
@@ -441,7 +442,8 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     btn.setAttribute("role", "tab");
     btn.setAttribute("aria-selected", tab === id ? "true" : "false");
     btn.textContent = label;
-    btn.className = "tc-btn" + (tab === id ? " tc-popup-keep" : "");
+    btn.className = "river-tab" + (tab === id ? " active" : "");
+    btn.style.cssText = "border:0;cursor:pointer;font-family:inherit;" + (tab === id ? "" : "background:transparent;");
     btn.onclick = () => {
       this.inboxTab = id;
       rerender();
