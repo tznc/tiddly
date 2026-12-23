@@ -730,6 +730,22 @@ a {
   margin-bottom: 8px;
 }
 
+.insp-raw {
+  width: 100%;
+  height: auto;
+  justify-content: space-between;
+  padding: 0 12px;
+  margin: 0;
+}
+
+.insp-raw[data-state="open"] {
+  margin-bottom: 8px;
+}
+
+.insp-raw[data-state="open"] > svg {
+  transform: rotate(180deg);
+}
+
 .insp-row {
   display: flex;
   align-items: baseline;
@@ -859,12 +875,6 @@ main:has(.tiddly-graph-page) {
 .tiddly-nav-item:hover {
   background: var(--sidebar-accent);
   color: var(--sidebar-accent-foreground);
-}
-
-@media (min-width: 768px) {
-  .tiddly-phone-only {
-    display: none;
-  }
 }
 
 /* The More menu of a note (note-menu.ts). It looks like the header's menus. */
