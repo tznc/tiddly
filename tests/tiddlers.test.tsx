@@ -2,7 +2,7 @@ import path from "node:path";
 import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
-import { TestWiki, Verifier } from "./test-utils";
+import { TestWiki, Verifier, WITHOUT_TRASH } from "./test-utils";
 import { twPutTiddler } from "../src/lib/api";
 
 describe("crud", () => {
@@ -36,7 +36,7 @@ describe("crud", () => {
   it("delete tiddler", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeQueries, iframeWin, user } = await wiki.open();
+    const { iframeQueries, iframeWin, user } = await wiki.open(WITHOUT_TRASH);
     await twPutTiddler("ToDelete", { text: "some content to delete" });
 
     await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
