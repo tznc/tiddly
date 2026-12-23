@@ -1,6 +1,8 @@
-import { useRef, useEffect, type KeyboardEvent } from "react";
+import { useRef, useEffect, useState, type KeyboardEvent } from "react";
 
+import { repointStash } from "../lib/stash-notes";
 import { cardsOf, repointCard } from "../lib/tree-family";
+import { parseStore, serializeStore, TRASH_STORE_TITLE } from "../tiddly-trash/trash-core";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -22,6 +24,7 @@ interface TitleEditorProps {
 
 export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const [takenTitle, setTakenTitle] = useState("");
 
   const getTitle = (): string => {
     try {
@@ -52,15 +55,21 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
     // Saving under a title that is taken would overwrite that tiddler.
     if ($tw.wiki.tiddlerExists(newTitle) || $tw.wiki.isShadowTiddler(newTitle)) {
       if (ref.current) ref.current.textContent = originalTitle;
+      setTakenTitle(newTitle);
       return;
     }
     $tw.wiki.addTiddler(new $tw.Tiddler(existing, { title: newTitle }));
     // A tree's cards name it as their root and parent, so they follow the new title.
+    const renamed = new Map([[tiddlerTitle, newTitle]]);
     for (const title of cardsOf($tw.wiki, tiddlerTitle)) {
       const card = $tw.wiki.getTiddler(title);
-      const pointers = repointCard(card?.fields ?? {}, new Map([[tiddlerTitle, newTitle]]));
+      const pointers = repointCard(card?.fields ?? {}, renamed);
       if (Object.keys(pointers).length > 0) $tw.wiki.addTiddler(new $tw.Tiddler(card, pointers));
     }
+    const trash = $tw.wiki.getTiddler(TRASH_STORE_TITLE);
+    const stored = serializeStore(parseStore(String(trash?.fields.text ?? "")));
+    const repointed = serializeStore(repointStash(parseStore(stored), renamed));
+    if (repointed !== stored) $tw.wiki.addTiddler(new $tw.Tiddler(trash, { text: repointed }));
     if (tiddlerTitle !== newTitle) {
       $tw.wiki.deleteTiddler(tiddlerTitle);
     }
@@ -79,17 +88,25 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
   };
 
   return (
-    <div
-      ref={ref}
-      className="tc-title w-full cursor-text whitespace-pre-wrap break-words border-none bg-transparent pb-1 text-[2.25rem] leading-[1.2] font-bold text-foreground outline-none empty:before:pointer-events-none empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]"
-      contentEditable
-      suppressContentEditableWarning
-      onBlur={commit}
-      onKeyDown={onKeyDown}
-      data-placeholder="Untitled"
-      spellCheck
-    >
-      {getTitle()}
-    </div>
+    <>
+      <div
+        ref={ref}
+        className="tc-title w-full cursor-text whitespace-pre-wrap break-words border-none bg-transparent pb-1 text-[2.25rem] leading-[1.2] font-bold text-foreground outline-none empty:before:pointer-events-none empty:before:text-muted-foreground empty:before:content-[attr(data-placeholder)]"
+        contentEditable
+        suppressContentEditableWarning
+        onBlur={commit}
+        onInput={() => setTakenTitle("")}
+        onKeyDown={onKeyDown}
+        data-placeholder="Untitled"
+        spellCheck
+      >
+        {getTitle()}
+      </div>
+      {takenTitle && (
+        <p role="alert" className="pb-1 text-sm text-destructive">
+          “{takenTitle}” is already taken. Choose another title.
+        </p>
+      )}
+    </>
   );
 }
