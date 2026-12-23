@@ -340,13 +340,14 @@ function ImportConfirmDialog({ paths, onCancel, onConfirm }: ImportConfirmProps)
 /**
  * Event and reminder cards share one layout: a marker, then text on one margin. A narrow list stacks
  * the details and buttons under the title, with finger-sized targets; a wide one puts them on the right.
+ * Those targets are in px because the app's rem is smaller than 16px.
  */
-const CARD_ROW = "flex items-start gap-2.5 border-l-4 px-3 pb-2 @lg:py-2.5";
-const CARD_MARKER = "flex h-11 shrink-0 items-center @lg:h-5";
+const CARD_ROW = "flex items-start gap-4 border-l-4 px-3 pb-2 @lg:gap-2.5 @lg:py-2.5";
+const CARD_MARKER = "flex h-[44px] w-4 shrink-0 items-center justify-center @lg:h-5";
 const CARD_BODY = "min-w-0 flex-1 @lg:flex @lg:items-start @lg:gap-3";
 const CARD_TITLE =
-  "block max-w-full min-w-0 cursor-pointer py-3 text-left text-sm wrap-anywhere text-foreground hover:underline @lg:truncate @lg:py-0";
-const CARD_ACTION = "h-11 px-2 py-0 text-xs @lg:h-7";
+  "block max-w-full min-w-0 cursor-pointer py-[calc((44px-1lh)/2)] text-left text-sm wrap-anywhere text-foreground hover:underline @lg:truncate @lg:py-0";
+const CARD_ACTION = "h-[44px] px-2 py-0 text-xs @lg:h-7";
 
 function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: CalendarEvent) => void }): ReactElement {
   const color = colorForSource(event.source);
@@ -398,9 +399,10 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
               </span>
             ) : null}
             {event.source ? (
-              <Badge style={{ background: color.bg, color: color.fg }} className="border-transparent">
+              <span className="flex items-center gap-1">
+                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: color.dot }} />
                 {event.source}
-              </Badge>
+              </span>
             ) : null}
           </div>
           {event.description ? (
@@ -449,7 +451,7 @@ function ReminderCard({
       style={{ borderLeftStyle: "solid" }}
     >
       {item.kind === "reminder" ? (
-        <label className={cn(CARD_MARKER, "-mx-3.5 cursor-pointer px-3.5")}>
+        <label className={cn(CARD_MARKER, "-mx-[calc((44px-1rem)/2)] w-[44px] cursor-pointer")}>
           <input
             type="checkbox"
             className="size-4 cursor-pointer accent-primary"
@@ -649,7 +651,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
             {reminderCount > 0 ? ` · ${reminderCount} reminder${reminderCount === 1 ? "" : "s"}` : ""}
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button type="button" variant="ghost" onClick={() => void startImport()}>
             Import .ics
           </Button>
