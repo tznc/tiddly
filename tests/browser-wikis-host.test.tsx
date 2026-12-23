@@ -79,6 +79,29 @@ describe("BrowserWikisHost", () => {
     expect(browserWikis(localStorage)).toHaveLength(2);
   });
 
+  it("saves the last changes before it opens another wiki, and stays when that fails", async () => {
+    const go = vi.fn();
+    const frame = fakeFrame();
+    const leave = vi.fn(async (change: () => Promise<unknown>) => change());
+    Object.assign(frame.ref.current.contentWindow as Window, { __TIDDLY_LEAVE_WIKI__: leave });
+    const id = addBrowserWiki(localStorage, "Recipes", ID);
+    render(<BrowserWikisHost frame={frame.ref} activeId="unsaved" go={go} />);
+    leave.mockRejectedValueOnce(new Error("Your last changes are not saved, so this wiki stays open."));
+    await fromShell({ type: "tiddly:open-wiki", id });
+    expect(leave).toHaveBeenCalledOnce();
+    expect(go).not.toHaveBeenCalled();
+    await fromShell({ type: "tiddly:open-wiki", id });
+    expect(go).toHaveBeenCalledWith(`/?wiki=${id}`);
+
+    leave.mockRejectedValueOnce(new Error("Your last changes are not saved, so this wiki stays open."));
+    await fromShell({ type: "tiddly:new-wiki" });
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Name"), "Trips");
+    await user.click(screen.getByRole("button", { name: "Create wiki" }));
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(browserWikis(localStorage)).toHaveLength(2);
+  });
+
   it("opens another browser wiki the shell picks", async () => {
     const go = vi.fn();
     addBrowserWiki(localStorage, "Recipes", ID);

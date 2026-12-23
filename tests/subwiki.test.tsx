@@ -160,7 +160,7 @@ describe("subwiki", () => {
     const state = { status: "Saved in this browser", action: "Save to account" };
     iframeWin.postMessage({ type: "tiddly:save-state", state }, "*");
     const save = await iframeQueries.findByRole("button", { name: "Save to account" });
-    expect(iframeBody.querySelector("header.tb")?.lastElementChild?.textContent).toBe(
+    expect(iframeBody.querySelector("header.tb > .tb-end")?.lastElementChild?.textContent).toBe(
       "Saved in this browserSave to account",
     );
 
