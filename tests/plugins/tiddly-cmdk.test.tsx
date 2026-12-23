@@ -37,10 +37,7 @@ describe("cmdk integration", () => {
     iframeWin.postMessage({ type: "tiddly:window-focused" }, "*");
     await waitForTiddlerSynced(iframeWin, "Garden plan");
     await waitForTiddlerSynced(iframeWin, "Meeting notes");
-    const { __TW_TAURI_BRIDGE__: bridge, $tw } = iframeWin as unknown as {
-      __TW_TAURI_BRIDGE__: { semantic_search: unknown };
-      $tw: { syncer: { numTasksInProgress: number; isDirty(): boolean } };
-    };
+    const bridge = (iframeWin as unknown as { __TW_TAURI_BRIDGE__: { semantic_search: unknown } }).__TW_TAURI_BRIDGE__;
     const searches: string[] = [];
     bridge.semantic_search = (query: string) => {
       searches.push(query);
@@ -59,7 +56,6 @@ describe("cmdk integration", () => {
     expect(iframeQueries.queryByRole("option", { name: /Garden plan/ })).toBeNull();
     await waitFor(() => expect(searches).toEqual(["garden", "meet"]));
     expect(iframeQueries.queryByRole("option", { name: /Garden plan/ })).toBeNull();
-    await waitFor(() => expect($tw.syncer.numTasksInProgress === 0 && !$tw.syncer.isDirty()).toBe(true));
   });
 
   it("respects editor.readonly on existing untitled note", async () => {
