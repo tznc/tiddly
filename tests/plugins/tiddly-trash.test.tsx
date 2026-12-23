@@ -144,6 +144,42 @@ describe("trash integration", () => {
     expect(fields("Book/Card 2")).toMatchObject({ "tree-root": "Novel", "tree-parent": "Book/Card 1" });
   });
 
+  it("brings a card back to its tree after the tree is renamed", async () => {
+    const { act, add, fields, iframeQueries, user } = await openTree();
+    act('<$action-movetotrash $tiddler="Book"/>');
+    for (const [title, original] of Object.entries(TREE)) add({ title, ...original });
+    act('<$action-movetotrash $tiddler="Book/Card 1"/>');
+    add({ title: "$:/StoryList", list: ["Book"] });
+    const title = await iframeQueries.findByText("Book", { selector: ".tc-title" });
+    await user.clear(title);
+    await user.type(title, "Novel{Enter}");
+    await waitFor(() => expect(fields("Novel")).toBeTruthy());
+
+    act('<$action-restorefromtrash $tiddler="Book/Card 1"/>');
+    expect(fields("Book/Card 1")).toMatchObject({ "tree-root": "Novel", "tree-parent": "Novel" });
+    expect(fields("Book/Card 2")).toMatchObject({ "tree-root": "Novel", "tree-parent": "Book/Card 1" });
+
+    act('<$action-restorefromtrash $tiddler="Book"/>');
+    expect(fields("Book/Card 1 (from trash)")).toMatchObject({ "tree-root": "Book", "tree-parent": "Book" });
+  });
+
+  it("says so when a new title is already taken, until the title is edited again", async () => {
+    const { add, fields, iframeQueries, user } = await openTree();
+    add({ title: "Novel", text: "mine" });
+    add({ title: "$:/StoryList", list: ["Book"] });
+    const title = await iframeQueries.findByText("Book", { selector: ".tc-title" });
+    await user.clear(title);
+    await user.type(title, "Novel{Enter}");
+    expect((await iframeQueries.findByRole("alert")).textContent).toBe(
+      "“Novel” is already taken. Choose another title.",
+    );
+    expect(title.textContent).toBe("Book");
+    expect(fields("Novel")?.text).toBe("mine");
+
+    await user.type(title, "s");
+    await waitFor(() => expect(iframeQueries.queryByRole("alert")).toBeNull());
+  });
+
   it("empties trash from the Trash view", async () => {
     render(<App />);
     wiki = new TestWiki();
