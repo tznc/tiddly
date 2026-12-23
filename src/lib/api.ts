@@ -52,10 +52,12 @@ function tauriWindowLabelForInvoke(): string | undefined {
 }
 
 /** Resolves the desktop shell wiki window; NAPI / Vitest fall back to `main`. */
+export const windowLabel = () => tauriWindowLabelForInvoke() ?? "main";
+
 function withWindowLabel(args: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     ...args,
-    windowLabel: tauriWindowLabelForInvoke() ?? "main",
+    windowLabel: windowLabel(),
   };
 }
 

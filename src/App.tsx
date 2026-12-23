@@ -15,6 +15,7 @@ import {
   pickFolder,
   type SharedAppState,
   WikiSummary,
+  windowLabel,
 } from "./lib/api";
 import { leaveWiki } from "./lib/leave-wiki";
 
@@ -45,9 +46,14 @@ function App() {
       listen("app-state-changed", (event) => {
         setSharedAppState(event.payload as SharedAppState);
       }),
-      listen<string>("open-folder", (event) => {
-        void latestTransition.current(() => openDesktopPath(event.payload));
-      }),
+      // Without a target, Tauri also delivers events meant for other windows.
+      listen<string>(
+        "open-folder",
+        (event) => {
+          void latestTransition.current(() => openDesktopPath(event.payload));
+        },
+        { target: windowLabel() },
+      ),
       listen<WikiSummary[]>("open-recent-wikis", (event) => {
         setRecentPickerWikis(event.payload);
       }),
