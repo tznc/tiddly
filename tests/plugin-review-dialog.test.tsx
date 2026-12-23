@@ -2,6 +2,7 @@ import { cleanup, render, screen, waitFor, within } from "@testing-library/react
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import PluginReviewDialog from "../src/PluginReviewDialog";
+import { PluginScanStatus } from "../src/PluginScan";
 import { resetTauriMocks, setCommandHandler } from "./setup";
 
 const TITLE = "$:/plugins/user/demo";
@@ -77,5 +78,11 @@ describe("PluginReviewDialog", () => {
     expect(await screen.findByText("Warning signs found")).toBeTruthy();
     expect(screen.getByRole("alert").textContent).toMatch(/changed/);
     expect(approved).not.toHaveBeenCalled();
+  });
+
+  it("does not keep checking a listed plugin that cannot be read", async () => {
+    setCommandHandler("tw_get_tiddler", () => Promise.reject(new Error("gone")));
+    render(<PluginScanStatus title={TITLE} />);
+    expect(await screen.findByText("This plugin could not be checked")).toBeTruthy();
   });
 });

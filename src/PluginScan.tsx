@@ -101,8 +101,11 @@ export const PluginScanStatus = ({ title }: { title: string }) => {
     let cancelled = false;
     twGetTiddler(title)
       .then(scanPlugin)
-      .then((next) => !cancelled && setFindings(next))
-      .catch((err) => console.error("[tiddly] failed to read a plugin to check it", err));
+      .catch((err): ScanFinding[] => {
+        console.error("[tiddly] failed to read a plugin to check it", err);
+        return [{ kind: "unchecked", tiddler: title, line: 1, excerpt: "" }];
+      })
+      .then((next) => !cancelled && setFindings(next));
     return () => {
       cancelled = true;
     };
