@@ -7,6 +7,7 @@ import {
   type Ref,
 } from "react";
 
+import { ArrowDown, ArrowUp } from "lucide-react";
 import { Button } from "../components/ui/button";
 import {
   TREE_ORDER_FIELD,
@@ -527,8 +528,8 @@ function Card({
           <CardActionButton label="+ Sibling" onClick={onAddSiblingAfter} />
           <CardActionButton label="Indent" onClick={onIndent} />
           <CardActionButton label="Outdent" onClick={onOutdent} />
-          <CardActionButton label="↑" onClick={onMoveUp} />
-          <CardActionButton label="↓" onClick={onMoveDown} />
+          <CardActionButton label="Move up" icon={<ArrowUp aria-hidden size={11} />} onClick={onMoveUp} />
+          <CardActionButton label="Move down" icon={<ArrowDown aria-hidden size={11} />} onClick={onMoveDown} />
           <CardActionButton label="Delete" onClick={onDelete} />
         </div>
       )}
@@ -536,17 +537,26 @@ function Card({
   );
 }
 
-function CardActionButton({ label, onClick }: { label: string; onClick: () => void }): ReactElement {
+function CardActionButton({
+  label,
+  icon,
+  onClick,
+}: {
+  label: string;
+  icon?: ReactElement;
+  onClick: () => void;
+}): ReactElement {
   return (
     <button
       type="button"
+      aria-label={icon ? label : undefined}
       className="rounded border border-border bg-secondary px-1.5 py-0.5 text-[10.5px] text-muted-foreground hover:text-foreground"
       onClick={(event) => {
         event.stopPropagation();
         onClick();
       }}
     >
-      {label}
+      {icon ?? label}
     </button>
   );
 }
