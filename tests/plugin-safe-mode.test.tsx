@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -60,7 +60,6 @@ describe("plugin safe mode", () => {
   afterEach(() => {
     wiki?.disposeWikiShellIframe();
     wiki = undefined;
-    cleanup();
   });
 
   it("reports an error raised while preloaded plugins boot", async () => {
