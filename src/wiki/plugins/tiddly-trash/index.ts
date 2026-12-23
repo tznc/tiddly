@@ -36,7 +36,6 @@ import { isProtectedTitle } from "../shared-utils";
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   getTiddlerText(title: string, defaultText?: string): string;
-  tiddlerExists(title: string): boolean;
   getTiddlerList(title: string, field?: string): string[];
   addTiddler(tiddler: unknown): void;
   deleteTiddler(title: string): void;
@@ -167,6 +166,23 @@ function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[]): vo
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
 }
 
+/** Puts trashed notes back. A title that is taken gets a new one. */
+function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[]): void {
+  let store = readStore(wiki);
+  const existing = new Set(wiki.filterTiddlers("[all[tiddlers]]"));
+  for (const key of titles) {
+    const entry = store.items[key];
+    if (!entry) continue;
+    const target = uniqueRestoreTitle(entry.fields.title || key, existing);
+    existing.add(target);
+    wiki.addTiddler(new $tw.Tiddler(entry.fields, { title: target }));
+    addTitleToStoryTop(wiki, storyTitle, target);
+    store = removeTitles(store, [key]);
+  }
+  writeStore(wiki, store);
+  $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
+}
+
 function MoveToTrashWidget(this: WidgetInstance, parseTreeNode: unknown, options: unknown) {
   this.initialise(parseTreeNode, options);
 }
@@ -229,27 +245,7 @@ RestoreFromTrashWidget.prototype.refresh = function (this: WidgetInstance, chang
 RestoreFromTrashWidget.prototype.invokeAction = function (this: WidgetInstance & RestoreAttrs) {
   const wiki = this.wiki;
   const titles = [...new Set(collectActionTitles(wiki, this, this.actionFilter, this.actionTiddler))];
-  let store = readStore(wiki);
-  const allExisting = new Set(wiki.filterTiddlers("[all[tiddlers]]"));
-  const storyTitle = this.storyTitle;
-
-  for (const originalTitle of titles) {
-    const entry = store.items[originalTitle];
-    if (!entry) continue;
-    const rawFields: Record<string, string | undefined> = { ...entry.fields, title: originalTitle };
-    let targetTitle = String(rawFields.title ?? originalTitle);
-    if (wiki.tiddlerExists(targetTitle)) {
-      targetTitle = uniqueRestoreTitle(targetTitle, allExisting);
-    }
-    allExisting.add(targetTitle);
-    rawFields.title = targetTitle;
-    wiki.addTiddler(new $tw.Tiddler(rawFields));
-    addTitleToStoryTop(wiki, storyTitle, targetTitle);
-    store = removeTitles(store, [originalTitle]);
-  }
-
-  writeStore(wiki, store);
-  $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
+  restoreTitles(wiki, this.storyTitle, titles);
   return true;
 };
 
@@ -285,9 +281,6 @@ DeleteForeverFromTrashWidget.prototype.invokeAction = function (this: WidgetInst
   const wiki = this.wiki;
   const titles = [...new Set(collectActionTitles(wiki, this, this.actionFilter, this.actionTiddler))];
   let store = readStore(wiki);
-  for (const title of titles) {
-    if (wiki.tiddlerExists(title)) wiki.deleteTiddler(title);
-  }
   store = removeTitles(store, titles);
   writeStore(wiki, store);
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
@@ -352,25 +345,8 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     mkBtn("Restore selected", () => {
       const sel = selectedTitles();
       if (!sel.length) return;
-      let st = readStore(wiki);
-      const allExisting = new Set(wiki.filterTiddlers("[all[tiddlers]]"));
-      for (const originalTitle of sel) {
-        const entry = st.items[originalTitle];
-        if (!entry) continue;
-        const rawFields: Record<string, string | undefined> = { ...entry.fields, title: originalTitle };
-        let targetTitle = String(rawFields.title ?? originalTitle);
-        if (wiki.tiddlerExists(targetTitle)) {
-          targetTitle = uniqueRestoreTitle(targetTitle, allExisting);
-        }
-        allExisting.add(targetTitle);
-        rawFields.title = targetTitle;
-        wiki.addTiddler(new $tw.Tiddler(rawFields));
-        addTitleToStoryTop(wiki, storyListTitle, targetTitle);
-        st = removeTitles(st, [originalTitle]);
-      }
-      writeStore(wiki, st);
+      restoreTitles(wiki, storyListTitle, sel);
       self.selected = {};
-      $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
       container.replaceChildren();
       self.renderList(container);
     }),
@@ -383,9 +359,6 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
         const sel = selectedTitles();
         if (!sel.length) return;
         let st = readStore(wiki);
-        for (const title of sel) {
-          if (wiki.tiddlerExists(title)) wiki.deleteTiddler(title);
-        }
         st = removeTitles(st, sel);
         writeStore(wiki, st);
         self.selected = {};
@@ -402,10 +375,6 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
       "Empty trash",
       () => {
         if (!window.confirm("Permanently delete all items in trash?")) return;
-        const st = readStore(wiki);
-        for (const title of listTrashedTitles(st)) {
-          if (wiki.tiddlerExists(title)) wiki.deleteTiddler(title);
-        }
         writeStore(wiki, { version: 1, items: {} });
         self.selected = {};
         $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
@@ -458,22 +427,8 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
 
     td3.appendChild(
       mkBtn("Restore", () => {
-        let st = readStore(wiki);
-        const entry = st.items[title];
-        if (!entry) return;
-        const allExisting = new Set(wiki.filterTiddlers("[all[tiddlers]]"));
-        const rawFields: Record<string, string | undefined> = { ...entry.fields, title };
-        let targetTitle = String(rawFields.title ?? title);
-        if (wiki.tiddlerExists(targetTitle)) {
-          targetTitle = uniqueRestoreTitle(targetTitle, allExisting);
-        }
-        rawFields.title = targetTitle;
-        wiki.addTiddler(new $tw.Tiddler(rawFields));
-        addTitleToStoryTop(wiki, storyListTitle, targetTitle);
-        st = removeTitles(st, [title]);
-        writeStore(wiki, st);
+        restoreTitles(wiki, storyListTitle, [title]);
         delete self.selected[title];
-        $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
         container.replaceChildren();
         self.renderList(container);
       }),
@@ -485,7 +440,6 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
         () => {
           if (!window.confirm(`Permanently remove “${title}” from trash?`)) return;
           let st = readStore(wiki);
-          if (wiki.tiddlerExists(title)) wiki.deleteTiddler(title);
           st = removeTitles(st, [title]);
           writeStore(wiki, st);
           delete self.selected[title];
