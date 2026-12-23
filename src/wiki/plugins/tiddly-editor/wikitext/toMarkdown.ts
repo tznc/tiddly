@@ -17,6 +17,7 @@ const BLOCK_TYPES = new Set([
   "paragraph",
   "heading",
   "bulletList",
+  "taskList",
   "orderedList",
   "listItem",
   "codeBlock",
@@ -75,10 +76,11 @@ function list(node: WikiNodeJSON, indent: string): string[] {
   const lines: string[] = [];
   for (const item of node.content ?? []) {
     const [first, ...rest] = item.content ?? [];
-    if (item.type !== "listItem" || first?.type !== "paragraph") throw new Unsupported();
-    lines.push(`${indent}${marker}${inline(first.content)}`);
+    if (!["listItem", "taskItem"].includes(item.type) || first?.type !== "paragraph") throw new Unsupported();
+    const task = item.type === "taskItem" ? (item.attrs?.checked ? "[x] " : "[ ] ") : "";
+    lines.push(`${indent}${marker}${task}${inline(first.content)}`);
     for (const child of rest) {
-      if (child.type !== "bulletList" && child.type !== "orderedList") throw new Unsupported();
+      if (!["bulletList", "orderedList", "taskList"].includes(child.type)) throw new Unsupported();
       lines.push(...list(child, indent + " ".repeat(marker.length)));
     }
   }
