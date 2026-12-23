@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactE
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader } from "../components/ui/card";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { useIsCompact } from "../hooks/use-mobile";
 import { buildGraphModel, describeNode, type GraphModel } from "./graph-layout";
 
 export type GraphNodeLite = { id: string; title: string; degree: number; nodeType: string };
@@ -191,19 +192,6 @@ export const EMPTY_NETWORK: GraphNetworkLite = { nodes: [], edges: [], stats: { 
 export const useFullModel = (network: GraphNetworkLite | null): GraphModel =>
   useMemo(() => buildGraphModel(network ?? EMPTY_NETWORK, { links: true, tags: true }), [network]);
 
-const narrowQuery = () =>
-  typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 1023px)") : undefined;
-
-const useRoomForPanel = (): boolean =>
-  useSyncExternalStore(
-    (onChange) => {
-      const query = narrowQuery();
-      query?.addEventListener("change", onChange);
-      return () => query?.removeEventListener("change", onChange);
-    },
-    () => !narrowQuery()?.matches,
-  );
-
 function Section({ title, children }: { title?: string; children: ReactNode }): ReactElement {
   return (
     <Card className="insp-sect">
@@ -346,7 +334,7 @@ export const GraphInspector = (_props: { navigate: (title: string) => void }): R
   const { network, selectedTitle } = useGraphStore();
   const [tab, setTab] = useState<"details" | "overview">("overview");
   const model = useFullModel(network);
-  const hasRoom = useRoomForPanel();
+  const hasRoom = !useIsCompact();
 
   const panelRef = useRef<HTMLElement | null>(null);
 
@@ -383,10 +371,10 @@ export const GraphInspector = (_props: { navigate: (title: string) => void }): R
           disabled={!selectedTitle}
           onClick={() => setTab("details")}
         >
-          <FileTextIcon aria-hidden className="size-[13px]" /> Details
+          <FileTextIcon aria-hidden /> Details
         </TabsTrigger>
         <TabsTrigger active={tab === "overview"} className="insp-tab" onClick={() => setTab("overview")}>
-          <ChartNoAxesColumnIcon aria-hidden className="size-[13px]" /> Overview
+          <ChartNoAxesColumnIcon aria-hidden /> Overview
         </TabsTrigger>
       </Tabs>
       <div className="min-h-0 flex-1 overflow-y-auto">

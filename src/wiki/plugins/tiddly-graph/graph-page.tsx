@@ -65,7 +65,7 @@ function ZoomButton({ label, onClick, children }: { label: string; onClick: () =
       aria-label={label}
       title={label}
       onClick={onClick}
-      className="size-8 justify-center rounded-none p-0 text-muted-foreground pointer-coarse:size-11 [&_svg]:size-4"
+      className="size-8 justify-center rounded-none p-0 text-muted-foreground pointer-coarse:size-11"
     >
       {children}
     </Button>
@@ -122,7 +122,7 @@ function SelectionCard({ title, about, side }: { title: string; about: string; s
         type="button"
         variant="ghost"
         aria-label="Clear selection"
-        className="size-9 justify-center p-0 text-muted-foreground pointer-coarse:size-11 [&_svg]:size-4"
+        className="size-9 justify-center p-0 text-muted-foreground pointer-coarse:size-11"
         onClick={() => selectGraphNode("")}
       >
         <XIcon aria-hidden />
