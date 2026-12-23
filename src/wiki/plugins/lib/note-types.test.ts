@@ -119,8 +119,8 @@ describe("createNote", () => {
     expect(create("Note")).toBe("Untitled 2");
     tw.wiki.addTiddler({ title: "Untitled 2", text: " ", tags: "Idea" });
     expect(create("Note")).toBe("Untitled 3");
-    // The sync adaptor lists a note before its text arrives.
-    tw.wiki.addTiddler({ title: "Untitled 3" });
+    const listedBeforeItsTextLoads = { title: "Untitled 3" };
+    tw.wiki.addTiddler(listedBeforeItsTextLoads);
     expect(create("Note")).toBe("Untitled 4");
     expect(fields("Untitled")?.text).toBe("mine");
   });
