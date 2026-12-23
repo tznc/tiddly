@@ -11,16 +11,18 @@ import {
   type NoteTypeTw,
   type NoteTypeWidget,
 } from "./note-types";
+import { readUnwrittenNote, type UnwrittenNoteTw } from "../unwritten-note";
 
 const require = createRequire(import.meta.url);
 const TEMPLATE_DIR = "src/wiki/template/tiddlers";
 const NOW = new Date(2026, 11, 23, 9, 5);
 
-type Tw = NoteTypeTw & {
-  boot: { argv: string[]; boot(done: () => void): void };
-  rootWidget: NoteTypeWidget;
-  wiki: { addTiddler(fields: Record<string, unknown>): void; deleteTiddler(title: string): void };
-};
+type Tw = NoteTypeTw &
+  UnwrittenNoteTw & {
+    boot: { argv: string[]; boot(done: () => void): void };
+    rootWidget: NoteTypeWidget;
+    wiki: { addTiddler(fields: Record<string, unknown>): void; deleteTiddler(title: string): void };
+  };
 
 let tw: Tw;
 const fields = (title: string) => tw.wiki.getTiddler(title)?.fields;
@@ -187,13 +189,21 @@ describe("built-in note types", () => {
     }
   });
 
-  it("creates today's journal entry from the journal settings, once", () => {
+  it("prepares today's journal entry from the journal settings, and never replaces a written one", () => {
     tw.wiki.addTiddler({ title: "$:/config/NewJournal/Title", text: "YYYY-0MM-0DD" });
     tw.wiki.addTiddler({ title: "$:/config/NewJournal/Tags", text: "Journal", tags: "[[Daily log]]" });
     const today = tw.utils.formatDateString(new Date(), "YYYY-0MM-0DD");
+    tw.wiki.addTiddler({ title: "$:/config/NewJournal/Text", text: 'Mood: "fine"' });
     create("Journal entry");
-    expect(fields(today)).toMatchObject({ text: today, tags: ["Journal", "Daily log"] });
-    tw.wiki.addTiddler({ ...fields(today), text: "dear diary" });
+    expect(fields(today)).toBeUndefined();
+    const unwritten = readUnwrittenNote(tw.wiki, today);
+    expect(unwritten).toEqual({
+      title: today,
+      text: 'Mood: "fine"',
+      tags: "Journal [[Daily log]]",
+      type: "text/vnd.tiddlywiki",
+    });
+    tw.wiki.addTiddler({ title: today, text: "dear diary" });
     create("Journal entry");
     expect(fields(today)?.text).toBe("dear diary");
     expect(fields(`${today} 1`)).toBeUndefined();

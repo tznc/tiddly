@@ -356,6 +356,7 @@ const workflowsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly
 const shellHomeSourceFile = path.join(buildDir, "..", "wiki", "template-src", "shell-home.ts");
 const trashCoreSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "trash-core.ts");
 const sharedUtilsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-utils.ts");
+const unwrittenNoteSourceFile = path.join(buildDir, "..", "wiki", "plugins", "unwritten-note.ts");
 const journalListSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "journal-list.ts");
 const journalManagerWidgetSourceFile = path.join(
   buildDir,
@@ -475,6 +476,7 @@ const watchTargets = [
   shellHomeSourceFile,
   trashCoreSourceFile,
   sharedUtilsSourceFile,
+  unwrittenNoteSourceFile,
   journalListSourceFile,
   journalManagerWidgetSourceFile,
   cmdkSourceDir,
