@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App";
 import { openDesktopPath, subwikiAdd, subwikiList } from "../src/lib/api";
-import { emitEvent } from "./setup";
+import { emitEvent, setCommandHandler } from "./setup";
 import { getAppState, TestWiki, type WikiOpenSession } from "./test-utils";
 
 const DEBOUNCE_IS_OVER_MS = 2500;
@@ -98,5 +98,27 @@ describe("changes made just before the wiki changes", () => {
     expect(existsSync(noteIn(main))).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_IS_OVER_MS));
     expect(existsSync(noteIn(other.rootPath))).toBe(false);
+  });
+
+  it("are saved before the window closes, or the user decides", async () => {
+    const { main, session } = await openWithSubwiki();
+    const answers: string[] = [];
+    setCommandHandler(
+      "leave_window",
+      (args) => void answers.push(`leave ${args?.asked}, saved ${existsSync(noteIn(main))}`),
+    );
+    setCommandHandler("stay_in_window", () => void answers.push("stay"));
+    const bridge = session.iframeWin.__TW_TAURI_BRIDGE__!;
+    const put = vi.spyOn(bridge, "tw_put_tiddler").mockRejectedValue(new Error("disk full"));
+    addNote(session);
+    await act(async () => emitEvent("leave-window", "close"));
+    await screen.findByText(/disk full/);
+    expect(answers).toEqual(["stay"]);
+    await session.user.click(screen.getByRole("button", { name: "Close anyway" }));
+    expect(answers.splice(0)).toEqual(["stay", "leave close, saved false"]);
+
+    put.mockRestore();
+    await act(async () => emitEvent("leave-window", "reload"));
+    await waitFor(() => expect(answers).toEqual(["leave reload, saved true"]), { timeout: 4000 });
   });
 });

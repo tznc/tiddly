@@ -77,7 +77,7 @@ export async function stop(running: Running | undefined): Promise<void> {
   }
 }
 
-function handle(get: () => Running | undefined): App {
+export function handle(get: () => Running | undefined): App {
   const need = (): Running => {
     const running = get();
     if (!running) throw new Error("the app is not running (beforeAll failed?)");
