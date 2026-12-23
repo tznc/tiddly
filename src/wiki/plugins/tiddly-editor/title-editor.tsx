@@ -1,4 +1,4 @@
-import { useRef, useEffect, useState, type KeyboardEvent } from "react";
+import { useRef, useEffect, useState, type FocusEvent, type KeyboardEvent } from "react";
 
 import { repointStash } from "../lib/stash-notes";
 import { cardsOf, repointCard } from "../lib/tree-family";
@@ -18,8 +18,8 @@ declare const $tw: {
 
 interface TitleEditorProps {
   tiddlerTitle: string;
-  /** Called after the tiddler is saved under its new title. */
-  onRenamed: (oldTitle: string, newTitle: string) => void;
+  /** Called after the tiddler is saved under its new title. `toBody`: the cursor belongs in the note's body next. */
+  onRenamed: (oldTitle: string, newTitle: string, toBody: boolean) => void;
 }
 
 export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
@@ -53,7 +53,9 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
     return true;
   };
 
-  const commit = () => {
+  const noteFrame = () => ref.current?.closest(".tc-tiddler-frame");
+
+  const commit = (e: FocusEvent<HTMLDivElement>) => {
     const newTitle = ref.current?.textContent?.trim() ?? "";
     const originalTitle = getTitle();
     if (!newTitle) {
@@ -79,7 +81,9 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
     if (tiddlerTitle !== newTitle) {
       $tw.wiki.deleteTiddler(tiddlerTitle);
     }
-    onRenamed(tiddlerTitle, newTitle);
+    // The cursor goes on to the body, unless a control outside the note took it.
+    const toBody = !e.relatedTarget || !!noteFrame()?.contains(e.relatedTarget);
+    onRenamed(tiddlerTitle, newTitle, toBody);
   };
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -89,6 +93,8 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
         if (ref.current) window.getSelection()?.selectAllChildren(ref.current);
         return;
       }
+      noteFrame()?.querySelector<HTMLElement>(".ProseMirror")?.focus();
+      // A read-only body does not take the focus.
       ref.current?.blur();
     }
     if (e.key === "Escape") {
