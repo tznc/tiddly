@@ -274,6 +274,9 @@ it.concurrent(
       "The list marks 'Reading list' as 'Saved, off'. Its name and buttons fit on the screen.",
     ]);
     expect(await qa.page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
+    const buttons = qa.page.getByRole("region", { name: "Plugin workshop" }).getByRole("button");
+    const heights = await buttons.evaluateAll((all) => all.map((button) => button.getBoundingClientRect().height));
+    expect(Math.min(...heights)).toBeGreaterThanOrEqual(44);
   }),
 );
 
