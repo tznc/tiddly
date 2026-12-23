@@ -326,7 +326,6 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
               editingTitle={editingTitle}
               draftText={draftText}
               onSelect={select}
-              onBeginEdit={beginEdit}
               onCommitEdit={commitEdit}
               onCancelEdit={cancelEdit}
               onDraftChange={setDraftText}
@@ -354,7 +353,6 @@ interface ColumnProps extends CardHandlers {
   selectedTitle: string | undefined;
   editingTitle: string | null;
   onSelect: (title: string) => void;
-  onBeginEdit: (title: string) => void;
   onAddSiblingAfter: (title: string) => void;
   onAction: (title: string, action: CardAction) => void;
   hasChildren: (title: string) => boolean;
@@ -365,7 +363,6 @@ function Column({
   selectedTitle,
   editingTitle,
   onSelect,
-  onBeginEdit,
   onAddSiblingAfter,
   onAction,
   hasChildren,
@@ -394,7 +391,6 @@ function Column({
           editing={title === editingTitle}
           hasChildren={hasChildren(title)}
           onSelect={() => onSelect(title)}
-          onBeginEdit={() => onBeginEdit(title)}
           onAction={(action) => onAction(title, action)}
         />
       ))}
@@ -416,7 +412,6 @@ interface CardProps extends CardHandlers {
   hasChildren: boolean;
   cardRef?: Ref<HTMLDivElement>;
   onSelect: () => void;
-  onBeginEdit: () => void;
   onAction: (action: CardAction) => void;
 }
 
@@ -428,7 +423,6 @@ function Card({
   hasChildren,
   cardRef,
   onSelect,
-  onBeginEdit,
   onCommitEdit,
   onCancelEdit,
   onDraftChange,
@@ -491,7 +485,7 @@ function Card({
       {hasChildren && !editing && <div className="mt-1 text-[10.5px] text-muted-foreground">has nested cards →</div>}
       {selected && !editing && (
         <div className="mt-1.5 flex flex-wrap gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-          <CardActionButton label="Edit" onClick={onBeginEdit} />
+          <CardActionButton label="Edit" onClick={() => onAction("edit")} />
           <CardActionButton label="+ Child" onClick={() => onAction("addChild")} />
           <CardActionButton label="+ Sibling" onClick={() => onAction("addAfter")} />
           <CardActionButton label="Indent" onClick={() => onAction("indent")} />
