@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactElement } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, type ReactElement } from "react";
 import { GraphChart as GraphSeries } from "echarts/charts";
 import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
@@ -12,7 +12,7 @@ import {
   type LabelSpot,
   type Point,
 } from "./graph-layout";
-import { readGraphTheme, watchGraphTheme, type GraphTheme } from "./graph-theme";
+import { useGraphTheme, type GraphTheme } from "./graph-theme";
 
 echarts.use([GraphSeries, CanvasRenderer]);
 
@@ -101,7 +101,7 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
   const hovered = useRef("");
-  const [theme, setTheme] = useState(readGraphTheme);
+  const theme = useGraphTheme();
   const widths = useMemo(
     () =>
       measureLabels(
@@ -169,8 +169,6 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
   // The chart lives as long as the page, so its listeners read the newest props from here.
   const latest = useRef({ place, draw, onSelect, onOpen, size: model.nodes.length });
   latest.current = { place, draw, onSelect, onOpen, size: model.nodes.length };
-
-  useEffect(() => watchGraphTheme(setTheme), []);
 
   useEffect(() => {
     const container = containerRef.current;

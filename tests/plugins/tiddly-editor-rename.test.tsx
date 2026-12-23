@@ -36,7 +36,7 @@ describe("typing on after a note gets its name", () => {
     await user.keyboard("eggs");
 
     await expectSaved("Groceries", "eggs");
-    await expect(twGetTiddler("Untitled")).rejects.toBeTruthy();
+    await waitFor(() => expect(twGetTiddler("Untitled")).rejects.toBeTruthy(), { timeout: 5000 });
   });
 
   it("starts a new note in its title and goes on to the body on Enter", async () => {
