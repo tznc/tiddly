@@ -37,10 +37,30 @@ impl AppCore {
         &mut self,
         webview_label: &str,
     ) -> AppResult<usize> {
-        let edits = self
-            .wiki_store_for_invocation_mut(webview_label)?
-            .reload_with_external_edits()?;
-        self.record_edits(webview_label, edits)
+        let wiki_id = self.wiki_id_for_invocation(webview_label)?;
+        self.reload_wiki_and_record_external_edits(&wiki_id)
+    }
+
+    /// Same for a cached wiki that no window has to show yet.
+    pub(super) fn reload_wiki_and_record_external_edits(
+        &mut self,
+        wiki_id: &str,
+    ) -> AppResult<usize> {
+        let store = self.wiki_store_by_id_mut(wiki_id)?;
+        let edits = store.reload_with_external_edits()?;
+        let wiki_root = store.wiki_root().display().to_string();
+        self.record_edits(&wiki_root, edits)
+    }
+
+    /// The folder and the notes of the window's wiki as they are on disk now,
+    /// for commands that read the whole wiki.
+    pub(crate) fn notes_on_disk(
+        &mut self,
+        webview_label: &str,
+    ) -> AppResult<(std::path::PathBuf, Vec<(String, TwFields)>)> {
+        self.reload_and_record_external_edits(webview_label)?;
+        let store = self.wiki_store_for_invocation(webview_label)?;
+        Ok((store.wiki_root().to_path_buf(), store.note_snapshot()))
     }
 
     /// Runs a workflow in the window's wiki and queues the tiddlers it
@@ -55,25 +75,21 @@ impl AppCore {
         let before = store.snapshot();
         let outcome = crate::workflows::run_workflow(store, title, now_ts)?;
         let edits = store.edits_since(before);
-        self.record_edits(webview_label, edits)?;
+        let wiki_root = store.wiki_root().display().to_string();
+        self.record_edits(&wiki_root, edits)?;
         Ok(outcome)
     }
 
-    fn record_edits(&mut self, webview_label: &str, edits: Vec<ExternalEdit>) -> AppResult<usize> {
+    fn record_edits(&self, wiki_root: &str, edits: Vec<ExternalEdit>) -> AppResult<usize> {
         let conn = self.connection()?;
-        let wiki_root = self
-            .wiki_store_for_invocation(webview_label)?
-            .wiki_root()
-            .display()
-            .to_string();
         let wall_ms = chrono::Utc::now().timestamp_millis().max(0) as u64;
         let mut queued = 0;
         for (title, old, new) in edits {
             let recorded = match new {
                 Some(new) => {
-                    local::record_save(&conn, &wiki_root, &title, old.as_ref(), &new, wall_ms)?
+                    local::record_save(&conn, wiki_root, &title, old.as_ref(), &new, wall_ms)?
                 }
-                None => local::record_delete(&conn, &wiki_root, &title, wall_ms)?,
+                None => local::record_delete(&conn, wiki_root, &title, wall_ms)?,
             };
             queued += usize::from(recorded);
         }
@@ -695,6 +711,51 @@ mod round_tests {
         })
         .unwrap();
         assert!(matches!(&texts[..], [Merge::Write(f)] if f["text"] == "written by vim"));
+    }
+    #[test]
+    fn whatever_rescans_the_folder_first_queues_outside_edits() {
+        type Rescan = fn(&mut AppCore, &str);
+        let rescans: [(&str, Rescan); 4] = [
+            ("search, reindex or publish", |core, _| {
+                core.notes_on_disk(LABEL).unwrap();
+            }),
+            ("reload", |core, _| {
+                core.reload_wiki_from_disk_for_window(LABEL).unwrap();
+            }),
+            ("open the same wiki again", |core, root| {
+                core.open_desktop_path(root.into()).unwrap();
+            }),
+            ("return from the main wiki", |core, _| {
+                let subwiki = core.subwiki_list().unwrap().subwikis[0].id.clone();
+                core.subwiki_switch(None).unwrap();
+                core.subwiki_switch(Some(subwiki)).unwrap();
+            }),
+        ];
+        let mut lost = Vec::new();
+        for (name, rescan) in rescans {
+            let (_temp, mut core, mut root, crypto) = setup();
+            if name.contains("main wiki") {
+                let path = std::path::Path::new(&root).join("Sub");
+                std::fs::create_dir_all(&path).unwrap();
+                let subwiki = core.subwiki_add(path.clone(), "Sub").unwrap();
+                core.subwiki_switch(Some(subwiki.id)).unwrap();
+                root = path.display().to_string();
+            }
+            core.link_wiki_for_window(LABEL, crypto.wiki_id).unwrap();
+            let conn = core.connection().unwrap();
+            store::ack(&conn, &root, i64::MAX).unwrap();
+            let tid = std::path::Path::new(&root).join("tiddlers/Edited Elsewhere.tid");
+            std::fs::write(tid, "title: Edited Elsewhere\n\nwritten by vim").unwrap();
+
+            rescan(&mut core, &root);
+            core.reload_and_record_external_edits(LABEL).unwrap();
+
+            let queued = store::outbox(&conn, &root, 10).unwrap();
+            if !queued.iter().any(|(_, c)| c.title == "Edited Elsewhere") {
+                lost.push(name);
+            }
+        }
+        assert!(lost.is_empty(), "edits lost after: {lost:?}");
     }
     #[test]
     fn workflow_edits_are_queued_for_sync() {

@@ -47,6 +47,9 @@ export async function launch(name: string): Promise<Running> {
       XDG_CONFIG_HOME: join(home, ".config"),
       XDG_CACHE_HOME: join(home, ".cache"),
       TIDDLY_E2E_SOCKET: socket,
+      // GTK calls the desktop portal over the message bus at startup. The portal
+      // never answers on a CI runner, so each launch would wait 25 s for it.
+      DBUS_SESSION_BUS_ADDRESS: "disabled:",
     },
   });
   proc.stdout?.pipe(log);
