@@ -107,8 +107,10 @@ describe("reminderCalendarItems", () => {
   });
 
   it("hides a completed reminder with an unreadable completion time", () => {
-    const items = reminderCalendarItems([reminder({ done: true, doneAt: "Tuesday" })], [], MONDAY_AUG_10_NOON_LOCAL);
-    expect(items).toEqual([]);
+    const unreadable = ["Tuesday", 1754820000 as unknown as string];
+    for (const doneAt of unreadable) {
+      expect(reminderCalendarItems([reminder({ done: true, doneAt })], [], MONDAY_AUG_10_NOON_LOCAL)).toEqual([]);
+    }
   });
 
   it("places deadline warnings on their deadline date, overdue ones on today", () => {
