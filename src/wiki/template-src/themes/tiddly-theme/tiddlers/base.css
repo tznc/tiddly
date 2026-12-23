@@ -40,6 +40,19 @@ h3,
   color: var(--card-foreground);
   border: 1px solid var(--border);
   padding: 1rem 1.25rem;
+  margin: 1rem auto;
+}
+
+/* Notes line up with the toolbar above them. */
+.tc-tiddler-frame,
+.river-hd {
+  max-width: 800px;
+}
+
+/* Pages such as Home and Calendar use the whole width, and so does the toolbar above them. */
+.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"],
+main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"]) .river-hd {
+  max-width: none;
 }
 
 .tc-titlebar {
