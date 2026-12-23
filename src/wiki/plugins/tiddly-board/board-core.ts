@@ -121,6 +121,10 @@ const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
 const isBlank = (line: string | undefined) => !line?.trim();
 
 const linesOf = (source: BoardSource) => source.text.split("\n");
+const withoutCR = (line: string) => line.replace(/\r$/, "");
+/** Rewrites a line and keeps its CRLF ending, if it has one. */
+const rewrite = (line: string, change: (line: string) => string) =>
+  change(withoutCR(line)) + (line.endsWith("\r") ? "\r" : "");
 
 /** Numbers repeated names, so each one gets its own key. */
 const keyMaker = () => {
@@ -134,7 +138,7 @@ const keyMaker = () => {
 
 export const parseBoard = (source: BoardSource): Board => {
   const syntax = syntaxOf(source);
-  const lines = linesOf(source).map((line) => line.replace(/\r$/, ""));
+  const lines = linesOf(source).map(withoutCR);
   const columns: BoardColumn[] = [];
   const intro: string[] = [];
   const text = new Map<BoardColumn, string[]>();
@@ -253,7 +257,7 @@ export const renameColumn = (source: BoardSource, key: string, name: string): st
   const column = findColumn(parseBoard(source), key);
   if (!title || !column) return source.text;
   const lines = linesOf(source);
-  lines[column.start] = `${syntaxOf(source).heading.exec(lines[column.start])![1]} ${title}`;
+  lines[column.start] = rewrite(lines[column.start], (line) => `${syntaxOf(source).heading.exec(line)![1]} ${title}`);
   return lines.join("\n");
 };
 
@@ -277,9 +281,11 @@ export const relinkCards = (source: BoardSource, from: string, to: string): stri
   const lines = linesOf(source);
   const cards = parseBoard(source).columns.flatMap((column) => column.cards);
   for (const card of cards.filter((entry) => entry.title === from)) {
-    const [, bullet, rest] = syntax.item.exec(lines[card.start])!;
-    const link = syntax.readLink(rest)!;
-    lines[card.start] = `${bullet} ${syntax.writeLink(to, link.label)}${link.rest}`;
+    lines[card.start] = rewrite(lines[card.start], (line) => {
+      const [, bullet, rest] = syntax.item.exec(line)!;
+      const link = syntax.readLink(rest)!;
+      return `${bullet} ${syntax.writeLink(to, link.label)}${link.rest}`;
+    });
   }
   return lines.join("\n");
 };
