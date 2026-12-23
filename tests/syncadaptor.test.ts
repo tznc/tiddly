@@ -624,8 +624,7 @@ describe("syncadaptor getUpdatedTiddlers", () => {
     const AdaptorClass = evalAdaptor(bridge);
     const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
     const syncer = { tiddlerInfo: {}, forceSyncFromServer: true, syncFromServer: vi.fn() };
-    // As in TiddlyWiki's syncer: the end of a sync forgets every request made so far.
-    const sync = () =>
+    const syncThatForgetsRequests = () =>
       new Promise<void>((resolve) => {
         adaptor.getUpdatedTiddlers(syncer, (err) => {
           if (!err) syncer.forceSyncFromServer = false;
@@ -633,19 +632,19 @@ describe("syncadaptor getUpdatedTiddlers", () => {
         });
       });
 
-    await sync();
+    await syncThatForgetsRequests();
     expect(syncer.syncFromServer).not.toHaveBeenCalled();
 
     bridge.tw_get_tiddler.mockImplementation((title: string) => {
       syncer.forceSyncFromServer = true;
       return Promise.resolve({ title, text: "body" });
     });
-    await sync();
+    await syncThatForgetsRequests();
     expect(syncer.syncFromServer).toHaveBeenCalledTimes(1);
 
     syncer.forceSyncFromServer = true;
     bridge.tw_get_skinny_tiddlers.mockRejectedValueOnce(new Error("busy"));
-    await sync();
+    await syncThatForgetsRequests();
     expect(syncer.forceSyncFromServer).toBe(true);
   });
 
