@@ -12,6 +12,8 @@ export default defineConfig({
       },
     },
     setupFiles: "./tests/setup.ts",
+    // Unit CI covers the app only: src/ and tests/. Other suites run under their own runners.
+    include: ["src/**/*.test.{ts,tsx}", "tests/**/*.test.{ts,tsx}"],
     // *.test.mjs files use node:test; `npm run test:scripts` runs them.
     // web/ is the website, with its own tests (`npm test` in web/).
     // tests/supabase/ needs the local Supabase stack: `npm run test:supabase` runs it.
