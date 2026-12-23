@@ -27,10 +27,9 @@ import { __iconNode as pinOffIcon } from "lucide-react/dist/esm/icons/pin-off.js
 import { __iconNode as pinIcon } from "lucide-react/dist/esm/icons/pin.js";
 import { __iconNode as settingsIcon } from "lucide-react/dist/esm/icons/settings.js";
 import { lucideSvg } from "../lib/lucide-dom";
-import { tileButton, tileText } from "../lib/tile-dom";
+import { keepFocus, tileButton, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import { parseTwList, stringifyTwList } from "../shared-tags";
-import { TRASH_STORE_TITLE, parseStore } from "../tiddly-trash/trash-core";
 import {
   computeHomeSections,
   HOME_PINNED_FIELD,
@@ -48,6 +47,7 @@ type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   getTiddlerText(title: string, defaultText?: string): string;
   addTiddler(tiddler: unknown): void;
+  addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
   deleteTiddler?(title: string): void;
   filterTiddlers(filter: string, widgetCtx?: unknown): string[];
   getTiddlerList(title: string, field?: string): string[];
@@ -99,11 +99,6 @@ function removeTitleFromStoryList(wiki: Wiki, storyTitle: string, title: string)
   wiki.addTiddler(new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next }));
 }
 
-function trashedTitleSet(wiki: Wiki): Set<string> {
-  const store = parseStore(wiki.getTiddlerText(TRASH_STORE_TITLE, ""));
-  return new Set(Object.keys(store.items));
-}
-
 function excerpt(text: unknown): string {
   const value = typeof text === "string" ? text : "";
   const lines = value
@@ -140,12 +135,16 @@ NotesHomeWidget.prototype.refresh = function (this: NotesHomeInstance, changedTi
   const significant = Object.keys(changedTiddlers).some((title) => !title.startsWith("$:/temp/"));
   if (significant) {
     const container = this.domNodes[0] as HTMLElement | undefined;
-    if (container) {
-      container.replaceChildren();
-      this.renderNotes(container);
-    }
+    if (container) this.redraw(container);
   }
   return false;
+};
+
+NotesHomeWidget.prototype.redraw = function (this: NotesHomeInstance, container: HTMLElement) {
+  keepFocus(container, () => {
+    container.replaceChildren();
+    this.renderNotes(container);
+  });
 };
 
 function listNoteCandidates(wiki: Wiki): HomeCandidate[] {
@@ -178,13 +177,7 @@ function toggleNotePinned(wiki: Wiki, title: string): void {
 
 NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, container: HTMLElement) {
   const wiki = this.wiki;
-  const trashed = trashedTitleSet(wiki);
-  const { pinned, recent } = computeHomeSections(listNoteCandidates(wiki), trashed);
-  const rerender = () => {
-    container.replaceChildren();
-    this.renderNotes(container);
-  };
-
+  const { pinned, recent } = computeHomeSections(listNoteCandidates(wiki));
   const mkCard = (title: string, isPinned: boolean): HTMLElement => {
     const tiddler = wiki.getTiddler(title);
     const fields = tiddler?.fields ?? {};
@@ -197,11 +190,12 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
     pinBtn.type = "button";
     pinBtn.className = "home-note-pin-btn";
     pinBtn.setAttribute("aria-label", isPinned ? "Unpin note" : "Pin note to top of Home");
+    pinBtn.dataset.focusKey = `pin:${title}`;
     pinBtn.title = isPinned ? "Unpin" : "Pin to top";
     pinBtn.append(lucideSvg(isPinned ? pinOffIcon : pinIcon));
     pinBtn.onclick = () => {
       toggleNotePinned(wiki, title);
-      rerender();
+      this.redraw(container);
     };
 
     card.append(openBtn, tileText(excerpt(wiki.getTiddler(title)?.fields.text) || "(No text)"), pinBtn);
@@ -226,6 +220,7 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
 interface HomeGridInstance extends WidgetInstance {
   childWidgets: ChildWidget[];
   outsideClickHandler?: (event: MouseEvent) => void;
+  customizeOpen?: boolean;
   onDestroy?(): void;
 }
 
@@ -263,14 +258,18 @@ HomeGridWidget.prototype.refresh = function (this: HomeGridInstance, changedTidd
   );
   if (significant) {
     const container = this.domNodes[0] as HTMLElement | undefined;
-    if (container) {
-      for (const child of this.childWidgets) child.destroy?.();
-      this.childWidgets = [];
-      container.replaceChildren();
-      this.renderGrid(container);
-    }
+    if (container) this.redraw(container);
   }
   return false;
+};
+
+HomeGridWidget.prototype.redraw = function (this: HomeGridInstance, container: HTMLElement) {
+  keepFocus(container, () => {
+    for (const child of this.childWidgets) child.destroy?.();
+    this.childWidgets = [];
+    container.replaceChildren();
+    this.renderGrid(container);
+  });
 };
 
 interface HomeWidgetDescriptor {
@@ -350,12 +349,6 @@ HomeGridWidget.prototype.renderTitle = function (
 HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, container: HTMLElement) {
   const wiki = this.wiki;
   const widgets = listHomeWidgets(wiki);
-  const rerender = () => {
-    for (const child of this.childWidgets) child.destroy?.();
-    this.childWidgets = [];
-    container.replaceChildren();
-    this.renderGrid(container);
-  };
 
   const header = document.createElement("div");
   header.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;";
@@ -375,7 +368,13 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   const panel = document.createElement("div");
   panel.className = "home-customize-panel";
   panel.style.cssText =
-    "display:none;position:absolute;right:0;top:calc(100% + 6px);z-index:20;min-width:220px;background:var(--popover);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-lg);padding:10px;";
+    "position:absolute;right:0;top:calc(100% + 6px);z-index:20;min-width:220px;background:var(--popover);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-lg);padding:10px;";
+  // The panel is rebuilt after each change and stays open until a click outside it.
+  const showPanel = (open: boolean) => {
+    this.customizeOpen = open;
+    panel.style.display = open ? "block" : "none";
+  };
+  showPanel(Boolean(this.customizeOpen));
   panel.appendChild(tileText("Show on Home"));
 
   for (const widget of widgets) {
@@ -384,9 +383,10 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
     const input = document.createElement("input");
     input.type = "checkbox";
     input.checked = !widget.hidden;
+    input.dataset.focusKey = `show:${widget.title}`;
     input.onchange = () => {
       toggleWidgetHidden(wiki, widget.title, !input.checked);
-      rerender();
+      this.redraw(container);
     };
     const label = document.createElement("span");
     label.textContent = widget.caption;
@@ -397,13 +397,13 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
 
   customizeBtn.onclick = (event) => {
     event.stopPropagation();
-    panel.style.display = panel.style.display === "none" ? "block" : "none";
+    showPanel(!this.customizeOpen);
   };
   if (this.outsideClickHandler) document.removeEventListener("click", this.outsideClickHandler);
   this.outsideClickHandler = (event: MouseEvent) => {
     const target = event.target as Node | null;
     if (!target || customizeWrap.contains(target)) return;
-    panel.style.display = "none";
+    showPanel(false);
   };
   document.addEventListener("click", this.outsideClickHandler);
 
@@ -440,9 +440,27 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   }
 };
 
+/**
+ * Scrolls to the top when a note or page opens at the top of the river. TiddlyWiki scrolls the
+ * window for this, but in the app the river has its own scroll area.
+ */
+const scrollToNewTopItem = (wiki: Wiki) => {
+  let before = wiki.getTiddlerList("$:/StoryList");
+  wiki.addEventListener("change", (changes: Record<string, unknown>) => {
+    if (!changes["$:/StoryList"]) return;
+    const story = wiki.getTiddlerList("$:/StoryList");
+    if (story[0] && !before.includes(story[0])) {
+      const river = document.querySelector("main");
+      if (river) river.scrollTop = 0;
+    }
+    before = story;
+  });
+};
+
 if (typeof $tw !== "undefined" && $tw.browser) {
   exports["tiddly-notes-home-widget"] = NotesHomeWidget;
   exports["tiddly-home-grid"] = HomeGridWidget;
+  if ($tw.wiki) scrollToNewTopItem($tw.wiki);
   if ($tw.hooks) {
     $tw.hooks.addHook("th-navigating", function (event) {
       if (!event || !event.navigateTo) {
