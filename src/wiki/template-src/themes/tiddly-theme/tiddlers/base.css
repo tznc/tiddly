@@ -35,12 +35,6 @@ h3,
   display: none !important;
 }
 
-.tiddly-journal-bar {
-  max-width: 800px;
-  margin: 0 auto;
-  padding: 12px 28px 0;
-}
-
 .tc-tiddler-frame {
   background: var(--card);
   color: var(--card-foreground);
@@ -64,13 +58,61 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
 
 .tc-titlebar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
 }
 
+/* A long title breaks into lines first. The toolbar moves below it only when the card is too
+   narrow for both. */
+.tc-titlebar:not(.tc-tiddler-controls) > :where(:not(.tc-tiddler-controls)) {
+  flex: 1 1 8rem;
+}
+
+/* The title is a field. It fills the row up to the note's edges (the frame's padding) and its buttons. */
+.tc-titlebar > :has(.tc-title[contenteditable]) {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.tc-titlebar .tc-title[contenteditable] {
+  width: auto;
+  margin: -1rem -0.5rem 0 -1.25rem;
+  padding: 1rem 0.5rem 0.25rem 1.25rem;
+}
+
+/* In source, no date line keeps the title off the text. */
+.tc-tiddler-edit-title {
+  margin-bottom: 0.5rem;
+}
+
+/* The line under a field, drawn inside its padding so that nothing moves. */
+.tc-title[contenteditable] {
+  background:
+    linear-gradient(var(--title-line, transparent) 0 0) 0 calc(100% + 0.25rem) / 100% 2px no-repeat content-box
+    border-box;
+}
+
+@media (hover: hover) {
+  [data-title-hover] {
+    cursor: text;
+  }
+
+  .tc-title[contenteditable]:hover,
+  [data-title-hover] .tc-title[contenteditable] {
+    --title-line: color-mix(in srgb, var(--muted-foreground) 60%, transparent);
+  }
+}
+
+.tc-tiddler-frame .tc-title[contenteditable]:focus {
+  --title-line: var(--ring);
+}
+
 .tc-tiddler-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.125rem;
   margin-left: auto;
   order: 2;
@@ -85,15 +127,26 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 1.75rem;
+  /* Some buttons sit in a reveal, where they would align to the text baseline. */
+  vertical-align: top;
+  /* A button that also shows text grows, so its label cannot cover the next icon. */
+  gap: 0.25rem;
+  width: auto;
+  min-width: 1.75rem;
   height: 1.75rem;
-  padding: 0;
+  padding: 0 0.2rem;
+  white-space: nowrap;
 }
 
-.tc-tiddler-controls svg,
 .tc-tiddler-controls img {
-  width: 1rem;
-  height: 1rem;
+  width: var(--icon-size);
+  height: var(--icon-size);
+}
+
+/* Room for the editor's floating toolbar, which would cover the buttons in this row.
+   A margin would collapse into the editor's own. */
+.tc-tiddler-edit-title {
+  padding-bottom: 1.5rem;
 }
 
 /* Core icons have no fill of their own, so they would stay black in dark mode. */
@@ -129,12 +182,16 @@ a {
 
 /* macOS: the traffic lights sit in the header (src/title-bar.ts). A margin on the first item,
    not padding, keeps the search box in the centre of the window. */
+.overlay-title-bar .tb {
+  height: var(--title-bar-height);
+}
+
 .overlay-title-bar .tb > :first-child {
-  margin-left: 68px;
+  margin-left: calc(var(--window-buttons-width) - 12px);
 }
 
 .overlay-title-bar .tb-brand {
-  max-width: calc(var(--tb-side, 100vw) - 178px);
+  max-width: calc(var(--tb-side, 100vw) - 98px - var(--window-buttons-width));
 }
 
 .tb-brand {
@@ -273,6 +330,88 @@ a {
   padding: 0;
 }
 
+.tb-end {
+  display: contents;
+}
+
+.tb-brand {
+  flex-shrink: 1;
+  min-width: 0;
+}
+
+.tb-brand .river-menu-wrap {
+  min-width: 0;
+}
+
+.tb-mark {
+  flex-shrink: 0;
+}
+
+.tb-title {
+  max-width: 100%;
+}
+
+/* Phones have room for icons only. The search button stays last. */
+@media (max-width: 767px) {
+  .tb-divider,
+  .tb-crumb,
+  .tb-icon > span:last-child,
+  .tb-search > span {
+    display: none;
+  }
+
+  .tb-search {
+    order: 1;
+    flex: 0 0 36px;
+    justify-content: center;
+    min-width: 0;
+    height: 28px;
+    padding: 0;
+  }
+}
+
+/* The search box sits in the centre of the window. Both sides get the same width, so long names
+   truncate on the left, and wide plugin buttons on the right shrink the search box. */
+@media (min-width: 768px) {
+  .tb {
+    --tb-search: max(36px, min(clamp(220px, 36vw, 460px), 100% - 2 * var(--tb-end-content, 0px) - 20px));
+    --tb-side: calc((100% - var(--tb-search)) / 2 - 10px);
+  }
+
+  .tb-brand {
+    max-width: calc(var(--tb-side) - 110px);
+  }
+
+  .tb-crumb {
+    flex: 1 1 0;
+  }
+
+  .tb-spacer {
+    display: none;
+  }
+
+  .tb-search {
+    flex: 0 0 var(--tb-search);
+    min-width: 0;
+    max-width: none;
+    overflow: hidden;
+  }
+
+  .tb-search > span:not(.kbd) {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tb-end {
+    display: flex;
+    flex: 0 0 var(--tb-side);
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+  }
+}
+
 .river-hd {
   display: flex;
   align-items: center;
@@ -304,11 +443,6 @@ a {
   box-shadow:
     0 0 0 0.5px var(--input),
     0 1px 2px rgba(0, 0, 0, 0.04);
-}
-
-.river-tab svg {
-  width: 12px;
-  height: 12px;
 }
 
 .river-actions {
@@ -343,11 +477,6 @@ a {
 .river-act-new {
   background: color-mix(in srgb, var(--primary) 13%, transparent);
   color: var(--primary);
-}
-
-.river-act svg {
-  width: 13px;
-  height: 13px;
 }
 
 .river-menu-wrap {
@@ -516,6 +645,8 @@ a {
 .insp-row .v {
   color: color-mix(in srgb, var(--foreground) 78%, transparent);
   flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
@@ -628,36 +759,73 @@ body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
   }
 }
 
-@media (max-width: 767px) {
-  /* Long titles push the toolbar, and its More menu, to a second row instead of off screen. */
-  .tc-titlebar,
-  .tc-tiddler-controls {
-    flex-wrap: wrap;
-  }
+/* The More menu of a note (note-menu.ts). It looks like the header's menus. */
+.tc-tiddler-controls {
+  position: relative;
+}
 
+.tiddly-note-menu {
+  width: max-content;
+  min-width: 200px;
+  max-width: min(280px, calc(100vw - 8px));
+  padding: 6px;
+  overflow-y: auto;
+  background: var(--popover);
+  color: var(--popover-foreground);
+  border: 0.5px solid var(--input);
+  border-radius: 10px;
+  box-shadow: var(--shadow-lg);
+}
+
+.tc-tiddler-controls .tiddly-note-menu button {
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  width: 100%;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: color-mix(in srgb, var(--foreground) 85%, transparent);
+  font-size: 12.5px;
+}
+
+.tc-tiddler-controls .tiddly-note-menu button:is(:hover, :focus) {
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  outline: none;
+}
+
+.tc-tiddler-controls .tiddly-note-menu .tc-btn-text {
+  display: block;
+}
+
+.tiddly-note-menu .tc-btn-text::first-letter {
+  text-transform: uppercase;
+}
+
+/* Buttons made for the toolbar have no text, so the menu shows their accessible name. */
+.tiddly-note-menu button:not(:has(.tc-btn-text))::after {
+  content: attr(aria-label);
+  order: -1;
+}
+
+.tiddly-note-menu button > svg {
+  order: -2;
+}
+
+/* A menu inside the menu, such as the export formats, opens in place. */
+.tiddly-note-menu .tc-popup:not([hidden]) {
+  display: block;
+  position: static !important;
+  padding-left: 24px;
+}
+
+/* Phones and tablets: the same query as useIsCompact in plugins/hooks/use-mobile.ts. */
+@media (max-width: 1023px), (max-width: 1279px) and (pointer: coarse) {
   .river-menu-item {
     height: 44px;
   }
 
-  .tc-tiddler-controls .tc-drop-down {
-    max-height: 60vh;
-    overflow-y: auto;
-    padding: 4px;
-    background: var(--popover);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-  }
-
-  .tc-tiddler-controls .tc-drop-down button {
-    display: flex;
-    justify-content: flex-start;
-    gap: 8px;
-    width: 100%;
-    height: 40px;
-    padding: 0 12px;
-  }
-
-  .tc-tiddler-controls .tc-drop-down .tc-btn-text {
-    display: inline;
+  .tc-tiddler-controls .tiddly-note-menu button {
+    height: 44px;
   }
 }

@@ -207,6 +207,8 @@ export function Toolbar({ editor }: ToolbarProps) {
   // Floats in the editor's top margin: in the flow, it would push the text down between the two clicks of a double-click.
   return (
     <div
+      role="toolbar"
+      aria-label="Formatting"
       onMouseDown={(event) => event.preventDefault()}
       className="absolute inset-x-0 bottom-full z-10 mb-1 hidden items-center gap-2 rounded-[10px] border border-border bg-card px-2 py-1.5 overflow-x-auto group-focus-within/editor:flex"
     >
