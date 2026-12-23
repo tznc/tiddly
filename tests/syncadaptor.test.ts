@@ -605,6 +605,7 @@ describe("syncadaptor getUpdatedTiddlers", () => {
   });
 
   it("pauses a long run of prefetched loads so the window can handle input", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
     const titles = ["A", "B", "C", "D"];
     const bridge = makeBridge({
       tw_get_skinny_tiddlers: vi.fn().mockResolvedValue(titles.map((title) => ({ title, revision: "1" }))),
@@ -624,9 +625,9 @@ describe("syncadaptor getUpdatedTiddlers", () => {
     for (const title of titles) {
       await new Promise<void>((resolve) => adaptor.loadTiddler(title, () => resolve()));
       if (!inputHandled) loadedBeforeInput.push(title);
-      const busyUntil = Date.now() + 30;
-      while (Date.now() < busyUntil);
+      vi.setSystemTime(Date.now() + 30);
     }
+    vi.useRealTimers();
 
     expect(loadedBeforeInput).toEqual(["A", "B"]);
   });
