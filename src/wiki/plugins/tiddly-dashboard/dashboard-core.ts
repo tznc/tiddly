@@ -61,6 +61,13 @@ export const resizeTile = ({ size: _size, written, ...tile }: Tile, size: string
   return { ...next, written: { text, start: written.start } };
 };
 
+/** The sizes that look different in a grid with this many columns, and the tile's own size. */
+export const sizeChoices = (columns: number, size: string): string[] => {
+  if (columns < 2) return [];
+  if (columns > 2) return ["", "wide", "full"];
+  return ["", size === "full" ? "full" : "wide"];
+};
+
 /** The text of a dashboard with these tiles. */
 export const dashboardText = (tiles: Tile[], widget = "$tiddly-dashboard"): string =>
   [`<${widget}>`, ...tiles.map(tileText), `</${widget}>`].join("\n");

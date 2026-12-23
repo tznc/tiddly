@@ -262,6 +262,8 @@ interface HomeGridInstance extends WidgetInstance {
   /** Filters of the lists that show all their notes. */
   openLists: Set<string>;
   headerRoot?: Root;
+  /** Drawing the tiles again would end a drag, so a change waits until it is over. */
+  drag?: { changed: boolean };
   onDestroy?(): void;
 }
 
@@ -304,7 +306,8 @@ HomeGridWidget.prototype.refresh = function (this: HomeGridInstance, changedTidd
   const significant = Object.keys(changedTiddlers).some(
     (title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/popup/"),
   );
-  if (significant) this.redraw();
+  if (significant && this.drag) this.drag.changed = true;
+  else if (significant) this.redraw();
   return false;
 };
 
@@ -449,8 +452,18 @@ HomeGridWidget.prototype.renderHeader = function (
     slot,
     name,
     size: tiles[index].size ?? "",
+    grid: card.parentElement as HTMLElement,
     move: (by: number) => move(index, index + by, name),
-    drag: (handle: HTMLElement, event: PointerEvent) => dragTile(card, handle, event, (to) => move(index, to, name)),
+    drag: (handle: HTMLElement, event: PointerEvent) => {
+      const drag = { changed: false };
+      this.drag = drag;
+      dragTile(card, handle, event, (to) => {
+        this.drag = undefined;
+        // Saving the new order draws the tiles again.
+        if (to !== undefined) move(index, to, name);
+        else if (drag.changed) this.redraw();
+      });
+    },
     resize: (size: string) =>
       save(
         tiles.map((tile, at) => (at === index ? resizeTile(tile, size) : tile)),

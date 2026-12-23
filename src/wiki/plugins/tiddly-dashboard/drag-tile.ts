@@ -11,10 +11,10 @@ const scrollerOf = (element: HTMLElement): HTMLElement => {
 
 /**
  * Moves `card` among its siblings while the pointer (mouse, pen or finger) is down, and calls `drop`
- * with its new position. Escape puts it back. The tiles move with CSS `order`, because moving the
+ * with its new position, or without one when the card did not move. Escape puts it back. The tiles move with CSS `order`, because moving the
  * element itself would end the pointer capture.
  */
-export const dragTile = (card: HTMLElement, handle: HTMLElement, start: PointerEvent, drop: (to: number) => void) => {
+export const dragTile = (card: HTMLElement, handle: HTMLElement, start: PointerEvent, drop: (to?: number) => void) => {
   const grid = card.parentElement as HTMLElement;
   const tiles = [...grid.children] as HTMLElement[];
   const scroller = scrollerOf(grid);
@@ -27,6 +27,8 @@ export const dragTile = (card: HTMLElement, handle: HTMLElement, start: PointerE
     for (const tile of tiles) tile.style.order = String(next.indexOf(tile));
   };
   const step = () => {
+    // The dashboard was replaced, for example because another device changed it.
+    if (!card.isConnected) return listening.abort();
     if (y < EDGE * 2) scroller.scrollBy(0, -8);
     else if (y > window.innerHeight - EDGE) scroller.scrollBy(0, 8);
     const under = document.elementsFromPoint(x, y).find((element) => element.parentElement === grid);
@@ -47,8 +49,9 @@ export const dragTile = (card: HTMLElement, handle: HTMLElement, start: PointerE
     listening.abort();
     delete card.dataset.dragging;
     const to = order.indexOf(card);
-    if (event.type === "pointerup" && card.isConnected && to !== tiles.indexOf(card)) drop(to);
-    else arrange(tiles);
+    if (event.type === "pointerup" && card.isConnected && to !== tiles.indexOf(card)) return drop(to);
+    arrange(tiles);
+    drop();
   };
 
   const listening = new AbortController();
