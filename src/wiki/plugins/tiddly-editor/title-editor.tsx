@@ -1,4 +1,5 @@
 import { useRef, useEffect, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from "react";
+import type { TiptapEditorHTMLElement } from "@tiptap/core";
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 
@@ -20,7 +21,19 @@ const UNNAMED = /^Untitled( \d+)?$/;
 const TITLE_SPACE =
   ".tc-tiddler-frame, .tc-tiddler-title, .tc-titlebar, .tc-tiddler-frame > .tc-reveal, .tc-subtitle, .tc-tags-wrapper";
 
+/** The text of a note's body: the rich editor, Org source, or plain source. */
+const BODY_EDITOR = ".ProseMirror, .cm-content, .tc-edit-texteditor";
+
 const TOOLTIP_DELAY_MS = 600;
+
+/** Puts the cursor in the title of the note around `element`, with the whole title selected. */
+export function selectTitle(element: Element): boolean {
+  const title = element.closest(".tc-tiddler-frame")?.querySelector<HTMLElement>(".tc-title[contenteditable]");
+  if (!title) return false;
+  title.focus();
+  window.getSelection()?.selectAllChildren(title);
+  return true;
+}
 
 interface TitleEditorProps {
   tiddlerTitle: string;
@@ -34,7 +47,8 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
   const getTitle = (): string => {
     try {
       const fields = $tw.wiki.getTiddler(tiddlerTitle)?.fields;
-      return (fields?.title as string) ?? tiddlerTitle;
+      // A draft is saved under its draft.title, not under its own "Draft of" title.
+      return ((fields?.["draft.title"] ?? fields?.title) as string) ?? tiddlerTitle;
     } catch {
       return tiddlerTitle;
     }
@@ -78,9 +92,21 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
       (e) => {
         if (e.button !== 0 || !inTitleSpace(e)) return;
         e.preventDefault();
-        title.focus();
-        window.getSelection()?.selectAllChildren(title);
+        selectTitle(title);
         window.getSelection()?.collapseToEnd();
+      },
+      { signal },
+    );
+    note.addEventListener(
+      "keydown",
+      (e) => {
+        // Lists, tables and open menus use these keys first, and then prevent the default.
+        if (e.defaultPrevented || !(e.target as Element).matches(BODY_EDITOR)) return;
+        if (e.key === "F10" && e.altKey) {
+          e.preventDefault();
+          note.querySelector<HTMLElement>("[role=toolbar] button")?.focus();
+        }
+        if (e.key === "Tab" && e.shiftKey && selectTitle(title)) e.preventDefault();
       },
       { signal },
     );
@@ -97,9 +123,14 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
     }
     const existing = $tw.wiki.getTiddler(tiddlerTitle);
     if (!existing) return;
+    const draftOf = existing.fields["draft.of"];
     // Saving under a title that is taken would overwrite that tiddler.
-    if ($tw.wiki.tiddlerExists(newTitle) || $tw.wiki.isShadowTiddler(newTitle)) {
+    if (newTitle !== draftOf && ($tw.wiki.tiddlerExists(newTitle) || $tw.wiki.isShadowTiddler(newTitle))) {
       showSavedTitle();
+      return;
+    }
+    if (draftOf !== undefined) {
+      $tw.wiki.addTiddler(new $tw.Tiddler(existing, { "draft.title": newTitle }));
       return;
     }
     $tw.wiki.addTiddler(new $tw.Tiddler(existing, { title: newTitle }));
@@ -113,9 +144,12 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     hideTooltip();
-    if (e.key === "Enter") {
+    const body = noteFrame()?.querySelector<TiptapEditorHTMLElement>(BODY_EDITOR);
+    if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey && body)) {
       e.preventDefault();
-      noteFrame()?.querySelector<HTMLElement>(".ProseMirror")?.focus();
+      // The rich editor puts its cursor back where it was. A plain focus() goes to the first letter.
+      if (body?.editor) body.editor.view.focus();
+      else body?.focus();
       // A read-only body does not take the focus.
       ref.current?.blur();
     }
@@ -126,7 +160,8 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
   };
 
   const onKeyUp = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === "Tab") showTooltip();
+    // Shift+Tab in the body selects the title to edit it.
+    if (e.key === "Tab" && window.getSelection()?.isCollapsed) showTooltip();
   };
 
   // Not on enter: a note that is drawn again under a still mouse enters too, and its reader is typing.
