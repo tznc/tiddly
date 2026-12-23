@@ -8,6 +8,7 @@ import { listPaletteCommands, type PaletteCommand } from "./commands";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { createNote, listNoteTypes, type NoteType, type NoteTypeTw } from "../lib/note-types";
 import type { TwRequire } from "../lib/tw-widget";
+import { NAME_NOTE_TITLE } from "../shared-utils";
 
 declare const $tw: NoteTypeTw & { browser: boolean };
 
@@ -366,7 +367,9 @@ class CmdkWidget extends BaseWidget {
   // note is just: ensure the tiddler exists, then navigate to it.
   private create = (type: NoteType): void => {
     const title = createNote($tw, this, type);
-    if (title) this.navigate(title);
+    if (!title) return;
+    if (type.focus === "title") $tw.wiki.addTiddler(new $tw.Tiddler({ title: NAME_NOTE_TITLE, text: title }));
+    this.navigate(title);
   };
 }
 

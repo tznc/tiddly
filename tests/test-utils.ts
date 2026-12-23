@@ -66,6 +66,10 @@ export const openNote = (iframeWin: Window, title: string): void => {
   $tw.wiki.addTiddler({ title: "$:/StoryList", list: [title] });
 };
 
+/** Titles of the notes and pages open in the story, top first. */
+export const openTitles = (iframeDoc: Document): (string | null)[] =>
+  Array.from(iframeDoc.querySelectorAll(".tc-tiddler-frame"), (frame) => frame.getAttribute("data-tiddler-title"));
+
 export const typeInTiddlyEditor = async (wikiIframeBody: HTMLElement, text: string): Promise<void> => {
   const proseMirror = await waitFor(() => {
     const editor = wikiIframeBody.querySelector(".ProseMirror") as HTMLElement | null;
