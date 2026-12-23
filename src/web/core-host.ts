@@ -17,12 +17,19 @@ export type CoreResponse = {
  * account, the sync outbox). */
 const WRITES = new Set(["tw_put_tiddler", "tw_delete_tiddler"]);
 
+/** Commands from Settings > Plugins. An approval is only good with the key that signed it. */
+const PLUGIN_CHOICES = new Set(["approve_plugin", "set_plugin_disabled"]);
+
 /** What to keep after a successful command: writes change the folder and
  * outbox; sync commands can also pull tiddlers. */
-const toSave = (core: WasmCore, cmd: string): SavedWiki | undefined =>
-  WRITES.has(cmd) || (cmd.startsWith("sync_") && cmd !== "sync_status")
+const toSave = (core: WasmCore, cmd: string): SavedWiki | undefined => {
+  if (PLUGIN_CHOICES.has(cmd)) {
+    return { files: core.exportFiles?.(), approval: core.exportApprovalKey?.(), db: core.exportDb?.() };
+  }
+  return WRITES.has(cmd) || (cmd.startsWith("sync_") && cmd !== "sync_status")
     ? { files: core.exportFiles?.(), db: core.exportDb?.() }
     : undefined;
+};
 
 /** The device keys in `after` that differ from `before`, as JSON; a removed key is null. */
 const changedKeys = (before: string, after: string) => {
@@ -40,6 +47,9 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 /** Not a core command: after Save to account, the worker keeps the unsaved
  * wiki's records under the account wiki's id (open-wiki.ts). */
 const MOVE_TO_ACCOUNT = "web_move_to_account";
+
+/** Not a core command: Delete wiki… removes the open wiki's records. */
+const DELETE_WIKI = "web_delete_wiki";
 
 /** Not a core command: another tab changed the device keys (core-worker.ts). */
 export const RELOAD_KEYS = "web_reload_keys";
@@ -60,8 +70,10 @@ export const serveCore = (
   save: (saved: SavedWiki) => Promise<void>,
   moveTo: (wikiId: string) => Promise<void> = async () => {},
   loadKeys: () => Promise<string | undefined> = async () => undefined,
+  remove: () => Promise<void> = async () => {},
 ) => {
   let core: Promise<WasmCore> | undefined;
+  let deleted = false;
   let unsaved: SavedWiki = {};
   /** The device keys as this tab last loaded or saved them. */
   let keys = "{}";
@@ -95,6 +107,14 @@ export const serveCore = (
 
   const answer = async ({ id, cmd, args }: CoreRequest): Promise<CoreResponse> => {
     try {
+      // A late save would bring the wiki's notes back.
+      if (deleted) throw new Error("This wiki was deleted.");
+      if (cmd === DELETE_WIKI) {
+        await remove();
+        deleted = true;
+        // Nothing is left to save, so the page can go without a warning.
+        return { id, result: "null", wiki: "saved" };
+      }
       if (cmd === MOVE_TO_ACCOUNT) {
         await moveTo((JSON.parse(args) as { wikiId: string }).wikiId);
         return { id, result: "null" };

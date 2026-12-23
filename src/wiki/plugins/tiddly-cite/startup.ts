@@ -4,6 +4,7 @@
  * style changes. Needs the Tauri bridge; does nothing in a published wiki.
  * Built to `$:/plugins/tiddly-cite/startup.js` (module-type: startup).
  */
+import { onShellMessage } from "../lib/messages";
 import { citeBridge } from "./bridge";
 import { STYLE_CONFIG } from "./config";
 import { citedKeys, REFERENCE_TAG, type ReferenceWiki, syncReferences } from "./references";
@@ -67,8 +68,8 @@ exports.startup = () => {
       sync([...new Set(keys)]);
     }, SYNC_DELAY_MS);
   });
-  window.addEventListener("message", (event: MessageEvent) => {
-    if ((event.data as { type?: string } | null)?.type === "tiddly:window-focused") refreshAll();
+  onShellMessage(({ type }) => {
+    if (type === "tiddly:window-focused") refreshAll();
   });
   setTimeout(refreshAll, SYNC_DELAY_MS);
 };

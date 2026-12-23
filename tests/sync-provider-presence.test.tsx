@@ -1,4 +1,4 @@
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { PresenceOptions } from "../src/sync/realtime";
@@ -34,18 +34,28 @@ describe("SyncProvider presence", () => {
     vi.clearAllMocks();
   });
 
-  it("seals what the wiki iframe says this window edits, and tracks again when it changes", async () => {
+  it("seals what the wiki iframe, and no other frame, says this window edits", async () => {
     render(
       <SyncProvider wikiId="local" onPulled={() => {}} onPeers={() => {}}>
-        {null}
+        <iframe aria-label="TiddlyWiki" />
+        <iframe aria-label="Plugin preview" />
       </SyncProvider>,
     );
+    const say = (source: Window | null, editing: string) =>
+      act(async () => {
+        const data = { type: "tiddly:presence-state", editing };
+        window.dispatchEvent(new MessageEvent("message", { data, source }));
+      });
+    const frame = (label: string) => screen.getByLabelText<HTMLIFrameElement>(label).contentWindow;
     const presence = await presenceOptions();
     expect(await presence.seal()).toBe('sealed:{"editing":null}');
 
-    await act(async () => {
-      window.dispatchEvent(new MessageEvent("message", { data: { type: "tiddly:presence-state", editing: "Plan" } }));
-    });
+    await say(frame("Plugin preview"), "Forged");
+    await say(null, "Forged");
+    expect(retrack).not.toHaveBeenCalled();
+    expect(await presence.seal()).toBe('sealed:{"editing":null}');
+
+    await say(frame("TiddlyWiki"), "Plan");
     expect(retrack).toHaveBeenCalledOnce();
     expect(await presence.seal()).toBe('sealed:{"editing":"Plan"}');
   });

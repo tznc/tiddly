@@ -132,7 +132,7 @@ describe("journal", () => {
     const { iframeQueries } = await openWiki({
       search: `?disabledPlugins=${encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-journal"]))}`,
     });
-    await iframeQueries.findByText("Trees", { selector: "button *" });
+    await iframeQueries.findByText("Inbox", { selector: "button *" });
     expect(iframeQueries.queryByText("Journal", { selector: "button *" })).toBeNull();
   });
 });

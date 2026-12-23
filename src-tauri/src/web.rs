@@ -21,14 +21,17 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine};
 use rusqlite::Connection;
 use uuid::Uuid;
 
-use crate::app_core::{MemFs, VfsFs, WikiLocal, WikiStore, SYNC_BATCH_SIZE};
+use crate::app_core::{
+    approval_key, user_approval_key, ApprovalKey, MemFs, VfsFs, WikiLocal, WikiStore,
+    SYNC_BATCH_SIZE,
+};
 use crate::sync::command_error::SyncCommandError;
 use crate::sync::engine::SyncError;
 use crate::sync::engine::{run_round, SyncReport};
 use crate::sync::local;
-use crate::sync::session::{Auth, SecretStore, SyncSession};
+use crate::sync::session::{stored_identities, Auth, SecretStore, SyncSession};
 use crate::sync::store as sync_store;
-use crate::{SharedAppState, TwFields, WikiSummary, DEFAULT_RECIPE};
+use crate::{disabled_config_titles, SharedAppState, TwFields, WikiSummary, DEFAULT_RECIPE};
 
 const WIKI_ID: &str = "web";
 /// The browser-only wiki at /try: kept in IndexedDB, never in an account or
@@ -46,6 +49,9 @@ pub struct WebCore {
     fs: Arc<MemFs>,
     sync: SyncSession,
     secrets: MemSecrets,
+    /// The key that approves plugins in this wiki before the user has an account.
+    /// Saved apart from `secrets`, which every wiki in the browser shares.
+    approvals: MemSecrets,
     /// The sync bookkeeping (device id, outbox, cursor), as desktop keeps in
     /// its SQLite file. In memory for now.
     db: Connection,
@@ -55,6 +61,34 @@ pub struct WebCore {
 /// `export_secrets` to IndexedDB, unencrypted, like the desktop's file store.
 #[derive(Default)]
 struct MemSecrets(Mutex<BTreeMap<String, Vec<u8>>>);
+
+impl MemSecrets {
+    /// JSON (`{ name: base64 }`), for IndexedDB.
+    fn export(&self) -> Result<String, String> {
+        let secrets = self.0.lock().map_err(|e| e.to_string())?;
+        let encoded: BTreeMap<&String, String> = secrets
+            .iter()
+            .map(|(name, value)| (name, B64.encode(value)))
+            .collect();
+        serde_json::to_string(&encoded).map_err(|e| e.to_string())
+    }
+
+    /// Loads keys that `export` saved.
+    fn import(&self, secrets_json: &str) -> Result<(), String> {
+        let encoded: BTreeMap<String, String> = serde_json::from_str(secrets_json)
+            .map_err(|e| format!("saved keys are not JSON: {e}"))?;
+        let mut secrets = BTreeMap::new();
+        for (name, value) in encoded {
+            secrets.insert(
+                name,
+                B64.decode(value)
+                    .map_err(|e| format!("saved key is not base64: {e}"))?,
+            );
+        }
+        *self.0.lock().map_err(|e| e.to_string())? = secrets;
+        Ok(())
+    }
+}
 
 impl SecretStore for MemSecrets {
     fn get(&self, name: &str) -> Result<Option<Vec<u8>>, String> {
@@ -151,6 +185,18 @@ struct PutArgs {
     fields: TwFields,
 }
 
+#[derive(Deserialize)]
+struct ApproveArgs {
+    title: String,
+    hash: String,
+}
+
+#[derive(Deserialize)]
+struct DisableArgs {
+    title: String,
+    disabled: bool,
+}
+
 fn args<T: DeserializeOwned>(cmd: &str, raw: &Value) -> Result<T, String> {
     serde_json::from_value(raw.clone()).map_err(|error| format!("{cmd}: bad arguments: {error}"))
 }
@@ -205,6 +251,7 @@ impl WebCore {
             fs,
             sync: SyncSession::default(),
             secrets: MemSecrets::default(),
+            approvals: MemSecrets::default(),
             db,
         })
     }
@@ -234,28 +281,22 @@ impl WebCore {
 
     /// This browser's device keys as JSON (`{ name: base64 }`), for IndexedDB.
     pub fn export_secrets(&self) -> Result<String, String> {
-        let secrets = self.secrets.0.lock().map_err(|e| e.to_string())?;
-        let encoded: BTreeMap<&String, String> = secrets
-            .iter()
-            .map(|(name, value)| (name, B64.encode(value)))
-            .collect();
-        serde_json::to_string(&encoded).map_err(|e| e.to_string())
+        self.secrets.export()
     }
 
     /// Loads keys that `export_secrets` saved.
     pub fn import_secrets(&mut self, secrets_json: &str) -> Result<(), String> {
-        let encoded: BTreeMap<String, String> = serde_json::from_str(secrets_json)
-            .map_err(|e| format!("saved keys are not JSON: {e}"))?;
-        let mut secrets = BTreeMap::new();
-        for (name, value) in encoded {
-            secrets.insert(
-                name,
-                B64.decode(value)
-                    .map_err(|e| format!("saved key is not base64: {e}"))?,
-            );
-        }
-        *self.secrets.0.lock().map_err(|e| e.to_string())? = secrets;
-        Ok(())
+        self.secrets.import(secrets_json)
+    }
+
+    /// This wiki's plugin approval key as JSON, for IndexedDB.
+    pub fn export_approval_key(&self) -> Result<String, String> {
+        self.approvals.export()
+    }
+
+    /// Loads the key that `export_approval_key` saved.
+    pub fn import_approval_key(&mut self, key_json: &str) -> Result<(), String> {
+        self.approvals.import(key_json)
     }
 
     /// Every file in the wiki folder, as JSON for `from_files`.
@@ -393,6 +434,44 @@ impl WebCore {
         }
     }
 
+    /// The keys whose approvals count here; a new approval uses the first. The signed-in account's
+    /// key leads, so its approvals hold on the user's other devices. The wiki boots before the
+    /// sign-in is known, so the accounts whose keys this browser holds count too.
+    fn approval_keys(&mut self) -> Result<Vec<ApprovalKey>, String> {
+        let signed_in = self.sync.local_keys(&self.secrets).ok();
+        let mut keys: Vec<ApprovalKey> = signed_in
+            .iter()
+            .map(|keys| keys.identity.secret())
+            .chain(stored_identities(&self.secrets)?)
+            .map(|secret| user_approval_key(&secret))
+            .collect();
+        keys.push(approval_key(&self.approvals, &self.wiki_root())?);
+        Ok(keys)
+    }
+
+    /// Approves the plugin content the review dialog showed. Only that dialog asks for it.
+    fn approve_plugin(&mut self, title: &str, reviewed: &str) -> Result<(), String> {
+        let key = self.approval_keys()?[0];
+        let before = self.store.approval_for(&key, title);
+        let approval = self.store.approve_plugin(&key, title, reviewed)?;
+        let after = self.store.get_tiddler(&approval)?;
+        self.record_sync_change(&approval, before.as_ref(), Some(&after));
+        Ok(())
+    }
+
+    fn set_plugin_disabled(&mut self, title: &str, disabled: bool) -> Result<(), String> {
+        let settings = disabled_config_titles(title);
+        let before: Vec<_> = settings.iter().map(|s| self.store.get_tiddler(s)).collect();
+        self.store.set_plugin_disabled(title, disabled)?;
+        for (setting, old) in settings.iter().zip(before) {
+            let new = self.store.get_tiddler(setting);
+            if old != new {
+                self.record_sync_change(setting, old.ok().as_ref(), new.ok().as_ref());
+            }
+        }
+        Ok(())
+    }
+
     fn dispatch(&mut self, cmd: &str, raw: &Value) -> Result<Value, String> {
         match cmd {
             "get_shared_app_state" => to_json(self.shared_app_state()),
@@ -495,9 +574,20 @@ impl WebCore {
                 self.record_sync_change(&title, None, None);
                 Ok(Value::Null)
             }
-            // No approval keys on the web (no keychain), so no third-party
-            // plugin pack counts as approved and none loads.
-            "plugin_boot_state" => to_json(self.store.plugin_boot_state(&[])),
+            "list_plugins" => to_json(self.store.list_plugins()),
+            "plugin_boot_state" => {
+                let keys = self.approval_keys()?;
+                to_json(self.store.plugin_boot_state(&keys))
+            }
+            "approve_plugin" => {
+                let ApproveArgs { title, hash } = args(cmd, raw)?;
+                self.approve_plugin(&title, &hash).map(|()| Value::Null)
+            }
+            "set_plugin_disabled" => {
+                let DisableArgs { title, disabled } = args(cmd, raw)?;
+                self.set_plugin_disabled(&title, disabled)
+                    .map(|()| Value::Null)
+            }
             _ => Err(format!("{cmd} is not available on the web")),
         }
     }
@@ -579,6 +669,22 @@ mod bindings {
         pub fn import_secrets(&mut self, secrets_json: &str) -> Result<(), JsError> {
             self.0
                 .import_secrets(secrets_json)
+                .map_err(|error| JsError::new(&error))
+        }
+
+        /// `core.exportApprovalKey()`: this wiki's plugin approval key, for IndexedDB.
+        #[wasm_bindgen(js_name = exportApprovalKey)]
+        pub fn export_approval_key(&self) -> Result<String, JsError> {
+            self.0
+                .export_approval_key()
+                .map_err(|error| JsError::new(&error))
+        }
+
+        /// `core.importApprovalKey(json)`: loads a key `exportApprovalKey` saved.
+        #[wasm_bindgen(js_name = importApprovalKey)]
+        pub fn import_approval_key(&mut self, key_json: &str) -> Result<(), JsError> {
+            self.0
+                .import_approval_key(key_json)
                 .map_err(|error| JsError::new(&error))
         }
 

@@ -8,7 +8,7 @@ Use a subwiki when a collection should have its own wiki root under the main fol
 
 ## Create and switch
 
-1. [Back up the main wiki](./back-up-wiki.md). Select the wiki title in the top bar and choose **Create sub wiki…**.
+1. [Back up the main wiki](./back-up-wiki.md). Select the wiki title in the top bar and choose **New sub-wiki…**.
 2. Enter a name such as **Archive**. Check the suggested path or use **Choose folder…**. The folder must be under the main wiki root and cannot already be registered as a subwiki. Keep it outside the main `tiddlers/` tree.
 3. Choose **Create**. Reopen the title menu and select **Archive**. Confirm the heading before editing.
 4. Create a test note and check its file under the subwiki’s own `tiddlers/` directory. Select the main wiki title from the same menu to return.
