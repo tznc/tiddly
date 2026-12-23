@@ -8,6 +8,7 @@ export type ParseNode = { type?: string; tag?: string; text?: string; children?:
 
 const POSITIONS = new Set(["start", "end", "rule", "openTagStart", "openTagEnd", "closeTagStart", "closeTagEnd"]);
 const LIST_TAGS = new Set(["ul", "ol", "dl", "blockquote"]);
+const MARK_TAGS = new Set(["strong", "em", "u", "strike", "sup", "sub"]);
 
 // What TiddlyWiki does not put in its parse tree, or reads as plain text until a maths plugin
 // is on: comments, Markdown link definitions and $$ formulas. These must stay as typed.
@@ -19,17 +20,24 @@ const plainText = (node: ParseNode): string | undefined => {
   return code ? String.fromCodePoint(Number(code[1])) : undefined;
 };
 
-function children(nodes: ParseNode[] = [], parent?: string): unknown[] {
-  const out: ParseNode[] = [];
-  for (const node of nodes) {
+/** The nodes, with bold and the like kept as a list on each text, so that the order of nesting does not count. */
+const runs = (nodes: ParseNode[] = [], parent?: string, marks: string[] = []): ParseNode[] =>
+  nodes.flatMap((node) => {
+    const tag = String(node.tag);
+    // A Markdown list item reads the same with or without a paragraph around its text.
+    if (parent === "li" && tag === "p") return runs(node.children, parent, marks);
+    if (MARK_TAGS.has(tag) && Object.keys(node.attributes ?? {}).length === 0)
+      return runs(node.children, parent, [...marks, tag].sort());
     const text = plainText(node);
+    return { ...(text === undefined ? (meaning(node) as ParseNode) : { type: "text", text }), marks: marks.join(" ") };
+  });
+
+function children(nodes?: ParseNode[], parent?: string): unknown[] {
+  const out: ParseNode[] = [];
+  for (const node of runs(nodes, parent)) {
     const last = out[out.length - 1];
-    if (text === undefined) {
-      // A Markdown list item reads the same with or without a paragraph around its text.
-      if (parent === "li" && node.tag === "p") out.push(...(children(node.children) as ParseNode[]));
-      else out.push(meaning(node) as ParseNode);
-    } else if (last?.type === "text") last.text += text;
-    else out.push({ type: "text", text });
+    if (node.type === "text" && last?.type === "text" && last.marks === node.marks) last.text += node.text!;
+    else out.push(node);
   }
   out.forEach((node, i) => {
     if (node.type !== "text") return;

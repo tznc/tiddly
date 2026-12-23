@@ -77,6 +77,10 @@ class TiddlyEditorWidget extends BaseWidget {
     // always reads as unset, even when the markup sets readonly="yes").
     this.computeAttributes();
 
+    const container = document.createElement("div");
+    parent.insertBefore(container, nextSibling);
+    this.domNodes.push(container);
+
     const title = String(this.getAttribute("tiddler") ?? this.getVariable?.("currentTiddler") ?? "").trim();
     const readonly = this.getAttribute("readonly") === "yes";
     const tiddler = title ? $tw.wiki.getTiddler(title) : undefined;
@@ -90,13 +94,10 @@ class TiddlyEditorWidget extends BaseWidget {
       this.setVariable("tiddly-text-styles", TEXT_STYLES);
       this.setVariable("tiddly-source-mode", this.sourceOpen ? "edit" : readonly ? "readonly" : "view");
       this.makeChildWidgets([SOURCE_NOTE]);
-      this.renderChildren(parent, nextSibling);
+      this.renderChildren(container, null);
       return;
     }
 
-    const container = document.createElement("div");
-    parent.insertBefore(container, nextSibling);
-    this.domNodes.push(container);
     this.root = createRoot(container);
     const editor = (
       <Editor tiddlerTitle={title} tiddler={tiddler} note={note} readonly={readonly} onSave={this.onSave} />
