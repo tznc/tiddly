@@ -128,7 +128,7 @@ CalendarPageWidget.prototype.refresh = function (this: CalendarPageInstance, cha
   return false;
 };
 
-CalendarPageWidget.prototype.destroy = function (this: CalendarPageInstance) {
+CalendarPageWidget.prototype.onDestroy = function (this: CalendarPageInstance) {
   this.__calendarRoot?.unmount?.();
   this.__calendarRoot = null;
 };
