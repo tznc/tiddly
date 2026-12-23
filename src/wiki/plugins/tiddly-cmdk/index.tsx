@@ -179,7 +179,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
     " [&_[cmdk-group-heading]]:text-muted-foreground/75 [&_[cmdk-group-heading]]:select-none";
 
   const itemCls =
-    "cmdk-item flex items-center gap-2 h-8 max-md:h-11 px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
+    "cmdk-item flex items-center gap-2 h-8 max-md:h-[44px] px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
     " select-none outline-none data-[selected=true]:bg-foreground/[0.06] data-[selected=true]:text-foreground";
 
   return (
