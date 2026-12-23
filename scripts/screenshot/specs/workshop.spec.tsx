@@ -259,28 +259,23 @@ it.concurrent(
 );
 
 it.concurrent(
-  "only saves a plugin where plugins cannot be turned on",
+  "fits on a small phone",
   withWorkshop(async (qa) => {
-    await qa.shell(false);
     await qa.create("Reading list");
-    await qa.page.getByRole("button", { name: "Save plugin" }).click();
-    await qa.page.getByText("Saved, off").waitFor();
-    expect(await qa.titles("[prefix[$:/plugins/user/]]")).toContain("$:/plugins/user/reading-list");
-    await qa.shot("workshop-14-saved", ["The top bar says 'Saved, off' and has no 'Turn on' button."]);
     await qa.page.setViewportSize({ width: 360, height: 780 });
     const workshop = qa.page.getByRole("region", { name: "Plugin workshop" });
     await workshop.getByRole("button", { name: "Settings" }).click();
     const toggle = workshop.getByRole("switch", { name: "Show in the sidebar" });
     await toggle.scrollIntoViewIfNeeded();
-    await qa.shot("workshop-16-settings-phone", [
+    await qa.shot("workshop-14-settings-phone", [
       "Nothing is cut off at the sides. The 'Show in the sidebar' switch is a wide pill, not a tall one.",
     ]);
     const box = await toggle.boundingBox();
     expect(box?.width).toBeGreaterThan(box?.height ?? 0);
     await qa.page.getByRole("button", { name: "All plugins" }).click();
-    await qa.page.getByRole("listitem").getByText("Saved, off").waitFor();
+    await qa.page.getByRole("listitem").getByText("Draft", { exact: true }).waitFor();
     await qa.shot("workshop-15-list-phone", [
-      "The list marks 'Reading list' as 'Saved, off'. Its name and buttons fit on the screen.",
+      "The list marks 'Reading list' as 'Draft'. Its name and buttons fit on the screen.",
     ]);
     expect(await qa.page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
     const buttons = workshop.getByRole("button");

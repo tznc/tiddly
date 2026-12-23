@@ -10,7 +10,6 @@ type WikiWindow = Window & {
   __TW_TAURI_BRIDGE__?: {
     tw_get_status: () => Promise<never>;
     tw_put_tiddler: (title: string, fields: Record<string, string>) => Promise<void>;
-    can_turn_on_plugins: () => boolean;
   };
   __TIDDLY_BOOT_PLUGINS__?: Record<string, string>[];
   appErrors: string[];
@@ -42,8 +41,8 @@ export interface WorkshopQa {
   draft: (slug: string) => Promise<Record<string, unknown>>;
   /** Titles in the user's own wiki. */
   titles: (filter: string) => Promise<string[]>;
-  /** Stands in for the app shell, and answers with what it was asked to do. The web app cannot turn plugins on. */
-  shell: (canTurnOn?: boolean) => Promise<ShellCalls>;
+  /** Stands in for the app shell, and answers with what it was asked to do. */
+  shell: () => Promise<ShellCalls>;
   shot: (name: string, expectations: string[]) => Promise<void>;
   close: () => Promise<void>;
 }
@@ -116,8 +115,8 @@ const openWorkshop = async ({ width = 1440, dark = false, tiddlers = [] }: Optio
     },
     titles: (filter) =>
       page.evaluate((text) => (window as unknown as WikiWindow).$tw.wiki.filterTiddlers(text), filter),
-    shell: (canTurnOn = true) =>
-      page.evaluate((can) => {
+    shell: () =>
+      page.evaluate(() => {
         const win = window as unknown as WikiWindow;
         if (!win.shellCalls) {
           const calls: ShellCalls = { packs: [], reviews: [] };
@@ -125,7 +124,6 @@ const openWorkshop = async ({ width = 1440, dark = false, tiddlers = [] }: Optio
           win.__TW_TAURI_BRIDGE__ = {
             // The wiki asks this first, and does not sync until it has an answer.
             tw_get_status: () => new Promise(() => {}),
-            can_turn_on_plugins: () => can,
             tw_put_tiddler: async (_title, fields) => {
               calls.packs.push(fields);
               win.$tw.wiki.addTiddler(fields);
@@ -136,7 +134,7 @@ const openWorkshop = async ({ width = 1440, dark = false, tiddlers = [] }: Optio
           });
         }
         return win.shellCalls;
-      }, canTurnOn),
+      }),
     shot: async (name, expectations) => writeCapture(name, await page.screenshot(), expectations),
     close: async () => {
       await page.close();
