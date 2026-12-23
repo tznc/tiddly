@@ -1,3 +1,5 @@
+//@ lean-module snapshot-gc
+
 /**
  * Region snapshots (`<annotation>/snapshot.png`) are deleted when the last reference to them
  * goes: their annotation is deleted, or the trash entry holding it is deleted for good. A
@@ -8,6 +10,23 @@
  */
 export type SnapshotInfo = { title: string; annotationOf: string };
 
+const unreferenced = (
+  snapshots: SnapshotInfo[],
+  deleted: Set<string>,
+  liveRefs: Set<string>,
+  trashRefs: Set<string>,
+  prevTrashRefs: Set<string>,
+): string[] => {
+  //@ verify
+  //@ ensures forall(t: string, \result.includes(t) ==> !liveRefs.has(t) && !trashRefs.has(t))
+  //@ ensures forall(t: string, \result.includes(t) ==> exists(s: SnapshotInfo, snapshots.includes(s) && s.title === t && (deleted.has(s.annotationOf) || prevTrashRefs.has(t))))
+  //@ ensures forall(s: SnapshotInfo, snapshots.includes(s) && (deleted.has(s.annotationOf) || prevTrashRefs.has(s.title)) && !liveRefs.has(s.title) && !trashRefs.has(s.title) ==> \result.includes(s.title))
+  return snapshots
+    .filter((s) => deleted.has(s.annotationOf) || (prevTrashRefs.has(s.title) && !trashRefs.has(s.title)))
+    .filter((s) => !liveRefs.has(s.title) && !trashRefs.has(s.title))
+    .map((s) => s.title);
+};
+
 export const snapshotsToDelete = (input: {
   /** Titles deleted in this change batch. */
   deleted: Set<string>;
@@ -17,13 +36,7 @@ export const snapshotsToDelete = (input: {
   /** `pdf-snapshot` values of trashed items, now and before this change. */
   trashRefs: Set<string>;
   prevTrashRefs: Set<string>;
-}): string[] =>
-  input.snapshots
-    .filter(
-      (s) => input.deleted.has(s.annotationOf) || (input.prevTrashRefs.has(s.title) && !input.trashRefs.has(s.title)),
-    )
-    .filter((s) => !input.liveRefs.has(s.title) && !input.trashRefs.has(s.title))
-    .map((s) => s.title);
+}): string[] => unreferenced(input.snapshots, input.deleted, input.liveRefs, input.trashRefs, input.prevTrashRefs);
 
 /** `pdf-snapshot` values in the trash plugin's store (`$:/TiddlyTrash`). */
 export const snapshotRefsInTrash = (storeText: string): Set<string> => {

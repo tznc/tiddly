@@ -29,6 +29,7 @@ jobs:
           echo "lean=$(scripts/ci/changed.sh "$BASE" "$GITHUB_SHA" \
             LemmaScript-files.txt lakefile.lean lake-manifest.json lean-toolchain ':(glob)**/*.lean' \
             src/wiki/plugins/tiddly-history/diff.ts \
+            src/wiki/plugins/tiddly-pdf/snapshot-gc.ts \
             src/wiki/plugins/tiddly-trash/trash-core.ts \
             src/wiki/plugins/tiddly-bullets/bullets-core.ts \
             src/wiki/plugins/tiddly-tree/tree-core.ts \
