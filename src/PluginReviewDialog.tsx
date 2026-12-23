@@ -1,4 +1,5 @@
-import { type MouseEvent, useEffect, useState } from "react";
+import { type MouseEvent, useEffect, useMemo, useState } from "react";
+import { ChevronRightIcon } from "lucide-react";
 
 import {
   AlertDialog,
@@ -10,10 +11,14 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "./components/alert-dialog";
+import { Checkbox } from "./components/checkbox";
 import { approvePlugin, pluginReview, twPutTiddler } from "./lib/api";
 import { THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { summarizePack } from "./lib/plugin-review";
-import { validatePack } from "./wiki/template-src/plugin-validate";
+import type { PluginReview } from "./lib/types";
+import { SCAN_KINDS, type ScanFinding } from "./lib/plugin-scan/findings";
+import { scanPlugin } from "./lib/plugin-scan/run";
+import { PluginScanPlaces, PluginScanResult } from "./PluginScan";
 
 interface PluginReviewDialogProps {
   /** Title of the pending pack to review, or null when closed. */
@@ -37,36 +42,38 @@ const TitleList = ({ heading, titles }: { heading: string; titles: string[] }) =
     </section>
   );
 
-/** What the dialog shows of a pack, and the hash that approves exactly that content. */
-const readReview = async (title: string) => {
-  const { fields, hash } = await pluginReview(title);
-  return {
-    hash,
-    summary: summarizePack(fields),
-    risks: validatePack(fields, []).risks,
-    isTheme: fields["plugin-type"] === "theme",
-  };
-};
-
-type Review = Awaited<ReturnType<typeof readReview>>;
-
-/** Shows what a pending plugin pack contains and approves the content it shows. */
+/** Shows what a pending plugin pack contains and can do, and approves the content it shows. */
 const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogProps) => {
-  const [review, setReview] = useState<Review | null>(null);
+  const [review, setReview] = useState<PluginReview | null>(null);
+  const [findings, setFindings] = useState<ScanFinding[] | null>(null);
+  const [trusted, setTrusted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const summary = useMemo(() => review && summarizePack(review.fields), [review]);
+  const needsTrust = findings?.some(({ kind }) => SCAN_KINDS[kind].serious) ?? false;
 
   useEffect(() => {
     setReview(null);
     setError(null);
     if (!title) return;
     let cancelled = false;
-    readReview(title)
+    pluginReview(title)
       .then((next) => !cancelled && setReview(next))
       .catch((err) => !cancelled && setError(String(err)));
     return () => {
       cancelled = true;
     };
   }, [title]);
+
+  useEffect(() => {
+    setFindings(null);
+    setTrusted(false);
+    if (!review) return;
+    let cancelled = false;
+    scanPlugin(review.fields).then((next) => !cancelled && setFindings(next));
+    return () => {
+      cancelled = true;
+    };
+  }, [review]);
 
   const approve = async (event: MouseEvent) => {
     // Keep the dialog open until the approval is saved, then close it ourselves.
@@ -76,11 +83,12 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
     try {
       await approvePlugin(title, review.hash);
       // An approved theme is used at once, so the reload shows it.
-      if (review.isTheme) await twPutTiddler(THEME_TIDDLER_TITLE, { title: THEME_TIDDLER_TITLE, text: title });
+      if (review.fields["plugin-type"] === "theme")
+        await twPutTiddler(THEME_TIDDLER_TITLE, { title: THEME_TIDDLER_TITLE, text: title });
       onApproved();
       onClose();
     } catch (err) {
-      const latest = await readReview(title).catch(() => null);
+      const latest = await pluginReview(title).catch(() => null);
       if (!latest || latest.hash === review.hash) {
         setError(String(err));
         return;
@@ -92,11 +100,10 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
     }
   };
 
-  const { summary = null, risks = [] } = review ?? {};
   const name = summary?.name ?? title ?? "";
   return (
     <AlertDialog open={title !== null} onOpenChange={(open) => !open && onClose()}>
-      <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere">
+      <AlertDialogContent className="flex max-h-[calc(100dvh-1rem)] flex-col wrap-anywhere">
         <AlertDialogHeader>
           <AlertDialogTitle>Review {name}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -106,24 +113,25 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
           </AlertDialogDescription>
         </AlertDialogHeader>
         {summary && (
-          <div className="flex flex-col gap-3 text-sm">
+          <div className="flex min-h-24 flex-col gap-3 overflow-y-auto text-sm">
             {summary.description && <p className="m-0">{summary.description}</p>}
-            {summary.error && <p className="m-0 text-destructive">{summary.error}</p>}
-            {risks.length > 0 && (
-              <section className="flex flex-col gap-1">
-                <h4 className="text-xs font-medium text-destructive">What its code can reach</h4>
-                <ul className="m-0 list-disc space-y-1 pl-5 text-xs">
-                  {risks.map((risk) => (
-                    <li key={`${risk.tiddler}:${risk.message}`}>
-                      {risk.message} <span className="font-mono text-muted-foreground">{risk.tiddler}</span>
-                    </li>
-                  ))}
-                </ul>
-              </section>
+            {summary.error ? (
+              <p className="m-0 text-destructive">{summary.error}</p>
+            ) : (
+              <PluginScanResult findings={findings} />
             )}
-            <TitleList heading="JavaScript modules" titles={summary.modules} />
-            <TitleList heading="Replaces tiddlers from other plugins" titles={summary.overrides} />
-            <TitleList heading="Content and styles" titles={summary.content} />
+            <details className="group">
+              <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+                <ChevronRightIcon aria-hidden className="size-4 group-open:rotate-90" />
+                Details
+              </summary>
+              <div className="flex flex-col gap-3">
+                {findings && <PluginScanPlaces findings={findings} />}
+                <TitleList heading="JavaScript modules" titles={summary.modules} />
+                <TitleList heading="Replaces tiddlers from other plugins" titles={summary.overrides} />
+                <TitleList heading="Content and styles" titles={summary.content} />
+              </div>
+            </details>
           </div>
         )}
         {/* Next to the buttons: the top of a long review is scrolled out of view there. */}
@@ -132,9 +140,19 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
             {error}
           </p>
         )}
+        {needsTrust && !summary?.error && (
+          <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">
+            <Checkbox checked={trusted} onCheckedChange={(checked) => setTrusted(checked === true)} />I understand and
+            trust this plugin
+          </label>
+        )}
         <AlertDialogFooter>
-          <AlertDialogCancel>Not now</AlertDialogCancel>
-          <AlertDialogAction disabled={!summary || summary.error !== null} onClick={approve}>
+          <AlertDialogCancel className="min-h-11 sm:min-h-0">Not now</AlertDialogCancel>
+          <AlertDialogAction
+            className="min-h-11 sm:min-h-0"
+            disabled={!summary || summary.error !== null || !findings || (needsTrust && !trusted)}
+            onClick={approve}
+          >
             Approve and reload
           </AlertDialogAction>
         </AlertDialogFooter>

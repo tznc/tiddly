@@ -127,7 +127,7 @@ describe("plugin tool relay", () => {
     await wiki.open();
     const plugin = "$:/plugins/user/today";
     await putPack(plugin);
-    const source = (screen.getAllByTitle("TiddlyWiki").at(-1) as HTMLIFrameElement).contentWindow as Window;
+    const source = (screen.getAllByLabelText("TiddlyWiki").at(-1) as HTMLIFrameElement).contentWindow as Window;
     const answer = (id: number, result: unknown) =>
       window.dispatchEvent(
         new MessageEvent("message", { data: { type: "tiddly:plugin-tool-result", id, result }, source }),
@@ -175,7 +175,7 @@ describe("plugin tool relay", () => {
       });
     });
     const review = await screen.findByRole("alertdialog", { name: "Review Today" });
-    expect(await within(review).findByText(/Makes network requests/)).toBeTruthy();
+    expect(await within(review).findByText("Can do these things:")).toBeTruthy();
     await user.click(within(review).getByRole("button", { name: "Approve and reload" }));
 
     await waitFor(() => expect(replies).toEqual([{ id: 5, result: { approved: true }, error: null }]));
