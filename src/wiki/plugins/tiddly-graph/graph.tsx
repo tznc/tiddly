@@ -113,7 +113,11 @@ export const reloadNetwork = (): void => {
     .then((network) => {
       // An unchanged network keeps its identity, so the graph is not laid out and fitted again.
       const same = JSON.stringify(network) === JSON.stringify(store.state.network);
-      setState((prev) => ({ ...prev, network: same ? prev.network : network }));
+      if (same) return;
+      setState((prev) => ({ ...prev, network }));
+      const { nodes } = buildGraphModel(network, { links: true, tags: true });
+      const { selectedTitle } = store.state;
+      if (selectedTitle && !nodes.some((node) => node.id === selectedTitle)) selectGraphNode("");
     })
     .catch((error) => {
       setState((prev) => ({
@@ -239,12 +243,17 @@ export function OpenNoteButton({ title }: { title: string }): ReactElement | nul
 function SelectedNode({ model }: { model: GraphModel }): ReactElement {
   const { network, selectedTitle, detail, detailLoading, detailError } = useGraphStore();
   const tags = detail?.tags.filter((tag) => !tag.startsWith("$:/")) ?? [];
+  // A link from a note to itself is not drawn or counted.
+  const outgoing = detail?.outgoing.filter((title) => title !== selectedTitle) ?? [];
+  const backlinks = detail?.backlinks.filter(({ title }) => title !== selectedTitle) ?? [];
   const tagged = network?.edges.filter((edge) => edge.relation === "tag" && edge.target === selectedTitle) ?? [];
   return (
     <>
       <Section>
         <h2 className="text-base leading-snug font-semibold break-words text-foreground">{selectedTitle}</h2>
-        <p className="mt-0.5 mb-3 text-xs text-muted-foreground">{describeNode(model, selectedTitle)}</p>
+        <p className="mt-0.5 mb-3 text-xs text-muted-foreground">
+          {describeNode(network ?? EMPTY_NETWORK, selectedTitle)}
+        </p>
         <OpenNoteButton title={selectedTitle} />
       </Section>
       {detailLoading ? <p className="p-3.5 text-xs text-muted-foreground">Loading links…</p> : null}
@@ -271,16 +280,20 @@ function SelectedNode({ model }: { model: GraphModel }): ReactElement {
           </div>
         </Section>
       ) : null}
-      {detail && detail.outgoing.length > 0 ? (
+      {outgoing.length > 0 ? (
         <Section title="Links to">
-          {detail.outgoing.map((title) => (
-            <NodeRow key={title} title={title} />
+          {outgoing.map((title) => (
+            <NodeRow
+              key={title}
+              title={title}
+              note={model.nodes.some((node) => node.id === title) ? undefined : "Missing note"}
+            />
           ))}
         </Section>
       ) : null}
-      {detail && detail.backlinks.length > 0 ? (
+      {backlinks.length > 0 ? (
         <Section title="Linked from">
-          {detail.backlinks.map(({ title, snippet }) => (
+          {backlinks.map(({ title, snippet }) => (
             <NodeRow key={title} title={title} note={snippet} />
           ))}
         </Section>
@@ -289,8 +302,8 @@ function SelectedNode({ model }: { model: GraphModel }): ReactElement {
   );
 }
 
-function Overview({ model }: { model: GraphModel }): ReactElement {
-  const { network } = useGraphStore();
+function Overview({ model }: { model: GraphModel }): ReactElement | null {
+  const { network, networkError } = useGraphStore();
   // Links alone, so the numbers agree with the counts on the page and with a note's own "3 links".
   const notes = useMemo(() => buildGraphModel(network ?? EMPTY_NETWORK, { links: true, tags: false }), [network]);
   const linked = notes.nodes
@@ -303,6 +316,10 @@ function Overview({ model }: { model: GraphModel }): ReactElement {
     ["Tags", model.nodes.filter((node) => node.kind === "tag").length],
     ["Not linked", notes.nodes.filter((node) => node.degree === 0).length],
   ];
+  if (!network) {
+    if (!networkError) return null;
+    return <p className="p-3.5 text-xs text-muted-foreground">The counts show once the graph loads.</p>;
+  }
   return (
     <>
       <Section title="In this wiki">
