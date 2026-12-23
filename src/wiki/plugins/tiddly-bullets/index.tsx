@@ -57,7 +57,7 @@ BulletsOutlineWidget.prototype.refresh = function () {
   return false;
 };
 
-BulletsOutlineWidget.prototype.destroy = function (this: WidgetInstance & { __root?: Root }) {
+BulletsOutlineWidget.prototype.onDestroy = function (this: WidgetInstance & { __root?: Root }) {
   this.__root?.unmount?.();
   this.__root = undefined;
 };
