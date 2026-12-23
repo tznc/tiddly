@@ -425,6 +425,24 @@ describe("Board: card toolbar", () => {
     expect(document.activeElement).toBe(board);
   });
 
+  it("belongs to the selected card when opened from the keyboard, wherever the pointer rests", async () => {
+    const { store, user } = setup();
+    const pointTo = async (text: string) => {
+      const move = new MouseEvent("pointermove", { bubbles: true });
+      Object.defineProperties(move, { movementX: { value: 1 }, movementY: { value: 0 } });
+      fireEvent(screen.getByText(text), move);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    };
+    await user.click(screen.getByText("Beta"));
+    screen.getByText("Beta").closest<HTMLElement>("[tabindex]")?.focus();
+    await pointTo("Alpha");
+    await user.keyboard("{Alt>}{F10}{/Alt}");
+    await pointTo("Gamma");
+    action("Delete card").focus();
+    await user.keyboard("{Enter}");
+    expect([...store.keys()].filter((title) => /Card \d$/.test(title))).toEqual(["Root/Card 1", "Root/Card 3"]);
+  });
+
   it("names the action and its shortcut in a tooltip", async () => {
     const { user } = setup();
     await user.click(screen.getByText("Beta"));
@@ -513,6 +531,22 @@ describe("Board: Cmd+Enter while typing", () => {
     fireEvent.keyDown(editor(), { key: "Escape", ...ime });
     expect(editor().value).toBe("Alpha oneか");
     expect(store.size).toBe(3);
+  });
+
+  it("removes a new card without text when another card is clicked, unless text arrived from outside", async () => {
+    const { store, user } = setup();
+    await user.dblClick(screen.getByText("Alpha one"));
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    await user.click(screen.getByText("Alpha two"));
+    expect(texts()).toEqual(["Alpha one", "Alpha two"]);
+    expect(document.querySelector<HTMLElement>("[aria-current]")?.dataset.card).toBe("Root/Card 1b");
+
+    await user.dblClick(screen.getByText("Alpha one"));
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    const title = editor().closest<HTMLElement>("[data-card]")?.dataset.card ?? "";
+    seedCard(store, title, "Outside", "Root/Card 1", 1500);
+    await user.click(screen.getByText("Alpha two"));
+    expect(texts()).toEqual(["Alpha one", "Outside", "Alpha two"]);
   });
 
   it("removes a new card without text on Escape and goes back, but keeps one with text", async () => {
