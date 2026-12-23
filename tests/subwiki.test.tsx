@@ -1,6 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
-import { render, waitFor } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../src/App";
@@ -236,5 +236,33 @@ describe("subwiki", () => {
       expect(list.activeSubwikiId ?? null).toBe(null);
     });
     expect(existsSync(deletedDir)).toBe(false);
+  });
+
+  it("deletes the active subwiki after the dialog is confirmed", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+    const added = await subwikiAdd("Alpha", path.join(wiki.rootPath, "subwiki-alpha"));
+    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+    const confirmOnMacOs = () => false;
+    iframeWin.confirm = confirmOnMacOs;
+    const menuButton = iframeBody.querySelector(".tb-title") as HTMLButtonElement;
+    await user.click(menuButton);
+    await user.click(await iframeQueries.findByRole("button", { name: "Alpha" }));
+    await waitFor(() => expect(menuButton.textContent).toBe("Alpha"));
+    const ask = async () => {
+      await user.click(menuButton);
+      await user.click(await iframeQueries.findByRole("button", { name: "Delete subwiki…" }));
+      return within(await iframeQueries.findByRole("alertdialog", { name: "Delete the subwiki “Alpha”?" }));
+    };
+
+    await user.click((await ask()).getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(iframeQueries.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(iframeBody.ownerDocument.activeElement).toBe(menuButton));
+    expect((await subwikiList()).activeSubwikiId).toBe(added.id);
+
+    await user.click((await ask()).getByRole("button", { name: "Delete subwiki" }));
+    await waitFor(async () => expect((await subwikiList()).subwikis).toEqual([]));
+    expect(existsSync(path.join(wiki.rootPath, added.path))).toBe(false);
   });
 });
