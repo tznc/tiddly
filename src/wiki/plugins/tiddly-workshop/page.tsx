@@ -270,7 +270,7 @@ const Workspace = ({
               src={state === "paused" ? undefined : preview.frameUrl}
               onLoad={state === "paused" ? undefined : preview.onLoad}
               sandbox="allow-scripts"
-              title="Plugin preview"
+              aria-label="Plugin preview"
               className="block size-full border-0"
             />
             {state !== "ready" && (

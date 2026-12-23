@@ -1,16 +1,17 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, sep } from "node:path";
+import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect } from "vitest";
+import { expect, inject } from "vitest";
 
 import { openDesktopPath, twPutTiddler } from "../src/lib/api";
 import type { TwFields } from "@/src/lib/types";
 import { emitEvent } from "./setup";
+import { PRELOAD_SLOT } from "./wiki-page";
 
 const randomString = () => Math.random().toString(36).substring(2, 15);
 
@@ -45,17 +46,28 @@ const tauriTest = require("../src-tauri/target/index.cjs");
 
 export const getAppState = () => tauriTest.getAppState();
 
+type SyncedWindow = Window & {
+  $tw: {
+    syncer: { numTasksInProgress: number; syncFromServer(): void };
+    wiki: { getTiddler(title: string): unknown };
+  };
+};
+
 /**
  * Waits until `title` has synced from disk into the wiki iframe's own `$tw.wiki` --
  * i.e. the syncer's async getUpdatedTiddlers/loadTiddler sequence has caught up.
  * A tiddler written via `twPutTiddler` after `wiki.open()` is not immediately visible
  * to $tw.wiki; UI assertions that race ahead of this will flake. Use before navigating
  * to a view that reads the new tiddler.
+ * Asks for a sync, as the app does on window focus: the wiki's own poll can be 60 s away.
+ * It asks once the syncer is idle, because TiddlyWiki drops a request made during a sync.
  */
 export const waitForTiddlerSynced = async (iframeWin: Window, title: string): Promise<void> => {
+  const { syncer, wiki } = (iframeWin as SyncedWindow).$tw;
+  await waitFor(() => expect(syncer.numTasksInProgress).toBe(0));
+  syncer.syncFromServer();
   await waitFor(() => {
-    const tw = (iframeWin as Window & { $tw?: { wiki?: { getTiddler(t: string): unknown } } }).$tw;
-    expect(tw?.wiki?.getTiddler(title)).toBeTruthy();
+    expect(wiki.getTiddler(title)).toBeTruthy();
   });
 };
 
@@ -125,21 +137,17 @@ export class TestWiki {
     });
 
     const iframe = await waitFor(() => {
-      const iframeCandidates = screen.getAllByTitle("TiddlyWiki") as HTMLIFrameElement[];
+      const iframeCandidates = screen.getAllByLabelText("TiddlyWiki") as HTMLIFrameElement[];
       const candidate = iframeCandidates[iframeCandidates.length - 1];
       expect(candidate).toBeTruthy();
       return candidate;
     });
-    const wikiDir = join(process.cwd(), "public", "wiki");
-    const wikiDirNormalized = wikiDir.endsWith(sep) ? wikiDir : `${wikiDir}${sep}`;
-    const baseHref = pathToFileURL(wikiDirNormalized).href;
-    let wikiHtml = readFileSync(join(wikiDir, "index.html"), "utf8");
-    wikiHtml = wikiHtml.replace(
-      "<head>",
-      `<head><base href="${baseHref}"><script>${wikiIframeHeadPreload}${
-        bootPlugins ? `\nwindow.__TIDDLY_BOOT_PLUGINS__ = ${JSON.stringify(bootPlugins).replace(/</g, "\\u003c")};` : ""
-      }${phone ? `\n${phoneMatchMedia}` : ""}</script>`,
-    );
+    const preload = `<script>${wikiIframeHeadPreload}${
+      bootPlugins ? `\nwindow.__TIDDLY_BOOT_PLUGINS__ = ${JSON.stringify(bootPlugins).replace(/</g, "\\u003c")};` : ""
+    }${phone ? `\n${phoneMatchMedia}` : ""}</script>`;
+    const wikiPage = inject("wikiPage");
+    if (!wikiPage) throw new Error("public/wiki/index.html is missing: run `npm run build:wiki`");
+    const wikiHtml = wikiPage.replace(PRELOAD_SLOT, () => preload);
     const tmpDir = mkdtempSync(join(tmpdir(), "tiddly-iframe-html-"));
     this.wikiIframeTmpDir = tmpDir;
     const tmpHtmlPath = join(tmpDir, "index.html");
