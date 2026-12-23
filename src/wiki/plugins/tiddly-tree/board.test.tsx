@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { TRASH_STORE_TITLE, serializeStore } from "../tiddly-trash/trash-core";
 import { TREE_ORDER_FIELD, TREE_PARENT_FIELD, TREE_ROOT_FIELD } from "./tree-core";
 import { Board } from "./board";
 
@@ -31,6 +32,7 @@ function installFakeWiki() {
       deleteTiddler: (title: string) => {
         store.delete(title);
       },
+      isShadowTiddler: () => false,
     },
   };
   return store;
@@ -672,5 +674,68 @@ describe("Board: leaving a card and the board", () => {
     await user.keyboard("{Escape}");
     expect(fireEvent.keyDown(board, { key: "Tab" })).toBe(true);
     expect(fireEvent.keyDown(board, { key: "Tab", shiftKey: true })).toBe(true);
+  });
+});
+
+describe("Board: deleting cards", () => {
+  beforeEach(() => stubLayout());
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  const setup = (hasTrash: boolean) => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 1", 1000);
+    seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
+    const trashed: string[] = [];
+    const { $tw } = globalThis as unknown as { $tw: { wiki: object; rootWidget?: object } };
+    Object.assign($tw.wiki, { isShadowTiddler: () => hasTrash });
+    $tw.rootWidget = {
+      invokeActionString: (_actions: string, _widget: unknown, _event: unknown, { card }: { card: string }) => {
+        trashed.push(card);
+        store.delete(card);
+        const items = Object.fromEntries(trashed.map((title) => [title, { fields: { title }, trashedAt: "" }]));
+        store.set(
+          TRASH_STORE_TITLE,
+          new FakeTiddler({ title: TRASH_STORE_TITLE, text: serializeStore({ version: 1, items }) }),
+        );
+      },
+    };
+    render(<Board rootTitle="Root" />);
+    return { store, trashed, user: userEvent.setup() };
+  };
+  const remove = async (user: ReturnType<typeof userEvent.setup>, text: string) => {
+    await user.click(screen.getByText(text));
+    await user.click(screen.getByRole("button", { name: "Delete card" }));
+  };
+
+  it("moves a card and its nested cards to Trash", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { store, trashed, user } = setup(true);
+    await remove(user, "Alpha");
+    expect(confirm.mock.calls[0][0]).toContain("Trash");
+    expect(trashed).toEqual(["Root/Card 1", "Root/Card 1a"]);
+    expect(store.has("Root/Card 2")).toBe(true);
+  });
+
+  it("never gives a new card the title of one in Trash, which it would replace there", async () => {
+    const { store, trashed, user } = setup(true);
+    await remove(user, "Beta");
+    expect(trashed).toEqual(["Root/Card 2"]);
+    const before = new Set(store.keys());
+    await user.click(screen.getAllByRole("button", { name: "+ Add card" })[0]);
+    expect([...store.keys()].filter((title) => !before.has(title))).not.toContain("Root/Card 2");
+  });
+
+  it("deletes for good, and says so, when the Trash plugin is off", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { store, trashed, user } = setup(false);
+    await remove(user, "Alpha");
+    expect(confirm.mock.calls[0][0]).toContain("cannot be undone");
+    expect(trashed).toEqual([]);
+    expect([...store.keys()]).toEqual(["Root/Card 2"]);
   });
 });

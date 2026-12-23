@@ -13,6 +13,7 @@ import {
 import { flushSync } from "react-dom";
 
 import { Button } from "../components/ui/button";
+import { TRASH_STORE_TITLE, TRASH_VIEW_TITLE, parseStore } from "../tiddly-trash/trash-core";
 import { CardToolbar } from "./card-toolbar";
 import { alignColumns, usePaneHeight } from "./column-scroll";
 import {
@@ -44,6 +45,10 @@ declare const $tw: {
     getTiddlerText(title: string, defaultText?: string): string;
     addTiddler(tiddler: unknown): void;
     deleteTiddler(title: string): void;
+    isShadowTiddler(title: string): boolean;
+  };
+  rootWidget: {
+    invokeActionString(actions: string, widget: null, event: null, variables: Record<string, string>): void;
   };
   Tiddler: new (...parts: unknown[]) => unknown;
 };
@@ -66,8 +71,9 @@ function writeNodeFields(title: string, changes: Partial<{ text: string; parent:
 }
 
 function createCard(rootTitle: string, placement: Placement, text = ""): string {
-  const existing = new Set($tw.wiki.filterTiddlers("[all[tiddlers]]"));
-  const title = nextCardTitle(rootTitle, existing);
+  // Trash keeps one entry for each title, so a new card must not take the title of a card in there.
+  const trashed = Object.keys(parseStore($tw.wiki.getTiddlerText(TRASH_STORE_TITLE, "")).items);
+  const title = nextCardTitle(rootTitle, new Set([...$tw.wiki.filterTiddlers("[all[tiddlers]]"), ...trashed]));
   $tw.wiki.addTiddler(
     new $tw.Tiddler({
       title,
@@ -81,8 +87,15 @@ function createCard(rootTitle: string, placement: Placement, text = ""): string 
   return title;
 }
 
+/** False when the Trash plugin is off. */
+const hasTrash = (): boolean => $tw.wiki.isShadowTiddler(TRASH_VIEW_TITLE);
+
 function deleteCardCascade(nodes: TreeNodeMap, title: string): void {
-  for (const t of [title, ...descendantsOf(nodes, title)]) $tw.wiki.deleteTiddler(t);
+  for (const card of [title, ...descendantsOf(nodes, title)]) {
+    if (hasTrash()) {
+      $tw.rootWidget.invokeActionString("<$action-movetotrash $tiddler=<<card>>/>", null, null, { card });
+    } else $tw.wiki.deleteTiddler(card);
+  }
 }
 
 /** Time for the pointer to cross other cards on its way to the toolbar, or to come back to it. */
@@ -240,9 +253,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const deleteCard = (title: string): void => {
     const descendantCount = descendantsOf(nodes, title).length;
     if (descendantCount > 0) {
-      const ok = window.confirm(
-        `Delete this card and its ${descendantCount} nested card${descendantCount === 1 ? "" : "s"}? This cannot be undone.`,
-      );
+      const cards = `this card and its ${descendantCount} nested card${descendantCount === 1 ? "" : "s"}`;
+      const ok = window.confirm(hasTrash() ? `Move ${cards} to Trash?` : `Delete ${cards}? This cannot be undone.`);
       if (!ok) return;
     }
     const fallback = nextSelectionAfterDelete(nodes, title);
