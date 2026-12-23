@@ -7,8 +7,7 @@ import Editor from "./Editor";
 const TEXT = "Plain words";
 const MARKDOWN = "text/x-markdown";
 
-/** What each formatting button saves for a whole selected line, in wikitext and in Markdown (null: no such button). */
-const FORMATS: [label: string, wikitext: string, markdown: string | null][] = [
+const FORMATS: [label: string, savedInWikitext: string, savedInMarkdown: string | null][] = [
   ["Heading 1", `! ${TEXT}`, `# ${TEXT}`],
   ["Heading 2", `!! ${TEXT}`, `## ${TEXT}`],
   ["Heading 3", `!!! ${TEXT}`, `### ${TEXT}`],
