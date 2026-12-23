@@ -84,6 +84,60 @@ describe("subwiki", () => {
     expect(iframeQueries.queryByRole("button", { name: "Create sub wiki…" })).toBeNull();
   });
 
+  it("lists the browser's wikis and offers New wiki… when the web shell sends them", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+    const menuButton = iframeBody.querySelector(".tb-title") as HTMLButtonElement;
+
+    await user.click(menuButton);
+    expect(iframeQueries.queryByRole("button", { name: "New wiki…" })).toBeNull();
+    await user.click(menuButton);
+
+    const local = "local-6f1c2a8e-9b3d-4c5e-8f7a-1b2c3d4e5f60";
+    iframeWin.postMessage(
+      {
+        type: "tiddly:wiki-list",
+        activeId: "unsaved",
+        wikis: [
+          { id: "unsaved", name: "Unsaved wiki" },
+          { id: local, name: "Recipes" },
+        ],
+      },
+      "*",
+    );
+    const fromShell = (type: string) =>
+      new Promise<unknown>((resolve) => {
+        const onMessage = (event: MessageEvent) => {
+          if (event.data?.type !== type) return;
+          window.removeEventListener("message", onMessage);
+          resolve(event.data);
+        };
+        window.addEventListener("message", onMessage);
+      });
+
+    const tw = (iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: object): void } } }).$tw;
+    const renamed = fromShell("tiddly:wiki-title");
+    tw.wiki.addTiddler({ title: "$:/SiteTitle", text: "Garden" });
+    await expect(renamed).resolves.toEqual({ type: "tiddly:wiki-title", title: "Garden" });
+
+    await user.click(menuButton);
+    const recipes = await iframeQueries.findByRole("button", { name: "Recipes" });
+    const opened = fromShell("tiddly:open-wiki");
+    await user.click(recipes);
+    await expect(opened).resolves.toEqual({ type: "tiddly:open-wiki", id: local });
+
+    await user.click(menuButton);
+    const menu = await iframeQueries.findByRole("menu", { name: "Wiki selector" });
+    const children = Array.from(menu.children) as Element[];
+    const separator = children.findIndex((el) => el.getAttribute("role") === "separator");
+    const newWiki = await iframeQueries.findByRole("button", { name: "New wiki…" });
+    expect(children.indexOf(newWiki)).toBe(separator + 1);
+    const asked = fromShell("tiddly:new-wiki");
+    await user.click(newWiki);
+    await expect(asked).resolves.toEqual({ type: "tiddly:new-wiki" });
+  });
+
   it("shows where a browser wiki is saved, and the save button, at the end of the top bar", async () => {
     render(<App />);
     wiki = new TestWiki();

@@ -4,7 +4,9 @@ import {
   browserWikiName,
   browserWikis,
   browserWikiUrl,
+  listedWikis,
   removeBrowserWiki,
+  renameBrowserWiki,
   titleNewWiki,
 } from "./browser-wikis";
 
@@ -44,6 +46,48 @@ describe("addBrowserWiki", () => {
     const store = memory();
     addBrowserWiki(store, " ", ID);
     expect(browserWikiName(store, `local-${ID}`)).toBe("New wiki");
+  });
+});
+
+describe("renameBrowserWiki", () => {
+  it("keeps the list in step with the wiki's title, the unsaved wiki's too", () => {
+    const store = memory();
+    const id = addBrowserWiki(store, "Recipes", ID);
+    renameBrowserWiki(store, id, "Trips");
+    renameBrowserWiki(store, "unsaved", "Garden");
+    expect(browserWikis(store)).toEqual([
+      { id: "unsaved", name: "Garden" },
+      { id, name: "Trips" },
+    ]);
+  });
+
+  it("does not bring back a wiki that is no longer on the list", () => {
+    const store = memory();
+    renameBrowserWiki(store, `local-${ID}`, "My wiki");
+    expect(browserWikis(store)).toHaveLength(1);
+  });
+});
+
+describe("listedWikis", () => {
+  const records = (...keys: string[]) => ({ get: async (key: string) => (keys.includes(key) ? "{}" : undefined) });
+  const names = async (activeId: string, ...keys: string[]) => {
+    const store = memory();
+    addBrowserWiki(store, "Recipes", ID);
+    return (await listedWikis(store, records(...keys), activeId)).map((w) => w.name);
+  };
+
+  it("lists the unsaved wiki while it is open or has notes", async () => {
+    await expect(names("unsaved")).resolves.toEqual(["Unsaved wiki", "Recipes"]);
+    await expect(names(ID, "files")).resolves.toEqual(["Unsaved wiki", "Recipes"]);
+  });
+
+  it("still lists every wiki when the browser's storage cannot be read", async () => {
+    const broken = { get: () => Promise.reject(new Error("closed")) };
+    await expect(listedWikis(memory(), broken, ID)).resolves.toHaveLength(1);
+  });
+
+  it("leaves it out once it is saved to an account", async () => {
+    await expect(names(ID, `${ID}/files`)).resolves.toEqual(["Recipes"]);
   });
 });
 

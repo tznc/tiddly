@@ -292,6 +292,10 @@ function Header({
   const [menuOpen, setMenuOpen] = useState(false);
   /** Web only: where this wiki is kept, and the action that saves it. The parent shell sends it (SaveToAccount). */
   const [saveState, setSaveState] = useState<{ status: string; action: string } | null>(null);
+  /** Web only: the wikis kept in this browser, from the parent shell (BrowserWikisHost). */
+  const [browserWikis, setBrowserWikis] = useState<{ activeId: string; wikis: { id: string; name: string }[] } | null>(
+    null,
+  );
   const [exportOpen, setExportOpen] = useState(false);
   const [exportMode, setExportMode] = useState<"static" | "singleHtml">("singleHtml");
   const [exportTheme, setExportTheme] = useState<"tiddly-theme" | "vanilla">("tiddly-theme");
@@ -386,11 +390,17 @@ function Header({
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type === "tiddly:save-state") setSaveState(event.data.state ?? null);
+      if (event.data?.type === "tiddly:wiki-list") setBrowserWikis(event.data);
     };
     window.addEventListener("message", onMessage);
     window.parent.postMessage({ type: "tiddly:request-save-state" }, "*");
+    window.parent.postMessage({ type: "tiddly:request-wikis" }, "*");
     return () => window.removeEventListener("message", onMessage);
   }, []);
+
+  useEffect(() => {
+    if (siteTitle) window.parent.postMessage({ type: "tiddly:wiki-title", title: siteTitle }, "*");
+  }, [siteTitle]);
 
   useEffect(() => {
     const onOpenConfigure = (event: Event) => {
@@ -453,6 +463,21 @@ function Header({
   const canToggleColorScheme = colorScheme === "both";
   const effectiveDarkMode = canToggleColorScheme ? isDarkMode : colorScheme === "dark";
   const nextIsDarkMode = !isDarkMode;
+  const wikis = browserWikis?.wikis ?? [];
+  const openIndex = wikis.findIndex((w) => w.id === browserWikis?.activeId);
+  const browserWikiItem = (w: { id: string; name: string }) => (
+    <button
+      key={w.id}
+      className="river-menu-item"
+      type="button"
+      onClick={() => {
+        setMenuOpen(false);
+        window.parent.postMessage({ type: "tiddly:open-wiki", id: w.id }, "*");
+      }}
+    >
+      <span className="truncate">{w.name}</span>
+    </button>
+  );
 
   useEffect(() => {
     applyThemeMode(effectiveDarkMode);
@@ -505,6 +530,7 @@ function Header({
           </button>
           {menuOpen && (
             <div className="river-menu river-menu--left" role="menu" aria-label="Wiki selector">
+              {wikis.slice(0, Math.max(openIndex, 0)).map(browserWikiItem)}
               <button
                 className={cn("river-menu-item", !activeSubwikiId && "is-active")}
                 type="button"
@@ -513,7 +539,7 @@ function Header({
                   leaveWiki(() => switchToMainWiki().then(reloadPage)).catch(showError);
                 }}
               >
-                {siteTitle || "Main wiki"}
+                <span className="truncate">{siteTitle || "Main wiki"}</span>
               </button>
               {subwikis.map((entry) => (
                 <button
@@ -532,7 +558,20 @@ function Header({
                   {entry?.name}
                 </button>
               ))}
-              {mainRootPath && <div className="river-menu-separator" role="separator" />}
+              {wikis.slice(openIndex + 1).map(browserWikiItem)}
+              {(mainRootPath || browserWikis) && <div className="river-menu-separator" role="separator" />}
+              {browserWikis && (
+                <button
+                  className="river-menu-item"
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    window.parent.postMessage({ type: "tiddly:new-wiki" }, "*");
+                  }}
+                >
+                  New wiki…
+                </button>
+              )}
               {mainRootPath && (
                 <button
                   className="river-menu-item"

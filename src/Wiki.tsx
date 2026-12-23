@@ -13,11 +13,15 @@ import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
 import { PublishHost } from "./publish/PublishHost";
 import { SaveToAccount } from "./sync/SaveToAccountBanner";
+import { BrowserWikisHost } from "./web/BrowserWikisHost";
+import { openedWiki } from "./web/open-wiki";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
 import type { PresencePeer } from "./sync/realtime";
 import { SyncProvider } from "./sync/SyncProvider";
 import { applyThemeModeClass, THEME_MODE_STORAGE_KEY, THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
+
+const goTo = (url: string) => window.location.assign(url);
 
 // Install the bridge on the parent window eagerly so window.parent.__TW_TAURI_BRIDGE__
 // is already set before any iframe element is created. This prevents a race where
@@ -219,6 +223,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
           </div>
         )}
         <SaveToAccount frame={iframeRef} />
+        {import.meta.env.MODE === "web" && <BrowserWikisHost frame={iframeRef} activeId={openedWiki.id} go={goTo} />}
         {disabledPlugins && (
           <iframe
             className="block min-h-0 w-full flex-1 border-0 bg-background"
