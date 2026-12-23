@@ -324,4 +324,48 @@ describe("home integration", () => {
       frame(iframeDoc, "Reading").getByRole("button", { name: "Move Links. Use the arrow keys or drag." }),
     );
   });
+
+  const scrolledRiver = (iframeDoc: Document): Element => {
+    const river = iframeDoc.querySelector("main") as Element;
+    river.scrollTop = 400;
+    return river;
+  };
+
+  it("opens New Zettel and a rediscovered note from the tile, at the top", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({ "Old idea": { text: "x", tags: "Zettel" } });
+    let river = scrolledRiver(iframeDoc);
+    await user.click(await iframeQueries.findByRole("button", { name: "Rediscover a note" }));
+    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("Old idea"));
+    await waitFor(() => expect(river.scrollTop).toBe(0));
+
+    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+    river = scrolledRiver(iframeDoc);
+    await user.click(await iframeQueries.findByRole("button", { name: "New Zettel" }));
+    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("New Zettel"));
+    await waitFor(() => expect(river.scrollTop).toBe(0));
+  });
+
+  it("offers the whole Inbox when the tile shows only a part of it", async () => {
+    const waiting = Object.fromEntries(
+      ["A", "B", "C", "D"].map((name) => [`Item ${name}`, { text: "", tags: "Inbox" }]),
+    );
+    const { iframeQueries, iframeWin, user } = await openHome(waiting);
+    await user.click(await iframeQueries.findByRole("button", { name: /^See all \d+$/ }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-inbox/ui/InboxView"]));
+  });
+
+  it("opens the agenda from the Today title", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome();
+    await user.click(await iframeQueries.findByRole("link", { name: "Today" }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-calendar/ui/CalendarView"]));
+    await waitFor(() => expect(iframeDoc.querySelector('[data-tiddly-part="org-agenda"]')).toBeTruthy());
+  });
+
+  it("keeps the keyboard focus on a note after pinning it", async () => {
+    const { iframeDoc, iframeQueries, user } = await openHome();
+    (await iframeQueries.findAllByRole("button", { name: "Pin note to top of Home" }))[0].focus();
+    await user.keyboard("{Enter}");
+    const unpin = await iframeQueries.findByRole("button", { name: "Unpin note" });
+    await waitFor(() => expect(iframeDoc.activeElement).toBe(unpin));
+  });
 });

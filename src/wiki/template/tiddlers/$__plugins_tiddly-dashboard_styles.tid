@@ -24,14 +24,14 @@ type: text/css
 
 .tiddly-tile-title { margin: 0 0 6px; font-family: var(--font-display); font-size: 15px; font-weight: 600; line-height: 20px; color: var(--foreground); }
 .tiddly-tile-title a { display: inline-flex; align-items: center; gap: 4px; margin: -4px -6px; padding: 4px 6px; border-radius: 6px; color: inherit; font-weight: inherit; text-decoration: none; }
-.tiddly-tile-title svg { color: var(--muted-foreground); opacity: 0; transition: opacity 120ms, transform 120ms; }
+.tiddly-tile-title svg { color: var(--muted-foreground); transition: transform 120ms; }
 .tiddly-tile-title a:hover { background: var(--accent); color: var(--accent-foreground); text-decoration: none; }
-.tiddly-tile-title a:is(:hover, :focus-visible) svg { opacity: 1; transform: translateX(2px); }
+.tiddly-tile-title a:is(:hover, :focus-visible) svg { transform: translateX(2px); }
 /* A tile that draws its own heading keeps it as its only title. */
 .home-widget-card:has(.home-widget-body :is(h1, h2, h3)) > .tiddly-tile-title-plain { display: none; }
 
-.tiddly-tile-text { margin: 0 0 8px; font-size: 12px; line-height: 18px; color: var(--muted-foreground); }
-.home-widget-body > :last-child > .tiddly-tile-text:last-child { margin-bottom: 0; }
+.tiddly-tile-text { margin: 0; font-size: 12px; line-height: 18px; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.tiddly-tile-text:has(+ *) { margin-bottom: 8px; }
 
 .tiddly-tile-list { margin: 0 -6px; padding: 0; list-style: none; font-size: 13px; line-height: 20px; }
 .tiddly-tile-list .tiddly-tile-row { display: block; width: 100%; padding: 4px 6px; border: 0; border-radius: 6px; background: transparent; color: var(--foreground); font: inherit; text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

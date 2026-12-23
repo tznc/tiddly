@@ -7,6 +7,6 @@ description: Cycle this note's Zettelkasten stage (fleeting / literature / perma
 <%if [<currentTiddler>has[zettel-id]] %>
 <$button tooltip="Change note stage" aria-label="Change note stage" class="tc-btn-invisible">
 <$action-cyclezetteltype $tiddler=<<currentTiddler>>/>
-{{$:/core/images/chevron-right}} <$text text={{{ [<currentTiddler>get[note-stage]] }}}/>
+{{$:/plugins/tiddly-zettelkasten/images/cycle-type}} <$text text={{{ [<currentTiddler>get[note-stage]] }}}/>
 </$button>
 <%endif%>
