@@ -112,8 +112,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const draftRef = useRef("");
   // Where the cursor was, for an edited card that an action moves to another column. Null when editing starts.
   const cursorRef = useRef<Cursor | null>(null);
-  // The card under the first press of a double-click. Selecting it scrolls the columns, so by the second click
-  // another card can be under the pointer.
+  // The card under the first press of a click or double-click. Closing an editor and selecting a card both move the
+  // cards, so another card can be under the pointer by the release or the second click.
   const pressedCardRef = useRef<string | null>(null);
 
   const nodes = loadNodes(rootTitle);
@@ -338,7 +338,6 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   };
 
   const handlers: CardHandlers = {
-    select,
     commitEdit,
     cancelEdit,
     editBlur: handleEditBlur,
@@ -373,9 +372,10 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
           pressedCardRef.current = card?.dataset.card ?? null;
         }}
         onClickCapture={(event) => {
-          if (event.detail !== 2 || pressedCardRef.current === null) return;
+          if (pressedCardRef.current === null) return;
           event.stopPropagation();
-          beginEdit(pressedCardRef.current);
+          if (event.detail === 2) beginEdit(pressedCardRef.current);
+          else select(pressedCardRef.current);
         }}
         className="flex min-h-0 flex-1 gap-[56px] overflow-x-auto overflow-y-hidden bg-muted/25 py-4 pl-5 pr-[56px] outline-none"
       >
@@ -428,7 +428,6 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 
 /** What a card needs from the board. */
 interface CardHandlers {
-  select: (title: string) => void;
   commitEdit: () => void;
   cancelEdit: () => void;
   editBlur: (event: ReactFocusEvent<HTMLElement>) => void;
@@ -543,10 +542,6 @@ const Card = memo(function Card({
           board().hover(title);
       }}
       onPointerLeave={() => board().hover(null)}
-      onClick={(event) => {
-        event.stopPropagation();
-        board().select(title);
-      }}
     >
       {editing ? (
         <textarea
