@@ -1,0 +1,15 @@
+id: test-block-comment-single-line
+valid:
+  - |
+    /* One line. */
+    describe("a", () => {});
+invalid:
+  - |
+    /* Line one.
+       Line two. */
+    describe("a", () => {});
+  - |
+    /**
+     * Doc comment.
+     */
+    describe("a", () => {});

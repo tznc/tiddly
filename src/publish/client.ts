@@ -1,0 +1,95 @@
+// Publishes the open wiki to pub.tiddly.app: build the site with TiddlyWiki
+// (site.ts), reserve a version with the publish Edge Function, upload every
+// file to its presigned R2 URL from Rust, then commit. Nothing goes live
+// unless every file uploaded.
+
+import { buildInteractiveSite, buildStaticSite, type Fields, type Tw } from "./site";
+
+export const PUBLIC_ORIGIN = "https://pub.tiddly.app";
+const SIGN_BATCH = 1000;
+
+export type PublishMode = "static" | "interactive";
+export type PublishOptions = { slug: string; mode: PublishMode; excludeTags: string[] };
+export type PublishStep = { step: "building" | "uploading" | "finishing" };
+
+export type PublishDeps = {
+  /** The wiki iframe's TiddlyWiki. */
+  tw: () => Tw;
+  /** The app's external TiddlyWiki core, for interactive sites. */
+  coreJs: (version: string) => Promise<string>;
+  tiddlers: () => Promise<Fields[]>;
+  username: () => Promise<string | null>;
+  publishedSlugs: () => Promise<string[]>;
+  /** claim_username(), straight to the database. */
+  claim: (name: string) => Promise<string>;
+  /** The publish Edge Function, with the user's session. */
+  call: (body: Record<string, unknown>) => Promise<Record<string, unknown>>;
+  upload: (files: { url: string; body: string; contentType: string }[]) => Promise<void>;
+};
+
+const TYPES: Record<string, string> = {
+  html: "text/html; charset=utf-8",
+  css: "text/css; charset=utf-8",
+  js: "text/javascript; charset=utf-8",
+  xml: "application/xml; charset=utf-8",
+};
+const contentType = (path: string) => TYPES[path.slice(path.lastIndexOf(".") + 1)] ?? "application/octet-stream";
+
+export const publishWiki = async (
+  deps: PublishDeps,
+  options: PublishOptions,
+  onStep: (step: PublishStep) => void = () => {},
+): Promise<string> => {
+  const username = await deps.username();
+  if (!username) throw new Error("Claim a username first");
+
+  onStep({ step: "building" });
+  const tw = deps.tw();
+  const tiddlers = await deps.tiddlers();
+  const site = {
+    username,
+    slug: options.slug,
+    mode: options.mode,
+    excludeTags: options.excludeTags,
+    publicOrigin: PUBLIC_ORIGIN,
+  };
+  const files =
+    options.mode === "static"
+      ? buildStaticSite(tw, tiddlers, site)
+      : buildInteractiveSite(tw, tiddlers, site, await deps.coreJs(tw.version));
+  const paths = Object.keys(files);
+  const encoder = new TextEncoder();
+  const size = paths.reduce((n, p) => n + encoder.encode(files[p]).length, 0);
+
+  onStep({ step: "uploading" });
+  const { wikiId, version } = (await deps.call({
+    action: "begin",
+    slug: options.slug,
+    mode: options.mode,
+    size,
+    files: paths.length,
+  })) as { wikiId: string; version: string };
+  const urls: Record<string, string> = {};
+  for (let i = 0; i < paths.length; i += SIGN_BATCH) {
+    const signed = await deps.call({ action: "sign", wikiId, version, paths: paths.slice(i, i + SIGN_BATCH) });
+    Object.assign(urls, signed.urls);
+  }
+  await deps.upload(paths.map((p) => ({ url: urls[p], body: files[p], contentType: contentType(p) })));
+
+  onStep({ step: "finishing" });
+  const done = await deps.call({ action: "commit", wikiId, version });
+  return String(done.url);
+};
+
+export const unpublishWiki = async (deps: PublishDeps, slug: string) => {
+  await deps.call({ action: "unpublish", slug });
+};
+
+// With published wikis, renaming must move their routes, which only the
+// publish function can do; otherwise claim straight in the database.
+export const claimUsername = async (deps: PublishDeps, name: string): Promise<string> => {
+  const wanted = name.trim().toLowerCase();
+  if ((await deps.publishedSlugs()).length === 0) return deps.claim(wanted);
+  const { username } = await deps.call({ action: "rename", username: wanted });
+  return String(username);
+};

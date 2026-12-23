@@ -8,21 +8,20 @@ const linked: SyncStatus = {
   keysReady: true,
   linkedWikiId: "w1",
   pending: 0,
+  nextRoundAt: null,
+  queuePosition: null,
 };
 const unlinked: SyncStatus = { ...linked, linkedWikiId: null };
 
 const setup = (status: SyncStatus, rounds: Array<SyncReport | Error> = []) => {
   const syncNow = vi.fn(async () => {
-    const next = rounds.shift() ?? { pushed: 0, pulled: 0 };
+    const next = rounds.shift() ?? { pushed: 0, pulled: 0, skipped: 0, rejected: 0 };
     if (next instanceof Error) throw next;
     return next;
   });
   const syncStatus = vi.fn(async () => status);
   const onPulled = vi.fn();
-  const driver = new SyncDriver(
-    { syncNow, syncStatus, onPulled },
-    { intervalMs: 30_000, debounceMs: 1_000 },
-  );
+  const driver = new SyncDriver({ syncNow, syncStatus, onPulled }, { intervalMs: 30_000, debounceMs: 1_000 });
   return { driver, syncNow, syncStatus, onPulled };
 };
 
@@ -31,10 +30,8 @@ describe("SyncDriver", () => {
   afterEach(() => vi.useRealTimers());
 
   it("shows the pending count after the round, not from before it", async () => {
-    const { driver, syncStatus } = setup(linked, [{ pushed: 3, pulled: 0 }]);
-    syncStatus
-      .mockResolvedValueOnce({ ...linked, pending: 3 })
-      .mockResolvedValue({ ...linked, pending: 0 });
+    const { driver, syncStatus } = setup(linked, [{ pushed: 3, pulled: 0, skipped: 0, rejected: 0 }]);
+    syncStatus.mockResolvedValueOnce({ ...linked, pending: 3 }).mockResolvedValue({ ...linked, pending: 0 });
     driver.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(driver.state.status?.pending).toBe(0);
@@ -42,9 +39,7 @@ describe("SyncDriver", () => {
   });
 
   it("syncs on start, on an interval and refreshes the wiki after pulling", async () => {
-    const { driver, syncNow, onPulled } = setup(linked, [
-      { pushed: 0, pulled: 2 },
-    ]);
+    const { driver, syncNow, onPulled } = setup(linked, [{ pushed: 0, pulled: 2, skipped: 0, rejected: 0 }]);
     driver.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(syncNow).toHaveBeenCalledTimes(1);
@@ -89,7 +84,7 @@ describe("SyncDriver", () => {
     syncNow.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
-          release = () => resolve({ pushed: 1, pulled: 0 });
+          release = () => resolve({ pushed: 1, pulled: 0, skipped: 0, rejected: 0 });
         }),
     );
     driver.start();
@@ -105,9 +100,7 @@ describe("SyncDriver", () => {
   });
 
   it("records a blocking error and stops interval rounds until asked again", async () => {
-    const { driver, syncNow } = setup(linked, [
-      new Error("payment_required: Sync requires a paid subscription."),
-    ]);
+    const { driver, syncNow } = setup(linked, [new Error("payment_required: Sync requires a paid subscription.")]);
     const seen: Array<string | null> = [];
     driver.subscribe((state) => seen.push(state.lastError));
     driver.start();
@@ -122,5 +115,35 @@ describe("SyncDriver", () => {
     expect(driver.state.lastError).toBeNull();
     expect(seen).toContain("payment_required");
     driver.stop();
+  });
+
+  it("re-reads status after a free-plan wait so the panel shows the next round", async () => {
+    const waiting: SyncStatus = { ...linked, pending: 2, nextRoundAt: "2026-12-18T10:00:00Z", queuePosition: 1 };
+    const { driver, syncStatus } = setup(linked, [new Error("rate_limited: Free sync runs once an hour.")]);
+    syncStatus.mockResolvedValueOnce(linked).mockResolvedValueOnce(waiting);
+    driver.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(driver.state.lastError).toBe("rate_limited");
+    expect(driver.state.status).toEqual(waiting);
+    driver.stop();
+  });
+
+  it("keeps trying after a rate limit but stops on quota and wiki-limit errors", async () => {
+    for (const [code, calls] of [
+      ["rate_limited", 4],
+      ["quota_exceeded", 1],
+      ["wiki_limit", 1],
+    ] as const) {
+      const { driver, syncNow } = setup(linked, [
+        new Error(`${code}: x`),
+        new Error(`${code}: x`),
+        new Error(`${code}: x`),
+        new Error(`${code}: x`),
+      ]);
+      driver.start();
+      await vi.advanceTimersByTimeAsync(90_000);
+      expect(syncNow, code).toHaveBeenCalledTimes(calls);
+      driver.stop();
+    }
   });
 });

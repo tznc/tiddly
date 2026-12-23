@@ -1,0 +1,95 @@
+import { type ReactElement, useState } from "react";
+
+import { ColumnBoard, dragCardProps } from "../components/column-board";
+import { Badge } from "../components/ui/badge";
+import { Card, CardContent } from "../components/ui/card";
+import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { cn } from "../lib/utils";
+import { AgendaPage, useWikiVersion } from "./agenda-ui";
+import type { Fields } from "./org-core";
+import { buildTodoBoard, TODO_ITEMS_FILTER } from "./todo-board";
+import { nextTodoPatch, readTodoSequence, TODO_KEYWORDS_CONFIG, toFloating } from "./todo-actions";
+
+declare const $tw: {
+  Tiddler: new (...parts: unknown[]) => unknown;
+  wiki: {
+    filterTiddlers(filter: string): string[];
+    getTiddler(title: string): { fields: Fields } | undefined;
+    getTiddlerText(title: string): string | undefined;
+    addTiddler(tiddler: unknown): void;
+  };
+  rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
+};
+
+const CARD_MIME = "text/x-tiddly-org-task";
+
+/** Kanban of tiddlers with a `todo` field; dropping a card sets its state like the chip does. */
+export function TodoBoard({ navigate }: { navigate: (title: string) => void }): ReactElement {
+  useWikiVersion();
+  const seq = readTodoSequence($tw.wiki.getTiddlerText(TODO_KEYWORDS_CONFIG));
+  const items = $tw.wiki.filterTiddlers(TODO_ITEMS_FILTER).flatMap((title) => {
+    const tiddler = $tw.wiki.getTiddler(title);
+    return tiddler ? [{ title, fields: tiddler.fields }] : [];
+  });
+  const setState = (keyword: string, title: string) => {
+    const tiddler = $tw.wiki.getTiddler(title);
+    if (!tiddler) return;
+    $tw.wiki.addTiddler(new $tw.Tiddler(tiddler, nextTodoPatch(tiddler.fields, seq, toFloating(new Date()), keyword)));
+    $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
+  };
+  return (
+    <div data-tiddly-part="org-board">
+      <ColumnBoard
+        mime={CARD_MIME}
+        onDrop={setState}
+        columns={buildTodoBoard(items, seq).map((column) => ({
+          id: column.keyword,
+          name: column.keyword,
+          droppable: true,
+          count: column.cards.length,
+          cards: column.cards.map((card) => (
+            <Card
+              key={card.title}
+              className={cn("cursor-grab text-[12px]", column.done && "opacity-70")}
+              data-todo-card={card.title}
+              {...dragCardProps(CARD_MIME, card.title)}
+            >
+              <CardContent className="flex items-center gap-1.5 p-2.5">
+                {card.priority && <Badge>#{card.priority}</Badge>}
+                <button
+                  type="button"
+                  className={cn(
+                    "min-w-0 flex-1 truncate text-left font-medium hover:underline",
+                    column.done && "line-through",
+                  )}
+                  onClick={() => navigate(card.title)}
+                  title={card.title}
+                >
+                  {card.title}
+                </button>
+              </CardContent>
+            </Card>
+          )),
+        }))}
+      />
+    </div>
+  );
+}
+
+/** The Calendar page's Agenda tab: the dated agenda or the TODO board. */
+export function AgendaTab({ navigate }: { navigate: (title: string) => void }): ReactElement {
+  const [mode, setMode] = useState<"agenda" | "board">("agenda");
+  return (
+    <div className="flex flex-col gap-3">
+      <Tabs className="gap-1 self-start border-b border-border">
+        <TabsTrigger active={mode === "agenda"} onClick={() => setMode("agenda")}>
+          Agenda
+        </TabsTrigger>
+        <TabsTrigger active={mode === "board"} onClick={() => setMode("board")}>
+          Board
+        </TabsTrigger>
+      </Tabs>
+      {mode === "board" ? <TodoBoard navigate={navigate} /> : <AgendaPage navigate={navigate} />}
+    </div>
+  );
+}

@@ -8,7 +8,10 @@ declare const $tw: {
     isDate(value: unknown): value is Date;
     stringifyDate(value: Date): string;
     stringifyList(values: string[]): string;
-    Logger: new (name: string, options?: Record<string, unknown>) => {
+    Logger: new (
+      name: string,
+      options?: Record<string, unknown>,
+    ) => {
       setSaveBuffer(buffer: unknown): void;
       log(message: string, ...args: unknown[]): void;
     };
@@ -16,7 +19,7 @@ declare const $tw: {
   modules?: {
     forEachModuleOfType(
       moduleType: string,
-      callback: (title: string, module: { adaptorClass?: unknown }) => void,
+      callback: (title: string, module: { adaptorClass?: unknown; transform?: SaveTransform }) => void,
     ): void;
   };
   syncer?: {
@@ -26,6 +29,8 @@ declare const $tw: {
     };
   };
 };
+
+type SaveTransform = (title: string, fields: Record<string, string>, wiki: unknown) => Record<string, string> | null;
 
 interface Tiddler {
   fields: Record<string, unknown>;
@@ -75,11 +80,7 @@ type StatusCallback = (
 ) => void;
 
 type SkinnyTiddlersCallback = (error: Error | null, tiddlers?: TwFields[]) => void;
-type SaveTiddlerCallback = (
-  error: Error | null,
-  adaptorInfo?: { bag: string },
-  revision?: string | null,
-) => void;
+type SaveTiddlerCallback = (error: Error | null, adaptorInfo?: { bag: string }, revision?: string | null) => void;
 type LoadTiddlerCallback = (error: Error | null, tiddler?: TwFields) => void;
 type DeleteTiddlerCallback = (error: Error | null, ignored?: null) => void;
 
@@ -122,10 +123,7 @@ interface SyncAdaptor {
   getTiddlerRevision(title: string): string | null;
   getStatus(callback: StatusCallback): void;
   getSkinnyTiddlers(callback: SkinnyTiddlersCallback): void;
-  getUpdatedTiddlers?(
-    syncer: SyncerForUpdatedTiddlers,
-    callback: GetUpdatedTiddlersCallback,
-  ): void;
+  getUpdatedTiddlers?(syncer: SyncerForUpdatedTiddlers, callback: GetUpdatedTiddlersCallback): void;
   setLoggerSaveBuffer?(loggerForSaving: unknown): void;
   login?(username: string, password: string, callback: (error: Error | null) => void): void;
   logout?(callback: (error: Error | null) => void): void;
@@ -205,6 +203,15 @@ type PendingSaveEntry = {
       if (typeof name === "string" && value !== undefined) {
         result[name] = normalizeFieldValue(value);
       }
+    });
+    return result;
+  }
+
+  /** Applies each `tiddly-save-transform` module (e.g. Markdown storage) to the fields sent to disk. */
+  function applySaveTransforms(title: string, fields: TwFields, wiki: Wiki): TwFields {
+    let result = fields;
+    $tw.modules?.forEachModuleOfType("tiddly-save-transform", (_moduleTitle, mod) => {
+      result = mod.transform?.(title, result, wiki) ?? result;
     });
     return result;
   }
@@ -379,7 +386,9 @@ type PendingSaveEntry = {
       // onto this window. Retry shortly; the bridge will be present once onLoad fires.
       this.logger.log("getStatus: bridge not ready, retrying in 200ms");
       console.warn("[tiddly:adaptor] getStatus: bridge not ready, will retry");
-      setTimeout(() => { this.getStatus(callback); }, 200);
+      setTimeout(() => {
+        this.getStatus(callback);
+      }, 200);
       return;
     }
     b.tw_get_status()
@@ -406,7 +415,10 @@ type PendingSaveEntry = {
       });
   };
 
-  LocalTauriAdaptor.prototype.getSkinnyTiddlers = function (this: LocalAdaptorInstance, callback: SkinnyTiddlersCallback) {
+  LocalTauriAdaptor.prototype.getSkinnyTiddlers = function (
+    this: LocalAdaptorInstance,
+    callback: SkinnyTiddlersCallback,
+  ) {
     this.logger.log("getSkinnyTiddlers: tw_get_skinny_tiddlers");
     getBridge()
       .tw_get_skinny_tiddlers()
@@ -447,9 +459,7 @@ type PendingSaveEntry = {
           const incomingRevision = String(fields.revision ?? "");
           const info = syncer.tiddlerInfo[title];
           const currRevision =
-            info != null && info.revision != null && info.revision !== undefined
-              ? String(info.revision)
-              : null;
+            info != null && info.revision != null && info.revision !== undefined ? String(info.revision) : null;
           if (currRevision !== incomingRevision) {
             modifications.push(title);
           }
@@ -510,7 +520,7 @@ type PendingSaveEntry = {
       return;
     }
     const bag = String(fields.bag ?? options?.tiddlerInfo?.adaptorInfo?.bag ?? DEFAULT_BAG);
-    queuePendingSave(this, title, fields, bag, callback);
+    queuePendingSave(this, title, applySaveTransforms(title, fields, this.wiki), bag, callback);
     scheduleDebouncedFlush(this);
     this.logger.log("saveTiddler: queued", title, {
       pending: Object.keys(this.pendingSaveQueue).length,
@@ -580,11 +590,11 @@ type PendingSaveEntry = {
   }
 
   // Diagnostic: after TW boot settles, dump syncer state to console.
-  setTimeout(function() {
+  setTimeout(function () {
     const syncer = typeof $tw !== "undefined" ? $tw.syncer : null;
     let adaptorCount = 0;
     if (typeof $tw !== "undefined" && $tw.modules) {
-      $tw.modules.forEachModuleOfType("syncadaptor", function(title, mod) {
+      $tw.modules.forEachModuleOfType("syncadaptor", function (title, mod) {
         adaptorCount++;
         console.log("[tiddly:adaptor] discovered syncadaptor:", title, "adaptorClass:", !!mod.adaptorClass);
       });

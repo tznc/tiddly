@@ -12,10 +12,7 @@ declare const $tw: {
   browser?: boolean;
   Tiddler: new (...args: unknown[]) => unknown;
   hooks?: {
-    addHook: (
-      name: string,
-      fn: (event: Record<string, unknown>) => Record<string, unknown>
-    ) => void;
+    addHook: (name: string, fn: (event: Record<string, unknown>) => Record<string, unknown>) => void;
   };
   wiki?: {
     addTiddler(tiddler: unknown): void;
@@ -54,11 +51,7 @@ interface AllManager extends WidgetInstance {
 
 const Widget = require("$:/core/modules/widgets/widget.js").widget;
 
-function removeTitleFromStoryList(
-  wiki: Wiki,
-  storyTitle: string,
-  title: string
-): void {
+function removeTitleFromStoryList(wiki: Wiki, storyTitle: string, title: string): void {
   const storyList = wiki.getTiddlerList(storyTitle);
   const next: string[] = [];
   let changed = false;
@@ -71,16 +64,10 @@ function removeTitleFromStoryList(
   }
   if (!changed) return;
   const storyTiddler = wiki.getTiddler(storyTitle);
-  wiki.addTiddler(
-    new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next })
-  );
+  wiki.addTiddler(new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next }));
 }
 
-function AllManagerWidget(
-  this: AllManager,
-  parseTreeNode: unknown,
-  options: unknown
-) {
+function AllManagerWidget(this: AllManager, parseTreeNode: unknown, options: unknown) {
   this.initialise(parseTreeNode, options);
 }
 AllManagerWidget.prototype = new Widget(undefined, undefined);
@@ -91,15 +78,11 @@ AllManagerWidget.prototype.renderPage = function (this: AllManager) {
     React.createElement(AllListPage, {
       navigate: (title: string) => self.dispatchEvent({ type: "tm-navigate", navigateTo: title }),
       version: this.__version,
-    })
+    }),
   );
 };
 
-AllManagerWidget.prototype.render = function (
-  this: AllManager,
-  parent,
-  nextSibling
-) {
+AllManagerWidget.prototype.render = function (this: AllManager, parent, nextSibling) {
   this.parentDomNode = parent;
   this.computeAttributes();
   this.execute();
@@ -114,12 +97,9 @@ AllManagerWidget.prototype.render = function (
 
 AllManagerWidget.prototype.execute = function () {};
 
-AllManagerWidget.prototype.refresh = function (
-  this: AllManager,
-  changedTiddlers: Record<string, boolean>
-) {
+AllManagerWidget.prototype.refresh = function (this: AllManager, changedTiddlers: Record<string, boolean>) {
   const significant = Object.keys(changedTiddlers).some(
-    (title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/")
+    (title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/"),
   );
   if (significant && this.__root) {
     this.__version += 1;

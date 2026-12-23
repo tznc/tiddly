@@ -146,7 +146,13 @@ describe("srs-core: review log", () => {
   });
 
   it("appends JSON lines and reads them back", () => {
-    const first = { cardId: "a", grade: "good" as const, reviewedAt: NOW.toISOString(), phaseBefore: "new" as const, due: NOW.toISOString() };
+    const first = {
+      cardId: "a",
+      grade: "good" as const,
+      reviewedAt: NOW.toISOString(),
+      phaseBefore: "new" as const,
+      due: NOW.toISOString(),
+    };
     const second = { ...first, cardId: "b", grade: "again" as const };
     const text = appendLogEntry(appendLogEntry("", first), second);
     expect(text.split("\n").filter(Boolean)).toHaveLength(2);

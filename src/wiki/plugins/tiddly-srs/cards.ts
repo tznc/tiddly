@@ -73,7 +73,11 @@ function card(
 
 export function parseCards(title: string, fields: Record<string, unknown>): ParsedCard[] {
   const text = typeof fields.text === "string" ? fields.text : "";
-  if (String(fields[FLASHCARD_FIELD] ?? "").trim().toLowerCase() === "yes") {
+  if (
+    String(fields[FLASHCARD_FIELD] ?? "")
+      .trim()
+      .toLowerCase() === "yes"
+  ) {
     const id = typeof fields[ID_FIELD] === "string" && fields[ID_FIELD] ? (fields[ID_FIELD] as string) : undefined;
     return text.trim() ? [card(title, "note", title, text.trim(), -1, id)] : [];
   }
@@ -97,7 +101,8 @@ export function parseCards(title: string, fields: Record<string, unknown>): Pars
         answer.push(lines[i]!.slice(1).trim());
       }
       const question = content.slice(1).trim();
-      if (question && answer.length) cards.push(card(title, "definition", question, answer.join("\n\n"), i - answer.length, id));
+      if (question && answer.length)
+        cards.push(card(title, "definition", question, answer.join("\n\n"), i - answer.length, id));
       continue;
     }
 

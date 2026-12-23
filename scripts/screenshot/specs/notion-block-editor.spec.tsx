@@ -28,7 +28,11 @@ it("captures the wikitext block editor rendering a raw HTML block and swapping t
 
   await waitFor(
     () => {
-      const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } } }).$tw;
+      const tw = (
+        iframeWin as unknown as {
+          $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } };
+        }
+      ).$tw;
       expect(tw.wiki.getTiddler("Html Block Note")?.fields?.text).toBe(htmlSource);
     },
     { timeout: 15000 },
@@ -37,7 +41,9 @@ it("captures the wikitext block editor rendering a raw HTML block and swapping t
 
   const calloutDiv = await waitFor(
     () => {
-      const frame = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Html Block Note"]') as HTMLElement | null;
+      const frame = iframeBody.querySelector(
+        '.tc-tiddler-frame[data-tiddler-title="Html Block Note"]',
+      ) as HTMLElement | null;
       const div = frame?.querySelector<HTMLElement>('div[class~="callout"]');
       expect(div).toBeTruthy();
       return div as HTMLElement;
@@ -60,7 +66,9 @@ it("captures the wikitext block editor rendering a raw HTML block and swapping t
 
   const textarea = await waitFor(
     () => {
-      const frame = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Html Block Note"]') as HTMLElement | null;
+      const frame = iframeBody.querySelector(
+        '.tc-tiddler-frame[data-tiddler-title="Html Block Note"]',
+      ) as HTMLElement | null;
       const el = frame?.querySelector<HTMLTextAreaElement>('[data-block="htmlBlock"] textarea');
       expect(el).toBeTruthy();
       return el as HTMLTextAreaElement;
@@ -87,7 +95,9 @@ it("captures a new note typed with Notion-style shortcuts saving as real wikitex
   await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
   const frame = await waitFor(
     () => {
-      const element = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Untitled"]') as HTMLElement | null;
+      const element = iframeBody.querySelector(
+        '.tc-tiddler-frame[data-tiddler-title="Untitled"]',
+      ) as HTMLElement | null;
       expect(element?.querySelector(".ProseMirror")).toBeTruthy();
       return element as HTMLElement;
     },

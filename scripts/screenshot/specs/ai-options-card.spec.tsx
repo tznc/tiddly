@@ -17,7 +17,12 @@ const REPLY = [
         { label: "Timeline", description: "Cards ordered by due date" },
       ],
     },
-    { question: "Which columns?", multiple: true, allowOther: false, options: ["Todo", "Running", "Needs input", "Done"] },
+    {
+      question: "Which columns?",
+      multiple: true,
+      allowOther: false,
+      options: ["Todo", "Running", "Needs input", "Done"],
+    },
   ]),
   "```",
 ].join("\n");
@@ -38,7 +43,10 @@ it("captures an agent options card being answered", async () => {
   await user.type(pane.getByPlaceholderText(/ask the agent/i), "Set up a board for my agents");
   await user.click(pane.getByRole("button", { name: "Send" }));
   act(() => {
-    emitEvent("ai-event", { runId: "r1", event: { kind: "done", result: REPLY, isError: false, providerSessionId: "s1", costUsd: null } });
+    emitEvent("ai-event", {
+      runId: "r1",
+      event: { kind: "done", result: REPLY, isError: false, providerSessionId: "s1", costUsd: null },
+    });
     emitEvent("ai-exit", { runId: "r1", exitCode: 0, error: null });
   });
   await pane.findByText("Which layout?");

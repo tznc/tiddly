@@ -28,9 +28,7 @@ describe("crud", () => {
       expect(wiki!.listTidBasenames().length).toBe(tidCountBefore + 1);
       const onDisk = wiki!
         .listTidBasenames()
-        .some((basename) =>
-            Verifier.tiddlerContains(path.join(wiki!.tiddlersDir, basename), viewBody)
-        );
+        .some((basename) => Verifier.tiddlerContains(path.join(wiki!.tiddlersDir, basename), viewBody));
       expect(onDisk).toBeTruthy();
     });
   });
@@ -38,29 +36,31 @@ describe("crud", () => {
   it("delete tiddler", async () => {
     render(<App />);
     wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await wiki.open();
     await twPutTiddler("ToDelete", { text: "some content to delete" });
-    const {  iframeQueries, user } = await wiki.open();
-    
-    await user.click( await iframeQueries.findByText("All", { selector: "button *" })); 
-    await user.click( await iframeQueries.findByTitle("More actions", { selector: "button" }));
-    await user.click( await iframeQueries.findByTitle("Delete this tiddler", { selector: "button" }));
-    await user.click( await iframeQueries.findByText("All", { selector: "button *" }));
-    expect(iframeQueries.queryByText("ToDelete")).toBeNull();
-    expect(iframeQueries.queryByText("some content to delete")).toBeNull();
 
-    const onDisk = wiki!
-    .listTidBasenames()
-    .some((basename) =>
-        Verifier.tiddlerContains(path.join(wiki!.tiddlersDir, basename), "some content to delete")
-    );
-  expect(onDisk).toBeFalsy();
+    await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
+    await user.click(await iframeQueries.findByText("ToDelete"));
+    await user.click(await iframeQueries.findByRole("button", { name: "Open" }));
+    await user.click(await iframeQueries.findByTitle("More actions", { selector: "button" }));
+    iframeWin.confirm = () => true;
+    await user.click(await iframeQueries.findByTitle("Delete this tiddler", { selector: "button" }));
+    await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
+    await waitFor(() => {
+      expect(iframeQueries.queryByText("ToDelete")).toBeNull();
+      expect(iframeQueries.queryByText("some content to delete")).toBeNull();
+      const onDisk = wiki!
+        .listTidBasenames()
+        .some((basename) => Verifier.tiddlerContains(path.join(wiki!.tiddlersDir, basename), "some content to delete"));
+      expect(onDisk).toBeFalsy();
+    });
   });
 
   it("renders sidebar buttons", async () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeBody } = await wiki.open();
-    const sidebar = iframeBody.querySelector("aside.sb");
+    const sidebar = iframeBody.querySelector('[data-slot="sidebar"]');
     expect(sidebar).toBeTruthy();
     const sidebarText = sidebar?.textContent ?? "";
 

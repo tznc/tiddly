@@ -1,17 +1,11 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactElement } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Card } from "../components/ui/card";
-import {
-  Dialog,
-  DialogBody,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../components/ui/dialog";
+import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
+import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import {
   buildGoogleCalendarUrl,
   buildIcsForEvent,
@@ -35,11 +29,17 @@ export interface CalendarWikiAdapter {
   saveTiddler(title: string, fields: Record<string, string>): void;
   deleteTiddler(title: string): void;
   navigate(title: string): void;
+  /** Tiddlers tagged for the `calendar-views` anchor, shown as tabs after Events. */
+  listViews(): { title: string; caption: string }[];
+  /** Renders a view tiddler into `container`; returns a cleanup function. */
+  mountView(container: HTMLElement, title: string): () => void;
 }
 
 type CalendarBridge = {
   pick_ics_files?: () => Promise<string[]>;
-  import_tiddler_files?: (paths: string[]) => Promise<{ imported: string[]; errors: Array<{ path: string; message: string }> }>;
+  import_tiddler_files?: (
+    paths: string[],
+  ) => Promise<{ imported: string[]; errors: Array<{ path: string; message: string }> }>;
   calendar_open_url?: (url: string) => Promise<void>;
   calendar_export_ics_file?: (fileName: string, contents: string) => Promise<string>;
 };
@@ -139,7 +139,15 @@ interface EventDialogProps {
   onDelete?: () => void;
 }
 
-function EventDialog({ open, form, isEditing, onChange, onCancel, onSubmit, onDelete }: EventDialogProps): ReactElement {
+function EventDialog({
+  open,
+  form,
+  isEditing,
+  onChange,
+  onCancel,
+  onSubmit,
+  onDelete,
+}: EventDialogProps): ReactElement {
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onCancel()}>
       <DialogContent className="sm:max-w-md">
@@ -281,8 +289,8 @@ function ImportConfirmDialog({ paths, onCancel, onConfirm }: ImportConfirmProps)
         </DialogHeader>
         <DialogBody>
           <p className="mb-2 text-sm text-muted-foreground">
-            Each event becomes a tiddler. An event's description can contain wikitext macros that
-            run once imported — only import calendars you trust.
+            Each event becomes a tiddler. An event's description can contain wikitext macros that run once imported —
+            only import calendars you trust.
           </p>
           {paths ? (
             <ul className="m-0 max-h-40 list-none space-y-1 overflow-y-auto rounded-md border border-border bg-muted/50 p-3 text-sm">
@@ -307,13 +315,7 @@ function ImportConfirmDialog({ paths, onCancel, onConfirm }: ImportConfirmProps)
   );
 }
 
-function EventCard({
-  event,
-  onEdit,
-}: {
-  event: CalendarEvent;
-  onEdit: (event: CalendarEvent) => void;
-}): ReactElement {
+function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: CalendarEvent) => void }): ReactElement {
   const color = colorForSource(event.source);
   const [status, setStatus] = useState<string | null>(null);
 
@@ -346,7 +348,7 @@ function EventCard({
 
   return (
     <Card className="flex items-stretch gap-3 overflow-hidden p-0" style={{ borderLeft: `4px solid ${color.bar}` }}>
-      <div className="flex-1 py-2.5 pr-3">
+      <div className="flex-1 py-2.5 pr-3 pl-3">
         <div className="flex items-start justify-between gap-2">
           <button
             type="button"
@@ -380,6 +382,12 @@ function EventCard({
   );
 }
 
+function ViewHost({ title, mount }: { title: string; mount: CalendarWikiAdapter["mountView"] }): ReactElement {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => (ref.current ? mount(ref.current, title) : undefined), [title, mount]);
+  return <div ref={ref} data-tiddly-part="calendar:view" />;
+}
+
 export interface CalendarPageProps {
   wiki: CalendarWikiAdapter;
 }
@@ -392,6 +400,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   const [pendingImportPaths, setPendingImportPaths] = useState<string[] | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [activeSource, setActiveSource] = useState<string | "all">("all");
+  const [activeView, setActiveView] = useState<string | null>(null);
 
   useEffect(() => {
     const handler = () => setRefreshToken((token) => token + 1);
@@ -400,6 +409,8 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   }, []);
 
   const events = useMemo(() => loadEvents(wiki), [wiki, refreshToken]);
+  const views = useMemo(() => wiki.listViews(), [wiki, refreshToken]);
+  const shownView = views.some((view) => view.title === activeView) ? activeView : null;
   const sources = useMemo(
     () => [...new Set(events.map((e) => e.source).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
     [events],
@@ -505,7 +516,24 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         </div>
       </div>
 
-      {sources.length > 0 ? (
+      {views.length > 0 ? (
+        <div data-tiddly-part="calendar:tabs" className="mb-3">
+          <Tabs className="gap-1 border-b border-border">
+            <TabsTrigger active={shownView === null} onClick={() => setActiveView(null)}>
+              Events
+            </TabsTrigger>
+            {views.map((view) => (
+              <TabsTrigger key={view.title} active={shownView === view.title} onClick={() => setActiveView(view.title)}>
+                {view.caption}
+              </TabsTrigger>
+            ))}
+          </Tabs>
+        </div>
+      ) : null}
+
+      {shownView ? <ViewHost title={shownView} mount={wiki.mountView} /> : null}
+
+      {!shownView && sources.length > 0 ? (
         <div className="mb-3 flex flex-wrap gap-1.5">
           <button
             type="button"
@@ -536,13 +564,13 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         </div>
       ) : null}
 
-      {importMessage ? (
+      {!shownView && importMessage ? (
         <div className="mb-3 rounded border border-border bg-muted/50 p-2 text-xs text-muted-foreground">
           {importMessage}
         </div>
       ) : null}
 
-      {groups.length === 0 ? (
+      {shownView ? null : groups.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
           No events yet. Create one, or import an .ics calendar.
         </div>
@@ -572,7 +600,11 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         onSubmit={handleSubmit}
         onDelete={editingTitle ? handleDelete : undefined}
       />
-      <ImportConfirmDialog paths={pendingImportPaths} onCancel={() => setPendingImportPaths(null)} onConfirm={() => void confirmImport()} />
+      <ImportConfirmDialog
+        paths={pendingImportPaths}
+        onCancel={() => setPendingImportPaths(null)}
+        onConfirm={() => void confirmImport()}
+      />
     </section>
   );
 }

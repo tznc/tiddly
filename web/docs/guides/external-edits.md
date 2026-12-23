@@ -1,0 +1,16 @@
+---
+description: "Check wikitext changes from an external editor and diagnose a stale or missing note."
+---
+
+# Edit tiddler files outside Tiddly
+
+Avoid editing the same tiddler in two places at once. For a bulk rewrite, [back up](./back-up-wiki.md), close Tiddly and stop any other writer first.
+
+1. Choose a disposable `.tid` file and confirm its `title` field. Preserve the blank line between metadata and text.
+2. Change a sentence in the body and save the file. Keep its title and filename unchanged.
+3. Return focus to Tiddly. The app requests a refresh on focus and also polls for updates. Open the title through the command menu and check the sentence.
+4. For custom markup, compare the stored text after another save and reload. Use the [wikitext check](./edit-wikitext.md) before running the same conversion across a folder.
+
+## If changes are missing
+
+Check the wiki root and search by the **title field**. A filename change alone does not rename that field. Look for another file with the same title, an unsupported extension or a missing `title` header. Inspect [file formats](../reference/file-formats.md). Preserve both versions separately before resolving conflicting edits.

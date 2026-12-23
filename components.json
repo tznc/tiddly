@@ -1,21 +1,21 @@
 {
-    "$schema": "https://ui.shadcn.com/schema.json",
-    "style": "radix-nova",
-    "rsc": false,
-    "tsx": true,
-    "tailwind": {
-      "config": "",
-      "css": "src/wiki/template-src/themes/tiddly-theme/tiddlers/shadcn.tw.css",
-      "baseColor": "neutral",
-      "cssVariables": true,
-      "prefix": ""
-    },
-    "aliases": {
-      "components": "@/src/components",
-      "utils": "@/src/lib/utils",
-      "ui": "@/src/components",
-      "lib": "@/src/wiki/plugins/lib",
-      "hooks": "@/src/wiki/plugins/hooks"
-    },
-    "iconLibrary": "lucide"
-  }
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "radix-nova",
+  "rsc": false,
+  "tsx": true,
+  "tailwind": {
+    "config": "",
+    "css": "src/wiki/template-src/themes/tiddly-theme/tiddlers/shadcn.tw.css",
+    "baseColor": "neutral",
+    "cssVariables": true,
+    "prefix": ""
+  },
+  "aliases": {
+    "components": "@/src/components",
+    "utils": "@/src/lib/utils",
+    "ui": "@/src/components",
+    "lib": "@/src/wiki/plugins/lib",
+    "hooks": "@/src/wiki/plugins/hooks"
+  },
+  "iconLibrary": "lucide"
+}

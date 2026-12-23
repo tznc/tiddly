@@ -5,14 +5,23 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { build as esbuildBuild } from "esbuild";
+import { type BuildOptions, build as esbuildRawBuild } from "esbuild";
 import postcss from "postcss";
 import tailwindcss from "@tailwindcss/postcss";
 import autoprefixer from "autoprefixer";
 import { type Plugin, transformWithEsbuild } from "vite";
+import { themeCss } from "../themes/css";
+import { COLOR_SCHEMES_FIELD, STYLE_TAG, TIDDLY_THEME } from "../themes/contract";
+import { FIRST_PARTY_THEMES } from "../themes/first-party";
 import { FIRST_PARTY_PLUGINS } from "../wiki/plugins/registry";
 import { foldIntoPluginPacks } from "./first-party-packs";
+import { excalidrawBundlePlugin } from "./excalidraw-bundle";
 import { inlineFontsourceCss } from "./font-faces";
+
+// TIDDLY_MINIFY_WIKI=1 minifies every bundle. The site build (web/plugins/app-shell.ts)
+// sets it: Cloudflare Pages serves files up to 25 MiB. The desktop build stays readable.
+const esbuildBuild = <T extends BuildOptions>(options: T) =>
+  esbuildRawBuild({ ...options, minify: options.minify || process.env.TIDDLY_MINIFY_WIKI === "1" });
 
 const execFileAsync = promisify(execFile);
 
@@ -113,6 +122,20 @@ const HISTORY_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const DOCS_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-docs/docs.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const COLLAB_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-collab/collab.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const SRS_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-srs/review.js",
   type: ADAPTOR_TIDDLER.type,
@@ -124,6 +147,69 @@ const SRS_CLOZE_RULE_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-srs/cloze-rule.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "wikirule",
+  ...TiddlerBuilder,
+};
+
+const BABEL_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-org/babel.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "startup",
+  ...TiddlerBuilder,
+};
+
+const BABEL_RULE_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-org/babel-rule.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "wikirule",
+  ...TiddlerBuilder,
+};
+
+const CITE_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-cite/cite.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const CITE_RULE_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-cite/cite-rule.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "wikirule",
+  ...TiddlerBuilder,
+};
+
+const ORG_MACRO_RULE_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-org/macro-rule.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "wikirule",
+  ...TiddlerBuilder,
+};
+
+const ORG_MACRO_WIDGET_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-org/macro-widget.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const CITE_BIBLIOGRAPHY_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-cite/bibliography.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const CITE_SETTINGS_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-cite/settings.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "startup",
+  ...TiddlerBuilder,
+};
+
+const CITE_STARTUP_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-cite/startup.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "startup",
   ...TiddlerBuilder,
 };
 
@@ -141,10 +227,96 @@ const ZETTELKASTEN_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const ORG_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-org/org.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const ORG_PARSER_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-org/org-parser.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "parser",
+  ...TiddlerBuilder,
+};
+
+const ORG_EDITOR_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-org/org-editor.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
 const TREE_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-tree/tree.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+/** The UI kit plugins require: React, a mount helper and the shadcn components. */
+const UI_KIT_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-ui/kit.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "library",
+  ...TiddlerBuilder,
+};
+
+const CANVAS_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-canvas/canvas.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+/** Excalidraw + React: a library module, so it only runs when a drawing first renders. */
+const EXCALIDRAW_LIB_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-excalidraw/editor.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "library",
+  ...TiddlerBuilder,
+};
+
+const PDF_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-pdf/viewer.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const EXCALIDRAW_WIDGET_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-excalidraw/excalidraw.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const PDF_SNAPSHOT_GC_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-pdf/snapshot-gc.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "startup",
+  ...TiddlerBuilder,
+};
+
+const PDFLIB_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-pdf/pdf-lib.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "library",
+  ...TiddlerBuilder,
+};
+
+const PDFJS_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-pdf/pdfjs.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "library",
+  ...TiddlerBuilder,
+};
+
+const EXCALIDRAW_PARSER_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-excalidraw/parser.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "parser",
   ...TiddlerBuilder,
 };
 
@@ -156,7 +328,7 @@ const WORKFLOWS_TIDDLER: TiddlerHeader = {
 };
 
 const buildDir = path.dirname(fileURLToPath(import.meta.url));
-const outputDir = path.join(buildDir, "..", "..", "public", "wiki");
+const defaultOutputDir = path.join(buildDir, "..", "..", "public", "wiki");
 const templateDir = path.join(buildDir, "..", "wiki", "template");
 const generatedTemplateDir = path.join(buildDir, "..", "wiki", ".generated", "template");
 const adaptorSourceFile = path.join(buildDir, "..", "wiki", "template-src", "tauri-syncadaptor.ts");
@@ -171,16 +343,37 @@ const homeSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-home
 const calendarSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-calendar");
 const calendarSourceFile = path.join(calendarSourceDir, "index.tsx");
 const zettelkastenSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-zettelkasten", "index.ts");
+const orgSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-org");
 const workflowsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-workflows", "index.ts");
 const shellHomeSourceFile = path.join(buildDir, "..", "wiki", "template-src", "shell-home.ts");
 const trashCoreSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-trash", "trash-core.ts");
 const sharedUtilsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-utils.ts");
 const journalListSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "journal-list.ts");
-const journalManagerWidgetSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inbox", "journal-manager-widget.ts");
+const journalManagerWidgetSourceFile = path.join(
+  buildDir,
+  "..",
+  "wiki",
+  "plugins",
+  "tiddly-inbox",
+  "journal-manager-widget.ts",
+);
 const cmdkSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cmdk");
 const remindersSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-reminders");
 const bulletsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-bullets", "index.tsx");
 const treeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-tree");
+const canvasSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-canvas");
+const excalidrawSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-excalidraw");
+const pdfSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-pdf");
+const pdfjsWorkerFile = path.join(
+  buildDir,
+  "..",
+  "..",
+  "node_modules",
+  "pdfjs-dist",
+  "legacy",
+  "build",
+  "pdf.worker.mjs",
+);
 const editorSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-editor");
 const uiComponentsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "components");
 const uiLibSourceDir = path.join(buildDir, "..", "wiki", "plugins", "lib");
@@ -190,12 +383,20 @@ const tagEditorSourceFile = path.join(tagEditorSourceDir, "index.tsx");
 const remindersSourceFile = path.join(remindersSourceDir, "index.tsx");
 const historySourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-history");
 const historySourceFile = path.join(historySourceDir, "index.tsx");
+const collabSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-collab");
+const collabSourceFile = path.join(collabSourceDir, "index.tsx");
+const docsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-docs");
+const docsSourceFile = path.join(docsSourceDir, "index.tsx");
 const srsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-srs");
 const srsSourceFile = path.join(srsSourceDir, "index.tsx");
 const srsClozeRuleSourceFile = path.join(srsSourceDir, "cloze-rule.ts");
+const babelSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-org");
 const treeSourceFile = path.join(treeSourceDir, "index.tsx");
+const uiKitSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-ui");
+const citeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cite");
 const sharedPluginSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-tags.ts");
 const pluginRegistrySourceFile = path.join(buildDir, "..", "wiki", "plugins", "registry.ts");
+const firstPartyThemesSourceDir = path.join(buildDir, "..", "themes");
 const themeSourceDir = path.join(buildDir, "..", "wiki", "template-src", "themes", "tiddly-theme");
 const tailwindConfigPath = path.join(buildDir, "..", "..", "tailwind.config.cjs");
 const tiddlersDir = path.join(generatedTemplateDir, "tiddlers");
@@ -212,11 +413,36 @@ const generatedCmdkTid = path.join(tiddlersDir, "tiddly-cmdk.tid");
 const generatedTagEditorTid = path.join(tiddlersDir, "tiddly-tag-editor.tid");
 const generatedRemindersTid = path.join(tiddlersDir, "tiddly-reminders.tid");
 const generatedHistoryTid = path.join(tiddlersDir, "tiddly-history.tid");
+const generatedCollabTid = path.join(tiddlersDir, "tiddly-collab.tid");
+const generatedDocsTid = path.join(tiddlersDir, "tiddly-docs.tid");
 const generatedSrsTid = path.join(tiddlersDir, "tiddly-srs.tid");
 const generatedSrsClozeRuleTid = path.join(tiddlersDir, "tiddly-srs-cloze-rule.tid");
+const generatedBabelTid = path.join(tiddlersDir, "tiddly-org-babel.tid");
+const generatedBabelRuleTid = path.join(tiddlersDir, "tiddly-org-babel-rule.tid");
 const generatedBulletsTid = path.join(tiddlersDir, "tiddly-bullets.tid");
+const generatedCiteTid = path.join(tiddlersDir, "tiddly-cite.tid");
+const generatedCiteRuleTid = path.join(tiddlersDir, "tiddly-cite-rule.tid");
+const generatedCiteStartupTid = path.join(tiddlersDir, "tiddly-cite-startup.tid");
+const generatedCiteSettingsTid = path.join(tiddlersDir, "tiddly-cite-settings.tid");
+const generatedCiteBibliographyTid = path.join(tiddlersDir, "tiddly-cite-bibliography.tid");
+const generatedOrgMacroRuleTid = path.join(tiddlersDir, "tiddly-org-macro-rule.tid");
+const generatedOrgMacroWidgetTid = path.join(tiddlersDir, "tiddly-org-macro-widget.tid");
+const generatedOrgMacroLibraryTid = path.join(tiddlersDir, "tiddly-org-macros.plugin.tid");
 const generatedZettelkastenTid = path.join(tiddlersDir, "tiddly-zettelkasten.tid");
+const generatedOrgTid = path.join(tiddlersDir, "tiddly-org.tid");
+const generatedOrgParserTid = path.join(tiddlersDir, "tiddly-org-parser.tid");
+const generatedOrgEditorTid = path.join(tiddlersDir, "tiddly-org-editor.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
+const generatedUiKitTid = path.join(tiddlersDir, "tiddly-ui-kit.tid");
+const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
+const generatedExcalidrawLibTid = path.join(tiddlersDir, "tiddly-excalidraw-editor.tid");
+const generatedPdfTid = path.join(tiddlersDir, "tiddly-pdf.tid");
+const generatedPdfSnapshotGcTid = path.join(tiddlersDir, "tiddly-pdf-snapshot-gc.tid");
+const generatedPdfLibTid = path.join(tiddlersDir, "tiddly-pdf-pdf-lib.tid");
+const generatedPdfjsTid = path.join(tiddlersDir, "tiddly-pdf-pdfjs.tid");
+const generatedPdfWorkerTid = path.join(tiddlersDir, "tiddly-pdf-worker.tid");
+const generatedExcalidrawWidgetTid = path.join(tiddlersDir, "tiddly-excalidraw-widget.tid");
+const generatedExcalidrawParserTid = path.join(tiddlersDir, "tiddly-excalidraw-parser.tid");
 const generatedThemeTid = path.join(tiddlersDir, "tiddly-theme.tid");
 const generatedEditorTid = path.join(tiddlersDir, "tiddly-editor.tid");
 const generatedEditorWidgetsTid = path.join(tiddlersDir, "tiddly-editor-widgets.tid");
@@ -235,6 +461,7 @@ const watchTargets = [
   homeSourceFile,
   calendarSourceDir,
   zettelkastenSourceFile,
+  orgSourceDir,
   workflowsSourceFile,
   shellHomeSourceFile,
   trashCoreSourceFile,
@@ -245,14 +472,23 @@ const watchTargets = [
   tagEditorSourceDir,
   remindersSourceDir,
   historySourceDir,
+  collabSourceDir,
+  docsSourceDir,
   srsSourceDir,
+  babelSourceDir,
+  citeSourceDir,
   bulletsSourceFile,
   treeSourceDir,
+  uiKitSourceDir,
+  canvasSourceDir,
+  excalidrawSourceDir,
+  pdfSourceDir,
   editorSourceDir,
   uiComponentsSourceDir,
   uiLibSourceDir,
   sharedPluginSourceFile,
   pluginRegistrySourceFile,
+  firstPartyThemesSourceDir,
   themeSourceDir,
   tailwindConfigPath,
 ];
@@ -262,9 +498,9 @@ const normalizedWatchTargets = watchTargets.map(normalizePath);
 
 const isWatchedPath = (filePath: string): boolean => {
   const normalizedFilePath = normalizePath(filePath);
-  return normalizedWatchTargets.some((target) => (
-    normalizedFilePath === target || normalizedFilePath.startsWith(`${target}/`)
-  ));
+  return normalizedWatchTargets.some(
+    (target) => normalizedFilePath === target || normalizedFilePath.startsWith(`${target}/`),
+  );
 };
 
 type PluginPackConfig = {
@@ -296,6 +532,28 @@ function themeFontsTiddler(): Record<string, string> {
     tags: "$:/tags/Stylesheet",
     text: themeFontStylesheets.map((sheet) => inlineFontsourceCss(requireFromBuild.resolve(sheet))).join("\n"),
   };
+}
+
+// First-party UI themes (src/themes); the theme-startup module selects one via html[data-tiddly-theme].
+function firstPartyThemesTiddler(): Record<string, string> {
+  return {
+    title: "$:/themes/tiddly-theme/first-party-themes",
+    type: "text/css",
+    tags: "$:/tags/Stylesheet",
+    text: themeCss(FIRST_PARTY_THEMES),
+  };
+}
+
+// The Tiddly theme's styles; theme-startup maps the selected one to html[data-tiddly-theme].
+function themeStyleTiddlers(): Record<string, string>[] {
+  return TIDDLY_THEME.styles.map((style) => ({
+    title: style.title,
+    type: "text/css",
+    tags: STYLE_TAG,
+    caption: style.caption,
+    description: style.description,
+    text: "",
+  }));
 }
 
 function assertThemeCssMeta(cssMetaPath: string, fields: Record<string, string>): void {
@@ -364,10 +622,7 @@ async function generatePluginPack(config: PluginPackConfig): Promise<void> {
   for (const cssFile of cssFiles) {
     const sourceCssPath = path.join(tiddlersSourceDir, cssFile);
     const metaPath = path.join(tiddlersSourceDir, `${cssFile}.meta`);
-    const [text, metaText] = await Promise.all([
-      fs.readFile(sourceCssPath, "utf8"),
-      fs.readFile(metaPath, "utf8"),
-    ]);
+    const [text, metaText] = await Promise.all([fs.readFile(sourceCssPath, "utf8"), fs.readFile(metaPath, "utf8")]);
     const compiled = await compileCss(sourceCssPath, text, config.tailwindSources);
     const fields: Record<string, string> = { text: compiled };
     parseMetaLines(metaText.trim(), fields);
@@ -424,6 +679,8 @@ async function generatePluginPack(config: PluginPackConfig): Promise<void> {
     `plugin-type: ${pluginInfo["plugin-type"]}`,
     "type: application/json",
   ];
+  const colorSchemes = pluginInfo[COLOR_SCHEMES_FIELD];
+  if (typeof colorSchemes === "string") headerLines.push(`${COLOR_SCHEMES_FIELD}: ${colorSchemes}`);
   const dependents = pluginInfo["dependents"];
   if (Array.isArray(dependents) && dependents.length > 0) {
     headerLines.push(`dependents: ${dependents.map((d) => `[[${d}]]`).join(" ")}`);
@@ -434,7 +691,14 @@ async function generatePluginPack(config: PluginPackConfig): Promise<void> {
   await fs.writeFile(config.outputTidPath, `${headerLines.join("\n")}\n\n${body}\n`, "utf8");
 }
 
-export function tiddlyBuildPlugin(): Plugin {
+/**
+ * Builds the wiki iframe (TiddlyWiki core plus the first-party plugins) into
+ * `outDir`, without Vite. The Docusaurus site calls it to host the web app.
+ */
+export const buildWikiTemplate = (outDir: string): Promise<void> =>
+  (tiddlyBuildPlugin({ outputDir: outDir }).api as { build: () => Promise<void> }).build();
+
+export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?: string } = {}): Plugin {
   let generationPromise: Promise<void> | null = null;
 
   async function ensureDirClean(dir: string) {
@@ -658,6 +922,35 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedRemindersTid, `${REMINDERS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateBabelTiddlers() {
+    const build = (entry: string, extra: Record<string, unknown> = {}) =>
+      esbuildBuild({
+        entryPoints: [path.join(babelSourceDir, entry)],
+        bundle: true,
+        format: "cjs",
+        platform: "browser",
+        target: "es2020",
+        legalComments: "none",
+        write: false,
+        ...extra,
+      });
+    const [babel, rule] = await Promise.all([
+      build("babel.ts", {
+        external: ["$:/core/modules/widgets/codeblock.js"],
+        jsx: "automatic",
+        define: { "process.env.NODE_ENV": '"production"' },
+      }),
+      build("babel-rule.ts"),
+    ]);
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedBabelTid, `${BABEL_TIDDLER.toHeader()}\n\n${babel.outputFiles[0].text}\n`, "utf8");
+    await fs.writeFile(
+      generatedBabelRuleTid,
+      `${BABEL_RULE_TIDDLER.toHeader()}\n\n${rule.outputFiles[0].text}\n`,
+      "utf8",
+    );
+  }
+
   async function generateSrsClozeRuleTiddler() {
     const result = await esbuildBuild({
       entryPoints: [srsClozeRuleSourceFile],
@@ -672,6 +965,54 @@ export function tiddlyBuildPlugin(): Plugin {
     const code = result.outputFiles[0].text;
     await fs.mkdir(tiddlersDir, { recursive: true });
     await fs.writeFile(generatedSrsClozeRuleTid, `${SRS_CLOZE_RULE_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  /** tiddly-cite: the citation widget, the wikirule that emits it and the reference sync (no React). */
+  async function generateCiteTiddlers() {
+    const outputs: [string, string, TiddlerHeader][] = [
+      ["index.ts", generatedCiteTid, CITE_TIDDLER],
+      ["cite-rule.ts", generatedCiteRuleTid, CITE_RULE_TIDDLER],
+      ["startup.ts", generatedCiteStartupTid, CITE_STARTUP_TIDDLER],
+      ["settings-startup.tsx", generatedCiteSettingsTid, CITE_SETTINGS_TIDDLER],
+      ["bibliography-widget.ts", generatedCiteBibliographyTid, CITE_BIBLIOGRAPHY_TIDDLER],
+    ];
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    for (const [entry, output, header] of outputs) {
+      const result = await esbuildBuild({
+        entryPoints: [path.join(citeSourceDir, entry)],
+        bundle: true,
+        format: "cjs",
+        platform: "browser",
+        target: "es2020",
+        legalComments: "none",
+        write: false,
+        external: ["$:/core/modules/widgets/widget.js"],
+        jsx: "automatic",
+        define: { "process.env.NODE_ENV": '"production"' },
+      });
+      await fs.writeFile(output, `${header.toHeader()}\n\n${result.outputFiles[0].text}\n`, "utf8");
+    }
+  }
+
+  async function generateOrgMacroTiddlers() {
+    const outputs: [string, string, TiddlerHeader][] = [
+      ["macro-rule.ts", generatedOrgMacroRuleTid, ORG_MACRO_RULE_TIDDLER],
+      ["macro-widget.ts", generatedOrgMacroWidgetTid, ORG_MACRO_WIDGET_TIDDLER],
+    ];
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    for (const [entry, output, header] of outputs) {
+      const result = await esbuildBuild({
+        entryPoints: [path.join(orgSourceDir, entry)],
+        bundle: true,
+        format: "cjs",
+        platform: "browser",
+        target: "es2020",
+        legalComments: "none",
+        write: false,
+        external: ["$:/core/modules/widgets/widget.js"],
+      });
+      await fs.writeFile(output, `${header.toHeader()}\n\n${result.outputFiles[0].text}\n`, "utf8");
+    }
   }
 
   async function generateSrsTiddler() {
@@ -712,6 +1053,44 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedHistoryTid, `${HISTORY_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateDocsTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [docsSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedDocsTid, `${DOCS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateCollabTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [collabSourceFile],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedCollabTid, `${COLLAB_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
   async function generateBulletsTiddler() {
     const result = await esbuildBuild({
       entryPoints: [bulletsSourceFile],
@@ -748,6 +1127,61 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.writeFile(generatedZettelkastenTid, `${ZETTELKASTEN_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateOrgTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [path.join(orgSourceDir, "index.ts")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedOrgTid, `${ORG_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+
+    const rule = await esbuildBuild({
+      entryPoints: [path.join(orgSourceDir, "cookie-rule.ts")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+    });
+    await fs.writeFile(
+      path.join(tiddlersDir, "tiddly-org-cookie-rule.tid"),
+      `title: $:/plugins/tiddly-org/cookie-rule.js\ntype: application/javascript\nmodule-type: wikirule\n\n${rule.outputFiles[0].text}\n`,
+      "utf8",
+    );
+
+    // The text/x-org parser (orga) and source editor (CodeMirror) are large, so each is its own
+    // minified module; a module has one module-type.
+    const bundles: [string, string, TiddlerHeader][] = [
+      ["org-parser.ts", generatedOrgParserTid, ORG_PARSER_TIDDLER],
+      ["org-editor.ts", generatedOrgEditorTid, ORG_EDITOR_TIDDLER],
+    ];
+    for (const [entry, output, header] of bundles) {
+      const bundle = await esbuildBuild({
+        entryPoints: [path.join(orgSourceDir, entry)],
+        bundle: true,
+        format: "cjs",
+        platform: "browser",
+        target: "es2020",
+        legalComments: "none",
+        minify: true,
+        write: false,
+        external: ["$:/core/modules/widgets/widget.js"],
+      });
+      await fs.writeFile(output, `${header.toHeader()}\n\n${bundle.outputFiles[0].text}\n`, "utf8");
+    }
+  }
+
   async function generateTreeTiddler() {
     const result = await esbuildBuild({
       entryPoints: [treeSourceFile],
@@ -765,6 +1199,137 @@ export function tiddlyBuildPlugin(): Plugin {
     const code = result.outputFiles[0].text;
     await fs.mkdir(tiddlersDir, { recursive: true });
     await fs.writeFile(generatedTreeTid, `${TREE_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateUiKitTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [path.join(uiKitSourceDir, "kit.ts")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedUiKitTid, `${UI_KIT_TIDDLER.toHeader()}\n\n${result.outputFiles[0].text}\n`, "utf8");
+  }
+
+  async function generateCanvasTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [path.join(canvasSourceDir, "index.tsx")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedCanvasTid, `${CANVAS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  async function generateExcalidrawLibTiddler() {
+    const result = await esbuildBuild({
+      entryPoints: [path.join(excalidrawSourceDir, "editor-lib.tsx")],
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      minify: true,
+      write: false,
+      conditions: ["production"],
+      plugins: [excalidrawBundlePlugin()],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedExcalidrawLibTid, `${EXCALIDRAW_LIB_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
+  /** Viewer widget, pdf.js as a lazily required `library` module, and the pdf.js worker as text. */
+  async function generatePdfTiddlers() {
+    const common = {
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      write: false,
+      define: { "process.env.NODE_ENV": '"production"' },
+    } as const;
+    const [viewer, pdfjs, worker, pdfLib, snapshotGc] = await Promise.all([
+      esbuildBuild({
+        ...common,
+        entryPoints: [path.join(pdfSourceDir, "index.tsx")],
+        external: ["$:/core/modules/widgets/widget.js"],
+        jsx: "automatic",
+      }),
+      esbuildBuild({ ...common, entryPoints: [path.join(pdfSourceDir, "pdfjs.ts")], minify: true }),
+      // Classic script, not a module: it runs in a blob-URL Worker or, as a fallback, on the
+      // main thread; either way it defines `pdfjsWorker`.
+      esbuildBuild({
+        ...common,
+        entryPoints: [pdfjsWorkerFile],
+        format: "iife",
+        globalName: "pdfjsWorker",
+        minify: true,
+      }),
+      // Annotation write-back without the app (published wikis); required only when used.
+      esbuildBuild({ ...common, entryPoints: [path.join(pdfSourceDir, "pdflib.ts")], minify: true }),
+      esbuildBuild({ ...common, entryPoints: [path.join(pdfSourceDir, "snapshot-gc-startup.ts")] }),
+    ]);
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await Promise.all([
+      fs.writeFile(generatedPdfTid, `${PDF_TIDDLER.toHeader()}\n\n${viewer.outputFiles[0].text}\n`, "utf8"),
+      fs.writeFile(
+        generatedPdfSnapshotGcTid,
+        `${PDF_SNAPSHOT_GC_TIDDLER.toHeader()}\n\n${snapshotGc.outputFiles[0].text}\n`,
+        "utf8",
+      ),
+      fs.writeFile(generatedPdfLibTid, `${PDFLIB_TIDDLER.toHeader()}\n\n${pdfLib.outputFiles[0].text}\n`, "utf8"),
+      fs.writeFile(generatedPdfjsTid, `${PDFJS_TIDDLER.toHeader()}\n\n${pdfjs.outputFiles[0].text}\n`, "utf8"),
+      fs.writeFile(
+        generatedPdfWorkerTid,
+        `title: $:/plugins/tiddly-pdf/pdf.worker.js\ntype: text/plain\n\n${worker.outputFiles[0].text}\n`,
+        "utf8",
+      ),
+    ]);
+  }
+
+  /** The widget and parser stay small: neither imports the editor library. */
+  async function generateExcalidrawTiddlers() {
+    const outputs: Array<[string, TiddlerHeader, string]> = [
+      ["index.ts", EXCALIDRAW_WIDGET_TIDDLER, generatedExcalidrawWidgetTid],
+      ["parser.ts", EXCALIDRAW_PARSER_TIDDLER, generatedExcalidrawParserTid],
+    ];
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await Promise.all(
+      outputs.map(async ([entry, header, outPath]) => {
+        const result = await esbuildBuild({
+          entryPoints: [path.join(excalidrawSourceDir, entry)],
+          bundle: true,
+          format: "cjs",
+          platform: "browser",
+          target: "es2020",
+          legalComments: "none",
+          write: false,
+          external: ["$:/core/modules/widgets/widget.js"],
+        });
+        await fs.writeFile(outPath, `${header.toHeader()}\n\n${result.outputFiles[0].text}\n`, "utf8");
+      }),
+    );
   }
 
   async function generateEditorWidgetsTiddler() {
@@ -794,11 +1359,15 @@ export function tiddlyBuildPlugin(): Plugin {
   async function packFirstPartyPlugins() {
     const names = (await fs.readdir(tiddlersDir)).filter((name) => name.endsWith(".tid"));
     const files = new Map(
-      await Promise.all(names.map(async (name) => [name, await fs.readFile(path.join(tiddlersDir, name), "utf8")] as const)),
+      await Promise.all(
+        names.map(async (name) => [name, await fs.readFile(path.join(tiddlersDir, name), "utf8")] as const),
+      ),
     );
     const { remove, write } = foldIntoPluginPacks(files, FIRST_PARTY_PLUGINS);
     await Promise.all(remove.map((name) => fs.rm(path.join(tiddlersDir, name))));
-    await Promise.all(write.map(({ fileName, content }) => fs.writeFile(path.join(tiddlersDir, fileName), content, "utf8")));
+    await Promise.all(
+      write.map(({ fileName, content }) => fs.writeFile(path.join(tiddlersDir, fileName), content, "utf8")),
+    );
   }
 
   async function buildWiki() {
@@ -814,20 +1383,36 @@ export function tiddlyBuildPlugin(): Plugin {
       generateHomeTiddler(),
       generateCalendarTiddler(),
       generateZettelkastenTiddler(),
+      generateOrgTiddler(),
       generateWorkflowsTiddler(),
       generateCmdkTiddler(),
       generateTagEditorTiddler(),
       generateRemindersTiddler(),
       generateHistoryTiddler(),
+      generateCollabTiddler(),
+      generateDocsTiddler(),
       generateSrsTiddler(),
       generateSrsClozeRuleTiddler(),
+      generateBabelTiddlers(),
+      generateCiteTiddlers(),
+      generateOrgMacroTiddlers(),
+      generatePluginPack({
+        sourceDir: path.join(orgSourceDir, "macros"),
+        outputTidPath: generatedOrgMacroLibraryTid,
+        tailwindSources: [],
+      }),
       generateBulletsTiddler(),
       generateTreeTiddler(),
+      generateUiKitTiddler(),
+      generateCanvasTiddler(),
+      generateExcalidrawLibTiddler(),
+      generatePdfTiddlers(),
+      generateExcalidrawTiddlers(),
       generateEditorWidgetsTiddler(),
       generatePluginPack({
         sourceDir: themeSourceDir,
         outputTidPath: generatedThemeTid,
-        extraTiddlers: [themeFontsTiddler()],
+        extraTiddlers: [themeFontsTiddler(), firstPartyThemesTiddler(), ...themeStyleTiddlers()],
         tailwindSources: [
           path.join(themeSourceDir, twSourceGlob),
           path.join(buildDir, "..", "wiki", "template-src", twSourceGlob),
@@ -843,6 +1428,11 @@ export function tiddlyBuildPlugin(): Plugin {
             title: "$:/plugins/tiddly-editor/widgets",
             moduleType: "widget",
           },
+          {
+            entryPoint: path.join(editorSourceDir, "markdown-storage.ts"),
+            title: "$:/plugins/tiddly-editor/markdown-storage.js",
+            moduleType: "tiddly-save-transform",
+          },
         ],
         tailwindSources: [editorSourceDir],
       }),
@@ -853,9 +1443,13 @@ export function tiddlyBuildPlugin(): Plugin {
     await fs.rm(outputDir, { recursive: true, force: true });
     await fs.mkdir(outputDir, { recursive: true });
 
-    await execFileAsync(process.execPath, [tiddlyWikiCli, generatedTemplateDir, "--output", outputDir, "--build", "app"], {
-      cwd: path.join(buildDir, "..", ".."),
-    });
+    await execFileAsync(
+      process.execPath,
+      [tiddlyWikiCli, generatedTemplateDir, "--output", outputDir, "--build", "app"],
+      {
+        cwd: path.join(buildDir, "..", ".."),
+      },
+    );
 
     const indexPath = path.join(outputDir, "index.html");
     await fs.access(indexPath);
@@ -872,6 +1466,7 @@ export function tiddlyBuildPlugin(): Plugin {
 
   return {
     name: "tiddlywiki-build",
+    api: { build: queueBuild },
     async buildStart() {
       watchTargets.forEach((target) => {
         this.addWatchFile(target);

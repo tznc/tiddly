@@ -30,7 +30,11 @@ const WorkflowsPageWidget = function (this: WorkflowsPageWidgetInstance, parseTr
 };
 WorkflowsPageWidget.prototype = new Widget(undefined, undefined);
 
-WorkflowsPageWidget.prototype.render = function (this: WorkflowsPageWidgetInstance, parent: Element, nextSibling: Element | null) {
+WorkflowsPageWidget.prototype.render = function (
+  this: WorkflowsPageWidgetInstance,
+  parent: Element,
+  nextSibling: Element | null,
+) {
   this.parentDomNode = parent;
   this.computeAttributes();
   this.execute();
@@ -48,8 +52,13 @@ WorkflowsPageWidget.prototype.execute = function () {};
 // workflow definition, a workflow run's own field update, or a tiddler a workflow touched --
 // bump the page's live-refresh store so the list/status/history reflect it. The React tree
 // itself decides what to re-fetch (see `notifyWorkflowsChanged` in ./workflows).
-WorkflowsPageWidget.prototype.refresh = function (this: WorkflowsPageWidgetInstance, changedTiddlers: Record<string, boolean>) {
-  const relevant = Object.keys(changedTiddlers).some((title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/"));
+WorkflowsPageWidget.prototype.refresh = function (
+  this: WorkflowsPageWidgetInstance,
+  changedTiddlers: Record<string, boolean>,
+) {
+  const relevant = Object.keys(changedTiddlers).some(
+    (title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/"),
+  );
   if (relevant) {
     notifyWorkflowsChanged();
   }

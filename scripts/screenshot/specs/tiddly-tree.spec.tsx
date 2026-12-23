@@ -14,9 +14,7 @@ it("captures creating a tree and fanning out a child card", async () => {
   await iframeQueries.findByText("No trees yet. Create one to start fanning out cards.");
   await captureDocument(iframeDoc, {
     name: "tiddly-tree-01-doc-list-empty",
-    expectations: [
-      "A 'Trees' page with a '+ New tree' button and an empty-state message saying no trees exist yet.",
-    ],
+    expectations: ["A 'Trees' page with a '+ New tree' button and an empty-state message saying no trees exist yet."],
   });
 
   await user.click(await iframeQueries.findByRole("button", { name: "+ New tree" }));
@@ -50,9 +48,7 @@ it("captures creating a tree and fanning out a child card", async () => {
   await iframeQueries.findByText("Untitled Tree");
   await captureDocument(iframeDoc, {
     name: "tiddly-tree-04-doc-list-with-tree",
-    expectations: [
-      "The 'Trees' doc list showing one entry titled 'Untitled Tree' instead of the earlier empty state.",
-    ],
+    expectations: ["The 'Trees' doc list showing one entry titled 'Untitled Tree' instead of the earlier empty state."],
   });
 
   wiki.disposeWikiShellIframe();

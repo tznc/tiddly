@@ -1,0 +1,179 @@
+import { listen } from "@tauri-apps/api/event";
+import { type RefObject, useEffect, useRef, useState } from "react";
+
+import { pluginToolReply, registryInstall, registrySearch, setPluginDisabled, twGetTiddler } from "./lib/api";
+import PluginReviewDialog from "./PluginReviewDialog";
+import PublishPluginDialog from "./PublishPluginDialog";
+
+type ToolArgs = Record<string, unknown>;
+
+const USER_NAMESPACE = "$:/plugins/user/";
+
+const PREVIEW_TIMEOUT_MS = 30000;
+
+/**
+ * Boots the wiki with a draft pack in a hidden sandboxed frame: `allow-scripts` without
+ * `allow-same-origin` gives it an opaque origin and no Tauri bridge, so the draft can run
+ * before approval but cannot reach disk or the app. Resolves with the frame's
+ * `tiddly:preview-result` (PNG, errors, visible text).
+ */
+export const runPluginPreview = (args: ToolArgs, id: number, iframeSrc: string) =>
+  new Promise<unknown>((resolve, reject) => {
+    const title = String(args.plugin ?? "");
+    twGetTiddler(title)
+      .then((pack) => {
+        const width = Number(args.width) || 1280;
+        const height = Number(args.height) || 800;
+        const frame = document.createElement("iframe");
+        frame.title = "Plugin preview";
+        frame.setAttribute("sandbox", "allow-scripts");
+        frame.setAttribute("aria-hidden", "true");
+        frame.style.cssText = `position:fixed;left:-20000px;top:0;width:${width}px;height:${height}px;border:0`;
+        frame.name = JSON.stringify({
+          id,
+          open: args.open ?? null,
+          packs: [pack],
+          seed: Object.values(args.seed ?? {}),
+        });
+        const finish = (action: () => void) => {
+          window.clearTimeout(timer);
+          window.removeEventListener("message", onMessage);
+          frame.remove();
+          action();
+        };
+        const onMessage = (event: MessageEvent) => {
+          if (event.source !== frame.contentWindow || event.data?.type !== "tiddly:preview-result") return;
+          const { png, errors, text } = event.data as { png: string | null; errors: string[]; text: string };
+          finish(() => resolve({ png, errors, text }));
+        };
+        const timer = window.setTimeout(
+          () => finish(() => reject(new Error("The preview did not finish rendering in time."))),
+          PREVIEW_TIMEOUT_MS,
+        );
+        window.addEventListener("message", onMessage);
+        frame.src = `${iframeSrc}${iframeSrc.includes("?") ? "&" : "?"}preview=1`;
+        document.body.append(frame);
+      })
+      .catch(reject);
+  });
+
+const reply = (id: number, result: unknown, error: string | null = null) =>
+  pluginToolReply(id, result, error).catch((err) => console.error("[tiddly] failed to answer a plugin tool call", err));
+
+/**
+ * Runs the app's agent plugin tool calls (`plugin-tool-request`, from the tool channel).
+ * Tools that need the user or shell-only commands run here; the rest go to the wiki
+ * iframe as `tiddly:plugin-tool` and its answer comes back as `tiddly:plugin-tool-result`.
+ */
+export const usePluginTools = ({
+  iframeRef,
+  pending,
+  onPluginsChanged,
+}: {
+  iframeRef: RefObject<HTMLIFrameElement | null>;
+  /** Packs pending review, passed along with iframe calls (the iframe cannot tell). */
+  pending: RefObject<string[]>;
+  /** Re-read the boot state and reboot the wiki. */
+  onPluginsChanged: () => void;
+}) => {
+  const [review, setReview] = useState<{ id: number; title: string } | null>(null);
+  const [publish, setPublish] = useState<{ id: number; title: string } | null>(null);
+  const approved = useRef(false);
+  // The open review's call id; cleared on the first close so the agent gets one answer.
+  const reviewId = useRef<number | null>(null);
+  const changed = useRef(onPluginsChanged);
+  changed.current = onPluginsChanged;
+
+  useEffect(() => {
+    const shellTools: Record<string, (id: number, args: ToolArgs) => Promise<void> | void> = {
+      plugin_request_enable: (id, args) => {
+        approved.current = false;
+        reviewId.current = id;
+        setReview({ id, title: String(args.plugin ?? "") });
+      },
+      plugin_preview: async (id, args) => {
+        const base = window.__TIDDLY_WIKI_IFRAME_SRC__ ?? "/wiki/index.html";
+        await reply(id, await runPluginPreview(args, id, base));
+      },
+      registry_search: async (id, args) => {
+        await reply(id, await registrySearch(String(args.query ?? "")));
+      },
+      registry_install: async (id, args) => {
+        const title = await registryInstall(String(args.slug ?? ""));
+        await reply(id, { title, status: "pending-review" });
+      },
+      plugin_publish: async (id, args) => {
+        const title = String(args.plugin ?? "");
+        if (!title.startsWith(USER_NAMESPACE)) {
+          await reply(id, null, "Only user plugins ($:/plugins/user/...) can be published.");
+          return;
+        }
+        setPublish({ id, title });
+      },
+      plugin_disable: async (id, args) => {
+        const title = String(args.plugin ?? "");
+        if (!title.startsWith(USER_NAMESPACE)) {
+          await reply(id, null, "Agents can only turn user plugins ($:/plugins/user/...) on or off.");
+          return;
+        }
+        const disabled = args.disabled !== false;
+        await setPluginDisabled(title, disabled);
+        await reply(id, { disabled });
+        changed.current();
+      },
+    };
+
+    const unlisten = listen<{ id: number; name: string; arguments: ToolArgs }>("plugin-tool-request", (event) => {
+      const { id, name, arguments: args } = event.payload;
+      const shellTool = shellTools[name];
+      if (shellTool) {
+        Promise.resolve(shellTool(id, args ?? {})).catch((err) => reply(id, null, String(err)));
+        return;
+      }
+      const frame = iframeRef.current?.contentWindow;
+      if (!frame) {
+        reply(id, null, "The wiki is not open.");
+        return;
+      }
+      frame.postMessage(
+        { type: "tiddly:plugin-tool", id, name, arguments: args, context: { pending: pending.current } },
+        "*",
+      );
+    });
+
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.type !== "tiddly:plugin-tool-result" || event.source !== iframeRef.current?.contentWindow) return;
+      const { id, result, error } = event.data as { id: number; result?: unknown; error?: string };
+      reply(id, result ?? null, error ?? null);
+    };
+    window.addEventListener("message", onMessage);
+    return () => {
+      unlisten.then((fn) => fn());
+      window.removeEventListener("message", onMessage);
+    };
+  }, [iframeRef, pending]);
+
+  return (
+    <>
+      <PublishPluginDialog
+        title={publish?.title ?? null}
+        onDone={(published) => {
+          if (publish) reply(publish.id, published ? { published: true, ...published } : { published: false });
+          setPublish(null);
+        }}
+      />
+      <PluginReviewDialog
+        title={review?.title ?? null}
+        onApproved={() => {
+          approved.current = true;
+          changed.current();
+        }}
+        onClose={() => {
+          if (reviewId.current !== null) reply(reviewId.current, { approved: approved.current });
+          reviewId.current = null;
+          setReview(null);
+        }}
+      />
+    </>
+  );
+};

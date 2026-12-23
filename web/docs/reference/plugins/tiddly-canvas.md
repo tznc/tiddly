@@ -1,0 +1,41 @@
+---
+description: "Read positions from a canvas data tiddler and trace links back to their source notes."
+title: "Canvas plugin API for TiddlyWiki"
+sidebar_label: "Canvas"
+---
+
+# Canvas
+
+Read positions from a canvas data tiddler and trace links back to their source notes.
+
+**Plugin**  `$:/plugins/tiddly-canvas`
+
+**Current build** · Without the pane, inspect the layout as JSON and use ordinary backlinks to follow edges.
+
+## Layout and links
+
+A canvas has tag `$:/tags/Canvas` and type `application/json`. Its text maps member titles to coordinate strings, for example `{"Plan":"12,30","Draft":"-8,20"}`. The filter `[[Thesis map]getindex[Plan]]` returns `12,30` for that layout.
+
+Drawing an edge changes the source note's text. The links live in a `div` with class `tiddly-canvas-links` and a `data-canvas` attribute naming the canvas. Preserve these blocks when rewriting text so backlinks remain intact.
+
+## tiddly-canvas-pane
+
+`<$tiddly-canvas-pane/>` uses `$:/state/tiddly-canvas/open` for the open canvas title. Empty text means closed. The pane consumes a card title from `$:/state/tiddly-canvas/locate`, pans to it and clears the value.
+
+## Example
+
+```text
+<$list filter="[[Thesis map]indexes[]]"><$link/><br/></$list>
+```
+
+Lists the members of Thesis map. Membership comes from the JSON keys, independently of drawn edges.
+
+## Recover a blank layout
+
+Malformed layout JSON can appear as an empty canvas. Copy the original text before making any changes. Check that each key names a note and each value contains both coordinates. Restoring only the layout cannot recover edges removed from the source notes.
+
+Widget module in this build — `$:/plugins/tiddly-canvas/canvas.js`.
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-canvas/canvas-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-canvas/canvas-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
+
+[Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

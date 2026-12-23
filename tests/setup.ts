@@ -75,10 +75,7 @@ if (typeof globalThis.matchMedia === "undefined") {
       args[1].length > 500 &&
       args[1].includes("/*! tailwindcss")
     ) {
-      orig(
-        args[0],
-        `[vitest] omitted ${args[1].length} chars of stylesheet (jsdom cannot parse Tailwind v4 CSS)`,
-      );
+      orig(args[0], `[vitest] omitted ${args[1].length} chars of stylesheet (jsdom cannot parse Tailwind v4 CSS)`);
       return;
     }
     orig(...args);
@@ -101,7 +98,9 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: tauriDispatch,
 }));
 
-const listenMock = vi.fn().mockResolvedValue(() => null);
+/** Handlers whose `unlisten` ran; `emitEvent` skips them like Tauri would. */
+const unlistened = new WeakSet<object>();
+const listenMock = vi.fn((_event: string, handler: object) => Promise.resolve(() => unlistened.add(handler)));
 vi.mock("@tauri-apps/api/event", () => ({
   listen: listenMock,
 }));
@@ -111,8 +110,7 @@ let prevAsyncUtilTimeout: number;
 
 beforeEach(() => {
   /** Skip jsdom fetching `/wiki/index.html` → `http://localhost:3000/...` (no dev server); {@link tests/test-utils.ts} swaps in real HTML in `open()`. */
-  (globalThis as unknown as Window & { __TIDDLY_WIKI_IFRAME_SRC__: string }).__TIDDLY_WIKI_IFRAME_SRC__ =
-    "about:blank";
+  (globalThis as unknown as Window & { __TIDDLY_WIKI_IFRAME_SRC__: string }).__TIDDLY_WIKI_IFRAME_SRC__ = "about:blank";
 
   const cfg = getConfig();
   prevGetElementError = cfg.getElementError;
@@ -138,8 +136,8 @@ afterEach(() => {
 
 export const emitEvent = (eventName: string, payload: unknown) => {
   listenMock.mock.calls.map((call) => {
-    if (call[0] === eventName) {
-      call[1]({payload});
+    if (call[0] === eventName && !unlistened.has(call[1])) {
+      (call[1] as (event: { payload: unknown }) => void)({ payload });
     }
   });
 };
