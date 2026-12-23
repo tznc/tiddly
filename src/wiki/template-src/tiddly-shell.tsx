@@ -54,7 +54,6 @@ import {
   ARCHIVE_LABEL,
   INBOX_LABEL,
   INBOX_VIEW_TITLE,
-  JOURNAL_MODE_STATE_TITLE,
   parseStore,
   TRASH_STORE_TITLE,
   TRASH_VIEW_TITLE,
@@ -95,7 +94,6 @@ import {
 import { installTiddlyAi, type AiProvider, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
 import { JOURNAL_VIEW_TITLE } from "../plugins/tiddly-journal/journal-core";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
-import { JournalManagerWidget } from "../plugins/tiddly-inbox/journal-manager-widget";
 import { buildTagTree, parseTwList, type TagTreeNode } from "../plugins/shared-tags";
 import { Badge } from "../plugins/components/ui/badge";
 import { Button } from "../plugins/components/ui/button";
@@ -2203,19 +2201,6 @@ class ReactWidget extends BaseWidget {
   /** Story shows only `title` — same as TW "close others" on that tiddler. */
   protected navigateOpenSolo = (title: string): void => {
     writeStringState(GRAPH_LOCK_STATE_TITLE, title === GRAPH_VIEW_TITLE ? "yes" : "");
-    if (
-      title === HOME_VIEW_TITLE ||
-      title === INBOX_VIEW_TITLE ||
-      title === ALL_VIEW_TITLE ||
-      title === GRAPH_VIEW_TITLE ||
-      title === CALENDAR_VIEW_TITLE ||
-      title === TREE_VIEW_TITLE ||
-      title === TRASH_VIEW_TITLE ||
-      title === ARCHIVE_LABEL
-    ) {
-      const prev = $tw.wiki.getTiddler(JOURNAL_MODE_STATE_TITLE);
-      $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: JOURNAL_MODE_STATE_TITLE, text: "" }));
-    }
     // Ensure the target is opened before closing others; otherwise TW can end up
     // with an empty story river when the target wasn't already open.
     this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
@@ -2668,7 +2653,6 @@ if ($tw.browser) {
   exports["tiddly-river-header"] = RiverHeaderWidget;
   exports["tiddly-sidebar"] = SidebarWidget;
   exports["tiddly-inspector"] = InspectorWidget;
-  exports["tiddly-journal-manager"] = JournalManagerWidget;
   exports["tiddly-ai-actions"] = AiActionsWidget;
   exports["tiddly-agent-board"] = AgentBoardWidget;
   exports["tiddly-agent-dock"] = AgentDockWidget;
