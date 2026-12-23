@@ -63,6 +63,33 @@ describe("cmdk integration", () => {
     expect(found.textContent).not.toContain("1,2");
   });
 
+  it("Ctrl+K opens the command menu and Escape closes it", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, user } = await wiki.open();
+
+    await user.keyboard("{Control>}k{/Control}");
+    await iframeQueries.findByRole("dialog", { name: "Command Menu" });
+    await iframeQueries.findByRole("option", { name: "New note" });
+
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(iframeQueries.queryByRole("dialog", { name: "Command Menu" })).toBeNull());
+  });
+
+  it("the New note action creates and opens a note", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeQueries, user } = await wiki.open();
+
+    await user.keyboard("{Control>}k{/Control}");
+    await user.click(await iframeQueries.findByRole("option", { name: "New note" }));
+
+    await waitFor(() =>
+      expect(iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Untitled"]')).toBeTruthy(),
+    );
+    await waitFor(() => expect(iframeQueries.queryByRole("dialog", { name: "Command Menu" })).toBeNull());
+  });
+
   it("respects editor.readonly on existing untitled note", async () => {
     render(<App />);
     wiki = new TestWiki();
