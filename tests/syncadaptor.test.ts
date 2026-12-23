@@ -631,4 +631,31 @@ describe("syncadaptor getUpdatedTiddlers", () => {
 
     expect(loadedBeforeInput).toEqual(["A", "B"]);
   });
+
+  it("reports a draft as deleted only after a switch to another wiki", async () => {
+    const live: Record<string, { fields: Record<string, unknown> }> = {
+      "Draft of 'Plan' by local": { fields: { title: "Draft of 'Plan' by local", "draft.of": "Plan" } },
+      Plan: { fields: { title: "Plan" } },
+    };
+    const bridge = makeBridge();
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: { getTiddler: (title: string) => live[title] } });
+    const tiddlerInfo = {
+      "Draft of 'Plan' by local": { revision: null },
+      "Draft of 'Closed' by local": { revision: null },
+      Plan: { revision: "2" },
+    };
+    const deletions = () =>
+      new Promise<string[]>((resolve, reject) => {
+        adaptor.getUpdatedTiddlers({ tiddlerInfo }, (err, updates) =>
+          err ? reject(err) : resolve(updates!.deletions),
+        );
+      });
+
+    await new Promise((resolve) => adaptor.getStatus(resolve));
+    expect(await deletions()).toEqual(["Draft of 'Closed' by local", "Plan"]);
+    bridge.tw_get_status.mockResolvedValue({ wikiRootPath: "/wiki/alpha" });
+    expect(await deletions()).toEqual(Object.keys(tiddlerInfo));
+    expect(await deletions()).toEqual(["Draft of 'Closed' by local", "Plan"]);
+  });
 });
