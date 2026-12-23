@@ -141,6 +141,7 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
   const [deleting, setDeleting] = useState<BoardColumn | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
+  const addColumnButton = useRef<HTMLButtonElement>(null);
   const source = readSource(wiki, title);
   const { text, type } = source;
   const board = useMemo(() => parseBoard({ text, type }), [text, type]);
@@ -219,7 +220,10 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
               .filter((entry) => entry !== column)
               .map((entry): [string, () => void] => [
                 `Move to ${entry.name}`,
-                () => edit((current) => moveCard(current, card.key, entry.key, entry.cards.length)),
+                () => {
+                  edit((current) => moveCard(current, card.key, entry.key, entry.cards.length));
+                  rescueFocus(() => findCardElement(root.current, card.key));
+                },
               ]),
             ["Remove from board", () => editAndOfferUndo((current) => removeCard(current, card.key))],
           ]}
@@ -230,8 +234,13 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
   };
 
   const nameColumn = (name: string | null) => {
+    const index = naming ? board.columns.findIndex((column) => column.key === naming) : board.columns.length;
     if (name !== null) edit((current) => (naming ? renameColumn(current, naming, name) : addColumn(current, name)));
     setNaming(null);
+    rescueFocus(() => {
+      const menus = root.current?.querySelectorAll<HTMLElement>('[aria-label^="Column actions for "]');
+      return menus?.[index] ?? addColumnButton.current;
+    });
   };
   const columnMenu = (column: BoardColumn, index: number): [string, () => void][] => [
     ["Rename", () => setNaming(column.key)],
@@ -311,6 +320,7 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
             <Button
               className="w-full justify-start gap-1 px-2 py-1.5 text-xs"
               onClick={() => setNaming("")}
+              ref={addColumnButton}
               type="button"
               variant="ghost"
             >
@@ -325,8 +335,9 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
           <DialogHeader>
             <DialogTitle>Delete “{deleting?.name}”?</DialogTitle>
             <DialogDescription>
-              {deleting?.cards.length === 1 ? "Its card leaves" : "Its cards leave"} the board. The notes stay in your
-              wiki.
+              {deleting?.cards.length === 1 && "Its card leaves the board. The note stays in your wiki. "}
+              {deleting && deleting.cards.length > 1 && "Its cards leave the board. The notes stay in your wiki. "}
+              {deleting?.text && "The text in this column is deleted."}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="border-t-0 pt-0">

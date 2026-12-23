@@ -188,4 +188,10 @@ describe("editing a board", () => {
     const source = wiki("[[Old]]\n! A\n* [[Old]] soon\n* [[why|Old]]\n* [[Older]]\n");
     expect(relinkCards(source, "Old", "New")).toBe("[[Old]]\n! A\n* [[New]] soon\n* [[why|New]]\n* [[Older]]\n");
   });
+
+  it("renames a column and a card in text with CRLF line endings", () => {
+    const source = wiki("! A\r\n* [[Old]] soon\r\n");
+    expect(renameColumn(source, column(source, "A"), "B")).toBe("! B\r\n* [[Old]] soon\r\n");
+    expect(relinkCards(source, "Old", "New")).toBe("! A\r\n* [[New]] soon\r\n");
+  });
 });
