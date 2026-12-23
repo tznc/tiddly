@@ -714,7 +714,8 @@ mod round_tests {
     }
     #[test]
     fn whatever_rescans_the_folder_first_queues_outside_edits() {
-        let rescans: [(&str, fn(&mut AppCore, &str)); 4] = [
+        type Rescan = fn(&mut AppCore, &str);
+        let rescans: [(&str, Rescan); 4] = [
             ("search, reindex or publish", |core, _| {
                 core.notes_on_disk(LABEL).unwrap();
             }),
