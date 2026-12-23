@@ -130,7 +130,7 @@ function pad2(value: number): string {
   return String(value).padStart(2, "0");
 }
 
-function formatDayKeyLocal(date: Date): string {
+export function formatDayKeyLocal(date: Date): string {
   return `${date.getFullYear()}-${pad2(date.getMonth() + 1)}-${pad2(date.getDate())}`;
 }
 

@@ -1,0 +1,4 @@
+title: $:/plugins/tiddly-board/TiddlerIconFilter
+tags: $:/tags/TiddlerIconFilter
+
+[all[current]!has[icon]tag[$:/tags/Board]then[$:/plugins/tiddly-board/images/board]]

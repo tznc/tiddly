@@ -8,6 +8,7 @@ import {
   readCanvasLinks,
   removeCanvasLink,
   removeNode,
+  renameCanvasLinks,
   renameNode,
   serializeLayout,
 } from "./canvas-core";
@@ -80,6 +81,15 @@ describe("canvas links in tiddler text", () => {
     expect(readCanvasLinks(one, "Map")).toEqual(["B"]);
     expect(removeCanvasLink(one, "Map", "B")).toBe("Body");
     expect(removeCanvasLink("Body", "Map", "B")).toBe("Body");
+  });
+
+  it("follows a renamed canvas and leaves other canvases' links alone", () => {
+    const text = addCanvasLink(addCanvasLink("Body", "Map", "B"), "Other", "C");
+    const renamed = renameCanvasLinks(text, "Map", 'The "new" map');
+    expect(readCanvasLinks(renamed, 'The "new" map')).toEqual(["B"]);
+    expect(readCanvasLinks(renamed, "Map")).toEqual([]);
+    expect(readCanvasLinks(renamed, "Other")).toEqual(["C"]);
+    expect(renameCanvasLinks("Body", "Map", "Atlas")).toBe("Body");
   });
 
   it("leaves ordinary links outside the block alone", () => {

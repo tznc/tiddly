@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { tidFiles } from "../../disk.ts";
 import { button, shell, wiki } from "../../dom.ts";
-import { openNewWiki } from "../../flows.ts";
+import { newNote, openNewWiki } from "../../flows.ts";
 import type { App } from "../../harness.ts";
 import { useApps } from "../../harness.ts";
 import { menu } from "../../native.ts";
@@ -153,7 +153,7 @@ test("the desktop shows a code, the laptop approves it, and the desktop joins th
 
 test("a note written on the laptop appears on the desktop", async () => {
   const ui = wiki(laptop.page);
-  await ui.click(button("New note"));
+  await newNote(ui);
   await expect.poll(() => ui.count({ css: frame("Untitled") })).toBe(1);
   await ui.fill({ css: `${frame("Untitled")} .tc-title` }, "Shopping list");
   await ui.press("Enter");

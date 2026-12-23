@@ -1,0 +1,197 @@
+import type { Editor as TiptapEditor } from "@tiptap/core";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import Editor from "./Editor";
+
+const URL = "https://example.com/a";
+const EMBED = "Asset / Tiddler Embed";
+const user = userEvent.setup();
+const promptInTheMacApp = () => null;
+
+const note = { fields: {} as Record<string, unknown> };
+const saved = () => String(note.fields.text);
+let editor: TiptapEditor;
+
+const open = (text: string, type?: string) => {
+  note.fields = { title: "Note", text, type };
+  const { container } = render(<Editor tiddler={note} tiddlerTitle="Note" />);
+  editor = (container.querySelector(".ProseMirror") as unknown as { editor: TiptapEditor }).editor;
+};
+
+const press = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const field = (name: string) => screen.findByRole<HTMLInputElement>("textbox", { name });
+const fill = async (name: string, value: string) => fireEvent.change(await field(name), { target: { value } });
+
+const answerWith = async (keys: string) => {
+  await screen.findByRole("dialog");
+  await user.keyboard(keys);
+};
+
+const typeSlashCommand = async (name: string) => {
+  editor.chain().focus("end").splitBlock().insertContent(`/${name}`).run();
+  await waitFor(() => expect(document.querySelector("body > div.fixed button")).not.toBeNull());
+  fireEvent.keyDown(editor.view.dom, { key: "Enter" });
+};
+
+const EMBEDDED = "\n\n{{Shopping list}}\n\n";
+const COMMANDS = [
+  ["Link", "link", `${URL}{Tab}Site`, `[[Site|${URL}]]`, `[Site](${URL})`],
+  ["Image", "image", `${URL}{Tab}Cat`, `[img[Cat|${URL}]]`, `![Cat](${URL})`],
+  [EMBED, "embed", "shopping list", EMBEDDED, EMBEDDED],
+];
+
+beforeEach(() => {
+  vi.stubGlobal("prompt", promptInTheMacApp);
+  Element.prototype.scrollIntoView = vi.fn();
+  vi.stubGlobal("$tw", {
+    Wiki: { parsers: {} },
+    Tiddler: function (this: typeof note, { fields }: typeof note, changes: object) {
+      this.fields = { ...fields, ...changes };
+    },
+    wiki: {
+      getTiddler: () => note,
+      addTiddler: (changed: typeof note) => Object.assign(note, changed),
+      filterTiddlers: () => ["Note", "Shopping and packing list", "Shopping list", "Odd {name}"],
+      tiddlerExists: (title: string) => title === "Plan.md",
+      parseText: () => ({}),
+      makeWidget: () => ({ render: () => {}, destroy: () => {} }),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    },
+  });
+});
+
+describe.each([
+  ["wikitext", undefined, 0],
+  ["Markdown", "text/x-markdown", 1],
+] as const)("Link, Image and Embed in a %s note", (_kind, type, column) => {
+  it.each(COMMANDS)("the %s button puts it at the cursor", async (button, _slash, answer, ...expected) => {
+    open("Before after", type);
+    editor.commands.setTextSelection(7);
+    press(button);
+    await answerWith(`${answer}{Enter}`);
+    await waitFor(() => expect(saved()).toContain(expected[column]));
+    expect(saved().replace(expected[column], "|")).toMatch(/^Before\| ?after$/);
+    await waitFor(() => expect(editor.view.hasFocus()).toBe(true));
+  });
+
+  it.each(COMMANDS)("the slash command for %s puts it in its place", async (_button, slash, answer, ...expected) => {
+    open("Before", type);
+    await typeSlashCommand(slash);
+    await answerWith(`${answer}{Enter}`);
+    await waitFor(() => expect(saved().trim()).toBe(`Before\n\n${expected[column].trim()}`));
+  });
+
+  it.each(COMMANDS)("Escape after the %s button or /%s changes nothing", async (button, slash) => {
+    open("Before", type);
+    editor.commands.setTextSelection({ from: 2, to: 4 });
+    press(button);
+    await answerWith("x{Escape}");
+    await waitFor(() => expect(editor.view.hasFocus()).toBe(true));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(editor.state.selection).toMatchObject({ from: 2, to: 4 });
+    await typeSlashCommand(slash);
+    await answerWith("{Escape}");
+    await waitFor(() => expect(editor.view.hasFocus()).toBe(true));
+    expect(editor.getText().trim()).toBe("Before");
+  });
+
+  it("links the selected text and keeps its formatting", async () => {
+    open("Before after", type);
+    editor.chain().setTextSelection({ from: 1, to: 7 }).toggleBold().run();
+    press("Link");
+    expect((await field("Text")).value).toBe("Before");
+    await user.keyboard(`${URL}{Enter}`);
+    await waitFor(() => expect(saved()).toContain(URL));
+    expect(editor.getHTML()).toMatch(/<a [^>]*><strong>Before<\/strong><\/a> after/);
+  });
+
+  it("keeps a selected image when a link is added or changed", async () => {
+    open([`[img[${URL}]]`, `[![](${URL})](https://a.co)`][column], type);
+    editor.commands.setTextSelection({ from: 1, to: 2 });
+    press("Link");
+    await answerWith("https://b.co{Enter}");
+    await waitFor(() => expect(saved()).toBe([`[img[${URL}]][[https://b.co]]`, `[![](${URL})](https://b.co)`][column]));
+  });
+
+  it("changes or removes the link around the cursor and keeps its address", async () => {
+    open([`[[Site|Node.js]] end`, `[Site](Node.js) end`][column], type);
+    editor.commands.setTextSelection(3);
+    press("Link");
+    expect([(await field("Address")).value, (await field("Text")).value]).toEqual(["Node.js", "Site"]);
+    await answerWith("{Tab}Home{Enter}");
+    await waitFor(() => expect(saved()).toBe([`[[Home|Node.js]] end`, `[Home](Node.js) end`][column]));
+    press("Link");
+    await user.click(await screen.findByText("Remove link"));
+    await waitFor(() => expect(saved()).toBe("Home end"));
+  });
+
+  it.each([
+    ["Link", "Before", "", "Enter an address."],
+    ["Image", "Before", " ", "Enter an address."],
+    ["Link", "Before", "javascript:alert(1)", "Use an address that starts with https://."],
+    ["Link", "Before", " JavaScript :alert(1)", "Use an address that starts with https://."],
+    ["Image", "Before", "javascript:alert(1)", "Use an address that starts with https://."],
+    ["Link", "```\ncode\n```", URL, "A code block cannot hold links or images."],
+    ["Image", "```\ncode\n```", URL, "A code block cannot hold links or images."],
+  ])("%s in %j with the address %j shows a message and adds nothing", async (button, text, address, message) => {
+    open(text, type);
+    const before = editor.getHTML();
+    press(button);
+    await fill("Address", address);
+    await user.click(screen.getByRole("button", { name: `Add ${button.toLowerCase()}` }));
+    expect((await screen.findByRole("alert")).textContent).toBe(message);
+    expect(document.activeElement).toBe(await field("Address"));
+    expect(editor.getHTML()).toBe(before);
+  });
+
+  it.each([
+    ["example.com/a", "https://example.com/a"],
+    ["Plan.md", "Plan.md"],
+    ["https://example.com/?a[]=1|2", "https://example.com/?a"],
+    ["https://example.com/a b", "https://example.com/a"],
+  ])("a link to %s is still a link when the note is opened again", async (address, start) => {
+    open("", type);
+    press("Link");
+    await fill("Address", address);
+    await answerWith("{Tab}Site{Enter}");
+    await waitFor(() => expect(saved()).toContain("Site"));
+    cleanup();
+    open(saved(), type);
+    expect(editor.getText().trim()).toBe("Site");
+    expect(editor.getHTML()).toContain(`href="${start}`);
+  });
+
+  it("offers the notes that can be embedded and says when none match", async () => {
+    open("", type);
+    press(EMBED);
+    const rows = await screen.findAllByRole("option");
+    expect(rows.map((row) => row.textContent)).toEqual(["Shopping and packing list", "Shopping list"]);
+    await answerWith("zzz{Enter}");
+    expect(screen.getByRole("dialog").textContent).toContain("No note has this title.");
+  });
+
+  it.each([
+    ["list", "* one\n* two", "* one\n* two"],
+    ["table", "|one|two|", "| one | two |\n| --- | --- |"],
+  ])("keeps the whole note when a note is embedded in a %s", async (_place, ...text) => {
+    open(text[column], type);
+    editor.commands.setTextSelection(editor.state.selection.from + 3);
+    press(EMBED);
+    await user.click(await screen.findByRole("option", { name: "Shopping list" }));
+    await waitFor(() => expect(saved()).toMatch(/one\s*\{\{Shopping list\}\}[^]*two/));
+  });
+});
+
+it("asks for link text that wikitext can save", async () => {
+  open("a|b [c]");
+  editor.commands.selectAll();
+  press("Link");
+  await answerWith(`${URL}{Enter}`);
+  expect((await screen.findByRole("alert")).textContent).toBe("Leave out the characters [ ] and |.");
+  await fill("Text", "a or b");
+  await answerWith("{Enter}");
+  await waitFor(() => expect(saved()).toBe(`[[a or b|${URL}]]`));
+});

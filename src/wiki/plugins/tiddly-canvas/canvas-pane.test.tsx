@@ -10,7 +10,6 @@ import {
   readCanvasLinks,
 } from "./canvas-core";
 import { CanvasPane } from "./canvas-pane";
-import { openCanvasPane } from "./canvas-wiki";
 import { dropOn, FakeTiddler, installFakeWiki } from "./test-wiki";
 
 const seedCanvas = (store: Map<string, FakeTiddler>, title: string, text = "{}") =>
@@ -19,28 +18,6 @@ const seedCanvas = (store: Map<string, FakeTiddler>, title: string, text = "{}")
 const openState = (store: Map<string, FakeTiddler>) => String(store.get(CANVAS_OPEN_STATE_TITLE)?.fields.text ?? "");
 
 afterEach(cleanup);
-
-describe("openCanvasPane", () => {
-  it("creates a first canvas when the wiki has none", () => {
-    const store = installFakeWiki();
-    openCanvasPane();
-    expect(store.get("Untitled canvas")?.fields).toMatchObject({
-      tags: CANVAS_TAG,
-      type: "application/json",
-      text: "{}",
-    });
-    expect(openState(store)).toBe("Untitled canvas");
-  });
-
-  it("opens the first canvas by title", () => {
-    const store = installFakeWiki();
-    seedCanvas(store, "Zebra");
-    seedCanvas(store, "Alpha");
-    openCanvasPane();
-    expect(openState(store)).toBe("Alpha");
-    expect(store.has("Untitled canvas")).toBe(false);
-  });
-});
 
 describe("CanvasPane", () => {
   it("switches between canvases", async () => {

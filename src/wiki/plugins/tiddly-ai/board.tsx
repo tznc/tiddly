@@ -1,15 +1,14 @@
 import { useEffect, useState, type FormEvent, type ReactElement } from "react";
 import { Ellipsis } from "lucide-react";
 
-import { ColumnBoard, dragCardProps } from "../components/column-board";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
-import { Card, CardContent } from "../components/ui/card";
 import { Input } from "../components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
 import { cn } from "../lib/utils";
 import { stringifyTwList } from "../shared-tags";
+import { Kanban } from "../tiddly-board/kanban";
 import type { AiProvider } from "./client";
 import {
   ARCHIVED_FIELD,
@@ -36,7 +35,6 @@ const COLUMNS: { name: string; statuses: TaskStatus[]; dropStatus?: TaskStatus }
   { name: "Needs input", statuses: ["needs-input"], dropStatus: "needs-input" },
   { name: "Done", statuses: ["done", "failed"], dropStatus: "done" },
 ];
-const CARD_MIME = "text/x-tiddly-task";
 const columnId = (name: string) => name.toLowerCase().replace(/\s+/g, "-");
 const PRIORITY_NAMES: Record<TaskPriority, string> = { urgent: "Urgent", high: "High", medium: "Medium", low: "Low" };
 const today = () => new Date().toLocaleDateString("en-CA");
@@ -178,67 +176,60 @@ function TaskCardView({
   const detail = task.result || task.brief;
   const overdue = Boolean(task.due) && task.due < today() && task.status !== "done";
   return (
-    <Card
-      className={cn("cursor-grab text-[12px]", task.status === "failed" && "border-destructive/60")}
-      data-tiddly-part="board:card"
-      data-tiddly-status={task.status}
-      {...dragCardProps(CARD_MIME, task.title)}
-    >
-      <CardContent className="space-y-1 p-2.5">
-        <div className="flex items-center gap-1.5">
-          <button
-            className="min-w-0 flex-1 truncate text-left font-medium hover:underline"
-            onClick={onOpen}
-            type="button"
-          >
-            {task.title}
-          </button>
-          <CardMenu onArchive={onArchive} onFields={onFields} onMove={onMove} task={task} />
-        </div>
-        <div className="flex flex-wrap items-center gap-1">
-          {task.owner ? (
-            <Badge aria-label={`Owned by ${task.owner}`} className="bg-primary/10">
-              {task.owner}
-            </Badge>
-          ) : (
-            <Badge>{task.provider === "codex" ? "Codex" : "Claude"}</Badge>
-          )}
-          {task.priority && (
-            <Badge className={cn(task.priority === "urgent" && "text-destructive")}>
-              {PRIORITY_NAMES[task.priority]}
-            </Badge>
-          )}
-          {task.labels.map((label) => (
-            <Badge className="bg-muted" key={label}>
-              {label}
-            </Badge>
-          ))}
-          {task.due && (
-            <span className={cn("text-[11px] text-muted-foreground", overdue && "text-destructive")}>
-              {overdue ? "Overdue" : "Due"} {task.due}
-            </span>
-          )}
-        </div>
-        {task.status === "todo" && blocked.length > 0 && (
-          <p className="text-[11px] text-muted-foreground">Waiting on {blocked.join(", ")}</p>
+    <div className="space-y-1 p-2.5">
+      <div className="flex items-center gap-1.5">
+        <button
+          className="min-w-0 flex-1 truncate text-left font-medium hover:underline"
+          onClick={onOpen}
+          type="button"
+        >
+          {task.title}
+        </button>
+        <CardMenu onArchive={onArchive} onFields={onFields} onMove={onMove} task={task} />
+      </div>
+      <div className="flex flex-wrap items-center gap-1">
+        {task.owner ? (
+          <Badge aria-label={`Owned by ${task.owner}`} className="bg-primary/10">
+            {task.owner}
+          </Badge>
+        ) : (
+          <Badge>{task.provider === "codex" ? "Codex" : "Claude"}</Badge>
         )}
-        {detail && (
-          <p className={cn("line-clamp-3 text-muted-foreground", task.status === "failed" && "text-destructive")}>
-            {detail}
-          </p>
+        {task.priority && (
+          <Badge className={cn(task.priority === "urgent" && "text-destructive")}>
+            {PRIORITY_NAMES[task.priority]}
+          </Badge>
         )}
-        <CardThread replies={replies} task={task} />
-        {task.status === "failed" && (
-          <Button className="px-2 py-0.5 text-[11px]" onClick={onRetry} type="button" variant="ghost">
-            Retry
-          </Button>
+        {task.labels.map((label) => (
+          <Badge className="bg-muted" key={label}>
+            {label}
+          </Badge>
+        ))}
+        {task.due && (
+          <span className={cn("text-[11px] text-muted-foreground", overdue && "text-destructive")}>
+            {overdue ? "Overdue" : "Due"} {task.due}
+          </span>
         )}
-      </CardContent>
-    </Card>
+      </div>
+      {task.status === "todo" && blocked.length > 0 && (
+        <p className="text-[11px] text-muted-foreground">Waiting on {blocked.join(", ")}</p>
+      )}
+      {detail && (
+        <p className={cn("line-clamp-3 text-muted-foreground", task.status === "failed" && "text-destructive")}>
+          {detail}
+        </p>
+      )}
+      <CardThread replies={replies} task={task} />
+      {task.status === "failed" && (
+        <Button className="px-2 py-0.5 text-[11px]" onClick={onRetry} type="button" variant="ghost">
+          Retry
+        </Button>
+      )}
+    </div>
   );
 }
 
-/** tiddly-board: the agents' task cards by status. Adding a card hands it to a subagent. */
+/** The agents' board: their task cards by status. Adding a card hands it to a subagent. */
 export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactElement {
   const [, setVersion] = useState(0);
   const [title, setTitle] = useState("");
@@ -319,15 +310,15 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
           ))}
         </Tabs>
       </div>
-      <ColumnBoard
+      <Kanban
         anchor="board-columns"
         columns={COLUMNS.map((column) => {
           const cards = tasks.filter((task) => column.statuses.includes(task.status));
           return {
             id: columnId(column.name),
+            part: columnId(column.name),
             name: column.name,
             droppable: Boolean(column.dropStatus),
-            count: cards.length,
             actions: column.name === "Done" && cards.length > 0 && (
               <Button
                 className="px-1.5 py-0 text-[11px]"
@@ -338,26 +329,35 @@ export function AgentBoard({ wiki, Tiddler, navigate }: AgentBoardProps): ReactE
                 Archive done
               </Button>
             ),
-            cards: cards.map((task) => (
-              <TaskCardView
-                blocked={blockedBy(task, allTasks)}
-                key={task.title}
-                replies={readReplies(wiki, task.title)}
-                onOpen={() => navigate(task.title)}
-                onArchive={() => write(task.title, { [ARCHIVED_FIELD]: "yes" })}
-                onFields={(fields) => write(task.title, fields)}
-                onMove={(status) => write(task.title, { "agent-status": status })}
-                onRetry={() => write(task.title, { "agent-status": "todo", "agent-result": "" })}
-                task={task}
-              />
-            )),
+            cards: cards.map((task) => ({
+              id: task.title,
+              name: task.title,
+              className: cn(task.status === "failed" && "border-destructive/60"),
+              attributes: { "data-tiddly-part": "board:card", "data-tiddly-status": task.status },
+              onOpen: () => navigate(task.title),
+              content: (
+                <TaskCardView
+                  blocked={blockedBy(task, allTasks)}
+                  replies={readReplies(wiki, task.title)}
+                  onOpen={() => navigate(task.title)}
+                  onArchive={() => write(task.title, { [ARCHIVED_FIELD]: "yes" })}
+                  onFields={(fields) => write(task.title, fields)}
+                  onMove={(status) => write(task.title, { "agent-status": status })}
+                  onRetry={() => write(task.title, { "agent-status": "todo", "agent-result": "" })}
+                  task={task}
+                />
+              ),
+            })),
           };
         })}
-        mime={CARD_MIME}
-        onDrop={(id, dragged) => {
-          const status = COLUMNS.find((column) => columnId(column.name) === id)?.dropStatus;
-          if (status) write(dragged, { "agent-status": status });
+        onMove={(card, id) => {
+          const column = COLUMNS.find((entry) => columnId(entry.name) === id);
+          const status = allTasks.find((task) => task.title === card)?.status;
+          // Dropped back where it was: a failed card stays failed.
+          if (!column?.dropStatus || !status || column.statuses.includes(status)) return;
+          write(card, { "agent-status": column.dropStatus });
         }}
+        sorted
       />
     </div>
   );

@@ -35,7 +35,7 @@ describe("shell on a phone", () => {
     expect(iframeQueries.queryByText("Properties")).toBeNull();
 
     await user.click(await iframeQueries.findByTitle("More actions", { selector: "button" }));
-    await user.click(await iframeQueries.findByRole("button", { name: "Details" }));
+    await user.click(await iframeQueries.findByRole("menuitem", { name: "Details" }));
     const sheet = within(await iframeQueries.findByRole("dialog", { name: "Details" }));
     expect(sheet.getByText("Properties")).toBeTruthy();
     expect(sheet.getAllByText("GettingStarted").length).toBeGreaterThan(0);

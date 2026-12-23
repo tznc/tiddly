@@ -14,7 +14,7 @@ Query a tree by root, identify immediate children and preserve sibling order.
 
 ## Structure
 
-`<$tiddly-tree-page/>` mounts the view. Roots carry `$:/tags/TreeRoot`. The active title is stored in `$:/state/tiddly-tree/active-root`.
+A tree is a note tagged `$:/tags/TreeRoot`. Choose **New…**, then **Tree** to make one. Wherever you open it, it shows its board in the river at full width, below any text of its own. `<$tiddly-tree-board tiddler="Thesis"/>` shows the same board inside another note. `<$tiddly-tree-page/>` lists every tree. Search and All mark each tree with its icon.
 
 | Card field | Meaning |
 | --- | --- |
@@ -23,6 +23,8 @@ Query a tree by root, identify immediate children and preserve sibling order.
 | `tree-order` | Fractional sibling key. Preserve as a string. |
 
 Moving a branch between trees requires updating root references throughout the branch. Use the tree UI to maintain those relationships.
+
+Edit a tree's title to rename it: its cards follow. A tree goes to [Trash](./tiddly-trash.md) with its cards, and restoring it brings them back.
 
 ## Example
 
