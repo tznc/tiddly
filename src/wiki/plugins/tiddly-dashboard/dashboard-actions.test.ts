@@ -106,6 +106,15 @@ describe("dashboard actions", () => {
     expect(saved.map((tile) => tile.title)).toEqual([`Mum's "best" `, undefined, `""It's"" `]);
   });
 
+  it("changes the width and the height of a tile together", () => {
+    const [tile] = addReading(`<$tile height="200" list=<<mine>> size='wide' z="1"/>`);
+    saveTiles(wiki, "Reading", [changeTile(changeTile(tile, "size", "full"), "height", "320")]);
+    expect(text("Reading")).toBe(reading(`<$tile height="320" list=<<mine>> size="full" z="1"/>`));
+    const [saved] = readTiles(wiki.parseTiddler("Reading").tree, text("Reading"));
+    saveTiles(wiki, "Reading", [changeTile(changeTile(saved, "height", ""), "size", "")]);
+    expect(text("Reading")).toBe(reading(`<$tile list=<<mine>> z="1"/>`));
+  });
+
   it("removes only the tile that was removed", () => {
     const [, b, c] = addReading('<!-- one -->\n<$tile note="A"/>\n<!-- two -->\n<$tile note="B"/>\n<$tile note="C"/>');
     saveTiles(wiki, "Reading", [b, c]);
