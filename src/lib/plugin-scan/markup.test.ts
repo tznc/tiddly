@@ -24,6 +24,7 @@ describe("scanMarkup", () => {
     ["second address for a form", "wikitext", `form ${HOST}`, "<button/formaction='https://user@example.com/'>"],
     ["script link in codes", "wikitext", "runs go()", '<a href="java&#x73;cript&colon;go()">x</a>'],
     ["remote script", "html", `script ${HOST}`, '<SCRIPT SRC="https://example.com/a.js"></SCRIPT>'],
+    ["script with an address in pieces", "html", "script", '<script src="https://`{{a}}`.example/a.js"></script>'],
     ["script in a drawing", "html", "runs go()", "<svg><script>go()</script></svg>"],
     ["event attribute", "html", "runs go()", "<img src=x onerror=go()>"],
     [
