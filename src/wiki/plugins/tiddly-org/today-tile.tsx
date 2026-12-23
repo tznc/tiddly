@@ -22,14 +22,9 @@ export function TodayTile({ navigate }: { navigate: (title: string) => void }): 
       {day.entries.length === 0 ? (
         <p className="tiddly-tile-text">Nothing on today's agenda.</p>
       ) : (
-        <ul className="tiddly-tile-list">
+        <ul className="tiddly-tile-list divide-y divide-border">
           {day.entries.map((entry) => (
-            <EntryRow
-              key={`${entry.kind}:${entry.title}`}
-              entry={entry}
-              navigate={navigate}
-              titleClassName="tiddly-tile-row"
-            />
+            <EntryRow key={`${entry.kind}:${entry.title}`} entry={entry} navigate={navigate} />
           ))}
         </ul>
       )}

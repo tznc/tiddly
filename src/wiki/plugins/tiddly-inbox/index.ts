@@ -476,7 +476,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     item.dataset.tiddlyPart = "inbox:item";
     item.dataset.tiddlyTitle = title;
     item.onclick = () => {
-      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+      $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     };
     const head = document.createElement("div");
     head.style.cssText = "display:flex;justify-content:space-between;gap:10px;align-items:flex-start;";
@@ -485,7 +485,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     hTitle.style.cursor = "pointer";
     hTitle.onclick = (event) => {
       event.stopPropagation();
-      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+      $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     };
     const actions = document.createElement("div");
     actions.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
@@ -609,10 +609,11 @@ InboxHomeWidget.prototype.renderSummary = function (this: InboxHomeInstance, con
     ),
   );
   if (titles.length === 0) return;
-  const mkRow = (label: string, target: string) =>
-    tileButton(label, () => this.dispatchEvent({ type: "tm-navigate", navigateTo: target }), "tiddly-tile-row");
-  const rows = titles.slice(0, 3).map((title) => mkRow(title, title));
-  if (titles.length > rows.length) rows.push(mkRow(`See all ${titles.length}`, INBOX_VIEW_TITLE));
+  const rows = titles
+    .slice(0, 3)
+    .map((title) =>
+      tileButton(title, () => this.dispatchEvent({ type: "tm-navigate", navigateTo: title }), "tiddly-tile-row"),
+    );
   container.appendChild(tileGroup("tiddly-tile-list", rows));
 };
 
