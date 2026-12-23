@@ -2,6 +2,7 @@ title: $:/plugins/tiddly-zettelkasten/ui/HomeWidget
 tags: $:/tags/HomeWidget
 caption: Zettelkasten
 home-widget-priority: 15
+tile-page: $:/plugins/tiddly-zettelkasten/ui/ZettelkastenView
 type: text/vnd.tiddlywiki
 
 <$tiddly-zettelkasten-home-widget/>

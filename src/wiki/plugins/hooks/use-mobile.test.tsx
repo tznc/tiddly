@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { useIsMobile, useIsTablet } from "./use-mobile";
+import { useIsCompact, useIsMobile } from "./use-mobile";
 
 const stubViewport = (phone: boolean) => {
   const listeners = new Set<() => void>();
@@ -46,17 +46,16 @@ it("is false where matchMedia is missing", () => {
   expect(renderHook(() => useIsMobile()).result.current).toBe(false);
 });
 
-it("counts narrow windows and touch screens above the phone breakpoint as tablets", () => {
-  const isTablet = (matching: string[]) => {
+it("counts phones, narrow windows and touch tablets as compact", () => {
+  const isCompact = (matching: string[]) => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query.split(", ").some((part) => matching.includes(part)),
       addEventListener: () => {},
       removeEventListener: () => {},
     }));
-    return renderHook(() => useIsTablet()).result.current;
+    return renderHook(() => useIsCompact()).result.current;
   };
-  expect(isTablet(["(max-width: 1023px)"])).toBe(true);
-  expect(isTablet(["(max-width: 1279px) and (pointer: coarse)"])).toBe(true);
-  expect(isTablet(["(max-width: 767px)", "(max-width: 1023px)"])).toBe(false);
-  expect(isTablet([])).toBe(false);
+  expect(isCompact(["(max-width: 1023px)"])).toBe(true);
+  expect(isCompact(["(max-width: 1279px) and (pointer: coarse)"])).toBe(true);
+  expect(isCompact([])).toBe(false);
 });
