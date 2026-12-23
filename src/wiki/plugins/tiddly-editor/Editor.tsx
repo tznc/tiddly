@@ -335,7 +335,7 @@ function saveText(title: string, text: string, markdown: boolean): void {
 function createDebouncedSaver(
   save: (text: string) => void,
   delayMs: number,
-): { schedule: (text: string) => void; clear: () => void } {
+): { schedule: (text: string) => void; flush: () => void; clear: () => void } {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pendingText = "";
   return {
@@ -343,8 +343,15 @@ function createDebouncedSaver(
       pendingText = text;
       if (timer) clearTimeout(timer);
       timer = setTimeout(() => {
+        timer = null;
         save(pendingText);
       }, delayMs);
+    },
+    flush() {
+      if (!timer) return;
+      clearTimeout(timer);
+      timer = null;
+      save(pendingText);
     },
     clear() {
       if (!timer) return;
@@ -504,6 +511,8 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
       saver.schedule(text);
     },
     onSelectionUpdate: () => forceToolbarUpdate((n) => n + 1),
+    // Whatever takes the focus, such as New note, must find the text saved.
+    onBlur: () => saver.flush(),
   });
 
   useEffect(() => {
