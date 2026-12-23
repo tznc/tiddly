@@ -4,6 +4,7 @@ name: Web QA
 # stack: Save to account, account wikis, the account and dashboard pages.
 on:
   pull_request:
+    branches: [main]
     paths:
       - "src/web/**"
       - "src/sync/**"
