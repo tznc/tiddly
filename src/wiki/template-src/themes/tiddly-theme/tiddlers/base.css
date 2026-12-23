@@ -63,13 +63,23 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"]) .river-hd {
 
 .tc-titlebar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.5rem;
 }
 
+/* A long title breaks into lines first. The toolbar moves below it only when the card is too
+   narrow for both. */
+.tc-titlebar:not(.tc-tiddler-controls) > :not(.tc-tiddler-controls) {
+  flex: 1 1 8rem;
+  max-width: max-content;
+}
+
 .tc-tiddler-controls {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: flex-end;
   gap: 0.125rem;
   margin-left: auto;
   order: 2;
@@ -690,12 +700,6 @@ body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
 }
 
 @media (max-width: 767px) {
-  /* Long titles push the toolbar, and its More menu, to a second row instead of off screen. */
-  .tc-titlebar,
-  .tc-tiddler-controls {
-    flex-wrap: wrap;
-  }
-
   .tc-tiddler-controls .tc-drop-down {
     max-height: 60vh;
     overflow-y: auto;
