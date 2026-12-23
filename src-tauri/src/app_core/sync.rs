@@ -112,7 +112,13 @@ impl AppCore {
                 Some(new) => {
                     local::record_save(&conn, wiki_root, &title, old.as_ref(), &new, wall_ms)?
                 }
-                None => local::record_delete(&conn, wiki_root, &title, wall_ms)?,
+                None => local::record_delete(
+                    &conn,
+                    wiki_root,
+                    &title,
+                    &old.unwrap_or_default(),
+                    wall_ms,
+                )?,
             };
             queued += usize::from(recorded);
         }

@@ -427,7 +427,10 @@ impl WebCore {
         let root = self.wiki_root();
         let result = match new {
             Some(new) => local::record_save(&self.db, &root, title, old, new, wall_ms).map(|_| ()),
-            None => local::record_delete(&self.db, &root, title, wall_ms).map(|_| ()),
+            None => {
+                let old = old.cloned().unwrap_or_default();
+                local::record_delete(&self.db, &root, title, &old, wall_ms).map(|_| ())
+            }
         };
         if let Err(error) = result {
             eprintln!("[tiddly] sync: could not queue {title:?}: {error}");
