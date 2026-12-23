@@ -64,7 +64,11 @@ const reply = (id: number, result: unknown, error: string | null = null) =>
 
 /** Adds what the scanner finds to a validation from the wiki page, which does not carry the scanner. */
 const withRisks = async (title: string, validation: object) => {
-  const findings = await scanPlugin(await twGetTiddler(title));
+  const fields = await twGetTiddler(title).catch(() => null);
+  // Built-in plugins are not in the wiki folder.
+  if (!fields)
+    return { ...validation, risks: [{ tiddler: title, message: "Not checked: this wiki has no saved copy of it." }] };
+  const findings = await scanPlugin(fields);
   const risks = findings.map(({ kind, tiddler, line }) => ({
     tiddler,
     message: `${SCAN_KINDS[kind].text} (line ${line}).`,

@@ -2,16 +2,21 @@ import { describe, expect, it } from "vitest";
 import type { ScanContext, ScanKind } from "./findings";
 import { scanJavaScript } from "./javascript";
 
-const scan = (code: string) => {
+const scan = (code: string, markup: string[] = []) => {
   const kinds: ScanKind[] = [];
   const context: ScanContext = {
     report: (kind) => kinds.push(kind),
     tick: () => {},
     isOwn: (title) => title.startsWith("$:/state/") || title.startsWith("$:/temp/"),
-    nested: (type, text) => type === "javascript" && scanJavaScript(text, context),
+    nested: (type, text) => (type === "javascript" ? scanJavaScript(text, context) : markup.push(text)),
   };
   scanJavaScript(code, context);
   return kinds;
+};
+const markup = (code: string) => {
+  const found: string[] = [];
+  scan(code, found);
+  return found;
 };
 
 const SAMPLES: [ScanKind, string, string][] = [
@@ -67,6 +72,7 @@ const SAMPLES: [ScanKind, string, string][] = [
   ["app", "top window without a prefix", "top.document.title"],
   ["app", "Tiddly bridge", "window.__TW_TAURI_BRIDGE__.tw_put_tiddler(x)"],
   ["app", "commands by a joined name", 'window["__TAU" + "RI_INTERNALS__"].invoke(x)'],
+  ["app", "Tiddly bridge under an unknown name", "window[name()].tw_delete_tiddler(x)"],
   ["app", "app module", 'require("$:/plugins/tauri-shim/syncadaptor.js")'],
   ["storage", "cookie", "document.cookie"],
   ["storage", "cookie from a list", 'document[["coo", "kie"].join("")]'],
@@ -78,6 +84,7 @@ const SAMPLES: [ScanKind, string, string][] = [
   ["saving", "replacing the sync adaptor", "$tw.syncadaptor = x"],
   ["saving", "replacing its save step", "$tw.syncadaptor.saveTiddler = x"],
   ["script", "script element", 'const s = document.createElement("SCRIPT"); s.src = x'],
+  ["script", "script element made by TiddlyWiki", '$tw.utils.domMaker("script", { attributes: { src: x } })'],
   ["frame", "frame element", 'document.createElement("iframe")'],
   ["unchecked", "compiled code", "WebAssembly.instantiate(x)"],
   ["network", "window passed to a helper", "const run = (w) => w.fetch(x); run(window)"],
@@ -97,6 +104,10 @@ const SAMPLES: [ScanKind, string, string][] = [
 describe("scanJavaScript on hostile code", () => {
   it.each(SAMPLES)("reports %s: %s", (kind, _name, code) => {
     expect(scan(code)).toContain(kind);
+  });
+
+  it("reads wikitext that the code runs", () => {
+    expect(markup("this.invokeActionString(\"<$action-deletetiddler $filter='x'/>\")")).toHaveLength(1);
   });
 
   it("looks inside fixed text that is run as code", () => {

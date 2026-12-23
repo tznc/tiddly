@@ -1,5 +1,5 @@
 import { PROTECTED_PREFIXES } from "../../wiki/template-src/plugin-validate";
-import type { ScanContext, ScanFinding, ScanKind } from "./findings";
+import { hostOf, type ScanContext, type ScanFinding, type ScanKind } from "./findings";
 import { scanJavaScript } from "./javascript";
 import { type MarkupType, scanMarkup } from "./markup";
 
@@ -25,14 +25,11 @@ const BUILT_IN = /^\$:\/(?:core$|library\/|plugins\/tauri-shim(?:\/|$))/;
 const TIDDLY = /^\$:\/plugins\/tiddly-[a-z-]+(?:\/(?:.*\.js|widgets))?$/;
 const OTHERS = /^\$:\/(?:core|plugins|themes|languages)\//;
 const TEMPORARY = /^\$:\/(?:state|temp|status|config)\//;
-/** Types that hold text or data. TiddlyWiki does not run a module of these types. */
-const DATA = /^(?:|text\/(?:vnd\.tiddlywiki|plain|css|html|markdown)|application\/(?:json|x-tiddler-dictionary))$/;
-const MARKUP = new Map<string, MarkupType>([
-  ["", "wikitext"],
-  ["text/vnd.tiddlywiki", "wikitext"],
-  ["text/markdown", "wikitext"],
-  ["text/x-markdown", "wikitext"],
-  ["text/x-org", "wikitext"],
+/** No JavaScript starts like this. CodeMirror's plugin keeps a stylesheet in a tiddler with a module type. */
+const WIKITEXT_START = /^\s*(?:\\[a-tv-z]|<[a-z$])/;
+/** TiddlyWiki can show the text of any other type as wikitext. */
+const MARKUP = new Map<string, MarkupType | null>([
+  ["application/javascript", null],
   ["text/html", "html"],
   ["image/svg+xml", "html"],
   ["text/css", "css"],
@@ -111,6 +108,7 @@ export const scanPack = (fields: Fields, limits: Partial<ScanLimits> = {}): Scan
     const type = String(inner.type ?? "");
     const tags = String(inner.tags ?? "");
     const moduleType = inner["module-type"];
+    const address = hostOf(String(inner._canonical_uri ?? ""));
     const report = (kind: ScanKind, detail?: string) => add(kind, title, detail);
 
     if (title !== pack && !title.startsWith(`${pack}/`)) {
@@ -121,22 +119,26 @@ export const scanPack = (fields: Fields, limits: Partial<ScanLimits> = {}): Scan
     if (moduleType === "startup" || STARTUP_TAGS.test(tags)) report("startup");
     if (text.length > size) return report("unchecked", "too large");
 
-    if (type === "application/javascript") {
+    if (address) report("network", address);
+    // TiddlyWiki runs a plugin's module as JavaScript, whatever its type says.
+    if (type === "application/javascript" || (moduleType !== undefined && !WIKITEXT_START.test(text))) {
       try {
         scanText("javascript", title, text, 0);
       } catch (error) {
         if (error instanceof OutOfTime) throw error;
         report("unchecked", whyUnread(error));
       }
-    } else if (typeof moduleType === "string" && !DATA.test(type)) {
-      report("unchecked", `module type ${moduleType}`);
-    } else if (inner["plugin-type"] || (type === "application/json" && /"tiddlers"\s*:/.test(text))) {
+    }
+    if (inner["plugin-type"] || (type === "application/json" && /"tiddlers"\s*:/.test(text))) {
       if (depth >= MAX_DEPTH) report("unchecked", "too many plugins inside each other");
       else scanBody(title, text, depth + 1);
     }
-    const markup = MARKUP.get(type);
-    // Raw markup is put as HTML into the page of an exported wiki.
-    if (markup) scanText(RAW_MARKUP.test(tags) ? "html" : markup, title, text, 0);
+    for (const [field, value] of Object.entries(inner)) {
+      // Wikitext in any field can be shown or run.
+      const markup = field === "text" && MARKUP.has(type) ? MARKUP.get(type) : "wikitext";
+      // Raw markup is put as HTML into the page of an exported wiki.
+      if (markup && typeof value === "string") scanText(RAW_MARKUP.test(tags) ? "html" : markup, title, value, 0);
+    }
   };
 
   const scanBody = (title: string, text: string, depth: number) => {

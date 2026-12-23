@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "type": "module",
   "featureFlags": {
-    "boards": false,
+    "ai": false,
     "tree": false,
     "org": false,
     "collab": false,
