@@ -1,16 +1,21 @@
 import { render } from "@testing-library/react";
 import { it } from "vitest";
 import App from "../../../src/App";
-import { TestWiki, waitForTiddlerSynced } from "../../../tests/test-utils";
+import { openFromAll, TestWiki, waitForTiddlerSynced } from "../../../tests/test-utils";
 import { twPutTiddler } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
+
+const openTreesPageAsOldLink = (iframeWin: Window): void => {
+  const { $tw } = iframeWin as unknown as { $tw: { wiki: { addTiddler(fields: unknown): void } } };
+  $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["$:/plugins/tiddly-tree/ui/TreeView"] });
+};
 
 it("captures creating a tree and fanning out a child card", async () => {
   render(<App />);
   const wiki = new TestWiki();
-  const { iframeDoc, iframeQueries, user } = await wiki.open();
+  const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
 
-  await user.click(await iframeQueries.findByText("Trees", { selector: "button *" }));
+  openTreesPageAsOldLink(iframeWin);
   await iframeQueries.findByText("No trees yet. Create one to start fanning out cards.");
   await captureDocument(iframeDoc, {
     name: "tiddly-tree-01-doc-list-empty",
@@ -45,7 +50,7 @@ it("captures creating a tree and fanning out a child card", async () => {
     ],
   });
 
-  await user.click(await iframeQueries.findByText("Trees", { selector: "button *" }));
+  openTreesPageAsOldLink(iframeWin);
   await iframeQueries.findByRole("button", { name: "Untitled Tree" });
   await captureDocument(iframeDoc, {
     name: "tiddly-tree-04-doc-list-with-tree",
@@ -88,8 +93,7 @@ it("captures a 4-level-deep tree with 3 cards per level fanned out", async () =>
   }
   await waitForTiddlerSynced(iframeWin, `${rootTitle}/L4 C`);
 
-  await user.click(await iframeQueries.findByText("Trees", { selector: "button *" }));
-  await user.click(await iframeQueries.findByRole("button", { name: rootTitle }));
+  await openFromAll(iframeQueries, user, rootTitle);
   await iframeQueries.findByText("L1 Card A");
 
   await user.click(await iframeQueries.findByText("L1 Card A"));

@@ -59,13 +59,26 @@ export const waitForTiddlerSynced = async (iframeWin: Window, title: string): Pr
   });
 };
 
-/** Creates a plain note from the header's New… menu, as a user does. */
+/** Creates a note from the header's New… menu, as a user does. */
 export const clickNewNote = async (
   iframeQueries: WikiOpenSession["iframeQueries"],
   user: Pick<WikiOpenSession["user"], "click">,
+  kind = "Note",
 ): Promise<void> => {
   await user.click(await iframeQueries.findByRole("button", { name: "New…" }));
-  await user.click(await iframeQueries.findByRole("menuitem", { name: "Note" }));
+  await user.click(await iframeQueries.findByRole("menuitem", { name: kind }));
+};
+
+/** Finds a note in All and opens it. */
+export const openFromAll = async (
+  iframeQueries: WikiOpenSession["iframeQueries"],
+  user: Pick<WikiOpenSession["user"], "click">,
+  title: string,
+): Promise<void> => {
+  await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
+  await user.click(await iframeQueries.findByText(title, { selector: ".tiddly-all-manager button *" }));
+  await user.click(await iframeQueries.findByRole("button", { name: "Open" }));
+  await waitFor(() => expect(iframeQueries.queryByLabelText("Filter notes by title")).toBeNull());
 };
 
 export const typeInTiddlyEditor = async (wikiIframeBody: HTMLElement, text: string): Promise<void> => {

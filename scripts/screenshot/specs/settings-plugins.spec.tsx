@@ -37,13 +37,13 @@ it("captures turning a plugin off from the Settings dialog", async () => {
   await shellUser.keyboard("{Escape}");
   const src = screen.getByTitle("TiddlyWiki").getAttribute("src") ?? "";
   const second = await wiki.open({ search: src.slice(src.indexOf("?")) });
-  await second.iframeQueries.findByText("Trees", { selector: "button *" });
+  await second.iframeQueries.findByText("All", { selector: "button *" });
   expect(second.iframeQueries.queryByLabelText("Graph view")).toBeNull();
   await captureDocument(second.iframeDoc, {
     name: "settings-plugins-03-wiki-without-graph",
     expectations: [
       "The reloaded wiki's header has no 'Graph' button.",
-      "The sidebar still shows its other entries (Inbox, All, Calendar, Trees, Workflows, Trash, Settings).",
+      "The sidebar still shows its other entries (Inbox, All, Calendar, Workflows, Trash, Settings).",
     ],
   });
 

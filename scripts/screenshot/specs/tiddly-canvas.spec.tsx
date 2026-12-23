@@ -2,7 +2,7 @@ import path from "node:path";
 import { render, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
 import App from "../../../src/App";
-import { TestWiki, Verifier, waitForTiddlerSynced } from "../../../tests/test-utils";
+import { clickNewNote, openFromAll, TestWiki, Verifier, waitForTiddlerSynced } from "../../../tests/test-utils";
 import { twPutTiddler, twReloadWikiStore } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
@@ -12,7 +12,7 @@ it("captures opening the canvas pane beside the story river", async () => {
   await twPutTiddler("Memory consolidation", { text: "Sleep moves new memories into the neocortex." });
   const { iframeDoc, iframeQueries, user } = await wiki.open();
 
-  await user.click(await iframeQueries.findByText("Canvas", { selector: "button *" }));
+  await clickNewNote(iframeQueries, user, "Canvas");
   const select = await iframeQueries.findByRole("combobox", { name: "Canvas" });
   expect((select as HTMLSelectElement).value).toBe("Untitled canvas");
   await iframeQueries.findByText(/drag a tiddler from the story river/i);
@@ -62,7 +62,7 @@ it("captures cards on a canvas", async () => {
   await twReloadWikiStore();
   await waitForTiddlerSynced(iframeWin, "Thesis map");
 
-  await user.click(await iframeQueries.findByText("Canvas", { selector: "button *" }));
+  await openFromAll(iframeQueries, user, "Thesis map");
   await iframeQueries.findByRole("button", { name: /Sleep spindles/ }, { timeout: 10000 });
   await iframeQueries.findByText(/12 to 15 Hz bursts/);
   await captureDocument(iframeDoc, {
@@ -151,15 +151,16 @@ it("captures drawing a canvas link between cards", async () => {
   await twReloadWikiStore();
   await waitForTiddlerSynced(iframeWin, "Thesis map");
 
-  await user.click(await iframeQueries.findByText("Canvas", { selector: "button *" }));
+  await openFromAll(iframeQueries, user, "Thesis map");
   await iframeQueries.findByTestId("edge Memory consolidation→Sleep spindles", {}, { timeout: 10000 });
 
-  await user.click(iframeQueries.getByRole("button", { name: /^Walker 2017/ }));
+  const pane = within(iframeQueries.getByRole("region", { name: "Canvas" }));
+  await user.click(pane.getByRole("button", { name: /^Walker 2017/ }));
   await user.click(iframeQueries.getByRole("button", { name: "Link Walker 2017 to another card" }));
   await iframeQueries.findByText("Click a card to link Walker 2017 to it");
-  await user.click(iframeQueries.getByRole("button", { name: /^Memory consolidation/ }));
+  await user.click(pane.getByRole("button", { name: /^Memory consolidation/ }));
   await iframeQueries.findByTestId("edge Walker 2017→Memory consolidation");
-  await user.click(iframeQueries.getByRole("button", { name: /^Walker 2017/ }));
+  await user.click(pane.getByRole("button", { name: /^Walker 2017/ }));
   await captureDocument(iframeDoc, {
     name: "tiddly-canvas-09-canvas-link",
     expectations: [
