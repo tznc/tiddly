@@ -30,6 +30,7 @@ The shipped wiki is built from repo sources. Built-in plugins are compiled in, a
 - The plugin aliases `react` and `react-dom` to the site's copies. The app's files resolve packages from the repository root, so without the alias a page loads two Reacts.
 - `npm run build:app-css` removes Tailwind's cascade layers. The site's CSS is in layers, and CSS outside a layer wins.
 - No middleware runs on tiddly.app. The plugin writes `_redirects` and `_headers` (the CSP and noindex) after each build. Change them in `web/src/lib/app-shell.ts`.
+- Plugins pass the same approval gate as on the desktop. Each wiki keeps its approval key in its own IndexedDB record (`approval` in `src/web/wiki-storage.ts`), apart from the device keys that all wikis share.
 
 ## Invariants that broke before
 

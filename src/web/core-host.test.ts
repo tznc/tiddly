@@ -8,6 +8,7 @@ const core = (answer: (cmd: string) => string = () => "null") => ({
   invoke: vi.fn((cmd: string, _args: string) => answer(cmd)),
   exportFiles: vi.fn(() => '{"tiddlers/A.tid":"x"}'),
   exportSecrets: vi.fn(() => '{"device-key":"AAEC"}'),
+  exportApprovalKey: vi.fn(() => '{"plugin-approval":"AwQF"}'),
   exportDb: vi.fn(() => DB),
 });
 
@@ -130,6 +131,15 @@ describe("serveCore", () => {
     const handle = serveCore(async () => wiki, save);
     const failed = { id: 1, error: "storage is full" };
     await expect(handle({ id: 1, cmd: "sync_sign_out", args: "{}" })).resolves.toEqual(failed);
+  });
+
+  it("saves the approval key with an approved plugin, never with the device keys", async () => {
+    const save = vi.fn(async () => {});
+    const handle = serveCore(async () => core(), save);
+    await handle({ id: 1, cmd: "approve_plugin", args: "{}" });
+    await handle({ id: 2, cmd: "set_plugin_disabled", args: "{}" });
+    const saved = { files: '{"tiddlers/A.tid":"x"}', approval: '{"plugin-approval":"AwQF"}', db: DB };
+    expect(save.mock.calls).toEqual([[saved], [saved]]);
   });
 
   it("does not save after a failed command", async () => {

@@ -17,12 +17,19 @@ export type CoreResponse = {
  * account, the sync outbox). */
 const WRITES = new Set(["tw_put_tiddler", "tw_delete_tiddler"]);
 
+/** Commands from Settings > Plugins. An approval is only good with the key that signed it. */
+const PLUGIN_CHOICES = new Set(["approve_plugin", "set_plugin_disabled"]);
+
 /** What to keep after a successful command: writes change the folder and
  * outbox; sync commands can also pull tiddlers. */
-const toSave = (core: WasmCore, cmd: string): SavedWiki | undefined =>
-  WRITES.has(cmd) || (cmd.startsWith("sync_") && cmd !== "sync_status")
+const toSave = (core: WasmCore, cmd: string): SavedWiki | undefined => {
+  if (PLUGIN_CHOICES.has(cmd)) {
+    return { files: core.exportFiles?.(), approval: core.exportApprovalKey?.(), db: core.exportDb?.() };
+  }
+  return WRITES.has(cmd) || (cmd.startsWith("sync_") && cmd !== "sync_status")
     ? { files: core.exportFiles?.(), db: core.exportDb?.() }
     : undefined;
+};
 
 /** The device keys in `after` that differ from `before`, as JSON; a removed key is null. */
 const changedKeys = (before: string, after: string) => {

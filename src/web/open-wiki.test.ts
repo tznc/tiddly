@@ -78,6 +78,11 @@ describe("storageKey", () => {
     expect(storageKey(ID, "db")).toBe(`${ID}/db`);
   });
 
+  it("keeps an approval key for each wiki, apart from the device keys", () => {
+    expect(storageKey("unsaved", "approval")).toBe("approval");
+    expect(storageKey(ID, "approval")).toBe(`${ID}/approval`);
+  });
+
   it("shares the device keys across wikis", () => {
     expect(storageKey(ID, "secrets")).toBe("secrets");
   });
@@ -96,6 +101,7 @@ describe("moveBrowserWiki", () => {
     const records = new Map<string, unknown>([
       ["files", "{}"],
       ["db", new Uint8Array([1])],
+      ["approval", "sealed"],
       ["secrets", "{}"],
     ]);
     const storage = {
@@ -104,7 +110,7 @@ describe("moveBrowserWiki", () => {
       remove: async (key: string) => void records.delete(key),
     };
     await moveBrowserWiki(storage, "unsaved", ID);
-    expect([...records.keys()].sort()).toEqual(["secrets", `${ID}/db`, `${ID}/files`].sort());
+    expect([...records.keys()].sort()).toEqual(["secrets", `${ID}/approval`, `${ID}/db`, `${ID}/files`].sort());
   });
 
   it("moves a local- wiki's records too", async () => {
@@ -139,7 +145,7 @@ describe("moveBrowserWiki", () => {
 
 describe("deleteWiki", () => {
   it("removes one wiki's notes and its sync records, never the keys or another wiki", async () => {
-    const records = new Set(["files", "db", "secrets", "local-a/files", "local-a/db"]);
+    const records = new Set(["files", "db", "secrets", "local-a/files", "local-a/approval", "local-a/db"]);
     const storage = { remove: async (key: string) => void records.delete(key) };
     await deleteWiki(storage, "local-a");
     expect([...records]).toEqual(["files", "db", "secrets"]);
