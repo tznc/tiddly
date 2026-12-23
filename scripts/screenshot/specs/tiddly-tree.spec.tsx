@@ -32,7 +32,9 @@ it("captures creating a tree and fanning out a child card", async () => {
   await user.keyboard("{Control>}{Enter}{/Control}");
   await iframeQueries.findByText("Root idea");
 
-  await user.click(await iframeQueries.findByRole("button", { name: "+ Child" }));
+  const addChildHiddenWithoutLayout = await iframeQueries.findByLabelText("Add child card");
+  addChildHiddenWithoutLayout.focus();
+  await user.keyboard("{Enter}");
   const childCardEditor = await iframeQueries.findByRole("textbox", { name: "Card text" });
   await user.type(childCardEditor, "Branching detail");
   await user.keyboard("{Control>}{Enter}{/Control}");
