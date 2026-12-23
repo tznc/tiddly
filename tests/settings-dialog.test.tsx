@@ -100,12 +100,14 @@ describe("settings dialog plugin management", () => {
 
     const dialog = await openSettings();
     expect(await within(dialog).findByText("Boards for tiddlers")).toBeTruthy();
+    expect(await within(dialog).findByText("No warning signs found")).toBeTruthy();
     expect(within(dialog).queryByRole("switch", { name: "Kanban" })).toBeNull();
     await user.click(await within(dialog).findByRole("button", { name: "Review Kanban" }));
 
     const review = await screen.findByRole("alertdialog", { name: "Review Kanban" });
     expect(within(review).getByText("$:/plugins/acme/kanban/board.js")).toBeTruthy();
     expect(within(review).getByText(/can run code on your computer/i)).toBeTruthy();
+    await within(review).findByText("No warning signs found");
     await user.click(within(review).getByRole("button", { name: "Approve and reload" }));
 
     await waitFor(async () => expect((await pluginBootState()).pending).toEqual([]));

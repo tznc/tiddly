@@ -149,6 +149,7 @@ describe("settings appearance", () => {
     const dialog = await openSettings();
     await user.click(await within(dialog).findByRole("button", { name: "Review Dusk" }));
     const review = await screen.findByRole("alertdialog", { name: "Review Dusk" });
+    await within(review).findByText(/^(?:Can do these things:|No warning signs found)$/);
     await user.click(within(review).getByRole("button", { name: "Approve and reload" }));
 
     await waitFor(async () => expect(await textOf("$:/theme")).toBe(DUSK));

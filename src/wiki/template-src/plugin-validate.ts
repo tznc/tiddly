@@ -1,6 +1,6 @@
 /**
- * Static checks on a plugin pack, run by the agent's `plugin_validate` tool and by the
- * review dialog. Nothing here runs the pack's code: JavaScript is only compiled.
+ * Static checks on a plugin pack, run by the agent's `plugin_validate` tool. Nothing here
+ * runs the pack's code: JavaScript is only compiled.
  */
 
 type Fields = Record<string, string>;
@@ -15,7 +15,7 @@ export interface Validation {
   ok: boolean;
   errors: Finding[];
   warnings: Finding[];
-  /** What the pack's code can reach beyond the wiki; shown to the user at review. */
+  /** What the pack can do. Empty here: the app adds what its scanner (`src/lib/plugin-scan`) finds. */
   risks: Finding[];
 }
 
@@ -56,12 +56,6 @@ const KNOWN_MODULE_TYPES = new Set([
   "wikimethod",
   "wikirule",
 ]);
-const RISKS: [RegExp, string][] = [
-  [/__TW_TAURI_BRIDGE__|__TAURI/, "Uses the Tiddly bridge (disk, terminal and AI access)."],
-  [/\b(?:window\.)?(?:parent|top)\s*\./, "Reaches the parent window."],
-  [/\bfetch\s*\(|XMLHttpRequest|WebSocket|EventSource|navigator\.sendBeacon/, "Makes network requests."],
-  [/\beval\s*\(|new\s+Function\b|\bimport\s*\(/, "Evaluates code at runtime."],
-];
 
 const isModule = (fields: Fields) =>
   typeof fields["module-type"] === "string" || fields.type === "application/javascript";
@@ -88,8 +82,7 @@ export const validatePack = (fields: Fields, coreWidgets: string[]): Validation 
   const title = fields.title ?? "";
   const errors: Finding[] = [];
   const warnings: Finding[] = [];
-  const risks: Finding[] = [];
-  const done = (): Validation => ({ ok: errors.length === 0, errors, warnings, risks });
+  const done = (): Validation => ({ ok: errors.length === 0, errors, warnings, risks: [] });
 
   if (!/^\$:\/plugins\/user\/[a-z0-9][a-z0-9-]*$/.test(title)) {
     errors.push({ tiddler: title, message: "Agent-written plugins must be titled $:/plugins/user/<slug>." });
@@ -127,7 +120,6 @@ export const validatePack = (fields: Fields, coreWidgets: string[]): Validation 
       }
       const failure = syntaxError(text);
       if (failure) errors.push({ tiddler: inner, message: `JavaScript syntax error: ${failure}` });
-      for (const [pattern, message] of RISKS) if (pattern.test(text)) risks.push({ tiddler: inner, message });
     } else if (isWikitext(innerFields)) {
       const used = new Set([...text.matchAll(/<\$([\w-]+)/g)].map((match) => match[1]));
       for (const name of used) {
