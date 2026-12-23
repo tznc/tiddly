@@ -112,6 +112,9 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const cursorRef = useRef<Cursor | null>(null);
   // The card made by the current edit, and the card to go back to when it is left without text.
   const newCardRef = useRef<{ title: string; from: string } | null>(null);
+  // The card under the first press of a double-click. Selecting it scrolls the columns, so by the second click
+  // another card can be under the pointer.
+  const pressedCardRef = useRef<string | null>(null);
 
   const nodes = loadNodes(rootTitle);
   // A card deleted elsewhere (or by another window) cannot stay selected.
@@ -355,6 +358,17 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
         ref={setContainer}
         tabIndex={0}
         onKeyDown={handleKeyDown}
+        onMouseDownCapture={({ detail, target }) => {
+          if (detail !== 1) return;
+          const element = target as Element;
+          const card = element.closest("button, textarea") ? null : element.closest<HTMLElement>("[data-card]");
+          pressedCardRef.current = card?.dataset.card ?? null;
+        }}
+        onClickCapture={(event) => {
+          if (event.detail !== 2 || pressedCardRef.current === null) return;
+          event.stopPropagation();
+          beginEdit(pressedCardRef.current);
+        }}
         className="flex min-h-0 flex-1 gap-[56px] overflow-x-auto overflow-y-hidden bg-muted/25 py-4 pl-5 pr-[56px] outline-none"
       >
         {columns.length === 0 ? (
@@ -525,8 +539,6 @@ const Card = memo(function Card({ title, text, selected, editing, dimmed, handle
             board().draftRef.current = event.target.value;
           }}
           onClick={(event) => event.stopPropagation()}
-          // A double-click here selects a word. The card's handler would restart the edit and drop the typed text.
-          onDoubleClick={(event) => event.stopPropagation()}
           onSelect={({ currentTarget }) => {
             board().cursorRef.current = { start: currentTarget.selectionStart, end: currentTarget.selectionEnd };
           }}
