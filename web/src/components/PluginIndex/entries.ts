@@ -17,6 +17,14 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     },
   ],
   [
+    "Boards",
+    "tiddly-board",
+    {
+      "board-text": ["$:/tags/Board"],
+      "tiddly-board-widget": ["tiddly-board"],
+    },
+  ],
+  [
     "Bullets",
     "tiddly-bullets",
     {
