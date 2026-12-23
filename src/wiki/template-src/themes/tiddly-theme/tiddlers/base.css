@@ -71,9 +71,8 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
 
 /* A long title breaks into lines first. The toolbar moves below it only when the card is too
    narrow for both. */
-.tc-titlebar:not(.tc-tiddler-controls) > :not(.tc-tiddler-controls) {
+.tc-titlebar:not(.tc-tiddler-controls) > :where(:not(.tc-tiddler-controls)) {
   flex: 1 1 8rem;
-  max-width: max-content;
 }
 
 .tc-tiddler-controls {
@@ -135,6 +134,16 @@ a {
   padding: 0 12px;
   background: var(--background);
   border-bottom: 0.5px solid var(--border);
+}
+
+/* macOS: the traffic lights sit in the header (src/title-bar.ts). A margin on the first item,
+   not padding, keeps the search box in the centre of the window. */
+.overlay-title-bar .tb > :first-child {
+  margin-left: 68px;
+}
+
+.overlay-title-bar .tb-brand {
+  max-width: calc(var(--tb-side, 100vw) - 178px);
 }
 
 .tb-brand {
@@ -761,6 +770,10 @@ body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
 }
 
 @media (max-width: 767px) {
+  .river-menu-item {
+    height: 44px;
+  }
+
   .tc-tiddler-controls .tiddly-note-menu button {
     height: 44px;
   }
