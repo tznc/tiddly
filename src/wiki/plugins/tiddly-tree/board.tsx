@@ -396,7 +396,6 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
               selectedTitle={activePath[depth]}
               editingTitle={editingTitle}
               draftText={draftText}
-              onCommitEdit={commitEdit}
               onCancelEdit={cancelEdit}
               onEditBlur={handleEditBlur}
               onLeaveToToolbar={focusToolbar}
@@ -440,7 +439,6 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 /** What a card needs from the board, passed through its column. */
 interface CardHandlers {
   draftText: string;
-  onCommitEdit: () => void;
   onCancelEdit: () => void;
   onEditBlur: (event: ReactFocusEvent<HTMLElement>) => void;
   onLeaveToToolbar: () => void;
@@ -516,7 +514,6 @@ function Card({
   draftText,
   hasChildren,
   cardRef,
-  onCommitEdit,
   onCancelEdit,
   onEditBlur,
   onLeaveToToolbar,
