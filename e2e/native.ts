@@ -2,6 +2,9 @@
 // so the plugin cannot reach them. These helpers drive them with real X key
 // events through xdotool (Linux/X11 only; run the suite under Xvfb).
 import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { expect } from "@playwright/test";
 
 function xdo(...args: string[]): string {
@@ -45,22 +48,28 @@ export async function menu(pid: number, menuIndex: number, itemIndex: number, wi
   keys("F10", ...Array<string>(menuIndex).fill("Right"), ...Array<string>(itemIndex + 1).fill("Down"), "Return");
 }
 
-/** Picks `dir` in the open GTK "Select Folder" dialog. */
+/**
+ * Picks `dir` in the open GTK "Select Folder" dialog. It opens `dir` as the
+ * first bookmark, because the dialog completes a path while it is typed.
+ */
 export async function chooseFolder(pid: number, dir: string): Promise<void> {
-  const dialog = await windowNamed(pid, "Select Folder");
-  xdo("windowfocus", "--sync", dialog);
-  // The chooser starts in "Recent", which has no current folder to select.
-  keys("alt+Home", "ctrl+l");
-  // A trailing slash makes Return open the folder. GTK may append the only
-  // subfolder as a selected completion; Delete drops it.
-  xdo("type", "--delay", "5", `${dir.replace(/\/$/, "")}/`);
-  await pause(800);
-  keys("Delete", "Return");
-  await pause(800);
-  // With the location empty and no row selected, Open picks the folder
-  // shown, not one of its subfolders.
-  keys("ctrl+l", "ctrl+a", "BackSpace", "alt+o");
-  await expect.poll(() => windows(pid, "Select Folder"), { message: "the folder dialog closes" }).toBe("");
+  const env = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0");
+  const config = env.find((entry) => entry.startsWith("XDG_CONFIG_HOME="))?.split("=")[1] ?? "";
+  writeFileSync(join(config, "gtk-3.0/bookmarks"), `${pathToFileURL(dir).href}\n`);
+  await windowNamed(pid, "Select Folder");
+  await expect(async () => {
+    // GTK needs time to read the bookmark, and then to open its folder.
+    await pause(800);
+    const dialog = windows(pid, "Select Folder");
+    if (dialog) {
+      xdo("windowfocus", "--sync", dialog);
+      keys("alt+1");
+      await pause(800);
+      keys("alt+o");
+      await pause(300);
+    }
+    expect(windows(pid, "Select Folder"), "the folder dialog closes").toBe("");
+  }).toPass({ timeout: 15_000 });
 }
 
 /** Saves to `path` in the open GTK save dialog (titled `title`). */
