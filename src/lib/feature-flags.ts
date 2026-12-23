@@ -9,8 +9,8 @@ import { pluginTitle } from "../wiki/plugins/registry";
  */
 export const PREVIEW_FEATURES = [
   {
-    id: "boards",
-    name: "Agent board",
+    id: "ai",
+    name: "AI Agents",
     description: "Agent board and AI actions on tiddlers.",
     plugins: ["tiddly-ai"],
   },
@@ -28,7 +28,7 @@ export const PREVIEW_FEATURES = [
   },
   {
     id: "org",
-    name: "Tasks",
+    name: "Org-mode",
     description: "Org-style task states, priorities and repeating dates.",
     plugins: ["tiddly-org"],
   },
@@ -84,9 +84,12 @@ const packageFlags = (pkg as { featureFlags?: Record<string, unknown> }).feature
 export const featureDefault = (id: PreviewFeatureId, env: FlagEnv = buildEnv): boolean =>
   env.dev || packageFlags[id] === true;
 
+/** Where the "ai" preview kept its override while its id was "boards". */
+const OLD_AI_KEY = "tiddly.featurePreview.boards";
+
 const featureOverride = (id: PreviewFeatureId): boolean | null => {
   try {
-    const value = localStorage.getItem(storageKey(id));
+    const value = localStorage.getItem(storageKey(id)) ?? (id === "ai" ? localStorage.getItem(OLD_AI_KEY) : null);
     return value === "true" ? true : value === "false" ? false : null;
   } catch {
     return null;
@@ -94,7 +97,7 @@ const featureOverride = (id: PreviewFeatureId): boolean | null => {
 };
 
 /** "Agent board" used to include its columns. Whoever turned it on keeps them until they choose. */
-const inheritsOn = (id: PreviewFeatureId) => id === "kanban" && featureOverride("boards") === true;
+const inheritsOn = (id: PreviewFeatureId) => id === "kanban" && featureOverride("ai") === true;
 
 export const isFeatureEnabled = (id: PreviewFeatureId, env: FlagEnv = buildEnv): boolean =>
   featureOverride(id) ?? (inheritsOn(id) || featureDefault(id, env));

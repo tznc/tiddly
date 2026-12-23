@@ -1,9 +1,0 @@
-title: $:/plugins/tiddly-board/styles
-tags: $:/tags/Stylesheet
-type: text/css
-
-/* A board uses the whole width, and so does the toolbar above it. */
-.tc-tiddler-frame:has(.tiddly-board),
-main:has(.tiddly-board) .river-hd {
-  max-width: none;
-}
