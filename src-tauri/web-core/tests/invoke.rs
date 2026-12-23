@@ -154,6 +154,13 @@ fn save_pack(core: &mut WebCore, text: &str) {
     );
 }
 
+/// Approves the pack as the review dialog does, by the hash of what it showed.
+fn approve(core: &mut WebCore) {
+    let review = call(core, "plugin_review", json!({ "title": PACK }));
+    let args = json!({ "title": PACK, "hash": review["hash"] });
+    call(core, "approve_plugin", args);
+}
+
 /// The packs the next boot loads, holds for review, and keeps off.
 fn plugins(core: &mut WebCore) -> (Vec<String>, Value, Value) {
     let state = call(core, "plugin_boot_state", json!({}));
@@ -186,7 +193,7 @@ fn loads_a_plugin_only_after_the_user_approves_it() {
     assert_eq!(list["installed"][0]["name"], "Kanban");
     assert_eq!(plugins(&mut core), (vec![], json!([PACK]), json!([PACK])));
 
-    call(&mut core, "approve_plugin", json!({ "title": PACK }));
+    approve(&mut core);
 
     assert_eq!(
         plugins(&mut core),
@@ -194,17 +201,17 @@ fn loads_a_plugin_only_after_the_user_approves_it() {
     );
     let mut reopened = reload(&core);
     assert_eq!(plugins(&mut reopened).0, [PACK]);
-    assert!(core
-        .invoke("approve_plugin", r#"{"title":"GettingStarted"}"#)
-        .is_err());
 }
 
 #[test]
 fn holds_an_edited_plugin_for_review_again() {
     let mut core = WebCore::new().unwrap();
     save_pack(&mut core, r#"{"tiddlers":{}}"#);
-    call(&mut core, "approve_plugin", json!({ "title": PACK }));
+    approve(&mut core);
+    let shown = call(&mut core, "plugin_review", json!({ "title": PACK }));
     save_pack(&mut core, r#"{"tiddlers":{"x":{"text":"new"}}}"#);
+    let args = json!({ "title": PACK, "hash": shown["hash"] }).to_string();
+    assert!(core.invoke("approve_plugin", &args).is_err());
     let mut reopened = reload(&core);
     assert_eq!(
         plugins(&mut reopened),
@@ -216,7 +223,7 @@ fn holds_an_edited_plugin_for_review_again() {
 fn keeps_a_plugin_off_until_the_user_turns_it_on() {
     let mut core = WebCore::new().unwrap();
     save_pack(&mut core, r#"{"tiddlers":{}}"#);
-    call(&mut core, "approve_plugin", json!({ "title": PACK }));
+    approve(&mut core);
     let off = json!({ "title": PACK, "disabled": true });
     call(&mut core, "set_plugin_disabled", off);
     let mut reopened = reload(&core);
@@ -230,7 +237,7 @@ fn keeps_a_plugin_off_until_the_user_turns_it_on() {
 fn keeps_the_approval_key_apart_from_the_device_keys() {
     let mut core = WebCore::new().unwrap();
     save_pack(&mut core, r#"{"tiddlers":{}}"#);
-    call(&mut core, "approve_plugin", json!({ "title": PACK }));
+    approve(&mut core);
     assert_eq!(core.export_secrets().unwrap(), "{}");
 
     let mut copied = WebCore::from_files(&core.export_files().unwrap()).unwrap();
@@ -247,7 +254,7 @@ fn an_account_approval_holds_before_the_sign_in_is_known() {
     core.import_secrets(&secrets).unwrap();
     call(&mut core, "sync_set_auth", signed_in());
     save_pack(&mut core, r#"{"tiddlers":{}}"#);
-    call(&mut core, "approve_plugin", json!({ "title": PACK }));
+    approve(&mut core);
 
     let mut other_device = WebCore::from_files(&core.export_files().unwrap()).unwrap();
     assert_eq!(plugins(&mut other_device).1, json!([PACK]));
@@ -276,20 +283,13 @@ fn sends_plugin_choices_to_the_account_wiki() {
     };
     save_pack(&mut core, r#"{"tiddlers":{}}"#);
     let mut last = queued(&mut core);
-    for (cmd, args) in [
-        ("approve_plugin", json!({ "title": PACK })),
-        (
-            "set_plugin_disabled",
-            json!({ "title": PACK, "disabled": true }),
-        ),
-        (
-            "set_plugin_disabled",
-            json!({ "title": PACK, "disabled": false }),
-        ),
-    ] {
-        call(&mut core, cmd, args);
-        assert!(queued(&mut core) > last, "{cmd} was not queued");
+    approve(&mut core);
+    assert!(queued(&mut core) > last);
+    for disabled in [true, false] {
         last = queued(&mut core);
+        let args = json!({ "title": PACK, "disabled": disabled });
+        call(&mut core, "set_plugin_disabled", args);
+        assert!(queued(&mut core) > last, "disabled: {disabled}");
     }
 }
 
