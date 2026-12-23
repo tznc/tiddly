@@ -2068,16 +2068,20 @@ class ReactWidget extends BaseWidget {
   protected _root: Root | null = null;
 
   /** Links from plugins (see {@link Anchor}) navigate through here. Like the shell's own links,
-   *  they close the phone's sidebar drawer and replace the graph, which shares the page with nothing. */
+   *  they close the phone's sidebar drawer and replace the graph. */
   dispatchEvent(event: Record<string, unknown>): boolean {
     if (event.type === "tm-navigate" && event.widget && event.navigateTo) {
       setSidebarDrawerOpen(false);
-      if (storyContainsGraph(getStoryTitles($tw.wiki))) {
-        this.navigateOpenSolo(String(event.navigateTo));
-        return false;
-      }
+      this.leaveGraph();
     }
     return super.dispatchEvent(event);
+  }
+
+  /** The graph page allows no other tiddler beside it, so leave it before opening one. */
+  protected leaveGraph(): void {
+    if (!storyContainsGraph(getStoryTitles($tw.wiki))) return;
+    writeStringState(GRAPH_LOCK_STATE_TITLE, "");
+    this.dispatchEvent({ type: "tm-close-tiddler", param: GRAPH_VIEW_TITLE, tiddlerTitle: GRAPH_VIEW_TITLE });
   }
 
   protected renderReact(): ReactElement {
@@ -2241,11 +2245,7 @@ class HeaderWidget extends ReactWidget {
   /** Creates a note of this kind and opens it. Returns true when the note takes the focus. */
   private createFromType = (type: NoteType): boolean => {
     const { wiki } = $tw;
-    // The graph page allows no other tiddler beside it, so leave it before opening one.
-    if (isGraphLocked(getStoryTitles(wiki))) {
-      writeStringState(GRAPH_LOCK_STATE_TITLE, "");
-      this.dispatchEvent({ type: "tm-close-tiddler", param: GRAPH_VIEW_TITLE, tiddlerTitle: GRAPH_VIEW_TITLE });
-    }
+    this.leaveGraph();
     const topBefore = getStoryTitles(wiki)[0];
     const historyBefore = wiki.getTiddler(HISTORY_TITLE);
     const created = createNote($tw as unknown as NoteTypeTw, this, type);

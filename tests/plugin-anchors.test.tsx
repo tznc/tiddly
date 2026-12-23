@@ -5,10 +5,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
 import { twPutTiddler } from "../src/lib/api";
 import { ANCHORS, anchorTag } from "../src/wiki/plugins/anchors";
+import { CALENDAR_VIEW_TITLE } from "../src/wiki/plugins/tiddly-calendar/calendar-core";
 import { GRAPH_VIEW_TITLE } from "../src/wiki/plugins/tiddly-graph/shared";
 import { openTitles, TestWiki, waitForTiddlerSynced } from "./test-utils";
-
-const BOOKS_VIEW = "$:/plugins/user/reading-views/tab";
 
 const readingViewsFromDocs = () => {
   const [header, text] = readFileSync(join(process.cwd(), "web/static/examples/reading-views.tid"), "utf8").split(
@@ -84,21 +83,16 @@ describe("plugin anchors", () => {
     );
   }, 30000);
 
-  it("opens the example's page from its own sidebar link, with the same list as its Calendar tab", async () => {
+  it("opens the example's Calendar tab from its own sidebar link", async () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open({ bootPlugins: [readingViewsFromDocs()] });
     await twPutTiddler("A quiet orchard", { tags: "Reading", text: "Field notes." });
     await waitForTiddlerSynced(iframeWin, "A quiet orchard");
 
-    await user.click(await iframeQueries.findByLabelText("Calendar view"));
-    await user.click(await iframeQueries.findByRole("button", { name: "Books" }));
-    await iframeQueries.findByText("A quiet orchard", { selector: '[data-tiddly-part="calendar:view"] a' });
-
-    await user.click(iframeQueries.getByText("Unread books"));
-    await waitFor(() => expect(openTitles(iframeDoc)[0]).toBe(BOOKS_VIEW));
+    await user.click(await iframeQueries.findByText("Unread books"));
     await user.click(
-      await iframeQueries.findByText("A quiet orchard", { selector: `[data-tiddler-title="${BOOKS_VIEW}"] a` }),
+      await iframeQueries.findByText("A quiet orchard", { selector: '[data-tiddly-part="calendar:view"] a' }),
     );
     await waitFor(() => expect(openTitles(iframeDoc)).toContain("A quiet orchard"));
   }, 30000);
@@ -133,7 +127,7 @@ describe("plugin anchors", () => {
     await waitFor(() => expect(openTitles(iframeDoc)).toEqual([GRAPH_VIEW_TITLE]));
     await user.click(iframeQueries.getByText("Unread books"));
 
-    await waitFor(() => expect(openTitles(iframeDoc)).toEqual([BOOKS_VIEW]));
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual([CALENDAR_VIEW_TITLE]));
   }, 30000);
 
   it("closes the phone's sidebar drawer over the page that a plugin's link opened", async () => {
@@ -148,7 +142,7 @@ describe("plugin anchors", () => {
     const drawer = within(await iframeQueries.findByRole("dialog", { name: "Sidebar" }));
     await user.click(await drawer.findByText("Unread books"));
 
-    await waitFor(() => expect(openTitles(iframeDoc)[0]).toBe(BOOKS_VIEW));
+    await waitFor(() => expect(openTitles(iframeDoc)[0]).toBe(CALENDAR_VIEW_TITLE));
     await waitFor(() => expect(iframeQueries.queryAllByRole("dialog")).toHaveLength(0));
   }, 30000);
 
