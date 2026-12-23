@@ -112,6 +112,8 @@
   --r-pill: 999px;
   /* height of a control and the button beside it, in px: the wiki's rem is not 16px */
   --control-h: 32px;
+  /* width and height of a button that shows only an icon */
+  --icon-button: 24px;
   /* motion */
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
   --dur-1: 120ms;
@@ -124,6 +126,7 @@
 @media (pointer: coarse) {
   :root {
     --control-h: 44px;
+    --icon-button: 44px;
   }
 }
 @media (prefers-color-scheme: dark) {
