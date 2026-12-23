@@ -40,6 +40,17 @@ describe("trash-core", () => {
     expect(serializeStore(s)).toContain('"N2"');
   });
 
+  it("keeps an entry for each note trashed under the same title", () => {
+    const savedByOlderVersion = parseStore(
+      JSON.stringify({ version: 1, items: { N: { fields: { title: "N", text: "first" }, trashedAt: "t0" } } }),
+    );
+    let s = upsertItem(savedByOlderVersion, "N", { title: "N", text: "second" }, "t1");
+    s = upsertItem(s, "N", { title: "N", text: "third" }, "t2");
+    expect(Object.values(s.items).map(({ fields }) => fields.text)).toEqual(["first", "second", "third"]);
+    expect(Object.values(s.items).every(({ fields }) => fields.title === "N")).toBe(true);
+    expect(s.items.N?.fields.text).toBe("first");
+  });
+
   it("uniqueRestoreTitle avoids collisions", () => {
     const existing = new Set(["a", "a (from trash)"]);
     expect(uniqueRestoreTitle("a", existing)).toBe("a (from trash) 2");
