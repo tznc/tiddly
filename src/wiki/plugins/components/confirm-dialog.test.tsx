@@ -65,4 +65,16 @@ describe("confirm dialog", () => {
     await userEvent.keyboard("{Escape}");
     expect(first).toHaveBeenCalledWith(false);
   });
+
+  it("keeps the keyboard shortcuts of the page off while it is open", async () => {
+    const shortcut = vi.fn();
+    window.addEventListener("keydown", shortcut);
+    await ask();
+    await userEvent.keyboard("{Control>}k{/Control}");
+    expect(shortcut).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    await userEvent.keyboard("k");
+    expect(shortcut).toHaveBeenCalled();
+    window.removeEventListener("keydown", shortcut);
+  });
 });

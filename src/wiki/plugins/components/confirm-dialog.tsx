@@ -46,6 +46,10 @@ const ConfirmDialog = ({ request, onAnswer, onClosed }: ConfirmDialogProps) => (
 export const installConfirmDialog = () => {
   let root: Root | null = null;
   let open = false;
+  // With Cmd+K the command palette opened over the dialog, and closing both left the page dead to clicks.
+  document.body.addEventListener("keydown", (event) => {
+    if (open) event.stopPropagation();
+  });
   window.addEventListener(CONFIRM_EVENT, (event) => {
     if (open) return;
     open = true;
