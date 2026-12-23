@@ -15,10 +15,12 @@ const pack = (code: string) => ({
   }),
 });
 
+const review = (code: string) => ({ fields: pack(code), hash: code });
+
 describe("PluginReviewDialog", () => {
   const approved = vi.fn();
   const open = (code: string) => {
-    setCommandHandler("tw_get_tiddler", () => pack(code));
+    setCommandHandler("plugin_review", () => review(code));
     render(<PluginReviewDialog title={TITLE} onClose={() => {}} onApproved={approved} />);
     return screen.findByRole("alertdialog", { name: "Review Demo" });
   };
@@ -73,7 +75,8 @@ describe("PluginReviewDialog", () => {
   it("checks again when the plugin changed after the check", async () => {
     await open("exports.a = 2");
     await screen.findByText("No warning signs found");
-    setCommandHandler("tw_get_tiddler", () => pack("eval(x)"));
+    setCommandHandler("plugin_review", () => review("eval(x)"));
+    setCommandHandler("approve_plugin", () => Promise.reject(new Error("changed after it was reviewed")));
     await userEvent.click(button());
     expect(await screen.findByText("Warning signs found")).toBeTruthy();
     expect(screen.getByRole("alert").textContent).toMatch(/changed/);

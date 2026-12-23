@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { X } from "lucide-react";
 import { toast } from "sonner";
@@ -15,16 +15,29 @@ import {
   pickFolder,
   type SharedAppState,
   WikiSummary,
+  windowLabel,
 } from "./lib/api";
+import { leaveWiki } from "./lib/leave-wiki";
+
+/** Under the macOS title bar, screens scroll below it instead of behind the window buttons. */
+const SHELL_SCREEN = cn(
+  "grid min-h-screen place-items-center p-4 md:p-8",
+  "in-[.overlay-title-bar]:mt-(--title-bar-height)",
+  "in-[.overlay-title-bar]:h-[calc(100vh-var(--title-bar-height))]",
+  "in-[.overlay-title-bar]:min-h-0 in-[.overlay-title-bar]:overflow-y-auto",
+);
 
 function App() {
   const [sharedAppState, setSharedAppState] = useState<SharedAppState | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
   const [wikiRebuildVersion, setWikiRebuildVersion] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [isMutating, setIsMutating] = useState(false);
   const [unlistens, setUnlistens] = useState<(() => void)[]>([]);
   // Set by the native "Recent Wikis" menu item. Null keeps the picker closed.
   const [recentPickerWikis, setRecentPickerWikis] = useState<WikiSummary[] | null>(null);
+  // The event listeners outlive the render that added them.
+  const latestTransition = useRef(runTransition);
   const startup = async () => {
     // fetch app initial state
     const state = await getSharedAppState();
@@ -34,6 +47,14 @@ function App() {
       listen("app-state-changed", (event) => {
         setSharedAppState(event.payload as SharedAppState);
       }),
+      // Without a target, Tauri also delivers events meant for other windows.
+      listen<string>(
+        "open-folder",
+        (event) => {
+          void latestTransition.current(() => openDesktopPath(event.payload));
+        },
+        { target: windowLabel() },
+      ),
       listen<WikiSummary[]>("open-recent-wikis", (event) => {
         setRecentPickerWikis(event.payload);
       }),
@@ -50,7 +71,7 @@ function App() {
 
   // "Open in app" on the tiddly.app dashboard.
   useWikiDeepLinks((wikiId) => {
-    openSyncedWiki(wikiId).then(setSharedAppState, (reason: unknown) => {
+    leaveWiki(iframeRef.current, () => openSyncedWiki(wikiId)).then(setSharedAppState, (reason: unknown) => {
       toast.error(String(reason));
     });
   });
@@ -70,14 +91,17 @@ function App() {
     setError(null);
     setIsMutating(true);
     try {
-      const nextState = await factory();
+      const nextState = await leaveWiki(iframeRef.current, factory);
       setSharedAppState(nextState);
     } catch (reason) {
-      setError(String(reason));
+      if (sharedAppState?.currentWiki) toast.error(String(reason));
+      else setError(String(reason));
     } finally {
       setIsMutating(false);
     }
   }
+
+  latestTransition.current = runTransition;
 
   const recentPickerModal = (
     <RecentWikisPickerModal
@@ -96,7 +120,7 @@ function App() {
   if (error) {
     return (
       <>
-        <main className="grid min-h-screen place-items-center p-4 md:p-8">
+        <main className={SHELL_SCREEN}>
           <section className="w-full max-w-xl rounded-3xl border border-border bg-card p-8 shadow-2xl">
             <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">Error</p>
             <h1 className="m-0 text-4xl leading-none text-foreground md:text-5xl">Could not open the workspace</h1>
@@ -111,7 +135,7 @@ function App() {
   if (!sharedAppState) {
     return (
       <>
-        <main className="grid min-h-screen place-items-center p-4 md:p-8">
+        <main className={SHELL_SCREEN}>
           <section className="w-full max-w-xl rounded-3xl border border-border bg-card p-8 shadow-2xl">
             <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">Starting</p>
             <h1 className="m-0 text-4xl leading-none text-foreground md:text-5xl">Preparing your workspace</h1>
@@ -128,7 +152,7 @@ function App() {
   if (sharedAppState.platform === "desktop" && sharedAppState.onboarding) {
     return (
       <>
-        <main className="grid min-h-screen place-items-center p-4 md:p-8">
+        <main className={SHELL_SCREEN}>
           <section className="grid w-full max-w-6xl overflow-hidden rounded-3xl border border-border bg-card shadow-2xl md:grid-cols-[1.2fr_0.8fr]">
             <div className="bg-secondary p-6 md:p-12">
               <p className="mb-2 text-xs font-bold uppercase tracking-[0.16em] text-primary">Desktop</p>
@@ -192,7 +216,7 @@ function App() {
   return (
     <>
       <main className="relative grid min-h-screen">
-        <Wiki key={`${currentWiki.id}:${wikiRebuildVersion}`} wikiId={currentWiki.id} />
+        <Wiki key={`${currentWiki.id}:${wikiRebuildVersion}`} wikiId={currentWiki.id} iframeRef={iframeRef} />
       </main>
       <Toaster />
     </>

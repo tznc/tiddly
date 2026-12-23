@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
-import { approvePlugin, openDesktopPath, pluginBootState, twPutTiddler } from "../src/lib/api";
+import { approvePlugin, openDesktopPath, pluginBootState, pluginReview, twPutTiddler } from "../src/lib/api";
 import { TestWiki } from "./test-utils";
 
 const PACK = "$:/plugins/user/probe";
@@ -34,7 +34,7 @@ const collectMessages = () => {
 };
 
 const iframeDisabledPlugins = () => {
-  const src = screen.getByTitle("TiddlyWiki").getAttribute("src") ?? "";
+  const src = screen.getByLabelText("TiddlyWiki").getAttribute("src") ?? "";
   return JSON.parse(new URL(src, "http://localhost").searchParams.get("disabledPlugins") ?? "[]") as string[];
 };
 
@@ -78,7 +78,7 @@ describe("plugin safe mode", () => {
       name: "Probe",
       text: JSON.stringify({ tiddlers: {} }),
     });
-    await approvePlugin(PACK);
+    await approvePlugin(PACK, (await pluginReview(PACK)).hash);
     render(<App />);
     await wiki.open({ bootPlugins: (await pluginBootState()).approved });
     expect(iframeDisabledPlugins()).toEqual([]);

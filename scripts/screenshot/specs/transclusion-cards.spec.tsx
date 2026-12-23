@@ -1,7 +1,7 @@
 import { render, waitFor } from "@testing-library/react";
 import { it, expect } from "vitest";
 import App from "../../../src/App";
-import { TestWiki } from "../../../tests/test-utils";
+import { TestWiki, waitForTiddlerSynced } from "../../../tests/test-utils";
 import { twPutTiddler } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
@@ -28,10 +28,8 @@ it("captures block transclusions as folded, expandable cards in the editor", asy
   await twPutTiddler("Field study", {
     text: "Abstract: three sites, one season.\n\n{{Introduction}}\n\n{{Proof}}\n\n{{Appendix}}",
   });
+  await waitForTiddlerSynced(iframeWin, "Field study");
   const tw = (iframeWin as unknown as { $tw: TwHandle }).$tw;
-  await waitFor(() => expect(tw.wiki.getTiddler("Field study")).toBeTruthy(), {
-    timeout: 15000,
-  });
   tw.wiki.addTiddler(
     new tw.Tiddler(tw.wiki.getTiddler("$:/StoryList"), {
       list: "[[Field study]]",

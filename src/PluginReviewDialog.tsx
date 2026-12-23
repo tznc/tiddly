@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { type MouseEvent, useEffect, useMemo, useState } from "react";
 import { ChevronRightIcon } from "lucide-react";
 
 import {
@@ -12,9 +12,10 @@ import {
   AlertDialogTitle,
 } from "./components/alert-dialog";
 import { Checkbox } from "./components/checkbox";
-import { approvePlugin, twGetTiddler, twPutTiddler } from "./lib/api";
+import { approvePlugin, pluginReview, twPutTiddler } from "./lib/api";
 import { THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { summarizePack } from "./lib/plugin-review";
+import type { PluginReview } from "./lib/types";
 import { SCAN_KINDS, type ScanFinding } from "./lib/plugin-scan/findings";
 import { scanPlugin } from "./lib/plugin-scan/run";
 import { PluginScanPlaces, PluginScanResult } from "./PluginScan";
@@ -41,22 +42,22 @@ const TitleList = ({ heading, titles }: { heading: string; titles: string[] }) =
     </section>
   );
 
-/** Shows what a pending plugin pack contains and approves its current content. */
+/** Shows what a pending plugin pack contains and can do, and approves the content it shows. */
 const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogProps) => {
-  const [fields, setFields] = useState<Record<string, string> | null>(null);
+  const [review, setReview] = useState<PluginReview | null>(null);
   const [findings, setFindings] = useState<ScanFinding[] | null>(null);
   const [trusted, setTrusted] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const summary = useMemo(() => fields && summarizePack(fields), [fields]);
+  const summary = useMemo(() => review && summarizePack(review.fields), [review]);
   const needsTrust = findings?.some(({ kind }) => SCAN_KINDS[kind].serious) ?? false;
 
   useEffect(() => {
-    setFields(null);
+    setReview(null);
     setError(null);
     if (!title) return;
     let cancelled = false;
-    twGetTiddler(title)
-      .then((next) => !cancelled && setFields(next))
+    pluginReview(title)
+      .then((next) => !cancelled && setReview(next))
       .catch((err) => !cancelled && setError(String(err)));
     return () => {
       cancelled = true;
@@ -66,40 +67,43 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
   useEffect(() => {
     setFindings(null);
     setTrusted(false);
-    if (!fields) return;
+    if (!review) return;
     let cancelled = false;
-    scanPlugin(fields).then((next) => !cancelled && setFindings(next));
+    scanPlugin(review.fields).then((next) => !cancelled && setFindings(next));
     return () => {
       cancelled = true;
     };
-  }, [fields]);
+  }, [review]);
 
-  const approve = async (event: { preventDefault: () => void }) => {
+  const approve = async (event: MouseEvent) => {
     // Keep the dialog open until the approval is saved, then close it ourselves.
     event.preventDefault();
-    if (!title) return;
+    // The second click of a double-click could land on a new version that just appeared.
+    if (!title || !review || event.detail > 1) return;
     try {
-      const latest = await twGetTiddler(title);
-      if (latest.text !== fields?.text) {
-        setFields(latest);
-        setError("This plugin changed after it was checked. Read the new result before you approve it.");
-        return;
-      }
-      await approvePlugin(title);
+      await approvePlugin(title, review.hash);
       // An approved theme is used at once, so the reload shows it.
-      if (latest["plugin-type"] === "theme")
+      if (review.fields["plugin-type"] === "theme")
         await twPutTiddler(THEME_TIDDLER_TITLE, { title: THEME_TIDDLER_TITLE, text: title });
       onApproved();
       onClose();
     } catch (err) {
-      setError(String(err));
+      const latest = await pluginReview(title).catch(() => null);
+      if (!latest || latest.hash === review.hash) {
+        setError(String(err));
+        return;
+      }
+      setReview(latest);
+      setError(
+        "This plugin changed while you were reviewing it, so it was not approved. Check the new version above before you approve it.",
+      );
     }
   };
 
   const name = summary?.name ?? title ?? "";
   return (
     <AlertDialog open={title !== null} onOpenChange={(open) => !open && onClose()}>
-      <AlertDialogContent className="flex max-h-[calc(100dvh-1rem)] flex-col">
+      <AlertDialogContent className="flex max-h-[calc(100dvh-1rem)] flex-col wrap-anywhere">
         <AlertDialogHeader>
           <AlertDialogTitle>Review {name}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -108,11 +112,6 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
               : "This plugin has no JavaScript. It can change how your wiki looks and add wikitext."}
           </AlertDialogDescription>
         </AlertDialogHeader>
-        {error && (
-          <p role="alert" className="text-sm text-destructive">
-            {error}
-          </p>
-        )}
         {summary && (
           <div className="flex min-h-24 flex-col gap-3 overflow-y-auto text-sm">
             {summary.description && <p className="m-0">{summary.description}</p>}
@@ -134,6 +133,12 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
               </div>
             </details>
           </div>
+        )}
+        {/* Next to the buttons: the top of a long review is scrolled out of view there. */}
+        {error && (
+          <p role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
         )}
         {needsTrust && !summary?.error && (
           <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm font-medium">

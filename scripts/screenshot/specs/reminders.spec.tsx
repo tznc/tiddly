@@ -13,10 +13,16 @@ import {
 
 const QUICK_ADD_PLACEHOLDER = "Remind me to… (Enter to save, Shift+Enter for a new line)";
 
-it("captures the Reminders page (Google Inbox style) through the real UI", async () => {
+it("captures the Calendar's Reminders tab (Google Inbox style) through the real UI", async () => {
   render(<App />);
   const wiki = new TestWiki();
   const { iframeDoc, iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+  const openRemindersTab = async () => {
+    await user.click(await iframeQueries.findByLabelText("Calendar view"));
+    await user.click(
+      await iframeQueries.findByText("Reminders", { selector: '[data-tiddly-part="calendar:tabs"] button' }),
+    );
+  };
 
   await twPutTiddler("MeetingNotes", { text: "Discuss Q3 roadmap" });
 
@@ -42,12 +48,12 @@ it("captures the Reminders page (Google Inbox style) through the real UI", async
     expect(tw.wiki.getTiddler(REMINDERS_STORE_TITLE)?.fields?.text).toContain("Pay rent");
   });
 
-  await user.click(await iframeQueries.findByText("Reminders", { selector: "button *" }));
+  await openRemindersTab();
   await iframeQueries.findByText("Pay rent");
   await captureDocument(iframeDoc, {
     name: "reminders-01-overdue-seed",
     expectations: [
-      "The Reminders page is open, with an 'Overdue' section header visible.",
+      "The Calendar's Reminders tab is open, with an 'Overdue' section header visible.",
       "A reminder row reading 'Pay rent' appears under Overdue, with a schedule badge.",
     ],
   });
@@ -171,12 +177,12 @@ it("captures the Reminders page (Google Inbox style) through the real UI", async
   });
 
   await user.click(await meetingNotesQueries.findByTitle("Remind me about this", { selector: "button" }));
-  await user.click(await iframeQueries.findByText("Reminders", { selector: "button *" }));
+  await openRemindersTab();
   await iframeQueries.findByText("Follow up: MeetingNotes");
   await captureDocument(iframeDoc, {
     name: "reminders-11-linked-reminder",
     expectations: [
-      "A reminder titled 'Follow up: MeetingNotes' is visible on the Reminders page.",
+      "A reminder titled 'Follow up: MeetingNotes' is visible on the Reminders tab.",
       "That reminder shows a secondary link/label back to 'MeetingNotes'.",
     ],
   });
