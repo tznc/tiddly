@@ -26,7 +26,7 @@ h3,
 
 ::selection {
   background: var(--ring);
-  color: var(--foreground);
+  color: var(--primary-foreground);
 }
 
 .tc-sidebar-wrapper,
@@ -125,6 +125,16 @@ a {
   padding: 0 12px;
   background: var(--background);
   border-bottom: 0.5px solid var(--border);
+}
+
+/* macOS: the traffic lights sit in the header (src/title-bar.ts). A margin on the first item,
+   not padding, keeps the search box in the centre of the window. */
+.overlay-title-bar .tb > :first-child {
+  margin-left: 68px;
+}
+
+.overlay-title-bar .tb-brand {
+  max-width: calc(var(--tb-side, 100vw) - 178px);
 }
 
 .tb-brand {

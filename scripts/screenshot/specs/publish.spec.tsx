@@ -10,7 +10,6 @@ import { TestWiki } from "../../../tests/test-utils";
 import type { PublishOptions } from "../../../src/publish/client";
 import type { PublishedWiki } from "../../../src/publish/deps";
 import { PublishDialog, type PublishProgress } from "../../../src/publish/PublishDialog";
-import { selectTiddlers } from "../../../src/publish/site";
 import { captureDocument } from "../capture";
 
 afterEach(cleanup);
@@ -44,9 +43,10 @@ const TIDDLERS = [
   { title: "$:/StoryList", text: "" },
 ];
 
+const SNAPSHOT = { tiddlers: TIDDLERS, defaultHome: () => "Home" };
+
 const Harness = ({ gate }: { gate: Promise<void> }) => {
   const [username, setUsername] = useState<string | null>(null);
-  const [selection, setSelection] = useState(selectTiddlers(TIDDLERS, ["private"]));
   const [progress, setProgress] = useState<PublishProgress | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [published, setPublished] = useState<PublishedWiki[]>([]);
@@ -56,15 +56,15 @@ const Harness = ({ gate }: { gate: Promise<void> }) => {
       onOpenChange={() => {}}
       signedIn
       username={username}
+      wikiName="Garden Notes"
       defaultSlug="notes"
       published={published}
-      selection={selection}
+      snapshot={SNAPSHOT}
       progress={progress}
       result={result}
       error={null}
       onSignIn={() => {}}
       onClaim={async (name) => setUsername(name)}
-      onPreview={(tags) => setSelection(selectTiddlers(TIDDLERS, tags))}
       onPublish={async (o: PublishOptions) => {
         setProgress({ step: "uploading", done: 4, total: 7 });
         await gate;
@@ -118,7 +118,7 @@ it("captures claiming a username, previewing and publishing", async () => {
     name: "publish-04-live",
     expectations: [
       "'Live at https://pub.tiddly.app/alice/notes/' shows as a link.",
-      "The button now reads Republish, and 'Your published wikis' lists pub.tiddly.app/alice/notes/ (pages) with an Unpublish button.",
+      "The button now reads Republish, and 'Your published wikis' lists pub.tiddly.app/alice/notes/ as a link with Copy link and Unpublish buttons.",
     ],
   });
 }, 60000);
@@ -133,7 +133,7 @@ it("captures the Publish dialog over a real wiki", async () => {
 
   window.postMessage({ type: "tiddly:open-publish" }, "*");
   const dialog = await screen.findByRole("dialog", { name: "Publish to the web" });
-  await within(dialog).findByText("Tomatoes");
+  await within(dialog).findByText("Tomatoes", { selector: "li" });
   await userEvent.setup().click(within(dialog).getByText(/left out/));
   await within(dialog).findByText(/Seed Budget/);
   await captureDocument(document, {
