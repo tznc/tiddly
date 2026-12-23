@@ -43,20 +43,18 @@ async function runImport(dropped: Dropped[], onImported: () => void, onReviewPlu
   try {
     const result = await importAll(dropped);
     const plugins = importedPluginTitles(result.imported);
+    const notes = result.imported.filter((title) => !plugins.includes(title));
+    if (notes.length > 0) {
+      toast.success(notes.length === 1 ? `Imported "${notes[0]}"` : `Imported ${notes.length} tiddlers`);
+    }
+    // Last, so no other message covers its Review button.
     if (plugins.length > 0) {
-      toast.info(plugins.length === 1 ? `"${plugins[0]}" is a plugin` : `${plugins.length} plugins imported`, {
+      toast.info(plugins.length === 1 ? "Plugin imported" : `${plugins.length} plugins imported`, {
         description: "Plugins stay off until you review them in Settings.",
         action: { label: "Review", onClick: onReviewPlugins },
       });
     }
-    if (result.imported.length > 0) {
-      toast.success(
-        result.imported.length === 1
-          ? `Imported "${result.imported[0]}"`
-          : `Imported ${result.imported.length} tiddlers`,
-      );
-      onImported();
-    }
+    if (result.imported.length > 0) onImported();
     for (const importError of result.errors) {
       toast.error(`Could not import ${importError.path}`, {
         description: importError.message,
