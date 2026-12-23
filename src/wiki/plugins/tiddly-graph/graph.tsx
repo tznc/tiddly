@@ -111,7 +111,11 @@ export const reloadNetwork = (): void => {
     .then((network) => {
       // An unchanged network keeps its identity, so the graph is not laid out and fitted again.
       const same = JSON.stringify(network) === JSON.stringify(store.state.network);
-      setState((prev) => ({ ...prev, network: same ? prev.network : network }));
+      if (same) return;
+      setState((prev) => ({ ...prev, network }));
+      const { nodes } = buildGraphModel(network, { links: true, tags: true });
+      const { selectedTitle } = store.state;
+      if (selectedTitle && !nodes.some((node) => node.id === selectedTitle)) selectGraphNode("");
     })
     .catch((error) => {
       setState((prev) => ({
@@ -224,8 +228,8 @@ function NodeRow({ title, note }: { title: string; note?: string | number }): Re
   );
 }
 
-function Overview({ model }: { model: GraphModel }): ReactElement {
-  const { network } = useGraphStore();
+function Overview({ model }: { model: GraphModel }): ReactElement | null {
+  const { network, networkError } = useGraphStore();
   // Links alone, so the numbers agree with the counts on the page and with a note's own "3 links".
   const notes = useMemo(() => buildGraphModel(network ?? EMPTY_NETWORK, { links: true, tags: false }), [network]);
   const linked = notes.nodes
@@ -238,6 +242,10 @@ function Overview({ model }: { model: GraphModel }): ReactElement {
     ["Tags", model.nodes.filter((node) => node.kind === "tag").length],
     ["Not linked", notes.nodes.filter((node) => node.degree === 0).length],
   ];
+  if (!network) {
+    if (!networkError) return null;
+    return <p className="p-3.5 text-xs text-muted-foreground">The counts show once the graph loads.</p>;
+  }
   return (
     <>
       <Section title="In this wiki">

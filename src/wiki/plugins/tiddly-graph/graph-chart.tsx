@@ -84,7 +84,7 @@ const seriesData = (
       emphasis: { disabled: true },
       lineStyle: {
         color: active ? theme.note : relation === "tag" ? theme.tag : theme.line,
-        opacity: active ? 0.9 : relation === "tag" ? 0.45 : 1,
+        width: active ? 1.75 : 1,
         type: relation === "tag" ? [4, 4] : "solid",
       },
     };
@@ -98,6 +98,7 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
 ): ReactElement {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
+  const hovered = useRef("");
   const [theme, setTheme] = useState(readGraphTheme);
   const widths = useMemo(
     () =>
@@ -138,6 +139,14 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
   };
 
   const draw = (): void => {
+    // The names around the node under the pointer matter most, then those around the selected one.
+    const active = hovered.current || selected;
+    const neighbours = new Set(
+      model.edges
+        .filter(({ source, target }) => source === active || target === active)
+        .flatMap(({ source, target }) => [source, target]),
+    );
+    if (selected) neighbours.add(selected);
     const chart = chartRef.current;
     if (!chart || positions.size === 0) return;
     const nodeScale = (zoomOf(chart) - 1) * NODE_SCALE_RATIO + 1;
@@ -149,7 +158,9 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
       return [{ id, x, y, degree, radius: nodeRadius(degree) * nodeScale, width: widths.get(id) ?? 0 }];
     });
     chart.setOption({
-      series: [{ id: SERIES_ID, ...seriesData(model, positions, theme, selected, pickLabels(spots, selected)) }],
+      series: [
+        { id: SERIES_ID, ...seriesData(model, positions, theme, selected, pickLabels(spots, active, neighbours)) },
+      ],
     });
   };
 
@@ -169,10 +180,18 @@ export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function
     chart.getZr().on("click", (event) => !event.target && latest.current.onSelect(""));
     // Picking labels again costs a full redraw, so a large graph waits until the zoom or drag pauses.
     let relabel = 0;
-    chart.on("graphroam", () => {
+    const relabelSoon = (): void => {
       window.clearTimeout(relabel);
       relabel = window.setTimeout(() => latest.current.draw(), latest.current.size > 500 ? 150 : 0);
-    });
+    };
+    chart.on("graphroam", relabelSoon);
+    const hover = (id: string): void => {
+      if (hovered.current === id) return;
+      hovered.current = id;
+      relabelSoon();
+    };
+    chart.on("mouseover", ({ dataType, name }) => hover(dataType === "node" ? name : ""));
+    chart.on("mouseout", () => hover(""));
     const resize = new ResizeObserver(() => {
       chart.resize();
       latest.current.place();
