@@ -39,5 +39,5 @@ it("tells plugins about a new title, and leaves other notes' tags alone", () => 
   expect(tw.wiki.getTiddlerText("New")).toBe("body");
   expect(relink.mock.calls[0].slice(0, 2)).toEqual(["Old", "New"]);
   expect(tw.wiki.getTiddler("Tagged").fields.tags).toEqual(["Old"]);
-  expect(onRenamed).toHaveBeenCalledWith("Old", "New");
+  expect(onRenamed).toHaveBeenCalledWith("Old", "New", true);
 });
