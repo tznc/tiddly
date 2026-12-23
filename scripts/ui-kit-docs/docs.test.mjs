@@ -43,7 +43,7 @@ test("renders a guide page from its source, with live examples, after the overvi
 });
 
 test("lists only the props a kit component declares, not inherited HTML ones", () => {
-  const props = componentProps("src/wiki/plugins/components/ui/field.tsx");
+  const props = componentProps("src/components/field.tsx");
   assert.deepEqual(Object.keys(props.Field), ["orientation"]);
   assert.deepEqual(Object.keys(props.FieldError), ["errors"]);
   assert.deepEqual(Object.keys(props.FieldLabel), []);
