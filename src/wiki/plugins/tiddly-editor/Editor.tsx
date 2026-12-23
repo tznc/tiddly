@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import Code from "@tiptap/extension-code";
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
@@ -481,7 +482,9 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
           createCitationChipsExtension(),
         ]
       : [
-          StarterKit.configure({ codeBlock: false, link: { openOnClick: false, autolink: true } }),
+          StarterKit.configure({ codeBlock: false, code: false, link: { openOnClick: false, autolink: true } }),
+          // Tiptap takes every other mark off code. TiddlyWiki has bold code, but no code in a link.
+          Code.extend({ excludes: "link" }),
           BabelCodeBlock.configure({ title: tiddlerTitle }),
           TaskList,
           TaskItem.configure({ nested: true }),

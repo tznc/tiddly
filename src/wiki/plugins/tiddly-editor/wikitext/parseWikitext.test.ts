@@ -1,7 +1,10 @@
-import { describe, expect, it } from "vitest";
+import { createRequire } from "node:module";
+import { beforeAll, describe, expect, it } from "vitest";
 
+import { parseInline } from "./inline";
 import { parseWikitextToDoc } from "./parseWikitext";
 import { serializeDocToWikitext } from "./serializeWikitext";
+import type { WikiNodeJSON } from "./types";
 
 describe("parseWikitextToDoc", () => {
   it("parses a plain paragraph with inline marks", () => {
@@ -203,11 +206,125 @@ describe("opening a note never hides part of it", () => {
     ["a quote with a citation", "<<<\nTo be\n<<< Hamlet"],
     ["a quote with a class", "<<<.tc-big-quote\nTo be\n<<<"],
     ["a quote that is never closed", "<<<\nTo be"],
+    ["lines between triple quotes", '"""\nTo be\nor not\n"""'],
+    ["a styled block", "@@.quote\nTo be\n@@"],
+    ["a typed block", "$$$text/plain\nTo be\n$$$"],
     ["text after a widget", '<$link to="Home"/> then text'],
     ["a widget tag on several lines", '<$list\n  filter="[tag[x]]"\n>\n\nitem\n\n</$list>'],
   ])("keeps %s as a block of its source", (_name, source) => {
     const doc = parseWikitextToDoc(source);
     expect(doc.content).toEqual([{ type: "htmlBlock", attrs: { source } }]);
     expect(serializeDocToWikitext(doc)).toBe(source);
+  });
+});
+
+type TwNode = { type: string; tag?: string; text?: string; rule?: string; children?: TwNode[] };
+type Tw = {
+  boot: { argv: string[]; boot(callback: () => void): void };
+  wiki: { parseText(type: string, text: string, options: object): { tree: TwNode[] } };
+};
+type Span = [text: string, marks: string];
+
+const TW_MARKS: Record<string, string> = {
+  strong: "bold",
+  em: "italic",
+  u: "underline",
+  s: "strike",
+  sup: "superscript",
+  sub: "subscript",
+  span: "highlight",
+  code: "code",
+  a: "link",
+};
+
+const joined = (spans: Span[]): Span[] =>
+  spans.reduce<Span[]>((all, [text, marks]) => {
+    const last = all[all.length - 1];
+    if (last?.[1] === marks) last[0] += text;
+    else all.push([text, marks]);
+    return all;
+  }, []);
+
+const spansOf = (nodes: WikiNodeJSON[]): Span[] =>
+  joined(
+    nodes.map((node) => [
+      node.text ?? node.type,
+      (node.marks ?? [])
+        .map((mark) => mark.type)
+        .sort()
+        .join(" "),
+    ]),
+  );
+
+function twSpans(nodes: TwNode[], marks: string[] = []): Span[] {
+  const spans = nodes.flatMap((node): Span[] => {
+    if (node.tag === "br") return [["hardBreak", marks.join(" ")]];
+    const mark = node.type === "link" ? "link" : TW_MARKS[node.tag ?? ""];
+    const own = mark && node.rule !== "extlink" ? [...new Set([...marks, mark])].sort() : marks;
+    return node.children ? twSpans(node.children, own) : [[node.text ?? node.type, own.join(" ")]];
+  });
+  return joined(spans);
+}
+
+/** @vitest-environment node (boots real TiddlyWiki to compare how it reads marks) */
+describe("marks inside a line of text", () => {
+  let tw: Tw;
+
+  beforeAll(async () => {
+    tw = createRequire(import.meta.url)("tiddlywiki").TiddlyWiki() as Tw;
+    tw.boot.argv = ["--version"];
+    await new Promise<void>((resolve) => tw.boot.boot(resolve));
+  });
+
+  it.each([
+    "//''x''// and ''//y//''",
+    "''don't'' stop",
+    "//either/or// ~~a~b~~ x^^a^b^^ a,,b,c,, __a_b__ @@a@b@@",
+    "''a //b __c__ d// e'' f",
+    "//a ''b //c// d'' e//",
+    "''a''''b''",
+    "''one''//two//''three''",
+    "//''Note''//// the rest//",
+    "https://a.b and https://c.d",
+    "''see https://a.b now'' and //http://c.d/ too//",
+    "~~https://a.b~~ gone",
+    "`''raw'' //x//` and ''b''",
+    "``a ` b`` and ''a `b` c''",
+    "''[[Home]]'' and //[[the ''page''|Home]]//",
+    "[[a]b|Home]] and [[Home]]",
+    "''a<br>b''",
+  ])("reads %s as TiddlyWiki does", (source) => {
+    const { tree } = tw.wiki.parseText("text/vnd.tiddlywiki", source, { parseAsInline: true });
+    expect(spansOf(parseInline(source))).toEqual(twSpans(tree));
+  });
+
+  it.each([
+    "5'' and 6",
+    "a // b",
+    "''",
+    "''''",
+    "[[]]",
+    "[[|Home]]",
+    "~https://a.b and ~https://c.d",
+    "$:/a//b and $:/c//d or $:/e__f and $:/g__h",
+    "[ext[a|https://a.b]] or [ext[b|https://c.d]]",
+    '<a href="https://a.b">a</a> or <a href="https://c.d">b</a>',
+    "{{A//B}} or {{C//D}} or {{{ [[E//F]] }}}",
+    '<<a "//">> or <<b "//">>',
+    "<!-- '' --> or <!-- '' -->",
+  ])("leaves %s as plain text", (source) => {
+    expect(parseInline(source)).toEqual([{ type: "text", text: source }]);
+  });
+
+  it("reads the marks after a mark that is never closed", () => {
+    expect(spansOf(parseInline("5'' pipe, //thin//"))).toEqual([
+      ["5'' pipe, ", ""],
+      ["thin", "italic"],
+    ]);
+  });
+
+  it("reads a long line of marks that are never closed", () => {
+    const source = "''//__~~^^,,@@".repeat(40);
+    expect(serializeDocToWikitext(parseWikitextToDoc(source))).toBe(source);
   });
 });
