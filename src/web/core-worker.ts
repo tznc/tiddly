@@ -15,7 +15,7 @@ const scope = self as unknown as Pick<Worker, "postMessage" | "addEventListener"
 const opened = JSON.parse(scope.name) as { base: string; wiki: string; name?: string };
 let wiki = opened.wiki;
 const load = async () => {
-  const fresh = (await loadSaved(wiki)("files").catch(() => undefined)) === undefined;
+  const fresh = (await loadSaved(wiki)("files")) === undefined;
   const core = await loadWebCore(opened.base, loadSaved(wiki));
   if (fresh && opened.name) titleNewWiki(core, opened.name);
   return core;
