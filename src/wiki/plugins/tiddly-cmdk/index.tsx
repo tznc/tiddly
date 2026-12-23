@@ -8,6 +8,7 @@ import { toPlainSnippet } from "./snippet";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
 import { openTodaysJournal } from "../tiddly-inbox/journal-entry";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
+import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
 import type { TwRequire } from "../lib/tw-widget";
 import { NAME_NOTE_TITLE } from "../shared-utils";
 
@@ -153,6 +154,11 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
   );
   const tiddlerCommands = target ? commands.filter((command) => command.scope !== "app") : [];
   const appCommands = commands.filter((command) => command.scope === "app");
+  const actions = [
+    { label: "New note", run: createNewNote },
+    { label: "New journal", run: createNewJournal },
+    ...(canPublish() ? [{ label: PUBLISH_LABEL, run: openPublish }] : []),
+  ].filter((action) => matches(action.label));
   const pendingOptions = pending?.options?.(target, query) ?? [];
 
   const closeAndReset = () => {
@@ -171,7 +177,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
     " [&_[cmdk-group-heading]]:text-muted-foreground/75 [&_[cmdk-group-heading]]:select-none";
 
   const itemCls =
-    "cmdk-item flex items-center gap-2 h-8 px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
+    "cmdk-item flex items-center gap-2 h-8 max-md:h-[44px] px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
     " select-none outline-none data-[selected=true]:bg-foreground/[0.06] data-[selected=true]:text-foreground";
 
   return (
@@ -260,30 +266,22 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
                     ))}
                   </Command.Group>
                 )}
-                {(matches("New note") || matches("New journal")) && (
+                {actions.length > 0 && (
                   <Command.Group heading="Actions" className={groupCls}>
-                    {matches("New note") && (
+                    {actions.map((action) => (
                       <Command.Item
+                        key={action.label}
                         className={itemCls}
                         onSelect={() => {
-                          createNewNote();
+                          action.run();
                           closeAndReset();
                         }}
                       >
-                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New note</span>
+                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+                          {action.label}
+                        </span>
                       </Command.Item>
-                    )}
-                    {matches("New journal") && (
-                      <Command.Item
-                        className={itemCls}
-                        onSelect={() => {
-                          createNewJournal();
-                          closeAndReset();
-                        }}
-                      >
-                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New journal</span>
-                      </Command.Item>
-                    )}
+                    ))}
                   </Command.Group>
                 )}
                 <Command.Group heading="Notes" className={groupCls}>
