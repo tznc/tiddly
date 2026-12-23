@@ -117,6 +117,45 @@ describe("plugin tool relay", () => {
       }),
     });
 
+  it("adds what the scanner finds to a validation from the wiki", async () => {
+    const replies = new Map<unknown, unknown>();
+    setCommandHandler("plugin_tool_reply", (args) => {
+      replies.set(args?.id, args?.result);
+    });
+    render(<App />);
+    wiki = new TestWiki();
+    await wiki.open();
+    const plugin = "$:/plugins/user/today";
+    await putPack(plugin);
+    const source = (screen.getAllByTitle("TiddlyWiki").at(-1) as HTMLIFrameElement).contentWindow as Window;
+    const answer = (id: number, result: unknown) =>
+      window.dispatchEvent(
+        new MessageEvent("message", { data: { type: "tiddly:plugin-tool-result", id, result }, source }),
+      );
+
+    await act(async () => {
+      emitEvent("plugin-tool-request", { id: 9, name: "plugin_validate", arguments: { plugin } });
+      answer(9, { ok: true, risks: [] });
+      emitEvent("plugin-tool-request", { id: 10, name: "plugin_write", arguments: { slug: "today" } });
+      answer(10, { title: plugin, validation: { ok: true, risks: [] } });
+      emitEvent("plugin-tool-request", {
+        id: 11,
+        name: "plugin_validate",
+        arguments: { plugin: "$:/plugins/builtin" },
+      });
+      answer(11, { ok: true, risks: [] });
+    });
+
+    const risks = [{ tiddler: `${plugin}/a.js`, message: "Connect to the internet (line 1)." }];
+    await waitFor(() => expect(replies.size).toBe(3));
+    expect(replies.get(9)).toEqual({ ok: true, risks });
+    expect(replies.get(10)).toEqual({ title: plugin, validation: { ok: true, risks } });
+    expect(replies.get(11)).toEqual({
+      ok: true,
+      risks: [{ tiddler: "$:/plugins/builtin", message: "Not checked: this wiki has no saved copy of it." }],
+    });
+  }, 30000);
+
   it("asks the user to approve a pack and tells the agent the answer", async () => {
     const user = userEvent.setup();
     const replies: { id: number; result: unknown; error: unknown }[] = [];
