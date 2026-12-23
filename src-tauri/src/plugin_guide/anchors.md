@@ -44,12 +44,13 @@ Built-in parts carry `data-tiddly-part` attributes. Hide one with a stylesheet t
 
     [data-tiddly-part="sidebar:zettelkasten"] { display: none; }
 
-Parts: `sidebar:<view>` for each sidebar entry (`home`, `inbox`, `reminders`, `review`,
-`journal`, `all`, `calendar`, `zettelkasten`, `trees`, `canvas`, `workflows`, `board`,
-`trash`, `settings`), `header:controls`, `header:search`, `header:new`, `inbox:tabs`, `inbox:count`,
-`inbox:list`, `inbox:item` (with `data-tiddly-title`), `board:column:<name>` (`todo`,
-`running`, `needs-input`, `done`) and `board:card` (with `data-tiddly-status`). Anchor
-containers carry `data-tiddly-anchor="<name>"`. Inbox items set inline styles, so override
+Parts: `sidebar:<view>` for each sidebar entry (`home`, `inbox`, `review`, `journal`,
+`all`, `calendar`, `zettelkasten`, `trees`, `canvas`, `workflows`, `board`, `trash`,
+`settings`, and `reminders` only while the Calendar plugin is off), `header:controls`,
+`header:search`, `header:new`, `inbox:tabs`, `inbox:count`, `inbox:list`, `inbox:item` (with
+`data-tiddly-title`), `board:column:<name>` (`todo`, `running`, `needs-input`, `done`) and
+`board:card` (with `data-tiddly-status`). Anchor containers carry
+`data-tiddly-anchor="<name>"`. Inbox items set inline styles, so override
 them with `!important`.
 
 For other parts, read the built-in plugin's stylesheet with `plugin_read {type: "text/css"}`
