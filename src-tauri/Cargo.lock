@@ -6544,6 +6544,7 @@ dependencies = [
  "napi-build",
  "napi-derive",
  "notify",
+ "objc2-foundation",
  "portable-pty",
  "rmcp",
  "rusqlite",
