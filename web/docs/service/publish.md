@@ -25,7 +25,7 @@ Start from **File → Publish to the Web…**, or choose **Publish to the web…
 
 In **Leave out tiddlers tagged**, enter comma-separated tag names. The initial value is `private`. Keep it in the list if you add exclusions such as `internal`. A match on any excluded tag is enough, regardless of case.
 
-Review the public list and expand the left-out count. Drafts and system titles are excluded from the ordinary page list. Some settings, global macros and other support tiddlers can still contribute to the rendered site. Check [what readers can see](./privacy.md) and remove confidential information from included text, links, fields and attachments.
+Review the public list and expand the left-out count. Drafts and system titles are excluded from the ordinary page list. An image goes online only if a public tiddler shows it, and has no page of its own. PDFs are left out. Some settings, global macros and other support tiddlers can still contribute to the rendered site. Check [what readers can see](./privacy.md) and remove confidential information from included text, links, fields and attachments.
 
 Choose **Publish** only when the selection is ready. Wait for **Live at**, select **Copy link** and open the link in a signed-out browser. Check the home page, a deep link, images and any templates. Drawings show as pictures. Parts that only work in the app, such as the calendar, show a short note on the site instead. The dialog lists those tiddlers below **Live at**. If this is your first publication, [practice without going live](./publication-rehearsal.md).
 
