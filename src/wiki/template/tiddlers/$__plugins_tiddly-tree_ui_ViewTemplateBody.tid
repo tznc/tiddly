@@ -1,0 +1,3 @@
+title: $:/plugins/tiddly-tree/ui/ViewTemplateBody
+
+<$tiddly-tree-board tiddler=<<currentTiddler>>/>
