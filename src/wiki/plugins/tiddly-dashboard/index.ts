@@ -115,11 +115,6 @@ function removeDashboardsFromStoryList(wiki: Wiki, storyTitle: string): void {
   wiki.addTiddler(new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next }));
 }
 
-function trashedTitleSet(wiki: Wiki): Set<string> {
-  const store = parseStore(wiki.getTiddlerText(TRASH_STORE_TITLE, ""));
-  return new Set(Object.keys(store.items));
-}
-
 function excerpt(text: unknown): string {
   const value = typeof text === "string" ? text : "";
   const lines = value
@@ -198,8 +193,7 @@ function toggleNotePinned(wiki: Wiki, title: string): void {
 
 NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, container: HTMLElement) {
   const wiki = this.wiki;
-  const trashed = trashedTitleSet(wiki);
-  const { pinned, recent } = computeHomeSections(listNoteCandidates(wiki), trashed);
+  const { pinned, recent } = computeHomeSections(listNoteCandidates(wiki));
   const mkCard = (title: string, isPinned: boolean): HTMLElement => {
     const tiddler = wiki.getTiddler(title);
     const fields = tiddler?.fields ?? {};
@@ -446,8 +440,9 @@ HomeGridWidget.prototype.renderNoteRows = function (this: HomeGridInstance, body
     body.appendChild(tileText("This list's filter has a mistake in it."));
     return;
   }
-  const trashed = trashedTitleSet(wiki);
-  const titles = wiki.filterTiddlers(filter, this).filter((title) => !trashed.has(title));
+  // A filter can still name a deleted note, as `[[Title]]` does.
+  const { items } = parseStore(wiki.getTiddlerText(TRASH_STORE_TITLE, ""));
+  const titles = wiki.filterTiddlers(filter, this).filter((title) => wiki.tiddlerExists(title) || !items[title]);
   if (titles.length === 0) {
     body.appendChild(tileText("No notes match yet."));
     return;
