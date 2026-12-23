@@ -258,6 +258,9 @@ TW widget sources must use a real `if` guard around browser-only setup (e.g. `$t
 perl -0pi -e 's/\naif \(\$tw\?\.browser\) \{/\nif ($tw?.browser) {/' src/wiki/plugins/tiddly-editor/widgets.tsx
 ```
 
+### No `window.confirm` in the wiki iframe on macOS
+In the wiki iframe on macOS, `window.confirm` and `window.prompt` return at once without a dialog, so a button that relies on them does nothing. Chromium hides the bug. To ask before a deletion, use `confirmInWiki` ([`src/wiki/plugins/lib/confirm.ts`](src/wiki/plugins/lib/confirm.ts)). The shell draws its dialog, so it works from React and from plain DOM code.
+
 ### Console logs in iframe context
 Syncadaptor logs run inside the iframe. In Chrome DevTools, the top-frame console won't show them. Switch the frame dropdown to the wiki iframe context. Rust-side `eprintln!` goes to the `tauri dev` terminal (stdout).
 
