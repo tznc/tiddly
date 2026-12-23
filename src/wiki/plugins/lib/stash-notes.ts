@@ -1,5 +1,5 @@
 import { upsertItem, type TrashStoreV1 } from "../tiddly-trash/trash-core";
-import { cardsOf, type TreeWiki } from "./tree-family";
+import { cardsOf, repointCard, type TreeWiki } from "./tree-family";
 
 type StoredFields = Record<string, string | undefined>;
 
@@ -23,4 +23,18 @@ export function stashNotes(
     if (!carried.has(title)) next = upsertItem(next, title, snapshot(title), now, own.map(snapshot));
   }
   return { store: next, removed: [...new Set([...notes, ...carried])] };
+}
+
+/**
+ * The trash store after a note gets a new title: cards trashed on their own point to it, so they
+ * can go back to their tree. A trashed tree keeps its own cards as they are.
+ */
+export function repointStash(store: TrashStoreV1, renamed: ReadonlyMap<string, string>): TrashStoreV1 {
+  const items = Object.entries(store.items).map(([key, item]) => {
+    const pointers = repointCard(item.fields, renamed);
+    if (Object.keys(pointers).length === 0) return [key, item] as const;
+    const cards = item.cards?.map((card) => ({ ...card, ...repointCard(card, renamed) }));
+    return [key, { ...item, fields: { ...item.fields, ...pointers }, ...(cards ? { cards } : {}) }] as const;
+  });
+  return { version: 1, items: Object.fromEntries(items) };
 }

@@ -34,8 +34,8 @@ export interface NoteType {
   titlePattern: string;
   /** Fields of the new tiddler, without its title. */
   fields: Record<string, string>;
-  /** Open a tiddler that already has the title, instead of numbering a new one. */
-  reuse: boolean;
+  /** Which tiddler that already has the title to open, instead of numbering a new one. */
+  reuse: "any" | "blank" | "none";
   /** Where the cursor goes. */
   focus: "title" | "text";
   /** Action wikitext that creates the tiddler, or "". */
@@ -73,7 +73,7 @@ const PLAIN_NOTE: NoteType = {
   order: Number.NEGATIVE_INFINITY,
   titlePattern: UNTITLED,
   fields: { type: "text/vnd.tiddlywiki", text: "" },
-  reuse: true,
+  reuse: "blank",
   focus: "title",
   actions: "",
 };
@@ -108,7 +108,7 @@ const parseNoteType = (id: string, tiddler: Fields): NoteType | null => {
     order: Number.isFinite(order) ? order : DEFAULT_ORDER,
     titlePattern: String(tiddler["new-title"] ?? ""),
     fields: { text: "", ...fields },
-    reuse: tiddler["if-exists"] === "open",
+    reuse: tiddler["if-exists"] === "open" ? "any" : "none",
     focus: tiddler.focus === "text" ? "text" : "title",
     actions: String(tiddler.text ?? "").trim(),
   };
@@ -157,6 +157,10 @@ const userTitle = (pattern: string, formatDate: (template: string) => string): s
   return title.startsWith("$:/") ? "" : title;
 };
 
+/** No text and no tags. A note whose text has not loaded yet is not blank. */
+const isBlank = (fields: Fields | undefined): boolean =>
+  typeof fields?.text === "string" && !fields.text.trim() && !String(fields.tags ?? "");
+
 /**
  * Creates a tiddler of this kind. Returns the title to open, or null when the kind's own
  * actions create and open it.
@@ -171,9 +175,13 @@ export const createNote = (
   const formatDate = (template: string) => tw.utils.formatDateString(now, template);
   const base = userTitle(type.titlePattern, formatDate) || userTitle(type.name, formatDate) || UNTITLED;
   const taken = (title: string) => wiki.tiddlerExists(title) || wiki.isShadowTiddler(title);
-  if (type.reuse && !type.actions && taken(base)) return base;
+  const reusable = (title: string) =>
+    !type.actions && (type.reuse === "any" || (type.reuse === "blank" && isBlank(wiki.getTiddler(title)?.fields)));
   let title = base;
-  for (let n = 2; taken(title); n++) title = `${base} ${n}`;
+  for (let n = 2; taken(title); n++) {
+    if (reusable(title)) return title;
+    title = `${base} ${n}`;
+  }
   if (type.actions) {
     widget.invokeActionString(type.actions, widget, null, { noteTitle: title });
     return null;
