@@ -639,6 +639,10 @@ body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
     flex-wrap: wrap;
   }
 
+  .river-menu-item {
+    height: 44px;
+  }
+
   .tc-tiddler-controls .tc-drop-down {
     max-height: 60vh;
     overflow-y: auto;

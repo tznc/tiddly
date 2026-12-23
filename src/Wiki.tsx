@@ -234,7 +234,7 @@ function Wiki({ wikiId }: WikiProps) {
             }}
             sandbox="allow-scripts allow-same-origin allow-modals"
             src={wikiIframeSrc(disabledPlugins)}
-            title="TiddlyWiki"
+            aria-label="TiddlyWiki"
           />
         )}
         <TiddlerImportDropzone onImported={reloadFromDisk} onReviewPlugins={() => openSettings()} />

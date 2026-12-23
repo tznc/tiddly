@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -90,7 +91,12 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const [selectedPath, setSelectedPath] = useState<string[]>([]);
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
   const [draftText, setDraftText] = useState("");
+  // The card's text when the draft was opened or last saved. A different text in the wiki came from elsewhere.
+  const savedTextRef = useRef("");
   const containerRef = useRef<HTMLDivElement | null>(null);
+  // The card under the first press of a click or double-click. Closing an editor and selecting a card both move the
+  // cards, so another card can be under the pointer by the release or the second click.
+  const pressedCardRef = useRef<string | null>(null);
 
   const nodes = loadNodes(rootTitle);
   const topLevel = childrenOf(nodes, rootTitle);
@@ -134,7 +140,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   // for).
   const openEditor = (title: string, overrideText?: string): void => {
     setEditingTitle(title);
-    setDraftText(overrideText ?? $tw.wiki.getTiddlerText(title, ""));
+    savedTextRef.current = $tw.wiki.getTiddlerText(title, "");
+    setDraftText(overrideText ?? savedTextRef.current);
   };
 
   const beginEdit = (title: string, overrideText?: string): void => {
@@ -142,11 +149,25 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     openEditor(title, overrideText);
   };
 
+  const saveDraft = (): void => {
+    // A card deleted while it was being edited must not come back.
+    if (!editingTitle || !$tw.wiki.getTiddler(editingTitle)) return;
+    const stored = $tw.wiki.getTiddlerText(editingTitle, "");
+    if (draftText === savedTextRef.current || draftText === stored) return;
+    if (stored !== savedTextRef.current) {
+      // The text also changed elsewhere, for example by a sync. Keep that version in a card below.
+      const below = computeAddSiblingAfter(loadNodes(rootTitle), editingTitle);
+      if (below) createCard(rootTitle, below, stored);
+    }
+    writeNodeFields(editingTitle, { text: draftText });
+    savedTextRef.current = draftText;
+  };
+
+  /** Runs when the text loses focus. The focus stays where it went, so the next keys do not reach the board. */
   const commitEdit = (): void => {
     if (!editingTitle) return;
-    writeNodeFields(editingTitle, { text: draftText });
+    saveDraft();
     setEditingTitle(null);
-    focusBoard();
   };
 
   const cancelEdit = (): void => {
@@ -263,7 +284,13 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
         }
         break;
       }
+      // Without a selected card, Tab moves on to the next control on the page.
+      case "Escape": {
+        setSelectedPath([]);
+        break;
+      }
       case "Tab": {
+        if (!selected) break;
         event.preventDefault();
         if (event.shiftKey) outdentSelected();
         else indentSelected();
@@ -272,7 +299,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
       case "Backspace":
       case "Delete": {
         event.preventDefault();
-        deleteSelected();
+        if (!event.repeat) deleteSelected();
         break;
       }
       default:
@@ -295,6 +322,18 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
         ref={containerRef}
         tabIndex={0}
         onKeyDown={handleKeyDown}
+        onMouseDownCapture={({ detail, target }) => {
+          if (detail !== 1) return;
+          const element = target as Element;
+          const card = element.closest("button, textarea") ? null : element.closest<HTMLElement>("[data-card]");
+          pressedCardRef.current = card?.dataset.card ?? null;
+        }}
+        onClickCapture={(event) => {
+          if (pressedCardRef.current === null) return;
+          event.stopPropagation();
+          if (event.detail === 2) beginEdit(pressedCardRef.current);
+          else select(pressedCardRef.current);
+        }}
         className="flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden bg-muted/25 px-5 py-4 outline-none"
       >
         {columns.length === 0 ? (
@@ -311,7 +350,6 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
               selectedTitle={activePath[depth]}
               editingTitle={editingTitle}
               draftText={draftText}
-              onSelect={select}
               onBeginEdit={beginEdit}
               onCommitEdit={commitEdit}
               onCancelEdit={cancelEdit}
@@ -352,7 +390,6 @@ interface ColumnProps {
   selectedTitle: string | undefined;
   editingTitle: string | null;
   draftText: string;
-  onSelect: (title: string) => void;
   onBeginEdit: (title: string) => void;
   onCommitEdit: () => void;
   onCancelEdit: () => void;
@@ -372,7 +409,6 @@ function Column({
   selectedTitle,
   editingTitle,
   draftText,
-  onSelect,
   onBeginEdit,
   onCommitEdit,
   onCancelEdit,
@@ -408,7 +444,6 @@ function Column({
           editing={title === editingTitle}
           draftText={draftText}
           hasChildren={hasChildren(title)}
-          onSelect={() => onSelect(title)}
           onBeginEdit={() => onBeginEdit(title)}
           onCommitEdit={onCommitEdit}
           onCancelEdit={onCancelEdit}
@@ -440,7 +475,6 @@ interface CardProps {
   draftText: string;
   hasChildren: boolean;
   cardRef?: Ref<HTMLDivElement>;
-  onSelect: () => void;
   onBeginEdit: () => void;
   onCommitEdit: () => void;
   onCancelEdit: () => void;
@@ -461,7 +495,6 @@ function Card({
   draftText,
   hasChildren,
   cardRef,
-  onSelect,
   onBeginEdit,
   onCommitEdit,
   onCancelEdit,
@@ -475,10 +508,21 @@ function Card({
   onDelete,
 }: CardProps): ReactElement {
   const text = editing ? draftText : $tw.wiki.getTiddlerText(title, "");
+  const editorRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Browsers focus a new textarea with the cursor at the start. Runs only when editing starts, so a later click
+  // in the text puts the cursor where the user clicked.
+  useLayoutEffect(() => {
+    const editor = editorRef.current;
+    if (!editing || !editor) return;
+    editor.setSelectionRange(editor.value.length, editor.value.length);
+    editor.scrollTop = editor.scrollHeight;
+  }, [editing]);
 
   return (
     <div
       ref={cardRef}
+      data-card={title}
       className={
         "group rounded-lg border border-l-4 border-border bg-background px-3 py-2.5 text-[13px] leading-[1.45] text-foreground" +
         " transition-[opacity,box-shadow,border-color] duration-150 " +
@@ -486,27 +530,17 @@ function Card({
           ? "border-l-primary opacity-100 shadow-md"
           : "border-l-transparent opacity-55 shadow-sm hover:opacity-90")
       }
-      onClick={(event) => {
-        event.stopPropagation();
-        onSelect();
-      }}
-      onDoubleClick={(event) => {
-        event.stopPropagation();
-        onBeginEdit();
-      }}
     >
       {editing ? (
         <textarea
+          ref={editorRef}
           autoFocus
           aria-label="Card text"
           value={draftText}
           onChange={(event) => onDraftChange(event.target.value)}
           onClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
-            if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-              event.preventDefault();
-              onCommitEdit();
-            } else if (event.key === "Escape") {
+            if (event.key === "Escape" || ((event.metaKey || event.ctrlKey) && event.key === "Enter")) {
               event.preventDefault();
               onCancelEdit();
             }
