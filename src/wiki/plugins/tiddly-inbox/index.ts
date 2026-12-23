@@ -597,11 +597,10 @@ InboxHomeWidget.prototype.renderSummary = function (this: InboxHomeInstance, con
     ),
   );
   if (titles.length === 0) return;
-  const rows = titles
-    .slice(0, 3)
-    .map((title) =>
-      tileButton(title, () => this.dispatchEvent({ type: "tm-navigate", navigateTo: title }), "tiddly-tile-row"),
-    );
+  const mkRow = (label: string, target: string) =>
+    tileButton(label, () => this.dispatchEvent({ type: "tm-navigate", navigateTo: target }), "tiddly-tile-row");
+  const rows = titles.slice(0, 3).map((title) => mkRow(title, title));
+  if (titles.length > rows.length) rows.push(mkRow(`See all ${titles.length}`, INBOX_VIEW_TITLE));
   container.appendChild(tileGroup("tiddly-tile-list", rows));
 };
 
