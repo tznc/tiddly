@@ -3,6 +3,8 @@ export const HOME_VIEW_TITLE = "$:/plugins/tiddly-home/ui/HomeView" as const;
 export const HOME_WIDGET_TAG = "$:/tags/HomeWidget" as const;
 export const HOME_WIDGET_HIDDEN_TAG = "$:/tags/HomeWidgetHidden" as const;
 export const HOME_WIDGET_PRIORITY_FIELD = "home-widget-priority" as const;
+/** Title of the page that the tile's title links to. */
+export const TILE_PAGE_FIELD = "tile-page" as const;
 export const HOME_PINNED_FIELD = "pinned" as const;
 export const HOME_PINNED_VALUE = "yes" as const;
 export const MAX_HOME_RECENTS = 10 as const;
