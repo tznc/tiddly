@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -145,6 +145,19 @@ describe("Board: the cursor when editing starts", () => {
     await user.keyboard("?");
     expect(editor().value).toBe("Beta?");
     expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha!");
+  });
+
+  it("opens the card that was pressed first when the cards move between the two clicks", async () => {
+    const { card } = setup("Alpha");
+    const press = (element: HTMLElement, detail: number) => {
+      fireEvent.mouseDown(element, { detail });
+      fireEvent.mouseUp(element, { detail });
+      fireEvent.click(element, { detail });
+    };
+    press(card(), 1);
+    press(screen.getByText("Beta"), 2);
+    fireEvent.doubleClick(screen.getByText("Beta"), { detail: 2 });
+    expect(editor().value).toBe("Alpha");
   });
 
   it("scrolls long text to the cursor", async () => {
