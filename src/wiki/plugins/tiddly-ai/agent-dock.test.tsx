@@ -327,4 +327,47 @@ describe("AgentDock", () => {
     expect(runs[0].options.prompt).toBe("first line\nsecond line");
     expect((box as HTMLTextAreaElement).value).toBe("");
   });
+
+  describe("tasks that wait for the user", () => {
+    const waiting = (tasks: { title: string; chatId: string }[]) => {
+      const { api } = fakeApi();
+      const store = createAgentStore(api);
+      store.addChat({ kind: "orchestrator", title: "Orchestrator" });
+      const chatId = store.addChat({ kind: "task", title: "Pick name" });
+      store.setOpen(chatId, false);
+      const onOpenNote = vi.fn();
+      render(
+        <AgentDock
+          api={api}
+          needsInput={[{ title: "Pick name", chatId }, ...tasks]}
+          onOpenNote={onOpenNote}
+          onOrchestratorProvider={vi.fn()}
+          store={store}
+        />,
+      );
+      return { chatId, onOpenNote, user: userEvent.setup() };
+    };
+
+    it("counts them in the collapsed bar and opens a task's chat from the list", async () => {
+      const { user } = waiting([]);
+      expect(screen.getByRole("button", { name: /^Agents/ }).textContent).toContain("1 needs input");
+      await expandDock(user);
+      const tasks = within(screen.getByRole("list", { name: "Needs your input" }));
+      await user.click(tasks.getByRole("button", { name: "Pick name" }));
+      expect(screen.getByRole("region", { name: "Pick name" })).toBeTruthy();
+    });
+
+    it("opens the note of a task whose chat is gone, even if another chat has its id", async () => {
+      const { chatId, onOpenNote, user } = waiting([
+        { title: "Old task", chatId: "gone" },
+        { title: "Other task", chatId: "chat-0" },
+      ]);
+      expect(chatId).toBe("chat-0");
+      await expandDock(user);
+      await user.click(screen.getByRole("button", { name: "Old task" }));
+      await user.click(screen.getByRole("button", { name: "Other task" }));
+      expect(onOpenNote.mock.calls).toEqual([["Old task"], ["Other task"]]);
+      expect(windows()).toHaveLength(0);
+    });
+  });
 });

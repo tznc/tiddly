@@ -2536,7 +2536,15 @@ class AgentDockWidget extends ReactWidget {
     if (!api) return <></>;
     const saveProvider = (provider: AiProvider) =>
       $tw.wiki.addTiddler(new $tw.Tiddler({ title: ORCHESTRATOR_PROVIDER_TITLE, text: provider }));
-    return <AgentDock api={api} onOrchestratorProvider={saveProvider} store={getAgentStore(api)} />;
+    return (
+      <AgentDock
+        api={api}
+        needsInput={readTasks($tw.wiki).filter((task) => task.status === "needs-input")}
+        onOpenNote={this.navigate}
+        onOrchestratorProvider={saveProvider}
+        store={getAgentStore(api)}
+      />
+    );
   }
 }
 
