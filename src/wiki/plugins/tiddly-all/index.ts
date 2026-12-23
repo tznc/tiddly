@@ -108,7 +108,7 @@ AllManagerWidget.prototype.refresh = function (this: AllManager, changedTiddlers
   return false;
 };
 
-AllManagerWidget.prototype.destroy = function (this: AllManager) {
+AllManagerWidget.prototype.onDestroy = function (this: AllManager) {
   this.__root?.unmount?.();
   this.__root = null;
 };
