@@ -590,6 +590,7 @@ describe("syncadaptor getUpdatedTiddlers", () => {
     const wiki = { ...stubWiki, getChangeCount: (title: string) => changeCounts[title] ?? 0 };
     const adaptor = new AdaptorClass({ wiki }) as AdaptorInstance;
     const tiddlerInfo = Object.fromEntries(titles.map((title) => [title, { revision: "1", changeCount: 1 }]));
+    await new Promise((resolve) => adaptor.getStatus(resolve));
     await new Promise<void>((resolve, reject) => {
       adaptor.getUpdatedTiddlers({ tiddlerInfo }, (err) => (err ? reject(err) : resolve()));
     });
@@ -602,6 +603,29 @@ describe("syncadaptor getUpdatedTiddlers", () => {
     expect(await load("Unsaved")).toBeUndefined();
     expect(await load("Untouched")).toEqual({ title: "Untouched", text: "from disk" });
     expect(bridge.tw_get_tiddler).toHaveBeenCalledTimes(titles.length);
+  });
+
+  it("loads the other wiki's note over an unsaved edit after a switch to that wiki", async () => {
+    const bridge = makeBridge({
+      tw_get_skinny_tiddlers: vi.fn().mockResolvedValue([{ title: "Plan", revision: "2" }]),
+      tw_get_tiddler: vi.fn().mockResolvedValue({ title: "Plan", text: "from the other wiki" }),
+    });
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: { ...stubWiki, getChangeCount: () => 2 } }) as AdaptorInstance;
+    const tiddlerInfo = { Plan: { revision: "1", changeCount: 1 } };
+    const syncAndLoad = async () => {
+      await new Promise<void>((resolve, reject) => {
+        adaptor.getUpdatedTiddlers({ tiddlerInfo }, (err) => (err ? reject(err) : resolve()));
+      });
+      return new Promise((resolve, reject) =>
+        adaptor.loadTiddler("Plan", (err, f) => (err ? reject(err) : resolve(f))),
+      );
+    };
+
+    await new Promise((resolve) => adaptor.getStatus(resolve));
+    expect(await syncAndLoad()).toBeUndefined();
+    bridge.tw_get_status.mockResolvedValue({ wikiRootPath: "/wiki/other" });
+    expect(await syncAndLoad()).toEqual({ title: "Plan", text: "from the other wiki" });
   });
 
   it("pauses a long run of prefetched loads so the window can handle input", async () => {

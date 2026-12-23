@@ -199,17 +199,23 @@ type PendingSaveEntry = {
     return bridge;
   }
 
-  /** Fills `instance.prefetched`. A failed fetch is skipped: `loadTiddler` retries it. */
+  /**
+   * Fills `instance.prefetched`. A failed fetch is skipped: `loadTiddler` retries it.
+   * Edits made in this window belong to the wiki that was open, so after a switch the copy wins.
+   */
   function prefetchTiddlers(
     instance: LocalAdaptorInstance,
     syncer: SyncerForUpdatedTiddlers,
     titles: string[],
+    sameWiki: boolean,
   ): Promise<void> {
     const bridge = getBridge();
     instance.prefetched.clear();
     return Promise.all(
       titles.map((title) => {
-        const changeCount = syncer.tiddlerInfo[title]?.changeCount ?? instance.wiki.getChangeCount(title);
+        const changeCount = sameWiki
+          ? (syncer.tiddlerInfo[title]?.changeCount ?? instance.wiki.getChangeCount(title))
+          : Infinity;
         return bridge.tw_get_tiddler(title).then(
           (fields) => {
             instance.prefetched.set(title, { fields, changeCount });
@@ -528,7 +534,9 @@ type PendingSaveEntry = {
         // The syncer loads each modification as its own task. If each load waits on IPC, TW
         // dispatches a "change" event and refreshes the page once per tiddler, which freezes
         // the UI on startup. Fetch them all now so `loadTiddler` can answer from memory.
-        return prefetchTiddlers(this, syncer, modifications).then(() => callback(null, { modifications, deletions }));
+        return prefetchTiddlers(this, syncer, modifications, sameWiki).then(() =>
+          callback(null, { modifications, deletions }),
+        );
       })
       .catch((error) => {
         const err = toError(error);
