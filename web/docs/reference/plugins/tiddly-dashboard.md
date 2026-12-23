@@ -38,7 +38,7 @@ type: text/vnd.tiddlywiki
 | `title` | Tile title. A `note` or `show` tile has a title without it. |
 | `size` | `wide` for two columns, `full` for the whole row. |
 
-To make one in the app, choose **New dashboard** in the sidebar or the command palette. The menu on a dashboard renames it, duplicates it, moves it to the Trash, or makes it the page that opens at start. That choice is saved in `$:/DefaultTiddlers`. Home cannot be renamed or deleted. **Reset Home** shows every card again.
+To make one in the app, choose **New…**, then **Dashboard**. **New dashboard** in the sidebar and the command palette do the same. The menu on a dashboard renames it, duplicates it, moves it to the Trash, or makes it the page that opens at start. That choice is saved in `$:/DefaultTiddlers`. Home cannot be renamed or deleted. **Reset Home** shows every card again.
 
 **Add tile** offers lists by tag, common lists, single notes, links and plugin cards. Your own tiddlers tagged `$:/tags/Filter` appear with the common lists.
 

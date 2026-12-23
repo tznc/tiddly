@@ -70,7 +70,7 @@ const readBrackets = (text: string): CardLink | null => {
   return { title, label: match[2] ? match[1] : undefined, rest: match[3] };
 };
 
-const WIKITEXT_SYNTAX: Syntax = {
+export const WIKITEXT_SYNTAX: Syntax = {
   heading: /^(!{1,6}(?:\.[^\s.]+)*)\s*(.*)$/,
   item: /^(\*)(?![*#;:>])\s*(.*)$/,
   nested: /^\*[*#;:>]/,
@@ -99,7 +99,7 @@ const decodeTitle = (text: string) => {
   }
 };
 
-const MARKDOWN_SYNTAX: Syntax = {
+export const MARKDOWN_SYNTAX: Syntax = {
   heading: /^(#{1,6})\s+(.*)$/,
   item: /^([-*+])\s+(.*)$/,
   nested: /^\s+\S/,
