@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 
 import { publishTiddlers, publishUploadProgress } from "../lib/api";
 import { supabase } from "../sync/auth";
-import { claimUsername, publishWiki, unpublishWiki, type PublishOptions } from "./client";
+import { claimUsername, publishWiki, unpublishWiki, type PublishOptions, type PublishResult } from "./client";
 import { listPublished, type PublishedWiki, supabasePublishDeps } from "./deps";
 import { PublishDialog, type PublishProgress } from "./PublishDialog";
 import { pageSlugs, selectTiddlers, type Fields, type Selection } from "./site";
@@ -32,7 +32,7 @@ export const PublishHost = () => {
   const [tiddlers, setTiddlers] = useState<Fields[]>([]);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [progress, setProgress] = useState<PublishProgress | null>(null);
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<PublishResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -97,11 +97,11 @@ export const PublishHost = () => {
         );
       }, 300);
       try {
-        const url = await publishWiki(deps, options, ({ step }) => {
+        const done = await publishWiki(deps, options, ({ step }) => {
           uploading = step === "uploading";
           setProgress({ step });
         });
-        setResult(url);
+        setResult(done);
         setPublished(await listPublished(supabase!));
       } finally {
         clearInterval(timer);

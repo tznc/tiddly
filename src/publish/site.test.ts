@@ -7,13 +7,30 @@ import { buildInteractiveSite, buildStaticSite, pageSlugs, selectTiddlers, type 
 const require = createRequire(import.meta.url);
 let tw: Tw;
 
+const APP_WIDGETS = {
+  title: "test/app-widgets.js",
+  type: "application/javascript",
+  "module-type": "widget",
+  text: `const { widget: Widget } = require("$:/core/modules/widgets/widget.js");
+class Failing extends Widget {
+  render(parent) { parent.ownerDocument.createElement("div"); }
+}
+class Leaking extends Widget {
+  render(parent) { parent.appendChild(this.document.createTextNode("launch codes")); }
+}
+// Most app widgets fail without a real page, and some read the app's live wiki.
+exports["tiddly-calendar-page"] = Failing;
+exports["acme-gallery"] = Failing;
+exports["tiddly-home-grid"] = Leaking;`,
+};
+
 beforeAll(
   () =>
     new Promise<void>((resolve) => {
       const $tw = require("tiddlywiki").TiddlyWiki();
-      $tw.boot.argv = ["--version"];
+      $tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
+      $tw.preloadTiddler(APP_WIDGETS);
       $tw.boot.boot(() => {
-        $tw.wiki.addTiddler($tw.loadPluginFolder(`${$tw.boot.corePath}/../plugins/tiddlywiki/markdown`));
         $tw.wiki.addTiddler($tw.loadPluginFolder(`${$tw.boot.corePath}/../themes/tiddlywiki/vanilla`));
         tw = $tw;
         resolve();
@@ -72,7 +89,7 @@ describe("pageSlugs", () => {
 });
 
 describe("buildStaticSite", () => {
-  const build = () => buildStaticSite(tw, tiddlers, OPTIONS);
+  const build = () => buildStaticSite(tw, tiddlers, OPTIONS).files;
 
   it("writes one page per included tiddler plus the site files", () => {
     expect(Object.keys(build()).sort()).toEqual([
@@ -129,9 +146,54 @@ describe("buildStaticSite", () => {
   });
 });
 
+describe("parts that need the app", () => {
+  const NOTE = "This part only works in the Tiddly app.";
+  const parts = [
+    { title: "Home", text: "Welcome. {{Sketch}}" },
+    { title: "Sketch", type: "application/vnd.excalidraw+json", text: '{"type":"excalidraw","elements":[]}' },
+    { title: "Week", text: "Before <$tiddly-calendar-page/> after" },
+    { title: "Start", text: "<$tiddly-home-grid/>" },
+    { title: "Review", text: "<$tiddly-srs-review/>" },
+    { title: "Album", text: "Photos <$acme-gallery/>" },
+    { title: "Plain", text: "Nothing special" },
+    { title: "Secret Plan", text: "launch codes", tags: "private" },
+    { title: "$:/DefaultTiddlers", text: "Home" },
+  ];
+  const AFFECTED = ["Album", "Home", "Review", "Sketch", "Start", "Week"];
+
+  it("shows a note in their place instead of failing, and names the tiddlers", () => {
+    const { files, appOnly } = buildStaticSite(tw, parts, OPTIONS);
+    expect(files["week/index.html"]).toMatch(
+      /Before <span[^>]*>This part only works in the Tiddly app\.<\/span> after/,
+    );
+    for (const page of ["index.html", "sketch/index.html", "start/index.html", "review/index.html", "album/index.html"])
+      expect(files[page]).toContain(NOTE);
+    expect(files["plain/index.html"]).not.toContain(NOTE);
+    expect(files["review/index.html"]).not.toContain("Undefined widget");
+    expect(Object.values(files).join()).not.toContain("excalidraw");
+    expect(Object.values(files).join()).not.toContain("launch codes");
+    expect(appOnly).toEqual(AFFECTED);
+  });
+
+  it("does the same in an interactive wiki", () => {
+    const { files, appOnly } = buildInteractiveSite(tw, parts, { ...OPTIONS, mode: "interactive" });
+    expect(files["index.html"]).toContain(NOTE);
+    expect(files["index.html"]).toContain("tiddly-srs-review");
+    expect(files["index.html"]).not.toContain("vnd.excalidraw");
+    expect(appOnly).toEqual(AFFECTED);
+  });
+
+  it("leaves the app's own widgets as they were", () => {
+    buildStaticSite(tw, parts, OPTIONS);
+    expect(() => tw.wiki.renderText("text/html", "text/vnd.tiddlywiki", "<$tiddly-calendar-page/>")).toThrow(
+      "createElement",
+    );
+  });
+});
+
 describe("buildInteractiveSite", () => {
   it("ships a single TiddlyWiki with only the included tiddlers", () => {
-    const site = buildInteractiveSite(tw, tiddlers, { ...OPTIONS, mode: "interactive" });
+    const site = buildInteractiveSite(tw, tiddlers, { ...OPTIONS, mode: "interactive" }).files;
     const core = `tiddlywikicore-${tw.version}.js`;
     expect(Object.keys(site).sort()).toEqual(["index.html", core]);
     expect(site["index.html"]).toContain(`src="${core}"`);

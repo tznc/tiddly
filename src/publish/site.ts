@@ -7,6 +7,8 @@
 // published. Excluded tiddlers are never added, so a published page cannot
 // transclude them.
 
+import { EXCALIDRAW_TYPE } from "../wiki/plugins/tiddly-excalidraw/excalidraw-core";
+
 export type Fields = Record<string, string | undefined>;
 
 export type SiteOptions = {
@@ -27,8 +29,12 @@ type TwWiki = {
   unpackPluginTiddlers: () => void;
   renderText: (out: string, type: string, text: string, options?: { variables?: Record<string, string> }) => string;
   renderTiddler: (out: string, title: string) => string;
+  makeWidget: (parser: null) => object;
 };
 export type Tw = { version: string; Wiki: new () => TwWiki; wiki: TwWiki };
+
+/** The site's files by path, and the tiddlers whose page has a note where an app-only part stood. */
+export type Site = { files: Record<string, string>; appOnly: string[] };
 
 export type Selection = { included: string[]; excluded: { title: string; reason: string }[] };
 
@@ -77,6 +83,9 @@ const PORTABLE_PLUGIN = /^\$:\/(core|plugins\/tiddlywiki\/[^/]+|themes\/tiddlywi
 const SUPPORT_TAGS = new Set(["$:/tags/Macro", "$:/tags/Global"]);
 const SUPPORT_TITLE = /^\$:\/(SiteTitle|SiteSubtitle|DefaultTiddlers|palette|config\/|language|theme$)/;
 
+const APP_ONLY_TEXT = "This part only works in the Tiddly app.";
+const APP_ONLY = `<span class="tiddly-app-only">${APP_ONLY_TEXT}</span>`;
+
 const renderWiki = (tw: Tw, tiddlers: Fields[], included: Set<string>, excludeTags: string[]) => {
   const w = new tw.Wiki();
   for (const title of tw.wiki.filterTiddlers("[all[tiddlers]has[plugin-type]]")) {
@@ -93,7 +102,8 @@ const renderWiki = (tw: Tw, tiddlers: Fields[], included: Set<string>, excludeTa
     const title = t.title ?? "";
     const tags = parseTags(t.tags);
     const support = title.startsWith("$:/") && (SUPPORT_TITLE.test(title) || tags.some((x) => SUPPORT_TAGS.has(x)));
-    if ((included.has(title) || support) && !tags.some((x) => blocked.has(x.toLowerCase()))) w.addTiddler(t);
+    if ((included.has(title) || support) && !tags.some((x) => blocked.has(x.toLowerCase())))
+      w.addTiddler(t.type === EXCALIDRAW_TYPE ? { ...t, type: "text/vnd.tiddlywiki", text: APP_ONLY } : t);
   }
   return w;
 };
@@ -109,6 +119,67 @@ const renderBody = (w: TwWiki, title: string) =>
       variables: { currentTiddler: title },
     },
   );
+
+// The app's own widgets need its page and bridge, and read its live wiki, where
+// tiddlers left out of the site still exist. A site shows a note in their place.
+const APP_WIDGET = /^(tiddly-|excalidraw$)/;
+
+type WidgetClass = new (node: object, options: object) => object;
+
+// Renders every page, and returns the app widgets it met.
+const renderPages = (w: TwWiki, titles: string[]) => {
+  const widget = Object.getPrototypeOf(w.makeWidget(null)) as { widgetClasses: Record<string, WidgetClass> };
+  const classes = widget.widgetClasses;
+  const appWidgets = new Set<string>();
+  const note = {
+    type: "element",
+    tag: "span",
+    attributes: { class: { name: "class", type: "string", value: "tiddly-app-only" } },
+    children: [{ type: "text", text: APP_ONLY_TEXT }],
+  };
+  function AppOnly(_node: object, options: object) {
+    return new classes.element(note, options);
+  }
+  widget.widgetClasses = new Proxy(classes, {
+    get: (all, name: string) => {
+      if (!APP_WIDGET.test(name)) return all[name];
+      appWidgets.add(name);
+      return AppOnly;
+    },
+  });
+  try {
+    const pages = new Map(
+      titles.map((title) => {
+        try {
+          return [title, renderBody(w, title)];
+        } catch {
+          return [title, `<p>${APP_ONLY}</p>`];
+        }
+      }),
+    );
+    return { pages, appWidgets, appOnly: titles.filter((title) => pages.get(title)!.includes(APP_ONLY)) };
+  } finally {
+    widget.widgetClasses = classes;
+  }
+};
+
+// An interactive wiki runs without the app's plugins, so it brings its own notes.
+const appOnlyModule = (names: Set<string>): Fields => ({
+  title: "$:/tiddly/app-only.js",
+  type: "application/javascript",
+  "module-type": "widget",
+  text: `const { widget: Widget } = require("$:/core/modules/widgets/widget.js");
+class AppOnly extends Widget {
+  render(parent, nextSibling) {
+    const note = this.document.createElement("em");
+    note.textContent = ${JSON.stringify(APP_ONLY_TEXT)};
+    parent.insertBefore(note, nextSibling);
+    this.domNodes.push(note);
+  }
+}
+for (const name of ${JSON.stringify([...names])}) exports[name] = AppOnly;
+`,
+});
 
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -151,7 +222,7 @@ header,main,footer{max-width:46rem;margin:0 auto;padding:1rem 1.25rem}
 header{border-bottom:1px solid #e4e6ea}header a{font-weight:600;color:inherit;text-decoration:none}
 footer{color:#6b7080;font-size:.875rem;border-top:1px solid #e4e6ea}
 a{color:#1e66f5}img{max-width:100%}pre{overflow:auto;background:#f6f7f9;padding:.75rem;border-radius:6px}
-.tc-tiddlylink-missing{font-style:italic}nav ul{padding-left:1.25rem}
+.tc-tiddlylink-missing{font-style:italic}.tiddly-app-only{padding:.1rem .5rem;border:1px dashed;border-radius:6px;font-size:.875rem}nav ul{padding-left:1.25rem}
 @media (prefers-color-scheme:dark){body{color:#e6e7ea;background:#16171b}header,footer{border-color:#2c2e35}a{color:#8aadf4}pre{background:#202228}}
 `;
 
@@ -190,17 +261,17 @@ ${o.body}
 const siteTitleOf = (tiddlers: Fields[], options: SiteOptions) =>
   tiddlers.find((t) => t.title === "$:/SiteTitle")?.text?.trim() || options.slug;
 
-export const buildStaticSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions): Record<string, string> => {
+export const buildStaticSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions): Site => {
   const { included } = selectTiddlers(tiddlers, options.excludeTags);
   const w = renderWiki(tw, tiddlers, new Set(included), options.excludeTags);
+  const { pages, appOnly } = renderPages(w, included);
   const slugs = pageSlugs(included);
   const base = `${options.publicOrigin}/${options.username}/${options.slug}/`;
   const siteTitle = siteTitleOf(tiddlers, options);
   const files: Record<string, string> = { "style.css": STYLE };
 
-  for (const title of included) {
+  for (const [title, html] of pages) {
     const slug = slugs.get(title)!;
-    const html = renderBody(w, title);
     const body = relink(html, slugs, "../");
     files[`${slug}/index.html`] = page({
       title,
@@ -218,7 +289,7 @@ export const buildStaticSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions
   const nav = `<nav>\n<h2>Pages</h2>\n<ul>\n${included
     .map((t) => `<li><a href="${slugs.get(t)}/">${escapeHtml(t)}</a></li>`)
     .join("\n")}\n</ul>\n</nav>`;
-  const homeHtml = home ? renderBody(w, home) : "";
+  const homeHtml = home ? pages.get(home)! : "";
   const homeBody = home ? `<article>\n${relink(homeHtml, slugs, "")}\n</article>\n` : "";
   files["index.html"] = page({
     title: siteTitle,
@@ -247,22 +318,20 @@ export const buildStaticSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions
 ${urls.map((u) => `<url><loc>${escapeHtml(u)}</loc></url>`).join("\n")}
 </urlset>
 `;
-  return files;
+  return { files, appOnly };
 };
 
 // `coreJs` is the external core the app's wiki loads (/wiki/tiddlywikicore-<v>.js);
 // in Node it can be rendered instead.
-export const buildInteractiveSite = (
-  tw: Tw,
-  tiddlers: Fields[],
-  options: SiteOptions,
-  coreJs?: string,
-): Record<string, string> => {
+export const buildInteractiveSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions, coreJs?: string): Site => {
   const { included } = selectTiddlers(tiddlers, options.excludeTags);
   const w = renderWiki(tw, tiddlers, new Set(included), options.excludeTags);
-  return {
+  const { appWidgets, appOnly } = renderPages(w, included);
+  if (appWidgets.size) w.addTiddler(appOnlyModule(appWidgets));
+  const files = {
     "index.html": w.renderTiddler("text/plain", "$:/core/save/offline-external-js"),
     [`tiddlywikicore-${tw.version}.js`]:
       coreJs ?? tw.wiki.renderTiddler("text/plain", "$:/core/templates/tiddlywiki5.js"),
   };
+  return { files, appOnly };
 };

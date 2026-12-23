@@ -14,7 +14,7 @@ import { Button } from "../components/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/dialog";
 import { Input } from "../components/input";
 import { RadioGroup, RadioGroupItem } from "../components/radio-group";
-import type { PublishMode, PublishOptions } from "./client";
+import type { PublishMode, PublishOptions, PublishResult } from "./client";
 import type { PublishedWiki } from "./deps";
 import type { Selection } from "./site";
 
@@ -29,7 +29,7 @@ export interface PublishDialogProps {
   published: PublishedWiki[];
   selection: Selection | null;
   progress: PublishProgress | null;
-  result: string | null;
+  result: PublishResult | null;
   error: string | null;
   onSignIn: () => void;
   onClaim: (name: string) => Promise<void>;
@@ -194,10 +194,20 @@ export const PublishDialog = (props: PublishDialogProps) => {
             {props.result && !busy && (
               <p className="text-sm">
                 Live at{" "}
-                <a href={props.result} target="_blank" rel="noreferrer" className="underline">
-                  {props.result}
+                <a href={props.result.url} target="_blank" rel="noreferrer" className="underline">
+                  {props.result.url}
                 </a>
               </p>
+            )}
+            {props.result && !busy && props.result.appOnly.length > 0 && (
+              <div className="grid gap-2 rounded-md border p-3 text-sm">
+                <p>Some parts only work in the app. The site shows a short note in their place on:</p>
+                <ul aria-label="Have a note on the site" className="max-h-32 overflow-y-auto pl-4 list-disc">
+                  {props.result.appOnly.map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ul>
+              </div>
             )}
 
             <Button

@@ -7,7 +7,7 @@ import App from "../../../src/App";
 import { twPutTiddler } from "../../../src/lib/api";
 import { TestWiki } from "../../../tests/test-utils";
 
-import type { PublishOptions } from "../../../src/publish/client";
+import type { PublishOptions, PublishResult } from "../../../src/publish/client";
 import type { PublishedWiki } from "../../../src/publish/deps";
 import { PublishDialog, type PublishProgress } from "../../../src/publish/PublishDialog";
 import { selectTiddlers } from "../../../src/publish/site";
@@ -48,7 +48,7 @@ const Harness = ({ gate }: { gate: Promise<void> }) => {
   const [username, setUsername] = useState<string | null>(null);
   const [selection, setSelection] = useState(selectTiddlers(TIDDLERS, ["private"]));
   const [progress, setProgress] = useState<PublishProgress | null>(null);
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<PublishResult | null>(null);
   const [published, setPublished] = useState<PublishedWiki[]>([]);
   return (
     <PublishDialog
@@ -69,7 +69,10 @@ const Harness = ({ gate }: { gate: Promise<void> }) => {
         setProgress({ step: "uploading", done: 4, total: 7 });
         await gate;
         setProgress(null);
-        setResult(`https://pub.tiddly.app/${username}/${o.slug}/`);
+        setResult({
+          url: `https://pub.tiddly.app/${username}/${o.slug}/`,
+          appOnly: ["Garden Sketch", "This Week"],
+        });
         setPublished([
           { slug: o.slug, mode: o.mode, publishedAt: "2026-12-18T00:00:00Z", sizeBytes: 9000, live: true },
         ]);
@@ -117,7 +120,7 @@ it("captures claiming a username, previewing and publishing", async () => {
   await captureDocument(document, {
     name: "publish-04-live",
     expectations: [
-      "'Live at https://pub.tiddly.app/alice/notes/' shows as a link.",
+      "'Live at https://pub.tiddly.app/alice/notes/' shows as a link, and a box below it says which tiddlers show a note: Garden Sketch and This Week.",
       "The button now reads Republish, and 'Your published wikis' lists pub.tiddly.app/alice/notes/ (pages) with an Unpublish button.",
     ],
   });
