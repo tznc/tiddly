@@ -92,6 +92,9 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
   const [draftText, setDraftText] = useState("");
   const containerRef = useRef<HTMLDivElement | null>(null);
+  // The card under the first press of a double-click. Selecting it scrolls the columns, so by the second click
+  // another card can be under the pointer.
+  const pressedCardRef = useRef<string | null>(null);
 
   const nodes = loadNodes(rootTitle);
   const topLevel = childrenOf(nodes, rootTitle);
@@ -296,6 +299,17 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
         ref={containerRef}
         tabIndex={0}
         onKeyDown={handleKeyDown}
+        onMouseDownCapture={({ detail, target }) => {
+          if (detail !== 1) return;
+          const element = target as Element;
+          const card = element.closest("button, textarea") ? null : element.closest<HTMLElement>("[data-card]");
+          pressedCardRef.current = card?.dataset.card ?? null;
+        }}
+        onClickCapture={(event) => {
+          if (event.detail !== 2 || pressedCardRef.current === null) return;
+          event.stopPropagation();
+          beginEdit(pressedCardRef.current);
+        }}
         className="flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden bg-muted/25 px-5 py-4 outline-none"
       >
         {columns.length === 0 ? (
@@ -490,6 +504,7 @@ function Card({
   return (
     <div
       ref={cardRef}
+      data-card={title}
       className={
         "group rounded-lg border border-l-4 border-border bg-background px-3 py-2.5 text-[13px] leading-[1.45] text-foreground" +
         " transition-[opacity,box-shadow,border-color] duration-150 " +
@@ -501,10 +516,6 @@ function Card({
         event.stopPropagation();
         onSelect();
       }}
-      onDoubleClick={(event) => {
-        event.stopPropagation();
-        onBeginEdit();
-      }}
     >
       {editing ? (
         <textarea
@@ -514,8 +525,6 @@ function Card({
           value={draftText}
           onChange={(event) => onDraftChange(event.target.value)}
           onClick={(event) => event.stopPropagation()}
-          // A double-click here selects a word. The card's handler would restart the edit and drop the typed text.
-          onDoubleClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
             if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
               event.preventDefault();
