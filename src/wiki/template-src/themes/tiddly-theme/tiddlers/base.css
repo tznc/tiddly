@@ -412,6 +412,10 @@ a {
     height: 40px;
   }
 
+  .tb:has(> .tb-end > .tb-save) .tb-spacer {
+    display: none;
+  }
+
   .tb-save {
     order: 2;
     flex: 0 0 calc(100% + 24px);
@@ -467,6 +471,13 @@ a {
     align-items: center;
     justify-content: flex-end;
     gap: 10px;
+  }
+}
+
+/* Too little room for the search box and the whole save line: the button says enough. */
+@media (min-width: 768px) and (max-width: 1199px) {
+  .tb-save > span {
+    display: none;
   }
 }
 
