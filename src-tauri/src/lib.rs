@@ -2,7 +2,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, LockResult, Mutex, MutexGuard, PoisonError},
     thread,
     time::Duration as StdDuration,
 };
@@ -82,6 +82,8 @@ pub(crate) use app_core::{
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 
 #[cfg(desktop)]
+const OPEN_FOLDER_EVENT: &str = "open-folder";
+#[cfg(desktop)]
 const APP_STATE_CHANGED_EVENT: &str = "app-state-changed";
 #[cfg(desktop)]
 const OPEN_WIKI_MENU_ID: &str = "file-open-wiki";
@@ -125,8 +127,18 @@ const FILE_NEW_WINDOW_MENU_ID: &str = "file-new-window";
 #[cfg_attr(feature = "vitest", tauri_test::setup(init = init_test_state, state = AppHost))]
 pub struct App;
 
+/// The core's lock. A panic while it is held does not stop every later command: the notes are in
+/// their files, and a panic leaves the core no worse than an error half-way through a command.
+struct CoreLock(Mutex<AppCore>);
+
+impl CoreLock {
+    fn lock(&self) -> LockResult<MutexGuard<'_, AppCore>> {
+        Ok(self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
 pub struct AppHost {
-    core: Mutex<AppCore>,
+    core: CoreLock,
     theme_enabled: Mutex<bool>,
     sync: Mutex<sync::session::SyncSession>,
     secrets: sync::session::FileSecretStore,
@@ -167,7 +179,7 @@ fn init_test_state() -> AppHost {
         .expect("failed to open test wiki for default window");
 
     AppHost {
-        core: Mutex::new(core),
+        core: CoreLock(Mutex::new(core)),
         theme_enabled: Mutex::new(true),
         sync: Mutex::default(),
         secrets: sync::session::FileSecretStore::new(data_root_secrets),
@@ -352,14 +364,18 @@ async fn open_desktop_wiki(
     host.snapshot_for_window(&label)
 }
 
-/// Programmatic desktop wiki open (picker: [`open_desktop_wiki`]). Binds `main` for tests/automation.
 #[tauri::command]
-fn open_desktop_path(path: String, host: State<'_, AppHost>) -> AppResult<SharedAppState> {
+fn open_desktop_path(
+    path: String,
+    host: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<SharedAppState> {
+    let label = window_label_from_invoke(window_label);
     {
         let mut core = host.core.lock().map_err(|error| error.to_string())?;
-        core.open_desktop_path_for_window(PathBuf::from(path), DEFAULT_DESKTOP_WINDOW_LABEL)?;
+        core.open_desktop_path_for_window(PathBuf::from(path), label.as_str())?;
     }
-    host.snapshot_for_window(DEFAULT_DESKTOP_WINDOW_LABEL)
+    host.snapshot_for_window(&label)
 }
 
 #[tauri::command]
@@ -2616,7 +2632,9 @@ pub fn run() {
             let data_root = resolve_app_data_root(app)?;
             let secrets = sync::session::FileSecretStore::new(data_root.join("secrets"));
             app.manage(AppHost {
-                core: Mutex::new(AppCore::new(data_root, platform).map_err(std::io::Error::other)?),
+                core: CoreLock(Mutex::new(
+                    AppCore::new(data_root, platform).map_err(std::io::Error::other)?,
+                )),
                 theme_enabled: Mutex::new(true),
                 sync: Mutex::default(),
                 secrets,
@@ -2709,9 +2727,8 @@ pub fn run() {
                         return;
                     };
 
-                    if let Ok(state) = open_desktop_path_from_menu(&app_handle, path, &target) {
-                        let _ = app_handle.emit_to(&target, APP_STATE_CHANGED_EVENT, state);
-                    }
+                    // The page opens it, because it must first save the open wiki.
+                    let _ = app_handle.emit_to(&target, OPEN_FOLDER_EVENT, path);
                 });
             }
             FILE_REINDEX_SEARCH_MENU_ID => {
@@ -2984,20 +3001,6 @@ pub fn run() {
 }
 
 #[cfg(desktop)]
-fn open_desktop_path_from_menu<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    path: PathBuf,
-    target_window_label: &str,
-) -> AppResult<SharedAppState> {
-    let host = app.state::<AppHost>();
-    {
-        let mut core = host.core.lock().map_err(|error| error.to_string())?;
-        core.open_desktop_path_for_window(path, target_window_label)?;
-    }
-    host.snapshot_for_window(target_window_label)
-}
-
-#[cfg(desktop)]
 fn focused_webview_window_label<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
     app.webview_windows()
         .values()
@@ -3220,6 +3223,28 @@ mod tests {
             vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a]
         );
         assert!(write_drawing_export(&path, "not base64!").is_err());
+    }
+
+    #[test]
+    fn saves_work_after_another_command_panicked() {
+        let dir = tempdir().expect("create temp dir");
+        let mut core = AppCore::new(dir.path().join("data"), PlatformMode::Desktop).unwrap();
+        core.open_desktop_path(dir.path().join("wiki")).unwrap();
+        let core = CoreLock(Mutex::new(core));
+        let panicked = thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let _core = core.lock();
+                    panic!("a command fails");
+                })
+                .join()
+        });
+        assert!(panicked.is_err());
+
+        let mut core = core.lock().map_err(|error| error.to_string()).unwrap();
+        core.put_tiddler("Next", btree_map([("text", "kept")]))
+            .unwrap();
+        assert_eq!(core.get_tiddler("Next").unwrap()["text"], "kept");
     }
 
     #[test]
