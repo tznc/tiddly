@@ -93,7 +93,7 @@ describe("BrowserWikisHost", () => {
   describe("Delete wiki…", () => {
     const ask = async (go = vi.fn()) => {
       const id = addBrowserWiki(localStorage, "Recipes", ID);
-      const trips = addBrowserWiki(localStorage, "Trips");
+      const trips = addBrowserWiki(localStorage, "Trips", ID.replace("6f", "7a"));
       render(<BrowserWikisHost frame={fakeFrame().ref} activeId={id} go={go} />);
       await fromShell({ type: "tiddly:delete-wiki" });
       return { id, trips, go, user: userEvent.setup() };
