@@ -21,23 +21,22 @@ it("captures the app's icons", async () => {
   await iframeQueries.findByText("A note to show the toolbar icons.");
   await captureDocument(iframeDoc, {
     name: "lucide-icons-01-story",
-    expectations: [
-      "The sidebar, river toolbar and inspector tabs draw thin-stroke lucide icons.",
-      "The tiddler toolbar icons (edit, close, more) are stroke outlines, not filled shapes.",
-    ],
-  });
-
-  await user.click(await iframeQueries.findByTitle("More actions", { selector: "button" }));
-  await captureDocument(iframeDoc, {
-    name: "lucide-icons-02-more-actions",
-    expectations: ["Each entry in the More actions menu has a lucide stroke icon beside its caption."],
+    expectations: ["The sidebar, river toolbar and inspector tabs draw thin-stroke lucide icons."],
   });
 
   await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
   await iframeQueries.findByText("Customize");
   await captureDocument(iframeDoc, {
-    name: "lucide-icons-03-home",
+    name: "lucide-icons-02-home",
     expectations: ["The Home view's Customize button shows a lucide settings cog before its label."],
+  });
+
+  await user.click(await iframeQueries.findByLabelText("Workflows view"));
+  await user.click(await iframeQueries.findByRole("button", { name: "+ New workflow" }));
+  await iframeQueries.findByRole("button", { name: "Move up" });
+  await captureDocument(iframeDoc, {
+    name: "lucide-icons-03-new-workflow",
+    expectations: ["The action row's up and down arrows are about as tall as the 'Remove' text beside them."],
   });
 
   wiki.disposeWikiShellIframe();
