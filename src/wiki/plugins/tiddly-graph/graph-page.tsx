@@ -2,16 +2,9 @@ import { MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
-import { reloadNetwork, selectGraphNode, useGraphStore } from "./graph";
+import { reloadNetwork, selectGraphNode, useFullModel, useGraphStore } from "./graph";
 import { GraphChart, type GraphChartHandle } from "./graph-chart";
-import {
-  buildGraphModel,
-  describeCounts,
-  describeNode,
-  layoutGraph,
-  type GraphModel,
-  type Point,
-} from "./graph-layout";
+import { describeCounts, describeNode, layoutGraph, type GraphModel, type Point } from "./graph-layout";
 
 const GRAPH_SELECT_NODE_EVENT = "tiddly-graph:select-node";
 
@@ -74,7 +67,7 @@ interface GraphPageProps {
 }
 
 export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
-  const { network, networkError, selectedTitle, selectedRelation } = useGraphStore();
+  const { network, networkError, selectedTitle } = useGraphStore();
   const chartRef = useRef<GraphChartHandle | null>(null);
   const pageRef = useRef<HTMLElement | null>(null);
   const [aspect, setAspect] = useState(1.5);
@@ -101,14 +94,7 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
     return () => window.removeEventListener(GRAPH_SELECT_NODE_EVENT, handler);
   }, []);
 
-  const model = useMemo(
-    () =>
-      buildGraphModel(network ?? { nodes: [], edges: [], stats: { nodeCount: 0, edgeCount: 0 } }, {
-        links: selectedRelation !== "tag",
-        tags: selectedRelation !== "wikilink",
-      }),
-    [network, selectedRelation],
-  );
+  const model = useFullModel(network);
   const { layout, pending } = useLayout(model, aspect);
   const counts = network ? describeCounts(network) : "";
   const exampleTitle = (network?.nodes ?? []).reduce(

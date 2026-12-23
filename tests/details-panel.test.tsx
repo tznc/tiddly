@@ -97,7 +97,7 @@ it("covers the graph's panel, and is off on a page without details", async () =>
   const { iframeQueries, isPanelShown, show, toggle, user } = await open();
   await user.click(toggle);
   show("$:/plugins/tiddly-graph/ui/GraphView");
-  await iframeQueries.findByRole("button", { name: "Analysis", hidden: true });
+  await iframeQueries.findByRole("button", { name: "Overview", hidden: true });
   expect(isPanelShown()).toBe(false);
   await user.click(toggle);
   expect(isPanelShown()).toBe(true);

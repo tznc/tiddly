@@ -1,9 +1,9 @@
-import { useMemo, useSyncExternalStore, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useSyncExternalStore, useState, type ReactElement, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader } from "../components/ui/card";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
-import { buildGraphModel } from "./graph-layout";
+import { buildGraphModel, type GraphModel } from "./graph-layout";
 
 export type GraphNodeLite = { id: string; title: string; degree: number; nodeType: string };
 export type GraphEdgeLite = { source: string; target: string; relation: "wikilink" | "tag" };
@@ -56,7 +56,7 @@ const graphErrorMessage = (prefix: string, error: unknown): string => {
   return `${prefix}: ${String(error)}`;
 };
 
-type GraphTab = "node" | "filter" | "analysis";
+type GraphTab = "node" | "overview";
 
 type GraphStoreState = {
   network: GraphNetworkLite | null;
@@ -65,8 +65,6 @@ type GraphStoreState = {
   detail: GraphDetailLite | null;
   detailLoading: boolean;
   detailError: string | null;
-  selectedNodeType: "all" | string;
-  selectedRelation: "all" | "wikilink" | "tag";
 };
 
 const initialState: GraphStoreState = {
@@ -76,8 +74,6 @@ const initialState: GraphStoreState = {
   detail: null,
   detailLoading: false,
   detailError: null,
-  selectedNodeType: "all",
-  selectedRelation: "all",
 };
 
 type GraphStore = {
@@ -158,14 +154,6 @@ export const selectGraphNode = (title: string): void => {
     });
 };
 
-const setNodeTypeFilter = (nodeType: "all" | string): void => {
-  setState((prev) => ({ ...prev, selectedNodeType: nodeType }));
-};
-
-const setRelationFilter = (relation: "all" | "wikilink" | "tag"): void => {
-  setState((prev) => ({ ...prev, selectedRelation: relation }));
-};
-
 const subscribe = (listener: () => void): (() => void) => {
   store.listeners.add(listener);
   return () => store.listeners.delete(listener);
@@ -217,95 +205,70 @@ export const deriveNodeConnections = (network: GraphNetworkLite | null, selected
   };
 };
 
-const deriveGraphView = (snapshot: GraphStoreState) => {
-  const network = snapshot.network;
-  if (!network) {
-    return {
-      visibleNodes: [] as GraphNodeLite[],
-      visibleEdges: [] as GraphEdgeLite[],
-      nodeTypeValues: [] as string[],
-      totals: {
-        totalNodes: 0,
-        totalEdges: 0,
-        visibleNodes: 0,
-        visibleEdges: 0,
-      },
-    };
-  }
+const EMPTY_NETWORK: GraphNetworkLite = { nodes: [], edges: [], stats: { nodeCount: 0, edgeCount: 0 } };
 
-  const edgeByRelation =
-    snapshot.selectedRelation === "all"
-      ? network.edges
-      : network.edges.filter((edge) => edge.relation === snapshot.selectedRelation);
-  const linkedNodeIds = new Set<string>();
-  for (const edge of edgeByRelation) {
-    linkedNodeIds.add(edge.source);
-    linkedNodeIds.add(edge.target);
-  }
+export const useFullModel = (network: GraphNetworkLite | null): GraphModel =>
+  useMemo(() => buildGraphModel(network ?? EMPTY_NETWORK, { links: true, tags: true }), [network]);
 
-  const visibleNodes = network.nodes.filter((node) => {
-    if (snapshot.selectedNodeType !== "all" && node.nodeType !== snapshot.selectedNodeType) return false;
-    if (snapshot.selectedRelation !== "all") return linkedNodeIds.has(node.id);
-    return true;
-  });
-  const visibleNodeIdSet = new Set(visibleNodes.map((node) => node.id));
-  const visibleEdges = edgeByRelation.filter(
-    (edge) => visibleNodeIdSet.has(edge.source) && visibleNodeIdSet.has(edge.target),
+function Section({ title, children }: { title?: string; children: ReactNode }): ReactElement {
+  return (
+    <Card className="insp-sect">
+      {title ? <CardHeader className="insp-sect-hd">{title}</CardHeader> : null}
+      <CardContent className={title ? undefined : "pt-1 pb-2"}>{children}</CardContent>
+    </Card>
   );
-  const nodeTypeValues = [...new Set(network.nodes.map((node) => node.nodeType))].sort((a, b) => a.localeCompare(b));
+}
 
-  return {
-    visibleNodes,
-    visibleEdges,
-    nodeTypeValues,
-    totals: {
-      totalNodes: network.stats.nodeCount,
-      totalEdges: network.stats.edgeCount,
-      visibleNodes: visibleNodes.length,
-      visibleEdges: visibleEdges.length,
-    },
-  };
-};
+function NodeRow({ title, note }: { title: string; note?: string | number }): ReactElement {
+  return (
+    <button type="button" className="bl-item block w-full text-left" onClick={() => selectGraphNode(title)}>
+      <span className="bl-item-title">
+        <span className="min-w-0 flex-1 truncate">{title}</span>
+        {typeof note === "number" ? <span className="text-muted-foreground tabular-nums">{note}</span> : null}
+      </span>
+      {typeof note === "string" ? <span className="bl-item-ctx block">{note}</span> : null}
+    </button>
+  );
+}
 
-export const deriveGraphAnalysis = (nodes: GraphNodeLite[], edges: GraphEdgeLite[], selectedTitle: string) => {
-  const degreeMap = new Map<string, number>();
-  for (const node of nodes) degreeMap.set(node.id, 0);
-  for (const edge of edges) {
-    degreeMap.set(edge.source, (degreeMap.get(edge.source) ?? 0) + 1);
-    degreeMap.set(edge.target, (degreeMap.get(edge.target) ?? 0) + 1);
+function Overview({ model }: { model: GraphModel }): ReactElement | null {
+  const { network, networkError } = useGraphStore();
+  // Links alone, so the numbers agree with the counts on the page and with a note's own "3 links".
+  const notes = useMemo(() => buildGraphModel(network ?? EMPTY_NETWORK, { links: true, tags: false }), [network]);
+  const linked = notes.nodes
+    .filter((node) => node.degree > 0)
+    .sort((a, b) => b.degree - a.degree || a.id.localeCompare(b.id))
+    .slice(0, 8);
+  const rows: Array<[string, number]> = [
+    ["Notes", notes.nodes.length],
+    ["Links", notes.edges.length],
+    ["Tags", model.nodes.filter((node) => node.kind === "tag").length],
+    ["Not linked", notes.nodes.filter((node) => node.degree === 0).length],
+  ];
+  if (!network) {
+    if (!networkError) return null;
+    return <p className="p-3.5 text-xs text-muted-foreground">The counts show once the graph loads.</p>;
   }
-
-  const topDegree = nodes
-    .map((node) => ({ title: node.title, degree: degreeMap.get(node.id) ?? 0 }))
-    .sort((a, b) => b.degree - a.degree || a.title.localeCompare(b.title))
-    .slice(0, 5);
-
-  const nodeTypeDistribution = new Map<string, number>();
-  for (const node of nodes) {
-    nodeTypeDistribution.set(node.nodeType, (nodeTypeDistribution.get(node.nodeType) ?? 0) + 1);
-  }
-
-  const selectedNode = nodes.find((node) => node.title === selectedTitle || node.id === selectedTitle) ?? null;
-  const selectedDegree = selectedNode ? (degreeMap.get(selectedNode.id) ?? 0) : 0;
-  const rank = selectedNode
-    ? topDegree.length === 0
-      ? 1
-      : 1 + [...degreeMap.values()].filter((degree) => degree > selectedDegree).length
-    : 0;
-
-  return {
-    totals: { nodes: nodes.length, edges: edges.length },
-    topDegree,
-    nodeTypeDistribution: [...nodeTypeDistribution.entries()].sort((a, b) => a[0].localeCompare(b[0])),
-    selected: selectedNode
-      ? {
-          title: selectedNode.title,
-          degree: selectedDegree,
-          rank,
-        }
-      : null,
-  };
-};
+  return (
+    <>
+      <Section title="In this wiki">
+        {rows.map(([name, count]) => (
+          <div key={name} className="insp-row">
+            <span className="k">{name}</span>
+            <span className="v">{count.toLocaleString("en")}</span>
+          </div>
+        ))}
+      </Section>
+      {linked.length > 0 ? (
+        <Section title="Most linked">
+          {linked.map((node) => (
+            <NodeRow key={node.id} title={node.id} note={node.degree} />
+          ))}
+        </Section>
+      ) : null}
+    </>
+  );
+}
 
 interface GraphInspectorProps {
   navigate: (title: string) => void;
@@ -314,15 +277,14 @@ interface GraphInspectorProps {
 export const GraphInspector = ({ navigate }: GraphInspectorProps): ReactElement => {
   const [tab, setTab] = useState<GraphTab>("node");
   const snapshot = useGraphStore();
-  const derived = useMemo(() => deriveGraphView(snapshot), [snapshot]);
-  const analysis = useMemo(
-    () => deriveGraphAnalysis(derived.visibleNodes, derived.visibleEdges, snapshot.selectedTitle),
-    [derived.visibleNodes, derived.visibleEdges, snapshot.selectedTitle],
-  );
+  const model = useFullModel(snapshot.network);
   const nodeConnections = useMemo(
     () => deriveNodeConnections(snapshot.network, snapshot.selectedTitle),
     [snapshot.network, snapshot.selectedTitle],
   );
+  useEffect(() => {
+    if (snapshot.selectedTitle) setTab("node");
+  }, [snapshot.selectedTitle]);
   const maxNeighborhood = Math.max(nodeConnections.incoming, nodeConnections.outgoing, 1);
 
   return (
@@ -331,11 +293,8 @@ export const GraphInspector = ({ navigate }: GraphInspectorProps): ReactElement 
         <TabsTrigger active={tab === "node"} className="insp-tab" onClick={() => setTab("node")}>
           Node
         </TabsTrigger>
-        <TabsTrigger active={tab === "filter"} className="insp-tab" onClick={() => setTab("filter")}>
-          Filter
-        </TabsTrigger>
-        <TabsTrigger active={tab === "analysis"} className="insp-tab" onClick={() => setTab("analysis")}>
-          Analysis
+        <TabsTrigger active={tab === "overview"} className="insp-tab" onClick={() => setTab("overview")}>
+          Overview
         </TabsTrigger>
       </Tabs>
 
@@ -430,72 +389,7 @@ export const GraphInspector = ({ navigate }: GraphInspectorProps): ReactElement 
           </div>
         )}
 
-        {tab === "filter" && (
-          <div>
-            <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="graph-filter-node-type">
-              Node type
-            </label>
-            <select
-              id="graph-filter-node-type"
-              className="mb-3 w-full rounded border border-border bg-card px-2 py-1 text-[12px] text-foreground"
-              value={snapshot.selectedNodeType}
-              onChange={(event) => setNodeTypeFilter(event.currentTarget.value)}
-            >
-              <option value="all">all</option>
-              {derived.nodeTypeValues.map((nodeType) => (
-                <option key={nodeType} value={nodeType}>
-                  {nodeType}
-                </option>
-              ))}
-            </select>
-
-            <label className="mb-1 block text-xs font-semibold text-muted-foreground" htmlFor="graph-filter-relation">
-              Relation
-            </label>
-            <select
-              id="graph-filter-relation"
-              className="mb-3 w-full rounded border border-border bg-card px-2 py-1 text-[12px] text-foreground"
-              value={snapshot.selectedRelation}
-              onChange={(event) => setRelationFilter(event.currentTarget.value as "all" | "wikilink" | "tag")}
-            >
-              <option value="all">all</option>
-              <option value="wikilink">wikilink</option>
-              <option value="tag">tag</option>
-            </select>
-
-            <div className="text-xs text-muted-foreground">
-              {derived.totals.visibleNodes} visible nodes · {derived.totals.visibleEdges} visible edges
-            </div>
-          </div>
-        )}
-
-        {tab === "analysis" && (
-          <div>
-            <div className="mb-2 text-xs text-muted-foreground">
-              Totals: {analysis.totals.nodes} nodes · {analysis.totals.edges} edges
-            </div>
-            <div className="mb-1 text-xs font-semibold text-muted-foreground">Top degree</div>
-            {analysis.topDegree.map((entry) => (
-              <div key={entry.title} className="text-[12px] leading-6">
-                {entry.title} · {entry.degree}
-              </div>
-            ))}
-            <div className="mt-2 mb-1 text-xs font-semibold text-muted-foreground">Node types</div>
-            {analysis.nodeTypeDistribution.map(([nodeType, count]) => (
-              <div key={nodeType} className="text-[12px] leading-6">
-                {nodeType} · {count}
-              </div>
-            ))}
-            <div className="mt-2 mb-1 text-xs font-semibold text-muted-foreground">Selected</div>
-            {analysis.selected ? (
-              <div className="text-[12px] leading-6">
-                {analysis.selected.title} · degree {analysis.selected.degree} · rank {analysis.selected.rank}
-              </div>
-            ) : (
-              <div className="text-[12px] text-muted-foreground">No node selected.</div>
-            )}
-          </div>
-        )}
+        {tab === "overview" && <Overview model={model} />}
       </div>
     </aside>
   );
