@@ -21,9 +21,11 @@ const open = () =>
 const run = async <T>(mode: IDBTransactionMode, body: (store: IDBObjectStore) => IDBRequest<T>) => {
   const db = await open();
   return new Promise<T>((resolve, reject) => {
-    const request = body(db.transaction(STORE, mode).objectStore(STORE));
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    const transaction = db.transaction(STORE, mode);
+    const request = body(transaction.objectStore(STORE));
+    // A full disk can fail the transaction after the request succeeds.
+    transaction.oncomplete = () => resolve(request.result);
+    transaction.onabort = () => reject(transaction.error ?? request.error);
   }).finally(() => db.close());
 };
 
