@@ -31,7 +31,7 @@ use crate::sync::engine::{run_round, SyncReport};
 use crate::sync::local;
 use crate::sync::session::{stored_identities, Auth, SecretStore, SyncSession};
 use crate::sync::store as sync_store;
-use crate::{SharedAppState, TwFields, WikiSummary, DEFAULT_RECIPE, PLUGIN_DISABLED_PREFIX};
+use crate::{disabled_config_titles, SharedAppState, TwFields, WikiSummary, DEFAULT_RECIPE};
 
 const WIKI_ID: &str = "web";
 /// The browser-only wiki at /try: kept in IndexedDB, never in an account or
@@ -49,9 +49,8 @@ pub struct WebCore {
     fs: Arc<MemFs>,
     sync: SyncSession,
     secrets: MemSecrets,
-    /// The key that approves plugins in this wiki before the user has an
-    /// account. Saved apart from `secrets`, which every wiki in the browser
-    /// shares.
+    /// The key that approves plugins in this wiki before the user has an account.
+    /// Saved apart from `secrets`, which every wiki in the browser shares.
     approvals: MemSecrets,
     /// The sync bookkeeping (device id, outbox, cursor), as desktop keeps in
     /// its SQLite file. In memory for now.
@@ -435,10 +434,9 @@ impl WebCore {
         }
     }
 
-    /// The keys whose approvals count here; a new approval uses the first. The
-    /// signed-in account's key leads, so its approvals hold on the user's other
-    /// devices. The wiki boots before the sign-in is known, so the accounts
-    /// whose keys this browser holds count too.
+    /// The keys whose approvals count here; a new approval uses the first. The signed-in account's
+    /// key leads, so its approvals hold on the user's other devices. The wiki boots before the
+    /// sign-in is known, so the accounts whose keys this browser holds count too.
     fn approval_keys(&mut self) -> Result<Vec<ApprovalKey>, String> {
         let signed_in = self.sync.local_keys(&self.secrets).ok();
         let mut keys: Vec<ApprovalKey> = signed_in
@@ -462,12 +460,14 @@ impl WebCore {
     }
 
     fn set_plugin_disabled(&mut self, title: &str, disabled: bool) -> Result<(), String> {
-        let setting = format!("{PLUGIN_DISABLED_PREFIX}{title}");
-        let before = self.store.get_tiddler(&setting).ok();
+        let settings = disabled_config_titles(title);
+        let before: Vec<_> = settings.iter().map(|s| self.store.get_tiddler(s)).collect();
         self.store.set_plugin_disabled(title, disabled)?;
-        let after = self.store.get_tiddler(&setting).ok();
-        if before.is_some() || after.is_some() {
-            self.record_sync_change(&setting, before.as_ref(), after.as_ref());
+        for (setting, old) in settings.iter().zip(before) {
+            let new = self.store.get_tiddler(setting);
+            if old != new {
+                self.record_sync_change(setting, old.ok().as_ref(), new.ok().as_ref());
+            }
         }
         Ok(())
     }
