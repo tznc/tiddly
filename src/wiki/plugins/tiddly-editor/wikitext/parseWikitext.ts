@@ -3,6 +3,7 @@ import { paragraph, type WikiDocJSON, type WikiNodeJSON } from "./types";
 
 const PRAGMA_START_RE = /^\\(rules|import|define|function|procedure|widget)(\s|$)/;
 const LIST_ITEM_RE = /^([*#;:>]+)\s?(.*)$/;
+const TASK_RE = /^\[([ xX])\]\s(.*)$/;
 const HEADING_RE = /^(!{1,6})\s?(.*)$/;
 const HR_RE = /^-{3,}$/;
 const TABLE_ROW_RE = /^\|.*\|([fhck]?)$/;
@@ -214,7 +215,10 @@ function buildSiblingsAtDepth(items: ListLine[], depth: number): WikiNodeJSON[] 
 }
 
 function buildGroup(items: ListLine[], depth: number, containerType: string): WikiNodeJSON {
-  const container: WikiNodeJSON = { type: containerType, content: [] };
+  // `* [ ] text` is how a task list is saved. One plain item in the list keeps the whole list a plain one.
+  const isTaskList =
+    containerType === "bulletList" && items.every((i) => i.markers.length > depth + 1 || TASK_RE.test(i.text));
+  const container: WikiNodeJSON = { type: isTaskList ? "taskList" : containerType, content: [] };
   const isDefinitionList = containerType === "definitionList";
   let idx = 0;
   while (idx < items.length) {
@@ -229,7 +233,8 @@ function buildGroup(items: ListLine[], depth: number, containerType: string): Wi
       continue;
     }
 
-    const leafChildren: WikiNodeJSON[] = [paragraph(parseInline(item.text))];
+    const task = isTaskList ? item.text.match(TASK_RE) : null;
+    const leafChildren: WikiNodeJSON[] = [paragraph(parseInline(task ? task[2] : item.text))];
     const nestedRun: ListLine[] = [];
     while (
       idx < items.length &&
@@ -242,7 +247,10 @@ function buildGroup(items: ListLine[], depth: number, containerType: string): Wi
     if (nestedRun.length > 0) leafChildren.push(...buildSiblingsAtDepth(nestedRun, depth + 1));
 
     const itemType = itemTypeFor(char);
-    if (itemType) {
+    if (isTaskList) {
+      const checked = task !== null && task[1] !== " ";
+      container.content!.push({ type: "taskItem", attrs: { checked }, content: leafChildren });
+    } else if (itemType) {
       container.content!.push({ type: itemType, content: leafChildren });
     } else {
       container.content!.push(...leafChildren);
