@@ -71,6 +71,13 @@ export const waitForTiddlerSynced = async (iframeWin: Window, title: string): Pr
   });
 };
 
+export const openNote = (iframeWin: Window, title: string): void => {
+  const { $tw } = iframeWin as unknown as {
+    $tw: { wiki: { addTiddler(fields: Record<string, unknown>): void } };
+  };
+  $tw.wiki.addTiddler({ title: "$:/StoryList", list: [title] });
+};
+
 /** Titles of the notes and pages open in the story, top first. */
 export const openTitles = (iframeDoc: Document): (string | null)[] =>
   Array.from(iframeDoc.querySelectorAll(".tc-tiddler-frame"), (frame) => frame.getAttribute("data-tiddler-title"));
