@@ -4,7 +4,7 @@
 // database, exportDb); `secrets` (device keys, exportSecrets) is shared.
 // The keys are encrypted with a key the page cannot export (secret-box.ts).
 import { type Storage, storageKey } from "./open-wiki";
-import { openSecrets, sealSecrets } from "./secret-box";
+import { openSecrets, saveSealed, saveSecrets } from "./secret-box";
 
 const DB = "tiddly-web";
 const STORE = "wiki";
@@ -48,10 +48,13 @@ export const loadSaved =
     return (isSealed(key) ? await openSecrets(record, idbStorage) : record) as SavedWiki[K] | undefined;
   };
 
+/** Saves `files` and `db` whole; `secrets` holds only the changed keys. */
 export const saveWiki = (wiki: string) => async (saved: SavedWiki) => {
   for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) continue;
-    const record = isSealed(key) ? await sealSecrets(value as string, idbStorage) : value;
-    await idbStorage.put(storageKey(wiki, key as keyof SavedWiki), record);
+    const place = storageKey(wiki, key as keyof SavedWiki);
+    if (key === "secrets") await saveSecrets(value as string, idbStorage);
+    else if (key === "approval") await saveSealed(place, value as string, idbStorage);
+    else await idbStorage.put(place, value);
   }
 };

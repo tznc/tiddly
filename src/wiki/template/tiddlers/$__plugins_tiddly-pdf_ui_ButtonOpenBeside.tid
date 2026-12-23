@@ -7,6 +7,6 @@ description: Open this PDF in a side pane, next to its literature note
 <$list filter="[all[current]type[application/pdf]]" variable="ignore">
 <$button tooltip="Read beside notes" aria-label="Read beside notes" class=<<tv-config-toolbar-class>>>
 <$action-pdf-open-beside tiddler=<<currentTiddler>>/>
-{{$:/core/images/layout-button}}
+{{$:/plugins/tiddly-pdf/images/open-beside}}
 </$button>
 </$list>
