@@ -60,32 +60,37 @@ export type Storage = {
   remove: (key: string) => Promise<void>;
 };
 
-/** After Save to account: the browser wiki `from` becomes the account wiki `id`. */
+/** After Save to account: the browser wiki `from` becomes the account wiki `id`.
+ * Nothing is removed until every record is copied, so a full store loses nothing. */
 export const moveBrowserWiki = async (storage: Storage, from: string, id: string) => {
-  for (const record of ["files", "db"] as const) {
+  const records = ["files", "db"] as const;
+  for (const record of records) {
     const value = await storage.get(storageKey(from, record));
-    if (value === undefined) continue;
-    await storage.put(storageKey(id, record), value);
-    await storage.remove(storageKey(from, record));
+    if (value !== undefined) await storage.put(storageKey(id, record), value);
   }
+  for (const record of records) await storage.remove(storageKey(from, record));
 };
+
+/** Where the web app opens the wiki `param` names: its id, or <owner>/<slug>. */
+export const wikiUrl = (param: string) => `${import.meta.env.BASE_URL}?wiki=${param}`;
 
 /** Where the web app opens the account wiki `id`. */
 export const accountWikiUrl = async (id: string, client: WikiClient) => {
-  const row = (await myWikis(client)).find((wiki) => wiki.wiki_id === id);
-  return row?.owner_username ? `/app/?wiki=${row.owner_username}/${row.slug}` : `/app/?wiki=${id}`;
+  const row = (await myWikis(client).catch(() => [])).find((wiki) => wiki.wiki_id === id);
+  return wikiUrl(row?.owner_username ? `${row.owner_username}/${row.slug}` : id);
 };
 
-/** After Save to account: the worker moves the wiki's records (`move`),
- * then the page reopens on the account wiki's address. */
+/** After Save to account: the worker moves the wiki's records (`move`), the
+ * wiki leaves this browser's list (`forget`), and the page reopens on the
+ * account wiki's address (`go`). */
 export const switchToAccountWiki = async (
   id: string,
-  move: (id: string) => Promise<void>,
+  { move, forget, go }: { move: (id: string) => Promise<void>; forget: () => void; go: (url: string) => void },
   client: WikiClient,
-  go: (url: string) => Promise<void>,
 ) => {
   await move(id);
-  await go(await accountWikiUrl(id, client));
+  forget();
+  go(await accountWikiUrl(id, client));
 };
 
 type Status = {

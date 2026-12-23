@@ -114,8 +114,16 @@ export const SyncPanelHost = () => {
       // On the web the browser wiki becomes the account wiki: reopen on its address.
       if (isWeb) {
         const { wikiId } = saved as { wikiId: string };
-        removeBrowserWiki(localStorage, openedWiki.id);
-        await switchToAccountWiki(wikiId, webMoveToAccount, client, async (url) => window.location.assign(url));
+        await switchToAccountWiki(
+          wikiId,
+          {
+            move: webMoveToAccount,
+            forget: () => removeBrowserWiki(localStorage, openedWiki.id),
+            // Replaced, so that Back does not return to an address that is empty now.
+            go: (url) => window.location.replace(url),
+          },
+          client,
+        );
       }
     },
     listWikis: async () => {
