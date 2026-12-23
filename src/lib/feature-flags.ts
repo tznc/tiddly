@@ -15,6 +15,12 @@ export const PREVIEW_FEATURES = [
     plugins: ["tiddly-ai"],
   },
   {
+    id: "kanban",
+    name: "Boards",
+    description: "Kanban boards that organize your notes in columns.",
+    plugins: ["tiddly-board"],
+  },
+  {
     id: "tree",
     name: "Trees",
     description: "Tree view of tiddler hierarchies.",
@@ -87,8 +93,11 @@ const featureOverride = (id: PreviewFeatureId): boolean | null => {
   }
 };
 
+/** "Agent board" used to include its columns. Whoever turned it on keeps them until they choose. */
+const inheritsOn = (id: PreviewFeatureId) => id === "kanban" && featureOverride("boards") === true;
+
 export const isFeatureEnabled = (id: PreviewFeatureId, env: FlagEnv = buildEnv): boolean =>
-  featureOverride(id) ?? featureDefault(id, env);
+  featureOverride(id) ?? (inheritsOn(id) || featureDefault(id, env));
 
 export const setFeatureEnabled = (id: PreviewFeatureId, enabled: boolean): void =>
   localStorage.setItem(storageKey(id), String(enabled));

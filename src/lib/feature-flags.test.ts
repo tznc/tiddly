@@ -15,9 +15,10 @@ const dev = { dev: true };
 describe("feature flags", () => {
   afterEach(() => localStorage.clear());
 
-  it("lists boards, tree, org, collab, cite, canvas and srs as previews, each with a package.json flag", () => {
+  it("lists boards, kanban, tree, org, collab, cite, canvas and srs as previews, each with a package.json flag", () => {
     expect(PREVIEW_FEATURES.map((feature) => feature.id)).toEqual([
       "boards",
+      "kanban",
       "tree",
       "org",
       "collab",
@@ -53,6 +54,15 @@ describe("feature flags", () => {
     expect(isFeatureEnabled("tree", release)).toBe(true);
     setFeatureEnabled("tree", false);
     expect(isFeatureEnabled("tree", dev)).toBe(false);
+  });
+
+  it("keeps the board for people who turned Agent board on before boards had their own switch", () => {
+    expect(isFeatureEnabled("kanban", release)).toBe(false);
+    setFeatureEnabled("boards", true);
+    expect(isFeatureEnabled("kanban", release)).toBe(true);
+    setFeatureEnabled("kanban", false);
+    expect(isFeatureEnabled("kanban", release)).toBe(false);
+    expect(isFeatureEnabled("boards", release)).toBe(true);
   });
 
   it("ignores a stored value that is not true or false", () => {

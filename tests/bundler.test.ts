@@ -65,6 +65,10 @@ const widgetBundleCases: WidgetBundleCase[] = [
     ],
   },
   {
+    moduleTitle: "$:/plugins/tiddly-board/board.js",
+    browserExportKeys: ["tiddly-board"],
+  },
+  {
     moduleTitle: "$:/plugins/tiddly-cmdk/cmdk.js",
     browserExportKeys: ["tiddly-cmdk"],
   },

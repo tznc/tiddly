@@ -361,6 +361,7 @@ const cmdkSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cmdk"
 const remindersSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-reminders");
 const bulletsSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-bullets", "index.tsx");
 const treeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-tree");
+const boardSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-board");
 const canvasSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-canvas");
 const excalidrawSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-excalidraw");
 const pdfSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-pdf");
@@ -434,6 +435,7 @@ const generatedOrgParserTid = path.join(tiddlersDir, "tiddly-org-parser.tid");
 const generatedOrgEditorTid = path.join(tiddlersDir, "tiddly-org-editor.tid");
 const generatedTreeTid = path.join(tiddlersDir, "tiddly-tree.tid");
 const generatedUiKitTid = path.join(tiddlersDir, "tiddly-ui-kit.tid");
+const generatedBoardTid = path.join(tiddlersDir, "tiddly-board.tid");
 const generatedCanvasTid = path.join(tiddlersDir, "tiddly-canvas.tid");
 const generatedExcalidrawLibTid = path.join(tiddlersDir, "tiddly-excalidraw-editor.tid");
 const generatedPdfTid = path.join(tiddlersDir, "tiddly-pdf.tid");
@@ -480,6 +482,7 @@ const watchTargets = [
   bulletsSourceFile,
   treeSourceDir,
   uiKitSourceDir,
+  boardSourceDir,
   canvasSourceDir,
   excalidrawSourceDir,
   pdfSourceDir,
@@ -1404,6 +1407,23 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       generateBulletsTiddler(),
       generateTreeTiddler(),
       generateUiKitTiddler(),
+      generatePluginPack({
+        sourceDir: boardSourceDir,
+        outputTidPath: generatedBoardTid,
+        generatedJsTiddlers: [
+          {
+            entryPoint: path.join(boardSourceDir, "index.tsx"),
+            title: "$:/plugins/tiddly-board/board.js",
+            moduleType: "widget",
+          },
+          {
+            entryPoint: path.join(boardSourceDir, "relinker.ts"),
+            title: "$:/plugins/tiddly-board/relinker.js",
+            moduleType: "relinker",
+          },
+        ],
+        tailwindSources: [],
+      }),
       generateCanvasTiddler(),
       generateExcalidrawLibTiddler(),
       generatePdfTiddlers(),
