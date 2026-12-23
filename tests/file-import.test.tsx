@@ -52,7 +52,7 @@ describe("adding a plugin from a file", () => {
       saved.set(title, fields);
       return { revision: "1", bag: "default" };
     });
-    setCommandHandler("tw_get_tiddler", (args) => saved.get(String(args?.title)));
+    setCommandHandler("plugin_review", (args) => ({ fields: saved.get(String(args?.title)), hash: "a1" }));
     const packs = () => [...saved.values()].filter((fields) => fields["plugin-type"]);
     setCommandHandler("list_plugins", () => ({
       installed: packs().map((fields) => ({ ...fields, pluginType: fields["plugin-type"] })),
