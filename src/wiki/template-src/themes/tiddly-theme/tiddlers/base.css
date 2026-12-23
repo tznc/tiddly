@@ -701,7 +701,7 @@ body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
   .tb-crumb,
   .tb-spacer,
   .tb-search > span:not(.tb-search-ico),
-  .tb-icon:not(.tb-icon-only) > span {
+  .tb-icon:not(.tb-icon-only) > span:last-child {
     display: none;
   }
 
