@@ -6,6 +6,7 @@ import { pluginBootState, twGetTiddler } from "./lib/api";
 import { listenInWindow } from "./lib/listen-in-window";
 import { previewDisabledPlugins } from "./lib/feature-flags";
 import { Button } from "./components/button";
+import { NoteLinksHost } from "./NoteLinks";
 import SettingsDialog, { type ConvertedNotes } from "./SettingsDialog";
 import { applyUiTheme, installThemeStyles } from "./themes/apply";
 import { COLOR_SCHEME_TITLE, STYLE_CONFIG_TITLE, tiddlySlug } from "./themes/contract";
@@ -232,6 +233,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
             </Button>
           </div>
         )}
+        <NoteLinksHost wikiId={wikiId} />
         <SaveToAccount frame={iframeRef} />
         {import.meta.env.MODE === "web" && <BrowserWikisHost frame={iframeRef} activeId={openedWiki.id} go={goTo} />}
         {disabledPlugins && (

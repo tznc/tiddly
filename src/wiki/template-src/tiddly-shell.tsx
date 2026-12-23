@@ -29,6 +29,7 @@ import {
 } from "lucide-react";
 
 import { installCoreConfirm } from "./core-confirm";
+import { installNoteLinks } from "./note-links";
 import { installNoteMenu } from "./note-menu";
 import { runPreview } from "./plugin-preview";
 import { Anchor, HostWidget } from "../plugins/components/anchor";
@@ -2769,6 +2770,11 @@ class AiActionsWidget extends BaseWidget {
 
 if ($tw.browser) {
   if ($tw.browser && $tw.hooks) {
+    installNoteLinks($tw as unknown as Parameters<typeof installNoteLinks>[0], {
+      address: () => (window.parent as Window).__TIDDLY_WIKI_ADDRESS__,
+      onMessage: onShellMessage,
+      post: (message) => window.parent.postMessage(message, "*"),
+    });
     installNoteMenu(
       (callback) => $tw.hooks?.addHook("th-page-refreshed", callback),
       () => $tw.popup,
