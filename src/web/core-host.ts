@@ -105,7 +105,8 @@ export const serveCore = (
       if (cmd === DELETE_WIKI) {
         await remove();
         deleted = true;
-        return { id, result: "null" };
+        // Nothing is left to save, so the page can go without a warning.
+        return { id, result: "null", wiki: "saved" };
       }
       if (cmd === MOVE_TO_ACCOUNT) {
         await moveTo((JSON.parse(args) as { wikiId: string }).wikiId);

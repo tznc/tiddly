@@ -161,7 +161,11 @@ describe("serveCore", () => {
     const save = vi.fn(async () => {});
     const remove = vi.fn(async () => {});
     const handle = serveCore(async () => core(), save, undefined, undefined, remove);
-    await expect(handle({ id: 1, cmd: "web_delete_wiki", args: "{}" })).resolves.toEqual({ id: 1, result: "null" });
+    await expect(handle({ id: 1, cmd: "web_delete_wiki", args: "{}" })).resolves.toEqual({
+      id: 1,
+      result: "null",
+      wiki: "saved",
+    });
     await expect(handle({ id: 2, cmd: "tw_put_tiddler", args: "{}" })).resolves.toEqual({
       id: 2,
       error: "This wiki was deleted.",
