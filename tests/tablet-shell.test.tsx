@@ -13,7 +13,7 @@ describe("shell on a tablet", () => {
   });
   afterEach(() => wiki.disposeWikiShellIframe());
 
-  it("keeps the sidebar in a drawer, closed at start, that closes on navigation and on Escape", async () => {
+  it("keeps the sidebar in a drawer, closed at start, that closes on navigation, on Escape and with its button", async () => {
     const { iframeQueries, user } = await wiki.open({ tablet: true });
     expect(iframeQueries.queryByText("Settings")).toBeNull();
 
@@ -27,6 +27,9 @@ describe("shell on a tablet", () => {
 
     await openDrawer();
     await user.keyboard("{Escape}");
+    await waitFor(() => expect(iframeQueries.queryByRole("dialog")).toBeNull());
+
+    await user.click((await openDrawer()).getByRole("button", { name: "Close sidebar" }));
     await waitFor(() => expect(iframeQueries.queryByRole("dialog")).toBeNull());
   });
 

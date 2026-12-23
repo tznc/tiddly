@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
-import { listen } from "@tauri-apps/api/event";
 
 import { publishTiddlers, publishUploadProgress, subwikiList } from "../lib/api";
+import { listenInWindow } from "../lib/listen-in-window";
 import { supabase } from "../sync/auth";
 import { onWikiMessage, wikiIframe } from "../wiki/plugins/lib/messages";
 import { addressFor } from "./address";
@@ -39,7 +39,7 @@ export const PublishHost = ({ wikiId }: { wikiId: string }) => {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    const unlisten = listen(OPEN_PUBLISH_EVENT, () => setOpen(true));
+    const unlisten = listenInWindow(OPEN_PUBLISH_EVENT, () => setOpen(true));
     // The wiki iframe can ask for it too.
     const stop = onWikiMessage(({ type }) => type === "tiddly:open-publish" && setOpen(true));
     return () => {
