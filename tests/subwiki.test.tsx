@@ -84,15 +84,18 @@ describe("subwiki", () => {
     expect(iframeQueries.queryByRole("button", { name: "Create sub wiki…" })).toBeNull();
   });
 
-  it("draws the save button at the end of the top bar while the parent asks for it", async () => {
+  it("shows where a browser wiki is saved, and the save button, at the end of the top bar", async () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
-    expect(iframeQueries.queryByRole("button", { name: "Save…" })).toBeNull();
+    expect(iframeQueries.queryByRole("button", { name: "Save to account" })).toBeNull();
 
-    iframeWin.postMessage({ type: "tiddly:save-state", label: "Save…" }, "*");
-    const save = await iframeQueries.findByRole("button", { name: "Save…" });
-    expect(iframeBody.querySelector("header.tb")?.lastElementChild).toBe(save);
+    const state = { status: "Saved in this browser", action: "Save to account" };
+    iframeWin.postMessage({ type: "tiddly:save-state", state }, "*");
+    const save = await iframeQueries.findByRole("button", { name: "Save to account" });
+    expect(iframeBody.querySelector("header.tb")?.lastElementChild?.textContent).toBe(
+      "Saved in this browserSave to account",
+    );
 
     const opened = new Promise<unknown>((resolve) => {
       const onMessage = (event: MessageEvent) => {
@@ -105,8 +108,8 @@ describe("subwiki", () => {
     await user.click(save);
     await expect(opened).resolves.toEqual({ type: "tiddly:open-sync" });
 
-    iframeWin.postMessage({ type: "tiddly:save-state", label: null }, "*");
-    await waitFor(() => expect(iframeQueries.queryByRole("button", { name: "Save…" })).toBeNull());
+    iframeWin.postMessage({ type: "tiddly:save-state", state: null }, "*");
+    await waitFor(() => expect(iframeQueries.queryByRole("button", { name: "Save to account" })).toBeNull());
   });
 
   it("creates subwiki from UI and updates configure/delete lifecycle on disk", async () => {
