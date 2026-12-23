@@ -108,6 +108,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const hoverNextRef = useRef<string | null>(null);
   // Kept out of state, so typing does not draw the board again.
   const draftRef = useRef("");
+  // The card's text when the draft was opened or last saved. A different text in the wiki came from elsewhere.
+  const savedTextRef = useRef("");
   // Where the cursor was, for an edited card that an action moves to another column. Null when editing starts.
   const cursorRef = useRef<Cursor | null>(null);
   // The card made by the current edit, and the card to go back to when it is left without text.
@@ -155,7 +157,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     cursorRef.current = null;
     newCardRef.current = null;
     setEditingTitle(title);
-    draftRef.current = overrideText ?? $tw.wiki.getTiddlerText(title, "");
+    savedTextRef.current = $tw.wiki.getTiddlerText(title, "");
+    draftRef.current = overrideText ?? savedTextRef.current;
   };
 
   const beginEdit = (title: string, overrideText?: string): void => {
@@ -165,7 +168,16 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 
   const saveDraft = (): void => {
     // A card deleted while it was being edited must not come back.
-    if (editingTitle && $tw.wiki.getTiddler(editingTitle)) writeNodeFields(editingTitle, { text: draftRef.current });
+    if (!editingTitle || !$tw.wiki.getTiddler(editingTitle)) return;
+    const stored = $tw.wiki.getTiddlerText(editingTitle, "");
+    if (draftRef.current === savedTextRef.current || draftRef.current === stored) return;
+    if (stored !== savedTextRef.current) {
+      // The text also changed elsewhere, for example by a sync. Keep that version in a card below.
+      const below = computeAddSiblingAfter(loadNodes(rootTitle), editingTitle);
+      if (below) writeNodeFields(createCard(rootTitle, below), { text: stored });
+    }
+    writeNodeFields(editingTitle, { text: draftRef.current });
+    savedTextRef.current = draftRef.current;
   };
 
   const commitEdit = (): void => {
@@ -301,15 +313,21 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
         }
         break;
       }
+      // Without a selected card, Tab moves on to the next control on the page.
+      case "Escape": {
+        select("");
+        break;
+      }
       case "Tab": {
+        if (!selected) break;
         event.preventDefault();
-        if (selected) placeCard(selected, (event.shiftKey ? computeOutdent : computeIndent)(nodes, selected));
+        placeCard(selected, (event.shiftKey ? computeOutdent : computeIndent)(nodes, selected));
         break;
       }
       case "Backspace":
       case "Delete": {
         event.preventDefault();
-        if (selected) deleteCard(selected);
+        if (selected && !event.repeat) deleteCard(selected);
         break;
       }
       default:
