@@ -16,7 +16,7 @@ Build an interface in three steps. An atom is one kit component, such as `Input`
 
 One component on its own. Even alone, a control needs an accessible name: here, `aria-label`.
 
-<KitPlayground code={"<Input aria-label=\"Search books\" placeholder=\"Search books\" />"} />
+<KitPlayground number={1} code={"<Input aria-label=\"Search books\" placeholder=\"Search books\" />"} />
 
 ```js title="Plugin JavaScript"
 h(kit.Input, { "aria-label": "Search books", placeholder: "Search books" })
@@ -26,7 +26,7 @@ h(kit.Input, { "aria-label": "Search books", placeholder: "Search books" })
 
 `Field` joins a label, a control and a description. The label names the control, and the description says what the value is for.
 
-<KitPlayground code={"<Field>\n  <FieldLabel htmlFor=\"shelf\">Shelf</FieldLabel>\n  <Input id=\"shelf\" defaultValue=\"Fiction\" aria-describedby=\"shelf-help\" />\n  <FieldDescription id=\"shelf-help\">Books on this shelf get the tag Fiction.</FieldDescription>\n</Field>"} />
+<KitPlayground number={2} code={"<Field>\n  <FieldLabel htmlFor=\"shelf\">Shelf</FieldLabel>\n  <Input id=\"shelf\" defaultValue=\"Fiction\" aria-describedby=\"shelf-help\" />\n  <FieldDescription id=\"shelf-help\">Books on this shelf get the tag Fiction.</FieldDescription>\n</Field>"} />
 
 ```js title="Plugin JavaScript"
 h(
@@ -40,24 +40,42 @@ h(
 
 ## Molecule: a control and its action
 
-A horizontal `Field` puts a control beside the button that acts on it. The input takes the free width and the button keeps its own.
+A horizontal `Field` puts a control beside the button that acts on it. The input takes the free width and the button keeps its own. Put both in a form, so the Enter key adds the book too.
 
-<KitPlayground code={"<Field orientation=\"horizontal\">\n  <Input aria-label=\"Book title\" placeholder=\"Add a book\" />\n  <Button>Add</Button>\n</Field>"} />
+<KitPlayground number={3} code={"function AddBook() {\n  const [books, setBooks] = useState(\"Dune\");\n  const add = (event) => {\n    event.preventDefault();\n    setBooks(`${books}, ${event.target.elements.book.value}`);\n    event.target.reset();\n  };\n  return (\n    <form onSubmit={add}>\n      <FieldGroup>\n        <Field orientation=\"horizontal\">\n          <Input name=\"book\" aria-label=\"Book title\" placeholder=\"Add a book\" required />\n          <Button type=\"submit\">Add</Button>\n        </Field>\n        <FieldDescription>Reading list: {books}</FieldDescription>\n      </FieldGroup>\n    </form>\n  );\n}\n\nrender(<AddBook />);"} />
 
 ```js title="Plugin JavaScript"
-h(
-  kit.Field,
-  { orientation: "horizontal" },
-  h(kit.Input, { "aria-label": "Book title", placeholder: "Add a book" }),
-  h(kit.Button, null, "Add"),
-)
+function AddBook() {
+  const [books, setBooks] = kit.React.useState("Dune");
+  const add = (event) => {
+    event.preventDefault();
+    setBooks(`${books}, ${event.target.elements.book.value}`);
+    event.target.reset();
+  };
+  return h(
+    "form",
+    { onSubmit: add },
+    h(
+      kit.FieldGroup,
+      null,
+      h(
+        kit.Field,
+        { orientation: "horizontal" },
+        h(kit.Input, { name: "book", "aria-label": "Book title", placeholder: "Add a book", required: true }),
+        h(kit.Button, { type: "submit" }, "Add"),
+      ),
+      h(kit.FieldDescription, null, "Reading list: ", books),
+    ),
+  );
+}
+kit.mount(node, h(AddBook, null))
 ```
 
 ## Panel: a settings form
 
 A `FieldSet` with a `FieldLegend` names a group of fields. Inside, a `FieldGroup` spaces them. End the form with one row of actions, the main action first.
 
-<KitPlayground code={"function ShelfSettings() {\n  const [saved, setSaved] = useState(false);\n  return (\n    <form onSubmit={(event) => { event.preventDefault(); setSaved(true); }} onChange={() => setSaved(false)}>\n      <FieldSet>\n        <FieldLegend>Shelf</FieldLegend>\n        <FieldDescription>How the reading list sorts and syncs this shelf.</FieldDescription>\n        <FieldGroup>\n          <Field>\n            <FieldLabel htmlFor=\"shelf-name\">Name</FieldLabel>\n            <Input id=\"shelf-name\" defaultValue=\"Fiction\" />\n          </Field>\n          <Field>\n            <FieldLabel htmlFor=\"shelf-sort\">Sort by</FieldLabel>\n            <NativeSelect id=\"shelf-sort\" defaultValue=\"added\">\n              <NativeSelectOption value=\"added\">Date added</NativeSelectOption>\n              <NativeSelectOption value=\"title\">Title</NativeSelectOption>\n            </NativeSelect>\n          </Field>\n          <Field orientation=\"horizontal\">\n            <FieldLabel htmlFor=\"shelf-sync\">Sync to other devices</FieldLabel>\n            <Switch id=\"shelf-sync\" defaultChecked />\n          </Field>\n          <Field orientation=\"horizontal\">\n            <Button type=\"submit\">Save</Button>\n            <Button type=\"reset\" variant=\"ghost\">Reset</Button>\n            {saved && <Badge>Saved</Badge>}\n          </Field>\n        </FieldGroup>\n      </FieldSet>\n    </form>\n  );\n}\n\nrender(<ShelfSettings />);"} />
+<KitPlayground number={4} code={"function ShelfSettings() {\n  const [saved, setSaved] = useState(false);\n  return (\n    <form onSubmit={(event) => { event.preventDefault(); setSaved(true); }} onChange={() => setSaved(false)}>\n      <FieldSet>\n        <FieldLegend>Shelf</FieldLegend>\n        <FieldDescription>How the reading list sorts and syncs this shelf.</FieldDescription>\n        <FieldGroup>\n          <Field>\n            <FieldLabel htmlFor=\"shelf-name\">Name</FieldLabel>\n            <Input id=\"shelf-name\" defaultValue=\"Fiction\" />\n          </Field>\n          <Field>\n            <FieldLabel htmlFor=\"shelf-sort\">Sort by</FieldLabel>\n            <NativeSelect id=\"shelf-sort\" defaultValue=\"added\">\n              <NativeSelectOption value=\"added\">Date added</NativeSelectOption>\n              <NativeSelectOption value=\"title\">Title</NativeSelectOption>\n            </NativeSelect>\n          </Field>\n          <Field orientation=\"horizontal\">\n            <FieldLabel htmlFor=\"shelf-sync\">Sync to other devices</FieldLabel>\n            <Switch id=\"shelf-sync\" defaultChecked />\n          </Field>\n          <Field orientation=\"horizontal\">\n            <Button type=\"submit\">Save</Button>\n            <Button type=\"reset\" variant=\"ghost\">Reset</Button>\n            {saved && <Badge>Saved</Badge>}\n          </Field>\n        </FieldGroup>\n      </FieldSet>\n    </form>\n  );\n}\n\nrender(<ShelfSettings />);"} />
 
 ```js title="Plugin JavaScript"
 function ShelfSettings() {

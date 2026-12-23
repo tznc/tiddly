@@ -139,14 +139,32 @@ One component on its own. Even alone, a control needs an accessible name: here, 
 
 ### Molecule: a control and its action
 
-A horizontal `Field` puts a control beside the button that acts on it. The input takes the free width and the button keeps its own.
+A horizontal `Field` puts a control beside the button that acts on it. The input takes the free width and the button keeps its own. Put both in a form, so the Enter key adds the book too.
 
-    h(
-      kit.Field,
-      { orientation: "horizontal" },
-      h(kit.Input, { "aria-label": "Book title", placeholder: "Add a book" }),
-      h(kit.Button, null, "Add"),
-    )
+    function AddBook() {
+      const [books, setBooks] = kit.React.useState("Dune");
+      const add = (event) => {
+        event.preventDefault();
+        setBooks(`${books}, ${event.target.elements.book.value}`);
+        event.target.reset();
+      };
+      return h(
+        "form",
+        { onSubmit: add },
+        h(
+          kit.FieldGroup,
+          null,
+          h(
+            kit.Field,
+            { orientation: "horizontal" },
+            h(kit.Input, { name: "book", "aria-label": "Book title", placeholder: "Add a book", required: true }),
+            h(kit.Button, { type: "submit" }, "Add"),
+          ),
+          h(kit.FieldDescription, null, "Reading list: ", books),
+        ),
+      );
+    }
+    kit.mount(node, h(AddBook, null))
 
 ### Panel: a settings form
 
