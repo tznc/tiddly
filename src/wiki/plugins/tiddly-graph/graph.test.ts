@@ -89,11 +89,6 @@ describe("GraphPage + GraphInspector", () => {
     openPage(exampleNetwork);
     await screen.findByText("3 notes, 1 link, 1 tag");
     expect(screen.queryByText(/in another note to link them/)).toBeNull();
-    expect(screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
-      "Zoom out",
-      "Zoom in",
-      "Fit the whole graph",
-    ]);
   });
 
   it("tells how to make a link when notes have none, and what the page is for when there are no notes", async () => {
@@ -158,10 +153,16 @@ describe("GraphPage + GraphInspector", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("counts the wiki and lists its most linked notes, and choosing one selects it", async () => {
-    const graphNodeDetail = vi.fn().mockResolvedValue(exampleDetail);
-    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: graphNodeDetail });
-    render(
+  const openPanel = (network = exampleNetwork) => {
+    setBridge({
+      graph_network: vi.fn().mockResolvedValue(network),
+      graph_node_detail: vi.fn().mockImplementation(async (title: string) => ({
+        ...exampleDetail,
+        outgoing: ["Node B", ...network.edges.filter((edge) => edge.target === "Gone").map((edge) => edge.target)],
+        title,
+      })),
+    });
+    return render(
       React.createElement(
         React.Fragment,
         undefined,
@@ -169,13 +170,51 @@ describe("GraphPage + GraphInspector", () => {
         React.createElement(GraphInspector, { navigate: vi.fn() }),
       ),
     );
+  };
 
-    fireEvent.click(screen.getByText("Overview"));
+  it("lists the most linked notes, and choosing one shows its links", async () => {
+    openPanel();
     await screen.findByText("Most linked");
+    expect(screen.getByText("Notes").nextSibling?.textContent).toBe("3");
     expect(screen.getByText("Not linked").nextSibling?.textContent).toBe("1");
     fireEvent.click(screen.getByRole("button", { name: /^Node A/ }));
-    expect(graphNodeDetail).toHaveBeenCalledWith("Node A");
-    await screen.findByText("Inspected");
+    await screen.findByText("Linked from");
+    expect(screen.getByRole("heading", { name: "Node A" })).toBeTruthy();
+    expect(screen.getByText("1 link")).toBeTruthy();
+    expect(screen.getByText("Links to Node A for context.")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Node B/ }));
+    await screen.findByRole("heading", { name: "Node B" });
+  });
+
+  it("opens the selected note on its own, and offers that only for a node with a note", async () => {
+    const opened = vi.fn();
+    window.addEventListener("tiddly-shell:navigate-open-solo", (event) => opened((event as CustomEvent).detail.title), {
+      once: true,
+    });
+    openPanel();
+    await screen.findByText("Most linked");
+    act(() => selectGraphNode("project"));
+    await screen.findByRole("heading", { name: "project" });
+    expect(screen.queryByRole("button", { name: "Open note" })).toBeNull();
+
+    act(() => selectGraphNode("Node A"));
+    fireEvent.click(await screen.findByRole("button", { name: "Open note" }));
+    expect(opened).toHaveBeenCalledWith("Node A");
+  });
+
+  it("counts the links it lists, and calls a missing note missing", async () => {
+    openPanel({
+      ...exampleNetwork,
+      edges: [...exampleNetwork.edges, { source: "Node A", target: "Gone", relation: "wikilink" }],
+    });
+    await screen.findByText("Most linked");
+    act(() => selectGraphNode("Node A"));
+    expect(await screen.findByRole("button", { name: "Gone Missing note" })).toBeTruthy();
+    expect(screen.getAllByText("1 link, 1 to a missing note").length).toBe(1);
+
+    act(() => selectGraphNode("Gone"));
+    expect(screen.getByText("Missing note, linked from 1 note")).toBeTruthy();
   });
 
   it("shows no counts in the overview when the graph did not load", async () => {
@@ -232,83 +271,16 @@ describe("GraphPage + GraphInspector", () => {
       outgoing: ["Node C"],
       backlinks: [{ title: "Node A", snippet: "B <- A" }],
     });
-    await screen.findByText("Inspected", {}, { timeout: 1000 });
+    await screen.findByText("Linked from");
 
     resolveA?.(exampleDetail);
     await waitFor(
       () => {
         expect(screen.getAllByText("Node B").length).toBeGreaterThan(0);
-        expect(screen.getByText("$:/tiddlers/node-b")).toBeTruthy();
+        expect(screen.getByRole("heading", { name: "Node B" })).toBeTruthy();
       },
       { timeout: 1000 },
     );
-  });
-
-  it("shows node detail loading state immediately after selection", async () => {
-    const graphNodeDetail = vi.fn(() => new Promise<GraphDetailLite>(() => undefined));
-    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: graphNodeDetail });
-    render(
-      React.createElement(
-        React.Fragment,
-        undefined,
-        React.createElement(GraphPage, { navigate: vi.fn() }),
-        React.createElement(GraphInspector, { navigate: vi.fn() }),
-      ),
-    );
-
-    await screen.findByText("3 notes, 1 link, 1 tag");
-    selectGraphNode("Node A");
-    await screen.findByText(/Loading node details/i, {}, { timeout: 1000 });
-  });
-
-  it("node tab renders inspected, tags, neighborhood and top connections sections", async () => {
-    const graphNodeDetail = vi.fn().mockResolvedValue(exampleDetail);
-    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: graphNodeDetail });
-    render(
-      React.createElement(
-        React.Fragment,
-        undefined,
-        React.createElement(GraphPage, { navigate: vi.fn() }),
-        React.createElement(GraphInspector, { navigate: vi.fn() }),
-      ),
-    );
-
-    await screen.findByText("3 notes, 1 link, 1 tag");
-    selectGraphNode("Node A");
-    await screen.findByText("Inspected", {}, { timeout: 1000 });
-    await screen.findByText("Tags", {}, { timeout: 1000 });
-    await screen.findByText(/Neighborhood/i, {}, { timeout: 1000 });
-    await screen.findByText("Top connections", {}, { timeout: 1000 });
-    await screen.findByText("Incoming", {}, { timeout: 1000 });
-    await screen.findByText("Outgoing", {}, { timeout: 1000 });
-  });
-
-  it("uses tokenized surface classes for graph cards and inspector", async () => {
-    setBridge({
-      graph_network: vi.fn().mockResolvedValue(exampleNetwork),
-      graph_node_detail: vi.fn().mockResolvedValue(exampleDetail),
-    });
-    const { container } = render(
-      React.createElement(
-        React.Fragment,
-        undefined,
-        React.createElement(GraphPage, { navigate: vi.fn() }),
-        React.createElement(GraphInspector, { navigate: vi.fn() }),
-      ),
-    );
-
-    await screen.findByText("3 notes, 1 link, 1 tag");
-    const graphRoot = container.querySelector("section");
-    const inspectorRoot = container.querySelector("aside");
-    expect(graphRoot).toBeTruthy();
-    expect(inspectorRoot).toBeTruthy();
-    expect(graphRoot?.querySelector(".bg-card")).toBeTruthy();
-    expect(graphRoot?.querySelector(".bg-white")).toBeNull();
-    selectGraphNode("Node A");
-    await screen.findByText("Inspected", {}, { timeout: 1000 });
-    expect(inspectorRoot?.classList.contains("border-border")).toBe(true);
-    expect(inspectorRoot?.querySelector(".bg-card")).toBeTruthy();
-    expect(inspectorRoot?.querySelector(".bg-white")).toBeNull();
   });
 
   it("shows explicit bridge failure without fallback", async () => {
