@@ -34,12 +34,20 @@ import { Kanban } from "./kanban";
 type Fields = Record<string, unknown>;
 type Listener = (changes: Record<string, unknown>) => void;
 
+interface Note {
+  fields: Fields;
+  isEqual(other: unknown): boolean;
+}
+
 export interface BoardWiki {
-  getTiddler(title: string): { fields: Fields } | undefined;
+  getTiddler(title: string): Note | undefined;
   tiddlerExists(title: string): boolean;
   isShadowTiddler(title: string): boolean;
   filterTiddlers(filter: string): string[];
   addTiddler(tiddler: unknown): void;
+  deleteTiddler(title: string): void;
+  findDraft(title: string): string | undefined;
+  getTiddlerBacklinks(title: string): string[];
   getCreationFields(): Fields;
   getModificationFields(): Fields;
   addEventListener(type: "change", listener: Listener): void;
@@ -55,9 +63,16 @@ interface BoardViewProps {
   renderText: (element: HTMLElement, text: string, type: string) => (() => void) | void;
 }
 
+interface UndoStep {
+  before: string;
+  after: string;
+  /** The empty note that this step made for its new card. */
+  created?: Note;
+}
+
 const UNDO_MAX = 50;
 /** Undo steps by board. Kept here because the view is built again each time the board opens. */
-const undoSteps = new Map<string, { before: string; after: string }[]>();
+const undoSteps = new Map<string, UndoStep[]>();
 
 const readSource = (wiki: BoardWiki, title: string): BoardSource => {
   const fields = wiki.getTiddler(title)?.fields ?? {};
@@ -141,6 +156,7 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
   const [deleting, setDeleting] = useState<BoardColumn | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
+  const addColumnButton = useRef<HTMLButtonElement>(null);
   const source = readSource(wiki, title);
   const { text, type } = source;
   const board = useMemo(() => parseBoard({ text, type }), [text, type]);
@@ -162,12 +178,12 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
     setVersion((count) => count + 1);
   };
   /** Applies a change to the board's text as it is now, which may be newer than what is drawn. */
-  const edit = (change: (current: BoardSource) => string) => {
+  const edit = (change: (current: BoardSource) => string, created?: Note) => {
     const current = readSource(wiki, title);
     const after = change(current);
     if (after === current.text) return;
     const valid = steps[steps.length - 1]?.after === current.text ? steps : [];
-    undoSteps.set(title, [...valid, { before: current.text, after }].slice(-UNDO_MAX));
+    undoSteps.set(title, [...valid, { before: current.text, after, created }].slice(-UNDO_MAX));
     write(after);
   };
   /** Moves focus to `target` if a redraw took it away. */
@@ -181,6 +197,9 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
     undoSteps.set(title, steps.slice(0, -1));
     const card = document.activeElement?.getAttribute("data-kanban-card");
     write(last.before);
+    const name = String(last.created?.fields.title ?? "");
+    const unused = name && !wiki.findDraft(name) && !wiki.getTiddlerBacklinks(name).length;
+    if (unused && wiki.getTiddler(name)?.isEqual(last.created)) wiki.deleteTiddler(name);
     rescueFocus(() => (card ? findCardElement(root.current, card) : null));
   };
   const editAndOfferUndo = (change: (current: BoardSource) => string) => {
@@ -193,10 +212,11 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
     if (now.columns.some((entry) => entry.cards.some((card) => card.title === name))) {
       return `“${name}” is already on this board.`;
     }
-    if (!wiki.tiddlerExists(name) && !wiki.isShadowTiddler(name)) {
+    const isNew = !wiki.tiddlerExists(name) && !wiki.isShadowTiddler(name);
+    if (isNew) {
       wiki.addTiddler(new Tiddler(wiki.getCreationFields(), { title: name, text: "" }, wiki.getModificationFields()));
     }
-    edit((current) => addCard(current, column.key, name));
+    edit((current) => addCard(current, column.key, name), isNew ? wiki.getTiddler(name) : undefined);
     return null;
   };
 
@@ -219,7 +239,10 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
               .filter((entry) => entry !== column)
               .map((entry): [string, () => void] => [
                 `Move to ${entry.name}`,
-                () => edit((current) => moveCard(current, card.key, entry.key, entry.cards.length)),
+                () => {
+                  edit((current) => moveCard(current, card.key, entry.key, entry.cards.length));
+                  rescueFocus(() => findCardElement(root.current, card.key));
+                },
               ]),
             ["Remove from board", () => editAndOfferUndo((current) => removeCard(current, card.key))],
           ]}
@@ -230,8 +253,13 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
   };
 
   const nameColumn = (name: string | null) => {
+    const index = naming ? board.columns.findIndex((column) => column.key === naming) : board.columns.length;
     if (name !== null) edit((current) => (naming ? renameColumn(current, naming, name) : addColumn(current, name)));
     setNaming(null);
+    rescueFocus(() => {
+      const menus = root.current?.querySelectorAll<HTMLElement>('[aria-label^="Column actions for "]');
+      return menus?.[index] ?? addColumnButton.current;
+    });
   };
   const columnMenu = (column: BoardColumn, index: number): [string, () => void][] => [
     ["Rename", () => setNaming(column.key)],
@@ -311,6 +339,7 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
             <Button
               className="w-full justify-start gap-1 px-2 py-1.5 text-xs"
               onClick={() => setNaming("")}
+              ref={addColumnButton}
               type="button"
               variant="ghost"
             >
@@ -325,8 +354,9 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
           <DialogHeader>
             <DialogTitle>Delete “{deleting?.name}”?</DialogTitle>
             <DialogDescription>
-              {deleting?.cards.length === 1 ? "Its card leaves" : "Its cards leave"} the board. The notes stay in your
-              wiki.
+              {deleting?.cards.length === 1 && "Its card leaves the board. The note stays in your wiki. "}
+              {deleting && deleting.cards.length > 1 && "Its cards leave the board. The notes stay in your wiki. "}
+              {deleting?.text && "The text in this column is deleted."}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="border-t-0 pt-0">
