@@ -360,6 +360,61 @@ describe("home integration", () => {
     await waitFor(() => expect(iframeQueries.queryByRole("button", { name: /^Move/ })).toBeNull());
   });
 
+  const changeAnotherNote = async (iframeWin: Parameters<typeof addTiddler>[0]) => {
+    addTiddler(iframeWin, { title: "From another device", text: "" });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+  };
+
+  const openTiles = async (...tiles: string[]) => {
+    const session = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: dashboardText(...tiles) },
+      Dune: { text: "Sand" },
+    });
+    const button = (name: string | RegExp) => session.iframeQueries.findByRole("button", { name });
+    const headings = () =>
+      [...session.iframeDoc.querySelectorAll(".home-widget-card > h2")].map((heading) => heading.textContent);
+    await session.user.click(await button("Reading"));
+    await session.user.click(await button("Edit tiles"));
+    return { ...session, button, headings };
+  };
+
+  it("renames a tile in place, and an empty name brings back its own", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user, button, headings } = await openTiles('<$tile note="Dune"/>');
+    const field = () => iframeQueries.findByRole("textbox", { name: "Tile name" });
+    await user.click(await button("Rename Dune"));
+    await user.clear(await field());
+    await user.keyboard("To read");
+    await changeAnotherNote(iframeWin);
+    await user.keyboard(" next{Enter}");
+    await waitFor(() => expect(headings()).toEqual(["To read next"]));
+    const renamed = await button("Rename To read next");
+    await waitFor(() => expect(iframeDoc.activeElement).toBe(renamed));
+
+    await user.click(renamed);
+    await user.keyboard("Other{Escape}");
+    await waitFor(() => expect(iframeQueries.queryByRole("textbox", { name: "Tile name" })).toBeNull());
+    expect(headings()).toEqual(["To read next"]);
+
+    await user.click(await button("Rename To read next"));
+    await user.clear(await field());
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(headings()).toEqual(["Dune"]));
+  });
+
+  it("saves a typed tile name when another control is pressed, and that control still works", async () => {
+    const { iframeQueries, user, button, headings } = await openTiles('<$tile note="Dune"/>', '<$tile note="Gone"/>');
+    await user.click(await button("Rename Dune"));
+    await user.keyboard("Sand");
+    await user.click(await button("Remove Gone"));
+    await waitFor(() => expect(headings()).toEqual(["Sand"]));
+
+    await user.click(await button("Rename Sand"));
+    await user.keyboard("Spice");
+    await user.click(await button("Done"));
+    await waitFor(() => expect(iframeQueries.queryByRole("button", { name: "Done" })).toBeNull());
+    await waitFor(() => expect(headings()).toEqual(["Spice"]));
+  });
+
   it("fills an empty dashboard without anyone writing a filter", async () => {
     const { iframeDoc, iframeQueries, user } = await openHome({
       Reading: { ...DASHBOARD_FIELDS, text: dashboardText() },
