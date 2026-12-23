@@ -51,7 +51,7 @@ export function reminderCalendarItems(reminders: ReminderV1[], deadlines: Agenda
       due,
     };
     if (r.done) {
-      if (r.doneAt && dayKeyForEvent(r.doneAt) === today) {
+      if (r.doneAt && dayKeyForEvent(String(r.doneAt)) === today) {
         items.push({ ...base, dayKey: today, overdue: false, done: true });
       }
       continue;
