@@ -263,10 +263,14 @@ Playwright suite in `e2e/`. Its `README.md` has the build and run commands.
 
 1. Build the debug app with the plugin: `cd e2e && npm ci && npm run build:app`.
    Build it again after each change to `src/` or `src-tauri/`.
-2. Extend the spec for the area under `e2e/tests/`, or add one. Act only
-   through user actions, and check the result on disk too.
+2. Write ad-hoc QA specs under `e2e/qa/`: extend the spec for the area, or
+   add one. CI does not run `e2e/qa/`. Put a spec in `e2e/tests/` only when
+   it checks a new **critical user flow** (for example, create a wiki and
+   write a tiddler in it). CI runs every spec there and each must pass.
+   Act only through user actions, and check the result on disk too.
 3. Run it under Xvfb:
-   `xvfb-run -a -s "-screen 0 1280x800x24" npx playwright test <spec>`.
+   `xvfb-run -a -s "-screen 0 1280x800x24" npx playwright test qa/<spec>`
+   (all QA specs: `npm run qa`; the critical flows: `npm test`).
 4. Check each `e2e/.shots/<name>.png` against `<name>.json`, as in step 5.
 5. For a change that talks to Anki, also run `./e2e/anki/real-anki.sh`
    (real Anki with AnkiConnect, no display needed). See `e2e/README.md`.
