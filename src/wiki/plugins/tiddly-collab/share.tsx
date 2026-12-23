@@ -67,7 +67,13 @@ export function ShareButton({ onOpen }: { onOpen?: (title: string) => void }): R
   };
   return (
     <>
-      <Button variant="ghost" aria-label="Share" title="Share this wiki" onClick={() => setOpen(true)}>
+      <Button
+        variant="ghost"
+        className="text-muted-foreground"
+        aria-label="Share"
+        title="Share this wiki"
+        onClick={() => setOpen(true)}
+      >
         <Users className="size-4" aria-hidden />
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>

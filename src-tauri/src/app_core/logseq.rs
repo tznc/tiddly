@@ -335,7 +335,7 @@ pub(crate) fn title_from_asset_path(
 /// (mirrors Logseq's own "new page" default location — journal entries are
 /// Logseq's own concept of "today's page" and aren't synthesized here),
 /// with numeric suffix collision handling identical to the native `.tid`
-/// allocator.
+/// allocator. A title too long for a file name (255 bytes) loses its end.
 pub(crate) fn allocate_page_path(
     graph_root: &Path,
     title: &str,
@@ -350,7 +350,9 @@ pub(crate) fn allocate_page_path(
         } else {
             format!("_{counter}")
         };
-        let candidate = pages_dir.join(format!("{base_name}{suffix}.md"));
+        let room = 255 - ".md".len() - suffix.len();
+        let stem = &base_name[..base_name.floor_char_boundary(room)];
+        let candidate = pages_dir.join(format!("{stem}{suffix}.md"));
         if !candidate.exists() && !in_use.contains(&candidate) {
             return candidate;
         }
