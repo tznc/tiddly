@@ -443,7 +443,11 @@ function ReminderCard({
 }): ReactElement {
   const done = item.kind === "reminder" && item.done;
   return (
-    <Card data-tiddly-part="calendar:reminder" className={cn(CARD_ROW, "border-dashed bg-muted/40 shadow-none")}>
+    <Card
+      data-tiddly-part="calendar:reminder"
+      className={cn(CARD_ROW, "border-dashed bg-muted/40 shadow-none")}
+      style={{ borderLeftStyle: "solid" }}
+    >
       {item.kind === "reminder" ? (
         <label className={cn(CARD_MARKER, "-mx-3.5 cursor-pointer px-3.5")}>
           <input
