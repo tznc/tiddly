@@ -7,7 +7,7 @@ import { captureDocument } from "../capture";
 import { shiftDate } from "../../../src/wiki/plugins/tiddly-org/org-core";
 import { toFloating } from "../../../src/wiki/plugins/tiddly-org/todo-actions";
 
-it("shows today's agenda on Home and deadline warnings on the Reminders page", async () => {
+it("shows today's agenda on Home and deadline warnings on the Reminders tab", async () => {
   render(<App />);
   const wiki = new TestWiki();
   const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
@@ -63,7 +63,10 @@ it("shows today's agenda on Home and deadline warnings on the Reminders page", a
   await user.click(grant().getByTitle("Cycle task state"));
   await waitFor(() => expect(grant().getByTitle("Cycle task state").textContent).toBe("NEXT"));
 
-  await user.click(await iframeQueries.findByText("Reminders", { selector: "button *" }));
+  await user.click(await iframeQueries.findByLabelText("Calendar view"));
+  await user.click(
+    await iframeQueries.findByText("Reminders", { selector: '[data-tiddly-part="calendar:tabs"] button' }),
+  );
   const deadlines = await waitFor(() => {
     const el = iframeDoc.querySelector('[data-tiddly-part="reminders:deadlines"]') as HTMLElement | null;
     if (!el) throw new Error("deadlines section not mounted");
@@ -76,8 +79,8 @@ it("shows today's agenda on Home and deadline warnings on the Reminders page", a
   await captureDocument(iframeDoc, {
     name: "org-today-02-reminders-deadlines",
     expectations: [
-      "The Reminders page shows a 'Deadlines' section with 'Submit grant report' (NEXT, red 'Overdue by 2 d.') and 'Conference abstract' (TODO, 'Due in 3 d.').",
-      "The sidebar's Reminders entry carries a badge counting the 2 deadlines.",
+      "The Calendar's Reminders tab shows a 'Deadlines' section with 'Submit grant report' (NEXT, red 'Overdue by 2 d.') and 'Conference abstract' (TODO, 'Due in 3 d.').",
+      "The sidebar's Calendar entry carries a badge counting the 2 deadlines.",
     ],
   });
 

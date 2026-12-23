@@ -30,13 +30,15 @@ it("captures creating a tree and fanning out a child card", async () => {
   await user.click(await iframeQueries.findByRole("button", { name: "+ Add first card" }));
   const rootCardEditor = await iframeQueries.findByRole("textbox", { name: "Card text" });
   await user.type(rootCardEditor, "Root idea");
-  await user.keyboard("{Control>}{Enter}{/Control}");
+  await user.keyboard("{Escape}");
   await iframeQueries.findByText("Root idea");
 
-  await user.click(await iframeQueries.findByRole("button", { name: "+ Child" }));
+  const addChildHiddenWithoutLayout = await iframeQueries.findByLabelText("Add child card");
+  addChildHiddenWithoutLayout.focus();
+  await user.keyboard("{Enter}");
   const childCardEditor = await iframeQueries.findByRole("textbox", { name: "Card text" });
   await user.type(childCardEditor, "Branching detail");
-  await user.keyboard("{Control>}{Enter}{/Control}");
+  await user.keyboard("{Escape}");
   await iframeQueries.findByText("Branching detail");
   await captureDocument(iframeDoc, {
     name: "tiddly-tree-03-board-two-columns",
