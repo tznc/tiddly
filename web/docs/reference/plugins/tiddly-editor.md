@@ -23,6 +23,16 @@ Embed a title or body editor and control how wikitext reaches disk.
 
 Before it opens a note, the editor writes the note back in memory and compares how TiddlyWiki reads both versions. If they differ, TiddlyWiki draws the note instead, with an **Edit** button. **Edit** opens the plain source, which saves exactly what you type. **Done** shows the note again.
 
+## Keys
+
+| Keys | Cursor in | Result |
+| --- | --- | --- |
+| Tab or Enter | Title | Saves the title and moves to the body |
+| Shift+Tab | Body | Selects the title. In a nested list item it outdents, and in a table it moves to the previous cell. |
+| Shift+Tab | Title | Moves to the note's buttons |
+| Alt+F10 | Body | Moves to the formatting buttons |
+| Tab | Body | Leaves the note. In a list it indents, and in a table it moves to the next cell. |
+
 ## Storage
 
 When `$:/config/tiddly/MarkdownStorage` contains `yes`, a `tiddly-save-transform` module converts eligible wikitext to Markdown for disk. The open tiddler can still contain wikitext until reload. Inspect the disk copy before relying on a source format. See [Markdown](./tiddlywiki-markdown.md) and [save transforms](../plugin-api/modules.md).

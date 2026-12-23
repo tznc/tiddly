@@ -27,6 +27,7 @@ import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-
 import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { EmbedBlock } from "./markdown-embed";
 import { BabelCodeBlock } from "./babel-codeblock-view";
+import { selectTitle } from "./title-editor";
 
 declare const $tw: UnwrittenNoteTw & { wiki: { parseText(type: string, text: string): { tree: ParseNode[] } } };
 
@@ -367,6 +368,24 @@ function createDebouncedSaver(
   };
 }
 
+/**
+ * Shift+Tab outdents a nested list item. An item that is not nested stays in its list, and the title takes the cursor.
+ * Goes before the menus in `extensions`: the last one gets a key first.
+ */
+const TitleKey = Extension.create({
+  name: "titleKey",
+  addKeyboardShortcuts() {
+    return {
+      "Shift-Tab": () => {
+        const { $from } = this.editor.state.selection;
+        const parents = Array.from({ length: $from.depth }, (_, depth) => $from.node(depth).type.name);
+        const items = parents.filter((name) => name === "listItem" || name === "taskItem");
+        return items.length === 1 && selectTitle(this.editor.view.dom);
+      },
+    };
+  },
+});
+
 export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
   return Extension.create({
     name: "slashCommands",
@@ -443,6 +462,7 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
                   return false;
                 }
                 if (items.length === 0) return false;
+                if (props.event.key === "Tab" && props.event.shiftKey) return true;
                 if (props.event.key === "ArrowDown" || props.event.key === "ArrowUp") {
                   selectedIndex = nextSlashIndex(selectedIndex, props.event.key, items.length);
                   renderItems();
@@ -491,6 +511,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
         SoftBreaksAsSpaces,
         EmbedBlock,
+        TitleKey,
         createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
         createOrgShortcutExtension(tiddlerTitle),
         createCitationExtension(),
@@ -508,6 +529,7 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         TableKit.configure({ table: { resizable: false } }),
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         ...wikitextExtensions(tiddlerTitle),
+        TitleKey,
         createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
         createOrgShortcutExtension(tiddlerTitle),
         createCitationExtension(),
