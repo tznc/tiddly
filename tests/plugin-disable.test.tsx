@@ -33,7 +33,7 @@ describe("disabled first-party plugins", () => {
     expect(tw.modules.titles["$:/plugins/tiddly-graph/graph.js"]).toBeUndefined();
     expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-tree/ui/TreeView")).toBe(true);
     expect(iframeQueries.queryByLabelText("Calendar view")).toBeNull();
-  }, 20000);
+  });
 
   it("boots with Home and Editor disabled and hides the Home entry", async () => {
     const disabled = ["$:/plugins/tiddly-home", "$:/plugins/tiddly-editor"];
@@ -47,7 +47,7 @@ describe("disabled first-party plugins", () => {
     expect(iframeQueries.queryByText("Home", { selector: "button *" })).toBeNull();
     const tw = twOf(iframeWin);
     expect(tw.modules.titles["$:/plugins/tiddly-editor/widgets"]).toBeUndefined();
-  }, 20000);
+  });
 
   it("registers every plugin and shows every entry when none are disabled", async () => {
     render(<App />);
@@ -58,5 +58,5 @@ describe("disabled first-party plugins", () => {
     const tw = twOf(iframeWin);
     expect(tw.wiki.isShadowTiddler("$:/plugins/tiddly-graph/ui/GraphView")).toBe(true);
     expect(tw.modules.titles["$:/plugins/tiddly-graph/graph.js"]).toBeDefined();
-  }, 20000);
+  });
 });

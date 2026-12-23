@@ -19,7 +19,6 @@ import {
   Moon,
   Network,
   Plus,
-  Rows3,
   Search,
   Settings,
   SquareTerminal,
@@ -993,24 +992,11 @@ function RiverHeader({
   const filterLabel = filterMode.type === "all" ? "All" : `${filterMode.type}: ${filterMode.value}`;
 
   return (
-    <div
-      className={cn(
-        "river-hd sticky top-0 z-[3] mx-auto w-full max-w-[800px] border-b border-border bg-background px-7 py-2.5",
-      )}
-    >
-      <div className="river-tabs" role="tablist" aria-label="Story views">
-        <span className="river-tab active" role="tab" aria-selected="true">
-          <RiverIcon /> River
-        </span>
-        <span className="river-tab" role="tab" aria-selected="false">
-          <ListIcon /> List
-        </span>
-      </div>
-      <div className="river-hd-spacer" />
+    <div className={cn("river-hd sticky top-0 z-[3] mx-auto w-full border-b border-border bg-background px-5 py-2.5")}>
+      <span className="river-meta mono">
+        {openCount} open · {workspaceCount} in workspace
+      </span>
       <div className="river-actions" ref={menuRootRef}>
-        <span className="river-meta mono">
-          {openCount} open · {workspaceCount} in workspace
-        </span>
         <div className="river-menu-wrap">
           <button
             className={cn("river-act", filterMode.type !== "all" && "river-act-active")}
@@ -1937,10 +1923,6 @@ function InfoIcon() {
 
 function LinkIcon() {
   return <Link aria-hidden size={13} />;
-}
-
-function RiverIcon() {
-  return <Rows3 aria-hidden size={12} />;
 }
 
 function ListIcon() {
