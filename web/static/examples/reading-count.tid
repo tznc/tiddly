@@ -1,0 +1,16 @@
+title: $:/plugins/user/reading-count
+name: Reading count
+version: 1.0.0
+type: application/json
+plugin-type: plugin
+
+{
+  "tiddlers": {
+    "$:/plugins/user/reading-count/reading-count.js": {
+      "title": "$:/plugins/user/reading-count/reading-count.js",
+      "type": "application/javascript",
+      "module-type": "macro",
+      "text": "exports.name = \"reading-count\"\nexports.params = [{name: \"tag\", default: \"Reading\"}]\nexports.run = function(tag) {\n  return String(this.wiki.getTiddlersWithTag(tag).length)\n}"
+    }
+  }
+}

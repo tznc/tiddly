@@ -57,9 +57,19 @@ export async function chooseFolder(pid: number, dir: string): Promise<void> {
   // With the location empty and no row selected, Open picks the folder
   // shown, not one of its subfolders.
   keys("ctrl+l", "ctrl+a", "BackSpace", "alt+o");
-  await expect
-    .poll(() => windows(pid, "Select Folder"), { message: "the folder dialog closes" })
-    .toBe("");
+  await expect.poll(() => windows(pid, "Select Folder"), { message: "the folder dialog closes" }).toBe("");
+}
+
+/** Saves to `path` in the open GTK save dialog (titled `title`). */
+export async function saveFile(pid: number, path: string, title = "Save File"): Promise<void> {
+  const dialog = await windowNamed(pid, title);
+  xdo("windowfocus", "--sync", dialog);
+  // The name field has focus with the suggested name; a full path replaces it.
+  keys("ctrl+a");
+  xdo("type", "--delay", "5", path);
+  await pause(300);
+  keys("Return");
+  await expect.poll(() => windows(pid, title), { message: "the save dialog closes" }).toBe("");
 }
 
 /** File > Open..., then picks `dir`: the menu path to open a wiki. */

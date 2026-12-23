@@ -1,0 +1,39 @@
+title: $:/plugins/tauri-shim/user-plugins-preload
+tags: $:/tags/RawMarkup
+type: text/plain
+
+<script>
+/* Plugin packs in the wiki folder reach TiddlyWiki through the syncer, after boot, so
+ * their JS modules never run. The React shell reads the packs the user approved
+ * (plugin_boot_state) and leaves them on the parent window; preload them so boot
+ * registers them like built-in plugins. Unapproved packs are never in this list. */
+(function () {
+  var packs = window.__TIDDLY_BOOT_PLUGINS__;
+  try {
+    if (!packs && window.parent && window.parent !== window) packs = window.parent.__TIDDLY_BOOT_PLUGINS__;
+  } catch (error) {
+    packs = null;
+  }
+  if (!Array.isArray(packs) || packs.length === 0) return;
+  /* A preloaded plugin can throw while TiddlyWiki boots. Report it so the shell can
+   * reboot in safe mode (installed plugins off) instead of leaving a broken wiki. */
+  var reported = false;
+  window.addEventListener("error", function (event) {
+    if (reported || (window.$tw && window.$tw.rootWidget)) return;
+    reported = true;
+    try {
+      window.parent.postMessage({ type: "tiddly:boot-error", message: String(event.message || "") }, "*");
+    } catch (error) {
+      /* No parent to tell. */
+    }
+  });
+  window.$tw = window.$tw || Object.create(null);
+  var preload = window.$tw.preloadTiddlers || [];
+  packs.forEach(function (fields) {
+    if (fields && typeof fields.title === "string" && typeof fields.text === "string") {
+      preload.push(fields);
+    }
+  });
+  window.$tw.preloadTiddlers = preload;
+})();
+</script>

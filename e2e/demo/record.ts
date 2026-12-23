@@ -76,9 +76,29 @@ class Recorder {
     this.ffmpeg = spawn(
       "ffmpeg",
       // -copyts keeps x11grab's wall-clock timestamps, which the track lines up with.
-      ["-v", "error", "-y", "-f", "x11grab", "-draw_mouse", "0", "-framerate", String(FPS),
-        "-video_size", `${WIDTH * SCALE}x${HEIGHT * SCALE}`, "-i", `${process.env.DISPLAY}+0,0`,
-        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", "-copyts", join(raw, `${id}.mkv`)],
+      [
+        "-v",
+        "error",
+        "-y",
+        "-f",
+        "x11grab",
+        "-draw_mouse",
+        "0",
+        "-framerate",
+        String(FPS),
+        "-video_size",
+        `${WIDTH * SCALE}x${HEIGHT * SCALE}`,
+        "-i",
+        `${process.env.DISPLAY}+0,0`,
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-crf",
+        "10",
+        "-copyts",
+        join(raw, `${id}.mkv`),
+      ],
       { stdio: ["pipe", "inherit", "inherit"] },
     );
     await sleep(600);
@@ -159,8 +179,21 @@ class Recorder {
     ffmpeg.stdin.end("q");
     await once(ffmpeg, "exit");
     const mkv = join(raw, `${this.id}.mkv`);
-    const pts = execFileSync("ffprobe", ["-v", "error", "-select_streams", "v",
-      "-show_entries", "packet=pts_time", "-of", "csv=p=0", mkv]).toString().trim().split("\n").map(Number);
+    const pts = execFileSync("ffprobe", [
+      "-v",
+      "error",
+      "-select_streams",
+      "v",
+      "-show_entries",
+      "packet=pts_time",
+      "-of",
+      "csv=p=0",
+      mkv,
+    ])
+      .toString()
+      .trim()
+      .split("\n")
+      .map(Number);
     const startMs = Math.min(...pts) * 1000;
     const duration = Math.round((Math.max(...pts) - Math.min(...pts)) * 1000 + 1000 / FPS) / 1000;
     execFileSync("ffmpeg", clipArgs(mkv, join(outDir, `${this.id}.mp4`), FPS));
@@ -196,15 +229,22 @@ async function record(app: App): Promise<void> {
     expect.poll(() => ui.text({ css }), { message: `${css} shows ${text}` }).toContain(text);
   /** Types into the input `css`, typing it again if the busy app dropped a key. */
   const typeInto = async (css: string, text: string, delay: number) => {
-    const value = () => ui.eval<string>(`var el = doc.querySelector(${JSON.stringify(css)}); return el ? el.value : "";`);
+    const value = () =>
+      ui.eval<string>(`var el = doc.querySelector(${JSON.stringify(css)}); return el ? el.value : "";`);
     for (let attempt = 0; attempt < 3; attempt++) {
       await r.type(text, delay);
-      const ok = await expect.poll(value, { timeout: 3000 }).toBe(text).then(() => true, () => false);
+      const ok = await expect
+        .poll(value, { timeout: 3000 })
+        .toBe(text)
+        .then(
+          () => true,
+          () => false,
+        );
       if (ok) return;
       // Clears the field the way React sees typing, then types it again.
       await ui.eval(
         `var el = doc.querySelector(${JSON.stringify(css)}); el.focus();
-         Object.getOwnPropertyDescriptor(win.HTMLInputElement.prototype, "value").set.call(el, "");
+         Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set.call(el, "");
          el.dispatchEvent(new win.Event("input", { bubbles: true })); return null;`,
       );
       await expect.poll(value).toBe("");
@@ -257,33 +297,27 @@ async function record(app: App): Promise<void> {
   await sleep(1500);
   await r.stop();
 
-  // The agent, asked from the dock.
+  // The agent, asked from the dock: the orchestrator's chat sits in the expanded panel.
   await show(ui, "Reading list");
   await r.start("agent");
   await sleep(1000);
   await r.click(on(ui, { css: "button[aria-expanded]", text: "Agents" }));
-  await r.click(btn("New chat"));
-  const chat = on(ui, { css: "section[aria-label='Chat 1']" });
-  const input = on(ui, { css: "section[aria-label='Chat 1'] input" });
-  await r.click(input, { ms: 800 });
-  await r.focus(chat, 160);
+  const orchestrator = "[role=group][aria-label=Orchestrator]";
+  const input = `${orchestrator} textarea`;
+  await r.click(on(ui, { css: input }), { ms: 800 });
+  await r.focus(on(ui, { css: orchestrator }), 160);
   await sleep(500);
-  await typeInto("section[aria-label='Chat 1'] input", ASK, 60);
-  await r.click(btn("Send", "section[aria-label='Chat 1']"), { ms: 700 });
+  await typeInto(input, ASK, 60);
+  await r.click(btn("Send", orchestrator), { ms: 700 });
   await r.move([560, 420], 1400);
   await landed("Week 50");
   // The reply streams in after the last write.
-  await expect
-    .poll(() => ui.eval<boolean>(`return !doc.querySelector("section[aria-label='Chat 1'] header").textContent.includes("working");`), {
-      timeout: 120_000,
-    })
-    .toBe(true);
+  await expect.poll(() => ui.count({ css: `${orchestrator} [aria-label=Working]` }), { timeout: 120_000 }).toBe(0);
   await sleep(3000);
   await r.stop();
 
   // The board: a task card that Tiddly hands to its own agent.
   await ui.click({ css: "button[aria-expanded=true]", text: "Agents" });
-  await ui.click({ role: "button", name: "Close chat" });
   await show(ui, "Reading list");
   await r.start("board");
   await sleep(800);
@@ -330,7 +364,7 @@ async function record(app: App): Promise<void> {
   await r.focus(on(ui, { css: frame("Week 50") }), 40);
   await r.move([980, 640], 1200);
   await sleep(3500);
-  await r.stop()
+  await r.stop();
 }
 
 mkdirSync(outDir, { recursive: true });
@@ -363,7 +397,19 @@ try {
   const failure = resolve(here, "../test-results/demo/failure.png");
   mkdirSync(dirname(failure), { recursive: true });
   try {
-    execFileSync("import", ["-window", "root", failure]);
+    // ffmpeg is on the runner already (the clips use it); ImageMagick is not.
+    execFileSync("ffmpeg", [
+      "-y",
+      "-loglevel",
+      "error",
+      "-f",
+      "x11grab",
+      "-i",
+      `${process.env.DISPLAY}+0,0`,
+      "-frames:v",
+      "1",
+      failure,
+    ]);
   } catch (shotError) {
     console.error("failure screenshot failed:", shotError);
   }

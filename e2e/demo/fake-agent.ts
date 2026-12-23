@@ -30,7 +30,11 @@ const WEEK_50: Write = {
 
 const BOOKS: Write[] = [
   { title: "The Left Hand of Darkness", tags: "books", text: "By [[Le Guin]]. Next up on the [[Reading list]]." },
-  { title: "A Psalm for the Wild-Built", tags: "books", text: "By Becky Chambers. On the [[Reading list]]; ask [[Ana]] about it." },
+  {
+    title: "A Psalm for the Wild-Built",
+    tags: "books",
+    text: "By Becky Chambers. On the [[Reading list]]; ask [[Ana]] about it.",
+  },
 ];
 
 /** The scripted run for `prompt`: what it reads, what it writes and what it replies. */
@@ -50,7 +54,8 @@ export function runFor(prompt: string): Run {
   return { reads: [], writes: [], reply: "This demo agent only knows the demo's two tasks." };
 }
 
-export const tidFile = (w: Write) => `title: ${w.title}\n${w.tags ? `tags: ${w.tags}\n` : ""}type: text/vnd.tiddlywiki\n\n${w.text}\n`;
+export const tidFile = (w: Write) =>
+  `title: ${w.title}\n${w.tags ? `tags: ${w.tags}\n` : ""}type: text/vnd.tiddlywiki\n\n${w.text}\n`;
 export const tidPath = (title: string) => `tiddlers/${fileName(title)}`;
 
 /** One stdout line, the pause before it, and the note to write to disk first. */
@@ -59,20 +64,45 @@ export type Step = { line: string; pause: number; write?: Write };
 /** The stream-json lines of `run`, paced like an agent at work. */
 export function streamLines(run: Run): Step[] {
   const session_id = "demo-session";
-  const steps: Step[] = [{ line: JSON.stringify({ type: "system", subtype: "init", session_id, model: "demo" }), pause: 300 }];
+  const steps: Step[] = [
+    { line: JSON.stringify({ type: "system", subtype: "init", session_id, model: "demo" }), pause: 300 },
+  ];
   let n = 0;
   const tool = (name: string, input: object, pause: number, write?: Write) => {
     const id = `toolu_demo_${++n}`;
-    steps.push({ line: JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } }), pause });
-    steps.push({ line: JSON.stringify({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, is_error: false }] } }), pause: 700, write });
+    steps.push({
+      line: JSON.stringify({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } }),
+      pause,
+    });
+    steps.push({
+      line: JSON.stringify({
+        type: "user",
+        message: { content: [{ type: "tool_result", tool_use_id: id, is_error: false }] },
+      }),
+      pause: 700,
+      write,
+    });
   };
   for (const title of run.reads) tool("Read", { file_path: tidPath(title) }, 600);
   for (const w of run.writes) tool("Write", { file_path: tidPath(w.title), content: tidFile(w) }, 1200, w);
   for (const word of run.reply.split(/(?<= )/))
     steps.push({
-      line: JSON.stringify({ type: "stream_event", event: { type: "content_block_delta", delta: { type: "text_delta", text: word } } }),
+      line: JSON.stringify({
+        type: "stream_event",
+        event: { type: "content_block_delta", delta: { type: "text_delta", text: word } },
+      }),
       pause: 45,
     });
-  steps.push({ line: JSON.stringify({ type: "result", subtype: "success", result: run.reply, is_error: false, session_id, total_cost_usd: 0 }), pause: 200 });
+  steps.push({
+    line: JSON.stringify({
+      type: "result",
+      subtype: "success",
+      result: run.reply,
+      is_error: false,
+      session_id,
+      total_cost_usd: 0,
+    }),
+    pause: 200,
+  });
   return steps;
 }

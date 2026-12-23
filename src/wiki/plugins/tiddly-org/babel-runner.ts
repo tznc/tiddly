@@ -1,0 +1,131 @@
+// The Run flow for one babel block, with the wiki and Tauri calls injected so it can be
+// tested. Process languages need the device setting, then trust (or a confirm dialog);
+// `filter` blocks run in the wiki and need neither. Called only from a user's Run click.
+
+import {
+  type BabelLanguage,
+  expandVars,
+  findCodeBlocks,
+  parseHeaderArgs,
+  resolveVars,
+  writeResults,
+} from "./babel-core";
+
+export type BabelBlockRef = {
+  title: string;
+  lang: string;
+  headerArgs: string;
+  code: string;
+};
+
+export type BabelRunResponse = {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  timedOut: boolean;
+  truncated: boolean;
+  durationMs: number;
+};
+
+export type ConfirmPrompt = {
+  title: string;
+  lang: BabelLanguage;
+  interpreter: string;
+  dir: string;
+  code: string;
+};
+
+export type RunnerDeps = {
+  getText: (title: string) => string | undefined;
+  getField: (title: string, field: string) => string | undefined;
+  filter: (filter: string, vars: Record<string, string>) => string[];
+  setText: (title: string, text: string) => void;
+  settings: () => Promise<{ enabled: boolean }>;
+  trustCheck: (block: BabelBlockRef) => Promise<{ hash: string; trusted: boolean }>;
+  trustGrant: (block: BabelBlockRef) => Promise<unknown>;
+  run: (request: BabelBlockRef & { dir?: string; timeoutMs?: number }) => Promise<BabelRunResponse>;
+  confirm: (prompt: ConfirmPrompt) => Promise<"once" | "trust" | "cancel">;
+};
+
+export type RunOutcome =
+  | { status: "disabled" }
+  | { status: "cancelled" }
+  | { status: "done"; output: string }
+  | { status: "error"; message: string };
+
+/** Interpreter babel_run starts for each process language (mirrors babel.rs). */
+export const INTERPRETERS: Record<Exclude<BabelLanguage, "filter">, string> = {
+  sh: "sh",
+  bash: "bash",
+  python: "python3",
+  node: "node",
+};
+
+const joinLines = (a: string, b: string) => (!a || a.endsWith("\n") ? a + b : `${a}\n${b}`);
+
+/** stdout, then stderr, then one line per abnormal end. */
+export const formatOutput = (response: BabelRunResponse): string => {
+  let out = joinLines(response.stdout, response.stderr);
+  if (response.timedOut) out = joinLines(out, "[timed out]");
+  else if (response.exitCode !== 0) out = joinLines(out, `[exit ${response.exitCode}]`);
+  if (response.truncated) out = joinLines(out, "[output truncated]");
+  return out;
+};
+
+const blockAt = (deps: RunnerDeps, title: string, index: number) =>
+  findCodeBlocks(deps.getText(title) ?? "").find((block) => block.index === index);
+
+export const runBlock = async (title: string, index: number, deps: RunnerDeps): Promise<RunOutcome> => {
+  try {
+    const blocks = findCodeBlocks(deps.getText(title) ?? "");
+    const block = blocks.find((candidate) => candidate.index === index);
+    if (!block) return { status: "error", message: "Code block not found" };
+    const args = parseHeaderArgs(block.headerArgs);
+    const vars = resolveVars(args.vars, blocks, {
+      getField: deps.getField,
+      filter: (filter) => deps.filter(filter, {}),
+    });
+
+    let output: string;
+    if (block.lang === "filter") {
+      output = deps.filter(block.code, vars).join("\n");
+    } else {
+      if (!(await deps.settings()).enabled) return { status: "disabled" };
+      const ref = {
+        title,
+        lang: block.lang,
+        headerArgs: block.headerArgs,
+        code: expandVars(block.lang, block.code, vars),
+      };
+      if (!(await deps.trustCheck(ref)).trusted) {
+        const choice = await deps.confirm({
+          title,
+          lang: block.lang,
+          interpreter: INTERPRETERS[block.lang],
+          dir: args.dir ?? "",
+          code: ref.code,
+        });
+        if (choice === "cancel") return { status: "cancelled" };
+        if (choice === "trust") await deps.trustGrant(ref);
+      }
+      output = formatOutput(await deps.run({ ...ref, dir: args.dir, timeoutMs: args.timeoutMs }));
+    }
+
+    if (args.results.mode !== "silent") {
+      const current = blockAt(deps, title, index);
+      if (!current || current.code !== block.code || current.headerArgs !== block.headerArgs) {
+        return {
+          status: "error",
+          message: "The code block changed while it ran; results were not written.",
+        };
+      }
+      deps.setText(title, writeResults(deps.getText(title) ?? "", current, output, args.results.insert));
+    }
+    return { status: "done", output: output.replace(/\n$/, "") };
+  } catch (error) {
+    return {
+      status: "error",
+      message: error instanceof Error ? error.message : String(error),
+    };
+  }
+};

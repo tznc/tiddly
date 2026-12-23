@@ -17,8 +17,14 @@ describe("parseTid", () => {
 describe("foldIntoPluginPacks", () => {
   it("folds a plugin's modules and template tiddlers into one JSON pack", () => {
     const files = new Map([
-      ["tiddly-graph.tid", "title: $:/plugins/tiddly-graph/graph.js\ntype: application/javascript\nmodule-type: widget\n\nexports.x = 1;"],
-      ["$__plugins_tiddly-graph_ui_GraphView.tid", "title: $:/plugins/tiddly-graph/ui/GraphView\n\n<$tiddly-graph-page/>"],
+      [
+        "tiddly-graph.tid",
+        "title: $:/plugins/tiddly-graph/graph.js\ntype: application/javascript\nmodule-type: widget\n\nexports.x = 1;",
+      ],
+      [
+        "$__plugins_tiddly-graph_ui_GraphView.tid",
+        "title: $:/plugins/tiddly-graph/ui/GraphView\n\n<$tiddly-graph-page/>",
+      ],
       ["Unrelated.tid", "title: $:/plugins/tiddly-shell/widgets\n\ncode"],
     ]);
 
@@ -36,7 +42,10 @@ describe("foldIntoPluginPacks", () => {
       type: "application/json",
     });
     const inner = JSON.parse(pack.text).tiddlers;
-    expect(Object.keys(inner).sort()).toEqual(["$:/plugins/tiddly-graph/graph.js", "$:/plugins/tiddly-graph/ui/GraphView"]);
+    expect(Object.keys(inner).sort()).toEqual([
+      "$:/plugins/tiddly-graph/graph.js",
+      "$:/plugins/tiddly-graph/ui/GraphView",
+    ]);
     expect(inner["$:/plugins/tiddly-graph/graph.js"]).toEqual({
       title: "$:/plugins/tiddly-graph/graph.js",
       type: "application/javascript",

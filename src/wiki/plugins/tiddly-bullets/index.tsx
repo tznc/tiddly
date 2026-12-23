@@ -34,7 +34,11 @@ function BulletsOutlineWidget(this: WidgetInstance & { __root?: Root }, parseTre
 }
 BulletsOutlineWidget.prototype = new Widget(undefined, undefined);
 
-BulletsOutlineWidget.prototype.render = function (this: WidgetInstance & { __root?: Root }, parent: Element, nextSibling: Element | null) {
+BulletsOutlineWidget.prototype.render = function (
+  this: WidgetInstance & { __root?: Root },
+  parent: Element,
+  nextSibling: Element | null,
+) {
   this.parentDomNode = parent;
   this.computeAttributes();
   this.execute();

@@ -3,7 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import { createAgentStore } from "./agent-store";
 import type { AiRunOptions, AiRunResult, TiddlyAiApi } from "./client";
 
-type PendingRun = { options: Omit<AiRunOptions, "cwd">; resolve: (result: AiRunResult) => void; reject: (error: Error) => void };
+type PendingRun = {
+  options: Omit<AiRunOptions, "cwd">;
+  resolve: (result: AiRunResult) => void;
+  reject: (error: Error) => void;
+};
 
 const fakeApi = () => {
   const runs: PendingRun[] = [];
@@ -21,7 +25,12 @@ const fakeApi = () => {
   return { api, runs };
 };
 
-const result = (text: string, providerSessionId: string | null = "s1"): AiRunResult => ({ text, providerSessionId, costUsd: null, editedFiles: false });
+const result = (text: string, providerSessionId: string | null = "s1"): AiRunResult => ({
+  text,
+  providerSessionId,
+  costUsd: null,
+  editedFiles: false,
+});
 
 describe("createAgentStore", () => {
   it("adds chats with a provider and notifies subscribers with new snapshots", () => {
@@ -32,7 +41,9 @@ describe("createAgentStore", () => {
     const before = store.getSnapshot();
     const id = store.addChat({ provider: "codex" });
     expect(store.getSnapshot()).not.toBe(before);
-    expect(store.getSnapshot()).toEqual([expect.objectContaining({ id, provider: "codex", messages: [], running: false, minimized: false })]);
+    expect(store.getSnapshot()).toEqual([
+      expect.objectContaining({ id, provider: "codex", messages: [], running: false, minimized: false }),
+    ]);
     expect(listener).toHaveBeenCalled();
   });
 
@@ -93,6 +104,35 @@ describe("createAgentStore", () => {
     expect(store.getSnapshot()[0]).toMatchObject({ provider: "codex", messages: [], providerSessionId: undefined });
   });
 
+  it("runs with the chat's model; switching provider sets its model, changing model keeps the session", async () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    const id = store.addChat({ provider: "hosted", model: "luna" });
+    const pending = store.send(id, "hi");
+    expect(runs[0].options).toMatchObject({ provider: "hosted", model: "luna" });
+    runs[0].resolve(result("ok"));
+    await pending;
+    store.setModel(id, "big");
+    expect(store.getSnapshot()[0]).toMatchObject({ model: "big", providerSessionId: "s1" });
+    store.setProvider(id, "openai", "gpt-x");
+    expect(store.getSnapshot()[0]).toMatchObject({ provider: "openai", model: "gpt-x", providerSessionId: undefined });
+  });
+
+  it("flags a chat that needs an upgrade until a turn succeeds", async () => {
+    const { api, runs } = fakeApi();
+    const store = createAgentStore(api);
+    const id = store.addChat({ provider: "hosted", model: "big" });
+    const first = store.send(id, "hi");
+    runs[0].options.onEvent?.({ kind: "quota", remaining: 0, upgradeRequired: true });
+    runs[0].reject(new Error("model requires a paid plan"));
+    await first;
+    expect(store.getSnapshot()[0].upgradeRequired).toBe(true);
+    const second = store.send(id, "again");
+    runs[1].resolve(result("ok"));
+    await second;
+    expect(store.getSnapshot()[0].upgradeRequired).toBe(false);
+  });
+
   it("minimises, clears and deletes chats; deleting cancels its run", () => {
     const { api, runs } = fakeApi();
     const store = createAgentStore(api);
@@ -120,7 +160,11 @@ describe("createAgentStore", () => {
       messages: [{ role: "user", text: "earlier", tools: [] }],
       providerSessionId: "s0",
     });
-    expect(store.getSnapshot()[0]).toMatchObject({ kind: "orchestrator", providerSessionId: "s0", messages: [{ text: "earlier" }] });
+    expect(store.getSnapshot()[0]).toMatchObject({
+      kind: "orchestrator",
+      providerSessionId: "s0",
+      messages: [{ text: "earlier" }],
+    });
     store.deleteChat(id);
     expect(store.getSnapshot()).toHaveLength(1);
 
@@ -128,7 +172,9 @@ describe("createAgentStore", () => {
     expect(runs[0].options.resumeSessionId).toBe("s0");
     runs[0].resolve(result("ok", "s0"));
     await pending;
-    expect(onTurnComplete).toHaveBeenCalledWith(expect.objectContaining({ id, running: false, messages: expect.any(Array) }));
+    expect(onTurnComplete).toHaveBeenCalledWith(
+      expect.objectContaining({ id, running: false, messages: expect.any(Array) }),
+    );
     expect(onTurnComplete.mock.calls[0][0].messages).toHaveLength(3);
   });
 
@@ -215,8 +261,18 @@ describe("createAgentStore", () => {
     void store.send("orchestrator", "plan");
     void store.send(a, "go");
     void store.send(b, "go");
-    runs[1].options.onEvent?.({ kind: "toolUse", id: "1", name: "send_message", input: { to: "Orchestrator", message: "a done" } });
-    runs[2].options.onEvent?.({ kind: "toolUse", id: "2", name: "send_message", input: { to: "Orchestrator", message: "b done" } });
+    runs[1].options.onEvent?.({
+      kind: "toolUse",
+      id: "1",
+      name: "send_message",
+      input: { to: "Orchestrator", message: "a done" },
+    });
+    runs[2].options.onEvent?.({
+      kind: "toolUse",
+      id: "2",
+      name: "send_message",
+      input: { to: "Orchestrator", message: "b done" },
+    });
     expect(runs).toHaveLength(3);
     runs[0].resolve(result("planned"));
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -228,10 +284,18 @@ describe("createAgentStore", () => {
     const store = createAgentStore(api);
     const a = store.addChat({ title: "A" });
     void store.send(a, "go");
-    runs[0].options.onEvent?.({ kind: "toolUse", id: "1", name: "send_message", input: { to: "Nobody", message: "hi" } });
+    runs[0].options.onEvent?.({
+      kind: "toolUse",
+      id: "1",
+      name: "send_message",
+      input: { to: "Nobody", message: "hi" },
+    });
     runs[0].options.onEvent?.({ kind: "toolUse", id: "2", name: "send_message", input: { to: "A", message: "me" } });
     expect(runs).toHaveLength(1);
-    expect(store.getSnapshot()[0].messages[1].tools).toEqual(["Message to Nobody (no such chat)", "Message to A (no such chat)"]);
+    expect(store.getSnapshot()[0].messages[1].tools).toEqual([
+      "Message to Nobody (no such chat)",
+      "Message to A (no such chat)",
+    ]);
   });
 
   it.each([
@@ -242,7 +306,12 @@ describe("createAgentStore", () => {
     const store = createAgentStore(api);
     store.addChat({ kind: "orchestrator", provider: "codex" });
     void store.send("orchestrator", "Make me a reading list chat");
-    runs[0].options.onEvent?.({ kind: "toolUse", id: "t", name, input: { title: "Reading list", prompt: "Draft a reading list" } });
+    runs[0].options.onEvent?.({
+      kind: "toolUse",
+      id: "t",
+      name,
+      input: { title: "Reading list", prompt: "Draft a reading list" },
+    });
     const opened = store.getSnapshot()[1];
     expect(opened).toMatchObject({ kind: "chat", title: "Reading list", provider: "codex", open: true, running: true });
     expect(runs[1].options.prompt).toBe("Draft a reading list");
@@ -256,7 +325,12 @@ describe("createAgentStore", () => {
     const other = store.addChat({ title: "Other" });
     void store.send("orchestrator", "go");
     void store.send(other, "go");
-    runs[0].options.onEvent?.({ kind: "toolUse", id: "t", name: "open_chat", input: { title: "Codex chat", prompt: "x", provider: "codex" } });
+    runs[0].options.onEvent?.({
+      kind: "toolUse",
+      id: "t",
+      name: "open_chat",
+      input: { title: "Codex chat", prompt: "x", provider: "codex" },
+    });
     runs[1].options.onEvent?.({ kind: "toolUse", id: "u", name: "open_chat", input: { title: "Nested", prompt: "x" } });
     expect(store.getSnapshot().map((chat) => [chat.title, chat.provider])).toEqual([
       ["Orchestrator", "claude"],

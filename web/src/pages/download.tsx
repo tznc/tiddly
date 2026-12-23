@@ -1,9 +1,9 @@
-import Link from '@docusaurus/Link';
-import useDocusaurusContext from '@docusaurus/useDocusaurusContext';
-import useIsBrowser from '@docusaurus/useIsBrowser';
-import Layout from '@theme/Layout';
-import clsx from 'clsx';
-import type {ReactNode} from 'react';
+import Link from "@docusaurus/Link";
+import useDocusaurusContext from "@docusaurus/useDocusaurusContext";
+import useIsBrowser from "@docusaurus/useIsBrowser";
+import Layout from "@theme/Layout";
+import clsx from "clsx";
+import type { ReactNode } from "react";
 import {
   RELEASES_HREF,
   detectPlatform,
@@ -11,16 +11,28 @@ import {
   releaseAssets,
   type InstallerLink,
   type PlatformDownloads,
-} from '@site/src/lib/downloads';
-import styles from './download.module.css';
+} from "@site/src/lib/downloads";
+import styles from "./download.module.css";
+import JsonLd from "@site/src/components/JsonLd";
+import { softwareApplication } from "@site/src/lib/structured-data";
 
 const DownloadGlyph = (): ReactNode => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+  <svg
+    width="18"
+    height="18"
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
     <path d="M12 3v12m-5-5 5 5 5-5M4 20h16" />
   </svg>
 );
 
-const Installer = ({installer, className}: {installer: InstallerLink; className?: string}): ReactNode =>
+const Installer = ({ installer, className }: { installer: InstallerLink; className?: string }): ReactNode =>
   installer.disabled ? (
     // A store listing that is not live yet: shown, not linked.
     <span className={clsx(className, styles.disabled)} aria-disabled="true">
@@ -38,7 +50,7 @@ const Installer = ({installer, className}: {installer: InstallerLink; className?
 
 const PreviewTag = (): ReactNode => <span className={styles.preview}>Preview</span>;
 
-const Focus = ({platform, detected}: {platform: PlatformDownloads; detected: boolean}): ReactNode => (
+const Focus = ({ platform, detected }: { platform: PlatformDownloads; detected: boolean }): ReactNode => (
   <section className={styles.focus} aria-labelledby="focus-name">
     <div className={styles.focusHead}>
       <h2 id="focus-name">Download for {platform.name}</h2>
@@ -50,14 +62,18 @@ const Focus = ({platform, detected}: {platform: PlatformDownloads; detected: boo
         <Installer
           key={installer.href}
           installer={installer}
-          className={clsx('button button--lg', styles.row, i === 0 && !installer.disabled ? 'button--primary' : styles.secondary)}
+          className={clsx(
+            "button button--lg",
+            styles.row,
+            i === 0 && !installer.disabled ? "button--primary" : styles.secondary,
+          )}
         />
       ))}
     </div>
   </section>
 );
 
-const Others = ({platforms}: {platforms: PlatformDownloads[]}): ReactNode => (
+const Others = ({ platforms }: { platforms: PlatformDownloads[] }): ReactNode => (
   <section className={styles.others} aria-labelledby="others">
     <h2 id="others">Other platforms</h2>
     <ul className={styles.cards}>
@@ -78,7 +94,7 @@ const Others = ({platforms}: {platforms: PlatformDownloads[]}): ReactNode => (
 
 // Ported from treq's download page: the visitor's platform in front, the others below.
 export default function DownloadPage(): ReactNode {
-  const {siteConfig} = useDocusaurusContext();
+  const { siteConfig } = useDocusaurusContext();
   const version = String(siteConfig.customFields?.appVersion);
   const isBrowser = useIsBrowser();
   // The server render has no user agent, so it shows macOS first. The visitor's platform moves
@@ -87,17 +103,15 @@ export default function DownloadPage(): ReactNode {
   const [focus, ...others] = listPlatforms(releaseAssets(version), current);
 
   return (
-    <Layout
-      title="Download"
-      description="Download Tiddly for macOS, Windows, Linux, iOS and Android.">
+    <Layout title="Download" description="Download Tiddly for macOS, Windows, Linux, iOS and Android.">
+      <JsonLd data={[softwareApplication()]} />
       <main className={styles.page}>
         <header className={styles.intro}>
           <p className={styles.label}>Version {version}</p>
           <h1 className={styles.title}>Download Tiddly</h1>
-          <p className={styles.lead}>
-            Tiddly runs on macOS, Windows, Linux, iOS and Android.
-          </p>
+          <p className={styles.lead}>Tiddly runs on macOS, Windows, Linux, iOS and Android.</p>
           <p className={styles.links}>
+            <Link to="/docs/">Open an existing wiki</Link>
             <Link to="/docs/getting-started/installation/">Build it from source</Link>
             <a href={RELEASES_HREF} target="_blank" rel="noopener noreferrer">
               See every file on GitHub

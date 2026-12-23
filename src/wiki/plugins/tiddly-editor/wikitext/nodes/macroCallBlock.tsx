@@ -8,7 +8,7 @@ function macroCallSource(name: string, argsSource: string): string {
   return argsSource ? `<<${name} ${argsSource}>>` : `<<${name}>>`;
 }
 
-function MacroCallBlockView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
+function MacroCallBlockView({ node, updateAttributes, editor, getPos, extension }: NodeViewProps) {
   const focused = useBlockFocus(editor, getPos, node);
   const name = String(node.attrs.name ?? "");
   const argsSource = String(node.attrs.argsSource ?? "");
@@ -20,7 +20,7 @@ function MacroCallBlockView({ node, updateAttributes, editor, getPos }: NodeView
         onClick={() => focusBlock(editor, getPos)}
         className="cursor-text rounded-[8px] outline-none [&:hover]:bg-foreground/2"
       >
-        <WikitextPreview text={macroCallSource(name, argsSource)} inline />
+        <WikitextPreview text={macroCallSource(name, argsSource)} inline title={extension.options.tiddlerTitle} />
       </NodeViewWrapper>
     );
   }
@@ -48,8 +48,12 @@ function MacroCallBlockView({ node, updateAttributes, editor, getPos }: NodeView
   );
 }
 
-export const MacroCallBlock = Node.create({
+export const MacroCallBlock = Node.create<{ tiddlerTitle?: string }>({
   name: "macroCallBlock",
+  addOptions() {
+    // The note the block is in, so macros such as <<bibliography>> see it as currentTiddler.
+    return { tiddlerTitle: undefined };
+  },
   group: "block",
   atom: true,
   addAttributes() {

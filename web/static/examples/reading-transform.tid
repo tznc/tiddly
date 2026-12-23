@@ -1,0 +1,16 @@
+title: $:/plugins/user/reading-transform
+name: Reading save transform
+version: 1.0.0
+type: application/json
+plugin-type: plugin
+
+{
+  "tiddlers": {
+    "$:/plugins/user/reading-transform/transform.js": {
+      "title": "$:/plugins/user/reading-transform/transform.js",
+      "type": "application/javascript",
+      "module-type": "tiddly-save-transform",
+      "text": "exports.transform = function(title, fields, wiki) {\n  if (title !== \"Transform demo\") return null\n  return {...fields, reviewed: \"yes\"}\n}"
+    }
+  }
+}

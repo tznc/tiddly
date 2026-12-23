@@ -95,7 +95,9 @@ function parseActions(text: string | undefined): WorkflowAction[] {
     if (!parsed || !Array.isArray(parsed.actions)) return [];
     return parsed.actions.filter(
       (action): action is WorkflowAction =>
-        !!action && typeof action === "object" && ACTION_TYPES.includes((action as { type?: string }).type as WorkflowActionType),
+        !!action &&
+        typeof action === "object" &&
+        ACTION_TYPES.includes((action as { type?: string }).type as WorkflowActionType),
     );
   } catch {
     return [];
@@ -115,7 +117,8 @@ export function parseWorkflowTiddler(fields: Record<string, string>): WorkflowDe
     dailyTime: fields[FIELD_DAILY_TIME] || "09:00",
     onSaveFilter: fields[FIELD_ONSAVE_FILTER] ?? "",
     lastRun: fields[FIELD_LAST_RUN] || undefined,
-    lastStatus: fields[FIELD_LAST_STATUS] === "error" ? "error" : fields[FIELD_LAST_STATUS] === "success" ? "success" : undefined,
+    lastStatus:
+      fields[FIELD_LAST_STATUS] === "error" ? "error" : fields[FIELD_LAST_STATUS] === "success" ? "success" : undefined,
     lastMessage: fields[FIELD_LAST_MESSAGE] || undefined,
     actions: parseActions(fields.text),
   };
@@ -128,7 +131,10 @@ function mergedWorkflowTags(existingTags: string | undefined): string {
 }
 
 /** Builds the tiddler fields to persist for `definition`, preserving any other existing fields. */
-export function workflowToFields(definition: WorkflowDefinition, existing: Record<string, string> = {}): Record<string, string> {
+export function workflowToFields(
+  definition: WorkflowDefinition,
+  existing: Record<string, string> = {},
+): Record<string, string> {
   return {
     ...existing,
     title: definition.title,
@@ -143,7 +149,9 @@ export function workflowToFields(definition: WorkflowDefinition, existing: Recor
   };
 }
 
-export function triggerSummary(definition: Pick<WorkflowDefinition, "trigger" | "intervalMinutes" | "dailyTime" | "onSaveFilter">): string {
+export function triggerSummary(
+  definition: Pick<WorkflowDefinition, "trigger" | "intervalMinutes" | "dailyTime" | "onSaveFilter">,
+): string {
   switch (definition.trigger) {
     case "interval":
       return `Every ${definition.intervalMinutes}m`;

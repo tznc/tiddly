@@ -1,0 +1,77 @@
+[
+  {
+    "name": "done without a repeater stamps closed",
+    "fields": { "todo": "TODO" },
+    "next": "DONE",
+    "now": "2026-12-18T10:00",
+    "patch": { "todo": "DONE", "closed": "2026-12-18T10:00" }
+  },
+  {
+    "name": "+ shifts once",
+    "fields": { "todo": "TODO", "scheduled": "2026-12-10T09:00 +1w" },
+    "next": "DONE",
+    "now": "2026-12-18T10:00",
+    "patch": { "todo": "TODO", "scheduled": "2026-12-17T09:00 +1w", "last-repeat": "2026-12-18T10:00" }
+  },
+  {
+    "name": "++ shifts into the future",
+    "fields": { "todo": "NEXT", "scheduled": "2026-12-10 ++1w" },
+    "next": "DONE",
+    "now": "2026-12-18T10:00",
+    "patch": { "todo": "TODO", "scheduled": "2026-12-24 ++1w", "last-repeat": "2026-12-18T10:00" }
+  },
+  {
+    "name": ".+ shifts from today",
+    "fields": { "todo": "TODO", "deadline": "2026-12-01 .+2d -1d" },
+    "next": "DONE",
+    "now": "2026-12-18T10:00",
+    "patch": { "todo": "TODO", "deadline": "2026-12-20 .+2d -1d", "last-repeat": "2026-12-18T10:00" }
+  },
+  {
+    "name": "months roll day overflow forward",
+    "fields": { "todo": "TODO", "scheduled": "2026-01-31 +1m" },
+    "next": "DONE",
+    "now": "2026-02-01T08:00",
+    "patch": { "todo": "TODO", "scheduled": "2026-03-03 +1m", "last-repeat": "2026-02-01T08:00" }
+  },
+  {
+    "name": "hourly .+ counts from now",
+    "fields": { "todo": "TODO", "scheduled": "2026-12-18T09:00 .+3h" },
+    "next": "DONE",
+    "now": "2026-12-18T10:30",
+    "patch": { "todo": "TODO", "scheduled": "2026-12-18T13:30 .+3h", "last-repeat": "2026-12-18T10:30" }
+  },
+  {
+    "name": "both dates repeat",
+    "fields": { "todo": "TODO", "scheduled": "2026-12-18 +1d", "deadline": "2026-12-20 +1w -2d" },
+    "next": "DONE",
+    "now": "2026-12-18T10:00",
+    "patch": {
+      "todo": "TODO",
+      "scheduled": "2026-12-19 +1d",
+      "deadline": "2026-12-27 +1w -2d",
+      "last-repeat": "2026-12-18T10:00"
+    }
+  },
+  {
+    "name": "reopening clears closed",
+    "fields": { "todo": "DONE", "closed": "2026-12-01T10:00" },
+    "next": "TODO",
+    "now": "2026-12-18T10:00",
+    "patch": { "todo": "TODO", "closed": null }
+  },
+  {
+    "name": "done to done keeps closed",
+    "fields": { "todo": "DONE", "closed": "2026-12-01T10:00" },
+    "next": "CANCELLED",
+    "now": "2026-12-18T10:00",
+    "patch": { "todo": "CANCELLED" }
+  },
+  {
+    "name": "clearing the keyword",
+    "fields": { "todo": "TODO" },
+    "next": "",
+    "now": "2026-12-18T10:00",
+    "patch": { "todo": null }
+  }
+]

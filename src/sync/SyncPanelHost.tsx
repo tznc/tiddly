@@ -3,14 +3,36 @@ import { listen } from "@tauri-apps/api/event";
 import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
-import { syncEnable, syncErrorCode, syncJoin, syncRestoreKeys, syncSetupKeys } from "../lib/api";
+import {
+  syncApproveLink,
+  syncEnable,
+  syncErrorCode,
+  syncFinishLink,
+  syncJoin,
+  syncListDevices,
+  syncRequestLink,
+  syncRestoreKeys,
+  syncSetupKeys,
+  syncSignOut,
+  syncUnlinkDevice,
+  webMoveToAccount,
+  collabAcceptInvite,
+  collabMyInvites,
+} from "../lib/api";
 import { supabase } from "./auth";
+import { switchToAccountWiki } from "../web/open-wiki";
 import { completeSignIn, startGoogleSignIn } from "./oauth";
 import { SyncPanel, type SyncPanelActions } from "./SyncPanel";
 import { useSync } from "./SyncProvider";
 
 /** Emitted by the native File > Sync… menu item. */
 export const OPEN_SYNC_EVENT = "open-sync";
+
+const isWeb = import.meta.env.MODE === "web";
+
+/** On the web, Google sign-in leaves the page and comes back to it with a
+ * `?code=` that supabase-js exchanges (detectSessionInUrl); reopen the panel. */
+const returnedFromSignIn = isWeb && new URLSearchParams(window.location.search).has("code");
 
 /** Sync errors arrive as "<code>: <message>"; the panel shows the message. */
 const readable = (error: unknown) => {
@@ -21,12 +43,16 @@ const readable = (error: unknown) => {
 /** Binds the sync panel to supabase-js, the sync commands and the driver. */
 export const SyncPanelHost = () => {
   const sync = useSync();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(returnedFromSignIn);
 
   useEffect(() => {
     const unlisten = listen(OPEN_SYNC_EVENT, () => setOpen(true));
+    // The wiki iframe asks for it too, e.g. the AI plugin's upgrade prompt.
+    const onMessage = (event: MessageEvent) => event.data?.type === "tiddly:open-sync" && setOpen(true);
+    window.addEventListener("message", onMessage);
     return () => {
       void unlisten.then((fn) => fn());
+      window.removeEventListener("message", onMessage);
     };
   }, []);
 
@@ -54,35 +80,56 @@ export const SyncPanelHost = () => {
   const { driver, state } = sync;
   const client = supabase;
 
-  const command = async (call: () => Promise<unknown>) => {
+  const command = async <T,>(call: () => Promise<T>): Promise<T> => {
+    let result: T;
     try {
-      await call();
+      result = await call();
     } catch (error) {
       const code = syncErrorCode(error);
       if (code) driver.noteError(code);
       throw readable(error);
     }
     driver.requestNow();
+    return result;
   };
 
   const actions: SyncPanelActions = {
-    signInWithGoogle: () => startGoogleSignIn(client, openUrl),
-    setupKeys: (passphrase) => command(() => syncSetupKeys(passphrase)),
-    restoreKeys: (passphrase) => command(() => syncRestoreKeys(passphrase)),
-    enable: () => command(syncEnable),
+    signInWithGoogle: () =>
+      isWeb
+        ? startGoogleSignIn(client, async (url) => window.location.assign(url), window.location.href)
+        : startGoogleSignIn(client, openUrl),
+    setupKeys: () => command(syncSetupKeys),
+    restoreKeys: (recoveryKey) => command(() => syncRestoreKeys(recoveryKey)),
+    requestLink: syncRequestLink,
+    // Refresh status only once linked, not on every poll.
+    finishLink: async () => (await syncFinishLink()) && (await command(async () => true)),
+    approveLink: (code) => command(() => syncApproveLink(code)),
+    listDevices: syncListDevices,
+    unlinkDevice: (id) => command(() => syncUnlinkDevice(id)),
+    listInvites: collabMyInvites,
+    acceptInvite: collabAcceptInvite,
+    enable: async () => {
+      const saved: unknown = await command(syncEnable);
+      // On the web the unsaved wiki becomes the account wiki: reopen on its address.
+      if (isWeb) {
+        const { wikiId } = saved as { wikiId: string };
+        await switchToAccountWiki(wikiId, webMoveToAccount, client, async (url) => window.location.assign(url));
+      }
+    },
     listWikis: async () => {
       const { data, error } = await client.from("wikis").select("id, created_at").order("created_at");
       if (error) throw error;
       return data.map((row) => ({ id: row.id as string, createdAt: row.created_at as string }));
     },
-    join: (wikiId) => command(() => syncJoin(wikiId)),
+    join: async (wikiId) => void (await command(() => syncJoin(wikiId))),
     syncNow: driver.requestNow,
-    openBilling: async (action) => {
-      const { data, error } = await client.functions.invoke<{ url: string }>("billing", { body: { action } });
-      if (error || !data?.url) throw error ?? new Error("Billing is unavailable right now.");
-      await openUrl(data.url);
+    openWeb: async (page) => {
+      if (isWeb) window.open(`/${page}/`, "_blank", "noopener");
+      else await openUrl(`https://tiddly.app/${page}/`);
     },
     signOut: async () => {
+      // Wipe the key first: a failed server sign-out must not leave it behind.
+      await syncSignOut();
       const { error } = await client.auth.signOut();
       if (error) throw error;
     },

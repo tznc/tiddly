@@ -10,6 +10,7 @@ import { createRoot, type Root } from "react-dom/client";
 
 import { CalendarPage, type CalendarWikiAdapter } from "./calendar";
 import type { TwRequire } from "../lib/tw-widget";
+import { anchorTag } from "../anchors";
 
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -17,7 +18,15 @@ type Wiki = {
   deleteTiddler(title: string): void;
   tiddlerExists(title: string): boolean;
   filterTiddlers(filter: string, widgetCtx?: unknown): string[];
+  makeTranscludeWidget(title: string, options: Record<string, unknown>): ViewWidget;
 };
+
+type ViewWidget = {
+  render(parent: Element, nextSibling: Element | null): void;
+  refresh(changes: Record<string, boolean>): boolean;
+};
+
+const VIEWS_FILTER = `[all[shadows+tiddlers]tag[${anchorTag("calendar-views")}]!has[draft.of]]`;
 
 interface WidgetInstance {
   initialise(parseTreeNode: unknown, options: unknown): void;
@@ -30,6 +39,8 @@ interface WidgetInstance {
   parentDomNode?: Element | null;
   dispatchEvent(event: Record<string, unknown>): boolean;
   wiki: Wiki;
+  /** Mounted calendar-views tabs, refreshed with this widget. */
+  __views: Set<ViewWidget>;
 }
 
 const Widget = require("$:/core/modules/widgets/widget.js").widget;
@@ -53,6 +64,21 @@ function buildAdapter(self: WidgetInstance): CalendarWikiAdapter {
     navigate: (title) => {
       self.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     },
+    listViews: () =>
+      wiki.filterTiddlers(VIEWS_FILTER, self).map((title) => {
+        const caption = wiki.getTiddler(title)?.fields.caption;
+        return { title, caption: typeof caption === "string" && caption ? caption : title };
+      }),
+    mountView: (container, title) => {
+      // Parented to this widget so tm-navigate and friends reach the story's navigator.
+      const view = wiki.makeTranscludeWidget(title, { document, parentWidget: self, parseAsInline: false });
+      view.render(container, null);
+      self.__views.add(view);
+      return () => {
+        self.__views.delete(view);
+        container.replaceChildren();
+      };
+    },
   };
 }
 
@@ -62,10 +88,15 @@ interface CalendarPageInstance extends WidgetInstance {
 
 function CalendarPageWidget(this: CalendarPageInstance, parseTreeNode: unknown, options: unknown) {
   this.initialise(parseTreeNode, options);
+  this.__views = new Set();
 }
 CalendarPageWidget.prototype = new Widget(undefined, undefined);
 
-CalendarPageWidget.prototype.render = function (this: CalendarPageInstance, parent: Element, nextSibling: Element | null) {
+CalendarPageWidget.prototype.render = function (
+  this: CalendarPageInstance,
+  parent: Element,
+  nextSibling: Element | null,
+) {
   this.parentDomNode = parent;
   this.computeAttributes();
   this.execute();
@@ -83,6 +114,7 @@ CalendarPageWidget.prototype.refresh = function (this: CalendarPageInstance, cha
   const significant = Object.keys(changedTiddlers).some(
     (title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/"),
   );
+  for (const view of this.__views) view.refresh(changedTiddlers);
   if (significant && typeof window !== "undefined") {
     window.dispatchEvent(new CustomEvent(CALENDAR_CHANGED_EVENT));
   }

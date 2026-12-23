@@ -1,0 +1,102 @@
+import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer, type NodeViewProps } from "@tiptap/react";
+import { useState } from "react";
+
+import { findCodeBlocks } from "../tiddly-org/babel-core";
+import { runAndReport } from "../tiddly-org/babel-deps";
+import { showMessage } from "../tiddly-org/babel-ui";
+import { BabelCodeBlockBase, babelIndexAt, isMobileUserAgent, joinInfo, splitInfo } from "./babel-codeblock";
+
+declare const $tw: {
+  wiki: { getTiddlerText(title: string): string | undefined };
+};
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** True once the wiki text holds this block as the editor shows it (the editor saves after a short debounce). */
+const savedAs = async (title: string, index: number, info: string, code: string) => {
+  const { lang, args } = splitInfo(info);
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const block = findCodeBlocks($tw.wiki.getTiddlerText(title) ?? "")[index];
+    if (block && block.lang === lang && block.headerArgs === args && block.code === code) return true;
+    await sleep(100);
+  }
+  return false;
+};
+
+const BabelCodeBlockView = ({ node, updateAttributes, editor, getPos, extension }: NodeViewProps) => {
+  const [running, setRunning] = useState(false);
+  const info = String(node.attrs.language ?? "");
+  const { lang, args } = splitInfo(info);
+  const title = String(extension.options.title ?? "");
+  const pos = typeof getPos === "function" ? getPos() : undefined;
+  const index = pos === undefined ? -1 : babelIndexAt(editor.state.doc, pos);
+  const canRun = index >= 0 && title && (lang === "filter" || !isMobileUserAgent(navigator.userAgent));
+
+  const run = async () => {
+    setRunning(true);
+    try {
+      if (await savedAs(title, index, info, node.textContent)) await runAndReport(title, index);
+      else await showMessage("Code block not saved yet", "Wait a moment and click Run again.");
+    } finally {
+      setRunning(false);
+    }
+  };
+
+  return (
+    <NodeViewWrapper data-block="babelCodeBlock" className="my-2 rounded-[8px] border border-border bg-foreground/2">
+      <div
+        contentEditable={false}
+        className="flex items-center gap-2 border-b border-border px-2 py-1 font-mono text-xs"
+      >
+        <input
+          aria-label="Language"
+          value={lang}
+          disabled={!editor.isEditable}
+          onChange={(event) =>
+            updateAttributes({
+              language: joinInfo(event.target.value, args) || null,
+            })
+          }
+          placeholder="language"
+          className="w-20 bg-transparent text-foreground outline-none"
+        />
+        <input
+          aria-label="Header args"
+          value={args}
+          disabled={!editor.isEditable}
+          onChange={(event) =>
+            updateAttributes({
+              language: joinInfo(lang, event.target.value) || null,
+            })
+          }
+          placeholder={index >= 0 ? ":results output" : ""}
+          className="min-w-0 flex-1 bg-transparent text-muted-foreground outline-none"
+        />
+        {canRun ? (
+          <button
+            type="button"
+            disabled={running}
+            onClick={() => void run()}
+            title={`Run this ${lang} block`}
+            className="rounded border border-border bg-background px-2 py-0.5 font-sans text-xs shadow-sm"
+          >
+            {running ? "Running…" : "Run"}
+          </button>
+        ) : null}
+      </div>
+      <pre className="m-0 overflow-x-auto px-3 py-2 font-mono text-sm">
+        <NodeViewContent<"code"> as="code" />
+      </pre>
+    </NodeViewWrapper>
+  );
+};
+
+/** Code block with a language + header-args line and a Run button for babel languages. */
+export const BabelCodeBlock = BabelCodeBlockBase.extend<{ title: string }>({
+  addOptions() {
+    return { ...this.parent?.(), title: "" } as ReturnType<NonNullable<typeof this.parent>> & { title: string };
+  },
+  addNodeView() {
+    return ReactNodeViewRenderer(BabelCodeBlockView);
+  },
+});

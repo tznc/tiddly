@@ -73,6 +73,27 @@ For **React UI**, default to **[shadcn/ui](https://ui.shadcn.com/)** (this repo�
 
 `src/TiddlerImportDropzone.tsx` (mounted in `Wiki.tsx`, only while a wiki is open) listens for Tauri's native window drag-drop event (`getCurrentWebview().onDragDropEvent`, `@tauri-apps/api/webview`). This is a whole-window OS-level file drop, not an HTML5 `dataTransfer` listener, so it also catches a tiddler dragged out of a TiddlyWiki open in a real browser tab — browsers hand off a dragged tiddler to the OS as a real (temporary) file, the same mechanism that lets you drag a tiddler onto the desktop to save it. Dropped `.tid` / `.json` paths are filtered by `src/wiki-import.ts`. Because the dropped content is untrusted (a tiddler can carry wikitext macros, embedded scripts, or — via a JSON plugin-shaped export — a `$:/plugins/...` tiddler that runs arbitrary JS the next time the wiki loads), the drop always opens a shadcn `AlertDialog` (`src/components/alert-dialog.tsx`) naming the file(s) before anything is written; only confirming sends them to the shell-level `import_tiddler_files` command (`src/lib/api.ts` → `lib.rs:import_tiddler_files` → `WikiStore::import_file`, `app_core/mod.rs`), which parses each file and writes tiddlers via the same `save_tiddler` path as `tw_put_tiddler`. `import_tiddler_files` is a **shell** command, not a syncadaptor command, so it does not carry the `tw_` prefix. After a successful import, the shell posts `{ type: "tiddly:tiddlers-imported" }` into the iframe so `tiddly-shell.tsx` can call `$tw.syncer.syncFromServer()` and pick up the new tiddlers immediately instead of waiting for the next poll.
 
+### Citations (`tiddly-cite`)
+
+The iframe plugin [`src/wiki/plugins/tiddly-cite/`](src/wiki/plugins/tiddly-cite/) parses Pandoc citations (`[@key]`) and asks Rust to format them. Formatting runs in Rust with Weavon (`weavon` crate, citeproc):
+
+- [`cite.rs`](src-tauri/src/cite.rs) formats citations and bibliographies. It holds the five bundled CSL styles from [`src-tauri/styles/`](src-tauri/styles/). The default style is `apa`.
+- [`cite_sources.rs`](src-tauri/src/cite_sources.rs) stores the source list of each wiki in SQLite and caches parsed library files. `LibraryCache::references` looks up keys in library files, then Zotero, then the saved CSL JSON copies that the caller passes.
+- [`zotero.rs`](src-tauri/src/zotero.rs) calls the Better BibTeX JSON-RPC and CAYW endpoints on `localhost:23119`.
+
+The commands are shell commands, so they carry no `tw_` prefix: `cite_render`, `cite_references`, `cite_styles`, `cite_sources`, `cite_add_source`, `cite_remove_source`, `cite_library`, `zotero_search`, `zotero_cayw`, `zotero_status` and `pick_bibliography_files`.
+
+The plugin keeps one `@key` reference tiddler for each cited source. Its `cite-csl` field is the saved copy that formats citations when Zotero is closed. The editor parts are in `tiddly-editor`: `citation-picker.ts` (`[@` picker) and `citation-chips.ts` (formatted chips). User docs: [`web/docs/reference/plugins/tiddly-cite.md`](web/docs/reference/plugins/tiddly-cite.md).
+
+## Web app on tiddly.app
+
+The Docusaurus site in [`web/`](web/) hosts the web app. There is no separate Vite web build.
+
+- [`web/plugins/app-shell.ts`](web/plugins/app-shell.ts) adds a route for each entry in `APP_ROUTES` ([`src/web/routes.ts`](src/web/routes.ts)) and for `/app/`. Each route renders [`AppShell`](web/src/components/AppShell/index.tsx), which lazy-loads `src/App` through [`src/web/entry.tsx`](src/web/entry.tsx) in the browser only. The plugin aliases `react` to the site's copy, so only one React loads.
+- The plugin runs `npm run build:wiki` (wiki iframe → `/app/wiki/index.html`) and `npm run build:app-css` (Tailwind → `/app/app.css`) from the repository root. Only app routes link `app.css`. The script removes Tailwind's cascade layers, so the site's layered CSS cannot override the app.
+- No middleware runs on tiddly.app. After the build, the plugin writes Cloudflare Pages `_redirects` (`/settings/*` and `/invite/*` serve their page) and `_headers` (CSP with the pages' inline-script hash, and noindex). The dashboard opens a synced wiki at `/app/?wiki=<owner>/<slug>`. Published wikis are on pub.tiddly.app, served by [`cloudflare/pub-worker`](cloudflare/pub-worker/).
+- Deploy Web builds the wasm core (`src-tauri/web-core`) into `web/build/app/core/` and deploys `web/build`.
+
 ## Syncadaptor Lifecycle
 
 The compiled syncadaptor (`src/wiki/template-src/tauri-syncadaptor.ts`) is bundled into the wiki by the Vite plugin (see below). TW's syncer calls:
@@ -209,6 +230,18 @@ Use **Recommended layout: first-party plugin (this repo)** for where files live 
 
 - **[`tests/bundler.test.ts`](tests/bundler.test.ts)** — For standalone widget **`.tid`** outputs under `.generated/template/tiddlers/`, extend **`widgetBundleCases`** so the stripped bundle **`exports`** the expected **`module-type: widget`** keys under the stub **`$tw`**. For **`application/json` plugin packs**, add expectations like **`tiddly-editor`**: parsed **`tiddlers`** entries, **`module-type`**, and critical inner **`title`** fields.
 - **Colocated `*.test.ts`** — Prefer for pure helpers and algorithms that should not depend on evaluating the emitted widget bundle.
+
+## Formal verification (LemmaScript, Lean backend)
+
+[LemmaScript](https://github.com/midspiral/LemmaScript) translates `//@`-annotated TypeScript into Lean 4 ([Velvet 2](https://github.com/namin/velvet)), so pure plugin logic can carry machine-checked proofs.
+
+- **Setup** — install [elan](https://github.com/leanprover/elan), then clone the Lean dependencies as siblings of this repo:
+  `git clone https://github.com/midspiral/LemmaScript.git ../LemmaScript` and `git clone --branch lemma2 https://github.com/namin/velvet.git ../velvet`. Run `lake exe cache get` once to download prebuilt Mathlib.
+- **Run** — `npm run verify` regenerates Lean from every file in `LemmaScript-files.txt` (`npm run verify:gen`), then runs `lake build`. CI runs the same check in `.github/workflows/lemmascript.yml` and fails if a committed generated file is stale.
+- **Files** — for `foo.ts` with `//@ lean-module <plugin>-<file>`: `<m>.types.lean` and `<m>.def.lean` are generated (commit them, never edit); `<m>.spec.lean` (ghost definitions, lemmas) and `<m>.proof.lean` (`prove_correct`) are hand-written. Lean module names are global, so always set `//@ lean-module` with a plugin prefix.
+- **Add a module** — mark the function `//@ verify`, add the file to `LemmaScript-files.txt` and to the `changes` job's path list in `lemmascript.yml`, and add a `lean_lib` with its `types` / `spec` / `def` / `proof` roots to `lakefile.lean`. Wrap code outside the supported subset (nested `Array.from`, regex, `$tw`) in an `//@ extern` helper rather than verifying it. Do not add `//@ ensures` to an extern unless needed: it becomes a trusted axiom.
+- **Lean backend limits (v0.6.22)** — a type with a `Record`/`Map` field fails to build (no `DecidableEq` for `Std.HashMap`); mark such types `//@ skip` and verify only code that does not touch them (see `trash-core.ts`). Velvet checks loop invariants on `break`, so prefer a loop condition over pushing and then breaking (see `columnsForSelection`). `.indexOf()` and object spread of a `Record` are unsupported.
+- **Pin** — the `lemmascript@` version in `package.json` and `ls-ref` in the workflow must match, or generated files differ between local runs and CI.
 
 ## Known Pitfalls
 

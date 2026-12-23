@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import { STYLE_TAG, TIDDLY_THEME } from "../src/themes/contract";
 
 const GENERATED_TIDDLERS = path.join(process.cwd(), "src/wiki/.generated/template/tiddlers");
 const PUBLIC_WIKI_INDEX = path.join(process.cwd(), "public/wiki/index.html");
@@ -55,7 +56,13 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-shell/widgets",
-    browserExportKeys: ["tiddly-header", "tiddly-journal-manager", "tiddly-ai-actions", "tiddly-agent-board", "tiddly-agent-dock"],
+    browserExportKeys: [
+      "tiddly-header",
+      "tiddly-journal-manager",
+      "tiddly-ai-actions",
+      "tiddly-agent-board",
+      "tiddly-agent-dock",
+    ],
   },
   {
     moduleTitle: "$:/plugins/tiddly-cmdk/cmdk.js",
@@ -86,8 +93,28 @@ const widgetBundleCases: WidgetBundleCase[] = [
     browserExportKeys: ["tiddly-history-button"],
   },
   {
+    moduleTitle: "$:/plugins/tiddly-collab/collab.js",
+    browserExportKeys: ["tiddly-collab-share", "tiddly-collab-presence", "tiddly-collab-editing"],
+  },
+  {
+    moduleTitle: "$:/plugins/tiddly-docs/docs.js",
+    browserExportKeys: ["tiddly-docs-export-button", "tiddly-docs-preview"],
+  },
+  {
     moduleTitle: "$:/plugins/tiddly-srs/review.js",
     browserExportKeys: ["tiddly-srs-review", "tiddly-srs-home"],
+  },
+  {
+    moduleTitle: "$:/plugins/tiddly-cite/cite.js",
+    browserExportKeys: ["tiddly-cite"],
+  },
+  {
+    moduleTitle: "$:/plugins/tiddly-cite/bibliography.js",
+    browserExportKeys: ["tiddly-bibliography"],
+  },
+  {
+    moduleTitle: "$:/plugins/tiddly-org/macro-widget.js",
+    browserExportKeys: ["org-macro", "org-macro-value"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-bullets/bullets.js",
@@ -109,8 +136,34 @@ const widgetBundleCases: WidgetBundleCase[] = [
     ],
   },
   {
+    moduleTitle: "$:/plugins/tiddly-org/org.js",
+    browserExportKeys: [
+      "action-settodo",
+      "action-cyclepriority",
+      "tiddly-org-agenda",
+      "tiddly-org-today",
+      "org-cookie",
+    ],
+  },
+  {
+    moduleTitle: "$:/plugins/tiddly-org/org-editor.js",
+    browserExportKeys: ["org-source-editor"],
+  },
+  {
     moduleTitle: "$:/plugins/tiddly-tree/tree.js",
     browserExportKeys: ["tiddly-tree-page"],
+  },
+  {
+    moduleTitle: "$:/plugins/tiddly-canvas/canvas.js",
+    browserExportKeys: ["tiddly-canvas-pane"],
+  },
+  {
+    moduleTitle: "$:/plugins/tiddly-pdf/viewer.js",
+    browserExportKeys: ["tiddly-pdf-viewer", "action-pdf-open-beside"],
+  },
+  {
+    moduleTitle: "$:/plugins/tiddly-excalidraw/excalidraw.js",
+    browserExportKeys: ["excalidraw"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-workflows/workflows.js",
@@ -167,6 +220,37 @@ for (const { moduleTitle, browserExportKeys } of widgetBundleCases) {
   });
 }
 
+describe("bundler: tiddly-pdf", () => {
+  it("ships pdf.js as a library module and its worker as text", async () => {
+    const pdfjs = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-pdf/pdfjs.js");
+    const module: { exports: Record<string, unknown> } = { exports: {} };
+    new Function("exports", "module", pdfjs)(module.exports, module);
+    expect(typeof module.exports.getDocument).toBe("function");
+    expect(await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-pdf/pdf.worker.js")).toContain(
+      "WorkerMessageHandler",
+    );
+    const pdfLib = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-pdf/pdf-lib.js");
+    const lib: { exports: Record<string, unknown> } = { exports: {} };
+    new Function("exports", "module", pdfLib)(lib.exports, lib);
+    expect(typeof (lib.exports.PDFDocument as { load?: unknown })?.load).toBe("function");
+    const gc = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-pdf/snapshot-gc.js");
+    const gcExports: Record<string, unknown> = {};
+    new Function("exports", "$tw", gc)(gcExports, { browser: true });
+    expect(gcExports.name).toBe("tiddly-pdf-snapshot-gc");
+    expect(typeof gcExports.startup).toBe("function");
+  });
+});
+
+describe("bundler: tiddly-org macro library pack", () => {
+  it("ships the built-in Org macros as shadow tiddlers", async () => {
+    const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, "tiddly-org-macros.plugin.tid"), "utf8");
+    const { tiddlers } = JSON.parse(stripTidHeader(raw)) as { tiddlers: Record<string, Record<string, string>> };
+    for (const name of ["title", "author", "date", "time", "modification-time", "property", "keyword", "n"]) {
+      expect(tiddlers[`$:/org-macros/${name}`]?.tags).toBe("$:/tags/Macro/Org");
+    }
+  });
+});
+
 describe("bundler: tiddly-editor plugin pack", () => {
   let tiddlers: Record<string, Record<string, string>> = {};
 
@@ -180,6 +264,12 @@ describe("bundler: tiddly-editor plugin pack", () => {
   it("contains plugin.info-derived metadata and widget module", () => {
     expect(tiddlers["$:/plugins/tiddly-editor/widgets"]).toBeDefined();
     expect(tiddlers["$:/plugins/tiddly-editor/widgets"]["module-type"]).toBe("widget");
+  });
+
+  it("ships the Markdown storage save transform", () => {
+    const transform = tiddlers["$:/plugins/tiddly-editor/markdown-storage.js"];
+    expect(transform["module-type"]).toBe("tiddly-save-transform");
+    expect(transform.text).toContain("transform");
   });
 
   it("does not require standalone stylesheet tiddler", () => {
@@ -215,15 +305,17 @@ describe("bundler: built wiki html includes tiddly-editor runtime assets", () =>
     expect(html).toContain('\\"$:/plugins/tiddly-editor/widgets\\":{');
     expect(html).toContain('"module-type":"widget"');
     expect(html).toContain('"title":"$:/core/ui/EditTemplate/body"');
-    expect(html).toContain('\\u003C$tiddly-editor tiddler=\\u003C\\u003CcurrentTiddler>>/>');
+    expect(html).toContain("\\u003C$tiddly-editor tiddler=\\u003C\\u003CcurrentTiddler>>/>");
   });
 });
 
 describe("bundler: tiddly-theme plugin pack", () => {
   let tiddlers: Record<string, Record<string, string>> = {};
+  let header = "";
 
   beforeAll(async () => {
     const raw = await fs.readFile(path.join(GENERATED_TIDDLERS, "tiddly-theme.tid"), "utf8");
+    header = raw.slice(0, raw.indexOf("\n\n"));
     const body = stripTidHeader(raw);
     const parsed = JSON.parse(body) as { tiddlers: Record<string, Record<string, string>> };
     tiddlers = parsed.tiddlers;
@@ -248,6 +340,16 @@ describe("bundler: tiddly-theme plugin pack", () => {
     expect(fonts.text).not.toContain("./files/");
   });
 
+  it("declares both color schemes and ships each Tiddly style as a theme style tiddler", () => {
+    expect(header).toContain("tiddly-color-schemes: light dark");
+    for (const style of TIDDLY_THEME.styles) {
+      const tiddler = tiddlers[style.title];
+      expect(tiddler).toBeDefined();
+      expect(tiddler.tags).toBe(STYLE_TAG);
+      expect(tiddler.caption).toBe(style.caption);
+    }
+  });
+
   it("imports TiddlyWiki's global macros in the page template, so $:/ControlPanel can render its tabs", () => {
     const pageTemplate = tiddlers["$:/core/ui/PageTemplate"];
     expect(pageTemplate).toBeDefined();
@@ -257,19 +359,29 @@ describe("bundler: tiddly-theme plugin pack", () => {
 
 describe("bundler: Tiddly palette", () => {
   const dictionary = (text: string) =>
-    new Map(text.split("\n").filter((line) => line.includes(":")).map((line) => {
-      const i = line.indexOf(":");
-      return [line.slice(0, i).trim(), line.slice(i + 1).trim()] as const;
-    }));
+    new Map(
+      text
+        .split("\n")
+        .filter((line) => line.includes(":"))
+        .map((line) => {
+          const i = line.indexOf(":");
+          return [line.slice(0, i).trim(), line.slice(i + 1).trim()] as const;
+        }),
+    );
   let tiddlers = new Map<string, Record<string, string>>();
   let vanillaKeys: string[] = [];
 
   beforeAll(async () => {
     const html = await fs.readFile(PUBLIC_WIKI_INDEX, "utf8");
-    for (const [, json] of html.matchAll(/<script class="tiddlywiki-tiddler-store" type="application\/json">([\s\S]*?)<\/script>/g)) {
+    for (const [, json] of html.matchAll(
+      /<script class="tiddlywiki-tiddler-store" type="application\/json">([\s\S]*?)<\/script>/g,
+    )) {
       for (const tiddler of JSON.parse(json) as Record<string, string>[]) tiddlers.set(tiddler.title, tiddler);
     }
-    const vanilla = await fs.readFile(path.join(process.cwd(), "node_modules/tiddlywiki/core/palettes/Vanilla.tid"), "utf8");
+    const vanilla = await fs.readFile(
+      path.join(process.cwd(), "node_modules/tiddlywiki/core/palettes/Vanilla.tid"),
+      "utf8",
+    );
     vanillaKeys = [...dictionary(stripTidHeader(vanilla)).keys()];
   });
 
@@ -311,5 +423,256 @@ describe("bundler: tiddly-srs cloze wikirule", () => {
       attributes: { class: { value: "tiddly-cloze" }, title: { value: "organelle" } },
       children: [{ type: "text", text: "mitochondria" }],
     });
+  });
+});
+
+describe("bundler: tiddly-org macro wikirule", () => {
+  const ruleFor = async (source: string) => {
+    const rule: Record<string, unknown> = {};
+    new Function("exports", await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-org/macro-rule.js"))(rule);
+    const wiki = {
+      filterTiddlers: (filter: string) => (filter.includes("tag[") ? ["$:/org-macros/greet"] : []),
+      getTiddler: () => ({ fields: { text: "Hello $1" } }),
+      getGlobalCache: (_name: string, init: () => unknown) => init(),
+    };
+    const self = { is: { inline: true }, parser: { pos: 0, source, wiki } };
+    (rule.init as (parser: unknown) => void).call(self, self.parser);
+    return { rule, self, at: (rule.findNextMatch as (pos: number) => number | undefined).call(self, 0) };
+  };
+
+  it("turns {{{greet(a, b\\, c)}}} into an org-macro widget", async () => {
+    const { rule, self, at } = await ruleFor("Say {{{greet(a, b\\, c)}}}!");
+    expect(rule.name).toBe("orgmacro");
+    expect(rule.types).toEqual({ inline: true, block: true });
+    expect(at).toBe(4);
+    const [node] = (rule.parse as () => Array<Record<string, unknown>>).call(self);
+    expect(node).toMatchObject({
+      type: "org-macro",
+      attributes: { name: { value: "greet" }, args: { value: '["a","b, c"]' } },
+    });
+    expect(self.parser.pos).toBe("Say {{{greet(a, b\\, c)}}}".length);
+  });
+});
+
+describe("bundler: tiddly-cite wikirule", () => {
+  const parseWith = async (text: string) => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/cite-rule.js");
+    const rule: Record<string, unknown> = {};
+    new Function("exports", source)(rule);
+    const self = { parser: { pos: 0 }, matchRegExp: /x/, match: [] as unknown as RegExpExecArray };
+    (rule.init as (parser: { pos: number }) => void).call(self, self.parser);
+    self.matchRegExp.lastIndex = 0;
+    self.match = self.matchRegExp.exec(text)!;
+    const nodes = (rule.parse as () => Array<Record<string, unknown>>).call(self);
+    return { rule, self, nodes };
+  };
+
+  it("turns a Pandoc citation group into a tiddly-cite widget", async () => {
+    const { rule, self, nodes } = await parseWith("As [see @smith2024, p. 12] shows");
+    expect(rule.name).toBe("tiddlycite");
+    expect(rule.types).toEqual({ inline: true });
+    expect(self.parser.pos).toBe("As [see @smith2024, p. 12]".length);
+    expect(nodes).toEqual([
+      {
+        type: "tiddly-cite",
+        attributes: {
+          source: { type: "string", value: "[see @smith2024, p. 12]" },
+          items: { type: "string", value: JSON.stringify([{ key: "smith2024", prefix: "see", suffix: ", p. 12" }]) },
+        },
+      },
+    ]);
+  });
+
+  it("leaves a bracket that cites nothing as text", async () => {
+    const { nodes } = await parseWith("[foo; @bar]");
+    expect(nodes).toEqual([{ type: "text", text: "[foo; @bar]" }]);
+  });
+});
+
+describe("bundler: tiddly-cite reference sync", () => {
+  it("is a browser startup module that listens for wiki changes", async () => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/startup.js");
+    const startup: Record<string, unknown> = {};
+    const listeners: string[] = [];
+    const wiki = {
+      addEventListener: (type: string) => listeners.push(type),
+      filterTiddlers: () => [],
+      getTiddlerText: () => "",
+    };
+    const win = { addEventListener: () => {}, parent: null };
+    new Function("exports", "$tw", "window", source)(startup, { browser: true, wiki }, win);
+    expect(startup.name).toBe("tiddly-cite-references");
+    expect(startup.platforms).toEqual(["browser"]);
+    (startup.startup as () => void)();
+    expect(listeners).toEqual(["change"]);
+  });
+});
+
+describe("bundler: tiddly-org babel", () => {
+  it("hooks postRender on core's codeblock widget at startup", async () => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-org/babel.js");
+    const startup: Record<string, unknown> = {};
+    const codeblock = { prototype: {} as Record<string, unknown> };
+    const require = (path: string) => (path === "$:/core/modules/widgets/codeblock.js" ? { codeblock } : {});
+    new Function("exports", "require", "$tw", source)(startup, require, { browser: true });
+    expect(startup.name).toBe("tiddly-org-babel");
+    (startup.startup as () => void)();
+    expect(typeof codeblock.prototype.postRender).toBe("function");
+  });
+
+  it("parses ```lang :args fences in wikitext as code blocks", async () => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-org/babel-rule.js");
+    const rule: Record<string, unknown> = {};
+    new Function("exports", source)(rule);
+    const text = "```sh :results output\necho hi\n```\nafter";
+    const self = {
+      parser: { pos: 0, source: text, sourceLength: text.length },
+      matchRegExp: /x/,
+      match: [] as unknown as RegExpExecArray,
+    };
+    (rule.init as (parser: unknown) => void).call(self, self.parser);
+    self.match = self.matchRegExp.exec(text)!;
+    const [node] = (rule.parse as () => Array<Record<string, unknown>>).call(self);
+    expect(node).toMatchObject({
+      type: "codeblock",
+      attributes: { code: { value: "echo hi" }, language: { value: "sh" } },
+    });
+    expect(text.slice(self.parser.pos)).toBe("\nafter");
+  });
+});
+
+describe("bundler: tiddly-cite bibliography procedure", () => {
+  it("ships <<bibliography>> as a global procedure inside the plugin", async () => {
+    const macros = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/macros");
+    expect(macros).toContain("\\procedure bibliography(filter)");
+    expect(macros).toContain("<$tiddly-bibliography filter=<<filter>>/>");
+  });
+});
+
+describe("bundler: tiddly-excalidraw editor library", () => {
+  const title = "$:/plugins/tiddly-excalidraw/editor.js";
+  let body = "";
+  let fields: Record<string, string> = {};
+  beforeAll(async () => {
+    body = await readGeneratedModuleFromLooseTidOrPack(title);
+    const pack = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-excalidraw").catch(() => "");
+    fields = pack ? (JSON.parse(pack) as { tiddlers: Record<string, Record<string, string>> }).tiddlers[title] : {};
+  });
+
+  it("is a library module, so TiddlyWiki only runs it when a drawing renders", () => {
+    expect(fields["module-type"]).toBe("library");
+  });
+
+  it("inlines Excalidraw's fonts, so drawing works offline with no CDN fetch", () => {
+    expect(body).not.toMatch(/["']\.\/fonts\//);
+    expect(body).toContain("data:font/woff2;base64,");
+  });
+
+  it("stays within its size budget (mermaid, font-subsetting wasm and extra locales stubbed)", () => {
+    expect(body.length).toBeLessThan(2_500_000);
+    expect(body).not.toContain("flowchart-v2");
+    const wasmSizes = [...body.matchAll(/AGFzbQ[A-Za-z0-9+/=]*/g)].map((match) => match[0].length);
+    expect(
+      wasmSizes.filter((size) => size > 50_000),
+      "large WebAssembly (font subsetting) in the bundle",
+    ).toEqual([]);
+  });
+
+  it("exports the editor and export entry points", () => {
+    const noop2d = new Proxy({}, { get: (_target, key) => (key === "measureText" ? () => ({ width: 0 }) : () => {}) });
+    HTMLCanvasElement.prototype.getContext = (() => noop2d) as unknown as typeof HTMLCanvasElement.prototype.getContext;
+    const module = { exports: {} as Record<string, unknown> };
+    new Function("module", "exports", "require", body)(module, module.exports, () => ({}));
+    for (const key of ["mountEditor", "renderSvg", "renderPng"]) expect(typeof module.exports[key]).toBe("function");
+  });
+});
+
+describe("bundler: tiddly-excalidraw parser and templates", () => {
+  const type = "application/vnd.excalidraw+json";
+  let tiddlers: Record<string, Record<string, string>> = {};
+  beforeAll(async () => {
+    const pack = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-excalidraw");
+    tiddlers = (JSON.parse(pack) as { tiddlers: Record<string, Record<string, string>> }).tiddlers;
+  });
+
+  it("parses drawing tiddlers into an <$excalidraw> widget, so {{My Diagram}} renders the drawing", () => {
+    const parser = tiddlers["$:/plugins/tiddly-excalidraw/parser.js"];
+    expect(parser["module-type"]).toBe("parser");
+    const exports: Record<string, new (type: string, text: string) => { tree: unknown }> = {};
+    new Function("exports", parser.text)(exports);
+    expect(new exports[type](type, '{"elements":[]}').tree).toEqual([
+      { type: "excalidraw", attributes: { text: { type: "string", value: '{"elements":[]}' } } },
+    ]);
+  });
+
+  it("routes drawing drafts to the drawing editor instead of a JSON text area", () => {
+    const filter = tiddlers["$:/plugins/tiddly-excalidraw/EditTemplateBodyFilter"];
+    expect(filter.tags).toBe("$:/tags/EditTemplateBodyFilter");
+    expect(filter.text).toContain(`type[${type}]then[$:/plugins/tiddly-excalidraw/EditTemplateBody]`);
+    expect(tiddlers["$:/plugins/tiddly-excalidraw/EditTemplateBody"].text).toContain(
+      "<$excalidraw tiddler=<<currentTiddler>>",
+    );
+  });
+});
+
+describe("bundler: tiddly-org parser", () => {
+  it("emits a text/x-org parser module that registers the .org extension", async () => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-org/org-parser.js");
+    const exports: Record<string, new (type: string, text: string) => { tree: Array<{ children: unknown[] }> }> = {};
+    const registered: unknown[][] = [];
+    const $tw = { utils: { registerFileType: (...args: unknown[]) => registered.push(args) } };
+    new Function("exports", "require", "$tw", source)(exports, stubWidgetRequire(), $tw);
+    expect(registered).toEqual([["text/x-org", "utf8", ".org"]]);
+    expect(new exports["text/x-org"]("text/x-org", "* Heading").tree[0].children).toHaveLength(1);
+  });
+});
+
+describe("bundler: tiddly-cite settings", () => {
+  it("registers a Citation settings palette command and opens on the settings event", async () => {
+    const source = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/settings.js");
+    const startup: Record<string, unknown> = {};
+    const tw: Record<string, unknown> = { browser: true };
+    const listened: string[] = [];
+    const win = { addEventListener: (type: string) => listened.push(type) };
+    new Function("exports", "$tw", "window", source)(startup, tw, win);
+    expect(startup.name).toBe("tiddly-cite-settings");
+    (startup.startup as () => void)();
+    const commands = tw.tiddlyCmdkCommands as { id: string; label: string }[];
+    expect(commands.map((command) => command.label)).toContain("Citation settings");
+    expect(listened).toContain("tiddly-cite:open-settings");
+  });
+});
+
+describe("bundler: tiddly-cite source panel", () => {
+  it("ships the @key Source panel as a view template segment inside the plugin", async () => {
+    const panel = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-cite/ViewTemplate/source");
+    expect(panel).toContain("[all[current]tag[$:/tags/Reference]]");
+    expect(panel).toContain("<$action-pdf-open-beside tiddler=<<pdf>>/>");
+  });
+});
+
+describe("bundler: tiddly-ui kit library", () => {
+  const title = "$:/plugins/tiddly-ui/kit.js";
+  let body = "";
+  let fields: Record<string, string> = {};
+  beforeAll(async () => {
+    body = await readGeneratedModuleFromLooseTidOrPack(title);
+    const pack = await readGeneratedModuleFromLooseTidOrPack("$:/plugins/tiddly-ui");
+    fields = (JSON.parse(pack) as { tiddlers: Record<string, Record<string, string>> }).tiddlers[title];
+  });
+
+  it("is a library module that plugin widgets require", () => {
+    expect(fields["module-type"]).toBe("library");
+  });
+
+  it("exports React, mount and the form components without requiring anything", () => {
+    const module = { exports: {} as Record<string, unknown> };
+    new Function("module", "exports", "require", body)(module, module.exports, (id: string) => {
+      throw new Error(`unexpected require ${id}`);
+    });
+    for (const key of ["mount", "h", "Button", "Field", "FieldLabel", "Input", "Textarea", "NativeSelect", "Dialog"]) {
+      expect(module.exports[key], key).toBeDefined();
+    }
+    expect(typeof (module.exports.React as { createElement?: unknown }).createElement).toBe("function");
   });
 });

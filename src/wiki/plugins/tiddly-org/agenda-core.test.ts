@@ -1,0 +1,177 @@
+import { describe, expect, it } from "vitest";
+
+import { type AgendaEntry, buildAgenda, deadlineLabel, deadlineWarnings, entryLabel, startOfWeek } from "./agenda-core";
+import { DEFAULT_TODO_SEQUENCE, type Fields } from "./org-core";
+
+const today = "2026-12-18";
+const item = (title: string, fields: Fields) => ({ title, fields });
+const opts = { start: today, days: 7, today, seq: DEFAULT_TODO_SEQUENCE };
+const day = (agenda: ReturnType<typeof buildAgenda>, date: string) =>
+  agenda.find((d) => d.date === date)?.entries.map((e: AgendaEntry) => `${e.kind}:${e.title}`) ?? [];
+
+describe("buildAgenda", () => {
+  it("returns one bucket per day in the range", () => {
+    expect(buildAgenda([], opts).map((d) => d.date)).toEqual([
+      "2026-12-18",
+      "2026-12-19",
+      "2026-12-20",
+      "2026-12-21",
+      "2026-12-22",
+      "2026-12-23",
+      "2026-12-24",
+    ]);
+  });
+
+  it("places scheduled and deadline items on their dates", () => {
+    const agenda = buildAgenda(
+      [item("Call", { todo: "TODO", scheduled: "2026-12-19" }), item("Grant", { deadline: "2026-12-21" })],
+      opts,
+    );
+    expect(day(agenda, "2026-12-19")).toEqual(["scheduled:Call"]);
+    expect(day(agenda, "2026-12-21")).toEqual(["deadline:Grant"]);
+  });
+
+  it("carries overdue items to today and warns about upcoming deadlines", () => {
+    const agenda = buildAgenda(
+      [
+        item("Late", { todo: "TODO", scheduled: "2026-12-10" }),
+        item("Missed", { todo: "TODO", deadline: "2026-12-15" }),
+        item("Soon", { todo: "TODO", deadline: "2026-12-20" }),
+        item("Far", { todo: "TODO", deadline: "2027-02-01" }),
+      ],
+      opts,
+    );
+    const entries = agenda[0].entries;
+    expect(entries.map((e) => `${e.kind}:${e.title}:${e.daysDelta}`)).toEqual([
+      "deadline-overdue:Missed:-3",
+      "scheduled-overdue:Late:-8",
+      "deadline-upcoming:Soon:2",
+    ]);
+  });
+
+  it("honours a deadline's own warning period", () => {
+    const agenda = buildAgenda([item("Tax", { todo: "TODO", deadline: "2026-12-23 -2d" })], opts);
+    expect(day(agenda, today)).toEqual([]);
+    const later = buildAgenda([item("Tax", { todo: "TODO", deadline: "2026-12-23 -1w" })], opts);
+    expect(day(later, today)).toEqual(["deadline-upcoming:Tax"]);
+  });
+
+  it("skips done items", () => {
+    const agenda = buildAgenda(
+      [
+        item("Shipped", {
+          todo: "DONE",
+          scheduled: "2026-12-10",
+          deadline: "2026-12-19",
+        }),
+      ],
+      opts,
+    );
+    expect(agenda.flatMap((d) => d.entries)).toEqual([]);
+  });
+
+  it("shows each repeat occurrence in the range", () => {
+    const agenda = buildAgenda([item("Standup", { todo: "TODO", scheduled: "2026-12-14T09:30 +2d" })], opts);
+    expect(agenda.filter((d) => d.entries.length).map((d) => d.date)).toEqual([
+      "2026-12-18",
+      "2026-12-20",
+      "2026-12-22",
+      "2026-12-24",
+    ]);
+    expect(agenda[0].entries[0]).toMatchObject({
+      kind: "scheduled",
+      time: "09:30",
+    });
+  });
+
+  it("sorts timed entries first, then by priority and title", () => {
+    const agenda = buildAgenda(
+      [
+        item("b", { todo: "TODO", scheduled: today }),
+        item("a", { todo: "TODO", scheduled: today }),
+        item("urgent", { todo: "TODO", priority: "A", scheduled: today }),
+        item("meeting", { scheduled: `${today}T14:00` }),
+        item("early", { scheduled: `${today}T08:00` }),
+      ],
+      { ...opts, days: 1 },
+    );
+    expect(agenda[0].entries.map((e) => e.title)).toEqual(["early", "meeting", "urgent", "a", "b"]);
+  });
+
+  it("ignores unparseable dates", () => {
+    expect(buildAgenda([item("x", { scheduled: "someday" })], opts).flatMap((d) => d.entries)).toEqual([]);
+  });
+});
+
+describe("entryLabel", () => {
+  const e = (kind: AgendaEntry["kind"], daysDelta = 0, time?: string): AgendaEntry => ({
+    title: "x",
+    kind,
+    todo: "",
+    priority: "",
+    daysDelta,
+    time,
+  });
+
+  it("uses short Org-style labels", () => {
+    expect(entryLabel(e("scheduled", 0, "09:30"))).toBe("09:30");
+    expect(entryLabel(e("scheduled"))).toBe("Scheduled");
+    expect(entryLabel(e("deadline"))).toBe("Deadline");
+    expect(entryLabel(e("scheduled-overdue", -8))).toBe("Sched. 8 d. ago");
+    expect(entryLabel(e("deadline-overdue", -3))).toBe("3 d. ago");
+    expect(entryLabel(e("deadline-upcoming", 2))).toBe("In 2 d.");
+  });
+});
+
+describe("startOfWeek", () => {
+  it("returns the Monday on or before the date", () => {
+    expect(startOfWeek("2026-12-18")).toBe("2026-12-14");
+    expect(startOfWeek("2026-12-14")).toBe("2026-12-14");
+    expect(startOfWeek("2026-12-20")).toBe("2026-12-14");
+  });
+});
+
+describe("deadlineWarnings", () => {
+  const seq = DEFAULT_TODO_SEQUENCE;
+  const items = [
+    item("Overdue", { todo: "TODO", deadline: "2026-12-15" }),
+    item("Due today", { deadline: "2026-12-18" }),
+    item("In window", { todo: "TODO", deadline: "2026-12-28" }),
+    item("Outside default window", { todo: "TODO", deadline: "2027-01-10" }),
+    item("Short warning", { todo: "TODO", deadline: "2026-12-22 -3d" }),
+    item("Short warning hit", { todo: "TODO", deadline: "2026-12-20 -3d" }),
+    item("Scheduled only", { todo: "TODO", scheduled: "2026-12-18" }),
+    item("Done", { todo: "DONE", deadline: "2026-12-18" }),
+  ];
+
+  it("lists overdue, due and warned deadlines, most urgent first", () => {
+    expect(deadlineWarnings(items, today, seq).map((e) => `${e.daysDelta}:${e.title}`)).toEqual([
+      "-3:Overdue",
+      "0:Due today",
+      "2:Short warning hit",
+      "10:In window",
+    ]);
+  });
+
+  it("honours a custom default warning period", () => {
+    expect(deadlineWarnings(items, today, seq, 30).map((e) => e.title)).toContain("Outside default window");
+  });
+});
+
+describe("deadlineLabel", () => {
+  const entry = (daysDelta: number): AgendaEntry => ({
+    title: "x",
+    kind: "deadline",
+    todo: "",
+    priority: "",
+    daysDelta,
+  });
+  it("says how far the deadline is from today", () => {
+    expect([-2, 0, 1, 5].map((d) => deadlineLabel(entry(d)))).toEqual([
+      "Overdue by 2 d.",
+      "Due today",
+      "Due tomorrow",
+      "Due in 5 d.",
+    ]);
+  });
+});

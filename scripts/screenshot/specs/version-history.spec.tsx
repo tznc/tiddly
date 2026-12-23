@@ -12,11 +12,16 @@ it("captures the dual-pane version history: full-document diffs with character-l
 
   await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
 
-  const frame = await waitFor(() => {
-    const element = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Untitled"]') as HTMLElement | null;
-    expect(element?.querySelector(".ProseMirror")).toBeTruthy();
-    return element as HTMLElement;
-  }, { timeout: 15000 });
+  const frame = await waitFor(
+    () => {
+      const element = iframeBody.querySelector(
+        '.tc-tiddler-frame[data-tiddler-title="Untitled"]',
+      ) as HTMLElement | null;
+      expect(element?.querySelector(".ProseMirror")).toBeTruthy();
+      return element as HTMLElement;
+    },
+    { timeout: 15000 },
+  );
 
   await twPutTiddler("Untitled", { text: "# Project Plan\n\nDrafting the plan.", type: "text/x-markdown" });
   await twPutTiddler("Untitled", { text: "# Project Plan\n\nDrafted the plan.", type: "text/x-markdown" });

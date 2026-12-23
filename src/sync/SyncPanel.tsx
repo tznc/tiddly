@@ -1,21 +1,49 @@
-import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type FormEvent, type ReactNode } from "react";
 
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../components/alert-dialog";
 import { Button } from "../components/button";
 import { Input } from "../components/input";
 import { Sheet, SheetContent, SheetDescription, SheetFooter, SheetHeader, SheetTitle } from "../components/sheet";
+import type { CollabMyInvite, LinkedDevice, SyncStatus } from "../lib/api";
 import type { SyncDriverState } from "./driver";
 
 export interface SyncPanelActions {
   signInWithGoogle: () => Promise<void>;
-  setupKeys: (passphrase: string) => Promise<void>;
-  restoreKeys: (passphrase: string) => Promise<void>;
+  /** Creates keys and resolves to the recovery key, shown once. */
+  setupKeys: () => Promise<string>;
+  /** Restores keys with the recovery key. */
+  restoreKeys: (recoveryKey: string) => Promise<void>;
+  /** New device: asks to be linked; resolves to the code to show. */
+  requestLink: () => Promise<string>;
+  /** New device: resolves to true once a linked device approved it. */
+  finishLink: () => Promise<boolean>;
+  /** Linked device: approves the new device showing this code. */
+  approveLink: (code: string) => Promise<void>;
+  /** This account's linked devices, the recovery key included. */
+  listDevices: () => Promise<LinkedDevice[]>;
+  /** Unlinks a device and rotates the keys of every wiki it could read. */
+  unlinkDevice: (id: string) => Promise<void>;
+  /** Invites to other people's wikis, addressed to this account. */
+  listInvites: () => Promise<CollabMyInvite[]>;
+  /** Accepts an invite; the owner's app then shares the wiki. */
+  acceptInvite: (id: string) => Promise<void>;
   enable: () => Promise<void>;
   /** Wikis this account already syncs, oldest first. */
   listWikis: () => Promise<RemoteWiki[]>;
   /** Links the open wiki to an existing synced wiki. */
   join: (wikiId: string) => Promise<void>;
   syncNow: () => void;
-  openBilling: (action: "checkout" | "portal") => Promise<void>;
+  /** Opens tiddly.app: plans are bought on /pricing/ and managed on /account/. */
+  openWeb: (page: "pricing" | "account") => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -23,8 +51,6 @@ export interface RemoteWiki {
   id: string;
   createdAt: string;
 }
-
-const MIN_PASSPHRASE_LENGTH = 12;
 
 /** Sync setup and status for the open wiki: sign in, keys, enable, status. */
 export const SyncPanel = ({
@@ -40,6 +66,8 @@ export const SyncPanel = ({
 }) => {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Set right after key setup; shown until the user confirms saving it. */
+  const [recoveryKey, setRecoveryKey] = useState<string | null>(null);
 
   /** Runs an action, showing its error in the panel. */
   const run = async (action: () => Promise<void>) => {
@@ -56,15 +84,43 @@ export const SyncPanel = ({
 
   const status = state.status;
   let body: ReactNode;
-  if (!status || !status.signedIn) {
+  if (recoveryKey) {
+    body = <SaveRecoveryKey recoveryKey={recoveryKey} onSaved={() => setRecoveryKey(null)} />;
+  } else if (!status || !status.signedIn) {
     body = <SignIn busy={busy} run={run} actions={actions} />;
   } else if (!status.keysReady) {
-    body = <Keys busy={busy} run={run} actions={actions} />;
+    body = <Keys busy={busy} run={run} actions={actions} onCreated={setRecoveryKey} />;
   } else if (state.lastError === "payment_required") {
     body = (
-      <Step title="Sync needs a subscription" text="Subscribe to sync this wiki across your devices. Your notes stay on this device either way.">
-        <Button disabled={busy} onClick={() => run(() => actions.openBilling("checkout"))}>
+      <Step
+        title="Sync needs a subscription"
+        text="Subscribe to sync this wiki across your devices. Your notes stay on this device either way."
+      >
+        <Button disabled={busy} onClick={() => run(() => actions.openWeb("pricing"))}>
           Subscribe
+        </Button>
+      </Step>
+    );
+  } else if (state.lastError === "wiki_limit" || state.lastError === "quota_exceeded") {
+    body = (
+      <Step
+        title={state.lastError === "wiki_limit" ? "The free plan syncs 2 wikis" : "Free sync storage is full"}
+        text={
+          state.lastError === "wiki_limit"
+            ? "Upgrade to sync more wikis. This wiki stays on this device either way."
+            : "Your synced wikis use the free plan's 10 MB. Upgrade to keep syncing; changes wait on this device."
+        }
+      >
+        <Button disabled={busy} onClick={() => run(() => actions.openWeb("pricing"))}>
+          Upgrade
+        </Button>
+      </Step>
+    );
+  } else if (state.lastError === "rate_limited" && status.linkedWikiId) {
+    body = (
+      <Step title="Waiting for the next free sync" text={freeRoundText(status)}>
+        <Button disabled={busy} onClick={() => run(() => actions.openWeb("pricing"))}>
+          Upgrade for instant sync
         </Button>
       </Step>
     );
@@ -76,8 +132,8 @@ export const SyncPanel = ({
         <Button disabled={state.syncing} onClick={actions.syncNow}>
           Sync now
         </Button>
-        <Button variant="outline" disabled={busy} onClick={() => run(() => actions.openBilling("portal"))}>
-          Manage subscription
+        <Button variant="outline" disabled={busy} onClick={() => run(() => actions.openWeb("account"))}>
+          Manage billing
         </Button>
       </Step>
     );
@@ -92,6 +148,8 @@ export const SyncPanel = ({
         </SheetHeader>
         <div className="flex flex-col gap-4 px-4">
           {body}
+          {status?.keysReady && !recoveryKey && <Invites busy={busy} run={run} actions={actions} />}
+          {status?.keysReady && !recoveryKey && <Devices busy={busy} run={run} actions={actions} />}
           {error && (
             <p role="alert" className="text-destructive">
               {error}
@@ -122,7 +180,11 @@ const SignIn = ({ busy, run, actions }: StepProps) => {
   return (
     <Step
       title="Sign in"
-      text={started ? "Finish signing in in your browser, then come back here." : "Sign in with your Google account to sync."}
+      text={
+        started
+          ? "Finish signing in in your browser, then come back here."
+          : "Sign in with your Google account to sync."
+      }
     >
       <Button disabled={busy} onClick={start}>
         Continue with Google
@@ -151,7 +213,10 @@ const Link = ({ busy, run, actions }: StepProps) => {
   if (wikis === null) return <Step title="Sync this wiki" text="Looking for wikis you already sync…" />;
   if (wikis.length === 0) {
     return (
-      <Step title="Sync this wiki" text="Uploads this wiki, encrypted on this device. Only you and people you share it with can read it.">
+      <Step
+        title="Sync this wiki"
+        text="Uploads this wiki, encrypted on this device. Only you and people you share it with can read it."
+      >
         <Button disabled={busy} onClick={() => run(actions.enable)}>
           Turn on sync for this wiki
         </Button>
@@ -177,45 +242,268 @@ const Link = ({ busy, run, actions }: StepProps) => {
   );
 };
 
-const Keys = ({ busy, run, actions }: StepProps) => {
-  const [restoring, setRestoring] = useState(false);
-  const [passphrase, setPassphrase] = useState("");
-  const [repeat, setRepeat] = useState("");
-  const [problem, setProblem] = useState<string | null>(null);
+const Keys = ({ busy, run, actions, onCreated }: StepProps & { onCreated: (recoveryKey: string) => void }) => {
+  const [mode, setMode] = useState<"create" | "link" | "recovery">("create");
+  const [recoveryKey, setRecoveryKey] = useState("");
+  if (mode === "link") {
+    return (
+      <div className="flex flex-col gap-3">
+        <LinkThisDevice run={run} actions={actions} />
+        <Button type="button" variant="link" onClick={() => setMode("recovery")}>
+          Use my recovery key instead
+        </Button>
+        <Button type="button" variant="link" onClick={() => setMode("create")}>
+          This is my first device
+        </Button>
+      </div>
+    );
+  }
+  const restoring = mode === "recovery";
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    if (restoring) return void run(() => actions.restoreKeys(passphrase));
-    if (passphrase.length < MIN_PASSPHRASE_LENGTH) return setProblem(`Use at least ${MIN_PASSPHRASE_LENGTH} characters.`);
-    if (passphrase !== repeat) return setProblem("The passphrases do not match.");
-    setProblem(null);
-    void run(() => actions.setupKeys(passphrase));
+    if (restoring) return void run(() => actions.restoreKeys(recoveryKey));
+    void run(async () => onCreated(await actions.setupKeys()));
   };
   return (
     <form className="flex flex-col gap-3" onSubmit={submit}>
       {restoring ? (
-        <Step title="Restore your keys" text="Enter the recovery passphrase you chose on your first device." />
+        <Step title="Restore your keys" text="Enter the recovery key you saved when you set up sync." />
       ) : (
         <Step
           title="Create your encryption keys"
-          text="Your notes are encrypted before they leave this device. Choose a recovery passphrase to unlock them on your other devices. We cannot recover it for you."
+          text="Your notes are encrypted on this device before they leave it. Next you get a recovery key: you need it to add other devices, and we cannot recover it for you."
         />
       )}
-      <Field label="Recovery passphrase">
-        <Input id="sync-passphrase" type="password" autoComplete={restoring ? "current-password" : "new-password"} value={passphrase} onChange={(e) => setPassphrase(e.target.value)} />
-      </Field>
-      {!restoring && (
-        <Field label="Repeat passphrase">
-          <Input id="sync-passphrase-repeat" type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+      {restoring && (
+        <Field label="Recovery key">
+          <Input
+            id="sync-recovery-key"
+            className="font-mono"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX"
+            value={recoveryKey}
+            onChange={(e) => setRecoveryKey(e.target.value)}
+          />
         </Field>
       )}
-      {problem && <p className="text-destructive">{problem}</p>}
-      <Button type="submit" disabled={busy}>
+      <Button type="submit" disabled={busy || (restoring && !recoveryKey.trim())}>
         {restoring ? "Restore keys" : "Create keys"}
       </Button>
-      <Button type="button" variant="link" onClick={() => setRestoring(!restoring)}>
+      <Button type="button" variant="link" onClick={() => setMode(restoring ? "create" : "link")}>
         {restoring ? "This is my first device" : "I already use sync on another device"}
       </Button>
     </form>
+  );
+};
+
+const LINK_POLL_MS = 1500;
+
+/** New device: shows a code to approve on a linked device, and waits. */
+const LinkThisDevice = ({ run, actions }: Pick<StepProps, "run" | "actions">) => {
+  const [code, setCode] = useState<string | null>(null);
+  const [linked, setLinked] = useState(false);
+  useEffect(() => {
+    let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const poll = async () => {
+      if (!live) return;
+      if (await actions.finishLink()) {
+        if (live) setLinked(true);
+        return;
+      }
+      timer = setTimeout(() => void run(poll), LINK_POLL_MS);
+    };
+    void run(async () => {
+      const shown = await actions.requestLink();
+      if (!live) return;
+      setCode(shown);
+      await poll();
+    });
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+    // Once per visit; the host rebuilds `actions` on every render.
+  }, []);
+  if (linked) return <Step title="Link this device" text="This device is linked." />;
+  return (
+    <Step
+      title="Link this device"
+      text="On a device that already syncs, open Sync, choose Link a new device and enter this code. Waiting for approval…"
+    >
+      {code && (
+        <code className="w-full rounded-md border bg-muted px-3 py-2 text-center font-mono text-lg">{code}</code>
+      )}
+    </Step>
+  );
+};
+
+const linkedOn = new Intl.DateTimeFormat("en-GB", { dateStyle: "medium" });
+
+const deviceName = (device: LinkedDevice) => {
+  if (device.kind === "recovery") return "Recovery key";
+  if (device.thisDevice) return "This device";
+  return `Device linked ${linkedOn.format(new Date(device.createdAt))}`;
+};
+
+/** This account's devices: unlink one, or link a new one. */
+/** Invites to other people's wikis; hidden when there are none. */
+const Invites = ({ busy, run, actions }: StepProps) => {
+  const [invites, setInvites] = useState<CollabMyInvite[]>([]);
+  useEffect(() => {
+    void run(async () => setInvites(await actions.listInvites()));
+    // Once per visit; the host rebuilds `actions` on every render.
+  }, []);
+  if (invites.length === 0) return null;
+  const accept = (id: string) =>
+    run(async () => {
+      await actions.acceptInvite(id);
+      setInvites(await actions.listInvites());
+    });
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="font-medium">Invites</h3>
+      <ul className="flex flex-col divide-y rounded-md border">
+        {invites.map((invite) => (
+          <li key={invite.id} className="flex items-center justify-between gap-2 px-3 py-2">
+            <span>
+              {invite.accepted
+                ? `Accepted. The wiki appears here once ${invite.invitedByEmail}'s app shares it.`
+                : `${invite.invitedByEmail} invited you to ${invite.role === "viewer" ? "view" : "edit"} a wiki.`}
+            </span>
+            {!invite.accepted && (
+              <Button size="sm" disabled={busy} onClick={() => accept(invite.id)}>
+                Accept
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+};
+
+const Devices = ({ busy, run, actions }: StepProps) => {
+  const [devices, setDevices] = useState<LinkedDevice[] | null>(null);
+  const [unlinking, setUnlinking] = useState<LinkedDevice | null>(null);
+  const load = () => run(async () => setDevices(await actions.listDevices()));
+  useEffect(() => {
+    void load();
+    // Once per visit; the host rebuilds `actions` on every render.
+  }, []);
+  const unlink = (device: LinkedDevice) =>
+    run(async () => {
+      await actions.unlinkDevice(device.id);
+      setDevices(await actions.listDevices());
+    });
+  return (
+    <section className="flex flex-col gap-2">
+      <h3 className="font-medium">Devices</h3>
+      {devices && (
+        <ul className="flex flex-col divide-y rounded-md border">
+          {devices.map((device) => (
+            <li key={device.id} className="flex items-center justify-between gap-2 px-3 py-2">
+              <span>{deviceName(device)}</span>
+              {device.kind === "device" && !device.thisDevice && (
+                <Button variant="ghost" size="sm" disabled={busy} onClick={() => setUnlinking(device)}>
+                  Unlink
+                </Button>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      <LinkNewDevice busy={busy} run={run} actions={actions} />
+      <AlertDialog open={unlinking !== null} onOpenChange={(open) => !open && setUnlinking(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Unlink this device?</AlertDialogTitle>
+            <AlertDialogDescription>
+              It stops syncing and can no longer read anything written after this. Your wikis get new keys, so other
+              devices may take a moment to catch up.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => unlinking && void unlink(unlinking)}>Unlink device</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </section>
+  );
+};
+
+/** Linked device: approves a new device by the code it shows. */
+const LinkNewDevice = ({ busy, run, actions }: StepProps) => {
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [done, setDone] = useState(false);
+  if (done) return <p className="text-muted-foreground">Device linked. It can now sync your wikis.</p>;
+  if (!open) {
+    return (
+      <Button variant="outline" onClick={() => setOpen(true)}>
+        Link a new device
+      </Button>
+    );
+  }
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    void run(async () => {
+      await actions.approveLink(code);
+      setDone(true);
+    });
+  };
+  return (
+    <form className="flex flex-col gap-3" onSubmit={submit}>
+      <Field label="Code shown on the new device">
+        <Input
+          id="sync-link-code"
+          className="font-mono"
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="XXXX-XXXX-XXXX"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+        />
+      </Field>
+      <Button type="submit" disabled={busy || !code.trim()}>
+        Approve
+      </Button>
+    </form>
+  );
+};
+
+/** Shows the new recovery key once, until the user confirms they saved it. */
+const SaveRecoveryKey = ({ recoveryKey, onSaved }: { recoveryKey: string; onSaved: () => void }) => {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    await navigator.clipboard.writeText(recoveryKey);
+    setCopied(true);
+  };
+  return (
+    <Step
+      title="Save your recovery key"
+      text="Store it in a password manager or write it down. You need it to add another device, and nobody, including us, can recover it for you."
+    >
+      {/* Wraps only between groups, never inside one. */}
+      <code className="w-full rounded-md border bg-muted px-3 py-2 text-center font-mono text-sm select-all">
+        {recoveryKey.split("-").map((group, i) => (
+          <Fragment key={i}>
+            {i > 0 && (
+              <>
+                -<wbr />
+              </>
+            )}
+            {group}
+          </Fragment>
+        ))}
+      </code>
+      <Button variant="outline" onClick={copy}>
+        {copied ? "Copied" : "Copy"}
+      </Button>
+      <Button onClick={onSaved}>I saved my recovery key</Button>
+    </Step>
   );
 };
 
@@ -235,6 +523,21 @@ const Field = ({ label, children }: { label: string; children: ReactNode & { pro
     {children}
   </div>
 );
+
+const ordinal = (n: number) => {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+  return `${n}${suffix}`;
+};
+
+const freeRoundText = (status: SyncStatus) => {
+  const changes = `${status.pending} ${status.pending === 1 ? "change waits" : "changes wait"}`;
+  const time = status.nextRoundAt
+    ? new Date(status.nextRoundAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+    : "the next hour";
+  const line = status.queuePosition ? `; this wiki is ${ordinal(status.queuePosition)} in line` : "";
+  return `Free sync runs once an hour. ${changes} for ${time}${line}.`;
+};
 
 const statusTitle = (state: SyncDriverState) => {
   if (state.syncing) return "Syncing…";

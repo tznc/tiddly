@@ -123,6 +123,10 @@ fn per_device_and_draft_tiddlers_are_not_synced() {
     assert!(!is_synced("Note 2", &fields(&[("draft.of", "Note")])));
     assert!(is_synced("Note", &fields(&[])));
     assert!(is_synced("$:/SiteTitle", &fields(&[])));
+    assert!(
+        is_synced("$:/config/tiddly-excalidraw/library", &fields(&[])),
+        "the drawing library syncs"
+    );
 }
 
 #[test]
@@ -141,6 +145,8 @@ fn change_round_trips_through_bytes() {
             ]
             .into(),
             text: None,
+            asset: None,
+            text_asset: None,
         },
     };
     assert_eq!(Change::from_bytes(&change.to_bytes()).unwrap(), change);
@@ -164,6 +170,8 @@ fn text_updates_round_trip_and_payloads_without_one_still_parse() {
         op: Op::Put {
             fields: BTreeMap::new(),
             text: Some(vec![0, 1, 2, 255]),
+            asset: None,
+            text_asset: None,
         },
     };
     let bytes = change.to_bytes();
@@ -175,4 +183,28 @@ fn text_updates_round_trip_and_payloads_without_one_still_parse() {
         panic!("expected a put");
     };
     assert_eq!(text, None);
+}
+
+#[test]
+fn base64_content_types_have_binary_text() {
+    let typed = |t: &str| -> TwFields { [("type".to_string(), t.to_string())].into() };
+    assert!(has_binary_text(&typed("image/png")));
+    assert!(has_binary_text(&typed("application/pdf")));
+    assert!(
+        !has_binary_text(&typed("image/svg+xml")),
+        "SVG is stored as text"
+    );
+    assert!(!has_binary_text(&typed("text/vnd.tiddlywiki")));
+    assert!(!has_binary_text(&TwFields::new()));
+}
+
+#[test]
+fn a_put_with_a_field_this_version_does_not_know_still_parses() {
+    // Older versions read `text_asset` this way: the change applies, without the moved text.
+    let json = br#"{"title":"D","hlc":{"wall_ms":1,"counter":0,"device":"00000000-0000-0000-0000-000000000001"},
+        "op":{"kind":"put","fields":{"tags":"x"},"future_field":{"object":"w/0","bytes":1}}}"#;
+    let change: Change = serde_json::from_slice(json).unwrap();
+    assert!(
+        matches!(change.op, Op::Put { ref fields, .. } if fields.get("tags") == Some(&Some("x".to_string())))
+    );
 }

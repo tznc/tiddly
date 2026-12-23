@@ -56,7 +56,10 @@ const pairs = [
   ["--color-focus", "--color-bg", 3],
 ];
 
-for (const [name, theme] of [["light", light], ["dark", dark]]) {
+for (const [name, theme] of [
+  ["light", light],
+  ["dark", dark],
+]) {
   for (const [fg, bg, min] of pairs) {
     test(`${name}: ${fg} on ${bg} is at least ${min}:1`, () => {
       const ratio = contrast(resolve(theme[fg], theme), resolve(theme[bg], theme));
