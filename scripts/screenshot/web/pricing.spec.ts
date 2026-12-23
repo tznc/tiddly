@@ -25,3 +25,23 @@ test("pricing: monthly and yearly plans", async ({ page }, info) => {
     expectations: ["Yearly is pressed. Sync reads $48 / year and Pro reads $120 / year."],
   });
 });
+
+test("pricing: plans and prices are in the server HTML", async ({ page, request }, info) => {
+  const html = await (await request.get("/pricing/")).text();
+  for (const text of ["Free", "Sync", "Pro", "$5 / month", "$12 / month", "Instant sync for more wikis"]) {
+    expect(html).toContain(text);
+  }
+  await page.goto("/pricing/");
+  const shift = await page.evaluate(
+    () =>
+      new Promise<number>((resolve) => {
+        let total = 0;
+        new PerformanceObserver((list) => {
+          for (const e of list.getEntries() as (PerformanceEntry & { value: number; hadRecentInput: boolean })[])
+            if (!e.hadRecentInput) total += e.value;
+        }).observe({ type: "layout-shift", buffered: true });
+        setTimeout(() => resolve(total), 1500);
+      }),
+  );
+  expect(shift, `layout shift on ${info.project.name}`).toBeLessThan(0.1);
+});
