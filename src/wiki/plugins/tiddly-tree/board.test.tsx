@@ -557,7 +557,6 @@ describe("Board: Cmd+Enter while typing", () => {
       document.querySelector<HTMLElement>(`[data-group="${group}"] > button`) as HTMLElement;
     await user.dblClick(screen.getByText("Alpha one"));
     await user.keyboard("!");
-    // The editor stays open until the release, so the button does not move from under the pointer.
     expect(fireEvent.mouseDown(add("Root/Card 1"))).toBe(false);
     await user.click(add("Root/Card 1"));
     expect(texts()).toEqual(["Alpha one!", "Alpha two", "[]"]);
