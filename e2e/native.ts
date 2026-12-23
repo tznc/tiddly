@@ -51,8 +51,10 @@ export async function chooseFolder(pid: number, dir: string): Promise<void> {
   xdo("windowfocus", "--sync", dialog);
   // The chooser starts in "Recent", which has no current folder to select.
   keys("alt+Home", "ctrl+l");
-  // The dialog loses keys that arrive before it has opened the home folder.
+  // GTK then completes the empty location to what the names in the home folder
+  // share, such as ".", and does not always select it. Type over it.
   await pause(800);
+  keys("ctrl+a");
   // A trailing slash makes Return open the folder. GTK may append the only
   // subfolder as a selected completion; Delete drops it.
   xdo("type", "--delay", "5", `${dir.replace(/\/$/, "")}/`);
