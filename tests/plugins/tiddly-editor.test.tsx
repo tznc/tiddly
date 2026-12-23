@@ -423,7 +423,7 @@ describe("tiddly-editor integration", () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeBody, iframeWin, user } = await wiki.open();
-    const text = '"""\nOne\nTwo\n"""\n\n\n  <$link/>   ';
+    const text = '"""\nOne\nTwo\n"""\n\n$$\na\nb\n$$\n\n\n  <$link/>   ';
     const frame = await showNote(iframeBody, iframeWin, "Poem", text);
     const button = (name: string) =>
       Array.from(frame.querySelectorAll("button")).find((element) => element.textContent?.trim() === name);
