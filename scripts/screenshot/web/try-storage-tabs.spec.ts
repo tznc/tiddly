@@ -4,7 +4,7 @@ import { capture } from "./capture";
 
 const wiki = (page: Page) => page.frameLocator('iframe[title="TiddlyWiki"]');
 const booted = (page: Page) =>
-  expect(wiki(page).getByText("Welcome to Tiddly").first()).toBeVisible({ timeout: 30_000 });
+  expect(wiki(page).getByText("This wiki is kept in this browser")).toBeVisible({ timeout: 30_000 });
 
 const addNote = (page: Page, title: string) =>
   page
