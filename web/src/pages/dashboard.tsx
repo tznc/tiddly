@@ -28,11 +28,9 @@ const WikiRow = ({ wiki }: { wiki: SyncedWiki }): ReactNode => (
       <a className="button button--primary" href={wiki.appUrl}>
         Open in app
       </a>
-      {wiki.webUrl ? (
-        <a className="button button--secondary" href={wiki.webUrl}>
-          Open in web
-        </a>
-      ) : null}
+      <a className="button button--secondary" href={wiki.webUrl}>
+        Open in web
+      </a>
     </div>
   </li>
 );
