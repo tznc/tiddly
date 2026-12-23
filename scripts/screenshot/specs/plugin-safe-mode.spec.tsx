@@ -28,7 +28,7 @@ it("captures the safe mode banner after a plugin breaks boot", async () => {
     name: "plugin-safe-mode-01-banner",
     expectations: [
       "A full-width strip at the top says safe mode is on because an installed plugin stopped the wiki from starting.",
-      "A 'Restart normally' button sits at the right end of the strip.",
+      "At the right end of the strip, 'Open plugin settings' is the filled button and 'Restart normally' the outlined one.",
     ],
   });
 
