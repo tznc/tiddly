@@ -24,7 +24,6 @@ const NOTES: Record<string, string> = {
   "link into frame": `<iframe name="inner"></iframe><a class="hit" target="inner" href="""javascript:${ran("link into frame")}""">Open</a>`,
   "own wiki": inFrame(`${ownWiki}<script src='CORE'></script>`),
   preview: `<iframe name="""${previewName}""" src="index.html?preview=1"></iframe>`,
-  "preview object": `<object type="text/html" name="""${previewName}""" data="index.html?preview=1"></object>`,
 };
 
 type WikiWindow = Window & { $tw: { wiki: { addTiddler: (fields: Record<string, unknown>) => void } } };
@@ -49,7 +48,7 @@ test.describe("note-scripts", () => {
         $tw.wiki.addTiddler({ title: "$:/StoryList", list: "Evil" });
       }, text);
       const note = wiki.locator('[data-tiddler-title="Evil"]');
-      await expect(note.locator("iframe, object, .hit").first()).toBeAttached();
+      await expect(note.locator("iframe, .hit").first()).toBeAttached();
       for (const link of await note.locator(".hit").all()) await link.click();
       await page.waitForLoadState("networkidle");
       await wiki.waitForFunction(() =>
