@@ -126,7 +126,7 @@ export class TestWiki {
     });
 
     const iframe = await waitFor(() => {
-      const iframeCandidates = screen.getAllByTitle("TiddlyWiki") as HTMLIFrameElement[];
+      const iframeCandidates = screen.getAllByLabelText("TiddlyWiki") as HTMLIFrameElement[];
       const candidate = iframeCandidates[iframeCandidates.length - 1];
       expect(candidate).toBeTruthy();
       return candidate;
