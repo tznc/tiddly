@@ -27,14 +27,27 @@ test("home: the hero", async ({ page }, info) => {
   expect(Math.abs(l!.x + l!.width / 2 - (h!.x + h!.width / 2))).toBeLessThan(2);
   await expect(page.getByRole("link", { name: "Download Tiddly" }).first()).toHaveAttribute("href", "/download/");
   await expect(page.getByRole("img", { name: /^The Tiddly phone app/ })).toBeVisible();
-  const desktop = page.getByRole("img", { name: /^The Tiddly window/ });
-  await (info.project.name === "phone" ? expect(desktop).toBeHidden() : expect(desktop).toBeVisible());
+  await expect(page.getByRole("img", { name: /^The Tiddly window/ })).toBeVisible();
+  const stage = page.getByTestId("hero-stage");
+  await page.waitForFunction(() =>
+    document
+      .querySelector("[data-testid=hero-stage]")!
+      .getAnimations({ subtree: true })
+      .every((a) => a.playState === "finished"),
+  );
+  await expect(stage).toHaveCSS("mask-image", "none");
+  for (const name of [/^The Tiddly window/, /^The Tiddly phone app/]) {
+    const [s, b] = [await stage.boundingBox(), await page.getByRole("img", { name }).boundingBox()];
+    expect(b!.y + b!.height).toBeLessThanOrEqual(s!.y + s!.height + 1);
+    expect(b!.x).toBeGreaterThanOrEqual(0);
+    expect(b!.x + b!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  }
   await capture(page, {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
       "The kitten logo sits centred above the h1, with no version label.",
       "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: two buttons, then the five platforms.",
-      "The phone app overlaps the desktop window on wide screens and stands alone on a phone. Both fade out below.",
+      "The phone app overlaps the desktop window at every width, on a phone too. Both are shown whole, with no fade or clipped edge.",
     ],
   });
 });
@@ -72,30 +85,25 @@ test("home: the tour", async ({ page }, info) => {
     "Finds any note from one search box",
     "Compares and restores versions",
   ]);
-  await expect(tour.getByRole("img", { name: /^An Obsidian vault/ })).toBeVisible();
+  for (const name of [/^An Obsidian vault/, /^The command palette/, /^A diff of the note/]) {
+    await expect(tour.getByRole("img", { name })).toBeVisible();
+  }
   await capture(page, {
-    name: `home-02-tour-start-${info.project.name}`,
+    name: `home-02-tour-${info.project.name}`,
     expectations: [
-      "The first chapter's figure shows an Obsidian vault tree beside the Markdown source of Reading list, with no line clipped.",
+      "All three chapters show at once, each with its figure; no line is clipped.",
       info.project.name === "desktop"
-        ? "The first chapter is marked by a plum rule. The other two are faded."
+        ? "The chapters sit in three columns, text above figure."
         : "The chapters stack, each text above its figure.",
     ],
   });
-  if (info.project.name !== "desktop") return;
-  await page.evaluate(() => {
+  const scrolled = await page.evaluate(() => {
     const t = document.getElementById("tour")!;
-    window.scrollTo(0, t.offsetTop + t.offsetHeight - window.innerHeight);
+    const before = t.getBoundingClientRect().top;
+    window.scrollBy(0, 200);
+    return before - t.getBoundingClientRect().top;
   });
-  await expect(tour.getByRole("img", { name: /^A diff of the note/ })).toBeVisible();
-  await expect(tour.getByRole("img", { name: /^An Obsidian vault/ })).toBeHidden();
-  await capture(page, {
-    name: "home-03-tour-end-desktop",
-    expectations: [
-      "The pinned block has not moved. The third chapter now has the plum rule.",
-      "The diff shows one red and two green rows, and a Restore 8 Dec action.",
-    ],
-  });
+  expect(scrolled, "the tour scrolls with the page").toBe(200);
 });
 
 test("home: workflows, agents, questions and the close", async ({ page }, info) => {
@@ -106,13 +114,12 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
   const wf = page.locator("#workflows");
   await expect(wf.getByRole("heading", { level: 2 })).toHaveText("Workflows saved as notes");
   await expect(wf.getByRole("img", { name: /^A workflow/ })).toBeVisible();
-  await wf.getByRole("button", { name: "Pause animation" }).click();
-  await expect(wf.getByRole("button", { name: "Play animation" })).toHaveAttribute("aria-pressed", "true");
+  await expect(wf.getByRole("button")).toHaveCount(0);
   await capture(page, {
     name: `home-04-workflows-${info.project.name}`,
     expectations: [
       "A trigger feeds the plum-ringed workflow tiddler, which fans out to three actions.",
-      "The button reads Play animation, and the pulses hold still on the lines.",
+      "No button sits over the diagram.",
     ],
   });
 
@@ -167,6 +174,28 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
     name: `home-08-footer-${info.project.name}`,
     expectations: ["The footer's Project column lists GitHub then Discord, both with the external-link mark."],
   });
+});
+
+test("home: the workflow pulses run on screen, then stop within five seconds", async ({ page }) => {
+  await page.goto("/");
+  const diagram = page.locator("#workflows svg:visible");
+  const pulses = () =>
+    diagram.evaluate((svg) => {
+      const box = svg.getBoundingClientRect();
+      return Array.from(svg.querySelectorAll("circle"), (circle) => {
+        const { x, y } = circle.getBoundingClientRect();
+        return [Math.round(x - box.x), Math.round(y - box.y)];
+      });
+    });
+  const before = await pulses();
+  await page.waitForTimeout(1000);
+  expect(await pulses(), "wait for the reader").toEqual(before);
+  await diagram.scrollIntoViewIfNeeded();
+  await expect.poll(pulses).not.toEqual(before);
+  await page.waitForTimeout(5000);
+  const after = await pulses();
+  await page.waitForTimeout(1000);
+  expect(await pulses(), "rest after five seconds").toEqual(after);
 });
 
 test("docs: the overview page", async ({ page }, info) => {
@@ -282,7 +311,7 @@ test("docs: find a widget and follow its plugin link", async ({ page }) => {
   await expect(page.getByText("No matches.", { exact: false })).toBeVisible();
   await search.fill("<$action-settodo/>");
   await expect(results.getByRole("listitem")).toHaveCount(1);
-  await results.getByRole("link", { name: "Tasks" }).click();
+  await results.getByRole("link", { name: "Org-mode" }).click();
   await expect(page.getByRole("heading", { name: "action-settodo" })).toBeVisible();
 });
 
@@ -319,7 +348,7 @@ test("docs: search fields, service guides and widget names", async ({ page }) =>
   const query = page.getByRole("searchbox", { name: "Find a task, widget or field" });
   const matches = page.getByRole("list", { name: "Search results" });
   await query.fill("action-cyclepriority");
-  await expect(matches.getByRole("link", { name: "Tasks plugin API for TiddlyWiki" })).toBeVisible();
+  await expect(matches.getByRole("link", { name: "Org-mode plugin API for TiddlyWiki" })).toBeVisible();
   await query.fill("recovery key");
   await expect(matches.locator('a[href*="/docs/service/"]').first()).toBeVisible();
   await query.fill("no_matching_symbol");
