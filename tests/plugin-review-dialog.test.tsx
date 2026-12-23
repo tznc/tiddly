@@ -15,7 +15,6 @@ const pack = (code: string) => ({
   }),
 });
 
-/** What the app sends for review. The hash stands for the content. */
 const review = (code: string) => ({ fields: pack(code), hash: code });
 
 describe("PluginReviewDialog", () => {
