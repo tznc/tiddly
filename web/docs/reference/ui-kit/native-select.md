@@ -27,7 +27,7 @@ h(
 
 | Prop | Type | Default | Description |
 | --- | --- | --- | --- |
-| `size` | `"sm" \| "default"` | `default` | `sm` is shorter, for toolbars and headers. |
+| `size` | `"sm" \| "default"` | `default` | `sm` has smaller text, for toolbars and headers. |
 
 ### `NativeSelectOption`
 

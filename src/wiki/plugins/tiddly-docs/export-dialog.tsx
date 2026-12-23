@@ -144,7 +144,7 @@ function ExportForm({ title }: { title: string }): ReactElement {
         {progress && (
           <div className="flex flex-col gap-1 text-sm" role="status">
             <span>Exporting {targetLabel(progress.target)}…</span>
-            <Progress value={(progress.done / Math.max(progress.total, 1)) * 100} />
+            <Progress className="h-2 bg-primary/20" value={(progress.done / Math.max(progress.total, 1)) * 100} />
           </div>
         )}
         {error && <p className="text-sm text-destructive">{error}</p>}

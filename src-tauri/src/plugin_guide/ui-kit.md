@@ -371,7 +371,7 @@ A choice from a short, fixed list, built on the browser's own `<select>`, so it 
 
 `NativeSelect` props:
 
-- `size`: `"sm" | "default"`. `sm` is shorter, for toolbars and headers.
+- `size`: `"sm" | "default"`. `sm` has smaller text, for toolbars and headers.
 
 `NativeSelectOption` props:
 
