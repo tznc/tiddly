@@ -75,9 +75,9 @@ pub type TwFields = BTreeMap<String, String>;
 pub(crate) use app_core::{
     approval_key, tw_timestamp_now, user_approval_key, AppResult, ApprovalKey, ExportMode,
     ExportSubwikiResponse, ExportTheme, MarkdownStorageState, OrgItem, OrgItemUpdate,
-    PluginBootState, PluginList, SubwikiListResponse, SubwikiRecord, TwPutTiddlerResult,
-    WikiSummary, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, MARKDOWN_STORAGE_SETTING,
-    PLUGIN_DISABLED_PREFIX,
+    PluginBootState, PluginList, PluginReview, SubwikiListResponse, SubwikiRecord,
+    TwPutTiddlerResult, WikiSummary, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE,
+    MARKDOWN_STORAGE_SETTING, PLUGIN_DISABLED_PREFIX,
 };
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 
@@ -1553,11 +1553,26 @@ fn plugin_boot_state(
         .plugin_boot_state(&keys))
 }
 
-/// Approves a plugin pack's current content so it loads at the next boot. Shell-only:
-/// only the review dialog calls it, never the iframe or an agent tool.
+/// A plugin pack's fields to review, with the hash to pass to `approve_plugin`. Shell-only.
+#[tauri::command]
+fn plugin_review(
+    title: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<PluginReview> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    core.wiki_store_for_invocation(label.as_str())?
+        .plugin_review(&title)
+}
+
+/// Approves a plugin pack so it loads at the next boot, if its content still has the `hash`
+/// that `plugin_review` returned. Shell-only: only the review dialog calls it, never the
+/// iframe or an agent tool.
 #[tauri::command]
 fn approve_plugin(
     title: String,
+    hash: String,
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<()> {
@@ -1568,7 +1583,7 @@ fn approve_plugin(
     let (approval_title, before, after) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         let before = store.approval_for(&key, &title);
-        let approval_title = store.approve_plugin(&key, &title)?;
+        let approval_title = store.approve_plugin(&key, &title, &hash)?;
         let after = store.get_tiddler(&approval_title)?;
         (approval_title, before, after)
     };
@@ -2935,6 +2950,7 @@ pub fn run() {
         org_item_update,
         org_resolve_link,
         plugin_boot_state,
+        plugin_review,
         approve_plugin,
         plugin_tool_reply,
         export_plugin,

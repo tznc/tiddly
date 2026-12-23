@@ -40,6 +40,7 @@ async function importAll(dropped: Dropped[]) {
 }
 
 async function runImport(dropped: Dropped[], onImported: () => void, onReviewPlugins: () => void) {
+  const progress = toast.loading("Importing…");
   try {
     const result = await importAll(dropped);
     const plugins = importedPluginTitles(result.imported);
@@ -62,6 +63,8 @@ async function runImport(dropped: Dropped[], onImported: () => void, onReviewPlu
     }
   } catch (error) {
     toast.error("Import failed", { description: String(error) });
+  } finally {
+    toast.dismiss(progress);
   }
 }
 

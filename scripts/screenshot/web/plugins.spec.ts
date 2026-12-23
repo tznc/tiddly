@@ -3,13 +3,6 @@ import { capture } from "./capture";
 
 const TITLE = "$:/plugins/acme/hello";
 
-const longList = Object.fromEntries(
-  Array.from({ length: 12 }, (_, index) => [
-    `${TITLE}/modules/a-long-name-that-has-to-wrap-${index}.js`,
-    { type: "application/javascript", "module-type": "library", text: "exports.host = () => window.parent;" },
-  ]),
-);
-
 const pack = (version: string) => ({
   title: TITLE,
   type: "application/json",
@@ -19,7 +12,6 @@ const pack = (version: string) => ({
   version,
   text: JSON.stringify({
     tiddlers: {
-      ...longList,
       [`${TITLE}/startup.js`]: {
         type: "application/javascript",
         "module-type": "startup",

@@ -21,9 +21,9 @@ type CoreModule = {
 
 const importAtRuntime = (url: string): Promise<CoreModule> => import(/* webpackIgnore: true */ /* @vite-ignore */ url);
 
-/** Reopens the wiki `loadSaved` returns (folder, device keys, plugin approval
- * key, sync database), or starts a fresh wiki when nothing is saved. Fails when
- * a saved record cannot be read: a fresh wiki would then be saved over it. */
+/** Reopens the wiki `loadSaved` returns (folder, saved keys, sync
+ * database), or starts a fresh wiki when nothing is saved. Fails when a saved
+ * record cannot be read: a fresh wiki would then be saved over it. */
 export const loadWebCore = async (
   base: string,
   loadSaved: (key: keyof SavedWiki) => Promise<SavedWiki[keyof SavedWiki] | undefined>,

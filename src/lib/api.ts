@@ -25,6 +25,7 @@ import type {
   OrgItem,
   OrgItemUpdate,
   PluginBootState,
+  PluginReview,
   CatalogEntry,
   RegistryListing,
   PluginList,
@@ -146,8 +147,12 @@ export const listPlugins = () => tauriInvoke<PluginList>("list_plugins", withWin
 /** Approved packs to preload, pending packs, and titles to boot disabled. */
 export const pluginBootState = () => tauriInvoke<PluginBootState>("plugin_boot_state", withWindowLabel({}));
 
-/** Approves a plugin pack's current content. Applies the next time the wiki boots. */
-export const approvePlugin = (title: string) => tauriInvoke<void>("approve_plugin", withWindowLabel({ title }));
+/** A plugin pack's fields to review, with the hash to pass to {@link approvePlugin}. */
+export const pluginReview = (title: string) => tauriInvoke<PluginReview>("plugin_review", withWindowLabel({ title }));
+
+/** Approves the plugin content with this hash; refused if the pack changed since. Applies the next time the wiki boots. */
+export const approvePlugin = (title: string, hash: string) =>
+  tauriInvoke<void>("approve_plugin", withWindowLabel({ title, hash }));
 
 /** Downloads a plugin pack in the format of the desktop's `export_plugin`. */
 const downloadPlugin = async (title: string) => {
