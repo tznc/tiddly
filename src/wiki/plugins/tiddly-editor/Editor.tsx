@@ -460,7 +460,8 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
 
   const editor = useEditor({
     editable: !readonly,
-    autofocus: unwritten ? "end" : false,
+    // Not while someone types elsewhere: the Journal adds the new day at midnight.
+    autofocus: unwritten && !document.activeElement?.matches("input, textarea, [contenteditable]") ? "end" : false,
     extensions: markdown
       ? [
           StarterKit.configure({ codeBlock: false, link: { openOnClick: false, autolink: true } }),

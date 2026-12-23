@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createRequire } from "node:module";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { type JournalTw, openTodaysJournal, readJournal, titleReader } from "./journal-core";
+import { type JournalTw, prepareEntry, readJournal, titleReader } from "./journal-core";
 import { readUnwrittenNote } from "../unwritten-note";
 
 type BootedTw = JournalTw & { boot: { argv: string[]; boot(callback: () => void): void } };
@@ -85,13 +85,13 @@ describe("readJournal", () => {
     add({ title: "Dec 22nd, 2026" });
     add({ title: "2026-12-24" });
     expect(Object.keys(days())).toEqual(["2026-12-24", "2026-12-22", "2026-12-21"]);
-    expect(readJournal(tw).titleOf("2026-12-23")).toBe("Dec 23rd, 2026");
+    expect(readJournal(tw).entryOf("2026-12-23")).toBe("Dec 23rd, 2026");
   });
 
   it("prefers someone's own title format for new entries", () => {
     add({ title: "Dec 21st, 2026" });
     add({ title: "$:/config/NewJournal/Title", text: "YYYY.0MM.0DD" });
-    expect(readJournal(tw).titleOf("2026-12-23")).toBe("2026.12.23");
+    expect(readJournal(tw).entryOf("2026-12-23")).toBe("2026.12.23");
   });
 
   it.each(["America/Santiago", "Asia/Beirut", "Pacific/Kiritimati", "Pacific/Pago_Pago"])(
@@ -100,25 +100,26 @@ describe("readJournal", () => {
       process.env.TZ = timeZone;
       const template = "[UTC]YYYY-0MM-0DD";
       add({ title: "$:/config/NewJournal/Title", text: template });
-      const { titleOf } = readJournal(tw);
+      const { entryOf } = readJournal(tw);
       const read = titleReader(tw.utils, template);
       for (let date = 1; date <= 365; date += 1) {
         const day = new Date(Date.UTC(2026, 0, date)).toISOString().slice(0, 10);
-        expect(read?.(titleOf(day))).toBe(day);
+        expect(read?.(entryOf(day))).toBe(day);
       }
     },
   );
 });
 
-describe("openTodaysJournal", () => {
-  it("uses the local day and the configured tags and text", () => {
-    process.env.TZ = "Pacific/Auckland";
-    vi.setSystemTime(new Date("2026-12-23T11:30:00Z"));
+describe("prepareEntry", () => {
+  it("uses the configured title, tags and text", () => {
     add({ title: "$:/config/NewJournal/Tags", text: "[[My diary]] log" });
     add({ title: "$:/config/NewJournal/Text", text: "! Plan" });
-    const opened: string[] = [];
-    openTodaysJournal(tw, (title) => opened.push(title));
-    expect(opened).toEqual(["24th December 2026"]);
-    expect(readUnwrittenNote(tw.wiki, opened[0])).toMatchObject({ text: "! Plan", tags: ["My diary", "log"] });
+    const journal = readJournal(tw);
+    prepareEntry(tw, journal, "2026-12-24");
+    expect(journal.entryOf("2026-12-24")).toBe("24th December 2026");
+    expect(readUnwrittenNote(tw.wiki, "24th December 2026")).toMatchObject({
+      text: "! Plan",
+      tags: ["My diary", "log"],
+    });
   });
 });

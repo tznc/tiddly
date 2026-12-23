@@ -6,7 +6,7 @@ import { findExistingUntitledTitle, getUntitledNoteTitle } from "./quick-capture
 import { buildSearchEntries } from "./search-entries";
 import { toPlainSnippet } from "./snippet";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
-import { openTodaysJournal } from "../tiddly-journal/journal-core";
+import { JOURNAL_VIEW_TITLE } from "../tiddly-journal/journal-core";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import type { TwRequire } from "../lib/tw-widget";
 
@@ -18,12 +18,10 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     addTiddler(tiddler: unknown): void;
-    tiddlerExists(title: string): boolean;
-    deleteTiddler(title: string): void;
+    isShadowTiddler(title: string): boolean;
   };
   utils: {
     formatDateString(date: Date, template: string): string;
-    parseStringArray(value: unknown): string[] | null;
   };
 };
 
@@ -41,10 +39,10 @@ type SemanticSearchResult = {
 interface PaletteProps {
   navigate: (title: string) => void;
   createNewNote: () => void;
-  createNewJournal: () => void;
+  openJournal: () => void;
 }
 
-function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): ReactElement {
+function Palette({ navigate, createNewNote, openJournal }: PaletteProps): ReactElement {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [semanticResults, setSemanticResults] = useState<SemanticSearchResult[]>([]);
@@ -251,15 +249,17 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
                   >
                     <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New note</span>
                   </Command.Item>
-                  <Command.Item
-                    className={itemCls}
-                    onSelect={() => {
-                      createNewJournal();
-                      closeAndReset();
-                    }}
-                  >
-                    <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New journal</span>
-                  </Command.Item>
+                  {$tw.wiki.isShadowTiddler(JOURNAL_VIEW_TITLE) && (
+                    <Command.Item
+                      className={itemCls}
+                      onSelect={() => {
+                        openJournal();
+                        closeAndReset();
+                      }}
+                    >
+                      <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New journal</span>
+                    </Command.Item>
+                  )}
                 </Command.Group>
                 <Command.Group heading="Notes" className={groupCls}>
                   {visibleSemantic.length > 0
@@ -361,7 +361,7 @@ class CmdkWidget extends BaseWidget {
     this.domNodes.push(container);
     this.root = createRoot(container);
     this.root.render(
-      <Palette navigate={this.navigate} createNewNote={this.createNewNote} createNewJournal={this.createNewJournal} />,
+      <Palette navigate={this.navigate} createNewNote={this.createNewNote} openJournal={this.openJournal} />,
     );
   }
 
@@ -391,7 +391,7 @@ class CmdkWidget extends BaseWidget {
     this.navigate(untitledTitle);
   };
 
-  private createNewJournal = (): void => openTodaysJournal($tw, this.navigate);
+  private openJournal = (): void => this.navigate(JOURNAL_VIEW_TITLE);
 }
 
 if ($tw.browser) {
