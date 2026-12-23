@@ -23,6 +23,8 @@ defaults:
 
 env:
   CARGO_INCREMENTAL: 0
+  # Without debug info the app builds and restores faster. Panics still name file and line.
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   desktop:
