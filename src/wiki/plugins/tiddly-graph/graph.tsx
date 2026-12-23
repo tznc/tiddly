@@ -183,6 +183,9 @@ const getSnapshot = (): GraphStoreState => store.state;
 
 const useGraphStore = (): GraphStoreState => useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 
+/** Goes up on every selection, also of the node that is already selected. */
+export const useGraphSelectionCount = (): number => useSyncExternalStore(subscribe, () => store.detailRequestId);
+
 export const resetGraphStoreForTests = (): void => {
   store.state = { ...initialState };
   store.networkPending = false;
@@ -347,7 +350,10 @@ export const GraphPage = ({ navigate: _navigate }: GraphPageProps): ReactElement
     chart.on("click", (payload: unknown) => {
       selectGraphNode(parseGraphSelectionTitle(payload));
     });
+    const resizes = new ResizeObserver(() => chart.resize());
+    resizes.observe(container);
     return () => {
+      resizes.disconnect();
       chart.dispose();
       chartRef.current = null;
     };
