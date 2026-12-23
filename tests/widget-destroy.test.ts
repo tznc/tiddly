@@ -15,7 +15,9 @@ describe("widget cleanup", () => {
     const offenders: string[] = [];
     for (const file of [...sources("src/wiki/plugins"), ...sources("src/wiki/template-src")]) {
       const text = readFileSync(file, "utf8");
-      for (const match of text.matchAll(/^ {2}destroy\(([^)]*)\)(?:: void)? \{\n([\s\S]*?)^ {2}\}/gm)) {
+      const methods = text.matchAll(/^( *)destroy\([^)]*\)(?:: void)? \{\n([\s\S]*?)^\1\}/gm);
+      const assigned = text.matchAll(/^( *)\w+\.prototype\.destroy = ([\s\S]*?)(?:^\1\};|;$)/gm);
+      for (const match of [...methods, ...assigned]) {
         if (!/BaseWidget\.prototype\.destroy|super\.destroy\(options\)/.test(match[2])) {
           offenders.push(`${file}:${text.slice(0, match.index).split("\n").length}`);
         }
