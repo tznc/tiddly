@@ -474,7 +474,7 @@ function Header({
           title={sidebarAction}
           onClick={() => (isMobile ? setSidebarDrawerOpen(true) : setSidebarShown(!sidebarShown))}
         >
-          {isMobile ? <Menu aria-hidden className="size-5" /> : <PanelLeft aria-hidden className="size-5" />}
+          {isMobile ? <Menu aria-hidden /> : <PanelLeft aria-hidden />}
         </Button>
       )}
       <div className="tb-brand [-webkit-app-region:no-drag]" ref={menuRootRef}>
@@ -491,7 +491,7 @@ function Header({
             <ChevronDown
               aria-hidden
               className={cn(
-                "tb-title-chevron size-3.5 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
+                "tb-title-chevron transition-transform duration-200 motion-reduce:transition-none",
                 menuOpen && "rotate-180",
               )}
             />
@@ -599,7 +599,7 @@ function Header({
         aria-label="Open command menu"
         data-tiddly-part="header:search"
       >
-        <Search aria-hidden className="tb-search-ico shrink-0" size={13} />
+        <Search aria-hidden className="tb-search-ico" />
         <span>Search, jump, or run a command…</span>
         <span className="kbd">⌘K</span>
       </button>
@@ -636,7 +636,7 @@ function Header({
                 setIsDarkMode(nextIsDarkMode);
               }}
             >
-              {nextIsDarkMode ? <Moon aria-hidden size={13} /> : <Sun aria-hidden size={13} />}
+              {nextIsDarkMode ? <Moon aria-hidden /> : <Sun aria-hidden />}
             </Button>
           )}
         </div>
@@ -650,7 +650,7 @@ function Header({
             disabled={!hasDetails}
             onClick={() => $tw.wiki.addTiddler({ title: DETAILS_TITLE, text: currentTiddler })}
           >
-            <PanelRight aria-hidden className="size-5" />
+            <PanelRight aria-hidden />
           </Button>
         )}
         {!isMobile && !isTablet && <DetailsPanelToggle hasDetails={hasDetails} />}
@@ -1100,7 +1100,7 @@ function RiverHeader({
                   type="button"
                   onClick={() => setOpenSubmenu((prev) => (prev === "status" ? null : "status"))}
                 >
-                  Status <ChevronRight aria-hidden className="river-menu-arrow" size={12} />
+                  Status <ChevronRight aria-hidden className="river-menu-arrow" />
                 </button>
                 {openSubmenu === "status" && (
                   <div className="river-submenu">
@@ -1134,7 +1134,7 @@ function RiverHeader({
                   type="button"
                   onClick={() => setOpenSubmenu((prev) => (prev === "author" ? null : "author"))}
                 >
-                  Author <ChevronRight aria-hidden className="river-menu-arrow" size={12} />
+                  Author <ChevronRight aria-hidden className="river-menu-arrow" />
                 </button>
                 {openSubmenu === "author" && (
                   <div className="river-submenu">
@@ -1312,7 +1312,7 @@ function TagTreeItem({
           <button
             type="button"
             className={cn(
-              "mr-0.5 inline-grid size-[14px] shrink-0 place-items-center bg-transparent border-0 p-0 transition-transform duration-150 text-muted-foreground",
+              "mr-0.5 inline-grid size-(--icon-size) shrink-0 place-items-center bg-transparent border-0 p-0 transition-transform duration-150 text-muted-foreground",
               !isOpen && "-rotate-90",
             )}
             onClick={(event) => {
@@ -1326,7 +1326,7 @@ function TagTreeItem({
             <ChevronIcon />
           </button>
         ) : (
-          <span className="inline-block size-[14px] shrink-0" />
+          <span className="inline-block size-(--icon-size) shrink-0" />
         )}
         <span className="size-[7px] shrink-0 rounded-[2px] bg-muted-foreground/70" />
         <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{node.path}</span>
@@ -1377,7 +1377,7 @@ function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
       >
         <span
           className={cn(
-            "grid size-3 shrink-0 place-items-center transition-transform duration-150",
+            "grid size-(--icon-size) shrink-0 place-items-center transition-transform duration-150",
             !open && "-rotate-90",
           )}
         >
@@ -1955,99 +1955,67 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
 }
 
 function AgentsIcon() {
-  return <SquareTerminal aria-hidden size={13} />;
+  return <SquareTerminal aria-hidden className="text-muted-foreground" />;
 }
 
 function DocIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <FileText aria-hidden />
-    </span>
-  );
+  return <FileText aria-hidden className="text-muted-foreground" />;
 }
 
 function GraphIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <Waypoints aria-hidden />
-    </span>
-  );
+  return <Waypoints aria-hidden className="text-muted-foreground" />;
 }
 
 function CanvasIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <Workflow aria-hidden />
-    </span>
-  );
+  return <Workflow aria-hidden className="text-muted-foreground" />;
 }
 
 function TreeIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <Network aria-hidden />
-    </span>
-  );
+  return <Network aria-hidden className="text-muted-foreground" />;
 }
 
 function ChevronIcon() {
-  return <ChevronDown aria-hidden className="size-full" />;
+  return <ChevronDown aria-hidden />;
 }
 
 function CalendarIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <Calendar aria-hidden />
-    </span>
-  );
+  return <Calendar aria-hidden className="text-muted-foreground" />;
 }
 
 function TrashIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <Trash2 aria-hidden />
-    </span>
-  );
+  return <Trash2 aria-hidden className="text-muted-foreground" />;
 }
 
 function WorkflowIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <Zap aria-hidden />
-    </span>
-  );
+  return <Zap aria-hidden className="text-muted-foreground" />;
 }
 
 function SettingsIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <Settings aria-hidden />
-    </span>
-  );
+  return <Settings aria-hidden className="text-muted-foreground" />;
 }
 
 function InfoIcon() {
-  return <Info aria-hidden size={13} />;
+  return <Info aria-hidden />;
 }
 
 function LinkIcon() {
-  return <Link aria-hidden size={13} />;
+  return <Link aria-hidden />;
 }
 
 function ListIcon() {
-  return <List aria-hidden size={12} />;
+  return <List aria-hidden />;
 }
 
 function FilterIcon() {
-  return <Funnel aria-hidden size={13} />;
+  return <Funnel aria-hidden />;
 }
 
 function MoreIcon() {
-  return <Ellipsis aria-hidden size={13} />;
+  return <Ellipsis aria-hidden />;
 }
 
 function PlusIcon() {
-  return <Plus aria-hidden size={13} />;
+  return <Plus aria-hidden />;
 }
 
 const RIVER_FILTER_MODE_TITLE = "$:/state/tiddly-ui/river/filter";
