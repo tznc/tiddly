@@ -38,3 +38,16 @@ export const openSecrets = async (record: unknown, storage: Storage) => {
     return undefined;
   }
 };
+
+/** Applies `changes` (JSON: changed keys, null for removed ones) to the saved
+ * device keys. Tabs share that record, so one lock covers the read and the write. */
+export const saveSecrets = (
+  changes: string,
+  storage: Storage,
+  locks: { request: (name: string, body: () => Promise<void>) => Promise<void> } = navigator.locks,
+) =>
+  locks.request("tiddly-device-keys", async () => {
+    const saved = (await openSecrets(await storage.get("secrets"), storage)) ?? "{}";
+    const keys = Object.entries({ ...JSON.parse(saved), ...JSON.parse(changes) }).filter(([, value]) => value !== null);
+    await storage.put("secrets", await sealSecrets(JSON.stringify(Object.fromEntries(keys)), storage));
+  });
