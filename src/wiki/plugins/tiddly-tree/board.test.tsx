@@ -191,3 +191,71 @@ describe("Board: the cursor when editing starts", () => {
     expect(editor().selectionStart).toBe(3);
   });
 });
+
+describe("Board: leaving a card and the board", () => {
+  beforeEach(() => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+  });
+
+  afterEach(cleanup);
+
+  const setup = async (editing = false) => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
+    seedCard(store, "Root/Card 3", "Gamma", "Root", 3000);
+    render(<Board rootTitle="Root" onBack={() => {}} />);
+    const user = userEvent.setup();
+    const board = screen.getByText("Alpha").closest<HTMLElement>("[tabindex]") as HTMLElement;
+    await user.click(screen.getByText("Alpha"));
+    act(() => board.focus());
+    if (editing) await user.keyboard("{Enter}");
+    const texts = () => [...store.values()].map(({ fields }) => fields.text);
+    return { store, user, board, texts };
+  };
+
+  it("keeps a change from outside when nothing was typed", async () => {
+    const { store, user, texts } = await setup(true);
+    seedCard(store, "Root/Card 1", "Outside", "Root", 1000);
+    await user.click(screen.getByText("Beta"));
+    expect(texts()).toEqual(["Outside", "Beta", "Gamma"]);
+  });
+
+  it("keeps both texts, the other one in a card below, when both changed", async () => {
+    const { store, user, texts } = await setup(true);
+    await user.keyboard("!");
+    seedCard(store, "Root/Card 1", "Outside", "Root", 1000);
+    await user.click(screen.getByText("Beta"));
+    expect(texts()).toEqual(["Alpha!", "Beta", "Gamma", "Outside"]);
+    const cards = [...document.querySelectorAll("[data-card]")].map((card) => card.textContent);
+    expect(cards.map((text) => text?.match(/Alpha!|Outside|Beta|Gamma/)?.[0])).toEqual([
+      "Alpha!",
+      "Outside",
+      "Beta",
+      "Gamma",
+    ]);
+  });
+
+  it("does not bring back a card that was deleted while it was edited", async () => {
+    const { store, user, texts } = await setup(true);
+    await user.keyboard("!");
+    store.delete("Root/Card 1");
+    await user.click(screen.getByText("Beta"));
+    expect(texts()).toEqual(["Beta", "Gamma"]);
+  });
+
+  it("deletes one card for one press, however long the key is held", async () => {
+    const { board, texts } = await setup();
+    fireEvent.keyDown(board, { key: "Backspace" });
+    fireEvent.keyDown(board, { key: "Backspace", repeat: true });
+    expect(texts()).toEqual(["Beta", "Gamma"]);
+  });
+
+  it("lets Tab leave the board after Escape", async () => {
+    const { user, board } = await setup();
+    expect(fireEvent.keyDown(board, { key: "Tab" })).toBe(false);
+    await user.keyboard("{Escape}");
+    expect(fireEvent.keyDown(board, { key: "Tab" })).toBe(true);
+    expect(fireEvent.keyDown(board, { key: "Tab", shiftKey: true })).toBe(true);
+  });
+});
