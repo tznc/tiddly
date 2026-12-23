@@ -8,7 +8,11 @@ type JournalWindow = Window & {
   $tw: {
     Tiddler: new (fields: Record<string, unknown>) => unknown;
     utils: { formatDateString(date: Date, template: string): string };
-    wiki: { addTiddler(tiddler: unknown): void; getTiddlerText(title: string, fallback: string): string };
+    wiki: {
+      tiddlerExists(title: string): boolean;
+      addTiddler(tiddler: unknown): void;
+      getTiddlerText(title: string, fallback: string): string;
+    };
   };
 };
 
@@ -28,7 +32,7 @@ describe("journal", () => {
     const opened = await wiki.open(options);
     const { iframeBody, iframeWin } = opened;
     const { $tw } = iframeWin as unknown as JournalWindow;
-    const days = () => [...iframeBody.querySelectorAll<HTMLElement>("[data-day]")];
+    const days = () => [...iframeBody.querySelectorAll<HTMLElement>("section[data-day]")];
     const frame = () => iframeBody.querySelector(`.tc-tiddler-frame[data-tiddler-title="${JOURNAL_VIEW}"]`);
     return { ...opened, $tw, days, frame, titleOf: (date: Date) => $tw.utils.formatDateString(date, "DDth MMM YYYY") };
   }
@@ -66,6 +70,28 @@ describe("journal", () => {
     const keys = days().map((day) => day.dataset.day);
     expect(keys).toEqual([...keys].sort().reverse());
     expect(iframeQueries.queryByText("Show earlier days")).toBeNull();
+  });
+
+  it("goes to the day picked in the calendar and saves a missed one only when written", async () => {
+    const { iframeQueries, iframeWin, user, $tw, days, titleOf } = await openWiki();
+    (iframeWin as unknown as typeof globalThis).Element.prototype.scrollIntoView = () => {};
+    const now = new Date();
+    const daysAgo = (count: number) => new Date(now.getFullYear(), now.getMonth(), now.getDate() - count, 12);
+    for (const count of [1, ...Array.from({ length: 13 }, (_, index) => index + 27)]) {
+      await twPutTiddler(titleOf(daysAgo(count)), { tags: "Journal", text: `Written ${count} days ago` });
+    }
+    await waitForTiddlerSynced(iframeWin, titleOf(daysAgo(39)));
+    await user.click(await iframeQueries.findByText("Journal", { selector: "button *" }));
+    await iframeQueries.findByText("Written 1 days ago");
+
+    await user.click(iframeQueries.getByLabelText(/previous month/i));
+    await user.click((await iframeQueries.findAllByLabelText(/, missed/))[0]);
+    const missed = await waitFor(() => {
+      const day = days().find((element) => !element.textContent?.includes("Written") && element !== days()[0]);
+      expect(day?.querySelector(".ProseMirror")).toBeTruthy();
+      return day as HTMLElement;
+    });
+    expect($tw.wiki.tiddlerExists(titleOf(new Date(`${missed.dataset.day}T12:00`)))).toBe(false);
   });
 
   it("opens the page from the state that used to show the journal", async () => {

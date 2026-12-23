@@ -1,8 +1,8 @@
 // @vitest-environment node
 import { createRequire } from "node:module";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { type JournalTw, prepareEntry, readJournal, titleReader } from "./journal-core";
-import { readUnwrittenNote } from "../unwritten-note";
+import { type JournalTw, prepareEntry, readJournal, stateOfDay, titleReader } from "./journal-core";
+import { readUnwrittenNote, writeUnwrittenNote } from "../unwritten-note";
 
 type BootedTw = JournalTw & { boot: { argv: string[]; boot(callback: () => void): void } };
 
@@ -121,5 +121,33 @@ describe("prepareEntry", () => {
       text: "! Plan",
       tags: ["My diary", "log"],
     });
+  });
+  it("dates an entry for an earlier day to that day", () => {
+    const journal = readJournal(tw);
+    prepareEntry(tw, journal, "2026-12-20");
+    prepareEntry(tw, journal, "2026-12-23");
+    writeUnwrittenNote(tw, "20th December 2026", "Late, but written.");
+    writeUnwrittenNote(tw, "23rd December 2026", "On time.");
+    expect(tw.wiki.getTiddler("20th December 2026")?.fields.created).toEqual(new Date(2026, 11, 20, 12));
+    expect(tw.wiki.getTiddler("20th December 2026")?.fields.modified).toEqual(new Date());
+    expect(tw.wiki.getTiddler("23rd December 2026")?.fields.created).toEqual(new Date());
+  });
+});
+
+describe("stateOfDay", () => {
+  it("counts missed days only between the first entry and today", () => {
+    add({ title: "20th December 2026" });
+    const journal = readJournal(tw);
+    const states = ["19", "20", "21", "23", "24"].map((day) => stateOfDay(journal, `2026-12-${day}`, "2026-12-23"));
+    expect(states).toEqual(["before", "written", "missed", "today", "future"]);
+  });
+
+  it("has no missed days in a new journal", () => {
+    expect(stateOfDay(readJournal(tw), "2026-12-22", "2026-12-23")).toBe("before");
+  });
+
+  it("shows today as written once it is", () => {
+    add({ title: "23rd December 2026" });
+    expect(stateOfDay(readJournal(tw), "2026-12-23", "2026-12-23")).toBe("written");
   });
 });
