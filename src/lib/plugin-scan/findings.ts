@@ -34,6 +34,15 @@ export interface ScanFinding {
   detail?: string;
 }
 
+/** What to tell the person first: warning signs, parts that could not be checked, abilities, or nothing. */
+export type ScanResult = "warning" | "unchecked" | "abilities" | "none";
+
+export const scanResult = (findings: ScanFinding[]): ScanResult => {
+  if (findings.some(({ kind }) => SCAN_KINDS[kind].serious && kind !== "unchecked")) return "warning";
+  if (findings.some(({ kind }) => kind === "unchecked")) return "unchecked";
+  return findings.length > 0 ? "abilities" : "none";
+};
+
 /** What each part of the scanner needs from the scan that runs it. Offsets are into the text it was given. */
 export interface ScanContext {
   report: (kind: ScanKind, offset: number, detail?: string) => void;
