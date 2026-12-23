@@ -1,7 +1,7 @@
 import type { ReactElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
-import type { Editor as TiptapEditor, TiptapEditorHTMLElement } from "@tiptap/core";
+import type { JSONContent, Editor as TiptapEditor, TiptapEditorHTMLElement } from "@tiptap/core";
 import { Selection } from "@tiptap/pm/state";
 
 import Editor, { readRichNote, TEXT_STYLES } from "./Editor";
@@ -34,7 +34,7 @@ const SOURCE_NOTE = {
 
 // A rename draws the note again under its new title. The new body takes over from `editor`, the old one:
 // its cursor, and the keys it took before the page was drawn again.
-let renaming: { to: string; editor?: TiptapEditor } | undefined;
+let renaming: { from: string; to: string; editor?: TiptapEditor } | undefined;
 
 /** Draws `node`, then runs `focus`, before the browser reads the next key. The widget is in the page once a refresh ends. */
 function drawThen(root: Root, node: ReactElement, focus: () => void): void {
@@ -46,6 +46,19 @@ function drawThen(root: Root, node: ReactElement, focus: () => void): void {
 
 const textEditorIn = (element: Element | null): TiptapEditor | undefined =>
   element?.querySelector<TiptapEditorHTMLElement>(".ProseMirror")?.editor ?? undefined;
+
+/** Points the links in an editor's body at a note's new title, as `relinkText` does for its source. */
+const relinkBody = (body: JSONContent, from: string, to: string): JSONContent => {
+  const isLink = body.marks?.some((mark) => mark.type === "link" && mark.attrs?.href === from);
+  return {
+    ...body,
+    ...(body.content && { content: body.content.map((node) => relinkBody(node, from, to)) }),
+    ...(isLink && {
+      marks: body.marks!.map((mark) => (mark.type === "link" ? { ...mark, attrs: { ...mark.attrs, href: to } } : mark)),
+      text: body.text === from ? to : body.text,
+    }),
+  };
+};
 
 /** Where the browser's cursor is in the text. ProseMirror may not have read a new tap yet. */
 function caretIn({ view }: TiptapEditor): number | undefined {
@@ -107,7 +120,7 @@ class TiddlyEditorWidget extends BaseWidget {
       this.root.render(<PreviewHost.Provider value={this}>{editor}</PreviewHost.Provider>);
       return;
     }
-    const body = renaming.editor?.getJSON();
+    const body = renaming.editor && relinkBody(renaming.editor.getJSON(), renaming.from, renaming.to);
     const caret = renaming.editor && caretIn(renaming.editor);
     // False when the user went from the title to the app around the wiki, or to another window.
     const inWiki = document.hasFocus();
@@ -116,7 +129,10 @@ class TiddlyEditorWidget extends BaseWidget {
       if (!target) return;
       if (body && JSON.stringify(body) !== JSON.stringify(target.getJSON())) target.commands.setContent(body);
       const { state, view } = target;
-      if (caret !== undefined) view.dispatch(state.tr.setSelection(Selection.near(state.doc.resolve(caret))));
+      if (caret !== undefined) {
+        const at = state.doc.resolve(Math.min(caret, state.doc.content.size));
+        view.dispatch(state.tr.setSelection(Selection.near(at)));
+      }
       if (inWiki) view.focus();
     });
   }
@@ -195,7 +211,7 @@ class TiddlyTitleEditorWidget extends BaseWidget {
   renamed(oldTitle: string, newTitle: string, toBody: boolean): void {
     if (toBody) {
       const note = (this.domNodes[0] as Element).closest(".tc-tiddler-frame");
-      renaming = { to: newTitle, editor: textEditorIn(note) };
+      renaming = { from: oldTitle, to: newTitle, editor: textEditorIn(note) };
     }
     this.dispatchEvent({ type: "tm-navigate", navigateTo: newTitle, navigateFromTitle: oldTitle });
     this.dispatchEvent({ type: "tm-close-tiddler", tiddlerTitle: oldTitle });

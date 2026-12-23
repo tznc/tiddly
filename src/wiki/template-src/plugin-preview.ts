@@ -3,7 +3,7 @@
  * requested tiddler, waits for it to render, rasterizes the page to PNG and posts the
  * result, with collected errors and visible text, to the shell.
  */
-import { domToPng } from "modern-screenshot";
+import { createContext, domToPng } from "modern-screenshot";
 
 export interface PreviewState {
   id: number;
@@ -19,12 +19,20 @@ export interface PreviewResult {
   text: string;
 }
 
-type PreviewWindow = Window & { __TIDDLY_PREVIEW__?: PreviewState };
+type PreviewWindow = Window & { __TIDDLY_PREVIEW__?: PreviewState; __TIDDLY_HOST__?: Window };
 type PreviewTw = {
   Tiddler: new (fields: Record<string, unknown>) => unknown;
   wiki: { addTiddler: (tiddler: unknown) => void };
 };
 type Capture = (node: HTMLElement, options: { backgroundColor?: string }) => Promise<string>;
+
+/** The library compares styles with those of an empty frame, which a sandbox cannot read. Given one
+ * that never loads, it skips the comparison. */
+const screenshot: Capture = async (node, options) => {
+  const context = await createContext(node, options);
+  if ("__TIDDLY_HOST__" in window) context.sandbox = document.createElement("iframe");
+  return domToPng(context);
+};
 
 const RENDER_WAIT_MS = 1500;
 const TEXT_LIMIT = 4000;
@@ -32,7 +40,7 @@ const TEXT_LIMIT = 4000;
 export const runPreview = async (
   win: PreviewWindow,
   tw: PreviewTw,
-  capture: Capture = domToPng,
+  capture: Capture = screenshot,
   wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
 ) => {
   const preview = win.__TIDDLY_PREVIEW__;
@@ -56,5 +64,5 @@ export const runPreview = async (
     errors: preview.errors.slice(0, 50),
     text: (body.innerText ?? "").slice(0, TEXT_LIMIT),
   };
-  win.parent.postMessage(result, "*");
+  (win.__TIDDLY_HOST__ ?? win.parent).postMessage(result, "*");
 };
