@@ -11,6 +11,7 @@ export default defineConfig({
         runScripts: "dangerously",
       },
     },
+    globalSetup: "./tests/wiki-page.ts",
     setupFiles: "./tests/setup.ts",
     // Unit CI covers the app only: src/ and tests/. Other suites run under their own runners.
     include: ["src/**/*.test.{ts,tsx}", "tests/**/*.test.{ts,tsx}"],
