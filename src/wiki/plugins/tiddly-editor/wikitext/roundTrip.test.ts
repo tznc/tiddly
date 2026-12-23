@@ -37,11 +37,8 @@ describe("readsTheSame", () => {
     ["hard line breaks", '"""\nOne\nTwo\n"""', '""" One Two """'],
     ["the lines of a formula, with no maths plugin on", "$$\na\nb\n$$", "$$ a b $$"],
     ["a widget that shows its title when empty", "<$link/>", "<$link>\n</$link>"],
-    [
-      "text that shows only after a click",
-      '<$reveal state="$:/x" text="y">A</$reveal>',
-      '<$reveal state="$:/x" text="y"/>',
-    ],
+    ["text that shows only after a click", "<$reveal state='x'>A</$reveal>", "<$reveal state='x'/>"],
+    ["bold words", "a ''b'' c", "a b c"],
     ["words in a comment", "Start <!-- one\ntwo --> end", "Start  end"],
     ["a table class", "|striped|k\n|a|b|", "|a|b|"],
     ["a list", "* a\n\n# one", "* a"],
@@ -65,6 +62,7 @@ describe("readRichNote", () => {
 
   it.each([
     ["prose", "! Title\nOne line\nand the next with ''bold'' and //italic// words\n\n\nLast   words\n\n"],
+    ["marks inside marks", "//''both''// and ''//both//'' and //a ''b'' c// `d`"],
     ["two kinds of list", "* a\n** b\n* c\n# one\n# two"],
     ["lists with blank lines between them", "* a\n\n* b\n\n# one\n\n; term\n: meaning"],
     ["an indented list", "Start\n\n * a\n  * b"],
