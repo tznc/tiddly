@@ -18,6 +18,7 @@ import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { createCitationChipsExtension } from "./citation-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
+import { menuRowClass } from "./menu-row";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
 import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { EmbedBlock } from "./markdown-embed";
@@ -385,7 +386,10 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
               if (!root || !propsRef?.clientRect) return;
               const rect = propsRef.clientRect();
               if (!rect) return;
-              root.style.top = `${rect.bottom + window.scrollY + 6}px`;
+              // Near the bottom of the window the menu opens upwards, or its rows would be off the screen.
+              const below = rect.bottom + 6;
+              const fits = below + root.offsetHeight <= window.innerHeight;
+              root.style.top = `${fits ? below : Math.max(8, rect.top - 6 - root.offsetHeight)}px`;
               root.style.left = `${rect.left + window.scrollX}px`;
             };
 
@@ -394,20 +398,23 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
               const items = propsRef.items as SlashItem[];
               root.innerHTML = "";
               const container = root;
+              if (items.length === 0) {
+                const empty = document.createElement("div");
+                empty.className = "px-[0.55rem] py-[0.45rem] text-sm text-muted-foreground";
+                empty.textContent = "No matching commands";
+                container.appendChild(empty);
+              }
               items.forEach((item, index) => {
                 const button = document.createElement("button");
                 button.type = "button";
-                button.className =
-                  "w-full cursor-pointer rounded-[6px] bg-transparent px-[0.55rem] py-[0.45rem] text-left text-foreground";
-                if (index === selectedIndex) {
-                  button.classList.add("bg-foreground/4", "text-foreground");
-                }
+                button.className = menuRowClass(index === selectedIndex);
                 button.textContent = item.title;
                 button.addEventListener("mousedown", (event) => {
                   event.preventDefault();
                   propsRef?.command(item);
                 });
                 container.appendChild(button);
+                if (index === selectedIndex) button.scrollIntoView({ block: "nearest" });
               });
             };
 
