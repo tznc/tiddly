@@ -1,19 +1,16 @@
 const RETRY_MS = 50;
 const TRIES = 60;
 
-const selectors = {
-  title: ".tc-title[contenteditable=true]",
-  text: ".ProseMirror[contenteditable=true], .cm-content[contenteditable=true]",
-};
+const TEXT = ".ProseMirror[contenteditable=true], .cm-content[contenteditable=true]";
 
 const isTyping = (element: Element | null): boolean =>
   element instanceof HTMLElement && element.matches("input, textarea, [contenteditable=true]");
 
 /**
- * Puts the cursor in an open note once its editor has rendered. A title is selected, so
- * typing replaces "Untitled". Gives up when the user starts to type somewhere else.
+ * Puts the cursor in an open note's text once its editor has rendered. Gives up when the
+ * user starts to type somewhere else.
  */
-export const focusNote = (doc: Document, title: string, part: "title" | "text"): void => {
+export const focusNoteText = (doc: Document, title: string): void => {
   const startedIn = doc.activeElement;
   let tries = 0;
   const attempt = (): void => {
@@ -22,10 +19,9 @@ export const focusNote = (doc: Document, title: string, part: "title" | "text"):
     const frame = [...doc.querySelectorAll<HTMLElement>(".tc-tiddler-frame")].find(
       (element) => element.dataset.tiddlerTitle === title,
     );
-    const target = frame?.querySelector<HTMLElement>(selectors[part]);
+    const target = frame?.querySelector<HTMLElement>(TEXT);
     if (target) {
       target.focus();
-      if (part === "title") doc.getSelection()?.selectAllChildren(target);
       return;
     }
     if (++tries < TRIES) setTimeout(attempt, RETRY_MS);
