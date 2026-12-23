@@ -554,6 +554,8 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
       saver.schedule(text);
     },
     onSelectionUpdate: () => forceToolbarUpdate((n) => n + 1),
+    // Whatever takes the focus, such as New note, must find the text saved.
+    onBlur: () => saver.flush(),
   });
 
   useEffect(() => {
