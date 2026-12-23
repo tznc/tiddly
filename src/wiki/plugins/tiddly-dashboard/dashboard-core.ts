@@ -12,19 +12,32 @@ export interface Tile {
   links?: string;
   title?: string;
   size?: string;
+  /** The tile as someone wrote it, with the place of its `size`. It is saved like this, whatever it holds. */
+  written?: { text: string; start: number; size?: [start: number, end: number] };
 }
 
 export interface ParseNode {
   type: string;
-  attributes?: Record<string, { type: string; value?: unknown }>;
+  attributes?: Record<string, { type: string; value?: unknown; start?: number; end?: number }>;
   children?: ParseNode[];
+  start?: number;
+  end?: number;
+  openTagEnd?: number;
+  closeTagStart?: number;
 }
 
-export const readTiles = (nodes: ParseNode[] = []): Tile[] =>
-  nodes.flatMap((node) => {
-    if (node.type !== "tile") return readTiles(node.children);
-    const strings = Object.entries(node.attributes ?? {}).filter(([, attribute]) => attribute.type === "string");
-    return [Object.fromEntries(strings.map(([name, attribute]) => [name, String(attribute.value)]))];
+const tileNodes = (nodes: ParseNode[] = []): ParseNode[] =>
+  nodes.flatMap((node) => (node.type === "tile" ? [node] : tileNodes(node.children)));
+
+/** `source` is the text that `nodes` were parsed from. */
+export const readTiles = (nodes: ParseNode[] = [], source = ""): Tile[] =>
+  tileNodes(nodes).map(({ attributes = {}, start = 0, end = 0 }) => {
+    const strings = Object.entries(attributes).filter(([, attribute]) => attribute.type === "string");
+    const tile: Tile = Object.fromEntries(strings.map(([name, attribute]) => [name, String(attribute.value)]));
+    if (!source) return tile;
+    const { size } = attributes;
+    const place = size && ([(size.start ?? 0) - start, (size.end ?? 0) - start] as [number, number]);
+    return { ...tile, written: { text: source.slice(start, end), start, size: place } };
   });
 
 const quoted = (value: string): string => {
@@ -33,13 +46,68 @@ const quoted = (value: string): string => {
   return `"""${value}${value.endsWith('"') ? " " : ""}"""`;
 };
 
+const tileText = ({ written, ...tile }: Tile): string => {
+  if (written) return written.text;
+  const attributes = Object.entries(tile).map(([name, value]) => ` ${name}=${quoted(value)}`);
+  return `<$tile${attributes.join("")}/>`;
+};
+
+/** An empty `size` is the normal size. */
+export const resizeTile = ({ size: _size, written, ...tile }: Tile, size: string): Tile => {
+  const next: Tile = size ? { ...tile, size } : tile;
+  if (!written) return next;
+  const [start, end] = written.size ?? ["<$tile".length, "<$tile".length];
+  const text = written.text.slice(0, start) + (size && ` size=${quoted(size)}`) + written.text.slice(end);
+  return { ...next, written: { text, start: written.start } };
+};
+
 /** The text of a dashboard with these tiles. */
-export const dashboardText = (tiles: Tile[]): string => {
-  const lines = tiles.map((tile) => {
-    const attributes = Object.entries(tile).map(([name, value]) => ` ${name}=${quoted(value)}`);
-    return `<$tile${attributes.join("")}/>`;
-  });
-  return ["<$tiddly-dashboard>", ...lines, "</$tiddly-dashboard>"].join("\n");
+export const dashboardText = (tiles: Tile[], widget = "$tiddly-dashboard"): string =>
+  [`<${widget}>`, ...tiles.map(tileText), `</${widget}>`].join("\n");
+
+export const findDashboard = (nodes: ParseNode[] = []): ParseNode | undefined => {
+  for (const node of nodes) {
+    const found = /^tiddly-(dashboard|home-grid)$/.test(node.type) ? node : findDashboard(node.children);
+    if (found) return found;
+  }
+};
+
+/**
+ * Puts `tiles` in the places of the tiles in `text`, and new ones after them. All other text stays,
+ * and so do tiles for which `isKept` is true.
+ */
+export const replaceTiles = (
+  text: string,
+  tree: ParseNode[],
+  tiles: Tile[],
+  widget: string,
+  isKept: (tile: Tile) => boolean,
+): string => {
+  const node = findDashboard(tree);
+  if (!node) return [text.trimEnd(), dashboardText(tiles, widget)].filter(Boolean).join("\n\n");
+  const { start = 0, end = 0, openTagEnd = end, closeTagStart = end } = node;
+  const open = text.slice(start, openTagEnd).replace(/^<[^\s/>]+/, `<${widget}`);
+  const left = new Set(tiles.map((tile) => tile.written?.start));
+  const next = tiles.map(tileText);
+  let inner = "";
+  let at = openTagEnd;
+  for (const tile of readTiles(node.children, text)) {
+    const { written } = tile;
+    if (!written) continue;
+    const before = text.slice(at, written.start);
+    at = written.start + written.text.length;
+    if (isKept(tile)) inner += before + written.text;
+    else inner += left.has(written.start) ? before + next.shift() : before.trimEnd();
+  }
+  inner += text.slice(at, closeTagStart).trimEnd();
+  const lines = [open.replace(/\s*\/>$/, ">") + inner, ...next, `</${widget}>`];
+  return text.slice(0, start) + lines.join("\n") + text.slice(end);
+};
+
+export const moveItem = <T>(items: T[], from: number, to: number): T[] => {
+  const next = [...items];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
 };
 
 /**

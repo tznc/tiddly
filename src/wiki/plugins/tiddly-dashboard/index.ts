@@ -41,13 +41,16 @@ import {
   duplicateDashboard,
   isDashboard,
   isStartPage,
+  removeTile,
   renameDashboard,
   resetHome,
+  saveTiles,
   setStartPage,
   startPage,
   START_TITLE,
 } from "./dashboard-actions";
-import { homeTiles, parseLinks, readTiles, type Tile } from "./dashboard-core";
+import { findDashboard, homeTiles, moveItem, parseLinks, readTiles, resizeTile, type Tile } from "./dashboard-core";
+import { dragTile } from "./drag-tile";
 import { DashboardHeader } from "./header";
 import { NEW_DASHBOARD_EVENT } from "./new-dashboard";
 import { registerPaletteCommands } from "../tiddly-cmdk/commands";
@@ -264,6 +267,11 @@ HomeGridWidget.prototype.isDashboard = true;
 
 HomeGridWidget.prototype.onDestroy = function (this: HomeGridInstance) {
   this.headerRoot?.unmount();
+  openPages -= 1;
+  // A save destroys the widget and draws it again at once. Leaving the page only destroys it.
+  setTimeout(() => {
+    if (openPages === 0) session = undefined;
+  });
   for (const child of this.childWidgets) child.destroy?.();
   this.childWidgets = [];
 };
@@ -276,6 +284,7 @@ HomeGridWidget.prototype.render = function (this: HomeGridInstance, parent, next
   container.className = "home-grid-page";
   parent.insertBefore(container, nextSibling);
   this.domNodes.push(container);
+  openPages += 1;
   const body = document.createElement("div");
   container.append(body);
   this.renderGrid(body);
@@ -378,14 +387,61 @@ const openAlone = (title: string) =>
 /** What to do with a dashboard's name when the dashboard appears. */
 let arriving: { page: string; name: "edit" | "focus" } | undefined;
 
+/**
+ * The dashboard being edited. It is not in the widget, because TiddlyWiki replaces the widget each time
+ * the dashboard is saved. `focus` is the control to focus then: a tile's position and its `data-tool`.
+ */
+interface EditSession {
+  page: string;
+  status: string;
+  /** Puts back the tile that was at `index`, among the tiles there are now. */
+  undo?: { index: number; run: (tiles: Tile[]) => void };
+  focus?: [index: number, tool: string];
+}
+let session: EditSession | undefined;
+let openPages = 0;
+
 HomeGridWidget.prototype.renderHeader = function (
   this: HomeGridInstance,
   page: string,
   isHome: boolean,
   tiles: Tile[],
   widgets: HomeWidgetDescriptor[],
+  cards: TileCard[],
 ) {
   const wiki = this.wiki;
+  const editing = session?.page === page ? session : undefined;
+  const save = (next: Tile[], status: string, focus?: EditSession["focus"]) => {
+    session = { page, status, focus };
+    saveTiles(wiki, page, next);
+  };
+  const move = (from: number, to: number, name: string) => {
+    if (to < 0 || to >= tiles.length) return;
+    save(moveItem(tiles, from, to), `${name}: position ${to + 1} of ${tiles.length}`, [to, "move"]);
+  };
+  const remove = (index: number, name: string) => {
+    const { show } = tiles[index];
+    const status = `${name} removed`;
+    const focus: EditSession["focus"] = [Math.min(index, tiles.length - 2), "remove"];
+    if (show && widgets.some((widget) => widget.title === show)) {
+      session = { page, status, focus, undo: { index, run: () => toggleWidgetHidden(wiki, show, false) } };
+      toggleWidgetHidden(wiki, show, true);
+    } else session = { page, status, focus, undo: { index, run: removeTile(wiki, page, tiles, index) } };
+  };
+  const tools = cards.map(({ card, slot, name }, index) => ({
+    slot,
+    name,
+    size: tiles[index].size ?? "",
+    move: (by: number) => move(index, index + by, name),
+    drag: (handle: HTMLElement, event: PointerEvent) => dragTile(card, handle, event, (to) => move(index, to, name)),
+    resize: (size: string) =>
+      save(
+        tiles.map((tile, at) => (at === index ? resizeTile(tile, size) : tile)),
+        `${name}: size changed`,
+        [index, "size"],
+      ),
+    remove: () => remove(index, name),
+  }));
   if (!this.headerRoot) {
     const header = document.createElement("div");
     header.className = "home-grid-header";
@@ -403,6 +459,8 @@ HomeGridWidget.prototype.renderHeader = function (
     title: isHome ? HOME_TITLE : page,
     isHome,
     hasMenu: isDashboard(wiki, page),
+    // The tiles can come from another note, or from a second list on the page. A change would not reach those.
+    canEdit: findDashboard(wiki.parseTiddler(page).tree)?.start === this.parseTreeNode.start,
     isStart: isStartPage(wiki, page),
     nameOnOpen,
     widgets,
@@ -419,8 +477,29 @@ HomeGridWidget.prototype.renderHeader = function (
     moveToTrash: wiki.isShadowTiddler(TRASH_VIEW_TITLE) ? moveToTrash : undefined,
     reset: () => resetHome(wiki),
     setHidden: (title, hidden) => toggleWidgetHidden(wiki, title, hidden),
+    editing: Boolean(editing),
+    setEditing: (on) => {
+      session = on ? { page, status: "" } : undefined;
+      this.redraw();
+    },
+    undo:
+      editing?.undo &&
+      (() => {
+        const { index, run } = editing.undo;
+        session = { page, status: "Tile put back", focus: [Math.min(index, tiles.length), "move"] };
+        run(tiles);
+      }),
+    status: editing?.status ?? "",
+    tools: editing ? tools : [],
   });
   flushSync(() => this.headerRoot?.render(header));
+  if (!editing?.focus) return;
+  const [index, tool] = editing.focus;
+  editing.focus = undefined;
+  const control = cards[index]?.slot.querySelector<HTMLElement>(`[data-tool="${tool}"]`);
+  // Without tiles, the button to continue with is in the header.
+  const next = control ?? this.domNodes[0].querySelector<HTMLElement>('[data-tool="no-tiles"]');
+  next?.focus({ preventScroll: tool !== "move" });
 };
 
 const openForNaming = (title: string) => {
@@ -486,7 +565,14 @@ HomeGridWidget.prototype.renderLinks = function (this: HomeGridInstance, body: H
   body.appendChild(rows.length > 0 ? tileGroup("tiddly-tile-list", rows) : tileText("No links yet."));
 };
 
-HomeGridWidget.prototype.renderTile = function (this: HomeGridInstance, grid: HTMLElement, tile: Tile) {
+interface TileCard {
+  card: HTMLElement;
+  /** Holds the tile's controls while the dashboard is being edited. */
+  slot: HTMLElement;
+  name: string;
+}
+
+HomeGridWidget.prototype.renderTile = function (this: HomeGridInstance, grid: HTMLElement, tile: Tile): TileCard {
   const wiki = this.wiki;
   const card = document.createElement("div");
   card.className = "home-widget-card";
@@ -499,6 +585,9 @@ HomeGridWidget.prototype.renderTile = function (this: HomeGridInstance, grid: HT
   const fields = source ? wiki.getTiddler(source)?.fields : undefined;
   const caption = tile.title ?? tile.note ?? (typeof fields?.caption === "string" ? fields.caption : "");
   const page = tile.note ? (fields ? tile.note : "") : fields ? tilePage(wiki, tile.show, fields) : "";
+  const slot = document.createElement("div");
+  slot.className = "home-tile-tools";
+  card.appendChild(slot);
   this.renderTitle(card, caption || (page && source) || "", page);
   card.appendChild(body);
 
@@ -507,6 +596,7 @@ HomeGridWidget.prototype.renderTile = function (this: HomeGridInstance, grid: HT
   else if (fields) this.renderTransclusion(body, source);
   else if (tile.note) body.appendChild(tileText("This note does not exist."));
   else body.appendChild(tileText("This tile is not available. Its plugin may be turned off."));
+  return { card, slot, name: caption || source || "Tile" };
 };
 
 HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, container: HTMLElement) {
@@ -517,18 +607,21 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
     return;
   }
   const page = this.getVariable("currentTiddler") ?? "";
-  const listed = readTiles(this.parseTreeNode.children);
+  const listed = readTiles(this.parseTreeNode.children, wiki.getTiddlerText(page, ""));
   const isPage = isDashboard(wiki, page);
   // An empty widget in an ordinary note has always shown Home's tiles.
   const isHome = page === HOME_VIEW_TITLE || (!isPage && listed.length === 0);
   const widgets = isHome ? listHomeWidgets(wiki) : [];
   const tiles = isHome ? homeTiles(listed, widgets) : listed;
-  if (isPage || isHome) this.renderHeader(page, isHome, tiles, widgets);
-
   const body = document.createElement("div");
   body.className = "home-grid-body";
   container.appendChild(body);
-  for (const tile of tiles) this.renderTile(body, tile);
+  const cards = tiles.map((tile) => this.renderTile(body, tile));
+  if (isPage && session?.page === page) {
+    body.dataset.editing = "";
+    for (const { card, slot } of cards) for (const part of card.children) part.inert = part !== slot;
+  }
+  if (isPage || isHome) this.renderHeader(page, isHome, tiles, widgets, cards);
   if (tiles.length > 0) return;
   body.appendChild(
     tileText(isHome ? "All Home widgets are hidden. Use Customize to show one." : "This dashboard has no tiles yet."),
