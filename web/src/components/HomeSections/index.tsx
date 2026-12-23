@@ -1,5 +1,5 @@
 import Link from "@docusaurus/Link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { DemoVideo } from "../../lib/demo-video";
 import Section from "../Section";
 import styles from "./styles.module.css";
@@ -11,7 +11,7 @@ const FLOW_LABEL =
 type Node = { x: number; y: number; w: number; h: number; k: string; t: string; m?: string; main?: boolean };
 
 // Each pulse starts part way along its line, so they do not move in step.
-const DELAYS = [0, 1, 1.5, 2];
+const DELAYS = [0.4, 1, 1.5, 2];
 
 // One diagram per shape: wide lanes on desktop, a tall tree on a phone.
 const FLOWS: { id: string; className?: string; box: string; lines: string[]; nodes: Node[] }[] = [
@@ -82,16 +82,26 @@ export function Demo({ video }: { video: DemoVideo }): ReactNode {
 
 export function Workflows(): ReactNode {
   const box = useRef<HTMLDivElement>(null);
-  const [paused, setPaused] = useState(false);
-  const pause = (next: boolean) => {
-    box.current?.querySelectorAll("svg").forEach((svg) => (next ? svg.pauseAnimations() : svg.unpauseAnimations()));
-    setPaused(next);
-  };
-  // Under reduced motion the pulses hold still, part way along their lines.
+  // The pulses hold still, part way along their lines, until the diagram is on screen. Then they
+  // run twice, for under five seconds, and rest at the ends. Under reduced motion they never run.
   useEffect(() => {
-    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    box.current?.querySelectorAll("svg").forEach((svg) => svg.setCurrentTime(1.4));
-    pause(true);
+    if (!box.current) return;
+    const svgs = box.current.querySelectorAll("svg");
+    svgs.forEach((svg) => {
+      svg.setCurrentTime(0);
+      svg.pauseAnimations();
+    });
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const seen = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry?.isIntersecting) return;
+        svgs.forEach((svg) => svg.unpauseAnimations());
+        seen.disconnect();
+      },
+      { threshold: 0.5 },
+    );
+    seen.observe(box.current);
+    return () => seen.disconnect();
   }, []);
 
   return (
@@ -104,9 +114,6 @@ export function Workflows(): ReactNode {
         </p>
       </div>
       <div ref={box} className={styles.diagram}>
-        <button className={styles.pause} type="button" aria-pressed={paused} onClick={() => pause(!paused)}>
-          {paused ? "Play animation" : "Pause animation"}
-        </button>
         {FLOWS.map(({ id, className, box: viewBox, lines, nodes }) => (
           <svg key={id} className={className} viewBox={viewBox} role="img" aria-label={FLOW_LABEL}>
             <g className={styles.lines}>
@@ -136,7 +143,7 @@ export function Workflows(): ReactNode {
             <g className={styles.pulses}>
               {lines.map((d, i) => (
                 <circle key={d} r={5}>
-                  <animateMotion dur="3s" repeatCount="indefinite" begin={`${-(DELAYS[i] ?? 0)}s`}>
+                  <animateMotion dur="2.4s" repeatCount="2" fill="freeze" begin={`${-(DELAYS[i] ?? 0)}s`}>
                     <mpath href={`#${id}${i}`} />
                   </animateMotion>
                 </circle>
