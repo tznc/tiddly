@@ -11,8 +11,8 @@ test("home: the hero", async ({ page }, info) => {
     "macOS",
     "Windows",
     "Linux",
-    "iOS",
-    "Android",
+    "iOS Preview",
+    "Android Preview",
   ]);
   await expect(page.getByText("Version 0.1")).toHaveCount(0);
   await expect(h1).not.toContainText("TiddlyWiki");
@@ -46,7 +46,7 @@ test("home: the hero", async ({ page }, info) => {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
       "The kitten logo sits centred above the h1, with no version label.",
-      "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: two buttons, then the five platforms.",
+      "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: two buttons, then the five platforms, iOS and Android each with a small Preview tag.",
       "The phone app overlaps the desktop window at every width, on a phone too. Both are shown whole, with no fade or clipped edge.",
     ],
   });
@@ -231,16 +231,17 @@ test.describe("download: a macOS visitor", () => {
     await expect(page.getByText("Your system")).toBeVisible();
     await expect(page.getByRole("link", { name: "Apple silicon .dmg" })).toHaveAttribute(
       "href",
-      "https://github.com/tznc/tiddly/releases/latest/download/tiddly_0.1.1_aarch64.dmg",
+      /^https:\/\/github\.com\/tznc\/tiddly\/releases\/download\/v([\d.]+)\/tiddly_\1_aarch64\.dmg$/,
     );
     await expect(page.getByRole("heading", { level: 3 })).toHaveText(["Windows", "Linux", "iOS", "Android"]);
+    await expect(page.locator("main").getByText("Preview", { exact: true })).toHaveCount(2);
     await capture(page, {
       name: `download-01-macos-${info.project.name}`,
       fullPage: true,
       expectations: [
         "The macOS frame is tagged Your system and has one plum button, Apple silicon; Intel is outlined.",
-        "Windows, Linux, iOS and Android sit below in four outlined cards; file types are in DM Mono.",
-        "The intro shows Version 0.1.1, the h1 in Gabarito and two underlined links.",
+        "Windows, Linux, iOS and Android sit below in four outlined cards, iOS and Android with a muted Preview tag; file types are in DM Mono.",
+        "The intro shows the newest published version, the h1 in Gabarito and two underlined links.",
       ],
     });
   });
@@ -269,12 +270,15 @@ test.describe("download: an iPhone visitor", () => {
   test("download: iOS first", async ({ page }, info) => {
     await page.goto("/download/");
     await expect(page.getByRole("heading", { level: 2, name: "Download for iOS" })).toBeVisible();
+    await expect(page.locator("main section").first().getByText("Preview", { exact: true })).toBeVisible();
     await expect(page.getByText("Your system")).toBeVisible();
-    await expect(page.getByRole("link", { name: "App Store" })).toHaveAttribute("href", /apps\.apple\.com/);
+    await expect(page.getByRole("link", { name: /App Store/ })).toHaveCount(0);
+    await expect(page.locator('[aria-disabled="true"]', { hasText: "App Store" })).toContainText("Coming soon");
+    await expect(page.getByText("Tiddly is not in the App Store yet.")).toBeVisible();
     await capture(page, {
       name: `download-03-ios-${info.project.name}`,
       expectations: [
-        "The raised frame is iOS, tagged Your system, with one plum App Store button and no file type.",
+        "The raised frame is iOS, tagged Preview beside its heading and Your system, with one greyed-out App Store button reading Coming soon and a line naming where Tiddly installs today.",
         "No text is clipped and nothing overflows the viewport sideways.",
       ],
     });
@@ -286,16 +290,17 @@ test.describe("download: an Android visitor", () => {
 
   test("download: Android first", async ({ page }, info) => {
     await page.goto("/download/");
+    await expect(page.getByRole("link", { name: /Google Play/ })).toHaveCount(0);
     await expect(page.getByRole("heading", { level: 2, name: "Download for Android" })).toBeVisible();
     await expect(page.getByText("Your system")).toBeVisible();
     await expect(page.getByRole("link", { name: "APK file .apk" })).toHaveAttribute(
       "href",
-      "https://github.com/tznc/tiddly/releases/latest/download/tiddly_0.1.0_universal.apk",
+      /^https:\/\/github\.com\/tznc\/tiddly\/releases\/download\/v([\d.]+)\/tiddly_\1_universal\.apk$/,
     );
     await capture(page, {
       name: `download-04-android-${info.project.name}`,
       expectations: [
-        "The raised frame is Android, tagged Your system: Google Play is the one plum button, APK file is outlined.",
+        "The raised frame is Android, tagged Your system: APK file is the one plum button, Google Play below it is greyed out and reads Coming soon.",
         "No text is clipped and nothing overflows the viewport sideways.",
       ],
     });
