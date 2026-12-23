@@ -194,6 +194,7 @@ describe("GraphPage + GraphInspector", () => {
         observe(element: Element) {
           if (element.tagName === "ASIDE") resized = (width) => this.callback([{ contentRect: { width } }]);
         }
+        unobserve() {}
         disconnect() {}
       },
     );
