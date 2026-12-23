@@ -18,6 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import { Input } from "../components/ui/input";
+import { isUnnamed } from "./dashboard-actions";
 import { AddTile, type AddTileProps } from "./add-tile";
 import { TileTools, type TileToolsProps } from "./tile-tools";
 
@@ -57,7 +58,9 @@ function NameField({
 }: Pick<HeaderProps, "title" | "rename"> & { close: (keepFocus: boolean) => void }) {
   const [error, setError] = useState<string | null>(null);
   const cancelled = useRef(false);
-  const save = (name: string, keepFocus: boolean) => {
+  const unnamed = isUnnamed(title);
+  const save = (typed: string, keepFocus: boolean) => {
+    const name = unnamed && !typed.trim() ? title : typed;
     const problem = cancelled.current ? null : rename(name, keepFocus);
     setError(problem);
     if (!problem) close(keepFocus);
@@ -78,7 +81,8 @@ function NameField({
         autoComplete="off"
         autoFocus
         className="max-w-sm selection:bg-accent selection:text-accent-foreground"
-        defaultValue={title}
+        defaultValue={unnamed ? "" : title}
+        placeholder={unnamed ? title : undefined}
         onBlur={(event) => save(event.target.value, false)}
         onFocus={(event) => event.target.select()}
         onKeyDown={(event) => {

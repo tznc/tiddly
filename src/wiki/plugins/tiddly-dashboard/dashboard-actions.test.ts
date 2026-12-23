@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { HOME_VIEW_TITLE } from "../../template-src/shell-home";
 import {
   createDashboard,
+  isUnnamed,
   duplicateDashboard,
   removeTile,
   renameDashboard,
@@ -34,6 +35,11 @@ describe("dashboard actions", () => {
   it("creates dashboards without reusing a name", () => {
     expect([createDashboard(wiki), createDashboard(wiki)]).toEqual(["New dashboard", "New dashboard 1"]);
     expect(wiki.getTiddler("New dashboard")?.fields.tags).toEqual(["$:/tags/Dashboard"]);
+  });
+
+  it("knows a dashboard that nobody has named", () => {
+    expect(["New dashboard", "New dashboard 1"].map(isUnnamed)).toEqual([true, true]);
+    expect(["Reading", "New dashboard copy"].map(isUnnamed)).toEqual([false, false]);
   });
 
   it("renames a dashboard and keeps it as the start page", () => {
