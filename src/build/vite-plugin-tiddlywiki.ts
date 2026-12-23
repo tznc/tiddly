@@ -457,7 +457,7 @@ const watchTargets = [
   trashSourceFile,
   inboxSourceFile,
   allSourceDir,
-  graphSourceFile,
+  path.dirname(graphSourceFile),
   homeSourceFile,
   calendarSourceDir,
   zettelkastenSourceFile,
