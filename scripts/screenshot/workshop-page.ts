@@ -74,7 +74,7 @@ const openWorkshop = async ({ width = 1440, dark = false, tiddlers = [] }: Optio
   await page.getByRole("button", { name: "Settings" }).first().waitFor();
   if (await button.isVisible()) await button.click();
 
-  const preview = page.frameLocator("iframe[title='Plugin preview']");
+  const preview = page.frameLocator("iframe[aria-label='Plugin preview']");
   const editor = page.getByRole("textbox", { name: "Plugin code" });
   return {
     page,
