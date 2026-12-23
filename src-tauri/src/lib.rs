@@ -908,13 +908,13 @@ fn tw_get_tiddler(
     let label = window_label_from_invoke(window_label);
     if let Ok(fields) = core
         .wiki_store_for_invocation(label.as_str())?
-        .get_tiddler(&title)
+        .window_tiddler(&title)
     {
         return Ok(fields);
     }
     core.reload_and_record_external_edits(label.as_str())?;
     core.wiki_store_for_invocation(label.as_str())?
-        .get_tiddler(&title)
+        .window_tiddler(&title)
 }
 
 /// Queues a local save for upload when the wiki is linked to a sync server.
