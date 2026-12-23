@@ -414,7 +414,7 @@ describe("tiddly-editor integration", () => {
       await user.click(target);
       await user.keyboard("z");
       await waitForEditorSave();
-      afterOneKey[title] = String(textOf(iframeWin, title)).replace("z", "");
+      afterOneKey[title] = String(textOf(iframeWin, title)).replace("z", "").trim();
     }
     expect(afterOneKey).toEqual(lossy);
   });

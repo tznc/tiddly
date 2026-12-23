@@ -1,8 +1,10 @@
 import { parseInline } from "./inline";
+import { serializeDocToWikitext } from "./serializeWikitext";
 import { paragraph, type WikiDocJSON, type WikiNodeJSON } from "./types";
 
 const PRAGMA_START_RE = /^\\(rules|import|define|function|procedure|widget)(\s|$)/;
 const LIST_ITEM_RE = /^([*#;:>]+)\s?(.*)$/;
+const TASK_RE = /^\[([ x])\]\s(.*)$/;
 const HEADING_RE = /^(!{1,6})\s?(.*)$/;
 const HR_RE = /^-{3,}$/;
 const TABLE_ROW_RE = /^\|.*\|([fhck]?)$/;
@@ -214,7 +216,10 @@ function buildSiblingsAtDepth(items: ListLine[], depth: number): WikiNodeJSON[] 
 }
 
 function buildGroup(items: ListLine[], depth: number, containerType: string): WikiNodeJSON {
-  const container: WikiNodeJSON = { type: containerType, content: [] };
+  // `* [ ] text` is how a task list is saved. One plain item in the list keeps the whole list a plain one.
+  const isTaskList =
+    containerType === "bulletList" && items.every((i) => i.markers.length > depth + 1 || TASK_RE.test(i.text));
+  const container: WikiNodeJSON = { type: isTaskList ? "taskList" : containerType, content: [] };
   const isDefinitionList = containerType === "definitionList";
   let idx = 0;
   while (idx < items.length) {
@@ -229,7 +234,8 @@ function buildGroup(items: ListLine[], depth: number, containerType: string): Wi
       continue;
     }
 
-    const leafChildren: WikiNodeJSON[] = [paragraph(parseInline(item.text))];
+    const task = isTaskList ? item.text.match(TASK_RE) : null;
+    const leafChildren: WikiNodeJSON[] = [paragraph(parseInline(task ? task[2] : item.text))];
     const nestedRun: ListLine[] = [];
     while (
       idx < items.length &&
@@ -242,7 +248,10 @@ function buildGroup(items: ListLine[], depth: number, containerType: string): Wi
     if (nestedRun.length > 0) leafChildren.push(...buildSiblingsAtDepth(nestedRun, depth + 1));
 
     const itemType = itemTypeFor(char);
-    if (itemType) {
+    if (isTaskList) {
+      const checked = task !== null && task[1] !== " ";
+      container.content!.push({ type: "taskItem", attrs: { checked }, content: leafChildren });
+    } else if (itemType) {
       container.content!.push({ type: itemType, content: leafChildren });
     } else {
       container.content!.push(...leafChildren);
@@ -283,10 +292,31 @@ function transcludeCandidate(trimmed: string): WikiNodeJSON | null {
   return { type: "transcludeBlock", attrs: { title: parts[0] ?? "", template: parts[1] ?? null } };
 }
 
+/** Wikitext without the differences a save may make: spacing, `<br/>`, `<$w></$w>`, the length of a divider. */
+const canonical = (text: string): string =>
+  text
+    .replace(/\s+/g, "")
+    .replace(/<br\/>/g, "<br>")
+    .replace(/><\/\$[\w.-]+>/g, "/>")
+    .replace(/^-{3,}$/, "---");
+
 export function parseBlocks(lines: string[]): WikiNodeJSON[] {
   const nodes: WikiNodeJSON[] = [];
   let i = 0;
+  let start = 0;
+  let checked = 0;
+  // The editor saves only what its nodes hold. A block that would not come back whole stays a block of its source.
+  const keepWhole = () => {
+    const added = nodes.slice(checked);
+    const source = lines.slice(start, i).join("\n").trim();
+    if (added.length > 0 && canonical(serializeDocToWikitext({ content: added })) !== canonical(source)) {
+      nodes.splice(checked, added.length, { type: "htmlBlock", attrs: { source } });
+    }
+    checked = nodes.length;
+    start = i;
+  };
   while (i < lines.length) {
+    keepWhole();
     const line = lines[i];
     const trimmed = line.trim();
 
@@ -337,9 +367,9 @@ export function parseBlocks(lines: string[]): WikiNodeJSON[] {
     }
 
     if (LIST_ITEM_RE.test(trimmed)) {
-      const { nodes: lists, nextIdx } = parseListBlock(lines, i);
-      nodes.push(...lists);
-      i = nextIdx + 1;
+      const list = parseListBlock(lines, i);
+      nodes.push(...list.nodes);
+      i = list.nextIdx + 1;
       continue;
     }
 
@@ -365,6 +395,7 @@ export function parseBlocks(lines: string[]): WikiNodeJSON[] {
     }
     nodes.push(paragraph(parseInline(paragraphLines.join(" ").trim())));
   }
+  keepWhole();
   return nodes;
 }
 

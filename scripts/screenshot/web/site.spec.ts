@@ -316,7 +316,7 @@ test("docs: find a widget and follow its plugin link", async ({ page }) => {
   await expect(page.getByText("No matches.", { exact: false })).toBeVisible();
   await search.fill("<$action-settodo/>");
   await expect(results.getByRole("listitem")).toHaveCount(1);
-  await results.getByRole("link", { name: "Tasks" }).click();
+  await results.getByRole("link", { name: "Org-mode" }).click();
   await expect(page.getByRole("heading", { name: "action-settodo" })).toBeVisible();
 });
 
@@ -353,7 +353,7 @@ test("docs: search fields, service guides and widget names", async ({ page }) =>
   const query = page.getByRole("searchbox", { name: "Find a task, widget or field" });
   const matches = page.getByRole("list", { name: "Search results" });
   await query.fill("action-cyclepriority");
-  await expect(matches.getByRole("link", { name: "Tasks plugin API for TiddlyWiki" })).toBeVisible();
+  await expect(matches.getByRole("link", { name: "Org-mode plugin API for TiddlyWiki" })).toBeVisible();
   await query.fill("recovery key");
   await expect(matches.locator('a[href*="/docs/service/"]').first()).toBeVisible();
   await query.fill("no_matching_symbol");
