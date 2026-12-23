@@ -1,6 +1,6 @@
 import { createRoot, type Root } from "react-dom/client";
 
-import Editor, { richEditorKeeps } from "./Editor";
+import Editor, { readRichNote } from "./Editor";
 import { TitleEditor } from "./title-editor";
 import type { TwRequire } from "../lib/tw-widget";
 
@@ -30,6 +30,7 @@ class TiddlyEditorWidget extends BaseWidget {
   declare makeChildWidgets: (nodes: unknown[]) => void;
   declare renderChildren: (parent: Element, nextSibling: Element | null) => void;
   declare refreshChildren: (changed: Record<string, boolean>) => boolean;
+  declare findFirstDomNode: () => HTMLElement | null;
   root: Root | undefined;
   title = "";
   // The text the editor holds: set at render and on each of its own saves.
@@ -52,7 +53,8 @@ class TiddlyEditorWidget extends BaseWidget {
     this.title = title;
     this.editorText = String(tiddler?.fields.text ?? "");
 
-    if (this.sourceOpen || !richEditorKeeps(title, tiddler?.fields)) {
+    const note = this.sourceOpen ? undefined : readRichNote(title, tiddler?.fields);
+    if (!note) {
       this.addEventListeners([{ type: "tm-tiddly-source", handler: this.onSourceButton }]);
       this.setVariable("currentTiddler", title);
       this.setVariable("tiddly-source-mode", this.sourceOpen ? "edit" : readonly ? "readonly" : "view");
@@ -65,7 +67,9 @@ class TiddlyEditorWidget extends BaseWidget {
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
     this.root = createRoot(container);
-    this.root.render(<Editor tiddlerTitle={title} tiddler={tiddler} readonly={readonly} onSave={this.onSave} />);
+    this.root.render(
+      <Editor tiddlerTitle={title} tiddler={tiddler} note={note} readonly={readonly} onSave={this.onSave} />,
+    );
   }
 
   onSave = (text: string) => {
@@ -75,14 +79,18 @@ class TiddlyEditorWidget extends BaseWidget {
   onSourceButton = ({ param }: { param?: string }): boolean => {
     this.sourceOpen = param === "open";
     this.refreshSelf();
-    if (!this.sourceOpen) this.parentDomNode?.querySelector<HTMLElement>(".tiddly-source-note button")?.focus();
+    const source = this.sourceField();
+    // Start at the top with nothing selected: TiddlyWiki's own focus="yes" selects the whole note.
+    source?.setSelectionRange(0, 0);
+    (source ?? this.findFirstDomNode()?.querySelector<HTMLElement>(".tiddly-source-button"))?.focus();
     return false;
   };
 
+  sourceField = () => (this.sourceOpen ? this.findFirstDomNode()?.querySelector("textarea") : undefined);
+
   refresh(changedTiddlers: Record<string, boolean>) {
     const changedAttributes = this.computeAttributes();
-    const source = this.sourceOpen && this.parentDomNode?.querySelector("textarea");
-    if (source) this.editorText = source.value;
+    this.editorText = this.sourceField()?.value ?? this.editorText;
     // Re-render when the text changes from outside the editor: a sync from
     // disk, or the shadow tiddler that the file on disk replaces.
     const changedOutside =

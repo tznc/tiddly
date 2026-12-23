@@ -41,6 +41,7 @@ type Tiddler = {
 interface EditorProps {
   tiddlerTitle: string;
   tiddler: Tiddler | undefined;
+  note: RichNote;
   readonly?: boolean;
   /** Called with the text just before the editor saves it. */
   onSave?: (text: string) => void;
@@ -499,30 +500,29 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         createCitationChipsExtension(),
       ];
 
-const noteContent = (text: string, markdown: boolean): JSONContent | string =>
-  markdown ? text : (parseWikitextToDoc(text) as JSONContent);
-
 const noteText = (editor: TiptapEditor, markdown: boolean): string =>
   markdown ? keepCitations(serializeEditorContent(editor)) : serializeDocToWikitext(editor.getJSON() as WikiDocJSON);
 
-/** False when the first key press in the rich editor would change what TiddlyWiki reads in the note. */
-export const richEditorKeeps = (tiddlerTitle: string, fields: Record<string, unknown> | undefined): boolean => {
+/** A note as the rich editor holds it, and the text it saves for that. */
+export type RichNote = { content: JSONContent; text: string };
+
+/** Undefined when the first key press in the rich editor would change what TiddlyWiki reads in the note. */
+export const readRichNote = (title: string, fields: Record<string, unknown> | undefined): RichNote | undefined => {
   const text = String(fields?.text ?? "");
   const markdown = isMarkdownTiddler(fields);
   try {
-    const content = noteContent(text, markdown);
-    const editor = new TiptapEditor({ element: null, extensions: noteExtensions(tiddlerTitle, markdown), content });
-    const saved = noteText(editor, markdown);
+    const content = markdown ? text : (parseWikitextToDoc(text) as JSONContent);
+    const editor = new TiptapEditor({ element: null, extensions: noteExtensions(title, markdown), content });
+    const note = { content: editor.getJSON(), text: noteText(editor, markdown) };
     editor.destroy();
     const type = markdown ? "text/x-markdown" : "text/vnd.tiddlywiki";
-    return readsTheSame(text, saved, (source) => $tw.wiki.parseText(type, source).tree);
+    return readsTheSame(text, note.text, (source) => $tw.wiki.parseText(type, source).tree) ? note : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 };
 
-export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave }: EditorProps) {
-  const initialText = String(tiddler?.fields?.text ?? "");
+export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, onSave }: EditorProps) {
   const markdown = isMarkdownTiddler(tiddler?.fields);
   const saver = useMemo(
     () =>
@@ -533,15 +533,12 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
     [tiddlerTitle, markdown, onSave],
   );
   const [, forceToolbarUpdate] = useState(0);
-  const lastText = useRef<string | null>(null);
+  const lastText = useRef(note.text);
 
   const editor = useEditor({
     editable: !readonly,
     extensions: noteExtensions(tiddlerTitle, markdown),
-    content: noteContent(initialText, markdown),
-    onCreate: ({ editor: nextEditor }) => {
-      lastText.current = noteText(nextEditor, markdown);
-    },
+    content: note.content,
     onUpdate: ({ editor: nextEditor }) => {
       forceToolbarUpdate((n) => n + 1);
       if (readonly) return;

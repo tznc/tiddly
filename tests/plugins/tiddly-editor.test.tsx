@@ -425,12 +425,12 @@ describe("tiddly-editor integration", () => {
     render(<App />);
     wiki = new TestWiki();
     const { iframeBody, iframeWin, user } = await wiki.open();
-    const text = "<<<\nQuoted\n<<< Author\n\n\n  <$link/>   ";
-    const frame = await showNote(iframeBody, iframeWin, "Quote", text);
+    const text = '"""\nOne\nTwo\n"""\n\n\n  <$link/>   ';
+    const frame = await showNote(iframeBody, iframeWin, "Poem", text);
     const button = (name: string) =>
       Array.from(frame.querySelectorAll("button")).find((element) => element.textContent?.trim() === name);
 
-    expect(frame.querySelector("cite")?.textContent).toBe("Author");
+    expect(frame.querySelectorAll("br")).toHaveLength(2);
     await user.click(button("Edit")!);
     const source = await waitFor(() => {
       const element = frame.querySelector("textarea");
@@ -439,16 +439,17 @@ describe("tiddly-editor integration", () => {
     });
     expect(source.value).toBe(text);
     expect(frame.ownerDocument.activeElement).toBe(source);
+    expect([source.selectionStart, source.selectionEnd]).toEqual([0, 0]);
 
     source.setSelectionRange(text.length, text.length);
     await user.keyboard("more  words");
-    expect(textOf(iframeWin, "Quote")).toBe(`${text}more  words`);
+    expect(textOf(iframeWin, "Poem")).toBe(`${text}more  words`);
     expect(frame.querySelector("textarea")).toBe(source);
 
     await user.click(button("Done")!);
-    await waitFor(() => expect(frame.querySelector("cite")?.textContent).toBe("Author"));
-    expect(frame.querySelector("textarea")).toBeNull();
-    await waitFor(() => expect(readTid(findTidFileByTitle(wiki!, "Quote")!)).toContain(`${text}more  words`));
+    await waitFor(() => expect(frame.querySelector("textarea")).toBeNull());
+    expect(frame.querySelectorAll("br")).toHaveLength(2);
+    await waitFor(() => expect(readTid(findTidFileByTitle(wiki!, "Poem")!)).toContain(`${text}more  words`));
 
     await user.click(button("Edit")!);
     await user.clear(await waitFor(() => frame.querySelector("textarea")!));
