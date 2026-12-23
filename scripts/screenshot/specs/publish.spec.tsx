@@ -57,6 +57,9 @@ const Harness = ({ gate }: { gate: Promise<void> }) => {
       signedIn
       username={username}
       wikiName="Garden Notes"
+      saved={null}
+      ownSlugs={["notes"]}
+      conflict={null}
       defaultSlug="notes"
       published={published}
       snapshot={SNAPSHOT}
@@ -78,6 +81,8 @@ const Harness = ({ gate }: { gate: Promise<void> }) => {
         ]);
       }}
       onUnpublish={async () => setPublished([])}
+      onReplace={() => {}}
+      onKeep={() => {}}
     />
   );
 };
