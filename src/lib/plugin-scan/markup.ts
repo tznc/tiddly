@@ -90,7 +90,7 @@ export const scanMarkup = (type: MarkupType, text: string, { report, tick, isOwn
 
     for (const [name, value] of attributes) {
       const url = address(value);
-      const isDynamic = /^(?:\{\{|<<)|\$/.test(value);
+      const isDynamic = /^<<|\{\{|[$`\ufffd]/.test(value);
       if (/^(?:javascript|vbscript):/i.test(url)) {
         report("code", index);
         nested("javascript", url.replace(/^\w+:/, ""), index);
@@ -99,8 +99,9 @@ export const scanMarkup = (type: MarkupType, text: string, { report, tick, isOwn
         if (!tags.test(tag) || !names.test(name)) continue;
         const host = hostOf(url);
         if (host) report(kind, index, host);
-        else if (kind === "frame" && isDynamic) report(kind, index);
-        if ((kind === "frame" || kind === "script") && /^(?:data|blob):/i.test(url)) report("code", index);
+        if (kind !== "frame" && kind !== "script") continue;
+        if (!host && isDynamic) report(kind, index);
+        if (/^(?:data|blob):/i.test(url)) report("code", index);
       }
       const message = MESSAGES.get(value);
       if (message) report(message, index);
