@@ -19,6 +19,8 @@ use crate::{graph, history, ics, rag, workflows};
 mod apkg;
 mod excalidraw;
 mod exports;
+#[cfg(test)]
+mod file_name_tests;
 mod logseq;
 mod markdown;
 mod obsidian;
@@ -41,8 +43,10 @@ pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 pub(crate) use markdown::{MarkdownStorageState, SETTING_TITLE as MARKDOWN_STORAGE_SETTING};
 pub(crate) use org::link_aliases as org_link_aliases;
 pub(crate) use org::{OrgItem, OrgItemUpdate};
-pub(crate) use plugin_approvals::{approval_key, user_approval_key, ApprovalKey, PluginBootState};
-pub(crate) use plugins::{PluginList, DISABLED_PREFIX as PLUGIN_DISABLED_PREFIX};
+pub(crate) use plugin_approvals::{
+    approval_key, user_approval_key, ApprovalKey, PluginBootState, PluginReview,
+};
+pub(crate) use plugins::{disabled_config_titles, PluginList};
 pub(crate) use subwikis::{SubwikiListResponse, SubwikiRecord};
 pub(crate) use sync::{CoreLocal, SYNC_BATCH_SIZE};
 // Only web.rs uses it, and only the web-core crate compiles web.rs.
@@ -930,7 +934,9 @@ impl WikiStore {
     /// everything else the user sees is read directly from the vault's own
     /// `.md` notes and image/PDF attachments. Any dotfile/dot-directory
     /// (`.obsidian/`, `.git/`, `.trash/`, …) and any other file type is
-    /// skipped entirely — never read, never modified.
+    /// skipped entirely — never read, never modified. So is `<vault>/exports`,
+    /// where the app writes documents: read back, they would be new notes
+    /// without the original's tags, and a private one would be published.
     fn reload_vault(&mut self) -> AppResult<()> {
         let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
         let mut titles: HashSet<String> = HashSet::new();
@@ -952,7 +958,15 @@ impl WikiStore {
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| !name.starts_with('.'))
         };
-        for path in vfs::shallow_first(self.walk_stamped(self.root_dir.clone(), &not_hidden)) {
+        let root = self.root_dir.clone();
+        let is_exports = |path: &Path| {
+            path.parent() == Some(root.as_path())
+                && path
+                    .file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("exports"))
+        };
+        let keep = |path: &Path| not_hidden(path) && !is_exports(path);
+        for path in vfs::shallow_first(self.walk_stamped(root.clone(), &keep)) {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
             };
@@ -2015,10 +2029,6 @@ pub(crate) fn sanitize_title_for_path(title: &str) -> String {
         sanitized.push('_');
     }
 
-    if sanitized.len() > 200 {
-        sanitized.truncate(200);
-    }
-
     if sanitized.is_empty() || sanitized.chars().all(|character| character == '_') {
         sanitized = title
             .chars()
@@ -2028,6 +2038,8 @@ pub(crate) fn sanitize_title_for_path(title: &str) -> String {
             .join("-");
     }
 
+    // Last, so that the codes above are cut too. `truncate` panics inside a character.
+    sanitized.truncate(sanitized.floor_char_boundary(200));
     sanitized
 }
 

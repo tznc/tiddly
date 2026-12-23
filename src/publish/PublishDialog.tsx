@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "../components/input";
 import { RadioGroup, RadioGroupItem } from "../components/radio-group";
 import { addressProblem } from "./address";
-import type { PublishMode, PublishOptions } from "./client";
+import type { PublishMode, PublishOptions, PublishResult } from "./client";
 import type { PublishedWiki } from "./deps";
 import { type Fields, selectTiddlers } from "./site";
 
@@ -34,16 +34,24 @@ export interface PublishDialogProps {
   username: string | null;
   wikiName: string;
   defaultSlug: string;
+  /** What this wiki was last published with; null the first time. */
+  saved: PublishOptions | null;
+  /** Addresses that this wiki published to, from this device. */
+  ownSlugs: string[];
+  /** Set while the dialog asks about replacing a site; `madeBy` names the wiki it came from, if known. */
+  conflict: { slug: string; madeBy?: string } | null;
   published: PublishedWiki[];
   /** The wiki as it was when the dialog opened; null while it loads. */
   snapshot: WikiSnapshot | null;
   progress: PublishProgress | null;
-  result: string | null;
+  result: PublishResult | null;
   error: string | null;
   onSignIn: () => void;
   onClaim: (name: string) => Promise<void>;
   onPublish: (options: PublishOptions) => Promise<void>;
   onUnpublish: (slug: string) => Promise<void>;
+  onReplace: () => void;
+  onKeep: () => void;
 }
 
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -118,13 +126,19 @@ const CopyLink = ({ url, name }: { url: string; name: string }) => {
 };
 
 export const PublishDialog = (props: PublishDialogProps) => {
-  const { username, snapshot, progress, published } = props;
+  const { username, snapshot, progress, published, saved, conflict } = props;
   const [slug, setSlug] = useState(props.defaultSlug);
   const [mode, setMode] = useState<PublishMode>("static");
   const [tagText, setTagText] = useState("private");
   const [chosenHome, setChosenHome] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<PublishedWiki | null>(null);
-  useEffect(() => setSlug(props.defaultSlug), [props.defaultSlug]);
+  // What was typed stays when the dialog opens again, unless another wiki is open by then.
+  useEffect(() => {
+    setSlug(saved?.slug ?? props.defaultSlug);
+    setMode(saved?.mode ?? "static");
+    setTagText(saved?.excludeTags.join(", ") ?? "private");
+    setChosenHome(saved?.home ?? null);
+  }, [saved, props.defaultSlug]);
   const selection = useMemo(
     () => snapshot && selectTiddlers(snapshot.tiddlers, parseTags(tagText)),
     [snapshot, tagText],
@@ -216,7 +230,7 @@ export const PublishDialog = (props: PublishDialogProps) => {
                 id="publish-tags"
                 className={TOUCH}
                 value={tagText}
-                disabled={busy}
+                disabled={busy || !selection}
                 onChange={(e) => setTagText(e.target.value)}
               />
             </Field>
@@ -256,12 +270,22 @@ export const PublishDialog = (props: PublishDialogProps) => {
               <p className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="min-w-0 break-all">
                   Live at{" "}
-                  <a href={props.result} target="_blank" rel="noreferrer" className="underline">
-                    {props.result}
+                  <a href={props.result.url} target="_blank" rel="noreferrer" className="underline">
+                    {props.result.url}
                   </a>
                 </span>
-                <CopyLink key={props.result} url={props.result} name={props.result.split("/").at(-2)!} />
+                <CopyLink key={props.result.url} url={props.result.url} name={props.result.url.split("/").at(-2)!} />
               </p>
+            )}
+            {props.result && !busy && props.result.appOnly.length > 0 && (
+              <div className="grid gap-2 rounded-md border p-3 text-sm">
+                <p>Some parts only work in the app. The site shows a short note in their place on:</p>
+                <ul aria-label="Have a note on the site" className="max-h-32 overflow-y-auto pl-4 list-disc">
+                  {props.result.appOnly.map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ul>
+              </div>
             )}
 
             <Button
@@ -269,7 +293,9 @@ export const PublishDialog = (props: PublishDialogProps) => {
               disabled={busy || !selection || slugProblem !== null}
               onClick={() => void props.onPublish({ slug, mode, excludeTags: parseTags(tagText), home })}
             >
-              {published.some((w) => w.slug === slug && w.live) ? "Republish" : "Publish"}
+              {props.ownSlugs.includes(slug) && published.some((w) => w.slug === slug && w.live)
+                ? "Republish"
+                : "Publish"}
             </Button>
 
             {published.length > 0 && (
@@ -331,6 +357,27 @@ export const PublishDialog = (props: PublishDialogProps) => {
               <AlertDialogCancel className={TOUCH}>Cancel</AlertDialogCancel>
               <AlertDialogAction className={TOUCH} onClick={() => confirm && void props.onUnpublish(confirm.slug)}>
                 {confirm?.live ? "Unpublish" : "Remove"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <AlertDialog open={conflict !== null} onOpenChange={(o) => !o && props.onKeep()}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Replace the site at {conflict?.slug}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {ORIGIN}/{username}/{conflict?.slug}/ is already live.{" "}
+                {conflict?.madeBy
+                  ? `It was published from another wiki, ${conflict.madeBy}.`
+                  : `It was not published from ${props.wikiName || "this wiki"} on this device.`}{" "}
+                To keep it, cancel and choose another address.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className={TOUCH}>Cancel</AlertDialogCancel>
+              <AlertDialogAction className={TOUCH} onClick={props.onReplace}>
+                Replace site
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

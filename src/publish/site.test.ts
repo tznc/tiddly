@@ -17,11 +17,29 @@ import {
 const require = createRequire(import.meta.url);
 let tw: Tw;
 
+const APP_WIDGETS = {
+  title: "test/app-widgets.js",
+  type: "application/javascript",
+  "module-type": "widget",
+  text: `const { widget: Widget } = require("$:/core/modules/widgets/widget.js");
+class Failing extends Widget {
+  render(parent) { parent.ownerDocument.createElement("div"); }
+}
+class Leaking extends Widget {
+  render(parent) { parent.appendChild(this.document.createTextNode("launch codes")); }
+}
+// Most app widgets fail without a real page, and some read the app's live wiki.
+exports["tiddly-calendar-page"] = Failing;
+exports["acme-gallery"] = Failing;
+exports["tiddly-home-grid"] = Leaking;`,
+};
+
 beforeAll(
   () =>
     new Promise<void>((resolve) => {
       const $tw = require("tiddlywiki").TiddlyWiki();
       $tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
+      $tw.preloadTiddler(APP_WIDGETS);
       $tw.boot.boot(() => {
         $tw.wiki.addTiddler($tw.loadPluginFolder(`${$tw.boot.corePath}/../themes/tiddlywiki/vanilla`));
         tw = $tw;
@@ -183,6 +201,85 @@ describe("links within a page", () => {
   });
 });
 
+describe("parts that need the app", () => {
+  const NOTE = "This part only works in the Tiddly app.";
+  const parts = [
+    { title: "Home", text: "Welcome. {{Sketch}}" },
+    { title: "Sketch", type: "application/vnd.excalidraw+json", text: '{"type":"excalidraw","elements":[]}' },
+    { title: "Week", text: "Before <$tiddly-calendar-page/> after" },
+    { title: "Start", text: "<$tiddly-home-grid/>" },
+    { title: "Review", text: "<$tiddly-srs-review/>" },
+    { title: "Album", text: "Photos <$acme-gallery/>" },
+    { title: "Plain", text: "Nothing special" },
+    { title: "Secret Plan", text: "launch codes", tags: "private" },
+    { title: "$:/DefaultTiddlers", text: "Home" },
+  ];
+  const AFFECTED = ["Album", "Home", "Review", "Sketch", "Start", "Week"];
+
+  it("shows a note in their place instead of failing, and names the tiddlers", () => {
+    const { files, appOnly } = buildStaticSite(tw, parts, OPTIONS);
+    expect(files["week/index.html"]).toMatch(
+      /Before <span[^>]*>This part only works in the Tiddly app\.<\/span> after/,
+    );
+    for (const page of ["index.html", "sketch/index.html", "start/index.html", "review/index.html", "album/index.html"])
+      expect(files[page]).toContain(NOTE);
+    expect(files["plain/index.html"]).not.toContain(NOTE);
+    expect(files["review/index.html"]).not.toContain("Undefined widget");
+    expect(Object.values(files).join()).not.toContain("excalidraw");
+    expect(Object.values(files).join()).not.toContain("launch codes");
+    expect(appOnly).toEqual(AFFECTED);
+  });
+
+  it("does the same in an interactive wiki", () => {
+    const { files, appOnly } = buildInteractiveSite(tw, parts, { ...OPTIONS, mode: "interactive" });
+    expect(files["index.html"]).toContain(NOTE);
+    expect(files["index.html"]).toContain("tiddly-srs-review");
+    expect(files["index.html"]).not.toContain("vnd.excalidraw");
+    expect(appOnly).toEqual(AFFECTED);
+  });
+
+  it("leaves the app's own widgets as they were", () => {
+    buildStaticSite(tw, parts, OPTIONS);
+    expect(() => tw.wiki.renderText("text/html", "text/vnd.tiddlywiki", "<$tiddly-calendar-page/>")).toThrow(
+      "createElement",
+    );
+  });
+});
+
+describe("drawings", () => {
+  const scene = '{"type":"excalidraw","elements":[{"id":"a"}]}';
+  const broken = '{"type":"excalidraw","elements":[{"id":"b"}]}';
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><a href="#Q3 > Secret Plan"><path d="M0 0"/></a></svg>';
+  const type = "application/vnd.excalidraw+json";
+  const wiki = [
+    { title: "Home", text: "The plan: {{Floor plan}}" },
+    { title: "Floor plan", type, text: scene },
+    { title: "Unreadable", type, text: broken },
+    { title: "$:/DefaultTiddlers", text: "Home" },
+  ];
+  const options = { ...OPTIONS, drawings: { [scene]: svg } };
+  const pictures = (html: string) =>
+    [...html.matchAll(/<img alt="([^"]*)" src="data:image\/svg\+xml,([^"]*)">/g)].map((m) => [
+      m[1],
+      decodeURIComponent(m[2]),
+    ]);
+  const PLAN = ["Floor plan", '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>'];
+
+  it("shows a drawing as a picture, on its page and where it is embedded", () => {
+    const { files, appOnly } = buildStaticSite(tw, wiki, options);
+    for (const page of ["index.html", "home/index.html", "floor-plan/index.html"])
+      expect(pictures(files[page])).toEqual([PLAN]);
+    expect(appOnly).toEqual(["Unreadable"]);
+  });
+
+  it("does the same in an interactive wiki", () => {
+    const { files, appOnly } = buildInteractiveSite(tw, wiki, { ...options, mode: "interactive" });
+    expect(files["index.html"]).toContain(encodeURIComponent('<path d="M0 0"/>'));
+    expect(files["index.html"]).not.toContain("Secret%20Plan");
+    expect(appOnly).toEqual(["Unreadable"]);
+  });
+});
+
 describe("images", () => {
   const wiki = [
     { title: "Home", text: "{{Photo.png}} [img[Logo]] and the photo again: [img width=40 [Photo.png]]" },
@@ -230,6 +327,15 @@ describe("images", () => {
   it("keeps images as separate files in an interactive wiki", () => {
     const { files } = buildInteractiveSite(tw, wiki, { ...OPTIONS, mode: "interactive" });
     expect(files["index.html"]).toContain('"_canonical_uri":"images/photo-png.png"');
+  });
+
+  it("finds the images of a page that also has a part for the app only", () => {
+    const week = { title: "Week", text: "{{Photo.png}} <$tiddly-calendar-page/>" };
+    for (const build of [buildStaticSite, buildInteractiveSite]) {
+      const { images, appOnly } = build(tw, [week, ...wiki.slice(5)], OPTIONS);
+      expect(images.map((image) => image.tiddler)).toEqual(["Photo.png"]);
+      expect(appOnly).toEqual(["Week"]);
+    }
   });
 
   it("points at an image kept elsewhere instead of uploading it", () => {

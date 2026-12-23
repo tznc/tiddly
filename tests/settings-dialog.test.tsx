@@ -36,7 +36,7 @@ describe("settings dialog plugin management", () => {
     const dialog = await openSettings();
     const graph = await within(dialog).findByRole("switch", { name: "Graph" });
     expect(graph.getAttribute("aria-checked")).toBe("true");
-    for (const name of ["Home", "Editor"]) {
+    for (const name of ["Dashboards", "Editor"]) {
       expect(within(dialog).getByRole("switch", { name }).hasAttribute("disabled")).toBe(false);
     }
 
@@ -100,12 +100,14 @@ describe("settings dialog plugin management", () => {
 
     const dialog = await openSettings();
     expect(await within(dialog).findByText("Boards for tiddlers")).toBeTruthy();
+    expect(await within(dialog).findByText("No warning signs found")).toBeTruthy();
     expect(within(dialog).queryByRole("switch", { name: "Kanban" })).toBeNull();
     await user.click(await within(dialog).findByRole("button", { name: "Review Kanban" }));
 
     const review = await screen.findByRole("alertdialog", { name: "Review Kanban" });
     expect(within(review).getByText("$:/plugins/acme/kanban/board.js")).toBeTruthy();
     expect(within(review).getByText(/can run code on your computer/i)).toBeTruthy();
+    await within(review).findByText("No warning signs found");
     await user.click(within(review).getByRole("button", { name: "Approve and reload" }));
 
     await waitFor(async () => expect((await pluginBootState()).pending).toEqual([]));
@@ -187,7 +189,7 @@ describe("settings dialog plugin management", () => {
     const builtIn = await within(browse).findByRole("list", { name: "Built-in" });
     expect(within(browse).getByText(/Ships with Tiddly/)).toBeTruthy();
     expect(within(browse).getByText(/not reviewed by Tiddly/)).toBeTruthy();
-    expect(within(builtIn).getByRole("button", { name: "Home enabled" }).hasAttribute("disabled")).toBe(true);
+    expect(within(builtIn).getByRole("button", { name: "Dashboards enabled" }).hasAttribute("disabled")).toBe(true);
 
     await user.click(within(builtIn).getByRole("button", { name: "Enable Calendar" }));
     await waitFor(async () => expect((await listPlugins()).disabled).not.toContain("$:/plugins/tiddly-calendar"));
