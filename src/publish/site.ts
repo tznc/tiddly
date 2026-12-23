@@ -68,9 +68,9 @@ const defaultNotes = (tw: Tw, tiddlers: Fields[], included: string[]): string[] 
   const isPublic = new Set(included);
   const w = new tw.Wiki();
   for (const t of tiddlers) {
-    const welcome = t.title === "GettingStarted" && WELCOME_TEXTS.includes(t.text?.trim() ?? "");
-    if (isPublic.has(t.title ?? "") && !welcome) w.addTiddler(t);
-    else isPublic.delete(t.title ?? "");
+    const title = t.title ?? "";
+    if (title === "GettingStarted" && WELCOME_TEXTS.includes(t.text?.trim() ?? "")) isPublic.delete(title);
+    if (isPublic.has(title) || SUPPORT_TITLE.test(title)) w.addTiddler(t);
   }
   const filter = tiddlers.find((t) => t.title === "$:/DefaultTiddlers")?.text ?? "";
   return w.filterTiddlers(filter).filter((title) => isPublic.has(title));

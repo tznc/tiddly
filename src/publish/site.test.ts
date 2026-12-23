@@ -153,11 +153,8 @@ describe("buildInteractiveSite", () => {
 
 describe("the home page", () => {
   const welcome = { title: "GettingStarted", text: WELCOME_TEXTS[0] };
-  const starter = [
-    welcome,
-    { title: "Tomatoes", text: "Stake them early." },
-    { title: "$:/DefaultTiddlers", text: "[[GettingStarted]]" },
-  ];
+  const opens = (text: string) => ({ title: "$:/DefaultTiddlers", text });
+  const starter = [welcome, { title: "Tomatoes", text: "Stake them early." }, opens("[[GettingStarted]]")];
   const homeOf = (list: { title: string; text: string }[]) =>
     defaultHome(tw, list, selectTiddlers(list, ["private"]).included);
   const defaultsIn = (html: string) => {
@@ -168,10 +165,11 @@ describe("the home page", () => {
   };
 
   it("is the first default tiddler, but never the unedited welcome note", () => {
-    expect(defaultHome(tw, tiddlers, selectTiddlers(tiddlers, ["private"]).included)).toBe("Home");
+    expect(homeOf(tiddlers)).toBe("Home");
     expect(homeOf(starter)).toBe("");
     expect(homeOf([{ ...welcome, text: "My garden diary" }, ...starter.slice(1)])).toBe("GettingStarted");
-    expect(homeOf([...starter.slice(0, 2), { title: "$:/DefaultTiddlers", text: "GettingStarted Tomatoes" }])).toBe(
+    expect(homeOf([...starter.slice(0, 2), opens("GettingStarted Tomatoes")])).toBe("Tomatoes");
+    expect(homeOf([starter[1], { title: "$:/config/Start", text: "Tomatoes" }, opens("[{$:/config/Start}]")])).toBe(
       "Tomatoes",
     );
   });
