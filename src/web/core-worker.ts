@@ -2,7 +2,7 @@
 import { RELOAD_KEYS, serveCore } from "./core-host";
 import { loadWebCore } from "./load-core";
 import { titleNewWiki } from "./browser-wikis";
-import { moveBrowserWiki } from "./open-wiki";
+import { deleteWiki, moveBrowserWiki } from "./open-wiki";
 import { idbStorage, loadSaved, saveWiki } from "./wiki-storage";
 
 // The app's tsconfig has no webworker lib; type the worker scope by hand.
@@ -33,6 +33,7 @@ const handle = serveCore(
     wiki = wikiId;
   },
   () => loadSaved(wiki)("secrets"),
+  () => deleteWiki(idbStorage, wiki),
 );
 
 keysChanged.addEventListener("message", async () => {

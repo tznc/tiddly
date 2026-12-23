@@ -2,6 +2,10 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+const { webDeleteWiki } = vi.hoisted(() => ({ webDeleteWiki: vi.fn(async () => {}) }));
+vi.mock("../src/lib/api", () => ({ webDeleteWiki }));
+vi.mock("../src/web/wiki-storage", () => ({ idbStorage: { get: async () => undefined } }));
+
 import { BrowserWikisHost } from "../src/web/BrowserWikisHost";
 import { addBrowserWiki, browserWikis } from "../src/web/browser-wikis";
 
@@ -17,7 +21,10 @@ const fromShell = (data: unknown) =>
     window.dispatchEvent(new MessageEvent("message", { data }));
   });
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  webDeleteWiki.mockClear();
+});
 afterEach(cleanup);
 
 describe("BrowserWikisHost", () => {
@@ -72,6 +79,29 @@ describe("BrowserWikisHost", () => {
     expect(browserWikis(localStorage)).toHaveLength(2);
   });
 
+  it("saves the last changes before it opens another wiki, and stays when that fails", async () => {
+    const go = vi.fn();
+    const frame = fakeFrame();
+    const leave = vi.fn(async (change: () => Promise<unknown>) => change());
+    Object.assign(frame.ref.current.contentWindow as Window, { __TIDDLY_LEAVE_WIKI__: leave });
+    const id = addBrowserWiki(localStorage, "Recipes", ID);
+    render(<BrowserWikisHost frame={frame.ref} activeId="unsaved" go={go} />);
+    leave.mockRejectedValueOnce(new Error("Your last changes are not saved, so this wiki stays open."));
+    await fromShell({ type: "tiddly:open-wiki", id });
+    expect(leave).toHaveBeenCalledOnce();
+    expect(go).not.toHaveBeenCalled();
+    await fromShell({ type: "tiddly:open-wiki", id });
+    expect(go).toHaveBeenCalledWith(`/?wiki=${id}`);
+
+    leave.mockRejectedValueOnce(new Error("Your last changes are not saved, so this wiki stays open."));
+    await fromShell({ type: "tiddly:new-wiki" });
+    const user = userEvent.setup();
+    await user.type(await screen.findByLabelText("Name"), "Trips");
+    await user.click(screen.getByRole("button", { name: "Create wiki" }));
+    expect(go).toHaveBeenCalledTimes(1);
+    expect(browserWikis(localStorage)).toHaveLength(2);
+  });
+
   it("opens another browser wiki the shell picks", async () => {
     const go = vi.fn();
     addBrowserWiki(localStorage, "Recipes", ID);
@@ -81,5 +111,48 @@ describe("BrowserWikisHost", () => {
     await fromShell({ type: "tiddly:open-wiki", id: "https://evil.example" });
     await fromShell({ type: "tiddly:open-wiki", id: "local-not-on-the-list" });
     expect(go).toHaveBeenCalledTimes(1);
+  });
+
+  describe("Delete wiki…", () => {
+    const ask = async (go = vi.fn()) => {
+      const id = addBrowserWiki(localStorage, "Recipes", ID);
+      const trips = addBrowserWiki(localStorage, "Trips", ID.replace("6f", "7a"));
+      render(<BrowserWikisHost frame={fakeFrame().ref} activeId={id} go={go} />);
+      await fromShell({ type: "tiddly:delete-wiki" });
+      return { id, trips, go, user: userEvent.setup() };
+    };
+
+    it("names the wiki, and leaves it alone on Cancel", async () => {
+      const { user, go } = await ask();
+      expect(await screen.findByRole("alertdialog", { name: "Delete “Recipes”?" })).toBeTruthy();
+      await user.click(screen.getByRole("button", { name: "Cancel" }));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(webDeleteWiki).not.toHaveBeenCalled();
+      expect(go).not.toHaveBeenCalled();
+      expect(browserWikis(localStorage)).toHaveLength(3);
+    });
+
+    it("deletes the open wiki, then opens another in its place", async () => {
+      const { user, go, id, trips } = await ask();
+      await user.click(await screen.findByRole("button", { name: "Delete wiki" }));
+      await waitFor(() => expect(go).toHaveBeenCalledWith(`/?wiki=${trips}`, true));
+      expect(webDeleteWiki).toHaveBeenCalledOnce();
+      expect(browserWikis(localStorage).map((w) => w.id)).not.toContain(id);
+    });
+
+    it("keeps the wiki on the list and says so when it could not be deleted", async () => {
+      webDeleteWiki.mockRejectedValueOnce(new Error("InvalidStateError"));
+      const { user, go } = await ask();
+      await user.click(await screen.findByRole("button", { name: "Delete wiki" }));
+      expect((await screen.findByRole("alert")).textContent).toBe("The wiki could not be deleted. Try again.");
+      expect(go).not.toHaveBeenCalled();
+      expect(browserWikis(localStorage)).toHaveLength(3);
+    });
+
+    it("does not offer to delete an account wiki", async () => {
+      render(<BrowserWikisHost frame={fakeFrame().ref} activeId={ID} go={vi.fn()} />);
+      await fromShell({ type: "tiddly:delete-wiki" });
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
   });
 });
