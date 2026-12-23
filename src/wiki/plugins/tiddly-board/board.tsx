@@ -305,7 +305,7 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
 
   return (
     <div
-      className="tiddly-board space-y-2"
+      className="tiddly-board tiddly-wide space-y-2"
       onKeyDown={(event) => {
         const typing = (event.target as Element).closest("input, textarea");
         if (typing || event.key.toLowerCase() !== "z" || !(event.metaKey || event.ctrlKey) || event.shiftKey) return;
