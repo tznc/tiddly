@@ -20,7 +20,7 @@ A board shows existing notes as cards in columns. The board itself is an ordinar
 - Select **Add card** and type. Pick a note from the list, or create one with that title.
 - Select **Undo**, or press Ctrl+Z or Cmd+Z, to take back a change to the board.
 
-Moving or removing a card never changes its note. Deleting a column takes its cards off the board and keeps the notes.
+Moving or removing a card never changes its note. Deleting a column takes its cards off the board and keeps the notes, but deletes other text in the column.
 
 ## Board text
 
