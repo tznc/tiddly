@@ -549,6 +549,25 @@ describe("Board: Cmd+Enter while typing", () => {
     expect(texts()).toEqual(["Alpha one", "Outside", "Alpha two"]);
   });
 
+  it("adds a card from its button while another card is being edited", async () => {
+    const { store, user } = setup();
+    const add = (group: string) =>
+      document.querySelector<HTMLElement>(`[data-group="${group}"] > button`) as HTMLElement;
+    await user.dblClick(screen.getByText("Alpha one"));
+    await user.keyboard("!");
+    // The editor stays open until the release, so the button does not move from under the pointer.
+    expect(fireEvent.mouseDown(add("Root/Card 1"))).toBe(false);
+    await user.click(add("Root/Card 1"));
+    expect(texts()).toEqual(["Alpha one!", "Alpha two", "[]"]);
+    await user.click(add("Root/Card 1"));
+    expect(texts()).toEqual(["Alpha one!", "Alpha two", "[]"]);
+    const parent = editor().closest<HTMLElement>("[data-card]")?.dataset.card ?? "";
+    await user.click(add(parent));
+    const child = editor().closest<HTMLElement>("[data-card]")?.dataset.card ?? "";
+    expect(store.get(child)?.fields[TREE_PARENT_FIELD]).toBe(parent);
+    expect(store.has(parent)).toBe(true);
+  });
+
   it("removes a new card without text on Escape and goes back, but keeps one with text", async () => {
     const { store, user } = setup();
     await user.dblClick(screen.getByText("Alpha one"));
