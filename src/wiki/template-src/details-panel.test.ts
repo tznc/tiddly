@@ -44,7 +44,6 @@ const scrollAfterRewrap = (main: Element) => {
 };
 
 const putCaret = (main: HTMLElement, offset: number) => {
-  main.focus();
   document.getSelection()!.collapse(main.querySelector(".tc-story-river")!.firstChild, offset);
 };
 
@@ -61,17 +60,21 @@ it("keeps the first line below the header where it was when the text rewraps", (
 
 it("keeps the caret where it was if it is on screen", () => {
   const main = pageOf1000Letters(600);
+  main.focus();
   putCaret(main, 400);
   expect(scrollAfterRewrap(main)).toBe(200);
 });
 
-it("ignores a caret that is scrolled away, or in a note without the focus", () => {
-  const away = pageOf1000Letters(600);
-  putCaret(away, 900);
-  expect(scrollAfterRewrap(away)).toBe(280);
-  lettersPerLine = 10;
-  const unfocused = pageOf1000Letters(600);
-  putCaret(unfocused, 400);
-  unfocused.blur();
-  expect(scrollAfterRewrap(unfocused)).toBe(280);
+it("ignores a caret that is scrolled away", () => {
+  const main = pageOf1000Letters(600);
+  main.focus();
+  putCaret(main, 900);
+  expect(scrollAfterRewrap(main)).toBe(280);
+});
+
+it("ignores a caret left in a note without the focus", () => {
+  const main = pageOf1000Letters(600);
+  putCaret(main, 400);
+  expect(document.getSelection()!.anchorOffset).toBe(400);
+  expect(scrollAfterRewrap(main)).toBe(280);
 });
