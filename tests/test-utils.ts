@@ -71,6 +71,15 @@ export const waitForTiddlerSynced = async (iframeWin: Window, title: string): Pr
   });
 };
 
+/** Creates a plain note from the header's New… menu, as a user does. */
+export const clickNewNote = async (
+  iframeQueries: WikiOpenSession["iframeQueries"],
+  user: Pick<WikiOpenSession["user"], "click">,
+): Promise<void> => {
+  await user.click(await iframeQueries.findByRole("button", { name: "New…" }));
+  await user.click(await iframeQueries.findByRole("menuitem", { name: "Note" }));
+};
+
 export const openNote = (iframeWin: Window, title: string): void => {
   const { $tw } = iframeWin as unknown as {
     $tw: { wiki: { addTiddler(fields: Record<string, unknown>): void } };

@@ -6,12 +6,14 @@ import { buildSearchEntries } from "./search-entries";
 import { toPlainSnippet } from "./snippet";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
-import { createNote, listNoteTypes, type NoteType, type NoteTypeTw } from "../lib/note-types";
+import { listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeWiki } from "../lib/note-types";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
 import type { TwRequire } from "../lib/tw-widget";
-import { NAME_NOTE_TITLE } from "../shared-utils";
 
-declare const $tw: NoteTypeTw & { browser: boolean };
+declare const $tw: {
+  browser: boolean;
+  wiki: NoteTypeWiki & { getTiddlerText(title: string, defaultText?: string): string };
+};
 
 declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
@@ -24,12 +26,16 @@ type SemanticSearchResult = {
   matchKinds: string[];
 };
 
+/** The shell creates and opens the note, as its New… menu does. */
+const create = (type: NoteType): void => {
+  window.dispatchEvent(new CustomEvent(NEW_NOTE_EVENT, { detail: type.id }));
+};
+
 interface PaletteProps {
   navigate: (title: string) => void;
-  create: (type: NoteType) => void;
 }
 
-function Palette({ navigate, create }: PaletteProps): ReactElement {
+function Palette({ navigate }: PaletteProps): ReactElement {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [semanticResults, setSemanticResults] = useState<SemanticSearchResult[]>([]);
@@ -65,16 +71,13 @@ function Palette({ navigate, create }: PaletteProps): ReactElement {
     };
 
     const onOpen = () => setOpen(true);
-    const onNewNote = () => createNewNote();
     window.addEventListener("keydown", onKey);
     window.addEventListener("tiddly-ui-cmdk-open", onOpen as EventListener);
-    window.addEventListener("tiddly-ui-new-note", onNewNote as EventListener);
     return () => {
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("tiddly-ui-cmdk-open", onOpen as EventListener);
-      window.removeEventListener("tiddly-ui-new-note", onNewNote as EventListener);
     };
-  }, [open, create]);
+  }, [open]);
 
   useEffect(() => {
     if (!open || pending) return;
@@ -371,7 +374,7 @@ class CmdkWidget extends BaseWidget {
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
     this.root = createRoot(container);
-    this.root.render(<Palette navigate={this.navigate} create={this.create} />);
+    this.root.render(<Palette navigate={this.navigate} />);
   }
 
   refresh(_changedTiddlers: Record<string, boolean>): boolean {
@@ -385,15 +388,6 @@ class CmdkWidget extends BaseWidget {
 
   private navigate = (title: string): void => {
     this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
-  };
-
-  // Tiddlers are edited directly in view mode (no draft/edit-mode split), so creating a
-  // note is just: ensure the tiddler exists, then navigate to it.
-  private create = (type: NoteType): void => {
-    const title = createNote($tw, this, type);
-    if (!title) return;
-    if (type.focus === "title") $tw.wiki.addTiddler(new $tw.Tiddler({ title: NAME_NOTE_TITLE, text: title }));
-    this.navigate(title);
   };
 }
 

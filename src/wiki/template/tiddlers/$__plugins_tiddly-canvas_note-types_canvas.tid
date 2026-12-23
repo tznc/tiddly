@@ -1,7 +1,7 @@
 title: $:/plugins/tiddly-canvas/note-types/canvas
 tags: $:/tags/tiddly/note-type
 caption: Canvas
-description: A board beside your notes to arrange and link them
+description: Arrange and link notes on a board
 icon: layout-dashboard
 order: 50
 new-title: Untitled canvas
