@@ -4,6 +4,7 @@ name: Web QA
 # account, account wikis, the account and dashboard pages, plugin approval, and notes that try to run scripts.
 on:
   pull_request:
+    branches: [main]
     paths:
       - "src/web/**"
       - "src/sync/**"
