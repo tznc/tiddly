@@ -30,8 +30,8 @@ describe("resolveWiki", () => {
     await expect(resolveWiki(null, client())).resolves.toBe("unsaved");
   });
 
-  it("takes an id as is and looks up <owner>/<slug> in my_wikis", async () => {
-    await expect(resolveWiki(ID, client())).resolves.toBe(ID);
+  it("looks up an id or <owner>/<slug> in my_wikis", async () => {
+    await expect(resolveWiki(ID.toUpperCase(), client())).resolves.toBe(ID);
     const c = client();
     await expect(resolveWiki("ada/garden", c)).resolves.toBe(ID);
     expect(c.rpc).toHaveBeenCalledWith("my_wikis");
@@ -39,7 +39,17 @@ describe("resolveWiki", () => {
 
   it("refuses a wiki this account cannot see", async () => {
     await expect(resolveWiki("ada/other", client())).rejects.toThrow("ada/other");
+    await expect(resolveWiki("ada/other", client())).rejects.toMatchObject({ reason: "no-access" });
+    await expect(resolveWiki(ID, client([]))).rejects.toMatchObject({ reason: "no-access" });
+  });
+
+  it("tells signed out from an account it cannot reach", async () => {
+    const failing = (code: string) => ({ rpc: async () => ({ data: null, error: { code, message: "no" } }) });
     await expect(resolveWiki("ada/garden", null)).rejects.toThrow("Sign in");
+    await expect(resolveWiki("ada/garden", null)).rejects.toMatchObject({ reason: "signed-out" });
+    await expect(resolveWiki("ada/garden", failing("42501"))).rejects.toMatchObject({ reason: "signed-out" });
+    await expect(resolveWiki("ada/garden", failing("PGRST303"))).rejects.toMatchObject({ reason: "signed-out" });
+    await expect(resolveWiki("ada/garden", failing(""))).rejects.toMatchObject({ reason: "unreachable" });
   });
 });
 

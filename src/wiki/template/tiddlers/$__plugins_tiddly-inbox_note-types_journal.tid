@@ -1,0 +1,21 @@
+title: $:/plugins/tiddly-inbox/note-types/journal
+tags: $:/tags/tiddly/note-type
+caption: Journal entry
+command: New journal
+description: Today's page, named by its date
+icon: calendar-days
+order: 10
+focus: text
+
+\whitespace trim
+<$let
+	stamp=<<now "[UTC]YYYY0MM0DD0hh0mm0ss0XXX">>
+	title={{{ [<stamp>format:date{$:/config/NewJournal/Title}] }}}
+	text={{{ [{$:/config/NewJournal/Text}!is[blank]else<title>] }}}
+	tags={{{ [enlist{$:/config/NewJournal/Tags}] [list[$:/config/NewJournal/Tags!!tags]] +[format:titlelist[]join[ ]] }}}
+>
+<%if [<title>!is[tiddler]] %>
+<$action-createtiddler $basetitle=<<title>> text=<<text>> tags=<<tags>> type="text/vnd.tiddlywiki"/>
+<%endif%>
+<$action-navigate $to=<<title>>/>
+</$let>
