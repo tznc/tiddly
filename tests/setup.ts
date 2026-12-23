@@ -15,6 +15,16 @@ if (typeof globalThis.ResizeObserver === "undefined") {
   globalThis.ResizeObserver = ResizeObserverMock as unknown as typeof ResizeObserver;
 }
 
+// jsdom has no workers. The app's own worker checks plugins; run that check on this thread.
+globalThis.Worker = class extends EventTarget {
+  postMessage(fields: Record<string, string>) {
+    import("../src/lib/plugin-scan").then(({ scanPack }) =>
+      this.dispatchEvent(new MessageEvent("message", { data: scanPack(fields) })),
+    );
+  }
+  terminate() {}
+} as unknown as typeof Worker;
+
 // jsdom has no `matchMedia`. `sonner`'s `<Toaster/>` (mounted in `src/App.tsx`) reads it
 // unconditionally on mount to watch the OS dark-mode preference, so a missing stub crashes
 // any test that renders the app's "wiki open" branch.
