@@ -16,7 +16,6 @@ declare const exports: Record<string, unknown>;
 declare const $tw: {
   browser?: boolean;
   Tiddler: new (...args: unknown[]) => unknown;
-  rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
   hooks?: {
     addHook: (name: string, fn: (event: Record<string, unknown>) => Record<string, unknown>) => void;
   };
@@ -59,6 +58,7 @@ interface WidgetInstance {
   computeAttributes(): Record<string, boolean>;
   render(parent: Element, nextSibling: Element | null): void;
   execute(): void;
+  dispatchEvent(event: Record<string, unknown>): boolean;
   domNodes: Element[];
   parentDomNode?: Element | null;
   wiki: Wiki;
@@ -176,7 +176,7 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
     card.style.cssText =
       "border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:6px;background:var(--card);";
     card.onclick = () => {
-      $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     };
 
     const head = document.createElement("div");
