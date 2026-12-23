@@ -66,6 +66,21 @@ describe("changes made just before the wiki changes", () => {
     expect(existsSync(noteIn(alpha))).toBe(false);
   });
 
+  it("go away with a deleted sub wiki instead of moving to the main wiki", async () => {
+    const { alpha, id, main, session, switchToAlpha } = await openWithSubwiki();
+    await switchToAlpha();
+    await waitFor(async () => expect((await subwikiList()).activeSubwikiId).toBe(id));
+    const { iframeBody, iframeQueries, iframeWin, user } = session;
+    iframeWin.postMessage({ type: "tiddly:window-focused" }, "*");
+    addNote(session);
+    await user.click(iframeBody.querySelector(".tb-title") as HTMLButtonElement);
+    await user.click(await iframeQueries.findByRole("button", { name: "Delete subwiki…" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Delete subwiki" }));
+    await waitFor(() => expect(existsSync(alpha)).toBe(false), { timeout: 4000 });
+    await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_IS_OVER_MS));
+    expect(existsSync(noteIn(main))).toBe(false);
+  });
+
   it("are saved in the old wiki before File > Open changes the folder", async () => {
     const { main, session } = await openWithSubwiki();
     const other = new TestWiki();
@@ -75,7 +90,7 @@ describe("changes made just before the wiki changes", () => {
     await act(async () => emitEvent("open-folder", other.rootPath));
     await screen.findByText(/disk full/);
     expect(getAppState().currentWiki.rootPath).toBe(main);
-    expect(screen.getByTitle("TiddlyWiki")).toBe(session.iframe);
+    expect(screen.getByLabelText("TiddlyWiki")).toBe(session.iframe);
 
     put.mockRestore();
     await act(async () => emitEvent("open-folder", other.rootPath));
