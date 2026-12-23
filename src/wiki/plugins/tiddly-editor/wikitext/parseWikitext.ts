@@ -1,4 +1,4 @@
-import { parseInline } from "./inline";
+import { isAddress, parseInline } from "./inline";
 import { serializeDocToWikitext } from "./serializeWikitext";
 import { paragraph, type WikiDocJSON, type WikiNodeJSON } from "./types";
 
@@ -291,13 +291,26 @@ function transcludeCandidate(trimmed: string): WikiNodeJSON | null {
   return { type: "transcludeBlock", attrs: { title: parts[0] ?? "", template: parts[1] ?? null } };
 }
 
-/** Wikitext without the differences a save may make: spacing, `<br/>`, `<$w></$w>`, the length of a divider. */
-const canonical = (text: string): string =>
-  text
-    .replace(/\s+/g, "")
-    .replace(/<br\/>/g, "<br>")
-    .replace(/><\/\$[\w.-]+>/g, "/>")
-    .replace(/^-{3,}$/, "---");
+/** A paragraph is saved on one line. Between `"""`, `@@` or `$$$`, a line break is more than a space. */
+const NEEDS_LINES_RE = /"""[^]*\n|\n(?:@@|\$\$\$)$/m;
+
+/**
+ * Every character of a block with its marks, to see whether a save gives the block back. It leaves out what a save
+ * may change: spacing, `<$w></$w>`, the length of a divider, how marks are nested, and `[[ ]]` around an address.
+ */
+function reading(source: string): string {
+  const text = source.replace(/>\s*<\/\$[\w.-]+>/g, "/>").replace(/^-{3,}$/, "---");
+  return parseInline(text)
+    .flatMap((node) => {
+      const marks = (node.marks ?? [])
+        .filter((mark) => mark.attrs?.href !== node.text || !isAddress(node.text ?? ""))
+        .map((mark) => mark.type + String(mark.attrs?.href ?? ""));
+      const shown =
+        node.text === undefined ? [node.type + JSON.stringify(node.attrs)] : [...node.text.replace(/\s+/g, "")];
+      return shown.map((part) => part + marks.sort().join());
+    })
+    .join("\n");
+}
 
 export function parseBlocks(lines: string[]): WikiNodeJSON[] {
   const nodes: WikiNodeJSON[] = [];
@@ -308,7 +321,8 @@ export function parseBlocks(lines: string[]): WikiNodeJSON[] {
   const keepWhole = () => {
     const added = nodes.slice(checked);
     const source = lines.slice(start, i).join("\n").trim();
-    if (added.length > 0 && canonical(serializeDocToWikitext({ content: added })) !== canonical(source)) {
+    const cutsLines = added[0]?.type === "paragraph" && NEEDS_LINES_RE.test(source);
+    if (added.length > 0 && (cutsLines || reading(serializeDocToWikitext({ content: added })) !== reading(source))) {
       nodes.splice(checked, added.length, { type: "htmlBlock", attrs: { source } });
     }
     checked = nodes.length;
