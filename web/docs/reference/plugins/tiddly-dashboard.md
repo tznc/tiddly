@@ -40,7 +40,7 @@ type: text/vnd.tiddlywiki
 
 To make one in the app, choose **New dashboard** in the sidebar or the command palette. The menu on a dashboard renames it, duplicates it, moves it to the Trash, or makes it the page that opens at start. That choice is saved in `$:/DefaultTiddlers`. Home cannot be renamed or deleted. **Reset Home** shows every card again.
 
-**Edit tiles** moves, resizes and removes tiles. Drag a tile by its handle, or focus the handle and press the arrow keys. Saving a change rewrites the lines between the dashboard tags, so put your own notes before or after them.
+**Edit tiles** moves, resizes and removes tiles. Drag a tile by its handle, or focus the handle and press the arrow keys. Only the tiles you change are rewritten. Other text in the note stays as you wrote it.
 
 Home is a dashboard that also shows every card tagged `$:/tags/HomeWidget`. Tiles that it lists come first. It is part of the app, so each wiki has it, and opening a wiki writes nothing. An older version of the app shows "Undefined widget" on the other dashboards.
 

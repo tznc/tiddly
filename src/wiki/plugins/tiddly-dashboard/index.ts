@@ -48,7 +48,7 @@ import {
   startPage,
   START_TITLE,
 } from "./dashboard-actions";
-import { homeTiles, moveItem, parseLinks, readTiles, type Tile } from "./dashboard-core";
+import { findDashboard, homeTiles, moveItem, parseLinks, readTiles, resizeTile, type Tile } from "./dashboard-core";
 import { dragTile } from "./drag-tile";
 import { DashboardHeader } from "./header";
 import { NEW_DASHBOARD_EVENT } from "./new-dashboard";
@@ -441,15 +441,12 @@ HomeGridWidget.prototype.renderHeader = function (
     size: tiles[index].size ?? "",
     move: (by: number) => move(index, index + by, name),
     drag: (handle: HTMLElement, event: PointerEvent) => dragTile(card, handle, event, (to) => move(index, to, name)),
-    resize: (size: string) => {
-      const { size: _size, ...tile } = tiles[index];
-      const next = size ? { ...tile, size } : tile;
+    resize: (size: string) =>
       save(
-        tiles.map((other, at) => (at === index ? next : other)),
+        tiles.map((tile, at) => (at === index ? resizeTile(tile, size) : tile)),
         `${name}: size changed`,
         [index, "size"],
-      );
-    },
+      ),
     remove: () => remove(index, name),
   }));
   if (!this.headerRoot) {
@@ -469,6 +466,8 @@ HomeGridWidget.prototype.renderHeader = function (
     title: isHome ? HOME_TITLE : page,
     isHome,
     hasMenu: isDashboard(wiki, page),
+    // The tiles can come from another note, or from a second list on the page. A change would not reach those.
+    canEdit: findDashboard(wiki.parseTiddler(page).tree)?.start === this.parseTreeNode.start,
     isStart: isStartPage(wiki, page),
     startRenaming,
     widgets,

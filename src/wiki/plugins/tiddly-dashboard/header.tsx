@@ -26,6 +26,7 @@ export interface HeaderProps {
   isHome: boolean;
   /** False for Home's tiles inside an ordinary note, which has its own menu. */
   hasMenu: boolean;
+  canEdit: boolean;
   isStart: boolean;
   /** Start with the name open for editing, as a new dashboard does. */
   startRenaming: boolean;
@@ -128,7 +129,7 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
       <div className="ml-auto flex shrink-0 gap-2">
         {props.editing && props.undo && <Button onClick={props.undo}>Undo</Button>}
         {isHome && <Customize widgets={props.widgets} setHidden={props.setHidden} />}
-        {props.hasMenu && (
+        {props.hasMenu && props.canEdit && (
           <Button aria-pressed={props.editing} onClick={() => props.setEditing(!props.editing)}>
             {props.editing ? "Done" : "Edit tiles"}
           </Button>
