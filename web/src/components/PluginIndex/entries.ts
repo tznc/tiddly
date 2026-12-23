@@ -123,11 +123,11 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     },
   ],
   [
-    "Home",
-    "tiddly-home",
+    "Dashboards",
+    "tiddly-dashboard",
     {
-      "card-fields": ["$:/tags/HomeWidget", "$:/tags/HomeWidgetHidden", "home-widget-priority"],
-      "grid-widgets": ["tiddly-home-grid", "tiddly-notes-home-widget"],
+      "card-fields": ["$:/tags/HomeWidget", "$:/tags/HomeWidgetHidden", "home-widget-priority", "tile-page"],
+      "grid-widgets": ["tiddly-dashboard", "tiddly-home-grid", "tiddly-notes-home-widget"],
     },
   ],
   [
@@ -241,6 +241,14 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
         "workflow-interval-minutes",
         "workflow-daily-time",
       ],
+    },
+  ],
+  [
+    "Workshop",
+    "tiddly-workshop",
+    {
+      "write-a-plugin": ["tiddly-workshop"],
+      "what-your-component-gets": ["wiki", "assets"],
     },
   ],
   [

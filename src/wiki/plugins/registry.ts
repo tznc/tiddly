@@ -7,10 +7,17 @@ export interface FirstPartyPlugin {
   slug: string;
   name: string;
   description: string;
+  /** Earlier slug. Tiddlers still titled `$:/plugins/<formerSlug>/…` go into this plugin's pack. */
+  formerSlug?: string;
 }
 
 export const FIRST_PARTY_PLUGINS: FirstPartyPlugin[] = [
-  { slug: "tiddly-home", name: "Home", description: "Home page and its widget grid." },
+  {
+    slug: "tiddly-dashboard",
+    formerSlug: "tiddly-home",
+    name: "Dashboards",
+    description: "Home page and its tiles.",
+  },
   { slug: "tiddly-editor", name: "Editor", description: "Rich text editor for tiddlers." },
   {
     slug: "tiddly-ai",
@@ -43,6 +50,7 @@ export const FIRST_PARTY_PLUGINS: FirstPartyPlugin[] = [
   { slug: "tiddly-tree", name: "Trees", description: "Tree view of tiddler hierarchies." },
   { slug: "tiddly-ui", name: "UI kit", description: "React components for building plugin interfaces." },
   { slug: "tiddly-workflows", name: "Workflows", description: "Scheduled and on-save workflows." },
+  { slug: "tiddly-workshop", name: "Workshop", description: "Write, preview and debug your own plugins in JSX." },
   { slug: "tiddly-zettelkasten", name: "Zettelkasten", description: "Zettelkasten notes and views." },
 ];
 

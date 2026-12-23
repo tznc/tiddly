@@ -73,11 +73,11 @@ pub use terminal::{AgentProvider, TerminalSessionInfo, TerminalState};
 pub type TwFields = BTreeMap<String, String>;
 
 pub(crate) use app_core::{
-    approval_key, tw_timestamp_now, user_approval_key, AppResult, ApprovalKey, ExportMode,
-    ExportSubwikiResponse, ExportTheme, MarkdownStorageState, OrgItem, OrgItemUpdate,
-    PluginBootState, PluginList, PluginReview, SubwikiListResponse, SubwikiRecord,
+    approval_key, disabled_config_titles, tw_timestamp_now, user_approval_key, AppResult,
+    ApprovalKey, ExportMode, ExportSubwikiResponse, ExportTheme, MarkdownStorageState, OrgItem,
+    OrgItemUpdate, PluginBootState, PluginList, PluginReview, SubwikiListResponse, SubwikiRecord,
     TwPutTiddlerResult, WikiSummary, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE,
-    MARKDOWN_STORAGE_SETTING, PLUGIN_DISABLED_PREFIX,
+    MARKDOWN_STORAGE_SETTING,
 };
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 
@@ -1332,19 +1332,41 @@ fn read_canvas_file(path: String) -> AppResult<String> {
 }
 
 /// Every tiddler of the active wiki with all its fields, for the pub.tiddly.app site builder.
+/// Images come without their bytes: `publish_upload` reads those of the images a page shows.
 #[tauri::command]
 fn publish_tiddlers(
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<Vec<TwFields>> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
-    let (_, notes) = core.notes_on_disk(window_label_from_invoke(window_label).as_str())?;
-    Ok(publish::all_tiddlers(notes))
+    let label = window_label_from_invoke(window_label);
+    let (_, mut all) = core.notes_on_disk(label.as_str())?;
+    all.extend(
+        core.wiki_store_for_invocation(label.as_str())?
+            .image_snapshot(),
+    );
+    Ok(publish::all_tiddlers(all))
 }
 
 /// Uploads a built site to presigned R2 URLs; poll `publish_upload_progress` meanwhile.
 #[tauri::command]
-async fn publish_upload(files: Vec<publish::PublishFile>) -> AppResult<()> {
+async fn publish_upload(
+    mut files: Vec<publish::PublishFile>,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    if files.iter().any(|file| file.tiddler.is_some()) {
+        let core = state.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        let store = core.wiki_store_for_invocation(label.as_str())?;
+        for file in &mut files {
+            if let Some(title) = &file.tiddler {
+                let image = store.get_tiddler(title)?;
+                let text = image.get("text").map(String::as_str).unwrap_or_default();
+                file.bytes = Some(app_core::image_bytes(text));
+            }
+        }
+    }
     tauri::async_runtime::spawn_blocking(move || {
         publish::upload(&files, publish::http_put, |progress| {
             if let Ok(mut p) = publish::PROGRESS.lock() {
@@ -1522,25 +1544,35 @@ fn set_plugin_disabled(
 ) -> AppResult<()> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let config_title = format!("{PLUGIN_DISABLED_PREFIX}{title}");
+    let config_titles = disabled_config_titles(title.trim());
     let (wiki_root, before, after) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-        let before = store.get_tiddler(&config_title).ok();
+        let read = |store: &app_core::WikiStore| -> Vec<Option<TwFields>> {
+            config_titles
+                .iter()
+                .map(|config_title| store.get_tiddler(config_title).ok())
+                .collect()
+        };
+        let before = read(store);
         store.set_plugin_disabled(&title, disabled)?;
-        let after = store.get_tiddler(&config_title).ok();
+        let after = read(store);
         (store.wiki_root().display().to_string(), before, after)
     };
     if let Ok(connection) = core.connection() {
-        match &after {
-            Some(fields) => record_sync_save(
-                &connection,
-                &wiki_root,
-                &config_title,
-                before.as_ref(),
-                fields,
-            ),
-            None if before.is_some() => record_sync_delete(&connection, &wiki_root, &config_title),
-            None => {}
+        for ((config_title, before), after) in config_titles.iter().zip(&before).zip(&after) {
+            match after {
+                Some(fields) if before.as_ref() != Some(fields) => record_sync_save(
+                    &connection,
+                    &wiki_root,
+                    config_title,
+                    before.as_ref(),
+                    fields,
+                ),
+                None if before.is_some() => {
+                    record_sync_delete(&connection, &wiki_root, config_title)
+                }
+                _ => {}
+            }
         }
     }
     Ok(())

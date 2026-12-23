@@ -52,6 +52,14 @@ const SHELL_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+/** Every lucide icon by name, for icons that plugins name in a field. A library module, so it loads on first use. */
+const LUCIDE_ICONS_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-shell/lucide-icons.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "library",
+  ...TiddlerBuilder,
+};
+
 const TRASH_TIDDLER: TiddlerHeader = {
   title: "$:/plugins/tiddly-trash/trash.js",
   type: ADAPTOR_TIDDLER.type,
@@ -80,8 +88,8 @@ const GRAPH_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
-const HOME_TIDDLER: TiddlerHeader = {
-  title: "$:/plugins/tiddly-home/home.js",
+const DASHBOARD_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-dashboard/dashboard.js",
   type: ADAPTOR_TIDDLER.type,
   moduleType: "widget",
   ...TiddlerBuilder,
@@ -334,6 +342,20 @@ const WORKFLOWS_TIDDLER: TiddlerHeader = {
   ...TiddlerBuilder,
 };
 
+const WORKSHOP_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-workshop/workshop.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "widget",
+  ...TiddlerBuilder,
+};
+
+const WORKSHOP_FRAME_TIDDLER: TiddlerHeader = {
+  title: "$:/plugins/tiddly-workshop/frame.js",
+  type: ADAPTOR_TIDDLER.type,
+  moduleType: "startup",
+  ...TiddlerBuilder,
+};
+
 const buildDir = path.dirname(fileURLToPath(import.meta.url));
 const defaultOutputDir = path.join(buildDir, "..", "..", "public", "wiki");
 const templateDir = path.join(buildDir, "..", "wiki", "template");
@@ -346,7 +368,7 @@ const inboxSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-inb
 const allSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-all");
 const allSourceFile = path.join(allSourceDir, "index.ts");
 const graphSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-graph", "index.ts");
-const homeSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-home", "index.ts");
+const dashboardSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-dashboard");
 const calendarSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-calendar");
 const calendarSourceFile = path.join(calendarSourceDir, "index.tsx");
 const zettelkastenSourceFile = path.join(buildDir, "..", "wiki", "plugins", "tiddly-zettelkasten", "index.ts");
@@ -378,6 +400,8 @@ const pdfjsWorkerFile = path.join(
 const editorSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-editor");
 const uiComponentsSourceDir = path.join(buildDir, "..", "wiki", "plugins", "components");
 const uiLibSourceDir = path.join(buildDir, "..", "wiki", "plugins", "lib");
+// The app's shadcn components: the plugin kit (plugins/components/ui) re-exports them.
+const shellComponentsSourceDir = path.join(buildDir, "..", "components");
 const cmdkSourceFile = path.join(cmdkSourceDir, "index.tsx");
 const tagEditorSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-tag-editor");
 const tagEditorSourceFile = path.join(tagEditorSourceDir, "index.tsx");
@@ -394,6 +418,7 @@ const srsClozeRuleSourceFile = path.join(srsSourceDir, "cloze-rule.ts");
 const babelSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-org");
 const treeSourceFile = path.join(treeSourceDir, "index.tsx");
 const uiKitSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-ui");
+const workshopSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-workshop");
 const citeSourceDir = path.join(buildDir, "..", "wiki", "plugins", "tiddly-cite");
 const sharedPluginSourceFile = path.join(buildDir, "..", "wiki", "plugins", "shared-tags.ts");
 const pluginRegistrySourceFile = path.join(buildDir, "..", "wiki", "plugins", "registry.ts");
@@ -404,14 +429,17 @@ const tiddlersDir = path.join(generatedTemplateDir, "tiddlers");
 const generatedAdaptorTid = path.join(tiddlersDir, "tauri-syncadaptor.tid");
 const noteMenuSourceFile = path.join(buildDir, "..", "wiki", "template-src", "note-menu.ts");
 const generatedShellTid = path.join(tiddlersDir, "tiddly-shell.tid");
+const generatedLucideIconsTid = path.join(tiddlersDir, "tiddly-shell-lucide-icons.tid");
 const generatedTrashTid = path.join(tiddlersDir, "tiddly-trash.tid");
 const generatedInboxTid = path.join(tiddlersDir, "tiddly-inbox.tid");
 const generatedAllTid = path.join(tiddlersDir, "tiddly-all.tid");
 const generatedGraphTid = path.join(tiddlersDir, "tiddly-graph.tid");
-const generatedHomeTid = path.join(tiddlersDir, "tiddly-home.tid");
+const generatedDashboardTid = path.join(tiddlersDir, "tiddly-dashboard.tid");
 const generatedCalendarTid = path.join(tiddlersDir, "tiddly-calendar.tid");
 const generatedJournalTid = path.join(tiddlersDir, "tiddly-journal.tid");
 const generatedWorkflowsTid = path.join(tiddlersDir, "tiddly-workflows.tid");
+const generatedWorkshopTid = path.join(tiddlersDir, "tiddly-workshop.tid");
+const generatedWorkshopFrameTid = path.join(tiddlersDir, "tiddly-workshop-frame.tid");
 const generatedCmdkTid = path.join(tiddlersDir, "tiddly-cmdk.tid");
 const generatedTagEditorTid = path.join(tiddlersDir, "tiddly-tag-editor.tid");
 const generatedRemindersTid = path.join(tiddlersDir, "tiddly-reminders.tid");
@@ -463,7 +491,7 @@ const watchTargets = [
   inboxSourceFile,
   allSourceDir,
   graphSourceFile,
-  homeSourceFile,
+  dashboardSourceDir,
   calendarSourceDir,
   zettelkastenSourceFile,
   orgSourceDir,
@@ -486,12 +514,14 @@ const watchTargets = [
   treeSourceDir,
   uiKitSourceDir,
   boardSourceDir,
+  workshopSourceDir,
   canvasSourceDir,
   excalidrawSourceDir,
   pdfSourceDir,
   editorSourceDir,
   uiComponentsSourceDir,
   uiLibSourceDir,
+  shellComponentsSourceDir,
   sharedPluginSourceFile,
   pluginRegistrySourceFile,
   firstPartyThemesSourceDir,
@@ -750,6 +780,23 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     await fs.writeFile(generatedShellTid, `${SHELL_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
+  async function generateLucideIconsTiddler() {
+    const result = await esbuildBuild({
+      stdin: { contents: 'export { icons } from "lucide";', resolveDir: buildDir },
+      bundle: true,
+      format: "cjs",
+      platform: "browser",
+      target: "es2020",
+      legalComments: "none",
+      minify: true,
+      write: false,
+    });
+
+    const code = result.outputFiles[0].text;
+    await fs.mkdir(tiddlersDir, { recursive: true });
+    await fs.writeFile(generatedLucideIconsTid, `${LUCIDE_ICONS_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+  }
+
   async function generateTrashTiddler() {
     const result = await esbuildBuild({
       entryPoints: [trashSourceFile],
@@ -818,9 +865,9 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     await fs.writeFile(generatedGraphTid, `${GRAPH_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
-  async function generateHomeTiddler() {
+  async function generateDashboardTiddler() {
     const result = await esbuildBuild({
-      entryPoints: [homeSourceFile],
+      entryPoints: [path.join(dashboardSourceDir, "index.ts")],
       bundle: true,
       format: "cjs",
       platform: "browser",
@@ -828,11 +875,13 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       legalComments: "none",
       write: false,
       external: ["$:/core/modules/widgets/widget.js"],
+      jsx: "automatic",
+      define: { "process.env.NODE_ENV": '"production"' },
     });
 
     const code = result.outputFiles[0].text;
     await fs.mkdir(tiddlersDir, { recursive: true });
-    await fs.writeFile(generatedHomeTid, `${HOME_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
+    await fs.writeFile(generatedDashboardTid, `${DASHBOARD_TIDDLER.toHeader()}\n\n${code}\n`, "utf8");
   }
 
   async function generateCalendarTiddler() {
@@ -1243,6 +1292,30 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     await fs.writeFile(generatedUiKitTid, `${UI_KIT_TIDDLER.toHeader()}\n\n${result.outputFiles[0].text}\n`, "utf8");
   }
 
+  async function generateWorkshopTiddlers() {
+    const bundle = async (entry: string, header: TiddlerHeader, outputTidPath: string) => {
+      const result = await esbuildBuild({
+        entryPoints: [path.join(workshopSourceDir, entry)],
+        bundle: true,
+        format: "cjs",
+        platform: "browser",
+        target: "es2020",
+        legalComments: "none",
+        write: false,
+        minify: true,
+        jsx: "automatic",
+        define: { "process.env.NODE_ENV": '"production"' },
+        external: ["$:/core/modules/widgets/widget.js"],
+      });
+      await fs.mkdir(tiddlersDir, { recursive: true });
+      await fs.writeFile(outputTidPath, `${header.toHeader()}\n\n${result.outputFiles[0].text}\n`, "utf8");
+    };
+    await Promise.all([
+      bundle("index.tsx", WORKSHOP_TIDDLER, generatedWorkshopTid),
+      bundle("frame-startup.ts", WORKSHOP_FRAME_TIDDLER, generatedWorkshopFrameTid),
+    ]);
+  }
+
   async function generateCanvasTiddler() {
     const result = await esbuildBuild({
       entryPoints: [path.join(canvasSourceDir, "index.tsx")],
@@ -1401,11 +1474,12 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
     await Promise.all([
       generateAdaptorTiddler(),
       generateShellTiddler(),
+      generateLucideIconsTiddler(),
       generateTrashTiddler(),
       generateInboxTiddler(),
       generateAllTiddler(),
       generateGraphTiddler(),
-      generateHomeTiddler(),
+      generateDashboardTiddler(),
       generateCalendarTiddler(),
       generateJournalTiddler(),
       generateZettelkastenTiddler(),
@@ -1430,6 +1504,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
       generateBulletsTiddler(),
       generateTreeTiddler(),
       generateUiKitTiddler(),
+      generateWorkshopTiddlers(),
       generatePluginPack({
         sourceDir: boardSourceDir,
         outputTidPath: generatedBoardTid,
@@ -1460,6 +1535,7 @@ export function tiddlyBuildPlugin({ outputDir = defaultOutputDir }: { outputDir?
           path.join(themeSourceDir, twSourceGlob),
           path.join(buildDir, "..", "wiki", "template-src", twSourceGlob),
           path.join(buildDir, "..", "wiki", "plugins", twSourceGlob),
+          path.join(shellComponentsSourceDir, twSourceGlob),
         ],
       }),
       generatePluginPack({

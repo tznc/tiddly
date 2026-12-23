@@ -26,6 +26,11 @@ describe("listInboxTitles", () => {
     expect(listInboxTitles(wiki)).toEqual(["Note"]);
   });
 
+  it("leaves dashboards out of the inbox", () => {
+    const wiki = wikiOf({ Note: { title: "Note" }, Reading: { title: "Reading", tags: "$:/tags/Dashboard" } });
+    expect(listInboxTitles(wiki)).toEqual(["Note"]);
+  });
+
   it("leaves tiddly-cite reference tiddlers out of the inbox", () => {
     const wiki = wikiOf({
       Note: { title: "Note" },
