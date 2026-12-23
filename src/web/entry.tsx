@@ -2,10 +2,10 @@
 // main.tsx is the desktop entry; this one leaves mounting to the site. The
 // site links App.css itself, built by `npm run build:app-css`.
 import App from "../App";
+import { StartGate } from "./StartProblem";
 import { followThemePreference } from "../wiki/theme-mode";
 import { supabase } from "../sync/auth";
 import { openedWiki, resolveWiki, wikiParam } from "./open-wiki";
-import { StartGate } from "./StartProblem";
 import { installTauriShim } from "./tauri-shim";
 import { connectWorkerCore } from "./worker-core";
 
