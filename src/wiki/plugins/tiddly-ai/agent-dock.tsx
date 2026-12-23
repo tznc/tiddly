@@ -453,10 +453,15 @@ export function AgentDock({
   const others = chats.filter((chat) => chat.kind !== "orchestrator");
 
   // Chats end with the page and ids start again, so the title has to match too.
-  const openTask = ({ title, chatId }: { title: string; chatId: string }) =>
-    others.some((chat) => chat.id === chatId && chat.kind === "task" && chat.title === title)
-      ? store.setOpen(chatId, true)
-      : onOpenNote?.(title);
+  const openTask = ({ title, chatId }: { title: string; chatId: string }) => {
+    if (others.some((chat) => chat.id === chatId && chat.kind === "task" && chat.title === title)) {
+      store.setOpen(chatId, true);
+      return;
+    }
+    // On a phone the open dock would cover the note.
+    if (isMobile) setExpanded(false);
+    onOpenNote?.(title);
+  };
 
   return (
     <div className="pointer-events-none fixed bottom-0 right-4 z-40 flex flex-row-reverse items-end gap-2">

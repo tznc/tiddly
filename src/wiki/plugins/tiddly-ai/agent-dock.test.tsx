@@ -369,6 +369,16 @@ describe("AgentDock", () => {
       expect(onOpenNote.mock.calls).toEqual([["Old task"], ["Other task"]]);
       expect(windows()).toHaveLength(0);
     });
+
+    it("collapses on a phone when a note opens, because the dock would cover the note", async () => {
+      vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+      const { onOpenNote, user } = waiting([{ title: "Old task", chatId: "gone" }]);
+      await expandDock(user);
+      await user.click(screen.getByRole("button", { name: "Old task" }));
+      expect(onOpenNote).toHaveBeenCalledWith("Old task");
+      expect(screen.queryByRole("button", { name: "Old task" })).toBeNull();
+      vi.unstubAllGlobals();
+    });
   });
 
   it("opens the board from a button beside the arrow, without expanding or collapsing", async () => {
