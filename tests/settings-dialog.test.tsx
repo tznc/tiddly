@@ -309,7 +309,7 @@ describe("settings dialog behaviour tab", () => {
     const storage = await within(dialog).findByRole("switch", { name: "Store notes as Markdown" });
     const code = within(dialog).getByRole("switch", { name: "Allow code blocks to run on this device" });
     expect(within(storage.parentElement as HTMLElement).getByText("Requires Editor plugin")).toBeTruthy();
-    expect(within(code.parentElement as HTMLElement).getByText("Requires Tasks plugin")).toBeTruthy();
+    expect(within(code.parentElement as HTMLElement).getByText("Requires Org-mode plugin")).toBeTruthy();
   }, 30000);
 });
 

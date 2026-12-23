@@ -1,7 +1,7 @@
 //! Core wiki registry, on-disk stores, and window routing.
 
 use std::{
-    collections::{btree_map::Entry, BTreeMap, HashSet},
+    collections::{BTreeMap, HashSet},
     fs,
     path::{Path, PathBuf},
     sync::Arc,
@@ -379,7 +379,7 @@ impl AppCore {
         let window = self
             .wiki_window_key(self.default_session_window())
             .to_string();
-        self.store_for_window_label_mut(&window)?.reload_from_disk()
+        self.reload_and_record_external_edits(&window).map(|_| ())
     }
 
     pub fn subwiki_list(&self) -> AppResult<SubwikiListResponse> {
@@ -483,22 +483,16 @@ impl AppCore {
         self.persist_record(&record)?;
         self.set_setting(record.platform.last_wiki_key(), &record.id)?;
 
-        let (wiki_root_for_graph, notes_for_graph) = match self.wiki_stores.entry(record.id.clone())
-        {
-            Entry::Occupied(mut occ) => {
-                occ.get_mut().reload_from_disk()?;
-                let store = occ.get();
-                let notes = store.note_snapshot();
-                let _ = rag::ensure_index(store.wiki_root(), &notes, &tw_timestamp_now());
-                (store.wiki_root().display().to_string(), notes)
-            }
-            Entry::Vacant(vac) => {
-                let store = vac.insert(WikiStore::new(record.root_path.clone())?);
-                let notes = store.note_snapshot();
-                let _ = rag::ensure_index(store.wiki_root(), &notes, &tw_timestamp_now());
-                (store.wiki_root().display().to_string(), notes)
-            }
-        };
+        if self.wiki_stores.contains_key(&record.id) {
+            self.reload_wiki_and_record_external_edits(&record.id)?;
+        } else {
+            let store = WikiStore::new(record.root_path.clone())?;
+            self.wiki_stores.insert(record.id.clone(), store);
+        }
+        let store = self.wiki_store_by_id(&record.id)?;
+        let notes_for_graph = store.note_snapshot();
+        let _ = rag::ensure_index(store.wiki_root(), &notes_for_graph, &tw_timestamp_now());
+        let wiki_root_for_graph = store.wiki_root().display().to_string();
         if let Ok(connection) = self.connection() {
             let _ = graph::full_reindex(
                 &connection,
@@ -576,7 +570,7 @@ impl AppCore {
 
     pub fn reload_wiki_from_disk_for_window(&mut self, webview_label: &str) -> AppResult<()> {
         let window = self.wiki_window_key(webview_label).to_string();
-        self.store_for_window_label_mut(&window)?.reload_from_disk()
+        self.reload_and_record_external_edits(&window).map(|_| ())
     }
 
     /// Distinct wiki ids currently bound to at least one open window — used by the
@@ -1068,7 +1062,8 @@ impl WikiStore {
         Ok(())
     }
 
-    /// Rescan `tiddlers/` from disk so sync-from-server sees external edits.
+    /// Rescans the folder. Edits made outside the app are then no longer new, so for an open
+    /// wiki use [`AppCore::reload_and_record_external_edits`], which queues them for sync.
     pub(crate) fn reload_from_disk(&mut self) -> AppResult<()> {
         self.reload()
     }
