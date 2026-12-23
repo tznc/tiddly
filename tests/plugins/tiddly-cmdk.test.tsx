@@ -61,7 +61,7 @@ describe("cmdk integration", () => {
     await user.keyboard("{Control>}k{/Control}");
     await user.click(await iframeQueries.findByRole("option", { name: "New journal" }));
     const editor = await waitFor(() => {
-      const element = iframeBody.querySelector(`[data-tiddler-title="${today}"] .ProseMirror`);
+      const element = iframeBody.querySelector("section[data-day] .ProseMirror");
       expect(element).toBeTruthy();
       return element as HTMLElement;
     });
