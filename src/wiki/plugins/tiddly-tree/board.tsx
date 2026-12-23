@@ -339,7 +339,6 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 
   const handlers: CardHandlers = {
     select,
-    beginEdit,
     commitEdit,
     cancelEdit,
     editBlur: handleEditBlur,
@@ -430,7 +429,6 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 /** What a card needs from the board. */
 interface CardHandlers {
   select: (title: string) => void;
-  beginEdit: (title: string) => void;
   commitEdit: () => void;
   cancelEdit: () => void;
   editBlur: (event: ReactFocusEvent<HTMLElement>) => void;
@@ -548,10 +546,6 @@ const Card = memo(function Card({
       onClick={(event) => {
         event.stopPropagation();
         board().select(title);
-      }}
-      onDoubleClick={(event) => {
-        event.stopPropagation();
-        board().beginEdit(title);
       }}
     >
       {editing ? (
