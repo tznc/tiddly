@@ -53,7 +53,7 @@ export function Preview({
       </div>
       {error && <p className="m-0 text-sm text-destructive">{error}</p>}
       <iframe
-        title="Document preview"
+        aria-label="Document preview"
         sandbox=""
         srcDoc={html ?? ""}
         className="h-[60vh] w-full rounded-md border bg-white"
