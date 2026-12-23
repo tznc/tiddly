@@ -46,7 +46,7 @@ describe("plugin boot gate", () => {
     const tw = (iframeWin as unknown as { $tw: BootedTw }).$tw;
     expect(tw.modules.titles[MODULE]).toBeUndefined();
     expect(tw.wiki.isShadowTiddler(`${PACK}/readme`)).toBe(false);
-  }, 20000);
+  });
 
   it("preloads an approved pack so its module registers at boot", async () => {
     wiki = new TestWiki();
@@ -63,5 +63,5 @@ describe("plugin boot gate", () => {
     const tw = (iframeWin as unknown as { $tw: BootedTw }).$tw;
     expect(tw.modules.titles[MODULE]).toBeDefined();
     expect(tw.wiki.isShadowTiddler(`${PACK}/readme`)).toBe(true);
-  }, 20000);
+  });
 });
