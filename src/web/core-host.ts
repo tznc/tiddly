@@ -18,17 +18,21 @@ export type CoreResponse = {
 const WRITES = new Set(["tw_put_tiddler", "tw_delete_tiddler"]);
 
 /** What to keep after a successful command: writes change the folder and
- * outbox; sync commands can also change the device keys and pull tiddlers. */
-const toSave = (core: WasmCore, cmd: string): SavedWiki | undefined => {
-  if (WRITES.has(cmd)) return { files: core.exportFiles?.(), db: core.exportDb?.() };
-  if (cmd.startsWith("sync_") && cmd !== "sync_status") {
-    return {
-      files: core.exportFiles?.(),
-      secrets: core.exportSecrets?.(),
-      db: core.exportDb?.(),
-    };
-  }
-  return undefined;
+ * outbox; sync commands can also pull tiddlers. */
+const toSave = (core: WasmCore, cmd: string): SavedWiki | undefined =>
+  WRITES.has(cmd) || (cmd.startsWith("sync_") && cmd !== "sync_status")
+    ? { files: core.exportFiles?.(), db: core.exportDb?.() }
+    : undefined;
+
+/** The device keys in `after` that differ from `before`, as JSON; a removed key is null. */
+const changedKeys = (before: string, after: string) => {
+  const old = JSON.parse(before) as Record<string, string>;
+  const now = JSON.parse(after) as Record<string, string>;
+  const removed = Object.keys(old).filter((name) => !(name in now));
+  return JSON.stringify({
+    ...Object.fromEntries(Object.entries(now).filter(([name, value]) => old[name] !== value)),
+    ...Object.fromEntries(removed.map((name) => [name, null])),
+  });
 };
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -36,6 +40,9 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 /** Not a core command: after Save to account, the worker keeps the unsaved
  * wiki's records under the account wiki's id (open-wiki.ts). */
 const MOVE_TO_ACCOUNT = "web_move_to_account";
+
+/** Not a core command: another tab changed the device keys (core-worker.ts). */
+export const RELOAD_KEYS = "web_reload_keys";
 
 /** Not a core command: the wiki's files as `exportFiles` gives them, for a download. */
 export const EXPORT_FILES = "web_export_files";
@@ -52,16 +59,51 @@ export const serveCore = (
   loadCore: () => Promise<WasmCore>,
   save: (saved: SavedWiki) => Promise<void>,
   moveTo: (wikiId: string) => Promise<void> = async () => {},
+  loadKeys: () => Promise<string | undefined> = async () => undefined,
 ) => {
   let core: Promise<WasmCore> | undefined;
   let unsaved: SavedWiki = {};
+  /** The device keys as this tab last loaded or saved them. */
+  let keys = "{}";
+  const keysOf = (loaded: WasmCore) => loaded.exportSecrets?.() ?? "{}";
+
+  const start = async () => {
+    const loaded = await loadCore();
+    keys = keysOf(loaded);
+    return loaded;
+  };
+
+  /** Every tab shares the saved keys, so only the changes go there: a tab
+   * must not write back a key that another tab removed. */
+  const saveKeys = async (loaded: WasmCore) => {
+    const now = keysOf(loaded);
+    if (now === keys) return;
+    await save({ secrets: changedKeys(keys, now) });
+    keys = now;
+  };
+
+  const reloadKeys = async (loaded: WasmCore) => {
+    const saved = await loadKeys();
+    if (saved === undefined) return;
+    // Only signing out removes a key. The core also holds the session and the
+    // opened key in memory; signing out drops them.
+    const left = JSON.parse(saved) as Record<string, string>;
+    if (Object.keys(JSON.parse(keys)).some((name) => !(name in left))) loaded.invoke("sync_sign_out", "{}");
+    loaded.importSecrets?.(saved);
+    keys = keysOf(loaded);
+  };
+
   const answer = async ({ id, cmd, args }: CoreRequest): Promise<CoreResponse> => {
     try {
       if (cmd === MOVE_TO_ACCOUNT) {
         await moveTo((JSON.parse(args) as { wikiId: string }).wikiId);
         return { id, result: "null" };
       }
-      core ??= loadCore();
+      if (cmd === RELOAD_KEYS) {
+        if (core) await reloadKeys(await core);
+        return { id, result: "null" };
+      }
+      core ??= start();
       let loaded: WasmCore;
       try {
         loaded = await core;
@@ -69,11 +111,21 @@ export const serveCore = (
         return { id, error: message(error), wiki: "not-opened" };
       }
       if (cmd === EXPORT_FILES) return { id, result: loaded.exportFiles?.() };
-      const result = cmd === SAVE_AGAIN ? undefined : loaded.invoke(cmd, args);
+      // Also remove keys that a sleeping tab has not heard about.
+      if (cmd === "sync_sign_out") await reloadKeys(loaded);
+      let result: string | undefined;
+      try {
+        if (cmd !== SAVE_AGAIN) result = loaded.invoke(cmd, args);
+      } catch (error) {
+        // Setting up keys can fail after the server has them.
+        await saveKeys(loaded).catch((failure) => console.error("[tiddly] could not save the device keys", failure));
+        throw error;
+      }
       const saved = toSave(loaded, cmd);
-      if (!saved && cmd !== SAVE_AGAIN) return { id, result };
+      if (!saved && cmd !== SAVE_AGAIN && keysOf(loaded) === keys) return { id, result };
       unsaved = { ...unsaved, ...saved };
       try {
+        await saveKeys(loaded);
         await save(unsaved);
         unsaved = {};
         return { id, result, wiki: "saved" };
@@ -81,6 +133,7 @@ export const serveCore = (
         // The command worked. If it failed, TiddlyWiki would repeat it and
         // load no notes until then, and Save to account would run twice.
         console.error("[tiddly] could not save the wiki", error);
+        if (cmd === "sync_sign_out") throw error;
         return { id, result, error: saveError(error), wiki: "not-saved" };
       }
     } catch (error) {
