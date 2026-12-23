@@ -46,5 +46,5 @@ describe("all integration", () => {
     await user.type(filterInput, "Note B");
     await iframeQueries.findByText("All View Note B");
     expect(iframeQueries.queryByText("All View Note A")).toBeNull();
-  }, 20000);
+  });
 });
