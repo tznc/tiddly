@@ -38,6 +38,6 @@ The loader unpacks enabled shadows and registers modules by type. Startup module
 
 The review validator checks syntax without running the module. Errors include protected overrides, invalid JavaScript and unrecognized widget references. Unknown module types generate warnings. The custom `tiddly-save-transform` type can trigger this warning even when the adaptor understands it. Recognition by the validator cannot provide missing server facilities such as Node.js routes.
 
-Review risk findings for network calls, the parent window, the app bridge and dynamic evaluation. A clean report still requires source review. See [agent tools](./agent-tools.md) for sandbox previews.
+Before approval, Tiddly also [checks what the pack can do](../../guides/review-plugins.md#what-the-check-tells-you). The check can miss things, so a clean report still requires source review. See [agent tools](./agent-tools.md) for sandbox previews.
 
 [Built-in plugin API reference](../plugins/index.md)
