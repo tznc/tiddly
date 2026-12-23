@@ -5,6 +5,6 @@ description: Arrange and link notes on a board
 icon: layout-dashboard
 order: 50
 new-title: Untitled canvas
-
-<$action-createtiddler $basetitle=<<noteTitle>> tags="$:/tags/Canvas" type="application/json" text="{}"/>
-<$action-setfield $tiddler="$:/state/tiddly-canvas/open" text=<<noteTitle>>/>
+new-tags: $:/tags/Canvas
+new-type: application/json
+new-text: {}

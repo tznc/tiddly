@@ -3,6 +3,7 @@ import type { TiptapEditorHTMLElement } from "@tiptap/core";
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { repointStash } from "../lib/stash-notes";
+import { followCanvasRename } from "../tiddly-canvas/canvas-wiki";
 import { cardsOf, repointCard } from "../lib/tree-family";
 import { parseStore, serializeStore, TRASH_STORE_TITLE } from "../tiddly-trash/trash-core";
 
@@ -158,6 +159,7 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
     const stored = serializeStore(parseStore(String(trash?.fields.text ?? "")));
     const repointed = serializeStore(repointStash(parseStore(stored), renamed));
     if (repointed !== stored) $tw.wiki.addTiddler(new $tw.Tiddler(trash, { text: repointed }));
+    followCanvasRename(tiddlerTitle, newTitle);
     if (tiddlerTitle !== newTitle) {
       $tw.wiki.deleteTiddler(tiddlerTitle);
     }
