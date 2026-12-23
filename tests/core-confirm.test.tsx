@@ -1,0 +1,139 @@
+import { render, waitFor, within } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
+import App from "../src/App";
+import { TestWiki } from "./test-utils";
+
+const confirmOnMacOs = () => false;
+const SHADOW = "$:/core/ui/ControlPanel/Info";
+
+interface WidgetNode {
+  parseTreeNode?: { type?: string };
+  children?: WidgetNode[];
+  dispatchEvent(event: Record<string, unknown>): void;
+}
+
+const findNavigator = (widget: WidgetNode): WidgetNode | undefined =>
+  widget.parseTreeNode?.type === "navigator"
+    ? widget
+    : widget.children?.map(findNavigator).find((found) => found !== undefined);
+
+describe("questions that TiddlyWiki core asks", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+  });
+
+  const openWith = async (tiddlers: Record<string, unknown>[]) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const session = await wiki.open();
+    session.iframeWin.confirm = confirmOnMacOs;
+    const { $tw } = session.iframeWin as Window & { $tw?: any };
+    for (const fields of tiddlers) $tw.wiki.addTiddler(new $tw.Tiddler(fields));
+    const { iframeQueries, user } = session;
+    const send = (type: string, tiddlerTitle: string) =>
+      findNavigator($tw.rootWidget)?.dispatchEvent({ type, tiddlerTitle, navigateTo: tiddlerTitle });
+    const answer = async (name: string, button: string) => {
+      const dialog = await iframeQueries.findByRole("alertdialog", { name });
+      await user.click(within(dialog).getByRole("button", { name: button }));
+      await waitFor(() => expect(iframeQueries.queryByRole("alertdialog")).toBeNull());
+    };
+    const quiet = () => expect(iframeQueries.queryByRole("alertdialog")).toBeNull();
+    return { ...session, send, answer, quiet, wikiOf: $tw.wiki };
+  };
+
+  const draftOf = (title: string, text: string, newTitle = title) => ({
+    title: `Draft of '${title}'`,
+    "draft.of": title,
+    "draft.title": newTitle,
+    text,
+  });
+
+  it("deletes a note from More actions only after the dialog", async () => {
+    const { answer, iframeQueries, send, user, wikiOf } = await openWith([{ title: "Plan", text: "body" }]);
+    send("tm-navigate", "Plan");
+    const press = async () => {
+      const frame = await waitFor(() => {
+        const found = iframeQueries.getByText("Plan", { selector: ".tc-title" }).closest(".tc-tiddler-frame");
+        return within(found as HTMLElement);
+      });
+      await user.click(await frame.findByTitle("More actions"));
+      await user.click(await iframeQueries.findByTitle("Delete this tiddler", { selector: "button" }));
+    };
+    await press();
+    await answer("Delete “Plan”?", "Cancel");
+    expect(wikiOf.tiddlerExists("Plan")).toBe(true);
+    send("tm-delete-tiddler", "Plan");
+    await answer("Delete “Plan”?", "Delete note");
+    expect(wikiOf.tiddlerExists("Plan")).toBe(false);
+    expect(wikiOf.getTiddlerList("$:/StoryList")).not.toContain("Plan");
+  });
+
+  it("deletes a draft with its note, and discards a changed draft", async () => {
+    const plan = { title: "Plan", text: "body" };
+    const draft = draftOf("Plan", "changed");
+    const { answer, send, wikiOf } = await openWith([plan, draft]);
+    send("tm-cancel-tiddler", draft.title);
+    await answer("Discard changes to “Plan”?", "Cancel");
+    expect(wikiOf.getTiddlerText(draft.title)).toBe("changed");
+    send("tm-cancel-tiddler", draft.title);
+    await answer("Discard changes to “Plan”?", "Discard changes");
+    expect(wikiOf.tiddlerExists(draft.title)).toBe(false);
+    expect(wikiOf.getTiddlerText("Plan")).toBe("body");
+
+    wikiOf.addTiddler(draft);
+    send("tm-delete-tiddler", draft.title);
+    await answer("Delete “Plan”?", "Delete note");
+    expect(wikiOf.tiddlerExists(draft.title)).toBe(false);
+    expect(wikiOf.tiddlerExists("Plan")).toBe(false);
+  });
+
+  it("edits a shadow tiddler, and replaces a note on save, only after the dialog", async () => {
+    const draft = draftOf("Plan", "mine", "Taken");
+    const { answer, send, wikiOf } = await openWith([
+      { title: "Plan", text: "body" },
+      { title: "Taken", text: "theirs" },
+      draft,
+    ]);
+    send("tm-edit-tiddler", SHADOW);
+    await answer(`Edit “${SHADOW}”?`, "Cancel");
+    expect(wikiOf.findDraft(SHADOW)).toBeFalsy();
+    send("tm-edit-tiddler", SHADOW);
+    await answer(`Edit “${SHADOW}”?`, "Edit anyway");
+    expect(wikiOf.findDraft(SHADOW)).toBeTruthy();
+
+    send("tm-save-tiddler", draft.title);
+    await answer("Replace “Taken”?", "Cancel");
+    expect(wikiOf.getTiddlerText("Taken")).toBe("theirs");
+    send("tm-save-tiddler", draft.title);
+    await answer("Replace “Taken”?", "Replace note");
+    expect(wikiOf.getTiddlerText("Taken")).toBe("mine");
+    expect(wikiOf.tiddlerExists("Plan")).toBe(false);
+  });
+
+  it("asks nothing when core would not, asks once at a time, and skips a note that is gone", async () => {
+    const { answer, iframeQueries, iframeWin, quiet, send, wikiOf } = await openWith([
+      { title: "Empty", text: "" },
+      { title: "Plan", text: "body" },
+      { title: "Memo", text: "body" },
+      draftOf("Memo", "body"),
+    ]);
+    send("tm-delete-tiddler", "Empty");
+    expect(wikiOf.tiddlerExists("Empty")).toBe(false);
+    send("tm-cancel-tiddler", "Draft of 'Memo'");
+    expect(wikiOf.tiddlerExists("Draft of 'Memo'")).toBe(false);
+    quiet();
+
+    send("tm-delete-tiddler", "Plan");
+    send("tm-delete-tiddler", "Memo");
+    expect(await iframeQueries.findAllByRole("alertdialog")).toHaveLength(1);
+    wikiOf.deleteTiddler("Plan");
+    wikiOf.addTiddler({ title: "$:/StoryList", list: ["Plan"] });
+    await answer("Delete “Plan”?", "Delete note");
+    expect(wikiOf.getTiddlerList("$:/StoryList")).toEqual(["Plan"]);
+    expect(wikiOf.tiddlerExists("Memo")).toBe(true);
+    expect(iframeWin.confirm).toBe(confirmOnMacOs);
+  });
+});

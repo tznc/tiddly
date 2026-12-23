@@ -20,6 +20,6 @@ Each entry names the pack or standalone module. The labels distinguish documente
 
 The [anchor tags](../plugin-api/anchors.md) are intended for extensions. The widget names and data formats above describe the current build and can change with the plugin. Try them in a copy of your wiki with the relevant plugin enabled. A missing widget can mean the pack is disabled or absent from an export. Native services require the Tiddly app.
 
-The Settings list covers 23 first-party plugins. This index also includes the Org macro library, upstream Markdown plugin and standalone collaboration module. In wikitext, write widget names with a dollar sign, for example `<$org-cookie/>`. Keep the exact attribute spelling, including any leading dollar sign.
+The Settings list covers 25 first-party plugins. This index also includes the Org macro library, upstream Markdown plugin and standalone collaboration module. In wikitext, write widget names with a dollar sign, for example `<$org-cookie/>`. Keep the exact attribute spelling, including any leading dollar sign.
 
 [Build your first Home card](../../tutorials/home-card.md) · [Review an imported plugin](../../guides/review-plugins.md)

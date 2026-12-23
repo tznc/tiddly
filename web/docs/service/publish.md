@@ -27,11 +27,13 @@ In **Leave out tiddlers tagged**, enter comma-separated tag names. The initial v
 
 Review the public list and expand the left-out count. Drafts and system titles are excluded from the ordinary page list. Some settings, global macros and other support tiddlers can still contribute to the rendered site. Check [what readers can see](./privacy.md) and remove confidential information from included text, links, fields and attachments.
 
-Choose **Publish** only when the selection is ready. Wait for **Live at**, select **Copy link** and open the link in a signed-out browser. Check the home page, a deep link, images and any templates. Desktop-only widgets may be unavailable. If this is your first publication, [practice without going live](./publication-rehearsal.md).
+Choose **Publish** only when the selection is ready. Wait for **Live at**, select **Copy link** and open the link in a signed-out browser. Check the home page, a deep link, images and any templates. Drawings show as pictures. Parts that only work in the app, such as the calendar, show a short note on the site instead. The dialog lists those tiddlers below **Live at**. If this is your first publication, [practice without going live](./publication-rehearsal.md).
 
 ## Update or remove a site
 
 For updates, open the same wiki and use the same address. Verify the exclusions again and choose **Republish**. Tiddly uploads a new version before switching the live site. Local edits alone do not update it.
+
+On each device, Tiddly remembers the address, format, home page and exclusions that you last published each wiki with. It asks before a wiki replaces a live site that it did not publish from this device, so two wikis with the same name cannot overwrite each other by accident.
 
 Under **Your published wikis**, find the exact address, select **Unpublish** and confirm. The public URL stops serving the wiki. An address marked **Not live yet** has nothing online because its first upload did not finish. Publish again, or select **Remove** to free the address. Your device’s wiki stays intact. Search results, downloads and third-party copies can outlast the site.
 
