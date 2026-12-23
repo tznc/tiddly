@@ -101,6 +101,7 @@ import { canPublish, openPublish, PUBLISH_LABEL } from "../plugins/lib/publish-e
 import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
 import { useIsCompact, useIsMobile } from "../plugins/hooks/use-mobile";
 import { confirmInWiki } from "../plugins/lib/confirm";
+import { onShellMessage } from "../plugins/lib/messages";
 import { cn } from "../plugins/lib/utils";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/sheet";
 import {
@@ -350,36 +351,34 @@ function Header({
   }, [siteTitle]);
 
   useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      if (event.data?.type === "tiddly:open-export-modal") {
+    return onShellMessage((data) => {
+      if (data.type === "tiddly:open-export-modal") {
         setSelectedSubwikiIds(new Set(subwikis.map((entry) => entry.id)));
         setExportMode("singleHtml");
         setExportTheme("tiddly-theme");
         setExportOpen(true);
         return;
       }
-      if (event.data?.type === "tiddly:export-complete-toast") {
+      if (data.type === "tiddly:export-complete-toast") {
         setToast({
-          message: String(event.data?.message ?? "Export complete"),
-          outputDir: String(event.data?.outputDir ?? ""),
+          message: String(data.message ?? "Export complete"),
+          outputDir: String(data.outputDir ?? ""),
         });
         return;
       }
-      if (event.data?.type === NAVIGATE_OPEN_SOLO_MESSAGE) {
-        const title = typeof event.data?.title === "string" ? event.data.title : "";
+      if (data.type === NAVIGATE_OPEN_SOLO_MESSAGE) {
+        const title = typeof data.title === "string" ? data.title : "";
         if (!title) return;
         window.dispatchEvent(new CustomEvent(NAVIGATE_OPEN_SOLO_EVENT, { detail: { title } }));
         return;
       }
-      if (event.data?.type === "tiddly:tiddlers-imported" || event.data?.type === "tiddly:window-focused") {
+      if (data.type === "tiddly:tiddlers-imported" || data.type === "tiddly:window-focused") {
         // Nudge the syncer to pick up drag-and-drop imported tiddlers, or files
         // changed while the window was in the background, immediately instead
         // of waiting for its next poll interval.
         $tw.syncer?.syncFromServer?.();
       }
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    });
   }, [subwikis]);
 
   useEffect(() => {

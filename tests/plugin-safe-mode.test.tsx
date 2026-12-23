@@ -80,12 +80,16 @@ describe("plugin safe mode", () => {
     });
     await approvePlugin(PACK, (await pluginReview(PACK)).hash);
     render(<App />);
-    await wiki.open({ bootPlugins: (await pluginBootState()).approved });
+    const { iframeWin } = await wiki.open({ bootPlugins: (await pluginBootState()).approved });
+    const breakBoot = (source: Window | null) =>
+      act(async () => {
+        const data = { type: "tiddly:boot-error", message: "boom" };
+        window.dispatchEvent(new MessageEvent("message", { data, source }));
+      });
+    await breakBoot(document.body.appendChild(document.createElement("iframe")).contentWindow);
     expect(iframeDisabledPlugins()).toEqual([]);
 
-    await act(async () => {
-      window.postMessage({ type: "tiddly:boot-error", message: "boom" }, "*");
-    });
+    await breakBoot(iframeWin);
 
     expect(await screen.findByText(/safe mode/i)).toBeTruthy();
     await waitFor(() => expect(iframeDisabledPlugins()).toEqual([PACK]));

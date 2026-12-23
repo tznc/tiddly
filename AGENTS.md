@@ -8,6 +8,7 @@ Tiddly is a Tauri desktop app. A React shell (`src/`) embeds TiddlyWiki in an if
 - **`src/lib/api.ts`.** Export arrow functions only (`export const name = (...) => ...`). Do not use `export function`.
 - **UI.** Build React UI from shadcn/ui primitives: `src/components/` for the shell, `src/wiki/plugins/components/` for iframe plugins. Use custom styling or another library only when the user asks for it. This rule does not apply to TiddlyWiki-native UI (wikitext and templates).
 - **Graph.** The graph plugin must get its data from `graph_network` and `graph_node_detail` through `window.__TW_TAURI_BRIDGE__`. It must not fall back to `$tw.wiki`. If a bridge API is missing, show an error.
+- **Window messages.** Listen with `onWikiMessage` (shell) or `onShellMessage` (wiki) from `src/wiki/plugins/lib/messages.ts`, not with a `message` listener of your own. Any frame can post here, such as a plugin preview or an embedded page. These helpers drop its messages.
 - **Imported files are untrusted.** A dropped `.tid` or `.json` file can contain a `$:/plugins/...` tiddler that runs JS on the next load. Always confirm in a dialog before `import_tiddler_files` writes anything.
 
 ## Wiki build
