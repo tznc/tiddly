@@ -107,3 +107,17 @@ test("ui-kit: the composition guide builds a settings panel from molecules", asy
     ],
   });
 });
+
+test("ui-kit: an input is as tall as the button beside it, whatever the root font size", async ({ page }, info) => {
+  await page.goto("/docs/reference/ui-kit/composition/");
+  await page.locator('iframe[title="Example 3"]').scrollIntoViewIfNeeded();
+  const frame = page.frameLocator('iframe[title="Example 3"]');
+  const rootFontSizes = { wiki: "13.5px", app: "16px" };
+  for (const rem of Object.values(rootFontSizes)) {
+    await frame.locator("html").evaluate((root, size) => root.style.setProperty("font-size", size), rem);
+    for (const control of [frame.getByRole("textbox"), frame.getByRole("button")]) {
+      const box = await control.boundingBox();
+      expect(box?.height).toBeCloseTo(info.project.name === "phone" ? 44 : 32, 1);
+    }
+  }
+});
