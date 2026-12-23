@@ -18,6 +18,7 @@ import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { createCitationChipsExtension } from "./citation-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
+import { menuRowClass } from "./menu-row";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
 import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
 import { EmbedBlock } from "./markdown-embed";
@@ -90,6 +91,16 @@ type SlashItem = {
   title: string;
   run: (editor: TiptapEditor, range: { from: number; to: number }) => void;
 };
+
+// Tailwind's reset makes headings, lists, quotes and code look like plain text; these give each its look back.
+const TEXT_STYLES = [
+  "[&_.ProseMirror>:first-child]:mt-0 [&_h1]:mt-5 [&_h1]:mb-1.5 [&_h2]:mt-4 [&_h2]:mb-1 [&_h3]:mt-3 [&_h3]:mb-1",
+  "[&_h1]:text-[1.75em] [&_h2]:text-[1.4em] [&_h3]:text-[1.15em] [&_:is(h1,h2,h3)]:font-bold [&_:is(h1,h2,h3)]:leading-[1.3] [&_:is(h4,h5,h6)]:font-semibold",
+  "[&_:is(ul,ol)]:my-1 [&_:is(ul,ol)]:pl-6 [&_ul]:list-disc [&_ul_ul]:list-[circle] [&_ol]:list-decimal [&_li]:marker:text-muted-foreground",
+  "[&_ul[data-type=taskList]]:list-none [&_ul[data-type=taskList]]:pl-0 [&_ul[data-type=taskList]>li]:flex [&_ul[data-type=taskList]>li]:gap-2 [&_ul[data-type=taskList]>li>div]:min-w-0 [&_ul[data-type=taskList]>li>div]:flex-1",
+  "[&_:is(blockquote,.tiddly-quoteblock)]:my-2 [&_:is(blockquote,.tiddly-quoteblock)]:border-l-2 [&_:is(blockquote,.tiddly-quoteblock)]:border-primary [&_:is(blockquote,.tiddly-quoteblock)]:pl-3 [&_:is(blockquote,.tiddly-quoteblock)]:text-muted-foreground",
+  "[&_:not(pre)>code]:rounded-[4px] [&_:not(pre)>code]:bg-foreground/8 [&_:not(pre)>code]:px-1 [&_:not(pre)>code]:py-0.5 [&_mark]:rounded-[3px] [&_mark]:bg-accent [&_mark]:px-0.5 [&_mark]:text-accent-foreground [&_hr]:my-4",
+].join(" ");
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyChain = Record<string, (...args: any[]) => AnyChain> & { run: () => boolean };
@@ -382,7 +393,10 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
               if (!root || !propsRef?.clientRect) return;
               const rect = propsRef.clientRect();
               if (!rect) return;
-              root.style.top = `${rect.bottom + window.scrollY + 6}px`;
+              // Near the bottom of the window the menu opens upwards, or its rows would be off the screen.
+              const below = rect.bottom + 6;
+              const fits = below + root.offsetHeight <= window.innerHeight;
+              root.style.top = `${fits ? below : Math.max(8, rect.top - 6 - root.offsetHeight)}px`;
               root.style.left = `${rect.left + window.scrollX}px`;
             };
 
@@ -391,20 +405,23 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
               const items = propsRef.items as SlashItem[];
               root.innerHTML = "";
               const container = root;
+              if (items.length === 0) {
+                const empty = document.createElement("div");
+                empty.className = "px-[0.55rem] py-[0.45rem] text-sm text-muted-foreground";
+                empty.textContent = "No matching commands";
+                container.appendChild(empty);
+              }
               items.forEach((item, index) => {
                 const button = document.createElement("button");
                 button.type = "button";
-                button.className =
-                  "w-full cursor-pointer rounded-[6px] bg-transparent px-[0.55rem] py-[0.45rem] text-left text-foreground";
-                if (index === selectedIndex) {
-                  button.classList.add("bg-foreground/4", "text-foreground");
-                }
+                button.className = menuRowClass(index === selectedIndex);
                 button.textContent = item.title;
                 button.addEventListener("mousedown", (event) => {
                   event.preventDefault();
                   propsRef?.command(item);
                 });
                 container.appendChild(button);
+                if (index === selectedIndex) button.scrollIntoView({ block: "nearest" });
               });
             };
 
@@ -530,7 +547,7 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
         {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent
           editor={editor}
-          className="[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:px-4 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline"
+          className={`[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:px-4 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline ${TEXT_STYLES}`}
         />
       </div>
     </div>
