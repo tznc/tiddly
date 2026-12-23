@@ -9,6 +9,7 @@ import {
   Calendar,
   ChevronDown,
   ChevronRight,
+  CodeXml,
   Ellipsis,
   FileText,
   Funnel,
@@ -1965,16 +1966,7 @@ function TrashIcon() {
 function WorkshopIcon() {
   return (
     <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <svg
-        viewBox="0 0 14 14"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M4.5 4L1.5 7l3 3M9.5 4l3 3-3 3M8 2.5l-2 9" />
-      </svg>
+      <CodeXml aria-hidden />
     </span>
   );
 }
