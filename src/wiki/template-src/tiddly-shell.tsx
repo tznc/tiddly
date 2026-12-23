@@ -2013,7 +2013,8 @@ class ReactWidget extends BaseWidget {
     const container = document.createElement("div");
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
-    this._root = createRoot(container);
+    // Ids are per root. Without a prefix, a dialog in another root can take its name from this one.
+    this._root = createRoot(container, { identifierPrefix: "shell" });
     this._root.render(this.renderReact());
   }
 
