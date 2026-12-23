@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
+import { ArrowDown, ArrowUp } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -164,19 +165,21 @@ function ActionRow({ action, onChange, onRemove, onMove, canMoveUp, canMoveDown 
           type="button"
           variant="ghost"
           className="h-6 px-2 text-xs"
+          aria-label="Move up"
           disabled={!canMoveUp}
           onClick={() => onMove(-1)}
         >
-          ↑
+          <ArrowUp aria-hidden />
         </Button>
         <Button
           type="button"
           variant="ghost"
           className="h-6 px-2 text-xs"
+          aria-label="Move down"
           disabled={!canMoveDown}
           onClick={() => onMove(1)}
         >
-          ↓
+          <ArrowDown aria-hidden />
         </Button>
         <Button type="button" variant="ghost" className="h-6 px-2 text-xs text-destructive" onClick={onRemove}>
           Remove
