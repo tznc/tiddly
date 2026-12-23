@@ -9,7 +9,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use uuid::Uuid;
 
-use super::change::{diff_fields, is_synced, Change, Hlc, HlcClock, Op};
+use super::change::{diff_fields, has_whole_value_text, is_synced, Change, Hlc, HlcClock, Op};
 use super::store::{self, Applied, StoreResult};
 use super::text;
 use crate::TwFields;
@@ -45,6 +45,20 @@ pub fn linked_wiki(conn: &Connection, wiki_root: &str) -> StoreResult<Option<Uui
         .transpose()
 }
 
+/// The local folder linked to `remote_wiki_id` on this device, if any.
+pub fn wiki_root_for_remote(
+    conn: &Connection,
+    remote_wiki_id: Uuid,
+) -> StoreResult<Option<String>> {
+    conn.query_row(
+        "SELECT wiki_root FROM sync_links WHERE remote_wiki_id = ?1 LIMIT 1",
+        params![remote_wiki_id.to_string()],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(|e| e.to_string())
+}
+
 /// Links a local wiki to a remote one and queues every synced tiddler for
 /// upload. Returns the number queued.
 pub fn link_wiki(
@@ -69,8 +83,24 @@ pub fn link_wiki(
     Ok(queued)
 }
 
-/// Queues the fields a local save changed. Returns whether anything was queued.
+/// Queues the fields a local save changed. Returns whether anything was
+/// queued. The text history, field clocks, device clock and outbox change
+/// together or not at all: a text edit kept without its outbox entry would
+/// never be sent, and later edits that build on it could not merge elsewhere.
 pub fn record_save(
+    conn: &Connection,
+    wiki_root: &str,
+    title: &str,
+    old: Option<&TwFields>,
+    new: &TwFields,
+    wall_ms: u64,
+) -> StoreResult<bool> {
+    store::atomic(conn, |conn| {
+        record_save_in(conn, wiki_root, title, old, new, wall_ms)
+    })
+}
+
+fn record_save_in(
     conn: &Connection,
     wiki_root: &str,
     title: &str,
@@ -82,7 +112,11 @@ pub fn record_save(
         return Ok(false);
     }
     let mut fields = diff_fields(old, new);
-    let new_text = fields.remove("text");
+    let new_text = if has_whole_value_text(new) {
+        None
+    } else {
+        fields.remove("text")
+    };
     if fields.is_empty() && new_text.is_none() {
         return Ok(false);
     }
@@ -99,7 +133,12 @@ pub fn record_save(
     let change = Change {
         title: title.into(),
         hlc,
-        op: Op::Put { fields, text },
+        op: Op::Put {
+            fields,
+            text,
+            asset: None,
+            text_asset: None,
+        },
     };
     store::record_local(conn, wiki_root, &change)?;
     Ok(true)
@@ -114,13 +153,15 @@ pub fn record_delete(
     if !is_synced(title, &TwFields::new()) || linked_wiki(conn, wiki_root)?.is_none() {
         return Ok(false);
     }
-    let change = Change {
-        title: title.into(),
-        hlc: next_hlc(conn, wall_ms)?,
-        op: Op::Delete,
-    };
-    store::record_local(conn, wiki_root, &change)?;
-    Ok(true)
+    store::atomic(conn, |conn| {
+        let change = Change {
+            title: title.into(),
+            hlc: next_hlc(conn, wall_ms)?,
+            op: Op::Delete,
+        };
+        store::record_local(conn, wiki_root, &change)?;
+        Ok(true)
+    })
 }
 
 /// What to do on disk after merging a remote change.

@@ -11,7 +11,8 @@ use crate::TwFields;
 
 const RAG_DIR: &str = ".tiddly";
 const RAG_INDEX_FILE: &str = "rag-index.json";
-const RAG_VERSION: u32 = 1;
+/// Bumped when indexed text changes, so stored indexes rebuild (2: drawings index their labels, not JSON).
+const RAG_VERSION: u32 = 2;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct RagDoc {
@@ -66,7 +67,11 @@ pub struct RagStatus {
     pub mode: String,
 }
 
-pub fn ensure_index(root: &Path, notes: &[(String, TwFields)], now: &str) -> Result<RagStatus, String> {
+pub fn ensure_index(
+    root: &Path,
+    notes: &[(String, TwFields)],
+    now: &str,
+) -> Result<RagStatus, String> {
     if let Ok(index) = read_index(root) {
         return Ok(status_from_index(&index));
     }
@@ -75,7 +80,12 @@ pub fn ensure_index(root: &Path, notes: &[(String, TwFields)], now: &str) -> Res
     Ok(status_from_index(&index))
 }
 
-pub fn reindex(root: &Path, notes: &[(String, TwFields)], now: &str, mode: &str) -> Result<RagStatus, String> {
+pub fn reindex(
+    root: &Path,
+    notes: &[(String, TwFields)],
+    now: &str,
+    mode: &str,
+) -> Result<RagStatus, String> {
     let index = build_index(notes, now, mode);
     write_index(root, &index)?;
     Ok(status_from_index(&index))
@@ -160,7 +170,7 @@ fn doc_from_fields(title: &str, fields: &TwFields) -> Option<RagDoc> {
     if !is_user_note(title, fields) {
         return None;
     }
-    let text = fields.get("text").cloned().unwrap_or_default();
+    let text = crate::app_core::indexable_text(fields);
     let modified = fields.get("modified").cloned().unwrap_or_default();
     let tags = parse_tag_list(fields.get("tags"));
     let links = extract_bracket_links(&text).into_iter().collect();
@@ -270,7 +280,12 @@ fn search_index(index: &RagIndex, query: &str, limit: usize) -> (Vec<SearchHit>,
             if best_snippet.trim().is_empty() {
                 best_snippet = build_snippet(&doc.text, &query_tokens);
             }
-            (doc.title.clone(), best_chunk_score, best_snippet, vec!["dense_chunk".to_string()])
+            (
+                doc.title.clone(),
+                best_chunk_score,
+                best_snippet,
+                vec!["dense_chunk".to_string()],
+            )
         })
         .filter(|(_, score, _, _)| *score > 0.0)
         .collect();
@@ -438,8 +453,14 @@ fn build_graph(index: &RagIndex) -> BTreeMap<String, HashSet<String>> {
     for doc in &index.docs {
         for linked in &doc.links {
             if titles.contains(linked) {
-                graph.entry(doc.title.clone()).or_default().insert(linked.clone());
-                graph.entry(linked.clone()).or_default().insert(doc.title.clone());
+                graph
+                    .entry(doc.title.clone())
+                    .or_default()
+                    .insert(linked.clone());
+                graph
+                    .entry(linked.clone())
+                    .or_default()
+                    .insert(doc.title.clone());
             }
         }
     }
@@ -468,14 +489,21 @@ fn build_snippet(text: &str, query_tokens: &HashSet<String>) -> String {
     let mut best_score = 0_usize;
     for line in text.lines() {
         let lowered = line.to_lowercase();
-        let score = query_tokens.iter().filter(|token| lowered.contains(token.as_str())).count();
+        let score = query_tokens
+            .iter()
+            .filter(|token| lowered.contains(token.as_str()))
+            .count();
         if score > best_score {
             best = line.trim().to_string();
             best_score = score;
         }
     }
     if best.is_empty() {
-        text.lines().find(|line| !line.trim().is_empty()).unwrap_or_default().trim().to_string()
+        text.lines()
+            .find(|line| !line.trim().is_empty())
+            .unwrap_or_default()
+            .trim()
+            .to_string()
     } else {
         best
     }
@@ -539,6 +567,38 @@ mod tests {
             .iter()
             .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
             .collect()
+    }
+
+    #[test]
+    fn a_drawing_is_found_by_its_labels_not_its_json() {
+        let temp = tempdir().unwrap();
+        let scene = r##"{"type":"excalidraw","elements":[{"id":"r","type":"rectangle","strokeColor":"#1971c2","roughness":1},{"id":"t","type":"text","text":"Hippocampus consolidates memory"}],"files":{"f1":{"dataURL":"data:image/png;base64,iVBORw0KGgoAAAANSUhEUg"}}}"##;
+        let notes = vec![(
+            "Arch".to_string(),
+            fields(&[
+                ("title", "Arch"),
+                ("type", "application/vnd.excalidraw+json"),
+                ("text", scene),
+            ]),
+        )];
+        let (hits, _) = search(
+            temp.path(),
+            &notes,
+            "hippocampus memory",
+            5,
+            "20260101000000000",
+        )
+        .unwrap();
+        assert_eq!(hits.first().map(|hit| hit.title.as_str()), Some("Arch"));
+        assert!(
+            hits[0].snippet.contains("Hippocampus consolidates memory"),
+            "snippet: {}",
+            hits[0].snippet
+        );
+        for noise in ["strokeColor roughness", "iVBORw0KGgoAAAANSUhEUg"] {
+            let (hits, _) = search(temp.path(), &notes, noise, 5, "20260101000000000").unwrap();
+            assert!(hits.is_empty(), "{noise:?} matched the drawing's JSON");
+        }
     }
 
     #[test]

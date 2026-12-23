@@ -20,8 +20,47 @@ exports.startup = function() {
       isDark = false;
     }
   }
-  if (typeof document !== "undefined" && document.documentElement) {
-    document.documentElement.classList.toggle("dark", isDark);
-  }
-  $tw.wiki.addTiddler({title: "$:/theme", text: "$:/themes/tiddly-theme"});
+  var root = typeof document !== "undefined" ? document.documentElement : null;
+  if (root) root.classList.toggle("dark", isDark);
+  // Keep these titles and rules aligned with src/themes/contract.ts (tiddlySlug).
+  var THEME_TITLE = "$:/theme";
+  var TIDDLY_THEME = "$:/themes/tiddly-theme";
+  var STYLE_CONFIG_TITLE = "$:/config/tiddly/theme-style";
+  var LEGACY_CONFIG_TITLE = "$:/config/tiddly/theme";
+  var COLOR_SCHEME_TITLE = "$:/temp/tiddly/color-scheme";
+  var text = function(title) { return ($tw.wiki.getTiddlerText(title) || "").trim(); };
+  var activeTheme = function() { return text(THEME_TITLE) || TIDDLY_THEME; };
+  var tiddlySlug = function() {
+    if (activeTheme() !== TIDDLY_THEME) return "";
+    var style = text(STYLE_CONFIG_TITLE);
+    if (!style) return text(LEGACY_CONFIG_TITLE);
+    var prefix = TIDDLY_THEME + "/styles/";
+    if (style.indexOf(prefix) !== 0) return "";
+    var slug = style.slice(prefix.length);
+    return slug === "default" ? "" : slug;
+  };
+  // A theme without tiddly-color-schemes is light only.
+  var colorScheme = function() {
+    var plugin = $tw.wiki.getTiddler(activeTheme());
+    var schemes = $tw.utils.parseStringArray((plugin && plugin.fields["tiddly-color-schemes"]) || "light") || [];
+    var light = schemes.indexOf("light") !== -1;
+    var dark = schemes.indexOf("dark") !== -1;
+    return light && dark ? "both" : dark ? "dark" : "light";
+  };
+  var applyUiTheme = function() {
+    var scheme = colorScheme();
+    if (text(COLOR_SCHEME_TITLE) !== scheme) $tw.wiki.addTiddler({title: COLOR_SCHEME_TITLE, text: scheme});
+    if (!root) return;
+    if (scheme !== "both") root.classList.toggle("dark", scheme === "dark");
+    var slug = tiddlySlug();
+    if (slug) root.setAttribute("data-tiddly-theme", slug);
+    else root.removeAttribute("data-tiddly-theme");
+  };
+  applyUiTheme();
+  $tw.wiki.addEventListener("change", function(changes) {
+    var watched = [THEME_TITLE, STYLE_CONFIG_TITLE, LEGACY_CONFIG_TITLE, activeTheme()];
+    for (var i = 0; i < watched.length; i++) {
+      if (Object.prototype.hasOwnProperty.call(changes, watched[i])) return applyUiTheme();
+    }
+  });
 };

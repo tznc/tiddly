@@ -1,0 +1,86 @@
+name: Web QA
+
+# The web app's signed-in flows (scripts/screenshot/web/*.spec.ts) against a local Supabase
+# stack: Save to account, account wikis, the account and dashboard pages.
+on:
+  pull_request:
+    paths:
+      - "src/web/**"
+      - "src/sync/**"
+      - "src/Wiki.tsx"
+      - "src-tauri/src/web.rs"
+      - "src-tauri/src/sync/**"
+      - "src-tauri/web-core/**"
+      - "supabase/migrations/**"
+      - "scripts/screenshot/web/**"
+      - "web/src/**"
+      - ".github/workflows/web-qa.yml"
+  workflow_dispatch:
+
+jobs:
+  qa:
+    runs-on: ubuntu-latest
+    # A cold build of the wasm core takes about 15 minutes.
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24.3"
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            web/package-lock.json
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with:
+          version: 3.0.0
+      - name: Start local Supabase (database, auth and REST only)
+        working-directory: ${{ github.workspace }}
+        run: |
+          supabase start \
+            --exclude realtime,storage-api,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor
+          supabase status -o env | sed -e 's/^/LOCAL_/' -e 's/"//g' >> "$GITHUB_ENV"
+      - name: Install dependencies
+        run: |
+          (cd .. && npm ci && npx playwright install --with-deps chromium)
+          npm ci
+      - name: Build the site against local Supabase
+        run: npm run build
+        env:
+          SUPABASE_URL: ${{ env.LOCAL_API_URL }}
+          SUPABASE_ANON_KEY: ${{ env.LOCAL_ANON_KEY }}
+      # sqlite-wasm-rs compiles SQLite with the runner's clang.
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: "1.94.1"
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+          key: web
+          workspaces: "src-tauri -> target"
+      - name: Build the wasm core
+        working-directory: ${{ github.workspace }}
+        run: bash scripts/release/build-web-core.sh web/build/app/core
+      - name: Run the QA specs
+        working-directory: ${{ github.workspace }}
+        run: npm run qa:web -- --project=desktop app-shell try-storage save-to-account account dashboard
+        env:
+          SUPABASE_URL: ${{ env.LOCAL_API_URL }}
+          SUPABASE_ANON_KEY: ${{ env.LOCAL_ANON_KEY }}
+          QA_SUPABASE_SERVICE_KEY: ${{ env.LOCAL_SERVICE_ROLE_KEY }}
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-qa-shots
+          path: scripts/screenshot/web/.shots
+          retention-days: 7
+      - name: Stop Supabase
+        if: always()
+        working-directory: ${{ github.workspace }}
+        run: supabase stop

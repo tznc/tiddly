@@ -7,26 +7,35 @@ export interface FirstPartyPlugin {
   slug: string;
   name: string;
   description: string;
-  /** The app cannot work without it, so Settings does not offer a toggle. */
-  required?: boolean;
 }
 
 export const FIRST_PARTY_PLUGINS: FirstPartyPlugin[] = [
-  { slug: "tiddly-home", name: "Home", description: "Home page and its widget grid.", required: true },
-  { slug: "tiddly-editor", name: "Editor", description: "Rich text editor for tiddlers.", required: true },
+  { slug: "tiddly-home", name: "Home", description: "Home page and its widget grid." },
+  { slug: "tiddly-editor", name: "Editor", description: "Rich text editor for tiddlers." },
   { slug: "tiddly-ai", name: "Agents", description: "Agent board and AI actions on tiddlers." },
   { slug: "tiddly-all", name: "All tiddlers", description: "List of every tiddler in the wiki." },
   { slug: "tiddly-bullets", name: "Bullets", description: "Outline editing for bullet lists." },
+  { slug: "tiddly-canvas", name: "Canvas", description: "Canvas of tiddlers beside the story river." },
   { slug: "tiddly-calendar", name: "Calendar", description: "Calendar view and .ics import." },
+  { slug: "tiddly-cite", name: "Citations", description: "Pandoc citations from BibTeX, CSL-JSON and Zotero." },
+  { slug: "tiddly-excalidraw", name: "Drawings", description: "Excalidraw drawings in tiddlers." },
   { slug: "tiddly-cmdk", name: "Command palette", description: "Keyboard command palette and quick search." },
+  {
+    slug: "tiddly-docs",
+    name: "Documents",
+    description: "Export tiddlers and documents as PDF, Word, LaTeX and more.",
+  },
   { slug: "tiddly-graph", name: "Graph", description: "Graph of links between tiddlers." },
   { slug: "tiddly-history", name: "Version history", description: "Browse and restore earlier versions of a tiddler." },
   { slug: "tiddly-inbox", name: "Inbox", description: "Inbox, snooze and daily journal." },
+  { slug: "tiddly-org", name: "Tasks", description: "Org-style task states, priorities and repeating dates." },
+  { slug: "tiddly-pdf", name: "PDF", description: "View and annotate PDFs." },
   { slug: "tiddly-reminders", name: "Reminders", description: "Reminders on tiddlers." },
   { slug: "tiddly-srs", name: "Flashcards", description: "Spaced-repetition review and cloze cards." },
   { slug: "tiddly-tag-editor", name: "Tag editor", description: "Inline tag editing." },
   { slug: "tiddly-trash", name: "Trash", description: "Move tiddlers to trash and restore them." },
   { slug: "tiddly-tree", name: "Trees", description: "Tree view of tiddler hierarchies." },
+  { slug: "tiddly-ui", name: "UI kit", description: "React components for building plugin interfaces." },
   { slug: "tiddly-workflows", name: "Workflows", description: "Scheduled and on-save workflows." },
   { slug: "tiddly-zettelkasten", name: "Zettelkasten", description: "Zettelkasten notes and views." },
 ];

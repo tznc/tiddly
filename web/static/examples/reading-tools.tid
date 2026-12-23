@@ -1,0 +1,22 @@
+title: $:/plugins/user/reading-tools
+name: Reading tools
+version: 1.0.0
+type: application/json
+plugin-type: plugin
+
+{
+  "tiddlers": {
+    "$:/plugins/user/reading-tools/badge.js": {
+      "title": "$:/plugins/user/reading-tools/badge.js",
+      "module-type": "widget",
+      "type": "application/javascript",
+      "text": "const Widget = require(\"$:/core/modules/widgets/widget.js\").widget\n\nfunction Badge(parseTreeNode, options) {\n  this.initialise(parseTreeNode, options)\n}\nBadge.prototype = Object.create(Widget.prototype)\nBadge.prototype.constructor = Badge\n\nBadge.prototype.render = function(container, nextSibling) {\n  this.parentDomNode = container\n  this.computeAttributes()\n  this.target = this.getAttribute(\"tiddler\", this.getVariable(\"currentTiddler\"))\n  const note = this.target && this.wiki.getTiddler(this.target)\n  const value = note ? note.fields[\"reading-status\"] || \"unread\" : \"missing\"\n  const node = this.document.createTextNode(String(value))\n  container.insertBefore(node, nextSibling)\n  this.domNodes.push(node)\n}\n\nBadge.prototype.refresh = function(changes) {\n  const attributes = this.computeAttributes()\n  if (!attributes.tiddler && !changes[this.target]) return false\n  this.refreshSelf()\n  return true\n}\n\nexports[\"reading-badge\"] = Badge"
+    },
+    "$:/plugins/user/reading-tools/status.js": {
+      "title": "$:/plugins/user/reading-tools/status.js",
+      "module-type": "filteroperator",
+      "type": "application/javascript",
+      "text": "exports.readingstatus = function(source, operator, options) {\n  const wanted = operator.operand || \"unread\"\n  const matches = []\n  source(function(tiddler, title) {\n    if (!tiddler) return\n    const value = tiddler.fields[\"reading-status\"] || \"unread\"\n    if ((value === wanted) !== (operator.prefix === \"!\")) matches.push(title)\n  })\n  return matches\n}"
+    }
+  }
+}

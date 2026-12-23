@@ -81,6 +81,21 @@ impl WikiStore {
     }
 }
 
+impl WikiStore {
+    /// A plugin pack as a TiddlyWiki JSON export (`[{fields}]`), the format the drag-and-drop
+    /// import reads back. Leaves out fields that only matter in this wiki folder.
+    pub(crate) fn export_plugin_json(&self, title: &str) -> AppResult<String> {
+        let mut fields = self.get_tiddler(title)?;
+        if !fields.contains_key("plugin-type") {
+            return Err(format!("Not a plugin: {title}"));
+        }
+        for local in ["bag", "revision"] {
+            fields.remove(local);
+        }
+        serde_json::to_string_pretty(&[fields]).map_err(|error| error.to_string())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -124,6 +139,35 @@ mod tests {
             }]
         );
         assert!(list.disabled.is_empty());
+    }
+
+    #[test]
+    fn exports_a_plugin_as_an_importable_json_array() {
+        let temp = tempdir().expect("temp dir");
+        let mut store = store_in(&temp);
+        store
+            .save_tiddler("$:/plugins/user/kanban", plugin_fields("Kanban"))
+            .expect("save plugin");
+
+        let json = store
+            .export_plugin_json("$:/plugins/user/kanban")
+            .expect("export");
+        let parsed: Vec<TwFields> = serde_json::from_str(&json).expect("json array");
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(
+            parsed[0].get("title").map(String::as_str),
+            Some("$:/plugins/user/kanban")
+        );
+        assert_eq!(
+            parsed[0].get("text").map(String::as_str),
+            Some(r#"{"tiddlers":{}}"#)
+        );
+        assert!(!parsed[0].contains_key("revision") && !parsed[0].contains_key("bag"));
+
+        store
+            .save_tiddler("Note", TwFields::new())
+            .expect("save note");
+        assert!(store.export_plugin_json("Note").is_err());
     }
 
     #[test]

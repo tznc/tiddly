@@ -1,0 +1,51 @@
+title: $:/plugins/user/reading-anchors
+name: Reading anchor examples
+version: 1.0.0
+type: application/json
+plugin-type: plugin
+
+{
+  "tiddlers": {
+    "$:/plugins/user/reading-anchors/sidebar-nav": {
+      "title": "$:/plugins/user/reading-anchors/sidebar-nav",
+      "tags": "$:/tags/tiddly/anchor/sidebar-nav",
+      "text": "<$link to=\"Reading list\" class=\"tiddly-nav-item\">Reading list</$link>"
+    },
+    "$:/plugins/user/reading-anchors/sidebar-footer": {
+      "title": "$:/plugins/user/reading-anchors/sidebar-footer",
+      "tags": "$:/tags/tiddly/anchor/sidebar-footer",
+      "text": "<span>Practice wiki</span>"
+    },
+    "$:/plugins/user/reading-anchors/header-actions": {
+      "title": "$:/plugins/user/reading-anchors/header-actions",
+      "tags": "$:/tags/tiddly/anchor/header-actions",
+      "text": "<span>Books: <$text text={{{ [tag[Reading]count[]] }}}/></span>"
+    },
+    "$:/plugins/user/reading-anchors/inbox-top": {
+      "title": "$:/plugins/user/reading-anchors/inbox-top",
+      "tags": "$:/tags/tiddly/anchor/inbox-top",
+      "text": "! Review incoming books"
+    },
+    "$:/plugins/user/reading-anchors/inbox-bottom": {
+      "title": "$:/plugins/user/reading-anchors/inbox-bottom",
+      "tags": "$:/tags/tiddly/anchor/inbox-bottom",
+      "text": "<$link to=\"Reading list\">Check reading list</$link>"
+    },
+    "$:/plugins/user/reading-anchors/board-top": {
+      "title": "$:/plugins/user/reading-anchors/board-top",
+      "tags": "$:/tags/tiddly/anchor/board-top",
+      "text": "! Reading assignments"
+    },
+    "$:/plugins/user/reading-anchors/board-columns": {
+      "title": "$:/plugins/user/reading-anchors/board-columns",
+      "tags": "$:/tags/tiddly/anchor/board-columns",
+      "text": "<section><h3>Books</h3><$list filter=\"[tag[Reading]]\"><div><$link/></div></$list></section>"
+    },
+    "$:/plugins/user/reading-anchors/calendar-views": {
+      "title": "$:/plugins/user/reading-anchors/calendar-views",
+      "tags": "$:/tags/tiddly/anchor/calendar-views",
+      "text": "<$list filter=\"[tag[Reading]sort[title]]\"><$link/><br/></$list>",
+      "caption": "Book index"
+    }
+  }
+}

@@ -2,20 +2,53 @@ import { listen } from "@tauri-apps/api/event";
 
 import type { AiEventPayload, AiExitPayload } from "./plugins/tiddly-ai/client";
 import {
+  collabAddAccepted as ipcCollabAddAccepted,
+  collabCancelInvite as ipcCollabCancelInvite,
+  collabInvite as ipcCollabInvite,
+  collabMembers as ipcCollabMembers,
+  collabRemoveMember as ipcCollabRemoveMember,
+  collabWikiInvites as ipcCollabWikiInvites,
+  syncConfirmIdentity as ipcSyncConfirmIdentity,
+  syncSafetyNumber as ipcSyncSafetyNumber,
+  type CollabMember,
+  type CollabWikiInvite,
   aiCancel as ipcAiCancel,
+  aiClearKey as ipcAiClearKey,
+  aiKeyStatus as ipcAiKeyStatus,
   aiProviderStatus as ipcAiProviderStatus,
   aiRun as ipcAiRun,
+  aiSetKey as ipcAiSetKey,
+  aiTestConnection as ipcAiTestConnection,
+  aiHostedModels as ipcAiHostedModels,
+  aiUsage as ipcAiUsage,
   ankiAnswer as ipcAnkiAnswer,
+  babelRun as ipcBabelRun,
+  babelSettingsGet as ipcBabelSettingsGet,
+  babelTrustCheck as ipcBabelTrustCheck,
+  babelTrustGrant as ipcBabelTrustGrant,
   ankiCard as ipcAnkiCard,
   ankiDecks as ipcAnkiDecks,
   ankiDueCards as ipcAnkiDueCards,
   ankiMedia as ipcAnkiMedia,
   ankiStatus as ipcAnkiStatus,
   calendarExportIcsFile as ipcCalendarExportIcsFile,
+  citeAddSource as ipcCiteAddSource,
+  citeLibrary as ipcCiteLibrary,
+  citeRemoveSource as ipcCiteRemoveSource,
+  citeReferences as ipcCiteReferences,
+  citeRender as ipcCiteRender,
+  citeStyles as ipcCiteStyles,
+  citeSources as ipcCiteSources,
   calendarOpenUrl as ipcCalendarOpenUrl,
+  pdfExportAnnotated as ipcPdfExportAnnotated,
+  pdfSyncAnnotations as ipcPdfSyncAnnotations,
+  docsExport as ipcDocsExport,
+  docsFormats as ipcDocsFormats,
+  docsRender as ipcDocsRender,
   importTiddlerFiles as ipcImportTiddlerFiles,
   openDirectory as ipcOpenDirectory,
   pickFolder as ipcPickFolder,
+  pickBibliographyFiles as ipcPickBibliographyFiles,
   pickIcsFiles as ipcPickIcsFiles,
   graphIndexStatus as ipcGraphIndexStatus,
   graphNetwork as ipcGraphNetwork,
@@ -23,12 +56,15 @@ import {
   graphReindex as ipcGraphReindex,
   historyGetVersion as ipcHistoryGetVersion,
   historyListVersions as ipcHistoryListVersions,
+  historyRecentActivity as ipcHistoryRecentActivity,
   historyRestoreVersion as ipcHistoryRestoreVersion,
   ragIndexStatus as ipcRagIndexStatus,
   ragReindex as ipcRagReindex,
   semanticSearch as ipcSemanticSearch,
   subwikiAdd as ipcSubwikiAdd,
   subwikiExport as ipcSubwikiExport,
+  exportDrawingScenes as ipcExportDrawingScenes,
+  saveDrawingExport as ipcSaveDrawingExport,
   subwikiList as ipcSubwikiList,
   subwikiDelete as ipcSubwikiDelete,
   subwikiConfigure as ipcSubwikiConfigure,
@@ -48,19 +84,41 @@ import {
   twRenameTiddler as ipcTwRenameTiddler,
   workflowHistory as ipcWorkflowHistory,
   workflowRunNow as ipcWorkflowRunNow,
+  zoteroCayw as ipcZoteroCayw,
+  zoteroSearch as ipcZoteroSearch,
+  zoteroStatus as ipcZoteroStatus,
   type AgentProvider,
   type AiProvider,
   type AiProviderStatus,
+  type AiKeyStatus,
+  type AiUsage,
+  type HostedModel,
+  type ByokProvider,
   type AiRunRequest,
   type AnkiCard,
   type AnkiDeck,
   type AnkiRating,
   type AnkiStatus,
+  type BabelBlockRef,
+  type BabelRunRequest,
+  type BabelRunResponse,
+  type BabelSettings,
+  type BabelTrust,
+  type CiteItem,
+  type CiteReferences,
+  type CiteRendered,
+  type CiteSourceStatus,
+  type CiteStyle,
+  type CslItem,
+  type DocExportResult,
+  type DocRequest,
+  type DocTarget,
   type ExportSubwikiRequest,
   type ExportSubwikiResponse,
   type GraphIndexStatus,
   type GraphNetworkResponse,
   type GraphNodeDetailResponse,
+  type HistoryActivityEntry,
   type HistoryVersionSummary,
   type ImportTiddlerFilesResult,
   type RagIndexStatus,
@@ -73,7 +131,9 @@ import {
   type TwPutTiddlerResult,
   type TwStatus,
   type WorkflowRunRecord,
+  type ZoteroStatus,
 } from "../lib/api";
+import type { AnnotSpec } from "./plugins/tiddly-pdf/writeback-core";
 
 export type {
   AgentProvider,
@@ -81,6 +141,15 @@ export type {
   AnkiDeck,
   AnkiRating,
   AnkiStatus,
+  CiteItem,
+  CiteReferences,
+  CiteRendered,
+  CiteSourceStatus,
+  CiteStyle,
+  CslItem,
+  DocExportResult,
+  DocRequest,
+  DocTarget,
   ExportMode,
   ExportSubwikiRequest,
   ExportSubwikiResponse,
@@ -101,6 +170,7 @@ export type {
   TwPutTiddlerResult,
   TwStatus,
   WorkflowRunRecord,
+  ZoteroStatus,
 } from "../lib/api";
 
 export interface TerminalOutputPayload {
@@ -119,6 +189,12 @@ export interface WorkflowRunEventPayload {
 }
 
 export interface TauriBridge {
+  /** Babel: whether code blocks may run on this device. Read-only here; the switch is in shell Settings. */
+  babel_settings_get: () => Promise<BabelSettings>;
+  babel_trust_check: (block: BabelBlockRef) => Promise<BabelTrust>;
+  babel_trust_grant: (block: BabelBlockRef) => Promise<BabelTrust>;
+  /** Runs a code block; only ever called from a user's Run click. */
+  babel_run: (request: BabelRunRequest) => Promise<BabelRunResponse>;
   tw_get_status: () => Promise<TwStatus>;
   tw_get_skinny_tiddlers: () => Promise<TwFields[]>;
   /** Rescan the wiki `tiddlers/` folder so sync sees external file changes. */
@@ -136,6 +212,18 @@ export interface TauriBridge {
   anki_answer: (cardId: string, rating: AnkiRating, stateToken: string, elapsedMs: number) => Promise<void>;
   /** A collection media file as a `data:` URL. */
   anki_media: (filename: string) => Promise<string>;
+  /** tiddly-cite (shell commands, not syncadaptor ones): bibliography sources and CSL formatting. */
+  cite_sources: () => Promise<CiteSourceStatus[]>;
+  cite_add_source: (path: string) => Promise<CiteSourceStatus[]>;
+  cite_remove_source: (path: string) => Promise<CiteSourceStatus[]>;
+  cite_library: () => Promise<CslItem[]>;
+  cite_render: (groups: CiteItem[][], style?: string, saved?: CslItem[]) => Promise<CiteRendered>;
+  cite_references: (keys: string[]) => Promise<CiteReferences>;
+  cite_styles: () => Promise<CiteStyle[]>;
+  /** Zotero on this computer (shell commands, not syncadaptor ones): status, Better BibTeX search, picker. */
+  zotero_status: () => Promise<ZoteroStatus>;
+  zotero_search: (query: string) => Promise<{ id: string; [field: string]: unknown }[]>;
+  zotero_cayw: () => Promise<string>;
   rag_index_status: () => Promise<RagIndexStatus>;
   rag_reindex: (full?: boolean) => Promise<RagReindexResponse>;
   graph_index_status: () => Promise<GraphIndexStatus>;
@@ -143,6 +231,17 @@ export interface TauriBridge {
   graph_network: () => Promise<GraphNetworkResponse>;
   graph_node_detail: (title: string) => Promise<GraphNodeDetailResponse>;
   history_list_versions: (title: string) => Promise<HistoryVersionSummary[]>;
+  history_recent_activity: (limit: number) => Promise<HistoryActivityEntry[]>;
+  /** Members of this wiki and open invites; owner actions for the share dialog. */
+  collab_members: () => Promise<CollabMember[]>;
+  collab_wiki_invites: () => Promise<CollabWikiInvite[]>;
+  collab_invite: (email: string, role: "editor" | "viewer") => Promise<string>;
+  collab_cancel_invite: (id: string) => Promise<void>;
+  collab_add_accepted: () => Promise<number>;
+  collab_remove_member: (userId: string) => Promise<void>;
+  /** The safety number with a member, and trusting their current identity. */
+  sync_safety_number: (userId: string) => Promise<string>;
+  sync_confirm_identity: (userId: string) => Promise<void>;
   history_get_version: (title: string, versionId: number) => Promise<TwFields>;
   history_restore_version: (title: string, versionId: number) => Promise<TwPutTiddlerResult>;
   /** Runs a workflow tiddler's action list immediately and records the result to history. */
@@ -169,22 +268,31 @@ export interface TauriBridge {
     newTitle?: string,
   ) => Promise<void>;
   subwiki_export: (request?: ExportSubwikiRequest) => Promise<ExportSubwikiResponse>;
+  /** Scene texts of the drawings an export would include, rendered to SVG before `subwiki_export`. */
+  export_drawing_scenes: (subwikiIds: string[]) => Promise<string[]>;
+  /** Saves a drawing's PNG/SVG export through the native Save dialog; null when cancelled. */
+  save_drawing_export: (fileName: string, format: "png" | "svg", dataBase64: string) => Promise<string | null>;
   pick_folder: () => Promise<string | null>;
   open_directory: (path: string) => Promise<void>;
   /** Imports `.tid` / `.json` / `.ics` files (e.g. from the calendar's "Import" button). */
   import_tiddler_files: (paths: string[]) => Promise<ImportTiddlerFilesResult>;
   /** Native multi-file picker filtered to `.ics`. Empty array if cancelled. */
   pick_ics_files: () => Promise<string[]>;
+  /** tiddly-cite: choose library files (BibTeX, BibLaTeX, RIS, CSL-JSON). */
+  pick_bibliography_files: () => Promise<string[]>;
   /** Opens an `https://` URL in the system browser. */
   calendar_open_url: (url: string) => Promise<void>;
   /** Writes a single-event `.ics` to a temp file and opens it with the OS default handler. */
   calendar_export_ics_file: (fileName: string, contents: string) => Promise<string>;
-  terminal_spawn: (
-    provider: AgentProvider,
-    cwd: string,
-    cols: number,
-    rows: number,
-  ) => Promise<TerminalSessionInfo>;
+  /** Saves a copy of a PDF tiddler with its annotations written in; null if the dialog is cancelled. */
+  pdf_export_annotated: (title: string, specs: AnnotSpec[]) => Promise<string | null>;
+  /** Writes the annotations into the stored PDF tiddler ("keep the PDF in sync" setting). */
+  pdf_sync_annotations: (title: string, specs: AnnotSpec[], stamp: string) => Promise<void>;
+  /** tiddly-docs (shell commands): export targets, preview rendering and export to a folder. */
+  docs_formats: () => Promise<DocTarget[]>;
+  docs_render: (request: DocRequest, target: string) => Promise<string>;
+  docs_export: (request: DocRequest, targets: string[], folder: string, fileStem: string) => Promise<DocExportResult[]>;
+  terminal_spawn: (provider: AgentProvider, cwd: string, cols: number, rows: number) => Promise<TerminalSessionInfo>;
   terminal_write: (sessionId: string, data: string) => Promise<void>;
   terminal_resize: (sessionId: string, cols: number, rows: number) => Promise<void>;
   terminal_kill: (sessionId: string) => Promise<void>;
@@ -203,6 +311,13 @@ export interface TauriBridge {
   ai_run: (request: AiRunRequest) => Promise<{ runId: string }>;
   ai_cancel: (runId: string) => Promise<void>;
   ai_provider_status: (provider: AiProvider) => Promise<AiProviderStatus>;
+  /** BYOK keys are written to the OS keychain; status never includes the key. */
+  ai_set_key: (provider: ByokProvider, key: string, baseUrl?: string) => Promise<void>;
+  ai_clear_key: (provider: ByokProvider) => Promise<void>;
+  ai_key_status: () => Promise<AiKeyStatus[]>;
+  ai_test_connection: (provider: ByokProvider) => Promise<string[]>;
+  ai_usage: () => Promise<AiUsage>;
+  ai_hosted_models: () => Promise<HostedModel[]>;
   /** Proxies the outer shell's `ai-event` / `ai-exit` listeners, like {@link terminal_subscribe}. */
   ai_subscribe: (onEvent: (payload: AiEventPayload) => void, onExit: (payload: AiExitPayload) => void) => () => void;
 }
@@ -255,6 +370,10 @@ const notifyLocalChange = () => {
 };
 
 export const bridge: TauriBridge = {
+  babel_settings_get: () => ipcBabelSettingsGet(),
+  babel_trust_check: (block) => ipcBabelTrustCheck(block),
+  babel_trust_grant: (block) => ipcBabelTrustGrant(block),
+  babel_run: (request) => ipcBabelRun(request),
   tw_get_status: async () => {
     console.info("[tiddly] tw_get_status →");
     try {
@@ -331,6 +450,16 @@ export const bridge: TauriBridge = {
   anki_card: (cardId) => ipcAnkiCard(cardId),
   anki_answer: (cardId, rating, stateToken, elapsedMs) => ipcAnkiAnswer(cardId, rating, stateToken, elapsedMs),
   anki_media: (filename) => ipcAnkiMedia(filename),
+  cite_sources: () => ipcCiteSources(),
+  cite_add_source: (path) => ipcCiteAddSource(path),
+  cite_remove_source: (path) => ipcCiteRemoveSource(path),
+  cite_library: () => ipcCiteLibrary(),
+  cite_render: (groups, style, saved) => ipcCiteRender(groups, style, saved),
+  cite_references: (keys) => ipcCiteReferences(keys),
+  cite_styles: () => ipcCiteStyles(),
+  zotero_status: () => ipcZoteroStatus(),
+  zotero_search: (query) => ipcZoteroSearch(query),
+  zotero_cayw: () => ipcZoteroCayw(),
   rag_index_status: () => ipcRagIndexStatus(),
   rag_reindex: (full = true) => ipcRagReindex(full),
   graph_index_status: () => ipcGraphIndexStatus(),
@@ -338,6 +467,15 @@ export const bridge: TauriBridge = {
   graph_network: () => ipcGraphNetwork(),
   graph_node_detail: (title) => ipcGraphNodeDetail(title),
   history_list_versions: (title) => ipcHistoryListVersions(title),
+  history_recent_activity: (limit) => ipcHistoryRecentActivity(limit),
+  collab_members: () => ipcCollabMembers(),
+  collab_wiki_invites: () => ipcCollabWikiInvites(),
+  collab_invite: (email, role) => ipcCollabInvite(email, role),
+  collab_cancel_invite: (id) => ipcCollabCancelInvite(id),
+  collab_add_accepted: () => ipcCollabAddAccepted(),
+  collab_remove_member: (userId) => ipcCollabRemoveMember(userId),
+  sync_safety_number: (userId) => ipcSyncSafetyNumber(userId),
+  sync_confirm_identity: (userId) => ipcSyncConfirmIdentity(userId),
   history_get_version: (title, versionId) => ipcHistoryGetVersion(title, versionId),
   history_restore_version: async (title, versionId) => {
     console.info("[tiddly] history_restore_version →", { title, versionId });
@@ -365,15 +503,22 @@ export const bridge: TauriBridge = {
   subwiki_configure: (id, name, path) => ipcSubwikiConfigure(id, name, path),
   subwiki_switch: (id) => ipcSubwikiSwitch(id),
   subwiki_delete: (id) => ipcSubwikiDelete(id),
-  subwiki_move_tiddler: (fromId, toId, title, newTitle) =>
-    ipcSubwikiMoveTiddler(fromId, toId, title, newTitle),
+  subwiki_move_tiddler: (fromId, toId, title, newTitle) => ipcSubwikiMoveTiddler(fromId, toId, title, newTitle),
   subwiki_export: (request) => ipcSubwikiExport(request),
+  export_drawing_scenes: (subwikiIds) => ipcExportDrawingScenes(subwikiIds),
+  save_drawing_export: (fileName, format, dataBase64) => ipcSaveDrawingExport(fileName, format, dataBase64),
   pick_folder: () => ipcPickFolder(),
   open_directory: (path) => ipcOpenDirectory(path),
   import_tiddler_files: (paths) => ipcImportTiddlerFiles(paths),
   pick_ics_files: () => ipcPickIcsFiles(),
+  pick_bibliography_files: () => ipcPickBibliographyFiles(),
   calendar_open_url: (url) => ipcCalendarOpenUrl(url),
   calendar_export_ics_file: (fileName, contents) => ipcCalendarExportIcsFile(fileName, contents),
+  pdf_export_annotated: (title, specs) => ipcPdfExportAnnotated(title, specs),
+  pdf_sync_annotations: (title, specs, stamp) => ipcPdfSyncAnnotations(title, specs, stamp),
+  docs_formats: () => ipcDocsFormats(),
+  docs_render: (request, target) => ipcDocsRender(request, target),
+  docs_export: (request, targets, folder, fileStem) => ipcDocsExport(request, targets, folder, fileStem),
   terminal_spawn: (provider, cwd, cols, rows) => ipcTerminalSpawn(provider, cwd, cols, rows),
   terminal_write: (sessionId, data) => ipcTerminalWrite(sessionId, data),
   terminal_resize: (sessionId, cols, rows) => ipcTerminalResize(sessionId, cols, rows),
@@ -390,6 +535,12 @@ export const bridge: TauriBridge = {
   ai_run: (request) => ipcAiRun(request),
   ai_cancel: (runId) => ipcAiCancel(runId),
   ai_provider_status: (provider) => ipcAiProviderStatus(provider),
+  ai_set_key: (provider, key, baseUrl) => ipcAiSetKey(provider, key, baseUrl),
+  ai_clear_key: (provider) => ipcAiClearKey(provider),
+  ai_key_status: () => ipcAiKeyStatus(),
+  ai_test_connection: (provider) => ipcAiTestConnection(provider),
+  ai_usage: () => ipcAiUsage(),
+  ai_hosted_models: () => ipcAiHostedModels(),
   ai_subscribe: (onEvent, onExit) => {
     ensureAiListeners();
     aiEventHandlers.add(onEvent);

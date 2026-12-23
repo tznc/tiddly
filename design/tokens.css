@@ -2,73 +2,150 @@
    Colours come from the app icon: paper (the light icon's ground), ink and night (the dark icon),
    lavender (the name tag) and plum (the wordmark). Light is the default theme.
    Scope: :root or any element with data-theme="light|dark" (a preview of the app inside a web page re-scopes itself this way). */
-:root,[data-theme="light"]{
-  color-scheme:light;
+:root,
+[data-theme="light"] {
+  color-scheme: light;
   /* primitives */
-  --paper-50:#fdfaf5;--paper-100:#f8f3eb;--paper-200:#f1eadf;--paper-300:#e5dccd;
-  --ink-900:#1d1c2e;--ink-700:#3a3852;--ink-500:#65627a;--ink-300:#a8a5b8;
-  --night-950:#111219;--night-900:#15161f;--night-800:#1d1e2b;--night-700:#272938;
-  --lav-50:#f1ecf8;--lav-100:#e5ddf2;--lav-200:#d1c4e9;--lav-300:#b9a8e6;--lav-400:#9b88c9;
-  --lav-500:#806cb4;--lav-600:#66539a;--lav-700:#514271;--lav-800:#3d3258;
-  --amber-500:#d4952a;--green-600:#2f7d5b;--red-600:#b3412e;
+  --paper-50: #fdfaf5;
+  --paper-100: #f8f3eb;
+  --paper-200: #f1eadf;
+  --paper-300: #e5dccd;
+  --ink-900: #1d1c2e;
+  --ink-700: #3a3852;
+  --ink-500: #65627a;
+  --ink-300: #a8a5b8;
+  --night-950: #111219;
+  --night-900: #15161f;
+  --night-800: #1d1e2b;
+  --night-700: #272938;
+  --lav-50: #f1ecf8;
+  --lav-100: #e5ddf2;
+  --lav-200: #d1c4e9;
+  --lav-300: #b9a8e6;
+  --lav-400: #9b88c9;
+  --lav-500: #806cb4;
+  --lav-600: #66539a;
+  --lav-700: #514271;
+  --lav-800: #3d3258;
+  --amber-500: #d4952a;
+  --green-600: #2f7d5b;
+  --red-600: #b3412e;
   /* semantic */
-  --color-bg:var(--paper-100);
-  --color-surface:var(--paper-50);
-  --color-surface-2:var(--paper-200);
-  --color-ink:var(--ink-900);
-  --color-muted:var(--ink-500);
-  --color-line:rgb(29 28 46 / .12);
-  --color-action:var(--lav-700);
-  --color-action-ink:#ffffff;
-  --color-accent-soft:var(--lav-50);
-  --color-accent-soft-ink:#4a3c6b;
-  --color-brand:var(--lav-300);
-  --color-focus:var(--lav-600);
-  --color-attention:var(--amber-500);
-  --color-success:var(--green-600);
-  --color-danger:var(--red-600);
-  --shadow-1:0 1px 2px rgb(29 28 46 / .06);
-  --shadow-2:0 12px 32px -12px rgb(29 28 46 / .22);
+  --color-bg: var(--paper-100);
+  --color-surface: var(--paper-50);
+  --color-surface-2: var(--paper-200);
+  --color-ink: var(--ink-900);
+  --color-muted: var(--ink-500);
+  --color-line: rgb(29 28 46 / 0.12);
+  --color-action: var(--lav-700);
+  --color-action-ink: #ffffff;
+  --color-accent-soft: var(--lav-50);
+  --color-accent-soft-ink: #4a3c6b;
+  --color-brand: var(--lav-300);
+  --color-focus: var(--lav-600);
+  --color-attention: var(--amber-500);
+  --color-success: var(--green-600);
+  --color-danger: var(--red-600);
+  --shadow-1: 0 1px 2px rgb(29 28 46 / 0.06);
+  --shadow-2: 0 12px 32px -12px rgb(29 28 46 / 0.22);
 }
-[data-theme="dark"]{
-  color-scheme:dark;
-  --color-bg:var(--night-900);
-  --color-surface:var(--night-800);
-  --color-surface-2:var(--night-950);
-  --color-ink:#f3ede4;
-  --color-muted:#a9a5b8;
-  --color-line:rgb(243 237 228 / .10);
-  --color-action:var(--lav-300);
-  --color-action-ink:var(--night-900);
-  --color-accent-soft:#262240;
-  --color-accent-soft-ink:#d9cff5;
-  --color-brand:var(--lav-400);
-  --color-focus:#c6b8f0;
-  --color-attention:#e6b25e;
-  --color-success:#6cc79b;
-  --color-danger:#ef8a76;
-  --shadow-1:0 1px 2px rgb(0 0 0 / .3);
-  --shadow-2:0 16px 40px -12px rgb(0 0 0 / .55);
+[data-theme="dark"] {
+  color-scheme: dark;
+  --color-bg: var(--night-900);
+  --color-surface: var(--night-800);
+  --color-surface-2: var(--night-950);
+  --color-ink: #f3ede4;
+  --color-muted: #a9a5b8;
+  --color-line: rgb(243 237 228 / 0.1);
+  --color-action: var(--lav-300);
+  --color-action-ink: var(--night-900);
+  --color-accent-soft: #262240;
+  --color-accent-soft-ink: #d9cff5;
+  --color-brand: var(--lav-400);
+  --color-focus: #c6b8f0;
+  --color-attention: #e6b25e;
+  --color-success: #6cc79b;
+  --color-danger: #ef8a76;
+  --shadow-1: 0 1px 2px rgb(0 0 0 / 0.3);
+  --shadow-2: 0 16px 40px -12px rgb(0 0 0 / 0.55);
 }
-:root{
+:root {
   /* type: Gabarito for display, Figtree for text, DM Mono for files and keys */
-  --font-display:"Gabarito Variable","Gabarito",ui-rounded,sans-serif;
-  --font-text:"Figtree Variable","Figtree",ui-sans-serif,sans-serif;
-  --font-mono:"DM Mono",ui-monospace,monospace;
-  --weight-display:500;--weight-text:400;--weight-strong:500;
-  --tracking-display:-0.03em;
+  --font-display: "Gabarito Variable", "Gabarito", ui-rounded, sans-serif;
+  --font-text: "Figtree Variable", "Figtree", ui-sans-serif, sans-serif;
+  --font-mono: "DM Mono", ui-monospace, monospace;
+  --weight-display: 500;
+  --weight-text: 400;
+  --weight-strong: 500;
+  --tracking-display: -0.03em;
   /* web scale (1440 / 390) */
-  --t-h1:clamp(38px,3.4vw + 22px,72px);--t-h2:clamp(30px,1.4vw + 24px,48px);--t-h3:clamp(24px,.4vw + 22px,28px);
-  --t-lead:clamp(18px,.2vw + 17px,20px);--t-body:16px;--t-small:14px;--t-label:13px;
+  --t-h1: clamp(38px, 3.4vw + 22px, 72px);
+  --t-h2: clamp(30px, 1.4vw + 24px, 48px);
+  --t-h3: clamp(24px, 0.4vw + 22px, 28px);
+  --t-lead: clamp(18px, 0.2vw + 17px, 20px);
+  --t-body: 16px;
+  --t-small: 14px;
+  --t-label: 13px;
   /* app scale */
-  --app-t-title:22px;--app-t-h:17px;--app-t-body:14px;--app-t-small:13px;--app-t-meta:12px;
+  --app-t-title: 22px;
+  --app-t-h: 17px;
+  --app-t-body: 14px;
+  --app-t-small: 13px;
+  --app-t-meta: 12px;
   /* space: 4 8 12 16 24 32 48 64 96 128 */
-  --s-1:4px;--s-2:8px;--s-3:12px;--s-4:16px;--s-5:24px;--s-6:32px;--s-7:48px;--s-8:64px;--s-9:96px;--s-10:128px;
+  --s-1: 4px;
+  --s-2: 8px;
+  --s-3: 12px;
+  --s-4: 16px;
+  --s-5: 24px;
+  --s-6: 32px;
+  --s-7: 48px;
+  --s-8: 64px;
+  --s-9: 96px;
+  --s-10: 128px;
   /* radius: rounded, after the icon's corner */
-  --r-xs:4px;--r-sm:8px;--r-md:12px;--r-lg:16px;--r-xl:24px;--r-pill:999px;
+  --r-xs: 4px;
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 24px;
+  --r-pill: 999px;
   /* motion */
-  --ease-out:cubic-bezier(.2,.7,.2,1);--dur-1:120ms;--dur-2:200ms;--dur-3:320ms;--dur-enter:650ms;
-  --lift:-2px;--press:.98;
+  --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --dur-1: 120ms;
+  --dur-2: 200ms;
+  --dur-3: 320ms;
+  --dur-enter: 650ms;
+  --lift: -2px;
+  --press: 0.98;
 }
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--color-bg:var(--night-900);--color-surface:var(--night-800);--color-surface-2:var(--night-950);--color-ink:#f3ede4;--color-muted:#a9a5b8;--color-line:rgb(243 237 228 / .10);--color-action:var(--lav-300);--color-action-ink:var(--night-900);--color-accent-soft:#262240;--color-accent-soft-ink:#d9cff5;--color-brand:var(--lav-400);--color-focus:#c6b8f0;--color-attention:#e6b25e;--color-success:#6cc79b;--color-danger:#ef8a76}}
-@media (prefers-reduced-motion:reduce){:root{--dur-1:0ms;--dur-2:0ms;--dur-3:0ms;--dur-enter:0ms;--lift:0px;--press:1}}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --color-bg: var(--night-900);
+    --color-surface: var(--night-800);
+    --color-surface-2: var(--night-950);
+    --color-ink: #f3ede4;
+    --color-muted: #a9a5b8;
+    --color-line: rgb(243 237 228 / 0.1);
+    --color-action: var(--lav-300);
+    --color-action-ink: var(--night-900);
+    --color-accent-soft: #262240;
+    --color-accent-soft-ink: #d9cff5;
+    --color-brand: var(--lav-400);
+    --color-focus: #c6b8f0;
+    --color-attention: #e6b25e;
+    --color-success: #6cc79b;
+    --color-danger: #ef8a76;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-1: 0ms;
+    --dur-2: 0ms;
+    --dur-3: 0ms;
+    --dur-enter: 0ms;
+    --lift: 0px;
+    --press: 1;
+  }
+}

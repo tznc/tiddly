@@ -48,7 +48,9 @@ export function MultiSelect({
     const candidate = query.trim();
     if (!candidate) return false;
     const lower = candidate.toLowerCase();
-    const existsInOptions = options.some((opt) => opt.label.toLowerCase() === lower || opt.value.toLowerCase() === lower);
+    const existsInOptions = options.some(
+      (opt) => opt.label.toLowerCase() === lower || opt.value.toLowerCase() === lower,
+    );
     const alreadySelected = normalizedSelected.has(lower);
     return !existsInOptions && !alreadySelected;
   }, [normalizedSelected, options, query]);

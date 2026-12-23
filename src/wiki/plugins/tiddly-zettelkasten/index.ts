@@ -311,7 +311,10 @@ ZettelkastenManagerWidget.prototype.render = function (this: ZettelkastenManager
 
 ZettelkastenManagerWidget.prototype.execute = function () {};
 
-ZettelkastenManagerWidget.prototype.refresh = function (this: ZettelkastenManager, changedTiddlers: Record<string, boolean>) {
+ZettelkastenManagerWidget.prototype.refresh = function (
+  this: ZettelkastenManager,
+  changedTiddlers: Record<string, boolean>,
+) {
   const significant = Object.keys(changedTiddlers).some((title) => !title.startsWith("$:/temp/"));
   if (significant) {
     const container = this.domNodes[0] as HTMLElement | undefined;
@@ -407,7 +410,8 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
   for (const title of titles) {
     const fields = wiki.getTiddler(title)?.fields ?? {};
     const row = document.createElement("div");
-    row.style.cssText = "display:flex;justify-content:space-between;gap:10px;align-items:center;border:1px solid var(--border);border-radius:10px;padding:8px 12px;cursor:pointer;";
+    row.style.cssText =
+      "display:flex;justify-content:space-between;gap:10px;align-items:center;border:1px solid var(--border);border-radius:10px;padding:8px 12px;cursor:pointer;";
     row.onclick = () => {
       $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     };
@@ -415,7 +419,8 @@ ZettelkastenManagerWidget.prototype.renderList = function (this: ZettelkastenMan
     label.textContent = title;
     const badge = document.createElement("span");
     badge.textContent = normalizeZettelType(fields[ZETTEL_TYPE_FIELD]) ?? "untyped";
-    badge.style.cssText = "font-size:10.5px;color:var(--muted-foreground);text-transform:uppercase;letter-spacing:0.04em;";
+    badge.style.cssText =
+      "font-size:10.5px;color:var(--muted-foreground);text-transform:uppercase;letter-spacing:0.04em;";
     row.appendChild(label);
     row.appendChild(badge);
     list.appendChild(row);
@@ -445,7 +450,10 @@ ZettelkastenHomeWidget.prototype.render = function (this: ZettelkastenHomeInstan
 
 ZettelkastenHomeWidget.prototype.execute = function () {};
 
-ZettelkastenHomeWidget.prototype.refresh = function (this: ZettelkastenHomeInstance, changedTiddlers: Record<string, boolean>) {
+ZettelkastenHomeWidget.prototype.refresh = function (
+  this: ZettelkastenHomeInstance,
+  changedTiddlers: Record<string, boolean>,
+) {
   const significant = Object.keys(changedTiddlers).some((title) => !title.startsWith("$:/temp/"));
   if (significant) {
     const container = this.domNodes[0] as HTMLElement | undefined;

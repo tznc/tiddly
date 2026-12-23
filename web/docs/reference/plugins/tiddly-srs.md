@@ -1,0 +1,48 @@
+---
+description: "Create review cards from inline pairs, definition lists, cloze deletions or whole notes."
+title: "Flashcards plugin API for TiddlyWiki"
+sidebar_label: "Flashcards"
+---
+
+# Flashcards
+
+Create review cards from inline pairs, definition lists, cloze deletions or whole notes.
+
+**Plugin**  `$:/plugins/tiddly-srs`
+
+**Current build** · Removing the review UI leaves card source text and identity markers. Keep them intact during a temporary migration.
+
+## Card sources
+
+| Input | Result |
+| --- | --- |
+| `Question :: Answer` | Inline pair. Include whitespace on both sides of `::`. |
+| A `; question` line followed by `: answer` lines | Definition card |
+| `{{c1::hidden}}` | One card per distinct cloze number on a line |
+| `flashcard` field set to `yes` | Title as question and body as answer |
+
+## Identity and review
+
+`<$tiddly-srs-review/>` opens the review interface. `<$tiddly-srs-home/>` supplies the Home tile. Decks use `$:/tags/tiddly-srs/Deck`.
+
+The first review replaces provisional identity with a durable ID. Preserve the trailing `<!--srs:id-->` marker or the whole-note `srs-id` field when editing. Copying the marker into a new card can conflate schedules.
+
+## Example
+
+```text
+The {{c1::Seine}} runs through {{c2::Paris}}.
+```
+
+This produces two prompts. Reusing c1 for both blanks would hide them together.
+
+## Preserve review identity
+
+After reviewing an inline card once, edit its answer while keeping the trailing marker. Confirm the card retains its schedule. To make an independent copy, copy only the question and answer. For a whole-note copy omit `srs-id` and let the first review assign a new identity.
+
+Widget module in this build — `$:/plugins/tiddly-srs/review.js`.
+
+Additional bundled modules for inspection — `$:/plugins/tiddly-srs/cloze-rule.js` (wikirule).
+
+[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-srs/cards.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-srs/cards.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
+
+[Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

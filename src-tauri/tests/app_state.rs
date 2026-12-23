@@ -69,7 +69,8 @@ fn desktop_recent_wikis_are_capped_and_sorted_newest_first() {
     let mut app = AppCore::new(temp.path().to_path_buf(), PlatformMode::Desktop).unwrap();
 
     for index in 0..12 {
-        app.open_desktop_path(temp.path().join(format!("wiki-{index}"))).unwrap();
+        app.open_desktop_path(temp.path().join(format!("wiki-{index}")))
+            .unwrap();
     }
 
     let state = app.shared_app_state(true).unwrap();
@@ -103,7 +104,12 @@ fn creating_and_switching_mobile_wikis_updates_the_active_store() {
 
     app.create_mobile_wiki("Travel Notes").unwrap();
     let created_state = app.shared_app_state(true).unwrap();
-    let created_root = created_state.current_wiki.as_ref().unwrap().root_path.clone();
+    let created_root = created_state
+        .current_wiki
+        .as_ref()
+        .unwrap()
+        .root_path
+        .clone();
     assert!(Path::new(&created_root).exists());
     assert_ne!(created_root, initial_root);
 
@@ -123,10 +129,18 @@ fn creating_and_switching_mobile_wikis_updates_the_active_store() {
 
     assert!(fs::read_dir(Path::new(&initial_root).join("tiddlers"))
         .unwrap()
-        .any(|entry| entry.unwrap().file_name().to_string_lossy().contains("TripPlan")));
+        .any(|entry| entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .contains("TripPlan")));
     assert!(!fs::read_dir(Path::new(&created_root).join("tiddlers"))
         .unwrap()
-        .any(|entry| entry.unwrap().file_name().to_string_lossy().contains("TripPlan")));
+        .any(|entry| entry
+            .unwrap()
+            .file_name()
+            .to_string_lossy()
+            .contains("TripPlan")));
 }
 
 #[test]
@@ -198,7 +212,10 @@ fn reload_active_wiki_from_disk_picks_up_external_tid_edits() {
     app.reload_active_wiki_from_disk().unwrap();
 
     let fields = app.get_tiddler("OutsideEdit").unwrap();
-    assert_eq!(fields.get("text").map(|s| s.as_str()), Some("From filesystem.\n"));
+    assert_eq!(
+        fields.get("text").map(|s| s.as_str()),
+        Some("From filesystem.\n")
+    );
 }
 
 #[test]
@@ -215,11 +232,26 @@ fn empty_wiki_folder_seeds_getting_started_and_system_tiddlers() {
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
 
-    assert!(seeded.iter().any(|f| f == "GettingStarted.tid"), "GettingStarted.tid missing: {seeded:?}");
-    assert!(seeded.iter().any(|f| f == "$__StoryList.tid"), "$__StoryList.tid missing: {seeded:?}");
-    assert!(seeded.iter().any(|f| f == "$__DefaultTiddlers.tid"), "$__DefaultTiddlers.tid missing: {seeded:?}");
-    assert!(seeded.iter().any(|f| f == "$__SiteTitle.tid"), "$__SiteTitle.tid missing: {seeded:?}");
-    assert!(seeded.iter().any(|f| f == "$__HistoryList.tid"), "$__HistoryList.tid missing: {seeded:?}");
+    assert!(
+        seeded.iter().any(|f| f == "GettingStarted.tid"),
+        "GettingStarted.tid missing: {seeded:?}"
+    );
+    assert!(
+        seeded.iter().any(|f| f == "$__StoryList.tid"),
+        "$__StoryList.tid missing: {seeded:?}"
+    );
+    assert!(
+        seeded.iter().any(|f| f == "$__DefaultTiddlers.tid"),
+        "$__DefaultTiddlers.tid missing: {seeded:?}"
+    );
+    assert!(
+        seeded.iter().any(|f| f == "$__SiteTitle.tid"),
+        "$__SiteTitle.tid missing: {seeded:?}"
+    );
+    assert!(
+        seeded.iter().any(|f| f == "$__HistoryList.tid"),
+        "$__HistoryList.tid missing: {seeded:?}"
+    );
 }
 
 #[test]

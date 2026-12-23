@@ -1,0 +1,27 @@
+title: $:/plugins/user/reading-views
+name: Reading views
+version: 1.0.0
+type: application/json
+plugin-type: plugin
+
+{
+  "tiddlers": {
+    "$:/plugins/user/reading-views/tab": {
+      "title": "$:/plugins/user/reading-views/tab",
+      "text": "<$list filter=\"[tag[Reading]!field:reading-status[read]sort[title]]\" emptyMessage=\"No unread books\"><$link/><br/></$list>",
+      "tags": "$:/tags/tiddly/anchor/calendar-views",
+      "caption": "Books"
+    },
+    "$:/plugins/user/reading-views/nav": {
+      "title": "$:/plugins/user/reading-views/nav",
+      "text": "<$link class=\"reading-nav\" to=\"$:/plugins/user/reading-views/tab\">Unread books</$link>",
+      "tags": "$:/tags/tiddly/anchor/sidebar-nav"
+    },
+    "$:/plugins/user/reading-views/style": {
+      "title": "$:/plugins/user/reading-views/style",
+      "text": "[data-tiddly-anchor=\"sidebar-nav\"] .reading-nav { font-weight: 600; }",
+      "type": "text/css",
+      "tags": "$:/tags/Stylesheet"
+    }
+  }
+}

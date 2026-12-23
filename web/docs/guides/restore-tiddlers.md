@@ -1,0 +1,22 @@
+---
+description: "Recover a note from Trash or compare and restore saved versions in Tiddly."
+---
+
+# Restore a deleted tiddler or an earlier version
+
+## The note is gone
+
+1. Open **Trash** and locate the title and deletion time.
+2. Choose **Restore**. **Delete forever** discards the stored copy.
+3. Search for the title. If another note now uses it, look for a suffix such as `(from trash)` or `(from trash) 2`. Compare both before consolidating them.
+
+Deleting a file from the filesystem can bypass Trash. If the note is missing, check your [backup](./back-up-wiki.md).
+
+## The note exists but the text changed
+
+1. Open the note and select **Version history** in its toolbar.
+2. Select a timestamp. **Preview** shows that snapshot. **Changes** compares it to the previous one in the list.
+3. Check the content, tags and type. To recover only a passage, copy it from the preview. To replace the current version, choose **Restore this version**.
+4. Confirm **Restored**, close the dialog and check the note. Restoring records another save.
+
+**No saved versions yet** means this history has no snapshots for the title. Check the original device and wiki. The [local database](../concepts/wiki-folders.md) stores history separately from the folder.

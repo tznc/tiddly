@@ -89,7 +89,10 @@ describe("GraphPage + GraphInspector", () => {
   });
 
   it("renders graph page content and network stats", async () => {
-    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: vi.fn().mockResolvedValue(exampleDetail) });
+    setBridge({
+      graph_network: vi.fn().mockResolvedValue(exampleNetwork),
+      graph_node_detail: vi.fn().mockResolvedValue(exampleDetail),
+    });
     render(React.createElement(GraphPage, { navigate: vi.fn() }));
     await screen.findByText("Graph · all tiddlers", {}, { timeout: 1000 });
     await screen.findByText(/3 visible \/ 3 total nodes/i, {}, { timeout: 1000 });
@@ -97,9 +100,14 @@ describe("GraphPage + GraphInspector", () => {
   });
 
   it("inspector tabs switch and filters change visible counts", async () => {
-    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: vi.fn().mockResolvedValue(exampleDetail) });
+    setBridge({
+      graph_network: vi.fn().mockResolvedValue(exampleNetwork),
+      graph_node_detail: vi.fn().mockResolvedValue(exampleDetail),
+    });
     render(
-      React.createElement(React.Fragment, undefined,
+      React.createElement(
+        React.Fragment,
+        undefined,
         React.createElement(GraphPage, { navigate: vi.fn() }),
         React.createElement(GraphInspector, { navigate: vi.fn() }),
       ),
@@ -118,7 +126,9 @@ describe("GraphPage + GraphInspector", () => {
     const navigate = vi.fn();
     setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: graphNodeDetail });
     render(
-      React.createElement(React.Fragment, undefined,
+      React.createElement(
+        React.Fragment,
+        undefined,
         React.createElement(GraphPage, { navigate }),
         React.createElement(GraphInspector, { navigate }),
       ),
@@ -132,6 +142,19 @@ describe("GraphPage + GraphInspector", () => {
     await screen.findByText(/Node A · degree/i, {}, { timeout: 1000 });
   });
 
+  it("inspector from a separate bundle sees selections made by the graph page", async () => {
+    setBridge({
+      graph_network: vi.fn().mockResolvedValue(exampleNetwork),
+      graph_node_detail: vi.fn().mockResolvedValue(exampleDetail),
+    });
+    vi.resetModules();
+    const shellBundle = await import("./graph");
+    render(React.createElement(shellBundle.GraphInspector, { navigate: vi.fn() }));
+
+    selectGraphNode("Node A");
+    await screen.findByText("project", {}, { timeout: 1000 });
+  });
+
   it("selection payload parser supports alternate graph click shapes", () => {
     expect(parseGraphSelectionTitle({ data: { name: "Node B" } })).toBe("Node B");
     expect(parseGraphSelectionTitle({ data: { id: "Node C" } })).toBe("Node C");
@@ -141,14 +164,19 @@ describe("GraphPage + GraphInspector", () => {
   it("latest selection wins when previous detail request resolves late", async () => {
     let resolveA: ((value: GraphDetailLite) => void) | undefined;
     let resolveB: ((value: GraphDetailLite) => void) | undefined;
-    const graphNodeDetail = vi.fn((title: string) => new Promise<GraphDetailLite>((resolve) => {
-      if (title === "Node A") resolveA = resolve;
-      if (title === "Node B") resolveB = resolve;
-    }));
+    const graphNodeDetail = vi.fn(
+      (title: string) =>
+        new Promise<GraphDetailLite>((resolve) => {
+          if (title === "Node A") resolveA = resolve;
+          if (title === "Node B") resolveB = resolve;
+        }),
+    );
 
     setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: graphNodeDetail });
     render(
-      React.createElement(React.Fragment, undefined,
+      React.createElement(
+        React.Fragment,
+        undefined,
         React.createElement(GraphPage, { navigate: vi.fn() }),
         React.createElement(GraphInspector, { navigate: vi.fn() }),
       ),
@@ -158,21 +186,31 @@ describe("GraphPage + GraphInspector", () => {
     selectGraphNode("Node A");
     selectGraphNode("Node B");
 
-    resolveB?.({ title: "Node B", tags: ["note"], outgoing: ["Node C"], backlinks: [{ title: "Node A", snippet: "B <- A" }] });
+    resolveB?.({
+      title: "Node B",
+      tags: ["note"],
+      outgoing: ["Node C"],
+      backlinks: [{ title: "Node A", snippet: "B <- A" }],
+    });
     await screen.findByText("Inspected", {}, { timeout: 1000 });
 
     resolveA?.(exampleDetail);
-    await waitFor(() => {
-      expect(screen.getAllByText("Node B").length).toBeGreaterThan(0);
-      expect(screen.getByText("$:/tiddlers/node-b")).toBeTruthy();
-    }, { timeout: 1000 });
+    await waitFor(
+      () => {
+        expect(screen.getAllByText("Node B").length).toBeGreaterThan(0);
+        expect(screen.getByText("$:/tiddlers/node-b")).toBeTruthy();
+      },
+      { timeout: 1000 },
+    );
   });
 
   it("shows node detail loading state immediately after selection", async () => {
     const graphNodeDetail = vi.fn(() => new Promise<GraphDetailLite>(() => undefined));
     setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: graphNodeDetail });
     render(
-      React.createElement(React.Fragment, undefined,
+      React.createElement(
+        React.Fragment,
+        undefined,
         React.createElement(GraphPage, { navigate: vi.fn() }),
         React.createElement(GraphInspector, { navigate: vi.fn() }),
       ),
@@ -187,7 +225,9 @@ describe("GraphPage + GraphInspector", () => {
     const graphNodeDetail = vi.fn().mockResolvedValue(exampleDetail);
     setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: graphNodeDetail });
     render(
-      React.createElement(React.Fragment, undefined,
+      React.createElement(
+        React.Fragment,
+        undefined,
         React.createElement(GraphPage, { navigate: vi.fn() }),
         React.createElement(GraphInspector, { navigate: vi.fn() }),
       ),
@@ -204,9 +244,14 @@ describe("GraphPage + GraphInspector", () => {
   });
 
   it("uses tokenized surface classes for graph cards and inspector", async () => {
-    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: vi.fn().mockResolvedValue(exampleDetail) });
+    setBridge({
+      graph_network: vi.fn().mockResolvedValue(exampleNetwork),
+      graph_node_detail: vi.fn().mockResolvedValue(exampleDetail),
+    });
     const { container } = render(
-      React.createElement(React.Fragment, undefined,
+      React.createElement(
+        React.Fragment,
+        undefined,
         React.createElement(GraphPage, { navigate: vi.fn() }),
         React.createElement(GraphInspector, { navigate: vi.fn() }),
       ),
@@ -227,7 +272,10 @@ describe("GraphPage + GraphInspector", () => {
   });
 
   it("shows explicit bridge failure without fallback", async () => {
-    setBridge({ graph_network: vi.fn().mockRejectedValue(new Error("forced network failure")), graph_node_detail: vi.fn().mockResolvedValue(exampleDetail) });
+    setBridge({
+      graph_network: vi.fn().mockRejectedValue(new Error("forced network failure")),
+      graph_node_detail: vi.fn().mockResolvedValue(exampleDetail),
+    });
     render(React.createElement(GraphPage, { navigate: vi.fn() }));
     await screen.findByText(/Failed to load graph network: forced network failure/i, {}, { timeout: 1000 });
   });

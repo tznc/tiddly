@@ -209,10 +209,7 @@ describe("buildIcsForEvent", () => {
   const now = new Date("2026-08-01T00:00:00Z");
 
   it("serializes a timed event as a single-VEVENT VCALENDAR", () => {
-    const ics = buildIcsForEvent(
-      makeEvent({ title: "Team sync", location: "Room 4", description: "Weekly" }),
-      now,
-    );
+    const ics = buildIcsForEvent(makeEvent({ title: "Team sync", location: "Room 4", description: "Weekly" }), now);
     expect(ics).toContain("BEGIN:VCALENDAR");
     expect(ics).toContain("BEGIN:VEVENT");
     expect(ics).toContain("UID:team-sync@tiddly.local");

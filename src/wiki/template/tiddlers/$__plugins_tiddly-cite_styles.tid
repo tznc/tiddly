@@ -1,0 +1,8 @@
+title: $:/plugins/tiddly-cite/styles
+tags: $:/tags/Stylesheet
+
+.tiddly-cite-source-panel { margin-top: 1.5em; padding-top: 0.75em; border-top: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
+.tiddly-cite-source-panel h3 { font-size: 0.95em; margin: 1em 0 0.35em; }
+.tiddly-cite-source-pdf { display: flex; align-items: center; gap: 0.75em; }
+.tiddly-cite-source-list { margin: 0; padding-left: 1.2em; }
+.tiddly-cite-source-button { border: 1px solid color-mix(in srgb, currentColor 25%, transparent); border-radius: 6px; padding: 0.15em 0.6em; background: transparent; cursor: pointer; }

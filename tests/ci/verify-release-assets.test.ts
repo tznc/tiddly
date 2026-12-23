@@ -34,15 +34,26 @@ describe("verify-release-assets.sh", () => {
   });
 
   it("fails and lists each missing asset", () => {
-    const r = verify("0.1.0", complete("0.1.0").filter((a) => !a.endsWith(".dmg")));
+    const r = verify(
+      "0.1.0",
+      complete("0.1.0").filter((a) => !a.endsWith(".dmg")),
+    );
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("tiddly_0.1.0_aarch64.dmg\ntiddly_0.1.0_x64.dmg\n");
   });
 
   it("fails when the Android APK is missing", () => {
-    const r = verify("0.1.0", complete("0.1.0").filter((a) => !a.endsWith(".apk")));
+    const r = verify(
+      "0.1.0",
+      complete("0.1.0").filter((a) => !a.endsWith(".apk")),
+    );
     expect(r.status).toBe(1);
     expect(r.stdout).toBe("tiddly_0.1.0_universal.apk\n");
+  });
+
+  it("does not need a web app: the Pages deploy builds it", () => {
+    const r = verify("0.1.0", complete("0.1.0"));
+    expect(r.stdout).not.toContain("tiddly-web_");
   });
 
   it("fails when the assets are from another version", () => {

@@ -2,10 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
-const ADAPTOR_TID = path.join(
-  process.cwd(),
-  "src/wiki/.generated/template/tiddlers/tauri-syncadaptor.tid",
-);
+const ADAPTOR_TID = path.join(process.cwd(), "src/wiki/.generated/template/tiddlers/tauri-syncadaptor.tid");
 
 function stripTidHeader(source: string): string {
   const blank = source.indexOf("\n\n");
@@ -73,9 +70,17 @@ function makeBridge(overrides: Partial<MockBridge> = {}): MockBridge {
   };
 }
 
-function makeStubTw() {
+type SaveTransform = (title: string, fields: Record<string, string>, wiki: unknown) => Record<string, string> | null;
+
+function makeStubTw(saveTransforms: SaveTransform[] = []) {
   return {
     browser: true,
+    modules: {
+      forEachModuleOfType(moduleType: string, callback: (title: string, module: { transform: SaveTransform }) => void) {
+        if (moduleType !== "tiddly-save-transform") return;
+        saveTransforms.forEach((transform, index) => callback(`transform-${index}`, { transform }));
+      },
+    },
     utils: {
       each<T>(
         collection: Record<string, T> | T[] | null | undefined,
@@ -125,10 +130,10 @@ beforeAll(async () => {
   adaptorSource = stripTidHeader(raw);
 });
 
-function evalAdaptor(bridge: MockBridge, windowStub?: WindowStub): AdaptorClass {
+function evalAdaptor(bridge: MockBridge, windowStub?: WindowStub, saveTransforms: SaveTransform[] = []): AdaptorClass {
   const exports: Record<string, unknown> = {};
   const stubWindow = windowStub ?? makeWindowStub(bridge);
-  const $tw = makeStubTw();
+  const $tw = makeStubTw(saveTransforms);
   const runner = new Function("exports", "$tw", "window", "src", "eval(src);");
   runner(exports, $tw, stubWindow, adaptorSource);
   return exports.adaptorClass as AdaptorClass;
@@ -136,8 +141,7 @@ function evalAdaptor(bridge: MockBridge, windowStub?: WindowStub): AdaptorClass 
 
 const stubWiki = { getTiddler: (_title: string) => undefined };
 
-/* Runs the compiled syncadaptor .tid in a sandbox with stub $tw, exports and bridge.
-   This checks the adaptor contracts without booting TiddlyWiki. */
+/* Checks the compiled syncadaptor's contracts in a sandbox with stub $tw, exports and bridge. */
 describe("compiled syncadaptor module shape", () => {
   it("exports adaptorClass as a constructor — regression for esbuild CommonJS wrapping fix", () => {
     const AdaptorClass = evalAdaptor(makeBridge());
@@ -207,7 +211,10 @@ describe("syncadaptor getStatus", () => {
 
 describe("syncadaptor getSkinnyTiddlers", () => {
   it("returns tiddler list from bridge via callback", async () => {
-    const skinny = [{ title: "Note1", bag: "default" }, { title: "Note2", bag: "default" }];
+    const skinny = [
+      { title: "Note1", bag: "default" },
+      { title: "Note2", bag: "default" },
+    ];
     const bridge = makeBridge({ tw_get_skinny_tiddlers: vi.fn().mockResolvedValue(skinny) });
     const AdaptorClass = evalAdaptor(bridge);
     const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
@@ -270,6 +277,24 @@ describe("syncadaptor saveTiddler", () => {
     expect(settle).not.toBeNull();
     expect((settle!.adaptorInfo as { bag: string }).bag).toBe("default");
     expect(settle!.revision).toBe("1");
+    vi.useRealTimers();
+  });
+
+  it("sends the fields a tiddly-save-transform module returns, and the original fields when it returns null", async () => {
+    vi.useFakeTimers();
+    const bridge = makeBridge();
+    const toMarkdown: SaveTransform = (title, fields) =>
+      title === "Note" ? { ...fields, text: "**b**", type: "text/x-markdown" } : null;
+    const AdaptorClass = evalAdaptor(bridge, undefined, [toMarkdown]);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    adaptor.saveTiddler({ fields: { title: "Note", text: "''b''" } }, () => {});
+    adaptor.saveTiddler({ fields: { title: "Other", text: "''b''" } }, () => {});
+    await vi.advanceTimersByTimeAsync(800);
+
+    const saved = Object.fromEntries(bridge.tw_put_tiddler.mock.calls as [string, Record<string, string>][]);
+    expect(saved.Note).toMatchObject({ text: "**b**", type: "text/x-markdown" });
+    expect(saved.Other).toMatchObject({ text: "''b''" });
     vi.useRealTimers();
   });
 
@@ -355,7 +380,10 @@ describe("syncadaptor saveTiddler", () => {
     const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
 
     await new Promise<void>((resolve, reject) => {
-      adaptor.getStatus((err) => { if (err) reject(err); else resolve(); });
+      adaptor.getStatus((err) => {
+        if (err) reject(err);
+        else resolve();
+      });
     });
 
     const tiddler = { fields: { title: "Test", text: "x" } };
@@ -382,7 +410,10 @@ describe("syncadaptor deleteTiddler", () => {
     await new Promise<void>((resolve) => {
       adaptor.deleteTiddler(
         "ToDelete",
-        (err) => { expect(err).toBeNull(); resolve(); },
+        (err) => {
+          expect(err).toBeNull();
+          resolve();
+        },
         { tiddlerInfo: { adaptorInfo: { bag: "default" } } },
       );
     });
@@ -400,7 +431,10 @@ describe("syncadaptor deleteTiddler", () => {
     await new Promise<void>((resolve) => {
       adaptor.deleteTiddler(
         "NeverOnServer",
-        (err) => { expect(err).toBeNull(); resolve(); },
+        (err) => {
+          expect(err).toBeNull();
+          resolve();
+        },
         { tiddlerInfo: { adaptorInfo: {} } },
       );
     });
@@ -448,14 +482,12 @@ describe("syncadaptor getUpdatedTiddlers", () => {
       },
     };
 
-    const updates = await new Promise<{ modifications: string[]; deletions: string[] }>(
-      (resolve, reject) => {
-        adaptor.getUpdatedTiddlers(syncer, (err, updates) => {
-          if (err) reject(err);
-          else resolve(updates!);
-        });
-      },
-    );
+    const updates = await new Promise<{ modifications: string[]; deletions: string[] }>((resolve, reject) => {
+      adaptor.getUpdatedTiddlers(syncer, (err, updates) => {
+        if (err) reject(err);
+        else resolve(updates!);
+      });
+    });
 
     expect(updates.modifications).toContain("Changed");
     expect(updates.modifications).toContain("New");

@@ -13,7 +13,11 @@ use rusqlite::{Connection, OptionalExtension};
 use super::AppResult;
 use crate::TwFields;
 
-const COLLECTION_NAMES: [&str; 3] = ["collection.anki21b", "collection.anki21", "collection.anki2"];
+const COLLECTION_NAMES: [&str; 3] = [
+    "collection.anki21b",
+    "collection.anki21",
+    "collection.anki2",
+];
 const FIELD_SEPARATOR: char = '\u{1f}';
 /// Tag that every imported note gets, next to its deck tag.
 pub(crate) const ANKI_TAG: &str = "Anki";
@@ -32,7 +36,8 @@ pub(crate) struct AnkiNote {
 /// Reads every note in the package at `path`.
 pub(crate) fn read_notes(path: &Path) -> AppResult<Vec<AnkiNote>> {
     let file = fs::File::open(path).map_err(|error| error.to_string())?;
-    let mut archive = zip::ZipArchive::new(file).map_err(|error| format!("Not an Anki package: {error}"))?;
+    let mut archive =
+        zip::ZipArchive::new(file).map_err(|error| format!("Not an Anki package: {error}"))?;
     let name = COLLECTION_NAMES
         .iter()
         .find(|name| archive.by_name(name).is_ok())
@@ -43,12 +48,27 @@ pub(crate) fn read_notes(path: &Path) -> AppResult<Vec<AnkiNote>> {
         .and_then(|mut entry| entry.read_to_end(&mut bytes).map_err(Into::into))
         .map_err(|error| error.to_string())?;
     if name.ends_with("21b") {
-        bytes = zstd::decode_all(bytes.as_slice()).map_err(|error| error.to_string())?;
+        #[cfg(not(target_arch = "wasm32"))]
+        let decoded = zstd::decode_all(bytes.as_slice());
+        // zstd-sys is C; the web build decodes with pure-Rust ruzstd.
+        #[cfg(target_arch = "wasm32")]
+        let decoded = ruzstd::decoding::StreamingDecoder::new(bytes.as_slice())
+            .map_err(|error| error.to_string())
+            .and_then(|mut decoder| {
+                let mut out = Vec::new();
+                decoder
+                    .read_to_end(&mut out)
+                    .map(|_| out)
+                    .map_err(|error| error.to_string())
+            });
+        bytes = decoded.map_err(|error| error.to_string())?;
     }
 
     let db_path = std::env::temp_dir().join(format!("tiddly-apkg-{}.sqlite", uuid::Uuid::new_v4()));
     fs::write(&db_path, bytes).map_err(|error| error.to_string())?;
-    let notes = Connection::open(&db_path).map_err(|error| error.to_string()).and_then(|conn| query_notes(&conn));
+    let notes = Connection::open(&db_path)
+        .map_err(|error| error.to_string())
+        .and_then(|conn| query_notes(&conn));
     let _ = fs::remove_file(&db_path);
     notes
 }
@@ -68,7 +88,9 @@ fn query_notes(conn: &Connection) -> AppResult<Vec<AnkiNote>> {
             let did: Option<i64> = row.get(3)?;
             Ok(AnkiNote {
                 id: row.get(0)?,
-                deck: did.and_then(|did| decks.get(&did).cloned()).unwrap_or_else(|| "Default".to_string()),
+                deck: did
+                    .and_then(|did| decks.get(&did).cloned())
+                    .unwrap_or_else(|| "Default".to_string()),
                 fields: flds.split(FIELD_SEPARATOR).map(str::to_string).collect(),
                 tags: tags.split_whitespace().map(str::to_string).collect(),
             })
@@ -83,13 +105,21 @@ fn query_notes(conn: &Connection) -> AppResult<Vec<AnkiNote>> {
 /// 0x1f); older schemas keep a JSON map in `col.decks`.
 fn deck_names(conn: &Connection) -> AppResult<HashMap<i64, String>> {
     let has_table: Option<String> = conn
-        .query_row("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'decks'", [], |row| row.get(0))
+        .query_row(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'decks'",
+            [],
+            |row| row.get(0),
+        )
         .optional()
         .map_err(|error| error.to_string())?;
     if has_table.is_some() {
-        let mut statement = conn.prepare("SELECT id, name FROM decks").map_err(|error| error.to_string())?;
+        let mut statement = conn
+            .prepare("SELECT id, name FROM decks")
+            .map_err(|error| error.to_string())?;
         let rows = statement
-            .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)))
+            .query_map([], |row| {
+                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+            })
             .map_err(|error| error.to_string())?;
         return rows
             .map(|row| row.map(|(id, name)| (id, name.replace(FIELD_SEPARATOR, "::"))))
@@ -99,7 +129,8 @@ fn deck_names(conn: &Connection) -> AppResult<HashMap<i64, String>> {
     let json: String = conn
         .query_row("SELECT decks FROM col", [], |row| row.get(0))
         .map_err(|error| error.to_string())?;
-    let map: HashMap<String, serde_json::Value> = serde_json::from_str(&json).map_err(|error| error.to_string())?;
+    let map: HashMap<String, serde_json::Value> =
+        serde_json::from_str(&json).map_err(|error| error.to_string())?;
     Ok(map
         .into_iter()
         .filter_map(|(id, deck)| Some((id.parse().ok()?, deck.get("name")?.as_str()?.to_string())))
@@ -110,13 +141,25 @@ fn deck_names(conn: &Connection) -> AppResult<HashMap<i64, String>> {
 /// inline HTML (bold, images) is kept, since wikitext renders it.
 pub(crate) fn html_lines(html: &str) -> Vec<String> {
     let mut text = html.to_string();
-    for (from, to) in [("<br>", "\n"), ("<br/>", "\n"), ("<br />", "\n"), ("</div>", "\n"), ("</p>", "\n")] {
+    for (from, to) in [
+        ("<br>", "\n"),
+        ("<br/>", "\n"),
+        ("<br />", "\n"),
+        ("</div>", "\n"),
+        ("</p>", "\n"),
+    ] {
         text = text.replace(from, to);
     }
     for tag in ["<div>", "<p>"] {
         text = text.replace(tag, "");
     }
-    for (from, to) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&amp;", "&")] {
+    for (from, to) in [
+        ("&nbsp;", " "),
+        ("&lt;", "<"),
+        ("&gt;", ">"),
+        ("&quot;", "\""),
+        ("&amp;", "&"),
+    ] {
         text = text.replace(from, to);
     }
     text.lines()
@@ -136,16 +179,28 @@ pub(crate) fn note_text(note: &AnkiNote) -> String {
     let first = note.fields.first().map(String::as_str).unwrap_or_default();
     if has_cloze(first) {
         let mut text = format!("{} {marker}", html_lines(first).join(" "));
-        for extra in note.fields.iter().skip(1).flat_map(|field| html_lines(field)) {
+        for extra in note
+            .fields
+            .iter()
+            .skip(1)
+            .flat_map(|field| html_lines(field))
+        {
             text.push_str(&format!("\n\n{extra}"));
         }
         return text;
     }
     let question = html_lines(first).join(" ");
-    let answer: Vec<String> = note.fields.iter().skip(1).flat_map(|field| html_lines(field)).collect();
+    let answer: Vec<String> = note
+        .fields
+        .iter()
+        .skip(1)
+        .flat_map(|field| html_lines(field))
+        .collect();
     match answer.as_slice() {
         [] => question,
-        [single] if !question.contains("::") && !single.contains("::") => format!("{question} :: {single} {marker}"),
+        [single] if !question.contains("::") && !single.contains("::") => {
+            format!("{question} :: {single} {marker}")
+        }
         _ => {
             let mut text = format!("; {question}");
             for line in &answer {
@@ -210,7 +265,10 @@ fn strip_cloze(text: &str) -> String {
             return out;
         };
         let inner = &body[..end];
-        let content = inner.split_once("::").map(|(_, value)| value).unwrap_or(inner);
+        let content = inner
+            .split_once("::")
+            .map(|(_, value)| value)
+            .unwrap_or(inner);
         out.push_str(content.split("::").next().unwrap_or_default());
         rest = &body[end + 2..];
     }
@@ -220,11 +278,20 @@ fn strip_cloze(text: &str) -> String {
 
 /// Tiddler fields for a note, without a title.
 pub(crate) fn note_fields(note: &AnkiNote) -> TwFields {
-    let mut tags = vec![ANKI_TAG.to_string(), format!("Anki/{}", note.deck.replace("::", "/"))];
+    let mut tags = vec![
+        ANKI_TAG.to_string(),
+        format!("Anki/{}", note.deck.replace("::", "/")),
+    ];
     tags.extend(note.tags.iter().cloned());
     let tags = tags
         .iter()
-        .map(|tag| if tag.contains(' ') { format!("[[{tag}]]") } else { tag.clone() })
+        .map(|tag| {
+            if tag.contains(' ') {
+                format!("[[{tag}]]")
+            } else {
+                tag.clone()
+            }
+        })
         .collect::<Vec<_>>()
         .join(" ");
     let mut fields = TwFields::new();
@@ -272,8 +339,11 @@ pub(crate) mod tests {
                 rusqlite::params![id, tags, fields.join("\u{1f}")],
             )
             .unwrap();
-            conn.execute("INSERT INTO cards VALUES (?1, ?2, ?3, 0)", rusqlite::params![index as i64 + 1, id, did])
-                .unwrap();
+            conn.execute(
+                "INSERT INTO cards VALUES (?1, ?2, ?3, 0)",
+                rusqlite::params![index as i64 + 1, id, did],
+            )
+            .unwrap();
         }
         drop(conn);
         let mut bytes = fs::read(&db).unwrap();
@@ -292,7 +362,12 @@ pub(crate) mod tests {
     }
 
     fn note(fields: &[&str]) -> AnkiNote {
-        AnkiNote { id: 1_700_000_000_000, deck: "Default".into(), fields: fields.iter().map(|f| f.to_string()).collect(), tags: vec![] }
+        AnkiNote {
+            id: 1_700_000_000_000,
+            deck: "Default".into(),
+            fields: fields.iter().map(|f| f.to_string()).collect(),
+            tags: vec![],
+        }
     }
 
     #[test]
@@ -304,7 +379,12 @@ pub(crate) mod tests {
             let notes = read_notes(&path).unwrap();
             assert_eq!(
                 notes,
-                vec![AnkiNote { id: 10, deck: "Lang::Spanish".into(), fields: vec!["perro".into(), "dog".into()], tags: vec!["verb".into(), "noun".into()] }]
+                vec![AnkiNote {
+                    id: 10,
+                    deck: "Lang::Spanish".into(),
+                    fields: vec!["perro".into(), "dog".into()],
+                    tags: vec!["verb".into(), "noun".into()]
+                }]
             );
         }
     }
@@ -314,33 +394,57 @@ pub(crate) mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bad.apkg");
         fs::write(&path, "nope").unwrap();
-        assert!(read_notes(&path).unwrap_err().contains("Not an Anki package"));
+        assert!(read_notes(&path)
+            .unwrap_err()
+            .contains("Not an Anki package"));
     }
 
     #[test]
     fn basic_note_becomes_an_inline_card_with_its_id() {
-        assert_eq!(note_text(&note(&["Capital of <b>France</b>", "Paris&nbsp;"])), "Capital of <b>France</b> :: Paris <!--srs:aloyw3v28-->");
+        assert_eq!(
+            note_text(&note(&["Capital of <b>France</b>", "Paris&nbsp;"])),
+            "Capital of <b>France</b> :: Paris <!--srs:aloyw3v28-->"
+        );
         assert_eq!(card_id(1_700_000_000_000), "aloyw3v28");
     }
 
     #[test]
     fn multi_line_answer_becomes_a_definition_card() {
-        assert_eq!(note_text(&note(&["Primary colours", "red<br>yellow", "<div>blue</div>"])), "; Primary colours\n: red\n: yellow\n: blue <!--srs:aloyw3v28-->");
+        assert_eq!(
+            note_text(&note(&[
+                "Primary colours",
+                "red<br>yellow",
+                "<div>blue</div>"
+            ])),
+            "; Primary colours\n: red\n: yellow\n: blue <!--srs:aloyw3v28-->"
+        );
     }
 
     #[test]
     fn cloze_note_keeps_its_cloze_on_one_line() {
         assert_eq!(
-            note_text(&note(&["{{c1::Paris}} is<br>in {{c2::France::country}}", "Extra fact"])),
+            note_text(&note(&[
+                "{{c1::Paris}} is<br>in {{c2::France::country}}",
+                "Extra fact"
+            ])),
             "{{c1::Paris}} is in {{c2::France::country}} <!--srs:aloyw3v28-->\n\nExtra fact"
         );
     }
 
     #[test]
     fn title_is_plain_text_of_the_first_field() {
-        assert_eq!(note_title(&note(&["{{c1::Paris}} is in <b>[France]</b>"])), "Paris is in France");
-        assert_eq!(note_title(&note(&["<img src=\"a.png\">"])), "Anki note 1700000000000");
-        assert_eq!(note_title(&note(&[&"word ".repeat(20)])).chars().count(), 60);
+        assert_eq!(
+            note_title(&note(&["{{c1::Paris}} is in <b>[France]</b>"])),
+            "Paris is in France"
+        );
+        assert_eq!(
+            note_title(&note(&["<img src=\"a.png\">"])),
+            "Anki note 1700000000000"
+        );
+        assert_eq!(
+            note_title(&note(&[&"word ".repeat(20)])).chars().count(),
+            60
+        );
     }
 
     #[test]

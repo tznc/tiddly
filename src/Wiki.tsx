@@ -2,23 +2,29 @@ import { useEffect, useRef, useState } from "react";
 
 import { listen } from "@tauri-apps/api/event";
 
-import { listPlugins, twPutTiddler } from "./lib/api";
-import SettingsDialog from "./SettingsDialog";
+import { pluginBootState, twGetTiddler } from "./lib/api";
+import { previewDisabledPlugins } from "./lib/feature-flags";
+import { Button } from "./components/button";
+import SettingsDialog, { type ConvertedNotes } from "./SettingsDialog";
+import { applyUiTheme, installThemeStyles } from "./themes/apply";
+import { COLOR_SCHEME_TITLE, STYLE_CONFIG_TITLE, tiddlySlug } from "./themes/contract";
+import { THEME_CONFIG_TITLE } from "./themes/first-party";
+import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
+import { PublishHost } from "./publish/PublishHost";
+import { SaveToAccount } from "./sync/SaveToAccountBanner";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
+import type { PresencePeer } from "./sync/realtime";
 import { SyncProvider } from "./sync/SyncProvider";
-import {
-  applyThemeModeClass,
-  THEME_MODE_STORAGE_KEY,
-  THEME_TIDDLER_TITLE,
-  TIDDLY_THEME_TITLE,
-} from "./wiki/theme-mode";
+import { applyThemeModeClass, THEME_MODE_STORAGE_KEY, THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
 
 // Install the bridge on the parent window eagerly so window.parent.__TW_TAURI_BRIDGE__
 // is already set before any iframe element is created. This prevents a race where
 // TiddlyWiki's boot calls getStatus() before the onLoad handler fires.
 installTauriBridge();
+
+type IframeTw = Window & { $tw?: { wiki?: { getTiddlerText: (title: string) => string | undefined } } };
 
 interface WikiProps {
   wikiId: string;
@@ -29,7 +35,7 @@ function wikiIframeSrc(disabledPlugins: string[]): string {
   const base =
     typeof window !== "undefined" && window.__TIDDLY_WIKI_IFRAME_SRC__
       ? window.__TIDDLY_WIKI_IFRAME_SRC__
-      : "/wiki/index.html";
+      : `${import.meta.env.BASE_URL}wiki/index.html`;
   if (disabledPlugins.length === 0) return base;
   return `${base}?disabledPlugins=${encodeURIComponent(JSON.stringify(disabledPlugins))}`;
 }
@@ -40,31 +46,86 @@ function wikiIframeSrc(disabledPlugins: string[]): string {
 function Wiki({ wikiId }: WikiProps) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const [disabledPlugins, setDisabledPlugins] = useState<string[] | null>(null);
+  // Bumped when Settings changes a plugin, to re-read the boot state and reboot the wiki.
+  const [bootRequest, setBootRequest] = useState(0);
+  // Set when a preloaded plugin broke boot: the wiki reboots with every installed pack off.
+  const [safeMode, setSafeMode] = useState(false);
+  useEffect(() => setSafeMode(false), [wikiId]);
+  // Packs pending review, passed along with agent tool calls (the iframe cannot tell).
+  const pendingPlugins = useRef<string[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsTab, setSettingsTab] = useState("plugins");
+  const openSettings = (tab = "plugins") => {
+    setSettingsTab(tab);
+    setSettingsOpen(true);
+  };
 
   useEffect(() => {
+    // The shell shares the wiki's UI theme, read from the wiki's own config tiddler.
     let cancelled = false;
-    setDisabledPlugins(null);
-    listPlugins()
-      .then((list) => !cancelled && setDisabledPlugins(list.disabled))
-      .catch((err) => {
-        console.error("[tiddly] failed to read plugin settings", err);
-        if (!cancelled) setDisabledPlugins([]);
-      });
+    installThemeStyles();
+    const text = (title: string) =>
+      twGetTiddler(title).then(
+        (fields) => fields.text,
+        () => undefined,
+      );
+    Promise.all([text(THEME_TIDDLER_TITLE), text(STYLE_CONFIG_TITLE), text(THEME_CONFIG_TITLE)]).then(
+      ([theme, style, legacy]) => !cancelled && applyUiTheme(tiddlySlug({ theme, style, legacy })),
+    );
     return () => {
       cancelled = true;
     };
   }, [wikiId]);
 
   useEffect(() => {
+    let cancelled = false;
+    setDisabledPlugins(null);
+    pluginBootState()
+      .then((state) => {
+        if (cancelled) return;
+        pendingPlugins.current = state.pending;
+        const approved = safeMode ? [] : state.approved;
+        // Read synchronously by user-plugins-preload in the iframe, before TiddlyWiki boots.
+        window.__TIDDLY_BOOT_PLUGINS__ = approved;
+        const disabled = safeMode
+          ? [...state.disabled, ...state.approved.map((fields) => fields.title)]
+          : state.disabled;
+        setDisabledPlugins([...new Set([...disabled, ...previewDisabledPlugins()])]);
+      })
+      .catch((err) => {
+        console.error("[tiddly] failed to read plugin settings", err);
+        if (cancelled) return;
+        window.__TIDDLY_BOOT_PLUGINS__ = [];
+        setDisabledPlugins(previewDisabledPlugins());
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [wikiId, bootRequest, safeMode]);
+
+  useEffect(() => {
     // Only opens the dialog. The message carries no data, and settings change only
     // through the dialog's own controls, so the sender needs no check.
+    // A boot error only turns installed plugins off for this session; the sender needs no
+    // check for the same reason.
     const onMessage = (event: MessageEvent) => {
-      if (event.data?.type === "tiddly:open-settings") setSettingsOpen(true);
+      if (event.data?.type === "tiddly:open-settings") {
+        openSettings(typeof event.data.tab === "string" ? event.data.tab : undefined);
+      }
+      if (event.data?.type === "tiddly:boot-error" && window.__TIDDLY_BOOT_PLUGINS__?.length) {
+        console.error("[tiddly] a plugin broke boot; restarting in safe mode", event.data.message);
+        setSafeMode(true);
+      }
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
   }, []);
+
+  const pluginReview = usePluginTools({
+    iframeRef,
+    pending: pendingPlugins,
+    onPluginsChanged: () => setBootRequest((n) => n + 1),
+  });
 
   useEffect(() => {
     // Re-install in case a previous cleanup removed it (e.g. wiki switch).
@@ -75,20 +136,21 @@ function Wiki({ wikiId }: WikiProps) {
   }, [wikiId]);
 
   useEffect(() => {
-    const unlisten = listen<boolean>("toggle-theme", async (event) => {
+    const unlisten = listen<boolean>("toggle-theme", (event) => {
+      // A theme with a single color scheme has no light/dark toggle.
+      const tw = (iframeRef.current?.contentWindow as IframeTw | null | undefined)?.$tw;
+      const scheme = tw?.wiki?.getTiddlerText(COLOR_SCHEME_TITLE);
+      if (scheme && scheme !== "both") return;
       const isDark = !event.payload;
       localStorage.setItem(THEME_MODE_STORAGE_KEY, String(!isDark));
       applyThemeModeClass(isDark);
       if (iframeRef.current?.contentDocument) {
         applyThemeModeClass(isDark, iframeRef.current.contentDocument);
       }
-      try {
-        await twPutTiddler(THEME_TIDDLER_TITLE, { title: THEME_TIDDLER_TITLE, text: TIDDLY_THEME_TITLE });
-      } catch (err) {
-        console.error("[tiddly] failed to save theme preference", err);
-      }
     });
-    return () => { unlisten.then((fn) => fn()); };
+    return () => {
+      unlisten.then((fn) => fn());
+    };
   }, []);
 
   useEffect(() => {
@@ -111,7 +173,7 @@ function Wiki({ wikiId }: WikiProps) {
   }, []);
 
   useEffect(() => {
-    const unlisten = listen("open-settings", () => setSettingsOpen(true));
+    const unlisten = listen("open-settings", () => openSettings());
     return () => {
       unlisten.then((fn) => fn());
     };
@@ -119,22 +181,47 @@ function Wiki({ wikiId }: WikiProps) {
 
   const openAdvancedSettings = () => {
     setSettingsOpen(false);
-    iframeRef.current?.contentWindow?.postMessage(
-      { type: "tiddly:navigate-open-solo", title: "$:/ControlPanel" },
-      "*",
-    );
+    iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:navigate-open-solo", title: "$:/ControlPanel" }, "*");
   };
 
   const reloadFromDisk = () => {
     iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:tiddlers-imported" }, "*");
   };
 
+  const showPeers = (peers: PresencePeer[]) => {
+    iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:presence-peers", peers }, "*");
+  };
+
+  const convertExistingNotes = async (): Promise<ConvertedNotes> => {
+    const frame = iframeRef.current?.contentWindow as
+      | (Window & { __TIDDLY_CONVERT_TO_MARKDOWN__?: () => { converted: string[]; kept: string[] } })
+      | null
+      | undefined;
+    const convert = frame?.__TIDDLY_CONVERT_TO_MARKDOWN__;
+    if (!convert) throw new Error("The wiki is still loading. Try again in a moment.");
+    const { converted, kept } = convert();
+    return { converted: converted.length, kept: kept.length };
+  };
+
   return (
-    <SyncProvider wikiId={wikiId} onPulled={reloadFromDisk}>
-      <section className="relative min-h-0">
+    <SyncProvider wikiId={wikiId} onPulled={reloadFromDisk} onPeers={showPeers}>
+      {/* One screen tall: a bar above the wiki shrinks the wiki instead of scrolling the page. */}
+      <section className="relative flex h-screen min-h-0 flex-col">
+        {safeMode && (
+          <div
+            role="status"
+            className="flex items-center justify-between gap-4 border-b border-border bg-muted px-4 py-2 text-sm"
+          >
+            <span>Safe mode: an installed plugin stopped the wiki from starting, so installed plugins are off.</span>
+            <Button size="sm" variant="outline" onClick={() => setSafeMode(false)}>
+              Restart normally
+            </Button>
+          </div>
+        )}
+        <SaveToAccount />
         {disabledPlugins && (
           <iframe
-            className="block min-h-screen w-full border-0 bg-background"
+            className="block min-h-0 w-full flex-1 border-0 bg-background"
             key={`${wikiId}:${disabledPlugins.join("\n")}`}
             ref={iframeRef}
             onLoad={(event) => {
@@ -150,14 +237,20 @@ function Wiki({ wikiId }: WikiProps) {
             title="TiddlyWiki"
           />
         )}
-        <TiddlerImportDropzone onImported={reloadFromDisk} />
+        <TiddlerImportDropzone onImported={reloadFromDisk} onReviewPlugins={() => openSettings()} />
+        {pluginReview}
       </section>
       <SyncPanelHost />
+      <PublishHost />
       <SettingsDialog
         open={settingsOpen}
+        tab={settingsTab}
         onOpenChange={setSettingsOpen}
-        onPluginsChanged={setDisabledPlugins}
+        onPluginsChanged={() => setBootRequest((n) => n + 1)}
+        onStorageChanged={reloadFromDisk}
+        onConvertExisting={convertExistingNotes}
         onOpenAdvanced={openAdvancedSettings}
+        onWikiChanged={reloadFromDisk}
       />
     </SyncProvider>
   );

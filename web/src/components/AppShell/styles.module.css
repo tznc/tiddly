@@ -1,0 +1,6 @@
+.loading {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  color: var(--ifm-color-emphasis-600);
+}

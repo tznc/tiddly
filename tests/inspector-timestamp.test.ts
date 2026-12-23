@@ -45,11 +45,18 @@ describe("formatInspectorTimestamp", () => {
 });
 
 describe("inspector timestamp rows", () => {
-  it("render Created and Modified with title hover metadata", async () => {
+  it("render Created and Modified with the full timestamp in a popover", async () => {
     const sourcePath = path.join(process.cwd(), "src/wiki/template-src/tiddly-shell.tsx");
     const source = await fs.readFile(sourcePath, "utf8");
 
-    expect(source).toContain('<span className="k">Created</span><span className="v" title={createdTimestamp.full}>{createdTimestamp.display}</span>');
-    expect(source).toContain('<span className="k">Modified</span><span className="v" title={modifiedTimestamp.full}>{modifiedTimestamp.display}</span>');
+    expect(source).toContain(
+      '<span className="k">Created</span><InspectorTimestampValue label="Created" timestamp={createdTimestamp} />',
+    );
+    expect(source).toContain(
+      '<span className="k">Modified</span><InspectorTimestampValue label="Modified" timestamp={modifiedTimestamp} />',
+    );
+    expect(source).toMatch(
+      /<PopoverTrigger asChild>[\s\S]*?\{timestamp\.display\}[\s\S]*?<PopoverContent[^>]*>\s*\{timestamp\.full\}\s*<\/PopoverContent>/,
+    );
   });
 });

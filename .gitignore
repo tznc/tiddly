@@ -32,6 +32,11 @@ design-system
 .treq/*
 !.treq/workflows/
 e2e/.shots
+scripts/screenshot/web/.shots
+scripts/screenshot/web/test-results
 e2e/test-results
 e2e/.anki
 __pycache__/
+
+# Lean / Lake (LemmaScript verification)
+.lake

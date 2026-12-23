@@ -5,11 +5,15 @@ description: "Install Tiddly on macOS, Windows, Linux, iOS or Android, or build 
 
 # Install Tiddly
 
-Tiddly runs on macOS, Windows, Linux, iOS and Android. The current version is 0.1.
+Tiddly runs on macOS, Windows, Linux, iOS and Android.
 
 ## Download
 
 Get Tiddly for your system from the [download page](/download/). On iOS, install Tiddly from the App Store. On Android, install it from Google Play or from the APK file.
+
+## Open a wiki
+
+On desktop, [open a copy of an existing folder](../guides/open-tiddlywiki-folder.md), [transfer content from an HTML wiki](../guides/single-file-tiddlywiki.md) or [create a practice wiki](../tutorials/first-wiki.md). On a phone, Tiddly opens **My Wiki** on first launch.
 
 ## Build from source
 
@@ -18,7 +22,7 @@ You need Node.js 24 and Rust 1.94. The versions are in `mise.toml` at the root o
 1. Clone the repository:
 
    ```bash
-   git clone https://github.com/Ziinc/tiddly.git
+   git clone https://github.com/tznc/tiddly.git
    cd tiddly
    ```
 
@@ -35,14 +39,3 @@ You need Node.js 24 and Rust 1.94. The versions are in `mise.toml` at the root o
    ```
 
 To run Tiddly on a phone, you also need Xcode for iOS or the Android SDK for Android. Then run `npm run tauri ios dev` or `npm run tauri android dev`.
-
-## Open your first wiki
-
-On a computer:
-
-1. Click **Open Wiki…**.
-2. Select a folder.
-
-If the folder is empty, Tiddly creates a new wiki with a `GettingStarted` tiddler. If the folder already holds a wiki, Tiddly opens it as it is.
-
-On a phone, Tiddly opens a wiki called "My Wiki" the first time it starts.

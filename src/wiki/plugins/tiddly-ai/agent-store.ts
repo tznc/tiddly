@@ -15,6 +15,10 @@ export interface AgentChat {
   kind: AgentChatKind;
   title: string;
   provider: AiProvider;
+  /** Model id; required by the hosted and own-key providers, optional for the CLIs. */
+  model?: string;
+  /** The last hosted turn was refused for the plan (paid model or budget used up). */
+  upgradeRequired?: boolean;
   messages: ChatMessage[];
   /** Provider-side conversation id, used to resume the next turn. */
   providerSessionId?: string;
@@ -28,6 +32,7 @@ export interface AgentChat {
 export interface NewChat {
   title?: string;
   provider?: AiProvider;
+  model?: string;
   kind?: AgentChatKind;
   /** Restored history, e.g. the orchestrator's saved transcript. */
   messages?: ChatMessage[];
@@ -52,11 +57,14 @@ export const tiddlyTool = (event: Extract<AiEvent, { kind: "toolUse" }>): Tiddly
   return TIDDLY_TOOLS.find((tool) => tool === name) ?? null;
 };
 
-const inputText = (input: Record<string, unknown>, key: string) => (typeof input[key] === "string" ? (input[key] as string).trim() : "");
+const inputText = (input: Record<string, unknown>, key: string) =>
+  typeof input[key] === "string" ? (input[key] as string).trim() : "";
 
 /** Label for a board tool call, e.g. "Added card Shortlist". */
 const boardToolLabel = (name: "add_task" | "update_task", input: Record<string, unknown>) =>
-  name === "add_task" ? `Added card ${inputText(input, "title")}` : `Moved ${inputText(input, "title")} to ${inputText(input, "status")}`;
+  name === "add_task"
+    ? `Added card ${inputText(input, "title")}`
+    : `Moved ${inputText(input, "title")} to ${inputText(input, "status")}`;
 
 /** Short label for a tool call, e.g. "Edit Note.tid". */
 export const toolLabel = (event: Extract<AiEvent, { kind: "toolUse" }>) => {
@@ -71,7 +79,9 @@ export const toolLabel = (event: Extract<AiEvent, { kind: "toolUse" }>) => {
 const OPEN_CHAT_TOOL = /^(mcp__tiddly__)?open_chat$/;
 
 /** The chat an `open_chat` call asks for, or null for any other tool or a call without a title. */
-export const openChatRequest = (event: Extract<AiEvent, { kind: "toolUse" }>): { title: string; prompt: string; provider?: AiProvider } | null => {
+export const openChatRequest = (
+  event: Extract<AiEvent, { kind: "toolUse" }>,
+): { title: string; prompt: string; provider?: AiProvider } | null => {
   if (!OPEN_CHAT_TOOL.test(event.name)) return null;
   const input = (event.input ?? {}) as Record<string, unknown>;
   const title = typeof input.title === "string" ? input.title.trim() : "";
@@ -105,7 +115,9 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
   const recipient = (from: AgentChat, to: string) => {
     const name = to.trim().toLowerCase();
     return chats.find(
-      (chat) => chat.id !== from.id && (chat.title.toLowerCase() === name || (chat.kind === "orchestrator" && name === "orchestrator")),
+      (chat) =>
+        chat.id !== from.id &&
+        (chat.title.toLowerCase() === name || (chat.kind === "orchestrator" && name === "orchestrator")),
     );
   };
   const flushInbox = (id: string) => {
@@ -131,7 +143,14 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         listeners.delete(listener);
       };
     },
-    addChat: ({ title, provider = "claude", kind = "chat", messages = [], providerSessionId }: NewChat): string => {
+    addChat: ({
+      title,
+      provider = "claude",
+      model,
+      kind = "chat",
+      messages = [],
+      providerSessionId,
+    }: NewChat): string => {
       const id = kind === "orchestrator" ? "orchestrator" : `chat-${nextId++}`;
       const previous = find(id);
       const chat: AgentChat = {
@@ -139,6 +158,7 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
         kind,
         title: title ?? `Chat ${nextId}`,
         provider,
+        ...(model ? { model } : {}),
         messages,
         providerSessionId,
         running: false,
@@ -159,18 +179,35 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
     moveChat: (id: string, targetId: string) => {
       const target = chats.findIndex((chat) => chat.id === targetId);
       const moving = find(id);
-      if (!moving || target < 0 || id === targetId || moving.kind === "orchestrator" || chats[target].kind === "orchestrator") return;
+      if (
+        !moving ||
+        target < 0 ||
+        id === targetId ||
+        moving.kind === "orchestrator" ||
+        chats[target].kind === "orchestrator"
+      )
+        return;
       const rest = chats.filter((chat) => chat.id !== id);
       chats = [...rest.slice(0, target), moving, ...rest.slice(target)];
       listeners.forEach((listener) => listener());
     },
-    setOpen: (id: string, open: boolean) => update(id, (chat) => ({ ...chat, open, minimized: open ? false : chat.minimized })),
+    setOpen: (id: string, open: boolean) =>
+      update(id, (chat) => ({ ...chat, open, minimized: open ? false : chat.minimized })),
     setMinimized: (id: string, minimized: boolean) => update(id, (chat) => ({ ...chat, minimized })),
     /** Sessions belong to one provider, so switching starts a new conversation. */
-    setProvider: (id: string, provider: AiProvider) => {
+    setProvider: (id: string, provider: AiProvider, model?: string) => {
       store.stop(id);
-      update(id, (chat) => ({ ...chat, provider, messages: [], providerSessionId: undefined }));
+      update(id, (chat) => ({
+        ...chat,
+        provider,
+        model,
+        upgradeRequired: false,
+        messages: [],
+        providerSessionId: undefined,
+      }));
     },
+    /** The next turn uses `model`; the conversation continues. */
+    setModel: (id: string, model: string) => update(id, (chat) => ({ ...chat, model, upgradeRequired: false })),
     clear: (id: string) => {
       store.stop(id);
       update(id, (chat) => ({ ...chat, messages: [], providerSessionId: undefined }));
@@ -184,18 +221,25 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
       update(id, (current) => ({
         ...current,
         running: true,
-        messages: [...current.messages, { role: "user", text: prompt, tools: [] }, { role: "assistant", text: "", tools: [] }],
+        messages: [
+          ...current.messages,
+          { role: "user", text: prompt, tools: [] },
+          { role: "assistant", text: "", tools: [] },
+        ],
       }));
       try {
         const result = await api.run({
           prompt,
           provider: chat.provider,
+          model: chat.model,
           resumeSessionId: chat.providerSessionId,
           systemPrompt: options.systemPrompt?.(chat),
           chatTools: true,
           signal: controller.signal,
           onEvent: (event) => {
             if (event.kind === "textDelta") updateReply(id, (reply) => ({ ...reply, text: reply.text + event.text }));
+            if (event.kind === "quota" && event.upgradeRequired)
+              update(id, (current) => ({ ...current, upgradeRequired: true }));
             if (event.kind !== "toolUse") return;
             const tool = tiddlyTool(event);
             const input = (event.input ?? {}) as Record<string, unknown>;
@@ -218,7 +262,11 @@ export const createAgentStore = (api: TiddlyAiApi, options: AgentStoreOptions = 
             if (tool) options.onToolUse?.(find(id) ?? chat, tool, input);
           },
         });
-        update(id, (current) => ({ ...current, providerSessionId: result.providerSessionId ?? current.providerSessionId }));
+        update(id, (current) => ({
+          ...current,
+          upgradeRequired: false,
+          providerSessionId: result.providerSessionId ?? current.providerSessionId,
+        }));
         updateReply(id, (reply) => ({ ...reply, text: result.text }));
       } catch (error) {
         updateReply(id, (reply) => ({ ...reply, error: error instanceof Error ? error.message : String(error) }));
