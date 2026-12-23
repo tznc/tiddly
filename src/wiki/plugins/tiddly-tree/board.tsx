@@ -90,6 +90,7 @@ function deleteCardCascade(nodes: TreeNodeMap, title: string): void {
 const HOVER_DELAY_MS = 200;
 
 type Cursor = { start: number; end: number };
+type NewCard = { title: string; from: string };
 
 export type CardAction = "edit" | "addChild" | "addAfter" | "outdent" | "indent" | "moveUp" | "moveDown" | "delete";
 
@@ -114,6 +115,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const savedTextRef = useRef("");
   // Where the cursor was, for an edited card that an action moves to another column. Null when editing starts.
   const cursorRef = useRef<Cursor | null>(null);
+  // The card made by the current edit, and the card to go back to when it is left without text.
+  const newCardRef = useRef<NewCard | null>(null);
   // The card under the first press of a click or double-click. Closing an editor and selecting a card both move the
   // cards, so another card can be under the pointer by the release or the second click.
   const pressedCardRef = useRef<string | null>(null);
@@ -159,6 +162,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 
   const openEditor = (title: string, overrideText?: string): void => {
     cursorRef.current = null;
+    newCardRef.current = null;
     setEditingTitle(title);
     savedTextRef.current = $tw.wiki.getTiddlerText(title, "");
     draftRef.current = overrideText ?? savedTextRef.current;
@@ -183,10 +187,21 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     savedTextRef.current = draftRef.current;
   };
 
+  /** The card made by the current edit, when it has no text and can go. */
+  const unusedNewCard = (): NewCard | null => {
+    const card = newCardRef.current;
+    if (!card || card.title !== editingTitle) return null;
+    return draftRef.current.trim() || $tw.wiki.getTiddlerText(card.title, "").trim() ? null : card;
+  };
+
   /** Runs when the text loses focus. The focus stays where it went, so the next keys do not reach the board. */
   const commitEdit = (): void => {
     if (!editingTitle) return;
-    saveDraft();
+    const unused = unusedNewCard();
+    if (unused) {
+      $tw.wiki.deleteTiddler(unused.title);
+      select(unused.from);
+    } else saveDraft();
     setEditingTitle(null);
   };
 
@@ -204,26 +219,23 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     (toolbar?.querySelector<HTMLElement>('button[tabindex="0"]') ?? toolbar?.querySelector("button"))?.focus();
   };
 
-  const cancelEdit = (): void => {
-    setEditingTitle(null);
-    focusBoard();
+  const startNewCard = (placement: Placement): void => {
+    const unused = placement.parent === editingTitle ? null : unusedNewCard();
+    if (!unused) saveDraft();
+    const created = createCard(rootTitle, placement);
+    if (unused) $tw.wiki.deleteTiddler(unused.title);
+    select(created);
+    openEditor(created, "");
+    newCardRef.current = { title: created, from: unused?.from ?? selected };
   };
 
   const addSiblingAfter = (title: string): void => {
     const placement = computeAddSiblingAfter(nodes, title);
-    if (!placement) return;
-    saveDraft();
-    const created = createCard(rootTitle, placement);
-    select(created);
-    openEditor(created, "");
+    if (placement) startNewCard(placement);
   };
 
   const addChild = (parentTitle: string): void => {
-    const placement = computeAddChild(nodes, parentTitle);
-    saveDraft();
-    const created = createCard(rootTitle, placement);
-    select(created);
-    openEditor(created, "");
+    startNewCard(computeAddChild(nodes, parentTitle));
   };
 
   const addFirstCard = (): void => {
@@ -337,7 +349,11 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 
   const handlers: CardHandlers = {
     addChild,
-    cancelEdit,
+    addAfterEdited: () => {
+      // Without text there is nothing to go on from, so pressing the keys again leaves no row of empty cards.
+      if (editingTitle && draftRef.current.trim() !== "") addSiblingAfter(editingTitle);
+    },
+    leaveEditor: focusBoard,
     editBlur: handleEditBlur,
     leaveToToolbar: focusToolbar,
     hover,
@@ -358,7 +374,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
         )}
         <span className="truncate text-[13.5px] font-semibold text-foreground">{rootTitle}</span>
         <span className="ml-auto text-[11px] text-muted-foreground">
-          ↑↓←→ move · Enter edit · ⌘Enter new card · Tab indent · ⇧Tab outdent · ⌥F10 actions
+          ↑↓←→ move · Enter edit · Esc save · ⌘Enter new card · Tab indent · ⇧Tab outdent · ⌥F10 actions
         </span>
       </div>
       <div
@@ -428,7 +444,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 /** What a card needs from the board. */
 interface CardHandlers {
   addChild: (parent: string) => void;
-  cancelEdit: () => void;
+  addAfterEdited: () => void;
+  leaveEditor: () => void;
   editBlur: (event: ReactFocusEvent<HTMLElement>) => void;
   leaveToToolbar: () => void;
   hover: (title: string | null) => void;
@@ -466,10 +483,17 @@ function Column({ groups, selectedTitle, editingTitle, branch, handlersRef }: Co
             ))}
             <button
               type="button"
-              className="rounded-md border border-dashed border-border px-3 py-2 text-left text-[12px] text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+              className="flex justify-between rounded-md border border-dashed border-border px-3 py-2 text-left text-[12px] text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+              // Keeps the editor open until the click. Closing it on the press would move the button away.
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => handlersRef.current?.addChild(parent)}
             >
               {cards.length > 0 ? "+ Add card" : "+ Add child card"}
+              {cards.includes(selectedTitle) && (
+                <kbd aria-hidden className="font-sans">
+                  ⌘Enter
+                </kbd>
+              )}
             </button>
           </div>
         ))}
@@ -535,12 +559,17 @@ const Card = memo(function Card({ title, text, selected, editing, dimmed, handle
             board().cursorRef.current = { start: currentTarget.selectionStart, end: currentTarget.selectionEnd };
           }}
           onKeyDown={(event) => {
+            // The keys belong to an input method. WebKit reports the one that ends it only as key code 229.
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === "Tab" && !event.shiftKey) {
               event.preventDefault();
               board().leaveToToolbar();
-            } else if (event.key === "Escape" || ((event.metaKey || event.ctrlKey) && event.key === "Enter")) {
+            } else if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
               event.preventDefault();
-              board().cancelEdit();
+              if (!event.repeat) board().addAfterEdited();
+            } else if (event.key === "Escape") {
+              event.preventDefault();
+              board().leaveEditor();
             }
           }}
           onBlur={(event) => board().editBlur(event)}
