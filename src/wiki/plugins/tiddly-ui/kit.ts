@@ -44,6 +44,8 @@ export { Tabs, TabsTrigger } from "../components/ui/tabs";
 export { Textarea } from "../components/ui/textarea";
 export { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 
+export { type PluginProps, type PluginWiki, widget } from "./widget";
+
 export { React };
 
 /** `React.createElement`, for plugins written without JSX. */

@@ -1,0 +1,10 @@
+title: $:/plugins/tiddly-dashboard/note-types/dashboard
+tags: $:/tags/tiddly/note-type
+caption: Dashboard
+description: A page of tiles you choose
+icon: gauge
+order: 55
+focus: none
+new-tags: $:/tags/Dashboard
+
+<$action-new-dashboard/>
