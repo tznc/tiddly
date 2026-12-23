@@ -56,7 +56,7 @@ describe("flashcard review", () => {
     await user.click(await iframeQueries.findByRole("button", { name: "Check again" }));
     await iframeQueries.findByText("All caught up");
     expect(iframeQueries.queryByText("What is the capital of France?")).toBeNull();
-  }, 20000);
+  });
 
   it("renders cloze deletions in the note and asks each one in review", async () => {
     render(<App />);

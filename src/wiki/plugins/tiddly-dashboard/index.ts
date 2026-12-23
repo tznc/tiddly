@@ -32,7 +32,7 @@ import { __iconNode as chevronRightIcon } from "lucide-react/dist/esm/icons/chev
 import { __iconNode as pinOffIcon } from "lucide-react/dist/esm/icons/pin-off.js";
 import { __iconNode as pinIcon } from "lucide-react/dist/esm/icons/pin.js";
 import { lucideSvg } from "../lib/lucide-dom";
-import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
+import { keepFocus, tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import { parseTwList, stringifyTwList } from "../shared-tags";
 import { TRASH_STORE_TITLE, parseStore } from "../tiddly-trash/trash-core";
@@ -59,6 +59,7 @@ type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   getTiddlerText(title: string, defaultText?: string): string;
   addTiddler(tiddler: unknown): void;
+  addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
   deleteTiddler?(title: string): void;
   filterTiddlers(filter: string, widgetCtx?: unknown): string[];
   parseFilter(filter: string): unknown;
@@ -156,12 +157,16 @@ NotesHomeWidget.prototype.refresh = function (this: NotesHomeInstance, changedTi
   const significant = Object.keys(changedTiddlers).some((title) => !title.startsWith("$:/temp/"));
   if (significant) {
     const container = this.domNodes[0] as HTMLElement | undefined;
-    if (container) {
-      container.replaceChildren();
-      this.renderNotes(container);
-    }
+    if (container) this.redraw(container);
   }
   return false;
+};
+
+NotesHomeWidget.prototype.redraw = function (this: NotesHomeInstance, container: HTMLElement) {
+  keepFocus(container, () => {
+    container.replaceChildren();
+    this.renderNotes(container);
+  });
 };
 
 function listNoteCandidates(wiki: Wiki): HomeCandidate[] {
@@ -196,11 +201,6 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
   const wiki = this.wiki;
   const trashed = trashedTitleSet(wiki);
   const { pinned, recent } = computeHomeSections(listNoteCandidates(wiki), trashed);
-  const rerender = () => {
-    container.replaceChildren();
-    this.renderNotes(container);
-  };
-
   const mkCard = (title: string, isPinned: boolean): HTMLElement => {
     const tiddler = wiki.getTiddler(title);
     const fields = tiddler?.fields ?? {};
@@ -213,11 +213,12 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
     pinBtn.type = "button";
     pinBtn.className = "home-note-pin-btn";
     pinBtn.setAttribute("aria-label", isPinned ? "Unpin note" : "Pin note to top of Home");
+    pinBtn.dataset.focusKey = `pin:${title}`;
     pinBtn.title = isPinned ? "Unpin" : "Pin to top";
     pinBtn.append(lucideSvg(isPinned ? pinOffIcon : pinIcon, 14));
     pinBtn.onclick = () => {
       toggleNotePinned(wiki, title);
-      rerender();
+      this.redraw(container);
     };
 
     card.append(openBtn, tileText(excerpt(wiki.getTiddler(title)?.fields.text) || "(No text)"), pinBtn);
@@ -280,16 +281,19 @@ HomeGridWidget.prototype.refresh = function (this: HomeGridInstance, changedTidd
   const significant = Object.keys(changedTiddlers).some(
     (title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/popup/"),
   );
-  if (significant) {
-    const body = this.domNodes[0]?.lastElementChild as HTMLElement | undefined;
-    if (body) {
-      for (const child of this.childWidgets) child.destroy?.();
-      this.childWidgets = [];
-      body.replaceChildren();
-      this.renderGrid(body);
-    }
-  }
+  if (significant) this.redraw();
   return false;
+};
+
+HomeGridWidget.prototype.redraw = function (this: HomeGridInstance) {
+  const body = this.domNodes[0]?.lastElementChild as HTMLElement | undefined;
+  if (!body) return;
+  keepFocus(body, () => {
+    for (const child of this.childWidgets) child.destroy?.();
+    this.childWidgets = [];
+    body.replaceChildren();
+    this.renderGrid(body);
+  });
 };
 
 interface HomeWidgetDescriptor {
@@ -499,11 +503,29 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   );
 };
 
+/**
+ * Scrolls to the top when a note or page opens at the top of the river. TiddlyWiki scrolls the
+ * window for this, but in the app the river has its own scroll area.
+ */
+const scrollToNewTopItem = (wiki: Wiki) => {
+  let before = wiki.getTiddlerList("$:/StoryList");
+  wiki.addEventListener("change", (changes: Record<string, unknown>) => {
+    if (!changes["$:/StoryList"]) return;
+    const story = wiki.getTiddlerList("$:/StoryList");
+    if (story[0] && !before.includes(story[0])) {
+      const river = document.querySelector("main");
+      if (river) river.scrollTop = 0;
+    }
+    before = story;
+  });
+};
+
 if (typeof $tw !== "undefined" && $tw.browser) {
   exports["tiddly-notes-home-widget"] = NotesHomeWidget;
   exports["tiddly-dashboard"] = HomeGridWidget;
   // The name before the rename. Saved copies of the Home page and user pages still embed it.
   exports["tiddly-home-grid"] = HomeGridWidget;
+  if ($tw.wiki) scrollToNewTopItem($tw.wiki);
   window.addEventListener(NEW_DASHBOARD_EVENT, () => openForNaming(createDashboard($tw.wiki)));
   registerPaletteCommands($tw, [
     {
