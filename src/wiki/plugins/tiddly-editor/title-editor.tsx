@@ -43,6 +43,17 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
     }
   }, [tiddlerTitle]);
 
+  /** Saving under a title that is taken would overwrite that tiddler. */
+  const refuseTakenTitle = (): boolean => {
+    const newTitle = ref.current?.textContent?.trim() ?? "";
+    const originalTitle = getTitle();
+    if (!ref.current || !newTitle || newTitle === originalTitle) return false;
+    if (!$tw.wiki.tiddlerExists(newTitle) && !$tw.wiki.isShadowTiddler(newTitle)) return false;
+    ref.current.textContent = originalTitle;
+    setTakenTitle(newTitle);
+    return true;
+  };
+
   const commit = () => {
     const newTitle = ref.current?.textContent?.trim() ?? "";
     const originalTitle = getTitle();
@@ -53,12 +64,7 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
     const existing = $tw.wiki.getTiddler(tiddlerTitle);
     if (!existing) return;
     if (newTitle === originalTitle) return;
-    // Saving under a title that is taken would overwrite that tiddler.
-    if ($tw.wiki.tiddlerExists(newTitle) || $tw.wiki.isShadowTiddler(newTitle)) {
-      if (ref.current) ref.current.textContent = originalTitle;
-      setTakenTitle(newTitle);
-      return;
-    }
+    if (refuseTakenTitle()) return;
     $tw.wiki.addTiddler(new $tw.Tiddler(existing, { title: newTitle }));
     // A tree's cards name it as their root and parent, so they follow the new title.
     const renamed = new Map([[tiddlerTitle, newTitle]]);
@@ -81,6 +87,10 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Enter") {
       e.preventDefault();
+      if (refuseTakenTitle()) {
+        if (ref.current) window.getSelection()?.selectAllChildren(ref.current);
+        return;
+      }
       ref.current?.blur();
     }
     if (e.key === "Escape") {
