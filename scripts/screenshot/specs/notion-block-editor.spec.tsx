@@ -62,10 +62,9 @@ it("captures the wikitext block editor rendering a raw HTML block and swapping t
 
   const { default: userEvent } = await import("@testing-library/user-event");
   const user = userEvent.setup({ document: iframeDoc as unknown as Document });
-  // jsdom has no layout, so ProseMirror cannot select the block under the mouse, and the focus that
-  // comes with the first click redraws the block before the click lands. A browser needs one click.
   await user.click(calloutDiv);
-  await user.click(await iframeQueries.findByText("Hello from raw HTML"));
+  const calloutRedrawnByFocus = await iframeQueries.findByText("Hello from raw HTML");
+  await user.click(calloutRedrawnByFocus);
 
   const textarea = await waitFor(
     () => {

@@ -65,9 +65,9 @@ it("captures editing a text/x-org tiddler as Org source", async () => {
   });
 
   await user.click(editor);
-  // The store puts a #+TITLE line first. Step over it to the first heading: jsdom has no lines to move down.
   const titleLine = `#+TITLE: ${TITLE}\n`;
-  await user.keyboard(`{Control>}{Home}{/Control}{ArrowRight>${titleLine.length}/}{Alt>}{ArrowDown}{/Alt}`);
+  const toFirstHeading = `{Control>}{Home}{/Control}{ArrowRight>${titleLine.length}/}`;
+  await user.keyboard(`${toFirstHeading}{Alt>}{ArrowDown}{/Alt}`);
   await waitFor(() =>
     expect(draftText()).toBe(
       `${titleLine}* WAIT Hear back from facilities\n${ORG.replace("* WAIT Hear back from facilities\n", "")}`.trimEnd() +
