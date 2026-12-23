@@ -25,7 +25,7 @@ export interface AddTileProps {
 }
 
 const KINDS = {
-  tag: { icon: Tag, label: "Notes with a tag", hint: "Search tags", empty: "No tags yet. Add a tag to a note first." },
+  tag: { icon: Tag, label: "Notes with a tag", hint: "Search tags", empty: "No tag matches." },
   filter: { icon: Funnel, label: "Recent, all or untagged notes", hint: "Search lists", empty: "No list matches." },
   note: { icon: FileText, label: "One note", hint: "Search notes", empty: "No note matches." },
   links: { icon: Link, label: "Links", hint: "Search notes or paste a web address", empty: "No note matches." },
@@ -36,17 +36,31 @@ const ROW =
   "flex w-full cursor-pointer items-center gap-2.5 rounded-md border-0 bg-transparent px-2 py-2 text-left text-sm text-foreground outline-none hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground pointer-coarse:min-h-11 [&_svg]:size-4 [&_svg]:shrink-0";
 const MAX_ROWS = 50;
 
-function Picker({ kind, choices, add }: { kind: Kind; choices: TileChoices; add: AddTileProps["add"] }) {
+interface PickerProps {
+  kind: Kind;
+  choices: TileChoices;
+  add: AddTileProps["add"];
+  links: string[];
+  setLinks: (links: string[]) => void;
+}
+
+function Picker({ kind, choices, add, links, setLinks }: PickerProps) {
   const [query, setQuery] = useState("");
-  const [links, setLinks] = useState<string[]>([]);
-  const { hint, empty } = KINDS[kind];
-  const isAddress = kind === "links" && /^https?:\/\/\S+$/i.test(query.trim());
+  const { hint } = KINDS[kind];
+  const empty =
+    kind === "tag" && choices.tags.length === 0 ? "No tags yet. Add a tag to a note first." : KINDS[kind].empty;
+  const typed = query.trim();
+  const isFull = /^https?:\/\/\S+$/i.test(typed);
+  const isAddress = kind === "links" && (isFull || /^([\w-]+\.)+[a-z]{2,}([/?#:]\S*)?$/i.test(typed));
+  const address = isFull ? typed : `https://${typed}`;
+  // A full address counts without choosing it first. "example.com" could also be a search for a note.
+  const picked = isAddress && isFull && !links.includes(address) ? [...links, address] : links;
   const rows = {
     tag: choices.tags,
     filter: choices.filters,
     note: choices.notes.map((title) => ({ label: title, tile: { note: title } })),
     links: [...new Set([...links, ...choices.notes])].map((title) => ({ label: title, tile: {} })),
-  }[kind].filter(({ label }) => label.toLowerCase().includes(query.trim().toLowerCase()));
+  }[kind].filter(({ label }) => label.toLowerCase().includes(typed.toLowerCase()));
 
   const toggle = (link: string) =>
     setLinks(links.includes(link) ? links.filter((other) => other !== link) : [...links, link]);
@@ -61,15 +75,15 @@ function Picker({ kind, choices, add }: { kind: Kind; choices: TileChoices; add:
           className="h-10 w-full shrink-0 rounded-md border border-input bg-transparent px-3 text-base text-foreground outline-none placeholder:text-muted-foreground focus-visible:border-ring md:text-sm"
         />
         <Command.List className="mt-2 max-h-[40vh] overflow-y-auto">
-          {isAddress && !links.includes(query.trim()) && (
+          {isAddress && !links.includes(address) && (
             <Command.Item
               className={ROW}
               onSelect={() => {
-                toggle(query.trim());
+                toggle(address);
                 setQuery("");
               }}
             >
-              <Plus aria-hidden /> <span className="truncate">Add {query.trim()}</span>
+              <Plus aria-hidden /> <span className="truncate">Add {address}</span>
             </Command.Item>
           )}
           {rows.slice(0, MAX_ROWS).map(({ label, tile }, index) => (
@@ -93,10 +107,10 @@ function Picker({ kind, choices, add }: { kind: Kind; choices: TileChoices; add:
         <DialogFooter className="mt-2">
           <Button
             className="justify-center"
-            disabled={links.length === 0}
-            onClick={() => add({ links: stringifyTwList(links), title: "Links" }, "Links")}
+            disabled={picked.length === 0}
+            onClick={() => add({ links: stringifyTwList(picked), title: "Links" }, "Links")}
           >
-            {links.length < 2 ? "Add link" : `Add ${links.length} links`}
+            {picked.length < 2 ? "Add link" : `Add ${picked.length} links`}
           </Button>
         </DialogFooter>
       )}
@@ -106,6 +120,8 @@ function Picker({ kind, choices, add }: { kind: Kind; choices: TileChoices; add:
 
 function AddTileBody({ cards, choices, add }: AddTileProps): ReactElement {
   const [kind, setKind] = useState<Kind>();
+  // Kept here, so that Back does not lose them.
+  const [links, setLinks] = useState<string[]>([]);
   const [read] = useState(choices);
   return (
     <>
@@ -119,7 +135,7 @@ function AddTileBody({ cards, choices, add }: AddTileProps): ReactElement {
       </div>
       <DialogDescription className="sr-only">Choose what the tile shows.</DialogDescription>
       {kind ? (
-        <Picker key={kind} kind={kind} choices={read} add={add} />
+        <Picker key={kind} kind={kind} choices={read} add={add} links={links} setLinks={setLinks} />
       ) : (
         <DialogBody>
           {Object.entries(KINDS).map(([name, { icon: Icon, label }]) => (

@@ -359,6 +359,30 @@ describe("home integration", () => {
     );
   });
 
+  it("says that no tag matches, takes a web address as typed, and keeps the picked links after Back", async () => {
+    const { iframeDoc, iframeQueries, user } = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: dashboardText() },
+      Dune: { tags: "Book", text: "Sand" },
+    });
+    const press = async (name: string) => user.click(await iframeQueries.findByRole("button", { name }));
+    await press("Reading");
+    await press("Add tile");
+    await press("Notes with a tag");
+    await user.type(await iframeQueries.findByRole("combobox"), "zzz");
+    await iframeQueries.findByText("No tag matches.");
+
+    await press("Back");
+    await press("Links");
+    await user.type(await iframeQueries.findByRole("combobox"), "example.com");
+    await user.click(await iframeQueries.findByRole("option", { name: "Add https://example.com" }));
+    await press("Back");
+    await press("Links");
+    await user.type(await iframeQueries.findByRole("combobox"), "https://tiddly.app/docs");
+    await press("Add 2 links");
+    await waitFor(() => frame(iframeDoc, "Reading").getByText("example.com"));
+    frame(iframeDoc, "Reading").getByText("tiddly.app/docs");
+  });
+
   it("undoes only the removal when the dashboard changed since, and moves the focus along", async () => {
     const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
       Reading: { ...DASHBOARD_FIELDS, text: dashboardText('<$tile note="A"/>') },
