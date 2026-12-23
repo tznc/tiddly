@@ -14,6 +14,7 @@ export default defineConfig({
         runScripts: "dangerously",
       },
     },
+    globalSetup: "./tests/wiki-page.ts",
     setupFiles: ["./tests/setup.ts", "./scripts/screenshot/vitest-setup.ts"],
     include: ["scripts/screenshot/specs/**/*.spec.tsx"],
   },
