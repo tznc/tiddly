@@ -32,6 +32,7 @@ import {
 import { runPreview } from "./plugin-preview";
 import { Anchor } from "../plugins/components/anchor";
 import { installConfirmDialog } from "../plugins/components/confirm-dialog";
+import { installLeaveWiki, type LeaveWiki } from "./leave-wiki";
 import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
 import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
@@ -243,6 +244,8 @@ function reloadPage(): void {
   }
 }
 
+let leaveWiki: LeaveWiki = (change) => change();
+
 type HeaderSubwikiRecord = {
   id: string;
   name: string;
@@ -400,6 +403,8 @@ function Header({
     return () => window.removeEventListener("mousedown", onDown, true);
   }, [menuOpen]);
 
+  const showError = (error: unknown) => setToast({ message: errorMessage(error), outputDir: "" });
+
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 6000);
@@ -475,7 +480,7 @@ function Header({
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  void switchToMainWiki().then(() => reloadPage());
+                  leaveWiki(() => switchToMainWiki().then(reloadPage)).catch(showError);
                 }}
               >
                 {siteTitle || "Main wiki"}
@@ -491,7 +496,7 @@ function Header({
                   type="button"
                   onClick={() => {
                     setMenuOpen(false);
-                    void switchToSubwiki(entry.id).then(() => reloadPage());
+                    leaveWiki(() => switchToSubwiki(entry.id).then(reloadPage)).catch(showError);
                   }}
                 >
                   {entry?.name}
@@ -543,7 +548,7 @@ function Header({
                     // This item goes away with the menu, so the focus returns to the menu button.
                     menuRootRef.current?.querySelector("button")?.focus();
                     setMenuOpen(false);
-                    void deleteActiveSubwiki();
+                    deleteActiveSubwiki().catch(showError);
                   }}
                 >
                   Delete subwiki…
@@ -952,21 +957,23 @@ function Header({
           <div className="text-sm font-semibold text-foreground">{toast.message}</div>
           <div className="mt-1 break-all text-xs text-muted-foreground">{toast.outputDir}</div>
           <div className="mt-2 flex items-center gap-2">
-            <button
-              type="button"
-              className="rounded-md border border-border bg-muted px-2.5 py-1 text-xs text-foreground"
-              onClick={() => {
-                const bridge = (
-                  window as typeof window & {
-                    __TW_TAURI_BRIDGE__?: { open_directory?: (path: string) => Promise<void> };
-                  }
-                ).__TW_TAURI_BRIDGE__;
-                if (!bridge?.open_directory) return;
-                void bridge.open_directory(toast.outputDir);
-              }}
-            >
-              {/Mac|iPhone|iPad/.test(navigator.userAgent) ? "Open in Finder" : "Open Folder"}
-            </button>
+            {toast.outputDir && (
+              <button
+                type="button"
+                className="rounded-md border border-border bg-muted px-2.5 py-1 text-xs text-foreground"
+                onClick={() => {
+                  const bridge = (
+                    window as typeof window & {
+                      __TW_TAURI_BRIDGE__?: { open_directory?: (path: string) => Promise<void> };
+                    }
+                  ).__TW_TAURI_BRIDGE__;
+                  if (!bridge?.open_directory) return;
+                  void bridge.open_directory(toast.outputDir);
+                }}
+              >
+                {/Mac|iPhone|iPad/.test(navigator.userAgent) ? "Open in Finder" : "Open Folder"}
+              </button>
+            )}
             <button
               type="button"
               className="rounded-md border border-border bg-transparent px-2.5 py-1 text-xs text-muted-foreground"
@@ -2306,9 +2313,11 @@ class HeaderWidget extends ReactWidget {
       action: "Delete subwiki",
     });
     if (!confirmed) return;
-    const { subwikis } = await bridge.subwiki_list();
-    if (subwikis?.some((entry) => entry.id === active.id)) await bridge.subwiki_delete(active.id);
-    reloadPage();
+    await leaveWiki(async () => {
+      const { subwikis } = await bridge.subwiki_list();
+      if (subwikis?.some((entry) => entry.id === active.id)) await bridge.subwiki_delete(active.id);
+      reloadPage();
+    });
   };
 
   private exportWikis = async (options: {
@@ -2656,6 +2665,7 @@ if ($tw.browser) {
   installConfirmDialog();
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
   installPluginTools(window, $tw as unknown as Parameters<typeof installPluginTools>[1]);
+  leaveWiki = installLeaveWiki(window, () => $tw.syncer as ReturnType<Parameters<typeof installLeaveWiki>[1]>);
   installMarkdownConvert(window, $tw as unknown as Parameters<typeof installMarkdownConvert>[1]);
   void runPreview(window, $tw as unknown as Parameters<typeof runPreview>[1]);
 }

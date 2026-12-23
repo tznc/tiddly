@@ -131,6 +131,7 @@ interface SyncAdaptor {
   saveTiddler(tiddler: Tiddler, callback: SaveTiddlerCallback, options?: SaveTiddlerOptions): void;
   loadTiddler(title: string, callback: LoadTiddlerCallback): void;
   deleteTiddler(title: string, callback: DeleteTiddlerCallback, options?: DeleteTiddlerOptions): void;
+  flush(): Promise<void>;
 }
 
 interface SyncAdaptorConstructor {
@@ -155,6 +156,7 @@ type LocalAdaptorInstance = SyncAdaptor & {
   pendingSaveQueue: Record<string, PendingSaveEntry>;
   flushTimer: ReturnType<typeof setTimeout> | null;
   flushInProgress: Promise<void> | null;
+  saveError: Error | null;
   hasPendingEdits: boolean;
 };
 
@@ -262,6 +264,7 @@ type PendingSaveEntry = {
     }
     instance.logger.log("flushPendingSaves: start", { reason, pending: entries.length });
     instance.pendingSaveQueue = Object.create(null) as Record<string, PendingSaveEntry>;
+    instance.saveError = null;
     const bridge = getBridge();
     const failed: Record<string, PendingSaveEntry> = Object.create(null) as Record<string, PendingSaveEntry>;
     instance.flushInProgress = Promise.all(
@@ -297,6 +300,7 @@ type PendingSaveEntry = {
       .catch((payload: unknown) => {
         const details = payload as { title?: string; error?: unknown };
         const err = toError(details?.error ?? payload);
+        instance.saveError = err;
         instance.logger.log("flushPendingSaves: error", {
           reason,
           failedTitle: details?.title ?? "unknown",
@@ -337,6 +341,7 @@ type PendingSaveEntry = {
     this.pendingSaveQueue = Object.create(null) as Record<string, PendingSaveEntry>;
     this.flushTimer = null;
     this.flushInProgress = null;
+    this.saveError = null;
     this.hasPendingEdits = false;
     this.logger.log("constructed LocalTauriAdaptor");
     if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
@@ -552,6 +557,11 @@ type PendingSaveEntry = {
         this.logger.log("loadTiddler: error", title, err);
         callback(err);
       });
+  };
+
+  LocalTauriAdaptor.prototype.flush = async function (this: LocalAdaptorInstance) {
+    await flushPendingSaves(this, "leave-wiki");
+    if (this.saveError) throw this.saveError;
   };
 
   /**
