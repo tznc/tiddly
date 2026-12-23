@@ -57,8 +57,11 @@ pub(crate) fn content_hash(fields: &TwFields) -> String {
         if VOLATILE_FIELDS.contains(&name.as_str()) {
             continue;
         }
-        for part in [name.as_bytes(), b"\0", value.as_bytes(), b"\0"] {
+        for part in [name, value] {
+            // Escape the separator, so one field cannot hash like several.
+            let part = part.replace('\u{1}', "\u{1}1").replace('\0', "\u{1}0");
             hasher.update(part);
+            hasher.update(b"\0");
         }
     }
     to_hex(&hasher.finalize())
@@ -323,6 +326,28 @@ mod tests {
 
         approve(&mut store, &KEY);
         assert!(store.plugin_boot_state(&[KEY]).pending.is_empty());
+    }
+
+    #[test]
+    fn a_separator_inside_a_field_cannot_stand_for_other_fields() {
+        let temp = tempdir().expect("temp");
+        let mut store = store_with_pack(&temp);
+        let rest = |text: &str| {
+            format!("plugin-type\0plugin\0text\0{text}\0title\0{TITLE}\0type\0application/json")
+        };
+        let (mut shown, mut other) = (pack("{}"), pack("evil"));
+        shown.insert("a".into(), format!("\0{}\0z", rest("evil")));
+        other.insert("a".into(), String::new());
+        other.insert("z".into(), rest("{}"));
+
+        store.save_tiddler(TITLE, shown).expect("save");
+        approve(&mut store, &KEY);
+        store.save_tiddler(TITLE, other).expect("edit");
+        let reopened = WikiStore::new(temp.path().join("wiki")).expect("reopen");
+        assert_eq!(
+            reopened.plugin_boot_state(&[KEY]).pending,
+            vec![TITLE.to_string()]
+        );
     }
 
     #[test]
