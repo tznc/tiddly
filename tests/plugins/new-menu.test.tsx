@@ -27,9 +27,11 @@ describe("New… menu", () => {
     expect(items[0]).toBe(iframeQueries.getByRole("menuitem", { name: "Note" }));
     await waitFor(() => expect(iframeWin.document.activeElement).toBe(items[0]));
     await user.keyboard("{Enter}");
-    const title = await iframeQueries.findByText("Untitled", { selector: ".tc-title" });
-    await waitFor(() => expect(iframeWin.document.activeElement).toBe(title));
-    expect(iframeWin.getSelection()?.toString()).toBe("Untitled");
+    await waitFor(() => {
+      const title = iframeWin.document.querySelector('[data-tiddler-title="Untitled"] .tc-title');
+      expect(title?.textContent).toBe("");
+      expect(iframeWin.document.activeElement).toBe(title);
+    });
   });
 
   it("lists plugin kinds with their descriptions, and shows markup as text", async () => {

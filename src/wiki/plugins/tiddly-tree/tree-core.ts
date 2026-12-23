@@ -52,11 +52,18 @@ export function buildNodeMap(tiddlers: readonly NodeTiddlerLike[]): TreeNodeMap 
   return nodes;
 }
 
+/** Children of every card in `parents`, grouped in the order of `parents`. One pass over the tree. */
 //@ extern
-export function childrenOf(nodes: TreeNodeMap, parentTitle: string): string[] {
+export function childrenOfAll(nodes: TreeNodeMap, parents: readonly string[]): string[] {
+  const rank = new Map(parents.map((title, index) => [title, index]));
+  const rankOf = (title: string) => rank.get(nodes[title].parent) ?? 0;
   return Object.keys(nodes)
-    .filter((title) => nodes[title].parent === parentTitle)
-    .sort((a, b) => nodes[a].order - nodes[b].order || a.localeCompare(b));
+    .filter((title) => rank.has(nodes[title].parent))
+    .sort((a, b) => rankOf(a) - rankOf(b) || nodes[a].order - nodes[b].order || a.localeCompare(b));
+}
+
+export function childrenOf(nodes: TreeNodeMap, parentTitle: string): string[] {
+  return childrenOfAll(nodes, [parentTitle]);
 }
 
 export function siblingsOf(nodes: TreeNodeMap, title: string): string[] {
@@ -145,17 +152,14 @@ export function computeMoveDown(nodes: TreeNodeMap, title: string): Placement | 
 
 /** All descendants of `title`, breadth-first. Each card is listed once, even under a `tree-parent` cycle. */
 export function descendantsOf(nodes: TreeNodeMap, title: string): string[] {
-  const out: string[] = [];
   const seen = new Set<string>([title]);
-  const queue = [...childrenOf(nodes, title)];
-  while (queue.length) {
-    const next = queue.shift() as string;
-    if (seen.has(next)) continue;
-    seen.add(next);
-    out.push(next);
-    queue.push(...childrenOf(nodes, next));
+  let level = [title];
+  while (level.length > 0) {
+    level = childrenOfAll(nodes, level).filter((child) => !seen.has(child));
+    for (const child of level) seen.add(child);
   }
-  return out;
+  seen.delete(title);
+  return [...seen];
 }
 
 /** Selection to fall back to once `title` is removed. */
@@ -185,39 +189,44 @@ export function pathToRoot(nodes: TreeNodeMap, rootTitle: string, title: string)
 }
 
 /**
- * Columns to render for the fan-out board: column 0 is the top-level cards
- * of `rootTitle`, each later column is the children of the card selected in
- * the column before it. Stops at the first column with no children, or once
- * `selectedPath` runs out.
+ * Every card of the tree by depth, in reading order: column 0 is the
+ * top-level cards of `rootTitle`, each later column the children of all cards
+ * in the column before it. `maxDepth` (the number of cards is always enough)
+ * ends the loop on a `tree-parent` cycle through the root.
  */
-export function columnsForSelection(
-  nodes: TreeNodeMap,
-  rootTitle: string,
-  selectedPath: readonly string[],
-): string[][] {
+export function columnsByDepth(nodes: TreeNodeMap, rootTitle: string, maxDepth: number): string[][] {
   //@ verify
-  //@ ensures \result.length <= selectedPath.length + 1
+  //@ type maxDepth nat
+  //@ ensures \result.length <= maxDepth
   //@ ensures forall(k: nat, k < \result.length ==> \result[k].length > 0)
-  //@ type depth nat
   const columns: string[][] = [];
-  let depth = 0;
-  let kids = childrenOf(nodes, rootTitle);
-  while (kids.length > 0) {
-    //@ invariant depth <= selectedPath.length
-    //@ invariant columns.length <= depth + 1
-    //@ invariant kids.length > 0 ==> columns.length === depth
+  let cards = childrenOfAll(nodes, [rootTitle]);
+  while (cards.length > 0 && columns.length < maxDepth) {
+    //@ invariant columns.length <= maxDepth
     //@ invariant forall(k: nat, k < columns.length ==> columns[k].length > 0)
-    //@ decreases selectedPath.length - depth + (kids.length > 0 ? 1 : 0)
-    columns.push(kids);
-    const selected = selectedPath[depth];
-    if (!selected || !kids.includes(selected)) {
-      kids = [];
-    } else {
-      depth += 1;
-      kids = childrenOf(nodes, selected);
-    }
+    //@ decreases maxDepth - columns.length
+    columns.push(cards);
+    cards = childrenOfAll(nodes, cards);
   }
   return columns;
+}
+
+export type CardGroup = { parent: string; cards: string[] };
+
+/**
+ * The board's columns, each split into one group per parent. The selected
+ * card gets a group even without children, so there is a place to add the first.
+ */
+export function groupedColumns(nodes: TreeNodeMap, rootTitle: string, selected: string): CardGroup[][] {
+  const columns = columnsByDepth(nodes, rootTitle, Object.keys(nodes).length);
+  const groupsUnder = (parents: string[], cards: string[]): CardGroup[] => {
+    const groups = new Map<string, CardGroup>(parents.map((parent) => [parent, { parent, cards: [] }]));
+    for (const card of cards) groups.get(nodes[card].parent)?.cards.push(card);
+    return [...groups.values()].filter((group) => group.cards.length > 0 || group.parent === selected);
+  };
+  return [[rootTitle], ...columns]
+    .map((parents, depth) => groupsUnder(parents, columns[depth] ?? []))
+    .filter((groups) => groups.length > 0);
 }
 
 /** First unused `${rootTitle}/Card N` title. */
