@@ -24,9 +24,8 @@ const ImportDialog = ({ paths, onClose, onImport }: ImportDialogProps) => (
       <AlertDialogHeader>
         <AlertDialogTitle>Import {paths?.length === 1 ? "1 file" : `${paths?.length ?? 0} files`}?</AlertDialogTitle>
         <AlertDialogDescription>
-          This content comes from outside the app and hasn't been checked. A tiddler (or a calendar event's description)
-          can contain wikitext macros or embedded scripts that run inside your wiki once imported, with the same access
-          as anything else you've written — only import files you trust.
+          This content comes from outside the app and hasn't been checked. It can replace notes with the same title and
+          change how your wiki works. Plugins stay off until you review them. Only import files you trust.
         </AlertDialogDescription>
       </AlertDialogHeader>
       {paths && (
