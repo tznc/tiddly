@@ -96,6 +96,12 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
   height: 1rem;
 }
 
+/* Room for the editor's floating toolbar, which would cover the buttons in this row.
+   A margin would collapse into the editor's own. */
+.tc-tiddler-edit-title {
+  padding-bottom: 1.5rem;
+}
+
 /* Core icons have no fill of their own, so they would stay black in dark mode. */
 .tc-tiddler-controls svg:not([fill]) {
   fill: currentColor;
