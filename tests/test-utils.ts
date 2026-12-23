@@ -137,6 +137,7 @@ export class TestWiki {
       }${phone ? `\n${phoneMatchMedia}` : ""}</script>`,
     );
     const tmpDir = mkdtempSync(join(tmpdir(), "tiddly-iframe-html-"));
+    this.wikiIframeTmpDir = tmpDir;
     const tmpHtmlPath = join(tmpDir, "index.html");
     writeFileSync(tmpHtmlPath, wikiHtml, "utf8");
     const tmpWikiHref = `${pathToFileURL(tmpHtmlPath).href}${search}`;
