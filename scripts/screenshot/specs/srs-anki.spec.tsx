@@ -36,7 +36,7 @@ it("captures reviewing an Anki deck through AnkiConnect", async () => {
 
   await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
   await user.click(await iframeQueries.findByRole("button", { name: /Anki · Spanish/ }));
-  await iframeQueries.findByTitle("Anki card question");
+  await iframeQueries.findByLabelText("Anki card question");
   await captureDocument(iframeDoc, {
     name: "srs-anki-01-question",
     expectations: [
@@ -47,7 +47,7 @@ it("captures reviewing an Anki deck through AnkiConnect", async () => {
 
   await user.keyboard(" ");
   await waitFor(() =>
-    expect(iframeQueries.getByTitle("Anki card answer").getAttribute("srcdoc")).toContain("data:image/png"),
+    expect(iframeQueries.getByLabelText("Anki card answer").getAttribute("srcdoc")).toContain("data:image/png"),
   );
   await captureDocument(iframeDoc, {
     name: "srs-anki-02-answer",
@@ -58,9 +58,11 @@ it("captures reviewing an Anki deck through AnkiConnect", async () => {
   });
 
   await user.keyboard("3");
-  await waitFor(() => expect(iframeQueries.getByTitle("Anki card question").getAttribute("srcdoc")).toContain("gato"));
+  await waitFor(() =>
+    expect(iframeQueries.getByLabelText("Anki card question").getAttribute("srcdoc")).toContain("gato"),
+  );
   await user.keyboard(" ");
-  await iframeQueries.findByTitle("Anki card answer");
+  await iframeQueries.findByLabelText("Anki card answer");
   await user.keyboard("3");
   await iframeQueries.findByText("All caught up");
   await iframeQueries.findByRole("button", { name: /Anki · Spanish\s*0/ });

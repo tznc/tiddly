@@ -21,9 +21,8 @@ beforeAll(
   () =>
     new Promise<void>((resolve) => {
       const $tw = require("tiddlywiki").TiddlyWiki();
-      $tw.boot.argv = ["--version"];
+      $tw.boot.argv = ["+plugins/tiddlywiki/markdown", "--version"];
       $tw.boot.boot(() => {
-        $tw.wiki.addTiddler($tw.loadPluginFolder(`${$tw.boot.corePath}/../plugins/tiddlywiki/markdown`));
         $tw.wiki.addTiddler($tw.loadPluginFolder(`${$tw.boot.corePath}/../themes/tiddlywiki/vanilla`));
         tw = $tw;
         resolve();
@@ -136,6 +135,48 @@ describe("buildStaticSite", () => {
 
   it("uses no inline scripts", () => {
     for (const html of Object.values(build())) expect(html).not.toMatch(/<script/i);
+  });
+});
+
+describe("links within a page", () => {
+  const text = [
+    "Kept short.[^1] See [setup](#set-up-the-tent), [again](#Set%20up%20the%20tent) and [rules](#whats-new).",
+    "Also [camp](#camp), [other](#Getting%20Started), [nowhere](#nowhere) and [secret](#Secret%20Plan).",
+    "## Set up the tent",
+    "## What's *new*?",
+    "## Set up the tent",
+    '<h3 id="camp">Camp</h3>',
+    "[^1]: The footnote.",
+  ].join("\n\n");
+  const build = () =>
+    buildStaticSite(tw, [...tiddlers, { title: "Trip", text, type: "text/markdown" }], OPTIONS)["trip/index.html"];
+  const link = (html: string, label: string) => html.match(new RegExp(`<(a|span)[^>]*>${label}</`))?.[0] ?? "";
+  const idsOf = (html: string) => [...html.matchAll(/ id="([^"]*)"/g)].map((m) => m[1]);
+
+  it("keeps footnote links in both directions", () => {
+    const html = build();
+    const ids = idsOf(html);
+    const targets = [...html.matchAll(/class="footnote-(?:ref|backref)" href="#([^"]*)"/g)].map((m) => m[1]);
+    expect(targets).toHaveLength(2);
+    for (const target of targets) expect(ids).toContain(target);
+  });
+
+  it("points heading links at the heading", () => {
+    const html = build();
+    expect(link(html, "setup")).toContain('href="#set-up-the-tent"');
+    expect(link(html, "again")).toContain('href="#set-up-the-tent"');
+    expect(link(html, "rules")).toContain('href="#what-s-new"');
+    expect(link(html, "camp")).toContain('href="#camp"');
+    expect(link(html, "setup")).not.toContain("missing");
+    expect(html).toContain('<h2 id="set-up-the-tent">Set up the tent</h2>');
+    expect(idsOf(html)).toEqual([...new Set(idsOf(html))]);
+  });
+
+  it("still links to pages, and unlinks what is neither", () => {
+    const html = build();
+    expect(link(html, "other")).toContain('href="../getting-started/"');
+    expect(link(html, "nowhere")).toMatch(/^<span/);
+    expect(link(html, "secret")).toMatch(/^<span/);
   });
 });
 
