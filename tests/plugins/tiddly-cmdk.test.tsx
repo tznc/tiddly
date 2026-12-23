@@ -63,6 +63,29 @@ describe("cmdk integration", () => {
     expect(found.textContent).not.toContain("1,2");
   });
 
+  it("opens today's journal entry, and creates it only once it is written", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler({ title: "$:/config/NewJournal/Tags", text: "Journal [[Day log]]" });
+    const today = $tw.utils.formatDateString(new Date(), "DDth MMM YYYY");
+
+    await user.keyboard("{Control>}k{/Control}");
+    await user.click(await iframeQueries.findByRole("option", { name: "New journal" }));
+    const editor = await waitFor(() => {
+      const element = iframeBody.querySelector(`[data-tiddler-title="${today}"] .ProseMirror`);
+      expect(element).toBeTruthy();
+      return element as HTMLElement;
+    });
+    expect($tw.wiki.getTiddler(today)).toBeUndefined();
+
+    await user.click(editor);
+    await user.keyboard("Rain");
+    await waitFor(() => expect($tw.wiki.getTiddler(today)?.fields.text).toBe("Rain"));
+    expect($tw.wiki.getTiddler(today).fields.tags).toEqual(["Journal", "Day log"]);
+  });
+
   it("Ctrl+K opens the command menu and Escape closes it", async () => {
     render(<App />);
     wiki = new TestWiki();

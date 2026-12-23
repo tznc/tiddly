@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { APP_SHELL_BASE } from "../../../web/src/lib/app-shell";
 import { capture } from "./capture";
 
-const wiki = (page: Page) => page.frameLocator('iframe[title="TiddlyWiki"]');
+const wiki = (page: Page) => page.frameLocator('iframe[aria-label="TiddlyWiki"]');
 const booted = (page: Page) =>
   expect(wiki(page).getByText("This wiki is kept in this browser")).toBeVisible({ timeout: 30_000 });
 

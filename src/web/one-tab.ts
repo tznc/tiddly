@@ -68,7 +68,7 @@ type WikiWindow = { $tw?: { syncer?: { isDirty: () => boolean } } };
 
 /** Waits until TiddlyWiki has saved every note, for at most 4 seconds. */
 const allSaved = async () => {
-  const frame = document.querySelector<HTMLIFrameElement>('iframe[title="TiddlyWiki"]');
+  const frame = document.querySelector<HTMLIFrameElement>('iframe[aria-label="TiddlyWiki"]');
   const syncer = (frame?.contentWindow as WikiWindow | null | undefined)?.$tw?.syncer;
   for (let i = 0; i < 40 && syncer?.isDirty(); i++) await new Promise((resolve) => setTimeout(resolve, 100));
 };
