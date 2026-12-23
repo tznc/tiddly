@@ -38,7 +38,7 @@ it("captures a board task card run by a subagent and reported to the orchestrato
     expectations: [
       "The main area shows the board: an add-task row above four columns Todo, Running, Needs input and Done.",
       "The add-task row holds 'Collect links', its brief, a Claude/Codex switch with Codex active, and Add task.",
-      "The sidebar's Board item is highlighted.",
+      "The Agents bar at the bottom right shows a kanban button before its arrow, and the sidebar has no Board item.",
     ],
   });
 

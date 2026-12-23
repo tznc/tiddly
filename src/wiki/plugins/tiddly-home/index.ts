@@ -194,7 +194,7 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
     pinBtn.className = "tc-btn-invisible home-note-pin-btn";
     pinBtn.setAttribute("aria-label", isPinned ? "Unpin note" : "Pin note to top of Home");
     pinBtn.title = isPinned ? "Unpin" : "Pin to top";
-    pinBtn.append(lucideSvg(isPinned ? pinOffIcon : pinIcon, 14));
+    pinBtn.append(lucideSvg(isPinned ? pinOffIcon : pinIcon));
     pinBtn.style.cssText = "border:none;background:transparent;cursor:pointer;line-height:1;flex-shrink:0;";
     pinBtn.onclick = (event) => {
       event.stopPropagation();
@@ -363,7 +363,7 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   customizeBtn.type = "button";
   customizeBtn.className = "tc-btn";
   customizeBtn.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
-  customizeBtn.append(lucideSvg(settingsIcon, 14), "Customize");
+  customizeBtn.append(lucideSvg(settingsIcon), "Customize");
   customizeWrap.appendChild(customizeBtn);
 
   const panel = document.createElement("div");
