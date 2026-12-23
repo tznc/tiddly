@@ -1,5 +1,5 @@
 import { Check, Copy, Ellipsis, LayoutDashboard, Pencil, RotateCcw, Trash2 } from "lucide-react";
-import { Fragment, useRef, useState, type ReactElement } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactElement } from "react";
 import { createPortal } from "react-dom";
 
 import { Button } from "../components/ui/button";
@@ -28,10 +28,10 @@ export interface HeaderProps {
   hasMenu: boolean;
   canEdit: boolean;
   isStart: boolean;
-  /** Start with the name open for editing, as a new dashboard does. */
-  startRenaming: boolean;
-  /** Returns what is wrong with the name, or null. */
-  rename: (name: string) => string | null;
+  /** A new dashboard starts with its name open for editing, and a renamed one with its name focused. */
+  nameOnOpen?: "edit" | "focus";
+  /** Returns what is wrong with the name, or null. `keepFocus` is false when the user clicked elsewhere. */
+  rename: (name: string, keepFocus: boolean) => string | null;
   duplicate: () => void;
   openAtStart: () => void;
   /** Missing when the Trash plugin is off. */
@@ -50,20 +50,24 @@ export interface HeaderProps {
   tools: Array<TileToolsProps & { slot: HTMLElement }>;
 }
 
-function NameField({ title, rename, close }: Pick<HeaderProps, "title" | "rename"> & { close: () => void }) {
+function NameField({
+  title,
+  rename,
+  close,
+}: Pick<HeaderProps, "title" | "rename"> & { close: (keepFocus: boolean) => void }) {
   const [error, setError] = useState<string | null>(null);
   const cancelled = useRef(false);
-  const save = (name: string) => {
-    const problem = cancelled.current ? null : rename(name);
+  const save = (name: string, keepFocus: boolean) => {
+    const problem = cancelled.current ? null : rename(name, keepFocus);
     setError(problem);
-    if (!problem) close();
+    if (!problem) close(keepFocus);
   };
   return (
     <form
-      className="min-w-0 flex-1"
+      className="min-w-0 flex-[1_1_12rem]"
       onSubmit={(event) => {
         event.preventDefault();
-        save(new FormData(event.currentTarget).get("name") as string);
+        save(new FormData(event.currentTarget).get("name") as string, true);
       }}
     >
       <Input
@@ -75,13 +79,13 @@ function NameField({ title, rename, close }: Pick<HeaderProps, "title" | "rename
         autoFocus
         className="max-w-sm selection:bg-accent selection:text-accent-foreground"
         defaultValue={title}
-        onBlur={(event) => save(event.target.value)}
+        onBlur={(event) => save(event.target.value, false)}
         onFocus={(event) => event.target.select()}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
           event.stopPropagation();
           cancelled.current = true;
-          close();
+          close(true);
         }}
       />
       {error && (
@@ -95,12 +99,32 @@ function NameField({ title, rename, close }: Pick<HeaderProps, "title" | "rename
 
 export function DashboardHeader(props: HeaderProps): ReactElement {
   const { title, isHome, isStart, moveToTrash } = props;
-  const [renaming, setRenaming] = useState(props.startRenaming);
+  const [renaming, setRenaming] = useState(props.nameOnOpen === "edit");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusHeading = useRef(props.nameOnOpen === "focus");
+  useEffect(() => {
+    if (renaming || !focusHeading.current) return;
+    focusHeading.current = false;
+    heading.current?.focus({ preventScroll: true });
+  }, [renaming]);
   const [resetting, setResetting] = useState(false);
   const editName = useRef(false);
   return (
     <>
-      {renaming ? <NameField title={title} rename={props.rename} close={() => setRenaming(false)} /> : <h1>{title}</h1>}
+      {renaming ? (
+        <NameField
+          title={title}
+          rename={props.rename}
+          close={(keepFocus) => {
+            focusHeading.current = keepFocus;
+            setRenaming(false);
+          }}
+        />
+      ) : (
+        <h1 ref={heading} tabIndex={-1}>
+          {title}
+        </h1>
+      )}
       <div className="ml-auto flex flex-wrap justify-end gap-2">
         {props.editing && props.undo && <Button onClick={props.undo}>Undo</Button>}
         {props.editing && props.canEdit && !props.emptySlot && <AddTile {...props.addTile} />}

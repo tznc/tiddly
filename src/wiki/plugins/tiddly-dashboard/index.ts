@@ -41,6 +41,7 @@ import {
   duplicateDashboard,
   isDashboard,
   isStartPage,
+  removeTile,
   renameDashboard,
   resetHome,
   saveTiles,
@@ -258,12 +259,15 @@ const MAX_LIST_ROWS = 10;
 interface HomeGridInstance extends WidgetInstance {
   isDashboard: true;
   childWidgets: ChildWidget[];
+  /** Filters of the lists that show all their notes. */
+  openLists: Set<string>;
   headerRoot?: Root;
   onDestroy?(): void;
 }
 
 function HomeGridWidget(this: HomeGridInstance, parseTreeNode: unknown, options: unknown) {
   this.childWidgets = [];
+  this.openLists = new Set();
   this.initialise(parseTreeNode, options);
 }
 HomeGridWidget.prototype = new Widget(undefined, undefined);
@@ -388,8 +392,8 @@ HomeGridWidget.prototype.renderTitle = function (
 const openAlone = (title: string) =>
   window.dispatchEvent(new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title } }));
 
-/** The dashboard whose name is open for editing when it appears. */
-let nameless = "";
+/** What to do with a dashboard's name when the dashboard appears. */
+let arriving: { page: string; name: "edit" | "focus" } | undefined;
 
 /**
  * The dashboard being edited. It is not in the widget, because TiddlyWiki replaces the widget each time
@@ -398,7 +402,8 @@ let nameless = "";
 interface EditSession {
   page: string;
   status: string;
-  undo?: () => void;
+  /** Puts back the tile that was at `index`, among the tiles there are now. */
+  undo?: { index: number; run: (tiles: Tile[]) => void };
   focus?: [index: number, tool: string];
 }
 let session: EditSession | undefined;
@@ -415,8 +420,8 @@ HomeGridWidget.prototype.renderHeader = function (
 ) {
   const wiki = this.wiki;
   const editing = session?.page === page ? session : undefined;
-  const save = (next: Tile[], status: string, focus?: EditSession["focus"], undo?: () => void) => {
-    session = { page, status, focus, undo };
+  const save = (next: Tile[], status: string, focus?: EditSession["focus"]) => {
+    session = { page, status, focus };
     saveTiles(wiki, page, next);
   };
   const move = (from: number, to: number, name: string) => {
@@ -428,17 +433,9 @@ HomeGridWidget.prototype.renderHeader = function (
     const status = `${name} removed`;
     const focus: EditSession["focus"] = [Math.min(index, tiles.length - 2), "remove"];
     if (isHome && widgets.some((widget) => widget.title === show)) {
-      session = { page, status, focus, undo: () => toggleWidgetHidden(wiki, show, false) };
+      session = { page, status, focus, undo: { index, run: () => toggleWidgetHidden(wiki, show, false) } };
       toggleWidgetHidden(wiki, show, true);
-      return;
-    }
-    const before = wiki.getTiddler(page);
-    save(
-      tiles.filter((_, at) => at !== index),
-      status,
-      focus,
-      () => wiki.addTiddler(before),
-    );
+    } else session = { page, status, focus, undo: { index, run: removeTile(wiki, page, tiles, index) } };
   };
   const add = (tile: Tile, name: string) => {
     const status = `${name} added`;
@@ -468,8 +465,8 @@ HomeGridWidget.prototype.renderHeader = function (
     this.domNodes[0].prepend(header);
     this.headerRoot = createRoot(header);
   }
-  const startRenaming = nameless === page;
-  if (startRenaming) nameless = "";
+  const nameOnOpen = arriving?.page === page ? arriving.name : undefined;
+  if (nameOnOpen) arriving = undefined;
   const moveToTrash = () => {
     if (isStartPage(wiki, page)) setStartPage(wiki, HOME_VIEW_TITLE);
     this.invokeActionString("<$action-movetotrash $tiddler=<<dashboard>>/>", this, null, { dashboard: page });
@@ -482,11 +479,14 @@ HomeGridWidget.prototype.renderHeader = function (
     // The tiles can come from another note, or from a second list on the page. A change would not reach those.
     canEdit: findDashboard(wiki.parseTiddler(page).tree)?.start === this.parseTreeNode.start,
     isStart: isStartPage(wiki, page),
-    startRenaming,
-    rename: (name) => {
+    nameOnOpen,
+    rename: (name, keepFocus) => {
+      const next = name.trim();
       const problem = renameDashboard(wiki, page, name);
-      if (!problem && name.trim() !== page) openAlone(name.trim());
-      return problem;
+      if (problem || next === page) return problem;
+      if (keepFocus) arriving = { page: next, name: "focus" };
+      openAlone(next);
+      return null;
     },
     duplicate: () => openForNaming(duplicateDashboard(wiki, page, tiles)),
     openAtStart: () => setStartPage(wiki, page),
@@ -506,9 +506,9 @@ HomeGridWidget.prototype.renderHeader = function (
     undo:
       editing?.undo &&
       (() => {
-        const { undo } = editing;
-        session = { page, status: "Tile put back" };
-        undo();
+        const { index, run } = editing.undo;
+        session = { page, status: "Tile put back", focus: [Math.min(index, tiles.length), "move"] };
+        run(tiles);
       }),
     status: editing?.status ?? "",
     tools: editing ? tools : [],
@@ -517,11 +517,14 @@ HomeGridWidget.prototype.renderHeader = function (
   if (!editing?.focus) return;
   const [index, tool] = editing.focus;
   editing.focus = undefined;
-  cards[index]?.slot.querySelector<HTMLElement>(`[data-tool="${tool}"]`)?.focus({ preventScroll: tool !== "move" });
+  const control = cards[index]?.slot.querySelector<HTMLElement>(`[data-tool="${tool}"]`);
+  // Without tiles, the button to continue with is in the header.
+  const next = control ?? this.domNodes[0].querySelector<HTMLElement>('[data-tool="no-tiles"]');
+  next?.focus({ preventScroll: tool !== "move" });
 };
 
 const openForNaming = (title: string) => {
-  nameless = title;
+  arriving = { page: title, name: "edit" };
   openAlone(title);
 };
 
@@ -531,7 +534,7 @@ HomeGridWidget.prototype.renderTransclusion = function (this: HomeGridInstance, 
   child.render(body, null);
 };
 
-/** Buttons that open notes, at most MAX_LIST_ROWS of them. */
+/** Buttons that open notes: MAX_LIST_ROWS of them, and a button for the rest. */
 HomeGridWidget.prototype.renderNoteRows = function (this: HomeGridInstance, body: HTMLElement, filter: string) {
   const wiki = this.wiki;
   try {
@@ -546,13 +549,23 @@ HomeGridWidget.prototype.renderNoteRows = function (this: HomeGridInstance, body
     body.appendChild(tileText("No notes match yet."));
     return;
   }
-  const rows = titles.slice(0, MAX_LIST_ROWS).map((title) => {
+  const rows = titles.map((title) => {
     const caption = wiki.getTiddler(title)?.fields.caption;
     const open = () => this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     return tileButton(typeof caption === "string" && caption ? caption : title, open, "tiddly-tile-row");
   });
-  body.appendChild(tileGroup("tiddly-tile-list", rows));
-  if (titles.length > rows.length) body.appendChild(tileText(`${titles.length - rows.length} more`));
+  const isLong = rows.length > MAX_LIST_ROWS && !this.openLists.has(filter);
+  const rest = isLong ? rows.splice(MAX_LIST_ROWS) : [];
+  const list = tileGroup("tiddly-tile-list", rows);
+  body.appendChild(list);
+  if (rest.length === 0) return;
+  const showRest = () => {
+    this.openLists.add(filter);
+    more.replaceWith(...rest);
+    rest[0].focus();
+  };
+  const more = tileButton(`Show ${rest.length} more`, showRest, "tiddly-tile-row");
+  list.append(more);
 };
 
 HomeGridWidget.prototype.renderLinks = function (this: HomeGridInstance, body: HTMLElement, value: string) {
@@ -629,16 +642,17 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
     for (const { card, slot } of cards) for (const part of card.children) part.inert = part !== slot;
   }
   const emptySlot = document.createElement("div");
+  if (tiles.length === 0) {
+    const hint = isHome
+      ? "Home has no tiles. Add one to get started."
+      : "Nothing here yet. Add a list of notes, one note, links, or a card from a plugin.";
+    emptySlot.className = "home-empty";
+    emptySlot.append(tileText(isPage ? hint : "Home has no tiles."));
+    body.appendChild(emptySlot);
+  }
   if (isPage || isHome) {
     this.renderHeader(page, isHome, tiles, widgets, cards, tiles.length === 0 && isPage ? emptySlot : undefined);
   }
-  if (tiles.length > 0) return;
-  const hint = isHome
-    ? "Home has no tiles. Add one to get started."
-    : "Nothing here yet. Add a list of notes, one note, links, or a card from a plugin.";
-  emptySlot.className = "home-empty";
-  emptySlot.prepend(tileText(isPage ? hint : "Home has no tiles."));
-  body.appendChild(emptySlot);
 };
 
 /** Opens the page chosen with "Open at start" when the wiki folder has loaded, unless a note was opened first. */

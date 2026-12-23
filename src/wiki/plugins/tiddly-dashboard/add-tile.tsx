@@ -145,7 +145,7 @@ export function AddTile({ add, ...props }: AddTileProps): ReactElement {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button>
+        <Button data-tool="no-tiles">
           <Plus aria-hidden /> Add tile
         </Button>
       </DialogTrigger>
