@@ -6,7 +6,9 @@ import { findExistingUntitledTitle, getUntitledNoteTitle } from "./quick-capture
 import { buildSearchEntries } from "./search-entries";
 import { toPlainSnippet } from "./snippet";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
+import { openTodaysJournal } from "../tiddly-inbox/journal-entry";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
+import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
 import type { TwRequire } from "../lib/tw-widget";
 import { useDebouncedValue } from "../lib/use-debounced-value";
 import { NAME_NOTE_TITLE } from "../shared-utils";
@@ -19,6 +21,7 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     addTiddler(tiddler: unknown): void;
+    deleteTiddler(title: string): void;
   };
   utils: {
     formatDateString(date: Date, template: string): string;
@@ -35,12 +38,6 @@ type SemanticSearchResult = {
   snippet: string;
   matchKinds: string[];
 };
-
-function parseTags(value: unknown): string[] {
-  if (Array.isArray(value)) return value.map((tag) => String(tag));
-  if (typeof value === "string") return value.trim() ? value.trim().split(/\s+/) : [];
-  return [];
-}
 
 interface PaletteProps {
   navigate: (title: string) => void;
@@ -160,11 +157,17 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
   // Until the search for the typed text returns, list its title and text matches.
   const visibleSemantic = semanticQuery === query.trim() ? semanticResults.slice(0, 25) : [];
   const visibleLexical = lexicalResults.slice(0, 25);
-  const tiddlerCommands = target
-    ? listPaletteCommands($tw as unknown as Record<string, unknown>).filter((command) =>
-        command.label.toLowerCase().includes(lowered),
-      )
-    : [];
+  const matches = (label: string) => label.toLowerCase().includes(lowered);
+  const commands = listPaletteCommands($tw as unknown as Record<string, unknown>).filter(
+    (command) => !command.disabled && matches(command.label),
+  );
+  const tiddlerCommands = target ? commands.filter((command) => command.scope !== "app") : [];
+  const appCommands = commands.filter((command) => command.scope === "app");
+  const actions = [
+    { label: "New note", run: createNewNote },
+    { label: "New journal", run: createNewJournal },
+    ...(canPublish() ? [{ label: PUBLISH_LABEL, run: openPublish }] : []),
+  ].filter((action) => matches(action.label));
   const pendingOptions = pending?.options?.(target, query) ?? [];
 
   const closeAndReset = () => {
@@ -183,7 +186,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
     " [&_[cmdk-group-heading]]:text-muted-foreground/75 [&_[cmdk-group-heading]]:select-none";
 
   const itemCls =
-    "cmdk-item flex items-center gap-2 h-8 px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
+    "cmdk-item flex items-center gap-2 h-8 max-md:h-[44px] px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
     " select-none outline-none data-[selected=true]:bg-foreground/[0.06] data-[selected=true]:text-foreground";
 
   return (
@@ -253,26 +256,43 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
                     ))}
                   </Command.Group>
                 )}
-                <Command.Group heading="Actions" className={groupCls}>
-                  <Command.Item
-                    className={itemCls}
-                    onSelect={() => {
-                      createNewNote();
-                      closeAndReset();
-                    }}
-                  >
-                    <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New note</span>
-                  </Command.Item>
-                  <Command.Item
-                    className={itemCls}
-                    onSelect={() => {
-                      createNewJournal();
-                      closeAndReset();
-                    }}
-                  >
-                    <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New journal</span>
-                  </Command.Item>
-                </Command.Group>
+                {appCommands.length > 0 && (
+                  <Command.Group heading="View" className={groupCls}>
+                    {appCommands.map((command) => (
+                      <Command.Item
+                        key={command.id}
+                        className={itemCls}
+                        value={command.id}
+                        onSelect={() => {
+                          command.run(target);
+                          closeAndReset();
+                        }}
+                      >
+                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+                          {command.label}
+                        </span>
+                      </Command.Item>
+                    ))}
+                  </Command.Group>
+                )}
+                {actions.length > 0 && (
+                  <Command.Group heading="Actions" className={groupCls}>
+                    {actions.map((action) => (
+                      <Command.Item
+                        key={action.label}
+                        className={itemCls}
+                        onSelect={() => {
+                          action.run();
+                          closeAndReset();
+                        }}
+                      >
+                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+                          {action.label}
+                        </span>
+                      </Command.Item>
+                    ))}
+                  </Command.Group>
+                )}
                 <Command.Group heading="Notes" className={groupCls}>
                   {visibleSemantic.length > 0
                     ? visibleSemantic.map((entry) => (
@@ -401,24 +421,7 @@ class CmdkWidget extends BaseWidget {
     this.navigate(untitledTitle);
   };
 
-  private createNewJournal = (): void => {
-    const titleTemplate = $tw.wiki.getTiddlerText("$:/config/NewJournal/Title", "YYYY-0MM-0DD");
-    const title = $tw.utils.formatDateString(new Date(), titleTemplate);
-    if ($tw.wiki.getTiddler(title)) {
-      this.navigate(title);
-      return;
-    }
-    const configuredText = $tw.wiki.getTiddlerText("$:/config/NewJournal/Text", "");
-    const text = configuredText || title;
-    const configTagsTiddler = $tw.wiki.getTiddler("$:/config/NewJournal/Tags");
-    const tagList = [
-      ...parseTags($tw.wiki.getTiddlerText("$:/config/NewJournal/Tags", "")),
-      ...parseTags(configTagsTiddler?.fields?.tags),
-    ].join(" ");
-
-    $tw.wiki.addTiddler(new $tw.Tiddler({ title, text, tags: tagList.trim(), type: "text/vnd.tiddlywiki" }));
-    this.navigate(title);
-  };
+  private createNewJournal = (): void => openTodaysJournal($tw, this.navigate);
 }
 
 if ($tw.browser) {
