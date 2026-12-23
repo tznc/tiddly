@@ -1,0 +1,183 @@
+import { ArrowUpRight, ChevronDown, ChevronUp } from "lucide-react";
+import { type ReactElement, useEffect, useRef, useState } from "react";
+import { Button } from "../components/ui/button";
+import { cn } from "../lib/utils";
+import { relativeDayLabel } from "../tiddly-calendar/calendar-core";
+import { JournalCalendar } from "./journal-calendar";
+import { dateOfDay, type Journal } from "./journal-core";
+
+const DAYS_PER_LOAD = 10;
+
+const dayInWords = new Intl.DateTimeFormat(undefined, {
+  weekday: "long",
+  day: "numeric",
+  month: "long",
+  year: "numeric",
+});
+
+interface JournalPageProps {
+  journal: Journal;
+  today: string;
+  /** Set when tiddly-editor is off: opens a new entry in TiddlyWiki's own editor instead. */
+  writeEntry: ((day: string) => void) | undefined;
+  prepareDay: (day: string) => void;
+  mountEntry: (container: HTMLElement, title: string) => () => void;
+  openNote: (title: string) => void;
+}
+
+export function JournalPage({ journal, today, prepareDay, ...entry }: JournalPageProps): ReactElement {
+  // The list starts at `from`, or yesterday. A far day opens there, without loading all the days between.
+  const [{ from, count }, setLoaded] = useState<{ from?: string; count: number }>({ count: DAYS_PER_LOAD });
+  // The day picked in the calendar. A missed one shows an empty entry until another is picked.
+  const [picked, setPicked] = useState<{ day: string }>();
+  const page = useRef<HTMLElement>(null);
+  const earlier = [...new Set([...journal.days.keys(), ...(picked ? [picked.day] : [])])]
+    .filter((day) => day < today)
+    .sort()
+    .reverse();
+  const later = from ? earlier.filter((day) => day > from).length : 0;
+  const shown = earlier.slice(later, later + count);
+
+  useEffect(() => {
+    if (!picked) return;
+    const section = page.current?.querySelector<HTMLElement>(`section[data-day="${picked.day}"]`);
+    section?.scrollIntoView({ block: "start" });
+    const editor = journal.days.has(picked.day) ? null : section?.querySelector<HTMLElement>(".ProseMirror");
+    (editor ?? section?.querySelector("h2"))?.focus({ preventScroll: true });
+  }, [picked]);
+
+  // An entry that is deleted while its day is picked becomes an empty one again.
+  useEffect(() => {
+    if (picked && !journal.days.has(picked.day)) prepareDay(picked.day);
+  }, [journal, picked, prepareDay]);
+
+  const pickDay = (day: string) => {
+    if (!journal.days.has(day)) prepareDay(day);
+    const loaded = (!from || day <= from) && day >= (shown.at(-1) ?? today);
+    if (day < today && !loaded) setLoaded({ from: day, count: DAYS_PER_LOAD });
+    setPicked({ day });
+  };
+
+  const showLater = () => {
+    const more = Math.min(later, DAYS_PER_LOAD);
+    setLoaded({ from: later > more ? earlier[later - more] : undefined, count: count + more });
+  };
+
+  return (
+    <section ref={page} className="@container mx-auto w-full max-w-[960px] p-4 pb-14">
+      <div className="mb-6 text-lg font-semibold text-foreground">Journal</div>
+      <div className="flex flex-col gap-8 @2xl:flex-row-reverse @2xl:gap-10">
+        <div className="w-full max-w-80 shrink-0 self-start @2xl:sticky @2xl:top-4 @2xl:w-60">
+          <JournalCalendar journal={journal} today={today} onSelectDay={pickDay} />
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="space-y-14">
+            {/* One list, so that an entry keeps its editor and the cursor when today becomes yesterday. */}
+            {[today, ...shown].flatMap((day, index) => [
+              index === 1 && later > 0 ? (
+                <Button key="later" type="button" variant="ghost" onClick={showLater}>
+                  <ChevronUp aria-hidden /> Show later days
+                </Button>
+              ) : null,
+              <Day key={day} day={day} today={today} journal={journal} {...entry} />,
+            ])}
+          </div>
+          {later + count < earlier.length ? (
+            <LoadMore key={count} onLoad={() => setLoaded({ from, count: count + DAYS_PER_LOAD })} />
+          ) : null}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+type DayProps = Omit<JournalPageProps, "prepareDay"> & { day: string };
+
+function Day({ day, today, journal, mountEntry, openNote, writeEntry }: DayProps): ReactElement {
+  const label = relativeDayLabel(day, dateOfDay(today));
+  const words = dayInWords.format(dateOfDay(day));
+  const written = journal.days.has(day);
+  const titles = journal.days.get(day) ?? [journal.entryOf(day)];
+  return (
+    <section aria-label={words} data-day={day} className="scroll-mt-4">
+      <div className="flex items-start justify-between gap-2">
+        <h2
+          tabIndex={-1}
+          className="m-0 flex flex-wrap items-baseline gap-x-2 text-base font-semibold text-foreground outline-none"
+        >
+          <time dateTime={day}>{words}</time>
+          {label === "Today" || label === "Yesterday" ? (
+            <span className="text-sm font-normal text-muted-foreground">{label}</span>
+          ) : null}
+        </h2>
+        {written && titles[0] === journal.entryOf(day) ? <OpenNote title={titles[0]} openNote={openNote} /> : null}
+      </div>
+      {titles.map((title) => (
+        <div key={title}>
+          {title === journal.entryOf(day) ? null : (
+            <div className="mt-4 flex items-center justify-between gap-2 text-sm font-medium text-foreground">
+              {title} <OpenNote title={title} openNote={openNote} />
+            </div>
+          )}
+          {!written && writeEntry ? (
+            <Button type="button" className="mt-2" onClick={() => writeEntry(day)}>
+              Write this entry
+            </Button>
+          ) : (
+            <Entry title={title} isToday={day === today} mount={mountEntry} />
+          )}
+        </div>
+      ))}
+    </section>
+  );
+}
+
+function OpenNote({ title, openNote }: { title: string; openNote: (title: string) => void }): ReactElement {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      className="-my-1 size-8 shrink-0 justify-center p-0 text-muted-foreground"
+      aria-label={`Open the note ${title}`}
+      title="Open note"
+      onClick={() => openNote(title)}
+    >
+      <ArrowUpRight aria-hidden />
+    </Button>
+  );
+}
+
+/** The editor's toolbar floats above the text. Here it goes below, in the gap before the next day, to keep the date in view. */
+const ENTRY =
+  "[&_[class*='group/editor']]:mt-2 [&_.bottom-full]:top-full [&_.bottom-full]:bottom-auto [&_.bottom-full]:mt-1 [&_.bottom-full]:mb-0";
+/** Earlier days read as plain text, and get the editor's box while they are edited. */
+const EARLIER_ENTRY =
+  "[&_[class*='group/editor']]:mt-0 [&_.min-h-32]:min-h-0 [&_.bg-card_.ProseMirror]:min-h-0 [&_[class*='group/editor']:not(:focus-within)>.bg-card]:border-transparent [&_[class*='group/editor']:not(:focus-within)>.bg-card]:bg-transparent [&_[class*='group/editor']>.bg-card]:-mx-4";
+
+interface EntryProps {
+  title: string;
+  isToday: boolean;
+  mount: JournalPageProps["mountEntry"];
+}
+
+function Entry({ title, isToday, mount }: EntryProps): ReactElement {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => (ref.current ? mount(ref.current, title) : undefined), [mount, title]);
+  return <div ref={ref} className={cn(ENTRY, isToday ? "" : EARLIER_ENTRY)} />;
+}
+
+/** Loads by itself just before it scrolls into view. It is a button for the keyboard. */
+function LoadMore({ onLoad }: { onLoad: () => void }): ReactElement {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!ref.current || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(([entry]) => entry.isIntersecting && onLoad(), { rootMargin: "600px" });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, [onLoad]);
+  return (
+    <Button ref={ref} type="button" variant="ghost" className="mt-6" onClick={onLoad}>
+      <ChevronDown aria-hidden /> Show earlier days
+    </Button>
+  );
+}

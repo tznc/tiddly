@@ -67,8 +67,14 @@ export function ShareButton({ onOpen }: { onOpen?: (title: string) => void }): R
   };
   return (
     <>
-      <Button variant="ghost" aria-label="Share" title="Share this wiki" onClick={() => setOpen(true)}>
-        <Users className="size-4" aria-hidden />
+      <Button
+        variant="ghost"
+        className="text-muted-foreground"
+        aria-label="Share"
+        title="Share this wiki"
+        onClick={() => setOpen(true)}
+      >
+        <Users aria-hidden />
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="sm:max-w-xl">
@@ -354,7 +360,7 @@ function SafetyNumber({
             })
           }
         >
-          <ShieldCheck className="size-4" aria-hidden />
+          <ShieldCheck aria-hidden />
           Mark as verified
         </Button>
         <Button variant="ghost" onClick={onDone}>

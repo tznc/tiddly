@@ -22,7 +22,9 @@ Anchors in wikitext views (`inbox-*`, `board-top`) and `calendar-views` tabs ren
 render inline, so keep them to links, buttons and spans.
 
 Home page cards are a separate hook: tag a tiddler `$:/tags/HomeWidget` (with a `caption`
-field) and it becomes a card on Home.
+field) and it becomes a card on Home. The caption is the card's title; add a `tile-page` field with
+the title of one of your views to make it a link. Style the card's content with the classes
+`tiddly-tile-text`, `tiddly-tile-list` > `tiddly-tile-row` and `tiddly-tile-actions` > `tiddly-tile-action`.
 
 A board column listing cards labelled "review" (tasks are tiddlers tagged `$:/tags/AgentTask`):
 
@@ -45,9 +47,9 @@ Built-in parts carry `data-tiddly-part` attributes. Hide one with a stylesheet t
     [data-tiddly-part="sidebar:zettelkasten"] { display: none; }
 
 Parts: `sidebar:<view>` for each sidebar entry (`home`, `inbox`, `review`, `journal`,
-`all`, `calendar`, `zettelkasten`, `trees`, `canvas`, `workflows`, `board`, `trash`,
+`all`, `calendar`, `zettelkasten`, `workflows`, `trash`,
 `settings`, and `reminders` only while the Calendar plugin is off), `header:controls`,
-`header:search`, `inbox:tabs`, `inbox:count`, `inbox:list`, `inbox:item` (with
+`header:search`, `header:new`, `inbox:tabs`, `inbox:count`, `inbox:list`, `inbox:item` (with
 `data-tiddly-title`), `board:column:<name>` (`todo`, `running`, `needs-input`, `done`) and
 `board:card` (with `data-tiddly-status`). Anchor containers carry
 `data-tiddly-anchor="<name>"`. Inbox items set inline styles, so override
@@ -61,3 +63,39 @@ app versions; `data-tiddly-part` and anchors are kept stable.
 
 Replace a built-in shadow tiddler by shipping one with the same title (topic `structure`).
 Use it last: a replaced template stops getting the app's fixes.
+
+## 4. Offer a kind of note
+
+Tag a tiddler `$:/tags/tiddly/note-type` and it becomes an entry in the lists of notes a user
+can create. Disabling the plugin removes the entry. Fields:
+
+| Field | Meaning |
+|---|---|
+| `caption` | Name in the menu. Required. |
+| `description` | One line below the name. |
+| `icon` | [lucide](https://lucide.dev/icons) icon name, such as `chef-hat`. |
+| `order` | Number. Lower comes first; the default is 100. Note is always first. |
+| `command` | Command palette label. The default is `New` and the caption. |
+| `new-title` | Title of the new tiddler. `{YYYY-0MM-0DD}` becomes today's date. The default is the caption. |
+| `new-tags`, `new-text`, `new-<field>` | Every other field of the new tiddler. |
+| `if-exists` | `open` opens a tiddler that already has the title. Otherwise the new title gets a number. |
+| `focus` | `text` puts the cursor in the body. The default is the title. |
+
+    "note-types/recipe": {
+      "tags": "$:/tags/tiddly/note-type",
+      "caption": "Recipe",
+      "description": "Ingredients and steps",
+      "icon": "chef-hat",
+      "new-title": "New recipe",
+      "new-tags": "Recipe",
+      "new-text": "! Ingredients\n\n! Steps"
+    }
+
+All and search show the kind of a note that has every tag in `new-tags`. A kind without tags is
+known by its `new-type`, unless that is a text type.
+
+A kind that needs more puts action wikitext in its text. It then creates and opens the tiddler
+itself; `<<noteTitle>>` is a title that is free to use. The actions run only when the user picks
+the entry:
+
+    <$action-createtiddler $basetitle=<<noteTitle>> tags="Recipe"/><$action-navigate $to=<<noteTitle>>/>

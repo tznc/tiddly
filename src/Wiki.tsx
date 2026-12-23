@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { listen } from "@tauri-apps/api/event";
 
@@ -28,6 +28,7 @@ type IframeTw = Window & { $tw?: { wiki?: { getTiddlerText: (title: string) => s
 
 interface WikiProps {
   wikiId: string;
+  iframeRef: RefObject<HTMLIFrameElement>;
 }
 
 /** The wiki reads `disabledPlugins` before TiddlyWiki boots (disabled-plugins-preload). */
@@ -43,8 +44,7 @@ function wikiIframeSrc(disabledPlugins: string[]): string {
 /**
  * Wiki component that wraps the TiddlyWiki iframe.
  */
-function Wiki({ wikiId }: WikiProps) {
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+function Wiki({ wikiId, iframeRef }: WikiProps) {
   const [disabledPlugins, setDisabledPlugins] = useState<string[] | null>(null);
   // Bumped when Settings changes a plugin, to re-read the boot state and reboot the wiki.
   const [bootRequest, setBootRequest] = useState(0);
@@ -210,7 +210,7 @@ function Wiki({ wikiId }: WikiProps) {
         {safeMode && (
           <div
             role="status"
-            className="flex items-center justify-between gap-4 border-b border-border bg-muted px-4 py-2 text-sm in-[.overlay-title-bar]:pl-20"
+            className="flex items-center justify-between gap-4 border-b border-border bg-muted px-4 py-2 text-sm in-[.overlay-title-bar]:min-h-(--title-bar-height) in-[.overlay-title-bar]:pl-(--window-buttons-width)"
           >
             <span>Safe mode: an installed plugin stopped the wiki from starting, so installed plugins are off.</span>
             <Button size="sm" variant="outline" onClick={() => setSafeMode(false)}>
