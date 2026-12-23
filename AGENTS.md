@@ -12,7 +12,7 @@ Tiddly is a Tauri desktop app. A React shell (`src/`) embeds TiddlyWiki in an if
 
 ## Wiki build
 
-The shipped wiki is built from repo sources. The app does not load plugin folders at runtime, and nothing in `src/wiki/plugins/` is discovered automatically.
+The shipped wiki is built from repo sources. Built-in plugins are compiled in, and nothing in `src/wiki/plugins/` is discovered automatically. A third-party plugin pack in the user's wiki loads at boot only after the user approves it (`plugin_boot_state`).
 
 - `src/build/vite-plugin-tiddlywiki.ts` copies `src/wiki/template/`, compiles each plugin into `src/wiki/.generated/template/tiddlers/`, then runs the TiddlyWiki CLI to write `public/wiki/index.html`. Run it on its own with `npm run build:wiki`.
 - To add a compiled plugin, register it in that file:
@@ -22,6 +22,13 @@ The shipped wiki is built from repo sources. The app does not load plugin folder
   4. In esbuild, mark `$:/core/modules/widgets/widget.js` as external when the plugin subclasses the TiddlyWiki widget.
 - On a widget module, the key in `exports["name"]` must match the `<$name>` tag in wikitext.
 - Add each new widget bundle to `widgetBundleCases` in `tests/bundler.test.ts`. For a JSON plugin pack, assert its inner tiddlers there.
+
+## Web app on tiddly.app
+
+- There is no separate web build. The Docusaurus site hosts the app. `web/plugins/app-shell.ts` adds the app's routes, builds the wiki iframe and the app's CSS from the repository root, and serves them below `APP_SHELL_BASE` (`web/src/lib/app-shell.ts`).
+- The plugin aliases `react` and `react-dom` to the site's copies. The app's files resolve packages from the repository root, so without the alias a page loads two Reacts.
+- `npm run build:app-css` removes Tailwind's cascade layers. The site's CSS is in layers, and CSS outside a layer wins.
+- No middleware runs on tiddly.app. The plugin writes `_redirects` and `_headers` (the CSP and noindex) after each build. Change them in `web/src/lib/app-shell.ts`.
 
 ## Invariants that broke before
 
