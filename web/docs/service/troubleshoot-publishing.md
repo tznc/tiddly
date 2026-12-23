@@ -17,6 +17,7 @@ First check the address under **File → Publish to the Web… → Your publishe
 | **Building the site…** | The client is rendering locally. Confirm the correct wiki is open. Check a failing transclusion or custom widget in a separate practice copy. |
 | **Uploading…** | Check sign-in and connectivity. The client must upload every file before it requests activation. A previous publication may still be live. |
 | **Going live…** | A connection failure here can leave the outcome unclear. Check the public site for a known change before retrying at the same address. |
+| **Not live yet** | The first upload to this address did not finish, so nothing is online. Choose **Publish** again. |
 | **Live at** | Follow the returned link. If you see older content, compare the current site root and a fresh browser session with the address of your bookmark. |
 
 Before retrying, recheck the exclusion list and output format. Publishing a second address leaves the first site independently accessible.
