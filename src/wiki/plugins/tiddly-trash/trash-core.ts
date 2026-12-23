@@ -56,18 +56,19 @@ export function serializeStore(store: TrashStoreV1): string {
   return JSON.stringify(store, null, 2);
 }
 
-/** Original title must be the key (pre-restore identity in the store). */
+/** The first note keeps its title as the key. Later ones get a free key, so no entry is overwritten. */
 export function upsertItem(
   store: TrashStoreV1,
   title: string,
   fields: Record<string, string | undefined>,
   trashedAt: string,
 ): TrashStoreV1 {
+  const key = uniqueRestoreTitle(title, new Set(Object.keys(store.items)));
   return {
     version: 1,
     items: {
       ...store.items,
-      [title]: { fields: { ...fields }, trashedAt },
+      [key]: { fields: { ...fields }, trashedAt },
     },
   };
 }

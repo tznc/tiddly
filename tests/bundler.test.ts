@@ -183,6 +183,7 @@ function evalWidgetBundle(
       formatDateString: () => string;
     };
     rootWidget: { dispatchEvent: () => void };
+    modules: { execute: () => unknown };
   },
 ): Record<string, unknown> {
   const exports: Record<string, unknown> = {};
@@ -212,6 +213,7 @@ for (const { moduleTitle, browserExportKeys } of widgetBundleCases) {
           formatDateString: () => "",
         },
         rootWidget: { dispatchEvent: () => {} },
+        modules: { execute: () => ({ navigator: { prototype: {} } }) },
       });
       for (const key of browserExportKeys) {
         expect(typeof exports[key]).toBe("function");
