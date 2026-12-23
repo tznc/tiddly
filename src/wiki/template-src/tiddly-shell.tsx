@@ -31,7 +31,7 @@ import {
 import { installCoreConfirm } from "./core-confirm";
 import { installNoteMenu } from "./note-menu";
 import { runPreview } from "./plugin-preview";
-import { Anchor } from "../plugins/components/anchor";
+import { Anchor, HostWidget } from "../plugins/components/anchor";
 import { NewMenu } from "../plugins/components/new-menu";
 import { installConfirmDialog } from "../plugins/components/confirm-dialog";
 import { installLeaveWiki, type LeaveWiki } from "./leave-wiki";
@@ -2131,6 +2131,23 @@ function extractAuthorCandidates(fields: Record<string, unknown>): string[] {
 class ReactWidget extends BaseWidget {
   protected _root: Root | null = null;
 
+  /** Links from plugins (see {@link Anchor}) navigate through here. Like the shell's own links,
+   *  they close the phone's sidebar drawer and replace the graph. */
+  dispatchEvent(event: Record<string, unknown>): boolean {
+    if (event.type === "tm-navigate" && event.widget && event.navigateTo) {
+      setSidebarDrawerOpen(false);
+      this.leaveGraph();
+    }
+    return super.dispatchEvent(event);
+  }
+
+  /** The graph page allows no other tiddler beside it, so leave it before opening one. */
+  protected leaveGraph(): void {
+    if (!storyContainsGraph(getStoryTitles($tw.wiki))) return;
+    writeStringState(GRAPH_LOCK_STATE_TITLE, "");
+    this.dispatchEvent({ type: "tm-close-tiddler", param: GRAPH_VIEW_TITLE, tiddlerTitle: GRAPH_VIEW_TITLE });
+  }
+
   protected renderReact(): ReactElement {
     return <></>;
   }
@@ -2143,7 +2160,11 @@ class ReactWidget extends BaseWidget {
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
     // Ids are per root. Without a prefix, a dialog in another root can take its name from this one.
-    this._root = createRoot(container, { identifierPrefix: "shell" });
+    const root = createRoot(container, { identifierPrefix: "shell" });
+    this._root = {
+      render: (tree) => root.render(<HostWidget.Provider value={this}>{tree}</HostWidget.Provider>),
+      unmount: () => root.unmount(),
+    };
     this._root.render(this.renderReact());
   }
 
@@ -2288,11 +2309,7 @@ class HeaderWidget extends ReactWidget {
   /** Creates a note of this kind and opens it. Returns true when the note takes the focus. */
   private createFromType = (type: NoteType): boolean => {
     const { wiki } = $tw;
-    // The graph page allows no other tiddler beside it, so leave it before opening one.
-    if (isGraphLocked(getStoryTitles(wiki))) {
-      writeStringState(GRAPH_LOCK_STATE_TITLE, "");
-      this.dispatchEvent({ type: "tm-close-tiddler", param: GRAPH_VIEW_TITLE, tiddlerTitle: GRAPH_VIEW_TITLE });
-    }
+    this.leaveGraph();
     const topBefore = getStoryTitles(wiki)[0];
     const historyBefore = wiki.getTiddler(HISTORY_TITLE);
     const created = createNote($tw as unknown as NoteTypeTw, this, type);

@@ -28,7 +28,7 @@ tags: $:/tags/tiddly/anchor/sidebar-nav
 <$link to="Reading list" class="tiddly-nav-item">Reading list</$link>
 ```
 
-Create Reading list first. To remove the link, remove the tag or disable the contributing pack. For a dashboard tile use [HomeWidget](../plugins/tiddly-dashboard.md). Header contributions can sit outside the story navigator, so test navigation from the actual location.
+Create Reading list first. To remove the link, remove the tag or disable the contributing pack. For a dashboard tile use [HomeWidget](../plugins/tiddly-dashboard.md). A link in any anchor opens its page.
 
 
 ## Note types
