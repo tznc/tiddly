@@ -133,6 +133,7 @@ interface SyncAdaptor {
   saveTiddler(tiddler: Tiddler, callback: SaveTiddlerCallback, options?: SaveTiddlerOptions): void;
   loadTiddler(title: string, callback: LoadTiddlerCallback): void;
   deleteTiddler(title: string, callback: DeleteTiddlerCallback, options?: DeleteTiddlerOptions): void;
+  flush(): Promise<void>;
 }
 
 interface SyncAdaptorConstructor {
@@ -157,6 +158,7 @@ type LocalAdaptorInstance = SyncAdaptor & {
   pendingSaveQueue: Record<string, PendingSaveEntry>;
   flushTimer: ReturnType<typeof setTimeout> | null;
   flushInProgress: Promise<void> | null;
+  saveError: Error | null;
   hasPendingEdits: boolean;
   /** Tiddlers fetched by `getUpdatedTiddlers`, used once by `loadTiddler`. */
   prefetched: Map<string, PrefetchedTiddler>;
@@ -261,8 +263,7 @@ type PendingSaveEntry = {
   }
 
   function isDraftTiddler(fields: Record<string, unknown>): boolean {
-    const title = String(fields.title ?? "");
-    return title.startsWith("Draft of ") || Boolean(fields["draft.of"]);
+    return Boolean(fields["draft.of"]);
   }
 
   function clearFlushTimer(instance: LocalAdaptorInstance): void {
@@ -306,6 +307,7 @@ type PendingSaveEntry = {
     }
     instance.logger.log("flushPendingSaves: start", { reason, pending: entries.length });
     instance.pendingSaveQueue = Object.create(null) as Record<string, PendingSaveEntry>;
+    instance.saveError = null;
     const bridge = getBridge();
     const failed: Record<string, PendingSaveEntry> = Object.create(null) as Record<string, PendingSaveEntry>;
     instance.flushInProgress = Promise.all(
@@ -341,6 +343,7 @@ type PendingSaveEntry = {
       .catch((payload: unknown) => {
         const details = payload as { title?: string; error?: unknown };
         const err = toError(details?.error ?? payload);
+        instance.saveError = err;
         instance.logger.log("flushPendingSaves: error", {
           reason,
           failedTitle: details?.title ?? "unknown",
@@ -381,6 +384,7 @@ type PendingSaveEntry = {
     this.pendingSaveQueue = Object.create(null) as Record<string, PendingSaveEntry>;
     this.flushTimer = null;
     this.flushInProgress = null;
+    this.saveError = null;
     this.hasPendingEdits = false;
     this.prefetched = new Map();
     this.loadsStartedAt = 0;
@@ -622,6 +626,11 @@ type PendingSaveEntry = {
         this.logger.log("loadTiddler: error", title, err);
         callback(err);
       });
+  };
+
+  LocalTauriAdaptor.prototype.flush = async function (this: LocalAdaptorInstance) {
+    await flushPendingSaves(this, "leave-wiki");
+    if (this.saveError) throw this.saveError;
   };
 
   /**

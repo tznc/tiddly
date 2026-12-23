@@ -98,6 +98,46 @@ fn vault_notes_tags_and_attachments_surface_as_tiddlers() {
     );
 }
 
+// Exports land in `<vault>/exports` without the note's tags, so a private note
+// read back from there would be public the next time the wiki is published.
+#[test]
+fn exported_files_do_not_come_back_as_notes() {
+    let temp = tempdir().unwrap();
+    let vault_root = temp.path().join("MyVault");
+    fs::create_dir_all(&vault_root).unwrap();
+    write_fixture_vault(&vault_root);
+    fs::write(
+        vault_root.join("Diary.md"),
+        "---\ntags: [private]\n---\nDear diary.",
+    )
+    .unwrap();
+    for exported in ["exports", "exports/2026", "Work/exports"] {
+        fs::create_dir_all(vault_root.join(exported)).unwrap();
+    }
+    fs::write(vault_root.join("exports/Diary.md"), "Dear diary.").unwrap();
+    fs::write(vault_root.join("exports/2026/Old.md"), "Dear diary.").unwrap();
+    fs::write(vault_root.join("exports/Report.pdf"), b"%PDF-1.7").unwrap();
+    fs::write(vault_root.join("Work/exports/Tariffs.md"), "My own note.").unwrap();
+
+    let mut app = AppCore::new(temp.path().to_path_buf(), PlatformMode::Desktop).unwrap();
+    app.open_desktop_path(vault_root.clone()).unwrap();
+
+    let skinny = app.get_skinny_tiddlers().unwrap();
+    let titles: Vec<&str> = skinny
+        .iter()
+        .filter_map(|f| f.get("title").map(String::as_str))
+        .filter(|title| !title.starts_with("$:/"))
+        .collect();
+    assert_eq!(
+        titles,
+        ["Diary", "Ideas", "Personal/Ideas", "Tariffs", "pixel"],
+        "only the root exports folder is skipped"
+    );
+    let diary = app.get_tiddler("Diary").unwrap();
+    assert_eq!(diary.get("tags").map(String::as_str), Some("private"));
+    assert!(vault_root.join("exports/Diary.md").exists());
+}
+
 #[test]
 fn vault_root_never_gets_native_wiki_bookkeeping_files() {
     let temp = tempdir().unwrap();

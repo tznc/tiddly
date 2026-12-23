@@ -2,7 +2,7 @@ import path from "node:path";
 import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
-import { TestWiki, Verifier } from "../test-utils";
+import { TestWiki, Verifier, waitForTiddlerSynced } from "../test-utils";
 import { twPutTiddler } from "../../src/lib/api";
 
 const confirmOnMacOs = () => false;
@@ -56,6 +56,135 @@ describe("trash integration", () => {
       expect(Verifier.tiddlerContains(toTrashTidPath(), body)).toBeTruthy();
       expect(Verifier.tiddlerContains(trashTidPath(), body)).toBeFalsy();
     });
+  });
+
+  const TREE = {
+    Book: { tags: "$:/tags/TreeRoot" },
+    "Book/Card 1": { text: "one", "tree-root": "Book", "tree-parent": "Book", "tree-order": "1000" },
+    "Book/Card 2": { text: "two", "tree-root": "Book", "tree-parent": "Book/Card 1", "tree-order": "1000" },
+  };
+  type Fields = Record<string, unknown>;
+  const openTree = async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const session = await openWiki();
+    for (const [title, fields] of Object.entries(TREE)) await twPutTiddler(title, fields);
+    for (const title of Object.keys(TREE)) await waitForTiddlerSynced(session.iframeWin, title);
+    const tw = (
+      session.iframeWin as unknown as {
+        $tw: {
+          wiki: { getTiddler(title: string): { fields: Fields } | undefined; addTiddler(fields: Fields): void };
+          rootWidget: { invokeActionString(actions: string): void };
+        };
+      }
+    ).$tw;
+    return {
+      ...session,
+      fields: (title: string) => tw.wiki.getTiddler(title)?.fields,
+      add: (fields: Fields) => tw.wiki.addTiddler(fields),
+      act: (actions: string) => tw.rootWidget.invokeActionString(actions),
+    };
+  };
+
+  it("takes a tree's cards to Trash with it and brings them back", async () => {
+    const { act, fields, iframeQueries, user } = await openTree();
+    act('<$action-movetotrash $tiddler="Book"/>');
+    for (const title of Object.keys(TREE)) expect(fields(title)).toBeUndefined();
+
+    await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Restore" }));
+    for (const [title, original] of Object.entries(TREE)) {
+      expect(fields(title)).toMatchObject({ ...original, ...("tags" in original ? { tags: [original.tags] } : {}) });
+    }
+  });
+
+  it("keeps two trashed trees of the same name apart, and leaves a live one alone", async () => {
+    const { act, add, fields } = await openTree();
+    act('<$action-movetotrash $tiddler="Book"/>');
+    add({ title: "Book", tags: "$:/tags/TreeRoot", text: "second" });
+    add({ title: "Book/Card 1", text: "new", "tree-root": "Book", "tree-parent": "Book" });
+    act('<$action-movetotrash $tiddler="Book"/>');
+    add({ title: "Book", text: "third" });
+
+    act('<$action-restorefromtrash $tiddler="Book"/>');
+    expect(fields("Book")?.text).toBe("third");
+    expect(fields("Book/Card 1")).toMatchObject({ text: "one", "tree-root": "Book (from trash)" });
+    expect(fields("Book/Card 2")).toMatchObject({ "tree-root": "Book (from trash)", "tree-parent": "Book/Card 1" });
+
+    act('<$action-restorefromtrash $tiddler="Book (from trash)"/>');
+    expect(fields("Book (from trash) 2")?.text).toBe("second");
+    expect(fields("Book/Card 1 (from trash)")).toMatchObject({
+      text: "new",
+      "tree-root": "Book (from trash) 2",
+      "tree-parent": "Book (from trash) 2",
+    });
+
+    act('<$action-movetotrash $tiddler="Book"/>');
+    add({ title: "Book", text: "live" });
+    act('<$action-deleteforeverfromtrash $tiddler="Book"/>');
+    expect(fields("Book")?.text).toBe("live");
+  });
+
+  it("moves a card to Trash with the cards under it", async () => {
+    const { act, fields } = await openTree();
+    act('<$action-movetotrash $tiddler="Book/Card 1"/>');
+    expect(fields("Book")).toBeTruthy();
+    expect(fields("Book/Card 2")).toBeUndefined();
+    act('<$action-restorefromtrash $tiddler="Book/Card 1"/>');
+    expect(fields("Book/Card 2")).toMatchObject({ "tree-root": "Book", "tree-parent": "Book/Card 1" });
+  });
+
+  it("renames a tree and keeps its cards", async () => {
+    const { add, fields, iframeQueries, user } = await openTree();
+    add({ title: "$:/StoryList", list: ["Book"] });
+    const title = await iframeQueries.findByText("Book", { selector: ".tc-title" });
+    await user.clear(title);
+    await user.type(title, "Novel{Enter}");
+    await waitFor(() => expect(fields("Novel")).toBeTruthy());
+    expect(fields("Book")).toBeUndefined();
+    expect(fields("Book/Card 1")).toMatchObject({ text: "one", "tree-root": "Novel", "tree-parent": "Novel" });
+    expect(fields("Book/Card 2")).toMatchObject({ "tree-root": "Novel", "tree-parent": "Book/Card 1" });
+  });
+
+  it("brings a card back to its tree after the tree is renamed", async () => {
+    const { act, add, fields, iframeQueries, user } = await openTree();
+    act('<$action-movetotrash $tiddler="Book"/>');
+    for (const [title, original] of Object.entries(TREE)) add({ title, ...original });
+    act('<$action-movetotrash $tiddler="Book/Card 1"/>');
+    add({ title: "$:/StoryList", list: ["Book"] });
+    const title = await iframeQueries.findByText("Book", { selector: ".tc-title" });
+    await user.clear(title);
+    await user.type(title, "Novel{Enter}");
+    await waitFor(() => expect(fields("Novel")).toBeTruthy());
+
+    act('<$action-restorefromtrash $tiddler="Book/Card 1"/>');
+    expect(fields("Book/Card 1")).toMatchObject({ "tree-root": "Novel", "tree-parent": "Novel" });
+    expect(fields("Book/Card 2")).toMatchObject({ "tree-root": "Novel", "tree-parent": "Book/Card 1" });
+
+    act('<$action-restorefromtrash $tiddler="Book"/>');
+    expect(fields("Book/Card 1 (from trash)")).toMatchObject({ "tree-root": "Book", "tree-parent": "Book" });
+  });
+
+  it("says so when a new title is already taken, and stays in the title to try another", async () => {
+    const { add, fields, iframeDoc, iframeQueries, iframeWin, user } = await openTree();
+    add({ title: "Novel", text: "mine" });
+    add({ title: "$:/StoryList", list: ["Book"] });
+    const title = await iframeQueries.findByText("Book", { selector: ".tc-title" });
+    await user.clear(title);
+    await user.type(title, "Novel{Enter}");
+    expect((await iframeQueries.findByRole("alert")).textContent).toBe(
+      "“Novel” is already taken. Choose another title.",
+    );
+    expect(title.textContent).toBe("Book");
+    expect(fields("Novel")?.text).toBe("mine");
+    expect(iframeDoc.activeElement).toBe(title);
+    expect(iframeWin.getSelection()?.toString()).toBe("Book");
+
+    await user.tab();
+    expect(iframeDoc.activeElement).not.toBe(title);
+    expect(iframeQueries.getByRole("alert")).toBeTruthy();
+    await user.type(title, "s");
+    await waitFor(() => expect(iframeQueries.queryByRole("alert")).toBeNull());
   });
 
   const openTrashWith = async (titles: string[]) => {
@@ -115,6 +244,28 @@ describe("trash integration", () => {
     expect($tw.wiki.getTiddlerText("Draft")).toBe("a new note with the same title");
   });
 
+  it("asks before it deletes the selected notes forever", async () => {
+    const { iframeQueries, user, trashed } = await openTrashWith(["Draft", "Memo", "Plan"]);
+    const press = () => user.click(iframeQueries.getByRole("button", { name: "Delete forever (selected)" }));
+    await press();
+    expect(iframeQueries.queryByRole("alertdialog")).toBeNull();
+
+    const boxes = () => iframeQueries.getAllByRole("checkbox");
+    await user.click(boxes()[0]);
+    await user.click(boxes()[2]);
+    await press();
+    const question = { name: "Delete 2 notes forever?" };
+    const first = within(await iframeQueries.findByRole("alertdialog", question));
+    await user.click(first.getByRole("button", { name: "Cancel" }));
+    await waitFor(() => expect(iframeQueries.queryByRole("alertdialog")).toBeNull());
+    expect(trashed()).toEqual(["Draft", "Memo", "Plan"]);
+
+    await press();
+    const second = within(await iframeQueries.findByRole("alertdialog", question));
+    await user.click(second.getByRole("button", { name: "Delete forever" }));
+    await waitFor(() => expect(trashed()).toEqual(["Memo"]));
+  });
+
   it("deletes only what was in the trash when it asked and still is", async () => {
     const { iframeQueries, user, items, setTrash, trashed } = await openTrashWith(["Draft", "Plan"]);
     await user.click(iframeQueries.getByRole("button", { name: "Empty trash" }));
@@ -142,5 +293,56 @@ describe("trash integration", () => {
 
     await waitFor(() => expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Keep me"]));
     expect($tw.wiki.tiddlerExists("Keep me")).toBe(true);
+  });
+
+  describe("notes that share a title", () => {
+    const openWithTwoTrashed = async () => {
+      render(<App />);
+      wiki = new TestWiki();
+      const session = await openWiki();
+      const { $tw } = session.iframeWin as Window & { $tw?: any };
+      const text = (title: string): string | undefined => $tw.wiki.getTiddler(title)?.fields.text;
+      const add = (title: string, body: string) => $tw.wiki.addTiddler({ title, text: body });
+      const act = (actions: string) => $tw.rootWidget.invokeActionString(actions);
+      for (const body of ["first", "second"]) {
+        add("Untitled", body);
+        act('<$action-movetotrash $tiddler="Untitled"/>');
+      }
+      await session.user.click(await session.iframeQueries.findByText("Trash", { selector: "button *" }));
+      await waitFor(() => expect(session.iframeQueries.getAllByRole("button", { name: "Restore" }).length).toBe(2));
+      return { ...session, text, add, act };
+    };
+
+    it("restores each one without touching the other or a live note", async () => {
+      const { iframeQueries, user, text, add } = await openWithTwoTrashed();
+      await user.click(iframeQueries.getAllByRole("button", { name: "Restore" })[1]);
+      expect(text("Untitled")).toBe("second");
+      add("Untitled", "live");
+      await user.click(await iframeQueries.findByRole("button", { name: "Restore" }));
+      expect(text("Untitled")).toBe("live");
+      expect(text("Untitled (from trash)")).toBe("first");
+      await iframeQueries.findByText("Trash is empty.");
+    });
+
+    it("restores both at once", async () => {
+      const { act, text } = await openWithTwoTrashed();
+      act('<$action-restorefromtrash $filter="[[Untitled]] [[Untitled (from trash)]]"/>');
+      expect(text("Untitled")).toBe("first");
+      expect(text("Untitled (from trash)")).toBe("second");
+    });
+
+    it("deletes stored copies forever and keeps live notes of the same name", async () => {
+      const { act, add, iframeQueries, user, text } = await openWithTwoTrashed();
+      add("Untitled", "live");
+      add("Untitled (from trash)", "also live");
+      act('<$action-deleteforeverfromtrash $tiddler="Untitled (from trash)"/>');
+      await waitFor(() => expect(iframeQueries.getAllByRole("button", { name: "Restore" }).length).toBe(1));
+      await user.click(iframeQueries.getByRole("button", { name: "Empty trash" }));
+      const dialog = await iframeQueries.findByRole("alertdialog");
+      await user.click(within(dialog).getByRole("button", { name: "Empty trash" }));
+      await iframeQueries.findByText("Trash is empty.");
+      expect(text("Untitled")).toBe("live");
+      expect(text("Untitled (from trash)")).toBe("also live");
+    });
   });
 });

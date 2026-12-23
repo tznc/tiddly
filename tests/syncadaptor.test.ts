@@ -367,6 +367,18 @@ describe("syncadaptor saveTiddler", () => {
     vi.useRealTimers();
   });
 
+  it("skips a draft, but saves a note whose title only starts like one", async () => {
+    vi.useFakeTimers();
+    const bridge = makeBridge();
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki });
+    adaptor.saveTiddler({ fields: { title: "Draft of 'Plan' by local", "draft.of": "Plan" } }, () => {});
+    adaptor.saveTiddler({ fields: { title: "Draft of my speech", text: "body" } }, () => {});
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(bridge.tw_put_tiddler.mock.calls.map(([title]) => title)).toEqual(["Draft of my speech"]);
+    vi.useRealTimers();
+  });
+
   it("skips saving when isReadOnly", async () => {
     const bridge = makeBridge({
       tw_get_status: vi.fn().mockResolvedValue({

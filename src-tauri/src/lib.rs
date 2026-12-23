@@ -73,14 +73,16 @@ pub use terminal::{AgentProvider, TerminalSessionInfo, TerminalState};
 pub type TwFields = BTreeMap<String, String>;
 
 pub(crate) use app_core::{
-    approval_key, tw_timestamp_now, user_approval_key, AppResult, ApprovalKey, ExportMode,
-    ExportSubwikiResponse, ExportTheme, MarkdownStorageState, OrgItem, OrgItemUpdate,
-    PluginBootState, PluginList, SubwikiListResponse, SubwikiRecord, TwPutTiddlerResult,
-    WikiSummary, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, MARKDOWN_STORAGE_SETTING,
-    PLUGIN_DISABLED_PREFIX,
+    approval_key, disabled_config_titles, tw_timestamp_now, user_approval_key, AppResult,
+    ApprovalKey, ExportMode, ExportSubwikiResponse, ExportTheme, MarkdownStorageState, OrgItem,
+    OrgItemUpdate, PluginBootState, PluginList, PluginReview, SubwikiListResponse, SubwikiRecord,
+    TwPutTiddlerResult, WikiSummary, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE,
+    MARKDOWN_STORAGE_SETTING,
 };
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 
+#[cfg(desktop)]
+const OPEN_FOLDER_EVENT: &str = "open-folder";
 #[cfg(desktop)]
 const APP_STATE_CHANGED_EVENT: &str = "app-state-changed";
 #[cfg(desktop)]
@@ -362,14 +364,18 @@ async fn open_desktop_wiki(
     host.snapshot_for_window(&label)
 }
 
-/// Programmatic desktop wiki open (picker: [`open_desktop_wiki`]). Binds `main` for tests/automation.
 #[tauri::command]
-fn open_desktop_path(path: String, host: State<'_, AppHost>) -> AppResult<SharedAppState> {
+fn open_desktop_path(
+    path: String,
+    host: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<SharedAppState> {
+    let label = window_label_from_invoke(window_label);
     {
         let mut core = host.core.lock().map_err(|error| error.to_string())?;
-        core.open_desktop_path_for_window(PathBuf::from(path), DEFAULT_DESKTOP_WINDOW_LABEL)?;
+        core.open_desktop_path_for_window(PathBuf::from(path), label.as_str())?;
     }
-    host.snapshot_for_window(DEFAULT_DESKTOP_WINDOW_LABEL)
+    host.snapshot_for_window(&label)
 }
 
 #[tauri::command]
@@ -1293,19 +1299,41 @@ fn read_canvas_file(path: String) -> AppResult<String> {
 }
 
 /// Every tiddler of the active wiki with all its fields, for the pub.tiddly.app site builder.
+/// Images come without their bytes: `publish_upload` reads those of the images a page shows.
 #[tauri::command]
 fn publish_tiddlers(
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<Vec<TwFields>> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
-    let (_, notes) = core.notes_on_disk(window_label_from_invoke(window_label).as_str())?;
-    Ok(publish::all_tiddlers(notes))
+    let label = window_label_from_invoke(window_label);
+    let (_, mut all) = core.notes_on_disk(label.as_str())?;
+    all.extend(
+        core.wiki_store_for_invocation(label.as_str())?
+            .image_snapshot(),
+    );
+    Ok(publish::all_tiddlers(all))
 }
 
 /// Uploads a built site to presigned R2 URLs; poll `publish_upload_progress` meanwhile.
 #[tauri::command]
-async fn publish_upload(files: Vec<publish::PublishFile>) -> AppResult<()> {
+async fn publish_upload(
+    mut files: Vec<publish::PublishFile>,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    if files.iter().any(|file| file.tiddler.is_some()) {
+        let core = state.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        let store = core.wiki_store_for_invocation(label.as_str())?;
+        for file in &mut files {
+            if let Some(title) = &file.tiddler {
+                let image = store.get_tiddler(title)?;
+                let text = image.get("text").map(String::as_str).unwrap_or_default();
+                file.bytes = Some(app_core::image_bytes(text));
+            }
+        }
+    }
     tauri::async_runtime::spawn_blocking(move || {
         publish::upload(&files, publish::http_put, |progress| {
             if let Ok(mut p) = publish::PROGRESS.lock() {
@@ -1483,25 +1511,35 @@ fn set_plugin_disabled(
 ) -> AppResult<()> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let config_title = format!("{PLUGIN_DISABLED_PREFIX}{title}");
+    let config_titles = disabled_config_titles(title.trim());
     let (wiki_root, before, after) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-        let before = store.get_tiddler(&config_title).ok();
+        let read = |store: &app_core::WikiStore| -> Vec<Option<TwFields>> {
+            config_titles
+                .iter()
+                .map(|config_title| store.get_tiddler(config_title).ok())
+                .collect()
+        };
+        let before = read(store);
         store.set_plugin_disabled(&title, disabled)?;
-        let after = store.get_tiddler(&config_title).ok();
+        let after = read(store);
         (store.wiki_root().display().to_string(), before, after)
     };
     if let Ok(connection) = core.connection() {
-        match &after {
-            Some(fields) => record_sync_save(
-                &connection,
-                &wiki_root,
-                &config_title,
-                before.as_ref(),
-                fields,
-            ),
-            None if before.is_some() => record_sync_delete(&connection, &wiki_root, &config_title),
-            None => {}
+        for ((config_title, before), after) in config_titles.iter().zip(&before).zip(&after) {
+            match after {
+                Some(fields) if before.as_ref() != Some(fields) => record_sync_save(
+                    &connection,
+                    &wiki_root,
+                    config_title,
+                    before.as_ref(),
+                    fields,
+                ),
+                None if before.is_some() => {
+                    record_sync_delete(&connection, &wiki_root, config_title)
+                }
+                _ => {}
+            }
         }
     }
     Ok(())
@@ -1547,11 +1585,26 @@ fn plugin_boot_state(
         .plugin_boot_state(&keys))
 }
 
-/// Approves a plugin pack's current content so it loads at the next boot. Shell-only:
-/// only the review dialog calls it, never the iframe or an agent tool.
+/// A plugin pack's fields to review, with the hash to pass to `approve_plugin`. Shell-only.
+#[tauri::command]
+fn plugin_review(
+    title: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<PluginReview> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    core.wiki_store_for_invocation(label.as_str())?
+        .plugin_review(&title)
+}
+
+/// Approves a plugin pack so it loads at the next boot, if its content still has the `hash`
+/// that `plugin_review` returned. Shell-only: only the review dialog calls it, never the
+/// iframe or an agent tool.
 #[tauri::command]
 fn approve_plugin(
     title: String,
+    hash: String,
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<()> {
@@ -1562,7 +1615,7 @@ fn approve_plugin(
     let (approval_title, before, after) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         let before = store.approval_for(&key, &title);
-        let approval_title = store.approve_plugin(&key, &title)?;
+        let approval_title = store.approve_plugin(&key, &title, &hash)?;
         let after = store.get_tiddler(&approval_title)?;
         (approval_title, before, after)
     };
@@ -2721,9 +2774,8 @@ pub fn run() {
                         return;
                     };
 
-                    if let Ok(state) = open_desktop_path_from_menu(&app_handle, path, &target) {
-                        let _ = app_handle.emit_to(&target, APP_STATE_CHANGED_EVENT, state);
-                    }
+                    // The page opens it, because it must first save the open wiki.
+                    let _ = app_handle.emit_to(&target, OPEN_FOLDER_EVENT, path);
                 });
             }
             FILE_REINDEX_SEARCH_MENU_ID => {
@@ -2930,6 +2982,7 @@ pub fn run() {
         org_item_update,
         org_resolve_link,
         plugin_boot_state,
+        plugin_review,
         approve_plugin,
         plugin_tool_reply,
         export_plugin,
@@ -2993,20 +3046,6 @@ pub fn run() {
     builder
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
-}
-
-#[cfg(desktop)]
-fn open_desktop_path_from_menu<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    path: PathBuf,
-    target_window_label: &str,
-) -> AppResult<SharedAppState> {
-    let host = app.state::<AppHost>();
-    {
-        let mut core = host.core.lock().map_err(|error| error.to_string())?;
-        core.open_desktop_path_for_window(path, target_window_label)?;
-    }
-    host.snapshot_for_window(target_window_label)
 }
 
 #[cfg(desktop)]
