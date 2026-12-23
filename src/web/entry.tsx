@@ -5,8 +5,9 @@ import App from "../App";
 import { StartGate } from "./StartProblem";
 import { followThemePreference } from "../wiki/theme-mode";
 import { supabase } from "../sync/auth";
-import { openedWiki, resolveWiki, wikiParam } from "./open-wiki";
+import { openedWiki } from "./open-wiki";
 import { installTauriShim } from "./tauri-shim";
+import { openWikiLink } from "./wiki-link";
 import { connectWorkerCore } from "./worker-core";
 import { openInThisTab } from "./one-tab";
 
@@ -15,7 +16,7 @@ import { openInThisTab } from "./one-tab";
 // The bundler only builds a worker written inline as below; the site's base
 // (e.g. /app/) and the wiki to open go to the worker as its name.
 installTauriShim(window as unknown as Record<string, unknown>, async () => {
-  openedWiki.id = await resolveWiki(wikiParam(window.location.search), supabase);
+  openedWiki.id = await openWikiLink(window.location.search, supabase);
   let worker: Worker | undefined;
   await openInThisTab(openedWiki.id, () => worker?.terminate());
   worker = new Worker(new URL("./core-worker.ts", import.meta.url), {
