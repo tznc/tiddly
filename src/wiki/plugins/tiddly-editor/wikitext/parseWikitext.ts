@@ -158,7 +158,7 @@ function parseTable(lines: string[], startIdx: number): { node: WikiNodeJSON; ne
       const cellText = isHeader ? cell.slice(1) : cell;
       return {
         type: isHeader ? "tableHeader" : "tableCell",
-        content: [paragraph(parseInline(cellText.trim()))],
+        content: [paragraph(parseInline(cellText))],
       };
     });
     rows.push({ type: "tableRow", attrs: { rowType }, content: cells });
@@ -251,22 +251,17 @@ function buildGroup(items: ListLine[], depth: number, containerType: string): Wi
   return container;
 }
 
-function parseListBlock(lines: string[], startIdx: number): { node: WikiNodeJSON; nextIdx: number } {
+/** Consecutive list lines. A change of marker starts another list, and a blank line ends them all, as in TiddlyWiki. */
+function parseListBlock(lines: string[], startIdx: number): { nodes: WikiNodeJSON[]; nextIdx: number } {
   const items: ListLine[] = [];
   let j = startIdx;
   while (j < lines.length) {
-    const line = lines[j];
-    if (line.trim() === "") {
-      j++;
-      continue;
-    }
-    const m = line.match(LIST_ITEM_RE);
+    const m = lines[j].trim().match(LIST_ITEM_RE);
     if (!m) break;
     items.push({ markers: m[1], text: m[2].trim() });
     j++;
   }
-  const [node] = buildSiblingsAtDepth(items, 0);
-  return { node, nextIdx: j - 1 };
+  return { nodes: buildSiblingsAtDepth(items, 0), nextIdx: j - 1 };
 }
 
 function macroCallCandidate(trimmed: string): WikiNodeJSON | null {
@@ -341,8 +336,8 @@ export function parseBlocks(lines: string[]): WikiNodeJSON[] {
     }
 
     if (LIST_ITEM_RE.test(trimmed)) {
-      const { node, nextIdx } = parseListBlock(lines, i);
-      nodes.push(node);
+      const { nodes: lists, nextIdx } = parseListBlock(lines, i);
+      nodes.push(...lists);
       i = nextIdx + 1;
       continue;
     }

@@ -1,6 +1,6 @@
 import { createRoot, type Root } from "react-dom/client";
 
-import Editor from "./Editor";
+import Editor, { richEditorKeeps } from "./Editor";
 import { TitleEditor } from "./title-editor";
 import type { TwRequire } from "../lib/tw-widget";
 
@@ -17,11 +17,25 @@ declare const $tw: {
 
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
+// Draws a note with TiddlyWiki itself, and opens its plain source with an Edit button.
+const SOURCE_NOTE = {
+  type: "transclude",
+  isBlock: true,
+  attributes: { $tiddler: { type: "string", value: "$:/plugins/tiddly-editor/SourceNote" } },
+};
+
 class TiddlyEditorWidget extends BaseWidget {
+  declare addEventListeners: (listeners: { type: string; handler: (event: { param?: string }) => boolean }[]) => void;
+  declare setVariable: (name: string, value: string) => void;
+  declare makeChildWidgets: (nodes: unknown[]) => void;
+  declare renderChildren: (parent: Element, nextSibling: Element | null) => void;
+  declare refreshChildren: (changed: Record<string, boolean>) => boolean;
   root: Root | undefined;
   title = "";
   // The text the editor holds: set at render and on each of its own saves.
   editorText = "";
+  /** True while the user types in the note's plain source. */
+  sourceOpen = false;
 
   render(parent: Element, nextSibling: Element | null): void {
     // refreshSelf() renders again into parentDomNode.
@@ -32,17 +46,25 @@ class TiddlyEditorWidget extends BaseWidget {
     // always reads as unset, even when the markup sets readonly="yes").
     this.computeAttributes();
 
-    const container = document.createElement("div");
-    parent.insertBefore(container, nextSibling);
-    this.domNodes.push(container);
-    this.root = createRoot(container);
-
     const title = String(this.getAttribute("tiddler") ?? this.getVariable?.("currentTiddler") ?? "").trim();
     const readonly = this.getAttribute("readonly") === "yes";
     const tiddler = title ? $tw.wiki.getTiddler(title) : undefined;
     this.title = title;
     this.editorText = String(tiddler?.fields.text ?? "");
 
+    if (this.sourceOpen || !richEditorKeeps(title, tiddler?.fields)) {
+      this.addEventListeners([{ type: "tm-tiddly-source", handler: this.onSourceButton }]);
+      this.setVariable("currentTiddler", title);
+      this.setVariable("tiddly-source-mode", this.sourceOpen ? "edit" : readonly ? "readonly" : "view");
+      this.makeChildWidgets([SOURCE_NOTE]);
+      this.renderChildren(parent, nextSibling);
+      return;
+    }
+
+    const container = document.createElement("div");
+    parent.insertBefore(container, nextSibling);
+    this.domNodes.push(container);
+    this.root = createRoot(container);
     this.root.render(<Editor tiddlerTitle={title} tiddler={tiddler} readonly={readonly} onSave={this.onSave} />);
   }
 
@@ -50,8 +72,17 @@ class TiddlyEditorWidget extends BaseWidget {
     this.editorText = text;
   };
 
+  onSourceButton = ({ param }: { param?: string }): boolean => {
+    this.sourceOpen = param === "open";
+    this.refreshSelf();
+    if (!this.sourceOpen) this.parentDomNode?.querySelector<HTMLElement>(".tiddly-source-note button")?.focus();
+    return false;
+  };
+
   refresh(changedTiddlers: Record<string, boolean>) {
     const changedAttributes = this.computeAttributes();
+    const source = this.sourceOpen && this.parentDomNode?.querySelector("textarea");
+    if (source) this.editorText = source.value;
     // Re-render when the text changes from outside the editor: a sync from
     // disk, or the shadow tiddler that the file on disk replaces.
     const changedOutside =
@@ -60,12 +91,13 @@ class TiddlyEditorWidget extends BaseWidget {
       this.refreshSelf();
       return true;
     }
-    return false;
+    return this.refreshChildren(changedTiddlers);
   }
 
   // The base destroy() calls this, then removes the container.
   onDestroy(): void {
     this.root?.unmount();
+    this.root = undefined;
   }
 }
 

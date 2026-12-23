@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
@@ -7,14 +7,16 @@ import TaskItem from "@tiptap/extension-task-item";
 import Image from "@tiptap/extension-image";
 import { TableKit } from "@tiptap/extension-table";
 import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
-import { Extension, type Editor as TiptapEditor } from "@tiptap/core";
+import { Extension, Editor as TiptapEditor, type Extensions } from "@tiptap/core";
 import { Markdown } from "tiptap-markdown";
 
 import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
 import { wikitextExtensions } from "./wikitext/extensions";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
+import { readsTheSame, type ParseNode } from "./wikitext/roundTrip";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
+import type { WikiDocJSON } from "./wikitext/types";
 import { isMarkdownTiddlerType } from "../shared-utils";
 import { createCitationChipsExtension } from "./citation-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
@@ -28,6 +30,7 @@ declare const $tw: {
   wiki: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     addTiddler(tiddler: unknown): void;
+    parseText(type: string, text: string): { tree: ParseNode[] };
   };
 };
 
@@ -449,6 +452,75 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
   });
 }
 
+// tiptap-markdown drops a line break after formatting, which joins the words on both sides.
+const SoftBreaksAsSpaces = Extension.create({
+  name: "softBreaksAsSpaces",
+  addStorage: () => ({
+    markdown: {
+      parse: {
+        setup: (md: { renderer: { rules: Record<string, () => string> } }) => {
+          md.renderer.rules.softbreak = () => " ";
+        },
+      },
+    },
+  }),
+});
+
+export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions =>
+  markdown
+    ? [
+        StarterKit.configure({ codeBlock: false, link: { openOnClick: false, autolink: true } }),
+        BabelCodeBlock.configure({ title: tiddlerTitle }),
+        TaskList,
+        TaskItem.configure({ nested: true }),
+        Image,
+        TableKit.configure({ table: { resizable: false } }),
+        Placeholder.configure({ placeholder: "Type '/' for commands" }),
+        Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
+        SoftBreaksAsSpaces,
+        EmbedBlock,
+        createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
+        createOrgShortcutExtension(tiddlerTitle),
+        createCitationExtension(),
+        createCitationChipsExtension(),
+      ]
+    : [
+        StarterKit.configure({ codeBlock: false, link: { openOnClick: false, autolink: true } }),
+        BabelCodeBlock.configure({ title: tiddlerTitle }),
+        TaskList,
+        TaskItem.configure({ nested: true }),
+        Image,
+        TableKit.configure({ table: { resizable: false } }),
+        Placeholder.configure({ placeholder: "Type '/' for commands" }),
+        ...wikitextExtensions(tiddlerTitle),
+        createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
+        createOrgShortcutExtension(tiddlerTitle),
+        createCitationExtension(),
+        createCitationChipsExtension(),
+      ];
+
+const noteContent = (text: string, markdown: boolean): JSONContent | string =>
+  markdown ? text : (parseWikitextToDoc(text) as JSONContent);
+
+const noteText = (editor: TiptapEditor, markdown: boolean): string =>
+  markdown ? keepCitations(serializeEditorContent(editor)) : serializeDocToWikitext(editor.getJSON() as WikiDocJSON);
+
+/** False when the first key press in the rich editor would change what TiddlyWiki reads in the note. */
+export const richEditorKeeps = (tiddlerTitle: string, fields: Record<string, unknown> | undefined): boolean => {
+  const text = String(fields?.text ?? "");
+  const markdown = isMarkdownTiddler(fields);
+  try {
+    const content = noteContent(text, markdown);
+    const editor = new TiptapEditor({ element: null, extensions: noteExtensions(tiddlerTitle, markdown), content });
+    const saved = noteText(editor, markdown);
+    editor.destroy();
+    const type = markdown ? "text/x-markdown" : "text/vnd.tiddlywiki";
+    return readsTheSame(text, saved, (source) => $tw.wiki.parseText(type, source).tree);
+  } catch {
+    return false;
+  }
+};
+
 export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave }: EditorProps) {
   const initialText = String(tiddler?.fields?.text ?? "");
   const markdown = isMarkdownTiddler(tiddler?.fields);
@@ -461,46 +533,22 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
     [tiddlerTitle, markdown, onSave],
   );
   const [, forceToolbarUpdate] = useState(0);
+  const lastText = useRef<string | null>(null);
 
   const editor = useEditor({
     editable: !readonly,
-    extensions: markdown
-      ? [
-          StarterKit.configure({ codeBlock: false, link: { openOnClick: false, autolink: true } }),
-          BabelCodeBlock.configure({ title: tiddlerTitle }),
-          TaskList,
-          TaskItem.configure({ nested: true }),
-          Image,
-          TableKit.configure({ table: { resizable: false } }),
-          Placeholder.configure({ placeholder: "Type '/' for commands" }),
-          Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
-          EmbedBlock,
-          createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
-          createOrgShortcutExtension(tiddlerTitle),
-          createCitationExtension(),
-          createCitationChipsExtension(),
-        ]
-      : [
-          StarterKit.configure({ codeBlock: false, link: { openOnClick: false, autolink: true } }),
-          BabelCodeBlock.configure({ title: tiddlerTitle }),
-          TaskList,
-          TaskItem.configure({ nested: true }),
-          Image,
-          TableKit.configure({ table: { resizable: false } }),
-          Placeholder.configure({ placeholder: "Type '/' for commands" }),
-          ...wikitextExtensions(tiddlerTitle),
-          createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
-          createOrgShortcutExtension(tiddlerTitle),
-          createCitationExtension(),
-          createCitationChipsExtension(),
-        ],
-    content: markdown ? initialText : (parseWikitextToDoc(initialText) as JSONContent),
+    extensions: noteExtensions(tiddlerTitle, markdown),
+    content: noteContent(initialText, markdown),
+    onCreate: ({ editor: nextEditor }) => {
+      lastText.current = noteText(nextEditor, markdown);
+    },
     onUpdate: ({ editor: nextEditor }) => {
       forceToolbarUpdate((n) => n + 1);
       if (readonly) return;
-      const text = markdown
-        ? keepCitations(serializeEditorContent(nextEditor))
-        : serializeDocToWikitext(nextEditor.getJSON());
+      const text = noteText(nextEditor, markdown);
+      // A click can change the document (a last empty line) without changing the text.
+      if (text === lastText.current) return;
+      lastText.current = text;
       saver.schedule(text);
     },
     onSelectionUpdate: () => forceToolbarUpdate((n) => n + 1),

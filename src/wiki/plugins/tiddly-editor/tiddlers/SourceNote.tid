@@ -1,0 +1,22 @@
+title: $:/plugins/tiddly-editor/SourceNote
+
+\whitespace trim
+\procedure source-button(label, param)
+<div class="flex justify-end">
+<$button message="tm-tiddly-source" param=<<param>> class="inline-flex min-h-11 cursor-pointer items-center rounded-md border border-input bg-background px-3 text-sm text-foreground shadow-sm hover:bg-accent hover:text-accent-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none md:min-h-8"><<label>></$button>
+</div>
+\end
+<div class="tiddly-source-note rounded-[10px] border border-border bg-card px-4 py-3.5">
+<%if [<tiddly-source-mode>match[edit]] %>
+<<source-button Done close>>
+<label>
+<span class="sr-only">Note source</span>
+<$edit-text tiddler=<<currentTiddler>> field="text" tag="textarea" class="mt-2 w-full resize-y rounded-md border border-input bg-background p-3 font-mono text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring" focus="yes" autoHeight="yes" minHeight="240px"/>
+</label>
+<%else%>
+<%if [<tiddly-source-mode>match[view]] %>
+<<source-button Edit open>>
+<%endif%>
+<$transclude $tiddler=<<currentTiddler>> $mode="block"/>
+<%endif%>
+</div>
