@@ -126,7 +126,7 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
             )}
             <details className="group">
               <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 rounded-md outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
-                <ChevronRightIcon aria-hidden className="size-4 group-open:rotate-90" />
+                <ChevronRightIcon aria-hidden className="group-open:rotate-90" />
                 Details
               </summary>
               <div className="flex flex-col gap-3">
