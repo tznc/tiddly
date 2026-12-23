@@ -547,8 +547,10 @@ export const readRichNote = (title: string, fields: Record<string, unknown> | un
     const note = openNote(title, fields);
     // A note that does not exist yet has nothing to lose, and TiddlyWiki has nothing to draw.
     if (!fields) return note;
-    const keeps = readsTheSame(String(fields.text ?? ""), note.text, parse);
-    return keeps && !showsSource(note.content as WikiNodeJSON, parseInline) ? note : undefined;
+    if (!readsTheSame(String(fields.text ?? ""), note.text, parse)) return undefined;
+    // TiddlyWiki draws `[ ]` as text: only the rich editor has a box to tick.
+    const hasTasks = JSON.stringify(note.content).includes('"type":"taskItem"');
+    return hasTasks || !showsSource(note.content as WikiNodeJSON, parseInline) ? note : undefined;
   } catch {
     return undefined;
   }

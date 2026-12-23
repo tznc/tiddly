@@ -68,12 +68,12 @@ export function readsTheSame(text: string, saved: string, parse: (text: string) 
   return hidden(saved) === hidden(text) && tree(saved) === tree(text);
 }
 
-// Wikitext rules that the rich editor draws itself, or that still read well as typed. Any other
-// rule, a plugin's included, would show the reader its source.
+// Wikitext rules that the rich editor draws itself, or that still read well as typed, such as a
+// flashcard's {{c1::word}}. Any other rule, a plugin's included, would show the reader its source.
 const READABLE_RULES = new Set(
   (
     "bold italic underscore strikethrough superscript subscript styleinline codeinline " +
-    "prettylink extlink wikilink wikilinkprefix syslink dash entity commentinline tiddlycite"
+    "prettylink extlink wikilink wikilinkprefix syslink dash entity commentinline tiddlycite tiddlycloze orgcookie"
   ).split(" "),
 );
 

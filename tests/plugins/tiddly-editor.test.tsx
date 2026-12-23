@@ -467,6 +467,8 @@ describe("tiddly-editor integration", () => {
       Table: "|!Name | Age|\n|Alice| 30 |",
       Code: "```js\nlet a = 1;\n```",
       Citation: "As shown [@smith2020, p. 3].",
+      Flashcard: "The {{c1::cell}} divides",
+      Tasks: "Done [/]\n\n* [ ] Call {{Bob}}\n* [x] Print <<now>>",
     };
     const afterClick: Record<string, unknown> = {};
     for (const [title, text] of Object.entries(ordinary)) {
@@ -474,7 +476,7 @@ describe("tiddly-editor integration", () => {
       await user.click(frame.querySelector(".ProseMirror")!);
       await user.keyboard("{ArrowRight}{ArrowDown}");
       await waitForEditorSave();
-      afterClick[title] = textOf(iframeWin, title);
+      afterClick[title] = frame.querySelector(".ProseMirror") && textOf(iframeWin, title);
     }
     expect(afterClick).toEqual(ordinary);
   });
