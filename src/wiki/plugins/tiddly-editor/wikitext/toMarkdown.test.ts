@@ -100,6 +100,12 @@ describe("markdownStorageFields (round-trip with real TiddlyWiki rendering)", ()
     );
   });
 
+  it("saves a task list as Markdown tasks", () => {
+    expect(wikitextToMarkdown("* [ ] open\n** [x] done")).toBe("- [ ] open\n  - [x] done");
+    const saved = markdownStorageFields("Tasks", { title: "Tasks", text: "* [ ] open" }, render);
+    expect(saved?.text).toBe("- [ ] open");
+  });
+
   it("keeps wikitext whose Markdown would render differently", () => {
     expect(convert("> quoted line")).toBeNull();
     expect(convert("''bold //nested//''")).toBeNull();

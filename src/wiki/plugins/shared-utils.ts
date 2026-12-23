@@ -1,5 +1,8 @@
 import { TRASH_STORE_TITLE } from "./tiddly-trash/trash-core";
 
+/** Holds the title of the note that New note opened, until its title takes the cursor. */
+export const NAME_NOTE_TITLE = "$:/temp/tiddly-editor/name-note";
+
 /** True for system titles, the trash store, and other tiddlers that must not be user-trashed. */
 export function isProtectedTitle(title: string | undefined | null): boolean {
   if (!title || typeof title !== "string") return true;

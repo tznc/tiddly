@@ -80,8 +80,8 @@ describe("disabled first-party plugins", () => {
 
   it.each([
     ["Boards", ["$:/plugins/tiddly-board"]],
-    ["Agents", ["$:/plugins/tiddly-ai"]],
-    ["Agents and Boards", ["$:/plugins/tiddly-ai", "$:/plugins/tiddly-board"]],
+    ["AI Agents", ["$:/plugins/tiddly-ai"]],
+    ["AI Agents and Boards", ["$:/plugins/tiddly-ai", "$:/plugins/tiddly-board"]],
   ])("says to turn on %s in place of the agent board, and drops its button", async (names, disabled) => {
     const { iframeQueries } = await openAgentBoard(disabled);
     expect((await iframeQueries.findByText(/The agent board needs/)).textContent).toContain(`turn on ${names} in`);

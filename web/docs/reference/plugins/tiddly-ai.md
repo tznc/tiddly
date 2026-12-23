@@ -1,10 +1,10 @@
 ---
 description: "Extend the agent board with a header or a column that queries task tiddlers."
-title: "Agents plugin API for TiddlyWiki"
-sidebar_label: "Agents"
+title: "AI Agents plugin API for TiddlyWiki"
+sidebar_label: "AI Agents"
 ---
 
-# Agents
+# AI Agents
 
 Extend the agent board with a header or a column that queries task tiddlers.
 
