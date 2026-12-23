@@ -55,7 +55,8 @@ describe("scanPack", () => {
   it("reads wikitext in every field", () => {
     const run = "<$action-deletetiddler $filter='[all[tiddlers]]'/>";
     expect(kinds(pack({ [`${PACK}/a`]: { text: "{{!!run}}", run } }))).toContain("delete");
-    expect(kinds(pack({ [`${PACK}/a`]: { type: "text/plain", text: run } }))).toContain("delete");
+    for (const type of ["text/plain", "text/x-unknown", "application/json"])
+      expect(kinds(pack({ [`${PACK}/a`]: { type, text: run } }))).toContain("delete");
     const away = { type: "image/png", _canonical_uri: "https://example.com/a.png" };
     expect(scanPack(pack({ [`${PACK}/a`]: away }))).toMatchObject([{ kind: "network", detail: "example.com" }]);
   });

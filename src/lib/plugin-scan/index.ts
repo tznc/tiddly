@@ -27,13 +27,9 @@ const OTHERS = /^\$:\/(?:core|plugins|themes|languages)\//;
 const TEMPORARY = /^\$:\/(?:state|temp|status|config)\//;
 /** No JavaScript starts like this. CodeMirror's plugin keeps a stylesheet in a tiddler with a module type. */
 const WIKITEXT_START = /^\s*(?:\\[a-tv-z]|<[a-z$])/;
-const MARKUP = new Map<string, MarkupType>([
-  ["", "wikitext"],
-  ["text/vnd.tiddlywiki", "wikitext"],
-  ["text/plain", "wikitext"],
-  ["text/markdown", "wikitext"],
-  ["text/x-markdown", "wikitext"],
-  ["text/x-org", "wikitext"],
+/** TiddlyWiki can show the text of any other type as wikitext. */
+const MARKUP = new Map<string, MarkupType | null>([
+  ["application/javascript", null],
   ["text/html", "html"],
   ["image/svg+xml", "html"],
   ["text/css", "css"],
@@ -139,7 +135,7 @@ export const scanPack = (fields: Fields, limits: Partial<ScanLimits> = {}): Scan
     }
     for (const [field, value] of Object.entries(inner)) {
       // Wikitext in any field can be shown or run.
-      const markup = field === "text" ? MARKUP.get(type) : "wikitext";
+      const markup = field === "text" && MARKUP.has(type) ? MARKUP.get(type) : "wikitext";
       // Raw markup is put as HTML into the page of an exported wiki.
       if (markup && typeof value === "string") scanText(RAW_MARKUP.test(tags) ? "html" : markup, title, value, 0);
     }
