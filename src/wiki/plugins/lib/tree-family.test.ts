@@ -1,0 +1,51 @@
+import { describe, expect, it } from "vitest";
+
+import { cardsOf, repointCard } from "./tree-family";
+
+const wiki = (tiddlers: Record<string, [root: string, parent: string] | null>) => ({
+  filterTiddlers: () => Object.keys(tiddlers).filter((title) => tiddlers[title]),
+  getTiddler: (title: string) => {
+    if (!(title in tiddlers)) return undefined;
+    const card = tiddlers[title];
+    return { fields: card ? { title, "tree-root": card[0], "tree-parent": card[1] } : { title } };
+  },
+});
+
+describe("cardsOf", () => {
+  const trees = wiki({
+    Book: null,
+    One: ["Book", "Book"],
+    "One.a": ["Book", "One"],
+    Lost: ["Book", "Gone"],
+    Other: null,
+    Two: ["Other", "Other"],
+    Plain: null,
+  });
+
+  it("gives a tree every card that names it, even one whose parent is lost", () => {
+    expect(cardsOf(trees, "Book").sort()).toEqual(["Lost", "One", "One.a"]);
+  });
+
+  it("gives a card only the cards under it", () => {
+    expect(cardsOf(trees, "One")).toEqual(["One.a"]);
+    expect(cardsOf(trees, "One.a")).toEqual([]);
+  });
+
+  it("gives a plain or missing note nothing", () => {
+    expect(cardsOf(trees, "Plain")).toEqual([]);
+    expect(cardsOf(trees, "Nowhere")).toEqual([]);
+  });
+
+  it("keeps the same parent name in another tree out of it", () => {
+    const shared = wiki({ A: null, B: null, x: ["A", "A"], y: ["B", "x"], z: ["A", "x"] });
+    expect(cardsOf(shared, "x")).toEqual(["z"]);
+  });
+});
+
+describe("repointCard", () => {
+  it("changes only the fields that name a renamed note", () => {
+    const card = { "tree-root": "Book", "tree-parent": "One", "tree-order": "1000" };
+    expect(repointCard(card, new Map([["Book", "Novel"]]))).toEqual({ "tree-root": "Novel" });
+    expect(repointCard(card, new Map([["Two", "Three"]]))).toEqual({});
+  });
+});

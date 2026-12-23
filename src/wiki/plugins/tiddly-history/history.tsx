@@ -337,7 +337,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
         className="tc-btn-invisible !border-0 !bg-transparent !shadow-none"
         onClick={() => setOpen(true)}
       >
-        <HistoryIcon className="size-4" aria-hidden="true" />
+        <HistoryIcon aria-hidden="true" />
       </Button>
       <DialogContent className="sm:max-w-4xl">
         <DialogHeader>
@@ -402,7 +402,7 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
                         disabled={restoringId === selectedVersion.id}
                         onClick={() => handleRestore(selectedVersion.id)}
                       >
-                        <RotateCcw className="size-4" aria-hidden="true" />
+                        <RotateCcw aria-hidden="true" />
                         {restoredId === selectedVersion.id
                           ? "Restored"
                           : restoringId === selectedVersion.id
