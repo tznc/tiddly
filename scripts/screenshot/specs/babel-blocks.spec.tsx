@@ -61,7 +61,7 @@ it("captures the babel Run flow: off message, confirm dialog, results", async ()
   await captureDocument(document, {
     name: "babel-blocks-02-settings",
     expectations: [
-      "The Behaviour tab has a 'Code blocks' section whose switch is on, with a 'Requires Tasks plugin' badge.",
+      "The Behaviour tab has a 'Code blocks' section whose switch is on, with a 'Requires Org-mode plugin' badge.",
       "The red 'Internal JavaScript Error' panel at the left is a known shell-capture artifact (also in settings-plugins-01).",
     ],
   });
