@@ -52,10 +52,12 @@ function tauriWindowLabelForInvoke(): string | undefined {
 }
 
 /** Resolves the desktop shell wiki window; NAPI / Vitest fall back to `main`. */
+export const windowLabel = () => tauriWindowLabelForInvoke() ?? "main";
+
 function withWindowLabel(args: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     ...args,
-    windowLabel: tauriWindowLabelForInvoke() ?? "main",
+    windowLabel: windowLabel(),
   };
 }
 
@@ -83,7 +85,8 @@ export const getSharedAppState = () => tauriInvoke<SharedAppState>("get_shared_a
 export const openDesktopWiki = (path: string) =>
   tauriInvoke<SharedAppState>("open_desktop_wiki", withWindowLabel({ path: path }));
 
-export const openDesktopPath = (path: string) => tauriInvoke<SharedAppState>("open_desktop_path", { path });
+export const openDesktopPath = (path: string) =>
+  tauriInvoke<SharedAppState>("open_desktop_path", withWindowLabel({ path }));
 
 export const openRecentWiki = (id: string) => tauriInvoke<SharedAppState>("open_recent_wiki", withWindowLabel({ id }));
 
@@ -741,8 +744,12 @@ export const webMoveToAccount = (wikiId: string) => tauriInvoke<void>("web_move_
 /** Runs one push/pull round for the open wiki. */
 export const syncNow = () => tauriInvoke<SyncReport>("sync_now", withWindowLabel());
 
+export const setUiZoom = (percent: number) => tauriInvoke<void>("set_ui_zoom", { percent });
+
 /** macOS title bar (src/title-bar.ts): the header moves the window. */
 export const windowStartDragging = () => tauriInvoke<void>("plugin:window|start_dragging");
 export const windowIsFullscreen = () => tauriInvoke<boolean>("plugin:window|is_fullscreen");
+/** The app's zoom on this computer in percent, or null where the app has no zoom of its own. */
+export const uiZoom = () => tauriInvoke<number | null>("ui_zoom");
 /** Zooms or minimises the window, as set in macOS System Settings. */
 export const titleBarDoubleClick = () => tauriInvoke<void>("title_bar_double_click");
