@@ -140,7 +140,7 @@ describe("built-in note types", () => {
 
   it("offers each kind with a description and an icon", () => {
     const types = listNoteTypes(tw.wiki);
-    expect(types.map((type) => type.name)).toEqual(["Note", "Journal entry", "Zettel", "Drawing", "Canvas"]);
+    expect(types.map((type) => type.name)).toEqual(["Note", "Journal entry", "Zettel", "Drawing", "Tree", "Canvas"]);
     for (const type of types) {
       expect(type.description, type.name).not.toBe("");
       expect(type.icon, type.name).not.toBe("");
@@ -159,12 +159,11 @@ describe("built-in note types", () => {
     expect(fields(`${today} 1`)).toBeUndefined();
   });
 
-  it("creates an empty drawing and an open, empty canvas", () => {
+  it("creates an empty drawing and an empty canvas", () => {
     expect(create("Drawing")).toBe("Drawing");
     expect(fields("Drawing")?.type).toBe("application/vnd.excalidraw+json");
     expect(JSON.parse(String(fields("Drawing")?.text)).elements).toEqual([]);
-    create("Canvas");
+    expect(create("Canvas")).toBe("Untitled canvas");
     expect(fields("Untitled canvas")).toMatchObject({ tags: ["$:/tags/Canvas"], type: "application/json", text: "{}" });
-    expect(fields("$:/state/tiddly-canvas/open")?.text).toBe("Untitled canvas");
   });
 });

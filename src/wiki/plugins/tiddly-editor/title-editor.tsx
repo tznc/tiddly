@@ -1,5 +1,6 @@
 import { useRef, useEffect, type KeyboardEvent } from "react";
 
+import { followCanvasRename } from "../tiddly-canvas/canvas-wiki";
 import { cardsOf, repointCard } from "../lib/tree-family";
 
 declare const $tw: {
@@ -61,6 +62,7 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
       const pointers = repointCard(card?.fields ?? {}, new Map([[tiddlerTitle, newTitle]]));
       if (Object.keys(pointers).length > 0) $tw.wiki.addTiddler(new $tw.Tiddler(card, pointers));
     }
+    followCanvasRename(tiddlerTitle, newTitle);
     if (tiddlerTitle !== newTitle) {
       $tw.wiki.deleteTiddler(tiddlerTitle);
     }
