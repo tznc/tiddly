@@ -16,6 +16,7 @@ import { wikitextExtensions } from "./wikitext/extensions";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
 import { isMarkdownTiddlerType } from "../shared-utils";
+import { readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
 import { createCitationChipsExtension } from "./citation-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
@@ -23,13 +24,7 @@ import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingW
 import { EmbedBlock } from "./markdown-embed";
 import { BabelCodeBlock } from "./babel-codeblock-view";
 
-declare const $tw: {
-  Tiddler: new (...parts: unknown[]) => unknown;
-  wiki: {
-    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
-    addTiddler(tiddler: unknown): void;
-  };
-};
+declare const $tw: UnwrittenNoteTw;
 
 type Tiddler = {
   fields?: Record<string, unknown>;
@@ -327,7 +322,7 @@ const isMarkdownTiddler = isMarkdownTiddlerType;
 
 function saveText(title: string, text: string, markdown: boolean): void {
   const existing = $tw.wiki.getTiddler(title);
-  if (!existing) return;
+  if (!existing) return writeUnwrittenNote($tw, title, text);
   const fields = markdown ? { text, type: "text/x-markdown" } : { text };
   $tw.wiki.addTiddler(new $tw.Tiddler(existing, fields));
 }
@@ -450,7 +445,8 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
 }
 
 export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave }: EditorProps) {
-  const initialText = String(tiddler?.fields?.text ?? "");
+  const [unwritten] = useState(() => (tiddler ? undefined : readUnwrittenNote($tw.wiki, tiddlerTitle)));
+  const initialText = String((tiddler?.fields ?? unwritten)?.text ?? "");
   const markdown = isMarkdownTiddler(tiddler?.fields);
   const saver = useMemo(
     () =>
@@ -464,6 +460,7 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
 
   const editor = useEditor({
     editable: !readonly,
+    autofocus: unwritten ? "end" : false,
     extensions: markdown
       ? [
           StarterKit.configure({ codeBlock: false, link: { openOnClick: false, autolink: true } }),
