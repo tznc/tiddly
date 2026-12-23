@@ -1,7 +1,8 @@
-import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { installConfirmDialog } from "../components/confirm-dialog";
 import { TRASH_STORE_TITLE, serializeStore } from "../tiddly-trash/trash-core";
 import { TREE_ORDER_FIELD, TREE_PARENT_FIELD, TREE_ROOT_FIELD } from "./tree-core";
 import { Board } from "./board";
@@ -50,6 +51,8 @@ function seedCard(store: Map<string, FakeTiddler>, title: string, text: string, 
     }),
   );
 }
+
+beforeAll(installConfirmDialog);
 
 describe("Board: every column shows every card", () => {
   afterEach(() => {
@@ -389,14 +392,14 @@ describe("Board: card toolbar", () => {
 
   it("deletes the card being edited, and keeps the edit when the user says no", async () => {
     const { store, user } = setup();
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     await user.dblClick(screen.getByText("Gamma"));
     await user.keyboard("!");
     await user.click(action("Delete card"));
+    await user.click(await screen.findByRole("button", { name: "Cancel" }));
     expect(editor().value).toBe("Gamma!");
-    confirm.mockReturnValue(true);
     await user.click(action("Delete card"));
-    expect(store.has("Root/Card 3")).toBe(false);
+    await user.click(await screen.findByRole("button", { name: "Delete cards" }));
+    await waitFor(() => expect(store.has("Root/Card 3")).toBe(false));
     expect(store.has("Root/Card 3a")).toBe(false);
     expect(screen.queryByRole("textbox")).toBeNull();
   });
@@ -753,12 +756,46 @@ describe("Board: deleting cards", () => {
   };
 
   it("moves a card and its nested cards to Trash", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const { store, trashed, user } = setup(true);
     await remove(user, "Alpha");
-    expect(confirm.mock.calls[0][0]).toContain("Trash");
-    expect(trashed).toEqual(["Root/Card 1", "Root/Card 1a"]);
+    expect(trashed).toEqual([]);
+    await user.click(await screen.findByRole("button", { name: "Move to Trash" }));
+    await waitFor(() => expect(trashed).toEqual(["Root/Card 1", "Root/Card 1a"]));
     expect(store.has("Root/Card 2")).toBe(true);
+  });
+
+  it("does not leave the focus on the delete button, where Enter would delete the next card", async () => {
+    const { trashed, user } = setup(true);
+    await user.click(screen.getByText("Alpha"));
+    act(() => screen.getByRole("button", { name: "Delete card" }).focus());
+    await user.keyboard("{Enter}");
+    await user.click(await screen.findByRole("button", { name: "Move to Trash" }));
+    const board = screen.getByText("Beta").closest<HTMLElement>("[tabindex]");
+    await waitFor(() => expect(document.activeElement).toBe(board));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(document.activeElement).toBe(board);
+    expect(trashed).toEqual(["Root/Card 1", "Root/Card 1a"]);
+  });
+
+  it("uses the cards as they are after the answer, not as they were before the question", async () => {
+    const { store, trashed, user } = setup(true);
+    await remove(user, "Alpha");
+    const confirm = await screen.findByRole("button", { name: "Move to Trash" });
+    seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 2", 1000);
+    await user.click(confirm);
+    await waitFor(() => expect(trashed).toEqual(["Root/Card 1"]));
+    expect(store.has("Root/Card 1a")).toBe(true);
+  });
+
+  it("deletes nothing when the card is gone by the time of the answer", async () => {
+    const { store, trashed, user } = setup(true);
+    await remove(user, "Alpha");
+    const confirm = await screen.findByRole("button", { name: "Move to Trash" });
+    store.delete("Root/Card 1");
+    await user.click(confirm);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(trashed).toEqual([]);
+    expect(store.has("Root/Card 1a")).toBe(true);
   });
 
   it("never gives a new card the title of one in Trash, which it would replace there", async () => {
@@ -796,10 +833,12 @@ describe("Board: deleting cards", () => {
   });
 
   it("deletes for good, and says so, when the Trash plugin is off", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const { store, trashed, user } = setup(false);
     await remove(user, "Alpha");
-    expect(confirm.mock.calls[0][0]).toContain("cannot be undone");
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain("cannot be undone");
+    await user.click(within(dialog).getByRole("button", { name: "Delete cards" }));
+    await waitFor(() => expect(store.has("Root/Card 1")).toBe(false));
     expect(trashed).toEqual([]);
     expect([...store.keys()]).toEqual(["Root/Card 2"]);
   });

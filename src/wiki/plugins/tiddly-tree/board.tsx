@@ -13,6 +13,7 @@ import {
 import { flushSync } from "react-dom";
 
 import { Button } from "../components/ui/button";
+import { confirmInWiki } from "../lib/confirm";
 import { TRASH_STORE_TITLE, TRASH_VIEW_TITLE, parseStore } from "../tiddly-trash/trash-core";
 import { CardToolbar } from "./card-toolbar";
 import { alignColumns, usePaneHeight } from "./column-scroll";
@@ -223,8 +224,10 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const handleEditBlur = (event: ReactFocusEvent<HTMLElement>): void => {
     const next = event.relatedTarget;
     if (next && (next === editorRef.current || toolbarRef.current?.contains(next))) return;
-    // The window lost focus, for example to a confirm dialog: the element gets focus back with the window.
-    if (document.activeElement === event.target) saveDraft();
+    // The question before a deletion gives the focus back, so the edit goes on if the answer is no.
+    if (next?.closest('[role="alertdialog"]')) saveDraft();
+    // The window lost focus: the element gets focus back with the window.
+    else if (document.activeElement === event.target) saveDraft();
     else commitEdit();
   };
 
@@ -262,18 +265,27 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     select(title);
   };
 
-  const deleteCard = (title: string): void => {
-    const descendantCount = descendantsOf(nodes, title).length;
-    if (descendantCount > 0) {
-      const cards = `this card and its ${descendantCount} nested card${descendantCount === 1 ? "" : "s"}`;
-      const ok = window.confirm(hasTrash() ? `Move ${cards} to Trash?` : `Delete ${cards}? This cannot be undone.`);
+  const deleteCard = async (title: string): Promise<void> => {
+    const count = descendantsOf(nodes, title).length;
+    if (count > 0) {
+      const cards = `this card and its ${count} nested card${count === 1 ? "" : "s"}`;
+      const ok = await confirmInWiki(
+        hasTrash()
+          ? { title: `Move ${cards} to Trash?`, text: "You can restore them from Trash.", action: "Move to Trash" }
+          : { title: `Delete ${cards}?`, text: "This cannot be undone.", action: "Delete cards" },
+      );
       if (!ok) return;
     }
-    const fallback = nextSelectionAfterDelete(nodes, title);
-    deleteCardCascade(nodes, title);
+    // A sync can change the cards while the question is open.
+    const current = loadNodes(rootTitle);
+    if (!current[title]) return;
+    const fallback = nextSelectionAfterDelete(current, title);
+    deleteCardCascade(current, title);
     setEditingTitle(null);
-    select(fallback ?? nodes[title].parent);
+    select(fallback ?? current[title].parent);
     focusBoard();
+    // The dialog gives the focus back to the delete button, which is now on the next card.
+    if (count > 0) setTimeout(focusBoard);
   };
 
   // The edited card keeps the toolbar, so passing over another card cannot take it away mid-edit.
@@ -288,7 +300,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     else if (action === "indent") placeCard(title, computeIndent(nodes, title));
     else if (action === "moveUp") placeCard(title, computeMoveUp(nodes, title));
     else if (action === "moveDown") placeCard(title, computeMoveDown(nodes, title));
-    else deleteCard(title);
+    else void deleteCard(title);
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
@@ -352,7 +364,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
       case "Backspace":
       case "Delete": {
         event.preventDefault();
-        if (selected && !event.repeat) deleteCard(selected);
+        if (selected && !event.repeat) void deleteCard(selected);
         break;
       }
       default:
