@@ -1,7 +1,7 @@
 import { render, waitFor, within } from "@testing-library/react";
 import { it, expect } from "vitest";
 import App from "../../../src/App";
-import { TestWiki } from "../../../tests/test-utils";
+import { clickNewNote, TestWiki } from "../../../tests/test-utils";
 import { twGetTiddler, twPutTiddler } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
@@ -10,7 +10,7 @@ it("captures the dual-pane version history: full-document diffs with character-l
   const wiki = new TestWiki();
   const { iframeDoc, iframeBody, iframeQueries, user } = await wiki.open();
 
-  await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+  await clickNewNote(iframeQueries, user);
 
   const frame = await waitFor(
     () => {

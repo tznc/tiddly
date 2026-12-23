@@ -20,7 +20,7 @@ import {
   collabMyInvites,
 } from "../lib/api";
 import { supabase } from "./auth";
-import { switchToAccountWiki } from "../web/open-wiki";
+import { isAccountWiki, openedWiki, switchToAccountWiki } from "../web/open-wiki";
 import { completeSignIn, startGoogleSignIn } from "./oauth";
 import { SyncPanel, type SyncPanelActions } from "./SyncPanel";
 import { useSync } from "./SyncProvider";
@@ -135,5 +135,6 @@ export const SyncPanelHost = () => {
     },
   };
 
-  return <SyncPanel open={open} onOpenChange={setOpen} state={state} actions={actions} />;
+  const web = isWeb ? { accountWikiId: isAccountWiki(openedWiki.id) ? openedWiki.id : null } : undefined;
+  return <SyncPanel open={open} onOpenChange={setOpen} state={state} actions={actions} web={web} />;
 };
