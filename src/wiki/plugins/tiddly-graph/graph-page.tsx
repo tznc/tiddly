@@ -1,8 +1,8 @@
-import { MaximizeIcon, MinusIcon, PlusIcon } from "lucide-react";
+import { MaximizeIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
-import { reloadNetwork, selectGraphNode, useFullModel, useGraphStore } from "./graph";
+import { OpenNoteButton, reloadNetwork, selectGraphNode, useFullModel, useGraphStore } from "./graph";
 import { GraphChart, type GraphChartHandle } from "./graph-chart";
 import { describeCounts, describeNode, layoutGraph } from "./graph-layout";
 
@@ -42,7 +42,7 @@ interface GraphPageProps {
 }
 
 export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
-  const { network, networkError, selectedTitle } = useGraphStore();
+  const { network, networkError, selectedTitle, panels } = useGraphStore();
   const chartRef = useRef<GraphChartHandle | null>(null);
   const pageRef = useRef<HTMLElement | null>(null);
   const [aspect, setAspect] = useState(1.5);
@@ -129,6 +129,24 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
             </div>
           </div>
           <div className="pointer-events-none absolute inset-x-4 bottom-4 flex flex-col items-start gap-2 *:pointer-events-auto max-lg:bottom-12">
+            {selectedTitle && panels === 0 ? (
+              <div className="flex w-full max-w-md items-center gap-2 rounded-lg border border-border bg-card p-3 shadow-lg">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-foreground">{selectedTitle}</p>
+                  <p className="text-[13px] text-muted-foreground">{describeNode(model, selectedTitle)}</p>
+                </div>
+                <OpenNoteButton title={selectedTitle} />
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-label="Clear selection"
+                  className="size-9 justify-center p-0 text-muted-foreground pointer-coarse:size-11 [&_svg]:size-4"
+                  onClick={() => selectGraphNode("")}
+                >
+                  <XIcon aria-hidden />
+                </Button>
+              </div>
+            ) : null}
             <div className="flex gap-2">
               <div
                 role="group"

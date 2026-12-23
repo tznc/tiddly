@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useSyncExternalStore, useState, type ReactElement, type ReactNode } from "react";
+import { ChartNoAxesColumnIcon, FileTextIcon } from "lucide-react";
+import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader } from "../components/ui/card";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
-import { buildGraphModel, type GraphModel } from "./graph-layout";
+import { buildGraphModel, describeNode, type GraphModel } from "./graph-layout";
 
 export type GraphNodeLite = { id: string; title: string; degree: number; nodeType: string };
 export type GraphEdgeLite = { source: string; target: string; relation: "wikilink" | "tag" };
@@ -56,8 +57,6 @@ const graphErrorMessage = (prefix: string, error: unknown): string => {
   return `${prefix}: ${String(error)}`;
 };
 
-type GraphTab = "node" | "overview";
-
 type GraphStoreState = {
   network: GraphNetworkLite | null;
   networkError: string | null;
@@ -65,6 +64,8 @@ type GraphStoreState = {
   detail: GraphDetailLite | null;
   detailLoading: boolean;
   detailError: string | null;
+  /** How many details panels are on screen. With none, the page shows the selection itself. */
+  panels: number;
 };
 
 const initialState: GraphStoreState = {
@@ -74,6 +75,7 @@ const initialState: GraphStoreState = {
   detail: null,
   detailLoading: false,
   detailError: null,
+  panels: 0,
 };
 
 type GraphStore = {
@@ -166,42 +168,37 @@ export const resetGraphStoreForTests = (): void => {
   emit();
 };
 
-const toPathSubtitle = (title: string): string => `$:/tiddlers/${title.trim().replace(/\s+/g, "-").toLowerCase()}`;
+/** Counts a details panel in for as long as it is on screen. */
+export const registerPanel = (): (() => void) => {
+  setState((prev) => ({ ...prev, panels: prev.panels + 1 }));
+  return () => setState((prev) => ({ ...prev, panels: Math.max(0, prev.panels - 1) }));
+};
 
-export const deriveNodeConnections = (network: GraphNetworkLite | null, selectedTitle: string) => {
-  if (!network || !selectedTitle)
-    return { incoming: 0, outgoing: 0, topConnections: [] as Array<{ title: string; weight: number }> };
-  const selectedNode = network.nodes.find((node) => node.title === selectedTitle || node.id === selectedTitle);
-  if (!selectedNode)
-    return { incoming: 0, outgoing: 0, topConnections: [] as Array<{ title: string; weight: number }> };
-
-  const incomingEdges = network.edges.filter((edge) => edge.target === selectedNode.id);
-  const outgoingEdges = network.edges.filter((edge) => edge.source === selectedNode.id);
-  const weightByNode = new Map<string, number>();
-  for (const edge of incomingEdges) {
-    weightByNode.set(edge.source, (weightByNode.get(edge.source) ?? 0) + 1);
-  }
-  for (const edge of outgoingEdges) {
-    weightByNode.set(edge.target, (weightByNode.get(edge.target) ?? 0) + 1);
-  }
-
-  const titleById = new Map(network.nodes.map((node) => [node.id, node.title]));
-  const topConnections = [...weightByNode.entries()]
-    .map(([nodeId, weight]) => ({ title: titleById.get(nodeId) ?? nodeId, weight }))
-    .sort((a, b) => b.weight - a.weight || a.title.localeCompare(b.title))
-    .slice(0, 5);
-
-  return {
-    incoming: incomingEdges.length,
-    outgoing: outgoingEdges.length,
-    topConnections,
-  };
+/**
+ * Opens a note in place of the graph. The shell sends other navigation back to the graph while it is open,
+ * so this asks it for the note on its own.
+ */
+export const openNote = (title: string): void => {
+  window.dispatchEvent(new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title } }));
 };
 
 const EMPTY_NETWORK: GraphNetworkLite = { nodes: [], edges: [], stats: { nodeCount: 0, edgeCount: 0 } };
 
 export const useFullModel = (network: GraphNetworkLite | null): GraphModel =>
   useMemo(() => buildGraphModel(network ?? EMPTY_NETWORK, { links: true, tags: true }), [network]);
+
+const narrowQuery = () =>
+  typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 1023px)") : undefined;
+
+const useRoomForPanel = (): boolean =>
+  useSyncExternalStore(
+    (onChange) => {
+      const query = narrowQuery();
+      query?.addEventListener("change", onChange);
+      return () => query?.removeEventListener("change", onChange);
+    },
+    () => !narrowQuery()?.matches,
+  );
 
 function Section({ title, children }: { title?: string; children: ReactNode }): ReactElement {
   return (
@@ -221,6 +218,74 @@ function NodeRow({ title, note }: { title: string; note?: string | number }): Re
       </span>
       {typeof note === "string" ? <span className="bl-item-ctx block">{note}</span> : null}
     </button>
+  );
+}
+
+/** Opens the note behind a node. A tag need not have one. */
+export function OpenNoteButton({ title }: { title: string }): ReactElement | null {
+  const { network } = useGraphStore();
+  if (!network?.nodes.some((node) => node.id === title)) return null;
+  return (
+    <Button
+      type="button"
+      className="shrink-0 justify-center border-transparent bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
+      onClick={() => openNote(title)}
+    >
+      Open note
+    </Button>
+  );
+}
+
+function SelectedNode({ model }: { model: GraphModel }): ReactElement {
+  const { network, selectedTitle, detail, detailLoading, detailError } = useGraphStore();
+  const tags = detail?.tags.filter((tag) => !tag.startsWith("$:/")) ?? [];
+  const tagged = network?.edges.filter((edge) => edge.relation === "tag" && edge.target === selectedTitle) ?? [];
+  return (
+    <>
+      <Section>
+        <h2 className="text-base leading-snug font-semibold break-words text-foreground">{selectedTitle}</h2>
+        <p className="mt-0.5 mb-3 text-xs text-muted-foreground">{describeNode(model, selectedTitle)}</p>
+        <OpenNoteButton title={selectedTitle} />
+      </Section>
+      {detailLoading ? <p className="p-3.5 text-xs text-muted-foreground">Loading links…</p> : null}
+      {detailError ? (
+        <p role="alert" className="p-3.5 text-xs text-destructive">
+          {detailError}
+        </p>
+      ) : null}
+      {tagged.length > 0 ? (
+        <Section title="Notes with this tag">
+          {tagged.map((edge) => (
+            <NodeRow key={edge.source} title={edge.source} />
+          ))}
+        </Section>
+      ) : null}
+      {tags.length > 0 ? (
+        <Section title="Tags">
+          <div className="flex flex-wrap gap-1">
+            {tags.map((tag) => (
+              <Button key={tag} variant="ghost" className="tag" onClick={() => selectGraphNode(tag)}>
+                {tag}
+              </Button>
+            ))}
+          </div>
+        </Section>
+      ) : null}
+      {detail && detail.outgoing.length > 0 ? (
+        <Section title="Links to">
+          {detail.outgoing.map((title) => (
+            <NodeRow key={title} title={title} />
+          ))}
+        </Section>
+      ) : null}
+      {detail && detail.backlinks.length > 0 ? (
+        <Section title="Linked from">
+          {detail.backlinks.map(({ title, snippet }) => (
+            <NodeRow key={title} title={title} note={snippet} />
+          ))}
+        </Section>
+      ) : null}
+    </>
   );
 }
 
@@ -259,126 +324,34 @@ function Overview({ model }: { model: GraphModel }): ReactElement {
   );
 }
 
-interface GraphInspectorProps {
-  navigate: (title: string) => void;
-}
+/** The graph's side of the details panel. On narrow screens the page shows the selection instead. */
+export const GraphInspector = (_props: { navigate: (title: string) => void }): ReactElement | null => {
+  const { network, selectedTitle } = useGraphStore();
+  const [tab, setTab] = useState<"details" | "overview">("overview");
+  const model = useFullModel(network);
+  const hasRoom = useRoomForPanel();
 
-export const GraphInspector = ({ navigate }: GraphInspectorProps): ReactElement => {
-  const [tab, setTab] = useState<GraphTab>("node");
-  const snapshot = useGraphStore();
-  const model = useFullModel(snapshot.network);
-  const nodeConnections = useMemo(
-    () => deriveNodeConnections(snapshot.network, snapshot.selectedTitle),
-    [snapshot.network, snapshot.selectedTitle],
-  );
-  useEffect(() => {
-    if (snapshot.selectedTitle) setTab("node");
-  }, [snapshot.selectedTitle]);
-  const maxNeighborhood = Math.max(nodeConnections.incoming, nodeConnections.outgoing, 1);
+  useEffect(() => (hasRoom ? registerPanel() : undefined), [hasRoom]);
+  useEffect(() => setTab(selectedTitle ? "details" : "overview"), [selectedTitle]);
 
+  if (!hasRoom) return null;
   return (
-    <aside className="flex w-[304px] shrink-0 flex-col overflow-hidden border-l border-border bg-background p-3">
+    <aside className="flex h-full w-[304px] shrink-0 flex-col overflow-hidden border-l border-border bg-background">
       <Tabs className="insp-tabs">
-        <TabsTrigger active={tab === "node"} className="insp-tab" onClick={() => setTab("node")}>
-          Node
+        <TabsTrigger
+          active={tab === "details"}
+          className="insp-tab disabled:cursor-default disabled:opacity-60"
+          disabled={!selectedTitle}
+          onClick={() => setTab("details")}
+        >
+          <FileTextIcon aria-hidden className="size-[13px]" /> Details
         </TabsTrigger>
         <TabsTrigger active={tab === "overview"} className="insp-tab" onClick={() => setTab("overview")}>
-          Overview
+          <ChartNoAxesColumnIcon aria-hidden className="size-[13px]" /> Overview
         </TabsTrigger>
       </Tabs>
-
-      <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
-        {snapshot.networkError ? (
-          <div className="mb-3 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
-            {snapshot.networkError}
-          </div>
-        ) : null}
-        {tab === "node" && (
-          <div>
-            {!snapshot.selectedTitle ? (
-              <div className="text-xs text-muted-foreground">Select a node from the graph to inspect details.</div>
-            ) : null}
-            {snapshot.detailLoading ? (
-              <div className="mb-2 text-xs text-muted-foreground">Loading node details…</div>
-            ) : null}
-            {snapshot.detailError ? (
-              <div className="mb-2 rounded border border-destructive/30 bg-destructive/10 p-2 text-xs text-destructive">
-                {snapshot.detailError}
-              </div>
-            ) : null}
-            {snapshot.detail ? (
-              <>
-                <Card className="insp-sect">
-                  <CardHeader className="insp-sect-hd">Inspected</CardHeader>
-                  <CardContent>
-                    <div className="text-[13px] font-semibold text-foreground">{snapshot.detail.title}</div>
-                    <div className="text-[11px] text-muted-foreground">{toPathSubtitle(snapshot.detail.title)}</div>
-                  </CardContent>
-                </Card>
-
-                <Card className="insp-sect">
-                  <CardHeader className="insp-sect-hd">Tags</CardHeader>
-                  <CardContent>
-                    <div className="mb-2 flex flex-wrap gap-1">
-                      {snapshot.detail.tags.map((tag) => (
-                        <Button key={tag} variant="ghost" className="tag" onClick={() => navigate(tag)}>
-                          {tag}
-                        </Button>
-                      ))}
-                    </div>
-                  </CardContent>
-                </Card>
-
-                <Card className="insp-sect">
-                  <CardHeader className="insp-sect-hd">
-                    Neighborhood · {nodeConnections.incoming + nodeConnections.outgoing}
-                  </CardHeader>
-                  <CardContent>
-                    <div className="mb-2 flex items-center gap-2 text-[12px]">
-                      <span className="w-[58px] text-muted-foreground">Outgoing</span>
-                      <span className="h-1.5 flex-1 rounded bg-secondary">
-                        <span
-                          className="block h-full rounded bg-[#6366f1]"
-                          style={{ width: `${(nodeConnections.outgoing / maxNeighborhood) * 100}%` }}
-                        />
-                      </span>
-                      <span className="w-6 text-right">{nodeConnections.outgoing}</span>
-                    </div>
-                    <div className="flex items-center gap-2 text-[12px]">
-                      <span className="w-[58px] text-muted-foreground">Incoming</span>
-                      <span className="h-1.5 flex-1 rounded bg-secondary">
-                        <span
-                          className="block h-full rounded bg-[#0ea5e9]"
-                          style={{ width: `${(nodeConnections.incoming / maxNeighborhood) * 100}%` }}
-                        />
-                      </span>
-                      <span className="w-6 text-right">{nodeConnections.incoming}</span>
-                    </div>
-                  </CardContent>
-                </Card>
-
-                <Card className="insp-sect">
-                  <CardHeader className="insp-sect-hd">Top connections</CardHeader>
-                  <CardContent>
-                    {nodeConnections.topConnections.map((entry) => (
-                      <div key={entry.title} className="flex items-center justify-between gap-2 py-0.5">
-                        <button
-                          className="truncate text-left text-[12px] text-foreground hover:underline"
-                          onClick={() => navigate(entry.title)}
-                        >
-                          {entry.title}
-                        </button>
-                        <span className="shrink-0 text-[11px] text-muted-foreground">{entry.weight}</span>
-                      </div>
-                    ))}
-                  </CardContent>
-                </Card>
-              </>
-            ) : null}
-          </div>
-        )}
-
-        {tab === "overview" && <Overview model={model} />}
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {tab === "details" && selectedTitle ? <SelectedNode model={model} /> : <Overview model={model} />}
       </div>
     </aside>
   );
