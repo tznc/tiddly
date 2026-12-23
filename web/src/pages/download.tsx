@@ -32,18 +32,29 @@ const DownloadGlyph = (): ReactNode => (
   </svg>
 );
 
-const Installer = ({ installer, className }: { installer: InstallerLink; className?: string }): ReactNode => (
-  <a className={className} href={installer.href}>
-    <DownloadGlyph />
-    <span>{installer.label}</span>
-    {installer.format ? <span className={styles.format}>{installer.format}</span> : null}
-  </a>
-);
+const Installer = ({ installer, className }: { installer: InstallerLink; className?: string }): ReactNode =>
+  installer.disabled ? (
+    // A store listing that is not live yet: shown, not linked.
+    <span className={clsx(className, styles.disabled)} aria-disabled="true">
+      <DownloadGlyph />
+      <span>{installer.label}</span>
+      <span className={styles.soon}>Coming soon</span>
+    </span>
+  ) : (
+    <a className={className} href={installer.href}>
+      <DownloadGlyph />
+      <span>{installer.label}</span>
+      {installer.format ? <span className={styles.format}>{installer.format}</span> : null}
+    </a>
+  );
+
+const PreviewTag = (): ReactNode => <span className={styles.preview}>Preview</span>;
 
 const Focus = ({ platform, detected }: { platform: PlatformDownloads; detected: boolean }): ReactNode => (
   <section className={styles.focus} aria-labelledby="focus-name">
     <div className={styles.focusHead}>
       <h2 id="focus-name">Download for {platform.name}</h2>
+      {platform.preview ? <PreviewTag /> : null}
       {detected ? <span className={styles.tag}>Your system</span> : null}
     </div>
     <div className={styles.focusRows}>
@@ -51,10 +62,19 @@ const Focus = ({ platform, detected }: { platform: PlatformDownloads; detected: 
         <Installer
           key={installer.href}
           installer={installer}
-          className={clsx("button button--lg", styles.row, i === 0 ? "button--primary" : styles.secondary)}
+          className={clsx(
+            "button button--lg",
+            styles.row,
+            i === 0 && !installer.disabled ? "button--primary" : styles.secondary,
+          )}
         />
       ))}
     </div>
+    {platform.installers.every((installer) => installer.disabled) ? (
+      <p className={styles.note}>
+        Tiddly is not in the App Store yet. You can install it on a computer or an Android phone today.
+      </p>
+    ) : null}
   </section>
 );
 
@@ -64,7 +84,10 @@ const Others = ({ platforms }: { platforms: PlatformDownloads[] }): ReactNode =>
     <ul className={styles.cards}>
       {platforms.map((platform) => (
         <li key={platform.id} className={styles.card}>
-          <h3>{platform.name}</h3>
+          <div className={styles.cardHead}>
+            <h3>{platform.name}</h3>
+            {platform.preview ? <PreviewTag /> : null}
+          </div>
           {platform.installers.map((installer) => (
             <Installer key={installer.href} installer={installer} className={styles.link} />
           ))}
@@ -77,7 +100,7 @@ const Others = ({ platforms }: { platforms: PlatformDownloads[] }): ReactNode =>
 // Ported from treq's download page: the visitor's platform in front, the others below.
 export default function DownloadPage(): ReactNode {
   const { siteConfig } = useDocusaurusContext();
-  const version = String(siteConfig.customFields?.appVersion);
+  const version = String(siteConfig.customFields?.releaseVersion);
   const isBrowser = useIsBrowser();
   // The server render has no user agent, so it shows macOS first. The visitor's platform moves
   // to the front after hydration.
