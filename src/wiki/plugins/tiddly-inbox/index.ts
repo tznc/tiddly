@@ -52,7 +52,8 @@ import {
 import { AlarmClock, Check, createElement as createIcon, type IconNode, Tag, Trash2 } from "lucide";
 import { isProtectedTitle } from "../shared-utils";
 import { effectiveInboxTags, listInboxTitles, listSnoozedTitles, stringifyTags, tagsFromFields } from "./inbox-core";
-import { listJournalTitles, shouldStayInJournalMode } from "./journal-list";
+import { journalTitles } from "../tiddly-journal/journal-core";
+import { shouldStayInJournalMode } from "./journal-list";
 
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -651,7 +652,7 @@ if (typeof $tw !== "undefined" && $tw.browser) {
       }
       const journalModeRaw = $tw.wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "");
       if (journalModeRaw.trim() === "yes") {
-        const journalSet = new Set(listJournalTitles($tw.wiki, $tw.utils.formatDateString.bind($tw.utils)));
+        const journalSet = new Set(journalTitles($tw));
         if (!shouldStayInJournalMode(event.navigateTo, journalSet, (t) => $tw.wiki.getTiddler(t))) {
           const prevMode = $tw.wiki.getTiddler(JOURNAL_MODE_STATE_TITLE);
           $tw.wiki.addTiddler(new $tw.Tiddler(prevMode, { title: JOURNAL_MODE_STATE_TITLE, text: "" }));

@@ -7,7 +7,7 @@ description: "Create, rename and find a note in a new desktop TiddlyWiki folder.
 After [installing Tiddly](../getting-started/installation.md), create an empty folder named Field notes on your computer.
 
 1. Choose **Open Wiki…** or **File → Open…** and select Field notes. Look for the **GettingStarted** tiddler.
-2. Choose **New note**. Replace **Untitled** with **Shopping list** and press Enter.
+2. Choose **New note**. Type **Shopping list** as the title and press Enter.
 3. Type **Buy oat milk** in the body. Tiddly saves your change automatically.
 4. Press **Cmd+K** on macOS or **Ctrl+K** on Windows and Linux. Type **Shopping** and choose Shopping list. Your sentence should still be there.
 

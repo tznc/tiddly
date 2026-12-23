@@ -29,6 +29,10 @@ vi.mock("../src/sync/SyncProvider", () => ({
 }));
 
 const { SyncPanelHost } = await import("../src/sync/SyncPanelHost");
+const askForPanel = () =>
+  act(async () => {
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "tiddly:open-sync" } }));
+  });
 
 describe("SyncPanelHost", () => {
   afterEach(cleanup);
@@ -36,9 +40,23 @@ describe("SyncPanelHost", () => {
   it("opens when the wiki iframe asks for it (the AI upgrade prompt)", async () => {
     render(<SyncPanelHost />);
     expect(screen.queryByRole("dialog")).toBeNull();
-    await act(async () => {
-      window.dispatchEvent(new MessageEvent("message", { data: { type: "tiddly:open-sync" } }));
-    });
-    expect(await screen.findByRole("dialog")).toBeTruthy();
+    await askForPanel();
+    expect(await screen.findByRole("dialog", { name: "Sync" })).toBeTruthy();
+  });
+
+  it("is named after the button that opens it on the web", async () => {
+    vi.stubEnv("MODE", "web");
+    vi.resetModules();
+    const { openedWiki } = await import("../src/web/open-wiki");
+    const web = await import("../src/sync/SyncPanelHost");
+    const view = render(<web.SyncPanelHost />);
+    await askForPanel();
+    expect(await screen.findByRole("dialog", { name: "Save to account" })).toBeTruthy();
+    expect(screen.getByText("Sign in with your Google account to save this wiki.")).toBeTruthy();
+
+    openedWiki.id = "6f1c2a8e-9b3d-4c5e-8f7a-1b2c3d4e5f60";
+    view.rerender(<web.SyncPanelHost />);
+    expect(screen.getByRole("dialog", { name: "Connect to account" })).toBeTruthy();
+    vi.unstubAllEnvs();
   });
 });

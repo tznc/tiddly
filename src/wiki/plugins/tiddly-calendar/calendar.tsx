@@ -1,4 +1,4 @@
-import { MapPin } from "lucide-react";
+import { BellIcon, CalendarDaysIcon, MapPin, RepeatIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
@@ -7,20 +7,34 @@ import { Card } from "../components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { cn } from "../lib/utils";
 import {
   buildGoogleCalendarUrl,
   buildIcsForEvent,
   type CalendarEvent,
   type CalendarEventDraft,
   colorForSource,
+  dayKeyForEvent,
   formatEventTimeRange,
-  groupEventsByDay,
   icsFileNameForEvent,
   parseCalendarEvent,
   relativeDayLabel,
   toTiddlerFields,
   uniqueEventTitle,
 } from "./calendar-core";
+import { type CalendarItem, groupAgendaByDay, reminderCalendarItems } from "./calendar-reminders";
+import { type AgendaEntry, deadlineLabel } from "../tiddly-org/agenda-core";
+import {
+  editReminder,
+  generateReminderId,
+  markReminderDone,
+  type ReminderSchedule,
+  type ReminderStoreV1,
+  type ReminderV1,
+  restoreReminder,
+  upsertReminder,
+} from "../tiddly-reminders/reminders-core";
+import { defaultEditorState, ScheduleEditorDialog } from "../tiddly-reminders/reminders-ui";
 
 /** Read/write access to `CalendarEvent` tiddlers, supplied by the TW widget wrapper. */
 export interface CalendarWikiAdapter {
@@ -34,6 +48,13 @@ export interface CalendarWikiAdapter {
   listViews(): { title: string; caption: string }[];
   /** Renders a view tiddler into `container`; returns a cleanup function. */
   mountView(container: HTMLElement, title: string): () => void;
+  /** False while the Reminders plugin is off. */
+  remindersEnabled(): boolean;
+  /** The tiddly-reminders store. */
+  readReminders(): ReminderStoreV1;
+  writeReminders(store: ReminderStoreV1): void;
+  /** tiddly-org deadlines inside their warning window. */
+  deadlineWarnings(now: Date): AgendaEntry[];
 }
 
 type CalendarBridge = {
@@ -316,6 +337,18 @@ function ImportConfirmDialog({ paths, onCancel, onConfirm }: ImportConfirmProps)
   );
 }
 
+/**
+ * Event and reminder cards share one layout: a marker, then text on one margin. A narrow list stacks
+ * the details and buttons under the title, with finger-sized targets; a wide one puts them on the right.
+ * Those targets are in px because the app's rem is smaller than 16px.
+ */
+const CARD_ROW = "flex items-start gap-4 border-l-4 px-3 pb-2 @lg:gap-2.5 @lg:py-2.5";
+const CARD_MARKER = "flex h-[44px] w-4 shrink-0 items-center justify-center @lg:h-5";
+const CARD_BODY = "min-w-0 flex-1 @lg:flex @lg:items-start @lg:gap-3";
+const CARD_TITLE =
+  "block max-w-full min-w-0 cursor-pointer py-[calc((44px-1lh)/2)] text-left text-sm wrap-anywhere text-foreground hover:underline @lg:truncate @lg:py-0";
+const CARD_ACTION = "h-[44px] px-2 py-0 text-xs @lg:h-7";
+
 function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: CalendarEvent) => void }): ReactElement {
   const color = colorForSource(event.source);
   const [status, setStatus] = useState<string | null>(null);
@@ -348,41 +381,105 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
   };
 
   return (
-    <Card className="flex items-stretch gap-3 overflow-hidden p-0" style={{ borderLeft: `4px solid ${color.bar}` }}>
-      <div className="flex-1 py-2.5 pr-3 pl-3">
-        <div className="flex items-start justify-between gap-2">
-          <button
-            type="button"
-            className="cursor-pointer truncate text-left text-sm font-semibold text-foreground hover:underline"
-            onClick={() => onEdit(event)}
-          >
+    <Card data-tiddly-part="calendar:event" className={CARD_ROW} style={{ borderLeftColor: color.bar }}>
+      <span className={CARD_MARKER}>
+        <CalendarDaysIcon aria-hidden style={{ color: color.dot }} />
+      </span>
+      <div className={CARD_BODY}>
+        <div className="min-w-0 @lg:flex-1">
+          <button type="button" className={cn(CARD_TITLE, "font-semibold")} onClick={() => onEdit(event)}>
             {event.title}
           </button>
-          {event.source ? (
-            <Badge style={{ background: color.bg, color: color.fg }} className="shrink-0 border-transparent">
-              {event.source}
-            </Badge>
-          ) : null}
-        </div>
-        <div className="mt-0.5 text-xs text-muted-foreground">{formatEventTimeRange(event)}</div>
-        {event.location ? (
-          <div className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-            <MapPin aria-hidden />
-            {event.location}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <span>{formatEventTimeRange(event)}</span>
+            {event.location ? (
+              <span className="flex min-w-0 items-center gap-1">
+                <MapPin aria-hidden className="shrink-0" />
+                {event.location}
+              </span>
+            ) : null}
+            {event.source ? (
+              <span className="flex items-center gap-1">
+                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: color.dot }} />
+                {event.source}
+              </span>
+            ) : null}
           </div>
-        ) : null}
-        {event.description ? (
-          <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">{event.description}</div>
-        ) : null}
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          <Button type="button" variant="ghost" className="h-7 px-2 py-0 text-xs" onClick={() => void pushToGoogle()}>
+          {event.description ? (
+            <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">{event.description}</div>
+          ) : null}
+          {status ? <div className="mt-1 text-xs text-destructive">{status}</div> : null}
+        </div>
+        <div className="-ml-2 flex flex-wrap items-center gap-1.5 @lg:-my-1 @lg:ml-0 @lg:shrink-0">
+          <Button type="button" variant="ghost" className={CARD_ACTION} onClick={() => void pushToGoogle()}>
             Google Calendar
           </Button>
-          <Button type="button" variant="ghost" className="h-7 px-2 py-0 text-xs" onClick={() => void exportIcs()}>
+          <Button type="button" variant="ghost" className={CARD_ACTION} onClick={() => void exportIcs()}>
             Export .ics
           </Button>
         </div>
-        {status ? <div className="mt-1 text-xs text-destructive">{status}</div> : null}
+      </div>
+    </Card>
+  );
+}
+
+function reminderWhen(item: CalendarItem): string {
+  if (item.kind === "deadline") return deadlineLabel({ daysDelta: item.daysDelta } as AgendaEntry);
+  if (!item.due) return "Unscheduled";
+  const time = { hour: "numeric", minute: "2-digit" } as const;
+  // Overdue and completed reminders are listed under Today, so the card names their own day.
+  if (dayKeyForEvent(item.due) !== item.dayKey) {
+    return new Date(item.due).toLocaleString(undefined, { month: "short", day: "numeric", ...time });
+  }
+  return new Date(item.due).toLocaleTimeString(undefined, time);
+}
+
+function ReminderCard({
+  item,
+  onToggleDone,
+  onOpen,
+}: {
+  item: CalendarItem;
+  onToggleDone: (id: string) => void;
+  onOpen: (item: CalendarItem) => void;
+}): ReactElement {
+  const done = item.kind === "reminder" && item.done;
+  return (
+    <Card
+      data-tiddly-part="calendar:reminder"
+      className={cn(CARD_ROW, "border-dashed bg-muted/40 shadow-none")}
+      style={{ borderLeftStyle: "solid" }}
+    >
+      {item.kind === "reminder" ? (
+        <label className={cn(CARD_MARKER, "-mx-[calc((44px-1rem)/2)] w-[44px] cursor-pointer")}>
+          <input
+            type="checkbox"
+            className="size-4 cursor-pointer accent-primary"
+            checked={done}
+            aria-label={done ? `Restore reminder: ${item.text}` : `Mark reminder done: ${item.text}`}
+            onChange={() => onToggleDone(item.id)}
+          />
+        </label>
+      ) : (
+        <span className={CARD_MARKER}>
+          <BellIcon aria-hidden className="text-muted-foreground" />
+        </span>
+      )}
+      <div className={CARD_BODY}>
+        <button
+          type="button"
+          className={cn(CARD_TITLE, "@lg:flex-1", done && "text-muted-foreground line-through")}
+          onClick={() => onOpen(item)}
+        >
+          {item.text}
+        </button>
+        <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground @lg:h-5">
+          {item.overdue ? (
+            <Badge className="border-transparent bg-destructive/15 text-destructive">Overdue</Badge>
+          ) : null}
+          {item.kind === "reminder" && item.recurring ? <RepeatIcon aria-label="Repeats" className="shrink-0" /> : null}
+          <span>{reminderWhen(item)}</span>
+        </div>
       </div>
     </Card>
   );
@@ -407,6 +504,8 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [activeSource, setActiveSource] = useState<string | "all">("all");
   const [activeView, setActiveView] = useState<string | null>(null);
+  /** `null` = closed, `"new"` = creating, else the reminder being edited. */
+  const [editingReminder, setEditingReminder] = useState<ReminderV1 | "new" | null>(null);
 
   useEffect(() => {
     const handler = () => setRefreshToken((token) => token + 1);
@@ -425,8 +524,45 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     () => (activeSource === "all" ? events : events.filter((e) => e.source === activeSource)),
     [events, activeSource],
   );
-  const groups = useMemo(() => groupEventsByDay(visibleEvents), [visibleEvents]);
   const today = new Date();
+  const remindersEnabled = wiki.remindersEnabled();
+  const reminderStore = useMemo(() => wiki.readReminders(), [wiki, refreshToken]);
+  // Reminders have no source, so a source filter hides them.
+  const reminderItems = useMemo(
+    () =>
+      remindersEnabled && activeSource === "all"
+        ? reminderCalendarItems(Object.values(reminderStore.items), wiki.deadlineWarnings(new Date()), new Date())
+        : [],
+    [wiki, remindersEnabled, reminderStore, activeSource],
+  );
+  const groups = useMemo(() => groupAgendaByDay(visibleEvents, reminderItems), [visibleEvents, reminderItems]);
+  const reminderCount = reminderItems.filter((item) => item.kind === "reminder" && !item.done).length;
+
+  const toggleReminderDone = (id: string) => {
+    const store = wiki.readReminders();
+    const reminder = store.items[id];
+    if (!reminder) return;
+    const next = reminder.done ? restoreReminder(reminder) : markReminderDone(reminder, new Date());
+    wiki.writeReminders(upsertReminder(store, next));
+    setRefreshToken((token) => token + 1);
+  };
+
+  const openReminderItem = (item: CalendarItem) => {
+    const reminder = item.kind === "reminder" ? reminderStore.items[item.id] : undefined;
+    if (reminder) setEditingReminder(reminder);
+    else if (item.linkedTiddler) wiki.navigate(item.linkedTiddler);
+  };
+
+  const saveReminder = (text: string, schedule: ReminderSchedule) => {
+    const store = wiki.readReminders();
+    const reminder: ReminderV1 =
+      editingReminder && editingReminder !== "new"
+        ? editReminder(editingReminder, text, schedule)
+        : { id: generateReminderId(), text, schedule, createdAt: new Date().toISOString(), done: false };
+    wiki.writeReminders(upsertReminder(store, reminder));
+    setEditingReminder(null);
+    setRefreshToken((token) => token + 1);
+  };
 
   const openCreateDialog = () => {
     setEditingTitle(null);
@@ -510,12 +646,18 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
           <div className="text-lg font-semibold text-foreground">Calendar</div>
           <div className="text-sm text-muted-foreground">
             {visibleEvents.length} event{visibleEvents.length === 1 ? "" : "s"}
+            {reminderCount > 0 ? ` · ${reminderCount} reminder${reminderCount === 1 ? "" : "s"}` : ""}
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button type="button" variant="ghost" onClick={() => void startImport()}>
             Import .ics
           </Button>
+          {remindersEnabled ? (
+            <Button type="button" variant="ghost" onClick={() => setEditingReminder("new")}>
+              New reminder
+            </Button>
+          ) : null}
           <Button type="button" onClick={openCreateDialog}>
             New event
           </Button>
@@ -578,19 +720,28 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
 
       {shownView ? null : groups.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-8 text-center text-sm text-muted-foreground">
-          No events yet. Create one, or import an .ics calendar.
+          No events yet. Create an event{remindersEnabled ? " or a reminder" : ""}, or import an .ics calendar.
         </div>
       ) : (
         <div className="space-y-5">
           {groups.map((group) => (
-            <div key={group.dayKey}>
+            <div key={group.dayKey} data-day={group.dayKey}>
               <div className="sticky top-0 z-10 -mx-1 mb-2 bg-background/95 px-1 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase backdrop-blur">
                 {relativeDayLabel(group.dayKey, today)}
               </div>
-              <div className="space-y-2">
-                {group.events.map((event) => (
-                  <EventCard key={event.title} event={event} onEdit={openEditDialog} />
-                ))}
+              <div className="@container space-y-2">
+                {group.entries.map((entry) =>
+                  entry.type === "event" ? (
+                    <EventCard key={entry.event.title} event={entry.event} onEdit={openEditDialog} />
+                  ) : (
+                    <ReminderCard
+                      key={`${entry.item.kind}:${entry.item.id}`}
+                      item={entry.item}
+                      onToggleDone={toggleReminderDone}
+                      onOpen={openReminderItem}
+                    />
+                  ),
+                )}
               </div>
             </div>
           ))}
@@ -606,6 +757,19 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
         onSubmit={handleSubmit}
         onDelete={editingTitle ? handleDelete : undefined}
       />
+      {editingReminder ? (
+        <ScheduleEditorDialog
+          open
+          title={editingReminder === "new" ? "New reminder" : "Edit reminder"}
+          initial={
+            editingReminder === "new"
+              ? defaultEditorState()
+              : defaultEditorState(editingReminder.text, editingReminder.schedule)
+          }
+          onCancel={() => setEditingReminder(null)}
+          onSave={saveReminder}
+        />
+      ) : null}
       <ImportConfirmDialog
         paths={pendingImportPaths}
         onCancel={() => setPendingImportPaths(null)}
