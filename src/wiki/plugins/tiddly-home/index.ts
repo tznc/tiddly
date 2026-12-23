@@ -198,7 +198,7 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
     pinBtn.className = "home-note-pin-btn";
     pinBtn.setAttribute("aria-label", isPinned ? "Unpin note" : "Pin note to top of Home");
     pinBtn.title = isPinned ? "Unpin" : "Pin to top";
-    pinBtn.append(lucideSvg(isPinned ? pinOffIcon : pinIcon, 14));
+    pinBtn.append(lucideSvg(isPinned ? pinOffIcon : pinIcon));
     pinBtn.onclick = () => {
       toggleNotePinned(wiki, title);
       rerender();
@@ -369,7 +369,7 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   const customizeBtn = document.createElement("button");
   customizeBtn.type = "button";
   customizeBtn.className = "tiddly-tile-action";
-  customizeBtn.append(lucideSvg(settingsIcon, 14), "Customize");
+  customizeBtn.append(lucideSvg(settingsIcon), "Customize");
   customizeWrap.appendChild(customizeBtn);
 
   const panel = document.createElement("div");
