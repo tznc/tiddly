@@ -1,7 +1,7 @@
 //! Subwikis stored as `tiddly.subwikis` in the main wiki's `tiddlywiki.info`.
 
 use std::{
-    collections::{btree_map::Entry, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -327,13 +327,11 @@ impl AppCore {
                 return Err("Subwiki path escapes main wiki root".to_string());
             }
             let store_id = format!("subwiki:{}:{}", canonical_main.display(), entry_id);
-            match self.wiki_stores.entry(store_id.clone()) {
-                Entry::Occupied(mut occ) => {
-                    occ.get_mut().reload_from_disk()?;
-                }
-                Entry::Vacant(vac) => {
-                    vac.insert(WikiStore::new(canonical_sub)?);
-                }
+            if self.wiki_stores.contains_key(&store_id) {
+                self.reload_wiki_and_record_external_edits(&store_id)?;
+            } else {
+                self.wiki_stores
+                    .insert(store_id.clone(), WikiStore::new(canonical_sub)?);
             }
             subwikis[index].last_opened_at = tw_timestamp_now();
             write_subwikis_for_main_root(&main_root, &subwikis)?;

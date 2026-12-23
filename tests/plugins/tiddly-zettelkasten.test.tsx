@@ -1,8 +1,8 @@
 import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
-import { twGetTiddler } from "../../src/lib/api";
-import { TestWiki } from "../test-utils";
+import { twGetTiddler, twPutTiddler, twReloadWikiStore } from "../../src/lib/api";
+import { openTitles, TestWiki, waitForTiddlerSynced } from "../test-utils";
 
 describe("zettelkasten integration", () => {
   let wiki: TestWiki | undefined;
@@ -10,6 +10,41 @@ describe("zettelkasten integration", () => {
   afterEach(() => {
     wiki?.disposeWikiShellIframe();
     wiki = undefined;
+  });
+
+  const openWithZettel = async (title: string) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const session = await wiki.open();
+    await twPutTiddler(title, { text: "slip-box body", tags: "Zettel", "note-stage": "permanent" });
+    await twReloadWikiStore();
+    await waitForTiddlerSynced(session.iframeWin, title);
+    return session;
+  };
+
+  it.each([
+    ["Slip Note", "Slip Note"],
+    ["Rediscover a note", "Slip Note"],
+    ["New Fleeting", "New Zettel"],
+  ])("clicking %s in the Zettelkasten opens the note", async (text, title) => {
+    const { iframeDoc, iframeQueries, user } = await openWithZettel("Slip Note");
+
+    await user.click(await iframeQueries.findByText("Zettelkasten", { selector: "button *" }));
+    await user.click(await iframeQueries.findByText(text, { selector: ".tiddly-zettelkasten-manager *" }));
+
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual([title]));
+  });
+
+  it.each([
+    ["New Zettel", "New Zettel"],
+    ["Rediscover a note", "Slip Note"],
+  ])("%s on Home opens the note in place of Home", async (label, title) => {
+    const { iframeDoc, iframeQueries, user } = await openWithZettel("Slip Note");
+
+    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+    await user.click(await iframeQueries.findByRole("button", { name: label }));
+
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual([title]));
   });
 
   it("opens the Zettelkasten view and captures a new fleeting note", async () => {
