@@ -134,7 +134,7 @@ a {
 }
 
 .overlay-title-bar .tb-brand {
-  max-width: calc(var(--tb-side, 100vw) - 178px);
+  max-width: min(320px, calc(var(--tb-side, 100vw) - 178px));
 }
 
 .tb-brand {
