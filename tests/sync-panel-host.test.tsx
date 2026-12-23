@@ -29,18 +29,26 @@ vi.mock("../src/sync/SyncProvider", () => ({
 }));
 
 const { SyncPanelHost } = await import("../src/sync/SyncPanelHost");
-const askForPanel = () =>
+const askForPanel = (source: Window | null = window) =>
   act(async () => {
-    window.dispatchEvent(new MessageEvent("message", { data: { type: "tiddly:open-sync" } }));
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "tiddly:open-sync" }, source }));
   });
 
 describe("SyncPanelHost", () => {
   afterEach(cleanup);
 
   it("opens when the wiki iframe asks for it (the AI upgrade prompt)", async () => {
-    render(<SyncPanelHost />);
+    render(
+      <>
+        <iframe aria-label="TiddlyWiki" />
+        <iframe aria-label="Plugin preview" />
+        <SyncPanelHost />
+      </>,
+    );
+    const frame = (label: string) => screen.getByLabelText<HTMLIFrameElement>(label).contentWindow;
+    await askForPanel(frame("Plugin preview"));
     expect(screen.queryByRole("dialog")).toBeNull();
-    await askForPanel();
+    await askForPanel(frame("TiddlyWiki"));
     expect(await screen.findByRole("dialog", { name: "Sync" })).toBeTruthy();
   });
 

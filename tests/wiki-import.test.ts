@@ -68,7 +68,10 @@ describe("importedPluginTitles", () => {
         "$:/plugins/user/habits",
         "$:/plugins/acme/kanban/readme",
         "$:/plugins/acme/kanban",
+        "$:/themes/acme/dusk",
+        "$:/languages/fr-FR",
+        "$:/languages/fr-FR/icon",
       ]),
-    ).toEqual(["$:/plugins/user/habits", "$:/plugins/acme/kanban"]);
+    ).toEqual(["$:/plugins/user/habits", "$:/plugins/acme/kanban", "$:/themes/acme/dusk", "$:/languages/fr-FR"]);
   });
 });

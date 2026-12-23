@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PeerAvatars, EditingNotice } from "./presence-ui";
-import { reportEditing, showPeers } from "./presence";
+import { getPeers, reportEditing, showPeers } from "./presence";
 
 type BridgeHost = Omit<Window, "__TW_TAURI_BRIDGE__"> & { __TW_TAURI_BRIDGE__?: Record<string, unknown> };
 
@@ -18,9 +18,9 @@ const peer = (userId: string, editing: string | null, key = `k-${userId}`) => ({
   deviceId: `d-${userId}`,
   state: JSON.stringify({ editing }),
 });
-const receive = (peers: unknown) =>
+const receive = (peers: unknown, source: Window | null = window.parent) =>
   act(async () => {
-    window.dispatchEvent(new MessageEvent("message", { data: { type: "tiddly:presence-peers", peers } }));
+    window.dispatchEvent(new MessageEvent("message", { data: { type: "tiddly:presence-peers", peers }, source }));
   });
 
 describe("reportEditing", () => {
@@ -65,6 +65,17 @@ describe("presence UI", () => {
 
     const group = await screen.findByRole("group", { name: "Also here: Gina Google, vic@example.com" });
     expect(group.textContent).toBe("GGV");
+    stop();
+  });
+
+  it("ignores peers that a page inside the wiki makes up", async () => {
+    (window as BridgeHost).__TW_TAURI_BRIDGE__ = { collab_members: vi.fn(async () => members) };
+    const stop = showPeers(window);
+    await receive([]);
+    await receive([peer("u-gina", "Plan")], document.body.appendChild(document.createElement("iframe")).contentWindow);
+    expect(getPeers()).toEqual([]);
+    await receive([peer("u-gina", "Plan")]);
+    expect(getPeers()).toEqual([{ userId: "u-gina", editing: "Plan" }]);
     stop();
   });
 
