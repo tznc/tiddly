@@ -127,7 +127,7 @@ describe("plugin tool relay", () => {
     await wiki.open();
     const plugin = "$:/plugins/user/today";
     await putPack(plugin);
-    const source = (screen.getAllByTitle("TiddlyWiki").at(-1) as HTMLIFrameElement).contentWindow as Window;
+    const source = (screen.getAllByLabelText("TiddlyWiki").at(-1) as HTMLIFrameElement).contentWindow as Window;
     const answer = (id: number, result: unknown) =>
       window.dispatchEvent(
         new MessageEvent("message", { data: { type: "tiddly:plugin-tool-result", id, result }, source }),
