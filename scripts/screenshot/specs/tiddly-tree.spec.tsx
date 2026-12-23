@@ -18,11 +18,12 @@ it("captures creating a tree and fanning out a child card", async () => {
   });
 
   await user.click(await iframeQueries.findByRole("button", { name: "+ New tree" }));
+  await iframeQueries.findByText("Untitled Tree", { selector: ".tc-title" });
   await iframeQueries.findByText("+ Add first card");
   await captureDocument(iframeDoc, {
     name: "tiddly-tree-02-board-empty",
     expectations: [
-      "A tree board header showing 'Untitled Tree' with a '+ Add first card' button in an otherwise empty column area.",
+      "A note titled 'Untitled Tree' with its toolbar and, below, a tree board with a '+ Add first card' button in an otherwise empty column area.",
     ],
   });
 
@@ -44,8 +45,8 @@ it("captures creating a tree and fanning out a child card", async () => {
     ],
   });
 
-  await user.click(await iframeQueries.findByRole("button", { name: "← Trees" }));
-  await iframeQueries.findByText("Untitled Tree");
+  await user.click(await iframeQueries.findByText("Trees", { selector: "button *" }));
+  await iframeQueries.findByRole("button", { name: "Untitled Tree" });
   await captureDocument(iframeDoc, {
     name: "tiddly-tree-04-doc-list-with-tree",
     expectations: ["The 'Trees' doc list showing one entry titled 'Untitled Tree' instead of the earlier empty state."],

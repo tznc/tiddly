@@ -83,7 +83,8 @@ function pathFor(nodes: TreeNodeMap, rootTitle: string, title: string): string[]
 
 interface BoardProps {
   rootTitle: string;
-  onBack: () => void;
+  /** Shows a button back to the list of trees. */
+  onBack?: () => void;
 }
 
 export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
@@ -283,9 +284,11 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   return (
     <div className="flex h-full flex-col overflow-hidden">
       <div className="flex shrink-0 items-center gap-3 border-b border-border px-5 py-2.5">
-        <Button type="button" variant="ghost" className="h-7 px-2 text-[12.5px]" onClick={onBack}>
-          ← Trees
-        </Button>
+        {onBack && (
+          <Button type="button" variant="ghost" className="h-7 px-2 text-[12.5px]" onClick={onBack}>
+            ← Trees
+          </Button>
+        )}
         <span className="truncate text-[13.5px] font-semibold text-foreground">{rootTitle}</span>
         <span className="ml-auto text-[11px] text-muted-foreground">
           ↑↓ move · →/Enter open/edit · ⌘Enter new card · Tab indent · ⇧Tab outdent
