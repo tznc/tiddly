@@ -29,15 +29,16 @@ const open = async () => {
     show: (title: string) => tw.addTiddler({ title: "$:/StoryList", list: `[[${title}]]` }),
     isPanelShown: () => {
       const panel = iframeDoc.querySelector(".insp-tabs");
-      return panel !== null && panel.closest(".hidden") === null;
+      return panel !== null && panel.closest(".invisible") === null;
     },
   };
 };
 
-it("hides and shows the panel from the button and the shortcut, and keeps its tab", async () => {
+it("hides and shows the panel from the tab on the window's edge and the shortcut, and keeps its tab", async () => {
   const { iframeQueries, isPanelShown, toggle, user } = await open();
   expect(isPanelShown()).toBe(true);
   expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  expect(toggle.closest("header")).toBeNull();
   await user.click(await iframeQueries.findByRole("button", { name: /Backlinks/ }));
 
   await user.click(toggle);
@@ -94,8 +95,7 @@ it("covers the graph's panel, and is off on a page without details", async () =>
   expect(isPanelShown()).toBe(true);
 
   show("$:/plugins/tiddly-reminders/ui/RemindersView");
-  await waitFor(() => expect((toggle as HTMLButtonElement).disabled).toBe(true));
-  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  await waitFor(() => expect(iframeQueries.queryByRole("button", { name: "Details panel" })).toBeNull());
   await user.keyboard("{Control>}\\{/Control}");
   show("GettingStarted");
   await waitFor(() => expect(isPanelShown()).toBe(true));

@@ -16,11 +16,11 @@ it("captures the tablet shell: sidebar drawer and details sheet", async () => {
     viewport,
     expectations: [
       "The tiddler has the full width: no sidebar or inspector column.",
-      "The header has a menu button at the left and a panel button at the right.",
+      "The header has a menu button at the left, and a tab with a left arrow is on the right edge.",
     ],
   });
 
-  await user.click(iframeQueries.getByRole("button", { name: "Show details" }));
+  await user.click(await iframeQueries.findByRole("button", { name: "Show details" }));
   await iframeQueries.findByRole("dialog", { name: "Details" });
   await captureDocument(iframeDoc, {
     name: "tablet-shell-02-details",

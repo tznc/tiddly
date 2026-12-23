@@ -8,6 +8,7 @@ import { createRoot, type Root } from "react-dom/client";
 import {
   Calendar,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Ellipsis,
   FileText,
@@ -18,7 +19,6 @@ import {
   List,
   Menu,
   Moon,
-  PanelRight,
   Plus,
   Search,
   Settings,
@@ -119,7 +119,7 @@ import {
 import { DetailsPanelFrame } from "./details-panel-frame";
 import { focusNoteText } from "../plugins/lib/focus-note";
 import { createNote, listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeTw } from "../plugins/lib/note-types";
-import { DetailsPanelToggle } from "./details-panel-toggle";
+import { DetailsPanelToggle, EdgeTab } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
@@ -320,7 +320,6 @@ function Header({
   const endRef = useRef<HTMLDivElement | null>(null);
   const isMobile = useIsMobile();
   const isCompact = useIsCompact();
-  const hasDetails = inspectedTitle($tw.wiki, currentTiddler) !== "";
 
   useEffect(() => {
     let cancelled = false;
@@ -716,20 +715,6 @@ function Header({
             </Button>
           )}
         </div>
-        {isCompact && !isMobile && (
-          <Button
-            variant="ghost"
-            className="-mr-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
-            type="button"
-            aria-label="Show details"
-            title="Show details"
-            disabled={!hasDetails}
-            onClick={() => $tw.wiki.addTiddler({ title: DETAILS_TITLE, text: currentTiddler })}
-          >
-            <PanelRight aria-hidden />
-          </Button>
-        )}
-        {!isCompact && <DetailsPanelToggle hasDetails={hasDetails} />}
       </div>
       {createOpen && (
         <div
@@ -1851,12 +1836,24 @@ function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: Inspe
   }, [isSheet, detailsTitle, closeDetails]);
   if (!isSheet)
     return title ? (
-      <DetailsPanelFrame>
-        <InspectorPanel focusedTitle={title} navigate={navigate} className="border-l" />
-      </DetailsPanelFrame>
+      <>
+        <DetailsPanelFrame>
+          <InspectorPanel focusedTitle={title} navigate={navigate} className="border-l" />
+        </DetailsPanelFrame>
+        <DetailsPanelToggle />
+      </>
     ) : null;
   return (
     <Sheet open={detailsTitle !== "" && title !== ""} onOpenChange={(open) => !open && closeDetails()}>
+      {!isMobile && title && (
+        <EdgeTab
+          aria-label="Show details"
+          title="Show details"
+          onClick={() => $tw.wiki.addTiddler({ title: DETAILS_TITLE, text: focusedTitle })}
+        >
+          <ChevronLeft aria-hidden />
+        </EdgeTab>
+      )}
       <SheetContent
         side={isMobile ? "bottom" : "right"}
         className={cn("gap-0", isMobile ? "max-h-[75vh] rounded-t-xl" : "[&_aside]:w-full [&_aside]:border-l-0")}
