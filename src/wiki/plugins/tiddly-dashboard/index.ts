@@ -2,6 +2,9 @@
  * Dashboard widgets for TiddlyWiki 5.
  * Built to `$:/plugins/tiddly-dashboard/dashboard.js` (module-type: widget).
  *
+ * A tiddler tagged `$:/tags/Dashboard` is a page of tiles, one `<$tile/>` for each (see `Tile` in
+ * dashboard-core.ts). Home is the page that also shows every registered tile.
+ *
  * Any tiddler (shadow or real) tagged `$:/tags/HomeWidget` is a "home widget" tile.
  * Plugins declare one to add a card to the Home grid without touching this file --
  * see `caption` / `home-widget-priority` / `tile-page` fields and the
@@ -27,13 +30,17 @@ import { __iconNode as pinOffIcon } from "lucide-react/dist/esm/icons/pin-off.js
 import { __iconNode as pinIcon } from "lucide-react/dist/esm/icons/pin.js";
 import { __iconNode as settingsIcon } from "lucide-react/dist/esm/icons/settings.js";
 import { lucideSvg } from "../lib/lucide-dom";
-import { keepFocus, tileButton, tileText } from "../lib/tile-dom";
+import { keepFocus, tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import { parseTwList, stringifyTwList } from "../shared-tags";
+import { TRASH_STORE_TITLE, parseStore } from "../tiddly-trash/trash-core";
+import { homeTiles, parseLinks, readTiles, type Tile } from "./dashboard-core";
 import {
   computeHomeSections,
+  DASHBOARD_TAG,
   HOME_PINNED_FIELD,
   HOME_PINNED_VALUE,
+  HOME_TITLE,
   HOME_VIEW_TITLE,
   HOME_WIDGET_HIDDEN_TAG,
   HOME_WIDGET_PRIORITY_FIELD,
@@ -50,6 +57,7 @@ type Wiki = {
   addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
   deleteTiddler?(title: string): void;
   filterTiddlers(filter: string, widgetCtx?: unknown): string[];
+  parseFilter(filter: string): unknown;
   getTiddlerList(title: string, field?: string): string[];
   getShadowSource(title: string): string | null;
   getSubTiddler(plugin: string, title: string): { fields: Record<string, unknown> } | undefined;
@@ -71,6 +79,9 @@ interface WidgetInstance {
   execute(): void;
   dispatchEvent(event: Record<string, unknown>): void;
   makeChildWidget(parseTreeNode: unknown): ChildWidget;
+  getVariable(name: string): string | undefined;
+  parentWidget?: WidgetInstance;
+  parseTreeNode: { children?: [] };
   domNodes: Element[];
   parentDomNode?: Element | null;
   wiki: Wiki;
@@ -83,12 +94,17 @@ interface ChildWidget {
 
 const Widget = require("$:/core/modules/widgets/widget.js").widget;
 
-function removeTitleFromStoryList(wiki: Wiki, storyTitle: string, title: string): void {
+function isDashboard(wiki: Wiki, title: string): boolean {
+  return title === HOME_VIEW_TITLE || parseTwList(wiki.getTiddler(title)?.fields.tags).includes(DASHBOARD_TAG);
+}
+
+/** Opening a note from a dashboard replaces the dashboard. */
+function removeDashboardsFromStoryList(wiki: Wiki, storyTitle: string): void {
   const storyList = wiki.getTiddlerList(storyTitle);
   const next: string[] = [];
   let changed = false;
   for (const t of storyList) {
-    if (t === title) {
+    if (isDashboard(wiki, t)) {
       changed = true;
       continue;
     }
@@ -150,7 +166,7 @@ NotesHomeWidget.prototype.redraw = function (this: NotesHomeInstance, container:
 function listNoteCandidates(wiki: Wiki): HomeCandidate[] {
   const titles = wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]");
   return titles
-    .filter((title) => !isProtectedTitle(title))
+    .filter((title) => !isProtectedTitle(title) && !isDashboard(wiki, title))
     .map((title) => {
       const fields = wiki.getTiddler(title)?.fields ?? {};
       return {
@@ -215,10 +231,15 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
   if (pinned.length + recent.length === 0) container.appendChild(tileText("No notes yet."));
 };
 
-// ─── Home grid: discovers $:/tags/HomeWidget tiles and transcludes each ───────
+// ─── Dashboard: Home, or the tiles listed inside the widget ───────────────────
+
+const MAX_LIST_ROWS = 10;
 
 interface HomeGridInstance extends WidgetInstance {
+  isDashboard: true;
   childWidgets: ChildWidget[];
+  /** Filters of the lists that show all their notes. */
+  openLists: Set<string>;
   outsideClickHandler?: (event: MouseEvent) => void;
   customizeOpen?: boolean;
   onDestroy?(): void;
@@ -226,9 +247,11 @@ interface HomeGridInstance extends WidgetInstance {
 
 function HomeGridWidget(this: HomeGridInstance, parseTreeNode: unknown, options: unknown) {
   this.childWidgets = [];
+  this.openLists = new Set();
   this.initialise(parseTreeNode, options);
 }
 HomeGridWidget.prototype = new Widget(undefined, undefined);
+HomeGridWidget.prototype.isDashboard = true;
 
 HomeGridWidget.prototype.onDestroy = function (this: HomeGridInstance) {
   if (this.outsideClickHandler) {
@@ -275,9 +298,6 @@ HomeGridWidget.prototype.redraw = function (this: HomeGridInstance, container: H
 interface HomeWidgetDescriptor {
   title: string;
   caption: string;
-  /** False when `caption` is only the title standing in for a missing caption. */
-  hasCaption: boolean;
-  page: string;
   priority: number;
   hidden: boolean;
 }
@@ -303,8 +323,6 @@ function listHomeWidgets(wiki: Wiki): HomeWidgetDescriptor[] {
       return {
         title,
         caption: typeof fields.caption === "string" && fields.caption ? fields.caption : title,
-        hasCaption: Boolean(fields.caption),
-        page: tilePage(wiki, title, fields),
         priority: Number.isFinite(priorityRaw) ? priorityRaw : 999,
         hidden: tags.includes(HOME_WIDGET_HIDDEN_TAG),
       };
@@ -326,9 +344,10 @@ function toggleWidgetHidden(wiki: Wiki, widgetTitle: string, hide: boolean): voi
 HomeGridWidget.prototype.renderTitle = function (
   this: HomeGridInstance,
   card: HTMLElement,
-  { caption, hasCaption, page }: HomeWidgetDescriptor,
+  caption: string,
+  page: string,
 ) {
-  if (!hasCaption && !page) return;
+  if (!caption) return;
   const heading = document.createElement("h2");
   heading.className = page ? "tiddly-tile-title" : "tiddly-tile-title tiddly-tile-title-plain";
   card.appendChild(heading);
@@ -346,17 +365,12 @@ HomeGridWidget.prototype.renderTitle = function (
   heading.querySelector("a")?.append(lucideSvg(chevronRightIcon));
 };
 
-HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, container: HTMLElement) {
+HomeGridWidget.prototype.renderCustomize = function (
+  this: HomeGridInstance,
+  widgets: HomeWidgetDescriptor[],
+  container: HTMLElement,
+): HTMLElement {
   const wiki = this.wiki;
-  const widgets = listHomeWidgets(wiki);
-
-  const header = document.createElement("div");
-  header.style.cssText = "display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;";
-  const title = document.createElement("h1");
-  title.textContent = "Home";
-  title.style.cssText = "margin:0;font-size:20px;";
-  header.appendChild(title);
-
   const customizeWrap = document.createElement("div");
   customizeWrap.style.cssText = "position:relative;";
   const customizeBtn = document.createElement("button");
@@ -408,36 +422,123 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   document.addEventListener("click", this.outsideClickHandler);
 
   customizeWrap.appendChild(panel);
-  header.appendChild(customizeWrap);
-  container.appendChild(header);
+  return customizeWrap;
+};
+
+HomeGridWidget.prototype.renderTransclusion = function (this: HomeGridInstance, body: HTMLElement, title: string) {
+  const child = this.wiki.makeTranscludeWidget(title, { parentWidget: this, document, importPageMacros: true });
+  this.childWidgets.push(child);
+  child.render(body, null);
+};
+
+/** Buttons that open notes: MAX_LIST_ROWS of them, and a button for the rest. */
+HomeGridWidget.prototype.renderNoteRows = function (this: HomeGridInstance, body: HTMLElement, filter: string) {
+  const wiki = this.wiki;
+  try {
+    wiki.parseFilter(filter);
+  } catch {
+    body.appendChild(tileText("This list's filter has a mistake in it."));
+    return;
+  }
+  // A filter can still name a deleted note, as `[[Title]]` does.
+  const { items } = parseStore(wiki.getTiddlerText(TRASH_STORE_TITLE, ""));
+  const titles = wiki.filterTiddlers(filter, this).filter((title) => wiki.tiddlerExists(title) || !items[title]);
+  if (titles.length === 0) {
+    body.appendChild(tileText("No notes match yet."));
+    return;
+  }
+  const rows = titles.map((title) => {
+    const caption = wiki.getTiddler(title)?.fields.caption;
+    const open = () => this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+    return tileButton(typeof caption === "string" && caption ? caption : title, open, "tiddly-tile-row");
+  });
+  const isLong = rows.length > MAX_LIST_ROWS && !this.openLists.has(filter);
+  const rest = isLong ? rows.splice(MAX_LIST_ROWS) : [];
+  const list = tileGroup("tiddly-tile-list", rows);
+  body.appendChild(list);
+  if (rest.length === 0) return;
+  const showRest = () => {
+    this.openLists.add(filter);
+    more.replaceWith(...rest);
+    rest[0].focus();
+  };
+  const more = tileButton(`Show ${rest.length} more`, showRest, "tiddly-tile-row");
+  list.append(more);
+};
+
+HomeGridWidget.prototype.renderLinks = function (this: HomeGridInstance, body: HTMLElement, value: string) {
+  const rows = parseLinks(value).map((link) => {
+    if ("title" in link) {
+      const open = () => this.dispatchEvent({ type: "tm-navigate", navigateTo: link.title });
+      return tileButton(link.label, open, "tiddly-tile-row");
+    }
+    const anchor = document.createElement("a");
+    anchor.className = "tiddly-tile-row";
+    anchor.href = link.href;
+    anchor.target = "_blank";
+    anchor.rel = "noopener noreferrer";
+    anchor.textContent = link.label;
+    return anchor;
+  });
+  body.appendChild(rows.length > 0 ? tileGroup("tiddly-tile-list", rows) : tileText("No links yet."));
+};
+
+HomeGridWidget.prototype.renderTile = function (this: HomeGridInstance, grid: HTMLElement, tile: Tile) {
+  const wiki = this.wiki;
+  const card = document.createElement("div");
+  card.className = "home-widget-card";
+  if (tile.size) card.dataset.size = tile.size;
+  grid.appendChild(card);
+  const body = document.createElement("div");
+  body.className = "home-widget-body";
+
+  const source = tile.show ?? tile.note;
+  const fields = source ? wiki.getTiddler(source)?.fields : undefined;
+  const caption = tile.title ?? tile.note ?? (typeof fields?.caption === "string" ? fields.caption : "");
+  const page = tile.note ? (fields ? tile.note : "") : fields ? tilePage(wiki, tile.show, fields) : "";
+  this.renderTitle(card, caption || (page && source) || "", page);
+  card.appendChild(body);
+
+  if (tile.list) this.renderNoteRows(body, tile.list);
+  else if (tile.links) this.renderLinks(body, tile.links);
+  else if (fields) this.renderTransclusion(body, source);
+  else if (tile.note) body.appendChild(tileText("This note does not exist."));
+  else body.appendChild(tileText("This tile is not available. Its plugin may be turned off."));
+};
+
+HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, container: HTMLElement) {
+  const wiki = this.wiki;
+  for (let ancestor = this.parentWidget; ancestor; ancestor = ancestor.parentWidget) {
+    if (!ancestor.isDashboard) continue;
+    container.appendChild(tileText("A dashboard cannot show another dashboard."));
+    return;
+  }
+  const page = this.getVariable("currentTiddler") ?? "";
+  const listed = readTiles(this.parseTreeNode.children);
+  const isPage = isDashboard(wiki, page);
+  // An empty widget in an ordinary note has always shown Home's tiles.
+  const isHome = page === HOME_VIEW_TITLE || (!isPage && listed.length === 0);
+  const widgets = isHome ? listHomeWidgets(wiki) : [];
+  const tiles = isHome ? homeTiles(listed, widgets) : listed;
+
+  if (isPage || isHome) {
+    const header = document.createElement("div");
+    header.className = "home-grid-header";
+    const title = document.createElement("h1");
+    title.textContent = isHome ? HOME_TITLE : page;
+    header.appendChild(title);
+    if (isHome) header.appendChild(this.renderCustomize(widgets, container));
+    container.appendChild(header);
+  }
 
   const body = document.createElement("div");
   body.className = "home-grid-body";
-  body.style.cssText =
-    "display:grid;grid-template-columns:repeat(auto-fill, minmax(min(280px, 100%), 1fr));gap:16px;align-items:start;";
   container.appendChild(body);
-
-  for (const widget of widgets) {
-    if (widget.hidden) continue;
-    const card = document.createElement("div");
-    card.className = "home-widget-card";
-    body.appendChild(card);
-    this.renderTitle(card, widget);
-    const cardBody = document.createElement("div");
-    cardBody.className = "home-widget-body";
-    card.appendChild(cardBody);
-    const childWidget = wiki.makeTranscludeWidget(widget.title, {
-      parentWidget: this,
-      document,
-      importPageMacros: true,
-    });
-    this.childWidgets.push(childWidget);
-    childWidget.render(cardBody, null);
-  }
-
-  if (widgets.every((widget) => widget.hidden)) {
-    body.appendChild(tileText("All Home widgets are hidden. Use Customize to show one."));
-  }
+  for (const tile of tiles) this.renderTile(body, tile);
+  if (tiles.length > 0) return;
+  body.appendChild(
+    tileText(isHome ? "All Home widgets are hidden. Use Customize to show one." : "This dashboard has no tiles yet."),
+  );
 };
 
 /**
@@ -468,7 +569,7 @@ if (typeof $tw !== "undefined" && $tw.browser) {
       if (!event || !event.navigateTo) {
         return event;
       }
-      removeTitleFromStoryList($tw.wiki, "$:/StoryList", HOME_VIEW_TITLE);
+      removeDashboardsFromStoryList($tw.wiki, "$:/StoryList");
       return event;
     });
   }

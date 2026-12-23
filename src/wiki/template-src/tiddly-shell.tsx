@@ -13,6 +13,7 @@ import {
   FileText,
   Funnel,
   Info,
+  LayoutDashboard,
   Link,
   List,
   Menu,
@@ -36,7 +37,7 @@ import { installConfirmDialog } from "../plugins/components/confirm-dialog";
 import { installLeaveWiki, type LeaveWiki } from "./leave-wiki";
 import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
-import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
+import { DASHBOARD_TAG, HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
 import {
   applyThemeMode,
   applyThemeModeClass,
@@ -1438,6 +1439,9 @@ function Sidebar({
   const userTiddlers = wiki
     .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
     .filter((t) => !trashed.has(t));
+  const dashboards = hasView(HOME_VIEW_TITLE)
+    ? userTiddlers.filter((title) => parseTwList(wiki.getTiddler(title)?.fields?.tags).includes(DASHBOARD_TAG))
+    : [];
 
   return (
     <SidebarProvider
@@ -1461,6 +1465,14 @@ function Sidebar({
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
+            {dashboards.map((title) => (
+              <SidebarMenuItem key={title} data-tiddly-part="sidebar:dashboard">
+                <SidebarMenuButton isActive={activeTiddler === title} onClick={() => navigateOpenSolo(title)}>
+                  <DashboardIcon />
+                  <span>{title}</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            ))}
             {hasView(INBOX_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:inbox">
                 <SidebarMenuButton
@@ -1914,6 +1926,14 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
 
 function DocIcon() {
   return <FileText aria-hidden className="text-muted-foreground" />;
+}
+
+function DashboardIcon() {
+  return (
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
+      <LayoutDashboard aria-hidden />
+    </span>
+  );
 }
 
 function GraphIcon() {
