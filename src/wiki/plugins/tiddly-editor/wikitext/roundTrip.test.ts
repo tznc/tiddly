@@ -93,7 +93,7 @@ describe("readRichNote", () => {
   });
 
   it.each([
-    ["hard line breaks", '"""\nOne\nTwo\n"""'],
+    ["a widget that shows its title when empty", "<$link/>"],
     ["the lines of a formula", "$$\na\nb\n$$"],
   ])("refuses a note that would lose %s", (_label, text) => {
     expect(keeps(text)).toBe(false);
@@ -108,6 +108,7 @@ describe("readRichNote", () => {
     ["code", "```js\nlet a = 1;\n\n  let b;\n```"],
     ["links, images and an address", "[[Note]] [[a|b]] [img[Alt|x.png]] https://example.com"],
     ["blocks that the editor has its own form for", "{{Note||Card}}\n\n<<toc>>\n\n<div>\n<b>x</b>\n</div>"],
+    ["hard line breaks", '"""\nOne\nTwo\n"""'],
     ["definitions at the top", "\\define a(b) $b$\n\nText"],
     ["nothing", ""],
   ])("keeps the rich editor for %s", (_label, text) => {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { EditorContent, useEditor, type JSONContent } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import Code from "@tiptap/extension-code";
 import Placeholder from "@tiptap/extension-placeholder";
 import TaskList from "@tiptap/extension-task-list";
 import TaskItem from "@tiptap/extension-task-item";
@@ -16,8 +17,9 @@ import { wikitextExtensions } from "./wikitext/extensions";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { readsTheSame, showsSource, type ParseNode } from "./wikitext/roundTrip";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
-import type { WikiDocJSON } from "./wikitext/types";
+import type { WikiDocJSON, WikiNodeJSON } from "./wikitext/types";
 import { isMarkdownTiddlerType } from "../shared-utils";
+import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
 import { createCitationChipsExtension } from "./citation-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
@@ -26,13 +28,8 @@ import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingW
 import { EmbedBlock } from "./markdown-embed";
 import { BabelCodeBlock } from "./babel-codeblock-view";
 
-declare const $tw: {
-  Tiddler: new (...parts: unknown[]) => unknown;
-  wiki: {
-    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
-    addTiddler(tiddler: unknown): void;
-    parseText(type: string, text: string, options?: { parseAsInline: boolean }): { tree: ParseNode[] };
-  };
+declare const $tw: UnwrittenNoteTw & {
+  wiki: { parseText(type: string, text: string, options?: { parseAsInline: boolean }): { tree: ParseNode[] } };
 };
 
 type Tiddler = {
@@ -42,7 +39,8 @@ type Tiddler = {
 interface EditorProps {
   tiddlerTitle: string;
   tiddler: Tiddler | undefined;
-  note: RichNote;
+  /** The note as already read by `readRichNote`. */
+  note?: RichNote;
   readonly?: boolean;
   /** Called with the text just before the editor saves it. */
   onSave?: (text: string) => void;
@@ -340,9 +338,11 @@ export function serializeEditorContent(editor: TiptapEditor): string {
 // whatever type it already had instead of being silently converted.
 const isMarkdownTiddler = isMarkdownTiddlerType;
 
-function saveText(title: string, text: string, markdown: boolean): void {
+/** `opened` holds the fields of a note that did not exist when the editor opened. */
+function saveText(title: string, text: string, markdown: boolean, opened?: Record<string, unknown>): void {
   const existing = $tw.wiki.getTiddler(title);
-  if (!existing) return;
+  if (!existing) return writeUnwrittenNote($tw, title, text);
+  if (opened && eraseUnwrittenNote($tw, opened, text)) return;
   const fields = markdown ? { text, type: "text/x-markdown" } : { text };
   $tw.wiki.addTiddler(new $tw.Tiddler(existing, fields));
 }
@@ -487,7 +487,8 @@ const SoftBreaksAsSpaces = Extension.create({
 export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions =>
   markdown
     ? [
-        StarterKit.configure({ codeBlock: false, link: { openOnClick: false, autolink: true } }),
+        // Markdown has no underline: the note would lose it on save.
+        StarterKit.configure({ codeBlock: false, underline: false, link: { openOnClick: false, autolink: true } }),
         BabelCodeBlock.configure({ title: tiddlerTitle }),
         TaskList,
         TaskItem.configure({ nested: true }),
@@ -503,7 +504,9 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         createCitationChipsExtension(),
       ]
     : [
-        StarterKit.configure({ codeBlock: false, link: { openOnClick: false, autolink: true } }),
+        StarterKit.configure({ codeBlock: false, code: false, link: { openOnClick: false, autolink: true } }),
+        // Tiptap takes every other mark off code. TiddlyWiki has bold code, but no code in a link.
+        Code.extend({ excludes: "link" }),
         BabelCodeBlock.configure({ title: tiddlerTitle }),
         TaskList,
         TaskItem.configure({ nested: true }),
@@ -524,43 +527,53 @@ const noteText = (editor: TiptapEditor, markdown: boolean): string =>
 /** A note as the rich editor holds it, and the text it saves for that. */
 export type RichNote = { content: JSONContent; text: string };
 
+const openNote = (title: string, fields: Record<string, unknown> | undefined): RichNote => {
+  const text = String((fields ?? readUnwrittenNote($tw.wiki, title))?.text ?? "");
+  const markdown = isMarkdownTiddler(fields);
+  const content = markdown ? text : (parseWikitextToDoc(text) as JSONContent);
+  const editor = new TiptapEditor({ element: null, extensions: noteExtensions(title, markdown), content });
+  const note = { content: editor.getJSON(), text: noteText(editor, markdown) };
+  editor.destroy();
+  return note;
+};
+
 /** Undefined when the rich editor would show plugin source, or its first key press would change what TiddlyWiki reads. */
 export const readRichNote = (title: string, fields: Record<string, unknown> | undefined): RichNote | undefined => {
-  const text = String(fields?.text ?? "");
-  const markdown = isMarkdownTiddler(fields);
+  const type = isMarkdownTiddler(fields) ? "text/x-markdown" : "text/vnd.tiddlywiki";
+  const parse = (source: string) => $tw.wiki.parseText(type, source).tree;
+  const parseInline = (source: string) =>
+    $tw.wiki.parseText("text/vnd.tiddlywiki", source, { parseAsInline: true }).tree;
   try {
-    const content = markdown ? text : (parseWikitextToDoc(text) as JSONContent);
-    const editor = new TiptapEditor({ element: null, extensions: noteExtensions(title, markdown), content });
-    const note = { content: editor.getJSON(), text: noteText(editor, markdown) };
-    const { doc } = editor.state;
-    editor.destroy();
-    const type = markdown ? "text/x-markdown" : "text/vnd.tiddlywiki";
-    const fits =
-      readsTheSame(text, note.text, (source) => $tw.wiki.parseText(type, source).tree) &&
-      !showsSource(doc, (source) => $tw.wiki.parseText("text/vnd.tiddlywiki", source, { parseAsInline: true }).tree);
-    return fits ? note : undefined;
+    const note = openNote(title, fields);
+    // A note that does not exist yet has nothing to lose, and TiddlyWiki has nothing to draw.
+    if (!fields) return note;
+    const keeps = readsTheSame(String(fields.text ?? ""), note.text, parse);
+    return keeps && !showsSource(note.content as WikiNodeJSON, parseInline) ? note : undefined;
   } catch {
     return undefined;
   }
 };
 
 export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, onSave }: EditorProps) {
+  const [unwritten] = useState(() => (tiddler ? undefined : readUnwrittenNote($tw.wiki, tiddlerTitle)));
   const markdown = isMarkdownTiddler(tiddler?.fields);
   const saver = useMemo(
     () =>
       createDebouncedSaver((text) => {
         onSave?.(text);
-        saveText(tiddlerTitle, text, markdown);
+        saveText(tiddlerTitle, text, markdown, unwritten);
       }, 180),
-    [tiddlerTitle, markdown, onSave],
+    [tiddlerTitle, markdown, onSave, unwritten],
   );
   const [, forceToolbarUpdate] = useState(0);
-  const lastText = useRef(note.text);
+  const [opened] = useState(() => note ?? openNote(tiddlerTitle, tiddler?.fields));
+  const lastText = useRef(opened.text);
 
   const editor = useEditor({
     editable: !readonly,
+    autofocus: unwritten ? "end" : false,
     extensions: noteExtensions(tiddlerTitle, markdown),
-    content: note.content,
+    content: opened.content,
     onUpdate: ({ editor: nextEditor }) => {
       forceToolbarUpdate((n) => n + 1);
       if (readonly) return;

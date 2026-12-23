@@ -1,8 +1,6 @@
 // Can the rich editor save this note without changing what TiddlyWiki reads in it? Compares
 // TiddlyWiki's own parse trees, not rendered HTML: HTML leaves out the text of a closed
 // <$reveal> or an empty <$list>, so a loss there would go unseen.
-import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
-
 import { serializeInline } from "./inline";
 import type { WikiNodeJSON } from "./types";
 
@@ -78,21 +76,17 @@ const isSource = (node: ParseNode): boolean =>
   (node.rule !== undefined && !READABLE_RULES.has(String(node.rule)) && !isPlaceholder(node)) ||
   (node.children ?? []).some(isSource);
 
-/** True when the rich editor would show the source of a macro, widget, transclusion or plugin rule in `doc`. */
-export function showsSource(doc: ProseMirrorNode, parseInline: (text: string) => ParseNode[]): boolean {
-  let found = false;
-  doc.descendants((node) => {
-    // A widget block draws its own content.
-    if (found || node.type.name === "widgetBlock") return false;
-    if (!node.isTextblock || node.type.spec.code) return true;
-    const inline = (node.toJSON() as WikiNodeJSON).content?.filter(({ type }) => type === "text");
-    const source = serializeInline(inline);
-    // Letters, digits and plain punctuation need no parser.
-    if (!/[^\p{L}\p{N}\s.,;:'"()?!-]/u.test(source)) return false;
-    const nodes = parseInline(source);
-    // A pragma, such as \whitespace, reads as nothing.
-    found = nodes.length === 0 || nodes.some(isSource);
-    return false;
-  });
-  return found;
+/** True when the rich editor would show the source of a macro, widget, transclusion or plugin rule in `node`. */
+export function showsSource(node: WikiNodeJSON, parseInline: (text: string) => ParseNode[]): boolean {
+  // A widget block draws its own content.
+  if (node.type === "widgetBlock" || node.type === "codeBlock") return false;
+  const content = node.content ?? [];
+  const text = content.filter(({ type }) => type === "text");
+  if (text.length === 0) return content.some((child) => showsSource(child, parseInline));
+  const source = serializeInline(text);
+  // Letters, digits and plain punctuation need no parser.
+  if (!/[^\p{L}\p{N}\s.,;:'"()?!-]/u.test(source)) return false;
+  const nodes = parseInline(source);
+  // A pragma, such as \whitespace, reads as nothing.
+  return nodes.length === 0 || nodes.some(isSource);
 }
