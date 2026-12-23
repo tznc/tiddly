@@ -166,7 +166,7 @@ export const SyncPanel = ({
           <SheetTitle>{title}</SheetTitle>
           <SheetDescription>{text}</SheetDescription>
         </SheetHeader>
-        <div className="flex flex-col gap-4 px-4">
+        <div className="flex flex-col gap-4 px-4 max-sm:[&_button]:min-h-11">
           {body}
           {/* The web core has no invite commands yet. */}
           {!web && status?.keysReady && !recoveryKey && <Invites busy={busy} run={run} actions={actions} />}
@@ -178,7 +178,7 @@ export const SyncPanel = ({
           )}
         </div>
         {status?.signedIn && (
-          <SheetFooter>
+          <SheetFooter className="max-sm:[&_button]:min-h-11">
             <Button variant="ghost" disabled={busy} onClick={() => run(actions.signOut)}>
               Sign out
             </Button>
@@ -292,7 +292,7 @@ const LinkOnWeb = ({ busy, run, actions, web }: StepProps & { web: WebWiki }) =>
   if (accountWikiId) {
     return (
       <Step title="Open this wiki" text="This wiki is in your account, but not in this browser yet.">
-        <Button className="max-sm:h-11" disabled={busy} onClick={() => run(() => actions.join(accountWikiId))}>
+        <Button disabled={busy} onClick={() => run(() => actions.join(accountWikiId))}>
           Connect to account
         </Button>
       </Step>
@@ -303,16 +303,11 @@ const LinkOnWeb = ({ busy, run, actions, web }: StepProps & { web: WebWiki }) =>
       title="Save this wiki"
       text="Your notes are encrypted in this browser first. Only you and people you share the wiki with can read them."
     >
-      <Button className="max-sm:h-11" disabled={busy} onClick={save}>
+      <Button disabled={busy} onClick={save}>
         {saving ? "Saving…" : "Save this wiki to your account"}
       </Button>
       {hasWikis && (
-        <Button
-          variant="link"
-          className="max-sm:h-11"
-          disabled={busy}
-          onClick={() => run(() => actions.openWeb("dashboard"))}
-        >
+        <Button variant="link" disabled={busy} onClick={() => run(() => actions.openWeb("dashboard"))}>
           Open a wiki from your account
         </Button>
       )}
