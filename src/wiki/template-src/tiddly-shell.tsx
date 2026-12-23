@@ -18,6 +18,8 @@ import {
   Menu,
   Moon,
   Network,
+  PanelLeft,
+  PanelRight,
   Plus,
   Search,
   Settings,
@@ -29,10 +31,12 @@ import {
   Zap,
 } from "lucide-react";
 
+import { installCoreConfirm } from "./core-confirm";
 import { installNoteMenu } from "./note-menu";
 import { runPreview } from "./plugin-preview";
 import { Anchor } from "../plugins/components/anchor";
 import { installConfirmDialog } from "../plugins/components/confirm-dialog";
+import { installLeaveWiki, type LeaveWiki } from "./leave-wiki";
 import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
 import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
@@ -101,7 +105,7 @@ import { Card, CardContent, CardHeader } from "../plugins/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "../plugins/components/ui/popover";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../plugins/lib/publish-entry";
 import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
-import { useIsMobile } from "../plugins/hooks/use-mobile";
+import { useIsMobile, useIsTablet } from "../plugins/hooks/use-mobile";
 import { confirmInWiki } from "../plugins/lib/confirm";
 import { cn } from "../plugins/lib/utils";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/sheet";
@@ -117,9 +121,11 @@ import {
   SidebarSeparator,
   useSidebar,
 } from "../../components/sidebar";
-import { revealDetailsPanel, useDetailsPanelOpen } from "./details-panel";
+import { revealDetailsPanel } from "./details-panel";
+import { DetailsPanelFrame } from "./details-panel-frame";
 import { DetailsPanelToggle } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
+import { setSidebarShown, useSidebarShown } from "./sidebar-shown";
 import type { TwRequire } from "../plugins/lib/tw-widget";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
 
@@ -127,7 +133,7 @@ const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
 const NAVIGATE_OPEN_SOLO_EVENT = "tiddly-shell:navigate-open-solo";
 /** Opens or closes the phone sidebar drawer. The header and the sidebar are separate React roots. */
 const SIDEBAR_DRAWER_EVENT = "tiddly-shell:sidebar-drawer";
-/** Holds the tiddler whose details sheet is open on a phone. `$:/temp/` tiddlers are never saved. */
+/** Holds the tiddler whose details sheet is open on a phone or tablet. `$:/temp/` tiddlers are never saved. */
 const DETAILS_TITLE = "$:/temp/tiddly-shell/details";
 
 declare const $tw: {
@@ -246,6 +252,8 @@ function reloadPage(): void {
   }
 }
 
+let leaveWiki: LeaveWiki = (change) => change();
+
 type HeaderSubwikiRecord = {
   id: string;
   name: string;
@@ -309,6 +317,10 @@ function Header({
   const menuRootRef = useRef<HTMLDivElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
   const isMobile = useIsMobile();
+  const isTablet = useIsTablet();
+  const sidebarShown = useSidebarShown();
+  const sidebarAction = isMobile ? "Open sidebar" : sidebarShown ? "Hide sidebar" : "Show sidebar";
+  const hasDetails = inspectedTitle($tw.wiki, currentTiddler) !== "";
 
   useEffect(() => {
     let cancelled = false;
@@ -416,6 +428,8 @@ function Header({
     return () => window.removeEventListener("mousedown", onDown, true);
   }, [menuOpen]);
 
+  const showError = (error: unknown) => setToast({ message: errorMessage(error), outputDir: "" });
+
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 6000);
@@ -454,15 +468,16 @@ function Header({
 
   return (
     <header className="tb [-webkit-app-region:drag]">
-      {isMobile && (
+      {(isMobile || isTablet) && (
         <Button
           variant="ghost"
-          className="-ml-2 size-10 shrink-0 p-0 [-webkit-app-region:no-drag]"
+          className="-ml-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
           type="button"
-          aria-label="Open sidebar"
-          onClick={() => setSidebarDrawerOpen(true)}
+          aria-label={sidebarAction}
+          title={sidebarAction}
+          onClick={() => (isMobile ? setSidebarDrawerOpen(true) : setSidebarShown(!sidebarShown))}
         >
-          <Menu aria-hidden />
+          {isMobile ? <Menu aria-hidden /> : <PanelLeft aria-hidden />}
         </Button>
       )}
       <div className="tb-brand [-webkit-app-region:no-drag]" ref={menuRootRef}>
@@ -491,7 +506,7 @@ function Header({
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  void switchToMainWiki().then(() => reloadPage());
+                  leaveWiki(() => switchToMainWiki().then(reloadPage)).catch(showError);
                 }}
               >
                 {siteTitle || "Main wiki"}
@@ -507,7 +522,7 @@ function Header({
                   type="button"
                   onClick={() => {
                     setMenuOpen(false);
-                    void switchToSubwiki(entry.id).then(() => reloadPage());
+                    leaveWiki(() => switchToSubwiki(entry.id).then(reloadPage)).catch(showError);
                   }}
                 >
                   {entry?.name}
@@ -559,7 +574,7 @@ function Header({
                     // This item goes away with the menu, so the focus returns to the menu button.
                     menuRootRef.current?.querySelector("button")?.focus();
                     setMenuOpen(false);
-                    void deleteActiveSubwiki();
+                    deleteActiveSubwiki().catch(showError);
                   }}
                 >
                   Delete subwiki…
@@ -628,7 +643,20 @@ function Header({
             </Button>
           )}
         </div>
-        {!isMobile && <DetailsPanelToggle hasDetails={inspectedTitle($tw.wiki, currentTiddler) !== ""} />}
+        {isTablet && (
+          <Button
+            variant="ghost"
+            className="-mr-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
+            type="button"
+            aria-label="Show details"
+            title="Show details"
+            disabled={!hasDetails}
+            onClick={() => $tw.wiki.addTiddler({ title: DETAILS_TITLE, text: currentTiddler })}
+          >
+            <PanelRight aria-hidden />
+          </Button>
+        )}
+        {!isMobile && !isTablet && <DetailsPanelToggle hasDetails={hasDetails} />}
       </div>
       {createOpen && (
         <div
@@ -972,21 +1000,23 @@ function Header({
           <div className="text-sm font-semibold text-foreground">{toast.message}</div>
           <div className="mt-1 break-all text-xs text-muted-foreground">{toast.outputDir}</div>
           <div className="mt-2 flex items-center gap-2">
-            <button
-              type="button"
-              className="rounded-md border border-border bg-muted px-2.5 py-1 text-xs text-foreground"
-              onClick={() => {
-                const bridge = (
-                  window as typeof window & {
-                    __TW_TAURI_BRIDGE__?: { open_directory?: (path: string) => Promise<void> };
-                  }
-                ).__TW_TAURI_BRIDGE__;
-                if (!bridge?.open_directory) return;
-                void bridge.open_directory(toast.outputDir);
-              }}
-            >
-              {/Mac|iPhone|iPad/.test(navigator.userAgent) ? "Open in Finder" : "Open Folder"}
-            </button>
+            {toast.outputDir && (
+              <button
+                type="button"
+                className="rounded-md border border-border bg-muted px-2.5 py-1 text-xs text-foreground"
+                onClick={() => {
+                  const bridge = (
+                    window as typeof window & {
+                      __TW_TAURI_BRIDGE__?: { open_directory?: (path: string) => Promise<void> };
+                    }
+                  ).__TW_TAURI_BRIDGE__;
+                  if (!bridge?.open_directory) return;
+                  void bridge.open_directory(toast.outputDir);
+                }}
+              >
+                {/Mac|iPhone|iPad/.test(navigator.userAgent) ? "Open in Finder" : "Open Folder"}
+              </button>
+            )}
             <button
               type="button"
               className="rounded-md border border-border bg-transparent px-2.5 py-1 text-xs text-muted-foreground"
@@ -1412,15 +1442,27 @@ function Sidebar({
   onOpenJournal,
 }: SidebarProps): ReactElement {
   const isMobile = useIsMobile();
+  const isTablet = useIsTablet();
+  const sidebarShown = useSidebarShown();
+  const hidden = isTablet && !sidebarShown;
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
+  const showsReminders = hasView(REMINDERS_VIEW_TITLE) && remindersCount > 0;
 
   const userTiddlers = wiki
     .filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]")
     .filter((t) => !trashed.has(t));
 
   return (
-    <SidebarProvider className={cn("shrink-0", isMobile ? "w-0" : "w-[248px]")}>
+    <SidebarProvider
+      className={cn(
+        "shrink-0",
+        isTablet && "overflow-hidden transition-[width] duration-200 motion-reduce:transition-none",
+        isMobile || hidden ? "w-0" : "w-(--sidebar-width)",
+      )}
+      // React 18 has no `inert` prop, so it goes through as a plain attribute.
+      {...(hidden ? { inert: "" } : {})}
+    >
       <SidebarDrawerListener />
       <ShadcnSidebar collapsible={isMobile ? "offcanvas" : "none"} className="border-r border-sidebar-border">
         <SidebarContent className="pt-1">
@@ -1445,7 +1487,7 @@ function Sidebar({
                 {inboxCount > 0 && <SidebarMenuBadge>{inboxCount}</SidebarMenuBadge>}
               </SidebarMenuItem>
             )}
-            {hasView(REMINDERS_VIEW_TITLE) && (
+            {hasView(REMINDERS_VIEW_TITLE) && !hasView(CALENDAR_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:reminders">
                 <SidebarMenuButton
                   isActive={activeTiddler === REMINDERS_VIEW_TITLE}
@@ -1494,11 +1536,15 @@ function Sidebar({
                 <SidebarMenuButton
                   isActive={activeTiddler === CALENDAR_VIEW_TITLE}
                   aria-label="Calendar view"
+                  title={
+                    showsReminders ? `${remindersCount} reminder${remindersCount === 1 ? "" : "s"} due` : undefined
+                  }
                   onClick={() => navigateOpenSolo(CALENDAR_VIEW_TITLE)}
                 >
                   <CalendarIcon />
                   <span>Calendar</span>
                 </SidebarMenuButton>
+                {showsReminders && <SidebarMenuBadge>{remindersCount}</SidebarMenuBadge>}
               </SidebarMenuItem>
             )}
             {hasView(ZETTELKASTEN_VIEW_TITLE) && (
@@ -1758,22 +1804,25 @@ function GraphSelectionReveal(): null {
   return null;
 }
 
-/** The right-hand pane on desktop; on a phone, a sheet opened from a tiddler's More menu. */
+/** The right-hand pane on desktop; a sheet from the bottom on a phone, and from the right on a tablet. */
 function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement | null {
   const isMobile = useIsMobile();
-  const isOpen = useDetailsPanelOpen();
-  const title = inspectedTitle($tw.wiki, (isMobile && detailsTitle) || focusedTitle);
-  if (!isMobile)
+  const isTablet = useIsTablet();
+  const isSheet = isMobile || isTablet;
+  const title = inspectedTitle($tw.wiki, (isSheet && detailsTitle) || focusedTitle);
+  if (!isSheet)
     return title ? (
-      // Hidden, not unmounted, so the panel comes back on the tab it was on.
-      <div className={cn("h-full", isOpen ? "flex" : "hidden")}>
+      <DetailsPanelFrame>
         {title === GRAPH_VIEW_TITLE && <GraphSelectionReveal />}
-        <InspectorPanel focusedTitle={title} navigate={navigate} className="w-[304px] shrink-0 border-l" />
-      </div>
+        <InspectorPanel focusedTitle={title} navigate={navigate} className="border-l" />
+      </DetailsPanelFrame>
     ) : null;
   return (
     <Sheet open={detailsTitle !== "" && title !== ""} onOpenChange={(open) => !open && closeDetails()}>
-      <SheetContent side="bottom" className="max-h-[75vh] gap-0 rounded-t-xl">
+      <SheetContent
+        side={isMobile ? "bottom" : "right"}
+        className={cn("gap-0", isMobile ? "max-h-[75vh] rounded-t-xl" : "[&_aside]:w-full [&_aside]:border-l-0")}
+      >
         <SheetHeader>
           <SheetTitle>Details</SheetTitle>
           <SheetDescription className="sr-only">Properties, tags and backlinks of this tiddler.</SheetDescription>
@@ -1784,7 +1833,7 @@ function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: Inspe
             closeDetails();
             navigate(target);
           }}
-          className="min-h-0"
+          className="min-h-0 flex-1"
         />
       </SheetContent>
     </Sheet>
@@ -2289,9 +2338,11 @@ class HeaderWidget extends ReactWidget {
       action: "Delete subwiki",
     });
     if (!confirmed) return;
-    const { subwikis } = await bridge.subwiki_list();
-    if (subwikis?.some((entry) => entry.id === active.id)) await bridge.subwiki_delete(active.id);
-    reloadPage();
+    await leaveWiki(async () => {
+      const { subwikis } = await bridge.subwiki_list();
+      if (subwikis?.some((entry) => entry.id === active.id)) await bridge.subwiki_delete(active.id);
+      reloadPage();
+    });
   };
 
   private exportWikis = async (options: {
@@ -2644,8 +2695,10 @@ if ($tw.browser) {
   exports["tiddly-agent-dock"] = AgentDockWidget;
   watchAgentBoard(installTiddlyAi($tw));
   installConfirmDialog();
+  installCoreConfirm($tw as unknown as Parameters<typeof installCoreConfirm>[0]);
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
   installPluginTools(window, $tw as unknown as Parameters<typeof installPluginTools>[1]);
+  leaveWiki = installLeaveWiki(window, () => $tw.syncer as ReturnType<Parameters<typeof installLeaveWiki>[1]>);
   installMarkdownConvert(window, $tw as unknown as Parameters<typeof installMarkdownConvert>[1]);
   void runPreview(window, $tw as unknown as Parameters<typeof runPreview>[1]);
 }
