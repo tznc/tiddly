@@ -32,7 +32,7 @@ describe("shell on a tablet", () => {
 
   it.each(["Open sidebar", "Show details"])("leaves no drawer behind when the window widens (%s)", async (button) => {
     const { iframeQueries, iframeWin, user } = await wiki.open({ tablet: true });
-    await user.click(iframeQueries.getByRole("button", { name: button }));
+    await user.click(await iframeQueries.findByRole("button", { name: button }));
     await iframeQueries.findByRole("dialog");
 
     changeScreen(iframeWin, "desktop");
@@ -60,7 +60,7 @@ describe("shell on a tablet", () => {
     expect(iframeQueries.queryByText("Properties")).toBeNull();
     expect(iframeQueries.queryByRole("button", { name: "Details panel" })).toBeNull();
 
-    const showDetails = iframeQueries.getByRole("button", { name: "Show details" });
+    const showDetails = await iframeQueries.findByRole("button", { name: "Show details" });
     expect(showDetails.closest("header")).toBeNull();
     await user.click(showDetails);
     const details = within(await iframeQueries.findByRole("dialog", { name: "Details" }));
@@ -69,7 +69,7 @@ describe("shell on a tablet", () => {
     await waitFor(() => expect(iframeQueries.queryByRole("dialog")).toBeNull());
 
     await user.click(iframeQueries.getByRole("button", { name: "Graph view" }));
-    await user.click(iframeQueries.getByRole("button", { name: "Show details" }));
+    await user.click(await iframeQueries.findByRole("button", { name: "Show details" }));
     const graph = within(await iframeQueries.findByRole("dialog", { name: "Details" }));
     expect(await graph.findByText("In this wiki")).toBeTruthy();
     await user.keyboard("{Escape}");

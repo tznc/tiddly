@@ -20,7 +20,7 @@ it("captures the tablet shell: sidebar drawer and details sheet", async () => {
     ],
   });
 
-  await user.click(iframeQueries.getByRole("button", { name: "Show details" }));
+  await user.click(await iframeQueries.findByRole("button", { name: "Show details" }));
   await iframeQueries.findByRole("dialog", { name: "Details" });
   await captureDocument(iframeDoc, {
     name: "tablet-shell-02-details",
