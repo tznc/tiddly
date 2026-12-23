@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -102,15 +103,16 @@ interface BoardProps {
 export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const [selectedPath, setSelectedPath] = useState<string[]>([]);
   const [editingTitle, setEditingTitle] = useState<string | null>(null);
-  const [draftText, setDraftText] = useState("");
-  // The card's text when the draft was opened or last saved. A different text in the wiki came from elsewhere.
-  const savedTextRef = useRef("");
   const [hoveredTitle, setHoveredTitle] = useState<string | null>(null);
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const editorRef = useRef<HTMLTextAreaElement>(null);
   const hoverTimerRef = useRef(0);
   const hoverNextRef = useRef<string | null>(null);
+  // Kept out of state, so typing does not draw the board again.
+  const draftRef = useRef("");
+  // The card's text when the draft was opened or last saved. A different text in the wiki came from elsewhere.
+  const savedTextRef = useRef("");
   // Where the cursor was, for an edited card that an action moves to another column. Null when editing starts.
   const cursorRef = useRef<Cursor | null>(null);
   // The card under the first press of a click or double-click. Closing an editor and selecting a card both move the
@@ -172,7 +174,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     cursorRef.current = null;
     setEditingTitle(title);
     savedTextRef.current = $tw.wiki.getTiddlerText(title, "");
-    setDraftText(overrideText ?? savedTextRef.current);
+    draftRef.current = overrideText ?? savedTextRef.current;
   };
 
   const beginEdit = (title: string, overrideText?: string): void => {
@@ -184,14 +186,14 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     // A card deleted while it was being edited must not come back.
     if (!editingTitle || !$tw.wiki.getTiddler(editingTitle)) return;
     const stored = $tw.wiki.getTiddlerText(editingTitle, "");
-    if (draftText === savedTextRef.current || draftText === stored) return;
+    if (draftRef.current === savedTextRef.current || draftRef.current === stored) return;
     if (stored !== savedTextRef.current) {
       // The text also changed elsewhere, for example by a sync. Keep that version in a card below.
       const below = computeAddSiblingAfter(loadNodes(rootTitle), editingTitle);
       if (below) createCard(rootTitle, below, stored);
     }
-    writeNodeFields(editingTitle, { text: draftText });
-    savedTextRef.current = draftText;
+    writeNodeFields(editingTitle, { text: draftRef.current });
+    savedTextRef.current = draftRef.current;
   };
 
   /** Runs when the text loses focus. The focus stays where it went, so the next keys do not reach the board. */
@@ -360,6 +362,18 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     }
   };
 
+  const handlers: CardHandlers = {
+    cancelEdit,
+    editBlur: handleEditBlur,
+    leaveToToolbar: focusToolbar,
+    hover,
+    editorRef,
+    cursorRef,
+    draftRef,
+  };
+  const handlersRef = useRef(handlers);
+  handlersRef.current = handlers;
+
   return (
     <div className="flex h-full flex-col overflow-hidden">
       <div className="flex shrink-0 items-center gap-3 border-b border-border px-5 py-2.5">
@@ -402,15 +416,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
               titles={columnTitles}
               selectedTitle={activePath[depth]}
               editingTitle={editingTitle}
-              draftText={draftText}
-              onCancelEdit={cancelEdit}
-              onEditBlur={handleEditBlur}
-              onLeaveToToolbar={focusToolbar}
-              onDraftChange={setDraftText}
-              onHover={hover}
+              handlersRef={handlersRef}
               onAddSiblingAfter={addSiblingAfter}
-              editorRef={editorRef}
-              cursorRef={cursorRef}
               hasChildren={(title) => childrenOf(nodes, title).length > 0}
             />
           ))
@@ -443,22 +450,22 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   );
 }
 
-/** What a card needs from the board, passed through its column. */
+/** What a card needs from the board. */
 interface CardHandlers {
-  draftText: string;
-  onCancelEdit: () => void;
-  onEditBlur: (event: ReactFocusEvent<HTMLElement>) => void;
-  onLeaveToToolbar: () => void;
-  onDraftChange: (text: string) => void;
-  onHover: (title: string | null) => void;
+  cancelEdit: () => void;
+  editBlur: (event: ReactFocusEvent<HTMLElement>) => void;
+  leaveToToolbar: () => void;
+  hover: (title: string | null) => void;
   editorRef: RefObject<HTMLTextAreaElement>;
   cursorRef: MutableRefObject<Cursor | null>;
+  draftRef: MutableRefObject<string>;
 }
 
-interface ColumnProps extends CardHandlers {
+interface ColumnProps {
   titles: string[];
   selectedTitle: string | undefined;
   editingTitle: string | null;
+  handlersRef: RefObject<CardHandlers>;
   onAddSiblingAfter: (title: string) => void;
   hasChildren: (title: string) => boolean;
 }
@@ -467,9 +474,9 @@ function Column({
   titles,
   selectedTitle,
   editingTitle,
+  handlersRef,
   onAddSiblingAfter,
   hasChildren,
-  ...handlers
 }: ColumnProps): ReactElement {
   const selectedCardRef = useRef<HTMLDivElement | null>(null);
 
@@ -487,7 +494,8 @@ function Column({
       {titles.map((title) => (
         <Card
           key={title}
-          {...handlers}
+          handlersRef={handlersRef}
+          text={$tw.wiki.getTiddlerText(title, "")}
           cardRef={title === selectedTitle ? selectedCardRef : undefined}
           title={title}
           selected={title === selectedTitle}
@@ -506,42 +514,39 @@ function Column({
   );
 }
 
-interface CardProps extends CardHandlers {
+interface CardProps {
   title: string;
+  text: string;
   selected: boolean;
   editing: boolean;
   hasChildren: boolean;
   cardRef?: Ref<HTMLDivElement>;
+  handlersRef: RefObject<CardHandlers>;
 }
 
-function Card({
+/** Drawn again only when its own props change. `handlersRef` keeps the handlers current without a new prop. */
+const Card = memo(function Card({
   title,
+  text,
   selected,
   editing,
-  draftText,
   hasChildren,
   cardRef,
-  onCancelEdit,
-  onEditBlur,
-  onLeaveToToolbar,
-  onDraftChange,
-  onHover,
-  editorRef,
-  cursorRef,
+  handlersRef,
 }: CardProps): ReactElement {
-  const text = editing ? draftText : $tw.wiki.getTiddlerText(title, "");
+  const board = () => handlersRef.current as CardHandlers;
 
   // Browsers focus a new textarea with the cursor at the start. Runs only when editing starts, so a later click
   // in the text puts the cursor where the user clicked.
   useLayoutEffect(() => {
-    const editor = editorRef.current;
+    const editor = handlersRef.current?.editorRef.current;
     if (!editing || !editor) return;
-    const cursor = cursorRef.current;
+    const cursor = handlersRef.current?.cursorRef.current;
     // An action from the keyboard moved the card: the focus stays on its toolbar button.
     if (!cursor || !document.activeElement?.closest('[role="toolbar"]')) editor.focus();
     editor.setSelectionRange(cursor?.start ?? editor.value.length, cursor?.end ?? editor.value.length);
     if (!cursor) editor.scrollTop = editor.scrollHeight;
-  }, [editing, editorRef, cursorRef]);
+  }, [editing, handlersRef]);
 
   return (
     <div
@@ -556,30 +561,33 @@ function Card({
       }
       onPointerMove={({ pointerType, nativeEvent }: ReactPointerEvent) => {
         // Selecting a card scrolls the column. A card that slides under a still pointer is not hovered.
-        if (pointerType !== "touch" && (nativeEvent.movementX !== 0 || nativeEvent.movementY !== 0)) onHover(title);
+        if (pointerType !== "touch" && (nativeEvent.movementX !== 0 || nativeEvent.movementY !== 0))
+          board().hover(title);
       }}
-      onPointerLeave={() => onHover(null)}
+      onPointerLeave={() => board().hover(null)}
     >
       {editing ? (
         <textarea
-          ref={editorRef}
+          ref={board().editorRef}
           aria-label="Card text"
-          value={draftText}
-          onChange={(event) => onDraftChange(event.target.value)}
+          defaultValue={board().draftRef.current}
+          onChange={(event) => {
+            board().draftRef.current = event.target.value;
+          }}
           onClick={(event) => event.stopPropagation()}
           onSelect={({ currentTarget }) => {
-            cursorRef.current = { start: currentTarget.selectionStart, end: currentTarget.selectionEnd };
+            board().cursorRef.current = { start: currentTarget.selectionStart, end: currentTarget.selectionEnd };
           }}
           onKeyDown={(event) => {
             if (event.key === "Tab" && !event.shiftKey) {
               event.preventDefault();
-              onLeaveToToolbar();
+              board().leaveToToolbar();
             } else if (event.key === "Escape" || ((event.metaKey || event.ctrlKey) && event.key === "Enter")) {
               event.preventDefault();
-              onCancelEdit();
+              board().cancelEdit();
             }
           }}
-          onBlur={onEditBlur}
+          onBlur={(event) => board().editBlur(event)}
           rows={4}
           className="w-full resize-none border-0 bg-transparent p-0 text-[13px] leading-[1.45] text-foreground outline-none"
         />
@@ -591,4 +599,4 @@ function Card({
       {hasChildren && !editing && <div className="mt-1 text-[10.5px] text-muted-foreground">has nested cards →</div>}
     </div>
   );
-}
+});
