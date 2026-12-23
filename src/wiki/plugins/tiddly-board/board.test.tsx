@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createRequire } from "node:module";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { installConfirmDialog } from "../components/confirm-dialog";
 import { BoardView, type BoardWiki } from "./board";
 import { BOARD_TAG } from "./board-core";
 
@@ -16,6 +17,7 @@ type Tw = {
 
 let tw: Tw;
 const navigate = vi.fn();
+installConfirmDialog();
 const text = () => String(tw.wiki.getTiddler("Plan")?.fields.text);
 const add = (fields: Fields) => act(async () => tw.wiki.addTiddler(fields));
 
@@ -130,7 +132,7 @@ describe("BoardView", () => {
     await pick(user, "Column actions for Doing", "Delete column");
     await waitFor(() => expect(screen.queryByRole("region", { name: "Doing" })).toBeNull());
     await pick(user, "Column actions for Todo", "Delete column");
-    const dialog = within(await screen.findByRole("dialog", { name: "Delete “Todo”?" }));
+    const dialog = within(await screen.findByRole("alertdialog", { name: "Delete “Todo”?" }));
     expect(text()).toContain("! Todo");
     await user.click(dialog.getByRole("button", { name: "Delete column" }));
     await waitFor(() => expect(text()).toBe("! Done\n* [[Gone]]\n"));
@@ -141,7 +143,7 @@ describe("BoardView", () => {
     const user = await open("! Todo\nOne at a time.\n* [[Buy paint]]\n\n! Later\nIdeas.\n");
     const warning = async (name: string) => {
       await pick(user, `Column actions for ${name}`, "Delete column");
-      const dialog = await screen.findByRole("dialog");
+      const dialog = await screen.findByRole("alertdialog");
       const said = within(dialog).getByText(/deleted/).textContent;
       await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
       return said;
