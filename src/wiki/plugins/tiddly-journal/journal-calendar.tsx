@@ -1,6 +1,8 @@
 import { type ReactElement, useState } from "react";
 import { MonthGrid, type MonthGridDay } from "../tiddly-calendar/month-grid";
-import { dateOfDay, type DayState, type Journal, stateOfDay } from "./journal-core";
+import { dateOfDay, type DayState, type Journal, journalProgress, stateOfDay } from "./journal-core";
+
+const monthName = new Intl.DateTimeFormat(undefined, { month: "long" });
 
 const DAY: Record<DayState, MonthGridDay> = {
   written: { label: "written", mark: "filled" },
@@ -20,6 +22,11 @@ export function JournalCalendar({ journal, today, onSelectDay }: JournalCalendar
   // Follows today into a new month until someone pages to another one.
   const [month, setMonth] = useState<Date>();
   const first = [...journal.days.keys()].at(-1) ?? today;
+  const { streak, month: written } = journalProgress(journal, today);
+  const progress = [
+    streak > 1 ? `${streak} days in a row` : "",
+    written > 0 ? `${written} ${written === 1 ? "day" : "days"} in ${monthName.format(dateOfDay(today))}` : "",
+  ].filter(Boolean);
   return (
     <div>
       <MonthGrid
@@ -39,6 +46,9 @@ export function JournalCalendar({ journal, today, onSelectDay }: JournalCalendar
           <span className="size-1.5 rounded-full border border-primary" /> Missed
         </span>
       </div>
+      {progress.length > 0 ? (
+        <p className="mt-3 mb-0 px-1 text-xs text-muted-foreground">{progress.join(" · ")}</p>
+      ) : null}
     </div>
   );
 }
