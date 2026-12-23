@@ -419,7 +419,7 @@ function Header({
       {(isMobile || isTablet) && (
         <Button
           variant="ghost"
-          className="-ml-2 size-10 shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
+          className="-ml-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
           type="button"
           aria-label={sidebarAction}
           title={sidebarAction}
@@ -579,7 +579,7 @@ function Header({
       {isTablet && (
         <Button
           variant="ghost"
-          className="-mr-2 size-10 shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
+          className="-mr-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
           type="button"
           aria-label="Show details"
           title="Show details"
