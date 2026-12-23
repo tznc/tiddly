@@ -41,19 +41,15 @@ import {
   ARCHIVE_LABEL,
   INBOX_LABEL,
   INBOX_VIEW_TITLE,
-  JOURNAL_MODE_STATE_TITLE,
-  JOURNAL_VIEW_TITLE,
   SNOOZE_UNTIL_FIELD,
   TRASH_STORE_TITLE,
   parseStore,
   serializeStore,
-  upsertItem,
 } from "../tiddly-trash/trash-core";
 import { AlarmClock, Check, createElement as createIcon, type IconNode, Tag, Trash2 } from "lucide";
 import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import { effectiveInboxTags, listInboxTitles, listSnoozedTitles, stringifyTags, tagsFromFields } from "./inbox-core";
-import { listJournalTitles, shouldStayInJournalMode } from "./journal-list";
 
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -135,18 +131,9 @@ function writeTrashStore(wiki: Wiki, store: ReturnType<typeof parseStore>): void
 
 function moveTitlesToTrash(wiki: Wiki, storyTitle: string, titles: string[]): void {
   if (!titles.length) return;
-  let store = readTrashStore(wiki);
-  const now = new Date().toISOString();
-  for (const title of titles) {
-    const tiddler = wiki.getTiddler(title);
-    if (!tiddler) continue;
-    const fieldsSnap = tiddlerFieldsToSerializable(tiddler.fields);
-    fieldsSnap.title = title;
-    store = upsertItem(store, title, fieldsSnap, now);
-  }
+  const { store, removed } = stashNotes(readTrashStore(wiki), wiki, titles, tiddlerFieldsToSerializable);
   writeTrashStore(wiki, store);
-  for (const title of titles) {
-    if (!wiki.getTiddler(title)) continue;
+  for (const title of removed) {
     removeTitleFromStoryList(wiki, storyTitle, title);
     wiki.deleteTiddler(title);
   }
@@ -625,22 +612,10 @@ if (typeof $tw !== "undefined" && $tw.browser) {
   exports["tiddly-inbox-home-widget"] = InboxHomeWidget;
   if ($tw.hooks) {
     $tw.hooks.addHook("th-navigating", function (event) {
-      if (!event || !event.navigateTo) {
-        return event;
-      }
-      const journalModeRaw = $tw.wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "");
-      if (journalModeRaw.trim() === "yes") {
-        const journalSet = new Set(listJournalTitles($tw.wiki, $tw.utils.formatDateString.bind($tw.utils)));
-        if (!shouldStayInJournalMode(event.navigateTo, journalSet, (t) => $tw.wiki.getTiddler(t))) {
-          const prevMode = $tw.wiki.getTiddler(JOURNAL_MODE_STATE_TITLE);
-          $tw.wiki.addTiddler(new $tw.Tiddler(prevMode, { title: JOURNAL_MODE_STATE_TITLE, text: "" }));
-        }
-      }
-      if (!event.navigateTo || event.navigateTo === INBOX_VIEW_TITLE || event.navigateTo === JOURNAL_VIEW_TITLE) {
+      if (!event?.navigateTo || event.navigateTo === INBOX_VIEW_TITLE) {
         return event;
       }
       removeTitleFromStoryList($tw.wiki, "$:/StoryList", INBOX_VIEW_TITLE);
-      removeTitleFromStoryList($tw.wiki, "$:/StoryList", JOURNAL_VIEW_TITLE);
       return event;
     });
   }
