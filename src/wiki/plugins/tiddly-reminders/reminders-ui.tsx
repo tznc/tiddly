@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -411,6 +411,9 @@ export interface RemindersPageProps {
   navigate: (title: string) => void;
 }
 
+/** Sent on `window` when the store changes outside this page, such as from the Calendar header. */
+export const REMINDERS_CHANGED_EVENT = "tiddly-reminders:changed";
+
 type PendingMulti = { lines: string[]; scheduleBuilder: (now: Date) => ReminderSchedule };
 
 export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
@@ -431,6 +434,10 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const quickAddRows = Math.min(8, Math.max(1, quickText.split("\n").length));
 
   const refresh = () => setVersion((v) => v + 1);
+  useEffect(() => {
+    window.addEventListener(REMINDERS_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(REMINDERS_CHANGED_EVENT, refresh);
+  }, []);
 
   /** Enter, or the Save button, or a preset chip: creates immediately for a single line, else confirms a bulk create. */
   const trySubmit = (scheduleBuilder: (now: Date) => ReminderSchedule) => {
