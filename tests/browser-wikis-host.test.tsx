@@ -18,7 +18,7 @@ const fakeFrame = () => {
 
 const fromShell = (data: unknown) =>
   act(async () => {
-    window.dispatchEvent(new MessageEvent("message", { data }));
+    window.dispatchEvent(new MessageEvent("message", { data, source: window }));
   });
 
 beforeEach(() => {

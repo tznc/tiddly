@@ -22,6 +22,7 @@ import {
 import { supabase } from "./auth";
 import { removeBrowserWiki } from "../web/browser-wikis";
 import { isAccountWiki, openedWiki, switchToAccountWiki } from "../web/open-wiki";
+import { onWikiMessage } from "../wiki/plugins/lib/messages";
 import { completeSignIn, startGoogleSignIn } from "./oauth";
 import { SyncPanel, type SyncPanelActions } from "./SyncPanel";
 import { useSync } from "./SyncProvider";
@@ -49,11 +50,10 @@ export const SyncPanelHost = () => {
   useEffect(() => {
     const unlisten = listen(OPEN_SYNC_EVENT, () => setOpen(true));
     // The wiki iframe asks for it too, e.g. the AI plugin's upgrade prompt.
-    const onMessage = (event: MessageEvent) => event.data?.type === "tiddly:open-sync" && setOpen(true);
-    window.addEventListener("message", onMessage);
+    const stop = onWikiMessage(({ type }) => type === "tiddly:open-sync" && setOpen(true));
     return () => {
       void unlisten.then((fn) => fn());
-      window.removeEventListener("message", onMessage);
+      stop();
     };
   }, []);
 

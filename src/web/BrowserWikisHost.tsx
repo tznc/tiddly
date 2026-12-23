@@ -16,6 +16,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "../components/input";
 import { webDeleteWiki } from "../lib/api";
 import { leaveWiki } from "../lib/leave-wiki";
+import { onWikiMessage } from "../wiki/plugins/lib/messages";
 import {
   addBrowserWiki,
   browserWikis,
@@ -51,18 +52,17 @@ export const BrowserWikisHost = ({
     });
 
   useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      const type = event.data?.type;
+    return onWikiMessage(({ type, title, id }) => {
       if (type === "tiddly:request-wikis") {
         void listedWikis(localStorage, idbStorage, activeId).then((wikis) =>
           frame.current?.contentWindow?.postMessage({ type: "tiddly:wiki-list", activeId, wikis }, "*"),
         );
       } else if (type === "tiddly:wiki-title") {
-        renameBrowserWiki(localStorage, activeId, String(event.data.title));
+        renameBrowserWiki(localStorage, activeId, String(title));
       } else if (type === "tiddly:open-wiki") {
         // Only a wiki on this browser's list: the id becomes an address.
-        const id = event.data.id;
-        if (browserWikis(localStorage).some((w) => w.id === id)) void leaveFor(() => browserWikiUrl(id));
+        const wiki = browserWikis(localStorage).find((w) => w.id === id);
+        if (wiki) void leaveFor(() => browserWikiUrl(wiki.id));
       } else if (type === "tiddly:new-wiki") {
         setName("");
         setOpen(true);
@@ -70,9 +70,7 @@ export const BrowserWikisHost = ({
         const wiki = browserWikis(localStorage).find((w) => w.id === activeId);
         if (wiki) setDeleting({ name: wiki.name });
       }
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    });
   }, [activeId, go]);
 
   const taken = open && browserWikis(localStorage).some((w) => w.name.toLowerCase() === name.trim().toLowerCase());

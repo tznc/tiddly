@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -68,7 +68,13 @@ it("opens from the wiki, previews the real tiddlers and publishes them", async (
   await twPutTiddler("Public Note", { title: "Public Note", text: "Visible to all" });
   await twPutTiddler("Diary", { title: "Diary", text: "keep out", tags: "private" });
 
-  window.postMessage({ type: "tiddly:open-publish" }, "*");
+  const ask = (source: Window | null) =>
+    act(async () => {
+      window.dispatchEvent(new MessageEvent("message", { data: { type: "tiddly:open-publish" }, source }));
+    });
+  await ask(document.body.appendChild(document.createElement("iframe")).contentWindow);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  await ask(session.iframeWin);
   const dialog = await screen.findByRole("dialog", { name: "Publish to the web" });
   const pub = await within(dialog).findByRole("list", { name: "Will be public" });
   expect(within(pub).getByText("Public Note")).toBeTruthy();

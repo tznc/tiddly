@@ -101,6 +101,7 @@ import { canPublish, openPublish, PUBLISH_LABEL } from "../plugins/lib/publish-e
 import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
 import { useIsCompact, useIsMobile } from "../plugins/hooks/use-mobile";
 import { confirmInWiki } from "../plugins/lib/confirm";
+import { onShellMessage } from "../plugins/lib/messages";
 import { cn } from "../plugins/lib/utils";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/sheet";
 import {
@@ -355,51 +356,48 @@ function Header({
   }, [siteTitle]);
 
   useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      if (event.data?.type === "tiddly:open-export-modal") {
+    return onShellMessage((data) => {
+      if (data.type === "tiddly:open-export-modal") {
         setSelectedSubwikiIds(new Set(subwikis.map((entry) => entry.id)));
         setExportMode("singleHtml");
         setExportTheme("tiddly-theme");
         setExportOpen(true);
         return;
       }
-      if (event.data?.type === "tiddly:export-complete-toast") {
+      if (data.type === "tiddly:export-complete-toast") {
         setToast({
-          message: String(event.data?.message ?? "Export complete"),
-          outputDir: String(event.data?.outputDir ?? ""),
+          message: String(data.message ?? "Export complete"),
+          outputDir: String(data.outputDir ?? ""),
         });
         return;
       }
-      if (event.data?.type === NAVIGATE_OPEN_SOLO_MESSAGE) {
-        const title = typeof event.data?.title === "string" ? event.data.title : "";
+      if (data.type === NAVIGATE_OPEN_SOLO_MESSAGE) {
+        const title = typeof data.title === "string" ? data.title : "";
         if (!title) return;
         window.dispatchEvent(new CustomEvent(NAVIGATE_OPEN_SOLO_EVENT, { detail: { title } }));
         return;
       }
       if (
-        event.data?.type === "tiddly:tiddlers-imported" ||
-        event.data?.type === "tiddly:window-focused" ||
-        event.data?.type === "tiddly:files-changed"
+        data.type === "tiddly:tiddlers-imported" ||
+        data.type === "tiddly:window-focused" ||
+        data.type === "tiddly:files-changed"
       ) {
         // Nudge the syncer to pick up drag-and-drop imported tiddlers, or files
         // changed on disk or while the window was in the background, immediately
         // instead of waiting for its next poll interval.
         $tw.syncer?.syncFromServer?.();
       }
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    });
   }, [subwikis]);
 
   useEffect(() => {
-    const onMessage = (event: MessageEvent) => {
-      if (event.data?.type === "tiddly:save-state") setSaveState(event.data.state ?? null);
-      if (event.data?.type === "tiddly:wiki-list") setBrowserWikis(event.data);
-    };
-    window.addEventListener("message", onMessage);
+    const stop = onShellMessage((data) => {
+      if (data.type === "tiddly:save-state") setSaveState((data.state as typeof saveState) ?? null);
+      if (data.type === "tiddly:wiki-list") setBrowserWikis(data as unknown as typeof browserWikis);
+    });
     window.parent.postMessage({ type: "tiddly:request-save-state" }, "*");
     window.parent.postMessage({ type: "tiddly:request-wikis" }, "*");
-    return () => window.removeEventListener("message", onMessage);
+    return stop;
   }, []);
 
   useEffect(() => {
@@ -2729,6 +2727,11 @@ if ($tw.browser) {
   leaveWiki = installLeaveWiki(window, () => $tw.syncer as ReturnType<Parameters<typeof installLeaveWiki>[1]>);
   installMarkdownConvert(window, $tw as unknown as Parameters<typeof installMarkdownConvert>[1]);
   void runPreview(window, $tw as unknown as Parameters<typeof runPreview>[1]);
+  // A form in a note has no submit handler, so it would load its address in place of the wiki.
+  window.addEventListener("submit", (event) => {
+    const method = event.submitter?.getAttribute("formmethod") ?? (event.target as Element).getAttribute("method");
+    if (method?.toLowerCase() !== "dialog") event.preventDefault();
+  });
 }
 function normalizeValue(value: string): string {
   return value.trim().toLowerCase();

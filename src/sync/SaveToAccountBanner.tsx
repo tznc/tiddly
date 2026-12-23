@@ -2,6 +2,7 @@ import { type RefObject, useEffect, useState } from "react";
 
 import { syncJoin } from "../lib/api";
 import { isBrowserWiki, openedWiki, shouldJoin } from "../web/open-wiki";
+import { onWikiMessage } from "../wiki/plugins/lib/messages";
 import { useSync } from "./SyncProvider";
 
 /** Web only: what the top bar says about where the wiki is kept, and its
@@ -38,9 +39,7 @@ export const SaveToAccount = ({ frame }: { frame: RefObject<HTMLIFrameElement | 
   useEffect(() => {
     const send = () => frame.current?.contentWindow?.postMessage({ type: "tiddly:save-state", state }, "*");
     send();
-    const onMessage = (event: MessageEvent) => event.data?.type === "tiddly:request-save-state" && send();
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    return onWikiMessage(({ type }) => type === "tiddly:request-save-state" && send());
   }, [state?.action]);
 
   return null;
