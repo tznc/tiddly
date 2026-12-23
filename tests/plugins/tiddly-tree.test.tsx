@@ -2,7 +2,7 @@ import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler } from "../../src/lib/api";
-import { TestWiki, waitForTiddlerSynced } from "../test-utils";
+import { openNote, TestWiki, waitForTiddlerSynced } from "../test-utils";
 
 describe("trees as notes", () => {
   let wiki: TestWiki | undefined;
@@ -60,5 +60,23 @@ describe("trees as notes", () => {
     $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["Alpha", "Beta"] });
     expect(await (await frame("Beta")).findByText("card of Beta")).toBeTruthy();
     expect((await frame("Alpha")).queryByText("card of Beta")).toBeNull();
+  });
+
+  it("shows a tree's own text above its board, and its title once", async () => {
+    const { frame, iframeWin } = await openWiki();
+    await twPutTiddler("Plan", { tags: "$:/tags/TreeRoot", text: "Why we do this" });
+    await twPutTiddler("Bare", { tags: "$:/tags/TreeRoot", text: "" });
+    await waitForTiddlerSynced(iframeWin, "Bare");
+    openNote(iframeWin, "Plan");
+    const plan = await frame("Plan");
+    const text = await plan.findByText("Why we do this");
+    const board = await plan.findByRole("button", { name: "+ Add first card" });
+    expect(text.compareDocumentPosition(board)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(plan.getAllByText("Plan")).toHaveLength(1);
+
+    openNote(iframeWin, "Bare");
+    const bare = await frame("Bare");
+    const bareBoard = await bare.findByRole("button", { name: "+ Add first card" });
+    expect(bareBoard.closest("[data-tiddler-title]")?.querySelector(".ProseMirror")).toBeNull();
   });
 });

@@ -112,8 +112,23 @@ describe("createNote", () => {
   });
 
   it("reopens the existing tiddler when the kind asks for that", () => {
-    tw.wiki.addTiddler({ title: "Untitled", text: "mine" });
+    advertise("a", { caption: "Diary", "if-exists": "open" });
+    tw.wiki.addTiddler({ title: "Diary", text: "mine" });
+    expect(create("Diary")).toBe("Diary");
+    expect(fields("Diary")?.text).toBe("mine");
+  });
+
+  it("reopens a blank Untitled for a plain note, and never one that holds something", () => {
     expect(create("Note")).toBe("Untitled");
+    expect(create("Note")).toBe("Untitled");
+    tw.wiki.addTiddler({ title: "Untitled", text: "mine" });
+    expect(create("Note")).toBe("Untitled 2");
+    expect(create("Note")).toBe("Untitled 2");
+    tw.wiki.addTiddler({ title: "Untitled 2", text: " ", tags: "Idea" });
+    expect(create("Note")).toBe("Untitled 3");
+    const listedBeforeItsTextLoads = { title: "Untitled 3" };
+    tw.wiki.addTiddler(listedBeforeItsTextLoads);
+    expect(create("Note")).toBe("Untitled 4");
     expect(fields("Untitled")?.text).toBe("mine");
   });
 
