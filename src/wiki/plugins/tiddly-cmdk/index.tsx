@@ -6,7 +6,7 @@ import { findExistingUntitledTitle, getUntitledNoteTitle } from "./quick-capture
 import { buildSearchEntries } from "./search-entries";
 import { toPlainSnippet } from "./snippet";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
-import { openTodaysJournal } from "../tiddly-inbox/journal-entry";
+import { openTodaysJournal } from "../tiddly-journal/journal-core";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
 import type { TwRequire } from "../lib/tw-widget";
@@ -20,10 +20,12 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     addTiddler(tiddler: unknown): void;
+    tiddlerExists(title: string): boolean;
     deleteTiddler(title: string): void;
   };
   utils: {
     formatDateString(date: Date, template: string): string;
+    parseStringArray(value: unknown): string[] | null;
   };
 };
 

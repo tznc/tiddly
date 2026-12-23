@@ -94,8 +94,7 @@ import {
   saveOrchestrator,
 } from "../plugins/tiddly-ai/orchestrator";
 import { installTiddlyAi, type AiProvider, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
-import { openTodaysJournal, todaysJournalTitle } from "../plugins/tiddly-inbox/journal-entry";
-import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
+import { journalTitles, openTodaysJournal, todaysJournalTitle } from "../plugins/tiddly-journal/journal-core";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
 import { JournalManagerWidget } from "../plugins/tiddly-inbox/journal-manager-widget";
 import { buildTagTree, parseTwList, type TagTreeNode } from "../plugins/shared-tags";
@@ -142,6 +141,7 @@ declare const $tw: {
   Tiddler: new (...parts: unknown[]) => { fields: Record<string, unknown> };
   utils: {
     formatDateString(date: Date, template: string): string;
+    parseStringArray(value: unknown): string[] | null;
   };
   hooks?: { addHook(name: "th-page-refreshed", callback: () => void): void };
   popup?: { cancel(level: number): void };
@@ -2558,7 +2558,7 @@ class RiverHeaderWidget extends ReactWidget {
 class SidebarWidget extends ReactWidget {
   private openJournal = (): void => {
     const wiki = $tw.wiki;
-    const titles = listJournalTitles(wiki, $tw.utils.formatDateString.bind($tw.utils));
+    const titles = journalTitles($tw);
     if (titles.length === 0) {
       openTodaysJournal($tw, this.navigateOpenSolo);
       return;
