@@ -59,8 +59,8 @@ function App() {
         { target: windowLabel() },
       ),
       listen<Leave>("leave-window", (event) => void saveAndLeave(event.payload), { target: windowLabel() }),
-      listen<WikiSummary[]>("open-recent-wikis", (event) => {
-        setRecentPickerWikis(event.payload);
+      listen<WikiSummary[]>("open-recent-wikis", (event) => setRecentPickerWikis(event.payload), {
+        target: windowLabel(),
       }),
     ]);
     setUnlistens(toUnlisten);
@@ -236,6 +236,7 @@ function App() {
       <main className="relative grid min-h-screen">
         <Wiki key={`${currentWiki.id}:${wikiRebuildVersion}`} wikiId={currentWiki.id} iframeRef={iframeRef} />
       </main>
+      {recentPickerModal}
       <Toaster />
     </>
   );

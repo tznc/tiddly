@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import App from "../src/App";
@@ -121,5 +121,21 @@ describe("changes made just before the wiki changes", () => {
     put.mockRestore();
     await act(async () => emitEvent("leave-window", "reload"));
     await waitFor(() => expect(answers).toEqual(["leave reload, saved true"]), { timeout: 4000 });
+  });
+
+  it("are saved before a wiki from Go > Recent Wikis opens", async () => {
+    const { main, session } = await openWithSubwiki();
+    const other = new TestWiki();
+    const { id, displayName } = (await openDesktopPath(other.rootPath)).currentWiki!;
+    await openDesktopPath(main);
+    addNote(session);
+    await act(async () =>
+      emitEvent("open-recent-wikis", [{ id, displayName, rootPath: other.rootPath, platform: "desktop" }]),
+    );
+    const list = await screen.findByRole("dialog");
+    await session.user.click(within(list).getByRole("button", { name: new RegExp(displayName) }));
+    await waitFor(() => expect(getAppState().currentWiki.rootPath).toBe(other.rootPath), { timeout: 4000 });
+    expect(existsSync(noteIn(main))).toBe(true);
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
