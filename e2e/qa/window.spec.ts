@@ -11,16 +11,16 @@ test.beforeAll(async () => {
 });
 
 test("a new window shows the tiddler toolbar without scrolling", async () => {
-  const button = `.tc-tiddler-frame[data-tiddler-title="GettingStarted"] button[aria-label="Move to trash"]`;
+  const button = `.tc-tiddler-frame[data-tiddler-title="GettingStarted"] button[title="More actions"]`;
   const hit = await wiki(app.page).eval<string>(
     `var b = doc.querySelector(${JSON.stringify(button)}), r = b.getBoundingClientRect();
      var t = doc.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
      return t && (t === b || b.contains(t)) ? 'visible' : 'covered by ' + __describe(t);`,
   );
-  expect(hit, "the GettingStarted 'Move to trash' button").toBe("visible");
+  expect(hit, "the GettingStarted 'More actions' button").toBe("visible");
   await capture(app.page, "window-01-default-size", [
     "The sidebar, the story river and the inspector all fit in the window.",
-    "The GettingStarted toolbar buttons are in view, not under the inspector.",
+    "The GettingStarted More button is in view, not under the inspector.",
   ]);
 });
 

@@ -18,11 +18,16 @@ export function placeMenu(trigger: Rect, menu: { width: number; height: number }
   };
 }
 
-const currentMenu = () => document.querySelector<HTMLElement>(".tiddly-note-menu");
+// A closed menu stays in the page, so that a dialog one of its entries opened stays too.
+const currentMenu = () => document.querySelector<HTMLElement>(".tc-popup:not([hidden]) > .tiddly-note-menu");
+/** The AI actions open beside the menu and handle their own keys. */
+const isInPopover = () => document.activeElement?.closest("[data-radix-popper-content-wrapper]");
 const popupOf = (menu: HTMLElement) => menu.parentElement as HTMLElement;
 const triggerOf = (menu: HTMLElement) => popupOf(menu).previousElementSibling as HTMLElement;
 const itemsOf = (menu: HTMLElement) =>
-  [...menu.querySelectorAll<HTMLElement>("button")].filter((item) => item.checkVisibility?.() ?? true);
+  [...menu.querySelectorAll<HTMLElement>("button:not(.tiddly-note-star)")].filter(
+    (item) => item.checkVisibility?.() ?? true,
+  );
 
 function place(menu: HTMLElement) {
   const popup = popupOf(menu);
@@ -44,19 +49,34 @@ function place(menu: HTMLElement) {
   menu.style.maxHeight = `${maxHeight}px`;
 }
 
-/** `onRefresh` runs its callback after each TiddlyWiki page refresh; `close` closes open popups. */
-export function installNoteMenu(onRefresh: (callback: () => void) => void, close: () => void) {
+function layOut(menu: HTMLElement) {
+  for (const item of menu.querySelectorAll("button")) {
+    if (!item.hasAttribute("role")) item.setAttribute("role", "menuitem");
+    item.tabIndex = -1;
+  }
+  place(menu);
+}
+
+type Popups = { popups: unknown[]; cancel(level: number): void };
+
+/** `onRefresh` runs its callback after each TiddlyWiki page refresh. */
+export function installNoteMenu(onRefresh: (callback: () => void) => void, popups: () => Popups | undefined) {
+  // A note that closes stays in the page during its animation, with its menu.
+  const openMenu = () => (popups()?.popups.length ? currentMenu() : null);
   let closedIn: Element | null = null;
+  // React draws its entries after the refresh.
+  const entries = new MutationObserver(() => {
+    const menu = openMenu();
+    if (menu) layOut(menu);
+  });
 
   onRefresh(() => {
-    const menu = currentMenu();
+    const menu = openMenu();
+    entries.disconnect();
     if (menu) {
-      for (const item of menu.querySelectorAll("button")) {
-        item.setAttribute("role", "menuitem");
-        item.tabIndex = -1;
-      }
-      place(menu);
-      if (!menu.contains(document.activeElement)) {
+      layOut(menu);
+      entries.observe(menu, { childList: true, subtree: true });
+      if (!menu.contains(document.activeElement) && !isInPopover()) {
         const opened = menu.querySelector<HTMLElement>('[aria-expanded="true"]');
         (opened ?? itemsOf(menu)[0])?.focus({ preventScroll: true });
       }
@@ -67,21 +87,26 @@ export function installNoteMenu(onRefresh: (callback: () => void) => void, close
   });
 
   window.addEventListener("resize", () => {
-    const menu = currentMenu();
+    const menu = openMenu();
     if (menu) place(menu);
   });
 
   document.addEventListener(
     "keydown",
     (event) => {
-      const menu = currentMenu();
-      if (!menu) return;
+      const menu = openMenu();
+      if (!menu || isInPopover()) return;
       if (event.key === "Escape" || event.key === "Tab") {
         closedIn = menu.closest(".tc-tiddler-frame");
-        close();
+        popups()?.cancel(0);
       } else {
         const items = itemsOf(menu);
-        const at = items.indexOf(document.activeElement as HTMLElement);
+        const row = document.activeElement?.closest(".tiddly-note-menu-row");
+        const star = row?.querySelector<HTMLElement>(".tiddly-note-star");
+        const isOnStar = document.activeElement === star;
+        const at = items.findIndex((item) => (isOnStar ? row?.contains(item) : item === document.activeElement));
+        if (event.key === "ArrowRight") star?.focus();
+        if (event.key === "ArrowLeft" && isOnStar) items[at]?.focus();
         const next = {
           ArrowDown: at + 1,
           ArrowUp: at < 0 ? -1 : at - 1,

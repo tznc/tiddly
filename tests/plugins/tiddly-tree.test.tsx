@@ -33,7 +33,7 @@ describe("trees as notes", () => {
     await user.click(await iframeQueries.findByRole("menuitem", { name: "Tree" }));
     const tree = await frame("Untitled Tree");
     expect(await tree.findByRole("button", { name: "+ Add first card" })).toBeTruthy();
-    expect(await tree.findByTitle("Move to trash")).toBeTruthy();
+    expect(await tree.findByTitle("More actions")).toBeTruthy();
     const title = tree.getByText("Untitled Tree", { selector: ".tc-title" });
     await waitFor(() => expect(iframeWin.document.activeElement).toBe(title));
   });

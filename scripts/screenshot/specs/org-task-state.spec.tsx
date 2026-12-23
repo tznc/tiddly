@@ -32,13 +32,14 @@ it("captures cycling a note's task state and priority from the ViewToolbar", asy
     return within(el);
   };
   await waitFor(() => frame());
+  await user.click(await frame().findByTitle("More actions", { selector: "button" }));
   const stateBtn = await frame().findByTitle("Cycle task state", { selector: "button" });
   expect(frame().queryByTitle("Cycle priority")).toBeNull();
 
   await captureDocument(iframeDoc, {
     name: "org-task-state-01-before",
     expectations: [
-      "The 'Write thesis outline' tiddler's toolbar shows a clock-face (task state) icon button, distinct from the other check icons.",
+      "The 'Write thesis outline' tiddler's More menu lists 'Cycle task state' with a clock-face icon.",
       "No TODO keyword or priority text is shown in the tiddler's toolbar.",
     ],
   });

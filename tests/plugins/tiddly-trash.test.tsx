@@ -42,6 +42,7 @@ describe("trash integration", () => {
     await user.click(await iframeQueries.findByText("ToTrash"));
     await user.click(await iframeQueries.findByRole("button", { name: "Open" }));
     const note = await waitFor(() => within(iframeBody.querySelector<HTMLElement>('[data-tiddler-title="ToTrash"]')!));
+    await user.click(await note.findByTitle("More actions"));
     await user.click(await note.findByTitle("Move to trash"));
     await user.click(await iframeQueries.findByText("Trash", { selector: "button *" }));
     const restoreButton = await iframeQueries.findByRole("button", { name: "Restore" });
@@ -289,6 +290,7 @@ describe("trash integration", () => {
       expect(frame).toBeTruthy();
       return within(frame!);
     });
+    await user.click(await page.findByTitle("More actions"));
     await user.click(await page.findByTitle("Move to trash"));
 
     await waitFor(() => expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Keep me"]));

@@ -56,7 +56,8 @@ test("typing in the body saves the text to disk", async () => {
 
 test("Move to trash removes the file from disk", async () => {
   const ui = wiki(app.page);
-  await ui.click(button("Move to trash", { in: frame("Untitled") }));
+  await ui.click({ css: `${frame("Untitled")} button[title="More actions"]` });
+  await ui.click({ css: `${frame("Untitled")} button[title="Move to trash"]` });
   await expect.poll(() => ui.count({ css: frame("Untitled") })).toBe(0);
   await expect.poll(onDisk("Untitled"), { message: "Untitled.tid is removed" }).toBeUndefined();
   await expect

@@ -18,13 +18,14 @@ it("captures summarizing a tiddler from the AI actions toolbar menu", async () =
   const { iframeDoc, iframeQueries, user } = await wiki.open();
   await iframeQueries.findByText("Changes are persisted in the selected wiki folder.");
 
-  await user.click(await iframeQueries.findByRole("button", { name: "AI actions" }));
+  await user.click(await iframeQueries.findByTitle("More actions", { selector: "button" }));
+  await user.click(await iframeQueries.findByRole("menuitem", { name: "AI actions" }));
   await iframeQueries.findByRole("button", { name: "Summarize" });
   await captureDocument(iframeDoc, {
     name: "ai-actions-01-menu",
     expectations: [
-      "A sparkles icon button sits in the GettingStarted tiddler's toolbar.",
-      "A small popover under it lists Summarize, Improve writing and Suggest tags.",
+      "The GettingStarted tiddler's More menu lists 'AI actions' with a sparkles icon.",
+      "A small popover beside it lists Summarize, Improve writing and Suggest tags.",
     ],
   });
 
