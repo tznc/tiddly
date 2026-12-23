@@ -762,6 +762,6 @@ body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
 
 @media (max-width: 767px) {
   .tc-tiddler-controls .tiddly-note-menu button {
-    height: 40px;
+    height: 44px;
   }
 }
