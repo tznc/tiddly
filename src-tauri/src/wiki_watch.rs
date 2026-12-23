@@ -1,14 +1,11 @@
-//! Watches the folders of open wikis and reports which windows show a wiki
-//! whose files changed, so the syncer can reload at once instead of waiting
-//! for its next poll. The poll stays as a fallback for missed events.
+//! Watches the folders of open wikis and reports the ones whose files
+//! changed, so outside edits show up at once instead of at the syncer's next
+//! poll. The poll stays as a fallback for missed events.
 
 use std::{
     collections::{HashMap, HashSet},
     path::{Component, Path, PathBuf},
-    sync::{
-        mpsc::{channel, RecvTimeoutError, Sender},
-        Arc, Mutex,
-    },
+    sync::mpsc::{channel, RecvTimeoutError, Sender},
     thread,
     time::{Duration, Instant},
 };
@@ -40,22 +37,17 @@ pub(crate) fn is_wiki_content(root: &Path, path: &Path) -> bool {
     })
 }
 
-/// Wiki root → labels of the windows that show it.
-pub(crate) type WindowsByRoot = HashMap<PathBuf, Vec<String>>;
-
 pub(crate) struct WikiWatch {
-    watchers: HashMap<PathBuf, RecommendedWatcher>,
-    windows: Arc<Mutex<WindowsByRoot>>,
+    /// `None` for a folder that cannot be watched; its windows rely on the poll.
+    watchers: HashMap<PathBuf, Option<RecommendedWatcher>>,
     changed: Sender<PathBuf>,
 }
 
 impl WikiWatch {
-    /// Calls `report` with the window labels of each wiki whose files
-    /// changed, once the changes have paused for `quiet`.
-    pub(crate) fn new(quiet: Duration, report: impl Fn(Vec<String>) + Send + 'static) -> Self {
+    /// Calls `report` with the root of each wiki whose files changed, once
+    /// the changes have paused for `quiet`.
+    pub(crate) fn new(quiet: Duration, report: impl Fn(&Path) + Send + 'static) -> Self {
         let (changed, roots) = channel::<PathBuf>();
-        let windows = Arc::new(Mutex::new(WindowsByRoot::new()));
-        let lookup = windows.clone();
         thread::spawn(move || {
             while let Ok(first) = roots.recv() {
                 let started = Instant::now();
@@ -72,34 +64,25 @@ impl WikiWatch {
                         Err(RecvTimeoutError::Disconnected) => return,
                     }
                 }
-                let Ok(windows) = lookup.lock() else { return };
                 for root in pending {
-                    if let Some(labels) = windows.get(&root) {
-                        report(labels.clone());
-                    }
+                    report(&root);
                 }
             }
         });
         Self {
             watchers: HashMap::new(),
-            windows,
             changed,
         }
     }
 
-    /// Watches exactly the roots in `wanted` and remembers their windows.
-    pub(crate) fn reconcile(&mut self, wanted: WindowsByRoot) {
-        self.watchers.retain(|root, _| wanted.contains_key(root));
-        for root in wanted.keys() {
-            if self.watchers.contains_key(root) {
-                continue;
+    /// Watches exactly the folders in `wanted`.
+    pub(crate) fn reconcile(&mut self, wanted: HashSet<PathBuf>) {
+        self.watchers.retain(|root, _| wanted.contains(root));
+        for root in wanted {
+            if !self.watchers.contains_key(&root) {
+                let watcher = self.watch(&root);
+                self.watchers.insert(root, watcher);
             }
-            if let Some(watcher) = self.watch(root) {
-                self.watchers.insert(root.clone(), watcher);
-            }
-        }
-        if let Ok(mut windows) = self.windows.lock() {
-            *windows = wanted;
         }
     }
 
@@ -108,6 +91,10 @@ impl WikiWatch {
         let owned_root = root.to_path_buf();
         let mut watcher = recommended_watcher(move |event: notify::Result<notify::Event>| {
             let Ok(event) = event else { return };
+            // Linux also reports files that were only opened or read, as this app does on reload.
+            if event.kind.is_access() {
+                return;
+            }
             if event
                 .paths
                 .iter()
@@ -155,33 +142,48 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_burst_of_writes_reports_the_wiki_windows_once() {
+    fn watched_folder() -> (
+        tempfile::TempDir,
+        PathBuf,
+        WikiWatch,
+        mpsc::Receiver<PathBuf>,
+    ) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("Note.tid"), "title: x\n\nbody").unwrap();
         let (sender, reports) = mpsc::channel();
-        let mut watch = WikiWatch::new(Duration::from_millis(200), move |labels| {
-            let _ = sender.send(labels);
+        let mut watch = WikiWatch::new(Duration::from_millis(200), move |root| {
+            let _ = sender.send(root.to_path_buf());
         });
-        watch.reconcile(WindowsByRoot::from([(
-            root.clone(),
-            vec!["main".to_string()],
-        )]));
+        watch.reconcile(HashSet::from([root.clone()]));
         thread::sleep(Duration::from_millis(200));
+        (dir, root, watch, reports)
+    }
 
+    #[test]
+    fn a_burst_of_writes_reports_the_wiki_once() {
+        let (_dir, root, mut watch, reports) = watched_folder();
         for n in 0..5 {
             std::fs::write(root.join(format!("Note {n}.tid")), "title: x\n\nbody").unwrap();
         }
-        let labels = reports.recv_timeout(Duration::from_secs(5)).unwrap();
-        assert_eq!(labels, vec!["main".to_string()]);
+        assert_eq!(reports.recv_timeout(Duration::from_secs(5)).unwrap(), root);
         assert!(reports.recv_timeout(Duration::from_millis(600)).is_err());
 
         std::fs::create_dir_all(root.join(".tiddly")).unwrap();
         std::fs::write(root.join(".tiddly").join("rag-index.json"), "{}").unwrap();
         assert!(reports.recv_timeout(Duration::from_millis(600)).is_err());
 
-        watch.reconcile(WindowsByRoot::new());
+        watch.reconcile(HashSet::new());
         std::fs::write(root.join("Later.tid"), "title: y\n\nbody").unwrap();
+        assert!(reports.recv_timeout(Duration::from_millis(600)).is_err());
+    }
+
+    #[test]
+    fn reading_the_folder_is_not_a_change() {
+        let (_dir, root, _watch, reports) = watched_folder();
+        for entry in std::fs::read_dir(&root).unwrap() {
+            std::fs::read(entry.unwrap().path()).unwrap();
+        }
         assert!(reports.recv_timeout(Duration::from_millis(600)).is_err());
     }
 }

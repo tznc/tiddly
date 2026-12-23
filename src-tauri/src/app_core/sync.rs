@@ -1,6 +1,11 @@
 //! Writes changes pulled from the sync server into the wiki folder.
 
 use rusqlite::Connection;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use std::{
+    collections::HashSet,
+    path::{Path, PathBuf},
+};
 
 use super::{tw_timestamp_now, AppCore, AppResult, StoredTiddler, WikiFormat, WikiStore};
 use crate::sync::change::Change;
@@ -24,6 +29,10 @@ fn normalized(fields: &TwFields) -> TwFields {
     fields.entry("text".into()).or_default();
     fields
 }
+
+/// Fields an Obsidian or Logseq note gets when it is loaded, not from its file.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+const DERIVED_FIELDS: [&str; 5] = ["bag", "created", "modified", "revision", "type"];
 
 /// A tiddler changed outside the app: its fields before and after, `None`
 /// where it did not exist.
@@ -96,6 +105,53 @@ impl AppCore {
             .display()
             .to_string();
         local::link_wiki(&conn, &wiki_root, wiki_id, &[], 0).map(|_| ())
+    }
+
+    /// Folders of the wikis open in a window.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) fn open_wiki_roots(&self) -> HashSet<PathBuf> {
+        self.window_wiki
+            .values()
+            .filter_map(|id| Some(self.wiki_stores.get(id)?.wiki_root().to_path_buf()))
+            .collect()
+    }
+
+    /// Rescans the wiki at `root`, queues outside edits for sync, and returns
+    /// the windows to refresh: none when the files hold what the app already
+    /// has, as after its own saves.
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    pub(crate) fn windows_with_outside_edits(&mut self, root: &Path) -> AppResult<Vec<String>> {
+        let windows: Vec<String> = self
+            .window_wiki
+            .iter()
+            .filter(|(_, id)| {
+                self.wiki_stores
+                    .get(*id)
+                    .is_some_and(|store| store.wiki_root() == root)
+            })
+            .map(|(label, _)| label.clone())
+            .collect();
+        let Some(window) = windows.first() else {
+            return Ok(windows);
+        };
+        let before = self.wiki_store_for_invocation(window)?.snapshot();
+        self.reload_and_record_external_edits(window)?;
+        let store = self.wiki_store_for_invocation(window)?;
+        let in_file = |fields: Option<TwFields>| {
+            fields.map(|mut fields| {
+                if store.format != WikiFormat::Native {
+                    fields.retain(|name, value| {
+                        !value.is_empty() && !DERIVED_FIELDS.contains(&name.as_str())
+                    });
+                }
+                fields
+            })
+        };
+        let changed = store
+            .edits_since(before)
+            .into_iter()
+            .any(|(_, old, new)| in_file(old) != in_file(new));
+        Ok(if changed { windows } else { Vec::new() })
     }
 
     /// Opens the local folder linked to the remote wiki `wiki_id`, for a
@@ -606,6 +662,45 @@ mod round_tests {
         crypto.signer = Some((Uuid::from_u128(6), device));
         crypto.signers_fresh = true;
         (temp, core, root, crypto)
+    }
+
+    #[test]
+    fn only_outside_edits_refresh_the_windows_of_a_wiki() {
+        for marker in ["tiddlers", ".obsidian", "logseq"] {
+            let temp = tempdir().unwrap();
+            let root = temp.path().canonicalize().unwrap().join("wiki");
+            std::fs::create_dir_all(root.join(marker)).unwrap();
+            let mut core = AppCore::new(temp.path().join("data"), PlatformMode::Desktop).unwrap();
+            core.open_desktop_path(root.clone()).unwrap();
+            assert!(core.open_wiki_roots().contains(&root));
+
+            let store = core.wiki_store_for_invocation_mut(LABEL).unwrap();
+            let fields = crate::app_core::btree_map([
+                ("text", "a note\n\nwith two parts"),
+                ("tags", "plan [[two words]]"),
+                ("caption", ""),
+                ("type", "text/x-markdown"),
+            ]);
+            store.save_tiddler("Mine", fields).unwrap();
+            let state = crate::app_core::btree_map([("list", "Mine")]);
+            store.save_tiddler("$:/StoryList", state).unwrap();
+            let path = store.tiddlers["Mine"].path.clone();
+            assert!(
+                core.windows_with_outside_edits(&root).unwrap().is_empty(),
+                "own saves in a {marker} wiki"
+            );
+
+            let written = std::fs::read_to_string(&path).unwrap();
+            std::fs::write(&path, written.replace("a note", "their note")).unwrap();
+            let windows = core.windows_with_outside_edits(&root).unwrap();
+            assert_eq!(windows, [LABEL], "outside edit in a {marker} wiki");
+            assert!(core.windows_with_outside_edits(&root).unwrap().is_empty());
+            let elsewhere = temp.path().join("other");
+            assert!(core
+                .windows_with_outside_edits(&elsewhere)
+                .unwrap()
+                .is_empty());
+        }
     }
 
     #[test]
