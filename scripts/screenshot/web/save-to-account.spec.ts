@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
+import { APP_SHELL_BASE } from "../../../web/src/lib/app-shell";
 import { capture } from "./capture";
-import { admin, signInAs } from "./supabase";
+import { admin, signIn, signInAs } from "./supabase";
 
 const wiki = (page: Page) => page.frameLocator('iframe[src*="/app/wiki/"]');
 const savedKeys = (page: Page) =>
@@ -125,4 +126,42 @@ test("save-to-account: an unsaved wiki moves to a free account", async ({
     ],
   });
   await other.close();
+});
+
+const deviceKeys = (page: Page) =>
+  page.evaluate(async () => {
+    const done = <T>(request: IDBRequest<T>) =>
+      new Promise<T>((resolve, reject) => {
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+    const store = (await done(indexedDB.open("tiddly-web"))).transaction("wiki").objectStore("wiki");
+    const [key, sealed] = await Promise.all([done(store.get("secret-key")), done(store.get("secrets"))]);
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: sealed.iv }, key, sealed.data);
+    return Object.keys(JSON.parse(new TextDecoder().decode(plain))).filter((name) => name.startsWith("sync-user-"));
+  });
+
+test("save-to-account: signing out in one tab removes the keys for every tab", async ({ page, context }) => {
+  await signIn(page);
+  await page.goto(APP_SHELL_BASE);
+  await page.getByRole("button", { name: "Save to account" }).click({ timeout: 30_000 });
+  await panel(page).getByRole("button", { name: "Create keys" }).click();
+  await panel(page).getByRole("button", { name: "I saved my recovery key" }).click({ timeout: 30_000 });
+  await panel(page).getByRole("button", { name: "Turn on sync for this wiki" }).click();
+  await page.waitForURL(/\?wiki=/, { timeout: 30_000 });
+  await expect(wiki(page).getByText("My wiki").first()).toBeVisible({ timeout: 30_000 });
+
+  const other = await context.newPage();
+  await other.goto(APP_SHELL_BASE);
+  await expect(wiki(other).getByText("Unsaved wiki").first()).toBeVisible({ timeout: 30_000 });
+  await other.waitForTimeout(2_000);
+  expect(await deviceKeys(other)).toHaveLength(1);
+
+  await page.bringToFront();
+  await page.evaluate(() => window.postMessage({ type: "tiddly:open-sync" }, "*"));
+  await panel(page).getByRole("button", { name: "Sign out" }).click();
+  await expect.poll(() => deviceKeys(page)).toEqual([]);
+  await other.bringToFront();
+  await other.waitForTimeout(3_000);
+  expect(await deviceKeys(other)).toEqual([]);
 });
