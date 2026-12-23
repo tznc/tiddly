@@ -129,11 +129,154 @@ fn refuses_files_outside_the_wiki_folder() {
     assert!(WebCore::from_files(r#"{"/abs.tid":"x"}"#).is_err());
 }
 
+const PACK: &str = "$:/plugins/acme/kanban";
+
+fn save_pack(core: &mut WebCore, text: &str) {
+    let fields = json!({ "title": PACK, "type": "application/json", "plugin-type": "plugin", "name": "Kanban", "text": text });
+    call(
+        core,
+        "tw_put_tiddler",
+        json!({ "title": PACK, "fields": fields }),
+    );
+}
+
+/// The packs the next boot loads, holds for review, and keeps off.
+fn plugins(core: &mut WebCore) -> (Vec<String>, Value, Value) {
+    let state = call(core, "plugin_boot_state", json!({}));
+    let approved = state["approved"].as_array().unwrap();
+    let titles = approved
+        .iter()
+        .map(|pack| pack["title"].as_str().unwrap().to_string())
+        .collect();
+    (titles, state["pending"].clone(), state["disabled"].clone())
+}
+
+/// The wiki as the next page load opens it.
+fn reload(core: &WebCore) -> WebCore {
+    let mut reopened = WebCore::from_files(&core.export_files().unwrap()).unwrap();
+    reopened
+        .import_secrets(&core.export_secrets().unwrap())
+        .unwrap();
+    reopened
+        .import_approval_key(&core.export_approval_key().unwrap())
+        .unwrap();
+    reopened.import_db(&core.export_db().unwrap()).unwrap();
+    reopened
+}
+
 #[test]
-fn boots_with_no_third_party_plugins_approved() {
+fn loads_a_plugin_only_after_the_user_approves_it() {
     let mut core = WebCore::new().unwrap();
-    let state = call(&mut core, "plugin_boot_state", json!({}));
-    assert!(state.is_object(), "{state}");
+    save_pack(&mut core, r#"{"tiddlers":{}}"#);
+    let list = call(&mut core, "list_plugins", json!({}));
+    assert_eq!(list["installed"][0]["name"], "Kanban");
+    assert_eq!(plugins(&mut core), (vec![], json!([PACK]), json!([PACK])));
+
+    call(&mut core, "approve_plugin", json!({ "title": PACK }));
+
+    assert_eq!(
+        plugins(&mut core),
+        (vec![PACK.into()], json!([]), json!([]))
+    );
+    let mut reopened = reload(&core);
+    assert_eq!(plugins(&mut reopened).0, [PACK]);
+    assert!(core
+        .invoke("approve_plugin", r#"{"title":"GettingStarted"}"#)
+        .is_err());
+}
+
+#[test]
+fn holds_an_edited_plugin_for_review_again() {
+    let mut core = WebCore::new().unwrap();
+    save_pack(&mut core, r#"{"tiddlers":{}}"#);
+    call(&mut core, "approve_plugin", json!({ "title": PACK }));
+    save_pack(&mut core, r#"{"tiddlers":{"x":{"text":"new"}}}"#);
+    let mut reopened = reload(&core);
+    assert_eq!(
+        plugins(&mut reopened),
+        (vec![], json!([PACK]), json!([PACK]))
+    );
+}
+
+#[test]
+fn keeps_a_plugin_off_until_the_user_turns_it_on() {
+    let mut core = WebCore::new().unwrap();
+    save_pack(&mut core, r#"{"tiddlers":{}}"#);
+    call(&mut core, "approve_plugin", json!({ "title": PACK }));
+    let off = json!({ "title": PACK, "disabled": true });
+    call(&mut core, "set_plugin_disabled", off);
+    let mut reopened = reload(&core);
+    assert_eq!(plugins(&mut reopened), (vec![], json!([]), json!([PACK])));
+    let on = json!({ "title": PACK, "disabled": false });
+    call(&mut reopened, "set_plugin_disabled", on);
+    assert_eq!(plugins(&mut reload(&reopened)).0, [PACK]);
+}
+
+#[test]
+fn keeps_the_approval_key_apart_from_the_device_keys() {
+    let mut core = WebCore::new().unwrap();
+    save_pack(&mut core, r#"{"tiddlers":{}}"#);
+    call(&mut core, "approve_plugin", json!({ "title": PACK }));
+    assert_eq!(core.export_secrets().unwrap(), "{}");
+
+    let mut copied = WebCore::from_files(&core.export_files().unwrap()).unwrap();
+    assert_eq!(plugins(&mut copied).1, json!([PACK]));
+}
+
+#[test]
+fn an_account_approval_holds_before_the_sign_in_is_known() {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let keys = STANDARD.encode([7u8; 32 + 16 + 128]);
+    let name = "sync-user-00000000-0000-4000-8000-000000000001";
+    let secrets = json!({ name: keys }).to_string();
+    let mut core = WebCore::new().unwrap();
+    core.import_secrets(&secrets).unwrap();
+    call(&mut core, "sync_set_auth", signed_in());
+    save_pack(&mut core, r#"{"tiddlers":{}}"#);
+    call(&mut core, "approve_plugin", json!({ "title": PACK }));
+
+    let mut other_device = WebCore::from_files(&core.export_files().unwrap()).unwrap();
+    assert_eq!(plugins(&mut other_device).1, json!([PACK]));
+    other_device.import_secrets(&secrets).unwrap();
+    assert_eq!(plugins(&mut other_device).0, [PACK]);
+
+    call(&mut other_device, "sync_sign_out", json!({}));
+    assert_eq!(plugins(&mut other_device).1, json!([PACK]));
+}
+
+#[test]
+fn sends_plugin_choices_to_the_account_wiki() {
+    use tiddly_web_core::sync::local::link_wiki;
+    let mut db = rusqlite::Connection::open_in_memory().unwrap();
+    let mut core = WebCore::new().unwrap();
+    let saved = core.export_db().unwrap();
+    db.deserialize_read_exact(rusqlite::MAIN_DB, &saved[..], saved.len(), false)
+        .unwrap();
+    link_wiki(&db, "/Unsaved wiki", uuid::Uuid::nil(), &[], 0).unwrap();
+    core.import_db(&db.serialize(rusqlite::MAIN_DB).unwrap())
+        .unwrap();
+    let queued = |core: &mut WebCore| {
+        call(core, "sync_status", json!({}))["pending"]
+            .as_i64()
+            .unwrap()
+    };
+    save_pack(&mut core, r#"{"tiddlers":{}}"#);
+    let mut last = queued(&mut core);
+    for (cmd, args) in [
+        ("approve_plugin", json!({ "title": PACK })),
+        (
+            "set_plugin_disabled",
+            json!({ "title": PACK, "disabled": true }),
+        ),
+        (
+            "set_plugin_disabled",
+            json!({ "title": PACK, "disabled": false }),
+        ),
+    ] {
+        call(&mut core, cmd, args);
+        assert!(queued(&mut core) > last, "{cmd} was not queued");
+        last = queued(&mut core);
+    }
 }
 
 #[test]

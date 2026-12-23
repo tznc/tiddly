@@ -49,6 +49,11 @@ describe("storageKey", () => {
     expect(storageKey(ID, "db")).toBe(`${ID}/db`);
   });
 
+  it("keeps an approval key for each wiki, apart from the device keys", () => {
+    expect(storageKey("unsaved", "approval")).toBe("approval");
+    expect(storageKey(ID, "approval")).toBe(`${ID}/approval`);
+  });
+
   it("shares the device keys across wikis", () => {
     expect(storageKey(ID, "secrets")).toBe("secrets");
   });
@@ -59,6 +64,7 @@ describe("moveUnsavedWiki", () => {
     const records = new Map<string, unknown>([
       ["files", "{}"],
       ["db", new Uint8Array([1])],
+      ["approval", "sealed"],
       ["secrets", "{}"],
     ]);
     const storage = {
@@ -67,7 +73,7 @@ describe("moveUnsavedWiki", () => {
       remove: async (key: string) => void records.delete(key),
     };
     await moveUnsavedWiki(storage, ID);
-    expect([...records.keys()].sort()).toEqual(["secrets", `${ID}/db`, `${ID}/files`].sort());
+    expect([...records.keys()].sort()).toEqual(["secrets", `${ID}/approval`, `${ID}/db`, `${ID}/files`].sort());
   });
 });
 

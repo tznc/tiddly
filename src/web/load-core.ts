@@ -8,6 +8,8 @@ export type WasmCore = {
   exportFiles?: () => string;
   exportSecrets?: () => string;
   importSecrets?: (secrets: string) => void;
+  exportApprovalKey?: () => string;
+  importApprovalKey?: (key: string) => void;
   exportDb?: () => Uint8Array;
   importDb?: (db: Uint8Array) => void;
 };
@@ -19,8 +21,8 @@ type CoreModule = {
 
 const importAtRuntime = (url: string): Promise<CoreModule> => import(/* webpackIgnore: true */ /* @vite-ignore */ url);
 
-/** Reopens the wiki `loadSaved` returns (folder, device keys, sync
- * database), or starts a fresh wiki. */
+/** Reopens the wiki `loadSaved` returns (folder, device keys,
+ * plugin approval key, sync database), or starts a fresh wiki. */
 export const loadWebCore = async (
   base: string,
   loadSaved: (key: keyof SavedWiki) => Promise<SavedWiki[keyof SavedWiki] | undefined>,
@@ -49,6 +51,8 @@ export const loadWebCore = async (
   wiki ??= new core.WebCore();
   const secrets = await load("secrets");
   if (typeof secrets === "string") restore("device keys", () => wiki?.importSecrets?.(secrets));
+  const approval = await load("approval");
+  if (typeof approval === "string") restore("plugin approval key", () => wiki?.importApprovalKey?.(approval));
   const db = await load("db");
   if (db instanceof Uint8Array) restore("sync database", () => wiki?.importDb?.(db));
   return wiki;

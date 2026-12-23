@@ -40,7 +40,7 @@ export const resolveWiki = async (param: string | null, client: WikiClient | nul
   return row.wiki_id;
 };
 
-type Record = "files" | "secrets" | "db";
+type Record = "files" | "secrets" | "approval" | "db";
 
 /** The IndexedDB key of a wiki's record. The unsaved wiki keeps the keys
  * /try used before there were account wikis. */
@@ -55,7 +55,7 @@ export type Storage = {
 
 /** After Save to account: the unsaved wiki becomes the account wiki `id`. */
 export const moveUnsavedWiki = async (storage: Storage, id: string) => {
-  for (const record of ["files", "db"] as const) {
+  for (const record of ["files", "approval", "db"] as const) {
     const value = await storage.get(storageKey(UNSAVED, record));
     if (value === undefined) continue;
     await storage.put(storageKey(id, record), value);

@@ -47,20 +47,22 @@ describe("loadWebCore", () => {
     ).resolves.toBeInstanceOf(WebCore);
   });
 
-  it("restores the saved device keys and sync database", async () => {
+  it("restores the saved device keys, approval key and sync database", async () => {
     const importSecrets = vi.fn();
+    const importApprovalKey = vi.fn();
     const importDb = vi.fn();
     class WebCore {
-      static fromFiles = () => Object.assign(new WebCore(), { importSecrets, importDb });
+      static fromFiles = () => Object.assign(new WebCore(), { importSecrets, importApprovalKey, importDb });
       invoke() {
         return "null";
       }
     }
     const db = new Uint8Array([1]);
-    const saved = { files: "{}", secrets: '{"k":"AA"}', db };
+    const saved = { files: "{}", secrets: '{"k":"AA"}', approval: '{"a":"BB"}', db };
     const importModule = async () => ({ default: async () => {}, WebCore });
     await loadWebCore("/app/", async (key) => saved[key], importModule);
     expect(importSecrets).toHaveBeenCalledWith('{"k":"AA"}');
+    expect(importApprovalKey).toHaveBeenCalledWith('{"a":"BB"}');
     expect(importDb).toHaveBeenCalledWith(db);
   });
 });
