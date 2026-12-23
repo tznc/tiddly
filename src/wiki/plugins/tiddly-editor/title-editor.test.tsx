@@ -23,6 +23,7 @@ function openNote(title: string): HTMLElement {
     <div className="tc-tiddler-frame">
       <button type="button">More</button>
       <TitleEditor tiddlerTitle={title} onRenamed={onRenamed} />
+      <div className="ProseMirror" contentEditable />
     </div>,
   );
   return screen.getByRole("textbox", { name: "Title" });
@@ -75,6 +76,17 @@ describe("title field", () => {
     fireEvent.blur(title);
     expect(title.textContent).toBe("Shopping");
   });
+
+  for (const key of ["Enter", "Tab"]) {
+    for (const composing of [{ isComposing: true }, { keyCode: 229 }]) {
+      it(`leaves ${key} to an unfinished Japanese word ${JSON.stringify(composing)}`, () => {
+        const title = openNote("Shopping");
+        title.focus();
+        expect(fireEvent.keyDown(title, { key, ...composing })).toBe(true);
+        expect(document.activeElement).toBe(title);
+      });
+    }
+  }
 
   it("says that the title can be edited when the mouse rests on it", async () => {
     const title = openNote("Shopping");

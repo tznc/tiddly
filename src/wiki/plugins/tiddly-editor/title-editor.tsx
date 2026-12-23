@@ -144,12 +144,17 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
     hideTooltip();
+    // Japanese, Chinese and Korean typing uses these keys to end a word. Safari marks them with 229 only.
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
     const body = noteFrame()?.querySelector<TiptapEditorHTMLElement>(BODY_EDITOR);
     if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey && body)) {
       e.preventDefault();
       // The rich editor puts its cursor back where it was. A plain focus() goes to the first letter.
-      if (body?.editor) body.editor.view.focus();
-      else body?.focus();
+      if (body?.editor) {
+        const { view } = body.editor;
+        view.focus();
+        view.dispatch(view.state.tr.scrollIntoView());
+      } else body?.focus();
       // A read-only body does not take the focus.
       ref.current?.blur();
     }

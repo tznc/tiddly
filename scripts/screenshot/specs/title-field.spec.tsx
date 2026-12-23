@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import type { BrowserContextOptions, Page } from "playwright-core";
+import type { BrowserContextOptions, Locator, Page } from "playwright-core";
 import { expect, it } from "vitest";
 import { screenshotBrowser, writeCapture } from "../capture";
 
@@ -53,6 +53,12 @@ const boxes = (page: Page) =>
     }),
   );
 
+const inView = (part: Locator) =>
+  part.evaluate((element) => {
+    const { top, bottom } = element.getBoundingClientRect();
+    return top >= 0 && bottom <= innerHeight;
+  });
+
 async function press(page: Page, spot: (typeof SPOTS)[number], touch: boolean): Promise<void> {
   const [title, buttons, date, body] = await boxes(page);
   const middle = (title.left + title.right) / 2;
@@ -100,5 +106,18 @@ it("leaves the tags to the pointer", async () => {
   await page.locator(".tc-tag-label").click();
   await page.waitForSelector(".tc-tag-list-item .tc-drop-down:not([hidden])");
   expect(await page.evaluate(() => document.activeElement?.classList.contains("tc-title"))).toBe(false);
+  await page.context().close();
+}, 60_000);
+
+it("shows the cursor again after Tab in a long note", async () => {
+  const page = await openWiki(SCREENS.desktop);
+  await openNote(page, { title: "Garden plan", text: `${"Sow the beans\n\n".repeat(80)}Then rest` });
+  const lastLine = page.locator(".ProseMirror p", { hasText: "Then rest" });
+  await lastLine.click();
+  await page.keyboard.press("Shift+Tab");
+  await expect.poll(() => inView(page.locator(".tc-title"))).toBe(true);
+  expect(await inView(lastLine)).toBe(false);
+  await page.keyboard.press("Tab");
+  await expect.poll(() => inView(lastLine)).toBe(true);
   await page.context().close();
 }, 60_000);

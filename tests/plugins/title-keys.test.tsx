@@ -105,16 +105,21 @@ describe("title and body keys", () => {
     expect(cursorIn()).toBe("tc-title");
   });
 
-  it("stays in the body while the slash menu is open", async () => {
-    await open();
-    await user.click(await openNote("Menu", { text: "" }));
-    await user.keyboard("/");
-    await within(doc.body).findByRole("button", { name: "Paragraph" });
-    await user.keyboard("{Shift>}{Tab}{/Shift}");
-    expect(cursorIn()).toBe("ProseMirror");
-    await user.keyboard("{Escape}{Shift>}{Tab}{/Shift}");
-    expect(cursorIn()).toBe("tc-title");
-  });
+  for (const [menu, keys, row] of [
+    ["slash", "/", "Paragraph"],
+    ["citation", "[[@", "Citation settings…"],
+  ]) {
+    it(`stays in the body while the ${menu} menu is open`, async () => {
+      await open();
+      await user.click(await openNote("Menu", { text: "" }));
+      await user.keyboard(keys);
+      await within(doc.body).findByRole("button", { name: row });
+      await user.keyboard("{Shift>}{Tab}{/Shift}");
+      expect(cursorIn()).toBe("ProseMirror");
+      await user.keyboard("{Escape}{Shift>}{Tab}{/Shift}");
+      expect(cursorIn()).toBe("tc-title");
+    });
+  }
 
   it("renames an Org note that is open as source", async () => {
     await open();
