@@ -12,27 +12,6 @@ describe("zettelkasten integration", () => {
     wiki = undefined;
   });
 
-  it("opens the Zettelkasten view and captures a new fleeting note", async () => {
-    render(<App />);
-    wiki = new TestWiki();
-
-    const { iframeDoc, iframeQueries, user } = await wiki.open();
-    await user.click(await iframeQueries.findByText("Zettelkasten", { selector: "button *" }));
-
-    await user.click(await iframeQueries.findByText("New Fleeting", { selector: "button" }));
-
-    await waitFor(async () => {
-      const story = await twGetTiddler("$:/StoryList");
-      expect(String(story?.list ?? "")).toContain("New Zettel");
-    });
-
-    const tiddler = await twGetTiddler("New Zettel");
-    expect(String(tiddler?.tags ?? "")).toContain("Zettel");
-    expect(tiddler?.["note-stage"]).toBe("fleeting");
-    expect(String(tiddler?.["zettel-id"] ?? "").length).toBeGreaterThan(0);
-    await waitFor(() => expect(openTitles(iframeDoc)).toEqual(["New Zettel"]));
-  }, 15000);
-
   const openWithZettel = async (title: string) => {
     render(<App />);
     wiki = new TestWiki();
@@ -44,15 +23,16 @@ describe("zettelkasten integration", () => {
   };
 
   it.each([
-    ["a row", "Slip Note"],
-    ["Rediscover a note", "Rediscover a note"],
-  ])("clicking %s in the Zettelkasten opens the note", async (_control, text) => {
+    ["Slip Note", "Slip Note"],
+    ["Rediscover a note", "Slip Note"],
+    ["New Fleeting", "New Zettel"],
+  ])("clicking %s in the Zettelkasten opens the note", async (text, title) => {
     const { iframeDoc, iframeQueries, user } = await openWithZettel("Slip Note");
 
     await user.click(await iframeQueries.findByText("Zettelkasten", { selector: "button *" }));
     await user.click(await iframeQueries.findByText(text, { selector: ".tiddly-zettelkasten-manager *" }));
 
-    await waitFor(() => expect(openTitles(iframeDoc)).toEqual(["Slip Note"]));
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual([title]));
   });
 
   it.each([
@@ -66,4 +46,24 @@ describe("zettelkasten integration", () => {
 
     await waitFor(() => expect(openTitles(iframeDoc)).toEqual([title]));
   });
+
+  it("opens the Zettelkasten view and captures a new fleeting note", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+
+    const { iframeQueries, user } = await wiki.open();
+    await user.click(await iframeQueries.findByText("Zettelkasten", { selector: "button *" }));
+
+    await user.click(await iframeQueries.findByText("New Fleeting", { selector: "button" }));
+
+    await waitFor(async () => {
+      const story = await twGetTiddler("$:/StoryList");
+      expect(String(story?.list ?? "")).toContain("New Zettel");
+    });
+
+    const tiddler = await twGetTiddler("New Zettel");
+    expect(String(tiddler?.tags ?? "")).toContain("Zettel");
+    expect(tiddler?.["note-stage"]).toBe("fleeting");
+    expect(String(tiddler?.["zettel-id"] ?? "").length).toBeGreaterThan(0);
+  }, 15000);
 });
