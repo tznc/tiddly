@@ -90,3 +90,20 @@ test("ui-kit: the callbacks guide validates, then saves to the wiki", async ({ p
     ],
   });
 });
+
+test("ui-kit: the composition guide builds a settings panel from molecules", async ({ page }, info) => {
+  await page.goto("/docs/reference/ui-kit/composition/");
+  await page.locator('iframe[title="Example 4"]').scrollIntoViewIfNeeded();
+  const frame = page.frameLocator('iframe[title="Example 4"]');
+  await expect(frame.getByRole("group", { name: "Shelf" })).toBeVisible();
+  await expect(frame.getByRole("switch", { name: "Sync to other devices" })).toBeChecked();
+  await frame.getByRole("button", { name: "Save" }).click();
+  await expect(frame.getByText("Saved", { exact: true })).toBeVisible();
+  await capture(page, {
+    name: `ui-kit-05-composition-panel-${info.project.name}`,
+    expectations: [
+      "A Shelf form with a description, a Name input, a Sort by select and a Sync to other devices switch beside its label.",
+      "A row with a Save button, a quieter Reset button and a Saved badge.",
+    ],
+  });
+});
