@@ -370,4 +370,30 @@ describe("AgentDock", () => {
       expect(windows()).toHaveLength(0);
     });
   });
+
+  it("opens the board from a button beside the arrow, without expanding or collapsing", async () => {
+    const { api } = fakeApi();
+    const store = createAgentStore(api);
+    const onOpenBoard = vi.fn();
+    const dock = (board?: () => void) => (
+      <AgentDock api={api} onOpenBoard={board} onOrchestratorProvider={vi.fn()} store={store} />
+    );
+    const { rerender } = render(dock(onOpenBoard));
+    const user = userEvent.setup();
+    const names = () => screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"));
+    const toggle = screen.getByRole("button", { name: /^Agents/ });
+
+    expect(names()).toEqual([null, "Agent board", "Expand agents"]);
+    await user.click(screen.getByRole("button", { name: "Agent board" }));
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+
+    await user.click(screen.getByRole("button", { name: "Expand agents" }));
+    expect(names()).toEqual([null, "Agent settings", "Agent board", "Minimise agents"]);
+    await user.click(screen.getByRole("button", { name: "Agent board" }));
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(onOpenBoard).toHaveBeenCalledTimes(2);
+
+    rerender(dock());
+    expect(screen.queryByRole("button", { name: "Agent board" })).toBeNull();
+  });
 });

@@ -10,8 +10,8 @@ import { pluginTitle } from "../wiki/plugins/registry";
 export const PREVIEW_FEATURES = [
   {
     id: "boards",
-    name: "Agent board",
-    description: "Agent board and AI actions on tiddlers.",
+    name: "Agents",
+    description: "AI actions on tiddlers, and the agent board when Boards is on too.",
     plugins: ["tiddly-ai"],
   },
   {

@@ -1,0 +1,3 @@
+title: $:/plugins/tiddly-shell/ui/AgentBoardOff
+
+The agent board needs the Agents and Boards plugins. To see it, turn on <strong><$text text={{{ [[$:/plugins/tiddly-ai/ui/BoardView]!is[shadow]then[Agents]] [[$:/plugins/tiddly-board/board.js]!is[shadow]then[Boards]] +[join[ and ]] }}}/></strong> in Settings, under Feature preview or Plugins.
