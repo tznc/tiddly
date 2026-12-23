@@ -2,16 +2,9 @@ import { Ellipsis, Plus, Undo2 } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+import { confirmInWiki } from "../lib/confirm";
 import { cn } from "../lib/utils";
 import { AddCard } from "./add-card";
 import {
@@ -153,12 +146,9 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
   const [version, setVersion] = useState(0);
   /** The column whose name is being typed; "" for a new one. */
   const [naming, setNaming] = useState<string | null>(null);
-  const [deleting, setDeleting] = useState<BoardColumn | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
   const addColumnButton = useRef<HTMLButtonElement>(null);
-  /** The menu button of the column that the delete question is about. */
-  const askedFrom = useRef<HTMLElement | null>(null);
   const source = readSource(wiki, title);
   const { text, type } = source;
   const board = useMemo(() => parseBoard({ text, type }), [text, type]);
@@ -263,10 +253,16 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
       return menus?.[index] ?? addColumnButton.current;
     });
   };
-  const askToDelete = (column: BoardColumn, index: number) => {
-    askedFrom.current =
-      root.current?.querySelectorAll<HTMLElement>('[aria-label^="Column actions for "]')[index] ?? null;
-    setDeleting(column);
+  const askToDelete = async (column: BoardColumn, index: number) => {
+    const { cards, key, name, text: own } = column;
+    const lost = [
+      cards.length === 1 && "Its card leaves the board. The note stays in your wiki.",
+      cards.length > 1 && "Its cards leave the board. The notes stay in your wiki.",
+      own && "The text in this column is deleted.",
+    ];
+    const question = { title: `Delete “${name}”?`, text: lost.filter(Boolean).join(" "), action: "Delete column" };
+    if (await confirmInWiki(question)) editAndOfferUndo((current) => deleteColumn(current, key));
+    else rescueFocus(() => root.current?.querySelectorAll<HTMLElement>('[aria-label^="Column actions for "]')[index]);
   };
   const columnMenu = (column: BoardColumn, index: number): [string, () => void][] => [
     ["Rename", () => setNaming(column.key)],
@@ -356,40 +352,6 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
           )}
         </div>
       </Kanban>
-      <Dialog onOpenChange={(open) => !open && setDeleting(null)} open={deleting !== null}>
-        <DialogContent
-          className="sm:max-w-md"
-          onCloseAutoFocus={(event) => {
-            event.preventDefault();
-            (askedFrom.current?.isConnected ? askedFrom.current : undoButton.current)?.focus();
-          }}
-        >
-          <DialogHeader>
-            <DialogTitle>Delete “{deleting?.name}”?</DialogTitle>
-            <DialogDescription>
-              {deleting?.cards.length === 1 && "Its card leaves the board. The note stays in your wiki. "}
-              {deleting && deleting.cards.length > 1 && "Its cards leave the board. The notes stay in your wiki. "}
-              {deleting?.text && "The text in this column is deleted."}
-            </DialogDescription>
-          </DialogHeader>
-          <DialogFooter className="border-t-0 pt-0">
-            <Button className="justify-center" onClick={() => setDeleting(null)} type="button">
-              Cancel
-            </Button>
-            <Button
-              className="justify-center text-destructive"
-              onClick={() => {
-                const key = deleting?.key ?? "";
-                setDeleting(null);
-                editAndOfferUndo((current) => deleteColumn(current, key));
-              }}
-              type="button"
-            >
-              Delete column
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }
