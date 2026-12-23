@@ -156,12 +156,12 @@ const addImages = (w: TwWiki, tiddlers: Fields[], { included, images }: Selectio
   const slugs = pageSlugs(used);
   const uploads: SiteImage[] = [];
   for (const title of used) {
-    const image = tiddlers.find((t) => t.title === title)!;
+    const { _size, ...image } = tiddlers.find((t) => t.title === title)!;
     const extension = IMAGE_EXTENSIONS[image.type ?? ""];
     const path = `images/${slugs.get(title)}.${extension}`;
     const elsewhere = image._canonical_uri;
     if (!elsewhere && !extension) continue;
-    if (!elsewhere) uploads.push({ path, tiddler: title, size: Number(image._size ?? 0) });
+    if (!elsewhere) uploads.push({ path, tiddler: title, size: Number(_size ?? 0) });
     w.addTiddler({ ...image, text: "", _canonical_uri: elsewhere ?? root + path });
   }
   return uploads;
