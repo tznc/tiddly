@@ -37,6 +37,7 @@ import { installConfirmDialog } from "../plugins/components/confirm-dialog";
 import { installLeaveWiki, type LeaveWiki } from "./leave-wiki";
 import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
+import { NEW_DASHBOARD_EVENT } from "../plugins/tiddly-dashboard/new-dashboard";
 import { DASHBOARD_TAG, HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
 import {
   applyThemeMode,
@@ -1473,6 +1474,19 @@ function Sidebar({
                 </SidebarMenuButton>
               </SidebarMenuItem>
             ))}
+            {hasView(HOME_VIEW_TITLE) && (
+              <SidebarMenuItem data-tiddly-part="sidebar:new-dashboard">
+                <SidebarMenuButton
+                  className="text-muted-foreground"
+                  onClick={closingDrawer(() => window.dispatchEvent(new CustomEvent(NEW_DASHBOARD_EVENT)))}
+                >
+                  <span className="grid size-[14px] shrink-0 place-items-center [&_svg]:size-[13px]">
+                    <Plus aria-hidden />
+                  </span>
+                  <span>New dashboard</span>
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            )}
             {hasView(INBOX_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:inbox">
                 <SidebarMenuButton
