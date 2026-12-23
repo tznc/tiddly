@@ -209,6 +209,7 @@ export const createCitationExtension = () =>
                 draw();
               },
               onKeyDown: ({ event }) => {
+                if (event.key === "Tab" && event.shiftKey) return true;
                 const entries = choosable();
                 if (event.key === "Escape" || entries.length === 0) return false;
                 if (event.key === "ArrowDown" || event.key === "ArrowUp") {

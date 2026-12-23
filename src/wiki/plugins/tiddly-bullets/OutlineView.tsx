@@ -45,7 +45,8 @@ import {
 import { stringifyTwList } from "../shared-tags";
 import { cookieKind, formatCookie, progressFor } from "../tiddly-org/cookies";
 import { readTodoSequence, TODO_KEYWORDS_CONFIG } from "../tiddly-org/todo-actions";
-import { TRASH_STORE_TITLE, parseStore, serializeStore, upsertItem } from "../tiddly-trash/trash-core";
+import { stashNotes } from "../lib/stash-notes";
+import { TRASH_STORE_TITLE, parseStore, serializeStore } from "../tiddly-trash/trash-core";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
@@ -139,15 +140,12 @@ function persist(rootTitle: string, prevTree: BulletTree, nextTree: BulletTree):
 function trashRemovedPages(removedIds: string[]): void {
   if (removedIds.length === 0) return;
   const wiki = $tw.wiki;
-  let store = parseStore(wiki.getTiddlerText(TRASH_STORE_TITLE, ""));
-  const now = new Date().toISOString();
-  for (const title of removedIds) {
-    const tiddler = wiki.getTiddler(title);
-    if (!tiddler) continue;
-    const snapshot = tiddlerFieldsToSerializable(tiddler.fields);
-    snapshot.title = title;
-    store = upsertItem(store, title, snapshot, now);
-  }
+  const { store, removed } = stashNotes(
+    parseStore(wiki.getTiddlerText(TRASH_STORE_TITLE, "")),
+    wiki,
+    removedIds,
+    tiddlerFieldsToSerializable,
+  );
   wiki.addTiddler(
     new $tw.Tiddler(wiki.getTiddler(TRASH_STORE_TITLE), {
       title: TRASH_STORE_TITLE,
@@ -155,9 +153,7 @@ function trashRemovedPages(removedIds: string[]): void {
       text: serializeStore(store),
     }),
   );
-  for (const title of removedIds) {
-    if (wiki.getTiddler(title)) wiki.deleteTiddler(title);
-  }
+  for (const title of removed) wiki.deleteTiddler(title);
 }
 
 const STORY_LIST_TITLE = "$:/StoryList";
