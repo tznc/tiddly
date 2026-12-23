@@ -37,12 +37,13 @@ type: text/vnd.tiddlywiki
 | `show` | Title of a card tiddler, such as one tagged `$:/tags/HomeWidget`. |
 | `title` | Tile title. A `note` or `show` tile has a title without it. |
 | `size` | `wide` for two columns, `full` for the whole row. |
+| `height` | Height in pixels, such as `240`. Longer content scrolls. Without it, the tile is as high as its content. |
 
 To make one in the app, choose **New dashboard** in the sidebar or the command palette. The menu on a dashboard renames it, duplicates it, moves it to the Trash, or makes it the page that opens at start. That choice is saved in `$:/DefaultTiddlers`. Home cannot be renamed or deleted. **Reset Home** shows every card again.
 
 **Add tile** offers lists by tag, common lists, single notes, links and plugin cards. Your own tiddlers tagged `$:/tags/Filter` appear with the common lists.
 
-**Edit tiles** moves, renames, resizes and removes tiles. Choose a tile's name to change it. An empty name brings back the tile's own name. To resize a tile, drag its right edge or use its size menu. Drag a tile by its handle, or focus the handle and press the arrow keys. Only the tiles you change are rewritten. Other text in the note stays as you wrote it.
+**Edit tiles** moves, renames, resizes and removes tiles. Choose a tile's name to change it. An empty name brings back the tile's own name. To change the width and height of a tile, drag its bottom right corner, or focus the corner and press the arrow keys. Double-click the corner to fit the content again. Drag a tile by its handle, or focus the handle and press the arrow keys. Only the tiles you change are rewritten. Other text in the note stays as you wrote it.
 
 Home is a dashboard that also shows every card tagged `$:/tags/HomeWidget`. Tiles that it lists come first. It is part of the app, so each wiki has it, and opening a wiki writes nothing. An older version of the app shows "Undefined widget" on the other dashboards.
 

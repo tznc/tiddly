@@ -1,4 +1,4 @@
-import { moveItem } from "./dashboard-core";
+import { HEIGHT_STEP, moveItem, tileHeight } from "./dashboard-core";
 
 const EDGE = 64;
 
@@ -34,16 +34,31 @@ const followPointer = (
   return listening;
 };
 
+/** The width of a tile as its `size`, and its height in pixels. "" is the normal width, or as high as the content. */
+export interface TileShape {
+  size: string;
+  height: string;
+}
+
+export const showShape = (card: HTMLElement, { size, height }: TileShape) => {
+  if (size) card.dataset.size = size;
+  else delete card.dataset.size;
+  const pixels = parseFloat(height);
+  if (pixels > 0) card.dataset.height = "";
+  else delete card.dataset.height;
+  card.style.height = pixels > 0 ? `${pixels}px` : "";
+};
+
 /**
- * Gives `card` the one of `sizes` that is nearest to the pointer, and calls `drop` with the new size,
- * or without one when it did not change. Escape puts the old size back.
+ * Gives `card` the one of `sizes` and the height that are nearest to the pointer, and calls `drop` with them,
+ * or without them when nothing changed. Escape puts the old shape back.
  */
-export const dragEdge = (
+export const dragCorner = (
   card: HTMLElement,
-  edge: HTMLElement,
+  corner: HTMLElement,
   start: PointerEvent,
-  sizes: string[],
-  drop: (size?: string) => void,
+  { before, sizes }: { before: TileShape; sizes: string[] },
+  drop: (shape?: TileShape) => void,
 ) => {
   const { gridTemplateColumns, columnGap } = getComputedStyle(card.parentElement as HTMLElement);
   const columns = gridTemplateColumns.split(" ");
@@ -52,23 +67,24 @@ export const dragEdge = (
     const span = size === "full" ? columns.length : size === "wide" ? 2 : 1;
     return span * (parseFloat(columns[0]) + gap) - gap;
   };
-  const before = card.dataset.size ?? "";
-  let size = before;
-  const show = (next: string) => {
-    size = next;
-    if (next) card.dataset.size = next;
-    else delete card.dataset.size;
-  };
-  const move = ({ clientX }: PointerEvent) => {
-    const width = widthOf(before) + clientX - start.clientX;
-    const distance = (candidate: string) => Math.abs(widthOf(candidate) - width);
-    show(sizes.reduce((best, candidate) => (distance(candidate) < distance(best) ? candidate : best)));
+  const heightBefore = card.offsetHeight;
+  let shape = before;
+  const move = ({ clientX, clientY }: PointerEvent) => {
+    const width = widthOf(before.size) + clientX - start.clientX;
+    const distance = (size: string) => Math.abs(widthOf(size) - width);
+    const down = clientY - start.clientY;
+    shape = {
+      size: sizes.reduce((best, size) => (distance(size) < distance(best) ? size : best), before.size),
+      // A sideways drag is never quite level. It must not fix the height.
+      height: Math.abs(down) < HEIGHT_STEP / 2 ? before.height : String(tileHeight(heightBefore + down)),
+    };
+    showShape(card, shape);
   };
   card.dataset.resizing = "";
-  followPointer(edge, start, move, (dropped) => {
+  followPointer(corner, start, move, (dropped) => {
     delete card.dataset.resizing;
-    if (dropped && size !== before) return drop(size);
-    show(before);
+    if (dropped && (shape.size !== before.size || shape.height !== before.height)) return drop(shape);
+    showShape(card, before);
     drop();
   });
 };
