@@ -27,11 +27,6 @@ const setOpen = (next: boolean): void => {
   keepingReadingPosition(() => flushSync(() => listeners.forEach((listener) => listener())));
 };
 
-/** Opens the panel for something the user asked to see. Not saved, as it is not a choice about the panel. */
-export const revealDetailsPanel = (): void => {
-  if (!open) setOpen(true);
-};
-
 export const toggleDetailsPanel = (): void => {
   setOpen(!open);
   try {
