@@ -97,3 +97,73 @@ describe("Board: selection centers the active card", () => {
     expect(scrollIntoViewSpy).toHaveBeenLastCalledWith({ behavior: "smooth", block: "center" });
   });
 });
+
+describe("Board: the cursor when editing starts", () => {
+  beforeEach(() => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+  });
+
+  afterEach(cleanup);
+
+  const long = Array.from({ length: 40 }, (_, i) => `Line ${i}`).join("\n");
+  const editor = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Card text" });
+
+  const setup = (text: string) => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", text, "Root", 1000);
+    seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
+    render(<Board rootTitle="Root" onBack={() => {}} />);
+    return {
+      store,
+      user: userEvent.setup(),
+      card: () => screen.getByText((_, el) => el?.textContent === text && el.children.length === 0),
+    };
+  };
+
+  it.each([
+    ["one line", "Alpha"],
+    ["many lines", long],
+    ["emoji", "Party 👩‍👩‍👧🎉"],
+    ["right-to-left", "שלום עולם"],
+  ])("is at the end after a double-click: %s", async (_name, text) => {
+    const setRange = vi.spyOn(HTMLTextAreaElement.prototype, "setSelectionRange");
+    const { user, card } = setup(text);
+    await user.dblClick(card());
+    expect(setRange).toHaveBeenCalledWith(text.length, text.length);
+    expect(document.activeElement).toBe(editor());
+    expect(editor().selectionStart).toBe(text.length);
+    expect(editor().selectionEnd).toBe(text.length);
+    setRange.mockRestore();
+  });
+
+  it("is at the end after Enter, and after moving to another card", async () => {
+    const { store, user, card } = setup("Alpha");
+    await user.click(card());
+    screen.getByText("Alpha").closest<HTMLElement>("[tabindex]")?.focus();
+    await user.keyboard("{Enter}!");
+    await user.dblClick(screen.getByText("Beta"));
+    await user.keyboard("?");
+    expect(editor().value).toBe("Beta?");
+    expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha!");
+  });
+
+  it("scrolls long text to the cursor", async () => {
+    vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockReturnValue(900);
+    const { user, card } = setup(long);
+    await user.dblClick(card());
+    expect(editor().scrollTop).toBe(900);
+    vi.restoreAllMocks();
+  });
+
+  it("stays where the user puts it, and a double-click in the text keeps what was typed", async () => {
+    const { user, card } = setup("Alpha");
+    await user.dblClick(card());
+    await user.keyboard(" one");
+    await user.dblClick(editor());
+    expect(editor().value).toBe("Alpha one");
+    await user.pointer({ target: editor(), offset: 2, keys: "[MouseLeft]" });
+    await user.keyboard("X");
+    expect(editor().value).toBe("AlXpha one");
+    expect(editor().selectionStart).toBe(3);
+  });
+});

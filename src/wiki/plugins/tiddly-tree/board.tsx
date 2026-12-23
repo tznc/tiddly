@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
@@ -475,6 +476,16 @@ function Card({
   onDelete,
 }: CardProps): ReactElement {
   const text = editing ? draftText : $tw.wiki.getTiddlerText(title, "");
+  const editorRef = useRef<HTMLTextAreaElement | null>(null);
+
+  // Browsers focus a new textarea with the cursor at the start. Runs only when editing starts, so a later click
+  // in the text puts the cursor where the user clicked.
+  useLayoutEffect(() => {
+    const editor = editorRef.current;
+    if (!editing || !editor) return;
+    editor.setSelectionRange(editor.value.length, editor.value.length);
+    editor.scrollTop = editor.scrollHeight;
+  }, [editing]);
 
   return (
     <div
@@ -497,11 +508,14 @@ function Card({
     >
       {editing ? (
         <textarea
+          ref={editorRef}
           autoFocus
           aria-label="Card text"
           value={draftText}
           onChange={(event) => onDraftChange(event.target.value)}
           onClick={(event) => event.stopPropagation()}
+          // A double-click here selects a word. The card's handler would restart the edit and drop the typed text.
+          onDoubleClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => {
             if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
               event.preventDefault();
