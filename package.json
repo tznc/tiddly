@@ -6,6 +6,7 @@
   "type": "module",
   "featureFlags": {
     "ai": false,
+    "kanban": false,
     "tree": false,
     "org": false,
     "collab": false,
