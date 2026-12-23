@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement } from "react";
+import { useEffect, useMemo, useState, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -43,11 +43,11 @@ declare const $tw: {
   rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
 };
 
-function readStore() {
+export function readStore() {
   return parseStore($tw.wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
 }
 
-function writeStore(store: ReturnType<typeof readStore>): void {
+export function writeStore(store: ReturnType<typeof readStore>): void {
   const prev = $tw.wiki.getTiddler(REMINDERS_STORE_TITLE);
   const text = serializeStore(store);
   $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: REMINDERS_STORE_TITLE, type: "application/json", text }));
@@ -107,7 +107,7 @@ function fromDatetimeLocalValue(value: string): string {
   return Number.isNaN(date.getTime()) ? new Date().toISOString() : date.toISOString();
 }
 
-function defaultEditorState(text = "", schedule?: ReminderSchedule): EditorState {
+export function defaultEditorState(text = "", schedule?: ReminderSchedule): EditorState {
   const inOneHour = new Date(Date.now() + 60 * 60 * 1000).toISOString();
   const base: EditorState = {
     text,
@@ -162,7 +162,13 @@ interface ScheduleEditorDialogProps {
   onSave: (text: string, schedule: ReminderSchedule) => void;
 }
 
-function ScheduleEditorDialog({ open, initial, title, onCancel, onSave }: ScheduleEditorDialogProps): ReactElement {
+export function ScheduleEditorDialog({
+  open,
+  initial,
+  title,
+  onCancel,
+  onSave,
+}: ScheduleEditorDialogProps): ReactElement {
   const [state, setState] = useState<EditorState>(initial);
 
   return (
@@ -405,6 +411,9 @@ export interface RemindersPageProps {
   navigate: (title: string) => void;
 }
 
+/** Sent on `window` when the store changes outside this page, such as from the Calendar header. */
+export const REMINDERS_CHANGED_EVENT = "tiddly-reminders:changed";
+
 type PendingMulti = { lines: string[]; scheduleBuilder: (now: Date) => ReminderSchedule };
 
 export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
@@ -425,6 +434,10 @@ export function RemindersPage({ navigate }: RemindersPageProps): ReactElement {
   const quickAddRows = Math.min(8, Math.max(1, quickText.split("\n").length));
 
   const refresh = () => setVersion((v) => v + 1);
+  useEffect(() => {
+    window.addEventListener(REMINDERS_CHANGED_EVENT, refresh);
+    return () => window.removeEventListener(REMINDERS_CHANGED_EVENT, refresh);
+  }, []);
 
   /** Enter, or the Save button, or a preset chip: creates immediately for a single line, else confirms a bulk create. */
   const trySubmit = (scheduleBuilder: (now: Date) => ReminderSchedule) => {
