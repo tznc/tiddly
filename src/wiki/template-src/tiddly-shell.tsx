@@ -12,8 +12,8 @@ import {
   Ellipsis,
   FileText,
   Funnel,
+  Gauge,
   Info,
-  LayoutDashboard,
   Link,
   List,
   Menu,
@@ -2000,7 +2000,7 @@ function DocIcon() {
 }
 
 function DashboardIcon() {
-  return <LayoutDashboard aria-hidden className="text-muted-foreground" />;
+  return <Gauge aria-hidden className="text-muted-foreground" />;
 }
 
 function GraphIcon() {
@@ -2321,7 +2321,7 @@ class HeaderWidget extends ReactWidget {
     const navigated = top !== topBefore || wiki.getTiddler(HISTORY_TITLE) !== historyBefore;
     const title = created ?? (navigated ? top : undefined);
     if (title && type.focus === "text") focusNoteText(document, title);
-    else if (title) wiki.addTiddler(new $tw.Tiddler({ title: NAME_NOTE_TITLE, text: title }));
+    else if (title && type.focus === "title") wiki.addTiddler(new $tw.Tiddler({ title: NAME_NOTE_TITLE, text: title }));
     return Boolean(title);
   };
 

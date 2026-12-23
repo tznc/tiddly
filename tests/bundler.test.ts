@@ -76,7 +76,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-dashboard/dashboard.js",
-    browserExportKeys: ["tiddly-notes-home-widget", "tiddly-dashboard", "tiddly-home-grid"],
+    browserExportKeys: ["action-new-dashboard", "tiddly-notes-home-widget", "tiddly-dashboard", "tiddly-home-grid"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-all/all.js",
