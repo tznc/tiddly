@@ -89,6 +89,7 @@ function deleteCardCascade(nodes: TreeNodeMap, title: string): void {
 const HOVER_DELAY_MS = 200;
 
 type Cursor = { start: number; end: number };
+type NewCard = { title: string; from: string };
 
 export type CardAction = "edit" | "addChild" | "addAfter" | "outdent" | "indent" | "moveUp" | "moveDown" | "delete";
 
@@ -114,7 +115,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   // Where the cursor was, for an edited card that an action moves to another column. Null when editing starts.
   const cursorRef = useRef<Cursor | null>(null);
   // The card made by the current edit, and the card to go back to when it is left without text.
-  const newCardRef = useRef<{ title: string; from: string } | null>(null);
+  const newCardRef = useRef<NewCard | null>(null);
   // The card under the first press of a click or double-click. Closing an editor and selecting a card both move the
   // cards, so another card can be under the pointer by the release or the second click.
   const pressedCardRef = useRef<string | null>(null);
@@ -184,13 +185,19 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     savedTextRef.current = draftRef.current;
   };
 
+  /** The card made by the current edit, when it has no text and can go. */
+  const unusedNewCard = (): NewCard | null => {
+    const card = newCardRef.current;
+    if (!card || card.title !== editingTitle) return null;
+    return draftRef.current.trim() || $tw.wiki.getTiddlerText(card.title, "").trim() ? null : card;
+  };
+
   const commitEdit = (): void => {
     if (!editingTitle) return;
-    const created = newCardRef.current;
-    const isEmpty = draftRef.current.trim() === "" && $tw.wiki.getTiddlerText(editingTitle, "").trim() === "";
-    if (created?.title === editingTitle && isEmpty) {
-      $tw.wiki.deleteTiddler(created.title);
-      select(created.from);
+    const unused = unusedNewCard();
+    if (unused) {
+      $tw.wiki.deleteTiddler(unused.title);
+      select(unused.from);
     } else saveDraft();
     setEditingTitle(null);
     focusBoard();
@@ -211,11 +218,13 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   };
 
   const startNewCard = (placement: Placement): void => {
-    saveDraft();
+    const unused = placement.parent === editingTitle ? null : unusedNewCard();
+    if (!unused) saveDraft();
     const created = createCard(rootTitle, placement);
+    if (unused) $tw.wiki.deleteTiddler(unused.title);
     select(created);
     openEditor(created, "");
-    newCardRef.current = { title: created, from: selected };
+    newCardRef.current = { title: created, from: unused?.from ?? selected };
   };
 
   const addSiblingAfter = (title: string): void => {
@@ -337,11 +346,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   };
 
   const handlers: CardHandlers = {
-    addChild: (parent) => {
-      // The end of the edit can remove a new empty card, which must not be the parent.
-      if (parent !== editingTitle) commitEdit();
-      addChild(parent);
-    },
+    addChild,
     addAfterEdited: () => {
       // Without text there is nothing to go on from, so pressing the keys again leaves no row of empty cards.
       if (editingTitle && draftRef.current.trim() !== "") addSiblingAfter(editingTitle);
