@@ -129,9 +129,25 @@
   list-style: none;
 }
 
+.cardHead {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-bottom: var(--s-3);
+}
+
 .card h3 {
-  margin: 0 0 var(--s-3);
+  margin: 0;
   font-size: var(--t-lead);
+}
+
+/* Marks a platform whose app is not yet stable. */
+.preview {
+  padding: 2px var(--s-2);
+  border-radius: var(--r-pill);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+  color: var(--color-muted);
+  font: 500 var(--t-label) / 1.4 var(--font-text);
 }
 
 .link {
@@ -180,5 +196,38 @@
 
   .tag {
     margin-left: 0;
+  }
+}
+
+/* A store button whose listing is not live yet. Only the frame and icon fade, so the text stays legible. */
+.disabled,
+.disabled:hover {
+  background: none;
+  color: var(--color-muted);
+  cursor: not-allowed;
+}
+
+.disabled.row {
+  border-style: dashed;
+}
+
+.disabled svg {
+  opacity: 0.5;
+}
+
+.soon {
+  margin-left: auto;
+  white-space: nowrap;
+  font-size: var(--t-label);
+}
+
+.note {
+  margin: var(--s-4) 0 0;
+}
+
+/* On the narrowest phones, a store button's label and "Coming soon" share one line. */
+@media (max-width: 400px) {
+  .row {
+    padding: 0 var(--s-4);
   }
 }

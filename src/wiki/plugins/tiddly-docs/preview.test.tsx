@@ -10,7 +10,7 @@ const request = (text: string): DocRequest => ({
   sections: [{ title: null, format: "markdown", source: text }],
 });
 
-const frame = () => screen.getByTitle("Document preview");
+const frame = () => screen.getByLabelText("Document preview");
 
 afterEach(cleanup);
 
@@ -20,6 +20,7 @@ describe("Preview", () => {
     render(<Preview request={request("a")} renderHtml={renderHtml} delayMs={0} />);
     await waitFor(() => expect(frame().getAttribute("srcdoc")).toBe("<p>Rendered</p>"));
     expect(frame().getAttribute("sandbox")).toBe("");
+    expect(frame().title).toBe("");
     expect(renderHtml).toHaveBeenCalledWith(request("a"));
   });
 
