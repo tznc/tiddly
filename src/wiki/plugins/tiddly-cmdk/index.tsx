@@ -6,6 +6,7 @@ import { findExistingUntitledTitle, getUntitledNoteTitle } from "./quick-capture
 import { buildSearchEntries } from "./search-entries";
 import { toPlainSnippet } from "./snippet";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
+import { openTodaysJournal } from "../tiddly-inbox/journal-entry";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import type { TwRequire } from "../lib/tw-widget";
 import { NAME_NOTE_TITLE } from "../shared-utils";
@@ -18,6 +19,7 @@ declare const $tw: {
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     getTiddlerText(title: string, defaultText?: string): string;
     addTiddler(tiddler: unknown): void;
+    deleteTiddler(title: string): void;
   };
   utils: {
     formatDateString(date: Date, template: string): string;
@@ -34,12 +36,6 @@ type SemanticSearchResult = {
   snippet: string;
   matchKinds: string[];
 };
-
-function parseTags(value: unknown): string[] {
-  if (Array.isArray(value)) return value.map((tag) => String(tag));
-  if (typeof value === "string") return value.trim() ? value.trim().split(/\s+/) : [];
-  return [];
-}
 
 interface PaletteProps {
   navigate: (title: string) => void;
@@ -418,24 +414,7 @@ class CmdkWidget extends BaseWidget {
     this.navigate(untitledTitle);
   };
 
-  private createNewJournal = (): void => {
-    const titleTemplate = $tw.wiki.getTiddlerText("$:/config/NewJournal/Title", "YYYY-0MM-0DD");
-    const title = $tw.utils.formatDateString(new Date(), titleTemplate);
-    if ($tw.wiki.getTiddler(title)) {
-      this.navigate(title);
-      return;
-    }
-    const configuredText = $tw.wiki.getTiddlerText("$:/config/NewJournal/Text", "");
-    const text = configuredText || title;
-    const configTagsTiddler = $tw.wiki.getTiddler("$:/config/NewJournal/Tags");
-    const tagList = [
-      ...parseTags($tw.wiki.getTiddlerText("$:/config/NewJournal/Tags", "")),
-      ...parseTags(configTagsTiddler?.fields?.tags),
-    ].join(" ");
-
-    $tw.wiki.addTiddler(new $tw.Tiddler({ title, text, tags: tagList.trim(), type: "text/vnd.tiddlywiki" }));
-    this.navigate(title);
-  };
+  private createNewJournal = (): void => openTodaysJournal($tw, this.navigate);
 }
 
 if ($tw.browser) {

@@ -17,6 +17,7 @@ import { wikitextExtensions } from "./wikitext/extensions";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
 import { isMarkdownTiddlerType } from "../shared-utils";
+import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
 import { createCitationChipsExtension } from "./citation-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
@@ -25,13 +26,7 @@ import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingW
 import { EmbedBlock } from "./markdown-embed";
 import { BabelCodeBlock } from "./babel-codeblock-view";
 
-declare const $tw: {
-  Tiddler: new (...parts: unknown[]) => unknown;
-  wiki: {
-    getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
-    addTiddler(tiddler: unknown): void;
-  };
-};
+declare const $tw: UnwrittenNoteTw;
 
 type Tiddler = {
   fields?: Record<string, unknown>;
@@ -337,9 +332,11 @@ export function serializeEditorContent(editor: TiptapEditor): string {
 // whatever type it already had instead of being silently converted.
 const isMarkdownTiddler = isMarkdownTiddlerType;
 
-function saveText(title: string, text: string, markdown: boolean): void {
+/** `opened` holds the fields of a note that did not exist when the editor opened. */
+function saveText(title: string, text: string, markdown: boolean, opened?: Record<string, unknown>): void {
   const existing = $tw.wiki.getTiddler(title);
-  if (!existing) return;
+  if (!existing) return writeUnwrittenNote($tw, title, text);
+  if (opened && eraseUnwrittenNote($tw, opened, text)) return;
   const fields = markdown ? { text, type: "text/x-markdown" } : { text };
   $tw.wiki.addTiddler(new $tw.Tiddler(existing, fields));
 }
@@ -468,20 +465,22 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
 }
 
 export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave }: EditorProps) {
-  const initialText = String(tiddler?.fields?.text ?? "");
+  const [unwritten] = useState(() => (tiddler ? undefined : readUnwrittenNote($tw.wiki, tiddlerTitle)));
+  const initialText = String((tiddler?.fields ?? unwritten)?.text ?? "");
   const markdown = isMarkdownTiddler(tiddler?.fields);
   const saver = useMemo(
     () =>
       createDebouncedSaver((text) => {
         onSave?.(text);
-        saveText(tiddlerTitle, text, markdown);
+        saveText(tiddlerTitle, text, markdown, unwritten);
       }, 180),
-    [tiddlerTitle, markdown, onSave],
+    [tiddlerTitle, markdown, onSave, unwritten],
   );
   const [, forceToolbarUpdate] = useState(0);
 
   const editor = useEditor({
     editable: !readonly,
+    autofocus: unwritten ? "end" : false,
     extensions: markdown
       ? [
           // Markdown has no underline: the note would lose it on save.
