@@ -3,6 +3,7 @@ import { type RefObject, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 
 import { pluginBootState, twGetTiddler } from "./lib/api";
+import { listenInWindow } from "./lib/listen-in-window";
 import { previewDisabledPlugins } from "./lib/feature-flags";
 import { Button } from "./components/button";
 import SettingsDialog, { type ConvertedNotes } from "./SettingsDialog";
@@ -163,7 +164,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
 
   useEffect(() => {
     // The Rust watcher saw files of this wiki change on disk.
-    const unlisten = listen("wiki-files-changed", () => {
+    const unlisten = listenInWindow("wiki-files-changed", () => {
       iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:files-changed" }, "*");
     });
     return () => {
@@ -172,7 +173,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   }, []);
 
   useEffect(() => {
-    const unlisten = listen("open-export-wiki", () => {
+    const unlisten = listenInWindow("open-export-wiki", () => {
       iframeRef.current?.contentWindow?.postMessage({ type: "tiddly:open-export-modal" }, "*");
     });
     return () => {
@@ -181,7 +182,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   }, []);
 
   useEffect(() => {
-    const unlisten = listen("open-settings", () => openSettings());
+    const unlisten = listenInWindow("open-settings", () => openSettings());
     return () => {
       unlisten.then((fn) => fn());
     };
@@ -255,6 +256,10 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
         <TiddlerImportDropzone
           onImported={reloadFromDisk}
           onReviewPlugins={() => openSettings()}
+          getWorkshop={() => {
+            const frame = iframeRef.current;
+            return frame?.contentDocument?.querySelector(".tiddly-workshop") ? frame.contentWindow : null;
+          }}
           wikiDocument={wikiDocument}
         />
         {pluginReview}

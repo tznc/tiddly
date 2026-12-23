@@ -79,7 +79,7 @@ can create. Disabling the plugin removes the entry. Fields:
 | `new-title` | Title of the new tiddler. `{YYYY-0MM-0DD}` becomes today's date. The default is the caption. |
 | `new-tags`, `new-text`, `new-<field>` | Every other field of the new tiddler. |
 | `if-exists` | `open` opens a tiddler that already has the title. Otherwise the new title gets a number. |
-| `focus` | `text` puts the cursor in the body. The default is the title. |
+| `focus` | `text` puts the cursor in the body. `none` leaves the cursor to the page that `text` opens. The default is the title. |
 
     "note-types/recipe": {
       "tags": "$:/tags/tiddly/note-type",

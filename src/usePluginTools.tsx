@@ -1,7 +1,7 @@
-import { listen } from "@tauri-apps/api/event";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { pluginToolReply, registryInstall, registrySearch, setPluginDisabled, twGetTiddler } from "./lib/api";
+import { listenInWindow } from "./lib/listen-in-window";
 import { SCAN_KINDS } from "./lib/plugin-scan/findings";
 import { scanPlugin } from "./lib/plugin-scan/run";
 import PluginReviewDialog from "./PluginReviewDialog";
@@ -92,7 +92,7 @@ export const usePluginTools = ({
   /** Re-read the boot state and reboot the wiki. */
   onPluginsChanged: () => void;
 }) => {
-  const [review, setReview] = useState<{ id: number; title: string } | null>(null);
+  const [review, setReview] = useState<{ id: number | null; title: string } | null>(null);
   const [publish, setPublish] = useState<{ id: number; title: string } | null>(null);
   const approved = useRef(false);
   // The open review's call id; cleared on the first close so the agent gets one answer.
@@ -141,27 +141,36 @@ export const usePluginTools = ({
 
     /** Plugins the wiki page is validating, by call id. */
     const validating = new Map<number, string>();
-    const unlisten = listen<{ id: number; name: string; arguments: ToolArgs }>("plugin-tool-request", (event) => {
-      const { id, name, arguments: args } = event.payload;
-      const shellTool = shellTools[name];
-      if (shellTool) {
-        Promise.resolve(shellTool(id, args ?? {})).catch((err) => reply(id, null, String(err)));
-        return;
-      }
-      const frame = iframeRef.current?.contentWindow;
-      if (!frame) {
-        reply(id, null, "The wiki is not open.");
-        return;
-      }
-      if (name === "plugin_validate") validating.set(id, String(args?.plugin ?? ""));
-      frame.postMessage(
-        { type: "tiddly:plugin-tool", id, name, arguments: args, context: { pending: pending.current } },
-        "*",
-      );
-    });
+    const unlisten = listenInWindow<{ id: number; name: string; arguments: ToolArgs }>(
+      "plugin-tool-request",
+      (event) => {
+        const { id, name, arguments: args } = event.payload;
+        const shellTool = shellTools[name];
+        if (shellTool) {
+          Promise.resolve(shellTool(id, args ?? {})).catch((err) => reply(id, null, String(err)));
+          return;
+        }
+        const frame = iframeRef.current?.contentWindow;
+        if (!frame) {
+          reply(id, null, "The wiki is not open.");
+          return;
+        }
+        if (name === "plugin_validate") validating.set(id, String(args?.plugin ?? ""));
+        frame.postMessage(
+          { type: "tiddly:plugin-tool", id, name, arguments: args, context: { pending: pending.current } },
+          "*",
+        );
+      },
+    );
 
     const onMessage = (event: MessageEvent) => {
-      if (event.data?.type !== "tiddly:plugin-tool-result" || event.source !== iframeRef.current?.contentWindow) return;
+      if (event.source !== iframeRef.current?.contentWindow) return;
+      // The workshop asks for this. Nothing runs before the user approves it in the dialog.
+      if (event.data?.type === "tiddly:review-plugin" && String(event.data.title).startsWith(USER_NAMESPACE)) {
+        setReview({ id: null, title: String(event.data.title) });
+        return;
+      }
+      if (event.data?.type !== "tiddly:plugin-tool-result") return;
       const { id, result, error } = event.data as { id: number; result?: unknown; error?: string };
       const written = result as { title: string; validation?: object } | undefined;
       const title = validating.get(id);
@@ -194,8 +203,10 @@ export const usePluginTools = ({
       />
       <PluginReviewDialog
         title={review?.title ?? null}
-        onApproved={() => {
+        onApproved={async () => {
           approved.current = true;
+          // A plugin the user turned off before stays off when only its content is approved.
+          if (review?.id === null) await setPluginDisabled(review.title, false);
           changed.current();
         }}
         onClose={() => {
