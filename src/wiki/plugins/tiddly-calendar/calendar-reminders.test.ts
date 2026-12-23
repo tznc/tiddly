@@ -95,6 +95,22 @@ describe("reminderCalendarItems", () => {
     expect(items[0]).toMatchObject({ id: "today", dayKey: "2026-08-10", done: true, overdue: false });
   });
 
+  it("shows a reminder with an unreadable date on today, without a time", () => {
+    const items = reminderCalendarItems(
+      [reminder({ schedule: { type: "once", at: "next tuesday" } })],
+      [],
+      MONDAY_AUG_10_NOON_LOCAL,
+    );
+    expect(items).toEqual([
+      expect.objectContaining({ id: "r1", dayKey: "2026-08-10", due: null, overdue: false, done: false }),
+    ]);
+  });
+
+  it("hides a completed reminder with an unreadable completion time", () => {
+    const items = reminderCalendarItems([reminder({ done: true, doneAt: "Tuesday" })], [], MONDAY_AUG_10_NOON_LOCAL);
+    expect(items).toEqual([]);
+  });
+
   it("places deadline warnings on their deadline date, overdue ones on today", () => {
     const items = reminderCalendarItems(
       [],
