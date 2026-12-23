@@ -88,6 +88,7 @@ import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
 import { JournalManagerWidget } from "../plugins/tiddly-inbox/journal-manager-widget";
 import { buildTagTree, parseTwList, type TagTreeNode } from "../plugins/shared-tags";
+import { NAME_NOTE_TITLE } from "../plugins/shared-utils";
 import { Badge } from "../plugins/components/ui/badge";
 import { Button } from "../plugins/components/ui/button";
 import { Card, CardContent, CardHeader } from "../plugins/components/ui/card";
@@ -108,7 +109,7 @@ import {
   SidebarSeparator,
   useSidebar,
 } from "../../components/sidebar";
-import { focusNote } from "../plugins/lib/focus-note";
+import { focusNoteText } from "../plugins/lib/focus-note";
 import { createNote, listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeTw } from "../plugins/lib/note-types";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
@@ -2179,7 +2180,8 @@ class HeaderWidget extends ReactWidget {
     const top = getStoryTitles(wiki)[0];
     const navigated = top !== topBefore || wiki.getTiddler(HISTORY_TITLE) !== historyBefore;
     const title = created ?? (navigated ? top : undefined);
-    if (title) focusNote(document, title, type.focus);
+    if (title && type.focus === "text") focusNoteText(document, title);
+    else if (title) wiki.addTiddler(new $tw.Tiddler({ title: NAME_NOTE_TITLE, text: title }));
     return Boolean(title);
   };
 
