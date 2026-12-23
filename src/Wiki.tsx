@@ -20,6 +20,7 @@ import type { PresencePeer } from "./sync/realtime";
 import { SyncProvider } from "./sync/SyncProvider";
 import { applyThemeModeClass, THEME_MODE_STORAGE_KEY, THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
+import { onWikiMessage } from "./wiki/plugins/lib/messages";
 
 const goTo = (url: string, replace = false) => (replace ? window.location.replace(url) : window.location.assign(url));
 
@@ -108,21 +109,13 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
   }, [wikiId, bootRequest, safeMode]);
 
   useEffect(() => {
-    // Only opens the dialog. The message carries no data, and settings change only
-    // through the dialog's own controls, so the sender needs no check.
-    // A boot error only turns installed plugins off for this session; the sender needs no
-    // check for the same reason.
-    const onMessage = (event: MessageEvent) => {
-      if (event.data?.type === "tiddly:open-settings") {
-        openSettings(typeof event.data.tab === "string" ? event.data.tab : undefined);
-      }
-      if (event.data?.type === "tiddly:boot-error" && window.__TIDDLY_BOOT_PLUGINS__?.length) {
-        console.error("[tiddly] a plugin broke boot; restarting in safe mode", event.data.message);
+    return onWikiMessage(({ type, tab, message }) => {
+      if (type === "tiddly:open-settings") openSettings(typeof tab === "string" ? tab : undefined);
+      if (type === "tiddly:boot-error" && window.__TIDDLY_BOOT_PLUGINS__?.length) {
+        console.error("[tiddly] a plugin broke boot; restarting in safe mode", message);
         setSafeMode(true);
       }
-    };
-    window.addEventListener("message", onMessage);
-    return () => window.removeEventListener("message", onMessage);
+    });
   }, []);
 
   const pluginReview = usePluginTools({

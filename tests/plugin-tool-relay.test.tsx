@@ -128,6 +128,7 @@ describe("plugin tool relay", () => {
     const plugin = "$:/plugins/user/today";
     await putPack(plugin);
     const source = (screen.getAllByLabelText("TiddlyWiki").at(-1) as HTMLIFrameElement).contentWindow as Window;
+    vi.spyOn(source, "postMessage").mockImplementation(() => {});
     const answer = (id: number, result: unknown) =>
       window.dispatchEvent(
         new MessageEvent("message", { data: { type: "tiddly:plugin-tool-result", id, result }, source }),
