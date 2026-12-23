@@ -4,6 +4,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { publishTiddlers, publishUpload } from "../lib/api";
+import { collectDrawingSvgs, loadSceneRenderer } from "../wiki/plugins/tiddly-excalidraw/export-svgs";
 import type { PublishDeps, PublishMode } from "./client";
 import type { Tw } from "./site";
 
@@ -27,13 +28,19 @@ const functionError = async (error: { message: string; context?: unknown }) => {
 };
 
 export const supabasePublishDeps = (supabase: SupabaseClient, iframe: () => HTMLIFrameElement | null) => {
+  type AppTw = Tw & { modules: { execute: (title: string) => unknown } };
+  const tw = () => (iframe()?.contentWindow as { $tw?: AppTw } | null)?.$tw ?? fail("Open the wiki first");
   const deps: PublishDeps = {
-    tw: () => (iframe()?.contentWindow as { $tw?: Tw } | null)?.$tw ?? fail("Open the wiki first"),
+    tw,
     coreJs: async (version) => {
       const res = await fetch(`/wiki/tiddlywikicore-${version}.js`);
       return res.ok ? res.text() : fail(`Could not load the TiddlyWiki core (${res.status})`);
     },
     tiddlers: publishTiddlers,
+    drawings: (scenes) =>
+      collectDrawingSvgs({ export_drawing_scenes: () => Promise.resolve(scenes) }, [], () =>
+        loadSceneRenderer((title) => tw().modules.execute(title)),
+      ),
     username: async () => {
       const { data, error } = await supabase.from("usernames").select("username").maybeSingle();
       if (error) throw new Error(error.message);
