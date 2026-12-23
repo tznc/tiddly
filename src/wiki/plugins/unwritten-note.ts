@@ -36,3 +36,12 @@ export function writeUnwrittenNote(tw: UnwrittenNoteTw, title: string, text: str
   tw.wiki.addTiddler(new tw.Tiddler({ created: now, modified: now }, fields, { text }));
   tw.wiki.deleteTiddler(UNWRITTEN_PREFIX + title);
 }
+
+/** Takes a new note back once its text is again what it was opened with. */
+export function eraseUnwrittenNote(tw: UnwrittenNoteTw, fields: NoteFields, text: string): boolean {
+  if (text !== String(fields.text ?? "")) return false;
+  const title = String(fields.title);
+  tw.wiki.deleteTiddler(title);
+  prepareUnwrittenNote(tw, { ...fields, title });
+  return true;
+}

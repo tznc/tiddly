@@ -32,6 +32,8 @@ const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 class JournalPageWidget extends BaseWidget {
   private root: Root | null = null;
   private today = "";
+  /** When the page first showed this day. A title with a time keeps it while the entry is still empty. */
+  private since = new Date();
   private clock: ReturnType<typeof setInterval> | undefined;
   private entries = new Set<TwWidget>();
 
@@ -54,8 +56,10 @@ class JournalPageWidget extends BaseWidget {
   };
 
   private update(): void {
-    this.today = formatDayKeyLocal(new Date());
-    const journal = readJournal($tw);
+    const now = new Date();
+    if (formatDayKeyLocal(now) !== this.today) this.since = now;
+    this.today = formatDayKeyLocal(now);
+    const journal = readJournal($tw, this.since);
     prepareEntry($tw, journal, this.today);
     this.root?.render(
       <JournalPage
@@ -85,10 +89,10 @@ class JournalPageWidget extends BaseWidget {
     };
   };
 
-  private prepareDay = (day: string): void => prepareEntry($tw, readJournal($tw), day);
+  private prepareDay = (day: string): void => prepareEntry($tw, readJournal($tw, this.since), day);
 
   private writeEntry = (day: string): void => {
-    const entry = readUnwrittenNote($tw.wiki, readJournal($tw).entryOf(day));
+    const entry = readUnwrittenNote($tw.wiki, readJournal($tw, this.since).entryOf(day));
     this.dispatchEvent({ type: "tm-new-tiddler", paramObject: entry });
   };
 
