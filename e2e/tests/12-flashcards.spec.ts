@@ -70,13 +70,13 @@ test("grading a card in a note saves its schedule to disk", async () => {
 test("an Anki deck is reviewed through AnkiConnect without running card scripts", async () => {
   const ui = wiki(app.page);
   await ui.click(button(/Anki · Spanish/));
-  const question = 'iframe[title="Anki card question"]';
+  const question = 'iframe[aria-label="Anki card question"]';
   await expect.poll(() => ui.count({ css: question }), { message: "the Anki card renders" }).toBe(1);
   expect(
     await ui.eval<string | null>(`return doc.querySelector(${JSON.stringify(question)}).getAttribute("sandbox");`),
   ).toBe("");
   await ui.click(button(/Show answer/));
-  await expect.poll(() => ui.count({ css: 'iframe[title="Anki card answer"]' })).toBe(1);
+  await expect.poll(() => ui.count({ css: 'iframe[aria-label="Anki card answer"]' })).toBe(1);
   await capture(app.page, "flashcards-02-anki-answer", [
     "An 'Anki · Spanish' chip is selected and the card frame shows 'perro' above 'dog'.",
     "The grade buttons show Anki's intervals 1m, 6m, 10m and 4d.",

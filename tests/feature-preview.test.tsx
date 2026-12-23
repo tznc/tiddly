@@ -7,7 +7,7 @@ import { TestWiki } from "./test-utils";
 const PREVIEW_ROWS = ["Agents", "Trees", "Tasks", "Collaboration", "Citations", "Canvas", "Flashcards"];
 
 const iframeDisabledPlugins = (): string[] => {
-  const frames = screen.getAllByTitle("TiddlyWiki") as HTMLIFrameElement[];
+  const frames = screen.getAllByLabelText("TiddlyWiki") as HTMLIFrameElement[];
   const src = frames[frames.length - 1].getAttribute("src") ?? "";
   const query = src.split("?")[1] ?? "";
   return JSON.parse(new URLSearchParams(query).get("disabledPlugins") ?? "[]");

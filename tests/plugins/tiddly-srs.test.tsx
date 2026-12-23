@@ -152,15 +152,15 @@ describe("flashcard review", () => {
       await user.click(await iframeQueries.findByRole("button", { name: "Review view" }));
       await user.click(await iframeQueries.findByRole("button", { name: /Anki · Spanish/ }));
 
-      const question = await iframeQueries.findByTitle("Anki card question");
+      const question = await iframeQueries.findByLabelText("Anki card question");
       expect(question.getAttribute("sandbox")).toBe("");
       expect(question.getAttribute("srcdoc")).toContain("perro");
       await user.click(await iframeQueries.findByRole("button", { name: /Show answer/ }));
-      expect((await iframeQueries.findByTitle("Anki card answer")).getAttribute("srcdoc")).toContain("dog");
+      expect((await iframeQueries.findByLabelText("Anki card answer")).getAttribute("srcdoc")).toContain("dog");
       await user.click(await iframeQueries.findByRole("button", { name: /^Good/ }));
 
       await waitFor(() =>
-        expect(iframeQueries.getByTitle("Anki card question").getAttribute("srcdoc")).toContain("gato"),
+        expect(iframeQueries.getByLabelText("Anki card question").getAttribute("srcdoc")).toContain("gato"),
       );
       expect(anki.answers).toEqual([{ cardId: "10", rating: "good" }]);
     } finally {
