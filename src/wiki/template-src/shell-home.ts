@@ -1,4 +1,13 @@
 export const HOME_TITLE = "Home" as const;
+/**
+ * The plugin is `tiddly-dashboard` now, but these titles stay. They are saved in wikis, and other
+ * devices may open the same wiki with a version from before the rename:
+ * - HOME_VIEW_TITLE: in saved links and in `$:/StoryList`. An older version would show a missing tiddler.
+ * - HOME_WIDGET_TAG, HOME_WIDGET_HIDDEN_TAG and `home-widget-priority`: on third-party tiles, and on
+ *   the copy of a tile that hiding it saves. An older version only finds tiles by these names.
+ * - `$:/plugins/tiddly-home/widgets/notes`: the Notes tile. With a new title, a saved copy of the old
+ *   one would show up as a second Notes tile.
+ */
 export const HOME_VIEW_TITLE = "$:/plugins/tiddly-home/ui/HomeView" as const;
 export const HOME_WIDGET_TAG = "$:/tags/HomeWidget" as const;
 export const HOME_WIDGET_HIDDEN_TAG = "$:/tags/HomeWidgetHidden" as const;

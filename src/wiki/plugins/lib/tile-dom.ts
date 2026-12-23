@@ -1,5 +1,5 @@
 /**
- * DOM parts for Home tiles built without React. The classes are in the Home plugin's stylesheet;
+ * DOM parts for Home tiles built without React. The classes are in the dashboard plugin's stylesheet;
  * React and wikitext tiles use the same class names.
  */
 export const tileText = (text: string): HTMLElement => {

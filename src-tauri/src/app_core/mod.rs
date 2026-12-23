@@ -46,7 +46,7 @@ pub(crate) use org::{OrgItem, OrgItemUpdate};
 pub(crate) use plugin_approvals::{
     approval_key, user_approval_key, ApprovalKey, PluginBootState, PluginReview,
 };
-pub(crate) use plugins::{PluginList, DISABLED_PREFIX as PLUGIN_DISABLED_PREFIX};
+pub(crate) use plugins::{disabled_config_titles, PluginList};
 pub(crate) use subwikis::{SubwikiListResponse, SubwikiRecord};
 pub(crate) use sync::{CoreLocal, SYNC_BATCH_SIZE};
 // Only web.rs uses it, and only the web-core crate compiles web.rs.
