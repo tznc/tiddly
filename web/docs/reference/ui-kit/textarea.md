@@ -11,7 +11,7 @@ import KitPlayground from '@site/src/components/KitPlayground';
 
 A text control for several lines. It grows with its content.
 
-<KitPlayground code={"<Textarea id=\"notes\" placeholder=\"What did you think of it?\" />"} />
+<KitPlayground number={1} code={"<Textarea id=\"notes\" placeholder=\"What did you think of it?\" />"} />
 
 ```js title="Plugin JavaScript"
 h(kit.Textarea, { id: "notes", placeholder: "What did you think of it?" })

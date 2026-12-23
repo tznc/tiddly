@@ -3,7 +3,7 @@ import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { LoadContext, Plugin } from "@docusaurus/types";
 import { APP_ROUTES } from "../../src/web/routes";
-import { KIT_PREVIEW_PATH } from "../src/lib/kit-preview";
+import { KIT_PREVIEW_PATH, kitPreviewHeaders } from "../src/lib/kit-preview";
 import {
   APP_SHELL_BASE,
   APP_SHELL_CSS,
@@ -61,7 +61,8 @@ export default function appShell(_context: LoadContext): Plugin {
     async postBuild({ outDir }) {
       const shell = await readFile(path.join(outDir, APP_SHELL_BASE, "index.html"), "utf8");
       await writeFile(path.join(outDir, "_redirects"), pagesRedirects(APP_ROUTES));
-      await writeFile(path.join(outDir, "_headers"), pagesHeaders(APP_ROUTES, await inlineScriptHashes(shell)));
+      const hashes = await inlineScriptHashes(shell);
+      await writeFile(path.join(outDir, "_headers"), pagesHeaders(APP_ROUTES, hashes) + kitPreviewHeaders(hashes));
     },
     configureWebpack(_config, _isServer, { currentBundler }) {
       return {

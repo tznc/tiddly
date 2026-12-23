@@ -82,7 +82,7 @@ export default function AppWindow(): ReactNode {
             <span>Tagged</span>
           </div>
           <article className="tw-card">
-            <h4>Reading list</h4>
+            <div className="tw-h4">Reading list</div>
             <div className="tw-meta">
               <span className="tw-chip">books</span>
               <span className="tw-chip">inbox</span>
@@ -91,7 +91,7 @@ export default function AppWindow(): ReactNode {
             <p>
               Started <em>The Dispossessed</em>. Notes go in <a>Le Guin</a> and the <a>Anarres glossary</a>.
             </p>
-            <h5>Next up</h5>
+            <div className="tw-h5">Next up</div>
             <div className="tw-check is-done">
               <i />
               <span>The Left Hand of Darkness</span>
@@ -108,7 +108,7 @@ export default function AppWindow(): ReactNode {
             </div>
           </article>
           <article className="tw-card">
-            <h4>Journal 11 December</h4>
+            <div className="tw-h4">Journal 11 December</div>
             <div className="tw-meta">
               <span className="tw-chip">journal</span>
               <span>· edited this morning</span>
@@ -117,7 +117,7 @@ export default function AppWindow(): ReactNode {
           </article>
         </div>
         <aside className="tw-inspect">
-          <h6>History</h6>
+          <div className="tw-h6">History</div>
           {VERSIONS.map(({ label, at, on }) => (
             <div key={label} className={on ? "tw-ver is-on" : "tw-ver"}>
               <div>
@@ -126,7 +126,7 @@ export default function AppWindow(): ReactNode {
               </div>
             </div>
           ))}
-          <h6 className="tw-gap">File</h6>
+          <div className="tw-h6 tw-gap">File</div>
           <div className="tw-file">
             <b>Reading list.md</b>
             {"\n---\ntags: [books, inbox]\n---"}
@@ -158,7 +158,7 @@ export function PhoneWindow(): ReactNode {
       </div>
       <div className="tw-river">
         <article className="tw-card">
-          <h4>Reading list</h4>
+          <div className="tw-h4">Reading list</div>
           <div className="tw-meta">
             <span className="tw-chip">books</span>
             <span className="tw-chip">inbox</span>
@@ -166,7 +166,7 @@ export function PhoneWindow(): ReactNode {
           <p>
             Started <em>The Dispossessed</em>. Notes go in <a>Le Guin</a> and the <a>Anarres glossary</a>.
           </p>
-          <h5>Next up</h5>
+          <div className="tw-h5">Next up</div>
           <div className="tw-check is-done">
             <i />
             <span>The Left Hand of Darkness</span>

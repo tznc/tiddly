@@ -11,7 +11,7 @@ import KitPlayground from '@site/src/components/KitPlayground';
 
 A label for one control. Use `FieldLabel` inside a `Field`; use `Label` for a control that stands alone, such as a checkbox in a toolbar.
 
-<KitPlayground code={"<Label htmlFor=\"pinned\">Pinned</Label>"} />
+<KitPlayground number={1} code={"<Label htmlFor=\"pinned\">Pinned</Label>"} />
 
 ```js title="Plugin JavaScript"
 h(kit.Label, { htmlFor: "pinned" }, "Pinned")

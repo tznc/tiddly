@@ -39,7 +39,7 @@ Rules:
 
 ## Callbacks and state
 
-Kit components take React's event props. A callback runs when the user acts, and the component re-renders when its state changes. The examples are live: edit them and the result updates.
+Respond to clicks and typing, and save what the user enters to the wiki. Kit components take React's event props: a callback runs when the user acts, and the component re-renders when its state changes. The examples are live: edit them and the result updates.
 
 In a widget, `node` is the DOM node the widget owns and `wiki` is `this.wiki`. Here, `wiki` keeps its tiddlers in memory and starts with one, `Reading list`.
 
