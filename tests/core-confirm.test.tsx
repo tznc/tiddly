@@ -1,7 +1,7 @@
 import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
-import { TestWiki } from "./test-utils";
+import { TestWiki, WITHOUT_TRASH } from "./test-utils";
 
 const confirmOnMacOs = () => false;
 const SHADOW = "$:/core/ui/ControlPanel/Info";
@@ -25,10 +25,10 @@ describe("questions that TiddlyWiki core asks", () => {
     wiki = undefined;
   });
 
-  const openWith = async (tiddlers: Record<string, unknown>[]) => {
+  const openWith = async (tiddlers: Record<string, unknown>[], options?: typeof WITHOUT_TRASH) => {
     render(<App />);
     wiki = new TestWiki();
-    const session = await wiki.open();
+    const session = await wiki.open(options);
     session.iframeWin.confirm = confirmOnMacOs;
     const { $tw } = session.iframeWin as Window & { $tw?: any };
     for (const fields of tiddlers) $tw.wiki.addTiddler(new $tw.Tiddler(fields));
@@ -52,7 +52,10 @@ describe("questions that TiddlyWiki core asks", () => {
   });
 
   it("deletes a note from More actions only after the dialog", async () => {
-    const { answer, iframeQueries, send, user, wikiOf } = await openWith([{ title: "Plan", text: "body" }]);
+    const { answer, iframeQueries, send, user, wikiOf } = await openWith(
+      [{ title: "Plan", text: "body" }],
+      WITHOUT_TRASH,
+    );
     send("tm-navigate", "Plan");
     const press = async () => {
       const frame = await waitFor(() => {
