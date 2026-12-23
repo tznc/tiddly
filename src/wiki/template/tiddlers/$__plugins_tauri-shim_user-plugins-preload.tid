@@ -16,11 +16,13 @@ type: text/plain
   }
   if (!Array.isArray(packs) || packs.length === 0) return;
   /* A preloaded plugin can throw while TiddlyWiki boots. Report it so the shell can
-   * reboot in safe mode (installed plugins off) instead of leaving a broken wiki. */
-  var reported = false;
+   * reboot in safe mode (installed plugins off) instead of leaving a broken wiki. The
+   * startup tasks run in one go, so boot is over once the task that draws the page and
+   * the tasks after it have ended. */
+  var booting = true;
   window.addEventListener("error", function (event) {
-    if (reported || (window.$tw && window.$tw.rootWidget)) return;
-    reported = true;
+    if (!booting) return;
+    booting = false;
     try {
       window.parent.postMessage({ type: "tiddly:boot-error", message: String(event.message || "") }, "*");
     } catch (error) {
@@ -28,6 +30,12 @@ type: text/plain
     }
   });
   window.$tw = window.$tw || Object.create(null);
+  window.$tw.hooks = window.$tw.hooks || { names: {} };
+  window.$tw.hooks.names["th-page-refreshed"] = [
+    function () {
+      if (booting) setTimeout(function () { booting = false; });
+    }
+  ];
   var preload = window.$tw.preloadTiddlers || [];
   packs.forEach(function (fields) {
     if (fields && typeof fields.title === "string" && typeof fields.text === "string") {

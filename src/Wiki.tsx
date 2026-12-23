@@ -210,9 +210,14 @@ function Wiki({ wikiId }: WikiProps) {
         {safeMode && (
           <div
             role="status"
-            className="flex items-center justify-between gap-4 border-b border-border bg-muted px-4 py-2 text-sm"
+            className="flex flex-wrap items-center justify-end gap-2 border-b border-border bg-muted px-4 py-2 text-sm max-md:[&_button]:h-11"
           >
-            <span>Safe mode: an installed plugin stopped the wiki from starting, so installed plugins are off.</span>
+            <span className="min-w-60 flex-1">
+              Safe mode: an installed plugin stopped the wiki from starting, so installed plugins are off.
+            </span>
+            <Button size="sm" onClick={() => openSettings()}>
+              Open plugin settings
+            </Button>
             <Button size="sm" variant="outline" onClick={() => setSafeMode(false)}>
               Restart normally
             </Button>
