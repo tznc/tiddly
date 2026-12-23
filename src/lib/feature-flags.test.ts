@@ -55,6 +55,13 @@ describe("feature flags", () => {
     expect(isFeatureEnabled("tree", dev)).toBe(false);
   });
 
+  it("keeps the choice a user made for AI Agents under its old name, until they choose again", () => {
+    localStorage.setItem("tiddly.featurePreview.boards", "true");
+    expect(isFeatureEnabled("ai", release)).toBe(true);
+    setFeatureEnabled("ai", false);
+    expect(isFeatureEnabled("ai", release)).toBe(false);
+  });
+
   it("ignores a stored value that is not true or false", () => {
     localStorage.setItem("tiddly.featurePreview.tree", "maybe");
     expect(isFeatureEnabled("tree", dev)).toBe(true);

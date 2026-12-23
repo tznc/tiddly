@@ -78,9 +78,12 @@ const packageFlags = (pkg as { featureFlags?: Record<string, unknown> }).feature
 export const featureDefault = (id: PreviewFeatureId, env: FlagEnv = buildEnv): boolean =>
   env.dev || packageFlags[id] === true;
 
+/** Where the "ai" preview kept its override while its id was "boards". */
+const OLD_AI_KEY = "tiddly.featurePreview.boards";
+
 const featureOverride = (id: PreviewFeatureId): boolean | null => {
   try {
-    const value = localStorage.getItem(storageKey(id));
+    const value = localStorage.getItem(storageKey(id)) ?? (id === "ai" ? localStorage.getItem(OLD_AI_KEY) : null);
     return value === "true" ? true : value === "false" ? false : null;
   } catch {
     return null;
