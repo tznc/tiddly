@@ -5,14 +5,17 @@ const TIME_LIMIT_MS = 15_000;
 
 const scans = new Map<string, { text: string; scan: Promise<ScanFinding[]> }>();
 
+/** Why there is no answer, in words for the person. */
+class NoAnswer extends Error {}
+
 const run = (title: string, text: string) => {
   let worker: Worker | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   return new Promise<ScanFinding[]>((resolve, reject) => {
-    timer = setTimeout(() => reject(new Error("took too long")), TIME_LIMIT_MS);
+    timer = setTimeout(() => reject(new NoAnswer("took too long")), TIME_LIMIT_MS);
     worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     worker.addEventListener("message", ({ data }: MessageEvent<ScanFinding[]>) => resolve(data));
-    worker.addEventListener("error", () => reject(new Error("the check stopped early")));
+    worker.addEventListener("error", () => reject(new NoAnswer("the check stopped early")));
     worker.postMessage({ title, text });
   }).finally(() => {
     clearTimeout(timer);
@@ -27,9 +30,10 @@ const run = (title: string, text: string) => {
 export const scanPlugin = ({ title = "", text = "" }: Record<string, string>): Promise<ScanFinding[]> => {
   const last = scans.get(title);
   if (last?.text === text) return last.scan;
-  const scan = run(title, text).catch((error: Error): ScanFinding[] => {
+  const scan = run(title, text).catch((error: unknown): ScanFinding[] => {
     scans.delete(title);
-    return [{ kind: "unchecked", tiddler: title, line: 1, excerpt: "", detail: error.message }];
+    const detail = error instanceof NoAnswer ? error.message : "the check could not start";
+    return [{ kind: "unchecked", tiddler: title, line: 1, excerpt: "", detail }];
   });
   scans.set(title, { text, scan });
   return scan;

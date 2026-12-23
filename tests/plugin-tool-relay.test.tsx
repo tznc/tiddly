@@ -138,12 +138,22 @@ describe("plugin tool relay", () => {
       answer(9, { ok: true, risks: [] });
       emitEvent("plugin-tool-request", { id: 10, name: "plugin_write", arguments: { slug: "today" } });
       answer(10, { title: plugin, validation: { ok: true, risks: [] } });
+      emitEvent("plugin-tool-request", {
+        id: 11,
+        name: "plugin_validate",
+        arguments: { plugin: "$:/plugins/builtin" },
+      });
+      answer(11, { ok: true, risks: [] });
     });
 
     const risks = [{ tiddler: `${plugin}/a.js`, message: "Connect to the internet (line 1)." }];
-    await waitFor(() => expect(replies.size).toBe(2));
+    await waitFor(() => expect(replies.size).toBe(3));
     expect(replies.get(9)).toEqual({ ok: true, risks });
     expect(replies.get(10)).toEqual({ title: plugin, validation: { ok: true, risks } });
+    expect(replies.get(11)).toEqual({
+      ok: true,
+      risks: [{ tiddler: "$:/plugins/builtin", message: "Not checked: this wiki has no saved copy of it." }],
+    });
   }, 30000);
 
   it("asks the user to approve a pack and tells the agent the answer", async () => {

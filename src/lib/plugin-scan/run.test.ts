@@ -42,10 +42,12 @@ describe("scanPlugin", () => {
       "Worker",
       class {
         constructor() {
-          throw new Error("blocked");
+          throw new Error("Failed to construct 'Worker'");
         }
       },
     );
-    expect(await scanPlugin(pack("blocked"))).toMatchObject([{ kind: "unchecked", detail: "blocked" }]);
+    expect(await scanPlugin(pack("blocked"))).toMatchObject([
+      { kind: "unchecked", detail: "the check could not start" },
+    ]);
   });
 });
