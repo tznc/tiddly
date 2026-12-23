@@ -181,11 +181,11 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     savedTextRef.current = draftRef.current;
   };
 
+  /** Runs when the text loses focus. The focus stays where it went, so the next keys do not reach the board. */
   const commitEdit = (): void => {
     if (!editingTitle) return;
     saveDraft();
     setEditingTitle(null);
-    focusBoard();
   };
 
   /** Ends the edit when focus leaves both the text and the toolbar. */
@@ -335,7 +335,6 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 
   const handlers: CardHandlers = {
     addChild,
-    commitEdit,
     cancelEdit,
     editBlur: handleEditBlur,
     leaveToToolbar: focusToolbar,
@@ -427,7 +426,6 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 /** What a card needs from the board. */
 interface CardHandlers {
   addChild: (parent: string) => void;
-  commitEdit: () => void;
   cancelEdit: () => void;
   editBlur: (event: ReactFocusEvent<HTMLElement>) => void;
   leaveToToolbar: () => void;
@@ -538,10 +536,7 @@ const Card = memo(function Card({ title, text, selected, editing, dimmed, handle
             if (event.key === "Tab" && !event.shiftKey) {
               event.preventDefault();
               board().leaveToToolbar();
-            } else if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-              event.preventDefault();
-              board().commitEdit();
-            } else if (event.key === "Escape") {
+            } else if (event.key === "Escape" || ((event.metaKey || event.ctrlKey) && event.key === "Enter")) {
               event.preventDefault();
               board().cancelEdit();
             }
