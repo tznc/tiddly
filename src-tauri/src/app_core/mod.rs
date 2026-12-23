@@ -1318,8 +1318,12 @@ impl WikiStore {
         self.tiddlers
             .values()
             .map(|stored| {
-                let mut fields = stored.fields.clone();
-                fields.remove("text");
+                let mut fields: TwFields = stored
+                    .fields
+                    .iter()
+                    .filter(|(name, _)| name.as_str() != "text")
+                    .map(|(name, value)| (name.clone(), value.clone()))
+                    .collect();
                 fields.insert("bag".to_string(), DEFAULT_BAG.to_string());
                 fields.insert("revision".to_string(), self.window_revision(stored));
                 fields

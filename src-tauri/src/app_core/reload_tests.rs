@@ -1,4 +1,5 @@
-//! `reload_from_disk` reads only the files that changed since the last load.
+//! `reload_from_disk` reads only the files that changed since the last load,
+//! and the skinny list the syncer polls leaves out every body.
 
 use std::{
     io,
@@ -156,4 +157,18 @@ fn changes_beside_an_unreadable_file_are_reported_once_it_is_gone() {
     assert_eq!(store.get_tiddler("C").unwrap()["text"], "first");
     fs.remove_file(&note_path("Broken")).unwrap();
     assert_eq!(edited_titles(&mut store), vec!["A", "Added"]);
+}
+
+#[test]
+fn skinny_tiddlers_keep_every_field_but_the_body_and_add_the_bag() {
+    let (fs, mut store) = store_with(&[]);
+    fs.write(&note_path("A"), b"title: A\ntags: x\ncustom: 1\n\nbody")
+        .unwrap();
+    store.reload_from_disk().unwrap();
+    let skinny = store.get_skinny_tiddlers();
+    let a = skinny.iter().find(|fields| fields["title"] == "A").unwrap();
+    assert!(!a.contains_key("text"));
+    assert_eq!(a["tags"], "x");
+    assert_eq!(a["custom"], "1");
+    assert_eq!(a["bag"], super::DEFAULT_BAG);
 }
