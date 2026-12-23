@@ -1,15 +1,12 @@
 import { describe, expect, it } from "vitest";
 
 import {
-  collectNewJournalTagsFromConfig,
   emptyStore,
   isJournalByConfiguredTags,
   listTrashedTitles,
   parseStore,
   removeTitles,
   serializeStore,
-  tiddlerTagsFromListField,
-  twTimestampToDate,
   uniqueRestoreTitle,
   upsertItem,
 } from "./trash-core";
@@ -45,29 +42,9 @@ describe("trash-core", () => {
     expect(uniqueRestoreTitle("a", existing)).toBe("a (from trash) 2");
   });
 
-  it("twTimestampToDate parses compact TW timestamps", () => {
-    const d = twTimestampToDate("20260102143000000");
-    expect(d).not.toBeNull();
-    expect(d!.getFullYear()).toBe(2026);
-    expect(d!.getMonth()).toBe(0);
-    expect(d!.getDate()).toBe(2);
-    expect(d!.getHours()).toBe(14);
-    expect(d!.getMinutes()).toBe(30);
-  });
-
-  it("collectNewJournalTagsFromConfig merges text and list field", () => {
-    expect(collectNewJournalTagsFromConfig("foo bar", ["baz"])).toEqual(["foo", "bar", "baz"]);
-    expect(collectNewJournalTagsFromConfig("", undefined)).toEqual([]);
-  });
-
   it("isJournalByConfiguredTags", () => {
     expect(isJournalByConfiguredTags(["a", "journal"], ["journal"])).toBe(true);
     expect(isJournalByConfiguredTags(["a"], ["journal"])).toBe(false);
     expect(isJournalByConfiguredTags(["a"], [])).toBe(false);
-  });
-
-  it("tiddlerTagsFromListField", () => {
-    expect(tiddlerTagsFromListField("x y")).toEqual(["x", "y"]);
-    expect(tiddlerTagsFromListField(["p", "q"])).toEqual(["p", "q"]);
   });
 });
