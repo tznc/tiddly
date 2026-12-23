@@ -73,6 +73,8 @@ export const PublishHost = ({ wikiId }: { wikiId: string }) => {
     if (!open) return;
     setResult(null);
     setError(null);
+    // The last list can be another sub wiki's, so nothing is published until this one is read.
+    setSelection(null);
     refresh().catch((e) => setError(message(e)));
     publishTiddlers()
       .then(async (all) => {

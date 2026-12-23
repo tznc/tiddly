@@ -167,6 +167,13 @@ describe("PublishDialog", () => {
     expect(p.onUnpublish).toHaveBeenCalledWith("notes");
   });
 
+  it("waits for the wiki's tiddlers before it can publish", () => {
+    render(<PublishDialog {...props({ selection: null })} />);
+    expect(screen.getByText("Reading your tiddlers…")).toBeTruthy();
+    expect((screen.getByLabelText("Leave out tiddlers tagged") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Publish" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
   it("starts from the wiki's saved settings", async () => {
     const saved = { slug: "trips", mode: "interactive" as const, excludeTags: ["private", "drafts"], home: "Home" };
     const p = props({ saved });

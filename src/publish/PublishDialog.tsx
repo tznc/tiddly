@@ -217,7 +217,7 @@ export const PublishDialog = (props: PublishDialogProps) => {
                 id="publish-tags"
                 className={TOUCH}
                 value={tagText}
-                disabled={busy}
+                disabled={busy || !selection}
                 onChange={(e) => {
                   setTagText(e.target.value);
                   props.onPreview(parseTags(e.target.value));
@@ -225,6 +225,7 @@ export const PublishDialog = (props: PublishDialogProps) => {
               />
             </Field>
 
+            {!selection && !props.error && <p className="text-sm">Reading your tiddlers…</p>}
             {selection && (
               <div className="grid gap-2 rounded-md border p-3 text-sm">
                 <p className="font-medium">
@@ -268,7 +269,7 @@ export const PublishDialog = (props: PublishDialogProps) => {
 
             <Button
               className={TOUCH}
-              disabled={busy || slugProblem !== null}
+              disabled={busy || !selection || slugProblem !== null}
               onClick={() => void props.onPublish({ slug, mode, excludeTags: parseTags(tagText), home })}
             >
               {props.ownSlugs.includes(slug) && published.some((w) => w.slug === slug && w.live)
