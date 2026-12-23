@@ -134,7 +134,7 @@ describe("serveCore", () => {
   it("saves nothing more once the wiki is deleted, so its notes do not come back", async () => {
     const save = vi.fn(async () => {});
     const remove = vi.fn(async () => {});
-    const handle = serveCore(async () => core(), save, undefined, remove);
+    const handle = serveCore(async () => core(), save, undefined, undefined, remove);
     await expect(handle({ id: 1, cmd: "web_delete_wiki", args: "{}" })).resolves.toEqual({ id: 1, result: "null" });
     await expect(handle({ id: 2, cmd: "tw_put_tiddler", args: "{}" })).resolves.toEqual({
       id: 2,
@@ -149,6 +149,7 @@ describe("serveCore", () => {
     const handle = serveCore(
       async () => core(),
       save,
+      undefined,
       undefined,
       async () => {
         throw new Error("storage is busy");
