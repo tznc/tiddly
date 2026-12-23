@@ -11,7 +11,7 @@ import {
   startPage,
   type ActionWiki,
 } from "./dashboard-actions";
-import { readTiles } from "./dashboard-core";
+import { readTiles, resizeTile } from "./dashboard-core";
 import { tileChoices } from "./tile-choices";
 
 const require = createRequire(import.meta.url);
@@ -67,15 +67,42 @@ describe("dashboard actions", () => {
     expect(readTiles(wiki.parseTiddler("Home copy").tree)).toEqual(tiles);
   });
 
-  it("changes only the tiles of a dashboard and keeps the text around them", () => {
-    const tiles = '<$tiddly-dashboard>\n<$tile note="A"/>\n<$tile list=<<mine>> title="B"/>\n</$tiddly-dashboard>';
-    add("Reading", { tags: "$:/tags/Dashboard", color: "red", text: `Before\n\n${tiles}\n\nAfter` });
-    const [first, second] = readTiles(wiki.parseTiddler("Reading").tree, text("Reading"));
-    saveTiles(wiki, "Reading", [second, { ...first, size: "wide" }]);
+  const reading = (inner: string) => `Before\n\n<$tiddly-dashboard class="x">\n${inner}\n</$tiddly-dashboard>\n\nAfter`;
+  const addReading = (inner: string) => {
+    add("Reading", { tags: "$:/tags/Dashboard", color: "red", text: reading(inner) });
+    return readTiles(wiki.parseTiddler("Reading").tree, text("Reading"));
+  };
+
+  it("keeps everything it does not understand as it was written", () => {
+    const [a, b, c] = addReading(
+      `<!-- books -->\n<$tile   list=<<mine>> color='red'>in</$tile>\n!! Heading\n<$list filter="x"><$tile note="B" size=<<s>> z="1"/></$list>\n<$tile chart="c"/>\ntail`,
+    );
+    saveTiles(wiki, "Reading", [c, resizeTile(a, "wide"), resizeTile(b, ""), { note: "New" }]);
     expect(text("Reading")).toBe(
-      'Before\n\n<$tiddly-dashboard>\n<$tile title="B" list=<<mine>>/>\n<$tile note="A" size="wide"/>\n</$tiddly-dashboard>\n\nAfter',
+      reading(
+        `<!-- books -->\n<$tile chart="c"/>\n!! Heading\n<$list filter="x"><$tile size="wide"   list=<<mine>> color='red'>in</$tile></$list>\n<$tile note="B" z="1"/>\ntail\n<$tile note="New"/>`,
+      ),
     );
     expect(wiki.getTiddler("Reading")?.fields.color).toBe("red");
+  });
+
+  it("removes only the tile that was removed", () => {
+    const [, b, c] = addReading('<!-- one -->\n<$tile note="A"/>\n<!-- two -->\n<$tile note="B"/>\n<$tile note="C"/>');
+    saveTiles(wiki, "Reading", [b, c]);
+    expect(text("Reading")).toBe(reading('<!-- one -->\n<!-- two -->\n<$tile note="B"/>\n<$tile note="C"/>'));
+  });
+
+  it("keeps the place and size of a tile that is hidden on Home", () => {
+    add("$:/b", { tags: "$:/tags/HomeWidget $:/tags/HomeWidgetHidden" });
+    const home = (...tiles: string[]) => ["<$tiddly-home-grid>", ...tiles, "</$tiddly-home-grid>"].join("\n");
+    add(HOME_VIEW_TITLE, {
+      text: home('<$tile show="$:/a"/>', '<$tile show="$:/b" size="full"/>', '<$tile note="C"/>'),
+    });
+    const [a, , c] = readTiles(wiki.parseTiddler(HOME_VIEW_TITLE).tree, text(HOME_VIEW_TITLE));
+    saveTiles(wiki, HOME_VIEW_TITLE, [c, a]);
+    expect(text(HOME_VIEW_TITLE)).toBe(
+      home('<$tile note="C"/>', '<$tile show="$:/b" size="full"/>', '<$tile show="$:/a"/>'),
+    );
   });
 
   it("adds tiles to a dashboard that has no list of them yet", () => {

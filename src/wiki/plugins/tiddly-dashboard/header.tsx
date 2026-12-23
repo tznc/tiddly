@@ -26,6 +26,7 @@ export interface HeaderProps {
   isHome: boolean;
   /** False for Home's tiles inside an ordinary note, which has its own menu. */
   hasMenu: boolean;
+  canEdit: boolean;
   isStart: boolean;
   /** Start with the name open for editing, as a new dashboard does. */
   startRenaming: boolean;
@@ -102,8 +103,8 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
       {renaming ? <NameField title={title} rename={props.rename} close={() => setRenaming(false)} /> : <h1>{title}</h1>}
       <div className="ml-auto flex flex-wrap justify-end gap-2">
         {props.editing && props.undo && <Button onClick={props.undo}>Undo</Button>}
-        {props.editing && !props.emptySlot && <AddTile {...props.addTile} />}
-        {props.hasMenu && !props.emptySlot && (
+        {props.editing && props.canEdit && !props.emptySlot && <AddTile {...props.addTile} />}
+        {props.hasMenu && props.canEdit && !props.emptySlot && (
           <Button aria-pressed={props.editing} onClick={() => props.setEditing(!props.editing)}>
             {!props.editing && <LayoutDashboard aria-hidden />} {props.editing ? "Done" : "Edit tiles"}
           </Button>
@@ -156,7 +157,7 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
       {props.tools.map(({ slot, ...tool }, index) => (
         <Fragment key={index}>{createPortal(<TileTools {...tool} />, slot)}</Fragment>
       ))}
-      {props.emptySlot && createPortal(<AddTile {...props.addTile} />, props.emptySlot)}
+      {props.canEdit && props.emptySlot && createPortal(<AddTile {...props.addTile} />, props.emptySlot)}
       <Dialog open={resetting} onOpenChange={setResetting}>
         <DialogContent className="gap-3 sm:max-w-md">
           <DialogTitle>Reset Home?</DialogTitle>
