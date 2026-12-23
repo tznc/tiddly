@@ -71,8 +71,12 @@ test("inlineScriptHashes hashes each inline script and skips external ones", asy
   assert.deepEqual(await inlineScriptHashes(html), [`'sha256-${digest}'`]);
 });
 
+test("pagesHeaders caches content-hashed build assets for a year", () => {
+  assert.match(pagesHeaders([], []), /^\/assets\/\*\n {2}Cache-Control: public, max-age=31536000, immutable\n/);
+});
+
 test("pagesHeaders gives every app page the CSP and noindex, but not the wiki iframe", () => {
-  const headers = pagesHeaders(["/try", "/invite/*"], ["'sha256-abc='"]);
+  const headers = pagesHeaders(["/try", "/invite/*"], ["'sha256-abc='"]).replace(/^\/assets\/\*\n.*\n/, "");
   assert.equal(
     headers,
     ["/app/", "/try/", "/invite/*"]
