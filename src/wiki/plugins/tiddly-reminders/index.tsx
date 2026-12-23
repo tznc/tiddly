@@ -69,7 +69,7 @@ RemindersManagerWidget.prototype.execute = function () {};
 RemindersManagerWidget.prototype.refresh = function () {
   return false;
 };
-RemindersManagerWidget.prototype.destroy = function (this: WidgetInstance) {
+RemindersManagerWidget.prototype.onDestroy = function (this: WidgetInstance) {
   this.__remindersRoot?.unmount?.();
   this.__remindersRoot = null;
 };
