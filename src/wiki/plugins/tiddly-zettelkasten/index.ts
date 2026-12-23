@@ -35,6 +35,7 @@ import {
   ZETTELKASTEN_VIEW_TITLE,
   type ZettelType,
 } from "./zettel-core";
+import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
 
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -473,62 +474,37 @@ ZettelkastenHomeWidget.prototype.renderSummary = function (this: ZettelkastenHom
   const titles = listZettelTitles(wiki);
   const groups = groupZettelsByType(titles, (title) => wiki.getTiddler(title)?.fields);
 
-  const heading = document.createElement("h2");
-  heading.textContent = "Zettelkasten";
-  heading.style.cssText = "margin:0 0 8px;font-size:14px;";
-  container.appendChild(heading);
+  container.appendChild(
+    tileText(
+      titles.length === 0
+        ? "No notes yet."
+        : `${titles.length} note${titles.length === 1 ? "" : "s"} · ${groups.fleeting.length} fleeting · ${groups.literature.length} literature · ${groups.permanent.length} permanent`,
+    ),
+  );
 
-  const count = document.createElement("p");
-  count.textContent =
-    titles.length === 0
-      ? "No notes yet."
-      : `${titles.length} note${titles.length === 1 ? "" : "s"} · ${groups.fleeting.length} fleeting · ${groups.literature.length} literature · ${groups.permanent.length} permanent`;
-  count.style.cssText = "margin:0 0 10px;color:var(--foreground);font-size:12.5px;";
-  container.appendChild(count);
-
-  const actions = document.createElement("div");
-  actions.style.cssText = "display:flex;gap:8px;flex-wrap:wrap;";
-
-  const newBtn = document.createElement("button");
-  newBtn.type = "button";
-  newBtn.className = "tc-btn";
-  newBtn.textContent = "New Zettel";
-  newBtn.onclick = () => {
-    NewZettelWidget.prototype.invokeAction.call({
-      wiki,
-      dispatchEvent: (event: Record<string, unknown>) => this.dispatchEvent(event),
-      zettelType: DEFAULT_ZETTEL_TYPE,
-      storyTitle: "$:/StoryList",
-    } as unknown as WidgetInstance & NewZettelAttrs);
-  };
-  actions.appendChild(newBtn);
-
-  if (titles.length > 0) {
-    const randomBtn = document.createElement("button");
-    randomBtn.type = "button";
-    randomBtn.className = "tc-btn";
-    randomBtn.textContent = "Rediscover a note";
-    randomBtn.onclick = () => {
-      RandomZettelWidget.prototype.invokeAction.call({
+  const actions = [
+    tileButton("New Zettel", () => {
+      NewZettelWidget.prototype.invokeAction.call({
         wiki,
         dispatchEvent: (event: Record<string, unknown>) => this.dispatchEvent(event),
-        actionTiddler: undefined,
+        zettelType: DEFAULT_ZETTEL_TYPE,
         storyTitle: "$:/StoryList",
-      } as unknown as WidgetInstance & RandomZettelAttrs);
-    };
-    actions.appendChild(randomBtn);
+      } as unknown as WidgetInstance & NewZettelAttrs);
+    }),
+  ];
+  if (titles.length > 0) {
+    actions.push(
+      tileButton("Rediscover a note", () => {
+        RandomZettelWidget.prototype.invokeAction.call({
+          wiki,
+          dispatchEvent: (event: Record<string, unknown>) => this.dispatchEvent(event),
+          actionTiddler: undefined,
+          storyTitle: "$:/StoryList",
+        } as unknown as WidgetInstance & RandomZettelAttrs);
+      }),
+    );
   }
-
-  const openBtn = document.createElement("button");
-  openBtn.type = "button";
-  openBtn.className = "tc-btn";
-  openBtn.textContent = "Open Zettelkasten";
-  openBtn.onclick = () => {
-    this.dispatchEvent({ type: "tm-navigate", navigateTo: ZETTELKASTEN_VIEW_TITLE });
-  };
-  actions.appendChild(openBtn);
-
-  container.appendChild(actions);
+  container.appendChild(tileGroup("tiddly-tile-actions", actions));
 };
 
 if (typeof $tw !== "undefined" && $tw.browser) {

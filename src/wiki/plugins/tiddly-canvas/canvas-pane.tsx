@@ -38,7 +38,7 @@ export const CanvasPane = ({ onOpen }: { onOpen?: (title: string) => void }): Re
 
   return (
     <section aria-label="Canvas" className="flex h-full flex-col border-r border-border bg-background">
-      <header className="flex h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3">
+      <header className="flex min-h-12 shrink-0 items-center gap-2 border-b border-border bg-card px-3 py-0.5">
         <NativeSelect
           size="sm"
           aria-label="Canvas"
@@ -58,7 +58,7 @@ export const CanvasPane = ({ onOpen }: { onOpen?: (title: string) => void }): Re
         <div className="flex-1" />
         <Button onClick={act(() => openCanvas(createCanvas()))}>New canvas</Button>
         <Button variant="ghost" aria-label="Close canvas" onClick={act(() => openCanvas(""))}>
-          <XIcon aria-hidden className="size-4" />
+          <XIcon aria-hidden />
         </Button>
       </header>
       <div className="relative min-h-0 flex-1 overflow-hidden">

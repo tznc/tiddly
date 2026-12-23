@@ -24,6 +24,8 @@ Inspect the current-tiddler command contract used by built-in plugins.
 | `placeholder` | Optional prompt during option selection |
 | `run(title, value)` | Called with the active title and optional selected value. The return value is unused. |
 
+To add a **New …** command, offer a [note type](../plugin-api/anchors.md#note-types) instead. It needs no JavaScript.
+
 ## Inspect registrations
 
 In a JavaScript module running inside the wiki, list the registered IDs with the following expression. An empty array can mean that registration has yet to run.

@@ -68,6 +68,15 @@ describe("PublishDialog", () => {
     expect(screen.getByText("pub.tiddly.app/alice/notes/")).toBeTruthy();
   });
 
+  it("says which images go along, when the wiki has any", () => {
+    const { rerender } = render(<PublishDialog {...props()} />);
+    const line = "An image is public only if one of these tiddlers shows it.";
+    expect(screen.queryByText(line)).toBeNull();
+    const snapshot = { tiddlers: [...tiddlers, { title: "Photo", type: "image/png" }], defaultHome: () => "" };
+    rerender(<PublishDialog {...props({ snapshot })} />);
+    expect(screen.getByText(line)).toBeTruthy();
+  });
+
   it("previews and publishes with the same excluded tags", async () => {
     const p = props();
     render(<PublishDialog {...p} />);
