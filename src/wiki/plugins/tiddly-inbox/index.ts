@@ -73,6 +73,7 @@ interface WidgetInstance {
   refresh?(changedTiddlers: Record<string, boolean>): boolean;
   render(parent: Element, nextSibling: Element | null): void;
   execute(): void;
+  dispatchEvent(event: Record<string, unknown>): boolean;
   domNodes: Element[];
   parentDomNode?: Element | null;
   invokeAction(triggeringWidget: unknown, event: unknown): boolean;
