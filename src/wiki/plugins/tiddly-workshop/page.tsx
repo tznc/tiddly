@@ -1,4 +1,5 @@
 import { type FormEvent, type ReactElement, useEffect, useRef, useState } from "react";
+import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import {
   Dialog,
@@ -27,7 +28,7 @@ import { CodeEditor } from "./editor";
 import { buildWorkshopPack } from "./pack";
 import { addFiles, Console, FilesPanel, NotesPanel, SettingsPanel } from "./panels";
 import { useLivePreview } from "./preview";
-import { TurnOn } from "./turn-on";
+import { statusLabel, TurnOn } from "./turn-on";
 
 export interface WorkshopStore {
   drafts: () => Draft[];
@@ -35,6 +36,9 @@ export interface WorkshopStore {
   save: (draft: Draft) => void;
   remove: (draft: Draft) => void;
   status: (draft: Draft) => DraftStatus;
+  /** Whether the wiki runs this plugin now, also in an older version. */
+  isOn: (draft: Draft) => boolean;
+  canTurnOn: boolean;
   /** Saves the draft as a plugin and asks the app to review it. */
   turnOn: (draft: Draft) => Promise<void>;
 }
@@ -46,13 +50,18 @@ export type WorkshopWiki = DraftWiki & {
 
 /** What the app shell gives the wiki: the bridge, and the plugins this wiki booted with. */
 interface Shell {
-  __TW_TAURI_BRIDGE__?: { tw_put_tiddler: (title: string, fields: Record<string, string>) => Promise<unknown> };
+  __TW_TAURI_BRIDGE__?: {
+    tw_put_tiddler: (title: string, fields: Record<string, string>) => Promise<unknown>;
+    can_turn_on_plugins?: () => boolean;
+  };
   __TIDDLY_BOOT_PLUGINS__?: { title?: string; text?: string }[];
 }
 
 /** Drafts kept as tiddlers in the user's wiki. `sync` reads back what the app saved. */
 export const wikiStore = (wiki: WorkshopWiki, shell: Shell, sync: () => void): WorkshopStore => {
   const save = (draft: Draft) => wiki.addTiddler(draftFields(draft));
+  const running = ({ slug }: Draft) =>
+    shell.__TIDDLY_BOOT_PLUGINS__?.find(({ title }) => title === packTitleOf(slug))?.text;
   return {
     drafts: () => listDrafts(wiki),
     create: (name) => {
@@ -66,11 +75,11 @@ export const wikiStore = (wiki: WorkshopWiki, shell: Shell, sync: () => void): W
       wiki.deleteTiddler(packTitleOf(slug));
     },
     status: (draft) => {
-      const title = packTitleOf(draft.slug);
-      const running = shell.__TIDDLY_BOOT_PLUGINS__?.find((pack) => pack.title === title)?.text;
-      const disabled = wiki.getTiddler(`$:/config/Plugins/Disabled/${title}`)?.fields.text === "yes";
-      return draftStatus(draft, packFields(wiki, draft.slug), running, disabled);
+      const disabled = wiki.getTiddler(`$:/config/Plugins/Disabled/${packTitleOf(draft.slug)}`)?.fields.text === "yes";
+      return draftStatus(draft, packFields(wiki, draft.slug), running(draft), disabled);
     },
+    isOn: (draft) => running(draft) !== undefined,
+    canTurnOn: shell.__TW_TAURI_BRIDGE__?.can_turn_on_plugins?.() !== false,
     turnOn: async (draft) => {
       const title = packTitleOf(draft.slug);
       const bridge = shell.__TW_TAURI_BRIDGE__;
@@ -209,6 +218,7 @@ const Workspace = ({
         <TurnOn
           draft={draft}
           status={store.status}
+          canTurnOn={store.canTurnOn}
           working={problem === null}
           turnOn={(current) => {
             flush();
@@ -340,7 +350,10 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
             <li key={draft.slug} className="flex items-center gap-2 rounded-md border border-border p-2">
               <div className="min-w-0 flex-1 px-1">
                 <div className="truncate text-sm font-medium">{draft.name}</div>
-                {draft.description && <div className="truncate text-xs text-muted-foreground">{draft.description}</div>}
+                <div className="mt-1 flex items-center gap-2 text-xs text-muted-foreground">
+                  <Badge className="shrink-0">{statusLabel(store.status(draft), store.canTurnOn)}</Badge>
+                  <span className="truncate">{draft.description}</span>
+                </div>
               </div>
               <Button aria-label={`Edit ${draft.name}`} onClick={() => setOpen(draft)}>
                 Edit
@@ -356,10 +369,15 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Delete {deleting?.name}?</DialogTitle>
-            <DialogDescription>This deletes its code, files and sample notes. You cannot undo it.</DialogDescription>
+            <DialogDescription>
+              {deleting && store.isOn(deleting) && "It is on. Notes that use it will stop showing it. "}
+              This deletes its code, files and sample notes. You cannot undo it.
+            </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button onClick={() => setDeleting(null)}>Cancel</Button>
+            <Button variant="ghost" onClick={() => setDeleting(null)}>
+              Cancel
+            </Button>
             <Button
               className="border-destructive text-destructive"
               onClick={() => {
