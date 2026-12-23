@@ -53,8 +53,15 @@ describe("scanPack", () => {
     const large = `/*${"x".repeat(200)}*/`;
     expect(scanPack(script(large), { size: 100 })).toMatchObject([{ kind: "unchecked", detail: "too large" }]);
     expect(scanPack(script("1"), { time: 0 })).toMatchObject([{ kind: "unchecked", detail: "took too long" }]);
-    const nested = "[".repeat(50_000);
-    expect(scanPack(script(nested))).toMatchObject([{ kind: "unchecked", detail: "too complex" }]);
+    const deep = `${"[".repeat(3_000)}${"]".repeat(3_000)};fetch(site)`;
+    expect(scanPack(script(deep))).toMatchObject([{ kind: "unchecked", detail: "too complex" }]);
+    expect(scanPack(script(`setTimeout(${JSON.stringify(deep)})`))).toContainEqual(
+      expect.objectContaining({ kind: "unchecked", detail: "too complex" }),
+    );
+    const filled = "`<script>`{{note}}`fetch(site)</script>`";
+    expect(kinds(pack({ [`${PACK}/page`]: { tags: "$:/tags/RawMarkupWikified", text: filled } }))).toContain(
+      "unchecked",
+    );
     expect(scanPack({ title: PACK, text: "nope" })).toMatchObject([{ kind: "unchecked", detail: "not a plugin" }]);
   });
 
