@@ -19,6 +19,10 @@ Embed a title or body editor and control how wikitext reaches disk.
 | `tiddly-editor` | `tiddler` defaults to `currentTiddler`. Set `readonly="yes"` for display. | Mounts the body editor |
 | `tiddly-title-editor` | `tiddler` defaults to `currentTiddler` | Edits the title. Confirming a rename can move the file. |
 
+## Plain source
+
+Before it opens a note, the editor writes the note back in memory and compares how TiddlyWiki reads both versions. If they differ, TiddlyWiki draws the note instead, with an **Edit** button. **Edit** opens the plain source, which saves exactly what you type. **Done** shows the note again.
+
 ## Storage
 
 When `$:/config/tiddly/MarkdownStorage` contains `yes`, a `tiddly-save-transform` module converts eligible wikitext to Markdown for disk. The open tiddler can still contain wikitext until reload. Inspect the disk copy before relying on a source format. See [Markdown](./tiddlywiki-markdown.md) and [save transforms](../plugin-api/modules.md).
