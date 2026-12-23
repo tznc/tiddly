@@ -196,7 +196,7 @@ const Workspace = ({
         void add(Array.from(event.dataTransfer.files));
       }}
     >
-      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-2 [&_button]:whitespace-nowrap max-md:[&_button]:px-2">
+      <header className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border px-3 py-2 [&_button]:whitespace-nowrap max-md:[&_button]:min-h-11 max-md:[&_button]:px-2">
         <Button
           variant="ghost"
           onClick={() => {
@@ -228,7 +228,7 @@ const Workspace = ({
       </header>
       <div className="grid min-h-0 flex-1 grid-rows-2 md:grid-cols-2 md:grid-rows-1">
         <div className="flex min-h-0 min-w-0 flex-col border-b border-border md:border-r md:border-b-0">
-          <Tabs className="border-b border-border px-2">
+          <Tabs className="border-b border-border px-2 max-md:[&_button]:min-h-11">
             {TABS.map(([id, label]) => (
               <TabsTrigger key={id} active={tab === id} aria-pressed={tab === id} onClick={() => setTab(id)}>
                 {label}
@@ -330,7 +330,7 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
       <p className="m-0 text-sm text-muted-foreground">
         Write a plugin in JSX and see it run as you type. It runs apart from your notes until you turn it on.
       </p>
-      <form onSubmit={create} className="flex items-end gap-2">
+      <form onSubmit={create} className="flex items-end gap-2 max-md:[&_button]:min-h-11">
         <Field className="flex-1">
           <FieldLabel htmlFor="workshop-new">New plugin</FieldLabel>
           <Input
@@ -345,7 +345,7 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
         </Button>
       </form>
       {drafts.length > 0 && (
-        <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        <ul className="m-0 flex list-none flex-col gap-2 p-0 max-md:[&_button]:min-h-11">
           {drafts.map((draft) => (
             <li key={draft.slug} className="flex items-center gap-2 rounded-md border border-border p-2">
               <div className="min-w-0 flex-1 px-1">
@@ -374,7 +374,7 @@ export const WorkshopPage = ({ store }: { store: WorkshopStore }): ReactElement 
               This deletes its code, files and sample notes. You cannot undo it.
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter>
+          <DialogFooter className="max-md:[&_button]:min-h-11">
             <Button variant="ghost" onClick={() => setDeleting(null)}>
               Cancel
             </Button>
