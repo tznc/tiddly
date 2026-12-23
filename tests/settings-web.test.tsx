@@ -33,6 +33,7 @@ describe("plugin settings on the web", () => {
     setCommandHandler("list_plugins", () => ({ installed: [plugin], disabled: [TITLE] }));
     setCommandHandler("plugin_boot_state", () => ({ approved: [], pending: [TITLE], disabled: [TITLE] }));
     setCommandHandler("tw_get_tiddler", () => ({ ...PACK, bag: "default", revision: "4" }));
+    setCommandHandler("plugin_review", () => ({ fields: PACK, hash: "a1" }));
     for (const cmd of ["get_markdown_storage", "babel_settings_get", "catalog_list", "registry_search"]) {
       setCommandHandler(cmd, notOnTheWeb(cmd));
     }

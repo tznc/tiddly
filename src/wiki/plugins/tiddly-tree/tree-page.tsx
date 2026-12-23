@@ -1,6 +1,7 @@
 import { useState, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
+import { confirmInWiki } from "../lib/confirm";
 import { Board } from "./board";
 import { TREE_ACTIVE_ROOT_STATE_TITLE, TREE_ROOT_FIELD, TREE_ROOT_TAG } from "./tree-core";
 
@@ -128,10 +129,14 @@ function TreeDocList({ onOpen }: { onOpen: (title: string) => void }): ReactElem
                 variant="ghost"
                 className="h-9 px-2.5 text-[12px] text-muted-foreground"
                 aria-label={`Delete ${title}`}
-                onClick={() => {
-                  const ok = window.confirm(`Delete "${title}" and all of its cards? This cannot be undone.`);
+                onClick={async () => {
+                  const ok = await confirmInWiki({
+                    title: `Delete “${title}”?`,
+                    text: "This also deletes all of its cards. This cannot be undone.",
+                    action: "Delete tree",
+                  });
                   if (!ok) return;
-                  deleteTreeRoot(title);
+                  if ($tw.wiki.getTiddler(title)) deleteTreeRoot(title);
                   refresh();
                 }}
               >

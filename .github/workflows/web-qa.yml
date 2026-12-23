@@ -1,7 +1,7 @@
 name: Web QA
 
 # The web app's flows (scripts/screenshot/web/*.spec.ts) against a local Supabase stack: Save to
-# account, account wikis, the account and dashboard pages, plugin approval, and notes that try to run scripts.
+# account, account wikis, the account and dashboard pages, and notes that try to run scripts.
 on:
   pull_request:
     branches: [main]

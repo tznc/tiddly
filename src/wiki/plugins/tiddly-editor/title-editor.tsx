@@ -11,6 +11,7 @@ declare const $tw: {
     isShadowTiddler(title: string): boolean;
     addTiddler(tiddler: unknown): void;
     deleteTiddler(title: string): void;
+    relinkTiddler(from: string, to: string, options: Record<string, boolean>): void;
   };
 };
 
@@ -137,6 +138,8 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
     if (tiddlerTitle !== newTitle) {
       $tw.wiki.deleteTiddler(tiddlerTitle);
     }
+    // Runs the relinker modules of plugins. TiddlyWiki's own relinker stays out of tags and lists.
+    $tw.wiki.relinkTiddler(tiddlerTitle, newTitle, { dontRenameInTags: true, dontRenameInLists: true });
     // The cursor goes on to the body, unless a control outside the note took it.
     const toBody = !e.relatedTarget || !!noteFrame()?.contains(e.relatedTarget);
     onRenamed(tiddlerTitle, newTitle, toBody);

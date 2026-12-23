@@ -187,6 +187,12 @@ struct PutArgs {
 }
 
 #[derive(Deserialize)]
+struct ApproveArgs {
+    title: String,
+    hash: String,
+}
+
+#[derive(Deserialize)]
 struct DisableArgs {
     title: String,
     disabled: bool,
@@ -445,11 +451,11 @@ impl WebCore {
         Ok(keys)
     }
 
-    /// Approves a plugin's current content. Only the review dialog asks for it.
-    fn approve_plugin(&mut self, title: &str) -> Result<(), String> {
+    /// Approves the plugin content the review dialog showed. Only that dialog asks for it.
+    fn approve_plugin(&mut self, title: &str, reviewed: &str) -> Result<(), String> {
         let key = self.approval_keys()?[0];
         let before = self.store.approval_for(&key, title);
-        let approval = self.store.approve_plugin(&key, title)?;
+        let approval = self.store.approve_plugin(&key, title, reviewed)?;
         let after = self.store.get_tiddler(&approval)?;
         self.record_sync_change(&approval, before.as_ref(), Some(&after));
         Ok(())
@@ -549,6 +555,10 @@ impl WebCore {
                 let TitleArgs { title } = args(cmd, raw)?;
                 to_json(self.store.window_tiddler(&title)?)
             }
+            "plugin_review" => {
+                let TitleArgs { title } = args(cmd, raw)?;
+                to_json(self.store.plugin_review(&title)?)
+            }
             "tw_put_tiddler" => {
                 let PutArgs { title, fields } = args(cmd, raw)?;
                 let old = self.store.get_tiddler(&title).ok();
@@ -570,8 +580,8 @@ impl WebCore {
                 to_json(self.store.plugin_boot_state(&keys))
             }
             "approve_plugin" => {
-                let TitleArgs { title } = args(cmd, raw)?;
-                self.approve_plugin(&title).map(|()| Value::Null)
+                let ApproveArgs { title, hash } = args(cmd, raw)?;
+                self.approve_plugin(&title, &hash).map(|()| Value::Null)
             }
             "set_plugin_disabled" => {
                 let DisableArgs { title, disabled } = args(cmd, raw)?;
