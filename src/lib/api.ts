@@ -740,3 +740,7 @@ export const webMoveToAccount = (wikiId: string) => tauriInvoke<void>("web_move_
 
 /** Runs one push/pull round for the open wiki. */
 export const syncNow = () => tauriInvoke<SyncReport>("sync_now", withWindowLabel());
+
+/** The app's zoom on this computer in percent, or null where the app has no zoom of its own. */
+export const uiZoom = () => tauriInvoke<number | null>("ui_zoom");
+export const setUiZoom = (percent: number) => tauriInvoke<void>("set_ui_zoom", { percent });
