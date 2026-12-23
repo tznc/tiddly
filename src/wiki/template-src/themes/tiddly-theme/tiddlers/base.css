@@ -680,6 +680,7 @@ a {
 
 .insp-tabs {
   display: flex;
+  min-height: var(--icon-button);
   border-bottom: 0.5px solid var(--border);
   padding: 0 6px;
   gap: 2px;
