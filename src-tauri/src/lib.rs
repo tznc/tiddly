@@ -2608,10 +2608,10 @@ pub fn run() {
     // app instead. Left out of e2e builds, which run two apps as two devices.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "e2e")))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|_app, _argv, _cwd| {}));
-    #[cfg(desktop)]
-    let builder = builder.plugin(zoom::init());
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(title_bar::init());
+    #[cfg(desktop)]
+    let builder = builder.plugin(zoom::init());
     let builder = builder
         .plugin(tauri_plugin_deep_link::init())
         .setup(move |app| {
@@ -2851,11 +2851,11 @@ pub fn run() {
         }
     });
     let builder = builder.invoke_handler(tauri::generate_handler![
+        #[cfg(target_os = "macos")]
+        title_bar::title_bar_double_click,
         zoom::ui_zoom,
         zoom::set_ui_zoom,
         zoom::step_ui_zoom,
-        #[cfg(target_os = "macos")]
-        title_bar::title_bar_double_click,
         sync_commands::sync_set_auth,
         sync_commands::sync_sign_out,
         sync_commands::sync_status,
