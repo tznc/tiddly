@@ -321,7 +321,7 @@ async function record(app: App): Promise<void> {
   await show(ui, "Reading list");
   await r.start("board");
   await sleep(800);
-  await r.click(nav("Board"));
+  await r.click(btn("Agent board"));
   const taskTitle = "input[placeholder='Task title']";
   const brief = "input[placeholder='What should the agent do?']";
   await box(on(ui, { css: taskTitle }));
