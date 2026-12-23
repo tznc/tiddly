@@ -151,7 +151,11 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
         </h1>
       )}
       <div className="ml-auto flex shrink-0 gap-2">
-        {props.editing && props.undo && <Button onClick={props.undo}>Undo</Button>}
+        {props.editing && props.undo && (
+          <Button data-tool="no-tiles" onClick={props.undo}>
+            Undo
+          </Button>
+        )}
         {isHome && <Customize widgets={props.widgets} setHidden={props.setHidden} />}
         {props.hasMenu && props.canEdit && (
           <Button aria-pressed={props.editing} onClick={() => props.setEditing(!props.editing)}>

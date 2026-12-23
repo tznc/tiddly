@@ -87,6 +87,18 @@ export const saveTiles = (wiki: ActionWiki, title: string, tiles: Tile[]): void 
   wiki.addTiddler({ ...wiki.getTiddler(title)?.fields, ...wiki.getModificationFields(), title, text });
 };
 
+/** Returns a function that puts back only this tile, among the tiles there are by then. */
+export const removeTile = (wiki: ActionWiki, title: string, tiles: Tile[], index: number) => {
+  const before = wiki.getTiddlerText(title, "");
+  saveTiles(wiki, title, [...tiles.slice(0, index), ...tiles.slice(index + 1)]);
+  const after = wiki.getTiddlerText(title, "");
+  return (now: Tile[]): void => {
+    if (wiki.getTiddlerText(title, "") === after) {
+      wiki.addTiddler({ ...wiki.getTiddler(title)?.fields, ...wiki.getModificationFields(), title, text: before });
+    } else saveTiles(wiki, title, [...now.slice(0, index), tiles[index], ...now.slice(index)]);
+  };
+};
+
 /** Home shows every tile again. A tile that someone edited keeps its text and its priority. */
 export const resetHome = (wiki: ActionWiki): void => {
   wiki.deleteTiddler(HOME_VIEW_TITLE);

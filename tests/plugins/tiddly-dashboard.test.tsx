@@ -339,8 +339,28 @@ describe("home integration", () => {
     await waitFor(() => expect(names()).not.toContain("Today"));
     await user.click(await control("button", /^Undo$/));
     await waitFor(() => expect(names().slice(0, 2)).toEqual(["Notes", "Today"]));
+    expect(iframeDoc.activeElement).toBe(await control("button", /^Move Today/));
     await user.click(await control("button", /^Done$/));
     await waitFor(() => expect(iframeQueries.queryByRole("button", { name: /^Move/ })).toBeNull());
+  });
+
+  it("undoes only the removal when the dashboard changed since, and moves the focus along", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
+      Reading: { ...DASHBOARD_FIELDS, text: dashboardText('<$tile note="A"/>') },
+    });
+    const button = (name: RegExp) => iframeQueries.findByRole("button", { name });
+    await user.click(await button(/^Reading$/));
+    await user.click(await button(/^Edit tiles$/));
+    await user.click(await button(/^Remove A$/));
+    const undo = await button(/^Undo$/);
+    await waitFor(() => expect(iframeDoc.activeElement).toBe(undo));
+
+    addTiddler(iframeWin, { ...DASHBOARD_FIELDS, title: "Reading", text: dashboardText('<$tile note="B"/>') });
+    await button(/^Move B/);
+    await user.click(await button(/^Undo$/));
+    const moveA = await button(/^Move A/);
+    await button(/^Move B/);
+    await waitFor(() => expect(iframeDoc.activeElement).toBe(moveA));
   });
 
   const scrolledRiver = (iframeDoc: Document): Element => {

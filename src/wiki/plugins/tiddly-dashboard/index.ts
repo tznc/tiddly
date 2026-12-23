@@ -41,6 +41,7 @@ import {
   duplicateDashboard,
   isDashboard,
   isStartPage,
+  removeTile,
   renameDashboard,
   resetHome,
   saveTiles,
@@ -400,7 +401,8 @@ let arriving: { page: string; name: "edit" | "focus" } | undefined;
 interface EditSession {
   page: string;
   status: string;
-  undo?: () => void;
+  /** Puts back the tile that was at `index`, among the tiles there are now. */
+  undo?: { index: number; run: (tiles: Tile[]) => void };
   focus?: [index: number, tool: string];
 }
 let session: EditSession | undefined;
@@ -416,8 +418,8 @@ HomeGridWidget.prototype.renderHeader = function (
 ) {
   const wiki = this.wiki;
   const editing = session?.page === page ? session : undefined;
-  const save = (next: Tile[], status: string, focus?: EditSession["focus"], undo?: () => void) => {
-    session = { page, status, focus, undo };
+  const save = (next: Tile[], status: string, focus?: EditSession["focus"]) => {
+    session = { page, status, focus };
     saveTiles(wiki, page, next);
   };
   const move = (from: number, to: number, name: string) => {
@@ -429,17 +431,9 @@ HomeGridWidget.prototype.renderHeader = function (
     const status = `${name} removed`;
     const focus: EditSession["focus"] = [Math.min(index, tiles.length - 2), "remove"];
     if (show && widgets.some((widget) => widget.title === show)) {
-      session = { page, status, focus, undo: () => toggleWidgetHidden(wiki, show, false) };
+      session = { page, status, focus, undo: { index, run: () => toggleWidgetHidden(wiki, show, false) } };
       toggleWidgetHidden(wiki, show, true);
-      return;
-    }
-    const before = wiki.getTiddler(page);
-    save(
-      tiles.filter((_, at) => at !== index),
-      status,
-      focus,
-      () => wiki.addTiddler(before),
-    );
+    } else session = { page, status, focus, undo: { index, run: removeTile(wiki, page, tiles, index) } };
   };
   const tools = cards.map(({ card, slot, name }, index) => ({
     slot,
@@ -498,9 +492,9 @@ HomeGridWidget.prototype.renderHeader = function (
     undo:
       editing?.undo &&
       (() => {
-        const { undo } = editing;
-        session = { page, status: "Tile put back" };
-        undo();
+        const { index, run } = editing.undo;
+        session = { page, status: "Tile put back", focus: [Math.min(index, tiles.length), "move"] };
+        run(tiles);
       }),
     status: editing?.status ?? "",
     tools: editing ? tools : [],
@@ -509,7 +503,10 @@ HomeGridWidget.prototype.renderHeader = function (
   if (!editing?.focus) return;
   const [index, tool] = editing.focus;
   editing.focus = undefined;
-  cards[index]?.slot.querySelector<HTMLElement>(`[data-tool="${tool}"]`)?.focus({ preventScroll: tool !== "move" });
+  const control = cards[index]?.slot.querySelector<HTMLElement>(`[data-tool="${tool}"]`);
+  // Without tiles, the button to continue with is in the header.
+  const next = control ?? this.domNodes[0].querySelector<HTMLElement>('[data-tool="no-tiles"]');
+  next?.focus({ preventScroll: tool !== "move" });
 };
 
 const openForNaming = (title: string) => {

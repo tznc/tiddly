@@ -4,6 +4,7 @@ import { HOME_VIEW_TITLE } from "../../template-src/shell-home";
 import {
   createDashboard,
   duplicateDashboard,
+  removeTile,
   renameDashboard,
   resetHome,
   saveTiles,
@@ -89,6 +90,17 @@ describe("dashboard actions", () => {
     const [, b, c] = addReading('<!-- one -->\n<$tile note="A"/>\n<!-- two -->\n<$tile note="B"/>\n<$tile note="C"/>');
     saveTiles(wiki, "Reading", [b, c]);
     expect(text("Reading")).toBe(reading('<!-- one -->\n<!-- two -->\n<$tile note="B"/>\n<$tile note="C"/>'));
+  });
+
+  it("puts a removed tile back where it was, and keeps what changed since", () => {
+    const written = '<!-- one -->\n<$tile note="A"/>\n!! Two\n<$tile note="B" z="1"/>\n<$tile note="C"/>';
+    const undo = removeTile(wiki, "Reading", addReading(written), 1);
+    undo(readTiles(wiki.parseTiddler("Reading").tree, text("Reading")));
+    expect(text("Reading")).toBe(reading(written));
+
+    const undoLater = removeTile(wiki, "Reading", addReading(written), 1);
+    undoLater(addReading('<$tile note="X"/>\n<$tile note="C"/>\nNew words'));
+    expect(text("Reading")).toBe(reading('<$tile note="X"/>\n<$tile note="B" z="1"/>\nNew words\n<$tile note="C"/>'));
   });
 
   it("keeps the place and size of a tile that is hidden on Home", () => {
