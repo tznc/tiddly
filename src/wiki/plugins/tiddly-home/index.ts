@@ -23,6 +23,10 @@ declare const $tw: {
   wiki?: Wiki;
 };
 
+import { __iconNode as pinOffIcon } from "lucide-react/dist/esm/icons/pin-off.js";
+import { __iconNode as pinIcon } from "lucide-react/dist/esm/icons/pin.js";
+import { __iconNode as settingsIcon } from "lucide-react/dist/esm/icons/settings.js";
+import { lucideSvg } from "../lib/lucide-dom";
 import { isProtectedTitle } from "../shared-utils";
 import { parseTwList, stringifyTwList } from "../shared-tags";
 import { TRASH_STORE_TITLE, parseStore } from "../tiddly-trash/trash-core";
@@ -190,7 +194,7 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
     pinBtn.className = "tc-btn-invisible home-note-pin-btn";
     pinBtn.setAttribute("aria-label", isPinned ? "Unpin note" : "Pin note to top of Home");
     pinBtn.title = isPinned ? "Unpin" : "Pin to top";
-    pinBtn.textContent = isPinned ? "\u{1F4CC}" : "\u{1F4CD}";
+    pinBtn.append(lucideSvg(isPinned ? pinOffIcon : pinIcon, 14));
     pinBtn.style.cssText = "border:none;background:transparent;cursor:pointer;line-height:1;flex-shrink:0;";
     pinBtn.onclick = (event) => {
       event.stopPropagation();
@@ -358,7 +362,8 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   const customizeBtn = document.createElement("button");
   customizeBtn.type = "button";
   customizeBtn.className = "tc-btn";
-  customizeBtn.textContent = "⚙ Customize";
+  customizeBtn.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
+  customizeBtn.append(lucideSvg(settingsIcon, 14), "Customize");
   customizeWrap.appendChild(customizeBtn);
 
   const panel = document.createElement("div");

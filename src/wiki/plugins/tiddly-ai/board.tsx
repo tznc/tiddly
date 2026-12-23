@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactElement } from "react";
+import { Ellipsis } from "lucide-react";
 
 import { ColumnBoard, dragCardProps } from "../components/column-board";
 import { Badge } from "../components/ui/badge";
@@ -70,7 +71,7 @@ function CardMenu({
           type="button"
           variant="ghost"
         >
-          ⋯
+          <Ellipsis aria-hidden />
         </Button>
       </PopoverTrigger>
       <PopoverContent align="end" className="w-56 space-y-1 p-1">
