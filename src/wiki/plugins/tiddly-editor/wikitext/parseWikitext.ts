@@ -1,9 +1,10 @@
 import { parseInline } from "./inline";
+import { serializeDocToWikitext } from "./serializeWikitext";
 import { paragraph, type WikiDocJSON, type WikiNodeJSON } from "./types";
 
 const PRAGMA_START_RE = /^\\(rules|import|define|function|procedure|widget)(\s|$)/;
 const LIST_ITEM_RE = /^([*#;:>]+)\s?(.*)$/;
-const TASK_RE = /^\[([ xX])\]\s(.*)$/;
+const TASK_RE = /^\[([ x])\]\s(.*)$/;
 const HEADING_RE = /^(!{1,6})\s?(.*)$/;
 const HR_RE = /^-{3,}$/;
 const TABLE_ROW_RE = /^\|.*\|([fhck]?)$/;
@@ -259,7 +260,7 @@ function buildGroup(items: ListLine[], depth: number, containerType: string): Wi
   return container;
 }
 
-function parseListBlock(lines: string[], startIdx: number): { node: WikiNodeJSON; nextIdx: number } {
+function parseListBlock(lines: string[], startIdx: number): { nodes: WikiNodeJSON[]; nextIdx: number } {
   const items: ListLine[] = [];
   let j = startIdx;
   while (j < lines.length) {
@@ -273,8 +274,7 @@ function parseListBlock(lines: string[], startIdx: number): { node: WikiNodeJSON
     items.push({ markers: m[1], text: m[2].trim() });
     j++;
   }
-  const [node] = buildSiblingsAtDepth(items, 0);
-  return { node, nextIdx: j - 1 };
+  return { nodes: buildSiblingsAtDepth(items, 0), nextIdx: j - 1 };
 }
 
 function macroCallCandidate(trimmed: string): WikiNodeJSON | null {
@@ -295,10 +295,31 @@ function transcludeCandidate(trimmed: string): WikiNodeJSON | null {
   return { type: "transcludeBlock", attrs: { title: parts[0] ?? "", template: parts[1] ?? null } };
 }
 
+/** Wikitext without the differences a save may make: spacing, `<br/>`, `<$w></$w>`, the length of a divider. */
+const canonical = (text: string): string =>
+  text
+    .replace(/\s+/g, "")
+    .replace(/<br\/>/g, "<br>")
+    .replace(/><\/\$[\w.-]+>/g, "/>")
+    .replace(/^-{3,}$/, "---");
+
 export function parseBlocks(lines: string[]): WikiNodeJSON[] {
   const nodes: WikiNodeJSON[] = [];
   let i = 0;
+  let start = 0;
+  let checked = 0;
+  // The editor saves only what its nodes hold. A block that would not come back whole stays a block of its source.
+  const keepWhole = () => {
+    const added = nodes.slice(checked);
+    const source = lines.slice(start, i).join("\n").trim();
+    if (added.length > 0 && canonical(serializeDocToWikitext({ content: added })) !== canonical(source)) {
+      nodes.splice(checked, added.length, { type: "htmlBlock", attrs: { source } });
+    }
+    checked = nodes.length;
+    start = i;
+  };
   while (i < lines.length) {
+    keepWhole();
     const line = lines[i];
     const trimmed = line.trim();
 
@@ -349,9 +370,9 @@ export function parseBlocks(lines: string[]): WikiNodeJSON[] {
     }
 
     if (LIST_ITEM_RE.test(trimmed)) {
-      const { node, nextIdx } = parseListBlock(lines, i);
-      nodes.push(node);
-      i = nextIdx + 1;
+      const list = parseListBlock(lines, i);
+      nodes.push(...list.nodes);
+      i = list.nextIdx + 1;
       continue;
     }
 
@@ -377,6 +398,7 @@ export function parseBlocks(lines: string[]): WikiNodeJSON[] {
     }
     nodes.push(paragraph(parseInline(paragraphLines.join(" ").trim())));
   }
+  keepWhole();
   return nodes;
 }
 
