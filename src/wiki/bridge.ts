@@ -133,6 +133,7 @@ import {
   type WorkflowRunRecord,
   type ZoteroStatus,
 } from "../lib/api";
+import { supabase } from "../sync/auth";
 import type { AnnotSpec } from "./plugins/tiddly-pdf/writeback-core";
 
 export type {
@@ -268,6 +269,8 @@ export interface TauriBridge {
     newTitle?: string,
   ) => Promise<void>;
   subwiki_export: (request?: ExportSubwikiRequest) => Promise<ExportSubwikiResponse>;
+  /** False where the shell has no working Publish dialog: the web app, and builds with no account server. */
+  can_publish: () => boolean;
   /** Scene texts of the drawings an export would include, rendered to SVG before `subwiki_export`. */
   export_drawing_scenes: (subwikiIds: string[]) => Promise<string[]>;
   /** Saves a drawing's PNG/SVG export through the native Save dialog; null when cancelled. */
@@ -443,6 +446,7 @@ export const bridge: TauriBridge = {
     }
   },
   semantic_search: (query, limit = 25, debug = false) => ipcSemanticSearch(query, limit, debug),
+  can_publish: () => supabase !== null && import.meta.env.MODE !== "web",
   anki_status: () => ipcAnkiStatus(),
   anki_decks: () => ipcAnkiDecks(),
   anki_due_cards: (deck) => ipcAnkiDueCards(deck),
