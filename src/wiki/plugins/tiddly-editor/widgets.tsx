@@ -74,20 +74,16 @@ class TiddlyEditorWidget extends BaseWidget {
     this.title = title;
     this.editorText = String(tiddler?.fields.text ?? "");
 
-    const editor = (
-      <PreviewHost.Provider value={this}>
-        <Editor tiddlerTitle={title} tiddler={tiddler} readonly={readonly} onSave={this.onSave} />
-      </PreviewHost.Provider>
-    );
+    const editor = <Editor tiddlerTitle={title} tiddler={tiddler} readonly={readonly} onSave={this.onSave} />;
     if (renaming?.to !== title) {
-      this.root.render(editor);
+      this.root.render(<PreviewHost.Provider value={this}>{editor}</PreviewHost.Provider>);
       return;
     }
     const body = renaming.editor?.getJSON();
     const caret = renaming.editor && caretIn(renaming.editor);
     // False when the user went from the title to the app around the wiki, or to another window.
     const inWiki = document.hasFocus();
-    drawThen(this.root, editor, () => {
+    drawThen(this.root, <PreviewHost.Provider value={this}>{editor}</PreviewHost.Provider>, () => {
       const target = textEditorIn(container);
       if (!target) return;
       if (body && JSON.stringify(body) !== JSON.stringify(target.getJSON())) target.commands.setContent(body);

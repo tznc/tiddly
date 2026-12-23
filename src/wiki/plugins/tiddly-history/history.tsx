@@ -234,8 +234,8 @@ export function HistoryPanel({ title, onRestored }: HistoryPanelProps): ReactEle
       host && {
         getVariable: (name: string) => host.getVariable(name),
         dispatchEvent: (event: Record<string, unknown>) => {
-          // The note that a link opens would be behind this dialog.
-          if (event.type === "tm-navigate") setOpen(false);
+          // The note that a link opens would be behind this dialog. A Ctrl-click opens it without going there.
+          if (event.type === "tm-navigate" && !event.navigateSuppressNavigation) setOpen(false);
           return host.dispatchEvent(event);
         },
       },

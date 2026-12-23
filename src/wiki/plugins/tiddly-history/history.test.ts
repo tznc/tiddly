@@ -235,6 +235,9 @@ describe("HistoryPanel", () => {
     const preview = tw.wiki.makeWidget.mock.results[0].value as unknown as TwWidget;
 
     act(() => void preview.dispatchEvent({ type: "tm-copy-to-clipboard" }));
+    act(
+      () => void preview.dispatchEvent({ type: "tm-navigate", navigateTo: "Other", navigateSuppressNavigation: true }),
+    );
     expect(screen.queryByRole("dialog")).not.toBeNull();
     act(() => void preview.dispatchEvent({ type: "tm-navigate", navigateTo: "Target" }));
     expect(host.dispatchEvent).toHaveBeenLastCalledWith(expect.objectContaining({ navigateTo: "Target" }));
