@@ -18,8 +18,10 @@ test("turns a jsx example into plugin JavaScript that runs without a build step"
 
 test("lists only the props a kit component declares, not inherited HTML ones", () => {
   const props = componentProps("src/wiki/plugins/components/ui/field.tsx");
+  assert.deepEqual(Object.keys(props.Field), ["orientation"]);
   assert.deepEqual(Object.keys(props.FieldError), ["errors"]);
   assert.deepEqual(Object.keys(props.FieldLabel), []);
+  assert.match(props.FieldError.errors.description, /distinct message/);
 });
 
 test("describes a page to search engines with its first sentence", () => {

@@ -20,7 +20,10 @@ function FieldLegend({
   className,
   variant = "legend",
   ...props
-}: ComponentProps<"legend"> & { variant?: "legend" | "label" }) {
+}: ComponentProps<"legend"> & {
+  /** `label` sizes the legend like a field label, for a fieldset inside a form. */
+  variant?: "legend" | "label";
+}) {
   return (
     <legend
       data-slot="field-legend"
@@ -58,7 +61,10 @@ function Field({
   className,
   orientation = "vertical",
   ...props
-}: ComponentProps<"div"> & VariantProps<typeof fieldVariants>) {
+}: ComponentProps<"div"> & {
+  /** `horizontal` puts the label beside the control, for switches and checkboxes. */
+  orientation?: VariantProps<typeof fieldVariants>["orientation"];
+}) {
   return (
     <div
       role="group"
@@ -110,7 +116,10 @@ function FieldError({
   children,
   errors,
   ...props
-}: ComponentProps<"div"> & { errors?: FieldErrorMessage[] }) {
+}: ComponentProps<"div"> & {
+  /** Validation results; shows each distinct message. `children` replaces them. */
+  errors?: FieldErrorMessage[];
+}) {
   const messages = [
     ...new Set((errors ?? []).map((error) => error?.message).filter((message): message is string => !!message)),
   ];
