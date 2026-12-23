@@ -4,6 +4,8 @@
  * `src-tauri/src/plugin_guide/anchors.md`.
  */
 
+import { parseTwList } from "../shared-tags";
+
 export const NOTE_TYPE_TAG = "$:/tags/tiddly/note-type";
 /** Window event that asks the shell for a new note; `detail` is the kind's id. */
 export const NEW_NOTE_EVENT = "tiddly-ui-new-note";
@@ -120,6 +122,19 @@ export const listNoteTypes = (wiki: NoteTypeWiki): NoteType[] => {
     .filter((type) => type !== null)
     .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
   return [PLAIN_NOTE, ...offered];
+};
+
+/**
+ * The kind of an existing note: the first kind whose tags it has. A kind without tags is known by
+ * its content type, unless that is text, which any note can have.
+ */
+export const noteTypeOf = (types: NoteType[], fields: Fields): NoteType | undefined => {
+  const noteTags = new Set(parseTwList(fields.tags));
+  return types.find((type) => {
+    const tags = parseTwList(type.fields.tags);
+    if (tags.length > 0) return tags.every((tag) => noteTags.has(tag));
+    return Boolean(type.fields.type) && !type.fields.type.startsWith("text/") && type.fields.type === fields.type;
+  });
 };
 
 /** `{YYYY-0MM-0DD}` is a date; characters that break links are dropped. System titles are refused. */
