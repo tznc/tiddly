@@ -60,9 +60,10 @@ export const DetailsPanelToggle = (): ReactElement => {
             aria-label="Details panel"
             aria-expanded={isOpen}
             variant={isOpen ? "ghost" : "default"}
+            size={isOpen ? "icon" : "default"}
             className={cn(
               isOpen &&
-                "top-[6px] right-[8px] size-[24px] rounded-md border-0 text-muted-foreground shadow-none pointer-coarse:w-[24px]",
+                "top-[6px] right-[8px] size-(--icon-button) rounded-md border-0 text-muted-foreground shadow-none pointer-coarse:top-0 pointer-coarse:right-0",
             )}
             // Keeps the caret in the note being edited.
             onMouseDown={(event) => event.preventDefault()}
