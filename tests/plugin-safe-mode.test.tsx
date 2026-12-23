@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -8,6 +8,21 @@ import { approvePlugin, openDesktopPath, pluginBootState, pluginReview, twPutTid
 import { TestWiki } from "./test-utils";
 
 const PACK = "$:/plugins/user/probe";
+
+const startupPack = (body: string, after = "startup") => ({
+  title: PACK,
+  type: "application/json",
+  "plugin-type": "plugin",
+  text: JSON.stringify({
+    tiddlers: {
+      [`${PACK}/start.js`]: {
+        type: "application/javascript",
+        "module-type": "startup",
+        text: `exports.name = "probe"; exports.after = ["${after}"]; exports.startup = function () { ${body} };`,
+      },
+    },
+  }),
+});
 
 const preloadScript = () => {
   const tid = readFileSync(
@@ -57,6 +72,46 @@ describe("plugin safe mode", () => {
     stop();
   });
 
+  it("does not take the browser's layout notice for a broken plugin, and still reports the next error", async () => {
+    const { posted, stop } = collectMessages();
+    const frameWindow = runPreloadInFrame([{ title: PACK, text: "{}" }]);
+    const notice = "ResizeObserver loop completed with undelivered notifications.";
+
+    for (const message of [notice, "boom"]) frameWindow.dispatchEvent(new ErrorEvent("error", { message }));
+
+    await waitFor(() => expect(posted).toEqual([{ type: "tiddly:boot-error", message: "boom" }]));
+    stop();
+  });
+
+  it.each([
+    ["before the page is drawn", "startup"],
+    ["after the page is drawn", "render"],
+  ])("reports a plugin whose startup code throws %s", async (_when, after) => {
+    const { posted, stop } = collectMessages();
+    render(<App />);
+    wiki = new TestWiki();
+    const openedOrNeverDrawn = wiki.open({ bootPlugins: [startupPack(`throw new Error("boom");`, after)] });
+    await openedOrNeverDrawn.catch(() => undefined);
+
+    await waitFor(() =>
+      expect(posted).toContainEqual({ type: "tiddly:boot-error", message: expect.stringContaining("boom") }),
+    );
+    stop();
+  });
+
+  it("does not report an error raised once the wiki has started", async () => {
+    const { posted, stop } = collectMessages();
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeWin } = await wiki.open({ bootPlugins: [startupPack("")] });
+
+    iframeWin.dispatchEvent(new ErrorEvent("error", { message: "boom" }));
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(posted).not.toContainEqual(expect.objectContaining({ type: "tiddly:boot-error" }));
+    stop();
+  });
+
   it("does not report errors when no plugin was preloaded", async () => {
     const { posted, stop } = collectMessages();
     const frameWindow = runPreloadInFrame();
@@ -95,6 +150,11 @@ describe("plugin safe mode", () => {
     await waitFor(() => expect(iframeDisabledPlugins()).toEqual([PACK]));
     expect(window.__TIDDLY_BOOT_PLUGINS__).toEqual([]);
     expect((await pluginBootState()).disabled).toEqual([]);
+
+    await user.click(screen.getByRole("button", { name: "Open plugin settings" }));
+    const settings = await screen.findByRole("dialog", { name: "Settings" });
+    expect(await within(settings).findByRole("switch", { name: "Probe" })).toBeTruthy();
+    await user.keyboard("{Escape}");
 
     await user.click(screen.getByRole("button", { name: "Restart normally" }));
     await waitFor(() => expect(iframeDisabledPlugins()).toEqual([]));
