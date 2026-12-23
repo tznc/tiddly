@@ -168,4 +168,24 @@ describe("trash integration", () => {
       expect(Verifier.tiddlerContains(trashTidPath(), body)).toBeFalsy();
     });
   });
+
+  it("closes a page that has no note yet and leaves the other notes alone", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, user } = await openWiki();
+
+    const { $tw } = iframeWin as Window & { $tw?: any };
+
+    $tw.wiki.addTiddler({ title: "Keep me", text: "still needed" });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["Not written yet", "Keep me"] });
+    const page = await waitFor(() => {
+      const frame = iframeBody.querySelector<HTMLElement>('[data-tiddler-title="Not written yet"]');
+      expect(frame).toBeTruthy();
+      return within(frame!);
+    });
+    await user.click(await page.findByTitle("Move to trash"));
+
+    await waitFor(() => expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual(["Keep me"]));
+    expect($tw.wiki.tiddlerExists("Keep me")).toBe(true);
+  });
 });
