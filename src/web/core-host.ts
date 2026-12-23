@@ -4,7 +4,14 @@ import type { WasmCore } from "./load-core";
 import type { SavedWiki } from "./wiki-storage";
 
 export type CoreRequest = { id: number; cmd: string; args: string };
-export type CoreResponse = { id: number; result?: string; error?: string };
+export type CoreResponse = {
+  id: number;
+  result?: string;
+  error?: string;
+  /** What happened to the wiki in this browser. "not-saved" comes with the
+   * command's result and, in `error`, the reason. */
+  wiki?: "saved" | "not-saved" | "not-opened";
+};
 
 /** Commands that change the wiki folder (and, once it is saved to an
  * account, the sync outbox). */
@@ -40,6 +47,17 @@ const DELETE_WIKI = "web_delete_wiki";
 /** Not a core command: another tab changed the device keys (core-worker.ts). */
 export const RELOAD_KEYS = "web_reload_keys";
 
+/** Not a core command: the wiki's files as `exportFiles` gives them, for a download. */
+export const EXPORT_FILES = "web_export_files";
+
+/** Not a core command: saves what the browser refused to save before. */
+export const SAVE_AGAIN = "web_save_again";
+
+const saveError = (error: unknown) =>
+  (error as Error).name === "QuotaExceededError"
+    ? "This browser has no space left."
+    : "This browser could not save the wiki.";
+
 export const serveCore = (
   loadCore: () => Promise<WasmCore>,
   save: (saved: SavedWiki) => Promise<void>,
@@ -49,6 +67,7 @@ export const serveCore = (
 ) => {
   let core: Promise<WasmCore> | undefined;
   let deleted = false;
+  let unsaved: SavedWiki = {};
   /** The device keys as this tab last loaded or saved them. */
   let keys = "{}";
   const keysOf = (loaded: WasmCore) => loaded.exportSecrets?.() ?? "{}";
@@ -97,23 +116,38 @@ export const serveCore = (
         return { id, result: "null" };
       }
       core ??= start();
-      const loaded = await core;
+      let loaded: WasmCore;
+      try {
+        loaded = await core;
+      } catch (error) {
+        return { id, error: message(error), wiki: "not-opened" };
+      }
+      if (cmd === EXPORT_FILES) return { id, result: loaded.exportFiles?.() };
       // Also remove keys that a sleeping tab has not heard about.
       if (cmd === "sync_sign_out") await reloadKeys(loaded);
-      let result: string;
+      let result: string | undefined;
       try {
-        result = loaded.invoke(cmd, args);
-      } finally {
-        // Setting up keys can fail after the server has them. The next command
-        // saves again; an error here would hide the new recovery key.
-        await saveKeys(loaded).catch((error) => {
-          if (cmd === "sync_sign_out") throw error;
-          console.error("[tiddly] could not save the device keys", error);
-        });
+        if (cmd !== SAVE_AGAIN) result = loaded.invoke(cmd, args);
+      } catch (error) {
+        // Setting up keys can fail after the server has them.
+        await saveKeys(loaded).catch((failure) => console.error("[tiddly] could not save the device keys", failure));
+        throw error;
       }
       const saved = toSave(loaded, cmd);
-      if (saved) await save(saved).catch((error) => console.error("[tiddly] could not save the wiki", error));
-      return { id, result };
+      if (!saved && cmd !== SAVE_AGAIN && keysOf(loaded) === keys) return { id, result };
+      unsaved = { ...unsaved, ...saved };
+      try {
+        await saveKeys(loaded);
+        await save(unsaved);
+        unsaved = {};
+        return { id, result, wiki: "saved" };
+      } catch (error) {
+        // The command worked. If it failed, TiddlyWiki would repeat it and
+        // load no notes until then, and Save to account would run twice.
+        console.error("[tiddly] could not save the wiki", error);
+        if (cmd === "sync_sign_out") throw error;
+        return { id, result, error: saveError(error), wiki: "not-saved" };
+      }
     } catch (error) {
       return { id, error: message(error) };
     }

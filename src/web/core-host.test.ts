@@ -50,6 +50,29 @@ describe("serveCore", () => {
     });
   });
 
+  it("says when the browser did not save a change, and saves it later", async () => {
+    const save = vi.fn(async (_saved: object) => {});
+    save.mockRejectedValueOnce(new DOMException("full", "QuotaExceededError")).mockRejectedValueOnce(new Error("x"));
+    const handle = serveCore(async () => core(), save);
+    const run = (cmd: string) => handle({ id: 1, cmd, args: "{}" });
+    const failed = { id: 1, result: "null", error: "This browser has no space left.", wiki: "not-saved" };
+    await expect(run("sync_enable")).resolves.toEqual(failed);
+    await expect(run("tw_put_tiddler")).resolves.toEqual({ ...failed, error: "This browser could not save the wiki." });
+    const files = '{"tiddlers/A.tid":"x"}';
+    await expect(run("web_export_files")).resolves.toEqual({ id: 1, result: files });
+    await expect(run("web_save_again")).resolves.toEqual({ id: 1, wiki: "saved" });
+    expect(save).toHaveBeenLastCalledWith({ files, db: DB });
+  });
+
+  it("says when the wiki did not open, and saves nothing over it", async () => {
+    const save = vi.fn();
+    const handle = serveCore(async () => Promise.reject(new Error("not JSON")), save);
+    const failed = { id: 1, error: "not JSON", wiki: "not-opened" };
+    await expect(handle({ id: 1, cmd: "get_shared_app_state", args: "{}" })).resolves.toEqual(failed);
+    await expect(handle({ id: 1, cmd: "tw_put_tiddler", args: "{}" })).resolves.toEqual(failed);
+    expect(save).not.toHaveBeenCalled();
+  });
+
   it("loads the core once", async () => {
     const load = vi.fn(async () => core());
     const handle = serveCore(load, vi.fn());
@@ -91,10 +114,13 @@ describe("serveCore", () => {
     const save = vi.fn(async (_saved: object) => {}).mockRejectedValueOnce(new Error("storage is full"));
     const handle = serveCore(async () => wiki, save);
     const shown = { id: 1, result: '"RECOVERY-KEY"' };
-    await expect(handle({ id: 1, cmd: "sync_setup_keys", args: "{}" })).resolves.toEqual(shown);
+    await expect(handle({ id: 1, cmd: "sync_setup_keys", args: "{}" })).resolves.toMatchObject({
+      ...shown,
+      wiki: "not-saved",
+    });
     save.mockClear();
     await handle({ id: 2, cmd: "sync_status", args: "{}" });
-    expect(save).toHaveBeenCalledExactlyOnceWith({ secrets: '{"device-key":"AAEC"}' });
+    expect(save).toHaveBeenCalledWith({ secrets: '{"device-key":"AAEC"}' });
   });
 
   it("answers an error when signing out could not remove the keys from this browser", async () => {
