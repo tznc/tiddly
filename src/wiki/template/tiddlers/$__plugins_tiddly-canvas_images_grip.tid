@@ -1,0 +1,5 @@
+title: $:/plugins/tiddly-canvas/images/grip
+tags: $:/tags/Image
+
+\parameters (size:"16px")
+<svg width=<<size>> height=<<size>> class="tc-image-tiddly-canvas-grip tc-image-button" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="12" r="1"/><circle cx="9" cy="5" r="1"/><circle cx="9" cy="19" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="15" cy="5" r="1"/><circle cx="15" cy="19" r="1"/></g></svg>
