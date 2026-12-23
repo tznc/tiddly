@@ -902,11 +902,11 @@ fn tw_get_tiddler(
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
     let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-    match store.get_tiddler(&title) {
+    match store.window_tiddler(&title) {
         Ok(fields) => Ok(fields),
         Err(_) => {
             store.reload_from_disk()?;
-            store.get_tiddler(&title)
+            store.window_tiddler(&title)
         }
     }
 }

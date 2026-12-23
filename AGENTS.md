@@ -104,7 +104,7 @@ The compiled syncadaptor (`src/wiki/template-src/tauri-syncadaptor.ts`) is bundl
 4. `loadTiddler(title)` → `tw_get_tiddler` → returns full tiddler fields including `text`.
 5. `saveTiddler(tiddler)` → `tw_put_tiddler` → writes `tiddlers/<title>.tid` on disk; logs `[tiddly] tw_put_tiddler ok` in the top-frame console.
 6. `deleteTiddler(title)` → `tw_delete_tiddler` → removes the `.tid` file.
-7. `getUpdatedTiddlers` → `tw_get_skinny_tiddlers` again, diffs against syncer's `tiddlerInfo` to detect external edits.
+7. `getUpdatedTiddlers` → `tw_get_skinny_tiddlers` again, diffs against syncer's `tiddlerInfo` to detect external edits. It compares `revision`, which for the window is the stored revision plus the size and time of the file (`WikiStore::window_revision`), so it changes exactly when the file does.
 
 Syncadaptor logs (`TauriLocalAdaptor:` prefix) appear **only in the iframe DevTools context** — switch the Console frame dropdown to the `/wiki/index.html` frame.
 
