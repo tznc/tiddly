@@ -83,7 +83,8 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
 
 /* The line under a field, drawn inside its padding so that nothing moves. */
 .tc-title[contenteditable] {
-  background: linear-gradient(var(--title-line, transparent) 0 0) 0 calc(100% + 0.25rem) / 100% 2px no-repeat content-box
+  background:
+    linear-gradient(var(--title-line, transparent) 0 0) 0 calc(100% + 0.25rem) / 100% 2px no-repeat content-box
     border-box;
 }
 
