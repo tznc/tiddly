@@ -1,0 +1,78 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  addBrowserWiki,
+  browserWikiName,
+  browserWikis,
+  browserWikiUrl,
+  removeBrowserWiki,
+  titleNewWiki,
+} from "./browser-wikis";
+
+const ID = "6f1c2a8e-9b3d-4c5e-8f7a-1b2c3d4e5f60";
+const memory = (initial?: string) => {
+  const items = new Map<string, string>();
+  if (initial !== undefined) items.set("tiddly:browser-wikis", initial);
+  return {
+    getItem: (key: string) => items.get(key) ?? null,
+    setItem: (key: string, value: string) => void items.set(key, value),
+  };
+};
+
+describe("browserWikis", () => {
+  it("always lists the unsaved wiki first", () => {
+    expect(browserWikis(memory())).toEqual([{ id: "unsaved", name: "Unsaved wiki" }]);
+  });
+
+  it("ignores a registry it cannot read", () => {
+    expect(browserWikis(memory("not json"))).toHaveLength(1);
+    expect(browserWikis(memory('{"id":1}'))).toHaveLength(1);
+  });
+});
+
+describe("addBrowserWiki", () => {
+  it("adds a local-<uuid> wiki under its name and lists it", () => {
+    const store = memory();
+    expect(addBrowserWiki(store, "  Recipes ", ID)).toBe(`local-${ID}`);
+    expect(browserWikis(store)).toEqual([
+      { id: "unsaved", name: "Unsaved wiki" },
+      { id: `local-${ID}`, name: "Recipes" },
+    ]);
+    expect(browserWikiName(store, `local-${ID}`)).toBe("Recipes");
+  });
+
+  it("names a wiki with no name", () => {
+    const store = memory();
+    addBrowserWiki(store, " ", ID);
+    expect(browserWikiName(store, `local-${ID}`)).toBe("New wiki");
+  });
+});
+
+describe("removeBrowserWiki", () => {
+  it("drops the wiki from the registry", () => {
+    const store = memory();
+    const id = addBrowserWiki(store, "Recipes", ID);
+    removeBrowserWiki(store, id);
+    expect(browserWikis(store)).toHaveLength(1);
+    expect(browserWikiName(store, id)).toBeUndefined();
+  });
+});
+
+describe("browserWikiUrl", () => {
+  it("opens the unsaved wiki at the site's base and others by ?wiki=", () => {
+    vi.stubEnv("BASE_URL", "/somewhere/");
+    expect(browserWikiUrl("unsaved")).toBe("/somewhere/");
+    expect(browserWikiUrl(`local-${ID}`)).toBe(`/somewhere/?wiki=local-${ID}`);
+    vi.unstubAllEnvs();
+  });
+});
+
+describe("titleNewWiki", () => {
+  it("sets $:/SiteTitle to the wiki's name", () => {
+    const invoke = vi.fn(() => "null");
+    titleNewWiki({ invoke }, "Recipes");
+    expect(invoke).toHaveBeenCalledWith(
+      "tw_put_tiddler",
+      JSON.stringify({ title: "$:/SiteTitle", fields: { title: "$:/SiteTitle", text: "Recipes" } }),
+    );
+  });
+});

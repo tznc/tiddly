@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useState } from "react";
 
 import { syncJoin } from "../lib/api";
-import { openedWiki, shouldJoin, UNSAVED } from "../web/open-wiki";
+import { isBrowserWiki, openedWiki, shouldJoin } from "../web/open-wiki";
 import { useSync } from "./SyncProvider";
 
 /** Web only: what the top bar says about where the wiki is kept, and its
@@ -25,7 +25,7 @@ export const SaveToAccount = ({ frame }: { frame: RefObject<HTMLIFrameElement | 
   const join = web && shouldJoin(openedWiki.id, status);
   const [joinFailed, setJoinFailed] = useState(false);
   const shown = web && sync && status && (!join || joinFailed);
-  const state = shown ? saveState(status.linkedWikiId, openedWiki.id !== UNSAVED) : null;
+  const state = shown ? saveState(status.linkedWikiId, !isBrowserWiki(openedWiki.id)) : null;
 
   useEffect(() => {
     if (!join || !sync) return;
