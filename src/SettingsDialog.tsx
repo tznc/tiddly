@@ -250,7 +250,7 @@ const SettingsDialog = ({
                   Browse plugins
                 </Button>
               )}
-              <Button variant="outline" onClick={onOpenAdvanced}>
+              <Button variant="outline" className="max-sm:min-h-11" onClick={onOpenAdvanced}>
                 Advanced settings
               </Button>
             </div>
@@ -494,7 +494,13 @@ const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPub
                 </Button>
               )}
               {onExport && (
-                <Button size="sm" variant="ghost" aria-label={`Export ${row.name}`} onClick={() => onExport(row.title)}>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="max-sm:min-h-11"
+                  aria-label={`Export ${row.name}`}
+                  onClick={() => onExport(row.title)}
+                >
                   Export
                 </Button>
               )}
@@ -503,6 +509,7 @@ const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPub
               <Button
                 size="sm"
                 variant="outline"
+                className="max-sm:min-h-11"
                 aria-label={`Review ${row.name}`}
                 disabled={busy}
                 onClick={() => onReview(row.title)}
