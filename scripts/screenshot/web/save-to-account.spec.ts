@@ -144,7 +144,7 @@ test("save-to-account: signing out in one tab removes the keys for every tab", a
   await page.getByRole("button", { name: "Save to account" }).click({ timeout: 30_000 });
   await panel(page).getByRole("button", { name: "Create keys" }).click();
   await panel(page).getByRole("button", { name: "I saved my recovery key" }).click({ timeout: 30_000 });
-  await panel(page).getByRole("button", { name: "Turn on sync for this wiki" }).click();
+  await panel(page).getByRole("button", { name: "Save this wiki to your account" }).click();
   await page.waitForURL(/\?wiki=/, { timeout: 30_000 });
   await expect(wiki(page).getByText("My wiki").first()).toBeVisible({ timeout: 30_000 });
 
