@@ -199,6 +199,7 @@ describe("BoardView", () => {
       const dialog = await screen.findByRole("dialog");
       const said = within(dialog).getByText(/deleted/).textContent;
       await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      await waitFor(() => expect(focused()).toBe(`Column actions for ${name}`));
       return said;
     };
     expect(await warning("Later")).toBe("The text in this column is deleted.");
