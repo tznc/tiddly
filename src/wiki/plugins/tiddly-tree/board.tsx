@@ -193,11 +193,11 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     savedTextRef.current = draftText;
   };
 
+  /** Runs when the text loses focus. The focus stays where it went, so the next keys do not reach the board. */
   const commitEdit = (): void => {
     if (!editingTitle) return;
     saveDraft();
     setEditingTitle(null);
-    focusBoard();
   };
 
   /** Ends the edit when focus leaves both the text and the toolbar. */
@@ -576,10 +576,7 @@ function Card({
             if (event.key === "Tab" && !event.shiftKey) {
               event.preventDefault();
               onLeaveToToolbar();
-            } else if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
-              event.preventDefault();
-              onCommitEdit();
-            } else if (event.key === "Escape") {
+            } else if (event.key === "Escape" || ((event.metaKey || event.ctrlKey) && event.key === "Enter")) {
               event.preventDefault();
               onCancelEdit();
             }
