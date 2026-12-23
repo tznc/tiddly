@@ -45,8 +45,8 @@ Built-in parts carry `data-tiddly-part` attributes. Hide one with a stylesheet t
     [data-tiddly-part="sidebar:zettelkasten"] { display: none; }
 
 Parts: `sidebar:<view>` for each sidebar entry (`home`, `inbox`, `review`, `journal`,
-`all`, `calendar`, `zettelkasten`, `trees`, `canvas`, `workflows`, `board`, `trash`,
-`settings`, and `reminders` only while the Calendar plugin is off), `header:controls`,
+`all`, `calendar`, `zettelkasten`, `trees`, `canvas`, `workflows`, `workshop`, `board`,
+`trash`, `settings`, and `reminders` only while the Calendar plugin is off), `header:controls`,
 `header:search`, `inbox:tabs`, `inbox:count`, `inbox:list`, `inbox:item` (with
 `data-tiddly-title`), `board:column:<name>` (`todo`, `running`, `needs-input`, `done`) and
 `board:card` (with `data-tiddly-status`). Anchor containers carry
