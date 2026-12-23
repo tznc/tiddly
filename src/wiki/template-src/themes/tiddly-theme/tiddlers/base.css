@@ -81,6 +81,11 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
   padding: 1rem 0.5rem 0.25rem 1.25rem;
 }
 
+/* In source, no date line keeps the title off the text. */
+.tc-tiddler-edit-title {
+  margin-bottom: 0.5rem;
+}
+
 /* The line under a field, drawn inside its padding so that nothing moves. */
 .tc-title[contenteditable] {
   background:
