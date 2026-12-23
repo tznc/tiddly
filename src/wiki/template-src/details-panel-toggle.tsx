@@ -9,14 +9,14 @@ import { isDetailsPanelShortcut, toggleDetailsPanel, useDetailsPanelOpen } from 
 
 declare const $tw: Record<string, unknown>;
 
-/** A tab on the right edge of the window, above the agent dock. An open dock covers it. */
+/** A tab on the right edge of the window, beside the top of the note. */
 export const EdgeTab = forwardRef<HTMLButtonElement, ButtonProps>(function EdgeTab({ className, ...props }, ref) {
   return (
     <Button
       ref={ref}
       type="button"
       className={cn(
-        "fixed right-0 bottom-[56px] z-30 h-[44px] w-[28px] justify-center rounded-l-full rounded-r-none border-r-0 border-border p-0 shadow-md pointer-coarse:w-[44px]",
+        "absolute top-[60px] right-0 z-30 h-[44px] w-[28px] justify-center rounded-l-full rounded-r-none border-r-0 border-border p-0 shadow-md pointer-coarse:w-[44px]",
         className,
       )}
       {...props}
@@ -24,7 +24,11 @@ export const EdgeTab = forwardRef<HTMLButtonElement, ButtonProps>(function EdgeT
   );
 });
 
-/** The edge tab, ⌘\ and the palette entry for the details panel. Render it only on a page with details. */
+/**
+ * The button, ⌘\ and the palette entry for the details panel. Render it only on a page with details.
+ * One button in both places, so it keeps the focus: a tab while the panel is hidden, and in the panel's row of tabs
+ * while it is open.
+ */
 export const DetailsPanelToggle = (): ReactElement => {
   const isOpen = useDetailsPanelOpen();
   const label = isOpen ? "Hide details panel" : "Show details panel";
@@ -55,6 +59,11 @@ export const DetailsPanelToggle = (): ReactElement => {
           <EdgeTab
             aria-label="Details panel"
             aria-expanded={isOpen}
+            variant={isOpen ? "ghost" : "default"}
+            className={cn(
+              isOpen &&
+                "top-[6px] right-[8px] size-[24px] rounded-md text-muted-foreground shadow-none pointer-coarse:w-[24px]",
+            )}
             // Keeps the caret in the note being edited.
             onMouseDown={(event) => event.preventDefault()}
             onClick={toggleDetailsPanel}
