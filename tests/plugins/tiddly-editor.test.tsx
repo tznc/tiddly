@@ -466,6 +466,7 @@ describe("tiddly-editor integration", () => {
       Lists: "* a\n** b\n\n* c\n  \n# one\n# two",
       Table: "|!Name | Age|\n|Alice| 30 |",
       Code: "```js\nlet a = 1;\n```",
+      Citation: "As shown [@smith2020, p. 3].",
     };
     const afterClick: Record<string, unknown> = {};
     for (const [title, text] of Object.entries(ordinary)) {

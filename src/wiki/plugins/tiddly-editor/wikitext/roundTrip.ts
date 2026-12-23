@@ -67,18 +67,14 @@ export function readsTheSame(text: string, saved: string, parse: (text: string) 
 const READABLE_RULES = new Set(
   (
     "bold italic underscore strikethrough superscript subscript styleinline codeinline " +
-    "prettylink extlink wikilink wikilinkprefix syslink image dash entity commentinline"
+    "prettylink extlink wikilink wikilinkprefix syslink dash entity commentinline tiddlycite"
   ).split(" "),
 );
 
 const isPlaceholder = ({ rule, type, tag = "" }: ParseNode): boolean =>
   rule === "html" && type === "element" && String(document.createElement(tag)) === "[object HTMLUnknownElement]";
 
-const isSizedImage = ({ rule, attributes = {} }: ParseNode): boolean =>
-  rule === "image" && Object.keys(attributes as object).some((name) => name !== "source" && name !== "tooltip");
-
 const isSource = (node: ParseNode): boolean =>
-  isSizedImage(node) ||
   (node.rule !== undefined && !READABLE_RULES.has(String(node.rule)) && !isPlaceholder(node)) ||
   (node.children ?? []).some(isSource);
 
@@ -89,7 +85,8 @@ export function showsSource(doc: ProseMirrorNode, parseInline: (text: string) =>
     // A widget block draws its own content.
     if (found || node.type.name === "widgetBlock") return false;
     if (!node.isTextblock || node.type.spec.code) return true;
-    const source = serializeInline((node.toJSON() as WikiNodeJSON).content);
+    const inline = (node.toJSON() as WikiNodeJSON).content?.filter(({ type }) => type === "text");
+    const source = serializeInline(inline);
     // Letters, digits and plain punctuation need no parser.
     if (!/[^\p{L}\p{N}\s.,;:'"()?!-]/u.test(source)) return false;
     const nodes = parseInline(source);
