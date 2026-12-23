@@ -1,0 +1,5 @@
+title: $:/plugins/tiddly-tree/ui/ViewTemplateBodyFilter
+tags: $:/tags/ViewTemplateBodyFilter
+list-before: $:/plugins/tiddly-editor/ViewTemplateBodyFilter
+
+[all[current]is[tiddler]tag[$:/tags/TreeRoot]then[$:/plugins/tiddly-tree/ui/ViewTemplateBody]]

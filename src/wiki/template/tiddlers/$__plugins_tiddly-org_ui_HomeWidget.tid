@@ -2,6 +2,7 @@ title: $:/plugins/tiddly-org/ui/HomeWidget
 tags: $:/tags/HomeWidget
 caption: Today
 home-widget-priority: 5
+tile-page: $:/plugins/tiddly-org/ui/CalendarAgenda
 type: text/vnd.tiddlywiki
 
 <$tiddly-org-today/>
