@@ -210,7 +210,7 @@ export function Toolbar({ editor }: ToolbarProps) {
                     selectTextOnly(editor);
                     run(editor);
                   }}
-                  className={`flex h-7 w-7 items-center justify-center rounded-[6px] text-foreground transition-colors hover:bg-foreground/6 ${
+                  className={`flex size-(--icon-button) items-center justify-center rounded-[6px] text-foreground transition-colors hover:bg-foreground/6 ${
                     active ? "bg-foreground/8 text-foreground" : ""
                   }`}
                 >

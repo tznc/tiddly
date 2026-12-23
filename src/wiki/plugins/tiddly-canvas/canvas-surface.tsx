@@ -217,10 +217,11 @@ export const CanvasSurface = ({
                 key={`${from}→${to}-remove`}
                 variant="ghost"
                 aria-label={`Remove link from ${from} to ${to}`}
-                className="pointer-events-auto absolute h-6 w-6 rounded-full bg-card p-0"
+                size="icon"
+                className="pointer-events-auto absolute rounded-full bg-card"
                 style={{
-                  left: `${(ends.from.x + ends.to.x) / 2 - 12}px`,
-                  top: `${(ends.from.y + ends.to.y) / 2 - 12}px`,
+                  left: `calc(${(ends.from.x + ends.to.x) / 2}px - var(--icon-button) / 2)`,
+                  top: `calc(${(ends.from.y + ends.to.y) / 2}px - var(--icon-button) / 2)`,
                 }}
                 onClick={() => onDisconnect?.(from, to)}
               >
@@ -264,8 +265,9 @@ export const CanvasSurface = ({
                 key={`${title}-remove`}
                 variant="ghost"
                 aria-label={`Remove ${title} from canvas`}
-                className="pointer-events-auto absolute h-6 w-6 p-0"
-                style={{ left: `${x + CARD_WIDTH - 28}px`, top: `${y + 4}px` }}
+                size="icon"
+                className="pointer-events-auto absolute"
+                style={{ left: `calc(${x + CARD_WIDTH - 4}px - var(--icon-button))`, top: `${y + 4}px` }}
                 onClick={() => {
                   setSelected("");
                   onRemove(title);
@@ -279,8 +281,9 @@ export const CanvasSurface = ({
                 key={`${title}-connect`}
                 variant="ghost"
                 aria-label={`Link ${title} to another card`}
-                className="pointer-events-auto absolute h-6 w-6 p-0"
-                style={{ left: `${x + CARD_WIDTH - 56}px`, top: `${y + 4}px` }}
+                size="icon"
+                className="pointer-events-auto absolute"
+                style={{ left: `calc(${x + CARD_WIDTH - 8}px - 2 * var(--icon-button))`, top: `${y + 4}px` }}
                 onClick={() => setConnectFrom(title)}
               >
                 <LinkIcon aria-hidden />
@@ -298,11 +301,11 @@ export const CanvasSurface = ({
         </div>
       )}
       <div className="absolute bottom-3 left-3 flex items-center gap-1">
-        <Button aria-label="Zoom out" onClick={() => setView((v) => zoomAt(v, centre(), 1 / ZOOM_STEP))}>
+        <Button size="icon" aria-label="Zoom out" onClick={() => setView((v) => zoomAt(v, centre(), 1 / ZOOM_STEP))}>
           <MinusIcon aria-hidden />
         </Button>
         <span className="min-w-12 text-center font-mono text-xs">{Math.round(view.zoom * 100)}%</span>
-        <Button aria-label="Zoom in" onClick={() => setView((v) => zoomAt(v, centre(), ZOOM_STEP))}>
+        <Button size="icon" aria-label="Zoom in" onClick={() => setView((v) => zoomAt(v, centre(), ZOOM_STEP))}>
           <PlusIcon aria-hidden />
         </Button>
         <Button onClick={fit}>Fit</Button>

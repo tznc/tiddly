@@ -501,7 +501,8 @@ function Header({
       {isCompact && (
         <Button
           variant="ghost"
-          className="-ml-2 h-full w-[44px] shrink-0 justify-center border-0 p-0 [-webkit-app-region:no-drag]"
+          size="icon"
+          className="-ml-2 [-webkit-app-region:no-drag]"
           type="button"
           aria-label="Open sidebar"
           title="Open sidebar"
