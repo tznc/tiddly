@@ -322,7 +322,7 @@ function WorkflowEditorDialog({ wiki, Tiddler, editing, onClose }: EditorDialogP
             Enabled
           </label>
 
-          <div>
+          <div className="*:w-full">
             <label className="mb-1 block text-xs font-semibold text-muted-foreground">Trigger</label>
             <NativeSelect
               value={draft.trigger}
