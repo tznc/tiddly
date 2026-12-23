@@ -121,7 +121,7 @@ it("captures the browser's wikis in the switcher and the New wiki dialog", async
     viewport: { width: 1280, height: 500 },
     expectations: [
       'A centered dialog titled "New wiki" with a Name field.',
-      'A note says the wiki is kept in this browser until saved, and a "Create" button sits at the bottom right.',
+      'A note says the wiki is kept in this browser until saved, and "Cancel" and "Create wiki" sit at the bottom right.',
     ],
   });
 }, 60000);

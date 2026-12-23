@@ -217,6 +217,10 @@ a {
   border-color: var(--input);
 }
 
+.tb-search-ico {
+  flex-shrink: 0;
+}
+
 .tb-search > span:nth-child(2) {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -720,10 +724,6 @@ body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
     height: 44px;
     padding: 0;
     background: transparent;
-  }
-
-  .tb-search-ico {
-    font-size: 20px;
   }
 
   .tb-save {
