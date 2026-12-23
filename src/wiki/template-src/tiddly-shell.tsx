@@ -24,6 +24,7 @@ import {
   SquareTerminal,
   Sun,
   Trash2,
+  Waypoints,
   Workflow,
   Zap,
 } from "lucide-react";
@@ -562,7 +563,7 @@ function Header({
             title="Graph"
             onClick={() => navigateOpenSolo(GRAPH_VIEW_TITLE)}
           >
-            <DocIcon />
+            <GraphIcon />
             <span>Graph</span>
           </button>
         )}
@@ -1881,6 +1882,14 @@ function DocIcon() {
   return (
     <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
       <FileText aria-hidden />
+    </span>
+  );
+}
+
+function GraphIcon() {
+  return (
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
+      <Waypoints aria-hidden />
     </span>
   );
 }
