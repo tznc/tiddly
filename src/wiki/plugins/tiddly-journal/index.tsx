@@ -5,8 +5,8 @@
 import { createRoot, type Root } from "react-dom/client";
 import type { TwRequire, TwWidget } from "../lib/tw-widget";
 import { formatDayKeyLocal } from "../tiddly-calendar/calendar-core";
-import { JOURNAL_VIEW_TITLE, type JournalTw, prepareEntry, readJournal } from "./journal-core";
-import { readUnwrittenNote } from "../unwritten-note";
+import { type Journal, JOURNAL_VIEW_TITLE, type JournalTw, prepareEntry, readJournal } from "./journal-core";
+import { discardUnwrittenNote, readUnwrittenNote } from "../unwritten-note";
 import { JournalPage } from "./journal-page";
 
 declare const require: TwRequire;
@@ -36,6 +36,7 @@ class JournalPageWidget extends BaseWidget {
   private since = new Date();
   private clock: ReturnType<typeof setInterval> | undefined;
   private entries = new Set<TwWidget>();
+  private prepared = new Set<string>();
 
   render(parent: Element, nextSibling: Element | null): void {
     this.parentDomNode = parent;
@@ -60,7 +61,7 @@ class JournalPageWidget extends BaseWidget {
     if (formatDayKeyLocal(now) !== this.today) this.since = now;
     this.today = formatDayKeyLocal(now);
     const journal = readJournal($tw, this.since);
-    prepareEntry($tw, journal, this.today);
+    this.prepare(journal, this.today);
     this.root?.render(
       <JournalPage
         journal={journal}
@@ -71,6 +72,11 @@ class JournalPageWidget extends BaseWidget {
         prepareDay={this.prepareDay}
       />,
     );
+  }
+
+  private prepare(journal: Journal, day: string): void {
+    prepareEntry($tw, journal, day);
+    this.prepared.add(journal.entryOf(day));
   }
 
   /** Renders a note's body as the story does, so every type of note shows and edits as usual. */
@@ -89,7 +95,7 @@ class JournalPageWidget extends BaseWidget {
     };
   };
 
-  private prepareDay = (day: string): void => prepareEntry($tw, readJournal($tw, this.since), day);
+  private prepareDay = (day: string): void => this.prepare(readJournal($tw, this.since), day);
 
   private writeEntry = (day: string): void => {
     const entry = readUnwrittenNote($tw.wiki, readJournal($tw, this.since).entryOf(day));
@@ -111,6 +117,7 @@ class JournalPageWidget extends BaseWidget {
     window.removeEventListener("focus", this.checkDay);
     this.root?.unmount();
     this.root = null;
+    for (const title of this.prepared) discardUnwrittenNote($tw.wiki, title);
   }
 }
 
@@ -120,7 +127,10 @@ if ($tw.browser) {
   exports["tiddly-journal-manager"] = JournalPageWidget;
 
   $tw.hooks.addHook("th-navigating", (event) => {
-    if (event?.navigateTo === OLD_VIEW_TITLE) event.navigateTo = JOURNAL_VIEW_TITLE;
+    // A link on the page to a blank entry stays on the page, where that entry is.
+    if (event?.navigateTo === OLD_VIEW_TITLE || readUnwrittenNote($tw.wiki, event?.navigateTo ?? "")) {
+      event.navigateTo = JOURNAL_VIEW_TITLE;
+    }
     if (!event?.navigateTo || event.navigateTo === JOURNAL_VIEW_TITLE) return event;
     const story = $tw.wiki.getTiddlerList(STORY_TITLE);
     if (story.includes(JOURNAL_VIEW_TITLE)) {

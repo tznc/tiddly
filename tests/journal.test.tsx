@@ -7,7 +7,7 @@ import { TestWiki, waitForTiddlerSynced } from "./test-utils";
 type JournalWindow = Window & {
   $tw: {
     Tiddler: new (fields: Record<string, unknown>) => unknown;
-    utils: { formatDateString(date: Date, template: string): string };
+    utils: { formatDateString(date: Date, template: string): string; stringifyDate(date: Date): string };
     wiki: {
       tiddlerExists(title: string): boolean;
       addTiddler(tiddler: unknown): void;
@@ -92,6 +92,31 @@ describe("journal", () => {
       return day as HTMLElement;
     });
     expect($tw.wiki.tiddlerExists(titleOf(new Date(`${missed.dataset.day}T12:00`)))).toBe(false);
+  });
+
+  it("shows an entry that only has the tag instead of a second, blank one", async () => {
+    const { iframeQueries, iframeWin, user, $tw, days, titleOf } = await openWiki();
+    await twPutTiddler("My day", { tags: "Journal", text: "Tag only", created: $tw.utils.stringifyDate(new Date()) });
+    await waitForTiddlerSynced(iframeWin, "My day");
+    await user.click(await iframeQueries.findByText("Journal", { selector: "button *" }));
+    await iframeQueries.findByText("Tag only");
+    expect(days()[0].querySelectorAll(".ProseMirror")).toHaveLength(1);
+    expect($tw.wiki.getTiddlerText(`$:/temp/tiddly-editor/unwritten/${titleOf(new Date())}`, "")).toBe("");
+  });
+
+  it("opens from the palette with Enter and leaves no blank entry behind", async () => {
+    const { iframeBody, iframeQueries, user, $tw, days, frame, titleOf } = await openWiki();
+    await user.keyboard("{Control>}k{/Control}");
+    await user.type(await iframeQueries.findByPlaceholderText("Search, jump, or run a command…"), "New journal");
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(days()[0]?.querySelector(".ProseMirror")).toBeTruthy());
+    const record = () => $tw.wiki.getTiddlerText(`$:/temp/tiddly-editor/unwritten/${titleOf(new Date())}`, "");
+    expect(record()).not.toBe("");
+
+    await user.click(iframeQueries.getByText("Home", { selector: "button *" }));
+    await waitFor(() => expect(frame()).toBeNull());
+    expect(record()).toBe("");
+    expect(iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Untitled"]')).toBeNull();
   });
 
   it("opens the page from the state that used to show the journal", async () => {

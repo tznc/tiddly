@@ -97,9 +97,7 @@ function Day({ day, today, journal, mountEntry, openNote, writeEntry }: DayProps
   const label = relativeDayLabel(day, dateOfDay(today));
   const words = dayInWords.format(dateOfDay(day));
   const written = journal.days.has(day);
-  const titles = [
-    ...new Set([...(day === today || !written ? [journal.entryOf(day)] : []), ...(journal.days.get(day) ?? [])]),
-  ];
+  const titles = journal.days.get(day) ?? [journal.entryOf(day)];
   return (
     <section aria-label={words} data-day={day} className="scroll-mt-4">
       <div className="flex items-start justify-between gap-2">
