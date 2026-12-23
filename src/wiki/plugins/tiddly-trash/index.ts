@@ -31,6 +31,7 @@ import {
   uniqueRestoreTitle,
   upsertItem,
 } from "./trash-core";
+import { confirmInWiki } from "../lib/confirm";
 import { isProtectedTitle } from "../shared-utils";
 
 type Wiki = {
@@ -352,19 +353,30 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     }),
   );
 
+  /** Skips notes that left the trash since the user picked them. */
+  const deleteForever = (picked: string[]) => {
+    const st = readStore(wiki);
+    const doomed = picked.filter((title) => st.items[title]);
+    if (!doomed.length) return;
+    writeStore(wiki, removeTitles(st, doomed));
+    for (const title of doomed) delete self.selected[title];
+    $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
+    container.replaceChildren();
+    self.renderList(container);
+  };
+
+  const confirmDelete = async (title: string, action: string, picked: string[]) => {
+    const text = "You cannot restore notes that are deleted from the trash.";
+    if (await confirmInWiki({ title, text, action })) deleteForever(picked);
+  };
+
+  const countOf = (picked: string[]) => `${picked.length} ${picked.length === 1 ? "note" : "notes"}`;
   toolbar.appendChild(
     mkBtn(
       "Delete forever (selected)",
       () => {
         const sel = selectedTitles();
-        if (!sel.length) return;
-        let st = readStore(wiki);
-        st = removeTitles(st, sel);
-        writeStore(wiki, st);
-        self.selected = {};
-        $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
-        container.replaceChildren();
-        self.renderList(container);
+        if (sel.length) void confirmDelete(`Delete ${countOf(sel)} forever?`, "Delete forever", sel);
       },
       true,
     ),
@@ -373,19 +385,10 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
   toolbar.appendChild(
     mkBtn(
       "Empty trash",
-      () => {
-        if (!window.confirm("Permanently delete all items in trash?")) return;
-        writeStore(wiki, { version: 1, items: {} });
-        self.selected = {};
-        $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
-        container.replaceChildren();
-        self.renderList(container);
-      },
+      () => void confirmDelete(`Delete ${countOf(titles)} in the trash?`, "Empty trash", titles),
       true,
     ),
   );
-
-  container.appendChild(toolbar);
 
   if (!titles.length) {
     const empty = document.createElement("p");
@@ -394,6 +397,8 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     container.appendChild(empty);
     return;
   }
+
+  container.appendChild(toolbar);
 
   const table = document.createElement("table");
   table.className = "tiddly-trash-table";
@@ -435,20 +440,7 @@ TrashManagerWidget.prototype.renderList = function (this: TrashManager, containe
     );
 
     td3.appendChild(
-      mkBtn(
-        "Delete forever",
-        () => {
-          if (!window.confirm(`Permanently remove “${title}” from trash?`)) return;
-          let st = readStore(wiki);
-          st = removeTitles(st, [title]);
-          writeStore(wiki, st);
-          delete self.selected[title];
-          $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
-          container.replaceChildren();
-          self.renderList(container);
-        },
-        true,
-      ),
+      mkBtn("Delete forever", () => void confirmDelete(`Delete “${title}” forever?`, "Delete forever", [title]), true),
     );
 
     row.appendChild(td0);
