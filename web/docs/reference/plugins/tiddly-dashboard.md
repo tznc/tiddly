@@ -38,7 +38,7 @@ type: text/vnd.tiddlywiki
 | `title` | Tile title. A `note` or `show` tile has a title without it. |
 | `size` | `wide` for two columns, `full` for the whole row. |
 
-To make one in the app, choose **New dashboard** in the sidebar or the command palette. The menu on a dashboard renames it. Home cannot be renamed.
+To make one in the app, choose **New dashboard** in the sidebar or the command palette. The menu on a dashboard renames it, duplicates it, moves it to the Trash, or makes it the page that opens at start. That choice is saved in `$:/DefaultTiddlers`. Home cannot be renamed or deleted. **Reset Home** shows every card again.
 
 Home is a dashboard that also shows every card tagged `$:/tags/HomeWidget`. Tiles that it lists come first. It is part of the app, so each wiki has it, and opening a wiki writes nothing. An older version of the app shows "Undefined widget" on the other dashboards.
 

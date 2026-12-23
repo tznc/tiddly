@@ -35,8 +35,18 @@ import { lucideSvg } from "../lib/lucide-dom";
 import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import { parseTwList, stringifyTwList } from "../shared-tags";
-import { TRASH_STORE_TITLE, parseStore } from "../tiddly-trash/trash-core";
-import { createDashboard, isDashboard, renameDashboard } from "./dashboard-actions";
+import { TRASH_STORE_TITLE, TRASH_VIEW_TITLE, parseStore } from "../tiddly-trash/trash-core";
+import {
+  createDashboard,
+  duplicateDashboard,
+  isDashboard,
+  isStartPage,
+  renameDashboard,
+  resetHome,
+  setStartPage,
+  startPage,
+  START_TITLE,
+} from "./dashboard-actions";
 import { homeTiles, parseLinks, readTiles, type Tile } from "./dashboard-core";
 import { DashboardHeader } from "./header";
 import { NEW_DASHBOARD_EVENT } from "./new-dashboard";
@@ -372,6 +382,7 @@ HomeGridWidget.prototype.renderHeader = function (
   this: HomeGridInstance,
   page: string,
   isHome: boolean,
+  tiles: Tile[],
   widgets: HomeWidgetDescriptor[],
 ) {
   const wiki = this.wiki;
@@ -383,9 +394,16 @@ HomeGridWidget.prototype.renderHeader = function (
   }
   const startRenaming = nameless === page;
   if (startRenaming) nameless = "";
+  const moveToTrash = () => {
+    if (isStartPage(wiki, page)) setStartPage(wiki, HOME_VIEW_TITLE);
+    this.invokeActionString("<$action-movetotrash $tiddler=<<dashboard>>/>", this, null, { dashboard: page });
+    openAlone(HOME_VIEW_TITLE);
+  };
   const header = React.createElement(DashboardHeader, {
     title: isHome ? HOME_TITLE : page,
     isHome,
+    hasMenu: isDashboard(wiki, page),
+    isStart: isStartPage(wiki, page),
     startRenaming,
     widgets,
     rename: (name) => {
@@ -393,6 +411,10 @@ HomeGridWidget.prototype.renderHeader = function (
       if (!problem && name.trim() !== page) openAlone(name.trim());
       return problem;
     },
+    duplicate: () => openForNaming(duplicateDashboard(wiki, page, tiles)),
+    openAtStart: () => setStartPage(wiki, page),
+    moveToTrash: wiki.isShadowTiddler(TRASH_VIEW_TITLE) ? moveToTrash : undefined,
+    reset: () => resetHome(wiki),
     setHidden: (title, hidden) => toggleWidgetHidden(wiki, title, hidden),
   });
   flushSync(() => this.headerRoot?.render(header));
@@ -487,7 +509,7 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   const isHome = page === HOME_VIEW_TITLE || (!isPage && listed.length === 0);
   const widgets = isHome ? listHomeWidgets(wiki) : [];
   const tiles = isHome ? homeTiles(listed, widgets) : listed;
-  if (isPage || isHome) this.renderHeader(page, isHome, widgets);
+  if (isPage || isHome) this.renderHeader(page, isHome, tiles, widgets);
 
   const body = document.createElement("div");
   body.className = "home-grid-body";
@@ -497,6 +519,21 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   body.appendChild(
     tileText(isHome ? "All Home widgets are hidden. Use Customize to show one." : "This dashboard has no tiles yet."),
   );
+};
+
+/** Opens the page chosen with "Open at start" when the wiki folder has loaded, unless a note was opened first. */
+const openStartPage = (wiki: Wiki) => {
+  const booted = wiki.getTiddlerList("$:/StoryList");
+  const onChange = (changes: Record<string, unknown>) => {
+    if (wiki.getTiddlerList("$:/StoryList").join("\n") !== booted.join("\n")) {
+      wiki.removeEventListener("change", onChange);
+      return;
+    }
+    if (!changes[START_TITLE]) return;
+    const title = startPage(wiki, booted);
+    if (title) openAlone(title);
+  };
+  wiki.addEventListener("change", onChange);
 };
 
 if (typeof $tw !== "undefined" && $tw.browser) {
@@ -513,6 +550,7 @@ if (typeof $tw !== "undefined" && $tw.browser) {
       run: () => window.dispatchEvent(new CustomEvent(NEW_DASHBOARD_EVENT)),
     },
   ]);
+  if ($tw.wiki) openStartPage($tw.wiki);
   if ($tw.hooks) {
     $tw.hooks.addHook("th-navigating", function (event) {
       if (!event || !event.navigateTo) {

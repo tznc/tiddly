@@ -1,7 +1,15 @@
-import { Ellipsis, Pencil, Settings } from "lucide-react";
+import { Check, Copy, Ellipsis, Pencil, RotateCcw, Settings, Trash2 } from "lucide-react";
 import { useRef, useState, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogTitle,
+} from "../components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,12 +22,20 @@ import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popove
 export interface HeaderProps {
   title: string;
   isHome: boolean;
+  /** False for Home's tiles inside an ordinary note, which has its own menu. */
+  hasMenu: boolean;
+  isStart: boolean;
   /** Start with the name open for editing, as a new dashboard does. */
   startRenaming: boolean;
   /** Every tile that a plugin or note offers to Home. */
   widgets: Array<{ title: string; caption: string; hidden: boolean }>;
   /** Returns what is wrong with the name, or null. */
   rename: (name: string) => string | null;
+  duplicate: () => void;
+  openAtStart: () => void;
+  /** Missing when the Trash plugin is off. */
+  moveToTrash?: () => void;
+  reset: () => void;
   setHidden: (title: string, hidden: boolean) => void;
 }
 
@@ -92,15 +108,16 @@ function Customize({ widgets, setHidden }: Pick<HeaderProps, "widgets" | "setHid
 }
 
 export function DashboardHeader(props: HeaderProps): ReactElement {
-  const { title, isHome } = props;
+  const { title, isHome, isStart, moveToTrash } = props;
   const [renaming, setRenaming] = useState(props.startRenaming);
+  const [resetting, setResetting] = useState(false);
   const editName = useRef(false);
   return (
     <>
       {renaming ? <NameField title={title} rename={props.rename} close={() => setRenaming(false)} /> : <h1>{title}</h1>}
       <div className="ml-auto flex shrink-0 gap-2">
         {isHome && <Customize widgets={props.widgets} setHidden={props.setHidden} />}
-        {!isHome && (
+        {props.hasMenu && (
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button aria-label="Dashboard menu" title="Dashboard menu" className="px-2.5 pointer-coarse:min-w-10">
@@ -116,13 +133,50 @@ export function DashboardHeader(props: HeaderProps): ReactElement {
                 setRenaming(true);
               }}
             >
-              <DropdownMenuItem onSelect={() => (editName.current = true)}>
-                <Pencil aria-hidden /> Rename
+              {!isHome && (
+                <DropdownMenuItem onSelect={() => (editName.current = true)}>
+                  <Pencil aria-hidden /> Rename
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem onSelect={props.duplicate}>
+                <Copy aria-hidden /> Duplicate
               </DropdownMenuItem>
+              <DropdownMenuItem disabled={isStart} onSelect={props.openAtStart}>
+                <Check aria-hidden className={isStart ? "" : "invisible"} />
+                {isStart ? "Opens at start" : "Open at start"}
+              </DropdownMenuItem>
+              {isHome && (
+                <DropdownMenuItem onSelect={() => setResetting(true)}>
+                  <RotateCcw aria-hidden /> Reset Home…
+                </DropdownMenuItem>
+              )}
+              {!isHome && moveToTrash && (
+                <DropdownMenuItem onSelect={moveToTrash}>
+                  <Trash2 aria-hidden /> Move to Trash
+                </DropdownMenuItem>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
       </div>
+      <Dialog open={resetting} onOpenChange={setResetting}>
+        <DialogContent className="gap-3 sm:max-w-md">
+          <DialogTitle>Reset Home?</DialogTitle>
+          <DialogDescription>
+            Home shows every tile again and your other changes to Home are lost. Your notes do not change.
+          </DialogDescription>
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button className="justify-center">Cancel</Button>
+            </DialogClose>
+            <DialogClose asChild>
+              <Button className="justify-center" onClick={props.reset}>
+                Reset Home
+              </Button>
+            </DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
