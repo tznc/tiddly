@@ -9,4 +9,17 @@ describe("supabasePublishDeps", () => {
     const user = createClient("http://127.0.0.1:54321", "anon-key");
     expect(() => supabasePublishDeps(user, () => null).tw()).toThrow("Open the wiki first");
   });
+
+  it("renders drawings with the wiki's own drawing plugin", async () => {
+    const user = createClient("http://127.0.0.1:54321", "anon-key");
+    const renderSvg = async (scene: { elements: { id: string }[] }) => ({
+      outerHTML: `<svg>${scene.elements[0].id}</svg>`,
+    });
+    const modules = {
+      execute: (title: string) => (title === "$:/plugins/tiddly-excalidraw/editor.js" ? { renderSvg } : {}),
+    };
+    const iframe = { contentWindow: { $tw: { modules } } } as unknown as HTMLIFrameElement;
+    const scene = '{"elements":[{"id":"a"}]}';
+    expect(await supabasePublishDeps(user, () => iframe).drawings([scene])).toEqual({ [scene]: "<svg>a</svg>" });
+  });
 });

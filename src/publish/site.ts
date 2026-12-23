@@ -17,6 +17,8 @@ export type SiteOptions = {
   mode: "static" | "interactive";
   excludeTags: string[];
   publicOrigin: string;
+  /** Rendered drawings: scene text -> SVG. */
+  drawings?: Record<string, string>;
 };
 
 type TwTiddler = { fields: Record<string, unknown> };
@@ -86,7 +88,14 @@ const SUPPORT_TITLE = /^\$:\/(SiteTitle|SiteSubtitle|DefaultTiddlers|palette|con
 const APP_ONLY_TEXT = "This part only works in the Tiddly app.";
 const APP_ONLY = `<span class="tiddly-app-only">${APP_ONLY_TEXT}</span>`;
 
-const renderWiki = (tw: Tw, tiddlers: Fields[], included: Set<string>, excludeTags: string[]) => {
+// A drawing as wikitext that shows its picture, or a note when it could not be rendered. Links
+// go: they do not work inside a picture, and one may name a tiddler that is left out.
+const drawingPicture = (drawings: SiteOptions["drawings"], scene = "") => {
+  const svg = drawings?.[scene]?.replace(/<\/?a\b[^>]*>/g, "");
+  return svg ? `<img alt=<<currentTiddler>> src="data:image/svg+xml,${encodeURIComponent(svg)}">` : APP_ONLY;
+};
+
+const renderWiki = (tw: Tw, tiddlers: Fields[], included: Set<string>, { excludeTags, drawings }: SiteOptions) => {
   const w = new tw.Wiki();
   for (const title of tw.wiki.filterTiddlers("[all[tiddlers]has[plugin-type]]")) {
     const t = tw.wiki.getTiddler(title);
@@ -103,7 +112,9 @@ const renderWiki = (tw: Tw, tiddlers: Fields[], included: Set<string>, excludeTa
     const tags = parseTags(t.tags);
     const support = title.startsWith("$:/") && (SUPPORT_TITLE.test(title) || tags.some((x) => SUPPORT_TAGS.has(x)));
     if ((included.has(title) || support) && !tags.some((x) => blocked.has(x.toLowerCase())))
-      w.addTiddler(t.type === EXCALIDRAW_TYPE ? { ...t, type: "text/vnd.tiddlywiki", text: APP_ONLY } : t);
+      w.addTiddler(
+        t.type === EXCALIDRAW_TYPE ? { ...t, type: "text/vnd.tiddlywiki", text: drawingPicture(drawings, t.text) } : t,
+      );
   }
   return w;
 };
@@ -263,7 +274,7 @@ const siteTitleOf = (tiddlers: Fields[], options: SiteOptions) =>
 
 export const buildStaticSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions): Site => {
   const { included } = selectTiddlers(tiddlers, options.excludeTags);
-  const w = renderWiki(tw, tiddlers, new Set(included), options.excludeTags);
+  const w = renderWiki(tw, tiddlers, new Set(included), options);
   const { pages, appOnly } = renderPages(w, included);
   const slugs = pageSlugs(included);
   const base = `${options.publicOrigin}/${options.username}/${options.slug}/`;
@@ -325,7 +336,7 @@ ${urls.map((u) => `<url><loc>${escapeHtml(u)}</loc></url>`).join("\n")}
 // in Node it can be rendered instead.
 export const buildInteractiveSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions, coreJs?: string): Site => {
   const { included } = selectTiddlers(tiddlers, options.excludeTags);
-  const w = renderWiki(tw, tiddlers, new Set(included), options.excludeTags);
+  const w = renderWiki(tw, tiddlers, new Set(included), options);
   const { appWidgets, appOnly } = renderPages(w, included);
   if (appWidgets.size) w.addTiddler(appOnlyModule(appWidgets));
   const files = {

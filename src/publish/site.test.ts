@@ -191,6 +191,40 @@ describe("parts that need the app", () => {
   });
 });
 
+describe("drawings", () => {
+  const scene = '{"type":"excalidraw","elements":[{"id":"a"}]}';
+  const broken = '{"type":"excalidraw","elements":[{"id":"b"}]}';
+  const svg = '<svg xmlns="http://www.w3.org/2000/svg"><a href="#Secret Plan"><path d="M0 0"/></a></svg>';
+  const type = "application/vnd.excalidraw+json";
+  const wiki = [
+    { title: "Home", text: "The plan: {{Floor plan}}" },
+    { title: "Floor plan", type, text: scene },
+    { title: "Unreadable", type, text: broken },
+    { title: "$:/DefaultTiddlers", text: "Home" },
+  ];
+  const options = { ...OPTIONS, drawings: { [scene]: svg } };
+  const pictures = (html: string) =>
+    [...html.matchAll(/<img alt="([^"]*)" src="data:image\/svg\+xml,([^"]*)">/g)].map((m) => [
+      m[1],
+      decodeURIComponent(m[2]),
+    ]);
+  const PLAN = ["Floor plan", '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0"/></svg>'];
+
+  it("shows a drawing as a picture, on its page and where it is embedded", () => {
+    const { files, appOnly } = buildStaticSite(tw, wiki, options);
+    for (const page of ["index.html", "home/index.html", "floor-plan/index.html"])
+      expect(pictures(files[page])).toEqual([PLAN]);
+    expect(appOnly).toEqual(["Unreadable"]);
+  });
+
+  it("does the same in an interactive wiki", () => {
+    const { files, appOnly } = buildInteractiveSite(tw, wiki, { ...options, mode: "interactive" });
+    expect(files["index.html"]).toContain(encodeURIComponent('<path d="M0 0"/>'));
+    expect(files["index.html"]).not.toContain("Secret%20Plan");
+    expect(appOnly).toEqual(["Unreadable"]);
+  });
+});
+
 describe("buildInteractiveSite", () => {
   it("ships a single TiddlyWiki with only the included tiddlers", () => {
     const site = buildInteractiveSite(tw, tiddlers, { ...OPTIONS, mode: "interactive" }).files;
