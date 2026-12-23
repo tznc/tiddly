@@ -108,7 +108,18 @@ jobs:
 
       - name: Run the e2e suite under Xvfb
         working-directory: e2e
-        run: xvfb-run --auto-servernum --server-args="-screen 0 1280x800x24" npm test
+        # The apps on one display must run one at a time, so each half gets its own.
+        run: |
+          half() {
+            xvfb-run --server-num="9$1" --server-args="-screen 0 1280x800x24" \
+              npm test -- --shard="$1/2" --output="test-results/$1" 2>&1 | sed "s/^/[$1] /"
+          }
+          half 1 & first=$!
+          half 2 & second=$!
+          status=0
+          wait "$first" || status=1
+          wait "$second" || status=1
+          exit "$status"
 
       # Each spec's app writes app.log to its own temp folder.
       - name: Upload the report
