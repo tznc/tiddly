@@ -86,7 +86,7 @@ const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogPr
       : "it can run code on your computer";
   return (
     <AlertDialog open={title !== null} onOpenChange={(open) => !open && onClose()}>
-      <AlertDialogContent>
+      <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere">
         <AlertDialogHeader>
           <AlertDialogTitle>Review {name}</AlertDialogTitle>
           <AlertDialogDescription>
