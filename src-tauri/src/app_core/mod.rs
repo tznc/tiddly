@@ -934,7 +934,9 @@ impl WikiStore {
     /// everything else the user sees is read directly from the vault's own
     /// `.md` notes and image/PDF attachments. Any dotfile/dot-directory
     /// (`.obsidian/`, `.git/`, `.trash/`, …) and any other file type is
-    /// skipped entirely — never read, never modified.
+    /// skipped entirely — never read, never modified. So is `<vault>/exports`,
+    /// where the app writes documents: read back, they would be new notes
+    /// without the original's tags, and a private one would be published.
     fn reload_vault(&mut self) -> AppResult<()> {
         let mut loaded: BTreeMap<String, StoredTiddler> = BTreeMap::new();
         let mut titles: HashSet<String> = HashSet::new();
@@ -956,7 +958,15 @@ impl WikiStore {
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| !name.starts_with('.'))
         };
-        for path in vfs::shallow_first(self.walk_stamped(self.root_dir.clone(), &not_hidden)) {
+        let root = self.root_dir.clone();
+        let is_exports = |path: &Path| {
+            path.parent() == Some(root.as_path())
+                && path
+                    .file_name()
+                    .is_some_and(|name| name.eq_ignore_ascii_case("exports"))
+        };
+        let keep = |path: &Path| not_hidden(path) && !is_exports(path);
+        for path in vfs::shallow_first(self.walk_stamped(root.clone(), &keep)) {
             let Some(ext) = path.extension().and_then(|ext| ext.to_str()) else {
                 continue;
             };
