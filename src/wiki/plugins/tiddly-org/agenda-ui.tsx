@@ -55,7 +55,15 @@ const dayHeading = (date: string, today: string): string => {
 
 const urgent = (entry: AgendaEntry) => entry.kind === "deadline-overdue" || entry.kind === "deadline";
 
-export function EntryRow({ entry, navigate }: { entry: AgendaEntry; navigate: (title: string) => void }): ReactElement {
+export function EntryRow({
+  entry,
+  navigate,
+  titleClassName = "min-w-0 cursor-pointer truncate text-left hover:underline",
+}: {
+  entry: AgendaEntry;
+  navigate: (title: string) => void;
+  titleClassName?: string;
+}): ReactElement {
   return (
     <li className="flex items-center gap-3 py-1.5" data-agenda-entry={entry.title}>
       <span
@@ -78,11 +86,7 @@ export function EntryRow({ entry, navigate }: { entry: AgendaEntry; navigate: (t
         {entry.todo || "—"}
       </button>
       {entry.priority && <Badge>#{entry.priority}</Badge>}
-      <button
-        type="button"
-        className="min-w-0 cursor-pointer truncate text-left hover:underline"
-        onClick={() => navigate(entry.title)}
-      >
+      <button type="button" title={entry.title} className={titleClassName} onClick={() => navigate(entry.title)}>
         {entry.title}
       </button>
     </li>
