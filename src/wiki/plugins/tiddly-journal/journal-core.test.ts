@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createRequire } from "node:module";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { type JournalTw, prepareEntry, readJournal, stateOfDay, titleReader } from "./journal-core";
+import { type JournalTw, journalProgress, prepareEntry, readJournal, stateOfDay, titleReader } from "./journal-core";
 import { readUnwrittenNote, writeUnwrittenNote } from "../unwritten-note";
 
 type BootedTw = JournalTw & { boot: { argv: string[]; boot(callback: () => void): void } };
@@ -149,5 +149,32 @@ describe("stateOfDay", () => {
   it("shows today as written once it is", () => {
     add({ title: "23rd December 2026" });
     expect(stateOfDay(readJournal(tw), "2026-12-23", "2026-12-23")).toBe("written");
+  });
+});
+
+describe("journalProgress", () => {
+  const progress = (titles: string[], today = "2026-12-23") => {
+    for (const title of titles) add({ title });
+    return journalProgress(readJournal(tw), today);
+  };
+
+  it("counts the days in a row and the days of this month", () => {
+    const titles = ["23rd December 2026", "22nd December 2026", "21st December 2026", "3rd December 2026"];
+    expect(progress([...titles, "30th November 2026"])).toEqual({ streak: 3, month: 4 });
+  });
+
+  it("keeps the streak while today is not written yet", () => {
+    expect(progress(["22nd December 2026", "21st December 2026"])).toEqual({ streak: 2, month: 2 });
+  });
+
+  it("ends the streak after a missed day and leaves out future days", () => {
+    expect(progress(["21st December 2026", "24th December 2026"])).toEqual({ streak: 0, month: 1 });
+  });
+
+  it("counts across months and daylight saving changes", () => {
+    process.env.TZ = "America/Santiago";
+    const titles = ["7th September 2026", "6th September 2026", "5th September 2026", "4th September 2026"];
+    expect(progress(titles, "2026-09-07")).toEqual({ streak: 4, month: 4 });
+    expect(progress(["1st September 2026", "31st August 2026"], "2026-09-01")).toEqual({ streak: 2, month: 1 });
   });
 });

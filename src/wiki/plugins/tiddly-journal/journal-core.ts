@@ -151,6 +151,17 @@ export function stateOfDay({ days }: Journal, day: string, today: string): DaySt
   return first && day > first ? "missed" : "before";
 }
 
+/** Written days in a row up to today, and written days this month. An unwritten today does not end the streak. */
+export function journalProgress({ days }: Journal, today: string): { streak: number; month: number } {
+  const date = dateOfDay(today);
+  const previousDay = () => date.setDate(date.getDate() - 1);
+  if (!days.has(today)) previousDay();
+  let streak = 0;
+  for (; days.has(formatDayKeyLocal(date)); previousDay()) streak++;
+  const month = [...days.keys()].filter((day) => day <= today && day.slice(0, 7) === today.slice(0, 7)).length;
+  return { streak, month };
+}
+
 /** Makes a day's entry ready to type in. It is saved once something is typed. */
 export function prepareEntry(tw: JournalTw, journal: Journal, day: string): void {
   prepareUnwrittenNote(tw, {

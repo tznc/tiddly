@@ -22,6 +22,8 @@ Link to `$:/plugins/tiddly-journal/ui/JournalView` to open the page. The earlier
 
 The calendar beside the entries marks each day as written or missed. A missed day is a past day without an entry, counted from your first entry on. Pick a written day to go to it. Pick a missed day to write its entry, which gets that day's title and `created` date. Weeks start on Monday.
 
+A line below the calendar shows your days in a row and your written days this month. Today does not end the streak while it is still empty.
+
 ## Entry titles
 
 Tiddly uses TiddlyWiki's own journal settings.
