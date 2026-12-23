@@ -1,13 +1,16 @@
 /**
  * Extension point for the Cmd+K palette. Other plugin bundles register
  * commands on the shared `$tw` object (each bundle has its own copy of this
- * module, so state cannot live here). Commands act on the current tiddler.
+ * module, so state cannot live here). Commands act on the current tiddler,
+ * except those marked `anywhere`.
  */
 export type PaletteOption = { label: string; value: string };
 
 export type PaletteCommand = {
   id: string;
   label: string;
+  /** Listed under Actions, also when no note is open. `run` gets the current tiddler or "". */
+  anywhere?: boolean;
   /** If set, the palette asks for one of these (re-run as the user types) before `run`. */
   options?: (title: string, query: string) => PaletteOption[];
   /** Input placeholder while `options` are shown. */

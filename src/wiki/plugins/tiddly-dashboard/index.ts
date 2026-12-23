@@ -25,19 +25,24 @@ declare const $tw: {
   wiki?: Wiki;
 };
 
+import React from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
 import { __iconNode as chevronRightIcon } from "lucide-react/dist/esm/icons/chevron-right.js";
 import { __iconNode as pinOffIcon } from "lucide-react/dist/esm/icons/pin-off.js";
 import { __iconNode as pinIcon } from "lucide-react/dist/esm/icons/pin.js";
-import { __iconNode as settingsIcon } from "lucide-react/dist/esm/icons/settings.js";
 import { lucideSvg } from "../lib/lucide-dom";
 import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import { parseTwList, stringifyTwList } from "../shared-tags";
 import { TRASH_STORE_TITLE, parseStore } from "../tiddly-trash/trash-core";
+import { createDashboard, isDashboard, renameDashboard } from "./dashboard-actions";
 import { homeTiles, parseLinks, readTiles, type Tile } from "./dashboard-core";
+import { DashboardHeader } from "./header";
+import { NEW_DASHBOARD_EVENT } from "./new-dashboard";
+import { registerPaletteCommands } from "../tiddly-cmdk/commands";
 import {
   computeHomeSections,
-  DASHBOARD_TAG,
   HOME_PINNED_FIELD,
   HOME_PINNED_VALUE,
   HOME_TITLE,
@@ -92,10 +97,6 @@ interface ChildWidget {
 }
 
 const Widget = require("$:/core/modules/widgets/widget.js").widget;
-
-function isDashboard(wiki: Wiki, title: string): boolean {
-  return title === HOME_VIEW_TITLE || parseTwList(wiki.getTiddler(title)?.fields.tags).includes(DASHBOARD_TAG);
-}
 
 /** Opening a note from a dashboard replaces the dashboard. */
 function removeDashboardsFromStoryList(wiki: Wiki, storyTitle: string): void {
@@ -243,7 +244,7 @@ const MAX_LIST_ROWS = 10;
 interface HomeGridInstance extends WidgetInstance {
   isDashboard: true;
   childWidgets: ChildWidget[];
-  outsideClickHandler?: (event: MouseEvent) => void;
+  headerRoot?: Root;
   onDestroy?(): void;
 }
 
@@ -255,10 +256,7 @@ HomeGridWidget.prototype = new Widget(undefined, undefined);
 HomeGridWidget.prototype.isDashboard = true;
 
 HomeGridWidget.prototype.onDestroy = function (this: HomeGridInstance) {
-  if (this.outsideClickHandler) {
-    document.removeEventListener("click", this.outsideClickHandler);
-    this.outsideClickHandler = undefined;
-  }
+  this.headerRoot?.unmount();
   for (const child of this.childWidgets) child.destroy?.();
   this.childWidgets = [];
 };
@@ -271,7 +269,9 @@ HomeGridWidget.prototype.render = function (this: HomeGridInstance, parent, next
   container.className = "home-grid-page";
   parent.insertBefore(container, nextSibling);
   this.domNodes.push(container);
-  this.renderGrid(container);
+  const body = document.createElement("div");
+  container.append(body);
+  this.renderGrid(body);
 };
 
 HomeGridWidget.prototype.execute = function () {};
@@ -281,12 +281,12 @@ HomeGridWidget.prototype.refresh = function (this: HomeGridInstance, changedTidd
     (title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/popup/"),
   );
   if (significant) {
-    const container = this.domNodes[0] as HTMLElement | undefined;
-    if (container) {
+    const body = this.domNodes[0]?.lastElementChild as HTMLElement | undefined;
+    if (body) {
       for (const child of this.childWidgets) child.destroy?.();
       this.childWidgets = [];
-      container.replaceChildren();
-      this.renderGrid(container);
+      body.replaceChildren();
+      this.renderGrid(body);
     }
   }
   return false;
@@ -362,57 +362,45 @@ HomeGridWidget.prototype.renderTitle = function (
   heading.querySelector("a")?.append(lucideSvg(chevronRightIcon, 14));
 };
 
-HomeGridWidget.prototype.renderCustomize = function (
+const openAlone = (title: string) =>
+  window.dispatchEvent(new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title } }));
+
+/** The dashboard whose name is open for editing when it appears. */
+let nameless = "";
+
+HomeGridWidget.prototype.renderHeader = function (
   this: HomeGridInstance,
+  page: string,
+  isHome: boolean,
   widgets: HomeWidgetDescriptor[],
-  rerender: () => void,
-): HTMLElement {
+) {
   const wiki = this.wiki;
-  const customizeWrap = document.createElement("div");
-  customizeWrap.style.cssText = "position:relative;";
-  const customizeBtn = document.createElement("button");
-  customizeBtn.type = "button";
-  customizeBtn.className = "tiddly-tile-action";
-  customizeBtn.append(lucideSvg(settingsIcon, 14), "Customize");
-  customizeWrap.appendChild(customizeBtn);
-
-  const panel = document.createElement("div");
-  panel.className = "home-customize-panel";
-  panel.style.cssText =
-    "display:none;position:absolute;right:0;top:calc(100% + 6px);z-index:20;min-width:220px;background:var(--popover);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-lg);padding:10px;";
-  panel.appendChild(tileText("Show on Home"));
-
-  for (const widget of widgets) {
-    const row = document.createElement("label");
-    row.style.cssText = "display:flex;gap:8px;align-items:center;cursor:pointer;font-size:12.5px;padding:4px 0;";
-    const input = document.createElement("input");
-    input.type = "checkbox";
-    input.checked = !widget.hidden;
-    input.onchange = () => {
-      toggleWidgetHidden(wiki, widget.title, !input.checked);
-      rerender();
-    };
-    const label = document.createElement("span");
-    label.textContent = widget.caption;
-    row.appendChild(input);
-    row.appendChild(label);
-    panel.appendChild(row);
+  if (!this.headerRoot) {
+    const header = document.createElement("div");
+    header.className = "home-grid-header";
+    this.domNodes[0].prepend(header);
+    this.headerRoot = createRoot(header);
   }
+  const startRenaming = nameless === page;
+  if (startRenaming) nameless = "";
+  const header = React.createElement(DashboardHeader, {
+    title: isHome ? HOME_TITLE : page,
+    isHome,
+    startRenaming,
+    widgets,
+    rename: (name) => {
+      const problem = renameDashboard(wiki, page, name);
+      if (!problem && name.trim() !== page) openAlone(name.trim());
+      return problem;
+    },
+    setHidden: (title, hidden) => toggleWidgetHidden(wiki, title, hidden),
+  });
+  flushSync(() => this.headerRoot?.render(header));
+};
 
-  customizeBtn.onclick = (event) => {
-    event.stopPropagation();
-    panel.style.display = panel.style.display === "none" ? "block" : "none";
-  };
-  if (this.outsideClickHandler) document.removeEventListener("click", this.outsideClickHandler);
-  this.outsideClickHandler = (event: MouseEvent) => {
-    const target = event.target as Node | null;
-    if (!target || customizeWrap.contains(target)) return;
-    panel.style.display = "none";
-  };
-  document.addEventListener("click", this.outsideClickHandler);
-
-  customizeWrap.appendChild(panel);
-  return customizeWrap;
+const openForNaming = (title: string) => {
+  nameless = title;
+  openAlone(title);
 };
 
 HomeGridWidget.prototype.renderTransclusion = function (this: HomeGridInstance, body: HTMLElement, title: string) {
@@ -499,22 +487,7 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   const isHome = page === HOME_VIEW_TITLE || (!isPage && listed.length === 0);
   const widgets = isHome ? listHomeWidgets(wiki) : [];
   const tiles = isHome ? homeTiles(listed, widgets) : listed;
-  const rerender = () => {
-    for (const child of this.childWidgets) child.destroy?.();
-    this.childWidgets = [];
-    container.replaceChildren();
-    this.renderGrid(container);
-  };
-
-  if (isPage || isHome) {
-    const header = document.createElement("div");
-    header.className = "home-grid-header";
-    const title = document.createElement("h1");
-    title.textContent = isHome ? HOME_TITLE : page;
-    header.appendChild(title);
-    if (isHome) header.appendChild(this.renderCustomize(widgets, rerender));
-    container.appendChild(header);
-  }
+  if (isPage || isHome) this.renderHeader(page, isHome, widgets);
 
   const body = document.createElement("div");
   body.className = "home-grid-body";
@@ -531,6 +504,15 @@ if (typeof $tw !== "undefined" && $tw.browser) {
   exports["tiddly-dashboard"] = HomeGridWidget;
   // The name before the rename. Saved copies of the Home page and user pages still embed it.
   exports["tiddly-home-grid"] = HomeGridWidget;
+  window.addEventListener(NEW_DASHBOARD_EVENT, () => openForNaming(createDashboard($tw.wiki)));
+  registerPaletteCommands($tw, [
+    {
+      id: "dashboard-new",
+      label: "New dashboard",
+      anywhere: true,
+      run: () => window.dispatchEvent(new CustomEvent(NEW_DASHBOARD_EVENT)),
+    },
+  ]);
   if ($tw.hooks) {
     $tw.hooks.addHook("th-navigating", function (event) {
       if (!event || !event.navigateTo) {

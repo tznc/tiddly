@@ -257,4 +257,30 @@ describe("home integration", () => {
     const { wiki: tw } = (iframeWin as unknown as { $tw: { wiki: { tiddlerExists(title: string): boolean } } }).$tw;
     expect(tw.tiddlerExists("$:/plugins/tiddly-home/ui/HomeView")).toBe(false);
   });
+
+  const titleExists = (iframeWin: Window, title: string) =>
+    (iframeWin as unknown as { $tw: { wiki: { tiddlerExists(title: string): boolean } } }).$tw.wiki.tiddlerExists(
+      title,
+    );
+
+  it("creates a dashboard from the sidebar with its name ready to edit", async () => {
+    const { iframeQueries, iframeWin, user } = await openHome();
+    await user.click(await iframeQueries.findByRole("button", { name: "New dashboard" }));
+    const name = await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
+    await waitFor(() => expect(name.ownerDocument.activeElement).toBe(name));
+    await user.clear(name);
+    await user.keyboard("GettingStarted{Enter}");
+    expect((await iframeQueries.findByRole("alert")).textContent).toMatch(/already exists/);
+    await user.clear(name);
+    await user.keyboard("Reading{Enter}");
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["Reading"]));
+    expect(titleExists(iframeWin, "New dashboard")).toBe(false);
+  });
+
+  it("creates a dashboard from the command palette", async () => {
+    const { iframeQueries, iframeWin, user } = await openHome();
+    iframeWin.dispatchEvent(new CustomEvent("tiddly-ui-cmdk-open"));
+    await user.click(await iframeQueries.findByRole("option", { name: "New dashboard" }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["New dashboard"]));
+  });
 });
