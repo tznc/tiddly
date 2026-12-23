@@ -17,11 +17,11 @@ Use this table to choose a test for a specific wiki. The desktop entries describ
 
 ## Automated example results
 
-The Node.js TiddlyWiki 5.4.1 tests use the generated Tasks pack and the downloadable examples. They exercise core behavior without a desktop window or service account.
+The Node.js TiddlyWiki 5.4.1 tests use the generated Org-mode pack and the downloadable examples. They exercise core behavior without a desktop window or service account.
 
 | Fixture | Operation | Observed result |
 | --- | --- | --- |
-| [Optional Tasks control](../authoring/built-in-actions.md#handle-optional-dependencies) | Boot with and without Tasks | Next state appears with the module. Tasks unavailable appears without it. |
+| [Optional Org-mode control](../authoring/built-in-actions.md#handle-optional-dependencies) | Boot with and without Org-mode | Next state appears with the module. Org-mode unavailable appears without it. |
 | Two test books | Invoke the priority action four times on one title | A, B, C, then no priority. The other title stays unchanged. A missing title is never created. |
 | [Anchor pack](../authoring/anchor-lab.md) | Render each tagged body in the core engine | All eight produce content. Both book links appear in the tab and column. Host placement needs an app check. |
 | [Publication exercise](../service/publication-rehearsal.md) | Build Pages and Interactive output locally | The public sentence appears in each. The excluded sentence appears in neither. |
