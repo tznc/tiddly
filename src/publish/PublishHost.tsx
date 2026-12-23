@@ -4,7 +4,7 @@ import { listen } from "@tauri-apps/api/event";
 import { publishTiddlers, publishUploadProgress, subwikiList } from "../lib/api";
 import { supabase } from "../sync/auth";
 import { addressFor } from "./address";
-import { claimUsername, publishWiki, unpublishWiki, type PublishOptions } from "./client";
+import { claimUsername, publishWiki, unpublishWiki, type PublishOptions, type PublishResult } from "./client";
 import { listPublished, type PublishedWiki, supabasePublishDeps } from "./deps";
 import { PublishDialog, type PublishProgress, type WikiSnapshot } from "./PublishDialog";
 import { defaultHome, type Fields } from "./site";
@@ -31,7 +31,7 @@ export const PublishHost = () => {
   const [snapshot, setSnapshot] = useState<WikiSnapshot | null>(null);
   const [wikiName, setWikiName] = useState("");
   const [progress, setProgress] = useState<PublishProgress | null>(null);
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<PublishResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -106,11 +106,11 @@ export const PublishHost = () => {
       try {
         // Upload the tiddlers the preview lists, not whatever the wiki holds by now.
         const previewed = { ...deps, tiddlers: () => Promise.resolve(snapshot?.tiddlers ?? []) };
-        const url = await publishWiki(previewed, options, ({ step }) => {
+        const done = await publishWiki(previewed, options, ({ step }) => {
           uploading = step === "uploading";
           setProgress({ step });
         });
-        setResult(url);
+        setResult(done);
       } finally {
         clearInterval(timer);
         setProgress(null);

@@ -157,3 +157,30 @@ it("publishes exactly the notes the preview lists after the dialog is reopened",
   expect(site).not.toContain("written after the preview");
   wiki.disposeWikiShellIframe();
 }, 90000);
+
+it("publishes a wiki with a drawing and app pages, and names those tiddlers", async () => {
+  const uploads: { url: string; body: string }[] = [];
+  setCommandHandler("publish_upload", (args) => {
+    uploads.push(...(args as { files: { url: string; body: string }[] }).files);
+    return null;
+  });
+  render(<App />);
+  const wiki = new TestWiki();
+  await wiki.open();
+  const scene = '{"type":"excalidraw","elements":[]}';
+  await twPutTiddler("Sketch", { title: "Sketch", type: "application/vnd.excalidraw+json", text: scene });
+  await twPutTiddler("Week", { title: "Week", text: "Before <$tiddly-calendar-page/> after" });
+
+  window.postMessage({ type: "tiddly:open-publish" }, "*");
+  const dialog = await screen.findByRole("dialog", { name: "Publish to the web" });
+  await within(dialog).findByText("Sketch", { selector: "li" });
+  await userEvent.setup().click(within(dialog).getByRole("button", { name: "Publish" }));
+  const affected = await within(dialog).findByRole("list", { name: "Have a note on the site" });
+  expect(affected.textContent).toBe("SketchWeek");
+  expect(calls.map((c) => c.action)).toEqual(["begin", "sign", "commit"]);
+  for (const page of ["sketch", "week"])
+    expect(uploads.find((u) => u.url === `https://r2.test/${page}/index.html`)?.body).toContain(
+      "This part only works in the Tiddly app.",
+    );
+  wiki.disposeWikiShellIframe();
+}, 90000);

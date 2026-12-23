@@ -126,8 +126,21 @@ describe("PublishDialog", () => {
   it("shows progress, then the public URL", () => {
     const { rerender } = render(<PublishDialog {...props({ progress: { step: "uploading", done: 3, total: 7 } })} />);
     expect(screen.getByText("Uploading 3 of 7 files…")).toBeTruthy();
-    rerender(<PublishDialog {...props({ result: "https://pub.tiddly.app/alice/notes/" })} />);
-    expect(screen.getByRole("link", { name: "https://pub.tiddly.app/alice/notes/" })).toBeTruthy();
+    const url = "https://pub.tiddly.app/alice/notes/";
+    rerender(<PublishDialog {...props({ result: { url, appOnly: [] } })} />);
+    expect(screen.getByRole("link", { name: url })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Have a note on the site" })).toBeNull();
+  });
+
+  it("names the tiddlers with parts that only work in the app", () => {
+    const url = "https://pub.tiddly.app/alice/notes/";
+    render(<PublishDialog {...props({ result: { url, appOnly: ["Agenda", "Sketch"] } })} />);
+    const affected = screen.getByRole("list", { name: "Have a note on the site" });
+    expect(
+      within(affected)
+        .getAllByRole("listitem")
+        .map((li) => li.textContent),
+    ).toEqual(["Agenda", "Sketch"]);
   });
 
   it("lists published wikis and unpublishes after confirming", async () => {
@@ -184,7 +197,7 @@ describe("PublishDialog", () => {
     render(
       <PublishDialog
         {...props({
-          result: "https://pub.tiddly.app/alice/notes/",
+          result: { url: "https://pub.tiddly.app/alice/notes/", appOnly: [] },
           published: [
             { slug: "notes", ...live },
             { slug: "trips", ...live },

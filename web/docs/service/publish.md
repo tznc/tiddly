@@ -27,7 +27,7 @@ In **Leave out tiddlers tagged**, enter comma-separated tag names. The initial v
 
 Review the public list and expand the left-out count. Drafts and system titles are excluded from the ordinary page list. Some settings, global macros and other support tiddlers can still contribute to the rendered site. Check [what readers can see](./privacy.md) and remove confidential information from included text, links, fields and attachments.
 
-Choose **Publish** only when the selection is ready. Wait for **Live at**, select **Copy link** and open the link in a signed-out browser. Check the home page, a deep link, images and any templates. Desktop-only widgets may be unavailable. If this is your first publication, [practice without going live](./publication-rehearsal.md).
+Choose **Publish** only when the selection is ready. Wait for **Live at**, select **Copy link** and open the link in a signed-out browser. Check the home page, a deep link, images and any templates. Parts that only work in the app, such as a drawing or the calendar, show a short note on the site instead. The dialog lists those tiddlers below **Live at**. If this is your first publication, [practice without going live](./publication-rehearsal.md).
 
 ## Update or remove a site
 

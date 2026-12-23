@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Input } from "../components/input";
 import { RadioGroup, RadioGroupItem } from "../components/radio-group";
 import { addressProblem } from "./address";
-import type { PublishMode, PublishOptions } from "./client";
+import type { PublishMode, PublishOptions, PublishResult } from "./client";
 import type { PublishedWiki } from "./deps";
 import { type Fields, selectTiddlers } from "./site";
 
@@ -38,7 +38,7 @@ export interface PublishDialogProps {
   /** The wiki as it was when the dialog opened; null while it loads. */
   snapshot: WikiSnapshot | null;
   progress: PublishProgress | null;
-  result: string | null;
+  result: PublishResult | null;
   error: string | null;
   onSignIn: () => void;
   onClaim: (name: string) => Promise<void>;
@@ -255,12 +255,22 @@ export const PublishDialog = (props: PublishDialogProps) => {
               <p className="flex flex-wrap items-center gap-2 text-sm">
                 <span className="min-w-0 break-all">
                   Live at{" "}
-                  <a href={props.result} target="_blank" rel="noreferrer" className="underline">
-                    {props.result}
+                  <a href={props.result.url} target="_blank" rel="noreferrer" className="underline">
+                    {props.result.url}
                   </a>
                 </span>
-                <CopyLink key={props.result} url={props.result} name={props.result.split("/").at(-2)!} />
+                <CopyLink key={props.result.url} url={props.result.url} name={props.result.url.split("/").at(-2)!} />
               </p>
+            )}
+            {props.result && !busy && props.result.appOnly.length > 0 && (
+              <div className="grid gap-2 rounded-md border p-3 text-sm">
+                <p>Some parts only work in the app. The site shows a short note in their place on:</p>
+                <ul aria-label="Have a note on the site" className="max-h-32 overflow-y-auto pl-4 list-disc">
+                  {props.result.appOnly.map((t) => (
+                    <li key={t}>{t}</li>
+                  ))}
+                </ul>
+              </div>
             )}
 
             <Button

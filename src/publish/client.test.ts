@@ -66,7 +66,7 @@ describe("publishWiki", () => {
   it("builds, reserves, uploads every file and commits", async () => {
     const { deps, calls, uploaded } = fakeDeps();
     const steps: string[] = [];
-    const url = await publishWiki(deps, OPTIONS, (s) => steps.push(s.step));
+    const { url } = await publishWiki(deps, OPTIONS, (s) => steps.push(s.step));
 
     expect(url).toBe("https://pub.tiddly.app/alice/notes/");
     expect(steps).toEqual(["building", "uploading", "finishing"]);
@@ -95,6 +95,15 @@ describe("publishWiki", () => {
       `https://r2.test/tiddlywikicore-${tw.version}.js`,
     ]);
     expect(uploaded.find((f) => f.url.endsWith(".js"))?.body).toBe("/* core */");
+  });
+
+  it("names the tiddlers with parts that only work in the app", async () => {
+    const agenda = { title: "Agenda", text: "<$tiddly-org-agenda/>" };
+    const { deps } = fakeDeps({ tiddlers: () => Promise.resolve([...TIDDLERS, agenda]) });
+    expect(await publishWiki(deps, OPTIONS)).toEqual({
+      url: "https://pub.tiddly.app/alice/notes/",
+      appOnly: ["Agenda"],
+    });
   });
 
   it("needs a username first", async () => {
