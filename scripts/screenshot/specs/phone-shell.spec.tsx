@@ -31,14 +31,14 @@ it("captures the phone shell: note, sidebar drawer, More menu and details sheet"
   await user.keyboard("{Escape}");
 
   await user.click(await iframeQueries.findByTitle("More actions", { selector: "button" }));
-  await iframeQueries.findByRole("button", { name: "Details" });
+  await iframeQueries.findByRole("menuitem", { name: "Details" });
   await captureDocument(iframeDoc, {
     name: "phone-shell-03-more-menu",
     viewport,
     expectations: ["The More menu is an opaque list with a label beside each icon, and includes Details."],
   });
 
-  await user.click(iframeQueries.getByRole("button", { name: "Details" }));
+  await user.click(iframeQueries.getByRole("menuitem", { name: "Details" }));
   await iframeQueries.findByRole("dialog", { name: "Details" });
   await captureDocument(iframeDoc, {
     name: "phone-shell-04-details",
