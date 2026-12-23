@@ -36,7 +36,7 @@ GraphPageWidget.prototype.execute = function () {};
 GraphPageWidget.prototype.refresh = function () {
   return false;
 };
-GraphPageWidget.prototype.destroy = function (this: GraphWidgetInstance) {
+GraphPageWidget.prototype.onDestroy = function (this: GraphWidgetInstance) {
   this.__graphPageRoot?.unmount?.();
   this.__graphPageRoot = null;
 };
