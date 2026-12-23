@@ -258,6 +258,9 @@ TW widget sources must use a real `if` guard around browser-only setup (e.g. `$t
 perl -0pi -e 's/\naif \(\$tw\?\.browser\) \{/\nif ($tw?.browser) {/' src/wiki/plugins/tiddly-editor/widgets.tsx
 ```
 
+### Scripts in the wiki iframe
+`$:/plugins/tauri-shim/block-note-scripts.js` adds a Content-Security-Policy before the first note renders, so HTML in a note cannot run a script and reach the bridge. TiddlyWiki modules, `eval` and blob workers still work. A `<script>` element, an inline event handler and `import()` do not, so bundle what you need. Do not add `'self'` to the policy: a note's frame could then load the core and boot its own modules.
+
 ### Console logs in iframe context
 Syncadaptor logs run inside the iframe. In Chrome DevTools, the top-frame console won't show them. Switch the frame dropdown to the wiki iframe context. Rust-side `eprintln!` goes to the `tauri dev` terminal (stdout).
 
