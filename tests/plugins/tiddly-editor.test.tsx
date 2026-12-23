@@ -297,10 +297,8 @@ describe("tiddly-editor integration", () => {
 
     expect(iframeBody.querySelector('button[aria-label="Insert row below"]')).toBeNull();
 
-    await user.click(cell);
-    await user.click(cell);
-
-    const addRowBelow = await waitFor(() => {
+    const addRowBelow = await waitFor(async () => {
+      await user.click(cell);
       const button = iframeBody.querySelector('button[aria-label="Insert row below"]') as HTMLButtonElement | null;
       expect(button).toBeTruthy();
       return button as HTMLButtonElement;
