@@ -24,7 +24,7 @@ Run `npm test` to check registry and anchor coverage, then `npm run build`, `npm
 
 The hosted service and plugin authoring guides use separate sidebars in `sidebars.ts`. Link between them and the main docs with relative Markdown paths. Keep hosted features scoped to the clients that support them. Recheck plan messages and public/private boundaries when service behavior changes.
 
-The seven downloadable packs in `static/examples/` accompany `docs/authoring/`. Keep the examples and their source snippets in sync. Run `npm test -- tests/plugin-doc-examples.test.ts tests/docs-integrations.test.ts` from the repository root to validate and boot them with TiddlyWiki. The integration tests use the generated Tasks pack from the wiki build. The website tests check symbol links and download navigation.
+The seven downloadable packs in `static/examples/` accompany `docs/authoring/`. Keep the examples and their source snippets in sync. Run `npm test -- tests/plugin-doc-examples.test.ts tests/docs-integrations.test.ts` from the repository root to validate and boot them with TiddlyWiki. The integration tests use the generated Org-mode pack from the wiki build. The website tests check symbol links and download navigation.
 
 Keep the four records in `static/examples/field-notes.json` aligned with the expected results in `docs/advanced/`. Run `npm test -- tests/advanced-docs.test.ts` from the repository root after changing the examples. The test renders code blocks from those pages in TiddlyWiki and runs the dashboard actions.
 
