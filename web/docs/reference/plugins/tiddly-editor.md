@@ -17,7 +17,7 @@ Embed a title or body editor and control how wikitext reaches disk.
 | Widget | Inputs | Result |
 | --- | --- | --- |
 | `tiddly-editor` | `tiddler` defaults to `currentTiddler`. Set `readonly="yes"` for display. | Mounts the body editor |
-| `tiddly-title-editor` | `tiddler` defaults to `currentTiddler` | Edits the title. Confirming a rename can move the file. |
+| `tiddly-title-editor` | `tiddler` defaults to `currentTiddler` | Edits the title. Confirming a rename can move the file. Links to the note in other wikitext and Markdown notes follow the new title. |
 
 ## Plain source
 
@@ -49,7 +49,7 @@ Displays Reading list in another tiddler. Avoid embedding an editor inside its o
 
 The converter skips system titles, plugin records, drafts and non-wikitext formats. It compares normalized HTML before accepting a conversion. A mismatch keeps the wikitext. [Compare the stored files](../../advanced/storage.md) with a simple heading and a note that depends on a widget.
 
-Widget module in this build — `$:/plugins/tiddly-editor/widgets`. Save transform module — `$:/plugins/tiddly-editor/markdown-storage.js`.
+Widget module in this build — `$:/plugins/tiddly-editor/widgets`. Save transform module — `$:/plugins/tiddly-editor/markdown-storage.js`. Relinker module — `$:/plugins/tiddly-editor/link-relinker.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-editor/wikitext/toMarkdown.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-editor/wikitext/toMarkdown.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 

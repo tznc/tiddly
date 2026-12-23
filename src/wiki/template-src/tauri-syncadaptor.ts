@@ -676,6 +676,9 @@ type PendingSaveEntry = {
       });
   };
 
+  // A sandboxed preview has no bridge to sync with, and would ask for it for ever.
+  if ("__TIDDLY_HOST__" in globalThis) return;
+
   console.log("[tiddly:adaptor] registering adaptorClass, $tw.browser =", $tw.browser);
   if ($tw.browser) {
     // TiddlyWiki runs this file as a CommonJS module. @types/node already declares the

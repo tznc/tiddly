@@ -12,8 +12,8 @@ import {
   Ellipsis,
   FileText,
   Funnel,
+  Gauge,
   Info,
-  LayoutDashboard,
   Link,
   List,
   Menu,
@@ -1470,8 +1470,10 @@ function hasView(title: string): boolean {
 }
 
 /** The agents' board needs both plugins. A copy saved in the wiki does not count, so this asks for shadows. */
-const hasAgentBoard = (): boolean =>
-  [BOARD_VIEW_TITLE, "$:/plugins/tiddly-board/board.js"].every((title) => $tw.wiki.isShadowTiddler(title));
+/** False when the tiddly-ai plugin is off: its tiddlers are not loaded, but this bundle still is. */
+const hasAgents = (): boolean => $tw.wiki.isShadowTiddler(BOARD_VIEW_TITLE);
+
+const hasAgentBoard = (): boolean => hasAgents() && $tw.wiki.isShadowTiddler("$:/plugins/tiddly-board/board.js");
 
 const setSidebarDrawerOpen = (open: boolean): void => {
   window.dispatchEvent(new CustomEvent(SIDEBAR_DRAWER_EVENT, { detail: open }));
@@ -1811,6 +1813,7 @@ const getAgentStore = (api: TiddlyAiApi): AgentStore => {
 const watchAgentBoard = (api: TiddlyAiApi) => {
   // No wiki when the bundle is evaluated outside a booted TiddlyWiki (e.g. the bundler test).
   $tw.wiki?.addEventListener("change", (changes) => {
+    if (!hasAgents()) return;
     if (agentStore && changes[ORCHESTRATOR_HISTORY_TITLE]) {
       const current = agentStore.getSnapshot().find((chat) => chat.kind === "orchestrator");
       if (current && !current.running && current.messages.length === 0) restoreOrchestrator(agentStore);
@@ -1830,7 +1833,7 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
   // Keeps leases of live runs fresh and requeues cards whose run died, e.g. with the app.
   if ($tw.wiki) {
     setInterval(() => {
-      if (!readTasks($tw.wiki).some((task) => task.status === "running")) return;
+      if (!hasAgents() || !readTasks($tw.wiki).some((task) => task.status === "running")) return;
       getAgentStore(api);
       coordinator?.renew();
       coordinator?.tick();
@@ -1997,7 +2000,7 @@ function DocIcon() {
 }
 
 function DashboardIcon() {
-  return <LayoutDashboard aria-hidden className="text-muted-foreground" />;
+  return <Gauge aria-hidden className="text-muted-foreground" />;
 }
 
 function GraphIcon() {
@@ -2318,7 +2321,7 @@ class HeaderWidget extends ReactWidget {
     const navigated = top !== topBefore || wiki.getTiddler(HISTORY_TITLE) !== historyBefore;
     const title = created ?? (navigated ? top : undefined);
     if (title && type.focus === "text") focusNoteText(document, title);
-    else if (title) wiki.addTiddler(new $tw.Tiddler({ title: NAME_NOTE_TITLE, text: title }));
+    else if (title && type.focus === "title") wiki.addTiddler(new $tw.Tiddler({ title: NAME_NOTE_TITLE, text: title }));
     return Boolean(title);
   };
 
@@ -2658,7 +2661,7 @@ class InspectorWidget extends ReactWidget {
 class AgentDockWidget extends ReactWidget {
   protected renderReact(): ReactElement {
     const api = $tw.tiddlyAi;
-    if (!api) return <></>;
+    if (!api || !hasAgents()) return <></>;
     const saveProvider = (provider: AiProvider) =>
       $tw.wiki.addTiddler(new $tw.Tiddler({ title: ORCHESTRATOR_PROVIDER_TITLE, text: provider }));
     return (

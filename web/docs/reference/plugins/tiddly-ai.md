@@ -14,7 +14,7 @@ Extend the agent board with a header or a column that queries task tiddlers.
 
 ## Board contributions
 
-The kanban button in the agent dock opens the board. When Boards is off, tasks still run, and the dock lists the ones that need your input.
+The kanban button in the agent dock opens the board. When Boards is off, tasks still run, and the dock lists the ones that need your input. When AI Agents is off, no task runs and the dock is hidden.
 
 Use `$:/tags/tiddly/anchor/board-top` for block content above the board. Each top-level element contributed to `$:/tags/tiddly/anchor/board-columns` becomes a column after the built-in columns. Wrap multiple cards in one section.
 
