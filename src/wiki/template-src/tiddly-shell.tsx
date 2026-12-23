@@ -23,7 +23,6 @@ import {
   Plus,
   Search,
   Settings,
-  SquareTerminal,
   Sun,
   Trash2,
   Waypoints,
@@ -32,6 +31,7 @@ import {
 } from "lucide-react";
 
 import { installCoreConfirm } from "./core-confirm";
+import { installNoteMenu } from "./note-menu";
 import { runPreview } from "./plugin-preview";
 import { Anchor } from "../plugins/components/anchor";
 import { installConfirmDialog } from "../plugins/components/confirm-dialog";
@@ -53,8 +53,6 @@ import {
   ARCHIVE_LABEL,
   INBOX_LABEL,
   INBOX_VIEW_TITLE,
-  JOURNAL_MODE_STATE_TITLE,
-  JOURNAL_VIEW_TITLE,
   parseStore,
   TRASH_STORE_TITLE,
   TRASH_VIEW_TITLE,
@@ -93,10 +91,8 @@ import {
   saveOrchestrator,
 } from "../plugins/tiddly-ai/orchestrator";
 import { installTiddlyAi, type AiProvider, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
-import { openTodaysJournal, todaysJournalTitle } from "../plugins/tiddly-inbox/journal-entry";
-import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
+import { JOURNAL_VIEW_TITLE } from "../plugins/tiddly-journal/journal-core";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
-import { JournalManagerWidget } from "../plugins/tiddly-inbox/journal-manager-widget";
 import { buildTagTree, parseTwList, type TagTreeNode } from "../plugins/shared-tags";
 import { Badge } from "../plugins/components/ui/badge";
 import { Button } from "../plugins/components/ui/button";
@@ -142,6 +138,8 @@ declare const $tw: {
   utils: {
     formatDateString(date: Date, template: string): string;
   };
+  hooks?: { addHook(name: "th-page-refreshed", callback: () => void): void };
+  popup?: { cancel(level: number): void };
   syncer?: {
     tiddlerInfo?: Record<string, unknown>;
     syncFromServer?(): void;
@@ -474,7 +472,7 @@ function Header({
           title={sidebarAction}
           onClick={() => (isMobile ? setSidebarDrawerOpen(true) : setSidebarShown(!sidebarShown))}
         >
-          {isMobile ? <Menu aria-hidden className="size-5" /> : <PanelLeft aria-hidden className="size-5" />}
+          {isMobile ? <Menu aria-hidden /> : <PanelLeft aria-hidden />}
         </Button>
       )}
       <div className="tb-brand [-webkit-app-region:no-drag]" ref={menuRootRef}>
@@ -491,7 +489,7 @@ function Header({
             <ChevronDown
               aria-hidden
               className={cn(
-                "tb-title-chevron size-3.5 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
+                "tb-title-chevron transition-transform duration-200 motion-reduce:transition-none",
                 menuOpen && "rotate-180",
               )}
             />
@@ -599,7 +597,7 @@ function Header({
         aria-label="Open command menu"
         data-tiddly-part="header:search"
       >
-        <Search aria-hidden className="tb-search-ico shrink-0" size={13} />
+        <Search aria-hidden className="tb-search-ico" />
         <span>Search, jump, or run a command…</span>
         <span className="kbd">⌘K</span>
       </button>
@@ -636,7 +634,7 @@ function Header({
                 setIsDarkMode(nextIsDarkMode);
               }}
             >
-              {nextIsDarkMode ? <Moon aria-hidden size={13} /> : <Sun aria-hidden size={13} />}
+              {nextIsDarkMode ? <Moon aria-hidden /> : <Sun aria-hidden />}
             </Button>
           )}
         </div>
@@ -650,7 +648,7 @@ function Header({
             disabled={!hasDetails}
             onClick={() => $tw.wiki.addTiddler({ title: DETAILS_TITLE, text: currentTiddler })}
           >
-            <PanelRight aria-hidden className="size-5" />
+            <PanelRight aria-hidden />
           </Button>
         )}
         {!isMobile && !isTablet && <DetailsPanelToggle hasDetails={hasDetails} />}
@@ -1100,7 +1098,7 @@ function RiverHeader({
                   type="button"
                   onClick={() => setOpenSubmenu((prev) => (prev === "status" ? null : "status"))}
                 >
-                  Status <ChevronRight aria-hidden className="river-menu-arrow" size={12} />
+                  Status <ChevronRight aria-hidden className="river-menu-arrow" />
                 </button>
                 {openSubmenu === "status" && (
                   <div className="river-submenu">
@@ -1134,7 +1132,7 @@ function RiverHeader({
                   type="button"
                   onClick={() => setOpenSubmenu((prev) => (prev === "author" ? null : "author"))}
                 >
-                  Author <ChevronRight aria-hidden className="river-menu-arrow" size={12} />
+                  Author <ChevronRight aria-hidden className="river-menu-arrow" />
                 </button>
                 {openSubmenu === "author" && (
                   <div className="river-submenu">
@@ -1258,12 +1256,10 @@ interface SidebarProps {
   inboxCount: number;
   remindersCount: number;
   reviewCount: number;
-  journalMode: boolean;
   navigate: (title: string) => void;
   /** Replace the story river with this tiddler only (close all others). */
   navigateOpenSolo: (title: string) => void;
   navigateHome: () => void;
-  onOpenJournal: () => void;
 }
 
 interface InspectorPanelProps {
@@ -1312,7 +1308,7 @@ function TagTreeItem({
           <button
             type="button"
             className={cn(
-              "mr-0.5 inline-grid size-[14px] shrink-0 place-items-center bg-transparent border-0 p-0 transition-transform duration-150 text-muted-foreground",
+              "mr-0.5 inline-grid size-(--icon-size) shrink-0 place-items-center bg-transparent border-0 p-0 transition-transform duration-150 text-muted-foreground",
               !isOpen && "-rotate-90",
             )}
             onClick={(event) => {
@@ -1326,7 +1322,7 @@ function TagTreeItem({
             <ChevronIcon />
           </button>
         ) : (
-          <span className="inline-block size-[14px] shrink-0" />
+          <span className="inline-block size-(--icon-size) shrink-0" />
         )}
         <span className="size-[7px] shrink-0 rounded-[2px] bg-muted-foreground/70" />
         <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{node.path}</span>
@@ -1377,7 +1373,7 @@ function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
       >
         <span
           className={cn(
-            "grid size-3 shrink-0 place-items-center transition-transform duration-150",
+            "grid size-(--icon-size) shrink-0 place-items-center transition-transform duration-150",
             !open && "-rotate-90",
           )}
         >
@@ -1404,6 +1400,10 @@ function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
 function hasView(title: string): boolean {
   return $tw.wiki.tiddlerExists(title) || $tw.wiki.isShadowTiddler(title);
 }
+
+/** The agents' board needs both plugins. A copy saved in the wiki does not count, so this asks for shadows. */
+const hasAgentBoard = (): boolean =>
+  [BOARD_VIEW_TITLE, "$:/plugins/tiddly-board/board.js"].every((title) => $tw.wiki.isShadowTiddler(title));
 
 const setSidebarDrawerOpen = (open: boolean): void => {
   window.dispatchEvent(new CustomEvent(SIDEBAR_DRAWER_EVENT, { detail: open }));
@@ -1432,11 +1432,9 @@ function Sidebar({
   inboxCount,
   remindersCount,
   reviewCount,
-  journalMode,
   navigate,
   navigateOpenSolo,
   navigateHome,
-  onOpenJournal,
 }: SidebarProps): ReactElement {
   const isMobile = useIsMobile();
   const isTablet = useIsTablet();
@@ -1511,7 +1509,10 @@ function Sidebar({
             )}
             {hasView(JOURNAL_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:journal">
-                <SidebarMenuButton isActive={journalMode} onClick={onOpenJournal}>
+                <SidebarMenuButton
+                  isActive={activeTiddler === JOURNAL_VIEW_TITLE}
+                  onClick={() => navigateOpenSolo(JOURNAL_VIEW_TITLE)}
+                >
                   <DocIcon />
                   <span>Journal</span>
                 </SidebarMenuButton>
@@ -1586,18 +1587,6 @@ function Sidebar({
                 >
                   <WorkflowIcon />
                   <span>Workflows</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            )}
-            {hasView(BOARD_VIEW_TITLE) && (
-              <SidebarMenuItem data-tiddly-part="sidebar:board">
-                <SidebarMenuButton
-                  isActive={activeTiddler === BOARD_VIEW_TITLE}
-                  aria-label="Agent board"
-                  onClick={() => navigateOpenSolo(BOARD_VIEW_TITLE)}
-                >
-                  <AgentsIcon />
-                  <span>Board</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
@@ -1954,100 +1943,64 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
   );
 }
 
-function AgentsIcon() {
-  return <SquareTerminal aria-hidden size={13} />;
-}
-
 function DocIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <FileText aria-hidden />
-    </span>
-  );
+  return <FileText aria-hidden className="text-muted-foreground" />;
 }
 
 function GraphIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <Waypoints aria-hidden />
-    </span>
-  );
+  return <Waypoints aria-hidden className="text-muted-foreground" />;
 }
 
 function CanvasIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <Workflow aria-hidden />
-    </span>
-  );
+  return <Workflow aria-hidden className="text-muted-foreground" />;
 }
 
 function TreeIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <Network aria-hidden />
-    </span>
-  );
+  return <Network aria-hidden className="text-muted-foreground" />;
 }
 
 function ChevronIcon() {
-  return <ChevronDown aria-hidden className="size-full" />;
+  return <ChevronDown aria-hidden />;
 }
 
 function CalendarIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <Calendar aria-hidden />
-    </span>
-  );
+  return <Calendar aria-hidden className="text-muted-foreground" />;
 }
 
 function TrashIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <Trash2 aria-hidden />
-    </span>
-  );
+  return <Trash2 aria-hidden className="text-muted-foreground" />;
 }
 
 function WorkflowIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <Zap aria-hidden />
-    </span>
-  );
+  return <Zap aria-hidden className="text-muted-foreground" />;
 }
 
 function SettingsIcon() {
-  return (
-    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <Settings aria-hidden />
-    </span>
-  );
+  return <Settings aria-hidden className="text-muted-foreground" />;
 }
 
 function InfoIcon() {
-  return <Info aria-hidden size={13} />;
+  return <Info aria-hidden />;
 }
 
 function LinkIcon() {
-  return <Link aria-hidden size={13} />;
+  return <Link aria-hidden />;
 }
 
 function ListIcon() {
-  return <List aria-hidden size={12} />;
+  return <List aria-hidden />;
 }
 
 function FilterIcon() {
-  return <Funnel aria-hidden size={13} />;
+  return <Funnel aria-hidden />;
 }
 
 function MoreIcon() {
-  return <Ellipsis aria-hidden size={13} />;
+  return <Ellipsis aria-hidden />;
 }
 
 function PlusIcon() {
-  return <Plus aria-hidden size={13} />;
+  return <Plus aria-hidden />;
 }
 
 const RIVER_FILTER_MODE_TITLE = "$:/state/tiddly-ui/river/filter";
@@ -2235,19 +2188,6 @@ class ReactWidget extends BaseWidget {
   /** Story shows only `title` — same as TW "close others" on that tiddler. */
   protected navigateOpenSolo = (title: string): void => {
     writeStringState(GRAPH_LOCK_STATE_TITLE, title === GRAPH_VIEW_TITLE ? "yes" : "");
-    if (
-      title === HOME_VIEW_TITLE ||
-      title === INBOX_VIEW_TITLE ||
-      title === ALL_VIEW_TITLE ||
-      title === GRAPH_VIEW_TITLE ||
-      title === CALENDAR_VIEW_TITLE ||
-      title === TREE_VIEW_TITLE ||
-      title === TRASH_VIEW_TITLE ||
-      title === ARCHIVE_LABEL
-    ) {
-      const prev = $tw.wiki.getTiddler(JOURNAL_MODE_STATE_TITLE);
-      $tw.wiki.addTiddler(new $tw.Tiddler(prev, { title: JOURNAL_MODE_STATE_TITLE, text: "" }));
-    }
     // Ensure the target is opened before closing others; otherwise TW can end up
     // with an empty story river when the target wasn't already open.
     this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
@@ -2585,25 +2525,9 @@ class RiverHeaderWidget extends ReactWidget {
 // ─── Sidebar widget ─────────────────────────────────────────────────────────
 
 class SidebarWidget extends ReactWidget {
-  private openJournal = (): void => {
-    const wiki = $tw.wiki;
-    const titles = listJournalTitles(wiki, $tw.utils.formatDateString.bind($tw.utils));
-    if (titles.length === 0) {
-      openTodaysJournal($tw, this.navigateOpenSolo);
-      return;
-    }
-    const prevMode = wiki.getTiddler(JOURNAL_MODE_STATE_TITLE);
-    wiki.addTiddler(new $tw.Tiddler(prevMode, { title: JOURNAL_MODE_STATE_TITLE, text: "yes" }));
-    const prevPage = wiki.getTiddler("$:/state/tiddly-ui/journal/page");
-    wiki.addTiddler(new $tw.Tiddler(prevPage, { title: "$:/state/tiddly-ui/journal/page", text: "1" }));
-    this.navigateOpenSolo(titles[0]);
-  };
-
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
     const activeTiddler = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
-    const journalMode =
-      wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "").trim() === "yes" || activeTiddler === todaysJournalTitle($tw);
     const inboxCount = listInboxTitles(wiki).length;
     const remindersStore = parseReminderStore(wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
     const remindersCount =
@@ -2615,11 +2539,9 @@ class SidebarWidget extends ReactWidget {
         inboxCount={inboxCount}
         remindersCount={remindersCount}
         reviewCount={loadDueCards().length}
-        journalMode={journalMode}
         navigate={closingDrawer(this.navigate)}
         navigateOpenSolo={closingDrawer(this.navigateOpenSolo)}
         navigateHome={closingDrawer(this.navigateHome)}
-        onOpenJournal={closingDrawer(this.openJournal)}
       />
     );
   }
@@ -2655,11 +2577,20 @@ class AgentDockWidget extends ReactWidget {
     if (!api) return <></>;
     const saveProvider = (provider: AiProvider) =>
       $tw.wiki.addTiddler(new $tw.Tiddler({ title: ORCHESTRATOR_PROVIDER_TITLE, text: provider }));
-    return <AgentDock api={api} onOrchestratorProvider={saveProvider} store={getAgentStore(api)} />;
+    return (
+      <AgentDock
+        api={api}
+        needsInput={readTasks($tw.wiki).filter((task) => task.status === "needs-input")}
+        onOpenBoard={hasAgentBoard() ? () => this.navigateOpenSolo(BOARD_VIEW_TITLE) : undefined}
+        onOpenNote={this.navigate}
+        onOrchestratorProvider={saveProvider}
+        store={getAgentStore(api)}
+      />
+    );
   }
 }
 
-/** `<$tiddly-agent-board/>`: tiddly-board, re-rendered as task cards change. */
+/** `<$tiddly-agent-board/>`: the agents' board, re-rendered as task cards change. */
 class AgentBoardWidget extends ReactWidget {
   protected renderReact(): ReactElement {
     return <AgentBoard Tiddler={$tw.Tiddler} navigate={this.navigate} wiki={$tw.wiki} />;
@@ -2707,11 +2638,17 @@ class AiActionsWidget extends BaseWidget {
 // ─── Register ───────────────────────────────────────────────────────────────
 
 if ($tw.browser) {
+  if ($tw.browser && $tw.hooks) {
+    installNoteMenu(
+      (callback) => $tw.hooks?.addHook("th-page-refreshed", callback),
+      () => $tw.popup?.cancel(0),
+    );
+  }
+
   exports["tiddly-header"] = HeaderWidget;
   exports["tiddly-river-header"] = RiverHeaderWidget;
   exports["tiddly-sidebar"] = SidebarWidget;
   exports["tiddly-inspector"] = InspectorWidget;
-  exports["tiddly-journal-manager"] = JournalManagerWidget;
   exports["tiddly-ai-actions"] = AiActionsWidget;
   exports["tiddly-agent-board"] = AgentBoardWidget;
   exports["tiddly-agent-dock"] = AgentDockWidget;
