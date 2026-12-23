@@ -1,4 +1,5 @@
 import { type ReactElement, useEffect, useMemo, useState } from "react";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
@@ -123,13 +124,13 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
         </Tabs>
         <div className="ml-auto flex gap-1">
           <Button variant="ghost" aria-label="Previous" onClick={() => setAnchor(shiftDate(anchor, -step, "d"))}>
-            ‹
+            <ChevronLeft aria-hidden />
           </Button>
           <Button variant="ghost" onClick={() => setAnchor(today)}>
             Today
           </Button>
           <Button variant="ghost" aria-label="Next" onClick={() => setAnchor(shiftDate(anchor, step, "d"))}>
-            ›
+            <ChevronRight aria-hidden />
           </Button>
         </div>
       </div>
