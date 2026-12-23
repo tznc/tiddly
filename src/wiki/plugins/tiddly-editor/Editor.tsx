@@ -469,17 +469,12 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
 }
 
 // tiptap-markdown drops a line break after formatting, which joins the words on both sides.
+const softBreakAsSpace = (md: { renderer: { rules: Record<string, () => string> } }) => {
+  md.renderer.rules.softbreak = () => " ";
+};
 const SoftBreaksAsSpaces = Extension.create({
   name: "softBreaksAsSpaces",
-  addStorage: () => ({
-    markdown: {
-      parse: {
-        setup: (md: { renderer: { rules: Record<string, () => string> } }) => {
-          md.renderer.rules.softbreak = () => " ";
-        },
-      },
-    },
-  }),
+  addStorage: () => ({ markdown: { parse: { setup: softBreakAsSpace } } }),
 });
 
 export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensions =>

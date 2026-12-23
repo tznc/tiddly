@@ -473,7 +473,7 @@ describe("tiddly-editor integration", () => {
       await user.click(frame.querySelector(".ProseMirror")!);
       await user.keyboard("{ArrowRight}{ArrowDown}");
       await waitForEditorSave();
-      afterClick[title] = textOf(iframeWin, title);
+      afterClick[title] = frame.querySelector(".ProseMirror") && textOf(iframeWin, title);
     }
     expect(afterClick).toEqual(ordinary);
   });
