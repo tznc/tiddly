@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useState } from "react";
 
 import {
   AlertDialog,
@@ -133,7 +133,8 @@ export const PublishDialog = (props: PublishDialogProps) => {
   const [chosenHome, setChosenHome] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<PublishedWiki | null>(null);
   // What was typed stays when the dialog opens again, unless another wiki is open by then.
-  useEffect(() => {
+  // Before the paint, so it cannot replace what is typed into the fields once they show.
+  useLayoutEffect(() => {
     setSlug(saved?.slug ?? props.defaultSlug);
     setMode(saved?.mode ?? "static");
     setTagText(saved?.excludeTags.join(", ") ?? "private");
@@ -246,6 +247,7 @@ export const PublishDialog = (props: PublishDialogProps) => {
                     <li key={t}>{t}</li>
                   ))}
                 </ul>
+                {selection.images.length > 0 && <p>An image is public only if one of these tiddlers shows it.</p>}
                 <details>
                   <summary className="cursor-pointer opacity-80">{selection.excluded.length} left out</summary>
                   <ul aria-label="Left out" className="max-h-32 overflow-y-auto pl-4 list-disc opacity-80">

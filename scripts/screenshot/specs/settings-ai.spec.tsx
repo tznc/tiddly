@@ -62,7 +62,7 @@ it("captures the Settings AI tab: free plan, Sync spend meter, price table and k
   const user = userEvent.setup();
   const openAi = async () => {
     await act(async () => {
-      window.dispatchEvent(new MessageEvent("message", { data: { type: "tiddly:open-settings", tab: "ai" } }));
+      window.postMessage({ type: "tiddly:open-settings", tab: "ai" }, "*");
     });
     return within(await screen.findByRole("dialog", { name: "Settings" }));
   };

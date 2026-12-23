@@ -24,6 +24,8 @@ Supply `$tiddler` for one exact title or `$filter` for a selection. The actions 
 
 Trash keeps every deletion. A second note with the same title is stored as `<title> (from trash)`; use that name to restore or delete it. It comes back under its own title when that title is free.
 
+A [tree](./tiddly-tree.md) goes to Trash with all its cards, and a card with the cards under it. Restoring the entry brings them back.
+
 ## Manager
 
 `<$tiddly-trash-manager/>` lists trashed titles. Prefer its controls for interactive [recovery](../../guides/restore-tiddlers.md). Deleting a file outside Tiddly bypasses the move action.

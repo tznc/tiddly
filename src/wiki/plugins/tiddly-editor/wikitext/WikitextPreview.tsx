@@ -1,4 +1,6 @@
-import { useEffect, useRef } from "react";
+import { createContext, useContext, useEffect, useRef } from "react";
+
+import type { TwWidget } from "../../lib/tw-widget";
 
 // `$tw.wiki.renderText` always targets `$tw.fakeDocument` and returns a string — not
 // useful for mounting a live subtree. The real "parse wikitext, mount live DOM" pattern
@@ -14,9 +16,13 @@ declare const $tw: {
     ): {
       render(parent: Element, nextSibling: Element | null): void;
       destroy(): void;
+      dispatchEvent(event: Record<string, unknown>): boolean;
     };
   };
 };
+
+/** The TiddlyWiki widget that draws the React tree the previews are in. */
+export const PreviewHost = createContext<Pick<TwWidget, "dispatchEvent" | "getVariable"> | null>(null);
 
 interface WikitextPreviewProps {
   text: string;
@@ -36,6 +42,7 @@ export function WikitextPreview({
   className,
   title,
 }: WikitextPreviewProps) {
+  const host = useContext(PreviewHost);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const widgetRef = useRef<{ render(parent: Element, nextSibling: Element | null): void; destroy(): void } | null>(
     null,
@@ -64,6 +71,15 @@ export function WikitextPreview({
         parentWidget: $tw.rootWidget,
         variables: title === undefined ? undefined : { currentTiddler: title },
       });
+      // Messages only travel up, and the story's navigator is above the host but below the root
+      // widget. The root stays the parent, so the note's variables do not reach the preview.
+      if (host) {
+        widgetNode.dispatchEvent = (event) => {
+          event.navigateFromTitle ??= host.getVariable("storyTiddler");
+          event.tiddlerTitle ??= host.getVariable("currentTiddler");
+          return host.dispatchEvent(event);
+        };
+      }
       widgetNode.render(container, null);
       widgetRef.current = widgetNode;
     } catch (error) {
@@ -76,7 +92,8 @@ export function WikitextPreview({
       widgetRef.current?.destroy();
       widgetRef.current = null;
     };
-  }, [text, type, inline, title]);
+  }, [text, type, inline, title, host]);
 
-  return <div ref={containerRef} className={className} data-testid="wikitext-preview" />;
+  // Not editable: a press on a link in editable text puts the cursor in it, which opens the block.
+  return <div ref={containerRef} className={className} contentEditable={false} data-testid="wikitext-preview" />;
 }

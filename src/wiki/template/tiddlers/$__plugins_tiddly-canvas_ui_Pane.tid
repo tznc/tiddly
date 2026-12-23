@@ -2,6 +2,8 @@ title: $:/plugins/tiddly-canvas/ui/Pane
 tags: $:/tags/tiddly/MainPane
 type: text/vnd.tiddlywiki
 
-<$reveal state="$:/state/tiddly-canvas/open" type="nomatch" text="" tag="div" class="tiddly-canvas-slot">
+<$list filter="[{$:/state/tiddly-canvas/open}is[tiddler]tag[$:/tags/Canvas]then[yes]]" variable="ignore">
+<div class="tiddly-canvas-slot">
 <$tiddly-canvas-pane/>
-</$reveal>
+</div>
+</$list>

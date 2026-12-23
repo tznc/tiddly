@@ -2,6 +2,8 @@
 // the keys; this side reports what this window edits and keeps the peers the
 // shell posts back, for the avatars and the editing notice.
 
+import { onShellMessage } from "../lib/messages";
+
 export const PRESENCE_STATE_MESSAGE = "tiddly:presence-state";
 export const PRESENCE_PEERS_MESSAGE = "tiddly:presence-peers";
 
@@ -39,13 +41,10 @@ const parsePeers = (raw: unknown): Peer[] => {
 };
 
 /** Keeps the peers the shell posts into this window. Returns a stop function. */
-export const showPeers = (win: Window) => {
-  const onMessage = (event: MessageEvent) => {
-    if (event.data?.type === PRESENCE_PEERS_MESSAGE) setPeers(parsePeers(event.data.peers));
-  };
-  win.addEventListener("message", onMessage);
-  return () => win.removeEventListener("message", onMessage);
-};
+export const showPeers = (win: Window) =>
+  onShellMessage((message) => {
+    if (message.type === PRESENCE_PEERS_MESSAGE) setPeers(parsePeers(message.peers));
+  }, win);
 
 const isEditable = (el: Element | null): el is HTMLElement =>
   el instanceof HTMLElement &&
