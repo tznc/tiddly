@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -158,6 +158,17 @@ describe("Board: the cursor when editing starts", () => {
     press(screen.getByText("Beta"), 2);
     fireEvent.doubleClick(screen.getByText("Beta"), { detail: 2 });
     expect(editor().value).toBe("Alpha");
+  });
+
+  it("selects the pressed card when the editor closes and the cards move before the release", async () => {
+    const { user, card } = setup("Alpha");
+    await user.dblClick(card());
+    const board = editor().closest<HTMLElement>("[tabindex]") as HTMLElement;
+    fireEvent.mouseDown(screen.getByText("Beta"), { detail: 1 });
+    act(() => board.focus());
+    fireEvent.click(board, { detail: 1 });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(screen.getByText("Beta").closest("[data-card]")?.className).toContain("border-l-primary");
   });
 
   it("scrolls long text to the cursor", async () => {
