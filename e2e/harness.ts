@@ -61,9 +61,10 @@ export async function launch(name: string): Promise<Running> {
   const client = new PluginClient(socket);
   await client.connect();
   const page = new TauriPage(client);
-  await expect
-    .poll(() => page.evaluate<string>("document.readyState"), { message: "the shell loads", timeout: 30_000 })
-    .toBe("complete");
+  // The socket opens before the window does. Until then `evaluate` throws, which `expect.poll` does not retry.
+  await expect(async () => {
+    expect(await page.evaluate<string>("document.readyState"), "the shell loads").toBe("complete");
+  }).toPass({ timeout: 30_000 });
   return { proc, client, page, root };
 }
 
@@ -77,7 +78,7 @@ export async function stop(running: Running | undefined): Promise<void> {
   }
 }
 
-function handle(get: () => Running | undefined): App {
+export function handle(get: () => Running | undefined): App {
   const need = (): Running => {
     const running = get();
     if (!running) throw new Error("the app is not running (beforeAll failed?)");

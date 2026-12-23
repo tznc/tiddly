@@ -3,7 +3,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
-import { approvePlugin, openDesktopPath, pluginBootState, twPutTiddler } from "../src/lib/api";
+import { approvePlugin, openDesktopPath, pluginBootState, pluginReview, twPutTiddler } from "../src/lib/api";
 import { STYLE_CONFIG_TITLE, STYLE_TAG, tiddlyStyleTitle } from "../src/themes/contract";
 import { THEME_CONFIG_TITLE } from "../src/themes/first-party";
 import { THEME_MODE_STORAGE_KEY } from "../src/wiki/theme-mode";
@@ -78,7 +78,7 @@ describe("ui theme", () => {
     await openDesktopPath(wiki.rootPath);
     writeDuskPack(wiki);
     await openDesktopPath(wiki.rootPath);
-    await approvePlugin(DUSK);
+    await approvePlugin(DUSK, (await pluginReview(DUSK)).hash);
     await twPutTiddler("$:/theme", { text: DUSK });
     await twPutTiddler(STYLE_CONFIG_TITLE, { text: EMBER });
 

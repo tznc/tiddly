@@ -224,7 +224,7 @@ export const CanvasSurface = ({
                 }}
                 onClick={() => onDisconnect?.(from, to)}
               >
-                <XIcon aria-hidden className="size-3" />
+                <XIcon aria-hidden />
               </Button>
             );
           })}
@@ -271,7 +271,7 @@ export const CanvasSurface = ({
                   onRemove(title);
                 }}
               >
-                <XIcon aria-hidden className="size-3.5" />
+                <XIcon aria-hidden />
               </Button>
             ),
             selected === title && onConnect && (
@@ -283,7 +283,7 @@ export const CanvasSurface = ({
                 style={{ left: `${x + CARD_WIDTH - 56}px`, top: `${y + 4}px` }}
                 onClick={() => setConnectFrom(title)}
               >
-                <LinkIcon aria-hidden className="size-3.5" />
+                <LinkIcon aria-hidden />
               </Button>
             ),
           ];
