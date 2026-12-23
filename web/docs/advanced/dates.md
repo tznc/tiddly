@@ -9,7 +9,7 @@ Identify the field format before sorting or applying a timezone conversion. Thre
 | Value | Interpretation |
 | --- | --- |
 | `20250115143000000` | Standard TiddlyWiki UTC timestamp, including milliseconds |
-| `2025-01-15T14:30` | A local wall-clock time without an offset, as used by [Tasks](../reference/plugins/tiddly-org.md) |
+| `2025-01-15T14:30` | A local wall-clock time without an offset, as used by [Org-mode](../reference/plugins/tiddly-org.md) |
 | `2025-01-15T14:30:00Z` | An ISO instant with an explicit UTC marker |
 
 ## Show a note’s last edit
