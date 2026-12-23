@@ -18,6 +18,10 @@ An entry is an ordinary tiddler. If you turn Journal off, its page and sidebar e
 
 Link to `$:/plugins/tiddly-journal/ui/JournalView` to open the page. The earlier title `$:/plugins/tiddly-inbox/ui/JournalView` opens it too.
 
+## Month calendar
+
+The calendar beside the entries marks each day as written or missed. A missed day is a past day without an entry, counted from your first entry on. Pick a written day to go to it. Pick a missed day to write its entry, which gets that day's title and `created` date. Weeks start on Monday.
+
 ## Entry titles
 
 Tiddly uses TiddlyWiki's own journal settings.
