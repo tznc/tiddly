@@ -4,6 +4,7 @@ name: supabase-tests
 # runs leave out: tests/supabase/ (Vitest) and e2e/tests/supabase/ (the real app).
 on:
   pull_request:
+    branches: [main]
   merge_group:
   workflow_dispatch:
 
