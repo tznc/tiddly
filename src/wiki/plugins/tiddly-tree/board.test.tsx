@@ -201,6 +201,19 @@ describe("Board: the cursor when editing starts", () => {
     expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha!");
   });
 
+  it("opens the card that was pressed first when the cards move between the two clicks", async () => {
+    const { card } = setup("Alpha");
+    const press = (element: HTMLElement, detail: number) => {
+      fireEvent.mouseDown(element, { detail });
+      fireEvent.mouseUp(element, { detail });
+      fireEvent.click(element, { detail });
+    };
+    press(card(), 1);
+    press(screen.getByText("Beta"), 2);
+    fireEvent.doubleClick(screen.getByText("Beta"), { detail: 2 });
+    expect(editor().value).toBe("Alpha");
+  });
+
   it("scrolls long text to the cursor", async () => {
     vi.spyOn(HTMLTextAreaElement.prototype, "scrollHeight", "get").mockReturnValue(900);
     const { user, card } = setup(long);
