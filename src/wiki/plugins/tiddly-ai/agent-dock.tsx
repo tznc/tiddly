@@ -1,4 +1,4 @@
-import { ChevronUp, Minus, SendHorizontal, Settings2, Square, Trash2, X } from "lucide-react";
+import { ChevronUp, Minus, SendHorizontal, Settings2, Square, SquareKanban, Trash2, X } from "lucide-react";
 import {
   Fragment,
   useEffect,
@@ -16,6 +16,7 @@ import { NativeSelect, NativeSelectOption } from "../components/ui/native-select
 import { Spinner } from "../components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
+import { useIsMobile } from "../hooks/use-mobile";
 import type { AgentChat, AgentStore } from "./agent-store";
 import type { AiProvider, AiProviderStatus, ByokProvider, TiddlyAiApi } from "./client";
 import { OptionsCard } from "./options-card";
@@ -337,7 +338,7 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
                     onClick={() => store.stop(chat.id)}
                     type="button"
                   >
-                    <Square className="size-3.5" />
+                    <Square />
                   </Button>
                 ) : (
                   <Button
@@ -346,7 +347,7 @@ function ChatBody({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore; c
                     disabled={blocked || !draft.trim()}
                     type="submit"
                   >
-                    <SendHorizontal className="size-3.5" />
+                    <SendHorizontal />
                   </Button>
                 )}
               </TooltipTrigger>
@@ -392,7 +393,7 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
           type="button"
           variant="ghost"
         >
-          <Settings2 className="size-3.5" />
+          <Settings2 />
         </Button>
         <ChatConfigDialog api={api} chat={chat} onOpenChange={setConfiguring} open={configuring} store={store} />
         <Button
@@ -402,7 +403,7 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
           type="button"
           variant="ghost"
         >
-          {chat.minimized ? <ChevronUp className="size-3.5" /> : <Minus className="size-3.5" />}
+          {chat.minimized ? <ChevronUp /> : <Minus />}
         </Button>
         <Button
           aria-label="Close chat"
@@ -411,7 +412,7 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
           type="button"
           variant="ghost"
         >
-          <X className="size-3.5" />
+          <X />
         </Button>
       </header>
       {!chat.minimized && <ChatBody api={api} chat={chat} store={store} />}
@@ -427,20 +428,40 @@ function ChatWindow({ api, store, chat }: { api: TiddlyAiApi; store: AgentStore;
 export function AgentDock({
   api,
   store,
+  needsInput = [],
+  onOpenNote,
+  onOpenBoard,
   onOrchestratorProvider,
 }: {
   api: TiddlyAiApi;
   store: AgentStore;
+  /** Tasks that wait for the user. The dock lists them because the board can be off. */
+  needsInput?: { title: string; chatId: string }[];
+  onOpenNote?: (title: string) => void;
+  /** Opens the agents' board. Without it the dock has no board button. */
+  onOpenBoard?: () => void;
   /** Saves the orchestrator's provider; the store's orchestrator follows once it is saved. */
   onOrchestratorProvider: (provider: AiProvider) => void;
 }): ReactElement {
   const chats = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [expanded, setExpanded] = useState(false);
+  const isMobile = useIsMobile();
   const [showSettings, setShowSettings] = useState(false);
   const working = chats.filter((chat) => chat.running).length;
   const orchestrator = chats.find((chat) => chat.kind === "orchestrator");
   const orchestratorProvider = orchestrator?.provider;
   const others = chats.filter((chat) => chat.kind !== "orchestrator");
+
+  // Chats end with the page and ids start again, so the title has to match too.
+  const openTask = ({ title, chatId }: { title: string; chatId: string }) => {
+    if (others.some((chat) => chat.id === chatId && chat.kind === "task" && chat.title === title)) {
+      store.setOpen(chatId, true);
+      return;
+    }
+    // On a phone the open dock would cover the note.
+    if (isMobile) setExpanded(false);
+    onOpenNote?.(title);
+  };
 
   return (
     <div className="pointer-events-none fixed bottom-0 right-4 z-40 flex flex-row-reverse items-end gap-2">
@@ -453,37 +474,61 @@ export function AgentDock({
             type="button"
           >
             <span className="flex-1">Agents</span>
+            {needsInput.length > 0 && (
+              <Badge className="bg-primary/10">
+                {needsInput.length} {needsInput.length === 1 ? "needs" : "need"} input
+              </Badge>
+            )}
             {working > 0 && (
               <Badge className="gap-1">
                 <Spinner aria-label="Working" className="size-3" />
                 {working}
               </Badge>
             )}
-            {!expanded && <ChevronUp className="size-3.5" />}
           </button>
           {expanded && (
-            <>
-              <Button
-                aria-label="Agent settings"
-                aria-pressed={showSettings}
-                className="size-6 justify-center p-0"
-                onClick={() => setShowSettings(!showSettings)}
-                type="button"
-                variant="ghost"
-              >
-                <Settings2 className="size-3.5" />
-              </Button>
-              <Button
-                aria-label="Minimise agents"
-                className="size-6 justify-center p-0"
-                onClick={() => setExpanded(false)}
-                type="button"
-                variant="ghost"
-              >
-                <Minus className="size-3.5" />
-              </Button>
-            </>
+            <Button
+              aria-label="Agent settings"
+              aria-pressed={showSettings}
+              className="size-6 justify-center p-0"
+              onClick={() => setShowSettings(!showSettings)}
+              type="button"
+              variant="ghost"
+            >
+              <Settings2 />
+            </Button>
           )}
+          {onOpenBoard && (
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    aria-label="Agent board"
+                    className="size-6 justify-center p-0"
+                    onClick={() => {
+                      // On a phone the open dock would cover the board.
+                      if (isMobile) setExpanded(false);
+                      onOpenBoard();
+                    }}
+                    type="button"
+                    variant="ghost"
+                  >
+                    <SquareKanban />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top">Open agent board</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )}
+          <Button
+            aria-label={expanded ? "Minimise agents" : "Expand agents"}
+            className="size-6 justify-center p-0"
+            onClick={() => setExpanded(!expanded)}
+            type="button"
+            variant="ghost"
+          >
+            {expanded ? <Minus /> : <ChevronUp />}
+          </Button>
         </div>
         {expanded && (
           <>
@@ -511,6 +556,24 @@ export function AgentDock({
                 </Button>
               </div>
             )}
+            {needsInput.length > 0 && (
+              <div className="shrink-0 border-t border-border py-1 text-xs">
+                <p className="px-3 py-1 text-[11px] text-muted-foreground">Needs your input</p>
+                <ul aria-label="Needs your input" className="max-h-32 overflow-y-auto">
+                  {needsInput.map((task) => (
+                    <li className="px-1.5 hover:bg-muted/60" key={task.title}>
+                      <button
+                        className="w-full truncate py-1.5 pl-1.5 text-left font-medium"
+                        onClick={() => openTask(task)}
+                        type="button"
+                      >
+                        {task.title}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <ul
               aria-label="Agent chats"
               className="max-h-40 shrink-0 overflow-y-auto border-t border-border py-1 text-xs empty:hidden"
@@ -536,7 +599,7 @@ export function AgentDock({
                     type="button"
                     variant="ghost"
                   >
-                    <Trash2 className="size-3.5" />
+                    <Trash2 />
                   </Button>
                 </li>
               ))}

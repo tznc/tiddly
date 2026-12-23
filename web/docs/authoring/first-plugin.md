@@ -33,7 +33,7 @@ In a [practice wiki](../tutorials/first-wiki.md), [import](../guides/import-tidd
 
 - The outer title `$:/plugins/user/reading-queue` identifies the pack. Its `plugin-type` is `plugin` and its content type is `application/json`.
 - The blank line ends the header. The JSON body contains a `tiddlers` object. Each key matches the full title of its inner tiddler.
-- Find the inner `card` tiddler. Its `text` contains the wikitext above, with quotes escaped for JSON. The `$:/tags/HomeWidget` tag places it on [Home](../reference/plugins/tiddly-home.md).
+- Find the inner `card` tiddler. Its `text` contains the wikitext above, with quotes escaped for JSON. The `$:/tags/HomeWidget` tag places it on [Home](../reference/plugins/tiddly-dashboard.md).
 - Change the inner `caption` from `Reading queue` to `My reading queue`. Save the file as plain UTF-8 text.
 
 For the complete envelope rules see [plugin pack format](../reference/plugin-api/plugin-packs.md) and TiddlyWiki’s [PluginMechanism](https://tiddlywiki.com/#PluginMechanism).

@@ -2,7 +2,7 @@ use std::{
     collections::{BTreeMap, HashMap},
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, LockResult, Mutex, MutexGuard, PoisonError},
     thread,
     time::Duration as StdDuration,
 };
@@ -39,6 +39,8 @@ mod e2e;
 pub mod graph;
 pub mod history;
 mod ics;
+#[cfg(desktop)]
+mod leaving;
 mod pdf_writeback;
 pub mod plugin_guide;
 mod publish;
@@ -53,13 +55,7 @@ mod zoom;
 mod zotero;
 // Named unqualified by the `tauri_test::setup` expansion of the sync commands.
 #[cfg(feature = "vitest")]
-use sync::engine::SyncReport;
-#[cfg(feature = "vitest")]
-use sync::session::DeviceInfo;
-#[cfg(feature = "vitest")]
-use sync::supabase::{Member, MyInvite, WikiInvite};
-#[cfg(feature = "vitest")]
-use sync_commands::{SyncAuthArgs, SyncStatus};
+use sync_commands::SyncAuthArgs;
 #[cfg(feature = "vitest")]
 use uuid::Uuid;
 mod terminal;
@@ -73,14 +69,16 @@ pub use terminal::{AgentProvider, TerminalSessionInfo, TerminalState};
 pub type TwFields = BTreeMap<String, String>;
 
 pub(crate) use app_core::{
-    approval_key, tw_timestamp_now, user_approval_key, AppResult, ApprovalKey, ExportMode,
-    ExportSubwikiResponse, ExportTheme, MarkdownStorageState, OrgItem, OrgItemUpdate,
-    PluginBootState, PluginList, SubwikiListResponse, SubwikiRecord, TwPutTiddlerResult,
-    WikiSummary, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE, MARKDOWN_STORAGE_SETTING,
-    PLUGIN_DISABLED_PREFIX,
+    approval_key, disabled_config_titles, tw_timestamp_now, user_approval_key, AppResult,
+    ApprovalKey, ExportMode, ExportSubwikiResponse, ExportTheme, MarkdownStorageState, OrgItem,
+    OrgItemUpdate, PluginBootState, PluginList, PluginReview, SubwikiListResponse, SubwikiRecord,
+    TwPutTiddlerResult, WikiSummary, DEFAULT_DESKTOP_WINDOW_LABEL, DEFAULT_RECIPE,
+    MARKDOWN_STORAGE_SETTING,
 };
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 
+#[cfg(desktop)]
+const OPEN_FOLDER_EVENT: &str = "open-folder";
 #[cfg(desktop)]
 const APP_STATE_CHANGED_EVENT: &str = "app-state-changed";
 #[cfg(desktop)]
@@ -98,6 +96,8 @@ const VIEW_ZOOM_OUT_MENU_ID: &str = "view-zoom-out";
 #[cfg(desktop)]
 const WINDOW_RELOAD_MENU_ID: &str = "window-reload";
 #[cfg(desktop)]
+const QUIT_MENU_ID: &str = "quit";
+#[cfg(desktop)]
 const FILE_REINDEX_SEARCH_MENU_ID: &str = "file-reindex-search";
 #[cfg(desktop)]
 const FILE_EXPORT_WIKIS_MENU_ID: &str = "file-export-wikis";
@@ -107,9 +107,13 @@ const OPEN_EXPORT_WIKI_EVENT: &str = "open-export-wiki";
 const FILE_SETTINGS_MENU_ID: &str = "file-settings";
 #[cfg(desktop)]
 const OPEN_SETTINGS_EVENT: &str = "open-settings";
+#[cfg(desktop)]
 const FILE_SYNC_MENU_ID: &str = "file-sync";
+#[cfg(desktop)]
 const OPEN_SYNC_EVENT: &str = "open-sync";
+#[cfg(desktop)]
 const FILE_PUBLISH_MENU_ID: &str = "file-publish";
+#[cfg(desktop)]
 const OPEN_PUBLISH_EVENT: &str = "open-publish";
 const WORKFLOW_RUN_EVENT: &str = "workflow-run-completed";
 const WORKFLOW_TICK_INTERVAL_SECS: u64 = 30;
@@ -125,8 +129,18 @@ const FILE_NEW_WINDOW_MENU_ID: &str = "file-new-window";
 #[cfg_attr(feature = "vitest", tauri_test::setup(init = init_test_state, state = AppHost))]
 pub struct App;
 
+/// The core's lock. A panic while it is held does not stop every later command: the notes are in
+/// their files, and a panic leaves the core no worse than an error half-way through a command.
+struct CoreLock(Mutex<AppCore>);
+
+impl CoreLock {
+    fn lock(&self) -> LockResult<MutexGuard<'_, AppCore>> {
+        Ok(self.0.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
 pub struct AppHost {
-    core: Mutex<AppCore>,
+    core: CoreLock,
     theme_enabled: Mutex<bool>,
     sync: Mutex<sync::session::SyncSession>,
     secrets: sync::session::FileSecretStore,
@@ -167,7 +181,7 @@ fn init_test_state() -> AppHost {
         .expect("failed to open test wiki for default window");
 
     AppHost {
-        core: Mutex::new(core),
+        core: CoreLock(Mutex::new(core)),
         theme_enabled: Mutex::new(true),
         sync: Mutex::default(),
         secrets: sync::session::FileSecretStore::new(data_root_secrets),
@@ -352,14 +366,18 @@ async fn open_desktop_wiki(
     host.snapshot_for_window(&label)
 }
 
-/// Programmatic desktop wiki open (picker: [`open_desktop_wiki`]). Binds `main` for tests/automation.
 #[tauri::command]
-fn open_desktop_path(path: String, host: State<'_, AppHost>) -> AppResult<SharedAppState> {
+fn open_desktop_path(
+    path: String,
+    host: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<SharedAppState> {
+    let label = window_label_from_invoke(window_label);
     {
         let mut core = host.core.lock().map_err(|error| error.to_string())?;
-        core.open_desktop_path_for_window(PathBuf::from(path), DEFAULT_DESKTOP_WINDOW_LABEL)?;
+        core.open_desktop_path_for_window(PathBuf::from(path), label.as_str())?;
     }
-    host.snapshot_for_window(DEFAULT_DESKTOP_WINDOW_LABEL)
+    host.snapshot_for_window(&label)
 }
 
 #[tauri::command]
@@ -1283,19 +1301,41 @@ fn read_canvas_file(path: String) -> AppResult<String> {
 }
 
 /// Every tiddler of the active wiki with all its fields, for the pub.tiddly.app site builder.
+/// Images come without their bytes: `publish_upload` reads those of the images a page shows.
 #[tauri::command]
 fn publish_tiddlers(
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<Vec<TwFields>> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
-    let (_, notes) = core.notes_on_disk(window_label_from_invoke(window_label).as_str())?;
-    Ok(publish::all_tiddlers(notes))
+    let label = window_label_from_invoke(window_label);
+    let (_, mut all) = core.notes_on_disk(label.as_str())?;
+    all.extend(
+        core.wiki_store_for_invocation(label.as_str())?
+            .image_snapshot(),
+    );
+    Ok(publish::all_tiddlers(all))
 }
 
 /// Uploads a built site to presigned R2 URLs; poll `publish_upload_progress` meanwhile.
 #[tauri::command]
-async fn publish_upload(files: Vec<publish::PublishFile>) -> AppResult<()> {
+async fn publish_upload(
+    mut files: Vec<publish::PublishFile>,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<()> {
+    if files.iter().any(|file| file.tiddler.is_some()) {
+        let core = state.core.lock().map_err(|error| error.to_string())?;
+        let label = window_label_from_invoke(window_label);
+        let store = core.wiki_store_for_invocation(label.as_str())?;
+        for file in &mut files {
+            if let Some(title) = &file.tiddler {
+                let image = store.get_tiddler(title)?;
+                let text = image.get("text").map(String::as_str).unwrap_or_default();
+                file.bytes = Some(app_core::image_bytes(text));
+            }
+        }
+    }
     tauri::async_runtime::spawn_blocking(move || {
         publish::upload(&files, publish::http_put, |progress| {
             if let Ok(mut p) = publish::PROGRESS.lock() {
@@ -1473,25 +1513,35 @@ fn set_plugin_disabled(
 ) -> AppResult<()> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let config_title = format!("{PLUGIN_DISABLED_PREFIX}{title}");
+    let config_titles = disabled_config_titles(title.trim());
     let (wiki_root, before, after) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-        let before = store.get_tiddler(&config_title).ok();
+        let read = |store: &app_core::WikiStore| -> Vec<Option<TwFields>> {
+            config_titles
+                .iter()
+                .map(|config_title| store.get_tiddler(config_title).ok())
+                .collect()
+        };
+        let before = read(store);
         store.set_plugin_disabled(&title, disabled)?;
-        let after = store.get_tiddler(&config_title).ok();
+        let after = read(store);
         (store.wiki_root().display().to_string(), before, after)
     };
     if let Ok(connection) = core.connection() {
-        match &after {
-            Some(fields) => record_sync_save(
-                &connection,
-                &wiki_root,
-                &config_title,
-                before.as_ref(),
-                fields,
-            ),
-            None if before.is_some() => record_sync_delete(&connection, &wiki_root, &config_title),
-            None => {}
+        for ((config_title, before), after) in config_titles.iter().zip(&before).zip(&after) {
+            match after {
+                Some(fields) if before.as_ref() != Some(fields) => record_sync_save(
+                    &connection,
+                    &wiki_root,
+                    config_title,
+                    before.as_ref(),
+                    fields,
+                ),
+                None if before.is_some() => {
+                    record_sync_delete(&connection, &wiki_root, config_title)
+                }
+                _ => {}
+            }
         }
     }
     Ok(())
@@ -1537,11 +1587,26 @@ fn plugin_boot_state(
         .plugin_boot_state(&keys))
 }
 
-/// Approves a plugin pack's current content so it loads at the next boot. Shell-only:
-/// only the review dialog calls it, never the iframe or an agent tool.
+/// A plugin pack's fields to review, with the hash to pass to `approve_plugin`. Shell-only.
+#[tauri::command]
+fn plugin_review(
+    title: String,
+    state: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<PluginReview> {
+    let core = state.core.lock().map_err(|error| error.to_string())?;
+    let label = window_label_from_invoke(window_label);
+    core.wiki_store_for_invocation(label.as_str())?
+        .plugin_review(&title)
+}
+
+/// Approves a plugin pack so it loads at the next boot, if its content still has the `hash`
+/// that `plugin_review` returned. Shell-only: only the review dialog calls it, never the
+/// iframe or an agent tool.
 #[tauri::command]
 fn approve_plugin(
     title: String,
+    hash: String,
     state: State<'_, AppHost>,
     window_label: Option<String>,
 ) -> AppResult<()> {
@@ -1552,7 +1617,7 @@ fn approve_plugin(
     let (approval_title, before, after) = {
         let store = core.wiki_store_for_invocation_mut(label.as_str())?;
         let before = store.approval_for(&key, &title);
-        let approval_title = store.approve_plugin(&key, &title)?;
+        let approval_title = store.approve_plugin(&key, &title, &hash)?;
         let after = store.get_tiddler(&approval_title)?;
         (approval_title, before, after)
     };
@@ -2601,7 +2666,7 @@ pub fn run() {
     #[cfg(target_os = "macos")]
     let builder = builder.plugin(title_bar::init());
     #[cfg(desktop)]
-    let builder = builder.plugin(zoom::init());
+    let builder = builder.plugin(zoom::init()).plugin(leaving::init());
     let builder = builder
         .plugin(tauri_plugin_deep_link::init())
         .setup(move |app| {
@@ -2616,7 +2681,9 @@ pub fn run() {
             let data_root = resolve_app_data_root(app)?;
             let secrets = sync::session::FileSecretStore::new(data_root.join("secrets"));
             app.manage(AppHost {
-                core: Mutex::new(AppCore::new(data_root, platform).map_err(std::io::Error::other)?),
+                core: CoreLock(Mutex::new(
+                    AppCore::new(data_root, platform).map_err(std::io::Error::other)?,
+                )),
                 theme_enabled: Mutex::new(true),
                 sync: Mutex::default(),
                 secrets,
@@ -2659,6 +2726,11 @@ pub fn run() {
         )
         .plugin(tauri_plugin_opener::init())
         .on_window_event(|window, event| {
+            #[cfg(desktop)]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                leaving::request(window.app_handle(), window.label(), leaving::Leave::Close);
+            }
             if matches!(event, tauri::WindowEvent::Destroyed) {
                 if let Ok(mut core) = window.state::<AppHost>().core.lock() {
                     core.detach_window_binding(window.label());
@@ -2692,11 +2764,10 @@ pub fn run() {
                     eprintln!("[tiddly] could not change the zoom: {error}");
                 }
             }
+            QUIT_MENU_ID => leaving::quit(app),
             WINDOW_RELOAD_MENU_ID => {
                 let label = focused_webview_window_label(app);
-                if let Some(window) = app.get_webview_window(&label) {
-                    let _ = window.eval("window.location.reload()");
-                }
+                leaving::request(app, &label, leaving::Leave::Reload);
             }
             OPEN_WIKI_MENU_ID => {
                 let target = focused_webview_window_label(app);
@@ -2709,9 +2780,8 @@ pub fn run() {
                         return;
                     };
 
-                    if let Ok(state) = open_desktop_path_from_menu(&app_handle, path, &target) {
-                        let _ = app_handle.emit_to(&target, APP_STATE_CHANGED_EVENT, state);
-                    }
+                    // The page opens it, because it must first save the open wiki.
+                    let _ = app_handle.emit_to(&target, OPEN_FOLDER_EVENT, path);
                 });
             }
             FILE_REINDEX_SEARCH_MENU_ID => {
@@ -2841,6 +2911,10 @@ pub fn run() {
     let builder = builder.invoke_handler(tauri::generate_handler![
         #[cfg(target_os = "macos")]
         title_bar::title_bar_double_click,
+        #[cfg(desktop)]
+        leaving::leave_window,
+        #[cfg(desktop)]
+        leaving::stay_in_window,
         zoom::ui_zoom,
         zoom::set_ui_zoom,
         zoom::step_ui_zoom,
@@ -2918,6 +2992,7 @@ pub fn run() {
         org_item_update,
         org_resolve_link,
         plugin_boot_state,
+        plugin_review,
         approve_plugin,
         plugin_tool_reply,
         export_plugin,
@@ -2984,20 +3059,6 @@ pub fn run() {
 }
 
 #[cfg(desktop)]
-fn open_desktop_path_from_menu<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    path: PathBuf,
-    target_window_label: &str,
-) -> AppResult<SharedAppState> {
-    let host = app.state::<AppHost>();
-    {
-        let mut core = host.core.lock().map_err(|error| error.to_string())?;
-        core.open_desktop_path_for_window(path, target_window_label)?;
-    }
-    host.snapshot_for_window(target_window_label)
-}
-
-#[cfg(desktop)]
 fn focused_webview_window_label<R: tauri::Runtime>(app: &tauri::AppHandle<R>) -> String {
     app.webview_windows()
         .values()
@@ -3034,6 +3095,14 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(
         None::<&str>,
     )?;
 
+    // The system's own Quit ends the app without closing its windows, so nothing could be saved.
+    let quit = MenuItem::with_id(
+        manager,
+        QUIT_MENU_ID,
+        "Quit tiddly",
+        true,
+        Some("CmdOrCtrl+Q"),
+    )?;
     let app_menu = SubmenuBuilder::new(manager, "tiddly")
         .about(Some(AboutMetadata::default()))
         .separator()
@@ -3043,7 +3112,7 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(
         .hide_others()
         .show_all()
         .separator()
-        .quit()
+        .item(&quit)
         .build()?;
     let file_menu = {
         #[cfg(target_os = "macos")]
@@ -3220,6 +3289,28 @@ mod tests {
             vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a]
         );
         assert!(write_drawing_export(&path, "not base64!").is_err());
+    }
+
+    #[test]
+    fn saves_work_after_another_command_panicked() {
+        let dir = tempdir().expect("create temp dir");
+        let mut core = AppCore::new(dir.path().join("data"), PlatformMode::Desktop).unwrap();
+        core.open_desktop_path(dir.path().join("wiki")).unwrap();
+        let core = CoreLock(Mutex::new(core));
+        let panicked = thread::scope(|scope| {
+            scope
+                .spawn(|| {
+                    let _core = core.lock();
+                    panic!("a command fails");
+                })
+                .join()
+        });
+        assert!(panicked.is_err());
+
+        let mut core = core.lock().map_err(|error| error.to_string()).unwrap();
+        core.put_tiddler("Next", btree_map([("text", "kept")]))
+            .unwrap();
+        assert_eq!(core.get_tiddler("Next").unwrap()["text"], "kept");
     }
 
     #[test]

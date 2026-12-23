@@ -8,6 +8,7 @@ import Editor, {
   canOpenSlashCommand,
   filterSlashItems,
   isReadonlyEditor,
+  keepWikiLinks,
   nextSlashIndex,
   SLASH_ITEMS,
   WIKITEXT_SLASH_ITEMS,
@@ -104,4 +105,15 @@ describe("a wikitext note in the editor", () => {
       cleanup();
     },
   );
+});
+
+describe("keepWikiLinks", () => {
+  it.each([
+    ["\\[\\[My\\_note\\]\\] and \\[x\\]", "[[My_note]] and \\[x\\]"],
+    ["`\\[\\[a\\]\\]` \\[\\[b\\]\\]", "`\\[\\[a\\]\\]` [[b]]"],
+    ["```\n\\[\\[a\\]\\]\n```\n\n\\[\\[b\\]\\]", "```\n\\[\\[a\\]\\]\n```\n\n[[b]]"],
+    ["a \\` b \\[\\[c\\]\\] \\`", "a \\` b [[c]] \\`"],
+  ])("undoes Markdown escaping in the links of %j, not in code or other brackets", (markdown, saved) => {
+    expect(keepWikiLinks(markdown)).toBe(saved);
+  });
 });

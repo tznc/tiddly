@@ -7,6 +7,8 @@
 // published. Excluded tiddlers are never added, so a published page cannot
 // transclude them.
 
+import { EXCALIDRAW_TYPE } from "../wiki/plugins/tiddly-excalidraw/excalidraw-core";
+
 export type Fields = Record<string, string | undefined>;
 
 export type SiteOptions = {
@@ -17,6 +19,8 @@ export type SiteOptions = {
   publicOrigin: string;
   /** The note visitors see first; "" for the list of pages. */
   home?: string;
+  /** Rendered drawings: scene text -> SVG. */
+  drawings?: Record<string, string>;
 };
 
 type TwTiddler = { fields: Record<string, unknown> };
@@ -29,10 +33,34 @@ type TwWiki = {
   unpackPluginTiddlers: () => void;
   renderText: (out: string, type: string, text: string, options?: { variables?: Record<string, string> }) => string;
   renderTiddler: (out: string, title: string) => string;
+  makeWidget: (parser: null) => object;
 };
 export type Tw = { version: string; Wiki: new () => TwWiki; wiki: TwWiki };
 
-export type Selection = { included: string[]; excluded: { title: string; reason: string }[] };
+/** An image tiddler to upload as a file. */
+export type SiteImage = { path: string; tiddler: string; size: number };
+
+/** The site's files by path, the images its pages show, and the tiddlers whose page has a note where an app-only part stood. */
+export type Site = { files: Record<string, string>; images: SiteImage[]; appOnly: string[] };
+
+export type Selection = {
+  included: string[];
+  excluded: { title: string; reason: string }[];
+  /** Images, which are public only if an included tiddler shows them. */
+  images: string[];
+};
+
+/** The image types browsers show and pub.tiddly.app serves. */
+export const IMAGE_EXTENSIONS: Record<string, string> = {
+  "image/jpg": "jpg",
+  "image/jpeg": "jpg",
+  "image/png": "png",
+  "image/gif": "gif",
+  "image/webp": "webp",
+  "image/avif": "avif",
+  "image/svg+xml": "svg",
+  "image/x-icon": "ico",
+};
 
 const parseTags = (tags = "") => [...tags.matchAll(/\[\[(.*?)\]\]|(\S+)/g)].map((m) => m[1] ?? m[2]);
 
@@ -40,19 +68,21 @@ export const selectTiddlers = (tiddlers: Fields[], excludeTags: string[]): Selec
   const blocked = new Set(excludeTags.map((t) => t.toLowerCase()));
   const included: string[] = [];
   const excluded: Selection["excluded"] = [];
+  const images: string[] = [];
   for (const t of tiddlers) {
     const title = t.title ?? "";
     const tag = parseTags(t.tags).find((x) => blocked.has(x.toLowerCase()));
     if (title.startsWith("$:/")) excluded.push({ title, reason: "system" });
     else if (t["draft.of"] !== undefined || title.startsWith("Draft of '")) excluded.push({ title, reason: "draft" });
     else if (tag) excluded.push({ title, reason: `excluded tag: ${tag.toLowerCase()}` });
+    else if (t.type?.startsWith("image/")) images.push(title);
     else included.push(title);
   }
   const byTitle = (a: { title: string } | string, b: { title: string } | string) => {
     const [x, y] = [typeof a === "string" ? a : a.title, typeof b === "string" ? b : b.title];
     return x < y ? -1 : x > y ? 1 : 0;
   };
-  return { included: included.sort(byTitle), excluded: excluded.sort(byTitle) };
+  return { included: included.sort(byTitle), excluded: excluded.sort(byTitle), images: images.sort(byTitle) };
 };
 
 /** What the app writes into a new wiki's GettingStarted note (seed_defaults in mod.rs, WELCOME_TEXT in web.rs). */
@@ -105,7 +135,17 @@ const PORTABLE_PLUGIN = /^\$:\/(core|plugins\/tiddlywiki\/[^/]+|themes\/tiddlywi
 const SUPPORT_TAGS = new Set(["$:/tags/Macro", "$:/tags/Global"]);
 const SUPPORT_TITLE = /^\$:\/(SiteTitle|SiteSubtitle|DefaultTiddlers|palette|config\/|language|theme$)/;
 
-const renderWiki = (tw: Tw, tiddlers: Fields[], included: Set<string>, excludeTags: string[]) => {
+const APP_ONLY_TEXT = "This part only works in the Tiddly app.";
+const APP_ONLY = `<span class="tiddly-app-only">${APP_ONLY_TEXT}</span>`;
+
+// A drawing as wikitext that shows its picture, or a note when it could not be rendered. Links
+// go: they do not work inside a picture, and one may name a tiddler that is left out.
+const drawingPicture = (drawings: SiteOptions["drawings"], scene = "") => {
+  const svg = drawings?.[scene]?.replace(/<\/?a\b(?:"[^"]*"|[^">])*>/g, "");
+  return svg ? `<img alt=<<currentTiddler>> src="data:image/svg+xml,${encodeURIComponent(svg)}">` : APP_ONLY;
+};
+
+const renderWiki = (tw: Tw, tiddlers: Fields[], included: Set<string>, { excludeTags, drawings }: SiteOptions) => {
   const w = new tw.Wiki();
   for (const title of tw.wiki.filterTiddlers("[all[tiddlers]has[plugin-type]]")) {
     const t = tw.wiki.getTiddler(title);
@@ -121,7 +161,10 @@ const renderWiki = (tw: Tw, tiddlers: Fields[], included: Set<string>, excludeTa
     const title = t.title ?? "";
     const tags = parseTags(t.tags);
     const support = title.startsWith("$:/") && (SUPPORT_TITLE.test(title) || tags.some((x) => SUPPORT_TAGS.has(x)));
-    if ((included.has(title) || support) && !tags.some((x) => blocked.has(x.toLowerCase()))) w.addTiddler(t);
+    if ((included.has(title) || support) && !tags.some((x) => blocked.has(x.toLowerCase())))
+      w.addTiddler(
+        t.type === EXCALIDRAW_TYPE ? { ...t, type: "text/vnd.tiddlywiki", text: drawingPicture(drawings, t.text) } : t,
+      );
   }
   return w;
 };
@@ -137,6 +180,99 @@ const renderBody = (w: TwWiki, title: string) =>
       variables: { currentTiddler: title },
     },
   );
+
+// The app's own widgets need its page and bridge, and read its live wiki, where
+// tiddlers left out of the site still exist. A site shows a note in their place.
+const APP_WIDGET = /^(tiddly-|excalidraw$)/;
+
+type WidgetClass = new (node: object, options: object) => object;
+
+// Renders every page, and returns the app widgets it met.
+const renderPages = (w: TwWiki, titles: string[]) => {
+  const widget = Object.getPrototypeOf(w.makeWidget(null)) as { widgetClasses: Record<string, WidgetClass> };
+  const classes = widget.widgetClasses;
+  const appWidgets = new Set<string>();
+  const note = {
+    type: "element",
+    tag: "span",
+    attributes: { class: { name: "class", type: "string", value: "tiddly-app-only" } },
+    children: [{ type: "text", text: APP_ONLY_TEXT }],
+  };
+  function AppOnly(_node: object, options: object) {
+    return new classes.element(note, options);
+  }
+  widget.widgetClasses = new Proxy(classes, {
+    get: (all, name: string) => {
+      if (!APP_WIDGET.test(name)) return all[name];
+      appWidgets.add(name);
+      return AppOnly;
+    },
+  });
+  try {
+    const pages = new Map(
+      titles.map((title) => {
+        try {
+          return [title, renderBody(w, title)];
+        } catch {
+          return [title, `<p>${APP_ONLY}</p>`];
+        }
+      }),
+    );
+    return { pages, appWidgets, appOnly: titles.filter((title) => pages.get(title)!.includes(APP_ONLY)) };
+  } finally {
+    widget.widgetClasses = classes;
+  }
+};
+
+// An interactive wiki runs without the app's plugins, so it brings its own notes.
+const appOnlyModule = (names: Set<string>): Fields => ({
+  title: "$:/tiddly/app-only.js",
+  type: "application/javascript",
+  "module-type": "widget",
+  text: `const { widget: Widget } = require("$:/core/modules/widgets/widget.js");
+class AppOnly extends Widget {
+  render(parent, nextSibling) {
+    const note = this.document.createElement("em");
+    note.textContent = ${JSON.stringify(APP_ONLY_TEXT)};
+    parent.insertBefore(note, nextSibling);
+    this.domNodes.push(note);
+  }
+}
+for (const name of ${JSON.stringify([...names])}) exports[name] = AppOnly;
+`,
+});
+
+// Stands for the way from a page to the site's root, until the page is written.
+const ROOT = "tiddly-site:/";
+
+// Adds the images that the included tiddlers show to `w`, as links to files.
+// Rendering without any image finds them: a tiddler asks for its images by title,
+// and a filter cannot list an image that only a left-out tiddler uses.
+const addImages = (w: TwWiki, tiddlers: Fields[], { included, images }: Selection, root: string) => {
+  if (images.length === 0) return [];
+  const asked = new Set<string>();
+  const { getTiddler } = w;
+  w.getTiddler = (title) => {
+    asked.add(title);
+    return getTiddler.call(w, title);
+  };
+  renderPages(w, included);
+  w.getTiddler = getTiddler;
+
+  const used = images.filter((title) => asked.has(title));
+  const slugs = pageSlugs(used);
+  const uploads: SiteImage[] = [];
+  for (const title of used) {
+    const { _size, ...image } = tiddlers.find((t) => t.title === title)!;
+    const extension = IMAGE_EXTENSIONS[image.type ?? ""];
+    const path = `images/${slugs.get(title)}.${extension}`;
+    const elsewhere = image._canonical_uri;
+    if (!elsewhere && !extension) continue;
+    if (!elsewhere) uploads.push({ path, tiddler: title, size: Number(_size ?? 0) });
+    w.addTiddler({ ...image, text: "", _canonical_uri: elsewhere ?? root + path });
+  }
+  return uploads;
+};
 
 const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -198,7 +334,7 @@ header,main,footer{max-width:46rem;margin:0 auto;padding:1rem 1.25rem}
 header{border-bottom:1px solid #e4e6ea}header a{font-weight:600;color:inherit;text-decoration:none}
 footer{color:#6b7080;font-size:.875rem;border-top:1px solid #e4e6ea}
 a{color:#1e66f5}img{max-width:100%}pre{overflow:auto;background:#f6f7f9;padding:.75rem;border-radius:6px}
-.tc-tiddlylink-missing{font-style:italic}nav ul{padding-left:1.25rem}
+.tc-tiddlylink-missing{font-style:italic}.tiddly-app-only{padding:.1rem .5rem;border:1px dashed;border-radius:6px;font-size:.875rem}nav ul{padding-left:1.25rem}
 @media (prefers-color-scheme:dark){body{color:#e6e7ea;background:#16171b}header,footer{border-color:#2c2e35}a{color:#8aadf4}pre{background:#202228}}
 `;
 
@@ -227,7 +363,7 @@ const page = (o: {
 <body>
 <header><a href="${o.home}">${escapeHtml(o.siteTitle)}</a></header>
 <main>
-${o.body}
+${o.body.replaceAll(ROOT, o.home)}
 </main>
 <footer>Published with <a href="https://tiddly.app">Tiddly</a></footer>
 </body>
@@ -237,17 +373,19 @@ ${o.body}
 const siteTitleOf = (tiddlers: Fields[], options: SiteOptions) =>
   tiddlers.find((t) => t.title === "$:/SiteTitle")?.text?.trim() || options.slug;
 
-export const buildStaticSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions): Record<string, string> => {
-  const { included } = selectTiddlers(tiddlers, options.excludeTags);
-  const w = renderWiki(tw, tiddlers, new Set(included), options.excludeTags);
+export const buildStaticSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions): Site => {
+  const selection = selectTiddlers(tiddlers, options.excludeTags);
+  const { included } = selection;
+  const w = renderWiki(tw, tiddlers, new Set(included), options);
+  const images = addImages(w, tiddlers, selection, ROOT);
+  const { pages, appOnly } = renderPages(w, included);
   const slugs = pageSlugs(included);
   const base = `${options.publicOrigin}/${options.username}/${options.slug}/`;
   const siteTitle = siteTitleOf(tiddlers, options);
   const files: Record<string, string> = { "style.css": STYLE };
 
-  for (const title of included) {
+  for (const [title, html] of pages) {
     const slug = slugs.get(title)!;
-    const html = renderBody(w, title);
     const body = relink(html, slugs, "../");
     files[`${slug}/index.html`] = page({
       title,
@@ -265,7 +403,7 @@ export const buildStaticSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions
   const nav = `<nav>\n<h2>Pages</h2>\n<ul>\n${included
     .map((t) => `<li><a href="${slugs.get(t)}/">${escapeHtml(t)}</a></li>`)
     .join("\n")}\n</ul>\n</nav>`;
-  const homeHtml = home ? renderBody(w, home) : "";
+  const homeHtml = home ? pages.get(home)! : "";
   const homeBody = home ? `<article>\n${relink(homeHtml, slugs, "")}\n</article>\n` : "";
   files["index.html"] = page({
     title: siteTitle,
@@ -294,28 +432,28 @@ export const buildStaticSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions
 ${urls.map((u) => `<url><loc>${escapeHtml(u)}</loc></url>`).join("\n")}
 </urlset>
 `;
-  return files;
+  return { files, images, appOnly };
 };
 
 // `coreJs` is the external core the app's wiki loads (/wiki/tiddlywikicore-<v>.js);
 // in Node it can be rendered instead.
-export const buildInteractiveSite = (
-  tw: Tw,
-  tiddlers: Fields[],
-  options: SiteOptions,
-  coreJs?: string,
-): Record<string, string> => {
-  const { included } = selectTiddlers(tiddlers, options.excludeTags);
-  const w = renderWiki(tw, tiddlers, new Set(included), options.excludeTags);
+export const buildInteractiveSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions, coreJs?: string): Site => {
+  const selection = selectTiddlers(tiddlers, options.excludeTags);
+  const { included } = selection;
+  const w = renderWiki(tw, tiddlers, new Set(included), options);
+  const images = addImages(w, tiddlers, selection, "");
+  const { appWidgets, appOnly } = renderPages(w, included);
+  if (appWidgets.size) w.addTiddler(appOnlyModule(appWidgets));
   const defaults = defaultNotes(tw, tiddlers, included);
   const home = options.home ?? defaults[0];
   const open = home === defaults[0] ? defaults : included.filter((t) => t === home);
   w.addTiddler({ title: "$:/DefaultTiddlers", text: open.map((t) => `[[${t}]]`).join(" ") });
   // With no note open, the sidebar lists the notes instead of an empty "Open" tab.
   if (open.length === 0) w.addTiddler({ title: "$:/config/DefaultSidebarTab", text: "$:/core/ui/SideBar/Recent" });
-  return {
+  const files = {
     "index.html": w.renderTiddler("text/plain", "$:/core/save/offline-external-js"),
     [`tiddlywikicore-${tw.version}.js`]:
       coreJs ?? tw.wiki.renderTiddler("text/plain", "$:/core/templates/tiddlywiki5.js"),
   };
+  return { files, images, appOnly };
 };

@@ -20,6 +20,9 @@ function windows(pid: number, name: string): string {
   return xdo("search", "--all", "--onlyvisible", "--pid", String(pid), "--name", `^${name}$`);
 }
 
+/** The ids of the app's visible main windows. */
+export const appWindows = (pid: number): string[] => windows(pid, "tiddly").split("\n").filter(Boolean);
+
 /** The first of the app's visible X windows named exactly `name`. */
 async function windowNamed(pid: number, name: string): Promise<string> {
   let id = "";
@@ -35,8 +38,8 @@ function keys(...chords: string[]): void {
 }
 
 /** Opens a top-level menu item from the menu bar: `menu(1, 0)` is File > Open... */
-export async function menu(pid: number, menuIndex: number, itemIndex: number): Promise<void> {
-  const app = await windowNamed(pid, "tiddly");
+export async function menu(pid: number, menuIndex: number, itemIndex: number, window?: string): Promise<void> {
+  const app = window ?? (await windowNamed(pid, "tiddly"));
   xdo("windowfocus", "--sync", app);
   // F10 opens the first menu ("tiddly"); Right moves along the bar.
   keys("F10", ...Array<string>(menuIndex).fill("Right"), ...Array<string>(itemIndex + 1).fill("Down"), "Return");
@@ -84,4 +87,20 @@ export async function refocus(pid: number): Promise<void> {
   // No window manager runs under Xvfb, so the root window takes the focus.
   xdo("windowfocus", "--sync", xdo("search", "--maxdepth", "0", ""));
   xdo("windowfocus", "--sync", app);
+}
+
+async function focusApp(pid: number): Promise<void> {
+  xdo("windowfocus", "--sync", await windowNamed(pid, "tiddly"));
+}
+
+/** Quit, the last item of the first menu. */
+export async function quit(pid: number): Promise<void> {
+  await focusApp(pid);
+  keys("F10", "Up", "Return");
+}
+
+/** Window > Reload Window, by its key. */
+export async function reload(pid: number): Promise<void> {
+  await focusApp(pid);
+  keys("ctrl+r");
 }
