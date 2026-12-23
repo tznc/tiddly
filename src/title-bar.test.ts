@@ -6,12 +6,13 @@ const api = vi.hoisted(() => ({
   windowIsFullscreen: vi.fn(async () => false),
   windowStartDragging: vi.fn(async () => {}),
   titleBarDoubleClick: vi.fn(async () => {}),
+  uiZoom: vi.fn(async (): Promise<number | null> => 100),
 }));
-const events = vi.hoisted(() => ({ resize: () => {} }));
+const events = vi.hoisted(() => ({ resize: () => {}, zoom: (_event: { payload: number }) => {} }));
 vi.mock("./lib/api", () => api);
 vi.mock("@tauri-apps/api/event", () => ({
-  listen: vi.fn(async (_name: string, handler: () => void) => {
-    events.resize = handler;
+  listen: vi.fn(async (name: string, handler: () => void) => {
+    events[name === "ui-zoom-changed" ? "zoom" : "resize"] = handler;
     return () => {};
   }),
 }));
@@ -99,6 +100,39 @@ describe("with the macOS overlay title bar", () => {
     api.windowIsFullscreen.mockResolvedValue(false);
     events.resize();
     await vi.waitFor(() => expect(root.classList.contains("overlay-title-bar")).toBe(true));
+  });
+
+  it("keeps the bar and the gap at the size of the window buttons, which do not zoom", async () => {
+    const sizes = ({ style }: HTMLElement) => [
+      style.getPropertyValue("--title-bar-height"),
+      style.getPropertyValue("--window-buttons-width"),
+    ];
+    const inner = document.body.appendChild(document.createElement("iframe")).contentWindow!;
+    window.__TIDDLY_ATTACH_TITLE_BAR__!(inner);
+    expect(sizes(root)).toEqual(["40px", "80px"]);
+
+    events.zoom({ payload: 50 });
+    expect(sizes(root)).toEqual(["80px", "160px"]);
+    expect(sizes(inner.document.documentElement)).toEqual(["80px", "160px"]);
+    press(find("#empty"), { clientY: 79 });
+    expect(api.windowStartDragging).toHaveBeenCalledTimes(1);
+
+    events.zoom({ payload: 200 });
+    expect(sizes(root)).toEqual(["40px", "40px"]);
+    press(find("#empty"), { clientY: 41 });
+    expect(api.windowStartDragging).toHaveBeenCalledTimes(1);
+  });
+
+  it("starts at the saved zoom, and at 100% when the app has no zoom", async () => {
+    uninstall();
+    api.uiZoom.mockResolvedValueOnce(50);
+    uninstall = installTitleBar();
+    await vi.waitFor(() => expect(root.style.getPropertyValue("--title-bar-height")).toBe("80px"));
+    uninstall();
+    api.uiZoom.mockRejectedValueOnce("Command ui_zoom not found");
+    uninstall = installTitleBar();
+    await Promise.resolve();
+    expect(root.style.getPropertyValue("--title-bar-height")).toBe("40px");
   });
 
   it("gives the shell the wiki frame before TiddlyWiki boots, and tolerates a foreign parent", () => {
