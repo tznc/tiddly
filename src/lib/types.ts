@@ -293,6 +293,12 @@ export interface PluginBootState {
   disabled: string[];
 }
 
+/** A pack to review (`plugin_review`): what to show, and the hash that approves exactly that. */
+export interface PluginReview {
+  fields: Record<string, string>;
+  hash: string;
+}
+
 /** A plugin in the Tiddly plugin registry (`registry_search`). */
 /** One pack in the pinned plugin catalog (web/static/plugins/catalog.json). */
 export interface CatalogEntry {

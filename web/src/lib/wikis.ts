@@ -1,7 +1,7 @@
 /**
  * The signed-in user's synced wikis for the dashboard, from the my_wikis RPC.
  * Each wiki opens in the desktop app (tiddly://wiki/<id>) or in the web app
- * at /<owner>/<slug>.
+ * at ?wiki=<owner>/<slug>, or ?wiki=<id> until the owner picks a username.
  */
 
 type Result = { data: unknown; error: unknown };
@@ -20,8 +20,7 @@ export interface SyncedWiki {
   /** The last synced change. Null when nothing has synced yet. */
   lastChangeAt: Date | null;
   appUrl: string;
-  /** Null when the owner has no username, so the wiki has no web address. */
-  webUrl: string | null;
+  webUrl: string;
 }
 
 interface Row {
@@ -40,7 +39,7 @@ const toWiki = (row: Row): SyncedWiki => ({
   owner: row.owner_username,
   lastChangeAt: row.last_change_at ? new Date(row.last_change_at) : null,
   appUrl: `tiddly://wiki/${row.wiki_id}`,
-  webUrl: row.owner_username ? `/app/?wiki=${row.owner_username}/${row.slug}` : null,
+  webUrl: `/app/?wiki=${row.owner_username ? `${row.owner_username}/${row.slug}` : row.wiki_id}`,
 });
 
 const time = (wiki: SyncedWiki) => wiki.lastChangeAt?.getTime() ?? -Infinity;

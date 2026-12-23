@@ -6,25 +6,17 @@ import «tree-core.spec»
 
 set_option velvet.semantics.termination "total"
 
-method columnsForSelection (nodes : TreeNodeMap) (rootTitle : String) (selectedPath : Array String) returns (res : Array (Array String))
-  ensures ensures_1: (res.size ≤ selectedPath.size + 1 : Prop)
+method columnsByDepth (nodes : TreeNodeMap) (rootTitle : String) (maxDepth : Nat) returns (res : Array (Array String))
+  ensures ensures_1: (res.size ≤ maxDepth : Prop)
   ensures ensures_2: (∀ k : Nat, k < res.size → (res[k]!).size > 0 : Prop)
   do
     let mut columns : Array (Array String) := #[]
-    let mut depth : Nat := 0
-    let mut kids : Array String := childrenOf nodes rootTitle
-    while kids.size > 0
-      invariant invariant_1: (depth ≤ selectedPath.size : Prop)
-      invariant invariant_2: (columns.size ≤ depth + 1 : Prop)
-      invariant invariant_3: (kids.size > 0 → columns.size = depth : Prop)
-      invariant invariant_4: (∀ k : Nat, k < columns.size → (columns[k]!).size > 0 : Prop)
-      decreasing _root_.Int.toNat ((selectedPath.size : Int) - (depth : Int) + (if kids.size > 0 then 1 else 0))
+    let mut cards : Array String := childrenOfAll nodes #[rootTitle]
+    while cards.size > 0 && columns.size < maxDepth
+      invariant invariant_1: (columns.size ≤ maxDepth : Prop)
+      invariant invariant_2: (∀ k : Nat, k < columns.size → (columns[k]!).size > 0 : Prop)
+      decreasing maxDepth - columns.size
     do
-      columns := Array.push columns kids
-      let selected := selectedPath[depth]!
-      if selected = "" || !(kids.contains selected) then
-        kids := #[]
-      else
-        depth := depth + 1
-        kids := childrenOf nodes selected
+      columns := Array.push columns cards
+      cards := childrenOfAll nodes cards
     return columns
