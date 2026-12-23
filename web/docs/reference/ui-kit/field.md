@@ -11,7 +11,7 @@ import KitPlayground from '@site/src/components/KitPlayground';
 
 A `Field` groups one control with its label, description and error. Put fields in a `FieldGroup` to space them evenly, and related fields in a `FieldSet` with a `FieldLegend`.
 
-<KitPlayground code={"<Field>\n  <FieldLabel htmlFor=\"name\">Name</FieldLabel>\n  <Input id=\"name\" placeholder=\"Reading list\" aria-describedby=\"name-help\" />\n  <FieldDescription id=\"name-help\">Shown in the sidebar.</FieldDescription>\n</Field>"} />
+<KitPlayground number={1} code={"<Field>\n  <FieldLabel htmlFor=\"name\">Name</FieldLabel>\n  <Input id=\"name\" placeholder=\"Reading list\" aria-describedby=\"name-help\" />\n  <FieldDescription id=\"name-help\">Shown in the sidebar.</FieldDescription>\n</Field>"} />
 
 ```js title="Plugin JavaScript"
 h(
@@ -25,7 +25,7 @@ h(
 
 When a value is wrong, set `data-invalid` on the `Field` and `aria-invalid` on the control, and say how to fix it in a `FieldError`. The error is announced to screen readers.
 
-<KitPlayground code={"<Field data-invalid>\n  <FieldLabel htmlFor=\"slug\">Slug</FieldLabel>\n  <Input id=\"slug\" aria-invalid defaultValue=\"Reading List\" />\n  <FieldError>Use lowercase letters, digits and dashes.</FieldError>\n</Field>"} />
+<KitPlayground number={2} code={"<Field data-invalid>\n  <FieldLabel htmlFor=\"slug\">Slug</FieldLabel>\n  <Input id=\"slug\" aria-invalid defaultValue=\"Reading List\" />\n  <FieldError>Use lowercase letters, digits and dashes.</FieldError>\n</Field>"} />
 
 ```js title="Plugin JavaScript"
 h(
@@ -39,7 +39,7 @@ h(
 
 Put a switch or checkbox beside its label with `orientation="horizontal"`.
 
-<KitPlayground code={"<Field orientation=\"horizontal\">\n  <FieldLabel htmlFor=\"sync\">Sync this wiki</FieldLabel>\n  <Switch id=\"sync\" />\n</Field>"} />
+<KitPlayground number={3} code={"<Field orientation=\"horizontal\">\n  <FieldLabel htmlFor=\"sync\">Sync this wiki</FieldLabel>\n  <Switch id=\"sync\" />\n</Field>"} />
 
 ```js title="Plugin JavaScript"
 h(
@@ -50,7 +50,7 @@ h(
 )
 ```
 
-<KitPlayground code={"<FieldSet>\n  <FieldLegend>Book</FieldLegend>\n  <FieldGroup>\n    <Field>\n      <FieldLabel htmlFor=\"book-title\">Title</FieldLabel>\n      <Input id=\"book-title\" />\n    </Field>\n    <Field>\n      <FieldLabel htmlFor=\"book-notes\">Notes</FieldLabel>\n      <Textarea id=\"book-notes\" />\n    </Field>\n  </FieldGroup>\n</FieldSet>"} />
+<KitPlayground number={4} code={"<FieldSet>\n  <FieldLegend>Book</FieldLegend>\n  <FieldGroup>\n    <Field>\n      <FieldLabel htmlFor=\"book-title\">Title</FieldLabel>\n      <Input id=\"book-title\" />\n    </Field>\n    <Field>\n      <FieldLabel htmlFor=\"book-notes\">Notes</FieldLabel>\n      <Textarea id=\"book-notes\" />\n    </Field>\n  </FieldGroup>\n</FieldSet>"} />
 
 ```js title="Plugin JavaScript"
 h(

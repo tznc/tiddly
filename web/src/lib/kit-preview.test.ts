@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   KIT_PREVIEW_PATH,
+  KIT_PREVIEW_SANDBOX,
   createMemoryWiki,
-  decodePreview,
-  encodePreview,
   isHeightMessage,
   isShowMessage,
+  kitPreviewHeaders,
   rendersItself,
 } from "./kit-preview.ts";
 
@@ -14,16 +14,13 @@ test("the preview page is its own route", () => {
   assert.equal(KIT_PREVIEW_PATH, "/ui-kit-preview/");
 });
 
-test("an example and the colour mode round-trip through the preview URL hash", () => {
-  const preview = { code: '<Field data-invalid>\n  <Input id="a#b" />\n</Field>', dark: true };
-  const hash = encodePreview(preview);
-  assert.match(hash, /^#/);
-  assert.deepEqual(decodePreview(hash), preview);
-});
-
-test("an empty or broken hash previews nothing", () => {
-  assert.deepEqual(decodePreview(""), { code: "", dark: false });
-  assert.deepEqual(decodePreview("#%E0%A4%A"), { code: "", dark: false });
+test("the preview page runs its code on an opaque origin, framed by this site only", () => {
+  assert.doesNotMatch(KIT_PREVIEW_SANDBOX, /allow-same-origin/);
+  assert.equal(
+    kitPreviewHeaders(["'sha256-abc='"]),
+    "/ui-kit-preview/\n  Content-Security-Policy: sandbox allow-scripts allow-forms; " +
+      "script-src 'self' 'unsafe-eval' 'sha256-abc='; frame-ancestors 'self'\n  X-Robots-Tag: noindex\n",
+  );
 });
 
 test("an example that defines components calls render itself", () => {
@@ -37,7 +34,7 @@ test("only height messages from the preview resize the frame", () => {
   assert.equal(isHeightMessage(null), false);
 });
 
-test("edits reach the preview as show messages, not URL changes", () => {
+test("examples reach the preview as show messages, not in its URL", () => {
   assert.equal(isShowMessage({ type: "tiddly-ui-preview:show", code: "<Input />", dark: false }), true);
   assert.equal(isShowMessage({ type: "tiddly-ui-preview:show", code: 1, dark: false }), false);
   assert.equal(isShowMessage({ type: "tiddly-ui-preview:height", height: 1 }), false);

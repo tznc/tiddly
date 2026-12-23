@@ -101,6 +101,7 @@ export const renderComponent = async (base) => {
   const props = componentProps(path.join(UI_DIR, `${base}.tsx`));
   const web = [];
   const guide = [`## ${titleOf(base)}`];
+  let example = 0;
   for (const part of doc) {
     if (part.kind === "prose") {
       web.push(part.text);
@@ -109,7 +110,7 @@ export const renderComponent = async (base) => {
     }
     const js = await toPluginJs(part.code);
     web.push(
-      `<KitPlayground code={${JSON.stringify(part.code)}} />`,
+      `<KitPlayground number={${++example}} code={${JSON.stringify(part.code)}} />`,
       `\`\`\`js title="Plugin JavaScript"\n${js}\n\`\`\``,
     );
     guide.push(indent(js));
@@ -129,6 +130,7 @@ export const renderGuide = async (file) => {
   const title = heading.replace(/^# /, "");
   const web = [];
   const guide = [`## ${title}`];
+  let example = 0;
   for (const part of parseDoc(rest.join("\n"))) {
     if (part.kind === "prose") {
       web.push(part.text);
@@ -137,7 +139,7 @@ export const renderGuide = async (file) => {
     }
     const js = await toPluginJs(part.code);
     web.push(
-      `<KitPlayground code={${JSON.stringify(part.code)}} />`,
+      `<KitPlayground number={${++example}} code={${JSON.stringify(part.code)}} />`,
       `\`\`\`js title="Plugin JavaScript"\n${js}\n\`\`\``,
     );
     guide.push(indent(js));

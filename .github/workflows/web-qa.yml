@@ -68,7 +68,7 @@ jobs:
         run: bash scripts/release/build-web-core.sh web/build/app/core
       - name: Run the QA specs
         working-directory: ${{ github.workspace }}
-        run: npm run qa:web -- --project=desktop app-shell try-storage save-to-account account dashboard
+        run: npm run qa:web -- --project=desktop app-shell try-storage save-to-account account dashboard ui-kit
         env:
           SUPABASE_URL: ${{ env.LOCAL_API_URL }}
           SUPABASE_ANON_KEY: ${{ env.LOCAL_ANON_KEY }}
