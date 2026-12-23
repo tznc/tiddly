@@ -32,19 +32,25 @@ describe("loadWebCore", () => {
     expect(WebCore.fromFiles).toHaveBeenCalledWith(saved);
   });
 
-  it("starts a fresh wiki when the saved folder cannot be read back", async () => {
+  it("does not start a fresh wiki in place of one it cannot read", async () => {
     class WebCore {
-      static fromFiles = () => {
-        throw new Error("bad");
+      static fromFiles = (files: string) => {
+        if (files === "bad") throw new Error("not JSON");
+        const importDb = () => {
+          throw new Error("not a database");
+        };
+        return Object.assign(new WebCore(), { importDb });
       };
       invoke() {
         return "null";
       }
     }
     const importModule = async () => ({ default: async () => {}, WebCore });
-    await expect(
-      loadWebCore("/app/", async (key) => (key === "files" ? "{}" : undefined), importModule),
-    ).resolves.toBeInstanceOf(WebCore);
+    const open = (loadSaved: Parameters<typeof loadWebCore>[1]) => loadWebCore("/app/", loadSaved, importModule);
+    await expect(open(async (key) => (key === "files" ? "bad" : undefined))).rejects.toThrow("not JSON");
+    await expect(open(async () => Promise.reject(new Error("no read")))).rejects.toThrow("no read");
+    const db = new Uint8Array([1]);
+    await expect(open(async (key) => ({ files: "{}", db })[key as "db"])).rejects.toThrow("not a database");
   });
 
   it("restores the saved device keys, approval key and sync database", async () => {
