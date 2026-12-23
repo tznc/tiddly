@@ -15,9 +15,10 @@ const dev = { dev: true };
 describe("feature flags", () => {
   afterEach(() => localStorage.clear());
 
-  it("lists ai, tree, org, collab, cite, canvas, srs and workshop as previews, each with a package.json flag", () => {
+  it("lists ai, kanban, tree, org, collab, cite, canvas, srs and workshop as previews, each with a package.json flag", () => {
     expect(PREVIEW_FEATURES.map((feature) => feature.id)).toEqual([
       "ai",
+      "kanban",
       "tree",
       "org",
       "collab",
@@ -61,6 +62,15 @@ describe("feature flags", () => {
     expect(isFeatureEnabled("ai", release)).toBe(true);
     setFeatureEnabled("ai", false);
     expect(isFeatureEnabled("ai", release)).toBe(false);
+  });
+
+  it("keeps the board for people who turned Agent board on before boards had their own switch", () => {
+    expect(isFeatureEnabled("kanban", release)).toBe(false);
+    localStorage.setItem("tiddly.featurePreview.boards", "true");
+    expect(isFeatureEnabled("kanban", release)).toBe(true);
+    setFeatureEnabled("kanban", false);
+    expect(isFeatureEnabled("kanban", release)).toBe(false);
+    expect(isFeatureEnabled("ai", release)).toBe(true);
   });
 
   it("ignores a stored value that is not true or false", () => {
