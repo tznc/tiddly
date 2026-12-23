@@ -388,8 +388,8 @@ function Header({
     const end = endRef.current;
     if (!end || typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver(() => {
-      const width = [...end.children].reduce((sum, child) => sum + child.getBoundingClientRect().width, 0);
-      end.parentElement?.style.setProperty("--tb-end-content", `${Math.ceil(width) + 10}px`);
+      const width = [...end.children].reduce((sum, child) => sum + child.getBoundingClientRect().width + 10, 0);
+      end.parentElement?.style.setProperty("--tb-end-content", `${Math.ceil(width)}px`);
     });
     for (const child of end.children) observer.observe(child);
     return () => observer.disconnect();
