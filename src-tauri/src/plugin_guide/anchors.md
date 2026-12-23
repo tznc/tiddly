@@ -22,7 +22,9 @@ Anchors in wikitext views (`inbox-*`, `board-top`) and `calendar-views` tabs ren
 render inline, so keep them to links, buttons and spans.
 
 Home page cards are a separate hook: tag a tiddler `$:/tags/HomeWidget` (with a `caption`
-field) and it becomes a card on Home.
+field) and it becomes a card on Home. The caption is the card's title; add a `tile-page` field with
+the title of one of your views to make it a link. Style the card's content with the classes
+`tiddly-tile-text`, `tiddly-tile-list` > `tiddly-tile-row` and `tiddly-tile-actions` > `tiddly-tile-action`.
 
 A board column listing cards labelled "review" (tasks are tiddlers tagged `$:/tags/AgentTask`):
 

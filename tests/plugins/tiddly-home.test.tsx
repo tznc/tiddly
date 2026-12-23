@@ -1,4 +1,4 @@
-import { render, within } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler, twReloadWikiStore } from "../../src/lib/api";
@@ -82,5 +82,74 @@ describe("home integration", () => {
     await user.click(notesCheckbox);
 
     expect(iframeDoc.querySelector(".home-notes-widget")).toBeNull();
+  });
+
+  const storyList = (iframeWin: Window): string[] =>
+    (iframeWin as unknown as { $tw: { wiki: { getTiddlerList(title: string): string[] } } }).$tw.wiki.getTiddlerList(
+      "$:/StoryList",
+    );
+
+  const openHome = async (tiddlers: Record<string, Record<string, string>> = {}) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const session = await wiki.open();
+    for (const [title, fields] of Object.entries(tiddlers)) await twPutTiddler(title, fields);
+    await twReloadWikiStore();
+    for (const title of Object.keys(tiddlers)) await waitForTiddlerSynced(session.iframeWin, title);
+    await session.user.click(await session.iframeQueries.findByText("Home", { selector: "button *" }));
+    await waitFor(() => expect(session.iframeDoc.querySelector(".home-notes-widget")).toBeTruthy());
+    return session;
+  };
+
+  it("links every built-in tile title to its page", async () => {
+    const { iframeQueries, iframeWin, user } = await openHome();
+    for (const name of ["Today", "Notes", "Flashcards", "Zettelkasten", "Inbox"]) {
+      await iframeQueries.findByRole("link", { name });
+    }
+    await user.click(await iframeQueries.findByRole("link", { name: "Zettelkasten" }));
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-zettelkasten/ui/ZettelkastenView"]));
+  });
+
+  it("opens a tile page with Enter, also from a tile copy saved before tile-page existed", async () => {
+    const { iframeQueries, iframeWin, user } = await openHome({
+      "$:/plugins/tiddly-inbox/ui/HomeWidget": {
+        tags: "$:/tags/HomeWidget",
+        caption: "Inbox",
+        "home-widget-priority": "1",
+        text: "<$tiddly-inbox-home-widget/>",
+      },
+    });
+    (await iframeQueries.findByRole("link", { name: "Inbox" })).focus();
+    await user.keyboard("{Enter}");
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["$:/plugins/tiddly-inbox/ui/InboxView"]));
+  });
+
+  it("gives a third-party tile a linked title from tile-page and a plain one without it", async () => {
+    const tile = { tags: "$:/tags/HomeWidget", text: "Body" };
+    const { iframeQueries, iframeWin, user } = await openHome({
+      "Reading page": { text: "All my books" },
+      "Linked tile": { ...tile, caption: "Reading queue", "tile-page": "Reading page" },
+      "Plain tile": { ...tile, caption: "Quote" },
+      "Dead tile": { ...tile, caption: "Gone", "tile-page": "No such page" },
+    });
+    await iframeQueries.findByRole("heading", { name: "Quote" });
+    await iframeQueries.findByRole("heading", { name: "Gone" });
+    expect(iframeQueries.queryByRole("link", { name: "Quote" })).toBeNull();
+    expect(iframeQueries.queryByRole("link", { name: "Gone" })).toBeNull();
+    await user.click(await iframeQueries.findByRole("link", { name: "Reading queue" }));
+    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("Reading page"));
+  });
+
+  it("opens a note from an Inbox row and from a Notes card", async () => {
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
+      "Call the printers": { text: "today", tags: "Inbox" },
+    });
+    const inbox = within(iframeDoc.querySelector(".home-inbox-widget") as HTMLElement);
+    await user.click(await inbox.findByRole("button", { name: "Call the printers" }));
+    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("Call the printers"));
+
+    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+    await user.click(await notesWidget(iframeDoc).findByRole("button", { name: "Call the printers" }));
+    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("Call the printers"));
   });
 });

@@ -80,7 +80,7 @@ export function EntryRow({ entry, navigate }: { entry: AgendaEntry; navigate: (t
       {entry.priority && <Badge>#{entry.priority}</Badge>}
       <button
         type="button"
-        className="min-w-0 cursor-pointer truncate text-left text-sm hover:underline"
+        className="min-w-0 cursor-pointer truncate text-left hover:underline"
         onClick={() => navigate(entry.title)}
       >
         {entry.title}
@@ -144,7 +144,7 @@ export function AgendaPage({ navigate }: { navigate: (title: string) => void }):
           <h3 className={cn("text-sm font-semibold", day.date === today && "text-primary")}>
             {dayHeading(day.date, today)}
           </h3>
-          <ul className="divide-y divide-border">
+          <ul className="divide-y divide-border text-sm">
             {day.entries.map((entry) => (
               <EntryRow key={`${entry.kind}:${entry.title}`} entry={entry} navigate={navigate} />
             ))}

@@ -17,9 +17,22 @@ Add a card to the Home grid with a tagged tiddler. The grid includes both ordina
 | Field | Value |
 | --- | --- |
 | `tags` | Include `$:/tags/HomeWidget`. The tag `$:/tags/HomeWidgetHidden` hides a card. |
-| `caption` | Card label. An empty caption falls back to the tiddler title. |
+| `caption` | Card title, and its label in Customize. Without a caption the card has no title, and Customize shows the tiddler title. |
+| `tile-page` | Title of the page that the card belongs to. The card title becomes a link to it. If the page does not exist, the title is plain. |
 | `home-widget-priority` | Numeric, ascending. Missing or nonnumeric values default to 999. Titles break ties. |
 | `text` | Wikitext rendered inside the card. |
+
+Do not repeat the title in `text`. If the content draws its own heading, Home hides a caption that has no `tile-page`.
+
+## Tile styles
+
+Use these classes in the card body to match the built-in cards.
+
+| Class | Use |
+| --- | --- |
+| `tiddly-tile-text` | Supporting text: smaller and muted. |
+| `tiddly-tile-list` | A list. Give each clickable row inside it the class `tiddly-tile-row`. |
+| `tiddly-tile-actions` | A row of buttons. Give each button the class `tiddly-tile-action`. |
 
 ## Grid widgets
 
@@ -32,11 +45,12 @@ title: $:/plugins/user/reading/home
 tags: $:/tags/HomeWidget
 caption: Reading queue
 home-widget-priority: 20
+tile-page: Reading
 
 <$list filter="[tag[Reading]sort[title]]"><$link/><br/></$list>
 ```
 
-Tag a note `Reading` to make it appear in the card. Remove the HomeWidget tag to withdraw the card.
+Tag a note `Reading` to make it appear in the card. If a tiddler named `Reading` exists, the card title links to it. Remove the HomeWidget tag to withdraw the card.
 
 ## Check overrides
 

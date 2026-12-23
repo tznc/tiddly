@@ -11,7 +11,7 @@ it("captures the Home grid on a freshly opened wiki", async () => {
   const { iframeDoc, iframeQueries, user } = await wiki.open();
 
   await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
-  await iframeQueries.findByText("Notes", { selector: "h2" });
+  await iframeQueries.findByRole("link", { name: "Notes" });
 
   await captureDocument(iframeDoc, {
     name: "wiki-home-01-default",

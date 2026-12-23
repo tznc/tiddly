@@ -50,6 +50,7 @@ import {
   upsertItem,
 } from "../tiddly-trash/trash-core";
 import { AlarmClock, Check, createElement as createIcon, type IconNode, Tag, Trash2 } from "lucide";
+import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import { effectiveInboxTags, listInboxTitles, listSnoozedTitles, stringifyTags, tagsFromFields } from "./inbox-core";
 import { listJournalTitles, shouldStayInJournalMode } from "./journal-list";
@@ -607,40 +608,18 @@ InboxHomeWidget.prototype.renderSummary = function (this: InboxHomeInstance, con
   const wiki = this.wiki;
   const titles = listInboxTitles(wiki);
 
-  const heading = document.createElement("h2");
-  heading.textContent = "Inbox";
-  heading.style.cssText = "margin:0 0 8px;font-size:14px;";
-  container.appendChild(heading);
-
-  const count = document.createElement("p");
-  count.textContent =
-    titles.length === 0 ? "Inbox is empty." : `${titles.length} item${titles.length === 1 ? "" : "s"} waiting`;
-  count.style.cssText = "margin:0 0 10px;color:var(--foreground);font-size:12.5px;";
-  container.appendChild(count);
-
-  if (titles.length > 0) {
-    const preview = document.createElement("div");
-    preview.style.cssText = "display:flex;flex-direction:column;gap:6px;margin-bottom:10px;";
-    for (const title of titles.slice(0, 3)) {
-      const row = document.createElement("div");
-      row.textContent = title;
-      row.style.cssText = "cursor:pointer;font-size:12.5px;";
-      row.onclick = () => {
-        $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
-      };
-      preview.appendChild(row);
-    }
-    container.appendChild(preview);
-  }
-
-  const openBtn = document.createElement("button");
-  openBtn.type = "button";
-  openBtn.className = "tc-btn";
-  openBtn.textContent = "Open Inbox";
-  openBtn.onclick = () => {
-    $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: INBOX_VIEW_TITLE });
-  };
-  container.appendChild(openBtn);
+  container.appendChild(
+    tileText(
+      titles.length === 0 ? "Inbox is empty." : `${titles.length} item${titles.length === 1 ? "" : "s"} waiting`,
+    ),
+  );
+  if (titles.length === 0) return;
+  const rows = titles
+    .slice(0, 3)
+    .map((title) =>
+      tileButton(title, () => this.dispatchEvent({ type: "tm-navigate", navigateTo: title }), "tiddly-tile-row"),
+    );
+  container.appendChild(tileGroup("tiddly-tile-list", rows));
 };
 
 if (typeof $tw !== "undefined" && $tw.browser) {
