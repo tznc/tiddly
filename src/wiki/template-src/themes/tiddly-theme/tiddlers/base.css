@@ -26,7 +26,7 @@ h3,
 
 ::selection {
   background: var(--ring);
-  color: var(--foreground);
+  color: var(--primary-foreground);
 }
 
 .tc-sidebar-wrapper,
