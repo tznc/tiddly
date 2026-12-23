@@ -3,7 +3,7 @@
 // sync database, exportDb); `secrets` (device keys, exportSecrets) is shared.
 // The keys are encrypted with a key the page cannot export (secret-box.ts).
 import { type Storage, storageKey } from "./open-wiki";
-import { openSecrets, sealSecrets } from "./secret-box";
+import { openSecrets, saveSecrets } from "./secret-box";
 
 const DB = "tiddly-web";
 const STORE = "wiki";
@@ -21,9 +21,11 @@ const open = () =>
 const run = async <T>(mode: IDBTransactionMode, body: (store: IDBObjectStore) => IDBRequest<T>) => {
   const db = await open();
   return new Promise<T>((resolve, reject) => {
-    const request = body(db.transaction(STORE, mode).objectStore(STORE));
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    const transaction = db.transaction(STORE, mode);
+    const request = body(transaction.objectStore(STORE));
+    // A full disk can fail the transaction after the request succeeds.
+    transaction.oncomplete = () => resolve(request.result);
+    transaction.onabort = () => reject(transaction.error ?? request.error);
   }).finally(() => db.close());
 };
 
@@ -45,10 +47,11 @@ export const loadSaved =
     return (key === "secrets" ? await openSecrets(record, idbStorage) : record) as SavedWiki[K] | undefined;
   };
 
+/** Saves `files` and `db` whole; `secrets` holds only the changed keys. */
 export const saveWiki = (wiki: string) => async (saved: SavedWiki) => {
   for (const [key, value] of Object.entries(saved)) {
     if (value === undefined) continue;
-    const record = key === "secrets" ? await sealSecrets(value as string, idbStorage) : value;
-    await idbStorage.put(storageKey(wiki, key as keyof SavedWiki), record);
+    if (key === "secrets") await saveSecrets(value as string, idbStorage);
+    else await idbStorage.put(storageKey(wiki, key as keyof SavedWiki), value);
   }
 };
