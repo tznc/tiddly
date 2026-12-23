@@ -474,7 +474,11 @@ impl WebCore {
             "tw_reload_wiki_store" => self.store.reload_from_disk().map(|()| Value::Null),
             "tw_get_tiddler" => {
                 let TitleArgs { title } = args(cmd, raw)?;
-                to_json(self.store.get_tiddler(&title)?)
+                to_json(self.store.window_tiddler(&title)?)
+            }
+            "plugin_review" => {
+                let TitleArgs { title } = args(cmd, raw)?;
+                to_json(self.store.plugin_review(&title)?)
             }
             "tw_put_tiddler" => {
                 let PutArgs { title, fields } = args(cmd, raw)?;

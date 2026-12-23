@@ -6,12 +6,14 @@ import { cn } from "../../lib/utils";
 
 // An icon plus its margin is as tall as a text-sm line, so icon and text buttons are the same height.
 const buttonVariants = cva(
-  "inline-flex cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm transition hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:my-0.5 [&_svg:not([class*='size-'])]:size-4",
+  "inline-flex cursor-pointer items-center justify-between gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm transition hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 [&_svg]:my-[calc((1.25rem-var(--icon-size))/2)]",
   {
     variants: {
       variant: {
         default: "",
         ghost: "border-transparent bg-transparent shadow-none hover:bg-accent",
+        destructive:
+          "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/90 hover:text-destructive-foreground",
       },
     },
     defaultVariants: {
