@@ -14,6 +14,7 @@ import { Markdown } from "tiptap-markdown";
 import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
+import { blockControlEvents } from "./wikitext/useBlockFocus";
 import { wikitextExtensions } from "./wikitext/extensions";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { readsTheSame, showsSource, type ParseNode } from "./wikitext/roundTrip";
@@ -568,6 +569,7 @@ export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, 
   const lastText = useRef(opened.text);
 
   const editor = useEditor({
+    editorProps: { handleDOMEvents: blockControlEvents },
     editable: !readonly,
     // Not while someone types elsewhere: the Journal adds the new day at midnight.
     autofocus: unwritten && !document.activeElement?.matches("input, textarea, [contenteditable]") ? "end" : false,

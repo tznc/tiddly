@@ -6,6 +6,7 @@ import { Selection } from "@tiptap/pm/state";
 
 import Editor, { readRichNote, TEXT_STYLES } from "./Editor";
 import { TitleEditor } from "./title-editor";
+import { PreviewHost } from "./wikitext/WikitextPreview";
 import type { TwRequire } from "../lib/tw-widget";
 import { NAME_NOTE_TITLE } from "../shared-utils";
 
@@ -103,14 +104,14 @@ class TiddlyEditorWidget extends BaseWidget {
       <Editor tiddlerTitle={title} tiddler={tiddler} note={note} readonly={readonly} onSave={this.onSave} />
     );
     if (renaming?.to !== title) {
-      this.root.render(editor);
+      this.root.render(<PreviewHost.Provider value={this}>{editor}</PreviewHost.Provider>);
       return;
     }
     const body = renaming.editor?.getJSON();
     const caret = renaming.editor && caretIn(renaming.editor);
     // False when the user went from the title to the app around the wiki, or to another window.
     const inWiki = document.hasFocus();
-    drawThen(this.root, editor, () => {
+    drawThen(this.root, <PreviewHost.Provider value={this}>{editor}</PreviewHost.Provider>, () => {
       const target = textEditorIn(container);
       if (!target) return;
       if (body && JSON.stringify(body) !== JSON.stringify(target.getJSON())) target.commands.setContent(body);
