@@ -194,13 +194,14 @@ describe("home integration", () => {
         ...DASHBOARD_FIELDS,
         text: dashboardText(
           '<$tile show="$:/plugins/tiddly-inbox/ui/HomeWidget"/>',
-          '<$tile list="[tag[Book]]" title="To read" size="wide"/>',
+          '<$tile list="[tag[Book]] Gone" title="To read" size="wide"/>',
           '<$tile note="Weekly plan"/>',
           '<$tile links="[[Weekly plan]] https://example.com" title="Links"/>',
           '<$tile show="$:/plugins/gone/tile"/>',
         ),
       },
       Dune: { tags: "Book", text: "Sand" },
+      "$:/TiddlyTrash": { text: '{"version":1,"items":{"Dune":{},"Gone":{}}}' },
       "Weekly plan": { text: "Call the printers" },
     });
     expect(notesWidget(iframeDoc).queryByText("Reading")).toBeNull();
@@ -222,6 +223,7 @@ describe("home integration", () => {
     expect(page.getByRole("link", { name: "example.com" }).getAttribute("href")).toBe("https://example.com");
 
     const list = page.getByRole("heading", { name: "To read" }).parentElement as HTMLElement;
+    expect(within(list).queryByText("Gone")).toBeNull();
     await user.click(within(list).getByRole("button", { name: "Dune" }));
     await waitFor(() => expect(storyList(iframeWin)).toEqual(["Dune"]));
   });
@@ -232,9 +234,7 @@ describe("home integration", () => {
     ).$tw.wiki.addTiddler(fields);
 
   it("shows the rest of a long list and keeps it open when a note changes", async () => {
-    const books = Object.fromEntries(
-      Array.from({ length: 12 }, (_, index) => [`Book ${index + 10}`, { tags: "Book", text: "" }]),
-    );
+    const books = Object.fromEntries([...Array(12)].map((_, index) => [`Book ${index + 10}`, { tags: "Book" }]));
     const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
       Reading: { ...DASHBOARD_FIELDS, text: dashboardText('<$tile list="[tag[Book]sort[]]" title="To read"/>') },
       ...books,
@@ -243,8 +243,7 @@ describe("home integration", () => {
     await waitFor(() => frame(iframeDoc, "Reading").getByRole("button", { name: "Show 2 more" }));
     expect(frame(iframeDoc, "Reading").queryByRole("button", { name: "Book 21" })).toBeNull();
     await user.click(frame(iframeDoc, "Reading").getByRole("button", { name: "Show 2 more" }));
-    const next = frame(iframeDoc, "Reading").getByRole("button", { name: "Book 20" });
-    expect(iframeDoc.activeElement).toBe(next);
+    expect(iframeDoc.activeElement?.textContent).toBe("Book 20");
 
     addTiddler(iframeWin, { title: "Book 22", tags: "Book" });
     await waitFor(() => frame(iframeDoc, "Reading").getByRole("button", { name: "Book 22" }));
@@ -340,6 +339,20 @@ describe("home integration", () => {
     await user.click(await iframeQueries.findByRole("button", { name: "New Zettel" }));
     await waitFor(() => expect(storyList(iframeWin)[0]).toBe("New Zettel"));
     await waitFor(() => expect(river.scrollTop).toBe(0));
+  });
+
+  it("shows a note although Trash holds a deleted one with the same title", async () => {
+    const { iframeDoc } = await openHome({
+      Untitled: { text: "the live one" },
+      "$:/TiddlyTrash": {
+        type: "application/json",
+        text: JSON.stringify({
+          version: 1,
+          items: { Untitled: { trashedAt: "20260101000000000", fields: { title: "Untitled", text: "old" } } },
+        }),
+      },
+    });
+    await notesWidget(iframeDoc).findByRole("button", { name: "Untitled" });
   });
 
   it("offers the whole Inbox when the tile shows only a part of it", async () => {
