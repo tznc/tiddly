@@ -15,6 +15,8 @@ export type SiteOptions = {
   mode: "static" | "interactive";
   excludeTags: string[];
   publicOrigin: string;
+  /** The note visitors see first; "" for the list of pages. */
+  home?: string;
 };
 
 type TwTiddler = { fields: Record<string, unknown> };
@@ -53,17 +55,43 @@ export const selectTiddlers = (tiddlers: Fields[], excludeTags: string[]): Selec
   return { included: included.sort(byTitle), excluded: excluded.sort(byTitle) };
 };
 
+/** What the app writes into a new wiki's GettingStarted note (seed_defaults in mod.rs, WELCOME_TEXT in web.rs). */
+export const WELCOME_TEXTS = [
+  "Welcome to your local TiddlyWiki.\n\nChanges are persisted in the selected wiki folder.",
+  "Welcome to your vault.\n\nTiddly reads and writes this vault's notes directly, so it stays fully compatible with Obsidian.",
+  "Welcome to your graph.\n\nTiddly reads and writes this graph's pages directly, so it stays fully compatible with Logseq.",
+  "Welcome to Tiddly.\n\nThis wiki is kept in this browser. Use Save to account to keep it safe and open it on your other devices.",
+];
+
+/** The published notes that `$:/DefaultTiddlers` opens, without an unedited welcome note. */
+const defaultNotes = (tw: Tw, tiddlers: Fields[], included: string[]): string[] => {
+  const isPublic = new Set(included);
+  const w = new tw.Wiki();
+  for (const t of tiddlers) {
+    const title = t.title ?? "";
+    if (title === "GettingStarted" && WELCOME_TEXTS.includes(t.text?.trim() ?? "")) isPublic.delete(title);
+    if (isPublic.has(title) || SUPPORT_TITLE.test(title)) w.addTiddler(t);
+  }
+  const filter = tiddlers.find((t) => t.title === "$:/DefaultTiddlers")?.text ?? "";
+  return w.filterTiddlers(filter).filter((title) => isPublic.has(title));
+};
+
+export const defaultHome = (tw: Tw, tiddlers: Fields[], included: string[]): string =>
+  defaultNotes(tw, tiddlers, included)[0] ?? "";
+
 // Lowercase letters and digits (any script) joined by hyphens.
+const slugOf = (text: string) =>
+  text
+    .toLowerCase()
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "");
+
 export const pageSlugs = (titles: string[]) => {
   const slugs = new Map<string, string>();
   const used = new Set(["index", "404", "style", "sitemap"]);
   for (const title of titles) {
-    const base =
-      title
-        .toLowerCase()
-        .normalize("NFC")
-        .replace(/[^\p{L}\p{N}]+/gu, "-")
-        .replace(/^-+|-+$/g, "") || "page";
+    const base = slugOf(title) || "page";
     let slug = base;
     for (let n = 2; used.has(slug); n++) slug = `${base}-${n}`;
     used.add(slug);
@@ -114,8 +142,8 @@ const escapeHtml = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
 // Plain text from rendered HTML; tags become spaces so blocks don't run together.
-const describe = (html: string) => {
-  const text = html
+const plainText = (html: string) =>
+  html
     .replace(/<[^>]*>/g, " ")
     .replace(/&nbsp;/g, " ")
     .replace(/&lt;/g, "<")
@@ -126,14 +154,31 @@ const describe = (html: string) => {
     .replace(/\s+([.,;:!?])/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
+
+const describe = (html: string) => {
+  const text = plainText(html);
   if (text.length <= 160) return text;
   return `${text.slice(0, 157).replace(/\s+\S*$/, "")}…`;
 };
 
+// Links name a heading in several ways ("My Section", "my-section"), so compare letters and digits only.
+const headingKey = (text: string) => slugOf(text).replace(/-/g, "");
+
 // TiddlyWiki renders internal links as href="#<title>"; point them at pages,
-// and unlink tiddlers that are not published.
-const relink = (html: string, slugs: Map<string, string>, rel: string) =>
-  html.replace(/<a ([^>]*?)href="#([^"]*)"([^>]*)>([\s\S]*?)<\/a>/g, (_m, pre, target, post, inner) => {
+// keep links to a footnote or heading on the same page, and unlink the rest.
+const relink = (html: string, slugs: Map<string, string>, rel: string) => {
+  const ids = new Set([...html.matchAll(/\sid="([^"]*)"/g)].map((m) => m[1]));
+  const headings = new Map<string, string>();
+  const body = html.replace(/<(h[1-6])([^>]*)>([\s\S]*?)<\/\1>/g, (heading, tag, attrs, inner) => {
+    const text = plainText(inner);
+    const own = attrs.match(/\sid="([^"]*)"/)?.[1];
+    const id = own ?? slugOf(text);
+    if (!id || (!own && ids.has(id))) return heading;
+    ids.add(id);
+    headings.set(headingKey(text), id);
+    return own ? heading : `<${tag} id="${id}"${attrs}>${inner}</${tag}>`;
+  });
+  return body.replace(/<a ([^>]*?)href="#([^"]*)"([^>]*)>([\s\S]*?)<\/a>/g, (_m, pre, target, post, inner) => {
     let title: string;
     try {
       title = decodeURIComponent(target);
@@ -141,10 +186,12 @@ const relink = (html: string, slugs: Map<string, string>, rel: string) =>
       title = target;
     }
     const slug = slugs.get(title);
-    return slug
-      ? `<a ${pre}href="${rel}${slug}/"${post}>${inner}</a>`
-      : `<span class="tc-tiddlylink-missing">${inner}</span>`;
+    if (slug) return `<a ${pre}href="${rel}${slug}/"${post}>${inner}</a>`;
+    const id = ids.has(escapeHtml(title)) ? escapeHtml(title) : headings.get(headingKey(title));
+    if (!id) return `<span class="tc-tiddlylink-missing">${inner}</span>`;
+    return `<a ${pre.replace("tc-tiddlylink-missing", "")}href="#${id}"${post}>${inner}</a>`;
   });
+};
 
 const STYLE = `body{margin:0;font:16px/1.6 system-ui,-apple-system,"Segoe UI",sans-serif;color:#1c1d21;background:#fff}
 header,main,footer{max-width:46rem;margin:0 auto;padding:1rem 1.25rem}
@@ -213,8 +260,8 @@ export const buildStaticSite = (tw: Tw, tiddlers: Fields[], options: SiteOptions
     });
   }
 
-  const defaults = tiddlers.find((t) => t.title === "$:/DefaultTiddlers")?.text ?? "";
-  const home = w.filterTiddlers(defaults).find((t) => slugs.has(t));
+  const wanted = options.home ?? defaultHome(tw, tiddlers, included);
+  const home = slugs.has(wanted) ? wanted : "";
   const nav = `<nav>\n<h2>Pages</h2>\n<ul>\n${included
     .map((t) => `<li><a href="${slugs.get(t)}/">${escapeHtml(t)}</a></li>`)
     .join("\n")}\n</ul>\n</nav>`;
@@ -260,6 +307,12 @@ export const buildInteractiveSite = (
 ): Record<string, string> => {
   const { included } = selectTiddlers(tiddlers, options.excludeTags);
   const w = renderWiki(tw, tiddlers, new Set(included), options.excludeTags);
+  const defaults = defaultNotes(tw, tiddlers, included);
+  const home = options.home ?? defaults[0];
+  const open = home === defaults[0] ? defaults : included.filter((t) => t === home);
+  w.addTiddler({ title: "$:/DefaultTiddlers", text: open.map((t) => `[[${t}]]`).join(" ") });
+  // With no note open, the sidebar lists the notes instead of an empty "Open" tab.
+  if (open.length === 0) w.addTiddler({ title: "$:/config/DefaultSidebarTab", text: "$:/core/ui/SideBar/Recent" });
   return {
     "index.html": w.renderTiddler("text/plain", "$:/core/save/offline-external-js"),
     [`tiddlywikicore-${tw.version}.js`]:
