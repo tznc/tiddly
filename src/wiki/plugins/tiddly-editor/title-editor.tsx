@@ -2,10 +2,14 @@ import { useRef, useEffect, useState, type FocusEvent, type KeyboardEvent, type 
 import type { TiptapEditorHTMLElement } from "@tiptap/core";
 
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
+import { repointStash } from "../lib/stash-notes";
+import { cardsOf, repointCard } from "../lib/tree-family";
+import { parseStore, serializeStore, TRASH_STORE_TITLE } from "../tiddly-trash/trash-core";
 
 declare const $tw: {
   Tiddler: new (...parts: unknown[]) => unknown;
   wiki: {
+    filterTiddlers(filter: string): string[];
     getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     tiddlerExists(title: string): boolean;
     isShadowTiddler(title: string): boolean;
@@ -44,6 +48,7 @@ interface TitleEditorProps {
 
 export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
   const ref = useRef<HTMLDivElement>(null);
+  const [takenTitle, setTakenTitle] = useState("");
 
   const getTitle = (): string => {
     try {
@@ -61,6 +66,18 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
     if (ref.current && ref.current.textContent !== shownTitle()) ref.current.textContent = shownTitle();
   };
   useEffect(showSavedTitle, [tiddlerTitle]);
+
+  /** Saving under a title that is taken would overwrite that tiddler. */
+  const refuseTakenTitle = (): boolean => {
+    const newTitle = ref.current?.textContent?.trim() ?? "";
+    if (!ref.current || !newTitle || newTitle === getTitle()) return false;
+    // A draft may keep the title of the note that it is a draft of.
+    if (newTitle === $tw.wiki.getTiddler(tiddlerTitle)?.fields["draft.of"]) return false;
+    if (!$tw.wiki.tiddlerExists(newTitle) && !$tw.wiki.isShadowTiddler(newTitle)) return false;
+    showSavedTitle();
+    setTakenTitle(newTitle);
+    return true;
+  };
 
   const noteFrame = () => ref.current?.closest(".tc-tiddler-frame");
 
@@ -124,17 +141,23 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
     }
     const existing = $tw.wiki.getTiddler(tiddlerTitle);
     if (!existing) return;
-    const draftOf = existing.fields["draft.of"];
-    // Saving under a title that is taken would overwrite that tiddler.
-    if (newTitle !== draftOf && ($tw.wiki.tiddlerExists(newTitle) || $tw.wiki.isShadowTiddler(newTitle))) {
-      showSavedTitle();
-      return;
-    }
-    if (draftOf !== undefined) {
+    if (refuseTakenTitle()) return;
+    if (existing.fields["draft.of"] !== undefined) {
       $tw.wiki.addTiddler(new $tw.Tiddler(existing, { "draft.title": newTitle }));
       return;
     }
     $tw.wiki.addTiddler(new $tw.Tiddler(existing, { title: newTitle }));
+    // A tree's cards name it as their root and parent, so they follow the new title.
+    const renamed = new Map([[tiddlerTitle, newTitle]]);
+    for (const title of cardsOf($tw.wiki, tiddlerTitle)) {
+      const card = $tw.wiki.getTiddler(title);
+      const pointers = repointCard(card?.fields ?? {}, renamed);
+      if (Object.keys(pointers).length > 0) $tw.wiki.addTiddler(new $tw.Tiddler(card, pointers));
+    }
+    const trash = $tw.wiki.getTiddler(TRASH_STORE_TITLE);
+    const stored = serializeStore(parseStore(String(trash?.fields.text ?? "")));
+    const repointed = serializeStore(repointStash(parseStore(stored), renamed));
+    if (repointed !== stored) $tw.wiki.addTiddler(new $tw.Tiddler(trash, { text: repointed }));
     if (tiddlerTitle !== newTitle) {
       $tw.wiki.deleteTiddler(tiddlerTitle);
     }
@@ -152,6 +175,10 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
     const body = noteFrame()?.querySelector<TiptapEditorHTMLElement>(BODY_EDITOR);
     if (e.key === "Enter" || (e.key === "Tab" && !e.shiftKey && body)) {
       e.preventDefault();
+      if (refuseTakenTitle()) {
+        if (ref.current) window.getSelection()?.selectAllChildren(ref.current);
+        return;
+      }
       // The rich editor puts its cursor back where it was. A plain focus() goes to the first letter.
       if (body?.editor) {
         const { view } = body.editor;
@@ -179,6 +206,7 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
 
   // Browsers leave a <br> behind when the last letter goes, and the placeholder needs an empty field.
   const onInput = () => {
+    setTakenTitle("");
     if (!ref.current?.textContent) ref.current?.replaceChildren();
   };
 
@@ -209,6 +237,11 @@ export function TitleEditor({ tiddlerTitle, onRenamed }: TitleEditorProps) {
           Click to edit the title
         </TooltipContent>
       </Tooltip>
+      {takenTitle && (
+        <p role="alert" className="pb-1 text-sm text-destructive">
+          “{takenTitle}” is already taken. Choose another title.
+        </p>
+      )}
     </TooltipProvider>
   );
 }

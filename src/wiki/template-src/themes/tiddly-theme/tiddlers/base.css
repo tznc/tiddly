@@ -25,7 +25,7 @@ h3,
 }
 
 ::selection {
-  background: var(--ring);
+  background: var(--primary);
   color: var(--primary-foreground);
 }
 
