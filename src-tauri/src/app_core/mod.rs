@@ -43,7 +43,9 @@ pub(crate) use exports::{ExportMode, ExportSubwikiResponse, ExportTheme};
 pub(crate) use markdown::{MarkdownStorageState, SETTING_TITLE as MARKDOWN_STORAGE_SETTING};
 pub(crate) use org::link_aliases as org_link_aliases;
 pub(crate) use org::{OrgItem, OrgItemUpdate};
-pub(crate) use plugin_approvals::{approval_key, user_approval_key, ApprovalKey, PluginBootState};
+pub(crate) use plugin_approvals::{
+    approval_key, user_approval_key, ApprovalKey, PluginBootState, PluginReview,
+};
 pub(crate) use plugins::{PluginList, DISABLED_PREFIX as PLUGIN_DISABLED_PREFIX};
 pub(crate) use subwikis::{SubwikiListResponse, SubwikiRecord};
 pub(crate) use sync::{CoreLocal, SYNC_BATCH_SIZE};

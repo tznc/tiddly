@@ -23,7 +23,6 @@ import {
   Plus,
   Search,
   Settings,
-  SquareTerminal,
   Sun,
   Trash2,
   Waypoints,
@@ -1475,6 +1474,10 @@ function hasView(title: string): boolean {
   return $tw.wiki.tiddlerExists(title) || $tw.wiki.isShadowTiddler(title);
 }
 
+/** The agents' board needs both plugins. A copy saved in the wiki does not count, so this asks for shadows. */
+const hasAgentBoard = (): boolean =>
+  [BOARD_VIEW_TITLE, "$:/plugins/tiddly-board/board.js"].every((title) => $tw.wiki.isShadowTiddler(title));
+
 const setSidebarDrawerOpen = (open: boolean): void => {
   window.dispatchEvent(new CustomEvent(SIDEBAR_DRAWER_EVENT, { detail: open }));
 };
@@ -1657,18 +1660,6 @@ function Sidebar({
                 >
                   <WorkflowIcon />
                   <span>Workflows</span>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-            )}
-            {hasView(BOARD_VIEW_TITLE) && (
-              <SidebarMenuItem data-tiddly-part="sidebar:board">
-                <SidebarMenuButton
-                  isActive={activeTiddler === BOARD_VIEW_TITLE}
-                  aria-label="Agent board"
-                  onClick={() => navigateOpenSolo(BOARD_VIEW_TITLE)}
-                >
-                  <AgentsIcon />
-                  <span>Board</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
@@ -2023,10 +2014,6 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
       </div>
     </aside>
   );
-}
-
-function AgentsIcon() {
-  return <SquareTerminal aria-hidden className="text-muted-foreground" />;
 }
 
 function DocIcon() {
@@ -2663,11 +2650,20 @@ class AgentDockWidget extends ReactWidget {
     if (!api) return <></>;
     const saveProvider = (provider: AiProvider) =>
       $tw.wiki.addTiddler(new $tw.Tiddler({ title: ORCHESTRATOR_PROVIDER_TITLE, text: provider }));
-    return <AgentDock api={api} onOrchestratorProvider={saveProvider} store={getAgentStore(api)} />;
+    return (
+      <AgentDock
+        api={api}
+        needsInput={readTasks($tw.wiki).filter((task) => task.status === "needs-input")}
+        onOpenBoard={hasAgentBoard() ? () => this.navigateOpenSolo(BOARD_VIEW_TITLE) : undefined}
+        onOpenNote={this.navigate}
+        onOrchestratorProvider={saveProvider}
+        store={getAgentStore(api)}
+      />
+    );
   }
 }
 
-/** `<$tiddly-agent-board/>`: tiddly-board, re-rendered as task cards change. */
+/** `<$tiddly-agent-board/>`: the agents' board, re-rendered as task cards change. */
 class AgentBoardWidget extends ReactWidget {
   protected renderReact(): ReactElement {
     return <AgentBoard Tiddler={$tw.Tiddler} navigate={this.navigate} wiki={$tw.wiki} />;
