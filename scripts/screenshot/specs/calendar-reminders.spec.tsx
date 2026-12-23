@@ -19,30 +19,38 @@ const dayAt = (days: number, hours: number, minutes = 0) => {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(hours)}:${pad(minutes)}:00`;
 };
 
-it("captures reminders on the calendar", async () => {
+const reminder = (id: string, text: string, schedule: unknown) => ({
+  id,
+  text,
+  schedule,
+  createdAt: at(-5, 9),
+  done: false,
+});
+const items = {
+  late: reminder("late", "Pay invoice", { type: "once", at: at(-3, 9) }),
+  plants: reminder("plants", "Water plants", { type: "once", at: at(1, 9) }),
+  gym: reminder("gym", "Gym", { type: "interval", anchorAt: at(1, 18), everyDays: 2 }),
+};
+
+const openSeededWiki = async (event: string, options: { phone?: boolean } = {}) => {
   render(<App />);
   const wiki = new TestWiki();
-  const reminder = (id: string, text: string, schedule: unknown) => ({
-    id,
-    text,
-    schedule,
-    createdAt: at(-5, 9),
-    done: false,
-  });
-  const items = {
-    late: reminder("late", "Pay invoice", { type: "once", at: at(-3, 9) }),
-    plants: reminder("plants", "Water plants", { type: "once", at: at(1, 9) }),
-    gym: reminder("gym", "Gym", { type: "interval", anchorAt: at(1, 18), everyDays: 2 }),
-  };
-  const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
-  await twPutTiddler("Standup", {
+  const session = await wiki.open(options);
+  await twPutTiddler(event, {
     tags: "CalendarEvent",
     "calendar-start": dayAt(1, 10),
     "calendar-end": dayAt(1, 10, 15),
+    "calendar-source": "Work",
+    "calendar-location": "Room 4",
   });
   await twPutTiddler(STORE, { type: "application/json", text: JSON.stringify({ version: 1, items }) });
-  await waitForTiddlerSynced(iframeWin, STORE);
-  await waitForTiddlerSynced(iframeWin, "Standup");
+  await waitForTiddlerSynced(session.iframeWin, STORE);
+  await waitForTiddlerSynced(session.iframeWin, event);
+  return { wiki, ...session };
+};
+
+it("captures reminders on the calendar", async () => {
+  const { wiki, iframeDoc, iframeQueries, user } = await openSeededWiki("Standup");
 
   await user.click(await iframeQueries.findByLabelText("Calendar view"));
   await iframeQueries.findByText("Water plants");
@@ -51,8 +59,8 @@ it("captures reminders on the calendar", async () => {
     name: "calendar-reminders-01-agenda",
     expectations: [
       "The sidebar has no Reminders entry; the Calendar entry carries a count badge of 1.",
-      "Under Today, 'Pay invoice' shows as a dashed reminder card with a bell, checkbox and red 'Overdue' badge.",
-      "Under Tomorrow, 'Water plants' (9 AM) sits before the solid 'Standup' event card (10 AM), then 'Gym' with a repeat icon.",
+      "Event and reminder titles start at the same x: border, then a calendar icon or a checkbox, then text.",
+      "Standup's Google Calendar / Export .ics buttons and the reminders' times sit on the right.",
     ],
   });
 
@@ -84,6 +92,26 @@ it("captures reminders on the calendar", async () => {
   await captureDocument(iframeDoc, {
     name: "calendar-reminders-04-reminders-tab",
     expectations: ["The Calendar page shows a 'Reminders' tab selected, rendering the full reminders manager list."],
+  });
+
+  wiki.disposeWikiShellIframe();
+}, 90000);
+
+it("captures the calendar on a phone", async () => {
+  const { wiki, iframeDoc, iframeQueries, user } = await openSeededWiki("Quarterly planning with the whole team", {
+    phone: true,
+  });
+
+  await user.click(iframeQueries.getByRole("button", { name: "Open sidebar" }));
+  await user.click(await iframeQueries.findByLabelText("Calendar view"));
+  await iframeQueries.findByText("Water plants", { selector: "button" });
+  await captureDocument(iframeDoc, {
+    name: "calendar-reminders-05-phone",
+    viewport: { width: 390, height: 844 },
+    expectations: [
+      "The title 'Quarterly planning with the whole team' is readable in full, with its two buttons on a row below it.",
+      "Each reminder has its checkbox on the left and its time under the title.",
+    ],
   });
 
   wiki.disposeWikiShellIframe();

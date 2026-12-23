@@ -1,4 +1,4 @@
-import { BellIcon, MapPin, RepeatIcon } from "lucide-react";
+import { BellIcon, CalendarDaysIcon, MapPin, RepeatIcon } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
@@ -7,6 +7,7 @@ import { Card } from "../components/ui/card";
 import { Dialog, DialogBody, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Input } from "../components/ui/input";
 import { Tabs, TabsTrigger } from "../components/ui/tabs";
+import { cn } from "../lib/utils";
 import {
   buildGoogleCalendarUrl,
   buildIcsForEvent,
@@ -336,6 +337,18 @@ function ImportConfirmDialog({ paths, onCancel, onConfirm }: ImportConfirmProps)
   );
 }
 
+/**
+ * Event and reminder cards share one layout: a marker, then text on one margin. A narrow list stacks
+ * the details and buttons under the title, with finger-sized targets; a wide one puts them on the right.
+ * Those targets are in px because the app's rem is smaller than 16px.
+ */
+const CARD_ROW = "flex items-start gap-4 border-l-4 px-3 pb-2 @lg:gap-2.5 @lg:py-2.5";
+const CARD_MARKER = "flex h-[44px] w-4 shrink-0 items-center justify-center @lg:h-5";
+const CARD_BODY = "min-w-0 flex-1 @lg:flex @lg:items-start @lg:gap-3";
+const CARD_TITLE =
+  "block max-w-full min-w-0 cursor-pointer py-[calc((44px-1lh)/2)] text-left text-sm wrap-anywhere text-foreground hover:underline @lg:truncate @lg:py-0";
+const CARD_ACTION = "h-[44px] px-2 py-0 text-xs @lg:h-7";
+
 function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: CalendarEvent) => void }): ReactElement {
   const color = colorForSource(event.source);
   const [status, setStatus] = useState<string | null>(null);
@@ -368,41 +381,43 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
   };
 
   return (
-    <Card className="flex items-stretch gap-3 overflow-hidden p-0" style={{ borderLeft: `4px solid ${color.bar}` }}>
-      <div className="flex-1 py-2.5 pr-3 pl-3">
-        <div className="flex items-start justify-between gap-2">
-          <button
-            type="button"
-            className="cursor-pointer truncate text-left text-sm font-semibold text-foreground hover:underline"
-            onClick={() => onEdit(event)}
-          >
+    <Card data-tiddly-part="calendar:event" className={CARD_ROW} style={{ borderLeftColor: color.bar }}>
+      <span className={CARD_MARKER}>
+        <CalendarDaysIcon aria-hidden className="size-4" style={{ color: color.dot }} />
+      </span>
+      <div className={CARD_BODY}>
+        <div className="min-w-0 @lg:flex-1">
+          <button type="button" className={cn(CARD_TITLE, "font-semibold")} onClick={() => onEdit(event)}>
             {event.title}
           </button>
-          {event.source ? (
-            <Badge style={{ background: color.bg, color: color.fg }} className="shrink-0 border-transparent">
-              {event.source}
-            </Badge>
-          ) : null}
-        </div>
-        <div className="mt-0.5 text-xs text-muted-foreground">{formatEventTimeRange(event)}</div>
-        {event.location ? (
-          <div className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-            <MapPin aria-hidden size={12} />
-            {event.location}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+            <span>{formatEventTimeRange(event)}</span>
+            {event.location ? (
+              <span className="flex min-w-0 items-center gap-1">
+                <MapPin aria-hidden className="shrink-0" size={12} />
+                {event.location}
+              </span>
+            ) : null}
+            {event.source ? (
+              <span className="flex items-center gap-1">
+                <span aria-hidden className="size-2 shrink-0 rounded-full" style={{ background: color.dot }} />
+                {event.source}
+              </span>
+            ) : null}
           </div>
-        ) : null}
-        {event.description ? (
-          <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">{event.description}</div>
-        ) : null}
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          <Button type="button" variant="ghost" className="h-7 px-2 py-0 text-xs" onClick={() => void pushToGoogle()}>
+          {event.description ? (
+            <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">{event.description}</div>
+          ) : null}
+          {status ? <div className="mt-1 text-xs text-destructive">{status}</div> : null}
+        </div>
+        <div className="-ml-2 flex flex-wrap items-center gap-1.5 @lg:-my-1 @lg:ml-0 @lg:shrink-0">
+          <Button type="button" variant="ghost" className={CARD_ACTION} onClick={() => void pushToGoogle()}>
             Google Calendar
           </Button>
-          <Button type="button" variant="ghost" className="h-7 px-2 py-0 text-xs" onClick={() => void exportIcs()}>
+          <Button type="button" variant="ghost" className={CARD_ACTION} onClick={() => void exportIcs()}>
             Export .ics
           </Button>
         </div>
-        {status ? <div className="mt-1 text-xs text-destructive">{status}</div> : null}
       </div>
     </Card>
   );
@@ -432,32 +447,42 @@ function ReminderCard({
   return (
     <Card
       data-tiddly-part="calendar:reminder"
-      className="flex items-center gap-2.5 border-dashed bg-muted/40 px-3 py-2 shadow-none"
+      className={cn(CARD_ROW, "border-dashed bg-muted/40 shadow-none")}
+      style={{ borderLeftStyle: "solid" }}
     >
       {item.kind === "reminder" ? (
-        <input
-          type="checkbox"
-          className="size-4 shrink-0 cursor-pointer accent-primary"
-          checked={done}
-          aria-label={done ? `Restore reminder: ${item.text}` : `Mark reminder done: ${item.text}`}
-          onChange={() => onToggleDone(item.id)}
-        />
-      ) : null}
-      <BellIcon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-      <button
-        type="button"
-        className={`min-w-0 flex-1 cursor-pointer truncate text-left text-sm text-foreground hover:underline ${done ? "text-muted-foreground line-through" : ""}`}
-        onClick={() => onOpen(item)}
-      >
-        {item.text}
-      </button>
-      {item.kind === "reminder" && item.recurring ? (
-        <RepeatIcon aria-label="Repeats" className="size-3.5 shrink-0 text-muted-foreground" />
-      ) : null}
-      {item.overdue ? (
-        <Badge className="shrink-0 border-transparent bg-destructive/15 text-destructive">Overdue</Badge>
-      ) : null}
-      <span className="shrink-0 text-xs text-muted-foreground">{reminderWhen(item)}</span>
+        <label className={cn(CARD_MARKER, "-mx-[calc((44px-1rem)/2)] w-[44px] cursor-pointer")}>
+          <input
+            type="checkbox"
+            className="size-4 cursor-pointer accent-primary"
+            checked={done}
+            aria-label={done ? `Restore reminder: ${item.text}` : `Mark reminder done: ${item.text}`}
+            onChange={() => onToggleDone(item.id)}
+          />
+        </label>
+      ) : (
+        <span className={CARD_MARKER}>
+          <BellIcon aria-hidden className="size-4 text-muted-foreground" />
+        </span>
+      )}
+      <div className={CARD_BODY}>
+        <button
+          type="button"
+          className={cn(CARD_TITLE, "@lg:flex-1", done && "text-muted-foreground line-through")}
+          onClick={() => onOpen(item)}
+        >
+          {item.text}
+        </button>
+        <div className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground @lg:h-5">
+          {item.overdue ? (
+            <Badge className="border-transparent bg-destructive/15 text-destructive">Overdue</Badge>
+          ) : null}
+          {item.kind === "reminder" && item.recurring ? (
+            <RepeatIcon aria-label="Repeats" className="size-3.5 shrink-0" />
+          ) : null}
+          <span>{reminderWhen(item)}</span>
+        </div>
+      </div>
     </Card>
   );
 }
@@ -626,7 +651,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
             {reminderCount > 0 ? ` · ${reminderCount} reminder${reminderCount === 1 ? "" : "s"}` : ""}
           </div>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <Button type="button" variant="ghost" onClick={() => void startImport()}>
             Import .ics
           </Button>
@@ -706,7 +731,7 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
               <div className="sticky top-0 z-10 -mx-1 mb-2 bg-background/95 px-1 py-1 text-xs font-semibold tracking-wide text-muted-foreground uppercase backdrop-blur">
                 {relativeDayLabel(group.dayKey, today)}
               </div>
-              <div className="space-y-2">
+              <div className="@container space-y-2">
                 {group.entries.map((entry) =>
                   entry.type === "event" ? (
                     <EventCard key={entry.event.title} event={entry.event} onEdit={openEditDialog} />
