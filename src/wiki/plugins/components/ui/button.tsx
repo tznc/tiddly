@@ -12,6 +12,8 @@ const buttonVariants = cva(
       variant: {
         default: "",
         ghost: "border-transparent bg-transparent shadow-none hover:bg-accent",
+        destructive:
+          "border-transparent bg-destructive text-destructive-foreground hover:bg-destructive/90 hover:text-destructive-foreground",
       },
     },
     defaultVariants: {
