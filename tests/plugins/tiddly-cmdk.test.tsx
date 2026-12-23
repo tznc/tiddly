@@ -2,7 +2,7 @@ import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler } from "../../src/lib/api";
-import { TestWiki } from "../test-utils";
+import { TestWiki, waitForTiddlerSynced } from "../test-utils";
 
 describe("cmdk integration", () => {
   let wiki: TestWiki | undefined;
@@ -26,6 +26,28 @@ describe("cmdk integration", () => {
     const targetItem = await iframeQueries.findByText(title);
     await user.click(targetItem);
     await iframeQueries.findByText(title, { selector: ".tc-title" });
+  });
+
+  it("lists the note types that plugins offer and creates the one picked", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await wiki.open();
+    await twPutTiddler("Recipe kind", {
+      tags: "$:/tags/tiddly/note-type",
+      caption: "Recipe",
+      "new-title": "New recipe",
+      "new-tags": "Recipe",
+    });
+    await waitForTiddlerSynced(iframeWin, "Recipe kind");
+
+    await user.keyboard("{Meta>}k{/Meta}");
+    for (const name of ["New note", "New journal", "New drawing", "New zettel", "New canvas"]) {
+      expect(await iframeQueries.findByRole("option", { name })).toBeTruthy();
+    }
+    await user.type(await iframeQueries.findByPlaceholderText("Search, jump, or run a command…"), "new rec");
+    expect(iframeQueries.queryByRole("option", { name: "New note" })).toBeNull();
+    await user.click(await iframeQueries.findByRole("option", { name: "New recipe" }));
+    await iframeQueries.findByText("New recipe", { selector: ".tc-title" });
   });
 
   it("respects editor.readonly on existing untitled note", async () => {
