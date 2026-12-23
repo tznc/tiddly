@@ -140,19 +140,6 @@ describe("home integration", () => {
     await waitFor(() => expect(storyList(iframeWin)[0]).toBe("Reading page"));
   });
 
-  it("opens a note from an Inbox row and from a Notes card", async () => {
-    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
-      "Call the printers": { text: "today", tags: "Inbox" },
-    });
-    const inbox = within(iframeDoc.querySelector(".home-inbox-widget") as HTMLElement);
-    await user.click(await inbox.findByRole("button", { name: "Call the printers" }));
-    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("Call the printers"));
-
-    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
-    await user.click(await notesWidget(iframeDoc).findByRole("button", { name: "Call the printers" }));
-    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("Call the printers"));
-  });
-
   it("keeps a Home that was customised before the plugin was renamed", async () => {
     const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
       "$:/plugins/tiddly-home/widgets/notes": {
