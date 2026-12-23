@@ -27,14 +27,27 @@ test("home: the hero", async ({ page }, info) => {
   expect(Math.abs(l!.x + l!.width / 2 - (h!.x + h!.width / 2))).toBeLessThan(2);
   await expect(page.getByRole("link", { name: "Download Tiddly" }).first()).toHaveAttribute("href", "/download/");
   await expect(page.getByRole("img", { name: /^The Tiddly phone app/ })).toBeVisible();
-  const desktop = page.getByRole("img", { name: /^The Tiddly window/ });
-  await (info.project.name === "phone" ? expect(desktop).toBeHidden() : expect(desktop).toBeVisible());
+  await expect(page.getByRole("img", { name: /^The Tiddly window/ })).toBeVisible();
+  const stage = page.getByTestId("hero-stage");
+  await page.waitForFunction(() =>
+    document
+      .querySelector("[data-testid=hero-stage]")!
+      .getAnimations({ subtree: true })
+      .every((a) => a.playState === "finished"),
+  );
+  await expect(stage).toHaveCSS("mask-image", "none");
+  for (const name of [/^The Tiddly window/, /^The Tiddly phone app/]) {
+    const [s, b] = [await stage.boundingBox(), await page.getByRole("img", { name }).boundingBox()];
+    expect(b!.y + b!.height).toBeLessThanOrEqual(s!.y + s!.height + 1);
+    expect(b!.x).toBeGreaterThanOrEqual(0);
+    expect(b!.x + b!.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+  }
   await capture(page, {
     name: `home-01-hero-${info.project.name}`,
     expectations: [
       "The kitten logo sits centred above the h1, with no version label.",
       "The h1 reads as a knowledge base and fits without an orphaned word. The sub-line says Tiddly is built on TiddlyWiki, fully programmable and fully customizable, then says Tiddly is fully Markdown compatible and opens Obsidian vaults. Under it: two buttons, then the five platforms, iOS and Android each with a small Preview tag.",
-      "The phone app overlaps the desktop window on wide screens and stands alone on a phone. Both fade out below.",
+      "The phone app overlaps the desktop window at every width, on a phone too. Both are shown whole, with no fade or clipped edge.",
     ],
   });
 });
@@ -106,13 +119,12 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
   const wf = page.locator("#workflows");
   await expect(wf.getByRole("heading", { level: 2 })).toHaveText("Workflows saved as notes");
   await expect(wf.getByRole("img", { name: /^A workflow/ })).toBeVisible();
-  await wf.getByRole("button", { name: "Pause animation" }).click();
-  await expect(wf.getByRole("button", { name: "Play animation" })).toHaveAttribute("aria-pressed", "true");
+  await expect(wf.getByRole("button")).toHaveCount(0);
   await capture(page, {
     name: `home-04-workflows-${info.project.name}`,
     expectations: [
       "A trigger feeds the plum-ringed workflow tiddler, which fans out to three actions.",
-      "The button reads Play animation, and the pulses hold still on the lines.",
+      "No button sits over the diagram.",
     ],
   });
 
@@ -167,6 +179,28 @@ test("home: workflows, agents, questions and the close", async ({ page }, info) 
     name: `home-08-footer-${info.project.name}`,
     expectations: ["The footer's Project column lists GitHub then Discord, both with the external-link mark."],
   });
+});
+
+test("home: the workflow pulses run on screen, then stop within five seconds", async ({ page }) => {
+  await page.goto("/");
+  const diagram = page.locator("#workflows svg:visible");
+  const pulses = () =>
+    diagram.evaluate((svg) => {
+      const box = svg.getBoundingClientRect();
+      return Array.from(svg.querySelectorAll("circle"), (circle) => {
+        const { x, y } = circle.getBoundingClientRect();
+        return [Math.round(x - box.x), Math.round(y - box.y)];
+      });
+    });
+  const before = await pulses();
+  await page.waitForTimeout(1000);
+  expect(await pulses(), "wait for the reader").toEqual(before);
+  await diagram.scrollIntoViewIfNeeded();
+  await expect.poll(pulses).not.toEqual(before);
+  await page.waitForTimeout(5000);
+  const after = await pulses();
+  await page.waitForTimeout(1000);
+  expect(await pulses(), "rest after five seconds").toEqual(after);
 });
 
 test("docs: the overview page", async ({ page }, info) => {
