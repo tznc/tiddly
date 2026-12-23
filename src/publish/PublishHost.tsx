@@ -6,6 +6,7 @@ import { supabase } from "../sync/auth";
 import { addressFor } from "./address";
 import { claimUsername, publishWiki, unpublishWiki, type PublishOptions } from "./client";
 import { listPublished, type PublishedWiki, supabasePublishDeps } from "./deps";
+import { readMemory, updateMemory } from "./memory";
 import { PublishDialog, type PublishProgress } from "./PublishDialog";
 import { defaultHome, selectTiddlers, type Fields, type Selection } from "./site";
 
@@ -15,21 +16,24 @@ export const OPEN_PUBLISH_EVENT = "open-publish";
 const wikiIframe = () => document.querySelector<HTMLIFrameElement>('iframe[title="TiddlyWiki"]');
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-/** The open sub wiki's name, or the main wiki's title. */
-const openWikiName = async (tiddlers: Fields[]) => {
+/** The open sub wiki with its name, or the main wiki with its title. */
+const openWiki = async (wikiId: string, tiddlers: Fields[]) => {
   const { activeSubwikiId, subwikis } = await subwikiList();
   const subwiki = subwikis.find((w) => w.id === activeSubwikiId);
-  return subwiki?.name ?? tiddlers.find((t) => t.title === "$:/SiteTitle")?.text?.trim() ?? "";
+  const name = subwiki?.name ?? tiddlers.find((t) => t.title === "$:/SiteTitle")?.text?.trim() ?? "";
+  return { key: subwiki ? `${wikiId}/${subwiki.id}` : wikiId, name };
 };
 
 /** Binds the publish dialog to Supabase, the publish client and the open wiki. */
-export const PublishHost = () => {
+export const PublishHost = ({ wikiId }: { wikiId: string }) => {
   const [open, setOpen] = useState(false);
   const [signedIn, setSignedIn] = useState(false);
   const [username, setUsername] = useState<string | null>(null);
   const [published, setPublished] = useState<PublishedWiki[]>([]);
   const [tiddlers, setTiddlers] = useState<Fields[]>([]);
-  const [wikiName, setWikiName] = useState("");
+  const [wiki, setWiki] = useState({ key: wikiId, name: "" });
+  const [saved, setSaved] = useState<PublishOptions | null>(null);
+  const [conflict, setConflict] = useState<{ options: PublishOptions; madeBy?: string } | null>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [home, setHome] = useState("");
   const [progress, setProgress] = useState<PublishProgress | null>(null);
@@ -72,9 +76,12 @@ export const PublishHost = () => {
     refresh().catch((e) => setError(message(e)));
     publishTiddlers()
       .then(async (all) => {
-        setWikiName(await openWikiName(all));
+        const opened = await openWiki(wikiId, all);
+        const last = readMemory().wikis[opened.key] ?? null;
+        setWiki(opened);
+        setSaved(last);
         setTiddlers(all);
-        preview(all, ["private"]);
+        preview(all, last?.excludeTags ?? ["private"]);
       })
       .catch((e) => setError(message(e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -88,13 +95,28 @@ export const PublishHost = () => {
       await work();
     } catch (e) {
       setError(message(e));
+    } finally {
+      setProgress(null);
     }
   };
 
-  const onPublish = (options: PublishOptions) =>
+  const onPublish = (options: PublishOptions, replace = false) =>
     run(async () => {
       setResult(null);
+      setConflict(null);
       setProgress({ step: "building" });
+      const site = `${username}/${options.slug}`;
+      // Read again: another device can have published here since the dialog opened.
+      const sites = await listPublished(supabase!);
+      setPublished(sites);
+      const owner = readMemory().sites[site];
+      if (!replace && owner?.wiki !== wiki.key && sites.some((s) => s.slug === options.slug && s.live)) {
+        return setConflict({ options, madeBy: owner?.name });
+      }
+      // The default home page follows the wiki, so only another choice is kept.
+      updateMemory((m) => {
+        m.wikis[wiki.key] = { ...options, home: options.home === home ? undefined : options.home };
+      });
       // Upload progress lives in Rust; poll it while files go up.
       let uploading = false;
       const timer = setInterval(() => {
@@ -110,23 +132,29 @@ export const PublishHost = () => {
           setProgress({ step });
         });
         setResult(url);
+        updateMemory((m) => {
+          m.sites[site] = { wiki: wiki.key, name: wiki.name };
+        });
       } finally {
         clearInterval(timer);
-        setProgress(null);
         // After a failure too: the address is taken, but nothing is live there yet.
         await listPublished(supabase!).then(setPublished, () => {});
       }
     });
 
+  const { sites } = readMemory();
   return (
     <PublishDialog
       open={open}
       onOpenChange={setOpen}
       signedIn={signedIn}
       username={username}
-      wikiName={wikiName}
-      defaultSlug={addressFor(wikiName)}
+      wikiName={wiki.name}
+      defaultSlug={addressFor(wiki.name)}
       defaultHome={home}
+      saved={saved}
+      ownSlugs={published.map((s) => s.slug).filter((slug) => sites[`${username}/${slug}`]?.wiki === wiki.key)}
+      conflict={conflict && { slug: conflict.options.slug, madeBy: conflict.madeBy }}
       published={published}
       selection={selection}
       progress={progress}
@@ -139,9 +167,14 @@ export const PublishHost = () => {
       onClaim={(name) => run(async () => setUsername(await claimUsername(deps, name)))}
       onPreview={(tags) => preview(tiddlers, tags)}
       onPublish={onPublish}
+      onReplace={() => conflict && void onPublish(conflict.options, true)}
+      onKeep={() => setConflict(null)}
       onUnpublish={(slug) =>
         run(async () => {
           await unpublishWiki(deps, slug);
+          updateMemory((m) => {
+            delete m.sites[`${username}/${slug}`];
+          });
           setPublished(await listPublished(supabase!));
         })
       }

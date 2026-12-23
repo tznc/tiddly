@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 
@@ -38,7 +38,9 @@ vi.mock("../src/sync/auth", async (importOriginal) => {
               data: { urls: Object.fromEntries((body.paths as string[]).map((p) => [p, `https://r2.test/${p}`])) },
               error: null,
             };
-          return { data: { url: "https://pub.tiddly.app/alice/notes/" }, error: null };
+          const slug = String(calls.filter((c) => c.action === "begin").at(-1)?.slug);
+          if (body.action === "commit") published = [{ slug, mode: "static", current_version: "v1" }];
+          return { data: { url: `https://pub.tiddly.app/alice/${slug}/` }, error: null };
         },
       },
     },
@@ -48,6 +50,8 @@ vi.mock("../src/sync/auth", async (importOriginal) => {
 afterEach(() => {
   cleanup();
   calls.length = 0;
+  localStorage.clear();
+  vi.unstubAllGlobals();
   published = [];
   resetTauriMocks();
 });
@@ -70,7 +74,10 @@ it("opens from the wiki, previews the real tiddlers and publishes them", async (
   expect(within(pub).getByText("Public Note")).toBeTruthy();
   expect(within(pub).queryByText("Diary")).toBeNull();
 
-  await userEvent.setup().click(within(dialog).getByRole("button", { name: "Publish" }));
+  const user = userEvent.setup();
+  await user.clear(within(dialog).getByLabelText("Address"));
+  await user.type(within(dialog).getByLabelText("Address"), "notes");
+  await user.click(within(dialog).getByRole("button", { name: "Publish" }));
   await within(dialog).findByRole("link", { name: "https://pub.tiddly.app/alice/notes/" });
 
   expect(calls.map((c) => c.action)).toEqual(["begin", "sign", "commit"]);
@@ -121,3 +128,58 @@ it("names the sub wiki that is open", async () => {
   expect((within(dialog).getByLabelText("Address") as HTMLInputElement).value).toBe("recipes");
   wiki.disposeWikiShellIframe();
 }, 90000);
+
+it("remembers each wiki's settings, and asks before one wiki replaces another's site", async () => {
+  setCommandHandler("publish_upload", () => null);
+  vi.stubGlobal("fetch", async () => new Response("/* core */"));
+  const begun = () => calls.filter((c) => c.action === "begin").length;
+  const user = userEvent.setup();
+  const openDialog = async (wiki: TestWiki, title: string) => {
+    await wiki.open();
+    await twPutTiddler("$:/SiteTitle", { title: "$:/SiteTitle", text: title });
+    window.postMessage({ type: "tiddly:open-publish" }, "*");
+    const dialog = await screen.findByRole("dialog", { name: "Publish to the web" });
+    await within(dialog).findByText(title);
+    await within(dialog).findByRole("list", { name: "Will be public" });
+    return within(dialog);
+  };
+  const fill = async (field: HTMLElement, text: string) => {
+    await user.clear(field);
+    await user.type(field, text);
+  };
+  render(<App />);
+  const trips = new TestWiki();
+  const garden = new TestWiki();
+
+  let dialog = await openDialog(trips, "Trip Log");
+  await fill(dialog.getByLabelText("Address"), "journal");
+  await fill(dialog.getByLabelText("Leave out tiddlers tagged"), "private, drafts");
+  await user.click(dialog.getByRole("radio", { name: /Interactive/ }));
+  await user.click(dialog.getByRole("button", { name: "Publish" }));
+  await user.click(await dialog.findByRole("button", { name: "Republish" }));
+  await waitFor(() => expect(calls.filter((c) => c.action === "commit")).toHaveLength(2));
+
+  dialog = await openDialog(garden, "Garden Notes");
+  expect((dialog.getByLabelText("Address") as HTMLInputElement).value).toBe("garden-notes");
+  expect((dialog.getByLabelText("Leave out tiddlers tagged") as HTMLInputElement).value).toBe("private");
+  await fill(dialog.getByLabelText("Address"), "journal");
+  await user.click(dialog.getByRole("button", { name: "Publish" }));
+  let ask = await screen.findByRole("alertdialog", { name: "Replace the site at journal?" });
+  expect(ask.textContent).toContain("Trip Log");
+  await user.click(within(ask).getByRole("button", { name: "Cancel" }));
+  expect(begun()).toBe(2);
+
+  await user.click(dialog.getByRole("button", { name: "Publish" }));
+  ask = await screen.findByRole("alertdialog");
+  await user.click(within(ask).getByRole("button", { name: "Replace site" }));
+  await dialog.findByRole("button", { name: "Republish" });
+  expect(begun()).toBe(3);
+
+  dialog = await openDialog(trips, "Trip Log");
+  expect((dialog.getByLabelText("Address") as HTMLInputElement).value).toBe("journal");
+  expect((dialog.getByLabelText("Leave out tiddlers tagged") as HTMLInputElement).value).toBe("private, drafts");
+  expect(dialog.getByRole("radio", { name: /Interactive/ }).getAttribute("aria-checked")).toBe("true");
+  expect(dialog.queryByRole("button", { name: "Republish" })).toBeNull();
+  trips.disposeWikiShellIframe();
+  garden.disposeWikiShellIframe();
+}, 120000);

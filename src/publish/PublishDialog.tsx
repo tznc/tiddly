@@ -30,6 +30,12 @@ export interface PublishDialogProps {
   defaultSlug: string;
   /** The home page until the user picks one; "" for the list of all tiddlers. */
   defaultHome: string;
+  /** What this wiki was last published with; null the first time. */
+  saved: PublishOptions | null;
+  /** Addresses that this wiki published to, from this device. */
+  ownSlugs: string[];
+  /** Set while the dialog asks about replacing a site; `madeBy` names the wiki it came from, if known. */
+  conflict: { slug: string; madeBy?: string } | null;
   published: PublishedWiki[];
   selection: Selection | null;
   progress: PublishProgress | null;
@@ -40,6 +46,8 @@ export interface PublishDialogProps {
   onPreview: (excludeTags: string[]) => void;
   onPublish: (options: PublishOptions) => Promise<void>;
   onUnpublish: (slug: string) => Promise<void>;
+  onReplace: () => void;
+  onKeep: () => void;
 }
 
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -114,13 +122,18 @@ const CopyLink = ({ url, name }: { url: string; name: string }) => {
 };
 
 export const PublishDialog = (props: PublishDialogProps) => {
-  const { username, selection, progress, published } = props;
+  const { username, selection, progress, published, saved, conflict } = props;
   const [slug, setSlug] = useState(props.defaultSlug);
   const [mode, setMode] = useState<PublishMode>("static");
   const [tagText, setTagText] = useState("private");
   const [chosenHome, setChosenHome] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<PublishedWiki | null>(null);
-  useEffect(() => setSlug(props.defaultSlug), [props.defaultSlug]);
+  useEffect(() => {
+    setSlug(saved?.slug ?? props.defaultSlug);
+    setMode(saved?.mode ?? "static");
+    setTagText(saved?.excludeTags.join(", ") ?? "private");
+    setChosenHome(saved?.home ?? null);
+  }, [props.open, saved, props.defaultSlug]);
   const busy = progress !== null;
   const slugProblem = addressProblem(slug);
   const homes = ["", ...(selection?.included ?? [])];
@@ -258,7 +271,9 @@ export const PublishDialog = (props: PublishDialogProps) => {
               disabled={busy || slugProblem !== null}
               onClick={() => void props.onPublish({ slug, mode, excludeTags: parseTags(tagText), home })}
             >
-              {published.some((w) => w.slug === slug && w.live) ? "Republish" : "Publish"}
+              {props.ownSlugs.includes(slug) && published.some((w) => w.slug === slug && w.live)
+                ? "Republish"
+                : "Publish"}
             </Button>
 
             {published.length > 0 && (
@@ -320,6 +335,27 @@ export const PublishDialog = (props: PublishDialogProps) => {
               <AlertDialogCancel className={TOUCH}>Cancel</AlertDialogCancel>
               <AlertDialogAction className={TOUCH} onClick={() => confirm && void props.onUnpublish(confirm.slug)}>
                 {confirm?.live ? "Unpublish" : "Remove"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+
+        <AlertDialog open={conflict !== null} onOpenChange={(o) => !o && props.onKeep()}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Replace the site at {conflict?.slug}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {ORIGIN}/{username}/{conflict?.slug}/ is already live.{" "}
+                {conflict?.madeBy
+                  ? `It was published from another wiki, ${conflict.madeBy}.`
+                  : `It was not published from ${props.wikiName || "this wiki"} on this device.`}{" "}
+                To keep it, cancel and choose another address.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel className={TOUCH}>Cancel</AlertDialogCancel>
+              <AlertDialogAction className={TOUCH} onClick={props.onReplace}>
+                Replace site
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

@@ -31,6 +31,8 @@ Choose **Publish** only when the selection is ready. Wait for **Live at**, selec
 
 For updates, open the same wiki and use the same address. Verify the exclusions again and choose **Republish**. Tiddly uploads a new version before switching the live site. Local edits alone do not update it.
 
+On each device, Tiddly remembers the address, format, home page and exclusions that you last published each wiki with. It asks before a wiki replaces a live site that it did not publish from this device, so two wikis with the same name cannot overwrite each other by accident.
+
 Under **Your published wikis**, find the exact address, select **Unpublish** and confirm. The public URL stops serving the wiki. An address marked **Not live yet** has nothing online because its first upload did not finish. Publish again, or select **Remove** to free the address. Your device’s wiki stays intact. Search results, downloads and third-party copies can outlast the site.
 
 [Public URLs and search metadata](./published-pages.md) · [Troubleshoot publishing](./troubleshoot-publishing.md)

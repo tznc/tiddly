@@ -12,6 +12,9 @@ const props = (over: Partial<PublishDialogProps> = {}): PublishDialogProps => ({
   wikiName: "Garden Notes",
   defaultSlug: "notes",
   defaultHome: "",
+  saved: null,
+  ownSlugs: ["notes"],
+  conflict: null,
   published: [],
   selection: {
     included: ["Getting Started", "Home"],
@@ -28,6 +31,8 @@ const props = (over: Partial<PublishDialogProps> = {}): PublishDialogProps => ({
   onPreview: vi.fn(),
   onPublish: vi.fn(async () => {}),
   onUnpublish: vi.fn(async () => {}),
+  onReplace: vi.fn(),
+  onKeep: vi.fn(),
   ...over,
 });
 
@@ -160,6 +165,35 @@ describe("PublishDialog", () => {
     expect((await screen.findByRole("alertdialog")).textContent).toContain("Nothing is online there");
     await user.click(screen.getByRole("button", { name: "Remove" }));
     expect(p.onUnpublish).toHaveBeenCalledWith("notes");
+  });
+
+  it("starts from the wiki's saved settings", async () => {
+    const saved = { slug: "trips", mode: "interactive" as const, excludeTags: ["private", "drafts"], home: "Home" };
+    const p = props({ saved });
+    render(<PublishDialog {...p} />);
+    expect((screen.getByLabelText("Leave out tiddlers tagged") as HTMLInputElement).value).toBe("private, drafts");
+    await userEvent.setup().click(screen.getByRole("button", { name: "Publish" }));
+    expect(p.onPublish).toHaveBeenCalledWith(saved);
+  });
+
+  it("starts again from the wiki's settings when it opens again", async () => {
+    const p = props();
+    const { rerender } = render(<PublishDialog {...p} />);
+    await userEvent.setup().type(screen.getByLabelText("Leave out tiddlers tagged"), ", drafts");
+    rerender(<PublishDialog {...p} open={false} />);
+    rerender(<PublishDialog {...p} />);
+    expect((screen.getByLabelText("Leave out tiddlers tagged") as HTMLInputElement).value).toBe("private");
+  });
+
+  it("asks before it replaces a site that this device did not publish", async () => {
+    const p = props({ conflict: { slug: "notes" } });
+    render(<PublishDialog {...p} />);
+    const ask = await screen.findByRole("alertdialog", { name: "Replace the site at notes?" });
+    expect(ask.textContent).toContain("It was not published from Garden Notes on this device.");
+    const user = userEvent.setup();
+    await user.click(within(ask).getByRole("button", { name: "Replace site" }));
+    expect(p.onReplace).toHaveBeenCalled();
+    expect(p.onPublish).not.toHaveBeenCalled();
   });
 
   it("links each live address and copies it", async () => {
