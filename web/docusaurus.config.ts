@@ -6,6 +6,7 @@ import preloadFonts from "./plugins/preload-fonts";
 import { demoVideo } from "./src/lib/demo-video";
 import { gtagOptions } from "./src/lib/analytics";
 import { codeTheme } from "./src/lib/code-theme";
+import { publishedVersion } from "./src/lib/downloads";
 import type { Config } from "@docusaurus/types";
 import type * as Preset from "@docusaurus/preset-classic";
 import { DISCORD_INVITE_URL } from "./src/discord";
@@ -38,10 +39,8 @@ const config: Config = {
   // plugins/app-shell.ts builds the web app's wiki iframe into APP_SHELL_STATIC_DIR.
   staticDirectories: ["../design/brand", "static", APP_SHELL_STATIC_DIR],
 
-  // The app version names the release files on the download page. The Supabase project backs
-  // sign-in and billing on /account/ and /pricing/.
+  // The Supabase project backs sign-in and billing on /account/ and /pricing/.
   customFields: {
-    appVersion: require("../src-tauri/tauri.conf.json").version,
     supabaseUrl: supabaseConfig(process.env).url,
     supabaseAnonKey: supabaseConfig(process.env).anonKey,
     // The homepage shows the demo video only when Deploy Web rendered it into static/.
@@ -164,4 +163,8 @@ const config: Config = {
   } satisfies Preset.ThemeConfig,
 };
 
-export default config;
+// The release version names the files on the download page.
+export default async (): Promise<Config> => ({
+  ...config,
+  customFields: { ...config.customFields, releaseVersion: await publishedVersion() },
+});
