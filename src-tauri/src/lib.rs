@@ -94,9 +94,13 @@ const OPEN_EXPORT_WIKI_EVENT: &str = "open-export-wiki";
 const FILE_SETTINGS_MENU_ID: &str = "file-settings";
 #[cfg(desktop)]
 const OPEN_SETTINGS_EVENT: &str = "open-settings";
+#[cfg(desktop)]
 const FILE_SYNC_MENU_ID: &str = "file-sync";
+#[cfg(desktop)]
 const OPEN_SYNC_EVENT: &str = "open-sync";
+#[cfg(desktop)]
 const FILE_PUBLISH_MENU_ID: &str = "file-publish";
+#[cfg(desktop)]
 const OPEN_PUBLISH_EVENT: &str = "open-publish";
 const WORKFLOW_RUN_EVENT: &str = "workflow-run-completed";
 const WORKFLOW_TICK_INTERVAL_SECS: u64 = 30;
