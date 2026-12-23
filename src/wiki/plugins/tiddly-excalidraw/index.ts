@@ -12,6 +12,7 @@ declare const exports: Record<string, unknown>;
 
 import type { TwWidget, TwWidgetClass } from "../lib/tw-widget";
 import { browserDownload, type ExportDrawingOptions, exportDrawing } from "./drawing-export";
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { createDrawingSession } from "./drawing-session";
 import type * as EditorLib from "./editor-lib";
 import {
@@ -80,7 +81,9 @@ const openEditor = (doc: Document, title: string): void => {
     write: (text) => writeText(title, text),
     delayMs: SAVE_DELAY_MS,
   });
+  window.addEventListener(SAVE_NOW_EVENT, session.flush);
   const close = () => {
+    window.removeEventListener(SAVE_NOW_EVENT, session.flush);
     session.flush();
     unmount();
     overlay.remove();

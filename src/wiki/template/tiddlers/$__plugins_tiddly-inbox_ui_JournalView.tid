@@ -1,5 +1,6 @@
 title: $:/plugins/tiddly-inbox/ui/JournalView
 caption: Journal
 type: text/vnd.tiddlywiki
+editor.readonly: yes
 
-The journal river is driven by [[$:/state/tiddly-ui/journal-mode]] and the bar above the story; this tiddler is not shown in the story list.
+{{$:/plugins/tiddly-journal/ui/JournalView}}
