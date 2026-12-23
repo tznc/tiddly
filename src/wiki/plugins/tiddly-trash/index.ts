@@ -38,7 +38,6 @@ import { isProtectedTitle } from "../shared-utils";
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
   getTiddlerText(title: string, defaultText?: string): string;
-  tiddlerExists(title: string): boolean;
   getTiddlerList(title: string, field?: string): string[];
   addTiddler(tiddler: unknown): void;
   deleteTiddler(title: string): void;

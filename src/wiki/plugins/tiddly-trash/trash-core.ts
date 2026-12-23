@@ -58,10 +58,7 @@ export function serializeStore(store: TrashStoreV1): string {
   return JSON.stringify(store, null, 2);
 }
 
-/**
- * Stores a tiddler under its title. An earlier entry with cards of its own
- * keeps that key, so trashing a new tree of the same name cannot erase it.
- */
+/** The first note keeps its title as the key. Later ones get a free key, so no entry is overwritten. */
 export function upsertItem(
   store: TrashStoreV1,
   title: string,
@@ -69,7 +66,7 @@ export function upsertItem(
   trashedAt: string,
   cards: Record<string, string | undefined>[] = [],
 ): TrashStoreV1 {
-  const key = store.items[title]?.cards ? uniqueRestoreTitle(title, new Set(Object.keys(store.items))) : title;
+  const key = uniqueRestoreTitle(title, new Set(Object.keys(store.items)));
   return {
     version: 1,
     items: {
