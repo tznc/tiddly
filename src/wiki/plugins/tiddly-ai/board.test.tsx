@@ -104,27 +104,25 @@ describe("AgentBoard", () => {
     expect(within(screen.getByRole("region", { name: "Done" })).getByText("Plan")).toBeTruthy();
   });
 
-  it("moves a card by dragging it onto a column", () => {
-    const { wiki, tiddlers, add } = fakeWiki();
-    add("Plan", "done");
-    render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
-    const data = new Map<string, string>();
-    const dataTransfer = {
-      setData: (k: string, v: string) => data.set(k, v),
-      getData: (k: string) => data.get(k) ?? "",
-    };
-    fireEvent.dragStart(screen.getByText("Plan").closest("[draggable]")!, { dataTransfer });
-    fireEvent.drop(screen.getByRole("region", { name: "Todo" }), { dataTransfer });
-    expect(tiddlers.get("Plan")?.fields["agent-status"]).toBe("todo");
-  });
-
-  it("does not accept drops on Running, which only the coordinator sets", () => {
+  it("moves a card with the keyboard, past Running, which only the coordinator sets", () => {
     const { wiki, tiddlers, add } = fakeWiki();
     add("Plan", "todo");
     render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
-    const dataTransfer = { setData: vi.fn(), getData: () => "Plan" };
-    fireEvent.drop(screen.getByRole("region", { name: "Running" }), { dataTransfer });
-    expect(tiddlers.get("Plan")?.fields["agent-status"]).toBe("todo");
+    const card = screen.getByRole("listitem", { name: "Plan" });
+    fireEvent.keyDown(card, { key: "ArrowRight", altKey: true });
+    expect(tiddlers.get("Plan")?.fields["agent-status"]).toBe("needs-input");
+    expect(document.activeElement).toBe(screen.getByRole("listitem", { name: "Plan" }));
+  });
+
+  it("keeps the hooks that themes and plugins use", () => {
+    const { wiki, add } = fakeWiki();
+    add("Plan", "needs-input");
+    const { container } = render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
+    const part = (name: string) => container.querySelector(`[data-tiddly-part="${name}"]`);
+    for (const column of ["todo", "running", "needs-input", "done"])
+      expect(part(`board:column:${column}`)).toBeTruthy();
+    expect(part("board:card")?.getAttribute("data-tiddly-status")).toBe("needs-input");
+    expect(container.querySelector('[data-tiddly-anchor="board-columns"]')).toBeTruthy();
   });
 
   it("archives a card from its menu and hides it from the board", async () => {
@@ -159,7 +157,7 @@ describe("AgentBoard", () => {
       "agent-due": "2020-01-02",
     });
     render(<AgentBoard Tiddler={FakeTiddler} navigate={vi.fn()} wiki={wiki} />);
-    const card = within(screen.getByText("Plan").closest("[draggable]") as HTMLElement);
+    const card = within(screen.getByRole("listitem", { name: "Plan" }));
     expect(card.getByText("High")).toBeTruthy();
     expect(card.getByText("research")).toBeTruthy();
     expect(card.getByText("deep work")).toBeTruthy();
