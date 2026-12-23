@@ -14,6 +14,8 @@ import {
 import { flushSync } from "react-dom";
 
 import { Button } from "../components/ui/button";
+import { confirmInWiki } from "../lib/confirm";
+import { TRASH_STORE_TITLE, TRASH_VIEW_TITLE, parseStore } from "../tiddly-trash/trash-core";
 import { CardToolbar } from "./card-toolbar";
 import { alignColumns, usePaneHeight } from "./column-scroll";
 import {
@@ -45,6 +47,10 @@ declare const $tw: {
     getTiddlerText(title: string, defaultText?: string): string;
     addTiddler(tiddler: unknown): void;
     deleteTiddler(title: string): void;
+    isShadowTiddler(title: string): boolean;
+  };
+  rootWidget: {
+    invokeActionString(actions: string, widget: null, event: null, variables: Record<string, string>): void;
   };
   Tiddler: new (...parts: unknown[]) => unknown;
 };
@@ -54,7 +60,10 @@ function loadNodes(rootTitle: string): TreeNodeMap {
   const tiddlers = titles
     .map((title) => ({ title, fields: $tw.wiki.getTiddler(title)?.fields ?? {} }))
     .filter((t) => String(t.fields[TREE_ROOT_FIELD] ?? "") === rootTitle);
-  return buildNodeMap(tiddlers);
+  const nodes = buildNodeMap(tiddlers);
+  // The parent can still be in Trash. Until it is back, the card shows in the first column instead of nowhere.
+  for (const node of Object.values(nodes)) if (!nodes[node.parent]) node.parent = rootTitle;
+  return nodes;
 }
 
 function writeNodeFields(title: string, changes: Partial<{ text: string; parent: string; order: number }>): void {
@@ -67,8 +76,9 @@ function writeNodeFields(title: string, changes: Partial<{ text: string; parent:
 }
 
 function createCard(rootTitle: string, placement: Placement, text = ""): string {
-  const existing = new Set($tw.wiki.filterTiddlers("[all[tiddlers]]"));
-  const title = nextCardTitle(rootTitle, existing);
+  // Trash keeps one entry for each title, so a new card must not take the title of a card in there.
+  const trashed = Object.keys(parseStore($tw.wiki.getTiddlerText(TRASH_STORE_TITLE, "")).items);
+  const title = nextCardTitle(rootTitle, new Set([...$tw.wiki.filterTiddlers("[all[tiddlers]]"), ...trashed]));
   $tw.wiki.addTiddler(
     new $tw.Tiddler({
       title,
@@ -82,8 +92,15 @@ function createCard(rootTitle: string, placement: Placement, text = ""): string 
   return title;
 }
 
+/** False when the Trash plugin is off. */
+const hasTrash = (): boolean => $tw.wiki.isShadowTiddler(TRASH_VIEW_TITLE);
+
 function deleteCardCascade(nodes: TreeNodeMap, title: string): void {
-  for (const t of [title, ...descendantsOf(nodes, title)]) $tw.wiki.deleteTiddler(t);
+  for (const card of [title, ...descendantsOf(nodes, title)]) {
+    if (hasTrash()) {
+      $tw.rootWidget.invokeActionString("<$action-movetotrash $tiddler=<<card>>/>", null, null, { card });
+    } else $tw.wiki.deleteTiddler(card);
+  }
 }
 
 /** Time for the pointer to cross other cards on its way to the toolbar, or to come back to it. */
@@ -209,8 +226,10 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const handleEditBlur = (event: ReactFocusEvent<HTMLElement>): void => {
     const next = event.relatedTarget;
     if (next && (next === editorRef.current || toolbarRef.current?.contains(next))) return;
-    // The window lost focus, for example to a confirm dialog: the element gets focus back with the window.
-    if (document.activeElement === event.target) saveDraft();
+    // The question before a deletion gives the focus back, so the edit goes on if the answer is no.
+    if (next?.closest('[role="alertdialog"]')) saveDraft();
+    // The window lost focus: the element gets focus back with the window.
+    else if (document.activeElement === event.target) saveDraft();
     else commitEdit();
   };
 
@@ -248,19 +267,27 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     select(title);
   };
 
-  const deleteCard = (title: string): void => {
-    const descendantCount = descendantsOf(nodes, title).length;
-    if (descendantCount > 0) {
-      const ok = window.confirm(
-        `Delete this card and its ${descendantCount} nested card${descendantCount === 1 ? "" : "s"}? This cannot be undone.`,
+  const deleteCard = async (title: string): Promise<void> => {
+    const count = descendantsOf(nodes, title).length;
+    if (count > 0) {
+      const cards = `this card and its ${count} nested card${count === 1 ? "" : "s"}`;
+      const ok = await confirmInWiki(
+        hasTrash()
+          ? { title: `Move ${cards} to Trash?`, text: "You can restore them from Trash.", action: "Move to Trash" }
+          : { title: `Delete ${cards}?`, text: "This cannot be undone.", action: "Delete cards" },
       );
       if (!ok) return;
     }
-    const fallback = nextSelectionAfterDelete(nodes, title);
-    deleteCardCascade(nodes, title);
+    // A sync can change the cards while the question is open.
+    const current = loadNodes(rootTitle);
+    if (!current[title]) return;
+    const fallback = nextSelectionAfterDelete(current, title);
+    deleteCardCascade(current, title);
     setEditingTitle(null);
-    select(fallback ?? nodes[title].parent);
+    select(fallback ?? current[title].parent);
     focusBoard();
+    // The dialog gives the focus back to the delete button, which is now on the next card.
+    if (count > 0) setTimeout(focusBoard);
   };
 
   // The edited card keeps the toolbar, so passing over another card cannot take it away mid-edit.
@@ -275,7 +302,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     else if (action === "indent") placeCard(title, computeIndent(nodes, title));
     else if (action === "moveUp") placeCard(title, computeMoveUp(nodes, title));
     else if (action === "moveDown") placeCard(title, computeMoveDown(nodes, title));
-    else deleteCard(title);
+    else void deleteCard(title);
   };
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
@@ -339,7 +366,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
       case "Backspace":
       case "Delete": {
         event.preventDefault();
-        if (selected && !event.repeat) deleteCard(selected);
+        if (selected && !event.repeat) void deleteCard(selected);
         break;
       }
       default:
@@ -381,12 +408,14 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
           )}
           <span className="ml-auto text-[11px] text-muted-foreground @max-[560px]:hidden">
             ↑↓←→ move · Enter edit · Esc save · ⌘Enter new card · Tab indent · ⇧Tab outdent · ⌥F10 actions
+            <span className="@max-[760px]:hidden"> · Esc, then Tab leaves the board</span>
           </span>
         </div>
       </div>
       <div
         ref={setContainer}
         tabIndex={0}
+        aria-description="Press Escape, then Tab to leave the board."
         onKeyDown={handleKeyDown}
         onMouseDownCapture={({ detail, target }) => {
           if (detail !== 1) return;
