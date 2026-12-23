@@ -10,7 +10,7 @@ Change Org task state and priority, render progress and inspect agenda fields.
 
 **Plugin**  `$:/plugins/tiddly-org`
 
-**Current build** · Without Tasks, read the stored fields through core widgets. Hide actions that would need its state transitions.
+**Current build** · Without Org-mode, read the stored fields through core widgets. Hide actions that would need its state transitions.
 
 ## action-settodo
 

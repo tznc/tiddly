@@ -87,7 +87,7 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     "Excalidraw",
     "tiddly-excalidraw",
     {
-      excalidraw: ["excalidraw"],
+      "excalidraw-widget": ["excalidraw"],
       "drawing-data": ["application/vnd.excalidraw+json", "$:/config/tiddly-excalidraw/library"],
     },
   ],

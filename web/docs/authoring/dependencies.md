@@ -13,7 +13,7 @@ Use the [two sample books](./first-plugin.md#prepare-two-notes) in a disposable 
 ```text
 <$list filter="[tag[Reading]sort[title]]">
   <$link/> <$view field="priority"/>
-  <$list filter="[[widget]modules[]match[$:/plugins/tiddly-org/org.js]]" variable="provider" emptyMessage="Tasks unavailable">
+  <$list filter="[[widget]modules[]match[$:/plugins/tiddly-org/org.js]]" variable="provider" emptyMessage="Org-mode unavailable">
     <$button>Change priority<$action-cyclepriority $tiddler=<<currentTiddler>>/></$button>
   </$list><br/>
 </$list>
@@ -25,14 +25,14 @@ The inner list binds the module title to `provider`. The current title stays on 
 
 | Setup | Expected result |
 | --- | --- |
-| Tasks enabled, no priorities | Two buttons. Click the first once. Only the first book gains `A`. |
-| Tasks disabled, wiki reloaded | Both links remain. The first book still shows `A`. Each button is replaced by Tasks unavailable. |
-| Tasks enabled again | Click the first button three more times to return through B and C to an absent priority. |
+| Org-mode enabled, no priorities | Two buttons. Click the first once. Only the first book gains `A`. |
+| Org-mode disabled, wiki reloaded | Both links remain. The first book still shows `A`. Each button is replaced by Org-mode unavailable. |
+| Org-mode enabled again | Click the first button three more times to return through B and C to an absent priority. |
 
 Use [Settings → Plugins](../guides/review-plugins.md) to restore the original configuration after testing. If a button seems successful but nothing changes, check the [action’s target rules](../reference/plugins/tiddly-org.md#action-cyclepriority).
 
 ## Ship the integration
 
-Static review examines widget names even inside a conditional. If the validator flags an unavailable widget, keep the core view in the main pack and put the button in a separate contribution that requires Tasks. State the dependency at installation. Supply a core-only view for [public pages](../service/published-pages.md).
+Static review examines widget names even inside a conditional. If the validator flags an unavailable widget, keep the core view in the main pack and put the button in a separate contribution that requires Org-mode. State the dependency at installation. Supply a core-only view for [public pages](../service/published-pages.md).
 
 For a host service such as [Version history](../reference/plugins/tiddly-history.md), test the actual operation in the desktop client before advertising support. A matching module title alone cannot establish access to a local database.

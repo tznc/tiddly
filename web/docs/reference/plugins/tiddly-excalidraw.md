@@ -12,7 +12,7 @@ Embed an Excalidraw scene as an SVG preview with an editor.
 
 **Current build** · Without the drawing parser and editor, retain the original scene and supply an SVG preview separately.
 
-## excalidraw
+## excalidraw widget
 
 `tiddler` defaults to `currentTiddler`. Set it to an existing drawing title when embedding a scene elsewhere. The optional `text` attribute supplies scene source. Omit it to follow the stored drawing directly.
 
