@@ -25,7 +25,7 @@ h3,
 }
 
 ::selection {
-  background: var(--ring);
+  background: var(--primary);
   color: var(--primary-foreground);
 }
 
@@ -67,6 +67,10 @@ main:has(.tc-tiddler-frame[data-tiddler-title^="$:/plugins/"], .tc-tiddler-frame
    narrow for both. */
 .tc-titlebar:not(.tc-tiddler-controls) > :where(:not(.tc-tiddler-controls)) {
   flex: 1 1 8rem;
+}
+
+.tc-titlebar > .tc-tiddler-title-icon {
+  flex: none;
 }
 
 /* The title is a field. It fills the row up to the note's edges (the frame's padding) and its buttons. */
@@ -544,8 +548,7 @@ a {
   color: var(--foreground);
 }
 
-.river-act-active,
-.river-act-new {
+.river-act-active {
   background: color-mix(in srgb, var(--primary) 13%, transparent);
   color: var(--primary);
 }
