@@ -276,6 +276,13 @@ describe("Board: card toolbar", () => {
     expect(action("Indent").getAttribute("aria-disabled")).toBe("true");
   });
 
+  it("goes below the card when the board is too narrow for either side", async () => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(228);
+    const { user } = setup();
+    await user.click(screen.getByText("Beta"));
+    expect(screen.getByRole("toolbar").getAttribute("aria-orientation")).toBe("horizontal");
+  });
+
   it("keeps the edit, the typed text and the cursor when an action moves the card", async () => {
     const { store, user } = setup();
     await user.dblClick(screen.getByText("Beta"));
