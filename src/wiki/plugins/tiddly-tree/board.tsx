@@ -141,6 +141,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     container?.focus();
   };
 
+  useEffect(() => () => window.clearTimeout(hoverTimerRef.current), []);
   const hover = (title: string | null): void => {
     if (hoverNextRef.current === title) return;
     hoverNextRef.current = title;
@@ -490,8 +491,8 @@ interface CardProps {
 const Card = memo(function Card({ title, text, selected, editing, dimmed, handlersRef }: CardProps): ReactElement {
   const board = () => handlersRef.current as CardHandlers;
 
-  // Browsers focus a new textarea with the cursor at the start. Runs only when the textarea appears, so a later
-  // click in the text puts the cursor where the user clicked.
+  // Browsers focus a new textarea with the cursor at the start. Runs only when editing starts, so a later click
+  // in the text puts the cursor where the user clicked.
   useLayoutEffect(() => {
     const editor = handlersRef.current?.editorRef.current;
     if (!editing || !editor) return;

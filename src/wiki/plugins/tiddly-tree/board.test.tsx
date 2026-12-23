@@ -443,6 +443,18 @@ describe("Board: card toolbar", () => {
     expect([...store.keys()].filter((title) => /Card \d$/.test(title))).toEqual(["Root/Card 1", "Root/Card 3"]);
   });
 
+  it("stops waiting for the pointer when the board goes away", () => {
+    setup();
+    vi.spyOn(window, "setTimeout").mockReturnValue(4242 as never);
+    const clear = vi.spyOn(window, "clearTimeout");
+    const move = new MouseEvent("pointermove", { bubbles: true });
+    Object.assign(move, { pointerType: "mouse" });
+    Object.defineProperty(move, "movementX", { value: 1 });
+    fireEvent(screen.getByText("Beta"), move);
+    cleanup();
+    expect(clear).toHaveBeenCalledWith(4242);
+  });
+
   it("names the action and its shortcut in a tooltip", async () => {
     const { user } = setup();
     await user.click(screen.getByText("Beta"));
