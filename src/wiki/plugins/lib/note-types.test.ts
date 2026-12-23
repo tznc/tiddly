@@ -182,7 +182,16 @@ describe("built-in note types", () => {
 
   it("offers each kind with a description and an icon", () => {
     const types = listNoteTypes(tw.wiki);
-    expect(types.map((type) => type.name)).toEqual(["Note", "Journal entry", "Zettel", "Drawing", "Tree", "Canvas"]);
+    expect(types.map((type) => type.name)).toEqual([
+      "Note",
+      "Journal entry",
+      "Event",
+      "Zettel",
+      "Drawing",
+      "Tree",
+      "Canvas",
+      "Workflow",
+    ]);
     for (const type of types) {
       expect(type.description, type.name).not.toBe("");
       expect(type.icon, type.name).not.toBe("");

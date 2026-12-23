@@ -188,23 +188,6 @@ function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[]): void {
   $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
 }
 
-/** Puts trashed notes back. A title that is taken gets a new one. */
-function restoreTitles(wiki: Wiki, storyTitle: string, titles: string[]): void {
-  let store = readStore(wiki);
-  const existing = new Set(wiki.filterTiddlers("[all[tiddlers]]"));
-  for (const key of titles) {
-    const entry = store.items[key];
-    if (!entry) continue;
-    const target = uniqueRestoreTitle(entry.fields.title || key, existing);
-    existing.add(target);
-    wiki.addTiddler(new $tw.Tiddler(entry.fields, { title: target }));
-    addTitleToStoryTop(wiki, storyTitle, target);
-    store = removeTitles(store, [key]);
-  }
-  writeStore(wiki, store);
-  $tw.rootWidget.dispatchEvent({ type: "tm-auto-save-wiki" });
-}
-
 function MoveToTrashWidget(this: WidgetInstance, parseTreeNode: unknown, options: unknown) {
   this.initialise(parseTreeNode, options);
 }
