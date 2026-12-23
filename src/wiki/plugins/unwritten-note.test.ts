@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { prepareUnwrittenNote, readUnwrittenNote, writeUnwrittenNote, type UnwrittenNoteTw } from "./unwritten-note";
+import {
+  prepareUnwrittenNote,
+  eraseUnwrittenNote,
+  readUnwrittenNote,
+  writeUnwrittenNote,
+  type UnwrittenNoteTw,
+} from "./unwritten-note";
 
 type Fields = Record<string, unknown>;
 
@@ -54,5 +60,15 @@ describe("unwritten note", () => {
     prepareUnwrittenNote(tw, entry);
     writeUnwrittenNote(tw, "Today", "Other");
     expect(tw.wiki.getTiddlerText("Today")).toBe("Written");
+  });
+  it("takes the note back when everything typed is erased", () => {
+    const { tw, titles } = fakeTw();
+    prepareUnwrittenNote(tw, entry);
+    writeUnwrittenNote(tw, "Today", "Oops");
+    expect(eraseUnwrittenNote(tw, entry, "Oop")).toBe(false);
+    expect(titles()).toEqual(["Today"]);
+    expect(eraseUnwrittenNote(tw, entry, "How was it?")).toBe(true);
+    expect(titles()).toEqual([]);
+    expect(readUnwrittenNote(tw.wiki, "Today")).toEqual(entry);
   });
 });

@@ -16,7 +16,7 @@ import { wikitextExtensions } from "./wikitext/extensions";
 import { parseWikitextToDoc } from "./wikitext/parseWikitext";
 import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
 import { isMarkdownTiddlerType } from "../shared-utils";
-import { readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
+import { eraseUnwrittenNote, readUnwrittenNote, type UnwrittenNoteTw, writeUnwrittenNote } from "../unwritten-note";
 import { createCitationChipsExtension } from "./citation-chips";
 import { createCitationExtension, keepCitations } from "./citation-picker";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
@@ -320,9 +320,11 @@ export function serializeEditorContent(editor: TiptapEditor): string {
 // whatever type it already had instead of being silently converted.
 const isMarkdownTiddler = isMarkdownTiddlerType;
 
-function saveText(title: string, text: string, markdown: boolean): void {
+/** `opened` holds the fields of a note that did not exist when the editor opened. */
+function saveText(title: string, text: string, markdown: boolean, opened?: Record<string, unknown>): void {
   const existing = $tw.wiki.getTiddler(title);
   if (!existing) return writeUnwrittenNote($tw, title, text);
+  if (opened && eraseUnwrittenNote($tw, opened, text)) return;
   const fields = markdown ? { text, type: "text/x-markdown" } : { text };
   $tw.wiki.addTiddler(new $tw.Tiddler(existing, fields));
 }
@@ -452,9 +454,9 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
     () =>
       createDebouncedSaver((text) => {
         onSave?.(text);
-        saveText(tiddlerTitle, text, markdown);
+        saveText(tiddlerTitle, text, markdown, unwritten);
       }, 180),
-    [tiddlerTitle, markdown, onSave],
+    [tiddlerTitle, markdown, onSave, unwritten],
   );
   const [, forceToolbarUpdate] = useState(0);
 

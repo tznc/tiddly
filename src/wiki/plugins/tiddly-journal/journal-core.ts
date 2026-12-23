@@ -64,6 +64,8 @@ export function titleReader(utils: JournalTw["utils"], template: string): TitleR
     pattern += escapeRegExp(source.slice(end, match.index).replace(/\\/g, "")) + patternOf(match[0]);
     end = match.index + match[0].length;
   }
+  // One or two digits followed by one or two digits: "2026111" is 11 January and 1 November.
+  if (pattern.includes("\\d{1,2})(\\d{1,2}")) return null;
   const regExp = new RegExp(`^${pattern}${escapeRegExp(source.slice(end).replace(/\\/g, ""))}$`);
 
   const read: TitleReader = (title) => {

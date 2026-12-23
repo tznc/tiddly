@@ -54,6 +54,11 @@ describe("titleReader", () => {
     expect(titleReader(tw.utils, "MMM YYYY")).toBeNull();
     expect(titleReader(tw.utils, "Journal")).toBeNull();
   });
+
+  it("does not read a template whose titles can mean two days, such as 2026111", () => {
+    expect(titleReader(tw.utils, "YYYYMMDD")).toBeNull();
+    expect(titleReader(tw.utils, "YYYYMM0DD")?.("2026103")).toBe("2026-01-03");
+  });
 });
 
 describe("readJournal", () => {
