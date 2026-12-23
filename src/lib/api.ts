@@ -744,5 +744,7 @@ export const syncNow = () => tauriInvoke<SyncReport>("sync_now", withWindowLabel
 /** macOS title bar (src/title-bar.ts): the header moves the window. */
 export const windowStartDragging = () => tauriInvoke<void>("plugin:window|start_dragging");
 export const windowIsFullscreen = () => tauriInvoke<boolean>("plugin:window|is_fullscreen");
+/** The app's zoom on this computer in percent, or null where the app has no zoom of its own. */
+export const uiZoom = () => tauriInvoke<number | null>("ui_zoom");
 /** Zooms or minimises the window, as set in macOS System Settings. */
 export const titleBarDoubleClick = () => tauriInvoke<void>("title_bar_double_click");
