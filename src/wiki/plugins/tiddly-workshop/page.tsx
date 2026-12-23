@@ -1,5 +1,6 @@
 import { type FormEvent, type ReactElement, useEffect, useRef, useState } from "react";
 import { Badge } from "../components/ui/badge";
+import { onShellMessage } from "../lib/messages";
 import { Button } from "../components/ui/button";
 import {
   Dialog,
@@ -161,15 +162,13 @@ const Workspace = ({
   addLatest.current = add;
   useEffect(() => {
     // In the desktop app the system takes a drop before this page sees it, so the shell sends the files.
-    const onFiles = (event: MessageEvent) => {
-      if (event.source !== window.parent || event.data?.type !== "tiddly:workshop-files") return;
-      const files = event.data.files as { name: string; base64: string }[];
+    return onShellMessage((message) => {
+      if (message.type !== "tiddly:workshop-files") return;
+      const files = message.files as { name: string; base64: string }[];
       void addLatest.current(
         files.map(({ name, base64 }) => new File([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], name)),
       );
-    };
-    window.addEventListener("message", onFiles);
-    return () => window.removeEventListener("message", onFiles);
+    });
   }, []);
 
   return (
