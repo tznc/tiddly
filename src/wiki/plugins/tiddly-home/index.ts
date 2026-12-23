@@ -414,7 +414,7 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   const body = document.createElement("div");
   body.className = "home-grid-body";
   body.style.cssText =
-    "display:grid;grid-template-columns:repeat(auto-fill, minmax(280px, 1fr));gap:16px;align-items:start;";
+    "display:grid;grid-template-columns:repeat(auto-fill, minmax(min(280px, 100%), 1fr));gap:16px;align-items:start;";
   container.appendChild(body);
 
   for (const widget of widgets) {

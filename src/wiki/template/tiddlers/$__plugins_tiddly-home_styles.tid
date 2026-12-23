@@ -2,7 +2,7 @@ title: $:/plugins/tiddly-home/styles
 tags: $:/tags/Stylesheet
 type: text/css
 
-.home-widget-card { border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; background: var(--card); }
+.home-widget-card { min-width: 0; border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; background: var(--card); }
 
 .tiddly-tile-title { margin: 0 0 6px; font-family: var(--font-display); font-size: 15px; font-weight: 600; line-height: 20px; color: var(--foreground); }
 .tiddly-tile-title a { display: inline-flex; align-items: center; gap: 4px; margin: -4px -6px; padding: 4px 6px; border-radius: 6px; color: inherit; font-weight: inherit; text-decoration: none; }
@@ -27,7 +27,7 @@ button.tiddly-tile-row:hover { background: var(--accent); color: var(--accent-fo
 
 :is(.tiddly-tile-title a, .tiddly-tile-row, .tiddly-tile-action, .home-note-open, .home-note-pin-btn):focus-visible { outline: 2px solid var(--ring); outline-offset: 1px; }
 
-.home-note-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+.home-note-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(200px, 100%), 1fr)); gap: 10px; }
 .home-note-grid-pinned { margin-bottom: 14px; }
 .home-note-card { position: relative; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
 .home-note-card:hover { border-color: var(--muted-foreground); }
