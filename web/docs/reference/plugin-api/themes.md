@@ -34,7 +34,7 @@ Set `class="reading-link"` on your [sidebar contribution](./anchors.md). Check b
 
 | Part | Available suffixes or values |
 | --- | --- |
-| `sidebar:` | `home`, `inbox`, `reminders`, `review`, `journal`, `all`, `calendar`, `zettelkasten`, `trees`, `canvas`, `workflows`, `board`, `trash`, `settings` |
+| `sidebar:` | `home`, `inbox`, `reminders`, `review`, `journal`, `all`, `calendar`, `zettelkasten`, `trees`, `canvas`, `workflows`, `workshop`, `board`, `trash`, `settings` |
 | `header:` | `controls`, `search` |
 | `inbox:` | `tabs`, `count`, `list`, `item` |
 | `board:column:` | `todo`, `running`, `needs-input`, `done` |
