@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { collectDrawingSvgs } from "./export-svgs";
+import { collectDrawingSvgs, loadSceneRenderer } from "./export-svgs";
 
 const scene = (id: string) => JSON.stringify({ elements: [{ id }] });
 
@@ -28,5 +28,14 @@ describe("collectDrawingSvgs", () => {
   it("returns nothing when the drawings plugin or the bridge command is missing", async () => {
     expect(await collectDrawingSvgs({ export_drawing_scenes: async () => [scene("a")] }, [], () => null)).toEqual({});
     expect(await collectDrawingSvgs({}, [], () => async () => "<svg/>")).toEqual({});
+  });
+});
+
+describe("loadSceneRenderer", () => {
+  it("writes a picture that an image can show, whatever its text holds", async () => {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.textContent = "two\u00a0words";
+    const render = loadSceneRenderer(() => ({ renderSvg: async () => svg }));
+    expect(await render?.(scene("a"))).toBe('<svg xmlns="http://www.w3.org/2000/svg">two\u00a0words</svg>');
   });
 });
