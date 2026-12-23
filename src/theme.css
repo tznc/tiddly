@@ -54,6 +54,24 @@
   --spacing: 0.25rem;
 }
 
+/* The one icon size. In px, because the wiki's root font is not 16px. No icon sets its own size:
+   this rule is outside Tailwind's layers, so it wins over size utilities (tests/icon-size.test.ts). */
+:root {
+  --icon-size: 16px;
+}
+
+svg.lucide,
+svg.tc-image-button {
+  width: var(--icon-size);
+  height: var(--icon-size);
+  flex-shrink: 0;
+}
+
+/* TiddlyWiki's core images have no fill of their own, so they would stay black in dark mode. */
+svg.tc-image-button:not([fill]) {
+  fill: currentColor;
+}
+
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
