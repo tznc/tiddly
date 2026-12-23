@@ -208,7 +208,7 @@ pub fn has_whole_value_text(fields: &TwFields) -> bool {
 /// Per-device UI state and in-progress drafts stay local.
 pub fn is_synced(title: &str, fields: &TwFields) -> bool {
     const LOCAL_TITLES: [&str; 2] = ["$:/StoryList", "$:/HistoryList"];
-    const LOCAL_PREFIXES: [&str; 4] = ["$:/state/", "$:/temp/", "$:/status/", "Draft of '"];
+    const LOCAL_PREFIXES: [&str; 3] = ["$:/state/", "$:/temp/", "$:/status/"];
     !LOCAL_TITLES.contains(&title)
         && !LOCAL_PREFIXES
             .iter()

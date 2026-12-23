@@ -37,7 +37,7 @@ it("captures the hosted model picker and the upgrade prompt", async () => {
   const { iframeDoc, iframeQueries, user } = await wiki.open();
   await iframeQueries.findByText("Changes are persisted in the selected wiki folder.");
 
-  await user.click(await iframeQueries.findByRole("button", { name: /^Agents/ }));
+  await user.click(await iframeQueries.findByRole("button", { name: /^AI Agents/ }));
   await user.click(iframeQueries.getByRole("button", { name: "Agent settings" }));
   await user.click(iframeQueries.getByRole("button", { name: "AI providers…" }));
   const settings = within(await screen.findByRole("dialog", { name: "Settings" }));
