@@ -26,6 +26,7 @@ import {
 
 import { chain } from "./Editor";
 import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
+import { askFor } from "./insert-dialog";
 
 declare const $tw: DrawingTw;
 
@@ -40,30 +41,6 @@ type ToolbarButtonDef = {
   isActive?: (editor: TiptapEditor) => boolean;
   run: (editor: TiptapEditor) => void;
 };
-
-function promptLink(editor: TiptapEditor): void {
-  const previousUrl = editor.getAttributes("link").href as string | undefined;
-  const url = typeof window !== "undefined" ? window.prompt("Link URL", previousUrl ?? "") : null;
-  if (url === null) return;
-  if (url === "") {
-    chain(editor).focus().extendMarkRange("link").unsetLink().run();
-    return;
-  }
-  chain(editor).focus().extendMarkRange("link").setLink({ href: url }).run();
-}
-
-function promptImage(editor: TiptapEditor): void {
-  const src = typeof window !== "undefined" ? window.prompt("Image URL") : null;
-  if (!src) return;
-  const alt = typeof window !== "undefined" ? (window.prompt("Alt text", "") ?? "") : "";
-  chain(editor).focus().setImage({ src, alt }).run();
-}
-
-function promptAsset(editor: TiptapEditor): void {
-  const title = typeof window !== "undefined" ? window.prompt("Tiddler title to embed") : null;
-  if (!title) return;
-  chain(editor).focus().insertContent(`{{${title}}}`).run();
-}
 
 const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
   [
@@ -168,15 +145,15 @@ const TOOLBAR_GROUPS: ToolbarButtonDef[][] = [
     },
   ],
   [
-    { id: "link", label: "Link", icon: LinkIcon, isActive: (e) => e.isActive("link"), run: promptLink },
-    { id: "image", label: "Image", icon: ImageIcon, run: promptImage },
+    { id: "link", label: "Link", icon: LinkIcon, isActive: (e) => e.isActive("link"), run: askFor("link") },
+    { id: "image", label: "Image", icon: ImageIcon, run: askFor("image") },
     {
       id: "table",
       label: "Table",
       icon: TableIcon,
       run: (e) => chain(e).focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
     },
-    { id: "asset", label: "Asset / Tiddler Embed", icon: FileSymlink, run: promptAsset },
+    { id: "asset", label: "Asset / Tiddler Embed", icon: FileSymlink, run: askFor("embed") },
     {
       id: "drawing",
       label: "Drawing",
