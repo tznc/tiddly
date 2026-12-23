@@ -4,8 +4,8 @@
  *
  * Any tiddler (shadow or real) tagged `$:/tags/HomeWidget` is a "home widget" tile.
  * Plugins declare one to add a card to the Home grid without touching this file --
- * see `caption` / `home-widget-priority` fields and the `$:/tags/HomeWidgetHidden`
- * per-widget show/hide toggle.
+ * see `caption` / `home-widget-priority` / `tile-page` fields and the
+ * `$:/tags/HomeWidgetHidden` per-widget show/hide toggle.
  */
 // @ts-nocheck — TW widget prototype inheritance does not satisfy strict TypeScript.
 
@@ -22,10 +22,12 @@ declare const $tw: {
   wiki?: Wiki;
 };
 
+import { __iconNode as chevronRightIcon } from "lucide-react/dist/esm/icons/chevron-right.js";
 import { __iconNode as pinOffIcon } from "lucide-react/dist/esm/icons/pin-off.js";
 import { __iconNode as pinIcon } from "lucide-react/dist/esm/icons/pin.js";
 import { __iconNode as settingsIcon } from "lucide-react/dist/esm/icons/settings.js";
 import { lucideSvg } from "../lib/lucide-dom";
+import { tileButton, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import { parseTwList, stringifyTwList } from "../shared-tags";
 import { TRASH_STORE_TITLE, parseStore } from "../tiddly-trash/trash-core";
@@ -37,6 +39,7 @@ import {
   HOME_WIDGET_HIDDEN_TAG,
   HOME_WIDGET_PRIORITY_FIELD,
   HOME_WIDGET_TAG,
+  TILE_PAGE_FIELD,
   isHomePinned,
   type HomeCandidate,
 } from "../../template-src/shell-home";
@@ -48,6 +51,10 @@ type Wiki = {
   deleteTiddler?(title: string): void;
   filterTiddlers(filter: string, widgetCtx?: unknown): string[];
   getTiddlerList(title: string, field?: string): string[];
+  getShadowSource(title: string): string | null;
+  getSubTiddler(plugin: string, title: string): { fields: Record<string, unknown> } | undefined;
+  tiddlerExists(title: string): boolean;
+  isShadowTiddler(title: string): boolean;
   makeTranscludeWidget(
     title: string,
     options?: Record<string, unknown>,
@@ -62,10 +69,16 @@ interface WidgetInstance {
   computeAttributes(): Record<string, boolean>;
   render(parent: Element, nextSibling: Element | null): void;
   execute(): void;
-  dispatchEvent(event: Record<string, unknown>): boolean;
+  dispatchEvent(event: Record<string, unknown>): void;
+  makeChildWidget(parseTreeNode: unknown): ChildWidget;
   domNodes: Element[];
   parentDomNode?: Element | null;
   wiki: Wiki;
+}
+
+interface ChildWidget {
+  render(parent: Element, nextSibling: Element | null): void;
+  destroy?(): void;
 }
 
 const Widget = require("$:/core/modules/widgets/widget.js").widget;
@@ -177,86 +190,41 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
     const fields = tiddler?.fields ?? {};
     const card = document.createElement("div");
     card.className = "home-note-card" + (isPinned ? " home-note-card-pinned" : "");
-    card.style.cssText =
-      "border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:6px;background:var(--card);";
-    card.onclick = () => {
-      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
-    };
-
-    const head = document.createElement("div");
-    head.style.cssText = "display:flex;justify-content:space-between;gap:8px;align-items:flex-start;";
-    const hTitle = document.createElement("strong");
-    hTitle.textContent = title;
-    head.appendChild(hTitle);
+    const openBtn = tileButton(title, () => this.dispatchEvent({ type: "tm-navigate", navigateTo: title }));
+    openBtn.className = "home-note-open";
 
     const pinBtn = document.createElement("button");
     pinBtn.type = "button";
-    pinBtn.className = "tc-btn-invisible home-note-pin-btn";
+    pinBtn.className = "home-note-pin-btn";
     pinBtn.setAttribute("aria-label", isPinned ? "Unpin note" : "Pin note to top of Home");
     pinBtn.title = isPinned ? "Unpin" : "Pin to top";
     pinBtn.append(lucideSvg(isPinned ? pinOffIcon : pinIcon));
-    pinBtn.style.cssText = "border:none;background:transparent;cursor:pointer;line-height:1;flex-shrink:0;";
-    pinBtn.onclick = (event) => {
-      event.stopPropagation();
+    pinBtn.onclick = () => {
       toggleNotePinned(wiki, title);
       rerender();
     };
-    head.appendChild(pinBtn);
-    card.appendChild(head);
 
-    const body = document.createElement("div");
-    body.textContent = excerpt(fields.text) || "(No text)";
-    body.style.cssText = "color:var(--foreground);font-size:12.5px;";
-    card.appendChild(body);
-
+    card.append(openBtn, tileText(excerpt(wiki.getTiddler(title)?.fields.text) || "(No text)"), pinBtn);
     return card;
   };
 
-  const heading = document.createElement("h2");
-  heading.textContent = "Notes";
-  heading.style.cssText = "margin:0 0 10px;font-size:14px;";
-  container.appendChild(heading);
+  const addSection = (label: string, titles: string[], isPinned: boolean) => {
+    container.appendChild(tileText(label));
+    const grid = document.createElement("div");
+    grid.className = `home-note-grid home-note-grid-${isPinned ? "pinned" : "recent"}`;
+    grid.append(...titles.map((title) => mkCard(title, isPinned)));
+    container.appendChild(grid);
+  };
 
-  if (pinned.length > 0) {
-    const pinnedHeading = document.createElement("p");
-    pinnedHeading.textContent = "Pinned";
-    pinnedHeading.style.cssText =
-      "margin:0 0 6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted-foreground);";
-    container.appendChild(pinnedHeading);
-
-    const pinnedGrid = document.createElement("div");
-    pinnedGrid.className = "home-note-grid home-note-grid-pinned";
-    pinnedGrid.style.cssText =
-      "display:grid;grid-template-columns:repeat(auto-fill, minmax(200px, 1fr));gap:10px;margin-bottom:16px;";
-    for (const title of pinned) pinnedGrid.appendChild(mkCard(title, true));
-    container.appendChild(pinnedGrid);
-  }
-
-  const recentHeading = document.createElement("p");
-  recentHeading.textContent = "Recent";
-  recentHeading.style.cssText =
-    "margin:0 0 6px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted-foreground);";
-  container.appendChild(recentHeading);
-
-  if (recent.length === 0 && pinned.length === 0) {
-    const empty = document.createElement("p");
-    empty.textContent = "No notes yet.";
-    empty.style.cssText = "color:var(--muted-foreground);font-size:12.5px;";
-    container.appendChild(empty);
-    return;
-  }
-
-  const recentGrid = document.createElement("div");
-  recentGrid.className = "home-note-grid home-note-grid-recent";
-  recentGrid.style.cssText = "display:grid;grid-template-columns:repeat(auto-fill, minmax(200px, 1fr));gap:10px;";
-  for (const title of recent) recentGrid.appendChild(mkCard(title, false));
-  container.appendChild(recentGrid);
+  if (pinned.length > 0) addSection("Pinned", pinned, true);
+  if (recent.length > 0) addSection("Recent", recent, false);
+  if (pinned.length + recent.length === 0) container.appendChild(tileText("No notes yet."));
 };
 
 // ─── Home grid: discovers $:/tags/HomeWidget tiles and transcludes each ───────
 
 interface HomeGridInstance extends WidgetInstance {
-  childWidgets: Array<{ destroy?(): void }>;
+  childWidgets: ChildWidget[];
   outsideClickHandler?: (event: MouseEvent) => void;
   onDestroy?(): void;
 }
@@ -308,8 +276,22 @@ HomeGridWidget.prototype.refresh = function (this: HomeGridInstance, changedTidd
 interface HomeWidgetDescriptor {
   title: string;
   caption: string;
+  /** False when `caption` is only the title standing in for a missing caption. */
+  hasCaption: boolean;
+  page: string;
   priority: number;
   hidden: boolean;
+}
+
+/**
+ * The page a tile's title links to, or "" when it has none or the page is not in this wiki.
+ * Hiding a tile saves a full copy of it, so a copy older than the field needs the shadow's value.
+ */
+function tilePage(wiki: Wiki, title: string, fields: Record<string, unknown>): string {
+  const source = wiki.getShadowSource(title);
+  const shadow = source ? wiki.getSubTiddler(source, title)?.fields : undefined;
+  const page = String(fields[TILE_PAGE_FIELD] ?? shadow?.[TILE_PAGE_FIELD] ?? "");
+  return page && (wiki.tiddlerExists(page) || wiki.isShadowTiddler(page)) ? page : "";
 }
 
 function listHomeWidgets(wiki: Wiki): HomeWidgetDescriptor[] {
@@ -322,6 +304,8 @@ function listHomeWidgets(wiki: Wiki): HomeWidgetDescriptor[] {
       return {
         title,
         caption: typeof fields.caption === "string" && fields.caption ? fields.caption : title,
+        hasCaption: Boolean(fields.caption),
+        page: tilePage(wiki, title, fields),
         priority: Number.isFinite(priorityRaw) ? priorityRaw : 999,
         hidden: tags.includes(HOME_WIDGET_HIDDEN_TAG),
       };
@@ -339,6 +323,29 @@ function toggleWidgetHidden(wiki: Wiki, widgetTitle: string, hide: boolean): voi
   fields.tags = stringifyTwList(nextTags);
   wiki.addTiddler(new $tw.Tiddler(fields));
 }
+
+HomeGridWidget.prototype.renderTitle = function (
+  this: HomeGridInstance,
+  card: HTMLElement,
+  { caption, hasCaption, page }: HomeWidgetDescriptor,
+) {
+  if (!hasCaption && !page) return;
+  const heading = document.createElement("h2");
+  heading.className = page ? "tiddly-tile-title" : "tiddly-tile-title tiddly-tile-title-plain";
+  card.appendChild(heading);
+  if (!page) {
+    heading.textContent = caption;
+    return;
+  }
+  const link = this.makeChildWidget({
+    type: "link",
+    attributes: { to: { type: "string", value: page }, draggable: { type: "string", value: "no" } },
+    children: [{ type: "text", text: caption }],
+  });
+  this.childWidgets.push(link);
+  link.render(heading, null);
+  heading.querySelector("a")?.append(lucideSvg(chevronRightIcon));
+};
 
 HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, container: HTMLElement) {
   const wiki = this.wiki;
@@ -361,8 +368,7 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   customizeWrap.style.cssText = "position:relative;";
   const customizeBtn = document.createElement("button");
   customizeBtn.type = "button";
-  customizeBtn.className = "tc-btn";
-  customizeBtn.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
+  customizeBtn.className = "tiddly-tile-action";
   customizeBtn.append(lucideSvg(settingsIcon), "Customize");
   customizeWrap.appendChild(customizeBtn);
 
@@ -370,11 +376,7 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   panel.className = "home-customize-panel";
   panel.style.cssText =
     "display:none;position:absolute;right:0;top:calc(100% + 6px);z-index:20;min-width:220px;background:var(--popover);border:1px solid var(--border);border-radius:10px;box-shadow:var(--shadow-lg);padding:10px;";
-  const panelHeading = document.createElement("p");
-  panelHeading.textContent = "Show on Home";
-  panelHeading.style.cssText =
-    "margin:0 0 8px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:0.04em;color:var(--muted-foreground);";
-  panel.appendChild(panelHeading);
+  panel.appendChild(tileText("Show on Home"));
 
   for (const widget of widgets) {
     const row = document.createElement("label");
@@ -412,29 +414,29 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   const body = document.createElement("div");
   body.className = "home-grid-body";
   body.style.cssText =
-    "display:grid;grid-template-columns:repeat(auto-fill, minmax(280px, 1fr));gap:16px;align-items:start;";
+    "display:grid;grid-template-columns:repeat(auto-fill, minmax(min(280px, 100%), 1fr));gap:16px;align-items:start;";
   container.appendChild(body);
 
   for (const widget of widgets) {
     if (widget.hidden) continue;
     const card = document.createElement("div");
     card.className = "home-widget-card";
-    card.style.cssText = "border:1px solid var(--border);border-radius:10px;padding:14px 16px;background:var(--card);";
     body.appendChild(card);
+    this.renderTitle(card, widget);
+    const cardBody = document.createElement("div");
+    cardBody.className = "home-widget-body";
+    card.appendChild(cardBody);
     const childWidget = wiki.makeTranscludeWidget(widget.title, {
       parentWidget: this,
       document,
       importPageMacros: true,
     });
     this.childWidgets.push(childWidget);
-    childWidget.render(card, null);
+    childWidget.render(cardBody, null);
   }
 
   if (widgets.every((widget) => widget.hidden)) {
-    const empty = document.createElement("p");
-    empty.textContent = "All Home widgets are hidden. Use Customize to show one.";
-    empty.style.cssText = "color:var(--muted-foreground);font-size:12.5px;";
-    body.appendChild(empty);
+    body.appendChild(tileText("All Home widgets are hidden. Use Customize to show one."));
   }
 };
 

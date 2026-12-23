@@ -75,13 +75,13 @@ it("captures the Zettelkasten summary tile on Home", async () => {
 
   await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
   const homeTile = () => within(iframeDoc.querySelector(".home-zettelkasten-widget") as HTMLElement);
-  await homeTile().findByText("Zettelkasten", { selector: "h2" });
+  await iframeQueries.findByRole("link", { name: "Zettelkasten" });
   await homeTile().findByText((content) => content.includes("2 notes"), { selector: "p" });
 
   await captureDocument(iframeDoc, {
     name: "zettelkasten-04-home-tile",
     expectations: [
-      "The Home grid includes a 'Zettelkasten' card summarizing note counts (2 notes, split by fleeting/literature/permanent), with New Zettel, Rediscover a note, and Open Zettelkasten buttons.",
+      "The Home grid includes a 'Zettelkasten' card summarizing note counts (2 notes, split by fleeting/literature/permanent), with New Zettel and Rediscover a note buttons.",
     ],
   });
 
