@@ -1,19 +1,2 @@
-import type { ComponentProps } from "react";
-
-import { cn } from "../../lib/utils";
-
-/** shadcn Label on a native `<label>`. Pair it with a control through `htmlFor`. */
-function Label({ className, ...props }: ComponentProps<"label">) {
-  return (
-    <label
-      data-slot="label"
-      className={cn(
-        "flex items-center gap-2 text-sm leading-none font-medium text-foreground select-none group-data-[disabled=true]:pointer-events-none group-data-[disabled=true]:opacity-50 peer-disabled:cursor-not-allowed peer-disabled:opacity-50",
-        className,
-      )}
-      {...props}
-    />
-  );
-}
-
-export { Label };
+// The plugin kit uses the app's shadcn component: one source for the shell and plugins.
+export * from "../../../../components/label";

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import App from "../../../src/App";
 import { openDesktopPath } from "../../../src/lib/api";
 import { type FakeZotero, startFakeZotero } from "../../../tests/fake-zotero";
-import { TestWiki, Verifier } from "../../../tests/test-utils";
+import { clickNewNote, TestWiki, Verifier } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
 const LIBRARY = [
@@ -35,7 +35,7 @@ it("captures citing a Zotero source from the editor with [@", async () => {
   await openDesktopPath(wiki.rootPath);
   const { iframeDoc, iframeBody, iframeQueries, user } = await wiki.open();
 
-  await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+  await clickNewNote(iframeQueries, user);
   const editor = await waitFor(
     () => {
       const element = iframeBody.querySelector(".ProseMirror") as HTMLElement | null;
