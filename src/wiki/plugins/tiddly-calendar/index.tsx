@@ -9,6 +9,7 @@ import React from "react";
 import { createRoot, type Root } from "react-dom/client";
 
 import { CalendarPage, type CalendarWikiAdapter } from "./calendar";
+import { takeNewRequest } from "../lib/note-types";
 import type { TwRequire } from "../lib/tw-widget";
 import { anchorTag } from "../anchors";
 import { type AgendaWiki, loadDeadlineWarnings } from "../tiddly-org/agenda-wiki";
@@ -50,6 +51,8 @@ const Widget = require("$:/core/modules/widgets/widget.js").widget;
 
 /** Only recognized custom event this widget's React tree listens for. */
 const CALENDAR_CHANGED_EVENT = "tiddly-calendar:changed";
+/** The Event kind in the New… menu sets this tiddler. */
+const NEW_EVENT_TITLE = "$:/temp/tiddly-calendar/new";
 
 function buildAdapter(self: WidgetInstance): CalendarWikiAdapter {
   const wiki = self.wiki;
@@ -67,6 +70,7 @@ function buildAdapter(self: WidgetInstance): CalendarWikiAdapter {
     navigate: (title) => {
       self.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     },
+    takeNewRequest: () => takeNewRequest(wiki, NEW_EVENT_TITLE),
     listViews: () =>
       wiki.filterTiddlers(VIEWS_FILTER, self).map((title) => {
         const caption = wiki.getTiddler(title)?.fields.caption;
@@ -119,7 +123,7 @@ CalendarPageWidget.prototype.execute = function () {};
 
 CalendarPageWidget.prototype.refresh = function (this: CalendarPageInstance, changedTiddlers: Record<string, boolean>) {
   const significant = Object.keys(changedTiddlers).some(
-    (title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/"),
+    (title) => title === NEW_EVENT_TITLE || (!title.startsWith("$:/temp/") && !title.startsWith("$:/state/")),
   );
   for (const view of this.__views) view.refresh(changedTiddlers);
   if (significant && typeof window !== "undefined") {
