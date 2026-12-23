@@ -1,7 +1,7 @@
-import { listen } from "@tauri-apps/api/event";
 import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { pluginToolReply, registryInstall, registrySearch, setPluginDisabled, twGetTiddler } from "./lib/api";
+import { listenInWindow } from "./lib/listen-in-window";
 import { SCAN_KINDS } from "./lib/plugin-scan/findings";
 import { scanPlugin } from "./lib/plugin-scan/run";
 import PluginReviewDialog from "./PluginReviewDialog";
@@ -141,24 +141,27 @@ export const usePluginTools = ({
 
     /** Plugins the wiki page is validating, by call id. */
     const validating = new Map<number, string>();
-    const unlisten = listen<{ id: number; name: string; arguments: ToolArgs }>("plugin-tool-request", (event) => {
-      const { id, name, arguments: args } = event.payload;
-      const shellTool = shellTools[name];
-      if (shellTool) {
-        Promise.resolve(shellTool(id, args ?? {})).catch((err) => reply(id, null, String(err)));
-        return;
-      }
-      const frame = iframeRef.current?.contentWindow;
-      if (!frame) {
-        reply(id, null, "The wiki is not open.");
-        return;
-      }
-      if (name === "plugin_validate") validating.set(id, String(args?.plugin ?? ""));
-      frame.postMessage(
-        { type: "tiddly:plugin-tool", id, name, arguments: args, context: { pending: pending.current } },
-        "*",
-      );
-    });
+    const unlisten = listenInWindow<{ id: number; name: string; arguments: ToolArgs }>(
+      "plugin-tool-request",
+      (event) => {
+        const { id, name, arguments: args } = event.payload;
+        const shellTool = shellTools[name];
+        if (shellTool) {
+          Promise.resolve(shellTool(id, args ?? {})).catch((err) => reply(id, null, String(err)));
+          return;
+        }
+        const frame = iframeRef.current?.contentWindow;
+        if (!frame) {
+          reply(id, null, "The wiki is not open.");
+          return;
+        }
+        if (name === "plugin_validate") validating.set(id, String(args?.plugin ?? ""));
+        frame.postMessage(
+          { type: "tiddly:plugin-tool", id, name, arguments: args, context: { pending: pending.current } },
+          "*",
+        );
+      },
+    );
 
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type !== "tiddly:plugin-tool-result" || event.source !== iframeRef.current?.contentWindow) return;
