@@ -89,6 +89,13 @@ export const openDesktopWiki = (path: string) =>
 export const openDesktopPath = (path: string) =>
   tauriInvoke<SharedAppState>("open_desktop_path", withWindowLabel({ path }));
 
+/** Closing the window, quitting and Window > Reload wait for the page to save. */
+export type Leave = "close" | "reload";
+
+export const leaveWindow = (asked: Leave) => tauriInvoke<void>("leave_window", { asked });
+
+export const stayInWindow = () => tauriInvoke<void>("stay_in_window");
+
 export const openRecentWiki = (id: string) => tauriInvoke<SharedAppState>("open_recent_wiki", withWindowLabel({ id }));
 
 export const listMobileWikis = () => tauriInvoke<WikiSummary[]>("list_mobile_wikis");
@@ -156,8 +163,22 @@ export const pluginReview = (title: string) => tauriInvoke<PluginReview>("plugin
 export const approvePlugin = (title: string, hash: string) =>
   tauriInvoke<void>("approve_plugin", withWindowLabel({ title, hash }));
 
-/** Saves a plugin pack as a `.json` file the user picks. Resolves with the path, or null if cancelled. */
-export const exportPlugin = (title: string) => tauriInvoke<string | null>("export_plugin", withWindowLabel({ title }));
+/** Downloads a plugin pack in the format of the desktop's `export_plugin`. */
+const downloadPlugin = async (title: string) => {
+  const { bag: _bag, revision: _revision, ...pack } = await twGetTiddler(title);
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify([pack], null, 2)], { type: "application/json" }));
+  link.download = `${title.split("/").pop()}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+  return link.download;
+};
+
+/** Saves a plugin pack as a `.json` file: a path the user picks (null if cancelled), or a download on the web. */
+export const exportPlugin = (title: string) => {
+  if (import.meta.env.MODE === "web") return downloadPlugin(title);
+  return tauriInvoke<string | null>("export_plugin", withWindowLabel({ title }));
+};
 
 export type BabelLang = "sh" | "bash" | "python" | "node";
 
@@ -747,6 +768,9 @@ export const syncJoin = (remoteWikiId: string) => tauriInvoke<void>("sync_join",
 
 /** Web only: after Save to account, keeps the browser's records under the account wiki `wikiId`. */
 export const webMoveToAccount = (wikiId: string) => tauriInvoke<void>("web_move_to_account", { wikiId });
+
+/** Web only: removes the open wiki's records from this browser. */
+export const webDeleteWiki = () => tauriInvoke<void>("web_delete_wiki", {});
 
 /** Runs one push/pull round for the open wiki. */
 export const syncNow = () => tauriInvoke<SyncReport>("sync_now", withWindowLabel());

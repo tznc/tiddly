@@ -10,6 +10,7 @@ import { NoteKind } from "../components/note-type-icon";
 import { listNoteTypes, NEW_NOTE_EVENT, noteTypeOf, type NoteType, type NoteTypeWiki } from "../lib/note-types";
 import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
 import type { TwRequire } from "../lib/tw-widget";
+import { useDebouncedValue } from "../lib/use-debounced-value";
 
 declare const $tw: {
   browser: boolean;
@@ -36,10 +37,16 @@ interface PaletteProps {
   navigate: (title: string) => void;
 }
 
+const SEMANTIC_SEARCH_DELAY_MS = 150;
+
 function Palette({ navigate }: PaletteProps): ReactElement {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  // Each semantic search scans every note in Rust, so wait for typing to pause.
+  const searchQuery = useDebouncedValue(query, SEMANTIC_SEARCH_DELAY_MS);
   const [semanticResults, setSemanticResults] = useState<SemanticSearchResult[]>([]);
+  // The text `semanticResults` is for; the input can be ahead of it.
+  const [semanticQuery, setSemanticQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [semanticFailed, setSemanticFailed] = useState(false);
   const entries = useMemo(() => buildSearchEntries($tw.wiki), [open]);
@@ -82,7 +89,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
 
   useEffect(() => {
     if (!open || pending) return;
-    const trimmed = query.trim();
+    const trimmed = searchQuery.trim();
     if (!trimmed) {
       setSemanticResults([]);
       setSearching(false);
@@ -115,6 +122,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
       .then((response: { results: SemanticSearchResult[] }) => {
         if (cancelled) return;
         setSemanticResults(response.results ?? []);
+        setSemanticQuery(trimmed);
         setSemanticFailed(false);
       })
       .catch(() => {
@@ -129,7 +137,7 @@ function Palette({ navigate }: PaletteProps): ReactElement {
     return () => {
       cancelled = true;
     };
-  }, [open, query, pending]);
+  }, [open, searchQuery, pending]);
 
   const lowered = query.trim().toLowerCase();
   const lexicalResults = lowered
@@ -138,7 +146,8 @@ function Palette({ navigate }: PaletteProps): ReactElement {
       })
     : entries;
 
-  const visibleSemantic = semanticResults.slice(0, 25);
+  // Until the search for the typed text returns, list its title and text matches.
+  const visibleSemantic = semanticQuery === query.trim() ? semanticResults.slice(0, 25) : [];
   const visibleLexical = lexicalResults.slice(0, 25);
   const matches = (label: string) => label.toLowerCase().includes(lowered);
   const commands = listPaletteCommands($tw as unknown as Record<string, unknown>).filter(

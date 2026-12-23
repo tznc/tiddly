@@ -20,7 +20,9 @@ import {
   collabMyInvites,
 } from "../lib/api";
 import { supabase } from "./auth";
+import { removeBrowserWiki } from "../web/browser-wikis";
 import { isAccountWiki, openedWiki, switchToAccountWiki } from "../web/open-wiki";
+import { onWikiMessage } from "../wiki/plugins/lib/messages";
 import { completeSignIn, startGoogleSignIn } from "./oauth";
 import { SyncPanel, type SyncPanelActions } from "./SyncPanel";
 import { useSync } from "./SyncProvider";
@@ -48,11 +50,10 @@ export const SyncPanelHost = () => {
   useEffect(() => {
     const unlisten = listen(OPEN_SYNC_EVENT, () => setOpen(true));
     // The wiki iframe asks for it too, e.g. the AI plugin's upgrade prompt.
-    const onMessage = (event: MessageEvent) => event.data?.type === "tiddly:open-sync" && setOpen(true);
-    window.addEventListener("message", onMessage);
+    const stop = onWikiMessage(({ type }) => type === "tiddly:open-sync" && setOpen(true));
     return () => {
       void unlisten.then((fn) => fn());
-      window.removeEventListener("message", onMessage);
+      stop();
     };
   }, []);
 
@@ -110,10 +111,19 @@ export const SyncPanelHost = () => {
     acceptInvite: collabAcceptInvite,
     enable: async () => {
       const saved: unknown = await command(syncEnable);
-      // On the web the unsaved wiki becomes the account wiki: reopen on its address.
+      // On the web the browser wiki becomes the account wiki: reopen on its address.
       if (isWeb) {
         const { wikiId } = saved as { wikiId: string };
-        await switchToAccountWiki(wikiId, webMoveToAccount, client, async (url) => window.location.assign(url));
+        await switchToAccountWiki(
+          wikiId,
+          {
+            move: webMoveToAccount,
+            forget: () => removeBrowserWiki(localStorage, openedWiki.id),
+            // Replaced, so that Back does not return to an address that is empty now.
+            go: (url) => window.location.replace(url),
+          },
+          client,
+        );
       }
     },
     listWikis: async () => {
