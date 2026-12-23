@@ -6,6 +6,6 @@ description: Pan the open canvas to this tiddler's card
 \whitespace trim
 <$list filter="[{$:/state/tiddly-canvas/open}indexes[]match<currentTiddler>]" variable="onCanvas">
 <$button set="$:/state/tiddly-canvas/locate" setTo=<<currentTiddler>> tooltip="Locate on canvas" aria-label="Locate on canvas" class="tc-btn-invisible">
-{{$:/core/images/layout-button}}
+{{$:/plugins/tiddly-canvas/images/locate}}
 </$button>
 </$list>
