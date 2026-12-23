@@ -592,7 +592,7 @@ function Header({
         aria-label="Open command menu"
         data-tiddly-part="header:search"
       >
-        <Search aria-hidden className="tb-search-ico" size={13} />
+        <Search aria-hidden className="tb-search-ico shrink-0" size={13} />
         <span>Search, jump, or run a command…</span>
         <span className="kbd">⌘K</span>
       </button>
