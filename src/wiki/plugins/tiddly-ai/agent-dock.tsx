@@ -16,6 +16,7 @@ import { NativeSelect, NativeSelectOption } from "../components/ui/native-select
 import { Spinner } from "../components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
+import { useIsMobile } from "../hooks/use-mobile";
 import type { AgentChat, AgentStore } from "./agent-store";
 import type { AiProvider, AiProviderStatus, ByokProvider, TiddlyAiApi } from "./client";
 import { OptionsCard } from "./options-card";
@@ -441,6 +442,7 @@ export function AgentDock({
 }): ReactElement {
   const chats = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [expanded, setExpanded] = useState(false);
+  const isMobile = useIsMobile();
   const [showSettings, setShowSettings] = useState(false);
   const working = chats.filter((chat) => chat.running).length;
   const orchestrator = chats.find((chat) => chat.kind === "orchestrator");
@@ -448,10 +450,15 @@ export function AgentDock({
   const others = chats.filter((chat) => chat.kind !== "orchestrator");
 
   // Chats end with the page and ids start again, so the title has to match too.
-  const openTask = ({ title, chatId }: { title: string; chatId: string }) =>
-    others.some((chat) => chat.id === chatId && chat.kind === "task" && chat.title === title)
-      ? store.setOpen(chatId, true)
-      : onOpenNote?.(title);
+  const openTask = ({ title, chatId }: { title: string; chatId: string }) => {
+    if (others.some((chat) => chat.id === chatId && chat.kind === "task" && chat.title === title)) {
+      store.setOpen(chatId, true);
+      return;
+    }
+    // On a phone the open dock would cover the note.
+    if (isMobile) setExpanded(false);
+    onOpenNote?.(title);
+  };
 
   return (
     <div className="pointer-events-none fixed bottom-0 right-4 z-40 flex flex-row-reverse items-end gap-2">
