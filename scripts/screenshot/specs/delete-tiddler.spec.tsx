@@ -2,14 +2,14 @@ import path from "node:path";
 import { render, waitFor } from "@testing-library/react";
 import { it, expect } from "vitest";
 import App from "../../../src/App";
-import { TestWiki, Verifier } from "../../../tests/test-utils";
+import { TestWiki, Verifier, WITHOUT_TRASH } from "../../../tests/test-utils";
 import { twPutTiddler } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
 it("captures deleting a tiddler through the real UI", async () => {
   render(<App />);
   const wiki = new TestWiki();
-  const { iframeDoc, iframeQueries, user } = await wiki.open();
+  const { iframeDoc, iframeQueries, user } = await wiki.open(WITHOUT_TRASH);
   await twPutTiddler("ToDelete", { text: "some content to delete" });
 
   await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
