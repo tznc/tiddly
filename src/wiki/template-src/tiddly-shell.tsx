@@ -1540,6 +1540,16 @@ function isEligibleFocusedTiddler(wiki: typeof $tw.wiki, title: string): boolean
   return !tiddler.fields["draft.of"];
 }
 
+/** The tiddler to show details for: a draft stands for the note it edits. "" on plugin pages and with nothing open. */
+function inspectedTitle(wiki: typeof $tw.wiki, title: string): string {
+  if (title === GRAPH_VIEW_TITLE) return title;
+  const draftOf = wiki.getTiddler(title)?.fields["draft.of"];
+  const note = typeof draftOf === "string" ? draftOf : title;
+  if (isEligibleFocusedTiddler(wiki, note)) return note;
+  // Until it is saved, a new note has only its draft.
+  return note !== title && !note.startsWith("$:/") ? title : "";
+}
+
 function getWordCount(text: string): number {
   const words = text.trim().match(/\S+/g);
   return words ? words.length : 0;
@@ -1675,22 +1685,25 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
 };
 
 /** The right-hand pane on desktop; on a phone, a sheet opened from a tiddler's More menu. */
-function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement {
+function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement | null {
   const isMobile = useIsMobile();
+  const title = inspectedTitle($tw.wiki, (isMobile && detailsTitle) || focusedTitle);
   if (!isMobile)
-    return <InspectorPanel focusedTitle={focusedTitle} navigate={navigate} className="w-[304px] shrink-0 border-l" />;
+    return title ? (
+      <InspectorPanel focusedTitle={title} navigate={navigate} className="w-[304px] shrink-0 border-l" />
+    ) : null;
   return (
-    <Sheet open={detailsTitle !== ""} onOpenChange={(open) => !open && closeDetails()}>
+    <Sheet open={detailsTitle !== "" && title !== ""} onOpenChange={(open) => !open && closeDetails()}>
       <SheetContent side="bottom" className="max-h-[75vh] gap-0 rounded-t-xl">
         <SheetHeader>
           <SheetTitle>Details</SheetTitle>
           <SheetDescription className="sr-only">Properties, tags and backlinks of this tiddler.</SheetDescription>
         </SheetHeader>
         <InspectorPanel
-          focusedTitle={detailsTitle || focusedTitle}
-          navigate={(title) => {
+          focusedTitle={title}
+          navigate={(target) => {
             closeDetails();
-            navigate(title);
+            navigate(target);
           }}
           className="min-h-0"
         />
@@ -1705,12 +1718,8 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
     return <GraphInspector navigate={navigate} />;
   }
   const wiki = $tw.wiki;
-  const hasFocus = isEligibleFocusedTiddler(wiki, focusedTitle);
-
-  const effectiveTab = hasFocus ? tab : null;
-
-  const focused = hasFocus ? wiki.getTiddler(focusedTitle) : undefined;
-  const fields = focused?.fields ?? {};
+  const fields = wiki.getTiddler(focusedTitle)?.fields ?? {};
+  const name = String(fields["draft.title"] ?? focusedTitle);
   const rawText = String(fields.text ?? "");
   const wordCount = getWordCount(rawText);
 
@@ -1719,47 +1728,35 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
   const createdTimestamp = formatInspectorTimestamp(fields.created);
   const modifiedTimestamp = formatInspectorTimestamp(fields.modified);
 
-  const backlinkTitles = hasFocus
-    ? wiki
-        .getTiddlerBacklinks(focusedTitle)
-        .filter((title) => isEligibleFocusedTiddler(wiki, title))
-        .sort((a, b) => a.localeCompare(b))
-    : [];
+  const backlinkTitles = wiki
+    .getTiddlerBacklinks(focusedTitle)
+    .filter((title) => isEligibleFocusedTiddler(wiki, title))
+    .sort((a, b) => a.localeCompare(b));
 
   return (
     <aside className={cn("flex flex-col overflow-hidden border-border bg-background", className)}>
       <Tabs className="insp-tabs">
-        <TabsTrigger
-          active={effectiveTab === "info"}
-          className="insp-tab"
-          disabled={!hasFocus}
-          onClick={() => setTab("info")}
-        >
+        <TabsTrigger active={tab === "info"} className="insp-tab" onClick={() => setTab("info")}>
           <InfoIcon /> Info
         </TabsTrigger>
-        <TabsTrigger
-          active={effectiveTab === "links"}
-          className="insp-tab"
-          disabled={!hasFocus}
-          onClick={() => setTab("links")}
-        >
+        <TabsTrigger active={tab === "links"} className="insp-tab" onClick={() => setTab("links")}>
           <LinkIcon /> Backlinks <Badge className="ct">{backlinkTitles.length}</Badge>
         </TabsTrigger>
       </Tabs>
 
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {effectiveTab === "info" && (
+        {tab === "info" && (
           <>
             <Card className="insp-sect">
               <CardHeader className="insp-sect-hd">Properties</CardHeader>
               <CardContent>
                 <div className="insp-row">
                   <span className="k">Title</span>
-                  <span className="v">{focusedTitle}</span>
+                  <span className="v">{name}</span>
                 </div>
                 <div className="insp-row">
                   <span className="k">Path</span>
-                  <span className="v mono">{focusedTitle}</span>
+                  <span className="v mono">{name}</span>
                 </div>
                 <div className="insp-row">
                   <span className="k">Type</span>
@@ -1802,7 +1799,7 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
           </>
         )}
 
-        {effectiveTab === "links" && (
+        {tab === "links" && (
           <Card className="insp-sect">
             <CardHeader className="insp-sect-hd">{backlinkTitles.length} references</CardHeader>
             <CardContent>
@@ -1827,8 +1824,6 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
             </CardContent>
           </Card>
         )}
-
-        {!hasFocus && <div className="p-4 text-[11.5px] text-muted-foreground">Open a tiddler to see its details.</div>}
       </div>
     </aside>
   );
