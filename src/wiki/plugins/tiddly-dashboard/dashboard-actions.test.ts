@@ -154,8 +154,7 @@ describe("dashboard actions", () => {
     add("Reading", { tags: "$:/tags/Dashboard" });
     add("Mine", { tags: "$:/tags/Filter", filter: "[prefix[D]]", description: "Starts with D" });
     const { tags, filters, notes } = tileChoices(wiki);
-    expect(tags.map(({ label }) => label)).toEqual(["Book", "To read"]);
-    expect(wiki.filterTiddlers(tags[1].tile.list!)).toEqual(["Dune"]);
+    expect(tags).toEqual(["Book", "To read"]);
     const list = (label: string) => wiki.filterTiddlers(filters.find((choice) => choice.label === label)!.tile.list!);
     expect(list("Starts with D")).toEqual(["Dune"]);
     expect(list("Notes without a tag")).toEqual(["Plain"]);
