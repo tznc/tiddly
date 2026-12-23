@@ -32,6 +32,8 @@ export interface CalendarWikiAdapter {
   navigate(title: string): void;
   /** Tiddlers tagged for the `calendar-views` anchor, shown as tabs after Events. */
   listViews(): { title: string; caption: string }[];
+  /** The view whose link opened the page, once. */
+  takeRequestedView(): string | null;
   /** Renders a view tiddler into `container`; returns a cleanup function. */
   mountView(container: HTMLElement, title: string): () => void;
 }
@@ -394,6 +396,9 @@ function ViewHost({ title, mount }: { title: string; mount: CalendarWikiAdapter[
   return <div ref={ref} data-tiddly-part="calendar:view" />;
 }
 
+/** Tells an open Calendar page that a link to one of its views was followed. */
+export const CALENDAR_VIEW_REQUESTED_EVENT = "tiddly-calendar:view-requested";
+
 export interface CalendarPageProps {
   wiki: CalendarWikiAdapter;
 }
@@ -406,7 +411,13 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   const [pendingImportPaths, setPendingImportPaths] = useState<string[] | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [activeSource, setActiveSource] = useState<string | "all">("all");
-  const [activeView, setActiveView] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState(() => wiki.takeRequestedView());
+
+  useEffect(() => {
+    const showRequested = () => setActiveView(wiki.takeRequestedView());
+    window.addEventListener(CALENDAR_VIEW_REQUESTED_EVENT, showRequested);
+    return () => window.removeEventListener(CALENDAR_VIEW_REQUESTED_EVENT, showRequested);
+  }, [wiki]);
 
   useEffect(() => {
     const handler = () => setRefreshToken((token) => token + 1);
