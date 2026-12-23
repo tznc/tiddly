@@ -19,8 +19,9 @@ export const loadSceneRenderer = (require: (title: string) => unknown): RenderSc
   } catch {
     return null;
   }
-  // Exports use the light theme, like the exported pages.
-  return async (sceneText) => (await lib.renderSvg(parseScene(sceneText), false)).outerHTML;
+  // Exports use the light theme, like the exported pages. `outerHTML` would write HTML, such as
+  // `&nbsp;`, which stops the whole picture from showing.
+  return async (sceneText) => new XMLSerializer().serializeToString(await lib.renderSvg(parseScene(sceneText), false));
 };
 
 export const collectDrawingSvgs = async (
