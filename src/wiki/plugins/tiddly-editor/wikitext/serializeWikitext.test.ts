@@ -157,3 +157,71 @@ it("keeps a heading in a quote a heading", () => {
   const saved = serializeDocToWikitext({ type: "doc", content: [{ type: "blockquote", content: [heading] }] });
   expect(saved).toBe("<<<\n! Title\n<<<");
 });
+
+type Styled = [text: string, ...marks: string[]];
+
+const HOME = { type: "link", attrs: { href: "Home" } };
+const styled = ([value, ...marks]: Styled): WikiNodeJSON => ({
+  type: "text",
+  text: value,
+  marks: marks.map((mark) => (mark === "link" ? HOME : { type: mark })),
+});
+const save = (...spans: Styled[]): string =>
+  serializeDocToWikitext({ content: [{ type: "paragraph", content: spans.map(styled) }] });
+
+describe("saving marks", () => {
+  it.each([
+    "//''x''//",
+    "''don't'' stop",
+    "''a //b __c__ d// e'' f",
+    "''a //b//''//c//",
+    "https://a.b and https://c.d",
+    "''see https://a.b now''",
+    "``a ` b`` and ''a `b` c''",
+    "''[[Home]]'' and //[[the ''page''|Home]]//",
+    "''a<br>b'' and ''[img[x]]''",
+    "''a // b''",
+    "@@.cls a ''b''@@",
+  ])("gives %s back unchanged", (source) => {
+    expect(parseWikitextToDoc(source).content[0].type).toBe("paragraph");
+    expect(roundTrip(source)).toBe(source);
+  });
+
+  it.each([
+    ["''a ''//''b''//'' c''", "''a //b// c''"],
+    ["//''Note''//// the rest//", "//''Note'' the rest//"],
+    ["''//a//''", "//''a''//"],
+    ["``a``", "`a`"],
+  ])("opens %s as text and saves the same marks", (source, saved) => {
+    expect(parseWikitextToDoc(source).content[0].type).toBe("paragraph");
+    expect(roundTrip(source)).toBe(saved);
+    expect(roundTrip(saved)).toBe(saved);
+  });
+
+  it("keeps a paragraph whole when nesting its marks another way would move them", () => {
+    const source = "''a/''//''b''//";
+    expect(parseWikitextToDoc(source).content).toEqual([{ type: "htmlBlock", attrs: { source } }]);
+  });
+
+  it("nests marks around the longest stretch, whatever order the editor lists them in", () => {
+    expect(save(["a ", "italic"], ["b", "bold", "italic"], [" c", "italic"])).toBe("//a ''b'' c//");
+    expect(save(["a", "bold", "italic"], [" b", "italic"])).toBe("//''a'' b//");
+  });
+
+  it("puts marks around a link, because TiddlyWiki shows them as text inside one", () => {
+    expect(save(["x", "link", "bold"])).toBe("''[[x|Home]]''");
+    expect(save(["a ", "link"], ["b", "link", "italic"])).toBe("[[a |Home]]//[[b|Home]]//");
+  });
+
+  it("saves code that holds a backtick", () => {
+    expect(save(["a ` b", "code"])).toBe("``a ` b``");
+  });
+
+  it("saves an address so that it does not swallow the end of a mark", () => {
+    const saved = save(["see https://a.b", "italic"], [" now"]);
+    expect(saved).toBe("//see [[https://a.b]]// now");
+    expect(roundTrip(saved)).toBe(saved);
+    expect(save(["$:/SiteTitle", "italic"])).toBe("//[[$:/SiteTitle]]//");
+    expect(save(["https://a.b", "bold"])).toBe("''https://a.b''");
+  });
+});
