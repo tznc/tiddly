@@ -6,6 +6,8 @@ description: Host a public TiddlyWiki on pub.tiddly.app, choose pages or interac
 
 Publishing puts a public version of your wiki at `https://pub.tiddly.app/<username>/<address>/`. Anyone with the URL can read it. Search engines may index it. For access restricted to named readers use [private sharing](./share.md).
 
+Start from **File → Publish to the Web…**, or choose **Publish to the web…** in the wiki menu or the command palette. The web app cannot publish yet.
+
 ## Choose an address and format
 
 1. In the desktop app open **File → Publish to the Web…**. The dialog names the open wiki or sub wiki. If prompted, choose **Sign in to publish**.
@@ -25,7 +27,7 @@ In **Leave out tiddlers tagged**, enter comma-separated tag names. The initial v
 
 Review the public list and expand the left-out count. Drafts and system titles are excluded from the ordinary page list. Some settings, global macros and other support tiddlers can still contribute to the rendered site. Check [what readers can see](./privacy.md) and remove confidential information from included text, links, fields and attachments.
 
-Choose **Publish** only when the selection is ready. Wait for **Live at**, select **Copy link** and open the link in a signed-out browser. Check the home page, a deep link, images and any templates. Desktop-only widgets may be unavailable. If this is your first publication, [practice without going live](./publication-rehearsal.md).
+Choose **Publish** only when the selection is ready. Wait for **Live at**, select **Copy link** and open the link in a signed-out browser. Check the home page, a deep link, images and any templates. Drawings show as pictures. Parts that only work in the app, such as the calendar, show a short note on the site instead. The dialog lists those tiddlers below **Live at**. If this is your first publication, [practice without going live](./publication-rehearsal.md).
 
 ## Update or remove a site
 

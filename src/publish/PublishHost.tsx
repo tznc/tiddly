@@ -1,19 +1,19 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 
 import { publishTiddlers, publishUploadProgress, subwikiList } from "../lib/api";
 import { supabase } from "../sync/auth";
 import { addressFor } from "./address";
-import { claimUsername, publishWiki, unpublishWiki, type PublishOptions } from "./client";
+import { claimUsername, publishWiki, unpublishWiki, type PublishOptions, type PublishResult } from "./client";
 import { listPublished, type PublishedWiki, supabasePublishDeps } from "./deps";
 import { readMemory, updateMemory } from "./memory";
-import { PublishDialog, type PublishProgress } from "./PublishDialog";
-import { defaultHome, selectTiddlers, type Fields, type Selection } from "./site";
+import { PublishDialog, type PublishProgress, type WikiSnapshot } from "./PublishDialog";
+import { defaultHome, selectTiddlers, type Fields } from "./site";
 
 /** Emitted by the native File > Publish… menu item. */
 export const OPEN_PUBLISH_EVENT = "open-publish";
 
-const wikiIframe = () => document.querySelector<HTMLIFrameElement>('iframe[title="TiddlyWiki"]');
+const wikiIframe = () => document.querySelector<HTMLIFrameElement>('iframe[aria-label="TiddlyWiki"]');
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The open sub wiki with its name, or the main wiki with its title. */
@@ -30,14 +30,12 @@ export const PublishHost = ({ wikiId }: { wikiId: string }) => {
   const [signedIn, setSignedIn] = useState(false);
   const [username, setUsername] = useState<string | null>(null);
   const [published, setPublished] = useState<PublishedWiki[]>([]);
-  const [tiddlers, setTiddlers] = useState<Fields[]>([]);
+  const [snapshot, setSnapshot] = useState<WikiSnapshot | null>(null);
   const [wiki, setWiki] = useState({ key: wikiId, name: "" });
   const [saved, setSaved] = useState<PublishOptions | null>(null);
   const [conflict, setConflict] = useState<{ options: PublishOptions; madeBy?: string } | null>(null);
-  const [selection, setSelection] = useState<Selection | null>(null);
-  const [home, setHome] = useState("");
   const [progress, setProgress] = useState<PublishProgress | null>(null);
-  const [result, setResult] = useState<string | null>(null);
+  const [result, setResult] = useState<PublishResult | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -63,29 +61,29 @@ export const PublishHost = ({ wikiId }: { wikiId: string }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const preview = (all: Fields[], excludeTags: string[]) => {
-    const next = selectTiddlers(all, excludeTags);
-    setSelection(next);
-    setHome(deps ? defaultHome(deps.tw(), all, next.included) : "");
-  };
-
-  useEffect(() => {
-    if (!open) return;
+  // Before the browser paints, so the list from last time never shows.
+  useLayoutEffect(() => {
+    if (!open || !deps) return;
+    let current = true;
     setResult(null);
     setError(null);
     // The last list can be another sub wiki's, so nothing is published until this one is read.
-    setSelection(null);
+    setSnapshot(null);
     refresh().catch((e) => setError(message(e)));
     publishTiddlers()
-      .then(async (all) => {
-        const opened = await openWiki(wikiId, all);
+      .then(async (tiddlers) => {
+        const opened = await openWiki(wikiId, tiddlers);
+        if (!current) return;
         const last = readMemory().wikis[opened.key] ?? null;
+        const tw = deps.tw();
         setWiki(opened);
-        setSaved(last);
-        setTiddlers(all);
-        preview(all, last?.excludeTags ?? ["private"]);
+        setSaved((old) => (JSON.stringify(old) === JSON.stringify(last) ? old : last));
+        setSnapshot({ tiddlers, defaultHome: (included) => defaultHome(tw, tiddlers, included) });
       })
-      .catch((e) => setError(message(e)));
+      .catch((e) => current && setError(message(e)));
+    return () => {
+      current = false;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, refresh]);
 
@@ -116,8 +114,10 @@ export const PublishHost = ({ wikiId }: { wikiId: string }) => {
         return setConflict({ options, madeBy: owner?.name });
       }
       // The default home page follows the wiki, so only another choice is kept.
+      const { included } = selectTiddlers(snapshot?.tiddlers ?? [], options.excludeTags);
+      const home = options.home === snapshot?.defaultHome(included) ? undefined : options.home;
       updateMemory((m) => {
-        m.wikis[wiki.key] = { ...options, home: options.home === home ? undefined : options.home };
+        m.wikis[wiki.key] = { ...options, home };
       });
       // Upload progress lives in Rust; poll it while files go up.
       let uploading = false;
@@ -129,11 +129,13 @@ export const PublishHost = ({ wikiId }: { wikiId: string }) => {
         );
       }, 300);
       try {
-        const url = await publishWiki(deps, options, ({ step }) => {
+        // Upload the tiddlers the preview lists, not whatever the wiki holds by now.
+        const previewed = { ...deps, tiddlers: () => Promise.resolve(snapshot?.tiddlers ?? []) };
+        const done = await publishWiki(previewed, options, ({ step }) => {
           uploading = step === "uploading";
           setProgress({ step });
         });
-        setResult(url);
+        setResult(done);
         updateMemory((m) => {
           m.sites[site] = { wiki: wiki.key, name: wiki.name };
         });
@@ -153,12 +155,11 @@ export const PublishHost = ({ wikiId }: { wikiId: string }) => {
       username={username}
       wikiName={wiki.name}
       defaultSlug={addressFor(wiki.name)}
-      defaultHome={home}
       saved={saved}
       ownSlugs={published.map((s) => s.slug).filter((slug) => sites[`${username}/${slug}`]?.wiki === wiki.key)}
       conflict={conflict && { slug: conflict.options.slug, madeBy: conflict.madeBy }}
       published={published}
-      selection={selection}
+      snapshot={snapshot}
       progress={progress}
       result={result}
       error={error}
@@ -167,7 +168,6 @@ export const PublishHost = ({ wikiId }: { wikiId: string }) => {
         window.postMessage({ type: "tiddly:open-sync" }, "*");
       }}
       onClaim={(name) => run(async () => setUsername(await claimUsername(deps, name)))}
-      onPreview={(tags) => preview(tiddlers, tags)}
       onPublish={onPublish}
       onReplace={() => conflict && void onPublish(conflict.options, true)}
       onKeep={() => setConflict(null)}
