@@ -44,9 +44,8 @@ describe("scanPack", () => {
     ]);
   });
 
-  // TiddlyWiki does not look at the type of a module in a plugin before it runs it.
   it.each(["", "text/plain", "application/json", "text/css", "image/png"])(
-    "reads a module of type '%s' as code",
+    "reads a module of type '%s' as code, which TiddlyWiki runs",
     (type) => {
       expect(kinds(script("eval(x)", { type }))).toContain("code");
     },
