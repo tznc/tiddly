@@ -9,6 +9,7 @@ import { listPaletteCommands, type PaletteCommand } from "./commands";
 import { JOURNAL_VIEW_TITLE } from "../tiddly-journal/journal-core";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
 import type { TwRequire } from "../lib/tw-widget";
+import { NAME_NOTE_TITLE } from "../shared-utils";
 
 declare const $tw: {
   browser: boolean;
@@ -388,12 +389,10 @@ class CmdkWidget extends BaseWidget {
   // note is just: ensure the tiddler exists, then navigate to it.
   private createNewNote = (): void => {
     const untitledTitle = getUntitledNoteTitle();
-    const existingTitle = findExistingUntitledTitle($tw.wiki, untitledTitle);
-    if (existingTitle) {
-      this.navigate(existingTitle);
-      return;
+    if (!findExistingUntitledTitle($tw.wiki, untitledTitle)) {
+      $tw.wiki.addTiddler(new $tw.Tiddler({ title: untitledTitle, text: "", type: "text/vnd.tiddlywiki" }));
     }
-    $tw.wiki.addTiddler(new $tw.Tiddler({ title: untitledTitle, text: "", type: "text/vnd.tiddlywiki" }));
+    $tw.wiki.addTiddler(new $tw.Tiddler({ title: NAME_NOTE_TITLE, text: untitledTitle }));
     this.navigate(untitledTitle);
   };
 
