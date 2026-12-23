@@ -271,7 +271,7 @@ it("uploads the images that public tiddlers show, and no other", async () => {
   expect(within(pub).getByText("Trip")).toBeTruthy();
   expect(within(pub).queryByText("Photo")).toBeNull();
   await userEvent.setup().click(within(dialog).getByRole("button", { name: "Publish" }));
-  await within(dialog).findByRole("link", { name: "https://pub.tiddly.app/alice/notes/" });
+  await within(dialog).findByRole("button", { name: "Republish" });
 
   expect(uploads.filter((u) => u.tiddler).map((u) => [u.tiddler, u.url])).toEqual([
     ["Photo", "https://r2.test/images/photo.png"],
