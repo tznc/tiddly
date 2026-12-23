@@ -50,10 +50,9 @@ export default function Home(): ReactNode {
             </Link>
           </div>
           <ul className={styles.platforms} aria-label="Platforms">
-            {PLATFORMS.map(({name, preview}) => (
+            {PLATFORMS.map(({ name, preview }) => (
               <li key={name}>
-                {name}
-                {preview ? <span className={styles.preview}>Preview</span> : null}
+                {name} {preview ? <span className={styles.preview}>Preview</span> : null}
               </li>
             ))}
           </ul>
