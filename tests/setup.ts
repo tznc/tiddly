@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { configure, getConfig } from "@testing-library/dom";
+import { cleanup } from "@testing-library/react";
 // import * as matchers from "@testing-library/jest-dom/matchers";
 import { afterEach, beforeEach, vi } from "vitest";
 // type CommandHandler = (args?: Record<string, unknown>) => unknown | Promise<unknown>;
@@ -105,6 +106,12 @@ vi.mock("@tauri-apps/api/event", () => ({
   listen: listenMock,
 }));
 
+/** The plugin bundles its own `@tauri-apps/api`, which the mocks above do not reach. */
+vi.mock("@tauri-apps/plugin-deep-link", () => ({
+  getCurrent: vi.fn(async () => null),
+  onOpenUrl: vi.fn(async () => () => {}),
+}));
+
 let prevGetElementError: ReturnType<typeof getConfig>["getElementError"];
 let prevAsyncUtilTimeout: number;
 
@@ -128,6 +135,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  // Testing Library does not unmount by itself here, and a tree left mounted fails the run once jsdom is gone.
+  cleanup();
   configure({
     getElementError: prevGetElementError,
     asyncUtilTimeout: prevAsyncUtilTimeout,
