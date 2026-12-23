@@ -2,7 +2,10 @@ import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler, twReloadWikiStore } from "../../src/lib/api";
-import { TestWiki, waitForTiddlerSynced } from "../test-utils";
+import { ZETTELKASTEN_VIEW_TITLE } from "../../src/wiki/plugins/tiddly-zettelkasten/zettel-core";
+import { INBOX_VIEW_TITLE } from "../../src/wiki/plugins/tiddly-trash/trash-core";
+import { HOME_VIEW_TITLE } from "../../src/wiki/template-src/shell-home";
+import { openTitles, TestWiki, waitForTiddlerSynced } from "../test-utils";
 
 describe("home integration", () => {
   let wiki: TestWiki | undefined;
@@ -33,6 +36,34 @@ describe("home integration", () => {
     await notesWidget(iframeDoc).findByText("Home Visible Note");
   });
 
+  it("clicking a note card opens that note in place of Home", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await wiki.open();
+    await twPutTiddler("Home Card Note", { text: "home card body" });
+    await twReloadWikiStore();
+    await waitForTiddlerSynced(iframeWin, "Home Card Note");
+
+    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+    await user.click(await notesWidget(iframeDoc).findByRole("button", { name: "Home Card Note" }));
+
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual(["Home Card Note"]));
+  });
+
+  it.each([
+    ["Zettelkasten", ZETTELKASTEN_VIEW_TITLE],
+    ["Inbox", INBOX_VIEW_TITLE],
+  ])("the %s tile title on Home opens that page", async (label, viewTitle) => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeDoc, iframeQueries, user } = await wiki.open();
+
+    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
+    await user.click(await iframeQueries.findByRole("link", { name: label }));
+
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual([viewTitle]));
+  });
+
   it("pinning a note moves it into the Pinned section, out of Recent", async () => {
     render(<App />);
     wiki = new TestWiki();
@@ -61,6 +92,8 @@ describe("home integration", () => {
     const recentGrid = iframeDoc.querySelector(".home-note-grid-recent");
     expect(recentGrid?.textContent ?? "").not.toContain("Older Note");
     expect(recentGrid?.textContent).toContain("Newest Note");
+    const { $tw } = iframeWin as unknown as { $tw: { wiki: { getTiddlerList(title: string): string[] } } };
+    expect($tw.wiki.getTiddlerList("$:/StoryList")).toEqual([HOME_VIEW_TITLE]);
   });
 
   it("Customize panel can hide the Notes widget from Home", async () => {
@@ -138,19 +171,6 @@ describe("home integration", () => {
     expect(iframeQueries.queryByRole("link", { name: "Gone" })).toBeNull();
     await user.click(await iframeQueries.findByRole("link", { name: "Reading queue" }));
     await waitFor(() => expect(storyList(iframeWin)[0]).toBe("Reading page"));
-  });
-
-  it("opens a note from an Inbox row and from a Notes card", async () => {
-    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome({
-      "Call the printers": { text: "today", tags: "Inbox" },
-    });
-    const inbox = within(iframeDoc.querySelector(".home-inbox-widget") as HTMLElement);
-    await user.click(await inbox.findByRole("button", { name: "Call the printers" }));
-    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("Call the printers"));
-
-    await user.click(await iframeQueries.findByText("Home", { selector: "button *" }));
-    await user.click(await notesWidget(iframeDoc).findByRole("button", { name: "Call the printers" }));
-    await waitFor(() => expect(storyList(iframeWin)[0]).toBe("Call the printers"));
   });
 
   const scrolledRiver = (iframeDoc: Document): Element => {
