@@ -158,8 +158,12 @@ fn graph_root_never_gets_native_wiki_bookkeeping_files() {
         "no native tiddlers/ folder created inside a graph"
     );
 
-    let hidden_state_dir = graph_root.join("logseq").join("tiddly");
+    let hidden_state_dir = graph_root.join(".tiddly").join("tiddlers");
     assert!(hidden_state_dir.is_dir());
+    assert!(
+        !graph_root.join("logseq").join("tiddly").exists(),
+        "Logseq's config dir is left alone"
+    );
     let state_files: Vec<_> = fs::read_dir(&hidden_state_dir)
         .unwrap()
         .filter_map(|entry| entry.ok())

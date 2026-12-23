@@ -23,7 +23,6 @@ use super::AppResult;
 use crate::TwFields;
 
 const LOGSEQ_MARKER_DIR: &str = "logseq";
-const HIDDEN_STATE_SUBDIR: &str = "tiddly";
 pub(crate) const PAGES_DIR: &str = "pages";
 pub(crate) const JOURNALS_DIR: &str = "journals";
 pub(crate) const ASSETS_DIR: &str = "assets";
@@ -43,13 +42,6 @@ const BOOKKEEPING_FIELDS: [&str; 7] = [
 /// arbitrary markdown folders.
 pub(crate) fn is_graph(root_dir: &Path) -> bool {
     root_dir.join(LOGSEQ_MARKER_DIR).is_dir()
-}
-
-/// Where TW-internal `$:/`-prefixed state tiddlers live for a graph-backed
-/// wiki, kept out of `pages/`/`journals/` by reusing Logseq's own config
-/// folder convention.
-pub(crate) fn hidden_state_dir(graph_root: &Path) -> PathBuf {
-    graph_root.join(LOGSEQ_MARKER_DIR).join(HIDDEN_STATE_SUBDIR)
 }
 
 pub(crate) fn is_state_title(title: &str) -> bool {
