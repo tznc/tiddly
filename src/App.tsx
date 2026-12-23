@@ -13,6 +13,7 @@ import {
   type Leave,
   leaveWindow,
   openDesktopPath,
+  openNoteWindow,
   openRecentWiki,
   openSyncedWiki,
   switchWiki,
@@ -22,6 +23,7 @@ import {
   WikiSummary,
 } from "./lib/api";
 import { leaveWiki } from "./lib/leave-wiki";
+import { onWikiMessage } from "./wiki/plugins/lib/messages";
 import { listenInWindow } from "./lib/listen-in-window";
 
 /** Under the macOS title bar, screens scroll below it instead of behind the window buttons. */
@@ -68,6 +70,7 @@ function App() {
 
   // "Open in app" on the tiddly.app dashboard, and permalinks.
   useWikiDeepLinks(async ({ id, isSynced, hash }) => {
+    if (window.__TIDDLY_NOTE__ !== undefined) return;
     try {
       const next = await leaveWiki(iframeRef.current, () => (isSynced ? openSyncedWiki(id) : switchWiki(id)));
       flushSync(() => setSharedAppState(next));
@@ -76,6 +79,17 @@ function App() {
       toast.error(String(reason));
     }
   });
+
+  useEffect(
+    () =>
+      onWikiMessage(({ type, title }) => {
+        if (type === "tiddly:close-window") void saveAndLeave("close");
+        if (type !== "tiddly:open-note-window" || typeof title !== "string") return;
+        // The new window reads the note from the wiki's folder, so the last edits go there first.
+        leaveWiki(iframeRef.current, () => openNoteWindow(title)).catch((reason) => toast.error(String(reason)));
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (!import.meta.hot) return;

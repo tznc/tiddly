@@ -44,8 +44,10 @@ function wikiIframeSrc(disabledPlugins: string[]): string {
     typeof window !== "undefined" && window.__TIDDLY_WIKI_IFRAME_SRC__
       ? window.__TIDDLY_WIKI_IFRAME_SRC__
       : `${import.meta.env.BASE_URL}wiki/index.html`;
-  if (disabledPlugins.length === 0) return base;
-  return `${base}?disabledPlugins=${encodeURIComponent(JSON.stringify(disabledPlugins))}`;
+  // TiddlyWiki opens the note in the hash alone, in place of the default notes.
+  const note = window.__TIDDLY_NOTE__ === undefined ? "" : `#${encodeURIComponent(window.__TIDDLY_NOTE__)}`;
+  if (disabledPlugins.length === 0) return base + note;
+  return `${base}?disabledPlugins=${encodeURIComponent(JSON.stringify(disabledPlugins))}${note}`;
 }
 
 /**

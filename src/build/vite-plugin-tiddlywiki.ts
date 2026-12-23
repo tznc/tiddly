@@ -414,6 +414,7 @@ const tiddlersDir = path.join(generatedTemplateDir, "tiddlers");
 const generatedAdaptorTid = path.join(tiddlersDir, "tauri-syncadaptor.tid");
 const noteLinksSourceFile = path.join(buildDir, "..", "wiki", "template-src", "note-links.ts");
 const noteMenuSourceFile = path.join(buildDir, "..", "wiki", "template-src", "note-menu.ts");
+const noteWindowSourceFile = path.join(buildDir, "..", "wiki", "template-src", "note-window.ts");
 const generatedShellTid = path.join(tiddlersDir, "tiddly-shell.tid");
 const generatedLucideIconsTid = path.join(tiddlersDir, "tiddly-shell-lucide-icons.tid");
 const generatedTrashTid = path.join(tiddlersDir, "tiddly-trash.tid");
@@ -471,6 +472,7 @@ const watchTargets = [
   shellSourceFile,
   noteLinksSourceFile,
   noteMenuSourceFile,
+  noteWindowSourceFile,
   siteTitleMarkSourceFile,
   trashSourceFile,
   inboxSourceFile,

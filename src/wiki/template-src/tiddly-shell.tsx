@@ -31,6 +31,7 @@ import {
 import { installCoreConfirm } from "./core-confirm";
 import { installNoteLinks } from "./note-links";
 import { installNoteMenu } from "./note-menu";
+import { installNoteWindow } from "./note-window";
 import { runPreview } from "./plugin-preview";
 import { Anchor, HostWidget } from "../plugins/components/anchor";
 import { NewMenu } from "../plugins/components/new-menu";
@@ -2774,6 +2775,13 @@ if ($tw.browser) {
       address: () => (window.parent as Window).__TIDDLY_WIKI_ADDRESS__,
       onMessage: onShellMessage,
       post: (message) => window.parent.postMessage(message, "*"),
+    });
+    const shell = window.parent as Window;
+    installNoteWindow($tw as unknown as Parameters<typeof installNoteWindow>[0], {
+      note: shell.__TIDDLY_NOTE__,
+      canOpenWindows: Boolean(shell.__TIDDLY_NOTE_WINDOWS__),
+      openWindow: (title) => shell.postMessage({ type: "tiddly:open-note-window", title }, "*"),
+      closeWindow: () => shell.postMessage({ type: "tiddly:close-window" }, "*"),
     });
     installNoteMenu(
       (callback) => $tw.hooks?.addHook("th-page-refreshed", callback),
