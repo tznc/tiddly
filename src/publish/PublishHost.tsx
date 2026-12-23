@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 
-import { publishTiddlers, publishUploadProgress } from "../lib/api";
+import { publishTiddlers, publishUploadProgress, subwikiList } from "../lib/api";
 import { supabase } from "../sync/auth";
+import { addressFor } from "./address";
 import { claimUsername, publishWiki, unpublishWiki, type PublishOptions } from "./client";
 import { listPublished, type PublishedWiki, supabasePublishDeps } from "./deps";
-import { PublishDialog, type PublishProgress } from "./PublishDialog";
-import { pageSlugs, type Fields } from "./site";
+import { PublishDialog, type PublishProgress, type WikiSnapshot } from "./PublishDialog";
+import { defaultHome, type Fields } from "./site";
 
 /** Emitted by the native File > Publish… menu item. */
 export const OPEN_PUBLISH_EVENT = "open-publish";
@@ -14,13 +15,11 @@ export const OPEN_PUBLISH_EVENT = "open-publish";
 const wikiIframe = () => document.querySelector<HTMLIFrameElement>('iframe[title="TiddlyWiki"]');
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
-const slugFor = (tiddlers: Fields[]) => {
-  const title = tiddlers.find((t) => t.title === "$:/SiteTitle")?.text?.trim() || "wiki";
-  return (
-    pageSlugs([title])
-      .get(title)!
-      .replace(/[^a-z0-9-]/g, "") || "wiki"
-  );
+/** The open sub wiki's name, or the main wiki's title. */
+const openWikiName = async (tiddlers: Fields[]) => {
+  const { activeSubwikiId, subwikis } = await subwikiList();
+  const subwiki = subwikis.find((w) => w.id === activeSubwikiId);
+  return subwiki?.name ?? tiddlers.find((t) => t.title === "$:/SiteTitle")?.text?.trim() ?? "";
 };
 
 /** Binds the publish dialog to Supabase, the publish client and the open wiki. */
@@ -29,8 +28,8 @@ export const PublishHost = () => {
   const [signedIn, setSignedIn] = useState(false);
   const [username, setUsername] = useState<string | null>(null);
   const [published, setPublished] = useState<PublishedWiki[]>([]);
-  const [tiddlers, setTiddlers] = useState<Fields[] | null>(null);
-  const [defaultSlug, setDefaultSlug] = useState("wiki");
+  const [snapshot, setSnapshot] = useState<WikiSnapshot | null>(null);
+  const [wikiName, setWikiName] = useState("");
   const [progress, setProgress] = useState<PublishProgress | null>(null);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -59,23 +58,25 @@ export const PublishHost = () => {
   }, []);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !deps) return;
     let current = true;
     setResult(null);
     setError(null);
-    setTiddlers(null);
+    setSnapshot(null);
     refresh().catch((e) => setError(message(e)));
-    publishTiddlers().then(
-      (all) => {
+    publishTiddlers()
+      .then(async (tiddlers) => {
+        const name = await openWikiName(tiddlers);
         if (!current) return;
-        setTiddlers(all);
-        setDefaultSlug(slugFor(all));
-      },
-      (e) => setError(message(e)),
-    );
+        const tw = deps.tw();
+        setWikiName(name);
+        setSnapshot({ tiddlers, defaultHome: (included) => defaultHome(tw, tiddlers, included) });
+      })
+      .catch((e) => current && setError(message(e)));
     return () => {
       current = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, refresh]);
 
   if (!supabase || !deps) return null;
@@ -104,16 +105,17 @@ export const PublishHost = () => {
       }, 300);
       try {
         // Upload the tiddlers the preview lists, not whatever the wiki holds by now.
-        const previewed = { ...deps, tiddlers: () => Promise.resolve(tiddlers ?? []) };
+        const previewed = { ...deps, tiddlers: () => Promise.resolve(snapshot?.tiddlers ?? []) };
         const url = await publishWiki(previewed, options, ({ step }) => {
           uploading = step === "uploading";
           setProgress({ step });
         });
         setResult(url);
-        setPublished(await listPublished(supabase!));
       } finally {
         clearInterval(timer);
         setProgress(null);
+        // After a failure too: the address is taken, but nothing is live there yet.
+        await listPublished(supabase!).then(setPublished, () => {});
       }
     });
 
@@ -123,9 +125,10 @@ export const PublishHost = () => {
       onOpenChange={setOpen}
       signedIn={signedIn}
       username={username}
-      defaultSlug={defaultSlug}
+      wikiName={wikiName}
+      defaultSlug={addressFor(wikiName)}
       published={published}
-      tiddlers={tiddlers}
+      snapshot={snapshot}
       progress={progress}
       result={result}
       error={error}

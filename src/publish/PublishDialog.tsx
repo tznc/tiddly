@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   AlertDialog,
@@ -14,21 +14,29 @@ import { Button } from "../components/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/dialog";
 import { Input } from "../components/input";
 import { RadioGroup, RadioGroupItem } from "../components/radio-group";
+import { addressProblem } from "./address";
 import type { PublishMode, PublishOptions } from "./client";
 import type { PublishedWiki } from "./deps";
 import { type Fields, selectTiddlers } from "./site";
 
 export type PublishProgress = { step: "building" | "uploading" | "finishing"; done?: number; total?: number };
 
+export type WikiSnapshot = {
+  tiddlers: Fields[];
+  /** The home page until the user picks one; "" for the list of all tiddlers. */
+  defaultHome: (included: string[]) => string;
+};
+
 export interface PublishDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   signedIn: boolean;
   username: string | null;
+  wikiName: string;
   defaultSlug: string;
   published: PublishedWiki[];
   /** The wiki as it was when the dialog opened; null while it loads. */
-  tiddlers: Fields[] | null;
+  snapshot: WikiSnapshot | null;
   progress: PublishProgress | null;
   result: string | null;
   error: string | null;
@@ -40,6 +48,8 @@ export interface PublishDialogProps {
 
 const NAME = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const ORIGIN = "pub.tiddly.app";
+/** Big enough for a finger on a phone. */
+const TOUCH = "max-sm:h-11";
 const parseTags = (text: string) =>
   text
     .split(",")
@@ -79,30 +89,54 @@ const ClaimUsername = ({ onClaim }: { onClaim: (name: string) => Promise<void> }
       <Field id="publish-username" label="Username">
         <Input
           id="publish-username"
+          className={TOUCH}
           value={name}
           onChange={(e) => setName(e.target.value.toLowerCase())}
           autoComplete="off"
         />
       </Field>
       <p className="text-xs opacity-70">3–30 lowercase letters, digits and single hyphens.</p>
-      <Button type="submit" disabled={!valid}>
+      <Button type="submit" className={TOUCH} disabled={!valid}>
         Claim
       </Button>
     </form>
   );
 };
 
+const CopyLink = ({ url, name }: { url: string; name: string }) => {
+  const [label, setLabel] = useState("Copy link");
+  const copy = () =>
+    navigator.clipboard.writeText(url).then(
+      () => setLabel("Copied"),
+      () => setLabel("Copy failed"),
+    );
+  return (
+    <Button variant="outline" size="sm" className={TOUCH} aria-label={`${label}: ${name}`} onClick={() => void copy()}>
+      {label}
+    </Button>
+  );
+};
+
 export const PublishDialog = (props: PublishDialogProps) => {
-  const { username, tiddlers, progress, published } = props;
+  const { username, snapshot, progress, published } = props;
   const [slug, setSlug] = useState(props.defaultSlug);
   const [mode, setMode] = useState<PublishMode>("static");
   const [tagText, setTagText] = useState("private");
-  const [confirm, setConfirm] = useState<string | null>(null);
+  const [chosenHome, setChosenHome] = useState<string | null>(null);
+  const [confirm, setConfirm] = useState<PublishedWiki | null>(null);
   useEffect(() => setSlug(props.defaultSlug), [props.defaultSlug]);
-  const excludeTags = parseTags(tagText);
-  const selection = tiddlers && selectTiddlers(tiddlers, excludeTags);
+  const selection = useMemo(
+    () => snapshot && selectTiddlers(snapshot.tiddlers, parseTags(tagText)),
+    [snapshot, tagText],
+  );
+  const defaultHome = useMemo(
+    () => (snapshot && selection ? snapshot.defaultHome(selection.included) : ""),
+    [snapshot, selection],
+  );
   const busy = progress !== null;
-  const slugValid = NAME.test(slug) && slug.length <= 64;
+  const slugProblem = addressProblem(slug);
+  const homes = ["", ...(selection?.included ?? [])];
+  const home = chosenHome !== null && homes.includes(chosenHome) ? chosenHome : defaultHome;
 
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
@@ -110,12 +144,15 @@ export const PublishDialog = (props: PublishDialogProps) => {
         <DialogHeader>
           <DialogTitle>Publish to the web</DialogTitle>
           <DialogDescription>
-            Anyone with the link can read a published wiki, and search engines can find it.
+            This makes <strong>{props.wikiName || "this wiki"}</strong> public. Anyone with the link can read it, and
+            search engines can find it.
           </DialogDescription>
         </DialogHeader>
 
         {!props.signedIn ? (
-          <Button onClick={props.onSignIn}>Sign in to publish</Button>
+          <Button className={TOUCH} onClick={props.onSignIn}>
+            Sign in to publish
+          </Button>
         ) : !username ? (
           <ClaimUsername onClaim={props.onClaim} />
         ) : (
@@ -123,12 +160,18 @@ export const PublishDialog = (props: PublishDialogProps) => {
             <Field id="publish-slug" label="Address">
               <Input
                 id="publish-slug"
+                className={TOUCH}
                 value={slug}
                 disabled={busy}
+                aria-invalid={slugProblem !== null}
+                aria-describedby="publish-slug-help"
                 onChange={(e) => setSlug(e.target.value.toLowerCase())}
               />
-              <span className="text-xs opacity-70">
-                {ORIGIN}/{username}/{slug || "…"}/
+              <span
+                id="publish-slug-help"
+                className={slugProblem ? "text-xs text-destructive" : "text-xs break-all opacity-70"}
+              >
+                {slugProblem ?? `${ORIGIN}/${username}/${slug}/`}
               </span>
             </Field>
 
@@ -152,8 +195,30 @@ export const PublishDialog = (props: PublishDialogProps) => {
               </label>
             </RadioGroup>
 
+            <Field id="publish-home" label="Home page">
+              <select
+                id="publish-home"
+                className={`h-8 w-full min-w-0 rounded-lg border border-input bg-transparent px-2 text-base outline-none md:text-sm focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-50 ${TOUCH}`}
+                value={home}
+                disabled={busy}
+                onChange={(e) => setChosenHome(e.target.value)}
+              >
+                {homes.map((title) => (
+                  <option key={title} value={title}>
+                    {title || "A list of all tiddlers"}
+                  </option>
+                ))}
+              </select>
+            </Field>
+
             <Field id="publish-tags" label="Leave out tiddlers tagged">
-              <Input id="publish-tags" value={tagText} disabled={busy} onChange={(e) => setTagText(e.target.value)} />
+              <Input
+                id="publish-tags"
+                className={TOUCH}
+                value={tagText}
+                disabled={busy}
+                onChange={(e) => setTagText(e.target.value)}
+              />
             </Field>
 
             {!selection && !props.error && <p className="text-sm">Reading your tiddlers…</p>}
@@ -187,42 +252,63 @@ export const PublishDialog = (props: PublishDialogProps) => {
             )}
             {progress && <p className="text-sm">{progressText(progress)}</p>}
             {props.result && !busy && (
-              <p className="text-sm">
-                Live at{" "}
-                <a href={props.result} target="_blank" rel="noreferrer" className="underline">
-                  {props.result}
-                </a>
+              <p className="flex flex-wrap items-center gap-2 text-sm">
+                <span className="min-w-0 break-all">
+                  Live at{" "}
+                  <a href={props.result} target="_blank" rel="noreferrer" className="underline">
+                    {props.result}
+                  </a>
+                </span>
+                <CopyLink key={props.result} url={props.result} name={props.result.split("/").at(-2)!} />
               </p>
             )}
 
             <Button
-              disabled={busy || !slugValid || !selection}
-              onClick={() => void props.onPublish({ slug, mode, excludeTags })}
+              className={TOUCH}
+              disabled={busy || !selection || slugProblem !== null}
+              onClick={() => void props.onPublish({ slug, mode, excludeTags: parseTags(tagText), home })}
             >
-              {published.some((w) => w.slug === slug) ? "Republish" : "Publish"}
+              {published.some((w) => w.slug === slug && w.live) ? "Republish" : "Publish"}
             </Button>
 
             {published.length > 0 && (
               <div className="grid gap-2 border-t pt-3">
                 <p className="text-sm font-medium">Your published wikis</p>
-                <ul className="grid gap-1 text-sm">
-                  {published.map((w) => (
-                    <li key={w.slug} className="flex items-center justify-between gap-2">
-                      <span>
-                        {ORIGIN}/{username}/{w.slug}/{" "}
-                        <span className="opacity-70">({w.mode === "static" ? "pages" : "interactive"})</span>
-                      </span>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        aria-label={`Unpublish ${w.slug}`}
-                        onClick={() => setConfirm(w.slug)}
-                      >
-                        Unpublish
-                      </Button>
-                    </li>
-                  ))}
+                <ul className="grid gap-3 text-sm sm:gap-1">
+                  {published.map((w) => {
+                    const address = `${ORIGIN}/${username}/${w.slug}/`;
+                    return (
+                      <li key={w.slug} className="flex flex-wrap items-center justify-end gap-2">
+                        <span className="min-w-0 flex-1 basis-56 break-all">
+                          {w.live ? (
+                            <a href={`https://${address}`} target="_blank" rel="noreferrer" className="underline">
+                              {address}
+                            </a>
+                          ) : (
+                            address
+                          )}
+                          <span className="block break-normal opacity-70">
+                            {!w.live
+                              ? "Not live yet. The upload did not finish, so publish again."
+                              : w.mode === "static"
+                                ? "Pages"
+                                : "Interactive TiddlyWiki"}
+                          </span>
+                        </span>
+                        {w.live && <CopyLink url={`https://${address}`} name={w.slug} />}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className={TOUCH}
+                          disabled={busy}
+                          aria-label={`${w.live ? "Unpublish" : "Remove"} ${w.slug}`}
+                          onClick={() => setConfirm(w)}
+                        >
+                          {w.live ? "Unpublish" : "Remove"}
+                        </Button>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             )}
@@ -232,15 +318,18 @@ export const PublishDialog = (props: PublishDialogProps) => {
         <AlertDialog open={confirm !== null} onOpenChange={(o) => !o && setConfirm(null)}>
           <AlertDialogContent>
             <AlertDialogHeader>
-              <AlertDialogTitle>Unpublish {confirm}?</AlertDialogTitle>
+              <AlertDialogTitle>
+                {confirm?.live ? "Unpublish" : "Remove"} {confirm?.slug}?
+              </AlertDialogTitle>
               <AlertDialogDescription>
-                {ORIGIN}/{username}/{confirm}/ stops working. Your wiki on this device is not changed.
+                {confirm?.live ? `${ORIGIN}/${username}/${confirm.slug}/ stops working.` : "Nothing is online there."}{" "}
+                Your wiki on this device is not changed.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
-              <AlertDialogCancel>Cancel</AlertDialogCancel>
-              <AlertDialogAction onClick={() => confirm && void props.onUnpublish(confirm)}>
-                Unpublish
+              <AlertDialogCancel className={TOUCH}>Cancel</AlertDialogCancel>
+              <AlertDialogAction className={TOUCH} onClick={() => confirm && void props.onUnpublish(confirm.slug)}>
+                {confirm?.live ? "Unpublish" : "Remove"}
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>

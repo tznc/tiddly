@@ -72,6 +72,7 @@ interface WidgetInstance {
   refresh?(changedTiddlers: Record<string, boolean>): boolean;
   render(parent: Element, nextSibling: Element | null): void;
   execute(): void;
+  dispatchEvent(event: Record<string, unknown>): boolean;
   domNodes: Element[];
   parentDomNode?: Element | null;
   invokeAction(triggeringWidget: unknown, event: unknown): boolean;
@@ -322,12 +323,7 @@ MarkDoneWidget.prototype.refresh = function (this: WidgetInstance, changedTiddle
 
 MarkDoneWidget.prototype.invokeAction = function (this: WidgetInstance & DoneAttrs) {
   const wiki = this.wiki;
-  const requested = [...new Set(collectActionTitles(wiki, this, this.actionFilter, this.actionTiddler))];
-  const inboxSet = new Set(listInboxTitles(wiki));
-  const titles =
-    requested.filter((title) => inboxSet.has(title)).length > 0
-      ? requested.filter((title) => inboxSet.has(title))
-      : listInboxTitles(wiki);
+  const titles = [...new Set(collectActionTitles(wiki, this, this.actionFilter, this.actionTiddler))];
   for (const title of titles) {
     if (isProtectedTitle(title)) continue;
     const archivedFields = triageToArchive(wiki, title);
@@ -480,7 +476,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     item.dataset.tiddlyPart = "inbox:item";
     item.dataset.tiddlyTitle = title;
     item.onclick = () => {
-      $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     };
     const head = document.createElement("div");
     head.style.cssText = "display:flex;justify-content:space-between;gap:10px;align-items:flex-start;";
@@ -489,7 +485,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     hTitle.style.cursor = "pointer";
     hTitle.onclick = (event) => {
       event.stopPropagation();
-      $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     };
     const actions = document.createElement("div");
     actions.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
@@ -626,7 +622,7 @@ InboxHomeWidget.prototype.renderSummary = function (this: InboxHomeInstance, con
       row.textContent = title;
       row.style.cssText = "cursor:pointer;font-size:12.5px;";
       row.onclick = () => {
-        $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+        this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
       };
       preview.appendChild(row);
     }
@@ -638,7 +634,7 @@ InboxHomeWidget.prototype.renderSummary = function (this: InboxHomeInstance, con
   openBtn.className = "tc-btn";
   openBtn.textContent = "Open Inbox";
   openBtn.onclick = () => {
-    $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: INBOX_VIEW_TITLE });
+    this.dispatchEvent({ type: "tm-navigate", navigateTo: INBOX_VIEW_TITLE });
   };
   container.appendChild(openBtn);
 };
