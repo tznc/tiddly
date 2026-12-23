@@ -125,7 +125,7 @@ const reactWidget = (className: string, component: (props: { navigate: (title: s
     this.agendaRoot.render(createElement(component, { navigate }));
   };
   ReactPageWidget.prototype.refresh = () => false;
-  ReactPageWidget.prototype.destroy = function (this: PageWidget) {
+  ReactPageWidget.prototype.onDestroy = function (this: PageWidget) {
     this.agendaRoot?.unmount();
     this.agendaRoot = null;
   };
