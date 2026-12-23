@@ -8,6 +8,7 @@ import { toPlainSnippet } from "./snippet";
 import { listPaletteCommands, type PaletteCommand } from "./commands";
 import { JOURNAL_VIEW_TITLE } from "../tiddly-journal/journal-core";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "../components/ui/dialog";
+import { canPublish, openPublish, PUBLISH_LABEL } from "../lib/publish-entry";
 import type { TwRequire } from "../lib/tw-widget";
 import { NAME_NOTE_TITLE } from "../shared-utils";
 
@@ -145,15 +146,19 @@ function Palette({ navigate, createNewNote, openJournal }: PaletteProps): ReactE
       })
     : entries;
 
-  // The first item runs on Enter, so an action only shows while the text matches it.
-  const matches = (label: string): boolean => label.toLowerCase().includes(lowered);
-  const showNewJournal = $tw.wiki.isShadowTiddler(JOURNAL_VIEW_TITLE) && matches("New journal");
-
   const visibleSemantic = semanticResults.slice(0, 25);
   const visibleLexical = lexicalResults.slice(0, 25);
-  const tiddlerCommands = target
-    ? listPaletteCommands($tw as unknown as Record<string, unknown>).filter((command) => matches(command.label))
-    : [];
+  const matches = (label: string) => label.toLowerCase().includes(lowered);
+  const commands = listPaletteCommands($tw as unknown as Record<string, unknown>).filter(
+    (command) => !command.disabled && matches(command.label),
+  );
+  const tiddlerCommands = target ? commands.filter((command) => command.scope !== "app") : [];
+  const appCommands = commands.filter((command) => command.scope === "app");
+  const actions = [
+    { label: "New note", run: createNewNote },
+    ...($tw.wiki.isShadowTiddler(JOURNAL_VIEW_TITLE) ? [{ label: "New journal", run: openJournal }] : []),
+    ...(canPublish() ? [{ label: PUBLISH_LABEL, run: openPublish }] : []),
+  ].filter((action) => matches(action.label));
   const pendingOptions = pending?.options?.(target, query) ?? [];
 
   const closeAndReset = () => {
@@ -172,7 +177,7 @@ function Palette({ navigate, createNewNote, openJournal }: PaletteProps): ReactE
     " [&_[cmdk-group-heading]]:text-muted-foreground/75 [&_[cmdk-group-heading]]:select-none";
 
   const itemCls =
-    "cmdk-item flex items-center gap-2 h-8 px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
+    "cmdk-item flex items-center gap-2 h-8 max-md:h-[44px] px-2 rounded-md text-[13px] text-foreground/85 cursor-pointer" +
     " select-none outline-none data-[selected=true]:bg-foreground/[0.06] data-[selected=true]:text-foreground";
 
   return (
@@ -242,30 +247,41 @@ function Palette({ navigate, createNewNote, openJournal }: PaletteProps): ReactE
                     ))}
                   </Command.Group>
                 )}
-                {(matches("New note") || showNewJournal) && (
+                {appCommands.length > 0 && (
+                  <Command.Group heading="View" className={groupCls}>
+                    {appCommands.map((command) => (
+                      <Command.Item
+                        key={command.id}
+                        className={itemCls}
+                        value={command.id}
+                        onSelect={() => {
+                          command.run(target);
+                          closeAndReset();
+                        }}
+                      >
+                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+                          {command.label}
+                        </span>
+                      </Command.Item>
+                    ))}
+                  </Command.Group>
+                )}
+                {actions.length > 0 && (
                   <Command.Group heading="Actions" className={groupCls}>
-                    {matches("New note") && (
+                    {actions.map((action) => (
                       <Command.Item
+                        key={action.label}
                         className={itemCls}
                         onSelect={() => {
-                          createNewNote();
+                          action.run();
                           closeAndReset();
                         }}
                       >
-                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New note</span>
+                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+                          {action.label}
+                        </span>
                       </Command.Item>
-                    )}
-                    {showNewJournal && (
-                      <Command.Item
-                        className={itemCls}
-                        onSelect={() => {
-                          openJournal();
-                          closeAndReset();
-                        }}
-                      >
-                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New journal</span>
-                      </Command.Item>
-                    )}
+                    ))}
                   </Command.Group>
                 )}
                 <Command.Group heading="Notes" className={groupCls}>
