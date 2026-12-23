@@ -10,7 +10,7 @@ Write, preview and debug your own Tiddly plugins in JSX, inside the app.
 
 **Plugin**  `$:/plugins/tiddly-workshop`
 
-**Preview feature** · Off by default. Turn on **Workshop** in **Settings**, then open **Workshop** in the sidebar.
+**Preview feature** · Off by default. Turn on **Plugin workshop** in **Settings**, then open **Workshop** in the sidebar.
 
 ## Write a plugin
 
