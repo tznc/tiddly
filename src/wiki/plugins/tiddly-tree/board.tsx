@@ -393,14 +393,15 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
             </>
           )}
           <span className="ml-auto text-[11px] text-muted-foreground @max-[560px]:hidden">
-            ↑↓←→ move · Enter edit · Esc save · ⌘Enter new card · Tab indent · ⇧Tab outdent · ⌥F10 actions · Esc, then
-            Tab leaves the board
+            ↑↓←→ move · Enter edit · Esc save · ⌘Enter new card · Tab indent · ⇧Tab outdent · ⌥F10 actions
+            <span className="@max-[760px]:hidden"> · Esc, then Tab leaves the board</span>
           </span>
         </div>
       </div>
       <div
         ref={setContainer}
         tabIndex={0}
+        aria-description="Press Escape, then Tab to leave the board."
         onKeyDown={handleKeyDown}
         onMouseDownCapture={({ detail, target }) => {
           if (detail !== 1) return;
