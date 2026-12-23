@@ -1,6 +1,7 @@
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { addBrowserWiki } from "./browser-wikis";
 import { showProblem, StartGate } from "./StartProblem";
 import { openWikiLink } from "./wiki-link";
 
@@ -105,6 +106,29 @@ describe("openWikiLink", () => {
     await vi.waitFor(() => expect(online.id()).toBe(ID));
     const offline = browser(failure(""), [`${ID}/files`]).open("?wiki=ada/garden");
     await vi.waitFor(() => expect(offline.id()).toBe(ID));
+  });
+
+  it("opens a wiki made in this browser, with notes or without", async () => {
+    const { open, client } = browser(failure("42501"), [`local-${ID}/files`]);
+    const kept = open(`?wiki=local-${ID.toUpperCase()}`);
+    await vi.waitFor(() => expect(kept.id()).toBe(`local-${ID}`));
+
+    const id = addBrowserWiki(localStorage, "Recipes");
+    const listed = open(`?wiki=${id}`);
+    await vi.waitFor(() => expect(listed.id()).toBe(id));
+    expect(client.rpc).not.toHaveBeenCalled();
+  });
+
+  it("does not open a blank wiki for one that another browser made", async () => {
+    vi.stubEnv("BASE_URL", "/somewhere/");
+    const { open, client, go } = browser({ data: rows, error: null });
+    const opened = open(`?wiki=local-${ID}`);
+    await heading("This wiki is not in this browser");
+    expect(opened.id()).toBeUndefined();
+    expect(client.rpc).not.toHaveBeenCalled();
+    await press("Open this browser's wiki");
+    expect(go).toHaveBeenCalledWith("/somewhere/");
+    vi.unstubAllEnvs();
   });
 
   it("does not open a blank wiki for an address that names no wiki", async () => {

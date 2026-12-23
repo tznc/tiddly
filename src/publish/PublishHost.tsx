@@ -3,6 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 
 import { publishTiddlers, publishUploadProgress, subwikiList } from "../lib/api";
 import { supabase } from "../sync/auth";
+import { onWikiMessage, wikiIframe } from "../wiki/plugins/lib/messages";
 import { addressFor } from "./address";
 import { claimUsername, publishWiki, unpublishWiki, type PublishOptions, type PublishResult } from "./client";
 import { listPublished, type PublishedWiki, supabasePublishDeps } from "./deps";
@@ -13,7 +14,6 @@ import { defaultHome, selectTiddlers, type Fields } from "./site";
 /** Emitted by the native File > Publish… menu item. */
 export const OPEN_PUBLISH_EVENT = "open-publish";
 
-const wikiIframe = () => document.querySelector<HTMLIFrameElement>('iframe[aria-label="TiddlyWiki"]');
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 /** The open sub wiki with its name, or the main wiki with its title. */
@@ -41,11 +41,10 @@ export const PublishHost = ({ wikiId }: { wikiId: string }) => {
   useEffect(() => {
     const unlisten = listen(OPEN_PUBLISH_EVENT, () => setOpen(true));
     // The wiki iframe can ask for it too.
-    const onMessage = (event: MessageEvent) => event.data?.type === "tiddly:open-publish" && setOpen(true);
-    window.addEventListener("message", onMessage);
+    const stop = onWikiMessage(({ type }) => type === "tiddly:open-publish" && setOpen(true));
     return () => {
       void unlisten.then((fn) => fn());
-      window.removeEventListener("message", onMessage);
+      stop();
     };
   }, []);
 

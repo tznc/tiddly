@@ -8,6 +8,7 @@ const core = (answer: (cmd: string) => string = () => "null") => ({
   invoke: vi.fn((cmd: string, _args: string) => answer(cmd)),
   exportFiles: vi.fn(() => '{"tiddlers/A.tid":"x"}'),
   exportSecrets: vi.fn(() => '{"device-key":"AAEC"}'),
+  exportApprovalKey: vi.fn(() => '{"plugin-approval":"AwQF"}'),
   exportDb: vi.fn(() => DB),
 });
 
@@ -132,6 +133,15 @@ describe("serveCore", () => {
     await expect(handle({ id: 1, cmd: "sync_sign_out", args: "{}" })).resolves.toEqual(failed);
   });
 
+  it("saves the approval key with an approved plugin, never with the device keys", async () => {
+    const save = vi.fn(async () => {});
+    const handle = serveCore(async () => core(), save);
+    await handle({ id: 1, cmd: "approve_plugin", args: "{}" });
+    await handle({ id: 2, cmd: "set_plugin_disabled", args: "{}" });
+    const saved = { files: '{"tiddlers/A.tid":"x"}', approval: '{"plugin-approval":"AwQF"}', db: DB };
+    expect(save.mock.calls).toEqual([[saved], [saved]]);
+  });
+
   it("does not save after a failed command", async () => {
     const save = vi.fn(async () => {});
     const handle = serveCore(
@@ -155,6 +165,42 @@ describe("serveCore", () => {
     });
     expect(moveTo).toHaveBeenCalledWith("w-1");
     expect(wiki.invoke).not.toHaveBeenCalled();
+  });
+
+  it("saves nothing more once the wiki is deleted, so its notes do not come back", async () => {
+    const save = vi.fn(async () => {});
+    const remove = vi.fn(async () => {});
+    const handle = serveCore(async () => core(), save, undefined, undefined, remove);
+    await expect(handle({ id: 1, cmd: "web_delete_wiki", args: "{}" })).resolves.toEqual({
+      id: 1,
+      result: "null",
+      wiki: "saved",
+    });
+    await expect(handle({ id: 2, cmd: "tw_put_tiddler", args: "{}" })).resolves.toEqual({
+      id: 2,
+      error: "This wiki was deleted.",
+    });
+    expect(remove).toHaveBeenCalledOnce();
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("keeps the wiki open when it could not be deleted", async () => {
+    const save = vi.fn(async () => {});
+    const handle = serveCore(
+      async () => core(),
+      save,
+      undefined,
+      undefined,
+      async () => {
+        throw new Error("storage is busy");
+      },
+    );
+    await expect(handle({ id: 1, cmd: "web_delete_wiki", args: "{}" })).resolves.toEqual({
+      id: 1,
+      error: "storage is busy",
+    });
+    await handle({ id: 2, cmd: "tw_put_tiddler", args: "{}" });
+    expect(save).toHaveBeenCalledOnce();
   });
 
   it("answers requests one at a time, so a move never races a save", async () => {

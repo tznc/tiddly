@@ -5,6 +5,7 @@
 import type { Storage } from "./open-wiki";
 
 const KEY = "secret-key";
+const KEYS_LOCK = "tiddly-device-keys";
 
 export type Sealed = { iv: Uint8Array; data: ArrayBuffer };
 
@@ -39,14 +40,17 @@ export const openSecrets = async (record: unknown, storage: Storage) => {
   }
 };
 
+type Locks = { request: (name: string, body: () => Promise<void>) => Promise<void> };
+
+/** Seals and saves one record. It takes the device keys' lock: two tabs that make
+ * the wrapping key at once would each seal with their own, and one would be lost. */
+export const saveSealed = (key: string, record: string, storage: Storage, locks: Locks = navigator.locks) =>
+  locks.request(KEYS_LOCK, async () => storage.put(key, await sealSecrets(record, storage)));
+
 /** Applies `changes` (JSON: changed keys, null for removed ones) to the saved
  * device keys. Tabs share that record, so one lock covers the read and the write. */
-export const saveSecrets = (
-  changes: string,
-  storage: Storage,
-  locks: { request: (name: string, body: () => Promise<void>) => Promise<void> } = navigator.locks,
-) =>
-  locks.request("tiddly-device-keys", async () => {
+export const saveSecrets = (changes: string, storage: Storage, locks: Locks = navigator.locks) =>
+  locks.request(KEYS_LOCK, async () => {
     const saved = (await openSecrets(await storage.get("secrets"), storage)) ?? "{}";
     const keys = Object.entries({ ...JSON.parse(saved), ...JSON.parse(changes) }).filter(([, value]) => value !== null);
     await storage.put("secrets", await sealSecrets(JSON.stringify(Object.fromEntries(keys)), storage));

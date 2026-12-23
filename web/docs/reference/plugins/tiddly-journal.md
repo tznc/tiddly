@@ -54,6 +54,6 @@ Opening the page does not save a tiddler. Tiddly saves today's entry when you ty
 
 Widget module in this build — `$:/plugins/tiddly-journal/journal.js`.
 
-[Version and scope](../compatibility.md#version-and-verification)
+[Implementation](https://github.com/tznc/tiddly/blob/25e1bd019cec9d0ff2a6b2a6dfa38e39470747e1/src/wiki/plugins/tiddly-journal/journal-core.ts) · [Related tests](https://github.com/tznc/tiddly/blob/25e1bd019cec9d0ff2a6b2a6dfa38e39470747e1/src/wiki/plugins/tiddly-journal/journal-core.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

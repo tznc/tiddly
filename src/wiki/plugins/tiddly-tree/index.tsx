@@ -4,35 +4,41 @@ declare const $tw: {
 declare const require: TwRequire;
 declare const exports: Record<string, unknown>;
 
-import React from "react";
 import { createRoot, type Root } from "react-dom/client";
+import type { ReactElement } from "react";
+import { Board } from "./board";
 import { TreePage } from "./tree-page";
 import type { TwRequire } from "../lib/tw-widget";
 
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
-class TreePageWidget extends BaseWidget {
+abstract class ReactTreeWidget extends BaseWidget {
   private root: Root | null = null;
+
+  protected abstract readonly containerClass: string;
+  protected abstract view(): ReactElement;
 
   render(parent: Element, nextSibling: Element | null): void {
     this.parentDomNode = parent;
     this.computeAttributes();
     this.execute();
     const container = document.createElement("div");
-    container.style.height = "100%";
+    container.className = this.containerClass;
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
     this.root = createRoot(container);
-    this.root.render(React.createElement(TreePage));
+    this.root.render(this.view());
   }
 
   refresh(changedTiddlers: Record<string, boolean>): boolean {
+    if (Object.keys(this.computeAttributes()).length > 0) {
+      this.refreshSelf();
+      return true;
+    }
     const significant = Object.keys(changedTiddlers).some(
       (title) => !title.startsWith("$:/temp/") && !title.startsWith("$:/state/popup/"),
     );
-    if (significant) {
-      this.root?.render(React.createElement(TreePage));
-    }
+    if (significant) this.root?.render(this.view());
     return false;
   }
 
@@ -42,6 +48,24 @@ class TreePageWidget extends BaseWidget {
   }
 }
 
+class TreePageWidget extends ReactTreeWidget {
+  containerClass = "h-full";
+
+  view(): ReactElement {
+    return <TreePage />;
+  }
+}
+
+/** The body of a tree note. `tiddly-wide` gives it the full width of the river. */
+class TreeBoardWidget extends ReactTreeWidget {
+  containerClass = "tiddly-wide h-[70vh] min-h-80";
+
+  view(): ReactElement {
+    return <Board rootTitle={this.getAttribute("tiddler", "")} />;
+  }
+}
+
 if ($tw.browser) {
   exports["tiddly-tree-page"] = TreePageWidget;
+  exports["tiddly-tree-board"] = TreeBoardWidget;
 }

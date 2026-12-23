@@ -38,6 +38,8 @@ interface Tiddler {
 
 interface Wiki {
   getTiddler(title: string): Tiddler | undefined;
+  /** Goes up each time the tiddler is changed or deleted in this window. */
+  getChangeCount(title: string): number;
 }
 
 interface SyncAdaptorOptions {
@@ -93,6 +95,8 @@ type TiddlerInfoForSync = {
 /** Minimal syncer surface for `getUpdatedTiddlers` (see TiddlyWiki5 syncer.js). */
 type SyncerForUpdatedTiddlers = {
   tiddlerInfo: Record<string, TiddlerInfoForSync>;
+  forceSyncFromServer?: boolean;
+  syncFromServer?(): void;
 };
 
 type GetUpdatedTiddlersCallback = (
@@ -158,6 +162,16 @@ type LocalAdaptorInstance = SyncAdaptor & {
   flushInProgress: Promise<void> | null;
   saveError: Error | null;
   hasPendingEdits: boolean;
+  /** Tiddlers fetched by `getUpdatedTiddlers`, used once by `loadTiddler`. */
+  prefetched: Map<string, PrefetchedTiddler>;
+  /** When the current run of prefetched loads began. */
+  loadsStartedAt: number;
+};
+
+type PrefetchedTiddler = {
+  fields: TwFields;
+  /** The window's change count for the copy this one replaces. */
+  changeCount: number;
 };
 
 type PendingSaveEntry = {
@@ -173,6 +187,8 @@ type PendingSaveEntry = {
 
   const DEFAULT_BAG = "default";
   const SAVE_DEBOUNCE_MS = 800;
+  /** Longest run of prefetched loads before the window gets to handle input and redraw. */
+  const MAX_LOAD_RUN_MS = 50;
 
   function toError(error: unknown): Error {
     return error instanceof Error ? error : new Error(String(error));
@@ -185,6 +201,35 @@ type PendingSaveEntry = {
       throw new Error("Missing Tauri bridge in host application");
     }
     return bridge;
+  }
+
+  /**
+   * Fills `instance.prefetched`. A failed fetch is skipped: `loadTiddler` retries it.
+   * Edits made in this window belong to the wiki that was open, so after a switch the copy wins.
+   */
+  function prefetchTiddlers(
+    instance: LocalAdaptorInstance,
+    syncer: SyncerForUpdatedTiddlers,
+    titles: string[],
+    sameWiki: boolean,
+  ): Promise<void> {
+    const bridge = getBridge();
+    instance.prefetched.clear();
+    return Promise.all(
+      titles.map((title) => {
+        const changeCount = sameWiki
+          ? (syncer.tiddlerInfo[title]?.changeCount ?? instance.wiki.getChangeCount(title))
+          : Infinity;
+        return bridge.tw_get_tiddler(title).then(
+          (fields) => {
+            instance.prefetched.set(title, { fields, changeCount });
+          },
+          () => undefined,
+        );
+      }),
+    ).then(() => {
+      instance.loadsStartedAt = Date.now();
+    });
   }
 
   function normalizeFieldValue(value: unknown): string {
@@ -343,6 +388,8 @@ type PendingSaveEntry = {
     this.flushInProgress = null;
     this.saveError = null;
     this.hasPendingEdits = false;
+    this.prefetched = new Map();
+    this.loadsStartedAt = 0;
     this.logger.log("constructed LocalTauriAdaptor");
     if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
       const flushOnUnload = () => {
@@ -454,6 +501,7 @@ type PendingSaveEntry = {
     const tracked = Object.keys(syncer.tiddlerInfo).length;
     this.logger.log("getUpdatedTiddlers: start, syncer tiddlerInfo count", tracked);
     const bridge = getBridge();
+    syncer.forceSyncFromServer = false;
     bridge
       .tw_get_skinny_tiddlers()
       .then(async (tiddlers) => {
@@ -490,11 +538,21 @@ type PendingSaveEntry = {
           modificationTitles: modifications,
           deletionTitles: deletions,
         });
-        callback(null, { modifications, deletions });
+        // The syncer loads each modification as its own task. If each load waits on IPC, TW
+        // dispatches a "change" event and refreshes the page once per tiddler, which freezes
+        // the UI on startup. Fetch them all now so `loadTiddler` can answer from memory.
+        return prefetchTiddlers(this, syncer, modifications, sameWiki).then(() => {
+          // At the end of a sync the syncer forgets a request made during it, such as a window
+          // focus after an outside edit. The fetch makes that likely, so ask again.
+          const askedAgain = syncer.forceSyncFromServer;
+          callback(null, { modifications, deletions });
+          if (askedAgain) syncer.syncFromServer?.();
+        });
       })
       .catch((error) => {
         const err = toError(error);
         this.logger.log("getUpdatedTiddlers: error", err);
+        syncer.forceSyncFromServer = true;
         callback(err);
       });
   };
@@ -545,6 +603,25 @@ type PendingSaveEntry = {
     title: string,
     callback: LoadTiddlerCallback,
   ) {
+    const prefetched = this.prefetched.get(title);
+    if (prefetched) {
+      this.prefetched.delete(title);
+      // An edit or delete made here since the last sync is newer than the prefetched copy.
+      const answer = () =>
+        callback(null, this.wiki.getChangeCount(title) > prefetched.changeCount ? undefined : prefetched.fields);
+      if (Date.now() - this.loadsStartedAt >= MAX_LOAD_RUN_MS) {
+        setTimeout(() => {
+          this.loadsStartedAt = Date.now();
+          answer();
+        }, 0);
+        return;
+      }
+      // A microtask, not a direct call: the syncer chains the next load from this callback,
+      // and a direct call would recurse once per tiddler. Microtasks still finish before TW's
+      // setTimeout-based change dispatch, so a run of loads lands in one change event.
+      queueMicrotask(answer);
+      return;
+    }
     this.logger.log("loadTiddler: tw_get_tiddler", title);
     getBridge()
       .tw_get_tiddler(title)
