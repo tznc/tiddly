@@ -110,6 +110,8 @@
   --r-lg: 16px;
   --r-xl: 24px;
   --r-pill: 999px;
+  /* height of a control and the button beside it, in px: the wiki's rem is not 16px */
+  --control-h: 32px;
   /* motion */
   --ease-out: cubic-bezier(0.2, 0.7, 0.2, 1);
   --dur-1: 120ms;
@@ -118,6 +120,11 @@
   --dur-enter: 650ms;
   --lift: -2px;
   --press: 0.98;
+}
+@media (pointer: coarse) {
+  :root {
+    --control-h: 44px;
+  }
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {

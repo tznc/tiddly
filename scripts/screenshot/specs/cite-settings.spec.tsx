@@ -7,7 +7,7 @@ import App from "../../../src/App";
 import { openDesktopPath } from "../../../src/lib/api";
 import { startFakeZotero } from "../../../tests/fake-zotero";
 import { setCommandHandler } from "../../../tests/setup";
-import { TestWiki } from "../../../tests/test-utils";
+import { clickNewNote, TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
 const BIB = `@book{lee2020, author = {Lee, Ann}, title = {Writing with Sources}, date = {2020}}
@@ -28,7 +28,7 @@ it("captures the citation settings dialog opened from the command palette", asyn
   const wiki = new TestWiki();
   await openDesktopPath(wiki.rootPath);
   const { iframeDoc, iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
-  await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+  await clickNewNote(iframeQueries, user);
   await waitFor(() => expect(iframeBody.querySelector(".ProseMirror")).toBeTruthy(), { timeout: 15000 });
 
   await user.keyboard("{Meta>}k{/Meta}");

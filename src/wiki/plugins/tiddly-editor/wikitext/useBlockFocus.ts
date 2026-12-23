@@ -64,3 +64,17 @@ export function focusBlock(editor: TiptapEditor, getPos: () => number | undefine
       .run();
   }
 }
+
+const pressedControl = (event: Event) => (event.target as Element).closest<HTMLElement>("button, .tc-tiddlylink");
+
+// A press on a link or button in a rendered block is for that control. ProseMirror would take
+// it as a press on the block, which opens the block for editing before the click arrives.
+export const blockControlEvents = {
+  mousedown: (_view: unknown, event: Event) => pressedControl(event) !== null,
+  // Safari focuses a pressed link or button only if it has a tabindex, else the editor around it.
+  pointerdown: (_view: unknown, event: Event) => {
+    const control = pressedControl(event);
+    if (control) control.tabIndex ||= 0;
+    return false;
+  },
+};
