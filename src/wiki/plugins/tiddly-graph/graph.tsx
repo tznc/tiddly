@@ -1,5 +1,5 @@
 import { ChartNoAxesColumnIcon, FileTextIcon } from "lucide-react";
-import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader } from "../components/ui/card";
@@ -331,12 +331,34 @@ export const GraphInspector = (_props: { navigate: (title: string) => void }): R
   const model = useFullModel(network);
   const hasRoom = useRoomForPanel();
 
-  useEffect(() => (hasRoom ? registerPanel() : undefined), [hasRoom]);
+  const panelRef = useRef<HTMLElement | null>(null);
+
+  // The shell hides the panel with CSS and keeps it mounted, so its width tells whether it is on screen.
+  useEffect(() => {
+    if (!hasRoom || !panelRef.current) return;
+    let unregister: (() => void) | undefined = registerPanel();
+    const resize = new ResizeObserver(([{ contentRect }]) => {
+      if (contentRect.width > 0) {
+        unregister ??= registerPanel();
+      } else {
+        unregister?.();
+        unregister = undefined;
+      }
+    });
+    resize.observe(panelRef.current);
+    return () => {
+      resize.disconnect();
+      unregister?.();
+    };
+  }, [hasRoom]);
   useEffect(() => setTab(selectedTitle ? "details" : "overview"), [selectedTitle]);
 
   if (!hasRoom) return null;
   return (
-    <aside className="flex h-full w-[304px] shrink-0 flex-col overflow-hidden border-l border-border bg-background">
+    <aside
+      ref={panelRef}
+      className="flex h-full w-[304px] shrink-0 flex-col overflow-hidden border-l border-border bg-background"
+    >
       <Tabs className="insp-tabs">
         <TabsTrigger
           active={tab === "details"}

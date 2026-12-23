@@ -185,6 +185,28 @@ describe("GraphPage + GraphInspector", () => {
     expect(screen.queryByRole("button", { name: "Clear selection" })).toBeNull();
   });
 
+  it("shows the selection on the page while the details panel is hidden", async () => {
+    let resized: (width: number) => void = () => undefined;
+    vi.stubGlobal(
+      "ResizeObserver",
+      class {
+        constructor(private readonly callback: (entries: Array<{ contentRect: { width: number } }>) => void) {}
+        observe(element: Element) {
+          if (element.tagName === "ASIDE") resized = (width) => this.callback([{ contentRect: { width } }]);
+        }
+        disconnect() {}
+      },
+    );
+    openPanel();
+    await screen.findByText("Most linked");
+    act(() => selectGraphNode("Node A"));
+    act(() => resized(0));
+    expect(screen.getByRole("button", { name: "Clear selection" })).toBeTruthy();
+    act(() => resized(304));
+    expect(screen.queryByRole("button", { name: "Clear selection" })).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
   it("inspector from a separate bundle sees selections made by the graph page", async () => {
     setBridge({
       graph_network: vi.fn().mockResolvedValue(exampleNetwork),
