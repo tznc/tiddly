@@ -48,7 +48,7 @@ export const DetailsPanelToggle = ({ hasDetails }: { hasDetails: boolean }): Rea
             onMouseDown={(event) => event.preventDefault()}
             onClick={toggleDetailsPanel}
           >
-            <PanelRight aria-hidden className="size-4" />
+            <PanelRight aria-hidden />
           </Button>
         </TooltipTrigger>
         <TooltipContent side="bottom">
