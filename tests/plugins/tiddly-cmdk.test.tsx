@@ -50,6 +50,19 @@ describe("cmdk integration", () => {
     await iframeQueries.findByText("New recipe", { selector: ".tc-title" });
   });
 
+  it("shows the kind of a note it finds", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await wiki.open();
+    await twPutTiddler("Atlas", { tags: "$:/tags/Canvas", type: "application/json", text: '{"Plan":"1,2"}' } as never);
+    await waitForTiddlerSynced(iframeWin, "Atlas");
+    await user.keyboard("{Meta>}k{/Meta}");
+    await user.type(await iframeQueries.findByPlaceholderText("Search, jump, or run a command…"), "Atlas");
+    const found = await iframeQueries.findByRole("option", { name: /^Atlas.*Canvas$/ });
+    await waitFor(() => expect(iframeQueries.queryByText("Searching related notes…")).toBeNull());
+    expect(found.textContent).not.toContain("1,2");
+  });
+
   it("respects editor.readonly on existing untitled note", async () => {
     render(<App />);
     wiki = new TestWiki();

@@ -2,6 +2,7 @@ import { FileText, Icon } from "lucide-react";
 import type { ReactElement } from "react";
 
 import type { LucideIconNode } from "../lib/lucide-dom";
+import type { NoteType } from "../lib/note-types";
 
 /** Every lucide icon, in one library tiddler that loads when a menu first needs it. */
 const ICONS_TITLE = "$:/plugins/tiddly-shell/lucide-icons.js";
@@ -29,5 +30,15 @@ export function NoteTypeIcon({ name }: { name: string }): ReactElement {
     <Icon aria-hidden iconNode={node as unknown as Parameters<typeof Icon>[0]["iconNode"]} />
   ) : (
     <FileText aria-hidden />
+  );
+}
+
+/** Marks a note in a list with its kind. */
+export function NoteKind({ type }: { type: Pick<NoteType, "icon" | "name"> }): ReactElement {
+  return (
+    <span className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground [&_svg]:size-4">
+      <NoteTypeIcon name={type.icon} />
+      {type.name}
+    </span>
   );
 }

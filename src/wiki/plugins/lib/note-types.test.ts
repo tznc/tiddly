@@ -3,7 +3,14 @@ import { createRequire } from "node:module";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { parseTid } from "../../../build/first-party-packs";
-import { createNote, listNoteTypes, NOTE_TYPE_TAG, type NoteTypeTw, type NoteTypeWidget } from "./note-types";
+import {
+  createNote,
+  listNoteTypes,
+  NOTE_TYPE_TAG,
+  noteTypeOf,
+  type NoteTypeTw,
+  type NoteTypeWidget,
+} from "./note-types";
 
 const require = createRequire(import.meta.url);
 const TEMPLATE_DIR = "src/wiki/template/tiddlers";
@@ -128,6 +135,24 @@ describe("createNote", () => {
     expect(fields("Scan 2")).toBeUndefined();
     expect(create("Scan")).toBeNull();
     expect(fields("Scan 2")?.text).toBe("scanned");
+  });
+});
+
+describe("noteTypeOf", () => {
+  const kindOf = (fields: Record<string, unknown>) => {
+    tw.wiki.addTiddler({ title: "N", ...fields });
+    return noteTypeOf(listNoteTypes(tw.wiki), tw.wiki.getTiddler("N")?.fields ?? {})?.name;
+  };
+
+  it("knows a note by all of its kind's tags, or by a content type that is not text", () => {
+    advertise("a", { caption: "Recipe", "new-tags": "Food [[To cook]]", "new-type": "text/vnd.tiddlywiki" });
+    advertise("b", { caption: "Sketch", "new-type": "application/x-sketch" });
+    advertise("c", { caption: "Memo", "new-type": "text/x-markdown" });
+    expect(kindOf({ tags: "[[To cook]] Food Dinner" })).toBe("Recipe");
+    expect(kindOf({ tags: "Food" })).toBeUndefined();
+    expect(kindOf({ type: "application/x-sketch" })).toBe("Sketch");
+    expect(kindOf({ type: "text/x-markdown" })).toBeUndefined();
+    expect(kindOf({})).toBeUndefined();
   });
 });
 
