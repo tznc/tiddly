@@ -50,6 +50,7 @@ function wikiIframeSrc(disabledPlugins: string[]): string {
  * Wiki component that wraps the TiddlyWiki iframe.
  */
 function Wiki({ wikiId, iframeRef }: WikiProps) {
+  const [wikiDocument, setWikiDocument] = useState<Document | null>(null);
   const [disabledPlugins, setDisabledPlugins] = useState<string[] | null>(null);
   // Bumped when Settings changes a plugin, to re-read the boot state and reboot the wiki.
   const [bootRequest, setBootRequest] = useState(0);
@@ -244,13 +245,18 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
               if (frame.contentWindow) {
                 frame.contentWindow.__TW_TAURI_BRIDGE__ = bridge;
               }
+              setWikiDocument(frame.contentDocument);
             }}
             sandbox="allow-scripts allow-same-origin allow-modals allow-forms"
             src={wikiIframeSrc(disabledPlugins)}
             aria-label="TiddlyWiki"
           />
         )}
-        <TiddlerImportDropzone onImported={reloadFromDisk} onReviewPlugins={() => openSettings()} />
+        <TiddlerImportDropzone
+          onImported={reloadFromDisk}
+          onReviewPlugins={() => openSettings()}
+          wikiDocument={wikiDocument}
+        />
         {pluginReview}
       </section>
       <SyncPanelHost />
