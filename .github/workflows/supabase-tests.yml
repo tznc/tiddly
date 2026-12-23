@@ -47,7 +47,7 @@ jobs:
             src-tauri/src/sync src-tauri/src/sync_commands.rs \
             supabase tests/supabase vitest.supabase.config.ts \
             e2e/tests/supabase e2e/supabase.ts e2e/playwright.supabase.config.ts \
-            .github/workflows/supabase-tests.yml scripts/ci/changed.sh)" >> "$GITHUB_OUTPUT"
+            .github/workflows/supabase-tests.yml scripts/ci/changed.sh scripts/ci/apt-install.sh)" >> "$GITHUB_OUTPUT"
 
   vitest:
     name: supabase-tests / vitest
@@ -71,12 +71,8 @@ jobs:
         with:
           toolchain: stable
       # Tauri's build dependencies, for the N-API library the suite drives.
-      - run: sudo apt-get update
-      - uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
-        with:
-          packages: libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf
-          version: tauri-lint-1
-          execute_install_scripts: true
+      - run: scripts/ci/apt-install.sh libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf
+        timeout-minutes: 20
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: src-tauri
@@ -120,15 +116,8 @@ jobs:
           toolchain: stable
       # Tauri's build dependencies, Xvfb for a display, xdotool for native menus, and
       # ffmpeg and ImageMagick, which screen.ts uses to record and capture the two-app runs.
-      - run: sudo apt-get update
-      - uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
-        with:
-          packages: libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf xvfb xdotool ffmpeg imagemagick
-          version: tauri-e2e-sync-2
-          execute_install_scripts: true
-      # A cache restore skips dpkg triggers, so the GSettings schemas are not compiled and
-      # WebKit's network process aborts on its first request (org.gnome.system.proxy).
-      - run: sudo glib-compile-schemas /usr/share/glib-2.0/schemas
+      - run: scripts/ci/apt-install.sh libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf xvfb xdotool ffmpeg imagemagick
+        timeout-minutes: 20
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: |

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
   accountWikiUrl,
+  isAccountWiki,
   isBrowserWiki,
   moveBrowserWiki,
   resolveWiki,
@@ -58,6 +59,14 @@ describe("resolveWiki", () => {
     await expect(resolveWiki("ada/garden", failing("42501"))).rejects.toMatchObject({ reason: "signed-out" });
     await expect(resolveWiki("ada/garden", failing("PGRST303"))).rejects.toMatchObject({ reason: "signed-out" });
     await expect(resolveWiki("ada/garden", failing(""))).rejects.toMatchObject({ reason: "unreachable" });
+  });
+});
+
+describe("isAccountWiki", () => {
+  it("is true only for a wiki opened by its account id", () => {
+    expect(isAccountWiki(ID)).toBe(true);
+    expect(isAccountWiki("unsaved")).toBe(false);
+    expect(isAccountWiki(`local-${ID}`)).toBe(false);
   });
 });
 

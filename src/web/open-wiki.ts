@@ -20,6 +20,9 @@ const OWNER_SLUG = /^[a-z0-9_-]+\/[a-z0-9]+(-[a-z0-9]+)*$/i;
 
 type Row = { wiki_id: string; slug: string; owner_username: string | null };
 
+/** Whether an opened wiki comes from the account; the others are kept only in this browser. */
+export const isAccountWiki = (wiki: string) => UUID.test(wiki);
+
 /** The part of the Supabase client this module uses. */
 export type WikiClient = {
   rpc: (name: string) => PromiseLike<{ data: unknown; error: unknown }>;
