@@ -42,19 +42,19 @@ it("captures reviewing and approving a plugin pack from Settings", async () => {
     name: "plugin-review-01-settings-pending",
     viewport: TALL_ENOUGH_TO_SHOW_INSTALLED_PLUGINS,
     expectations: [
-      "Under 'Installed plugins', the 'Habits' row shows its description, an 'Export' button, and a 'Review' button instead of a switch.",
+      "Under 'Installed plugins', the 'Habits' row shows its description, the line 'Can do 2 things', an 'Export' button, and a 'Review' button instead of a switch.",
       "Built-in plugins above still show switches.",
     ],
   });
 
   await shellUser.click(review);
   const alert = await screen.findByRole("alertdialog", { name: "Review Habits" });
-  await within(alert).findByText(/Makes network requests/);
+  await within(alert).findByText("Can do these things:");
   await captureDocument(document, {
     name: "plugin-review-02-review-dialog",
     expectations: [
-      "A 'Review Habits' dialog warns that the plugin contains JavaScript and can run code on your computer, and lists 'Makes network requests.' under 'What its code can reach'.",
-      "It lists the widget.js module, the replaced tiddly-inbox stylesheet, and the content tiddlers under separate headings.",
+      "A 'Review Habits' dialog warns that the plugin contains JavaScript and can run code on your computer, and lists 'Connect to the internet (example.com)' under 'Can do these things:'.",
+      "A closed 'Details' row holds the code locations and the lists of tiddlers.",
       "The footer has 'Not now' and 'Approve and reload' buttons.",
     ],
   });

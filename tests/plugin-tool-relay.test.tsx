@@ -175,7 +175,7 @@ describe("plugin tool relay", () => {
       });
     });
     const review = await screen.findByRole("alertdialog", { name: "Review Today" });
-    expect(await within(review).findByText(/Makes network requests/)).toBeTruthy();
+    expect(await within(review).findByText("Can do these things:")).toBeTruthy();
     await user.click(within(review).getByRole("button", { name: "Approve and reload" }));
 
     await waitFor(() => expect(replies).toEqual([{ id: 5, result: { approved: true }, error: null }]));

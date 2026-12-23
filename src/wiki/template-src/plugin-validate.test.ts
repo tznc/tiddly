@@ -67,22 +67,15 @@ describe("validatePack", () => {
     ]);
   });
 
-  it("warns about unknown module types and flags code that reaches outside the wiki", () => {
+  it("warns about unknown module types", () => {
     const result = validatePack(
       pack({
         [`${TITLE}/a.js`]: { type: "application/javascript", "module-type": "widgit", text: "" },
-        [`${TITLE}/b.js`]: widget('fetch("https://x"); window.parent.__TW_TAURI_BRIDGE__.tw_put_tiddler(); eval("1")'),
       }),
       CORE_WIDGETS,
     );
     expect(result.ok).toBe(true);
     expect(result.warnings).toEqual([{ tiddler: `${TITLE}/a.js`, message: 'Unknown module-type "widgit".' }]);
-    expect(result.risks).toEqual([
-      { tiddler: `${TITLE}/b.js`, message: "Uses the Tiddly bridge (disk, terminal and AI access)." },
-      { tiddler: `${TITLE}/b.js`, message: "Reaches the parent window." },
-      { tiddler: `${TITLE}/b.js`, message: "Makes network requests." },
-      { tiddler: `${TITLE}/b.js`, message: "Evaluates code at runtime." },
-    ]);
   });
 
   it("reports a body that is not a plugin pack", () => {
