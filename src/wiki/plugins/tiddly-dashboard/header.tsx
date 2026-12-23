@@ -1,0 +1,128 @@
+import { Ellipsis, Pencil, Settings } from "lucide-react";
+import { useRef, useState, type ReactElement } from "react";
+
+import { Button } from "../components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
+import { Input } from "../components/ui/input";
+import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
+
+export interface HeaderProps {
+  title: string;
+  isHome: boolean;
+  /** Start with the name open for editing, as a new dashboard does. */
+  startRenaming: boolean;
+  /** Every tile that a plugin or note offers to Home. */
+  widgets: Array<{ title: string; caption: string; hidden: boolean }>;
+  /** Returns what is wrong with the name, or null. */
+  rename: (name: string) => string | null;
+  setHidden: (title: string, hidden: boolean) => void;
+}
+
+function NameField({ title, rename, close }: Pick<HeaderProps, "title" | "rename"> & { close: () => void }) {
+  const [error, setError] = useState<string | null>(null);
+  const cancelled = useRef(false);
+  const save = (name: string) => {
+    const problem = cancelled.current ? null : rename(name);
+    setError(problem);
+    if (!problem) close();
+  };
+  return (
+    <form
+      className="min-w-0 flex-1"
+      onSubmit={(event) => {
+        event.preventDefault();
+        save(new FormData(event.currentTarget).get("name") as string);
+      }}
+    >
+      <Input
+        name="name"
+        aria-label="Dashboard name"
+        aria-invalid={error !== null}
+        aria-describedby={error ? "tiddly-dashboard-name-error" : undefined}
+        autoComplete="off"
+        autoFocus
+        className="max-w-sm selection:bg-accent selection:text-accent-foreground"
+        defaultValue={title}
+        onBlur={(event) => save(event.target.value)}
+        onFocus={(event) => event.target.select()}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.stopPropagation();
+          cancelled.current = true;
+          close();
+        }}
+      />
+      {error && (
+        <p id="tiddly-dashboard-name-error" role="alert" className="mt-1 mb-0 text-xs text-destructive">
+          {error}
+        </p>
+      )}
+    </form>
+  );
+}
+
+function Customize({ widgets, setHidden }: Pick<HeaderProps, "widgets" | "setHidden">) {
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button>
+          <Settings aria-hidden /> Customize
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-60">
+        <p className="tiddly-tile-text">Show on Home</p>
+        {widgets.map((widget) => (
+          <label key={widget.title} className="flex cursor-pointer items-center gap-2 py-1 text-sm">
+            <input
+              type="checkbox"
+              checked={!widget.hidden}
+              onChange={(event) => setHidden(widget.title, !event.target.checked)}
+            />
+            <span>{widget.caption}</span>
+          </label>
+        ))}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+export function DashboardHeader(props: HeaderProps): ReactElement {
+  const { title, isHome } = props;
+  const [renaming, setRenaming] = useState(props.startRenaming);
+  const editName = useRef(false);
+  return (
+    <>
+      {renaming ? <NameField title={title} rename={props.rename} close={() => setRenaming(false)} /> : <h1>{title}</h1>}
+      <div className="ml-auto flex shrink-0 gap-2">
+        {isHome && <Customize widgets={props.widgets} setHidden={props.setHidden} />}
+        {!isHome && (
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button aria-label="Dashboard menu" title="Dashboard menu" className="px-2.5 pointer-coarse:min-w-10">
+                <Ellipsis aria-hidden />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent
+              // The menu returns focus to its button when it closes, which would end the rename at once.
+              onCloseAutoFocus={(event) => {
+                if (!editName.current) return;
+                event.preventDefault();
+                editName.current = false;
+                setRenaming(true);
+              }}
+            >
+              <DropdownMenuItem onSelect={() => (editName.current = true)}>
+                <Pencil aria-hidden /> Rename
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+      </div>
+    </>
+  );
+}
