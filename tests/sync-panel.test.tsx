@@ -204,6 +204,15 @@ describe("SyncPanel", () => {
     expect(a.join).not.toHaveBeenCalled();
   });
 
+  it("says that it saves only after the user asked for it, not while the devices load", async () => {
+    const a = actions();
+    a.listDevices = vi.fn(() => new Promise<never>(() => {}));
+    renderPanel(withStatus({}), a, { accountWikiId: null });
+    expect(await screen.findByRole("button", { name: "Save this wiki to your account" })).toBeTruthy();
+    expect(a.listDevices).toHaveBeenCalledOnce();
+    expect(screen.queryByText("Saving…")).toBeNull();
+  });
+
   it("asks for no invites on the web, where they are not supported yet", async () => {
     const { a } = renderPanel(withStatus({ linkedWikiId: "w1" }), actions(), { accountWikiId: "w1" });
     expect(await screen.findByText("This device")).toBeTruthy();

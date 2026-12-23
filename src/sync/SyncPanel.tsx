@@ -268,6 +268,8 @@ const Link = ({ busy, run, actions }: StepProps) => {
  * another account wiki, which would leave its notes in this browser only; those open at their own address. */
 const LinkOnWeb = ({ busy, run, actions, web }: StepProps & { web: WebWiki }) => {
   const [hasWikis, setHasWikis] = useState(false);
+  /** Not `busy`: that is also true while the panel loads the devices. */
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     let live = true;
     actions.listWikis().then(
@@ -279,6 +281,12 @@ const LinkOnWeb = ({ busy, run, actions, web }: StepProps & { web: WebWiki }) =>
     };
     // Load once per visit to this step; the host rebuilds `actions` on every render.
   }, []);
+
+  const save = async () => {
+    setSaving(true);
+    await run(actions.enable);
+    setSaving(false);
+  };
 
   const { accountWikiId } = web;
   if (accountWikiId) {
@@ -295,8 +303,8 @@ const LinkOnWeb = ({ busy, run, actions, web }: StepProps & { web: WebWiki }) =>
       title="Save this wiki"
       text="Your notes are encrypted in this browser first. Only you and people you share the wiki with can read them."
     >
-      <Button className="max-sm:h-11" disabled={busy} onClick={() => run(actions.enable)}>
-        {busy ? "Saving…" : "Save this wiki to your account"}
+      <Button className="max-sm:h-11" disabled={busy} onClick={save}>
+        {saving ? "Saving…" : "Save this wiki to your account"}
       </Button>
       {hasWikis && (
         <Button
