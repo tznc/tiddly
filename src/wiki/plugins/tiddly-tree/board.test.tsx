@@ -749,6 +749,31 @@ describe("Board: deleting cards", () => {
     expect([...store.keys()].filter((title) => !before.has(title))).not.toContain("Root/Card 2");
   });
 
+  it("shows a card restored without its parent in the first column until the parent is back", async () => {
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 1", 1000);
+    seedCard(store, "Root/Card 1b", "Alpha two", "Root/Card 1a", 1000);
+    seedCard(store, "Root/Card 2", "Beta", "Root", 2000);
+    const groups = () =>
+      [...document.querySelectorAll<HTMLElement>("[data-group]")].map((group) => [
+        group.dataset.group,
+        ...[...group.querySelectorAll<HTMLElement>("[data-card]")].map((card) => card.textContent),
+      ]);
+    const { rerender } = render(<Board rootTitle="Root" />);
+    expect(groups()).toEqual([
+      ["Root", "Alpha one", "Beta"],
+      ["Root/Card 1a", "Alpha two"],
+    ]);
+    expect(store.get("Root/Card 1a")?.fields[TREE_PARENT_FIELD]).toBe("Root/Card 1");
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    rerender(<Board rootTitle="Root" />);
+    expect(groups()).toEqual([
+      ["Root", "Alpha", "Beta"],
+      ["Root/Card 1", "Alpha one"],
+      ["Root/Card 1a", "Alpha two"],
+    ]);
+  });
+
   it("deletes for good, and says so, when the Trash plugin is off", async () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     const { store, trashed, user } = setup(false);

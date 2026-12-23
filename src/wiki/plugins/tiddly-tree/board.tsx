@@ -58,7 +58,10 @@ function loadNodes(rootTitle: string): TreeNodeMap {
   const tiddlers = titles
     .map((title) => ({ title, fields: $tw.wiki.getTiddler(title)?.fields ?? {} }))
     .filter((t) => String(t.fields[TREE_ROOT_FIELD] ?? "") === rootTitle);
-  return buildNodeMap(tiddlers);
+  const nodes = buildNodeMap(tiddlers);
+  // The parent can still be in Trash. Until it is back, the card shows in the first column instead of nowhere.
+  for (const node of Object.values(nodes)) if (!nodes[node.parent]) node.parent = rootTitle;
+  return nodes;
 }
 
 function writeNodeFields(title: string, changes: Partial<{ text: string; parent: string; order: number }>): void {
@@ -390,7 +393,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
             </>
           )}
           <span className="ml-auto text-[11px] text-muted-foreground @max-[560px]:hidden">
-            ↑↓←→ move · Enter edit · Esc save · ⌘Enter new card · Tab indent · ⇧Tab outdent · ⌥F10 actions
+            ↑↓←→ move · Enter edit · Esc save · ⌘Enter new card · Tab indent · ⇧Tab outdent · ⌥F10 actions · Esc, then
+            Tab leaves the board
           </span>
         </div>
       </div>
