@@ -187,6 +187,17 @@ describe("GraphPage + GraphInspector", () => {
     await screen.findByRole("heading", { name: "Node B" });
   });
 
+  it("shows the panel on a tablet too, where the shell opens it in a sheet", async () => {
+    vi.stubGlobal("matchMedia", (media: string) => ({
+      matches: media.includes("1023px"),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    }));
+    openPanel();
+    expect(await screen.findByText("Most linked")).toBeTruthy();
+    vi.unstubAllGlobals();
+  });
+
   it("opens the selected note on its own, and offers that only for a node with a note", async () => {
     const opened = vi.fn();
     window.addEventListener("tiddly-shell:navigate-open-solo", (event) => opened((event as CustomEvent).detail.title), {
