@@ -31,7 +31,8 @@ jobs:
       - uses: actions/checkout@v7
 
       # Skips a released version, and a scheduled run when the draft is
-      # already built from this commit. A manual run always rebuilds.
+      # already built from this commit. An incomplete draft has another name,
+      # so it is built again. A manual run always rebuilds.
       - name: Check the version is unreleased
         id: gate
         env:
@@ -49,7 +50,7 @@ jobs:
           PUBLISHED=$(gh api "repos/${{ github.repository }}/releases" --paginate \
             --jq ".[] | select(.tag_name == \"${TAG}\" and .draft == false) | .id")
           DRAFT_SHA=$(gh api "repos/${{ github.repository }}/releases" --paginate \
-            --jq ".[] | select(.tag_name == \"${TAG}\" and .draft == true) | .target_commitish")
+            --jq ".[] | select(.name == \"${TAG}\" and .draft == true) | .target_commitish")
 
           if [ -n "$PUBLISHED" ]; then
             echo "${TAG} is already released; skipping until the next version bump."
@@ -414,9 +415,10 @@ jobs:
           gh release upload "v${VERSION}" "tiddly_${VERSION}_universal.apk" \
             --clobber --repo "${{ github.repository }}"
 
-  # Fails the run and deletes the draft when any asset is missing, so an
+  # Fails the run and marks the draft when any asset is missing, so an
   # incomplete draft is never mistaken for one ready to publish. Runs even
-  # when an earlier job failed or the run was cancelled.
+  # when an earlier job failed or the run was cancelled. "Re-run failed jobs"
+  # then builds only what is missing.
   verify-assets:
     name: verify release assets
     needs: [prepare, release, mobile-assets]
@@ -432,21 +434,18 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Check every asset is attached
+        id: check
         run: |
           gh release view "$TAG" --json assets --jq '.assets[].name' --repo "${{ github.repository }}" \
             | bash scripts/release/verify-release-assets.sh "$VERSION" \
             | sed 's/^/::error::Missing release asset: /'
 
-      - name: Delete the incomplete draft
-        if: failure()
+      # Only a draft: a release published mid-run keeps its title.
+      - name: Show in the title whether the draft is complete
+        if: always()
         run: |
-          RELEASE_ID=$(gh api "repos/${{ github.repository }}/releases" \
-            --jq ".[] | select(.tag_name == \"${TAG}\" and .draft == true) | .id")
-          # Only a draft: a release published mid-run keeps its tag.
-          [ -n "$RELEASE_ID" ] || exit 0
-          echo "Deleting incomplete draft release for ${TAG}"
-          gh api -X DELETE "repos/${{ github.repository }}/releases/${RELEASE_ID}"
-          if gh api "repos/${{ github.repository }}/git/refs/tags/${TAG}" > /dev/null 2>&1; then
-            echo "Deleting tag ${TAG}"
-            gh api -X DELETE "repos/${{ github.repository }}/git/refs/tags/${TAG}"
-          fi
+          DRAFT=$(gh release view "$TAG" --json isDraft --jq .isDraft --repo "${{ github.repository }}")
+          [ "$DRAFT" = true ] || exit 0
+          TITLE="$TAG"
+          [ "${{ steps.check.outcome }}" = success ] || TITLE="$TAG (incomplete, do not publish)"
+          gh release edit "$TAG" --title "$TITLE" --repo "${{ github.repository }}"

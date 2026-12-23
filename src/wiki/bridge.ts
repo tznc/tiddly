@@ -133,6 +133,7 @@ import {
   type WorkflowRunRecord,
   type ZoteroStatus,
 } from "../lib/api";
+import { supabase } from "../sync/auth";
 import type { AnnotSpec } from "./plugins/tiddly-pdf/writeback-core";
 
 export type {
@@ -268,6 +269,8 @@ export interface TauriBridge {
     newTitle?: string,
   ) => Promise<void>;
   subwiki_export: (request?: ExportSubwikiRequest) => Promise<ExportSubwikiResponse>;
+  /** False where the shell has no working Publish dialog: the web app, and builds with no account server. */
+  can_publish: () => boolean;
   /** Scene texts of the drawings an export would include, rendered to SVG before `subwiki_export`. */
   export_drawing_scenes: (subwikiIds: string[]) => Promise<string[]>;
   /** Saves a drawing's PNG/SVG export through the native Save dialog; null when cancelled. */
@@ -299,9 +302,8 @@ export interface TauriBridge {
   /**
    * Registers output/exit callbacks against the outer shell's own `terminal-output` /
    * `terminal-exit` Tauri event listeners -- the wiki iframe has no Tauri IPC of its
-   * own, so it can't call `listen()` directly (see AGENTS.md's "Bridge Surface"). The
-   * listeners are set up once, lazily, on first subscription. Returns an unsubscribe
-   * function.
+   * own, so it can't call `listen()` directly. The listeners are set up once, lazily,
+   * on first subscription. Returns an unsubscribe function.
    */
   terminal_subscribe: (
     onOutput: (payload: TerminalOutputPayload) => void,
@@ -444,6 +446,7 @@ export const bridge: TauriBridge = {
     }
   },
   semantic_search: (query, limit = 25, debug = false) => ipcSemanticSearch(query, limit, debug),
+  can_publish: () => supabase !== null && import.meta.env.MODE !== "web",
   anki_status: () => ipcAnkiStatus(),
   anki_decks: () => ipcAnkiDecks(),
   anki_due_cards: (deck) => ipcAnkiDueCards(deck),
