@@ -39,7 +39,7 @@ const EMBEDDED = "\n\n{{Shopping list}}\n\n";
 const COMMANDS = [
   ["Link", "link", `${URL}{Tab}Site`, `[[Site|${URL}]]`, `[Site](${URL})`],
   ["Image", "image", `${URL}{Tab}Cat`, `[img[Cat|${URL}]]`, `![Cat](${URL})`],
-  [EMBED, "embed", "shop", EMBEDDED, EMBEDDED],
+  [EMBED, "embed", "shopping list", EMBEDDED, EMBEDDED],
 ];
 
 beforeEach(() => {
@@ -53,7 +53,7 @@ beforeEach(() => {
     wiki: {
       getTiddler: () => note,
       addTiddler: (changed: typeof note) => Object.assign(note, changed),
-      filterTiddlers: () => ["Note", "Meeting notes", "Shopping list", "Odd {name}"],
+      filterTiddlers: () => ["Note", "Shopping and packing list", "Shopping list", "Odd {name}"],
       tiddlerExists: (title: string) => title === "Plan.md",
       parseText: () => ({}),
       makeWidget: () => ({ render: () => {}, destroy: () => {} }),
@@ -108,14 +108,21 @@ describe.each([
     expect(editor.getHTML()).toMatch(/<a [^>]*><strong>Before<\/strong><\/a> after/);
   });
 
-  it("changes or removes the link around the cursor", async () => {
-    open([`[[Site|${URL}]] end`, `[Site](${URL}) end`][column], type);
+  it("keeps a selected image when a link is added or changed", async () => {
+    open([`[img[${URL}]]`, `[![](${URL})](https://a.co)`][column], type);
+    editor.commands.setTextSelection({ from: 1, to: 2 });
+    press("Link");
+    await answerWith("https://b.co{Enter}");
+    await waitFor(() => expect(saved()).toBe([`[img[${URL}]][[https://b.co]]`, `[![](${URL})](https://b.co)`][column]));
+  });
+
+  it("changes or removes the link around the cursor and keeps its address", async () => {
+    open([`[[Site|Node.js]] end`, `[Site](Node.js) end`][column], type);
     editor.commands.setTextSelection(3);
     press("Link");
-    expect((await field("Address")).value).toBe(URL);
-    expect((await field("Text")).value).toBe("Site");
+    expect([(await field("Address")).value, (await field("Text")).value]).toEqual(["Node.js", "Site"]);
     await answerWith("{Tab}Home{Enter}");
-    await waitFor(() => expect(saved()).toBe([`[[Home|${URL}]] end`, `[Home](${URL}) end`][column]));
+    await waitFor(() => expect(saved()).toBe([`[[Home|Node.js]] end`, `[Home](Node.js) end`][column]));
     press("Link");
     await user.click(await screen.findByText("Remove link"));
     await waitFor(() => expect(saved()).toBe("Home end"));
@@ -161,7 +168,7 @@ describe.each([
     open("", type);
     press(EMBED);
     const rows = await screen.findAllByRole("option");
-    expect(rows.map((row) => row.textContent)).toEqual(["Meeting notes", "Shopping list"]);
+    expect(rows.map((row) => row.textContent)).toEqual(["Shopping and packing list", "Shopping list"]);
     await answerWith("zzz{Enter}");
     expect(screen.getByRole("dialog").textContent).toContain("No note has this title.");
   });

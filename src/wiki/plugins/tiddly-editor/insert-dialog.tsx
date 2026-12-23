@@ -1,6 +1,5 @@
 /** The dialog of the Link, Image and Embed commands: `window.prompt` answers null at once in the macOS app. */
 import { type Editor as TiptapEditor, getMarkRange, type Range } from "@tiptap/core";
-import { NodeSelection } from "@tiptap/pm/state";
 import { Command } from "cmdk";
 import { type FormEvent, useEffect, useState } from "react";
 
@@ -43,19 +42,20 @@ function linkTarget({ state: { doc, schema, selection } }: TiptapEditor) {
     const href = String(doc.nodeAt(link.from)?.marks.find((mark) => mark.type === type)?.attrs.href ?? "");
     return { ...link, href, text: doc.textBetween(link.from, link.to) };
   }
+  const text = doc.textBetween(selection.from, selection.to, " ");
   // A selected image or embed stays: the link goes after it.
-  const from = selection instanceof NodeSelection ? selection.to : selection.from;
-  return { from, to: selection.to, href: "", text: doc.textBetween(from, selection.to, " ") };
+  return { from: text.trim() ? selection.from : selection.to, to: selection.to, href: "", text };
 }
 
 function insertLink(editor: TiptapEditor, href: string, text: string): void {
   const { from, to, text: oldText } = linkTarget(editor);
   const steps = chain(editor).focus();
-  if (from < to && text === oldText) {
-    // The editor cannot link code, so the text stops being code.
+  if (from < to && (text === oldText || !oldText)) {
+    // Without old text, the link holds an image, which stays. The editor cannot link code, so code becomes text.
     steps.setTextSelection({ from, to }).unsetCode().setLink({ href }).setTextSelection(to);
   } else {
-    steps.insertContentAt({ from, to }, { type: "text", text, marks: [{ type: "link", attrs: { href } }] });
+    const link = { type: "text", text: text.trim() ? text : href, marks: [{ type: "link", attrs: { href } }] };
+    steps.insertContentAt({ from, to }, link);
   }
   // What is typed next is not part of the link.
   steps.unsetMark("link").run();
@@ -67,12 +67,6 @@ function insertEmbed(editor: TiptapEditor, title: string): void {
   const asText = editor.isActive("table") || (isWikitext(editor) && selection.$to.depth > 1);
   const embed = asText ? { type: "text", text: `{{${title}}}` } : drawingEmbedContent(schema.nodes, title);
   chain(editor).focus().insertContentAt(selection.to, embed).run();
-}
-
-/** The editor's own check for links, which refuses `javascript:`. */
-function isAllowed(editor: TiptapEditor, address: string): boolean {
-  const options = editor.extensionManager.extensions.find(({ name }) => name === "link")?.options;
-  return Boolean(options?.isAllowedUri(address, options));
 }
 
 /** The address as the note can save it: `example.com` is a website, unless a note has that name. */
@@ -87,6 +81,7 @@ function AddressForm({ editor, isLink, onClose }: FormProps & { isLink: boolean 
   const [error, setError] = useState({ name: "", message: "" });
   const unlink = () =>
     chain(editor).focus().extendMarkRange("link").unsetLink().setTextSelection(editor.state.selection).run();
+  const [textLabel, textHint] = isLink ? ["Text", "Same as the address"] : ["Description", "What the image shows"];
   const title = target.href ? "Edit link" : isLink ? "Add link" : "Add image";
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -100,11 +95,13 @@ function AddressForm({ editor, isLink, onClose }: FormProps & { isLink: boolean 
     const text = input("text").value;
     if (editor.isActive("codeBlock")) return fail("address", "A code block cannot hold links or images.");
     if (!address) return fail("address", "Enter an address.");
-    if (!isAllowed(editor, address)) return fail("address", "Use an address that starts with https://.");
+    // The editor's own check for links, which refuses `javascript:`.
+    const link = editor.extensionManager.extensions.find(({ name }) => name === "link")?.options;
+    if (!link?.isAllowedUri(address, link)) return fail("address", "Use an address that starts with https://.");
     if (isWikitext(editor) && /[[\]|]/.test(text)) return fail("text", "Leave out the characters [ ] and |.");
-    const href = toHref(editor, isLink, address);
+    const href = address === target.href ? address : toHref(editor, isLink, address);
     onClose();
-    if (isLink) return insertLink(editor, href, text.trim() ? text : href);
+    if (isLink) return insertLink(editor, href, text);
     const image = { type: "image", attrs: { src: href, alt: text.trim() } };
     chain(editor).focus().insertContentAt(editor.state.selection.to, image).run();
   };
@@ -128,9 +125,7 @@ function AddressForm({ editor, isLink, onClose }: FormProps & { isLink: boolean 
     <form className="flex flex-col gap-4" onSubmit={submit}>
       <DialogTitle>{title}</DialogTitle>
       {field("address", "Address", target.href, "https://example.com")}
-      {isLink
-        ? field("text", "Text", target.text, "Same as the address")
-        : field("text", "Description", "", "What the image shows")}
+      {field("text", textLabel, target.text, textHint)}
       <DialogFooter className="mt-0">
         {target.href ? (
           <DialogClose asChild onClick={unlink}>

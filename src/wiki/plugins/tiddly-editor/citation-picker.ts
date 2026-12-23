@@ -65,7 +65,7 @@ export const rankItems = (items: PickerItem[], query: string): PickerItem[] => {
       if (!words.every((word) => text.includes(word))) return null;
       return {
         item,
-        score: words.filter((word) => key.startsWith(word)).length,
+        score: key === query.trim().toLowerCase() ? Infinity : words.filter((word) => key.startsWith(word)).length,
       };
     })
     .filter((hit): hit is { item: PickerItem; score: number } => hit !== null)
