@@ -69,6 +69,7 @@ class JournalPageWidget extends BaseWidget {
         writeEntry={$tw.wiki.isShadowTiddler(EDITOR_TITLE) ? undefined : this.writeEntry}
         mountEntry={this.mountEntry}
         openNote={this.openNote}
+        prepareDay={this.prepareDay}
       />,
     );
   }
@@ -94,8 +95,10 @@ class JournalPageWidget extends BaseWidget {
     };
   };
 
-  private writeEntry = (): void => {
-    const entry = readUnwrittenNote($tw.wiki, readJournal($tw, this.since).entryOf(this.today));
+  private prepareDay = (day: string): void => this.prepare(readJournal($tw, this.since), day);
+
+  private writeEntry = (day: string): void => {
+    const entry = readUnwrittenNote($tw.wiki, readJournal($tw, this.since).entryOf(day));
     this.dispatchEvent({ type: "tm-new-tiddler", paramObject: entry });
   };
 

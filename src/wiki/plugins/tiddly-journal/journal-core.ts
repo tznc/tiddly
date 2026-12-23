@@ -8,6 +8,7 @@ export type JournalTw = UnwrittenNoteTw & {
   wiki: { filterTiddlers(filter: string): string[]; tiddlerExists(title: string): boolean };
   utils: {
     formatDateString(date: Date, template: string): string;
+    stringifyDate(date: Date): string;
     parseStringArray(value: unknown): string[] | null;
   };
 };
@@ -144,6 +145,17 @@ function journalTags({ wiki, utils }: JournalTw): string[] {
   return [...new Set([...(utils.parseStringArray(wiki.getTiddlerText(config, "")) ?? []), ...(field ?? [])])];
 }
 
+export type DayState = "written" | "missed" | "today" | "future" | "before";
+
+/** Days count as missed from the first entry on, so a new journal starts without any. */
+export function stateOfDay({ days }: Journal, day: string, today: string): DayState {
+  if (day > today) return "future";
+  if (days.has(day)) return "written";
+  if (day === today) return "today";
+  const first = [...days.keys()].at(-1);
+  return first && day > first ? "missed" : "before";
+}
+
 /** Makes a day's entry ready to type in. It is saved once something is typed. */
 export function prepareEntry(tw: JournalTw, journal: Journal, day: string): void {
   if (journal.days.has(day)) return;
@@ -152,5 +164,6 @@ export function prepareEntry(tw: JournalTw, journal: Journal, day: string): void
     text: tw.wiki.getTiddlerText("$:/config/NewJournal/Text", ""),
     tags: journalTags(tw),
     type: "text/vnd.tiddlywiki",
+    ...(day === formatDayKeyLocal(new Date()) ? {} : { created: tw.utils.stringifyDate(dateOfDay(day)) }),
   });
 }
