@@ -17,8 +17,8 @@ export const WikiGate = ({ found, children }: { found: Promise<boolean>; childre
       <section className="w-full max-w-md">
         <h1 className="text-2xl font-semibold text-balance">This wiki is not in this browser</h1>
         <p className="mt-3 leading-relaxed text-pretty text-muted-foreground">
-          It was made in another browser, or it is now in your account. A wiki that is not saved to an account opens
-          only in the browser that made it.
+          It was made in another browser, saved to your account, or deleted. Until you save a wiki to your account, it
+          opens only in the browser that made it.
         </p>
         <div className="mt-6 flex flex-wrap gap-3">
           <Button asChild className="h-11 px-4 max-sm:w-full">
