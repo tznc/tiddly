@@ -28,7 +28,9 @@ test("renders each example as a live playground beside its plugin JavaScript", a
   const { page } = await renderComponent("input");
   assert.match(page, /^import KitPlayground from '@site\/src\/components\/KitPlayground';$/m);
   assert.ok(
-    page.includes(`<KitPlayground code={${JSON.stringify('<Input id="title" placeholder="Reading list" />')}} />`),
+    page.includes(
+      `<KitPlayground number={1} code={${JSON.stringify('<Input id="title" placeholder="Reading list" />')}} />`,
+    ),
   );
   assert.ok(
     page.includes('```js title="Plugin JavaScript"\nh(kit.Input, { id: "title", placeholder: "Reading list" })\n```'),
