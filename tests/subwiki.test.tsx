@@ -210,16 +210,16 @@ describe("subwiki", () => {
     });
 
     wiki.disposeWikiShellIframe();
-    const reopened = await wiki.open();
-    const reopenedMenuButton = reopened.iframeBody.querySelector(".tb-title") as HTMLButtonElement;
-    await reopened.user.click(reopenedMenuButton);
+    let reopened = await wiki.open();
+    await reopened.user.click(reopened.iframeBody.querySelector(".tb-title") as HTMLButtonElement);
     await reopened.user.click(await reopened.iframeQueries.findByRole("button", { name: "Focus" }));
     await waitFor(async () => {
       const list = await subwikiList();
       expect(list.activeSubwikiId).toBe(created!.id);
     });
 
-    await reopened.user.click(reopenedMenuButton);
+    reopened = await wiki.reload();
+    await reopened.user.click(reopened.iframeBody.querySelector(".tb-title") as HTMLButtonElement);
     await reopened.user.click(await reopened.iframeQueries.findByRole("button", { name: "Configure subwiki…" }));
 
     const dialogNameInput = await reopened.iframeQueries.findByLabelText("Name");
@@ -256,12 +256,15 @@ describe("subwiki", () => {
     wiki = new TestWiki();
     await openDesktopPath(wiki.rootPath);
     const added = await subwikiAdd("Alpha", path.join(wiki.rootPath, "subwiki-alpha"));
-    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+    const main = await wiki.open();
+    await main.user.click(main.iframeBody.querySelector(".tb-title") as HTMLButtonElement);
+    await main.user.click(await main.iframeQueries.findByRole("button", { name: "Alpha" }));
+    await waitFor(async () => expect((await subwikiList()).activeSubwikiId).toBe(added.id));
+
+    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.reload();
     const confirmOnMacOs = () => false;
     iframeWin.confirm = confirmOnMacOs;
     const menuButton = iframeBody.querySelector(".tb-title") as HTMLButtonElement;
-    await user.click(menuButton);
-    await user.click(await iframeQueries.findByRole("button", { name: "Alpha" }));
     await waitFor(() => expect(menuButton.textContent).toBe("Alpha"));
     const ask = async () => {
       await user.click(menuButton);
