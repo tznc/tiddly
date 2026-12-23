@@ -29,6 +29,7 @@ import {
   Zap,
 } from "lucide-react";
 
+import { installCoreConfirm } from "./core-confirm";
 import { runPreview } from "./plugin-preview";
 import { Anchor } from "../plugins/components/anchor";
 import { installConfirmDialog } from "../plugins/components/confirm-dialog";
@@ -2663,6 +2664,7 @@ if ($tw.browser) {
   exports["tiddly-agent-dock"] = AgentDockWidget;
   watchAgentBoard(installTiddlyAi($tw));
   installConfirmDialog();
+  installCoreConfirm($tw as unknown as Parameters<typeof installCoreConfirm>[0]);
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
   installPluginTools(window, $tw as unknown as Parameters<typeof installPluginTools>[1]);
   leaveWiki = installLeaveWiki(window, () => $tw.syncer as ReturnType<Parameters<typeof installLeaveWiki>[1]>);
