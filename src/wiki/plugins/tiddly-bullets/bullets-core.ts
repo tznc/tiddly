@@ -33,9 +33,15 @@ export type BulletTree = Record<string, BulletNode>;
 
 /** First unused "Untitled" / "Untitled 2" / ... title, given every title already in use. */
 export function nextUntitledPageTitle(existingTitles: ReadonlySet<string>): string {
+  //@ verify
+  //@ type n nat
+  //@ ensures !existingTitles.has(\result)
   if (!existingTitles.has("Untitled")) return "Untitled";
   let n = 2;
-  while (existingTitles.has(`Untitled ${n}`)) n++;
+  while (existingTitles.has(`Untitled ${n}`)) {
+    //@ decreases takenFrom(existingTitles, "Untitled ", "", n)
+    n++;
+  }
   return `Untitled ${n}`;
 }
 

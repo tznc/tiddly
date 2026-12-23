@@ -31,6 +31,8 @@ jobs:
             src/wiki/plugins/tiddly-history/diff.ts \
             src/wiki/plugins/tiddly-trash/trash-core.ts \
             src/wiki/plugins/tiddly-bullets/bullets-core.ts \
+            src/wiki/plugins/tiddly-calendar/calendar-core.ts \
+            src/wiki/plugins/tiddly-zettelkasten/zettel-core.ts \
             src/wiki/plugins/tiddly-tree/tree-core.ts \
             src/wiki/plugins/shared-tags.ts \
             .github/workflows/lemmascript.yml scripts/ci/changed.sh)" >> "$GITHUB_OUTPUT"

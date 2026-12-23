@@ -1,3 +1,5 @@
+//@ lean-module zettel-core
+
 /**
  * Pure Zettelkasten helpers: note typing (fleeting/literature/permanent), Zettel IDs,
  * grouping, and serendipitous ("random zettel") discovery. No `$tw` globals, so this is
@@ -55,6 +57,7 @@ function pad(value: number, width: number): string {
 }
 
 /** Compact TW-style timestamp (`YYYYMMDDHHMMSSmmm`), matching `twTimestampToDate` in trash-core. */
+//@ extern
 export function formatZettelTimestamp(date: Date): string {
   return (
     pad(date.getFullYear(), 4) +
@@ -69,11 +72,16 @@ export function formatZettelTimestamp(date: Date): string {
 
 /** Timestamp-based Zettel ID, deduplicated against `existingIds` (rapid-fire creation, clock skew). */
 export function generateZettelId(date: Date, existingIds: ReadonlySet<string>): string {
+  //@ verify
+  //@ type suffix nat
+  //@ ensures !existingIds.has(\result)
   const base = formatZettelTimestamp(date);
   if (!existingIds.has(base)) return base;
   let suffix = 2;
   let candidate = `${base}-${suffix}`;
   while (existingIds.has(candidate)) {
+    //@ invariant candidate === base + "-" + suffix
+    //@ decreases takenFrom(existingIds, base + "-", "", suffix)
     suffix += 1;
     candidate = `${base}-${suffix}`;
   }
@@ -82,10 +90,16 @@ export function generateZettelId(date: Date, existingIds: ReadonlySet<string>): 
 
 /** If `base` collides with `existingTitles`, appends " 2", " 3", … until unique. */
 export function uniqueZettelTitle(base: string, existingTitles: ReadonlySet<string>): string {
+  //@ verify
+  //@ type suffix nat
+  //@ ensures !existingTitles.has(\result)
+  //@ ensures !existingTitles.has(base) ==> \result === base
   if (!existingTitles.has(base)) return base;
   let suffix = 2;
   let candidate = `${base} ${suffix}`;
   while (existingTitles.has(candidate)) {
+    //@ invariant candidate === base + " " + suffix
+    //@ decreases takenFrom(existingTitles, base + " ", "", suffix)
     suffix += 1;
     candidate = `${base} ${suffix}`;
   }

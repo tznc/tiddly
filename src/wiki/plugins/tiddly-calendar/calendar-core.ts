@@ -1,3 +1,5 @@
+//@ lean-module calendar-core
+
 /**
  * Pure calendar-event helpers for tiddly-calendar: tiddler <-> event field mapping,
  * day grouping for the agenda ("sunrise"-style) view, and Google Calendar / .ics
@@ -116,10 +118,16 @@ export function uniqueEventTitle(
   existingTitles: ReadonlySet<string>,
   ignoreTitle?: string | null,
 ): string {
+  //@ verify
+  //@ type counter nat
+  //@ ensures !existingTitles.has(\result) || \result === ignoreTitle
+  //@ ensures !existingTitles.has(base) ==> \result === base
   if (base === ignoreTitle || !existingTitles.has(base)) return base;
   let counter = 2;
   let candidate = `${base} (${counter})`;
   while (candidate !== ignoreTitle && existingTitles.has(candidate)) {
+    //@ invariant candidate === base + " (" + counter + ")"
+    //@ decreases takenFrom(existingTitles, base + " (", ")", counter)
     counter += 1;
     candidate = `${base} (${counter})`;
   }
