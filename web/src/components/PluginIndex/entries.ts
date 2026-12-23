@@ -191,6 +191,13 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     },
   ],
   [
+    "UI kit",
+    "tiddly-ui",
+    {
+      library: ["$:/plugins/tiddly-ui/kit.js", "mount"],
+    },
+  ],
+  [
     "Trees",
     "tiddly-tree",
     {
