@@ -23,7 +23,7 @@ it("captures the wikitext block editor rendering a raw HTML block and swapping t
   const wiki = new TestWiki();
   const htmlSource = '<div class="callout">Hello from raw HTML</div>';
 
-  const { iframeDoc, iframeBody, iframeWin } = await wiki.open();
+  const { iframeDoc, iframeBody, iframeQueries, iframeWin } = await wiki.open();
   await twPutTiddler("Html Block Note", { text: htmlSource, type: "text/vnd.tiddlywiki" });
 
   await waitFor(
@@ -63,6 +63,8 @@ it("captures the wikitext block editor rendering a raw HTML block and swapping t
   const { default: userEvent } = await import("@testing-library/user-event");
   const user = userEvent.setup({ document: iframeDoc as unknown as Document });
   await user.click(calloutDiv);
+  const calloutRedrawnByFocus = await iframeQueries.findByText("Hello from raw HTML");
+  await user.click(calloutRedrawnByFocus);
 
   const textarea = await waitFor(
     () => {
