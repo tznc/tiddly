@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { parseWikitextToDoc } from "./parseWikitext";
+import { serializeDocToWikitext } from "./serializeWikitext";
 
 describe("parseWikitextToDoc", () => {
   it("parses a plain paragraph with inline marks", () => {
@@ -189,5 +190,24 @@ describe("parseWikitextToDoc", () => {
   it("returns an empty paragraph for empty input", () => {
     const doc = parseWikitextToDoc("");
     expect(doc.content).toEqual([{ type: "paragraph", content: [] }]);
+  });
+});
+
+describe("opening a note never hides part of it", () => {
+  it("shows every list when different kinds follow each other", () => {
+    const { content } = parseWikitextToDoc("* bullet\n\n# number\n\n> quote");
+    expect(content.map((node) => node.type)).toEqual(["bulletList", "orderedList", "blockquote"]);
+  });
+
+  it.each([
+    ["a quote with a citation", "<<<\nTo be\n<<< Hamlet"],
+    ["a quote with a class", "<<<.tc-big-quote\nTo be\n<<<"],
+    ["a quote that is never closed", "<<<\nTo be"],
+    ["text after a widget", '<$link to="Home"/> then text'],
+    ["a widget tag on several lines", '<$list\n  filter="[tag[x]]"\n>\n\nitem\n\n</$list>'],
+  ])("keeps %s as a block of its source", (_name, source) => {
+    const doc = parseWikitextToDoc(source);
+    expect(doc.content).toEqual([{ type: "htmlBlock", attrs: { source } }]);
+    expect(serializeDocToWikitext(doc)).toBe(source);
   });
 });
