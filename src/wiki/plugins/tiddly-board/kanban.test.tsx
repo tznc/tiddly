@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,12 +52,46 @@ const cards = (column: string) =>
     .map((card) => card.getAttribute("aria-label"));
 const card = (name: string) => screen.getByRole("listitem", { name });
 
+const layOutColumns100WideCards40High = () =>
+  vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+    const columns = [...document.querySelectorAll("[data-kanban-column]")];
+    const column = columns.indexOf(this.closest("[data-kanban-column]")!);
+    if (column < 0) return new DOMRect(0, 0, 100 * columns.length, 500);
+    const self = this.closest("[data-kanban-card]");
+    if (!self) return new DOMRect(column * 100, 0, 100, 500);
+    const row = [...columns[column].querySelectorAll("[data-kanban-card]")].indexOf(self);
+    return new DOMRect(column * 100, 20 + row * 40, 100, 40);
+  });
+
+class FakePointerEvent extends MouseEvent {
+  pointerType: string;
+  isPrimary: boolean;
+  constructor(type: string, init: PointerEventInit = {}) {
+    super(type, init);
+    this.pointerType = init.pointerType ?? "mouse";
+    this.isPrimary = init.isPrimary ?? true;
+  }
+}
+
+const at = (clientX: number, clientY: number, pointerType = "mouse") => ({
+  clientX,
+  clientY,
+  pointerType,
+  pointerId: 1,
+  isPrimary: true,
+  button: 0,
+});
+
 beforeEach(() => {
   onOpen.mockClear();
   onMove.mockClear();
+  vi.stubGlobal("PointerEvent", FakePointerEvent);
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("Kanban", () => {
@@ -115,5 +149,72 @@ describe("Kanban", () => {
     card("a").focus();
     await user.keyboard("{Alt>}{ArrowDown}{/Alt}");
     expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("drags with the mouse to a place between two cards, without opening the card", () => {
+    render(<Board start={start} />);
+    layOutColumns100WideCards40High();
+    fireEvent.pointerDown(card("d"), at(150, 30));
+    fireEvent.pointerMove(window, at(140, 40));
+    fireEvent.pointerMove(window, at(50, 75));
+    fireEvent.pointerUp(window, at(50, 75));
+    fireEvent.click(card("d"));
+    expect(cards("Todo")).toEqual(["a", "d", "b", "c"]);
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(card("a"));
+    expect(onOpen).toHaveBeenCalledWith("a");
+  });
+
+  it("drops into the nearest column from the gaps and from the space after the last one", () => {
+    render(<Board start={start} />);
+    const layout = layOutColumns100WideCards40High().getMockImplementation()!;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const rect = layout.call(this);
+      return this.closest("[data-kanban-column]")
+        ? new DOMRect(rect.x, rect.y, 88, rect.height)
+        : new DOMRect(0, 0, 450, 500);
+    });
+    const drag = (x: number) => {
+      fireEvent.pointerDown(card("a"), at(50, 30));
+      fireEvent.pointerMove(window, at(x, 30));
+      fireEvent.pointerUp(window, at(x, 30));
+    };
+    drag(430);
+    expect(onMove).toHaveBeenLastCalledWith("a", "Done", 0);
+    drag(191);
+    expect(onMove).toHaveBeenLastCalledWith("a", "Doing", 0);
+  });
+
+  it("drops nothing after Escape, outside the board, or when the pointer hardly moved", () => {
+    render(<Board start={start} />);
+    layOutColumns100WideCards40High();
+    const drag = (end: () => void, x = 250) => {
+      fireEvent.pointerDown(card("a"), at(50, 30));
+      fireEvent.pointerMove(window, at(x, 30));
+      end();
+      fireEvent.pointerUp(window, at(x, 30));
+    };
+    drag(() => fireEvent.keyDown(window, { key: "Escape" }));
+    drag(() => {}, 900);
+    drag(() => {}, 52);
+    expect(onMove).not.toHaveBeenCalled();
+  });
+
+  it("drags by touch only after a hold, so a swipe still scrolls", () => {
+    vi.useFakeTimers();
+    render(<Board start={start} />);
+    layOutColumns100WideCards40High();
+    const touch = (hold: number) => {
+      fireEvent.pointerDown(card("a"), at(50, 30, "touch"));
+      act(() => vi.advanceTimersByTime(hold));
+      fireEvent.pointerMove(window, at(250, 30, "touch"));
+      const scrolls = fireEvent.touchMove(card("a"));
+      fireEvent.pointerUp(window, at(250, 30, "touch"));
+      return scrolls;
+    };
+    expect(touch(50)).toBe(true);
+    expect(onMove).not.toHaveBeenCalled();
+    expect(touch(400)).toBe(false);
+    expect(onMove).toHaveBeenCalledWith("a", "Done", 0);
   });
 });

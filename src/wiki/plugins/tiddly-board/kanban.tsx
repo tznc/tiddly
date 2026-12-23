@@ -2,6 +2,7 @@ import { memo, useLayoutEffect, useRef, useState, type KeyboardEvent, type Mouse
 
 import { Anchor } from "../components/anchor";
 import { cn } from "../lib/utils";
+import { useCardDrag } from "./card-drag";
 import { CARD, cardId, findCardElement, type Drop } from "./card-elements";
 
 export interface KanbanCard {
@@ -45,11 +46,29 @@ interface KanbanProps {
   children?: ReactNode;
 }
 
-const ColumnView = memo(function ColumnView({ column }: { column: KanbanColumn }) {
+const DropLine = () => (
+  <div aria-hidden className="relative h-0" data-kanban-drop>
+    <div className="absolute inset-x-0 -top-1 h-0.5 rounded-full bg-primary" />
+  </div>
+);
+
+interface ColumnViewProps {
+  column: KanbanColumn;
+  /** Where the dragged card would land in this column. */
+  dropIndex: number | null;
+  dragged: string | null;
+  sorted: boolean;
+}
+
+const ColumnView = memo(function ColumnView({ column, dropIndex, dragged, sorted }: ColumnViewProps) {
+  let place = 0;
   return (
     <section
       aria-label={column.name}
-      className="flex min-w-64 max-w-md flex-1 flex-col gap-2 rounded-md bg-muted/40 p-2"
+      className={cn(
+        "flex min-w-64 max-w-md flex-1 flex-col gap-2 rounded-md bg-muted/40 p-2",
+        dropIndex !== null && "bg-accent",
+      )}
       data-kanban-column={column.id}
       data-kanban-droppable={column.droppable}
       data-tiddly-part={`board:column:${column.part}`}
@@ -61,24 +80,30 @@ const ColumnView = memo(function ColumnView({ column }: { column: KanbanColumn }
       </div>
       {column.intro}
       <div className="min-h-2 max-h-[calc(100dvh-16rem)] space-y-2 overflow-y-auto p-0.5" data-kanban-list role="list">
-        {column.cards.map((card) => (
-          <div key={card.id} role="presentation">
-            <div
-              aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
-              aria-label={card.name}
-              className={cn(
-                "rounded-lg border bg-card text-xs text-card-foreground shadow-sm outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring",
-                card.className,
-              )}
-              data-kanban-card={card.id}
-              role="listitem"
-              tabIndex={0}
-              {...card.attributes}
-            >
-              {card.content}
+        {column.cards.map((card) => {
+          const line = !sorted && card.id !== dragged && place++ === dropIndex;
+          return (
+            <div key={card.id} role="presentation">
+              {line && <DropLine />}
+              <div
+                aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight"
+                aria-label={card.name}
+                className={cn(
+                  "cursor-grab select-none rounded-lg border bg-card text-xs text-card-foreground shadow-sm outline-none [-webkit-touch-callout:none] focus-visible:ring-2 focus-visible:ring-ring",
+                  card.className,
+                  card.id === dragged && "opacity-40",
+                )}
+                data-kanban-card={card.id}
+                role="listitem"
+                tabIndex={0}
+                {...card.attributes}
+              >
+                {card.content}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
+        {!sorted && dropIndex !== null && dropIndex >= place && <DropLine />}
       </div>
       {column.footer}
     </section>
@@ -86,8 +111,8 @@ const ColumnView = memo(function ColumnView({ column }: { column: KanbanColumn }
 });
 
 /**
- * Columns of cards that move by keyboard: arrow keys walk between cards, and Alt with an arrow
- * key moves the focused one.
+ * Columns of cards that move by mouse, by touch (after a short hold) and by keyboard: arrow keys
+ * walk between cards, and Alt with an arrow key moves the focused one.
  */
 export function Kanban({ columns, onMove, sorted = false, anchor, children }: KanbanProps) {
   const root = useRef<HTMLDivElement>(null);
@@ -111,10 +136,16 @@ export function Kanban({ columns, onMove, sorted = false, anchor, children }: Ka
     const total = target.cards.filter((entry) => entry.id !== id).length + 1;
     setStatus(`${card.name} moved to ${target.name}${sorted ? "" : `, ${drop.index + 1} of ${total}`}`);
   };
+  const { drag, onPointerDown, takeClick } = useCardDrag(root, move);
 
   const onClick = (event: MouseEvent) => {
     const target = event.target as Element;
     const card = target.closest(CARD);
+    if (takeClick()) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
     if (!card || !root.current?.contains(card) || target.closest("button, a, input, textarea")) return;
     columns
       .flatMap((column) => column.cards)
@@ -161,11 +192,20 @@ export function Kanban({ columns, onMove, sorted = false, anchor, children }: Ka
         className="flex items-stretch gap-3 overflow-x-auto p-0.5 pb-2 [&>[data-tiddly-anchor]>*]:min-w-64 [&>[data-tiddly-anchor]>*]:max-w-md [&>[data-tiddly-anchor]>*]:flex-1"
         onClickCapture={onClick}
         onKeyDown={onKeyDown}
-        onPointerDown={() => (refocus.current = null)}
+        onPointerDown={(event) => {
+          refocus.current = null;
+          onPointerDown(event);
+        }}
         ref={root}
       >
         {columns.map((column) => (
-          <ColumnView column={column} key={column.id} />
+          <ColumnView
+            column={column}
+            dragged={drag?.card ?? null}
+            dropIndex={drag?.drop?.column === column.id ? drag.drop.index : null}
+            key={column.id}
+            sorted={sorted}
+          />
         ))}
         {anchor && <Anchor name={anchor} />}
         {children}
