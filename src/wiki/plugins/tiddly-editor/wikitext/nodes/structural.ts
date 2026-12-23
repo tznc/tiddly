@@ -1,4 +1,4 @@
-import { Mark, Node } from "@tiptap/core";
+import { type CommandProps, Mark, Node, type RawCommands } from "@tiptap/core";
 
 // `<<<...<<<` fenced quote — distinct from the `>` list-marker blockquote (StarterKit's
 // Blockquote), which TW treats as a different construct despite the similar look.
@@ -78,5 +78,13 @@ export const Highlight = Mark.create({
   },
   renderHTML({ HTMLAttributes }) {
     return ["mark", { ...HTMLAttributes, "data-type": "wiki-highlight" }, 0];
+  },
+  addCommands() {
+    return {
+      toggleHighlight:
+        () =>
+        ({ commands }: CommandProps) =>
+          commands.toggleMark(this.name),
+    } as Partial<RawCommands>;
   },
 });

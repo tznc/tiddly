@@ -429,6 +429,7 @@ impl WikiStore {
         if let Some(old) = replaced_path {
             super::remove_note_files(self.fs.as_ref(), &old)?;
         }
+        self.stamp(&path);
         self.tiddlers
             .insert(title.to_string(), StoredTiddler { fields, path });
         Ok(())
