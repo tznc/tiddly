@@ -31,7 +31,7 @@ import {
 import { installCoreConfirm } from "./core-confirm";
 import { installNoteMenu } from "./note-menu";
 import { runPreview } from "./plugin-preview";
-import { Anchor } from "../plugins/components/anchor";
+import { Anchor, HostWidget } from "../plugins/components/anchor";
 import { NewMenu } from "../plugins/components/new-menu";
 import { installConfirmDialog } from "../plugins/components/confirm-dialog";
 import { installLeaveWiki, type LeaveWiki } from "./leave-wiki";
@@ -2067,6 +2067,19 @@ function extractAuthorCandidates(fields: Record<string, unknown>): string[] {
 class ReactWidget extends BaseWidget {
   protected _root: Root | null = null;
 
+  /** Links from plugins (see {@link Anchor}) navigate through here. Like the shell's own links,
+   *  they close the phone's sidebar drawer and replace the graph, which shares the page with nothing. */
+  dispatchEvent(event: Record<string, unknown>): boolean {
+    if (event.type === "tm-navigate" && event.widget && event.navigateTo) {
+      setSidebarDrawerOpen(false);
+      if (storyContainsGraph(getStoryTitles($tw.wiki))) {
+        this.navigateOpenSolo(String(event.navigateTo));
+        return false;
+      }
+    }
+    return super.dispatchEvent(event);
+  }
+
   protected renderReact(): ReactElement {
     return <></>;
   }
@@ -2079,7 +2092,11 @@ class ReactWidget extends BaseWidget {
     parent.insertBefore(container, nextSibling);
     this.domNodes.push(container);
     // Ids are per root. Without a prefix, a dialog in another root can take its name from this one.
-    this._root = createRoot(container, { identifierPrefix: "shell" });
+    const root = createRoot(container, { identifierPrefix: "shell" });
+    this._root = {
+      render: (tree) => root.render(<HostWidget.Provider value={this}>{tree}</HostWidget.Provider>),
+      unmount: () => root.unmount(),
+    };
     this._root.render(this.renderReact());
   }
 
