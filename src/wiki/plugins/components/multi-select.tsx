@@ -98,7 +98,7 @@ export function MultiSelect({
               </>
             )}
           </div>
-          <ChevronsUpDown className="h-4 w-4 shrink-0 opacity-70" />
+          <ChevronsUpDown className="opacity-70" />
         </Button>
       </PopoverTrigger>
       <PopoverContent className="w-[300px] p-0">
@@ -130,7 +130,7 @@ export function MultiSelect({
                 <span>{option.label}</span>
                 {selectedSet.has(option.value) ? (
                   <span className="opacity-80">
-                    <CheckIcon size={14} />
+                    <CheckIcon />
                   </span>
                 ) : null}
               </Command.Item>

@@ -1,7 +1,7 @@
 import { render, waitFor } from "@testing-library/react";
 import { it, expect } from "vitest";
 import App from "../../../src/App";
-import { TestWiki } from "../../../tests/test-utils";
+import { clickNewNote, TestWiki } from "../../../tests/test-utils";
 import { twPutTiddler } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
@@ -23,7 +23,7 @@ it("captures the wikitext block editor rendering a raw HTML block and swapping t
   const wiki = new TestWiki();
   const htmlSource = '<div class="callout">Hello from raw HTML</div>';
 
-  const { iframeDoc, iframeBody, iframeWin } = await wiki.open();
+  const { iframeDoc, iframeBody, iframeQueries, iframeWin } = await wiki.open();
   await twPutTiddler("Html Block Note", { text: htmlSource, type: "text/vnd.tiddlywiki" });
 
   await waitFor(
@@ -63,6 +63,8 @@ it("captures the wikitext block editor rendering a raw HTML block and swapping t
   const { default: userEvent } = await import("@testing-library/user-event");
   const user = userEvent.setup({ document: iframeDoc as unknown as Document });
   await user.click(calloutDiv);
+  const calloutRedrawnByFocus = await iframeQueries.findByText("Hello from raw HTML");
+  await user.click(calloutRedrawnByFocus);
 
   const textarea = await waitFor(
     () => {
@@ -92,7 +94,7 @@ it("captures a new note typed with Notion-style shortcuts saving as real wikitex
   const wiki = new TestWiki();
   const { iframeDoc, iframeBody, iframeQueries, user } = await wiki.open();
 
-  await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+  await clickNewNote(iframeQueries, user);
   const frame = await waitFor(
     () => {
       const element = iframeBody.querySelector(

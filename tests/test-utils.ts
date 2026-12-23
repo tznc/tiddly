@@ -1,16 +1,17 @@
 import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, sep } from "node:path";
+import { dirname, join } from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { expect } from "vitest";
+import { expect, inject } from "vitest";
 
 import { openDesktopPath, twPutTiddler } from "../src/lib/api";
 import type { TwFields } from "@/src/lib/types";
 import { emitEvent } from "./setup";
+import { PRELOAD_SLOT } from "./wiki-page";
 
 const randomString = () => Math.random().toString(36).substring(2, 15);
 
@@ -19,12 +20,23 @@ const wikiIframeHeadPreload = readFileSync(
   "utf8",
 );
 
-const phoneMatchMedia = `window.matchMedia = (media) => ({
+const SCREEN_QUERIES = { phone: "max-width", tablet: "1023px", desktop: "none" };
+
+const narrowMatchMedia = (query: string) => `window.__TEST_SCREEN_QUERY__ = "${query}";
+window.matchMedia = (media) => ({
   media,
-  matches: media.includes("max-width"),
-  addEventListener() {},
-  removeEventListener() {},
+  get matches() { return media.includes(window.__TEST_SCREEN_QUERY__); },
+  addEventListener: (_type, listener) => window.addEventListener("resize", listener),
+  removeEventListener: (_type, listener) => window.removeEventListener("resize", listener),
 });`;
+
+/** Folds, unfolds or widens a wiki that was opened as a phone or tablet. */
+export const changeScreen = (iframeWin: Window, screen: keyof typeof SCREEN_QUERIES): void => {
+  Object.assign(iframeWin, { __TEST_SCREEN_QUERY__: SCREEN_QUERIES[screen] });
+  act(() => {
+    iframeWin.dispatchEvent(new (iframeWin as unknown as typeof globalThis).Event("resize"));
+  });
+};
 
 export type WikiOpenSession = {
   iframe: HTMLIFrameElement;
@@ -45,18 +57,58 @@ const tauriTest = require("../src-tauri/target/index.cjs");
 
 export const getAppState = () => tauriTest.getAppState();
 
+type SyncedWindow = Window & {
+  $tw: {
+    syncer: { numTasksInProgress: number; syncFromServer(): void };
+    wiki: { getTiddler(title: string): unknown };
+  };
+};
+
 /**
  * Waits until `title` has synced from disk into the wiki iframe's own `$tw.wiki` --
  * i.e. the syncer's async getUpdatedTiddlers/loadTiddler sequence has caught up.
  * A tiddler written via `twPutTiddler` after `wiki.open()` is not immediately visible
  * to $tw.wiki; UI assertions that race ahead of this will flake. Use before navigating
  * to a view that reads the new tiddler.
+ * Asks for a sync, as the app does on window focus: the wiki's own poll can be 60 s away.
+ * It asks once the syncer is idle, because TiddlyWiki drops a request made during a sync.
  */
 export const waitForTiddlerSynced = async (iframeWin: Window, title: string): Promise<void> => {
+  const { syncer, wiki } = (iframeWin as SyncedWindow).$tw;
+  await waitFor(() => expect(syncer.numTasksInProgress).toBe(0));
+  syncer.syncFromServer();
   await waitFor(() => {
-    const tw = (iframeWin as Window & { $tw?: { wiki?: { getTiddler(t: string): unknown } } }).$tw;
-    expect(tw?.wiki?.getTiddler(title)).toBeTruthy();
+    expect(wiki.getTiddler(title)).toBeTruthy();
   });
+};
+
+/** Creates a note from the header's New… menu, as a user does. */
+export const clickNewNote = async (
+  iframeQueries: WikiOpenSession["iframeQueries"],
+  user: Pick<WikiOpenSession["user"], "click">,
+  kind = "Note",
+): Promise<void> => {
+  await user.click(await iframeQueries.findByRole("button", { name: "New…" }));
+  await user.click(await iframeQueries.findByRole("menuitem", { name: kind }));
+};
+
+/** Finds a note in All and opens it. */
+export const openFromAll = async (
+  iframeQueries: WikiOpenSession["iframeQueries"],
+  user: Pick<WikiOpenSession["user"], "click">,
+  title: string,
+): Promise<void> => {
+  await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
+  await user.click(await iframeQueries.findByText(title, { selector: ".tiddly-all-manager button *" }));
+  await user.click(await iframeQueries.findByRole("button", { name: "Open" }));
+  await waitFor(() => expect(iframeQueries.queryByLabelText("Filter notes by title")).toBeNull());
+};
+
+export const openNote = (iframeWin: Window, title: string): void => {
+  const { $tw } = iframeWin as unknown as {
+    $tw: { wiki: { addTiddler(fields: Record<string, unknown>): void } };
+  };
+  $tw.wiki.addTiddler({ title: "$:/StoryList", list: [title] });
 };
 
 /** Titles of the notes and pages open in the story, top first. */
@@ -74,10 +126,21 @@ export const typeInTiddlyEditor = async (wikiIframeBody: HTMLElement, text: stri
   await user.keyboard(text);
 };
 
+/**
+ * A browser stops the scripts of a closed or reloaded page. jsdom does not: a sync that ends
+ * later would read `document.body` of undefined and fail the run.
+ */
+const ignoreSyncsAfterClose = (iframeWin: Window): void => {
+  const { syncer } = (iframeWin as Window & { $tw: { syncer: { updateDirtyStatus(): void } } }).$tw;
+  const updateDirtyStatus = syncer.updateDirtyStatus.bind(syncer);
+  syncer.updateDirtyStatus = () => {
+    if (iframeWin.document) updateDirtyStatus();
+  };
+};
+
 export class TestWiki {
   readonly rootPath: string;
   private wikiIframeTmpDir: string | null = null;
-  private iframeWin: Window | null = null;
 
   constructor() {
     this.rootPath = createTempDir();
@@ -93,10 +156,6 @@ export class TestWiki {
 
   /** Drops temp HTML used by {@link TestWiki.open} file-URL iframe load. */
   disposeWikiShellIframe(): void {
-    // A sync that ends after jsdom is gone would read `document.body` of undefined and fail the run.
-    const tw = (this.iframeWin as (Window & { $tw?: { syncer?: { disableUI?: boolean } } }) | null)?.$tw;
-    if (tw?.syncer) tw.syncer.disableUI = true;
-    this.iframeWin = null;
     if (this.wikiIframeTmpDir) {
       rmSync(this.wikiIframeTmpDir, { recursive: true, force: true });
       this.wikiIframeTmpDir = null;
@@ -107,16 +166,18 @@ export class TestWiki {
    * `search` keeps a query string (e.g. `?disabledPlugins=...`) on the file-URL iframe load.
    * `bootPlugins` stands in for the shell's `__TIDDLY_BOOT_PLUGINS__`: jsdom does not expose
    * the test window as the file-URL iframe's parent.
-   * `phone` makes the wiki's max-width media queries match, as on a phone screen.
+   * `phone` and `tablet` make the wiki's media queries match as on that screen.
    */
   async open({
     search = "",
     bootPlugins,
     phone = false,
+    tablet = false,
   }: {
     search?: string;
     bootPlugins?: Record<string, string>[];
     phone?: boolean;
+    tablet?: boolean;
   } = {}): Promise<WikiOpenSession> {
     await openDesktopPath(this.rootPath);
 
@@ -125,21 +186,17 @@ export class TestWiki {
     });
 
     const iframe = await waitFor(() => {
-      const iframeCandidates = screen.getAllByTitle("TiddlyWiki") as HTMLIFrameElement[];
+      const iframeCandidates = screen.getAllByLabelText("TiddlyWiki") as HTMLIFrameElement[];
       const candidate = iframeCandidates[iframeCandidates.length - 1];
       expect(candidate).toBeTruthy();
       return candidate;
     });
-    const wikiDir = join(process.cwd(), "public", "wiki");
-    const wikiDirNormalized = wikiDir.endsWith(sep) ? wikiDir : `${wikiDir}${sep}`;
-    const baseHref = pathToFileURL(wikiDirNormalized).href;
-    let wikiHtml = readFileSync(join(wikiDir, "index.html"), "utf8");
-    wikiHtml = wikiHtml.replace(
-      "<head>",
-      `<head><base href="${baseHref}"><script>${wikiIframeHeadPreload}${
-        bootPlugins ? `\nwindow.__TIDDLY_BOOT_PLUGINS__ = ${JSON.stringify(bootPlugins).replace(/</g, "\\u003c")};` : ""
-      }${phone ? `\n${phoneMatchMedia}` : ""}</script>`,
-    );
+    const preload = `<script>${wikiIframeHeadPreload}${
+      bootPlugins ? `\nwindow.__TIDDLY_BOOT_PLUGINS__ = ${JSON.stringify(bootPlugins).replace(/</g, "\\u003c")};` : ""
+    }${phone || tablet ? `\n${narrowMatchMedia(SCREEN_QUERIES[phone ? "phone" : "tablet"])}` : ""}</script>`;
+    const wikiPage = inject("wikiPage");
+    if (!wikiPage) throw new Error("public/wiki/index.html is missing: run `npm run build:wiki`");
+    const wikiHtml = wikiPage.replace(PRELOAD_SLOT, () => preload);
     const tmpDir = mkdtempSync(join(tmpdir(), "tiddly-iframe-html-"));
     this.wikiIframeTmpDir = tmpDir;
     const tmpHtmlPath = join(tmpDir, "index.html");
@@ -165,13 +222,13 @@ export class TestWiki {
       throw new Error("iframe body missing");
     }
     const iframeQueries = within(iframeBody);
-    if (phone) await iframeQueries.findByRole("button", { name: "Open sidebar" });
+    if (phone || tablet) await iframeQueries.findByRole("button", { name: "Open sidebar" });
     else await iframeQueries.findByText("Settings");
 
     if (!iframeWin) {
       throw new Error("iframe window missing");
     }
-    this.iframeWin = iframeWin;
+    ignoreSyncsAfterClose(iframeWin);
 
     // The static sidebar (checked above) renders instantly from the bundled JS/HTML,
     // well before the syncer's initial getUpdatedTiddlers/loadTiddler sequence has

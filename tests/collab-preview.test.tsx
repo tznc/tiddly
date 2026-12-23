@@ -26,7 +26,7 @@ describe("collab feature preview", () => {
     const { iframeQueries, iframeBody } = await wiki.open({
       search: `?disabledPlugins=${encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-collab"]))}`,
     });
-    await iframeQueries.findByText("Trees", { selector: "button *" });
+    await iframeQueries.findByText("All", { selector: "button *" });
     expect(iframeQueries.queryByRole("button", { name: "Share" })).toBeNull();
     expect(iframeBody.textContent).not.toContain("Undefined widget");
   }, 30000);

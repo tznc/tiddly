@@ -8,8 +8,10 @@ import {
   APP_SHELL_BASE,
   APP_SHELL_CSS,
   appShellRoutes,
+  docsRedirects,
   importMetaEnv,
   inlineScriptHashes,
+  MOVED_DOCS,
   pagesHeaders,
   pagesRedirects,
 } from "../src/lib/app-shell";
@@ -60,7 +62,7 @@ export default function appShell(_context: LoadContext): Plugin {
     // and _headers sets the app pages' CSP (with the page's inline script hash).
     async postBuild({ outDir }) {
       const shell = await readFile(path.join(outDir, APP_SHELL_BASE, "index.html"), "utf8");
-      await writeFile(path.join(outDir, "_redirects"), pagesRedirects(APP_ROUTES));
+      await writeFile(path.join(outDir, "_redirects"), pagesRedirects(APP_ROUTES) + docsRedirects(MOVED_DOCS));
       const hashes = await inlineScriptHashes(shell);
       await writeFile(path.join(outDir, "_headers"), pagesHeaders(APP_ROUTES, hashes) + kitPreviewHeaders(hashes));
     },
