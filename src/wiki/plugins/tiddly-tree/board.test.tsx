@@ -300,6 +300,13 @@ describe("Board: card toolbar", () => {
     expect(action("Indent").getAttribute("aria-disabled")).toBe("true");
   });
 
+  it("goes below the card when the board is too narrow for either side", async () => {
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(228);
+    const { user } = setup();
+    await user.click(screen.getByText("Beta"));
+    expect(screen.getByRole("toolbar").getAttribute("aria-orientation")).toBe("horizontal");
+  });
+
   it("keeps the edit, the typed text and the cursor when an action moves the card", async () => {
     const { store, user } = setup();
     await user.dblClick(screen.getByText("Beta"));
@@ -362,6 +369,36 @@ describe("Board: card toolbar", () => {
     expect(document.activeElement).toBe(action("Edit card"));
     await user.keyboard("{Escape}");
     expect(document.activeElement).toBe(board);
+  });
+
+  it("belongs to the selected card when opened from the keyboard, wherever the pointer rests", async () => {
+    const { store, user } = setup();
+    const pointTo = async (text: string) => {
+      const move = new MouseEvent("pointermove", { bubbles: true });
+      Object.defineProperties(move, { movementX: { value: 1 }, movementY: { value: 0 } });
+      fireEvent(screen.getByText(text), move);
+      await act(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    };
+    await user.click(screen.getByText("Beta"));
+    screen.getByText("Beta").closest<HTMLElement>("[tabindex]")?.focus();
+    await pointTo("Alpha");
+    await user.keyboard("{Alt>}{F10}{/Alt}");
+    await pointTo("Gamma");
+    action("Delete card").focus();
+    await user.keyboard("{Enter}");
+    expect([...store.keys()].filter((title) => /Card \d$/.test(title))).toEqual(["Root/Card 1", "Root/Card 3"]);
+  });
+
+  it("stops waiting for the pointer when the board goes away", () => {
+    setup();
+    vi.spyOn(window, "setTimeout").mockReturnValue(4242 as never);
+    const clear = vi.spyOn(window, "clearTimeout");
+    const move = new MouseEvent("pointermove", { bubbles: true });
+    Object.assign(move, { pointerType: "mouse" });
+    Object.defineProperty(move, "movementX", { value: 1 });
+    fireEvent(screen.getByText("Beta"), move);
+    cleanup();
+    expect(clear).toHaveBeenCalledWith(4242);
   });
 
   it("names the action and its shortcut in a tooltip", async () => {
