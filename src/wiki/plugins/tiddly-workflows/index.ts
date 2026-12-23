@@ -18,7 +18,7 @@ interface WorkflowsPageWidgetInstance {
   execute(): void;
   render(parent: Element, nextSibling: Element | null): void;
   refresh(changedTiddlers: Record<string, boolean>): boolean;
-  destroy(): void;
+  onDestroy(): void;
   domNodes: Element[];
   parentDomNode?: Element | null;
   wiki: WorkflowWiki;
@@ -65,7 +65,7 @@ WorkflowsPageWidget.prototype.refresh = function (
   return false;
 };
 
-WorkflowsPageWidget.prototype.destroy = function (this: WorkflowsPageWidgetInstance) {
+WorkflowsPageWidget.prototype.onDestroy = function (this: WorkflowsPageWidgetInstance) {
   this.__workflowsRoot?.unmount?.();
   this.__workflowsRoot = null;
 };

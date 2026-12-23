@@ -41,6 +41,7 @@ type Tiddler = {
 interface EditorProps {
   tiddlerTitle: string;
   tiddler: Tiddler | undefined;
+  note: RichNote;
   readonly?: boolean;
   /** Called with the text just before the editor saves it. */
   onSave?: (text: string) => void;
@@ -499,34 +500,33 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         createCitationChipsExtension(),
       ];
 
-const noteContent = (text: string, markdown: boolean): JSONContent | string =>
-  markdown ? text : (parseWikitextToDoc(text) as JSONContent);
-
 const noteText = (editor: TiptapEditor, markdown: boolean): string =>
   markdown ? keepCitations(serializeEditorContent(editor)) : serializeDocToWikitext(editor.getJSON() as WikiDocJSON);
 
-/** False when the rich editor would show plugin source, or change what TiddlyWiki reads in the note on a key press. */
-export const richEditorFits = (tiddlerTitle: string, fields: Record<string, unknown> | undefined): boolean => {
+/** A note as the rich editor holds it, and the text it saves for that. */
+export type RichNote = { content: JSONContent; text: string };
+
+/** Undefined when the rich editor would show plugin source, or its first key press would change what TiddlyWiki reads. */
+export const readRichNote = (title: string, fields: Record<string, unknown> | undefined): RichNote | undefined => {
   const text = String(fields?.text ?? "");
   const markdown = isMarkdownTiddler(fields);
   try {
-    const content = noteContent(text, markdown);
-    const editor = new TiptapEditor({ element: null, extensions: noteExtensions(tiddlerTitle, markdown), content });
-    const saved = noteText(editor, markdown);
+    const content = markdown ? text : (parseWikitextToDoc(text) as JSONContent);
+    const editor = new TiptapEditor({ element: null, extensions: noteExtensions(title, markdown), content });
+    const note = { content: editor.getJSON(), text: noteText(editor, markdown) };
     const { doc } = editor.state;
     editor.destroy();
     const type = markdown ? "text/x-markdown" : "text/vnd.tiddlywiki";
-    return (
-      readsTheSame(text, saved, (source) => $tw.wiki.parseText(type, source).tree) &&
-      !showsSource(doc, (source) => $tw.wiki.parseText("text/vnd.tiddlywiki", source, { parseAsInline: true }).tree)
-    );
+    const fits =
+      readsTheSame(text, note.text, (source) => $tw.wiki.parseText(type, source).tree) &&
+      !showsSource(doc, (source) => $tw.wiki.parseText("text/vnd.tiddlywiki", source, { parseAsInline: true }).tree);
+    return fits ? note : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 };
 
-export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave }: EditorProps) {
-  const initialText = String(tiddler?.fields?.text ?? "");
+export default function Editor({ tiddlerTitle, tiddler, note, readonly = false, onSave }: EditorProps) {
   const markdown = isMarkdownTiddler(tiddler?.fields);
   const saver = useMemo(
     () =>
@@ -537,15 +537,12 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
     [tiddlerTitle, markdown, onSave],
   );
   const [, forceToolbarUpdate] = useState(0);
-  const lastText = useRef<string | null>(null);
+  const lastText = useRef(note.text);
 
   const editor = useEditor({
     editable: !readonly,
     extensions: noteExtensions(tiddlerTitle, markdown),
-    content: noteContent(initialText, markdown),
-    onCreate: ({ editor: nextEditor }) => {
-      lastText.current = noteText(nextEditor, markdown);
-    },
+    content: note.content,
     onUpdate: ({ editor: nextEditor }) => {
       forceToolbarUpdate((n) => n + 1);
       if (readonly) return;
@@ -569,11 +566,11 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
   return (
     <div className={`group/editor relative w-full ${readonly ? "" : "mt-6"}`}>
       {!readonly ? <Toolbar editor={editor} /> : null}
-      <div className="rounded-[10px] border border-border bg-card px-4 py-3.5">
+      <div className="rounded-[10px] border border-border bg-card">
         {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent
           editor={editor}
-          className="min-h-32 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline"
+          className="[&>.ProseMirror]:min-h-39 [&>.ProseMirror]:px-4 [&>.ProseMirror]:py-3.5 [&_.ProseMirror]:outline-none [&_.ProseMirror]:text-base [&_.ProseMirror]:leading-[1.65] [&_.ProseMirror]:text-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:pointer-events-none [&_.ProseMirror_p.is-editor-empty:first-child::before]:float-left [&_.ProseMirror_p.is-editor-empty:first-child::before]:h-0 [&_.ProseMirror_p.is-editor-empty:first-child::before]:text-muted-foreground [&_.ProseMirror_p.is-editor-empty:first-child::before]:content-[attr(data-placeholder)] [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-border [&_th]:bg-foreground/3 [&_th]:px-2 [&_th]:py-1 [&_img]:max-w-full [&_img]:rounded-[6px] [&_a]:text-primary [&_a]:underline"
         />
       </div>
     </div>

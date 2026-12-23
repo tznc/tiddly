@@ -2,8 +2,10 @@
 import { createRequire } from "node:module";
 import { beforeAll, describe, expect, it } from "vitest";
 
-import { richEditorFits } from "../Editor";
+import { readRichNote } from "../Editor";
+import { readsTheSame, type ParseNode } from "./roundTrip";
 
+declare const $tw: { wiki: { parseText(type: string, text: string): { tree: ParseNode[] } } };
 const require = createRequire(import.meta.url);
 
 type Tw = {
@@ -22,9 +24,38 @@ const bootTiddlyWikiInNodeThenAddTheDomThatMarkdownNeeds = async () => {
 
 beforeAll(bootTiddlyWikiInNodeThenAddTheDomThatMarkdownNeeds);
 
-const fits = (text: string, type = "text/vnd.tiddlywiki") => richEditorFits("Note", { text, type });
+const keeps = (text: string, type = "text/vnd.tiddlywiki") => readRichNote("Note", { text, type }) !== undefined;
 
-describe("richEditorFits", () => {
+const readsAlike = (text: string, saved: string) =>
+  readsTheSame(text, saved, (source) => $tw.wiki.parseText("text/vnd.tiddlywiki", source).tree);
+
+describe("readsTheSame", () => {
+  it.each([
+    ["buttons and text on one line", "Start\n\n<$button>One</$button> KEEP\n\nLast", "Start\n\n<$button>One</$button>"],
+    ["words after a list widget", "<$list filter='[tag[x]]'><$link/></$list> KEEP", "<$list filter='[tag[x]]'/>"],
+    ["the author of a quote", "<<<\nQuoted\n<<< Author", "<<<\nQuoted\n<<<"],
+    ["hard line breaks", '"""\nOne\nTwo\n"""', '""" One Two """'],
+    ["the lines of a formula, with no maths plugin on", "$$\na\nb\n$$", "$$ a b $$"],
+    ["a widget that shows its title when empty", "<$link/>", "<$link>\n</$link>"],
+    [
+      "text that shows only after a click",
+      '<$reveal state="$:/x" text="y">A</$reveal>',
+      '<$reveal state="$:/x" text="y"/>',
+    ],
+    ["words in a comment", "Start <!-- one\ntwo --> end", "Start  end"],
+    ["a table class", "|striped|k\n|a|b|", "|a|b|"],
+    ["a list", "* a\n\n# one", "* a"],
+  ])("sees the loss of %s", (_label, text, saved) => {
+    expect(readsAlike(text, saved)).toBe(false);
+    expect(readsAlike(text, `${text}\n`)).toBe(true);
+  });
+
+  it("ignores white space that never shows", () => {
+    expect(readsAlike("One\ntwo  three\n\n\n* a\n*  b", "One two three\n\n* a\n* b")).toBe(true);
+  });
+});
+
+describe("readRichNote", () => {
   it.each([
     ["a macro in a sentence", "Total <<sum 1 2>> today"],
     ["a macro in a heading", "! Notes for <<now YYYY>>"],
@@ -42,14 +73,14 @@ describe("richEditorFits", () => {
     ["a condition", "<% if [tag[x]] %>yes<% endif %>"],
     ["a white space rule", "\\whitespace trim\n\nText"],
   ])("refuses %s, which would show as source", (_label, text) => {
-    expect(fits(text)).toBe(false);
+    expect(keeps(text)).toBe(false);
   });
 
   it.each([
     ["a transclusion", "Status: {{Note!!status}}"],
     ["a formula of the maths plugin", "Euler: $$e^{i\\pi}$$"],
   ])("refuses %s in a Markdown sentence", (_label, text) => {
-    expect(fits(text, "text/x-markdown")).toBe(false);
+    expect(keeps(text, "text/x-markdown")).toBe(false);
   });
 
   it.each([
@@ -58,23 +89,14 @@ describe("richEditorFits", () => {
     ["other alphabets", "日本語のノート。 Привет, мир"],
     ["formatting inside formatting", "//''both''// and ''//both//''"],
   ])("keeps the rich editor for %s", (_label, text) => {
-    expect(fits(text)).toBe(true);
+    expect(keeps(text)).toBe(true);
   });
 
   it.each([
-    ["buttons and text on one line", "Start\n\n<$button>One</$button> and <$button>Two</$button> KEEP-ME\n\nLast"],
-    ["words after a list widget", "<$list filter='[tag[x]]'><$link/></$list> trailing words\n\nLast"],
-    ["the author of a quote", "<<<\nQuoted\n<<< Author"],
     ["hard line breaks", '"""\nOne\nTwo\n"""'],
-    ["a formula over several lines, with no maths plugin on", "$$\na\nb\n$$"],
-    ["a widget that shows its title when empty", "<$link/>"],
-    ["text that shows only after a click", '<$reveal state="$:/x" type="match" text="y">A</$reveal> hidden'],
-    ["words in a comment", "Start <!-- one\ntwo --> end"],
-    ["an empty link", "Before [[]] after"],
-    ["a table class", "|striped|k\n|a|b|"],
-    ["a filtered list block", '<$list filter="[tag[x]]">\n\n* <$link/>\n\n</$list>'],
+    ["the lines of a formula", "$$\na\nb\n$$"],
   ])("refuses a note that would lose %s", (_label, text) => {
-    expect(fits(text)).toBe(false);
+    expect(keeps(text)).toBe(false);
   });
 
   it.each([
@@ -89,7 +111,7 @@ describe("richEditorFits", () => {
     ["definitions at the top", "\\define a(b) $b$\n\nText"],
     ["nothing", ""],
   ])("keeps the rich editor for %s", (_label, text) => {
-    expect(fits(text)).toBe(true);
+    expect(keeps(text)).toBe(true);
   });
 
   it.each([
@@ -101,7 +123,7 @@ describe("richEditorFits", () => {
     ["an unused link definition", "Text\n\n[later]: https://example.com"],
     ["column alignment", "| a | b |\n| :-- | --: |\n| 1 | 2 |"],
   ])("refuses a Markdown note that would lose %s", (_label, text) => {
-    expect(fits(text, "text/x-markdown")).toBe(false);
+    expect(keeps(text, "text/x-markdown")).toBe(false);
   });
 
   it.each([
@@ -110,6 +132,6 @@ describe("richEditorFits", () => {
     ["lists and tasks", "* a\n    * b\n\n1. one\n2. two\n\n- [ ] open\n- [x] done"],
     ["links and a table", "[Note](<#Some Note>) <https://example.com>\n\n|a|b|\n|-|-|\n|1|2|"],
   ])("keeps the rich editor for Markdown %s", (_label, text) => {
-    expect(fits(text, "text/x-markdown")).toBe(true);
+    expect(keeps(text, "text/x-markdown")).toBe(true);
   });
 });
