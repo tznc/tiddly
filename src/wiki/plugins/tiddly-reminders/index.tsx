@@ -70,7 +70,7 @@ RemindersManagerWidget.prototype.refresh = function (changedTiddlers: Record<str
   if (changedTiddlers[REMINDERS_STORE_TITLE]) window.dispatchEvent(new CustomEvent(REMINDERS_CHANGED_EVENT));
   return false;
 };
-RemindersManagerWidget.prototype.destroy = function (this: WidgetInstance) {
+RemindersManagerWidget.prototype.onDestroy = function (this: WidgetInstance) {
   this.__remindersRoot?.unmount?.();
   this.__remindersRoot = null;
 };

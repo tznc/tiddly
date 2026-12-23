@@ -29,5 +29,5 @@ describe("first-party view titles", () => {
     expect(frame.querySelector(".tc-title")?.textContent?.trim()).toBe("Reminders");
     expect(frame.textContent).not.toContain("$:/");
     expect(iframeBody.querySelector("nav.tb-crumb")?.textContent?.trim()).toBe("Reminders");
-  }, 20000);
+  });
 });
