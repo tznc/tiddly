@@ -168,7 +168,22 @@ export class TestWiki {
    * the test window as the file-URL iframe's parent.
    * `phone` and `tablet` make the wiki's media queries match as on that screen.
    */
-  async open({
+  async open(page?: Parameters<TestWiki["load"]>[0]): Promise<WikiOpenSession> {
+    await openDesktopPath(this.rootPath);
+
+    await act(async () => {
+      emitEvent("app-state-changed", getAppState());
+    });
+    return this.load(page);
+  }
+
+  /** The page as the app reloads it after a switch to another wiki. jsdom cannot reload a page. */
+  reload(): Promise<WikiOpenSession> {
+    this.disposeWikiShellIframe();
+    return this.load();
+  }
+
+  private async load({
     search = "",
     bootPlugins,
     phone = false,
@@ -179,12 +194,6 @@ export class TestWiki {
     phone?: boolean;
     tablet?: boolean;
   } = {}): Promise<WikiOpenSession> {
-    await openDesktopPath(this.rootPath);
-
-    await act(async () => {
-      emitEvent("app-state-changed", getAppState());
-    });
-
     const iframe = await waitFor(() => {
       const iframeCandidates = screen.getAllByLabelText("TiddlyWiki") as HTMLIFrameElement[];
       const candidate = iframeCandidates[iframeCandidates.length - 1];
