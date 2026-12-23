@@ -1,0 +1,17 @@
+title: $:/plugins/tiddly-board/note-types/board
+tags: $:/tags/tiddly/note-type
+caption: Board
+description: Columns of cards to organize your notes
+icon: square-kanban
+order: 40
+new-title: Untitled board
+
+\procedure columns()
+! To do
+
+! Doing
+
+! Done
+\end
+<$action-createtiddler $basetitle=<<noteTitle>> tags="$:/tags/Board" text=<<columns>>/>
+<$action-navigate $to=<<noteTitle>>/>

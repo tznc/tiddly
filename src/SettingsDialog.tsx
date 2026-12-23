@@ -23,6 +23,7 @@ import {
 } from "./lib/api";
 import { isFeatureEnabled, PREVIEW_FEATURES, type PreviewFeatureId, setFeatureEnabled } from "./lib/feature-flags";
 import PluginReviewDialog from "./PluginReviewDialog";
+import { PluginScanStatus } from "./PluginScan";
 import PublishPluginDialog from "./PublishPluginDialog";
 import { RequiresPlugin } from "./RequiresPlugin";
 import RegistryDialog from "./RegistryDialog";
@@ -461,6 +462,7 @@ const PluginRowItem = ({ row, enabled, busy, onToggle, onReview, onExport, onPub
               </Badge>
             )}
             <p className="text-xs text-muted-foreground">{row.description}</p>
+            {onReview && <PluginScanStatus title={row.title} />}
           </div>
           <div className="flex shrink-0 flex-col items-end justify-between gap-2">
             <div className="flex items-center gap-1">

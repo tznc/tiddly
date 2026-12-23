@@ -69,6 +69,20 @@ fn saves_reads_and_deletes_a_tiddler() {
 }
 
 #[test]
+fn shows_a_plugin_with_the_hash_that_approves_it() {
+    let mut core = WebCore::new().unwrap();
+    let pack = json!({ "title": "P", "plugin-type": "plugin", "text": "{}" });
+    let put = json!({ "title": "P", "fields": pack });
+    call(&mut core, "tw_put_tiddler", put.clone());
+    let review = call(&mut core, "plugin_review", json!({ "title": "P" }));
+    assert_eq!(review["fields"]["text"], "{}");
+    assert_eq!(review["hash"].as_str().unwrap().len(), 64);
+    call(&mut core, "tw_put_tiddler", put);
+    let again = call(&mut core, "plugin_review", json!({ "title": "P" }));
+    assert_eq!(again["hash"], review["hash"], "a save alone keeps the hash");
+}
+
+#[test]
 fn reloads_the_store() {
     let mut core = WebCore::new().unwrap();
     assert_eq!(

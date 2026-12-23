@@ -3,13 +3,16 @@
 // file to its presigned R2 URL from Rust, then commit. Nothing goes live
 // unless every file uploaded.
 
-import { buildInteractiveSite, buildStaticSite, type Fields, type Tw } from "./site";
+import { EXCALIDRAW_TYPE } from "../wiki/plugins/tiddly-excalidraw/excalidraw-core";
+import { buildInteractiveSite, buildStaticSite, selectTiddlers, type Fields, type Tw } from "./site";
 
 export const PUBLIC_ORIGIN = "https://pub.tiddly.app";
 const SIGN_BATCH = 1000;
 
 export type PublishMode = "static" | "interactive";
 export type PublishOptions = { slug: string; mode: PublishMode; excludeTags: string[]; home?: string };
+/** Where the site is, and which tiddlers have a part that only works in the app. */
+export type PublishResult = { url: string; appOnly: string[] };
 export type PublishStep = { step: "building" | "uploading" | "finishing" };
 
 export type PublishDeps = {
@@ -18,6 +21,8 @@ export type PublishDeps = {
   /** The app's external TiddlyWiki core, for interactive sites. */
   coreJs: (version: string) => Promise<string>;
   tiddlers: () => Promise<Fields[]>;
+  /** Renders drawing scenes to SVG, leaving out any it cannot render. */
+  drawings: (scenes: string[]) => Promise<Record<string, string>>;
   username: () => Promise<string | null>;
   publishedSlugs: () => Promise<string[]>;
   /** claim_username(), straight to the database. */
@@ -39,13 +44,17 @@ export const publishWiki = async (
   deps: PublishDeps,
   options: PublishOptions,
   onStep: (step: PublishStep) => void = () => {},
-): Promise<string> => {
+): Promise<PublishResult> => {
   const username = await deps.username();
   if (!username) throw new Error("Claim a username first");
 
   onStep({ step: "building" });
   const tw = deps.tw();
   const tiddlers = await deps.tiddlers();
+  const included = new Set(selectTiddlers(tiddlers, options.excludeTags).included);
+  const scenes = tiddlers
+    .filter((t) => t.type === EXCALIDRAW_TYPE && included.has(t.title ?? ""))
+    .map((t) => t.text ?? "");
   const site = {
     username,
     slug: options.slug,
@@ -53,8 +62,9 @@ export const publishWiki = async (
     excludeTags: options.excludeTags,
     publicOrigin: PUBLIC_ORIGIN,
     home: options.home,
+    drawings: scenes.length > 0 ? await deps.drawings(scenes) : {},
   };
-  const files =
+  const { files, appOnly } =
     options.mode === "static"
       ? buildStaticSite(tw, tiddlers, site)
       : buildInteractiveSite(tw, tiddlers, site, await deps.coreJs(tw.version));
@@ -79,7 +89,7 @@ export const publishWiki = async (
 
   onStep({ step: "finishing" });
   const done = await deps.call({ action: "commit", wikiId, version });
-  return String(done.url);
+  return { url: String(done.url), appOnly };
 };
 
 export const unpublishWiki = async (deps: PublishDeps, slug: string) => {
