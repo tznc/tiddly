@@ -189,6 +189,8 @@ export interface WorkflowRunEventPayload {
 }
 
 export interface TauriBridge {
+  /** Whether this app can turn a plugin on. The web app cannot yet, so a plugin saved there stays off. */
+  can_turn_on_plugins: () => boolean;
   /** Babel: whether code blocks may run on this device. Read-only here; the switch is in shell Settings. */
   babel_settings_get: () => Promise<BabelSettings>;
   babel_trust_check: (block: BabelBlockRef) => Promise<BabelTrust>;
@@ -370,6 +372,7 @@ const notifyLocalChange = () => {
 };
 
 export const bridge: TauriBridge = {
+  can_turn_on_plugins: () => import.meta.env.MODE !== "web",
   babel_settings_get: () => ipcBabelSettingsGet(),
   babel_trust_check: (block) => ipcBabelTrustCheck(block),
   babel_trust_grant: (block) => ipcBabelTrustGrant(block),

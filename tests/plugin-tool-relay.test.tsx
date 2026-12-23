@@ -163,6 +163,13 @@ describe("plugin tool relay", () => {
     await ask(frameWindow, "$:/plugins/tiddly-graph");
     expect(screen.queryByRole("alertdialog")).toBeNull();
 
+    vi.stubEnv("MODE", "web");
+    await ask(frameWindow, title);
+    vi.unstubAllEnvs();
+    expect(await screen.findByText("Plugin saved")).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(screen.queryByText(/desktop/)).toBeNull();
+
     await ask(frameWindow, title);
     const review = await screen.findByRole("alertdialog", { name: "Review Today" });
     await user.click(await within(review).findByRole("button", { name: "Approve and reload" }));

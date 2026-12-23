@@ -68,7 +68,7 @@ describe("plugin safe mode", () => {
     stop();
   });
 
-  it("reboots without installed plugins after a boot error and restarts normally on request", async () => {
+  it("reboots without installed plugins after a boot error in the wiki, and in no other window", async () => {
     const user = userEvent.setup();
     wiki = new TestWiki();
     await openDesktopPath(wiki.rootPath);
@@ -83,10 +83,20 @@ describe("plugin safe mode", () => {
     await wiki.open({ bootPlugins: (await pluginBootState()).approved });
     expect(iframeDisabledPlugins()).toEqual([]);
 
-    await act(async () => {
-      window.postMessage({ type: "tiddly:boot-error", message: "boom" }, "*");
-    });
+    const post = (source: Window | null, data: { type: string; message?: string }) =>
+      act(async () => {
+        window.dispatchEvent(new MessageEvent("message", { data, source }));
+      });
+    const wikiFrame = screen.getByTitle<HTMLIFrameElement>("TiddlyWiki");
+    const preview = document.body.appendChild(document.createElement("iframe"));
+    await post(preview.contentWindow, { type: "tiddly:boot-error", message: "boom" });
+    await post(preview.contentWindow, { type: "tiddly:open-settings" });
+    preview.remove();
+    expect(screen.queryByText(/safe mode/i)).toBeNull();
+    expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
+    expect(iframeDisabledPlugins()).toEqual([]);
 
+    await post(wikiFrame.contentWindow, { type: "tiddly:boot-error", message: "boom" });
     expect(await screen.findByText(/safe mode/i)).toBeTruthy();
     await waitFor(() => expect(iframeDisabledPlugins()).toEqual([PACK]));
     expect(window.__TIDDLY_BOOT_PLUGINS__).toEqual([]);

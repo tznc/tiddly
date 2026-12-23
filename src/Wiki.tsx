@@ -104,11 +104,10 @@ function Wiki({ wikiId }: WikiProps) {
   }, [wikiId, bootRequest, safeMode]);
 
   useEffect(() => {
-    // Only opens the dialog. The message carries no data, and settings change only
-    // through the dialog's own controls, so the sender needs no check.
-    // A boot error only turns installed plugins off for this session; the sender needs no
-    // check for the same reason.
+    // Only the wiki itself may ask. A plugin preview is a window of its own and could
+    // otherwise restart the wiki, which loses an edit that is not saved yet.
     const onMessage = (event: MessageEvent) => {
+      if (event.source !== iframeRef.current?.contentWindow) return;
       if (event.data?.type === "tiddly:open-settings") {
         openSettings(typeof event.data.tab === "string" ? event.data.tab : undefined);
       }

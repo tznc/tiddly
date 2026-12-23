@@ -274,7 +274,9 @@ describe("settings dialog plugin management", () => {
     wiki = new TestWiki();
     await wiki.open();
     await act(async () => {
-      window.dispatchEvent(new MessageEvent("message", { data: { type: "tiddly:open-settings", tab: "ai" } }));
+      const frame = screen.getAllByTitle<HTMLIFrameElement>("TiddlyWiki").at(-1);
+      const data = { type: "tiddly:open-settings", tab: "ai" };
+      window.dispatchEvent(new MessageEvent("message", { data, source: frame?.contentWindow }));
     });
     const dialog = await screen.findByRole("dialog", { name: "Settings" });
     expect(within(dialog).getByRole("tab", { name: "AI" }).getAttribute("aria-selected")).toBe("true");

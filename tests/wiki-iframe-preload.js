@@ -175,3 +175,14 @@ if (typeof window.CSS === "undefined" || typeof window.CSS.escape !== "function"
     return result;
   };
 }
+
+/* jsdom leaves event.source empty. The shell reads it to tell the wiki from other
+ * windows, so messages from the wiki name it as their sender, as in a browser. */
+(function sendMessagesAsTheWiki() {
+  var shell = window.parent;
+  shell.postMessage = function (data) {
+    setTimeout(function () {
+      shell.dispatchEvent(new shell.MessageEvent("message", { data: data, source: window }));
+    }, 0);
+  };
+})();

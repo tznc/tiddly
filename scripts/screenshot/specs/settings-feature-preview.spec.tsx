@@ -16,6 +16,7 @@ it("captures preview plugins badged in Settings > Plugins, and one turned off", 
     window.dispatchEvent(
       new MessageEvent("message", {
         data: { type: "tiddly:open-settings", tab: "plugins" },
+        source: screen.getByTitle<HTMLIFrameElement>("TiddlyWiki").contentWindow,
       }),
     );
   });
