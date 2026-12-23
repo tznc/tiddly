@@ -6,7 +6,8 @@ declare const $tw: {
 
 import React from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { GraphPage, GraphInspector } from "./graph";
+import { GraphInspector } from "./graph";
+import { GraphPage } from "./graph-page";
 import type { TwRequire, TwWidget } from "../lib/tw-widget";
 
 type GraphWidgetInstance = TwWidget & { __graphPageRoot?: Root | null };
@@ -28,7 +29,11 @@ GraphPageWidget.prototype.render = function (this: GraphWidgetInstance, parent: 
   this.__graphPageRoot = root;
   root.render(
     React.createElement(GraphPage, {
-      navigate: (title: string) => this.dispatchEvent({ type: "tm-navigate", navigateTo: title }),
+      navigate: (title: string) => {
+        this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+        // The shell holds the story on the graph until it is asked to open another tiddler on its own.
+        window.dispatchEvent(new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title } }));
+      },
     }),
   );
 };
