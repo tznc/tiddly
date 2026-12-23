@@ -327,6 +327,21 @@ describe("home integration", () => {
     expect(titleExists(iframeWin, "Reading")).toBe(false);
   });
 
+  it("creates a dashboard from the New… menu, with its own icon and its name ready to edit", async () => {
+    const { iframeQueries, iframeWin, user } = await openHome();
+    await user.click(await iframeQueries.findByRole("button", { name: "New…" }));
+    const item = await iframeQueries.findByRole("menuitem", { name: "Dashboard" });
+    const drawing = (name: string) => iframeQueries.getByRole("menuitem", { name }).querySelector("svg")?.innerHTML;
+    expect(drawing("Dashboard")).not.toBe(drawing("Canvas"));
+    expect(drawing("Dashboard")).not.toBe(drawing("Note"));
+    await user.click(item);
+    const name = await iframeQueries.findByRole("textbox", { name: "Dashboard name" });
+    await waitFor(() => expect(name.ownerDocument.activeElement).toBe(name));
+    await user.clear(name);
+    await user.keyboard("Reading{Enter}");
+    await waitFor(() => expect(storyList(iframeWin)).toEqual(["Reading"]));
+  });
+
   it("creates a dashboard from the command palette", async () => {
     const { iframeQueries, iframeWin, user } = await openHome();
     iframeWin.dispatchEvent(new CustomEvent("tiddly-ui-cmdk-open"));
