@@ -483,7 +483,8 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
     editable: !readonly,
     extensions: markdown
       ? [
-          StarterKit.configure({ codeBlock: false, link: { openOnClick: false, autolink: true } }),
+          // Markdown has no underline: the note would lose it on save.
+          StarterKit.configure({ codeBlock: false, underline: false, link: { openOnClick: false, autolink: true } }),
           BabelCodeBlock.configure({ title: tiddlerTitle }),
           TaskList,
           TaskItem.configure({ nested: true }),
