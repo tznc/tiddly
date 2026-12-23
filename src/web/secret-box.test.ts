@@ -1,6 +1,6 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
-import { openSecrets, sealSecrets } from "./secret-box";
+import { describe, expect, it, vi } from "vitest";
+import { openSecrets, saveSealed, saveSecrets, sealSecrets } from "./secret-box";
 
 const memory = () => {
   const records = new Map<string, unknown>();
@@ -50,5 +50,47 @@ describe("secret box", () => {
   it("reads nothing without the wrapping key", async () => {
     const sealed = await sealSecrets(SECRETS, memory());
     await expect(openSecrets(sealed, memory())).resolves.toBeUndefined();
+  });
+});
+
+describe("saveSecrets", () => {
+  const locks = () => {
+    let last: Promise<unknown> = Promise.resolve();
+    return { request: vi.fn((_name: string, body: () => Promise<void>) => (last = last.then(body)) as Promise<void>) };
+  };
+  const saved = async (storage: ReturnType<typeof memory>) =>
+    JSON.parse((await openSecrets(await storage.get("secrets"), storage)) ?? "null");
+
+  it("changes only the keys it is given", async () => {
+    const storage = memory();
+    await saveSecrets('{"device":"AA","pins":"BB"}', storage, locks());
+    await saveSecrets('{"pins":"CC"}', storage, locks());
+    expect(await saved(storage)).toEqual({ device: "AA", pins: "CC" });
+    await saveSecrets('{"device":null}', storage, locks());
+    expect(await saved(storage)).toEqual({ pins: "CC" });
+  });
+
+  it("keeps the keys of two tabs that save at once", async () => {
+    const storage = memory();
+    const shared = locks();
+    await Promise.all([saveSecrets('{"a":"AA"}', storage, shared), saveSecrets('{"b":"BB"}', storage, shared)]);
+    expect(await saved(storage)).toEqual({ a: "AA", b: "BB" });
+  });
+
+  it("keeps the device keys when another tab saves an approval key at once", async () => {
+    const storage = memory();
+    const shared = locks();
+    await Promise.all([saveSecrets('{"a":"AA"}', storage, shared), saveSealed("approval", SECRETS, storage, shared)]);
+    expect(await saved(storage)).toEqual({ a: "AA" });
+    await expect(openSecrets(await storage.get("approval"), storage)).resolves.toBe(SECRETS);
+  });
+
+  it("does not replace the saved keys when they cannot be read", async () => {
+    const storage = memory();
+    await saveSecrets('{"device":"AA"}', storage, locks());
+    const put = vi.fn();
+    const broken = { ...storage, put, get: () => Promise.reject(new Error("read failed")) };
+    await expect(saveSecrets('{"pins":"BB"}', broken, locks())).rejects.toThrow("read failed");
+    expect(put).not.toHaveBeenCalled();
   });
 });
