@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
+import { X } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "./lib/utils";
 import { Toaster } from "./components/sonner";
@@ -227,12 +228,12 @@ function RecentWikisPickerModal({ wikis, onClose, onPick, isMutating }: RecentWi
           </h2>
           <Button
             aria-label="Close"
-            className="size-9 rounded-full border-0 p-0 text-xl text-muted-foreground"
+            className="size-9 rounded-full border-0 p-0 text-muted-foreground"
             onClick={onClose}
             type="button"
             variant="ghost"
           >
-            ×
+            <X aria-hidden />
           </Button>
         </header>
         {wikis.length === 0 ? (
