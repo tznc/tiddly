@@ -378,7 +378,6 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
               editingTitle={editingTitle}
               draftText={draftText}
               onSelect={select}
-              onBeginEdit={beginEdit}
               onCommitEdit={commitEdit}
               onCancelEdit={cancelEdit}
               onEditBlur={handleEditBlur}
@@ -438,7 +437,6 @@ interface ColumnProps extends CardHandlers {
   selectedTitle: string | undefined;
   editingTitle: string | null;
   onSelect: (title: string) => void;
-  onBeginEdit: (title: string) => void;
   onAddSiblingAfter: (title: string) => void;
   hasChildren: (title: string) => boolean;
 }
@@ -448,7 +446,6 @@ function Column({
   selectedTitle,
   editingTitle,
   onSelect,
-  onBeginEdit,
   onAddSiblingAfter,
   hasChildren,
   ...handlers
@@ -476,7 +473,6 @@ function Column({
           editing={title === editingTitle}
           hasChildren={hasChildren(title)}
           onSelect={() => onSelect(title)}
-          onBeginEdit={() => onBeginEdit(title)}
         />
       ))}
       <button
@@ -497,7 +493,6 @@ interface CardProps extends CardHandlers {
   hasChildren: boolean;
   cardRef?: Ref<HTMLDivElement>;
   onSelect: () => void;
-  onBeginEdit: () => void;
 }
 
 function Card({
@@ -508,7 +503,6 @@ function Card({
   hasChildren,
   cardRef,
   onSelect,
-  onBeginEdit,
   onCommitEdit,
   onCancelEdit,
   onEditBlur,
