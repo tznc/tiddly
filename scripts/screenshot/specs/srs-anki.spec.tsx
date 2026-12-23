@@ -58,7 +58,9 @@ it("captures reviewing an Anki deck through AnkiConnect", async () => {
   });
 
   await user.keyboard("3");
-  await waitFor(() => expect(iframeQueries.getByLabelText("Anki card question").getAttribute("srcdoc")).toContain("gato"));
+  await waitFor(() =>
+    expect(iframeQueries.getByLabelText("Anki card question").getAttribute("srcdoc")).toContain("gato"),
+  );
   await user.keyboard(" ");
   await iframeQueries.findByLabelText("Anki card answer");
   await user.keyboard("3");
