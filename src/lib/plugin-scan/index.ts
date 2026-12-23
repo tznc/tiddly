@@ -122,7 +122,7 @@ export const scanPack = (fields: Fields, limits: Partial<ScanLimits> = {}): Scan
         scanText("javascript", title, text, 0);
       } catch (error) {
         if (error instanceof OutOfTime) throw error;
-        report("unchecked", "not valid JavaScript");
+        report("unchecked", error instanceof SyntaxError ? "not valid JavaScript" : "too complex");
       }
     } else if (typeof moduleType === "string" && !DATA.test(type)) {
       report("unchecked", `module type ${moduleType}`);

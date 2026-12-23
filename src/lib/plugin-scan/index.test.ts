@@ -53,6 +53,8 @@ describe("scanPack", () => {
     const large = `/*${"x".repeat(200)}*/`;
     expect(scanPack(script(large), { size: 100 })).toMatchObject([{ kind: "unchecked", detail: "too large" }]);
     expect(scanPack(script("1"), { time: 0 })).toMatchObject([{ kind: "unchecked", detail: "took too long" }]);
+    const nested = "[".repeat(50_000);
+    expect(scanPack(script(nested))).toMatchObject([{ kind: "unchecked", detail: "too complex" }]);
     expect(scanPack({ title: PACK, text: "nope" })).toMatchObject([{ kind: "unchecked", detail: "not a plugin" }]);
   });
 
