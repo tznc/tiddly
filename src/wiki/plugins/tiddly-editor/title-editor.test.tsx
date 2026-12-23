@@ -1,0 +1,122 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { userEvent } from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { TitleEditor } from "./title-editor";
+
+const HINT = "Click to edit the title";
+const pause = () => new Promise((resolve) => setTimeout(resolve, 800));
+
+class FakeTiddler {
+  fields: Record<string, unknown>;
+  constructor(...parts: (FakeTiddler | Record<string, unknown>)[]) {
+    this.fields = Object.assign({}, ...parts.map((part) => (part instanceof FakeTiddler ? part.fields : part)));
+  }
+}
+
+const store = new Map<string, FakeTiddler>();
+const onRenamed = vi.fn();
+
+function openNote(title: string): HTMLElement {
+  store.set(title, new FakeTiddler({ title, text: "milk" }));
+  render(
+    <div className="tc-tiddler-frame">
+      <button type="button">More</button>
+      <TitleEditor tiddlerTitle={title} onRenamed={onRenamed} />
+      <div className="ProseMirror" contentEditable />
+    </div>,
+  );
+  return screen.getByRole("textbox", { name: "Title" });
+}
+
+describe("title field", () => {
+  const user = userEvent.setup();
+
+  beforeEach(() => {
+    vi.stubGlobal("$tw", {
+      Tiddler: FakeTiddler,
+      wiki: {
+        getTiddler: (title: string) => store.get(title),
+        filterTiddlers: () => [],
+        tiddlerExists: (title: string) => store.has(title),
+        isShadowTiddler: () => false,
+        addTiddler: (tiddler: FakeTiddler) => store.set(String(tiddler.fields.title), tiddler),
+        deleteTiddler: (title: string) => store.delete(title),
+      },
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    store.clear();
+    onRenamed.mockClear();
+    vi.unstubAllGlobals();
+  });
+
+  it("shows the name of a note without one as a placeholder, not as text", async () => {
+    const title = openNote("Untitled 2");
+    expect(title.textContent).toBe("");
+    expect(title.getAttribute("aria-placeholder")).toBe("Untitled 2");
+
+    await user.click(title);
+    await user.click(screen.getByRole("button", { name: "More" }));
+    expect(title.textContent).toBe("");
+    expect(onRenamed).not.toHaveBeenCalled();
+
+    await user.click(title);
+    await user.keyboard("Groceries{Enter}");
+    expect([...store.keys()]).toEqual(["Groceries"]);
+    expect(store.get("Groceries")?.fields.text).toBe("milk");
+  });
+
+  it("shows the placeholder again once a name is deleted, and puts the name back on leaving", async () => {
+    const title = openNote("Shopping");
+    title.innerHTML = "<br>";
+    fireEvent.input(title);
+    expect(title.childNodes).toHaveLength(0);
+    fireEvent.blur(title);
+    expect(title.textContent).toBe("Shopping");
+  });
+
+  for (const key of ["Enter", "Tab"]) {
+    for (const composing of [{ isComposing: true }, { keyCode: 229 }]) {
+      it(`leaves ${key} to an unfinished Japanese word ${JSON.stringify(composing)}`, () => {
+        const title = openNote("Shopping");
+        title.focus();
+        expect(fireEvent.keyDown(title, { key, ...composing })).toBe(true);
+        expect(document.activeElement).toBe(title);
+      });
+    }
+  }
+
+  it("says that the title can be edited when the mouse rests on it", async () => {
+    const title = openNote("Shopping");
+    await user.hover(title);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect((await screen.findByRole("tooltip")).textContent).toBe(HINT);
+    await user.unhover(title);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("says so on keyboard focus until typing starts", async () => {
+    openNote("Shopping");
+    await user.tab();
+    await user.tab();
+    expect((await screen.findByRole("tooltip")).textContent).toBe(HINT);
+    await user.keyboard("s");
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("stays quiet while the title is edited and on touch", async () => {
+    const title = openNote("Shopping");
+    await user.pointer({ target: title, keys: "[TouchA]" });
+    await pause();
+    expect(screen.queryByRole("tooltip")).toBeNull();
+
+    await user.click(title);
+    await user.unhover(title);
+    await user.hover(title);
+    await pause();
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+});

@@ -12,6 +12,9 @@ import { CalendarPage, type CalendarWikiAdapter } from "./calendar";
 import { takeNewRequest } from "../lib/note-types";
 import type { TwRequire } from "../lib/tw-widget";
 import { anchorTag } from "../anchors";
+import { type AgendaWiki, loadDeadlineWarnings } from "../tiddly-org/agenda-wiki";
+import { REMINDERS_VIEW_TITLE } from "../tiddly-reminders/reminders-core";
+import { readStore, writeStore } from "../tiddly-reminders/reminders-ui";
 
 type Wiki = {
   getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
@@ -83,6 +86,10 @@ function buildAdapter(self: WidgetInstance): CalendarWikiAdapter {
         container.replaceChildren();
       };
     },
+    remindersEnabled: () => wiki.getTiddler(REMINDERS_VIEW_TITLE) !== undefined,
+    readReminders: readStore,
+    writeReminders: writeStore,
+    deadlineWarnings: (now) => loadDeadlineWarnings(wiki as unknown as AgendaWiki, now),
   };
 }
 
