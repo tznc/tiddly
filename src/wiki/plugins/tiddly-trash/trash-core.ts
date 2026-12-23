@@ -101,33 +101,6 @@ export function uniqueRestoreTitle(candidate: string, existingTitles: Set<string
   return t;
 }
 
-/** TW compact timestamp → `Date` (local), or null if too short / invalid. */
-export function twTimestampToDate(raw: string | undefined | null): Date | null {
-  const s = String(raw ?? "").trim();
-  if (s.length < 12) return null;
-  const year = Number(s.slice(0, 4));
-  const month = Number(s.slice(4, 6)) - 1;
-  const day = Number(s.slice(6, 8));
-  const hour = Number(s.slice(8, 10));
-  const minute = Number(s.slice(10, 12));
-  const second = s.length >= 14 ? Number(s.slice(12, 14)) : 0;
-  const date = new Date(year, month, day, hour, minute, second);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
-
-export function tiddlerTagsFromListField(tagsField: unknown): string[] {
-  if (Array.isArray(tagsField)) return tagsField.map((t) => String(t)).filter(Boolean);
-  if (typeof tagsField === "string" && tagsField.trim()) return tagsField.trim().split(/\s+/).filter(Boolean);
-  return [];
-}
-
-/** Merge `$:/config/NewJournal/Tags` text + list field like core New Journal. */
-export function collectNewJournalTagsFromConfig(tagsText: string, tagsField: unknown): string[] {
-  const fromText = tagsText.trim() ? tagsText.trim().split(/\s+/).filter(Boolean) : [];
-  const fromField = tiddlerTagsFromListField(tagsField);
-  return [...new Set([...fromText, ...fromField])];
-}
-
 export function isJournalByConfiguredTags(tiddlerTags: string[], journalTags: string[]): boolean {
   //@ verify
   //@ ensures \result <==> exists(t: string, journalTags.includes(t) && tiddlerTags.includes(t))
