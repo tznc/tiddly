@@ -55,13 +55,7 @@ mod zoom;
 mod zotero;
 // Named unqualified by the `tauri_test::setup` expansion of the sync commands.
 #[cfg(feature = "vitest")]
-use sync::engine::SyncReport;
-#[cfg(feature = "vitest")]
-use sync::session::DeviceInfo;
-#[cfg(feature = "vitest")]
-use sync::supabase::{Member, MyInvite, WikiInvite};
-#[cfg(feature = "vitest")]
-use sync_commands::{SyncAuthArgs, SyncStatus};
+use sync_commands::SyncAuthArgs;
 #[cfg(feature = "vitest")]
 use uuid::Uuid;
 mod terminal;
@@ -113,9 +107,13 @@ const OPEN_EXPORT_WIKI_EVENT: &str = "open-export-wiki";
 const FILE_SETTINGS_MENU_ID: &str = "file-settings";
 #[cfg(desktop)]
 const OPEN_SETTINGS_EVENT: &str = "open-settings";
+#[cfg(desktop)]
 const FILE_SYNC_MENU_ID: &str = "file-sync";
+#[cfg(desktop)]
 const OPEN_SYNC_EVENT: &str = "open-sync";
+#[cfg(desktop)]
 const FILE_PUBLISH_MENU_ID: &str = "file-publish";
+#[cfg(desktop)]
 const OPEN_PUBLISH_EVENT: &str = "open-publish";
 const WORKFLOW_RUN_EVENT: &str = "workflow-run-completed";
 const WORKFLOW_TICK_INTERVAL_SECS: u64 = 30;

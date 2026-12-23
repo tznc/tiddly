@@ -23,6 +23,10 @@ on:
 permissions:
   contents: read
 
+# Fail on compiler warnings.
+env:
+  RUSTFLAGS: -D warnings
+
 jobs:
   check:
     name: cargo check -p tiddly-web-core
