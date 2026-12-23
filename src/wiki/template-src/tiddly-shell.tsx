@@ -376,10 +376,14 @@ function Header({
         window.dispatchEvent(new CustomEvent(NAVIGATE_OPEN_SOLO_EVENT, { detail: { title } }));
         return;
       }
-      if (event.data?.type === "tiddly:tiddlers-imported" || event.data?.type === "tiddly:window-focused") {
+      if (
+        event.data?.type === "tiddly:tiddlers-imported" ||
+        event.data?.type === "tiddly:window-focused" ||
+        event.data?.type === "tiddly:files-changed"
+      ) {
         // Nudge the syncer to pick up drag-and-drop imported tiddlers, or files
-        // changed while the window was in the background, immediately instead
-        // of waiting for its next poll interval.
+        // changed on disk or while the window was in the background, immediately
+        // instead of waiting for its next poll interval.
         $tw.syncer?.syncFromServer?.();
       }
     };
