@@ -1,16 +1,16 @@
 ---
 description: "Change Org task state and priority, render progress and inspect agenda fields."
-title: "Tasks plugin API for TiddlyWiki"
-sidebar_label: "Tasks"
+title: "Org-mode plugin API for TiddlyWiki"
+sidebar_label: "Org-mode"
 ---
 
-# Tasks
+# Org-mode
 
 Change Org task state and priority, render progress and inspect agenda fields.
 
 **Plugin**  `$:/plugins/tiddly-org`
 
-**Current build** · Without Tasks, read the stored fields through core widgets. Hide actions that would need its state transitions.
+**Current build** · Without Org-mode, read the stored fields through core widgets. Hide actions that would need its state transitions.
 
 ## action-settodo
 

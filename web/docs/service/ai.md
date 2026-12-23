@@ -54,4 +54,4 @@ Under **Your API keys**, choose the provider. Enter the key, or the base URL and
 
 A hosted request sends the prompt and its context through Tiddly's service to the model provider. A provider you configure yourself receives requests under its own terms. Review any note text in a request before you send it. [Encrypted wiki sync](./privacy.md) does not cover content you send for model processing.
 
-For plugin authors, see [Agents board extension points](../reference/plugins/tiddly-ai.md).
+For plugin authors, see [AI Agents extension points](../reference/plugins/tiddly-ai.md).
