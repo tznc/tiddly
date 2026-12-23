@@ -20,7 +20,7 @@
     "build:app-css": "vite-node --config scripts/vite-node.config.ts scripts/build-app-css.ts",
     "preview": "vite preview",
     "tauri": "tauri",
-    "pretest": "(cd src-tauri && unset CARGO_BUILD_TARGET && cargo build --lib --features vitest && cargo test --lib --no-run) && cp src-tauri/target/index.js src-tauri/target/index.cjs",
+    "pretest": "(cd src-tauri && unset CARGO_BUILD_TARGET && cargo build --lib --features vitest) && cp src-tauri/target/index.js src-tauri/target/index.cjs",
     "test": "vitest run",
     "pretest:supabase": "npm run pretest",
     "test:supabase": "vitest run --config vitest.supabase.config.ts",

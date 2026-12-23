@@ -49,6 +49,7 @@ mod sync_commands;
 pub mod tool_channel;
 #[cfg(desktop)]
 mod wiki_watch;
+mod zoom;
 mod zotero;
 // Named unqualified by the `tauri_test::setup` expansion of the sync commands.
 #[cfg(feature = "vitest")]
@@ -96,6 +97,10 @@ const OPEN_WIKI_NEW_WINDOW_MENU_ID: &str = "file-open-wiki-new-window";
 const VIEW_TOGGLE_THEME_MENU_ID: &str = "view-toggle-theme";
 #[cfg(desktop)]
 const TOGGLE_THEME_EVENT: &str = "toggle-theme";
+#[cfg(desktop)]
+const VIEW_ZOOM_IN_MENU_ID: &str = "view-zoom-in";
+#[cfg(desktop)]
+const VIEW_ZOOM_OUT_MENU_ID: &str = "view-zoom-out";
 #[cfg(desktop)]
 const WINDOW_RELOAD_MENU_ID: &str = "window-reload";
 #[cfg(desktop)]
@@ -2624,6 +2629,8 @@ pub fn run() {
     // app instead. Left out of e2e builds, which run two apps as two devices.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "e2e")))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|_app, _argv, _cwd| {}));
+    #[cfg(desktop)]
+    let builder = builder.plugin(zoom::init());
     let builder = builder
         .plugin(tauri_plugin_deep_link::init())
         .setup(move |app| {
@@ -2643,6 +2650,10 @@ pub fn run() {
                 sync: Mutex::default(),
                 secrets,
             });
+            #[cfg(desktop)]
+            for window in app.webview_windows().values() {
+                zoom::restore(window.as_ref());
+            }
             app.manage(TerminalState::default());
             app.manage(ai::AiState::default());
             let handle = app.handle().clone();
@@ -2706,6 +2717,11 @@ pub fn run() {
                     }
                 }
                 let _ = app.emit(TOGGLE_THEME_EVENT, new_enabled);
+            }
+            id @ (VIEW_ZOOM_IN_MENU_ID | VIEW_ZOOM_OUT_MENU_ID) => {
+                if let Err(error) = zoom::step(app, id == VIEW_ZOOM_IN_MENU_ID) {
+                    eprintln!("[tiddly] could not change the zoom: {error}");
+                }
             }
             WINDOW_RELOAD_MENU_ID => {
                 let label = focused_webview_window_label(app);
@@ -2855,6 +2871,9 @@ pub fn run() {
         }
     });
     let builder = builder.invoke_handler(tauri::generate_handler![
+        zoom::ui_zoom,
+        zoom::set_ui_zoom,
+        zoom::step_ui_zoom,
         sync_commands::sync_set_auth,
         sync_commands::sync_sign_out,
         sync_commands::sync_status,
@@ -3106,8 +3125,25 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(
         true,
         None::<&str>,
     )?;
+    let zoom_in = MenuItem::with_id(
+        manager,
+        VIEW_ZOOM_IN_MENU_ID,
+        "Zoom In",
+        true,
+        Some("CmdOrCtrl+="),
+    )?;
+    let zoom_out = MenuItem::with_id(
+        manager,
+        VIEW_ZOOM_OUT_MENU_ID,
+        "Zoom Out",
+        true,
+        Some("CmdOrCtrl+-"),
+    )?;
     let view_menu = SubmenuBuilder::new(manager, "View")
         .item(&theme_toggle)
+        .separator()
+        .item(&zoom_in)
+        .item(&zoom_out)
         .separator()
         .fullscreen()
         .build()?;
