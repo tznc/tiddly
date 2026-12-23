@@ -110,6 +110,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const draftRef = useRef("");
   // Where the cursor was, for an edited card that an action moves to another column. Null when editing starts.
   const cursorRef = useRef<Cursor | null>(null);
+  // The card made by the current edit, and the card to go back to when it is left without text.
+  const newCardRef = useRef<{ title: string; from: string } | null>(null);
 
   const nodes = loadNodes(rootTitle);
   // A card deleted elsewhere (or by another window) cannot stay selected.
@@ -150,6 +152,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 
   const openEditor = (title: string, overrideText?: string): void => {
     cursorRef.current = null;
+    newCardRef.current = null;
     setEditingTitle(title);
     draftRef.current = overrideText ?? $tw.wiki.getTiddlerText(title, "");
   };
@@ -186,25 +189,30 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   };
 
   const cancelEdit = (): void => {
+    const created = newCardRef.current;
+    if (created?.title === editingTitle && draftRef.current.trim() === "") {
+      $tw.wiki.deleteTiddler(created.title);
+      select(created.from);
+    }
     setEditingTitle(null);
     focusBoard();
   };
 
-  const addSiblingAfter = (title: string): void => {
-    const placement = computeAddSiblingAfter(nodes, title);
-    if (!placement) return;
+  const startNewCard = (placement: Placement): void => {
     saveDraft();
     const created = createCard(rootTitle, placement);
     select(created);
     openEditor(created, "");
+    newCardRef.current = { title: created, from: selected };
+  };
+
+  const addSiblingAfter = (title: string): void => {
+    const placement = computeAddSiblingAfter(nodes, title);
+    if (placement) startNewCard(placement);
   };
 
   const addChild = (parentTitle: string): void => {
-    const placement = computeAddChild(nodes, parentTitle);
-    saveDraft();
-    const created = createCard(rootTitle, placement);
-    select(created);
-    openEditor(created, "");
+    startNewCard(computeAddChild(nodes, parentTitle));
   };
 
   const addFirstCard = (): void => {
@@ -315,7 +323,10 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     },
     addChild,
     beginEdit,
-    commitEdit,
+    addAfterEdited: () => {
+      // Without text there is nothing to go on from, so pressing the keys again leaves no row of empty cards.
+      if (editingTitle && draftRef.current.trim() !== "") addSiblingAfter(editingTitle);
+    },
     cancelEdit,
     editBlur: handleEditBlur,
     leaveToToolbar: focusToolbar,
@@ -397,7 +408,7 @@ interface CardHandlers {
   selectByPointer: (title: string) => void;
   addChild: (parent: string) => void;
   beginEdit: (title: string) => void;
-  commitEdit: () => void;
+  addAfterEdited: () => void;
   cancelEdit: () => void;
   editBlur: (event: ReactFocusEvent<HTMLElement>) => void;
   leaveToToolbar: () => void;
@@ -436,10 +447,15 @@ function Column({ groups, selectedTitle, editingTitle, branch, handlersRef }: Co
             ))}
             <button
               type="button"
-              className="rounded-md border border-dashed border-border px-3 py-2 text-left text-[12px] text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+              className="flex justify-between rounded-md border border-dashed border-border px-3 py-2 text-left text-[12px] text-muted-foreground hover:border-foreground/30 hover:text-foreground"
               onClick={() => handlersRef.current?.addChild(parent)}
             >
               {cards.length > 0 ? "+ Add card" : "+ Add child card"}
+              {cards.includes(selectedTitle) && (
+                <kbd aria-hidden className="font-sans">
+                  ⌘Enter
+                </kbd>
+              )}
             </button>
           </div>
         ))}
@@ -515,12 +531,14 @@ const Card = memo(function Card({ title, text, selected, editing, dimmed, handle
             board().cursorRef.current = { start: currentTarget.selectionStart, end: currentTarget.selectionEnd };
           }}
           onKeyDown={(event) => {
+            // The keys belong to an input method. WebKit reports the one that ends it only as key code 229.
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === "Tab" && !event.shiftKey) {
               event.preventDefault();
               board().leaveToToolbar();
             } else if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
               event.preventDefault();
-              board().commitEdit();
+              if (!event.repeat) board().addAfterEdited();
             } else if (event.key === "Escape") {
               event.preventDefault();
               board().cancelEdit();

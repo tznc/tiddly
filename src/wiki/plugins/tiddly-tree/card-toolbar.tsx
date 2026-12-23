@@ -147,8 +147,10 @@ export function CardToolbar({
                     </TooltipTrigger>
                     <TooltipContent side="right">
                       {label}
-                      {/* These keys type or leave the text while the card is being edited. */}
-                      {shortcut && !editing && <kbd className="font-sans opacity-70">{shortcut}</kbd>}
+                      {/* The other keys type or leave the text while the card is being edited. */}
+                      {shortcut && (!editing || id === "addAfter") && (
+                        <kbd className="font-sans opacity-70">{shortcut}</kbd>
+                      )}
                     </TooltipContent>
                   </Tooltip>
                 ))}

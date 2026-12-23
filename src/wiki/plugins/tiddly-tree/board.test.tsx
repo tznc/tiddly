@@ -434,7 +434,88 @@ describe("Board: typing", () => {
     await user.keyboard(" two");
     expect(screen.getByRole("textbox")).toBe(editor);
     expect(editor.value).toBe("Alpha one two");
-    await user.keyboard("{Control>}{Enter}{/Control}");
+    await user.keyboard("{Escape}");
     expect(store.get("Root/Card 1")?.fields.text).toBe("Alpha one two");
+  });
+});
+
+describe("Board: Cmd+Enter while typing", () => {
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  const setup = () => {
+    window.HTMLElement.prototype.scrollIntoView = vi.fn();
+    stubLayout();
+    const store = installFakeWiki();
+    seedCard(store, "Root/Card 1", "Alpha", "Root", 1000);
+    seedCard(store, "Root/Card 1a", "Alpha one", "Root/Card 1", 1000);
+    seedCard(store, "Root/Card 1b", "Alpha two", "Root/Card 1", 2000);
+    render(<Board rootTitle="Root" />);
+    return { store, user: userEvent.setup() };
+  };
+  const editor = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "Card text" });
+  const texts = () =>
+    [...document.querySelectorAll<HTMLElement>('[data-group="Root/Card 1"] [data-card]')].map((card) =>
+      card.querySelector("textarea") ? `[${card.querySelector("textarea")?.value}]` : card.textContent,
+    );
+
+  it.each(["Meta", "Control"])("saves the card and types in a new one directly below, with %s", async (key) => {
+    const { user } = setup();
+    await user.dblClick(screen.getByText("Alpha one"));
+    await user.keyboard(`!{${key}>}{Enter}{/${key}}next`);
+    expect(texts()).toEqual(["Alpha one!", "[next]", "Alpha two"]);
+    await user.keyboard(`{${key}>}{Enter}{/${key}}last`);
+    expect(texts()).toEqual(["Alpha one!", "next", "[last]", "Alpha two"]);
+  });
+
+  it("adds one card when the keys are held or pressed again without text", async () => {
+    const { store, user } = setup();
+    await user.dblClick(screen.getByText("Alpha one"));
+    await user.keyboard("{Meta>}{Enter>5/}{Enter}{Enter}{/Meta}");
+    expect(texts()).toEqual(["Alpha one", "[]", "Alpha two"]);
+    expect(store.size).toBe(4);
+    await user.keyboard("x");
+    fireEvent.keyDown(editor(), { key: "Enter", metaKey: true, repeat: true });
+    expect(store.size).toBe(4);
+  });
+
+  it.each([{ isComposing: true }, { keyCode: 229 }])("leaves the keys to an input method: %o", async (ime) => {
+    const { store, user } = setup();
+    await user.dblClick(screen.getByText("Alpha one"));
+    await user.keyboard("か");
+    fireEvent.keyDown(editor(), { key: "Enter", metaKey: true, ...ime });
+    fireEvent.keyDown(editor(), { key: "Escape", ...ime });
+    expect(editor().value).toBe("Alpha oneか");
+    expect(store.size).toBe(3);
+  });
+
+  it("removes a new card without text on Escape and goes back, but keeps one with text", async () => {
+    const { store, user } = setup();
+    await user.dblClick(screen.getByText("Alpha one"));
+    await user.keyboard("{Meta>}{Enter}{/Meta}{Escape}");
+    expect(texts()).toEqual(["Alpha one", "Alpha two"]);
+    expect(store.size).toBe(3);
+    expect(document.querySelector<HTMLElement>("[aria-current]")?.dataset.card).toBe("Root/Card 1a");
+    await user.keyboard("{Meta>}{Enter}{/Meta}kept{Escape}");
+    expect(texts()).toEqual(["Alpha one", "kept", "Alpha two"]);
+  });
+
+  it("does not remove an older card that is emptied", async () => {
+    const { store, user } = setup();
+    await user.dblClick(screen.getByText("Alpha two"));
+    await user.clear(editor());
+    await user.keyboard("{Escape}");
+    expect(store.get("Root/Card 1b")?.fields.text).toBe("");
+  });
+
+  it("shows the shortcut where a card can be added below", async () => {
+    const { user } = setup();
+    await user.dblClick(screen.getByText("Alpha one"));
+    const hints = [...document.querySelectorAll<HTMLElement>("[data-group] kbd")];
+    expect(hints.map((hint) => hint.closest<HTMLElement>("[data-group]")?.dataset.group)).toEqual(["Root/Card 1"]);
+    await user.hover(screen.getByRole("button", { name: "Add card after" }));
+    expect((await screen.findByRole("tooltip")).textContent).toBe("Add card after⌘Enter");
   });
 });
