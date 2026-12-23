@@ -82,6 +82,35 @@ export const waitForTiddlerSynced = async (iframeWin: Window, title: string): Pr
   });
 };
 
+/** Creates a note from the header's New… menu, as a user does. */
+export const clickNewNote = async (
+  iframeQueries: WikiOpenSession["iframeQueries"],
+  user: Pick<WikiOpenSession["user"], "click">,
+  kind = "Note",
+): Promise<void> => {
+  await user.click(await iframeQueries.findByRole("button", { name: "New…" }));
+  await user.click(await iframeQueries.findByRole("menuitem", { name: kind }));
+};
+
+/** Finds a note in All and opens it. */
+export const openFromAll = async (
+  iframeQueries: WikiOpenSession["iframeQueries"],
+  user: Pick<WikiOpenSession["user"], "click">,
+  title: string,
+): Promise<void> => {
+  await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
+  await user.click(await iframeQueries.findByText(title, { selector: ".tiddly-all-manager button *" }));
+  await user.click(await iframeQueries.findByRole("button", { name: "Open" }));
+  await waitFor(() => expect(iframeQueries.queryByLabelText("Filter notes by title")).toBeNull());
+};
+
+export const openNote = (iframeWin: Window, title: string): void => {
+  const { $tw } = iframeWin as unknown as {
+    $tw: { wiki: { addTiddler(fields: Record<string, unknown>): void } };
+  };
+  $tw.wiki.addTiddler({ title: "$:/StoryList", list: [title] });
+};
+
 /** Titles of the notes and pages open in the story, top first. */
 export const openTitles = (iframeDoc: Document): (string | null)[] =>
   Array.from(iframeDoc.querySelectorAll(".tc-tiddler-frame"), (frame) => frame.getAttribute("data-tiddler-title"));
@@ -97,10 +126,21 @@ export const typeInTiddlyEditor = async (wikiIframeBody: HTMLElement, text: stri
   await user.keyboard(text);
 };
 
+/**
+ * A browser stops the scripts of a closed or reloaded page. jsdom does not: a sync that ends
+ * later would read `document.body` of undefined and fail the run.
+ */
+const ignoreSyncsAfterClose = (iframeWin: Window): void => {
+  const { syncer } = (iframeWin as Window & { $tw: { syncer: { updateDirtyStatus(): void } } }).$tw;
+  const updateDirtyStatus = syncer.updateDirtyStatus.bind(syncer);
+  syncer.updateDirtyStatus = () => {
+    if (iframeWin.document) updateDirtyStatus();
+  };
+};
+
 export class TestWiki {
   readonly rootPath: string;
   private wikiIframeTmpDir: string | null = null;
-  private iframeWin: Window | null = null;
 
   constructor() {
     this.rootPath = createTempDir();
@@ -116,10 +156,6 @@ export class TestWiki {
 
   /** Drops temp HTML used by {@link TestWiki.open} file-URL iframe load. */
   disposeWikiShellIframe(): void {
-    // A sync that ends after jsdom is gone would read `document.body` of undefined and fail the run.
-    const tw = (this.iframeWin as (Window & { $tw?: { syncer?: { disableUI?: boolean } } }) | null)?.$tw;
-    if (tw?.syncer) tw.syncer.disableUI = true;
-    this.iframeWin = null;
     if (this.wikiIframeTmpDir) {
       rmSync(this.wikiIframeTmpDir, { recursive: true, force: true });
       this.wikiIframeTmpDir = null;
@@ -192,7 +228,7 @@ export class TestWiki {
     if (!iframeWin) {
       throw new Error("iframe window missing");
     }
-    this.iframeWin = iframeWin;
+    ignoreSyncsAfterClose(iframeWin);
 
     // The static sidebar (checked above) renders instantly from the bundled JS/HTML,
     // well before the syncer's initial getUpdatedTiddlers/loadTiddler sequence has

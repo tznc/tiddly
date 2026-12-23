@@ -4,7 +4,14 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../src/App";
-import { approvePlugin, openDesktopPath, pluginBootState, twGetTiddler, twPutTiddler } from "../src/lib/api";
+import {
+  approvePlugin,
+  openDesktopPath,
+  pluginBootState,
+  pluginReview,
+  twGetTiddler,
+  twPutTiddler,
+} from "../src/lib/api";
 import { LAYOUT_TAG, STYLE_CONFIG_TITLE, STYLE_TAG, tiddlyStyleTitle } from "../src/themes/contract";
 import { THEME_CONFIG_TITLE } from "../src/themes/first-party";
 import { emitEvent } from "./setup";
@@ -113,7 +120,7 @@ describe("settings appearance", () => {
     await openDesktopPath(wiki.rootPath);
     writeDuskPack(wiki);
     await openDesktopPath(wiki.rootPath);
-    await approvePlugin(DUSK);
+    await approvePlugin(DUSK, (await pluginReview(DUSK)).hash);
     render(<App />);
     await wiki.open({ bootPlugins: (await pluginBootState()).approved });
 
@@ -149,6 +156,7 @@ describe("settings appearance", () => {
     const dialog = await openSettings();
     await user.click(await within(dialog).findByRole("button", { name: "Review Dusk" }));
     const review = await screen.findByRole("alertdialog", { name: "Review Dusk" });
+    await within(review).findByText(/^(?:Can do these things:|No warning signs found)$/);
     await user.click(within(review).getByRole("button", { name: "Approve and reload" }));
 
     await waitFor(async () => expect(await textOf("$:/theme")).toBe(DUSK));
