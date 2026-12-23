@@ -6,6 +6,7 @@ import {
   duplicateDashboard,
   renameDashboard,
   resetHome,
+  saveTiles,
   setStartPage,
   startPage,
   type ActionWiki,
@@ -63,6 +64,29 @@ describe("dashboard actions", () => {
     ];
     expect(duplicateDashboard(wiki, HOME_VIEW_TITLE, tiles)).toBe("Home copy");
     expect(readTiles(wiki.parseTiddler("Home copy").tree)).toEqual(tiles);
+  });
+
+  it("changes only the tiles of a dashboard and keeps the text around them", () => {
+    const tiles = '<$tiddly-dashboard>\n<$tile note="A"/>\n<$tile list=<<mine>> title="B"/>\n</$tiddly-dashboard>';
+    add("Reading", { tags: "$:/tags/Dashboard", color: "red", text: `Before\n\n${tiles}\n\nAfter` });
+    const [first, second] = readTiles(wiki.parseTiddler("Reading").tree, text("Reading"));
+    saveTiles(wiki, "Reading", [second, { ...first, size: "wide" }]);
+    expect(text("Reading")).toBe(
+      'Before\n\n<$tiddly-dashboard>\n<$tile title="B" list=<<mine>>/>\n<$tile note="A" size="wide"/>\n</$tiddly-dashboard>\n\nAfter',
+    );
+    expect(wiki.getTiddler("Reading")?.fields.color).toBe("red");
+  });
+
+  it("adds tiles to a dashboard that has no list of them yet", () => {
+    add("Reading", { tags: "$:/tags/Dashboard", text: "Some words" });
+    saveTiles(wiki, "Reading", [{ note: "A" }]);
+    expect(text("Reading")).toBe('Some words\n\n<$tiddly-dashboard>\n<$tile note="A"/>\n</$tiddly-dashboard>');
+  });
+
+  it("saves Home with the widget name that older versions know", () => {
+    add(HOME_VIEW_TITLE, { text: "<$tiddly-dashboard/>" });
+    saveTiles(wiki, HOME_VIEW_TITLE, [{ show: "$:/a" }]);
+    expect(text(HOME_VIEW_TITLE)).toBe('<$tiddly-home-grid>\n<$tile show="$:/a"/>\n</$tiddly-home-grid>');
   });
 
   it("resets Home without touching a tile's own text", () => {

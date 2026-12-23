@@ -288,4 +288,25 @@ describe("home integration", () => {
     await user.click(await iframeQueries.findByRole("option", { name: "New dashboard" }));
     await waitFor(() => expect(storyList(iframeWin)).toEqual(["New dashboard"]));
   });
+
+  it("moves, resizes and removes tiles on Home with the keyboard, and puts a removed tile back", async () => {
+    const { iframeDoc, iframeQueries, user } = await openHome();
+    const names = () => [...iframeDoc.querySelectorAll(".home-widget-card > h2")].map((heading) => heading.textContent);
+    const control = (role: string, name: RegExp) => iframeQueries.findByRole(role, { name });
+    await user.click(await control("button", /^Edit tiles$/));
+    (await control("button", /^Move Notes/)).focus();
+    await user.keyboard("{ArrowLeft}");
+    await waitFor(() => expect(names().slice(0, 2)).toEqual(["Notes", "Today"]));
+    expect(iframeDoc.activeElement).toBe(await control("button", /^Move Notes/));
+
+    await user.selectOptions(await control("combobox", /^Size of Notes$/), "Full width");
+    await waitFor(() => expect(iframeDoc.querySelector('[data-size="full"] .home-notes-widget')).toBeTruthy());
+
+    await user.click(await control("button", /^Remove Today$/));
+    await waitFor(() => expect(names()).not.toContain("Today"));
+    await user.click(await control("button", /^Undo$/));
+    await waitFor(() => expect(names().slice(0, 2)).toEqual(["Notes", "Today"]));
+    await user.click(await control("button", /^Done$/));
+    await waitFor(() => expect(iframeQueries.queryByRole("button", { name: /^Move/ })).toBeNull());
+  });
 });

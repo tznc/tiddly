@@ -12,19 +12,30 @@ export interface Tile {
   links?: string;
   title?: string;
   size?: string;
+  /** Attributes that are not plain text, as written. The app does not use them, and keeps them on save. */
+  rest?: string;
 }
 
 export interface ParseNode {
   type: string;
-  attributes?: Record<string, { type: string; value?: unknown }>;
+  attributes?: Record<string, { type: string; value?: unknown; start?: number; end?: number }>;
   children?: ParseNode[];
+  start?: number;
+  end?: number;
 }
 
-export const readTiles = (nodes: ParseNode[] = []): Tile[] =>
+/** `source` is the text that `nodes` were parsed from. */
+export const readTiles = (nodes: ParseNode[] = [], source = ""): Tile[] =>
   nodes.flatMap((node) => {
-    if (node.type !== "tile") return readTiles(node.children);
-    const strings = Object.entries(node.attributes ?? {}).filter(([, attribute]) => attribute.type === "string");
-    return [Object.fromEntries(strings.map(([name, attribute]) => [name, String(attribute.value)]))];
+    if (node.type !== "tile") return readTiles(node.children, source);
+    const attributes = Object.entries(node.attributes ?? {});
+    const strings = attributes.filter(([, attribute]) => attribute.type === "string");
+    const rest = attributes
+      .filter(([, attribute]) => attribute.type !== "string")
+      .map(([, attribute]) => source.slice(attribute.start, attribute.end).trim())
+      .join(" ");
+    const tile: Tile = Object.fromEntries(strings.map(([name, attribute]) => [name, String(attribute.value)]));
+    return [rest ? { ...tile, rest } : tile];
   });
 
 const quoted = (value: string): string => {
@@ -34,12 +45,32 @@ const quoted = (value: string): string => {
 };
 
 /** The text of a dashboard with these tiles. */
-export const dashboardText = (tiles: Tile[]): string => {
-  const lines = tiles.map((tile) => {
+export const dashboardText = (tiles: Tile[], widget = "$tiddly-dashboard"): string => {
+  const lines = tiles.map(({ rest, ...tile }) => {
     const attributes = Object.entries(tile).map(([name, value]) => ` ${name}=${quoted(value)}`);
-    return `<$tile${attributes.join("")}/>`;
+    return `<$tile${attributes.join("")}${rest ? ` ${rest}` : ""}/>`;
   });
-  return ["<$tiddly-dashboard>", ...lines, "</$tiddly-dashboard>"].join("\n");
+  return [`<${widget}>`, ...lines, `</${widget}>`].join("\n");
+};
+
+const findDashboard = (nodes: ParseNode[] = []): ParseNode | undefined => {
+  for (const node of nodes) {
+    const found = /^tiddly-(dashboard|home-grid)$/.test(node.type) ? node : findDashboard(node.children);
+    if (found) return found;
+  }
+};
+
+/** Puts `replacement` in place of the dashboard widget in `text`, or after the text if it has none. */
+export const replaceDashboard = (text: string, tree: ParseNode[], replacement: string): string => {
+  const node = findDashboard(tree);
+  if (!node) return [text.trimEnd(), replacement].filter(Boolean).join("\n\n");
+  return text.slice(0, node.start) + replacement + text.slice(node.end);
+};
+
+export const moveItem = <T>(items: T[], from: number, to: number): T[] => {
+  const next = [...items];
+  next.splice(to, 0, ...next.splice(from, 1));
+  return next;
 };
 
 /**

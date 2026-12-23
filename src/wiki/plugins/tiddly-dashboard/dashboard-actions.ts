@@ -6,7 +6,7 @@ import {
   HOME_WIDGET_TAG,
 } from "../../template-src/shell-home";
 import { parseTwList, stringifyTwList } from "../shared-tags";
-import { dashboardText, type ParseNode, type Tile } from "./dashboard-core";
+import { dashboardText, replaceDashboard, type ParseNode, type Tile } from "./dashboard-core";
 
 type Fields = Record<string, unknown>;
 
@@ -74,6 +74,17 @@ export const renameDashboard = (wiki: ActionWiki, from: string, name: string): s
   wiki.renameTiddler(from, to);
   if (wasStart) setStartPage(wiki, to);
   return null;
+};
+
+export const saveTiles = (wiki: ActionWiki, title: string, tiles: Tile[]): void => {
+  // An older version of the app knows Home only by the earlier widget name, and ignores the tiles in it.
+  const widget = title === HOME_VIEW_TITLE ? "$tiddly-home-grid" : "$tiddly-dashboard";
+  const text = replaceDashboard(
+    wiki.getTiddlerText(title, ""),
+    wiki.parseTiddler(title).tree,
+    dashboardText(tiles, widget),
+  );
+  wiki.addTiddler({ ...wiki.getTiddler(title)?.fields, ...wiki.getModificationFields(), title, text });
 };
 
 /** Home shows every tile again. A tile that someone edited keeps its text and its priority. */
