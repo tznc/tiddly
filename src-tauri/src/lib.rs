@@ -47,6 +47,7 @@ pub mod registry;
 pub mod sync;
 mod sync_commands;
 pub mod tool_channel;
+mod zoom;
 mod zotero;
 // Named unqualified by the `tauri_test::setup` expansion of the sync commands.
 #[cfg(feature = "vitest")]
@@ -88,6 +89,10 @@ const OPEN_WIKI_NEW_WINDOW_MENU_ID: &str = "file-open-wiki-new-window";
 const VIEW_TOGGLE_THEME_MENU_ID: &str = "view-toggle-theme";
 #[cfg(desktop)]
 const TOGGLE_THEME_EVENT: &str = "toggle-theme";
+#[cfg(desktop)]
+const VIEW_ZOOM_IN_MENU_ID: &str = "view-zoom-in";
+#[cfg(desktop)]
+const VIEW_ZOOM_OUT_MENU_ID: &str = "view-zoom-out";
 #[cfg(desktop)]
 const WINDOW_RELOAD_MENU_ID: &str = "window-reload";
 #[cfg(desktop)]
@@ -901,14 +906,15 @@ fn tw_get_tiddler(
 ) -> AppResult<TwFields> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-    match store.get_tiddler(&title) {
-        Ok(fields) => Ok(fields),
-        Err(_) => {
-            store.reload_from_disk()?;
-            store.get_tiddler(&title)
-        }
+    if let Ok(fields) = core
+        .wiki_store_for_invocation(label.as_str())?
+        .get_tiddler(&title)
+    {
+        return Ok(fields);
     }
+    core.reload_and_record_external_edits(label.as_str())?;
+    core.wiki_store_for_invocation(label.as_str())?
+        .get_tiddler(&title)
 }
 
 /// Queues a local save for upload when the wiki is linked to a sync server.
@@ -1281,10 +1287,8 @@ fn publish_tiddlers(
     window_label: Option<String>,
 ) -> AppResult<Vec<TwFields>> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
-    let store =
-        core.wiki_store_for_invocation_mut(window_label_from_invoke(window_label).as_str())?;
-    store.reload_from_disk()?;
-    Ok(publish::all_tiddlers(store.note_snapshot()))
+    let (_, notes) = core.notes_on_disk(window_label_from_invoke(window_label).as_str())?;
+    Ok(publish::all_tiddlers(notes))
 }
 
 /// Uploads a built site to presigned R2 URLs; poll `publish_upload_progress` meanwhile.
@@ -2161,11 +2165,9 @@ fn semantic_search(
 ) -> AppResult<SemanticSearchResponse> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-    store.reload_from_disk()?;
-    let notes = store.note_snapshot();
+    let (wiki_root, notes) = core.notes_on_disk(label.as_str())?;
     let (hits, debug_info) = rag::search(
-        store.wiki_root(),
+        &wiki_root,
         &notes,
         &query,
         limit.unwrap_or(25),
@@ -2204,10 +2206,8 @@ fn rag_index_status(
 ) -> AppResult<RagIndexStatus> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-    store.reload_from_disk()?;
-    let notes = store.note_snapshot();
-    let status = rag::status(store.wiki_root(), &notes, &tw_timestamp_now())?;
+    let (wiki_root, notes) = core.notes_on_disk(label.as_str())?;
+    let status = rag::status(&wiki_root, &notes, &tw_timestamp_now())?;
     Ok(RagIndexStatus {
         ready: status.ready,
         docs_indexed: status.docs_indexed,
@@ -2225,15 +2225,13 @@ fn rag_reindex(
 ) -> AppResult<RagReindexResponse> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-    store.reload_from_disk()?;
-    let notes = store.note_snapshot();
+    let (wiki_root, notes) = core.notes_on_disk(label.as_str())?;
     let mode = if full.unwrap_or(false) {
         "manual_full"
     } else {
         "manual"
     };
-    let _ = rag::reindex(store.wiki_root(), &notes, &tw_timestamp_now(), mode)?;
+    let _ = rag::reindex(&wiki_root, &notes, &tw_timestamp_now(), mode)?;
     Ok(RagReindexResponse {
         status: if full.unwrap_or(false) {
             "completed".to_string()
@@ -2346,14 +2344,8 @@ fn graph_reindex(
 ) -> AppResult<GraphIndexStatus> {
     let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let label = window_label_from_invoke(window_label);
-    let (wiki_root, notes) = {
-        let store = core.wiki_store_for_invocation_mut(label.as_str())?;
-        store.reload_from_disk()?;
-        (
-            store.wiki_root().display().to_string(),
-            store.note_snapshot(),
-        )
-    };
+    let (wiki_root, notes) = core.notes_on_disk(label.as_str())?;
+    let wiki_root = wiki_root.display().to_string();
     let connection = core.connection()?;
     graph::full_reindex(
         &connection,
@@ -2614,6 +2606,8 @@ pub fn run() {
     // app instead. Left out of e2e builds, which run two apps as two devices.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "e2e")))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|_app, _argv, _cwd| {}));
+    #[cfg(desktop)]
+    let builder = builder.plugin(zoom::init());
     let builder = builder
         .plugin(tauri_plugin_deep_link::init())
         .setup(move |app| {
@@ -2633,6 +2627,10 @@ pub fn run() {
                 sync: Mutex::default(),
                 secrets,
             });
+            #[cfg(desktop)]
+            for window in app.webview_windows().values() {
+                zoom::restore(window.as_ref());
+            }
             app.manage(TerminalState::default());
             app.manage(ai::AiState::default());
             let handle = app.handle().clone();
@@ -2695,6 +2693,11 @@ pub fn run() {
                 }
                 let _ = app.emit(TOGGLE_THEME_EVENT, new_enabled);
             }
+            id @ (VIEW_ZOOM_IN_MENU_ID | VIEW_ZOOM_OUT_MENU_ID) => {
+                if let Err(error) = zoom::step(app, id == VIEW_ZOOM_IN_MENU_ID) {
+                    eprintln!("[tiddly] could not change the zoom: {error}");
+                }
+            }
             WINDOW_RELOAD_MENU_ID => {
                 let label = focused_webview_window_label(app);
                 if let Some(window) = app.get_webview_window(&label) {
@@ -2724,8 +2727,8 @@ pub fn run() {
                     Ok(core) => core,
                     Err(_) => return,
                 };
-                if let Ok(store) = core.wiki_store_for_invocation_mut(&target) {
-                    let _ = store.reload_from_disk();
+                let _ = core.reload_and_record_external_edits(&target);
+                if let Ok(store) = core.wiki_store_for_invocation(&target) {
                     let notes = store.note_snapshot();
                     let _ = rag::reindex(
                         store.wiki_root(),
@@ -2843,6 +2846,9 @@ pub fn run() {
         }
     });
     let builder = builder.invoke_handler(tauri::generate_handler![
+        zoom::ui_zoom,
+        zoom::set_ui_zoom,
+        zoom::step_ui_zoom,
         sync_commands::sync_set_auth,
         sync_commands::sync_sign_out,
         sync_commands::sync_status,
@@ -3094,8 +3100,25 @@ fn build_desktop_menu<R: tauri::Runtime, M: Manager<R>>(
         true,
         None::<&str>,
     )?;
+    let zoom_in = MenuItem::with_id(
+        manager,
+        VIEW_ZOOM_IN_MENU_ID,
+        "Zoom In",
+        true,
+        Some("CmdOrCtrl+="),
+    )?;
+    let zoom_out = MenuItem::with_id(
+        manager,
+        VIEW_ZOOM_OUT_MENU_ID,
+        "Zoom Out",
+        true,
+        Some("CmdOrCtrl+-"),
+    )?;
     let view_menu = SubmenuBuilder::new(manager, "View")
         .item(&theme_toggle)
+        .separator()
+        .item(&zoom_in)
+        .item(&zoom_out)
         .separator()
         .fullscreen()
         .build()?;
