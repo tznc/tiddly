@@ -1,4 +1,4 @@
-import { ChevronUp, Minus, SendHorizontal, Settings2, Square, Trash2, X } from "lucide-react";
+import { ChevronUp, Minus, SendHorizontal, Settings2, Square, SquareKanban, Trash2, X } from "lucide-react";
 import {
   Fragment,
   useEffect,
@@ -430,6 +430,7 @@ export function AgentDock({
   store,
   needsInput = [],
   onOpenNote,
+  onOpenBoard,
   onOrchestratorProvider,
 }: {
   api: TiddlyAiApi;
@@ -437,6 +438,8 @@ export function AgentDock({
   /** Tasks that wait for the user. The dock lists them because the board can be off. */
   needsInput?: { title: string; chatId: string }[];
   onOpenNote?: (title: string) => void;
+  /** Opens the agents' board. Without it the dock has no board button. */
+  onOpenBoard?: () => void;
   /** Saves the orchestrator's provider; the store's orchestrator follows once it is saved. */
   onOrchestratorProvider: (provider: AiProvider) => void;
 }): ReactElement {
@@ -482,31 +485,50 @@ export function AgentDock({
                 {working}
               </Badge>
             )}
-            {!expanded && <ChevronUp className="size-3.5" />}
           </button>
           {expanded && (
-            <>
-              <Button
-                aria-label="Agent settings"
-                aria-pressed={showSettings}
-                className="size-6 justify-center p-0"
-                onClick={() => setShowSettings(!showSettings)}
-                type="button"
-                variant="ghost"
-              >
-                <Settings2 className="size-3.5" />
-              </Button>
-              <Button
-                aria-label="Minimise agents"
-                className="size-6 justify-center p-0"
-                onClick={() => setExpanded(false)}
-                type="button"
-                variant="ghost"
-              >
-                <Minus className="size-3.5" />
-              </Button>
-            </>
+            <Button
+              aria-label="Agent settings"
+              aria-pressed={showSettings}
+              className="size-6 justify-center p-0"
+              onClick={() => setShowSettings(!showSettings)}
+              type="button"
+              variant="ghost"
+            >
+              <Settings2 className="size-3.5" />
+            </Button>
           )}
+          {onOpenBoard && (
+            <TooltipProvider>
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    aria-label="Agent board"
+                    className="size-6 justify-center p-0"
+                    onClick={() => {
+                      // On a phone the open dock would cover the board.
+                      if (isMobile) setExpanded(false);
+                      onOpenBoard();
+                    }}
+                    type="button"
+                    variant="ghost"
+                  >
+                    <SquareKanban />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent side="top">Open agent board</TooltipContent>
+              </Tooltip>
+            </TooltipProvider>
+          )}
+          <Button
+            aria-label={expanded ? "Minimise agents" : "Expand agents"}
+            className="size-6 justify-center p-0"
+            onClick={() => setExpanded(!expanded)}
+            type="button"
+            variant="ghost"
+          >
+            {expanded ? <Minus className="size-3.5" /> : <ChevronUp className="size-3.5" />}
+          </Button>
         </div>
         {expanded && (
           <>
