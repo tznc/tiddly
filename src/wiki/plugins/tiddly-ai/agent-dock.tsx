@@ -16,6 +16,7 @@ import { NativeSelect, NativeSelectOption } from "../components/ui/native-select
 import { Spinner } from "../components/ui/spinner";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
+import { useIsMobile } from "../hooks/use-mobile";
 import type { AgentChat, AgentStore } from "./agent-store";
 import type { AiProvider, AiProviderStatus, ByokProvider, TiddlyAiApi } from "./client";
 import { OptionsCard } from "./options-card";
@@ -444,6 +445,7 @@ export function AgentDock({
 }): ReactElement {
   const chats = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const [expanded, setExpanded] = useState(false);
+  const isMobile = useIsMobile();
   const [showSettings, setShowSettings] = useState(false);
   const working = chats.filter((chat) => chat.running).length;
   const orchestrator = chats.find((chat) => chat.kind === "orchestrator");
@@ -498,7 +500,11 @@ export function AgentDock({
                   <Button
                     aria-label="Agent board"
                     className="size-6 justify-center p-0"
-                    onClick={onOpenBoard}
+                    onClick={() => {
+                      // On a phone the open dock would cover the board.
+                      if (isMobile) setExpanded(false);
+                      onOpenBoard();
+                    }}
                     type="button"
                     variant="ghost"
                   >

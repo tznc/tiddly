@@ -396,4 +396,16 @@ describe("AgentDock", () => {
     rerender(dock());
     expect(screen.queryByRole("button", { name: "Agent board" })).toBeNull();
   });
+
+  it("collapses on a phone when the board opens, because it would cover the board", async () => {
+    vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+    const { api } = fakeApi();
+    const store = createAgentStore(api);
+    render(<AgentDock api={api} onOpenBoard={vi.fn()} onOrchestratorProvider={vi.fn()} store={store} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Expand agents" }));
+    await user.click(screen.getByRole("button", { name: "Agent board" }));
+    expect(screen.getByRole("button", { name: /^Agents/ }).getAttribute("aria-expanded")).toBe("false");
+    vi.unstubAllGlobals();
+  });
 });
