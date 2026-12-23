@@ -8,7 +8,10 @@ function NativeSelect({
   className,
   size = "default",
   ...props
-}: Omit<ComponentProps<"select">, "size"> & { size?: "sm" | "default" }) {
+}: Omit<ComponentProps<"select">, "size"> & {
+  /** `sm` is shorter, for toolbars and headers. */
+  size?: "sm" | "default";
+}) {
   return (
     <div
       data-slot="native-select-wrapper"

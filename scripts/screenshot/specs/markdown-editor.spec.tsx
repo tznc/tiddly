@@ -31,7 +31,7 @@ it("captures the always-editable markdown card (no draft/edit-mode split)", asyn
   await captureDocument(iframeDoc, {
     name: "markdown-editor-01-editable-card",
     expectations: [
-      "A note card has visible padding around its content, a formatting toolbar (headings, bold, italic, lists, link, image, table) directly above an editable body — no 'Edit this tiddler' button and no 'Draft of' title anywhere.",
+      "A note card has visible padding around its editable content and, without focus, no formatting toolbar — no 'Edit this tiddler' button and no 'Draft of' title anywhere.",
       "The card's icon buttons (delete/trash, more-actions, close) are grouped and right-aligned at the end of the title row, with the 3-dot 'more actions' button as the rightmost icon.",
     ],
   });
