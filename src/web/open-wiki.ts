@@ -38,16 +38,11 @@ const myWikis = async (client: WikiClient) => {
 };
 
 /** The wiki to open: `UNSAVED`, a browser wiki's id, or the account wiki's id. */
-export const resolveWiki = async (
-  param: string | null,
-  client: WikiClient | null,
-) => {
+export const resolveWiki = async (param: string | null, client: WikiClient | null) => {
   if (!param) return UNSAVED;
   if (UUID.test(param) || LOCAL.test(param)) return param.toLowerCase();
   if (!client) throw new Error(`Sign in to open ${param}.`);
-  const row = (await myWikis(client)).find(
-    (wiki) => `${wiki.owner_username}/${wiki.slug}` === param,
-  );
+  const row = (await myWikis(client)).find((wiki) => `${wiki.owner_username}/${wiki.slug}` === param);
   if (!row) throw new Error(`${param} is not one of your wikis.`);
   return row.wiki_id;
 };
@@ -78,9 +73,7 @@ export const moveBrowserWiki = async (storage: Storage, from: string, id: string
 /** Where the web app opens the account wiki `id`. */
 export const accountWikiUrl = async (id: string, client: WikiClient) => {
   const row = (await myWikis(client)).find((wiki) => wiki.wiki_id === id);
-  return row?.owner_username
-    ? `/app/?wiki=${row.owner_username}/${row.slug}`
-    : `/app/?wiki=${id}`;
+  return row?.owner_username ? `/app/?wiki=${row.owner_username}/${row.slug}` : `/app/?wiki=${id}`;
 };
 
 /** After Save to account: the worker moves the wiki's records (`move`),
@@ -104,7 +97,4 @@ type Status = {
 /** An account wiki opened in this browser for the first time is joined once
  * the user is signed in with keys; its tiddlers then arrive by sync. */
 export const shouldJoin = (wiki: string, status: Status | null) =>
-  !isBrowserWiki(wiki) &&
-  !!status?.signedIn &&
-  status.keysReady &&
-  status.linkedWikiId === null;
+  !isBrowserWiki(wiki) && !!status?.signedIn && status.keysReady && status.linkedWikiId === null;

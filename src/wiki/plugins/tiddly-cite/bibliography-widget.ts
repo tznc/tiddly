@@ -26,10 +26,7 @@ const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
 class BibliographyWidget extends BaseWidget {
   declare makeChildWidgets: (parseTreeNodes: unknown[]) => void;
-  declare renderChildren: (
-    parent: Element,
-    nextSibling: Element | null,
-  ) => void;
+  declare renderChildren: (parent: Element, nextSibling: Element | null) => void;
   private titles: string[] = [];
 
   render(parent: Element, nextSibling: Element | null): void {
@@ -43,24 +40,14 @@ class BibliographyWidget extends BaseWidget {
     this.domNodes.push(container);
 
     const filter = this.getAttribute("filter", "");
-    this.titles = filter
-      ? wiki.filterTiddlers(filter, this)
-      : [this.getVariable("currentTiddler")];
-    const groups = bibliographyGroups(
-      this.titles.map((title) => wiki.getTiddlerText(title, "") ?? ""),
-    );
+    this.titles = filter ? wiki.filterTiddlers(filter, this) : [this.getVariable("currentTiddler")];
+    const groups = bibliographyGroups(this.titles.map((title) => wiki.getTiddlerText(title, "") ?? ""));
     if (groups.length === 0) return;
 
     const showCached = () => {
       const keys = groups.flat().map((item) => item.key);
-      const entries = cachedEntries(
-        keys,
-        (title, name) =>
-          wiki.getTiddler(title)?.fields[name] as string | undefined,
-      );
-      const text = entries
-        .map((entry) => `<div class="tiddly-bibliography-entry">${entry}</div>`)
-        .join("\n");
+      const entries = cachedEntries(keys, (title, name) => wiki.getTiddler(title)?.fields[name] as string | undefined);
+      const text = entries.map((entry) => `<div class="tiddly-bibliography-entry">${entry}</div>`).join("\n");
       this.makeChildWidgets(wiki.parseText("text/vnd.tiddlywiki", text).tree);
       this.renderChildren(container, null);
     };
@@ -76,17 +63,13 @@ class BibliographyWidget extends BaseWidget {
         style || undefined,
         savedReferences(
           groups.flat().map((item) => item.key),
-          (title) =>
-            wiki.getTiddler(title)?.fields["cite-csl"] as string | undefined,
+          (title) => wiki.getTiddler(title)?.fields["cite-csl"] as string | undefined,
         ),
       )
       .then(({ bibliography }) => {
         // Weavon's HTML writer escapes library text, so its output is safe to insert.
         container.innerHTML = bibliography
-          .map(
-            (entry) =>
-              `<div class="tiddly-bibliography-entry">${entry.html}</div>`,
-          )
+          .map((entry) => `<div class="tiddly-bibliography-entry">${entry.html}</div>`)
           .join("");
       })
       .catch(showCached);

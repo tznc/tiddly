@@ -9,7 +9,15 @@ import { SyncPanel, type SyncPanelActions } from "../src/sync/SyncPanel";
 const base: SyncDriverState = { status: null, syncing: false, lastError: null, lastReport: null, lastSyncedAt: null };
 const withStatus = (status: Partial<SyncStatus>, extra: Partial<SyncDriverState> = {}): SyncDriverState => ({
   ...base,
-  status: { signedIn: true, keysReady: true, linkedWikiId: null, pending: 0, nextRoundAt: null, queuePosition: null, ...status },
+  status: {
+    signedIn: true,
+    keysReady: true,
+    linkedWikiId: null,
+    pending: 0,
+    nextRoundAt: null,
+    queuePosition: null,
+    ...status,
+  },
   ...extra,
 });
 
@@ -67,13 +75,14 @@ describe("SyncPanel", () => {
   it("creates keys and shows the recovery key until the user confirms saving it", async () => {
     const a = actions();
     const onOpenChange = vi.fn();
-    const view = render(<SyncPanel open onOpenChange={onOpenChange} state={withStatus({ keysReady: false })} actions={a} />);
+    const view = render(
+      <SyncPanel open onOpenChange={onOpenChange} state={withStatus({ keysReady: false })} actions={a} />,
+    );
     const user = userEvent.setup();
     expect(screen.queryByLabelText(/passphrase/i)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Create keys" }));
     expect(a.setupKeys).toHaveBeenCalledWith();
 
-    // Keys are ready now, but the key stays on screen until confirmed.
     view.rerender(<SyncPanel open onOpenChange={onOpenChange} state={withStatus({ keysReady: true })} actions={a} />);
     expect(screen.getByText("ABCD-EFGH-JKMN-PQRS-TVWX-YZ01-2345-6789")).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "I saved my recovery key" }));
@@ -141,7 +150,9 @@ describe("SyncPanel", () => {
     const invite = (await screen.findByText(/olive@example.com invited you to edit/)).closest("li")!;
     await user.click(within(invite).getByRole("button", { name: "Accept" }));
     expect(a.acceptInvite).toHaveBeenCalledWith("i-1");
-    expect(await screen.findByText(/Accepted. The wiki appears here once olive@example.com's app shares it/)).toBeTruthy();
+    expect(
+      await screen.findByText(/Accepted. The wiki appears here once olive@example.com's app shares it/),
+    ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Accept" })).toBeNull();
   });
 

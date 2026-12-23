@@ -27,9 +27,7 @@ describe("flattenOutline", () => {
 describe("destToPage", () => {
   const ref = { num: 12, gen: 0 };
   const doc = {
-    getDestination: vi.fn(async (name: string) =>
-      name === "intro" ? [ref, { name: "XYZ" }] : null,
-    ),
+    getDestination: vi.fn(async (name: string) => (name === "intro" ? [ref, { name: "XYZ" }] : null)),
     getPageIndex: vi.fn(async () => 2),
   };
 

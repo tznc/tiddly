@@ -17,29 +17,20 @@ function setup(bridgeOverrides: Record<string, unknown> = {}) {
     tw_get_status: vi.fn(async () => ({ wikiRootPath: "/wiki" })),
     pick_folder: vi.fn(async () => "/chosen"),
     open_directory: vi.fn(async () => undefined),
-    docs_export: vi.fn(
-      async (
-        _request: unknown,
-        targets: string[],
-        folder: string,
-        stem: string,
-      ) => {
-        return targets.map((target) => ({
-          target,
-          path: `${folder}/${stem}.${target}`,
-          error: null,
-        }));
-      },
-    ),
+    docs_export: vi.fn(async (_request: unknown, targets: string[], folder: string, stem: string) => {
+      return targets.map((target) => ({
+        target,
+        path: `${folder}/${stem}.${target}`,
+        error: null,
+      }));
+    }),
     ...bridgeOverrides,
   };
   (window as unknown as Host).__TW_TAURI_BRIDGE__ = bridge;
   (globalThis as Host).$tw = {
     wiki: {
       getTiddler: (title: string) =>
-        title === "Note"
-          ? { fields: { title, type: "text/x-markdown", text: "Hello" } }
-          : undefined,
+        title === "Note" ? { fields: { title, type: "text/x-markdown", text: "Hello" } } : undefined,
       renderTiddler: () => "",
     },
   };
@@ -64,26 +55,16 @@ describe("ExportButton", () => {
   it("offers every format with PDF preselected", async () => {
     setup();
     await openDialog();
-    expect(
-      await screen.findByRole("button", { name: "PDF", pressed: true }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "Word (DOCX)", pressed: false }),
-    ).toBeTruthy();
-    expect(
-      screen.getByRole("button", { name: "HTML", pressed: false }),
-    ).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "PDF", pressed: true })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Word (DOCX)", pressed: false })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "HTML", pressed: false })).toBeTruthy();
   });
 
   it("exports the selected formats to the wiki's exports folder and lists the files", async () => {
     const bridge = setup();
     await openDialog();
-    await userEvent.click(
-      await screen.findByRole("button", { name: "HTML", pressed: false }),
-    );
-    await userEvent.click(
-      screen.getByRole("button", { name: "Export 2 files" }),
-    );
+    await userEvent.click(await screen.findByRole("button", { name: "HTML", pressed: false }));
+    await userEvent.click(screen.getByRole("button", { name: "Export 2 files" }));
     await screen.findByText("/wiki/exports/Note.pdf");
     expect(screen.getByText("/wiki/exports/Note.html")).toBeTruthy();
     const request = {
@@ -101,73 +82,40 @@ describe("ExportButton", () => {
 
   it("shows the error of each failed format", async () => {
     setup({
-      docs_export: vi.fn(async () => [
-        { target: "pdf", path: null, error: "pdf: bad font" },
-      ]),
+      docs_export: vi.fn(async () => [{ target: "pdf", path: null, error: "pdf: bad font" }]),
     });
     await openDialog();
-    await userEvent.click(
-      await screen.findByRole("button", { name: "Export 1 file" }),
-    );
+    await userEvent.click(await screen.findByRole("button", { name: "Export 1 file" }));
     expect(await screen.findByText("pdf: bad font")).toBeTruthy();
   });
 
   it("exports to a chosen folder, and does nothing when the picker is cancelled", async () => {
     const bridge = setup({
-      pick_folder: vi
-        .fn()
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce("/chosen"),
+      pick_folder: vi.fn().mockResolvedValueOnce(null).mockResolvedValueOnce("/chosen"),
     });
     await openDialog();
-    await userEvent.click(
-      await screen.findByRole("radio", { name: /Choose a folder/ }),
-    );
-    await userEvent.click(
-      screen.getByRole("button", { name: "Export 1 file" }),
-    );
+    await userEvent.click(await screen.findByRole("radio", { name: /Choose a folder/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Export 1 file" }));
     expect(bridge.docs_export).not.toHaveBeenCalled();
-    await userEvent.click(
-      screen.getByRole("button", { name: "Export 1 file" }),
-    );
-    await waitFor(() =>
-      expect(bridge.docs_export).toHaveBeenCalledWith(
-        expect.anything(),
-        ["pdf"],
-        "/chosen",
-        "Note",
-      ),
-    );
+    await userEvent.click(screen.getByRole("button", { name: "Export 1 file" }));
+    await waitFor(() => expect(bridge.docs_export).toHaveBeenCalledWith(expect.anything(), ["pdf"], "/chosen", "Note"));
   });
 
   it("explains when no folder picker exists (mobile)", async () => {
     const bridge = setup({
-      pick_folder: vi.fn(async () =>
-        Promise.reject("Choosing a folder needs a computer"),
-      ),
+      pick_folder: vi.fn(async () => Promise.reject("Choosing a folder needs a computer")),
     });
     await openDialog();
-    await userEvent.click(
-      await screen.findByRole("radio", { name: /Choose a folder/ }),
-    );
-    await userEvent.click(
-      screen.getByRole("button", { name: "Export 1 file" }),
-    );
-    expect(
-      await screen.findByText("Choosing a folder needs a computer"),
-    ).toBeTruthy();
+    await userEvent.click(await screen.findByRole("radio", { name: /Choose a folder/ }));
+    await userEvent.click(screen.getByRole("button", { name: "Export 1 file" }));
+    expect(await screen.findByText("Choosing a folder needs a computer")).toBeTruthy();
     expect(bridge.docs_export).not.toHaveBeenCalled();
   });
 
   it("disables export when no format is selected", async () => {
     setup();
     await openDialog();
-    await userEvent.click(
-      await screen.findByRole("button", { name: "PDF", pressed: true }),
-    );
-    expect(
-      (screen.getByRole("button", { name: "Export" }) as HTMLButtonElement)
-        .disabled,
-    ).toBe(true);
+    await userEvent.click(await screen.findByRole("button", { name: "PDF", pressed: true }));
+    expect((screen.getByRole("button", { name: "Export" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });

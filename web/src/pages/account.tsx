@@ -1,25 +1,26 @@
-import BrowserOnly from '@docusaurus/BrowserOnly';
-import Link from '@docusaurus/Link';
-import Layout from '@theme/Layout';
-import type {SupabaseClient} from '@supabase/supabase-js';
-import {type FormEvent, type ReactNode, useCallback, useEffect, useState} from 'react';
+import BrowserOnly from "@docusaurus/BrowserOnly";
+import Head from "@docusaurus/Head";
+import Link from "@docusaurus/Link";
+import Layout from "@theme/Layout";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { type FormEvent, type ReactNode, useCallback, useEffect, useState } from "react";
 import {
   type AiSummary,
   checkoutReturn,
   loadAiSummary,
   openBillingPortal,
   saveSpendLimit,
-} from '@site/src/lib/account';
-import {SignIn, useSession} from '@site/src/components/SignIn';
-import {useSupabase} from '@site/src/lib/supabase';
-import styles from './account.module.css';
+} from "@site/src/lib/account";
+import { SignIn, useSession } from "@site/src/components/SignIn";
+import { useSupabase } from "@site/src/lib/supabase";
+import styles from "./account.module.css";
 
-const PLAN_NAMES = {free: 'Free', sync: 'Sync', pro: 'Pro'} as const;
-const usd = (n: number) => n.toLocaleString('en-US', {style: 'currency', currency: 'USD'});
-const day = (d: Date) => d.toLocaleDateString('en-US', {month: 'short', day: 'numeric'});
+const PLAN_NAMES = { free: "Free", sync: "Sync", pro: "Pro" } as const;
+const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
+const day = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-const PlanCard = ({client, summary}: {client: SupabaseClient; summary: AiSummary}): ReactNode => {
+const PlanCard = ({ client, summary }: { client: SupabaseClient; summary: AiSummary }): ReactNode => {
   const [error, setError] = useState<string | null>(null);
   const manage = async () => {
     try {
@@ -31,10 +32,12 @@ const PlanCard = ({client, summary}: {client: SupabaseClient; summary: AiSummary
   return (
     <section className={styles.card}>
       <h2>Plan: {PLAN_NAMES[summary.plan]}</h2>
-      {summary.plan === 'free' ? (
+      {summary.plan === "free" ? (
         <>
           <p>Sync and hosted AI need the Sync or Pro plan.</p>
-          <Link className="button button--primary" to="/pricing/">See plans</Link>
+          <Link className="button button--primary" to="/pricing/">
+            See plans
+          </Link>
         </>
       ) : (
         <>
@@ -49,8 +52,16 @@ const PlanCard = ({client, summary}: {client: SupabaseClient; summary: AiSummary
   );
 };
 
-const AiCard = ({client, summary, onSaved}: {client: SupabaseClient; summary: AiSummary; onSaved: () => void}): ReactNode => {
-  const [limit, setLimit] = useState('');
+const AiCard = ({
+  client,
+  summary,
+  onSaved,
+}: {
+  client: SupabaseClient;
+  summary: AiSummary;
+  onSaved: () => void;
+}): ReactNode => {
+  const [limit, setLimit] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const cap = summary.spendLimitUsd ?? 0;
@@ -61,7 +72,7 @@ const AiCard = ({client, summary, onSaved}: {client: SupabaseClient; summary: Ai
     setSaved(false);
     try {
       await saveSpendLimit(client, limit);
-      setLimit('');
+      setLimit("");
       setSaved(true);
       onSaved();
     } catch (e) {
@@ -73,7 +84,7 @@ const AiCard = ({client, summary, onSaved}: {client: SupabaseClient; summary: Ai
       <h2>Hosted AI</h2>
       <p>
         {usd(spent)} of {usd(cap)} this month
-        {summary.resetsAt ? ` · resets ${day(summary.resetsAt)}` : ''}
+        {summary.resetsAt ? ` · resets ${day(summary.resetsAt)}` : ""}
       </p>
       <progress className={styles.meter} max={cap || 1} value={Math.min(spent, cap || 1)} />
       {cap > 0 && spent >= cap ? (
@@ -89,11 +100,13 @@ const AiCard = ({client, summary, onSaved}: {client: SupabaseClient; summary: Ai
           value={limit}
           onChange={(e) => setLimit(e.target.value)}
         />
-        <button type="submit" className="button button--primary">Save</button>
+        <button type="submit" className="button button--primary">
+          Save
+        </button>
       </form>
       <p className={styles.hint}>
-        Prices are before tax. Calls stop at the limit until the next billing date. Set 0 to turn
-        hosted AI off, or leave the field empty to go back to the $10 default.
+        Prices are before tax. Calls stop at the limit until the next billing date. Set 0 to turn hosted AI off, or
+        leave the field empty to go back to the $10 default.
       </p>
       {saved ? <p className={styles.hint}>Saved.</p> : null}
       {error ? <p className={styles.error}>{error}</p> : null}
@@ -102,21 +115,20 @@ const AiCard = ({client, summary, onSaved}: {client: SupabaseClient; summary: Ai
 };
 
 const TABS = [
-  ['profile', 'Profile'],
-  ['billing', 'Plan and billing'],
-  ['ai', 'Hosted AI'],
+  ["profile", "Profile"],
+  ["billing", "Plan and billing"],
+  ["ai", "Hosted AI"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
-const tabFromHash = (hash: string): Tab =>
-  TABS.find(([id]) => `#${id}` === hash)?.[0] ?? 'billing';
+const tabFromHash = (hash: string): Tab => TABS.find(([id]) => `#${id}` === hash)?.[0] ?? "billing";
 
-const Account = ({client}: {client: SupabaseClient}): ReactNode => {
+const Account = ({ client }: { client: SupabaseClient }): ReactNode => {
   const session = useSession(client);
   // The tab lives in the hash, so /account/#ai links straight to it.
   const [tab, setTab] = useState<Tab>(() => tabFromHash(window.location.hash));
   const select = (next: Tab) => {
     setTab(next);
-    window.history.replaceState(null, '', `#${next}`);
+    window.history.replaceState(null, "", `#${next}`);
   };
   const [summary, setSummary] = useState<AiSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -130,7 +142,7 @@ const Account = ({client}: {client: SupabaseClient}): ReactNode => {
     if (!session) return;
     reload();
     // The plan changes once the Stripe webhook lands, a few seconds after Checkout.
-    if (returned !== 'success') return;
+    if (returned !== "success") return;
     const timer = window.setTimeout(reload, 4000);
     return () => window.clearTimeout(timer);
   }, [session, reload, returned]);
@@ -148,11 +160,13 @@ const Account = ({client}: {client: SupabaseClient}): ReactNode => {
       </section>
     ),
     billing: summary ? <PlanCard client={client} summary={summary} /> : null,
-    ai: !summary ? null : summary.plan === 'free' ? (
+    ai: !summary ? null : summary.plan === "free" ? (
       <section className={styles.card}>
         <h2>Hosted AI</h2>
         <p>Hosted AI needs the Sync or Pro plan. Your own API keys work on any plan.</p>
-        <Link className="button button--primary" to="/pricing/">See plans</Link>
+        <Link className="button button--primary" to="/pricing/">
+          See plans
+        </Link>
       </section>
     ) : (
       <AiCard client={client} summary={summary} onSaved={reload} />
@@ -170,13 +184,14 @@ const Account = ({client}: {client: SupabaseClient}): ReactNode => {
             aria-selected={tab === id}
             aria-controls={`panel-${id}`}
             className={tab === id ? `${styles.tab} ${styles.tabActive}` : styles.tab}
-            onClick={() => select(id)}>
+            onClick={() => select(id)}
+          >
             {label}
           </button>
         ))}
       </div>
       <div className={styles.panel} id={`panel-${tab}`} role="tabpanel" aria-labelledby={`tab-${tab}`}>
-        {returned === 'success' ? (
+        {returned === "success" ? (
           <p className={styles.notice}>Thanks. Your plan updates here in a few seconds.</p>
         ) : null}
         {error ? <p className={styles.error}>{error}</p> : null}
@@ -195,6 +210,9 @@ const AccountGate = (): ReactNode => {
 export default function AccountPage(): ReactNode {
   return (
     <Layout title="Account" description="Your Tiddly plan, billing and hosted AI spend." noFooter>
+      <Head>
+        <meta name="robots" content="noindex" />
+      </Head>
       <main className={`${styles.page} ${styles.pageWide}`}>
         <h1 className={styles.title}>Account</h1>
         <BrowserOnly>{() => <AccountGate />}</BrowserOnly>

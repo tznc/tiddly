@@ -18,7 +18,6 @@ test("npm run build:wiki writes the wiki iframe to the given folder", () => {
   }
 });
 
-// Cloudflare Pages serves files up to 25 MiB; the site build minifies the bundles.
 test("TIDDLY_MINIFY_WIKI=1 keeps the wiki iframe under 25 MiB", () => {
   const out = mkdtempSync(join(tmpdir(), "build-wiki-min-"));
   try {

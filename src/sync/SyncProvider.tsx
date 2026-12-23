@@ -1,12 +1,4 @@
-import {
-  createContext,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { listen } from "@tauri-apps/api/event";
 
 import { collabOpenPresence, collabSealPresence, syncNow, syncStatus } from "../lib/api";
@@ -46,21 +38,13 @@ export const SyncProvider = ({
   onPeers: (peers: PresencePeer[]) => void;
   children: ReactNode;
 }) => {
-  const driver = useMemo(
-    () => new SyncDriver({ syncNow, syncStatus, onPulled }),
-    [wikiId],
-  );
+  const driver = useMemo(() => new SyncDriver({ syncNow, syncStatus, onPulled }), [wikiId]);
   const [state, setState] = useState(driver.state);
 
   useEffect(() => {
     if (!supabase || !supabaseConfig) return;
     const unsubscribe = driver.subscribe(setState);
-    const disconnectAuth = connectAuth(
-      supabase,
-      supabaseConfig,
-      undefined,
-      driver.requestNow,
-    );
+    const disconnectAuth = connectAuth(supabase, supabaseConfig, undefined, driver.requestNow);
     const unlistenFocus = listen("tauri://focus", driver.requestNow);
     window.addEventListener(LOCAL_CHANGE_EVENT, driver.requestSoon);
     driver.start();
@@ -108,9 +92,5 @@ export const SyncProvider = ({
   }, [driver, linkedWikiId]);
 
   const value = useMemo(() => ({ driver, state }), [driver, state]);
-  return (
-    <SyncContext.Provider value={supabase ? value : null}>
-      {children}
-    </SyncContext.Provider>
-  );
+  return <SyncContext.Provider value={supabase ? value : null}>{children}</SyncContext.Provider>;
 };

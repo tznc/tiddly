@@ -23,7 +23,12 @@ const setup = (open: string | null) => {
 describe("runPreview", () => {
   it("opens the tiddler, captures the page and posts the PNG with errors and text", async () => {
     const { win, tw, posted, added } = setup("Habits");
-    await runPreview(win, tw, async () => "data:image/png;base64,AAAA", async () => undefined);
+    await runPreview(
+      win,
+      tw,
+      async () => "data:image/png;base64,AAAA",
+      async () => undefined,
+    );
     expect(added).toEqual([{ fields: { title: "$:/StoryList", list: ["Habits"] } }]);
     expect(posted).toEqual([
       { type: "tiddly:preview-result", id: 4, png: "AAAA", errors: ["boom"], text: "Habits\nDrink water" },
@@ -32,9 +37,14 @@ describe("runPreview", () => {
 
   it("still answers when the capture fails", async () => {
     const { win, tw, posted } = setup(null);
-    await runPreview(win, tw, async () => {
-      throw new Error("tainted canvas");
-    }, async () => undefined);
+    await runPreview(
+      win,
+      tw,
+      async () => {
+        throw new Error("tainted canvas");
+      },
+      async () => undefined,
+    );
     expect(posted).toEqual([
       expect.objectContaining({ png: null, errors: ["boom", "Screenshot failed: tainted canvas"] }),
     ]);

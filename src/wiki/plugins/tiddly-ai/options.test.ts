@@ -26,7 +26,9 @@ describe("parseOptionsBlock", () => {
 
   it("accepts a list of questions with multi-select and no Other option", () => {
     const parsed = parseOptionsBlock(
-      block('[{"question":"Tags?","multiple":true,"allowOther":false,"options":["a","b"]},{"question":"Name?","options":[]}]'),
+      block(
+        '[{"question":"Tags?","multiple":true,"allowOther":false,"options":["a","b"]},{"question":"Name?","options":[]}]',
+      ),
     );
     expect(parsed.questions.map((q) => [q.question, q.multiple, q.allowOther, q.options.length])).toEqual([
       ["Tags?", true, false, 2],
@@ -43,10 +45,15 @@ describe("parseOptionsBlock", () => {
 describe("formatAnswers", () => {
   it("lists each question with its chosen options and Other text", () => {
     const questions = parseOptionsBlock(
-      block('[{"question":"Layout?","options":["Kanban","List"]},{"question":"Tags?","multiple":true,"options":["a","b"]}]'),
+      block(
+        '[{"question":"Layout?","options":["Kanban","List"]},{"question":"Tags?","multiple":true,"options":["a","b"]}]',
+      ),
     ).questions;
-    expect(formatAnswers(questions, [{ selected: ["List"], other: "" }, { selected: ["a"], other: "c" }])).toBe(
-      "Layout?: List\nTags?: a, c",
-    );
+    expect(
+      formatAnswers(questions, [
+        { selected: ["List"], other: "" },
+        { selected: ["a"], other: "c" },
+      ]),
+    ).toBe("Layout?: List\nTags?: a, c");
   });
 });

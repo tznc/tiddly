@@ -7,8 +7,6 @@ import { emitEvent, setCommandHandler } from "../../../tests/setup";
 import { TestWiki } from "../../../tests/test-utils";
 import { captureDocument } from "../capture";
 
-// The OS keychain and the signed-in Supabase calls are not available in the
-// test harness, so the key, usage and catalogue commands are stubbed here.
 it("captures the hosted model picker and the upgrade prompt", async () => {
   const runRequests: unknown[] = [];
   setCommandHandler("ai_provider_status", () => ({ available: true, version: "2.1.346 (Claude Code)", error: null }));
@@ -16,7 +14,14 @@ it("captures the hosted model picker and the upgrade prompt", async () => {
     runRequests.push(args?.request);
     return { runId: `r${runRequests.length}` };
   });
-  setCommandHandler("ai_usage", () => ({ plan: "free", usedTokens: 0, billedUsd: 0, spendLimitUsd: null, includedUsd: 0, resetsAt: null }));
+  setCommandHandler("ai_usage", () => ({
+    plan: "free",
+    usedTokens: 0,
+    billedUsd: 0,
+    spendLimitUsd: null,
+    includedUsd: 0,
+    resetsAt: null,
+  }));
   const prices = { input: 1, output: 5, cacheWrite: null, cacheRead: 0.1 };
   setCommandHandler("ai_hosted_models", () => [
     { id: "luna", provider: "anthropic", tier: "sync", locked: false, list: prices, tiddly: prices },
@@ -47,8 +52,14 @@ it("captures the hosted model picker and the upgrade prompt", async () => {
   const orchestrator = within(await iframeQueries.findByRole("group", { name: "Orchestrator" }));
   await user.type(orchestrator.getByPlaceholderText(/ask the agent/i), "Open a chat called Notes{Enter}");
   act(() => {
-    emitEvent("ai-event", { runId: "r1", event: { kind: "toolUse", id: "t1", name: "mcp__tiddly__open_chat", input: { title: "Notes", prompt: "" } } });
-    emitEvent("ai-event", { runId: "r1", event: { kind: "done", result: "Opened Notes.", isError: false, providerSessionId: "s1", costUsd: null } });
+    emitEvent("ai-event", {
+      runId: "r1",
+      event: { kind: "toolUse", id: "t1", name: "mcp__tiddly__open_chat", input: { title: "Notes", prompt: "" } },
+    });
+    emitEvent("ai-event", {
+      runId: "r1",
+      event: { kind: "done", result: "Opened Notes.", isError: false, providerSessionId: "s1", costUsd: null },
+    });
     emitEvent("ai-exit", { runId: "r1", exitCode: 0, error: null });
   });
   const chat = within(await iframeQueries.findByRole("region", { name: "Notes" }));
@@ -72,12 +83,19 @@ it("captures the hosted model picker and the upgrade prompt", async () => {
   await user.type(chat.getByPlaceholderText(/ask the agent/i), "Summarise my week{Enter}");
   expect(runRequests.at(-1)).toMatchObject({ provider: "hosted", model: "luna" });
   act(() => {
-    emitEvent("ai-event", { runId: `r${runRequests.length}`, event: { kind: "quota", remaining: 0, upgradeRequired: true } });
+    emitEvent("ai-event", {
+      runId: `r${runRequests.length}`,
+      event: { kind: "quota", remaining: 0, upgradeRequired: true },
+    });
     emitEvent("ai-event", {
       runId: `r${runRequests.length}`,
       event: { kind: "done", result: "", isError: true, providerSessionId: null, costUsd: null },
     });
-    emitEvent("ai-exit", { runId: `r${runRequests.length}`, exitCode: 1, error: "hosted AI requires the Sync or Pro plan" });
+    emitEvent("ai-exit", {
+      runId: `r${runRequests.length}`,
+      exitCode: 1,
+      error: "hosted AI requires the Sync or Pro plan",
+    });
   });
   await chat.findByRole("button", { name: "Upgrade" });
   await chat.findByText("hosted AI requires the Sync or Pro plan");

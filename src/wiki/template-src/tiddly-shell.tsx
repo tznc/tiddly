@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Menu } from "lucide-react";
 
 import { runPreview } from "./plugin-preview";
 import { Anchor } from "../plugins/components/anchor";
@@ -75,7 +75,9 @@ import { Button } from "../plugins/components/ui/button";
 import { Card, CardContent, CardHeader } from "../plugins/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "../plugins/components/ui/popover";
 import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
+import { useIsMobile } from "../plugins/hooks/use-mobile";
 import { cn } from "../plugins/lib/utils";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/sheet";
 import {
   Sidebar as ShadcnSidebar,
   SidebarContent,
@@ -86,6 +88,7 @@ import {
   SidebarMenuItem,
   SidebarProvider,
   SidebarSeparator,
+  useSidebar,
 } from "../../components/sidebar";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
@@ -93,6 +96,10 @@ import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalid
 
 const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
 const NAVIGATE_OPEN_SOLO_EVENT = "tiddly-shell:navigate-open-solo";
+/** Opens or closes the phone sidebar drawer. The header and the sidebar are separate React roots. */
+const SIDEBAR_DRAWER_EVENT = "tiddly-shell:sidebar-drawer";
+/** Holds the tiddler whose details sheet is open on a phone. `$:/temp/` tiddlers are never saved. */
+const DETAILS_TITLE = "$:/temp/tiddly-shell/details";
 
 declare const $tw: {
   browser: boolean;
@@ -107,6 +114,7 @@ declare const $tw: {
   };
   wiki: {
     addTiddler(tiddler: unknown): void;
+    deleteTiddler(title: string): void;
     filterTiddlers(filter: string): string[];
     addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
     removeEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
@@ -119,11 +127,12 @@ declare const $tw: {
     isShadowTiddler(title: string): boolean;
   };
 };
-declare const window: Window & typeof globalThis & {
-  __TW_TAURI_BRIDGE__?: {
-    tw_get_skinny_tiddlers?: () => Promise<Array<{ title?: string; fields?: Record<string, unknown> }>>;
+declare const window: Window &
+  typeof globalThis & {
+    __TW_TAURI_BRIDGE__?: {
+      tw_get_skinny_tiddlers?: () => Promise<Array<{ title?: string; fields?: Record<string, unknown> }>>;
+    };
   };
-};
 
 declare const require: TwRequire;
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
@@ -228,13 +237,8 @@ interface RiverHeaderProps {
   authorValues: string[];
 }
 
-type RiverFilterMode =
-  | { type: "all" }
-  | { type: "status"; value: string }
-  | { type: "author"; value: string };
-type RiverSortMode =
-  | { field: "updated"; direction: "desc" | "asc" }
-  | { field: "created"; direction: "desc" | "asc" };
+type RiverFilterMode = { type: "all" } | { type: "status"; value: string } | { type: "author"; value: string };
+type RiverSortMode = { field: "updated"; direction: "desc" | "asc" } | { field: "created"; direction: "desc" | "asc" };
 
 function Header({
   siteTitle,
@@ -252,8 +256,8 @@ function Header({
   const [subwikis, setSubwikis] = useState<HeaderSubwikiRecord[]>([]);
   const [activeSubwikiId, setActiveSubwikiId] = useState<string | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  // Web only: the parent shell sends the save button's label (SaveToAccount).
-  const [saveLabel, setSaveLabel] = useState<string | null>(null);
+  /** Web only: where this wiki is kept, and the action that saves it. The parent shell sends it (SaveToAccount). */
+  const [saveState, setSaveState] = useState<{ status: string; action: string } | null>(null);
   const [exportOpen, setExportOpen] = useState(false);
   const [exportMode, setExportMode] = useState<"static" | "singleHtml">("singleHtml");
   const [exportTheme, setExportTheme] = useState<"tiddly-theme" | "vanilla">("tiddly-theme");
@@ -274,18 +278,21 @@ function Header({
   const [exportBusy, setExportBusy] = useState(false);
   const [toast, setToast] = useState<{ message: string; outputDir: string } | null>(null);
   const menuRootRef = useRef<HTMLDivElement | null>(null);
+  const isMobile = useIsMobile();
 
   useEffect(() => {
     let cancelled = false;
-    const bridge = (window as Window & {
-      __TW_TAURI_BRIDGE__?: {
-        subwiki_list?: () => Promise<{
-          mainRootPath: string;
-          activeSubwikiId?: string | null;
-          subwikis: HeaderSubwikiRecord[];
-        }>;
-      };
-    }).__TW_TAURI_BRIDGE__;
+    const bridge = (
+      window as Window & {
+        __TW_TAURI_BRIDGE__?: {
+          subwiki_list?: () => Promise<{
+            mainRootPath: string;
+            activeSubwikiId?: string | null;
+            subwikis: HeaderSubwikiRecord[];
+          }>;
+        };
+      }
+    ).__TW_TAURI_BRIDGE__;
     if (!bridge?.subwiki_list) return;
     bridge
       .subwiki_list()
@@ -341,8 +348,7 @@ function Header({
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
-      if (event.data?.type !== "tiddly:save-state") return;
-      setSaveLabel(typeof event.data.label === "string" ? event.data.label : null);
+      if (event.data?.type === "tiddly:save-state") setSaveState(event.data.state ?? null);
     };
     window.addEventListener("message", onMessage);
     window.parent.postMessage({ type: "tiddly:request-save-state" }, "*");
@@ -415,100 +421,125 @@ function Header({
 
   return (
     <header className="tb [-webkit-app-region:drag]">
+      {isMobile && (
+        <Button
+          variant="ghost"
+          className="-ml-2 size-10 shrink-0 p-0 [-webkit-app-region:no-drag]"
+          type="button"
+          aria-label="Open sidebar"
+          onClick={() => setSidebarDrawerOpen(true)}
+        >
+          <Menu aria-hidden className="size-5" />
+        </Button>
+      )}
       <div className="tb-brand [-webkit-app-region:no-drag]" ref={menuRootRef}>
         <div className="tb-mark">{brandMark}</div>
-        <button
-          aria-expanded={menuOpen}
-          aria-haspopup="menu"
-          className="tb-title"
-          type="button"
-          onClick={() => setMenuOpen((open) => !open)}
-        >
-          {heading || "TiddlyWiki"}
-          <ChevronDown
-            aria-hidden
-            className={cn("tb-title-chevron ml-auto size-3.5 shrink-0 transition-transform duration-200 motion-reduce:transition-none", menuOpen && "rotate-180")}
-          />
-        </button>
-        {menuOpen && (
-          <div className="river-menu river-menu--left" role="menu" aria-label="Wiki selector">
-            <button
-              className={cn("river-menu-item", !activeSubwikiId && "is-active")}
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                void switchToMainWiki().then(() => reloadPage());
-              }}
-            >
-              {siteTitle || "Main wiki"}
-            </button>
-            {subwikis.map((entry) => (
+        <div className="river-menu-wrap">
+          <button
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            className="tb-title"
+            type="button"
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            <span className="truncate">{heading || "TiddlyWiki"}</span>
+            <ChevronDown
+              aria-hidden
+              className={cn(
+                "tb-title-chevron ml-auto size-3.5 shrink-0 transition-transform duration-200 motion-reduce:transition-none",
+                menuOpen && "rotate-180",
+              )}
+            />
+          </button>
+          {menuOpen && (
+            <div className="river-menu river-menu--left" role="menu" aria-label="Wiki selector">
               <button
-                key={entry.id}
-                className={cn("river-menu-item", "river-menu-item-subwiki", activeSubwikiId === entry.id && "is-active")}
+                className={cn("river-menu-item", !activeSubwikiId && "is-active")}
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  void switchToSubwiki(entry.id).then(() => reloadPage());
+                  void switchToMainWiki().then(() => reloadPage());
                 }}
               >
-                {entry?.name}
+                {siteTitle || "Main wiki"}
               </button>
-            ))}
-            <div className="river-menu-separator" role="separator" />
-            <button
-              className="river-menu-item"
-              type="button"
-              onClick={() => {
-                setMenuOpen(false);
-                setCreateName("");
-                setCreatePathDirty(false);
-                setCreatePath(joinPath(mainRootPath, "subwiki"));
-                setCreateError(null);
-                setCreateOpen(true);
-              }}
-            >
-              New sub-wiki…
-            </button>
-            {activeSubwikiId && (
-              <button
-                className="river-menu-item"
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  void configureActiveSubwiki();
-                }}
-              >
-                Configure subwiki…
-              </button>
-            )}
-            {activeSubwikiId && (
-              <button
-                className="river-menu-item"
-                type="button"
-                onClick={() => {
-                  setMenuOpen(false);
-                  void deleteActiveSubwiki();
-                }}
-              >
-                Delete subwiki…
-              </button>
-            )}
-          </div>
-        )}
+              {subwikis.map((entry) => (
+                <button
+                  key={entry.id}
+                  className={cn(
+                    "river-menu-item",
+                    "river-menu-item-subwiki",
+                    activeSubwikiId === entry.id && "is-active",
+                  )}
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void switchToSubwiki(entry.id).then(() => reloadPage());
+                  }}
+                >
+                  {entry?.name}
+                </button>
+              ))}
+              {mainRootPath && <div className="river-menu-separator" role="separator" />}
+              {mainRootPath && (
+                <button
+                  className="river-menu-item"
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setCreateName("");
+                    setCreatePathDirty(false);
+                    setCreatePath(joinPath(mainRootPath, "subwiki"));
+                    setCreateError(null);
+                    setCreateOpen(true);
+                  }}
+                >
+                  New sub-wiki…
+                </button>
+              )}
+              {activeSubwikiId && (
+                <button
+                  className="river-menu-item"
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void configureActiveSubwiki();
+                  }}
+                >
+                  Configure subwiki…
+                </button>
+              )}
+              {activeSubwikiId && (
+                <button
+                  className="river-menu-item"
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    void deleteActiveSubwiki();
+                  }}
+                >
+                  Delete subwiki…
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       </div>
       <nav className="tb-crumb [-webkit-app-region:no-drag]" aria-label="Breadcrumb">
         {currentTiddler && (
           <>
-            <strong className="cursor-default truncate whitespace-nowrap">
-              {crumbLabel(currentTiddler)}
-            </strong>
+            <strong className="cursor-default truncate whitespace-nowrap">{crumbLabel(currentTiddler)}</strong>
           </>
         )}
       </nav>
       <div className="tb-spacer" />
       <Anchor name="header-actions" className="tb-anchor [-webkit-app-region:no-drag]" />
-      <div className="tb-seg [-webkit-app-region:no-drag]" role="group" aria-label="Header controls" data-tiddly-part="header:controls">
+      <div
+        className="tb-seg [-webkit-app-region:no-drag]"
+        role="group"
+        aria-label="Header controls"
+        data-tiddly-part="header:controls"
+      >
         {hasView(GRAPH_VIEW_TITLE) && (
           <button
             className="tb-icon"
@@ -538,24 +569,53 @@ function Header({
           </Button>
         )}
       </div>
-      <button className="tb-search [-webkit-app-region:no-drag]" onClick={openCmdk} type="button" aria-label="Open command menu" data-tiddly-part="header:search">
-        <span className="tb-search-ico" aria-hidden="true">⌕</span>
+      <button
+        className="tb-search [-webkit-app-region:no-drag]"
+        onClick={openCmdk}
+        type="button"
+        aria-label="Open command menu"
+        data-tiddly-part="header:search"
+      >
+        <span className="tb-search-ico" aria-hidden="true">
+          ⌕
+        </span>
         <span>Search, jump, or run a command…</span>
         <span className="kbd">⌘K</span>
       </button>
-      {saveLabel && (
-        <Button
-          className="tb-save [-webkit-app-region:no-drag]"
-          type="button"
-          onClick={() => window.parent.postMessage({ type: "tiddly:open-sync" }, "*")}
-        >
-          {saveLabel}
-        </Button>
+      {saveState && (
+        <div className="tb-save [-webkit-app-region:no-drag]">
+          <span>{saveState.status}</span>
+          <Button
+            className="tb-save-action"
+            type="button"
+            onClick={() => window.parent.postMessage({ type: "tiddly:open-sync" }, "*")}
+          >
+            {saveState.action}
+          </Button>
+        </div>
       )}
       {createOpen && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.28)", zIndex: 9999, display: "grid", placeItems: "center" }}>
-          <div style={{ width: "min(640px, 94vw)", background: "var(--card)", borderRadius: "14px", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)", padding: "16px" }}>
-            <h3 style={{ margin: "0 0 10px 0" }}>Create SubWiki</h3>
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.28)",
+            zIndex: 9999,
+            display: "grid",
+            placeItems: "center",
+          }}
+        >
+          <div
+            style={{
+              width: "min(640px, 94vw)",
+              background: "var(--card)",
+              borderRadius: "14px",
+              border: "1px solid var(--border)",
+              boxShadow: "var(--shadow-lg)",
+              padding: "16px",
+            }}
+          >
+            <h3 style={{ margin: "0 0 10px 0" }}>New sub-wiki</h3>
             <div style={{ display: "grid", gap: "10px" }}>
               <label style={{ display: "grid", gap: "6px" }}>
                 <span style={{ fontWeight: 600 }}>Name</span>
@@ -580,10 +640,11 @@ function Header({
                   className="tc-btn-invisible"
                   disabled={createBusy}
                   onClick={() => {
-                    const bridge =
-                      (window as typeof window & {
+                    const bridge = (
+                      window as typeof window & {
                         __TW_TAURI_BRIDGE__?: { pick_folder?: () => Promise<string | null> };
-                      }).__TW_TAURI_BRIDGE__;
+                      }
+                    ).__TW_TAURI_BRIDGE__;
                     if (!bridge?.pick_folder) return;
                     void bridge.pick_folder().then((path) => {
                       if (!path) return;
@@ -612,10 +673,11 @@ function Header({
                 className="tc-btn-invisible"
                 disabled={createBusy || !createName.trim() || !createPath.trim()}
                 onClick={() => {
-                  const bridge =
-                    (window as typeof window & {
+                  const bridge = (
+                    window as typeof window & {
                       __TW_TAURI_BRIDGE__?: { subwiki_add?: (name: string, path: string) => Promise<unknown> };
-                    }).__TW_TAURI_BRIDGE__;
+                    }
+                  ).__TW_TAURI_BRIDGE__;
                   if (!bridge?.subwiki_add) return;
                   setCreateBusy(true);
                   setCreateError(null);
@@ -638,8 +700,26 @@ function Header({
         </div>
       )}
       {configureOpen && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.28)", zIndex: 9999, display: "grid", placeItems: "center" }}>
-          <div style={{ width: "min(640px, 94vw)", background: "var(--card)", borderRadius: "14px", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)", padding: "16px" }}>
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.28)",
+            zIndex: 9999,
+            display: "grid",
+            placeItems: "center",
+          }}
+        >
+          <div
+            style={{
+              width: "min(640px, 94vw)",
+              background: "var(--card)",
+              borderRadius: "14px",
+              border: "1px solid var(--border)",
+              boxShadow: "var(--shadow-lg)",
+              padding: "16px",
+            }}
+          >
             <h3 style={{ margin: "0 0 10px 0" }}>Configure SubWiki</h3>
             <div style={{ display: "grid", gap: "10px" }}>
               <label style={{ display: "grid", gap: "6px" }}>
@@ -674,10 +754,11 @@ function Header({
                   className="tc-btn-invisible"
                   disabled={configureBusy}
                   onClick={() => {
-                    const bridge =
-                      (window as typeof window & {
+                    const bridge = (
+                      window as typeof window & {
                         __TW_TAURI_BRIDGE__?: { pick_folder?: () => Promise<string | null> };
-                      }).__TW_TAURI_BRIDGE__;
+                      }
+                    ).__TW_TAURI_BRIDGE__;
                     if (!bridge?.pick_folder) return;
                     void bridge.pick_folder().then((path) => {
                       if (!path) return;
@@ -692,7 +773,12 @@ function Header({
               {configureError && <div style={{ color: "var(--destructive)", fontSize: "13px" }}>{configureError}</div>}
             </div>
             <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "14px" }}>
-              <button type="button" className="tc-btn-invisible" disabled={configureBusy} onClick={() => setConfigureOpen(false)}>
+              <button
+                type="button"
+                className="tc-btn-invisible"
+                disabled={configureBusy}
+                onClick={() => setConfigureOpen(false)}
+              >
                 Cancel
               </button>
               <button
@@ -701,10 +787,13 @@ function Header({
                 disabled={configureBusy || !configureName.trim() || !configurePath.trim()}
                 onClick={() => {
                   if (!configureId) return;
-                  const bridge =
-                    (window as typeof window & {
-                      __TW_TAURI_BRIDGE__?: { subwiki_configure?: (id: string, name: string, path: string) => Promise<unknown> };
-                    }).__TW_TAURI_BRIDGE__;
+                  const bridge = (
+                    window as typeof window & {
+                      __TW_TAURI_BRIDGE__?: {
+                        subwiki_configure?: (id: string, name: string, path: string) => Promise<unknown>;
+                      };
+                    }
+                  ).__TW_TAURI_BRIDGE__;
                   if (!bridge?.subwiki_configure) return;
                   setConfigureBusy(true);
                   setConfigureError(null);
@@ -725,19 +814,61 @@ function Header({
         </div>
       )}
       {exportOpen && (
-        <div style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.28)", zIndex: 9999, display: "grid", placeItems: "center" }}>
-          <div style={{ width: "min(700px, 94vw)", maxHeight: "84vh", overflow: "auto", background: "var(--card)", borderRadius: "14px", border: "1px solid var(--border)", boxShadow: "var(--shadow-lg)", padding: "16px" }}>
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            background: "rgba(0,0,0,0.28)",
+            zIndex: 9999,
+            display: "grid",
+            placeItems: "center",
+          }}
+        >
+          <div
+            style={{
+              width: "min(700px, 94vw)",
+              maxHeight: "84vh",
+              overflow: "auto",
+              background: "var(--card)",
+              borderRadius: "14px",
+              border: "1px solid var(--border)",
+              boxShadow: "var(--shadow-lg)",
+              padding: "16px",
+            }}
+          >
             <h3 style={{ margin: "0 0 10px 0" }}>Export Wiki</h3>
-            <p style={{ margin: "0 0 14px 0", color: "var(--muted-foreground)" }}>Choose export mode, theme, and subwikis to include. Destination folder will be selected next.</p>
+            <p style={{ margin: "0 0 14px 0", color: "var(--muted-foreground)" }}>
+              Choose export mode, theme, and subwikis to include. Destination folder will be selected next.
+            </p>
             <div style={{ marginBottom: "12px" }}>
               <div style={{ fontWeight: 600, marginBottom: "8px" }}>Mode</div>
-              <label style={{ display: "block" }}><input type="radio" checked={exportMode === "singleHtml"} onChange={() => setExportMode("singleHtml")} /> Interactive single HTML</label>
-              <label style={{ display: "block" }}><input type="radio" checked={exportMode === "static"} onChange={() => setExportMode("static")} /> Static site output</label>
+              <label style={{ display: "block" }}>
+                <input
+                  type="radio"
+                  checked={exportMode === "singleHtml"}
+                  onChange={() => setExportMode("singleHtml")}
+                />{" "}
+                Interactive single HTML
+              </label>
+              <label style={{ display: "block" }}>
+                <input type="radio" checked={exportMode === "static"} onChange={() => setExportMode("static")} /> Static
+                site output
+              </label>
             </div>
             <div style={{ marginBottom: "12px" }}>
               <div style={{ fontWeight: 600, marginBottom: "8px" }}>Theme</div>
-              <label style={{ display: "block" }}><input type="radio" checked={exportTheme === "tiddly-theme"} onChange={() => setExportTheme("tiddly-theme")} /> tiddly-theme</label>
-              <label style={{ display: "block" }}><input type="radio" checked={exportTheme === "vanilla"} onChange={() => setExportTheme("vanilla")} /> vanilla</label>
+              <label style={{ display: "block" }}>
+                <input
+                  type="radio"
+                  checked={exportTheme === "tiddly-theme"}
+                  onChange={() => setExportTheme("tiddly-theme")}
+                />{" "}
+                tiddly-theme
+              </label>
+              <label style={{ display: "block" }}>
+                <input type="radio" checked={exportTheme === "vanilla"} onChange={() => setExportTheme("vanilla")} />{" "}
+                vanilla
+              </label>
             </div>
             <div style={{ marginBottom: "14px" }}>
               <div style={{ fontWeight: 600, marginBottom: "8px" }}>Include subwikis</div>
@@ -797,7 +928,11 @@ function Header({
         </div>
       )}
       {toast && (
-        <div className="fixed right-4 bottom-4 z-[10000] w-[min(420px,92vw)] rounded-xl border border-border bg-popover p-3 shadow-lg" role="status" aria-live="polite">
+        <div
+          className="fixed right-4 bottom-4 z-[10000] w-[min(420px,92vw)] rounded-xl border border-border bg-popover p-3 shadow-lg"
+          role="status"
+          aria-live="polite"
+        >
           <div className="text-sm font-semibold text-foreground">{toast.message}</div>
           <div className="mt-1 break-all text-xs text-muted-foreground">{toast.outputDir}</div>
           <div className="mt-2 flex items-center gap-2">
@@ -805,17 +940,22 @@ function Header({
               type="button"
               className="rounded-md border border-border bg-muted px-2.5 py-1 text-xs text-foreground"
               onClick={() => {
-                const bridge =
-                  (window as typeof window & {
+                const bridge = (
+                  window as typeof window & {
                     __TW_TAURI_BRIDGE__?: { open_directory?: (path: string) => Promise<void> };
-                  }).__TW_TAURI_BRIDGE__;
+                  }
+                ).__TW_TAURI_BRIDGE__;
                 if (!bridge?.open_directory) return;
                 void bridge.open_directory(toast.outputDir);
               }}
             >
               {/Mac|iPhone|iPad/.test(navigator.userAgent) ? "Open in Finder" : "Open Folder"}
             </button>
-            <button type="button" className="rounded-md border border-border bg-transparent px-2.5 py-1 text-xs text-muted-foreground" onClick={() => setToast(null)}>
+            <button
+              type="button"
+              className="rounded-md border border-border bg-transparent px-2.5 py-1 text-xs text-muted-foreground"
+              onClick={() => setToast(null)}
+            >
               Dismiss
             </button>
           </div>
@@ -858,7 +998,11 @@ function RiverHeader({
   const filterLabel = filterMode.type === "all" ? "All" : `${filterMode.type}: ${filterMode.value}`;
 
   return (
-    <div className={cn("river-hd sticky top-0 z-[3] mx-auto w-full max-w-[800px] border-b border-border bg-background px-7 py-2.5")}>
+    <div
+      className={cn(
+        "river-hd sticky top-0 z-[3] mx-auto w-full max-w-[800px] border-b border-border bg-background px-7 py-2.5",
+      )}
+    >
       <div className="river-tabs" role="tablist" aria-label="Story views">
         <span className="river-tab active" role="tab" aria-selected="true">
           <RiverIcon /> River
@@ -889,7 +1033,15 @@ function RiverHeader({
           </button>
           {openMenu === "filter" && filterEnabled && (
             <div className="river-menu" role="menu" aria-label="Filter options">
-              <button className={cn("river-menu-item", filterMode.type === "all" && "is-active")} type="button" onClick={() => { onFilterChange({ type: "all" }); setOpenMenu(null); setOpenSubmenu(null); }}>
+              <button
+                className={cn("river-menu-item", filterMode.type === "all" && "is-active")}
+                type="button"
+                onClick={() => {
+                  onFilterChange({ type: "all" });
+                  setOpenMenu(null);
+                  setOpenSubmenu(null);
+                }}
+              >
                 All
               </button>
               <div className="river-submenu-wrap">
@@ -908,9 +1060,16 @@ function RiverHeader({
                       statusValues.map((value) => (
                         <button
                           key={`status-${value}`}
-                          className={cn("river-menu-item", filterMode.type === "status" && filterMode.value === value && "is-active")}
+                          className={cn(
+                            "river-menu-item",
+                            filterMode.type === "status" && filterMode.value === value && "is-active",
+                          )}
                           type="button"
-                          onClick={() => { onFilterChange({ type: "status", value }); setOpenMenu(null); setOpenSubmenu(null); }}
+                          onClick={() => {
+                            onFilterChange({ type: "status", value });
+                            setOpenMenu(null);
+                            setOpenSubmenu(null);
+                          }}
                         >
                           {value}
                         </button>
@@ -935,9 +1094,16 @@ function RiverHeader({
                       authorValues.map((value) => (
                         <button
                           key={`author-${value}`}
-                          className={cn("river-menu-item", filterMode.type === "author" && filterMode.value === value && "is-active")}
+                          className={cn(
+                            "river-menu-item",
+                            filterMode.type === "author" && filterMode.value === value && "is-active",
+                          )}
                           type="button"
-                          onClick={() => { onFilterChange({ type: "author", value }); setOpenMenu(null); setOpenSubmenu(null); }}
+                          onClick={() => {
+                            onFilterChange({ type: "author", value });
+                            setOpenMenu(null);
+                            setOpenSubmenu(null);
+                          }}
                         >
                           {value}
                         </button>
@@ -963,16 +1129,56 @@ function RiverHeader({
           </button>
           {openMenu === "sort" && sortEnabled && (
             <div className="river-menu" role="menu" aria-label="Sort options">
-              <button className={cn("river-menu-item", sortMode.field === "updated" && sortMode.direction === "desc" && "is-active")} type="button" onClick={() => { onSortChange({ field: "updated", direction: "desc" }); setOpenMenu(null); }}>
+              <button
+                className={cn(
+                  "river-menu-item",
+                  sortMode.field === "updated" && sortMode.direction === "desc" && "is-active",
+                )}
+                type="button"
+                onClick={() => {
+                  onSortChange({ field: "updated", direction: "desc" });
+                  setOpenMenu(null);
+                }}
+              >
                 Updated: Newest → Oldest
               </button>
-              <button className={cn("river-menu-item", sortMode.field === "updated" && sortMode.direction === "asc" && "is-active")} type="button" onClick={() => { onSortChange({ field: "updated", direction: "asc" }); setOpenMenu(null); }}>
+              <button
+                className={cn(
+                  "river-menu-item",
+                  sortMode.field === "updated" && sortMode.direction === "asc" && "is-active",
+                )}
+                type="button"
+                onClick={() => {
+                  onSortChange({ field: "updated", direction: "asc" });
+                  setOpenMenu(null);
+                }}
+              >
                 Updated: Oldest → Newest
               </button>
-              <button className={cn("river-menu-item", sortMode.field === "created" && sortMode.direction === "desc" && "is-active")} type="button" onClick={() => { onSortChange({ field: "created", direction: "desc" }); setOpenMenu(null); }}>
+              <button
+                className={cn(
+                  "river-menu-item",
+                  sortMode.field === "created" && sortMode.direction === "desc" && "is-active",
+                )}
+                type="button"
+                onClick={() => {
+                  onSortChange({ field: "created", direction: "desc" });
+                  setOpenMenu(null);
+                }}
+              >
                 Created: Newest → Oldest
               </button>
-              <button className={cn("river-menu-item", sortMode.field === "created" && sortMode.direction === "asc" && "is-active")} type="button" onClick={() => { onSortChange({ field: "created", direction: "asc" }); setOpenMenu(null); }}>
+              <button
+                className={cn(
+                  "river-menu-item",
+                  sortMode.field === "created" && sortMode.direction === "asc" && "is-active",
+                )}
+                type="button"
+                onClick={() => {
+                  onSortChange({ field: "created", direction: "asc" });
+                  setOpenMenu(null);
+                }}
+              >
                 Created: Oldest → Newest
               </button>
             </div>
@@ -981,7 +1187,13 @@ function RiverHeader({
         <button className="river-act" type="button" title="More" aria-label="More actions">
           <MoreIcon />
         </button>
-        <button className="river-act river-act-new" type="button" title="New note" aria-label="New note" onClick={createNewNote}>
+        <button
+          className="river-act river-act-new"
+          type="button"
+          title="New note"
+          aria-label="New note"
+          onClick={createNewNote}
+        >
           <PlusIcon />
         </button>
       </div>
@@ -1004,9 +1216,16 @@ interface SidebarProps {
   onOpenJournal: () => void;
 }
 
-interface InspectorProps {
+interface InspectorPanelProps {
   focusedTitle: string;
   navigate: (title: string) => void;
+  className?: string;
+}
+
+interface InspectorProps extends Omit<InspectorPanelProps, "className"> {
+  /** The tiddler whose details sheet is open, or "". Phone only. */
+  detailsTitle: string;
+  closeDetails: () => void;
 }
 
 type InspectorTab = "info" | "links";
@@ -1042,7 +1261,10 @@ function TagTreeItem({
         {hasChildren ? (
           <button
             type="button"
-            className={cn("mr-0.5 inline-grid size-[14px] shrink-0 place-items-center bg-transparent border-0 p-0 transition-transform duration-150 text-muted-foreground", !isOpen && "-rotate-90")}
+            className={cn(
+              "mr-0.5 inline-grid size-[14px] shrink-0 place-items-center bg-transparent border-0 p-0 transition-transform duration-150 text-muted-foreground",
+              !isOpen && "-rotate-90",
+            )}
             onClick={(event) => {
               event.stopPropagation();
               const next = new Set(openNodes);
@@ -1060,16 +1282,18 @@ function TagTreeItem({
         <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap">{node.path}</span>
         <span className="text-[10.5px] text-muted-foreground/75 tabular-nums">{node.totalCount}</span>
       </div>
-      {hasChildren && isOpen && node.children.map((child) => (
-        <TagTreeItem
-          key={child.path}
-          node={child}
-          depth={depth + 1}
-          navigate={navigate}
-          openNodes={openNodes}
-          setOpenNodes={setOpenNodes}
-        />
-      ))}
+      {hasChildren &&
+        isOpen &&
+        node.children.map((child) => (
+          <TagTreeItem
+            key={child.path}
+            node={child}
+            depth={depth + 1}
+            navigate={navigate}
+            openNodes={openNodes}
+            setOpenNodes={setOpenNodes}
+          />
+        ))}
     </>
   );
 }
@@ -1082,7 +1306,9 @@ function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
   const tagToTitles = new Map<string, string[]>();
   for (const title of userTiddlers) {
     const fields = wiki.getTiddler(title)?.fields;
-    const tags = parseTwList(fields?.tags).filter((tag) => tag && !tag.startsWith("$:/") && tag !== INBOX_LABEL && tag !== HOME_TITLE);
+    const tags = parseTwList(fields?.tags).filter(
+      (tag) => tag && !tag.startsWith("$:/") && tag !== INBOX_LABEL && tag !== HOME_TITLE,
+    );
     for (const tag of tags) {
       if (!tagToTitles.has(tag)) tagToTitles.set(tag, []);
       tagToTitles.get(tag)!.push(title);
@@ -1099,21 +1325,27 @@ function TagsGroup({ userTiddlers, navigate }: TagsGroupProps): ReactElement {
         className="flex items-center h-6 w-full gap-1.5 pl-2 pr-2.5 text-[10.5px] font-semibold tracking-[0.06em] uppercase text-muted-foreground/75 select-none cursor-pointer bg-transparent border-0 text-left"
         onClick={() => setOpen(!open)}
       >
-        <span className={cn("grid size-3 shrink-0 place-items-center transition-transform duration-150", !open && "-rotate-90")}>
+        <span
+          className={cn(
+            "grid size-3 shrink-0 place-items-center transition-transform duration-150",
+            !open && "-rotate-90",
+          )}
+        >
           <ChevronIcon />
         </span>
         Tags
       </button>
-      {open && tagTree.map((node) => (
-        <TagTreeItem
-          key={node.path}
-          node={node}
-          depth={0}
-          navigate={navigate}
-          openNodes={openNodes}
-          setOpenNodes={setOpenNodes}
-        />
-      ))}
+      {open &&
+        tagTree.map((node) => (
+          <TagTreeItem
+            key={node.path}
+            node={node}
+            depth={0}
+            navigate={navigate}
+            openNodes={openNodes}
+            setOpenNodes={setOpenNodes}
+          />
+        ))}
     </div>
   );
 }
@@ -1123,7 +1355,40 @@ function hasView(title: string): boolean {
   return $tw.wiki.tiddlerExists(title) || $tw.wiki.isShadowTiddler(title);
 }
 
-function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journalMode, navigate, navigateOpenSolo, navigateHome, onOpenJournal }: SidebarProps): ReactElement {
+const setSidebarDrawerOpen = (open: boolean): void => {
+  window.dispatchEvent(new CustomEvent(SIDEBAR_DRAWER_EVENT, { detail: open }));
+};
+
+/** Wraps a sidebar action so that it also closes the phone drawer. */
+const closingDrawer =
+  <Args extends unknown[]>(action: (...args: Args) => void) =>
+  (...args: Args): void => {
+    setSidebarDrawerOpen(false);
+    action(...args);
+  };
+
+function SidebarDrawerListener(): null {
+  const { setOpenMobile } = useSidebar();
+  useEffect(() => {
+    const onDrawer = (event: Event) => setOpenMobile((event as CustomEvent<boolean>).detail);
+    window.addEventListener(SIDEBAR_DRAWER_EVENT, onDrawer);
+    return () => window.removeEventListener(SIDEBAR_DRAWER_EVENT, onDrawer);
+  }, [setOpenMobile]);
+  return null;
+}
+
+function Sidebar({
+  activeTiddler,
+  inboxCount,
+  remindersCount,
+  reviewCount,
+  journalMode,
+  navigate,
+  navigateOpenSolo,
+  navigateHome,
+  onOpenJournal,
+}: SidebarProps): ReactElement {
+  const isMobile = useIsMobile();
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
 
@@ -1132,37 +1397,52 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
     .filter((t) => !trashed.has(t));
 
   return (
-    <SidebarProvider className="w-[248px] shrink-0">
-      <ShadcnSidebar collapsible="none" className="border-r border-sidebar-border">
+    <SidebarProvider className={cn("shrink-0", isMobile ? "w-0" : "w-[248px]")}>
+      <SidebarDrawerListener />
+      <ShadcnSidebar collapsible={isMobile ? "offcanvas" : "none"} className="border-r border-sidebar-border">
         <SidebarContent className="pt-1">
           <SidebarMenu>
             {hasView(HOME_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:home">
                 <SidebarMenuButton isActive={activeTiddler === HOME_VIEW_TITLE} onClick={navigateHome}>
-                  <DocIcon /><span>Home</span>
+                  <DocIcon />
+                  <span>Home</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(INBOX_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:inbox">
-                <SidebarMenuButton isActive={activeTiddler === INBOX_VIEW_TITLE} onClick={() => navigateOpenSolo(INBOX_VIEW_TITLE)}>
-                  <DocIcon /><span>Inbox</span>
+                <SidebarMenuButton
+                  isActive={activeTiddler === INBOX_VIEW_TITLE}
+                  onClick={() => navigateOpenSolo(INBOX_VIEW_TITLE)}
+                >
+                  <DocIcon />
+                  <span>Inbox</span>
                 </SidebarMenuButton>
                 {inboxCount > 0 && <SidebarMenuBadge>{inboxCount}</SidebarMenuBadge>}
               </SidebarMenuItem>
             )}
             {hasView(REMINDERS_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:reminders">
-                <SidebarMenuButton isActive={activeTiddler === REMINDERS_VIEW_TITLE} onClick={() => navigateOpenSolo(REMINDERS_VIEW_TITLE)}>
-                  <DocIcon /><span>Reminders</span>
+                <SidebarMenuButton
+                  isActive={activeTiddler === REMINDERS_VIEW_TITLE}
+                  onClick={() => navigateOpenSolo(REMINDERS_VIEW_TITLE)}
+                >
+                  <DocIcon />
+                  <span>Reminders</span>
                 </SidebarMenuButton>
                 {remindersCount > 0 && <SidebarMenuBadge>{remindersCount}</SidebarMenuBadge>}
               </SidebarMenuItem>
             )}
             {hasView(SRS_REVIEW_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:review">
-                <SidebarMenuButton isActive={activeTiddler === SRS_REVIEW_VIEW_TITLE} aria-label="Review view" onClick={() => navigateOpenSolo(SRS_REVIEW_VIEW_TITLE)}>
-                  <DocIcon /><span>Review</span>
+                <SidebarMenuButton
+                  isActive={activeTiddler === SRS_REVIEW_VIEW_TITLE}
+                  aria-label="Review view"
+                  onClick={() => navigateOpenSolo(SRS_REVIEW_VIEW_TITLE)}
+                >
+                  <DocIcon />
+                  <span>Review</span>
                 </SidebarMenuButton>
                 {reviewCount > 0 && <SidebarMenuBadge>{reviewCount}</SidebarMenuBadge>}
               </SidebarMenuItem>
@@ -1170,56 +1450,88 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
             {hasView(JOURNAL_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:journal">
                 <SidebarMenuButton isActive={journalMode} onClick={onOpenJournal}>
-                  <DocIcon /><span>Journal</span>
+                  <DocIcon />
+                  <span>Journal</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(ALL_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:all">
-                <SidebarMenuButton isActive={activeTiddler === ALL_VIEW_TITLE} onClick={() => navigateOpenSolo(ALL_VIEW_TITLE)}>
-                  <DocIcon /><span>All</span>
+                <SidebarMenuButton
+                  isActive={activeTiddler === ALL_VIEW_TITLE}
+                  onClick={() => navigateOpenSolo(ALL_VIEW_TITLE)}
+                >
+                  <DocIcon />
+                  <span>All</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(CALENDAR_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:calendar">
-                <SidebarMenuButton isActive={activeTiddler === CALENDAR_VIEW_TITLE} aria-label="Calendar view" onClick={() => navigateOpenSolo(CALENDAR_VIEW_TITLE)}>
-                  <CalendarIcon /><span>Calendar</span>
+                <SidebarMenuButton
+                  isActive={activeTiddler === CALENDAR_VIEW_TITLE}
+                  aria-label="Calendar view"
+                  onClick={() => navigateOpenSolo(CALENDAR_VIEW_TITLE)}
+                >
+                  <CalendarIcon />
+                  <span>Calendar</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(ZETTELKASTEN_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:zettelkasten">
-                <SidebarMenuButton isActive={activeTiddler === ZETTELKASTEN_VIEW_TITLE} onClick={() => navigateOpenSolo(ZETTELKASTEN_VIEW_TITLE)}>
-                  <DocIcon /><span>Zettelkasten</span>
+                <SidebarMenuButton
+                  isActive={activeTiddler === ZETTELKASTEN_VIEW_TITLE}
+                  onClick={() => navigateOpenSolo(ZETTELKASTEN_VIEW_TITLE)}
+                >
+                  <DocIcon />
+                  <span>Zettelkasten</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(TREE_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:trees">
-                <SidebarMenuButton isActive={activeTiddler === TREE_VIEW_TITLE} onClick={() => navigateOpenSolo(TREE_VIEW_TITLE)}>
-                  <TreeIcon /><span>Trees</span>
+                <SidebarMenuButton
+                  isActive={activeTiddler === TREE_VIEW_TITLE}
+                  onClick={() => navigateOpenSolo(TREE_VIEW_TITLE)}
+                >
+                  <TreeIcon />
+                  <span>Trees</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(CANVAS_PANE_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:canvas">
-                <SidebarMenuButton isActive={wiki.getTiddlerText(CANVAS_OPEN_STATE_TITLE, "").trim() !== ""} onClick={openCanvasPane}>
-                  <CanvasIcon /><span>Canvas</span>
+                <SidebarMenuButton
+                  isActive={wiki.getTiddlerText(CANVAS_OPEN_STATE_TITLE, "").trim() !== ""}
+                  onClick={closingDrawer(() => openCanvasPane())}
+                >
+                  <CanvasIcon />
+                  <span>Canvas</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(WORKFLOWS_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:workflows">
-                <SidebarMenuButton isActive={activeTiddler === WORKFLOWS_VIEW_TITLE} aria-label="Workflows view" onClick={() => navigateOpenSolo(WORKFLOWS_VIEW_TITLE)}>
-                  <WorkflowIcon /><span>Workflows</span>
+                <SidebarMenuButton
+                  isActive={activeTiddler === WORKFLOWS_VIEW_TITLE}
+                  aria-label="Workflows view"
+                  onClick={() => navigateOpenSolo(WORKFLOWS_VIEW_TITLE)}
+                >
+                  <WorkflowIcon />
+                  <span>Workflows</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             {hasView(BOARD_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:board">
-                <SidebarMenuButton isActive={activeTiddler === BOARD_VIEW_TITLE} aria-label="Agent board" onClick={() => navigateOpenSolo(BOARD_VIEW_TITLE)}>
-                  <AgentsIcon /><span>Board</span>
+                <SidebarMenuButton
+                  isActive={activeTiddler === BOARD_VIEW_TITLE}
+                  aria-label="Agent board"
+                  onClick={() => navigateOpenSolo(BOARD_VIEW_TITLE)}
+                >
+                  <AgentsIcon />
+                  <span>Board</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
@@ -1234,14 +1546,22 @@ function Sidebar({ activeTiddler, inboxCount, remindersCount, reviewCount, journ
             <Anchor name="sidebar-footer" as="li" />
             {hasView(TRASH_VIEW_TITLE) && (
               <SidebarMenuItem data-tiddly-part="sidebar:trash">
-                <SidebarMenuButton isActive={activeTiddler === TRASH_VIEW_TITLE} aria-label="Trash view" onClick={() => navigateOpenSolo(TRASH_VIEW_TITLE)}>
-                  <TrashIcon /><span>Trash</span>
+                <SidebarMenuButton
+                  isActive={activeTiddler === TRASH_VIEW_TITLE}
+                  aria-label="Trash view"
+                  onClick={() => navigateOpenSolo(TRASH_VIEW_TITLE)}
+                >
+                  <TrashIcon />
+                  <span>Trash</span>
                 </SidebarMenuButton>
               </SidebarMenuItem>
             )}
             <SidebarMenuItem data-tiddly-part="sidebar:settings">
-              <SidebarMenuButton onClick={() => window.parent.postMessage({ type: "tiddly:open-settings" }, "*")}>
-                <SettingsIcon /><span>Settings</span>
+              <SidebarMenuButton
+                onClick={closingDrawer(() => window.parent.postMessage({ type: "tiddly:open-settings" }, "*"))}
+              >
+                <SettingsIcon />
+                <span>Settings</span>
               </SidebarMenuButton>
             </SidebarMenuItem>
           </SidebarMenu>
@@ -1277,7 +1597,10 @@ function escapeForRegExp(value: string): string {
 function buildBacklinkSnippet(text: string, focusedTitle: string): string {
   const compact = text.replace(/\s+/g, " ").trim();
   if (!compact) return "No preview available.";
-  const pattern = new RegExp(`\\[\\[([^\\]]*${escapeForRegExp(focusedTitle)}[^\\]]*)\\]\\]|${escapeForRegExp(focusedTitle)}`, "i");
+  const pattern = new RegExp(
+    `\\[\\[([^\\]]*${escapeForRegExp(focusedTitle)}[^\\]]*)\\]\\]|${escapeForRegExp(focusedTitle)}`,
+    "i",
+  );
   const match = pattern.exec(compact);
   if (!match) return compact.length > 120 ? `${compact.slice(0, 117)}...` : compact;
   const start = Math.max(0, match.index - 48);
@@ -1286,7 +1609,13 @@ function buildBacklinkSnippet(text: string, focusedTitle: string): string {
   return `${start > 0 ? "... " : ""}${excerpt}${end < compact.length ? " ..." : ""}`;
 }
 
-function InspectorTimestampValue({ label, timestamp }: { label: string; timestamp: { display: string; full: string } }): ReactElement {
+function InspectorTimestampValue({
+  label,
+  timestamp,
+}: {
+  label: string;
+  timestamp: { display: string; full: string };
+}): ReactElement {
   if (!timestamp.full || timestamp.full === "—") {
     return <span className="v">{timestamp.display}</span>;
   }
@@ -1314,7 +1643,11 @@ let agentStore: AgentStore | null = null;
 let coordinator: ReturnType<typeof createCoordinator> | null = null;
 
 const rolePrompt = (chat: AgentChat) =>
-  chat.kind === "orchestrator" ? orchestratorPrompt() : chat.kind === "task" ? `${MEMORY_INSTRUCTIONS}\n${subagentPrompt(chat.title)}` : MEMORY_INSTRUCTIONS;
+  chat.kind === "orchestrator"
+    ? orchestratorPrompt()
+    : chat.kind === "task"
+      ? `${MEMORY_INSTRUCTIONS}\n${subagentPrompt(chat.title)}`
+      : MEMORY_INSTRUCTIONS;
 
 const restoreOrchestrator = (store: AgentStore) => store.addChat(orchestratorChat($tw.wiki));
 
@@ -1328,7 +1661,8 @@ const getAgentStore = (api: TiddlyAiApi): AgentStore => {
   const store = createAgentStore(api, {
     systemPrompt: (chat) => {
       const focused = $tw.wiki.filterTiddlers("[list[$:/StoryList]]")[0];
-      const board = chat.kind === "task" ? "" : `\n${boardPrompt(chat, agentStore?.getSnapshot() ?? [], readTasks($tw.wiki))}`;
+      const board =
+        chat.kind === "task" ? "" : `\n${boardPrompt(chat, agentStore?.getSnapshot() ?? [], readTasks($tw.wiki))}`;
       const base = `${WIKI_SYSTEM_PROMPT}\n${PLUGIN_INSTRUCTIONS}\n${rolePrompt(chat)}${board}\n${OPTIONS_INSTRUCTIONS}`;
       return focused ? `${base}\nThe user is viewing the tiddler "${focused}".` : base;
     },
@@ -1378,7 +1712,32 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
   }
 };
 
-function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
+/** The right-hand pane on desktop; on a phone, a sheet opened from a tiddler's More menu. */
+function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement {
+  const isMobile = useIsMobile();
+  if (!isMobile)
+    return <InspectorPanel focusedTitle={focusedTitle} navigate={navigate} className="w-[304px] shrink-0 border-l" />;
+  return (
+    <Sheet open={detailsTitle !== ""} onOpenChange={(open) => !open && closeDetails()}>
+      <SheetContent side="bottom" className="max-h-[75vh] gap-0 rounded-t-xl">
+        <SheetHeader>
+          <SheetTitle>Details</SheetTitle>
+          <SheetDescription className="sr-only">Properties, tags and backlinks of this tiddler.</SheetDescription>
+        </SheetHeader>
+        <InspectorPanel
+          focusedTitle={detailsTitle || focusedTitle}
+          navigate={(title) => {
+            closeDetails();
+            navigate(title);
+          }}
+          className="min-h-0"
+        />
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelProps): ReactElement {
   const [tab, setTab] = useState<InspectorTab>("info");
   if (focusedTitle === GRAPH_VIEW_TITLE) {
     return <GraphInspector navigate={navigate} />;
@@ -1406,7 +1765,7 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
     : [];
 
   return (
-    <aside className="flex w-[304px] shrink-0 flex-col overflow-hidden border-l border-border bg-background">
+    <aside className={cn("flex flex-col overflow-hidden border-border bg-background", className)}>
       <Tabs className="insp-tabs">
         <TabsTrigger
           active={effectiveTab === "info"}
@@ -1432,27 +1791,50 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
             <Card className="insp-sect">
               <CardHeader className="insp-sect-hd">Properties</CardHeader>
               <CardContent>
-              <div className="insp-row"><span className="k">Title</span><span className="v">{focusedTitle}</span></div>
-              <div className="insp-row"><span className="k">Path</span><span className="v mono">{focusedTitle}</span></div>
-              <div className="insp-row"><span className="k">Type</span><span className="v mono">{String(fields.type ?? "text/vnd.tiddlywiki")}</span></div>
-              <div className="insp-row"><span className="k">Created</span><InspectorTimestampValue label="Created" timestamp={createdTimestamp} /></div>
-              <div className="insp-row"><span className="k">Modified</span><InspectorTimestampValue label="Modified" timestamp={modifiedTimestamp} /></div>
-              <div className="insp-row"><span className="k">Words</span><span className="v mono">{wordCount}</span></div>
-              <div className="insp-row"><span className="k">Read time</span><span className="v mono">{formatReadTime(wordCount)}</span></div>
+                <div className="insp-row">
+                  <span className="k">Title</span>
+                  <span className="v">{focusedTitle}</span>
+                </div>
+                <div className="insp-row">
+                  <span className="k">Path</span>
+                  <span className="v mono">{focusedTitle}</span>
+                </div>
+                <div className="insp-row">
+                  <span className="k">Type</span>
+                  <span className="v mono">{String(fields.type ?? "text/vnd.tiddlywiki")}</span>
+                </div>
+                <div className="insp-row">
+                  <span className="k">Created</span>
+                  <InspectorTimestampValue label="Created" timestamp={createdTimestamp} />
+                </div>
+                <div className="insp-row">
+                  <span className="k">Modified</span>
+                  <InspectorTimestampValue label="Modified" timestamp={modifiedTimestamp} />
+                </div>
+                <div className="insp-row">
+                  <span className="k">Words</span>
+                  <span className="v mono">{wordCount}</span>
+                </div>
+                <div className="insp-row">
+                  <span className="k">Read time</span>
+                  <span className="v mono">{formatReadTime(wordCount)}</span>
+                </div>
               </CardContent>
             </Card>
             <Card className="insp-sect">
               <CardHeader className="insp-sect-hd">Tags</CardHeader>
               <CardContent>
-              {tags.length > 0 ? (
-                <div className="flex flex-wrap gap-1">
-                  {tags.map((tag) => (
-                    <Button variant="ghost" key={tag} className="tag" onClick={() => navigate(tag)}>{tag}</Button>
-                  ))}
-                </div>
-              ) : (
-                <div className="text-[11.5px] leading-[1.5] text-muted-foreground">No tags</div>
-              )}
+                {tags.length > 0 ? (
+                  <div className="flex flex-wrap gap-1">
+                    {tags.map((tag) => (
+                      <Button variant="ghost" key={tag} className="tag" onClick={() => navigate(tag)}>
+                        {tag}
+                      </Button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="text-[11.5px] leading-[1.5] text-muted-foreground">No tags</div>
+                )}
               </CardContent>
             </Card>
           </>
@@ -1462,19 +1844,24 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
           <Card className="insp-sect">
             <CardHeader className="insp-sect-hd">{backlinkTitles.length} references</CardHeader>
             <CardContent>
-            {backlinkTitles.length === 0 ? (
-              <div className="text-[11.5px] leading-[1.5] text-muted-foreground">No backlinks yet.</div>
-            ) : (
-              backlinkTitles.map((title) => {
-                const sourceText = String(wiki.getTiddler(title)?.fields?.text ?? "");
-                return (
-                  <div key={title} className="bl-item" onClick={() => navigate(title)}>
-                    <div className="bl-item-title"><span className="ico"><DocIcon /></span> {title}</div>
-                    <div className="bl-item-ctx">{buildBacklinkSnippet(sourceText, focusedTitle)}</div>
-                  </div>
-                );
-              })
-            )}
+              {backlinkTitles.length === 0 ? (
+                <div className="text-[11.5px] leading-[1.5] text-muted-foreground">No backlinks yet.</div>
+              ) : (
+                backlinkTitles.map((title) => {
+                  const sourceText = String(wiki.getTiddler(title)?.fields?.text ?? "");
+                  return (
+                    <div key={title} className="bl-item" onClick={() => navigate(title)}>
+                      <div className="bl-item-title">
+                        <span className="ico">
+                          <DocIcon />
+                        </span>{" "}
+                        {title}
+                      </div>
+                      <div className="bl-item-ctx">{buildBacklinkSnippet(sourceText, focusedTitle)}</div>
+                    </div>
+                  );
+                })
+              )}
             </CardContent>
           </Card>
         )}
@@ -1487,7 +1874,14 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
 
 function AgentsIcon() {
   return (
-    <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <svg
+      viewBox="0 0 14 14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
       <rect x="1.5" y="3" width="11" height="8" rx="1.5" />
       <path d="M4 6.2l1.6 1.3L4 8.8" />
       <path d="M7.2 8.8h2.6" />
@@ -1535,7 +1929,14 @@ function TreeIcon() {
 
 function ChevronIcon() {
   return (
-    <svg viewBox="0 0 10 10" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <svg
+      viewBox="0 0 10 10"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
       <path d="M2 3.5L5 6.5L8 3.5" />
     </svg>
   );
@@ -1568,7 +1969,14 @@ function TrashIcon() {
 function WorkflowIcon() {
   return (
     <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
-      <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+      <svg
+        viewBox="0 0 14 14"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
         <path d="M8 1L3 7.5h3.5L6 13l5-6.5H7.5L8 1z" />
       </svg>
     </span>
@@ -1597,7 +2005,14 @@ function InfoIcon() {
 
 function LinkIcon() {
   return (
-    <svg viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+    <svg
+      viewBox="0 0 14 14"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
       <path d="M5.5 8.5l3-3" />
       <path d="M4.2 9.8l-1.1 1.1a2 2 0 102.8 2.8L7 12.6" />
       <path d="M9.8 4.2l1.1-1.1a2 2 0 10-2.8-2.8L7 1.4" />
@@ -1607,7 +2022,14 @@ function LinkIcon() {
 
 function RiverIcon() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
       <rect x="3" y="4" width="18" height="4" rx="1" />
       <rect x="3" y="11" width="18" height="4" rx="1" />
       <rect x="3" y="18" width="18" height="3" rx="1" />
@@ -1630,7 +2052,14 @@ function ListIcon() {
 
 function FilterIcon() {
   return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
       <path d="M4 6h16l-6 7v5l-4-2v-3L4 6z" />
     </svg>
   );
@@ -1904,27 +2333,34 @@ class HeaderWidget extends ReactWidget {
   };
 
   private switchToMainWiki = async (): Promise<void> => {
-    const bridge = (window as typeof window & { __TW_TAURI_BRIDGE__?: { subwiki_switch?: (id?: string | null) => Promise<void> } })
-      .__TW_TAURI_BRIDGE__;
+    const bridge = (
+      window as typeof window & { __TW_TAURI_BRIDGE__?: { subwiki_switch?: (id?: string | null) => Promise<void> } }
+    ).__TW_TAURI_BRIDGE__;
     if (!bridge?.subwiki_switch) return;
     await bridge.subwiki_switch(null);
   };
 
   private switchToSubwiki = async (id: string): Promise<void> => {
-    const bridge = (window as typeof window & { __TW_TAURI_BRIDGE__?: { subwiki_switch?: (id?: string | null) => Promise<void> } })
-      .__TW_TAURI_BRIDGE__;
+    const bridge = (
+      window as typeof window & { __TW_TAURI_BRIDGE__?: { subwiki_switch?: (id?: string | null) => Promise<void> } }
+    ).__TW_TAURI_BRIDGE__;
     if (!bridge?.subwiki_switch) return;
     await bridge.subwiki_switch(id);
   };
 
   private configureActiveSubwiki = async (): Promise<void> => {
-    const bridge =
-      (window as typeof window & {
+    const bridge = (
+      window as typeof window & {
         __TW_TAURI_BRIDGE__?: {
-          subwiki_list?: () => Promise<{ mainRootPath?: string; activeSubwikiId?: string | null; subwikis?: HeaderSubwikiRecord[] }>;
+          subwiki_list?: () => Promise<{
+            mainRootPath?: string;
+            activeSubwikiId?: string | null;
+            subwikis?: HeaderSubwikiRecord[];
+          }>;
           subwiki_configure?: (id: string, name: string, path: string) => Promise<unknown>;
         };
-      }).__TW_TAURI_BRIDGE__;
+      }
+    ).__TW_TAURI_BRIDGE__;
     if (!bridge?.subwiki_list || !bridge.subwiki_configure) return;
     const list = await bridge.subwiki_list();
     const activeId = list.activeSubwikiId;
@@ -1947,13 +2383,14 @@ class HeaderWidget extends ReactWidget {
   };
 
   private deleteActiveSubwiki = async (): Promise<void> => {
-    const bridge =
-      (window as typeof window & {
+    const bridge = (
+      window as typeof window & {
         __TW_TAURI_BRIDGE__?: {
           subwiki_list?: () => Promise<{ activeSubwikiId?: string | null }>;
           subwiki_delete?: (id: string) => Promise<void>;
         };
-      }).__TW_TAURI_BRIDGE__;
+      }
+    ).__TW_TAURI_BRIDGE__;
     if (!bridge?.subwiki_list || !bridge.subwiki_delete) return;
     const list = await bridge.subwiki_list();
     const activeId = list.activeSubwikiId;
@@ -1969,8 +2406,8 @@ class HeaderWidget extends ReactWidget {
     mode: "static" | "singleHtml";
     theme: "tiddly-theme" | "vanilla";
   }): Promise<void> => {
-    const bridge =
-      (window as typeof window & {
+    const bridge = (
+      window as typeof window & {
         __TW_TAURI_BRIDGE__?: {
           subwiki_export?: (request?: {
             subwikiIds?: string[];
@@ -1981,8 +2418,8 @@ class HeaderWidget extends ReactWidget {
           export_drawing_scenes?: (subwikiIds: string[]) => Promise<string[]>;
           open_directory?: (path: string) => Promise<void>;
         };
-      })
-        .__TW_TAURI_BRIDGE__;
+      }
+    ).__TW_TAURI_BRIDGE__;
     if (!bridge?.subwiki_export) return;
     const drawingSvgs = await collectDrawingSvgs(bridge, options.subwikiIds, () => loadSceneRenderer(require));
     const result = await bridge.subwiki_export({ ...options, drawingSvgs });
@@ -2037,9 +2474,7 @@ class RiverHeaderWidget extends ReactWidget {
     for (const title of source) {
       if (title.startsWith("$:/")) continue;
       const fields = wiki.getTiddler(title)?.fields ?? {};
-      const candidates = fieldName === "status"
-        ? extractStatusCandidates(fields)
-        : extractAuthorCandidates(fields);
+      const candidates = fieldName === "status" ? extractStatusCandidates(fields) : extractAuthorCandidates(fields);
       for (const value of candidates) {
         const clean = value.trim();
         if (clean) values.add(clean);
@@ -2101,9 +2536,8 @@ class RiverHeaderWidget extends ReactWidget {
       if (requestedFilterMode.type === "all") return true;
       if (title.startsWith("$:/")) return false;
       const fields = wiki.getTiddler(title)?.fields ?? {};
-      const candidates = requestedFilterMode.type === "status"
-        ? extractStatusCandidates(fields)
-        : extractAuthorCandidates(fields);
+      const candidates =
+        requestedFilterMode.type === "status" ? extractStatusCandidates(fields) : extractAuthorCandidates(fields);
       return candidates.some((candidate) => normalizeValue(candidate) === normalizeValue(requestedFilterMode.value));
     });
     const sorted = [...filtered].sort((a, b) => {
@@ -2112,22 +2546,21 @@ class RiverHeaderWidget extends ReactWidget {
       if (requestedSortMode.field === "created") {
         const aCreated = String(aFields.created ?? "");
         const bCreated = String(bFields.created ?? "");
-        const byCreated = requestedSortMode.direction === "desc"
-          ? bCreated.localeCompare(aCreated)
-          : aCreated.localeCompare(bCreated);
+        const byCreated =
+          requestedSortMode.direction === "desc" ? bCreated.localeCompare(aCreated) : aCreated.localeCompare(bCreated);
         return byCreated || a.localeCompare(b);
       }
       const aModified = String(aFields.modified ?? "");
       const bModified = String(bFields.modified ?? "");
-      const byModified = requestedSortMode.direction === "desc"
-        ? bModified.localeCompare(aModified)
-        : aModified.localeCompare(bModified);
+      const byModified =
+        requestedSortMode.direction === "desc"
+          ? bModified.localeCompare(aModified)
+          : aModified.localeCompare(bModified);
       return byModified || a.localeCompare(b);
     });
     this.setStoryList(sorted);
-    const filterState = requestedFilterMode.type === "all"
-      ? "all"
-      : `${requestedFilterMode.type}:${requestedFilterMode.value}`;
+    const filterState =
+      requestedFilterMode.type === "all" ? "all" : `${requestedFilterMode.type}:${requestedFilterMode.value}`;
     writeStringState(RIVER_FILTER_MODE_TITLE, filterState);
     writeStringState(RIVER_SORT_MODE_TITLE, `${requestedSortMode.field}:${requestedSortMode.direction}`);
   };
@@ -2198,7 +2631,8 @@ class SidebarWidget extends ReactWidget {
     const inboxCount = listInboxTitles(wiki).length;
     const remindersStore = parseReminderStore(wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
     const remindersCount =
-      countActiveReminders(Object.values(remindersStore.items), new Date()) + loadDeadlineWarnings(wiki, new Date()).length;
+      countActiveReminders(Object.values(remindersStore.items), new Date()) +
+      loadDeadlineWarnings(wiki, new Date()).length;
     return (
       <Sidebar
         activeTiddler={activeTiddler}
@@ -2206,20 +2640,35 @@ class SidebarWidget extends ReactWidget {
         remindersCount={remindersCount}
         reviewCount={loadDueCards().length}
         journalMode={journalMode}
-        navigate={this.navigate}
-        navigateOpenSolo={this.navigateOpenSolo}
-        navigateHome={this.navigateHome}
-        onOpenJournal={this.openJournal}
+        navigate={closingDrawer(this.navigate)}
+        navigateOpenSolo={closingDrawer(this.navigateOpenSolo)}
+        navigateHome={closingDrawer(this.navigateHome)}
+        onOpenJournal={closingDrawer(this.openJournal)}
       />
     );
   }
 }
 
 class InspectorWidget extends ReactWidget {
+  private closeDetails = (): void => $tw.wiki.deleteTiddler(DETAILS_TITLE);
+
+  /** The base class ignores `$:/temp/` changes. */
+  refresh(changedTiddlers: Record<string, boolean>): boolean {
+    if (changedTiddlers[DETAILS_TITLE]) this._root?.render(this.renderReact());
+    return super.refresh(changedTiddlers);
+  }
+
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
     const focusedTitle = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
-    return <Inspector focusedTitle={focusedTitle} navigate={this.navigate} />;
+    return (
+      <Inspector
+        focusedTitle={focusedTitle}
+        detailsTitle={wiki.getTiddlerText(DETAILS_TITLE, "")}
+        closeDetails={this.closeDetails}
+        navigate={this.navigate}
+      />
+    );
   }
 }
 

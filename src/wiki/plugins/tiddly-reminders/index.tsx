@@ -47,7 +47,11 @@ function RemindersManagerWidget(this: WidgetInstance, parseTreeNode: unknown, op
 }
 RemindersManagerWidget.prototype = new Widget(undefined, undefined);
 
-RemindersManagerWidget.prototype.render = function (this: WidgetInstance, parent: Element, nextSibling: Element | null) {
+RemindersManagerWidget.prototype.render = function (
+  this: WidgetInstance,
+  parent: Element,
+  nextSibling: Element | null,
+) {
   this.parentDomNode = parent;
   this.computeAttributes();
   this.execute();

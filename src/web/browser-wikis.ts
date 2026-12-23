@@ -21,10 +21,7 @@ const saved = (store: Registry): BrowserWiki[] => {
 };
 
 /** The unsaved wiki, then the wikis made with New wiki…, oldest first. */
-export const browserWikis = (store: Registry): BrowserWiki[] => [
-  { id: UNSAVED, name: UNSAVED_NAME },
-  ...saved(store),
-];
+export const browserWikis = (store: Registry): BrowserWiki[] => [{ id: UNSAVED, name: UNSAVED_NAME }, ...saved(store)];
 
 /** Registers a new browser wiki and returns its id. Its records are made
  * when it first opens. */

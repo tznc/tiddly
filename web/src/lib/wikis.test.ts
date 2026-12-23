@@ -44,12 +44,17 @@ test("a wiki whose owner has no username has no web link", async () => {
 });
 
 test("wikis sort by last change, newest first, never-synced last", async () => {
-  const wikis = await loadWikis(client([
-    row({ wiki_id: "a", slug: "old", last_change_at: "2026-11-01T00:00:00Z" }),
-    row({ wiki_id: "b", slug: "never", last_change_at: null }),
-    row({ wiki_id: "c", slug: "new", last_change_at: "2026-12-10T00:00:00Z" }),
-  ]));
-  assert.deepEqual(wikis.map((w) => w.id), ["c", "a", "b"]);
+  const wikis = await loadWikis(
+    client([
+      row({ wiki_id: "a", slug: "old", last_change_at: "2026-11-01T00:00:00Z" }),
+      row({ wiki_id: "b", slug: "never", last_change_at: null }),
+      row({ wiki_id: "c", slug: "new", last_change_at: "2026-12-10T00:00:00Z" }),
+    ]),
+  );
+  assert.deepEqual(
+    wikis.map((w) => w.id),
+    ["c", "a", "b"],
+  );
   assert.equal(wikis[2]?.lastChangeAt, null);
 });
 

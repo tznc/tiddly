@@ -34,7 +34,8 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 const usd = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD" });
 /** Per-token prices can be fractions of a cent per million: $0.125, $0.011. */
 const rate = (n: number) => n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 4 });
-const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const day = (iso: string) =>
+  new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 /** Opens the Sync panel, which signs in. */
 const openSync = () => window.postMessage({ type: "tiddly:open-sync" }, "*");
 
@@ -43,7 +44,9 @@ const HostedPlan = ({ usage, error }: { usage: AiUsage | null; error: string | n
     return (
       <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
         <span>Sign in to use Tiddly AI hosted models.</span>
-        <Button size="sm" onClick={openSync}>Sign in</Button>
+        <Button size="sm" onClick={openSync}>
+          Sign in
+        </Button>
       </div>
     );
   }
@@ -52,7 +55,9 @@ const HostedPlan = ({ usage, error }: { usage: AiUsage | null; error: string | n
     return (
       <div className="flex items-center justify-between gap-2 text-sm">
         <span>Hosted AI needs the Sync or Pro plan. Your own keys below still work.</span>
-        <Button size="sm" onClick={() => void openUrl(PRICING_URL)}>See plans</Button>
+        <Button size="sm" onClick={() => void openUrl(PRICING_URL)}>
+          See plans
+        </Button>
       </div>
     );
   }
@@ -66,7 +71,9 @@ const HostedPlan = ({ usage, error }: { usage: AiUsage | null; error: string | n
         <span>
           {usd(spent)} of {usd(limit)} this month{usage.resetsAt ? ` · resets ${day(usage.resetsAt)}` : ""}
         </span>
-        <Button size="sm" variant="outline" onClick={() => void openUrl(ACCOUNT_URL)}>Manage billing</Button>
+        <Button size="sm" variant="outline" onClick={() => void openUrl(ACCOUNT_URL)}>
+          Manage billing
+        </Button>
       </div>
       <p className="text-xs text-muted-foreground">
         Billed per token before tax. Calls stop at your monthly limit; change it on tiddly.app.
@@ -103,10 +110,18 @@ const PriceTable = ({ models }: { models: HostedModel[] }) => (
             <span className="block font-medium">{m.id}</span>
             <span className="block text-xs text-muted-foreground">{m.tier === "pro" ? "Pro" : "Sync"}</span>
           </TableCell>
-          <TableCell className="text-right"><Price tiddly={m.tiddly.input} list={m.list.input} /></TableCell>
-          <TableCell className="text-right"><Price tiddly={m.tiddly.output} list={m.list.output} /></TableCell>
-          <TableCell className="text-right"><Price tiddly={m.tiddly.cacheWrite} list={m.list.cacheWrite} /></TableCell>
-          <TableCell className="text-right"><Price tiddly={m.tiddly.cacheRead} list={m.list.cacheRead} /></TableCell>
+          <TableCell className="text-right">
+            <Price tiddly={m.tiddly.input} list={m.list.input} />
+          </TableCell>
+          <TableCell className="text-right">
+            <Price tiddly={m.tiddly.output} list={m.list.output} />
+          </TableCell>
+          <TableCell className="text-right">
+            <Price tiddly={m.tiddly.cacheWrite} list={m.list.cacheWrite} />
+          </TableCell>
+          <TableCell className="text-right">
+            <Price tiddly={m.tiddly.cacheRead} list={m.list.cacheRead} />
+          </TableCell>
         </TableRow>
       ))}
     </TableBody>
@@ -148,7 +163,12 @@ const KeyRow = ({
   };
 
   return (
-    <form aria-label={provider.label} className="space-y-2 rounded-lg border border-border p-3" onSubmit={save} role="group">
+    <form
+      aria-label={provider.label}
+      className="space-y-2 rounded-lg border border-border p-3"
+      onSubmit={save}
+      role="group"
+    >
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm font-medium">{provider.label}</span>
         <Badge variant={status?.configured ? "default" : "outline"}>{status?.configured ? "Saved" : "Not set"}</Badge>

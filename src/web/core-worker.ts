@@ -6,10 +6,7 @@ import { moveBrowserWiki } from "./open-wiki";
 import { idbStorage, loadSaved, saveWiki } from "./wiki-storage";
 
 // The app's tsconfig has no webworker lib; type the worker scope by hand.
-const scope = self as unknown as Pick<
-  Worker,
-  "postMessage" | "addEventListener"
-> & {
+const scope = self as unknown as Pick<Worker, "postMessage" | "addEventListener"> & {
   name: string;
 };
 

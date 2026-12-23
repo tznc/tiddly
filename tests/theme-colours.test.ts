@@ -2,7 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 
-const BANNED = /bg-white|#fff\b|#ffffff|rgba\(15, ?14, ?12|#38362f|#8a8578|#1a1916|#6a6760|#a09c92|#f4f3ee|#1f6f4f|#185a40|#edf4f0|#ddd\b|#555\b|#666\b|rgb\(255|bg-(?:emerald|green|red|amber|yellow|blue)-(?:50|100|200)\b/g;
+const BANNED =
+  /bg-white|#fff\b|#ffffff|rgba\(15, ?14, ?12|#38362f|#8a8578|#1a1916|#6a6760|#a09c92|#f4f3ee|#1f6f4f|#185a40|#edf4f0|#ddd\b|#555\b|#666\b|rgb\(255|bg-(?:emerald|green|red|amber|yellow|blue)-(?:50|100|200)\b/g;
 
 const ROOTS = ["src"];
 const SKIP = new Set(["src/themes/first-party.ts"]);

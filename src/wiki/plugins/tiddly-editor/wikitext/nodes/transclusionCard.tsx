@@ -18,20 +18,15 @@ const SNIPPET_LENGTH = 140;
 export type CardSummary = { snippet: string; format: string; missing: boolean };
 
 /** What a folded card shows for a transcluded tiddler's fields. */
-export const cardSummary = (
-  fields: Record<string, unknown> | undefined,
-): CardSummary => {
+export const cardSummary = (fields: Record<string, unknown> | undefined): CardSummary => {
   if (!fields) return { snippet: "", format: "", missing: true };
   const text = String(fields.text ?? "")
     .replace(/\s+/g, " ")
     .trim();
   const type = typeof fields.type === "string" ? fields.type : "";
   return {
-    snippet:
-      text.length > SNIPPET_LENGTH ? `${text.slice(0, SNIPPET_LENGTH)}…` : text,
-    format:
-      FORMATS[type] ??
-      (type && !type.startsWith("text/vnd.tiddlywiki") ? type : "Wikitext"),
+    snippet: text.length > SNIPPET_LENGTH ? `${text.slice(0, SNIPPET_LENGTH)}…` : text,
+    format: FORMATS[type] ?? (type && !type.startsWith("text/vnd.tiddlywiki") ? type : "Wikitext"),
     missing: false,
   };
 };
@@ -41,11 +36,8 @@ export const cardSummary = (
  * (`{{Title||Template}}`, e.g. a PDF quote or an image) shows what its template
  * renders, so it stays inline. So does a drawing: its text is scene JSON, not a section.
  */
-export const showsAsCard = (attrs: {
-  title: string;
-  template: string | null;
-  type?: unknown;
-}): boolean => !attrs.template && attrs.type !== EXCALIDRAW_TYPE;
+export const showsAsCard = (attrs: { title: string; template: string | null; type?: unknown }): boolean =>
+  !attrs.template && attrs.type !== EXCALIDRAW_TYPE;
 
 const iconButton =
   "inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded text-muted-foreground hover:bg-foreground/5 hover:text-foreground";
@@ -90,23 +82,14 @@ export function TransclusionCard({
         </button>
         <span className="min-w-0 truncate font-medium">{title}</span>
         {summary.missing ? (
-          <span className="shrink-0 text-xs text-destructive">
-            Missing tiddler
-          </span>
+          <span className="shrink-0 text-xs text-destructive">Missing tiddler</span>
         ) : (
           <Badge className="shrink-0">{summary.format}</Badge>
         )}
         {!expanded && summary.snippet && (
-          <span className="min-w-0 flex-1 truncate text-muted-foreground">
-            {summary.snippet}
-          </span>
+          <span className="min-w-0 flex-1 truncate text-muted-foreground">{summary.snippet}</span>
         )}
-        <button
-          type="button"
-          className={`${iconButton} ml-auto`}
-          aria-label="Edit transclusion"
-          onClick={onEdit}
-        >
+        <button type="button" className={`${iconButton} ml-auto`} aria-label="Edit transclusion" onClick={onEdit}>
           <Pencil className="size-3.5" aria-hidden="true" />
         </button>
       </div>

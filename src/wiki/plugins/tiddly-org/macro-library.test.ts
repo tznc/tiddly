@@ -1,10 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  counterAt,
-  inheritedField,
-  isEvalMacro,
-  strftimeToTw,
-} from "./macro-library";
+import { counterAt, inheritedField, isEvalMacro, strftimeToTw } from "./macro-library";
 
 describe("strftimeToTw", () => {
   it("maps common strftime tokens to TW DateFormat", () => {
@@ -45,10 +40,8 @@ describe("inheritedField", () => {
 });
 
 describe("counterAt", () => {
-  const text =
-    "{{{n}}} {{{n}}} {{{n(fig)}}} {{{n(,-)}}} {{{n(fig,10)}}} {{{n(fig)}}} {{{n}}}";
-  const at = (nth: number) =>
-    counterAt(text, [...text.matchAll(/\{\{\{/g)][nth].index ?? 0);
+  const text = "{{{n}}} {{{n}}} {{{n(fig)}}} {{{n(,-)}}} {{{n(fig,10)}}} {{{n(fig)}}} {{{n}}}";
+  const at = (nth: number) => counterAt(text, [...text.matchAll(/\{\{\{/g)][nth].index ?? 0);
 
   it("counts each call in text order, per counter name", () => {
     expect([0, 1, 2].map(at)).toEqual(["1", "2", "1"]);

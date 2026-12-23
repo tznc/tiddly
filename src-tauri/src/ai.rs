@@ -21,10 +21,10 @@ use uuid::Uuid;
 use crate::ai_codex::{codex_args, codex_prompt, CodexParser};
 use crate::ai_hosted::{self, AiUsage, HostedAuth, HostedModel};
 use crate::ai_http::{self, SseParser};
-use crate::ai_loop;
-use crate::ai_turns::{ToolSpec, Turn};
 use crate::ai_keys::{self, ByokProvider, Keychain};
+use crate::ai_loop;
 use crate::ai_tools::{SERVER_FLAG, SERVER_NAME};
+use crate::ai_turns::{ToolSpec, Turn};
 use crate::app_core::AppResult;
 
 pub const AI_EVENT: &str = "ai-event";
@@ -45,6 +45,9 @@ pub enum AiProvider {
     /// Tiddly's hosted models through the `ai-proxy` Edge Function (see `ai_hosted`).
     Hosted,
 }
+
+/// Maps one stdout line to events, keeping state across lines when needed.
+type LineParser = Box<dyn FnMut(&str) -> Vec<AiEvent> + Send>;
 
 impl AiProvider {
     /// The BYOK provider behind a direct-API variant; `None` for CLI providers.
@@ -87,7 +90,7 @@ impl AiProvider {
     }
 
     /// Maps one stdout line to events; Codex's parser keeps state across lines.
-    fn line_parser(self) -> Box<dyn FnMut(&str) -> Vec<AiEvent> + Send> {
+    fn line_parser(self) -> LineParser {
         match self {
             AiProvider::Codex => {
                 let mut parser = CodexParser::default();
@@ -319,12 +322,22 @@ enum HttpTarget {
 }
 
 impl HttpTarget {
-    fn call(&self, model: &str, system: Option<&str>, turns: &[Turn], tools: &[ToolSpec]) -> (ai_http::HttpCall, SseParser) {
+    fn call(
+        &self,
+        model: &str,
+        system: Option<&str>,
+        turns: &[Turn],
+        tools: &[ToolSpec],
+    ) -> (ai_http::HttpCall, SseParser) {
         match self {
-            Self::Byok(provider, creds) => {
-                (ai_http::chat_call(*provider, creds, model, system, turns, tools), SseParser::new(*provider))
-            }
-            Self::Hosted(auth) => (ai_hosted::chat_call(auth, model, system, turns, tools), SseParser::hosted()),
+            Self::Byok(provider, creds) => (
+                ai_http::chat_call(*provider, creds, model, system, turns, tools),
+                SseParser::new(*provider),
+            ),
+            Self::Hosted(auth) => (
+                ai_hosted::chat_call(auth, model, system, turns, tools),
+                SseParser::hosted(),
+            ),
         }
     }
 }
@@ -346,7 +359,11 @@ fn run_http(
         .clone()
         .filter(|id| !id.is_empty())
         .unwrap_or_else(|| Uuid::new_v4().to_string());
-    let mut messages = next_messages(&*ai_state.chats.lock().map_err(|e| e.to_string())?, &session_id, &request.prompt);
+    let mut messages = next_messages(
+        &*ai_state.chats.lock().map_err(|e| e.to_string())?,
+        &session_id,
+        &request.prompt,
+    );
     let system = request.system_prompt.clone();
     let target = match (request.provider.byok(), hosted) {
         (Some(provider), _) => HttpTarget::Byok(
@@ -360,13 +377,19 @@ fn run_http(
     let is_hosted = request.provider == AiProvider::Hosted;
     // The same tools the CLIs get, run in this process; plugin tools reach the wiki window
     // that started the run through the tool channel.
-    let tools = if request.chat_tools { crate::ai_tools::tool_specs() } else { Vec::new() };
+    let tools = if request.chat_tools {
+        crate::ai_tools::tool_specs()
+    } else {
+        Vec::new()
+    };
     let channel = request
         .chat_tools
         .then(|| app.try_state::<crate::ToolChannelState>())
         .flatten()
         .map(|channel| {
-            let token = channel.0.issue_token(&crate::window_label_from_invoke(window_label));
+            let token = channel
+                .0
+                .issue_token(&crate::window_label_from_invoke(window_label));
             (channel.0.url().to_string(), token)
         });
 
@@ -381,27 +404,52 @@ fn run_http(
     let thread_run_id = run_id.clone();
     std::thread::spawn(move || {
         let emit = |event| {
-            let _ = app.emit(AI_EVENT, AiEventPayload { run_id: &thread_run_id, event });
+            let _ = app.emit(
+                AI_EVENT,
+                AiEventPayload {
+                    run_id: &thread_run_id,
+                    event,
+                },
+            );
         };
-        emit(AiEvent::Started { provider_session_id: session_id.clone(), model: Some(model.clone()) });
+        emit(AiEvent::Started {
+            provider_session_id: session_id.clone(),
+            model: Some(model.clone()),
+        });
         let ask = |turns: &[Turn]| {
             let (call, mut parser) = target.call(&model, system.as_deref(), turns, &tools);
             match ai_http::send(&call) {
                 Ok(reader) => {
                     ai_http::stream(reader, &mut parser, &cancelled, emit);
                     if let Some(remaining) = parser.remaining {
-                        emit(AiEvent::Quota { remaining, upgrade_required: false });
+                        emit(AiEvent::Quota {
+                            remaining,
+                            upgrade_required: false,
+                        });
                     }
-                    ai_loop::Round { text: parser.text.clone(), calls: parser.tool_calls(), error: parser.error.clone() }
+                    ai_loop::Round {
+                        text: parser.text.clone(),
+                        calls: parser.tool_calls(),
+                        error: parser.error.clone(),
+                    }
                 }
                 Err(error) if is_hosted => {
                     let (message, upgrade_required) = ai_hosted::describe_error(&error);
                     if upgrade_required {
-                        emit(AiEvent::Quota { remaining: Some(0), upgrade_required });
+                        emit(AiEvent::Quota {
+                            remaining: Some(0),
+                            upgrade_required,
+                        });
                     }
-                    ai_loop::Round { error: Some(message), ..ai_loop::Round::default() }
+                    ai_loop::Round {
+                        error: Some(message),
+                        ..ai_loop::Round::default()
+                    }
                 }
-                Err(error) => ai_loop::Round { error: Some(error), ..ai_loop::Round::default() },
+                Err(error) => ai_loop::Round {
+                    error: Some(error),
+                    ..ai_loop::Round::default()
+                },
             }
         };
         let (text, error) = ai_loop::converse(
@@ -411,7 +459,9 @@ fn run_http(
             |call| crate::ai_tools::call_tool_blocking(channel.clone(), call),
             emit,
         );
-        if let (Some((_, token)), Some(state)) = (&channel, app.try_state::<crate::ToolChannelState>()) {
+        if let (Some((_, token)), Some(state)) =
+            (&channel, app.try_state::<crate::ToolChannelState>())
+        {
             state.0.revoke_token(token);
         }
         let state = app.state::<AiState>();
@@ -431,7 +481,11 @@ fn run_http(
         }
         let _ = app.emit(
             AI_EXIT_EVENT,
-            AiExitPayload { run_id: &thread_run_id, exit_code: Some(i32::from(error.is_some())), error },
+            AiExitPayload {
+                run_id: &thread_run_id,
+                exit_code: Some(i32::from(error.is_some())),
+                error,
+            },
         );
     });
     Ok(AiRunInfo { run_id })
@@ -476,9 +530,14 @@ pub fn ai_run(
             .ok()
             .map(|path| path.to_string_lossy().into_owned());
         if let Some(channel) = app.try_state::<crate::ToolChannelState>() {
-            let token = channel.0.issue_token(&crate::window_label_from_invoke(window_label));
+            let token = channel
+                .0
+                .issue_token(&crate::window_label_from_invoke(window_label));
             request.tool_env = vec![
-                (crate::tool_channel::URL_ENV.to_string(), channel.0.url().to_string()),
+                (
+                    crate::tool_channel::URL_ENV.to_string(),
+                    channel.0.url().to_string(),
+                ),
                 (crate::tool_channel::TOKEN_ENV.to_string(), token.clone()),
             ];
             tool_token = Some(token);
@@ -527,7 +586,9 @@ pub fn ai_run(
             );
         });
         let stderr_text = stderr_reader.join().unwrap_or_default();
-        if let (Some(token), Some(channel)) = (&tool_token, app.try_state::<crate::ToolChannelState>()) {
+        if let (Some(token), Some(channel)) =
+            (&tool_token, app.try_state::<crate::ToolChannelState>())
+        {
             channel.0.revoke_token(token);
         }
         // A cancelled run was already removed (and killed) by `ai_cancel`.
@@ -557,7 +618,12 @@ pub fn ai_run(
 
 #[tauri::command]
 pub fn ai_cancel(ai_state: State<'_, AiState>, run_id: String) -> AppResult<()> {
-    if let Some(flag) = ai_state.http_runs.lock().map_err(|e| e.to_string())?.remove(&run_id) {
+    if let Some(flag) = ai_state
+        .http_runs
+        .lock()
+        .map_err(|e| e.to_string())?
+        .remove(&run_id)
+    {
         flag.store(true, Ordering::Relaxed);
     }
     let child = ai_state
@@ -585,7 +651,11 @@ pub struct AiProviderStatus {
 pub fn ai_provider_status(provider: AiProvider) -> AiProviderStatus {
     // Hosted access depends on sign-in and plan; `ai_usage` reports both.
     if provider == AiProvider::Hosted {
-        return AiProviderStatus { available: true, version: None, error: None };
+        return AiProviderStatus {
+            available: true,
+            version: None,
+            error: None,
+        };
     }
     if let Some(byok) = provider.byok() {
         return match ai_keys::credentials(&Keychain, byok) {
@@ -594,7 +664,11 @@ pub fn ai_provider_status(provider: AiProvider) -> AiProviderStatus {
                 version: None,
                 error: creds.is_none().then(|| "No API key saved".to_string()),
             },
-            Err(error) => AiProviderStatus { available: false, version: None, error: Some(error) },
+            Err(error) => AiProviderStatus {
+                available: false,
+                version: None,
+                error: Some(error),
+            },
         };
     }
     let output = Command::new(provider.program()).arg("--version").output();
@@ -618,11 +692,13 @@ pub fn ai_provider_status(provider: AiProvider) -> AiProviderStatus {
 
 pub(crate) fn hosted_auth(host: &crate::AppHost) -> AppResult<Option<HostedAuth>> {
     let session = host.sync.lock().map_err(|e| e.to_string())?;
-    Ok(session.auth().map(|(project_url, api_key, access_token)| HostedAuth {
-        project_url: project_url.into(),
-        api_key: api_key.into(),
-        access_token: access_token.into(),
-    }))
+    Ok(session
+        .auth()
+        .map(|(project_url, api_key, access_token)| HostedAuth {
+            project_url: project_url.into(),
+            api_key: api_key.into(),
+            access_token: access_token.into(),
+        }))
 }
 
 fn require_hosted_auth(host: &crate::AppHost) -> AppResult<HostedAuth> {
@@ -633,9 +709,11 @@ fn require_hosted_auth(host: &crate::AppHost) -> AppResult<HostedAuth> {
 #[tauri::command]
 pub async fn ai_usage(host: State<'_, crate::AppHost>) -> AppResult<AiUsage> {
     let auth = require_hosted_auth(&host)?;
-    tauri::async_runtime::spawn_blocking(move || ai_hosted::parse_usage(&ai_hosted::fetch_json(&ai_hosted::usage_call(&auth))?))
-        .await
-        .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(move || {
+        ai_hosted::parse_usage(&ai_hosted::fetch_json(&ai_hosted::usage_call(&auth))?)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The hosted model catalogue, with paid models locked on the free plan.
@@ -644,7 +722,10 @@ pub async fn ai_hosted_models(host: State<'_, crate::AppHost>) -> AppResult<Vec<
     let auth = require_hosted_auth(&host)?;
     tauri::async_runtime::spawn_blocking(move || {
         let usage = ai_hosted::parse_usage(&ai_hosted::fetch_json(&ai_hosted::usage_call(&auth))?)?;
-        Ok(ai_hosted::parse_models(&ai_hosted::fetch_json(&ai_hosted::models_call(&auth))?, &usage.plan))
+        Ok(ai_hosted::parse_models(
+            &ai_hosted::fetch_json(&ai_hosted::models_call(&auth))?,
+            &usage.plan,
+        ))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -654,12 +735,14 @@ pub async fn ai_hosted_models(host: State<'_, crate::AppHost>) -> AppResult<Vec<
 #[tauri::command]
 pub async fn ai_test_connection(provider: ByokProvider) -> AppResult<Vec<String>> {
     tauri::async_runtime::spawn_blocking(move || {
-        let creds = ai_keys::credentials(&Keychain, provider)?.ok_or("No API key saved for this provider.")?;
+        let creds = ai_keys::credentials(&Keychain, provider)?
+            .ok_or("No API key saved for this provider.")?;
         let mut body = String::new();
         ai_http::send(&ai_http::models_call(provider, &creds))?
             .read_to_string(&mut body)
             .map_err(|e| e.to_string())?;
-        let value: Value = serde_json::from_str(&body).map_err(|e| format!("Unexpected response: {e}"))?;
+        let value: Value =
+            serde_json::from_str(&body).map_err(|e| format!("Unexpected response: {e}"))?;
         Ok(ai_http::parse_models(&value))
     })
     .await
@@ -698,10 +781,19 @@ mod tests {
     #[test]
     fn next_messages_appends_the_prompt_to_the_session_history() {
         let mut chats = HashMap::new();
-        assert_eq!(next_messages(&chats, "s1", "hi"), vec![Turn::User("hi".into())]);
+        assert_eq!(
+            next_messages(&chats, "s1", "hi"),
+            vec![Turn::User("hi".into())]
+        );
         chats.insert(
             "s1".to_string(),
-            vec![Turn::User("hi".into()), Turn::Assistant { text: "hello".into(), calls: vec![] }],
+            vec![
+                Turn::User("hi".into()),
+                Turn::Assistant {
+                    text: "hello".into(),
+                    calls: vec![],
+                },
+            ],
         );
         let next = next_messages(&chats, "s1", "more");
         assert_eq!(next.len(), 3);
@@ -732,7 +824,11 @@ mod tests {
             tool_env: vec![("TIDDLY_TOOL_TOKEN".into(), "t0k".into())],
             ..request()
         });
-        assert!(args[7].contains(r#""env":{"TIDDLY_TOOL_TOKEN":"t0k"}"#), "{}", args[7]);
+        assert!(
+            args[7].contains(r#""env":{"TIDDLY_TOOL_TOKEN":"t0k"}"#),
+            "{}",
+            args[7]
+        );
     }
 
     #[test]
@@ -891,14 +987,24 @@ mod tests {
             value,
             json!({"kind": "toolResult", "toolUseId": "t1", "isError": false})
         );
-        let quota = serde_json::to_value(AiEvent::Quota { remaining: None, upgrade_required: true }).unwrap();
-        assert_eq!(quota, json!({"kind": "quota", "remaining": null, "upgradeRequired": true}));
+        let quota = serde_json::to_value(AiEvent::Quota {
+            remaining: None,
+            upgrade_required: true,
+        })
+        .unwrap();
+        assert_eq!(
+            quota,
+            json!({"kind": "quota", "remaining": null, "upgradeRequired": true})
+        );
     }
 
     #[test]
     fn only_claude_and_codex_spawn_a_cli() {
         assert!(AiProvider::Claude.is_cli() && AiProvider::Codex.is_cli());
         assert!(!AiProvider::Hosted.is_cli() && !AiProvider::Custom.is_cli());
-        assert_eq!(serde_json::to_string(&AiProvider::Hosted).unwrap(), "\"hosted\"");
+        assert_eq!(
+            serde_json::to_string(&AiProvider::Hosted).unwrap(),
+            "\"hosted\""
+        );
     }
 }

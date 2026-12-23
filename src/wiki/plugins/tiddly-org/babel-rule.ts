@@ -27,13 +27,8 @@ exports.parse = function (this: RuleThis) {
   const end = /(\r?\n```$)/gm;
   end.lastIndex = this.parser.pos;
   const match = end.exec(this.parser.source);
-  const text = this.parser.source.substring(
-    this.parser.pos,
-    match ? match.index : this.parser.sourceLength,
-  );
-  this.parser.pos = match
-    ? match.index + match[0].length
-    : this.parser.sourceLength;
+  const text = this.parser.source.substring(this.parser.pos, match ? match.index : this.parser.sourceLength);
+  this.parser.pos = match ? match.index + match[0].length : this.parser.sourceLength;
   return [
     {
       type: "codeblock",

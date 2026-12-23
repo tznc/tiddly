@@ -37,20 +37,14 @@ it("shows the TODO board inside the Agenda tab and moves a card by dragging it",
       selector: '[data-tiddly-part="calendar:tabs"] button',
     }),
   );
-  await user.click(
-    await iframeQueries.findByText("Board", { selector: "button" }),
-  );
+  await user.click(await iframeQueries.findByText("Board", { selector: "button" }));
   const board = () => {
-    const el = iframeDoc.querySelector(
-      '[data-tiddly-part="org-board"]',
-    ) as HTMLElement | null;
+    const el = iframeDoc.querySelector('[data-tiddly-part="org-board"]') as HTMLElement | null;
     if (!el) throw new Error("board not mounted");
     return el;
   };
   const column = (keyword: string) =>
-    board().querySelector(
-      `[data-tiddly-part="board:column:${keyword}"]`,
-    ) as HTMLElement;
+    board().querySelector(`[data-tiddly-part="board:column:${keyword}"]`) as HTMLElement;
   await waitFor(() => within(column("TODO")).getByText("Conference abstract"));
 
   await captureDocument(iframeDoc, {
@@ -61,7 +55,6 @@ it("shows the TODO board inside the Agenda tab and moves a card by dragging it",
     ],
   });
 
-  // userEvent has no HTML5 drag-and-drop, so the drag itself is dispatched as DOM drag events.
   const drag = (title: string, keyword: string) => {
     const data = new Map<string, string>();
     const dataTransfer = {
@@ -84,16 +77,8 @@ it("shows the TODO board inside the Agenda tab and moves a card by dragging it",
       };
     }
   ).$tw;
-  await waitFor(() =>
-    expect(
-      tw.wiki.getTiddler("Conference abstract").fields.closed,
-    ).toBeTruthy(),
-  );
-  await waitFor(() =>
-    expect(tw.wiki.getTiddler("Water plants").fields.scheduled).toBe(
-      "2026-01-12 +1w",
-    ),
-  );
+  await waitFor(() => expect(tw.wiki.getTiddler("Conference abstract").fields.closed).toBeTruthy());
+  await waitFor(() => expect(tw.wiki.getTiddler("Water plants").fields.scheduled).toBe("2026-01-12 +1w"));
   expect(within(column("TODO")).getByText("Water plants")).toBeTruthy();
 
   await captureDocument(iframeDoc, {

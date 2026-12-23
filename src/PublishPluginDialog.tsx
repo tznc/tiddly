@@ -29,7 +29,9 @@ const PublishPluginDialog = ({ title, onDone }: PublishPluginDialogProps) => {
     setFields(null);
     setError(null);
     if (!title) return;
-    twGetTiddler(title).then(setFields).catch((err) => setError(String(err)));
+    twGetTiddler(title)
+      .then(setFields)
+      .catch((err) => setError(String(err)));
   }, [title]);
 
   const publish = async (event: { preventDefault: () => void }) => {
@@ -54,8 +56,8 @@ const PublishPluginDialog = ({ title, onDone }: PublishPluginDialogProps) => {
             Publish {name} {fields?.version ?? ""}?
           </AlertDialogTitle>
           <AlertDialogDescription>
-            It goes to the Tiddly plugin registry under your account. Anyone can see and install it, and its
-            content cannot be taken back from people who already installed it.
+            It goes to the Tiddly plugin registry under your account. Anyone can see and install it, and its content
+            cannot be taken back from people who already installed it.
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && (

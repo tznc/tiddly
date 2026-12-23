@@ -21,7 +21,11 @@ it("captures the app tour in light and dark", async () => {
     text: "Started *The Dispossessed*. Notes go in [[Le Guin]].\n\n## Next up\n\n- [x] The Left Hand of Darkness\n- [ ] Piranesi\n- [ ] A Psalm for the Wild-Built",
   });
   await twPutTiddler("Le Guin", { type: md, tags: "books people", text: "Ursula K. Le Guin. See [[Reading list]]." });
-  await twPutTiddler("Garden plan", { type: md, tags: "home", text: "Tomatoes along the south fence.\n\n- [ ] Order seeds\n- [ ] Fix the gate" });
+  await twPutTiddler("Garden plan", {
+    type: md,
+    tags: "home",
+    text: "Tomatoes along the south fence.\n\n- [ ] Order seeds\n- [ ] Fix the gate",
+  });
   await twPutTiddler("Trip notes", { type: md, text: "# Lisbon\n\nBook the tram tour." });
   await twPutTiddler("Trip notes", { type: md, text: "# Lisbon\n\nBooked the tram tour." });
   await twPutTiddler("Trip notes", { type: md, text: "# Lisbon\n\nBooked the tram tour for Friday." });
@@ -56,11 +60,16 @@ it("captures the app tour in light and dark", async () => {
   });
 
   await user.click(await iframeQueries.findByRole("option", { name: /^Reading list/ }));
-  const readingFrame = await waitFor(() => {
-    const frame = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Reading list"]') as HTMLElement | null;
-    expect(frame).toBeTruthy();
-    return frame as HTMLElement;
-  }, { timeout: 15000 });
+  const readingFrame = await waitFor(
+    () => {
+      const frame = iframeBody.querySelector(
+        '.tc-tiddler-frame[data-tiddler-title="Reading list"]',
+      ) as HTMLElement | null;
+      expect(frame).toBeTruthy();
+      return frame as HTMLElement;
+    },
+    { timeout: 15000 },
+  );
   await waitFor(() => expect(readingFrame.textContent).toContain("Piranesi"));
   await captureDocument(iframeDoc, {
     name: "tour-03-note",
@@ -74,11 +83,16 @@ it("captures the app tour in light and dark", async () => {
   await user.keyboard("{Meta>}k{/Meta}");
   await user.type(await iframeQueries.findByPlaceholderText(placeholder), "Trip notes");
   await user.click(await iframeQueries.findByRole("option", { name: /^Trip notes/ }));
-  const tripFrame = await waitFor(() => {
-    const frame = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Trip notes"]') as HTMLElement | null;
-    expect(frame?.querySelector('button[title="Version history"]')).toBeTruthy();
-    return frame as HTMLElement;
-  }, { timeout: 15000 });
+  const tripFrame = await waitFor(
+    () => {
+      const frame = iframeBody.querySelector(
+        '.tc-tiddler-frame[data-tiddler-title="Trip notes"]',
+      ) as HTMLElement | null;
+      expect(frame?.querySelector('button[title="Version history"]')).toBeTruthy();
+      return frame as HTMLElement;
+    },
+    { timeout: 15000 },
+  );
   await user.click(tripFrame.querySelector('button[title="Version history"]') as HTMLButtonElement);
   await iframeQueries.findByText(/Version history · Trip notes/i);
   await iframeQueries.findAllByText("Booked the tram tour for Friday.");
@@ -104,7 +118,10 @@ it("captures the app tour in light and dark", async () => {
   await waitFor(() => expect(iframeQueries.queryByText(/Version history · Trip notes/i)).toBeNull());
 
   await user.click(await iframeQueries.findByRole("button", { name: "Calendar view" }));
-  await waitFor(() => expect(iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title$="CalendarView"]')).toBeTruthy(), { timeout: 15000 });
+  await waitFor(
+    () => expect(iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title$="CalendarView"]')).toBeTruthy(),
+    { timeout: 15000 },
+  );
   await captureDocument(iframeDoc, {
     name: "tour-05-calendar",
     viewport,
@@ -121,7 +138,15 @@ it("captures the app tour in light and dark", async () => {
   });
   await twReloadWikiStore();
   iframeWin.postMessage({ type: "tiddly:tiddlers-imported" }, "*");
-  await waitFor(() => expect((iframeWin as Window & { $tw?: { wiki?: { getTiddler(t: string): unknown } } }).$tw?.wiki?.getTiddler("Daily journal page")).toBeTruthy(), { timeout: 15000 });
+  await waitFor(
+    () =>
+      expect(
+        (iframeWin as Window & { $tw?: { wiki?: { getTiddler(t: string): unknown } } }).$tw?.wiki?.getTiddler(
+          "Daily journal page",
+        ),
+      ).toBeTruthy(),
+    { timeout: 15000 },
+  );
   await user.click(await iframeQueries.findByRole("button", { name: "Workflows view" }));
   await iframeQueries.findAllByText("Daily journal page");
   await captureDocument(iframeDoc, {
@@ -146,7 +171,10 @@ it("captures the app tour in light and dark", async () => {
   await user.keyboard("{Meta>}k{/Meta}");
   await user.type(await iframeQueries.findByPlaceholderText(placeholder), "Reading list");
   await user.click(await iframeQueries.findByRole("option", { name: /^Reading list/ }));
-  await waitFor(() => expect(iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Reading list"]')).toBeTruthy(), { timeout: 15000 });
+  await waitFor(
+    () => expect(iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Reading list"]')).toBeTruthy(),
+    { timeout: 15000 },
+  );
   await captureDocument(iframeDoc, {
     name: "tour-08-note-dark",
     viewport,
