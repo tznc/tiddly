@@ -33,6 +33,7 @@ it("captures the app's icons", async () => {
 
   await user.click(await iframeQueries.findByLabelText("Workflows view"));
   await user.click(await iframeQueries.findByRole("button", { name: "+ New workflow" }));
+  await user.click(await iframeQueries.findByRole("button", { name: "+ Add action" }));
   await iframeQueries.findByRole("button", { name: "Move up" });
   await captureDocument(iframeDoc, {
     name: "lucide-icons-03-new-workflow",
