@@ -538,8 +538,16 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         createCitationChipsExtension(),
       ];
 
+/** The Markdown serializer escapes `[[Note]]`, which stops it being a link. Code is not escaped, so it stays as it is. */
+export const keepWikiLinks = (markdown: string): string =>
+  markdown.replace(/\\`|(`+)[^]+?\1|\\\[\\\[([^[\]\n]+?)\\\]\\\]/g, (match, _ticks, link?: string) =>
+    link === undefined ? match : `[[${link.replace(/\\([\\*_`~])/g, "$1")}]]`,
+  );
+
 const noteText = (editor: TiptapEditor, markdown: boolean): string =>
-  markdown ? keepCitations(serializeEditorContent(editor)) : serializeDocToWikitext(editor.getJSON() as WikiDocJSON);
+  markdown
+    ? keepCitations(keepWikiLinks(serializeEditorContent(editor)))
+    : serializeDocToWikitext(editor.getJSON() as WikiDocJSON);
 
 /** A note as the rich editor holds it, and the text it saves for that. */
 export type RichNote = { content: JSONContent; text: string };

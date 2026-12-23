@@ -118,7 +118,7 @@ describe("readRichNote", () => {
     ["HTML", "Press <kbd>x</kbd>"],
     ["a comment", "<!-- note to self -->\n\nText"],
     ["the address of a link around code", "See [`setup`](https://example.com)"],
-    ["a wiki link", "See [[Other note]]"],
+    ["brackets that are not a link", "\\[\\[Other note\\]\\]"],
     ["an unused link definition", "Text\n\n[later]: https://example.com"],
     ["column alignment", "| a | b |\n| :-- | --: |\n| 1 | 2 |"],
   ])("refuses a Markdown note that would lose %s", (_label, text) => {
@@ -126,6 +126,7 @@ describe("readRichNote", () => {
   });
 
   it.each([
+    ["wiki links", "See [[Other_note]], **[[a*b|c]]** and [[@smith_2024]]\n\n- [[In a list]]"],
     ["source in code", "Write `<<now>>` or:\n\n```\n{{Note}} <$list/>\n```"],
     ["prose", "Title\n===\n\nOne **bold** word\nand the next, with `code`\nand 2 < 3 [sic] a_b"],
     ["lists and tasks", "* a\n    * b\n\n1. one\n2. two\n\n- [ ] open\n- [x] done"],
