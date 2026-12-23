@@ -694,6 +694,14 @@ describe("Board: leaving a card and the board", () => {
     outside.remove();
   });
 
+  it("gives the board the focus when another card is clicked, so its keys work", async () => {
+    const { board } = await setup(true);
+    fireEvent.mouseDown(screen.getByText("Beta"), { detail: 1 });
+    act(() => (document.activeElement as HTMLElement).blur());
+    fireEvent.click(screen.getByText("Beta"), { detail: 1 });
+    expect(document.activeElement).toBe(board);
+  });
+
   it("returns the focus to the board when a key ends the edit", async () => {
     const { user, board, texts } = await setup(true);
     await user.keyboard("!{Escape}");
