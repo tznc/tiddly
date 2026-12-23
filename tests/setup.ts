@@ -42,6 +42,13 @@ if (typeof globalThis.matchMedia === "undefined") {
   })) as unknown as typeof globalThis.matchMedia;
 }
 
+// jsdom's postMessage leaves `event.source` null. A browser sets the posting window, and the
+// shell ignores other senders. Tests and the shell both post here from this window.
+globalThis.postMessage = ((data: unknown) =>
+  setTimeout(() => {
+    window.dispatchEvent(new MessageEvent("message", { data, source: window }));
+  }, 0)) as typeof globalThis.postMessage;
+
 // jsdom has no layout engine, so it never implements the coordinate/rect APIs that
 // depend on one (Range.getClientRects/getBoundingClientRect, document.elementFromPoint).
 // ProseMirror (inside the wiki iframe — see tests/wiki-iframe-preload.js for its own

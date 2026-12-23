@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it, vi } from "vitest";
-import { openSecrets, saveSecrets, sealSecrets } from "./secret-box";
+import { openSecrets, saveSealed, saveSecrets, sealSecrets } from "./secret-box";
 
 const memory = () => {
   const records = new Map<string, unknown>();
@@ -75,6 +75,15 @@ describe("saveSecrets", () => {
     const shared = locks();
     await Promise.all([saveSecrets('{"a":"AA"}', storage, shared), saveSecrets('{"b":"BB"}', storage, shared)]);
     expect(await saved(storage)).toEqual({ a: "AA", b: "BB" });
+  });
+
+  it("keeps the device keys when another tab saves an approval key at once", async () => {
+    const storage = memory();
+    const shared = locks();
+    await Promise.all([saveSecrets('{"a":"AA"}', storage, shared), saveSealed("approval", SECRETS, storage, shared)]);
+    expect(new Set(shared.request.mock.calls.map(([name]) => name)).size).toBe(1);
+    expect(await saved(storage)).toEqual({ a: "AA" });
+    await expect(openSecrets(await storage.get("approval"), storage)).resolves.toBe(SECRETS);
   });
 
   it("does not replace the saved keys when they cannot be read", async () => {

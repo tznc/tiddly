@@ -76,7 +76,7 @@ export function JournalPage({ journal, today, prepareDay, ...entry }: JournalPag
             {[today, ...shown].flatMap((day, index) => [
               index === 1 && later > 0 ? (
                 <Button key="later" type="button" variant="ghost" onClick={showLater}>
-                  <ChevronUp className="size-4" aria-hidden /> Show later days
+                  <ChevronUp aria-hidden /> Show later days
                 </Button>
               ) : null,
               <Day key={day} day={day} today={today} journal={journal} {...entry} />,
@@ -142,7 +142,7 @@ function OpenNote({ title, openNote }: { title: string; openNote: (title: string
       title="Open note"
       onClick={() => openNote(title)}
     >
-      <ArrowUpRight className="size-4" aria-hidden />
+      <ArrowUpRight aria-hidden />
     </Button>
   );
 }
@@ -177,7 +177,7 @@ function LoadMore({ onLoad }: { onLoad: () => void }): ReactElement {
   }, [onLoad]);
   return (
     <Button ref={ref} type="button" variant="ghost" className="mt-6" onClick={onLoad}>
-      <ChevronDown className="size-4" aria-hidden /> Show earlier days
+      <ChevronDown aria-hidden /> Show earlier days
     </Button>
   );
 }

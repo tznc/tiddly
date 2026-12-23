@@ -15,7 +15,7 @@ export function basenameForDisplay(path: string): string {
   return segments[segments.length - 1] || path;
 }
 
-/** Imported titles that are plugin packs (`$:/plugins/<author>/<name>`): these wait for review. */
+/** Imported titles that are plugin, theme or language packs: these wait for review. */
 export function importedPluginTitles(titles: string[]): string[] {
-  return titles.filter((title) => /^\$:\/plugins\/[^/]+\/[^/]+$/.test(title));
+  return titles.filter((title) => /^\$:\/((plugins|themes)\/[^/]+\/[^/]+|languages\/[^/]+)$/.test(title));
 }

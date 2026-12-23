@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, type R
 import { listen } from "@tauri-apps/api/event";
 
 import { collabOpenPresence, collabSealPresence, syncNow, syncStatus } from "../lib/api";
+import { onWikiMessage } from "../wiki/plugins/lib/messages";
 import { connectAuth, supabase, supabaseConfig } from "./auth";
 import { SyncDriver, type SyncDriverState } from "./driver";
 import { watchWiki, type PresencePeer } from "./realtime";
@@ -77,16 +78,15 @@ export const SyncProvider = ({
       },
       onPeers: (peers) => peersTo.current(peers),
     });
-    const onMessage = (event: MessageEvent) => {
-      if (event.data?.type !== PRESENCE_STATE_MESSAGE) return;
-      const next = typeof event.data.editing === "string" ? event.data.editing : null;
+    const stopMessages = onWikiMessage((message) => {
+      if (message.type !== PRESENCE_STATE_MESSAGE) return;
+      const next = typeof message.editing === "string" ? message.editing : null;
       if (next === editing.current) return;
       editing.current = next;
       retrack();
-    };
-    window.addEventListener("message", onMessage);
+    });
     return () => {
-      window.removeEventListener("message", onMessage);
+      stopMessages();
       stop();
     };
   }, [driver, linkedWikiId]);
