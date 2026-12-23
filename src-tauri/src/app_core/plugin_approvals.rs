@@ -39,6 +39,13 @@ pub(crate) struct PluginBootState {
     pub disabled: Vec<String>,
 }
 
+/// A pack as the review dialog shows it, with the hash that approves exactly that content.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct PluginReview {
+    pub fields: TwFields,
+    pub hash: String,
+}
+
 fn to_hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -150,14 +157,30 @@ impl WikiStore {
         self.get_tiddler(&approval_title(key, title)).ok()
     }
 
-    /// Approves the pack's current content with `key`. Returns the approval tiddler's title.
-    pub(crate) fn approve_plugin(&mut self, key: &ApprovalKey, title: &str) -> AppResult<String> {
+    /// The pack's current content, for the user to review before approving it.
+    pub(crate) fn plugin_review(&self, title: &str) -> AppResult<PluginReview> {
+        let fields = self.get_tiddler(title)?;
+        let hash = content_hash(&fields);
+        Ok(PluginReview { fields, hash })
+    }
+
+    /// Approves the pack with `key` if its content still has the `reviewed` hash. Returns
+    /// the approval tiddler's title.
+    pub(crate) fn approve_plugin(
+        &mut self,
+        key: &ApprovalKey,
+        title: &str,
+        reviewed: &str,
+    ) -> AppResult<String> {
         let fields = self.get_tiddler(title)?;
         if !fields.contains_key("plugin-type") {
             return Err(format!("Not a plugin: {title}"));
         }
+        if content_hash(&fields) != reviewed {
+            return Err(format!("{title} changed after it was reviewed"));
+        }
         let mut approval = TwFields::new();
-        approval.insert("text".to_string(), sign(key, title, &content_hash(&fields)));
+        approval.insert("text".to_string(), sign(key, title, reviewed));
         let approval_title = approval_title(key, title);
         self.save_tiddler(&approval_title, approval)?;
         Ok(approval_title)
@@ -187,6 +210,12 @@ mod tests {
             .save_tiddler(TITLE, pack(r#"{"tiddlers":{}}"#))
             .expect("save");
         store
+    }
+
+    /// Approves what the store holds now, as a user does who reviews it first.
+    fn approve(store: &mut WikiStore, key: &ApprovalKey) -> String {
+        let hash = store.plugin_review(TITLE).expect("review").hash;
+        store.approve_plugin(key, TITLE, &hash).expect("approve")
     }
 
     #[test]
@@ -226,7 +255,7 @@ mod tests {
     fn approved_pack_is_preloaded_until_its_content_changes() {
         let temp = tempdir().expect("temp");
         let mut store = store_with_pack(&temp);
-        store.approve_plugin(&KEY, TITLE).expect("approve");
+        approve(&mut store, &KEY);
 
         let state = store.plugin_boot_state(&[KEY]);
         assert_eq!(state.approved.len(), 1);
@@ -249,7 +278,7 @@ mod tests {
     fn approval_written_with_another_key_does_not_count() {
         let temp = tempdir().expect("temp");
         let mut store = store_with_pack(&temp);
-        store.approve_plugin(&[9u8; 32], TITLE).expect("approve");
+        approve(&mut store, &[9u8; 32]);
         assert_eq!(
             store.plugin_boot_state(&[KEY]).pending,
             vec![TITLE.to_string()]
@@ -260,7 +289,7 @@ mod tests {
     fn approved_but_disabled_pack_is_not_preloaded() {
         let temp = tempdir().expect("temp");
         let mut store = store_with_pack(&temp);
-        store.approve_plugin(&KEY, TITLE).expect("approve");
+        approve(&mut store, &KEY);
         store.set_plugin_disabled(TITLE, true).expect("disable");
         let state = store.plugin_boot_state(&[KEY]);
         assert!(state.approved.is_empty() && state.pending.is_empty());
@@ -272,14 +301,35 @@ mod tests {
         let temp = tempdir().expect("temp");
         let mut store = store_with_pack(&temp);
         store.save_tiddler("Note", TwFields::new()).expect("save");
-        assert!(store.approve_plugin(&KEY, "Note").is_err());
+        let hash = store.plugin_review("Note").expect("review").hash;
+        assert!(store.approve_plugin(&KEY, "Note", &hash).is_err());
+    }
+
+    #[test]
+    fn approve_refuses_content_the_review_did_not_show() {
+        let temp = tempdir().expect("temp");
+        let mut store = store_with_pack(&temp);
+        let shown = store.plugin_review(TITLE).expect("review");
+        assert_eq!(shown.fields["text"], r#"{"tiddlers":{}}"#);
+        store
+            .save_tiddler(TITLE, pack(r#"{"tiddlers":{"evil.js":{}}}"#))
+            .expect("edit");
+
+        for reviewed in [shown.hash.as_str(), ""] {
+            let error = store.approve_plugin(&KEY, TITLE, reviewed).unwrap_err();
+            assert!(error.contains("changed"), "{error}");
+        }
+        assert!(store.approval_for(&KEY, TITLE).is_none());
+
+        approve(&mut store, &KEY);
+        assert!(store.plugin_boot_state(&[KEY]).pending.is_empty());
     }
 
     #[test]
     fn approval_from_any_held_key_counts() {
         let temp = tempdir().expect("temp");
         let mut store = store_with_pack(&temp);
-        store.approve_plugin(&KEY, TITLE).expect("approve");
+        approve(&mut store, &KEY);
         assert!(store
             .plugin_boot_state(&[[9u8; 32], KEY])
             .pending
@@ -290,8 +340,8 @@ mod tests {
     fn each_key_writes_its_own_approval_tiddler() {
         let temp = tempdir().expect("temp");
         let mut store = store_with_pack(&temp);
-        let mine = store.approve_plugin(&KEY, TITLE).expect("approve");
-        let theirs = store.approve_plugin(&[9u8; 32], TITLE).expect("approve");
+        let mine = approve(&mut store, &KEY);
+        let theirs = approve(&mut store, &[9u8; 32]);
         assert_ne!(mine, theirs);
         assert!(mine.starts_with(APPROVAL_PREFIX) && mine.ends_with(TITLE));
         assert!(store.plugin_boot_state(&[KEY]).pending.is_empty());

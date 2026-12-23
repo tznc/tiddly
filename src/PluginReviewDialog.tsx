@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { type MouseEvent, useEffect, useState } from "react";
 
 import {
   AlertDialog,
@@ -10,10 +10,10 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "./components/alert-dialog";
-import { approvePlugin, twGetTiddler, twPutTiddler } from "./lib/api";
+import { approvePlugin, pluginReview, twPutTiddler } from "./lib/api";
 import { THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
-import { type PackSummary, summarizePack } from "./lib/plugin-review";
-import { type Finding, validatePack } from "./wiki/template-src/plugin-validate";
+import { summarizePack } from "./lib/plugin-review";
+import { validatePack } from "./wiki/template-src/plugin-validate";
 
 interface PluginReviewDialogProps {
   /** Title of the pending pack to review, or null when closed. */
@@ -37,52 +37,66 @@ const TitleList = ({ heading, titles }: { heading: string; titles: string[] }) =
     </section>
   );
 
-/** Shows what a pending plugin pack contains and approves its current content. */
+/** What the dialog shows of a pack, and the hash that approves exactly that content. */
+const readReview = async (title: string) => {
+  const { fields, hash } = await pluginReview(title);
+  return {
+    hash,
+    summary: summarizePack(fields),
+    risks: validatePack(fields, []).risks,
+    isTheme: fields["plugin-type"] === "theme",
+  };
+};
+
+type Review = Awaited<ReturnType<typeof readReview>>;
+
+/** Shows what a pending plugin pack contains and approves the content it shows. */
 const PluginReviewDialog = ({ title, onClose, onApproved }: PluginReviewDialogProps) => {
-  const [summary, setSummary] = useState<PackSummary | null>(null);
-  const [risks, setRisks] = useState<Finding[]>([]);
+  const [review, setReview] = useState<Review | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [isTheme, setIsTheme] = useState(false);
 
   useEffect(() => {
-    setSummary(null);
-    setRisks([]);
-    setIsTheme(false);
+    setReview(null);
     setError(null);
     if (!title) return;
     let cancelled = false;
-    twGetTiddler(title)
-      .then((fields) => {
-        if (cancelled) return;
-        setSummary(summarizePack(fields));
-        setIsTheme(fields["plugin-type"] === "theme");
-        setRisks(validatePack(fields, []).risks);
-      })
+    readReview(title)
+      .then((next) => !cancelled && setReview(next))
       .catch((err) => !cancelled && setError(String(err)));
     return () => {
       cancelled = true;
     };
   }, [title]);
 
-  const approve = async (event: { preventDefault: () => void }) => {
+  const approve = async (event: MouseEvent) => {
     // Keep the dialog open until the approval is saved, then close it ourselves.
     event.preventDefault();
-    if (!title) return;
+    // The second click of a double-click could land on a new version that just appeared.
+    if (!title || !review || event.detail > 1) return;
     try {
-      await approvePlugin(title);
+      await approvePlugin(title, review.hash);
       // An approved theme is used at once, so the reload shows it.
-      if (isTheme) await twPutTiddler(THEME_TIDDLER_TITLE, { title: THEME_TIDDLER_TITLE, text: title });
+      if (review.isTheme) await twPutTiddler(THEME_TIDDLER_TITLE, { title: THEME_TIDDLER_TITLE, text: title });
       onApproved();
       onClose();
     } catch (err) {
-      setError(String(err));
+      const latest = await readReview(title).catch(() => null);
+      if (!latest || latest.hash === review.hash) {
+        setError(String(err));
+        return;
+      }
+      setReview(latest);
+      setError(
+        "This plugin changed while you were reviewing it, so it was not approved. Check the new version below before you approve it.",
+      );
     }
   };
 
+  const { summary = null, risks = [] } = review ?? {};
   const name = summary?.name ?? title ?? "";
   return (
     <AlertDialog open={title !== null} onOpenChange={(open) => !open && onClose()}>
-      <AlertDialogContent>
+      <AlertDialogContent className="max-h-[calc(100dvh-2rem)] overflow-y-auto wrap-anywhere">
         <AlertDialogHeader>
           <AlertDialogTitle>Review {name}</AlertDialogTitle>
           <AlertDialogDescription>
