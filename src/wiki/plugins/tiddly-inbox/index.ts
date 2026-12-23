@@ -319,12 +319,7 @@ MarkDoneWidget.prototype.refresh = function (this: WidgetInstance, changedTiddle
 
 MarkDoneWidget.prototype.invokeAction = function (this: WidgetInstance & DoneAttrs) {
   const wiki = this.wiki;
-  const requested = [...new Set(collectActionTitles(wiki, this, this.actionFilter, this.actionTiddler))];
-  const inboxSet = new Set(listInboxTitles(wiki));
-  const titles =
-    requested.filter((title) => inboxSet.has(title)).length > 0
-      ? requested.filter((title) => inboxSet.has(title))
-      : listInboxTitles(wiki);
+  const titles = [...new Set(collectActionTitles(wiki, this, this.actionFilter, this.actionTiddler))];
   for (const title of titles) {
     if (isProtectedTitle(title)) continue;
     const archivedFields = triageToArchive(wiki, title);
