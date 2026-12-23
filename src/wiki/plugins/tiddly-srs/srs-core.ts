@@ -1,3 +1,5 @@
+//@ lean-module srs-core
+
 /**
  * Pure spaced-repetition helpers: FSRS scheduling (via ts-fsrs), card state stored as
  * `$:/srs/state/<cardId>` tiddler fields, the due queue and the JSON-lines review log.
@@ -192,6 +194,19 @@ export function fromStateFields(fields: Record<string, unknown>): StoredCard | n
   return { cardId, source: String(fields["srs-source"] ?? ""), state };
 }
 
+type QueueCard = { state: { phase: SrsPhase } };
+
+/** Cards already in review or learning, then at most `newLimit` new cards. */
+function newCardsLast<T extends QueueCard>(due: T[], newLimit: number): T[] {
+  //@ verify
+  //@ type newLimit nat
+  //@ ensures reviewed(\result) === reviewed(due)
+  //@ ensures newCards(\result) === firstNewCards(due, newLimit)
+  const seen = due.filter((card) => card.state.phase !== "new");
+  const fresh = due.filter((card) => card.state.phase === "new").slice(0, newLimit);
+  return [...seen, ...fresh];
+}
+
 /**
  * Cards due at `now`: cards already in review/learning first (oldest due first),
  * then new cards up to `newLimit`.
@@ -200,9 +215,7 @@ export function dueQueue<T extends StoredCard>(cards: T[], now: Date, options: {
   const due = cards
     .filter((card) => isDue(card.state, now))
     .sort((a, b) => a.state.due.getTime() - b.state.due.getTime());
-  const seen = due.filter((card) => card.state.phase !== "new");
-  const fresh = due.filter((card) => card.state.phase === "new").slice(0, options.newLimit ?? Infinity);
-  return [...seen, ...fresh];
+  return newCardsLast(due, options.newLimit ?? due.length);
 }
 
 /** One review-log tiddler per UTC day. */
