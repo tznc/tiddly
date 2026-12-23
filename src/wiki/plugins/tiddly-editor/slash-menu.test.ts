@@ -1,0 +1,49 @@
+import { Editor as TiptapEditor } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createSlashExtension } from "./Editor";
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+const rows = () => [...document.querySelectorAll<HTMLButtonElement>("body > div.fixed button")];
+const selected = () => rows().filter((row) => row.classList.contains("bg-foreground/10"));
+
+describe("slash menu", () => {
+  let editor: TiptapEditor;
+  const press = (key: string) => {
+    const event = new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+    editor.view.someProp("handleKeyDown", (handle) => handle(editor.view, event));
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal("$tw", { Wiki: { parsers: {} } });
+    Element.prototype.scrollIntoView = vi.fn();
+    editor = new TiptapEditor({
+      element: document.body.appendChild(document.createElement("main")),
+      extensions: [StarterKit, createSlashExtension()],
+    });
+  });
+
+  afterEach(() => {
+    editor.destroy();
+    document.body.innerHTML = "";
+    vi.unstubAllGlobals();
+  });
+
+  it("shows which row the arrow keys selected and keeps it in view", async () => {
+    editor.commands.insertContent("/");
+    await flush();
+    expect(selected().map((row) => row.textContent)).toEqual(["Paragraph"]);
+    press("ArrowDown");
+    press("ArrowDown");
+    expect(selected().map((row) => row.textContent)).toEqual(["Heading 2"]);
+    expect(selected()[0].classList.contains("bg-transparent")).toBe(false);
+    expect(vi.mocked(Element.prototype.scrollIntoView).mock.contexts.at(-1)).toBe(selected()[0]);
+  });
+
+  it("says so when no command matches", async () => {
+    editor.commands.insertContent("/tee");
+    await flush();
+    expect(document.querySelector("body > div.fixed")?.textContent).toBe("No matching commands");
+  });
+});

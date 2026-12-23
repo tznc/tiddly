@@ -42,6 +42,10 @@ const STARTUP_TAGS = /\$:\/tags\/(?:StartupAction|RawMarkup)/;
 
 class OutOfTime extends Error {}
 
+/** The parser reports code nested too deep for it as a syntax error, but a browser may still run that code. */
+const whyUnread = (error: unknown) =>
+  error instanceof SyntaxError && !/stack space/.test(error.message) ? "not valid JavaScript" : "too complex";
+
 const isProtected = (title: string) =>
   BUILT_IN.test(title) ||
   TIDDLY.test(title) ||
@@ -93,8 +97,8 @@ export const scanPack = (fields: Fields, limits: Partial<ScanLimits> = {}): Scan
         try {
           scanText(inner, tiddler, code, depth + 1, line ?? lineAt(text, offset));
         } catch (error) {
-          // Text that is not valid code does nothing when it is run.
-          if (!(error instanceof SyntaxError)) throw error;
+          if (error instanceof OutOfTime) throw error;
+          add("unchecked", tiddler, whyUnread(error), text, offset, line);
         }
       },
     };
@@ -122,7 +126,7 @@ export const scanPack = (fields: Fields, limits: Partial<ScanLimits> = {}): Scan
         scanText("javascript", title, text, 0);
       } catch (error) {
         if (error instanceof OutOfTime) throw error;
-        report("unchecked", error instanceof SyntaxError ? "not valid JavaScript" : "too complex");
+        report("unchecked", whyUnread(error));
       }
     } else if (typeof moduleType === "string" && !DATA.test(type)) {
       report("unchecked", `module type ${moduleType}`);
