@@ -1,0 +1,146 @@
+import {
+  ArrowDown,
+  ArrowUp,
+  BetweenHorizontalStart,
+  CornerDownRight,
+  IndentDecrease,
+  IndentIncrease,
+  Pencil,
+  Trash2,
+  type LucideIcon,
+} from "lucide-react";
+import { Toolbar } from "radix-ui";
+import { Popper } from "radix-ui/internal";
+import { Fragment, useLayoutEffect, useRef, type FocusEvent, type ReactElement, type Ref } from "react";
+
+import { Button } from "../components/ui/button";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
+import { cn } from "../lib/utils";
+import type { CardAction } from "./board";
+
+type ActionItem = { id: CardAction; label: string; icon: LucideIcon; shortcut?: string };
+
+const GROUPS: ActionItem[][] = [
+  [{ id: "edit", label: "Edit card", icon: Pencil, shortcut: "Enter" }],
+  [
+    { id: "addChild", label: "Add child card", icon: CornerDownRight },
+    { id: "addAfter", label: "Add card after", icon: BetweenHorizontalStart, shortcut: "⌘Enter" },
+  ],
+  [
+    { id: "outdent", label: "Outdent", icon: IndentDecrease, shortcut: "⇧Tab" },
+    { id: "indent", label: "Indent", icon: IndentIncrease, shortcut: "Tab" },
+  ],
+  [
+    { id: "moveUp", label: "Move up", icon: ArrowUp },
+    { id: "moveDown", label: "Move down", icon: ArrowDown },
+  ],
+  [{ id: "delete", label: "Delete card", icon: Trash2, shortcut: "⌫" }],
+];
+
+/** The element and each ancestor that clips it, so the toolbar stays inside what is really visible. */
+function clippingBoundary(element: HTMLElement | null): HTMLElement[] {
+  const boundary: HTMLElement[] = [];
+  for (let el = element; el; el = el.parentElement) {
+    if (getComputedStyle(el).overflow !== "visible") boundary.push(el);
+  }
+  return boundary;
+}
+
+interface CardToolbarProps {
+  toolbarRef: Ref<HTMLDivElement>;
+  /** Looks up the card's element. The element changes when the card moves to another column. */
+  getCard: () => HTMLElement | null;
+  board: HTMLElement | null;
+  editing: boolean;
+  disabled: Partial<Record<CardAction, boolean>>;
+  onAction: (action: CardAction) => void;
+  onEscape: () => void;
+  onHover: (inside: boolean) => void;
+  onBlur: (event: FocusEvent<HTMLElement>) => void;
+}
+
+/** Floating actions beside a card: right of it, or left when the right has no room. */
+export function CardToolbar({
+  toolbarRef,
+  getCard,
+  board,
+  editing,
+  disabled,
+  onAction,
+  onEscape,
+  onHover,
+  onBlur,
+}: CardToolbarProps): ReactElement {
+  const anchorRef = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    anchorRef.current = getCard();
+  });
+
+  return (
+    <Popper.Root>
+      <Popper.Anchor virtualRef={anchorRef} />
+      <Popper.Content
+        side="right"
+        align="start"
+        collisionBoundary={clippingBoundary(board)}
+        collisionPadding={{ top: 4, bottom: 4 }}
+        hideWhenDetached
+        // The padding belongs to the toolbar, so the pointer crosses no gap on its way from the card.
+        className="z-40 px-1"
+        onPointerEnter={() => onHover(true)}
+        onPointerLeave={() => onHover(false)}
+        // Keeps focus, and so the cursor, in the text being edited.
+        onMouseDown={(event) => event.preventDefault()}
+        onBlur={onBlur}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.preventDefault();
+          onEscape();
+        }}
+      >
+        <TooltipProvider delayDuration={300}>
+          <Toolbar.Root
+            ref={toolbarRef}
+            orientation="vertical"
+            aria-label="Card actions"
+            className="flex max-h-(--radix-popper-available-height) flex-col overflow-y-auto rounded-lg border border-border bg-background shadow-md"
+          >
+            {GROUPS.map((group, index) => (
+              <Fragment key={group[0].id}>
+                {index > 0 && <Toolbar.Separator className="mx-2 my-0.5 h-px shrink-0 bg-border" />}
+                {group.map(({ id, label, icon: Icon, shortcut }) => (
+                  <Tooltip key={id}>
+                    <TooltipTrigger asChild>
+                      <Toolbar.Button asChild>
+                        <Button
+                          variant="ghost"
+                          aria-label={label}
+                          // Not `disabled`: the button keeps its tooltip, and keeps focus when a move reaches the end.
+                          aria-disabled={Boolean(disabled[id])}
+                          className={cn(
+                            "shrink-0 justify-center text-muted-foreground aria-disabled:cursor-default aria-disabled:opacity-40 aria-disabled:hover:bg-transparent max-lg:min-h-[40px] max-lg:min-w-[40px] pointer-coarse:min-h-[40px] pointer-coarse:min-w-[40px]",
+                            id === "delete" && "hover:text-destructive",
+                          )}
+                          onClick={() => {
+                            if (!disabled[id]) onAction(id);
+                          }}
+                        >
+                          <Icon aria-hidden />
+                        </Button>
+                      </Toolbar.Button>
+                    </TooltipTrigger>
+                    <TooltipContent side="right">
+                      {label}
+                      {/* These keys type or leave the text while the card is being edited. */}
+                      {shortcut && !editing && <kbd className="font-sans opacity-70">{shortcut}</kbd>}
+                    </TooltipContent>
+                  </Tooltip>
+                ))}
+              </Fragment>
+            ))}
+          </Toolbar.Root>
+        </TooltipProvider>
+      </Popper.Content>
+    </Popper.Root>
+  );
+}
