@@ -157,6 +157,9 @@ it("publishes exactly the notes the preview lists after the dialog is reopened",
   expect(screen.getByLabelText<HTMLInputElement>("Leave out tiddlers tagged").value).toBe("internal");
   expect(within(pub).getByText("Diary")).toBeTruthy();
   expect(within(pub).queryByText("Plans")).toBeNull();
+  const address = screen.getByLabelText("Address");
+  await user.clear(address);
+  await user.type(address, "notes");
   await user.click(screen.getByRole("button", { name: "Publish" }));
   await screen.findByRole("link", { name: "https://pub.tiddly.app/alice/notes/" });
   const site = uploads.map((u) => u.body).join("\n");

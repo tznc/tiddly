@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 
 import { publishTiddlers, publishUploadProgress, subwikiList } from "../lib/api";
@@ -61,7 +61,8 @@ export const PublishHost = ({ wikiId }: { wikiId: string }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  useEffect(() => {
+  // Before the browser paints, so the list from last time never shows.
+  useLayoutEffect(() => {
     if (!open || !deps) return;
     let current = true;
     setResult(null);
