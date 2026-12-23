@@ -43,3 +43,10 @@ export async function openNewWiki(app: App, name: string): Promise<string> {
   await wikiReady(app, dir);
   return dir;
 }
+
+/** Makes the syncer look for changes on disk every second. Its default is once a minute. */
+export async function pollDiskEverySecond(app: App): Promise<void> {
+  await wiki(app.page).eval(
+    "const { syncer } = win.$tw; syncer.pollTimerInterval = 1000; syncer.triggerTimeout(1000);",
+  );
+}
