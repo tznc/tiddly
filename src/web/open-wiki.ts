@@ -31,6 +31,19 @@ export const wikiParam = (search: string) => {
   return wiki && (UUID.test(wiki) || LOCAL.test(wiki) || OWNER_SLUG.test(wiki)) ? wiki : null;
 };
 
+/** Why a wiki from the account cannot open (wiki-link.ts says so to the user). */
+export class OpenWikiError extends Error {
+  constructor(
+    readonly reason: "signed-out" | "no-access" | "unreachable",
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+/** PostgREST's answer without a valid session: no right to call my_wikis, or a bad token. */
+const signedOut = (error: unknown) => /^(42501|PGRST3\d\d)$/.test((error as { code?: string }).code ?? "");
+
 const myWikis = async (client: WikiClient) => {
   const { data, error } = await client.rpc("my_wikis");
   if (error) throw error;
@@ -40,10 +53,15 @@ const myWikis = async (client: WikiClient) => {
 /** The wiki to open: `UNSAVED`, a browser wiki's id, or the account wiki's id. */
 export const resolveWiki = async (param: string | null, client: WikiClient | null) => {
   if (!param) return UNSAVED;
-  if (UUID.test(param) || LOCAL.test(param)) return param.toLowerCase();
-  if (!client) throw new Error(`Sign in to open ${param}.`);
-  const row = (await myWikis(client)).find((wiki) => `${wiki.owner_username}/${wiki.slug}` === param);
-  if (!row) throw new Error(`${param} is not one of your wikis.`);
+  if (LOCAL.test(param)) return param.toLowerCase();
+  if (!client) throw new OpenWikiError("signed-out", `Sign in to open ${param}.`);
+  const wikis = await myWikis(client).catch((error: unknown) => {
+    throw new OpenWikiError(signedOut(error) ? "signed-out" : "unreachable", `Could not look up ${param}.`);
+  });
+  const row = wikis.find(
+    (wiki) => wiki.wiki_id === param.toLowerCase() || `${wiki.owner_username}/${wiki.slug}` === param,
+  );
+  if (!row) throw new OpenWikiError("no-access", `${param} is not one of your wikis.`);
   return row.wiki_id;
 };
 
