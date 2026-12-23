@@ -139,14 +139,21 @@ struct StoredTiddler {
     path: PathBuf,
 }
 
+/// Where TW-internal `$:/`-prefixed state tiddlers live for an Obsidian vault
+/// or Logseq graph: Tiddly's own hidden `.tiddly/` folder, kept out of the
+/// visible note tree and out of the other app's config folder.
+fn hidden_state_dir(root_dir: &Path) -> PathBuf {
+    root_dir.join(".tiddly").join("tiddlers")
+}
+
 pub(crate) struct WikiStore {
     fs: Arc<dyn Fs>,
     root_dir: PathBuf,
     /// `Native`: `root_dir/tiddlers`, holds every `.tid` file.
-    /// `ObsidianVault`: the hidden `.obsidian/tiddly` state dir, holds only
+    /// `ObsidianVault`: the hidden `.tiddly/tiddlers` state dir, holds only
     /// `$:/`-prefixed TW-internal `.tid` tiddlers; notes/attachments live
     /// directly under `root_dir` as `.md`/binary files instead.
-    /// `LogseqGraph`: the hidden `logseq/tiddly` state dir; pages live in
+    /// `LogseqGraph`: the same `.tiddly/tiddlers` state dir; pages live in
     /// `pages/`, journal entries in `journals/`, attachments in `assets/`.
     tiddlers_dir: PathBuf,
     tiddlers: BTreeMap<String, StoredTiddler>,
@@ -815,12 +822,12 @@ impl WikiStore {
                 dir
             }
             WikiFormat::ObsidianVault => {
-                let dir = obsidian::hidden_state_dir(&root_dir);
+                let dir = hidden_state_dir(&root_dir);
                 fs.create_dir_all(&dir).map_err(|error| error.to_string())?;
                 dir
             }
             WikiFormat::LogseqGraph => {
-                let dir = logseq::hidden_state_dir(&root_dir);
+                let dir = hidden_state_dir(&root_dir);
                 fs.create_dir_all(&dir).map_err(|error| error.to_string())?;
                 dir
             }
@@ -892,7 +899,7 @@ impl WikiStore {
     }
 
     /// Vault-mode reload: `$:/`-prefixed TW state lives under the hidden
-    /// `.obsidian/tiddly` dir as `.tid` files (read the same way as Native);
+    /// `.tiddly/tiddlers` dir as `.tid` files (read the same way as Native);
     /// everything else the user sees is read directly from the vault's own
     /// `.md` notes and image/PDF attachments. Any dotfile/dot-directory
     /// (`.obsidian/`, `.git/`, `.trash/`, …) and any other file type is
@@ -963,7 +970,7 @@ impl WikiStore {
     }
 
     /// Graph-mode reload: `$:/`-prefixed TW state lives under the hidden
-    /// `logseq/tiddly` dir as `.tid` files (read the same way as Native);
+    /// `.tiddly/tiddlers` dir as `.tid` files (read the same way as Native);
     /// pages come from `pages/*.md`, journal entries from `journals/*.md`
     /// (title derived from the filename via the graph's configured journal
     /// date formats, falling back to basename handling for anything that
@@ -1524,7 +1531,7 @@ impl WikiStore {
         }
         // Never prune folders inside a user-curated Obsidian vault or Logseq
         // graph; only prune inside the app-owned `.tid` state dir (Native
-        // tiddlers/, or the hidden .obsidian/tiddly / logseq/tiddly state dir).
+        // tiddlers/, or the hidden .tiddly/tiddlers state dir).
         if self.format == WikiFormat::Native || obsidian::is_state_title(title) {
             remove_empty_dirs_up_to(self.fs.as_ref(), stored.path.parent(), &self.tiddlers_dir)?;
         }

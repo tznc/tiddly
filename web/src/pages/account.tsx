@@ -1,4 +1,5 @@
 import BrowserOnly from "@docusaurus/BrowserOnly";
+import Head from "@docusaurus/Head";
 import Link from "@docusaurus/Link";
 import Layout from "@theme/Layout";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -209,6 +210,9 @@ const AccountGate = (): ReactNode => {
 export default function AccountPage(): ReactNode {
   return (
     <Layout title="Account" description="Your Tiddly plan, billing and hosted AI spend." noFooter>
+      <Head>
+        <meta name="robots" content="noindex" />
+      </Head>
       <main className={`${styles.page} ${styles.pageWide}`}>
         <h1 className={styles.title}>Account</h1>
         <BrowserOnly>{() => <AccountGate />}</BrowserOnly>

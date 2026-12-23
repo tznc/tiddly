@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, Menu } from "lucide-react";
 
 import { runPreview } from "./plugin-preview";
 import { Anchor } from "../plugins/components/anchor";
@@ -75,7 +75,9 @@ import { Button } from "../plugins/components/ui/button";
 import { Card, CardContent, CardHeader } from "../plugins/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "../plugins/components/ui/popover";
 import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
+import { useIsMobile } from "../plugins/hooks/use-mobile";
 import { cn } from "../plugins/lib/utils";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/sheet";
 import {
   Sidebar as ShadcnSidebar,
   SidebarContent,
@@ -86,6 +88,7 @@ import {
   SidebarMenuItem,
   SidebarProvider,
   SidebarSeparator,
+  useSidebar,
 } from "../../components/sidebar";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
@@ -93,6 +96,10 @@ import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalid
 
 const NAVIGATE_OPEN_SOLO_MESSAGE = "tiddly:navigate-open-solo";
 const NAVIGATE_OPEN_SOLO_EVENT = "tiddly-shell:navigate-open-solo";
+/** Opens or closes the phone sidebar drawer. The header and the sidebar are separate React roots. */
+const SIDEBAR_DRAWER_EVENT = "tiddly-shell:sidebar-drawer";
+/** Holds the tiddler whose details sheet is open on a phone. `$:/temp/` tiddlers are never saved. */
+const DETAILS_TITLE = "$:/temp/tiddly-shell/details";
 
 declare const $tw: {
   browser: boolean;
@@ -107,6 +114,7 @@ declare const $tw: {
   };
   wiki: {
     addTiddler(tiddler: unknown): void;
+    deleteTiddler(title: string): void;
     filterTiddlers(filter: string): string[];
     addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
     removeEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
@@ -268,6 +276,7 @@ function Header({
   const [exportBusy, setExportBusy] = useState(false);
   const [toast, setToast] = useState<{ message: string; outputDir: string } | null>(null);
   const menuRootRef = useRef<HTMLDivElement | null>(null);
+  const isMobile = useIsMobile();
 
   useEffect(() => {
     let cancelled = false;
@@ -405,6 +414,17 @@ function Header({
 
   return (
     <header className="tb [-webkit-app-region:drag]">
+      {isMobile && (
+        <Button
+          variant="ghost"
+          className="-ml-2 size-10 shrink-0 p-0 [-webkit-app-region:no-drag]"
+          type="button"
+          aria-label="Open sidebar"
+          onClick={() => setSidebarDrawerOpen(true)}
+        >
+          <Menu aria-hidden className="size-5" />
+        </Button>
+      )}
       <div className="tb-brand [-webkit-app-region:no-drag]" ref={menuRootRef}>
         <div className="tb-mark">{brandMark}</div>
         <div className="river-menu-wrap">
@@ -1175,9 +1195,16 @@ interface SidebarProps {
   onOpenJournal: () => void;
 }
 
-interface InspectorProps {
+interface InspectorPanelProps {
   focusedTitle: string;
   navigate: (title: string) => void;
+  className?: string;
+}
+
+interface InspectorProps extends Omit<InspectorPanelProps, "className"> {
+  /** The tiddler whose details sheet is open, or "". Phone only. */
+  detailsTitle: string;
+  closeDetails: () => void;
 }
 
 type InspectorTab = "info" | "links";
@@ -1307,6 +1334,28 @@ function hasView(title: string): boolean {
   return $tw.wiki.tiddlerExists(title) || $tw.wiki.isShadowTiddler(title);
 }
 
+const setSidebarDrawerOpen = (open: boolean): void => {
+  window.dispatchEvent(new CustomEvent(SIDEBAR_DRAWER_EVENT, { detail: open }));
+};
+
+/** Wraps a sidebar action so that it also closes the phone drawer. */
+const closingDrawer =
+  <Args extends unknown[]>(action: (...args: Args) => void) =>
+  (...args: Args): void => {
+    setSidebarDrawerOpen(false);
+    action(...args);
+  };
+
+function SidebarDrawerListener(): null {
+  const { setOpenMobile } = useSidebar();
+  useEffect(() => {
+    const onDrawer = (event: Event) => setOpenMobile((event as CustomEvent<boolean>).detail);
+    window.addEventListener(SIDEBAR_DRAWER_EVENT, onDrawer);
+    return () => window.removeEventListener(SIDEBAR_DRAWER_EVENT, onDrawer);
+  }, [setOpenMobile]);
+  return null;
+}
+
 function Sidebar({
   activeTiddler,
   inboxCount,
@@ -1318,6 +1367,7 @@ function Sidebar({
   navigateHome,
   onOpenJournal,
 }: SidebarProps): ReactElement {
+  const isMobile = useIsMobile();
   const wiki = $tw.wiki;
   const trashed = trashedTitleSet(wiki);
 
@@ -1326,8 +1376,9 @@ function Sidebar({
     .filter((t) => !trashed.has(t));
 
   return (
-    <SidebarProvider className="w-[248px] shrink-0">
-      <ShadcnSidebar collapsible="none" className="border-r border-sidebar-border">
+    <SidebarProvider className={cn("shrink-0", isMobile ? "w-0" : "w-[248px]")}>
+      <SidebarDrawerListener />
+      <ShadcnSidebar collapsible={isMobile ? "offcanvas" : "none"} className="border-r border-sidebar-border">
         <SidebarContent className="pt-1">
           <SidebarMenu>
             {hasView(HOME_VIEW_TITLE) && (
@@ -1432,7 +1483,7 @@ function Sidebar({
               <SidebarMenuItem data-tiddly-part="sidebar:canvas">
                 <SidebarMenuButton
                   isActive={wiki.getTiddlerText(CANVAS_OPEN_STATE_TITLE, "").trim() !== ""}
-                  onClick={openCanvasPane}
+                  onClick={closingDrawer(() => openCanvasPane())}
                 >
                   <CanvasIcon />
                   <span>Canvas</span>
@@ -1485,7 +1536,9 @@ function Sidebar({
               </SidebarMenuItem>
             )}
             <SidebarMenuItem data-tiddly-part="sidebar:settings">
-              <SidebarMenuButton onClick={() => window.parent.postMessage({ type: "tiddly:open-settings" }, "*")}>
+              <SidebarMenuButton
+                onClick={closingDrawer(() => window.parent.postMessage({ type: "tiddly:open-settings" }, "*"))}
+              >
                 <SettingsIcon />
                 <span>Settings</span>
               </SidebarMenuButton>
@@ -1638,7 +1691,32 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
   }
 };
 
-function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
+/** The right-hand pane on desktop; on a phone, a sheet opened from a tiddler's More menu. */
+function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement {
+  const isMobile = useIsMobile();
+  if (!isMobile)
+    return <InspectorPanel focusedTitle={focusedTitle} navigate={navigate} className="w-[304px] shrink-0 border-l" />;
+  return (
+    <Sheet open={detailsTitle !== ""} onOpenChange={(open) => !open && closeDetails()}>
+      <SheetContent side="bottom" className="max-h-[75vh] gap-0 rounded-t-xl">
+        <SheetHeader>
+          <SheetTitle>Details</SheetTitle>
+          <SheetDescription className="sr-only">Properties, tags and backlinks of this tiddler.</SheetDescription>
+        </SheetHeader>
+        <InspectorPanel
+          focusedTitle={detailsTitle || focusedTitle}
+          navigate={(title) => {
+            closeDetails();
+            navigate(title);
+          }}
+          className="min-h-0"
+        />
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelProps): ReactElement {
   const [tab, setTab] = useState<InspectorTab>("info");
   if (focusedTitle === GRAPH_VIEW_TITLE) {
     return <GraphInspector navigate={navigate} />;
@@ -1666,7 +1744,7 @@ function Inspector({ focusedTitle, navigate }: InspectorProps): ReactElement {
     : [];
 
   return (
-    <aside className="flex w-[304px] shrink-0 flex-col overflow-hidden border-l border-border bg-background">
+    <aside className={cn("flex flex-col overflow-hidden border-border bg-background", className)}>
       <Tabs className="insp-tabs">
         <TabsTrigger
           active={effectiveTab === "info"}
@@ -2541,20 +2619,35 @@ class SidebarWidget extends ReactWidget {
         remindersCount={remindersCount}
         reviewCount={loadDueCards().length}
         journalMode={journalMode}
-        navigate={this.navigate}
-        navigateOpenSolo={this.navigateOpenSolo}
-        navigateHome={this.navigateHome}
-        onOpenJournal={this.openJournal}
+        navigate={closingDrawer(this.navigate)}
+        navigateOpenSolo={closingDrawer(this.navigateOpenSolo)}
+        navigateHome={closingDrawer(this.navigateHome)}
+        onOpenJournal={closingDrawer(this.openJournal)}
       />
     );
   }
 }
 
 class InspectorWidget extends ReactWidget {
+  private closeDetails = (): void => $tw.wiki.deleteTiddler(DETAILS_TITLE);
+
+  /** The base class ignores `$:/temp/` changes. */
+  refresh(changedTiddlers: Record<string, boolean>): boolean {
+    if (changedTiddlers[DETAILS_TITLE]) this._root?.render(this.renderReact());
+    return super.refresh(changedTiddlers);
+  }
+
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
     const focusedTitle = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
-    return <Inspector focusedTitle={focusedTitle} navigate={this.navigate} />;
+    return (
+      <Inspector
+        focusedTitle={focusedTitle}
+        detailsTitle={wiki.getTiddlerText(DETAILS_TITLE, "")}
+        closeDetails={this.closeDetails}
+        navigate={this.navigate}
+      />
+    );
   }
 }
 
