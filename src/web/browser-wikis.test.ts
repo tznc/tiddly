@@ -82,6 +82,11 @@ describe("listedWikis", () => {
     await expect(names(ID, "files")).resolves.toEqual(["Unsaved wiki", "Recipes"]);
   });
 
+  it("still lists every wiki when the browser's storage cannot be read", async () => {
+    const broken = { get: () => Promise.reject(new Error("closed")) };
+    await expect(listedWikis(memory(), broken, ID)).resolves.toHaveLength(1);
+  });
+
   it("leaves it out once it is saved to an account", async () => {
     await expect(names(ID, `${ID}/files`)).resolves.toEqual(["Recipes"]);
   });
