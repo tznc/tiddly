@@ -127,13 +127,11 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   // The card of each column that lines up with the selected one: its ancestors, then its first descendants.
   const lineUp = columns.map((_, depth) => path[depth] ?? cardColumns[depth].find((title) => branch.has(title)));
   const { rootRef, height } = usePaneHeight();
-  const byPointerRef = useRef(false);
   const lastChildRef = useRef(new Map<string, string>());
   const position = selected ? `${path.join("\n")}\n${childrenOf(nodes, nodes[selected].parent).indexOf(selected)}` : "";
   useLayoutEffect(() => {
     for (const title of path) lastChildRef.current.set(nodes[title].parent, title);
-    if (container) alignColumns(container, lineUp, path.length - 1, byPointerRef.current);
-    byPointerRef.current = false;
+    if (container) alignColumns(container, lineUp, path.length - 1);
     // Runs when the selected card changes or moves, never while typing or when a sync changes other cards.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [container, height, position]);
@@ -320,12 +318,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   };
 
   const handlers: CardHandlers = {
-    selectByPointer: (title) => {
-      byPointerRef.current = true;
-      select(title);
-    },
+    select,
     addChild,
-    beginEdit,
     addAfterEdited: () => {
       // Without text there is nothing to go on from, so pressing the keys again leaves no row of empty cards.
       if (editingTitle && draftRef.current.trim() !== "") addSiblingAfter(editingTitle);
@@ -419,9 +413,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 
 /** What a card needs from the board. */
 interface CardHandlers {
-  selectByPointer: (title: string) => void;
+  select: (title: string) => void;
   addChild: (parent: string) => void;
-  beginEdit: (title: string) => void;
   addAfterEdited: () => void;
   cancelEdit: () => void;
   editBlur: (event: ReactFocusEvent<HTMLElement>) => void;
@@ -523,11 +516,7 @@ const Card = memo(function Card({ title, text, selected, editing, dimmed, handle
       onPointerLeave={() => board().hover(null)}
       onClick={(event) => {
         event.stopPropagation();
-        board().selectByPointer(title);
-      }}
-      onDoubleClick={(event) => {
-        event.stopPropagation();
-        board().beginEdit(title);
+        board().select(title);
       }}
     >
       {editing ? (
