@@ -31,7 +31,8 @@ export const browserWikis = (store: Registry): BrowserWiki[] => {
  * no notes, and no row, once it is saved to an account. */
 export const listedWikis = async (store: Registry, storage: Pick<Storage, "get">, activeId: string) => {
   const [unsaved, ...others] = browserWikis(store);
-  const kept = activeId === UNSAVED || (await storage.get(storageKey(UNSAVED, "files"))) !== undefined;
+  const notes = async () => (await storage.get(storageKey(UNSAVED, "files"))) !== undefined;
+  const kept = activeId === UNSAVED || (await notes().catch(() => true));
   return kept ? [unsaved, ...others] : others;
 };
 
