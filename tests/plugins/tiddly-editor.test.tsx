@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../../src/App";
 import { twPutTiddler, twRenameTiddler } from "../../src/lib/api";
-import { TestWiki } from "../test-utils";
+import { openNote, TestWiki } from "../test-utils";
 
 const findTidFileByTitle = (wiki: TestWiki, title: string): string | null => {
   for (const basename of wiki.listTidBasenames()) {
@@ -160,7 +160,7 @@ describe("tiddly-editor integration", () => {
   it("keeps readonly untitled as live tiddler without creating draft files", async () => {
     render(<App />);
     wiki = new TestWiki();
-    const { iframeQueries, iframeBody, iframeWin, user } = await wiki.open();
+    const { iframeBody, iframeWin, user } = await wiki.open();
 
     await twPutTiddler("Untitled", {
       text: "Read-only untitled",
@@ -177,7 +177,7 @@ describe("tiddly-editor integration", () => {
       expect(tw.wiki.getTiddler("Untitled")?.fields?.["editor.readonly"]).toBe("yes");
     });
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    openNote(iframeWin, "Untitled");
 
     const frame = await waitFor(
       () => {
