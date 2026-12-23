@@ -67,7 +67,7 @@ describe("links and buttons in rendered blocks", () => {
       text: [
         '<<list-links filter:"Macro">>',
         "<div>Read [[HTML]] next</div>",
-        '<$list filter="Widget">\n\n<$link>Widget</$link>\n\n</$list>',
+        '<$list filter="Widget"><$link/></$list>',
         "{{Template||Link template}}",
         "{{Linking}}",
       ].join("\n\n"),
