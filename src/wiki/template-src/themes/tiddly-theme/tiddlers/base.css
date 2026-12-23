@@ -276,9 +276,8 @@ a {
   border-radius: 6px;
   color: var(--muted-foreground);
   font-size: 12px;
-  min-width: 220px;
   flex: 1;
-  max-width: 460px;
+  max-width: 230px;
   transition: border-color 0.12s;
 }
 
@@ -475,7 +474,7 @@ a {
    truncate on the left, and wide plugin buttons on the right shrink the search box. */
 @media (min-width: 768px) {
   .tb {
-    --tb-search: max(36px, min(clamp(220px, 36vw, 460px), 100% - 2 * var(--tb-end-content, 0px) - 20px));
+    --tb-search: max(36px, min(230px, 100% - 2 * var(--tb-end-content, 0px) - 20px));
     --tb-side: calc((100% - var(--tb-search)) / 2 - 10px);
   }
 
