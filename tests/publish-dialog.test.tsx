@@ -4,6 +4,12 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { PublishDialog, type PublishDialogProps } from "../src/publish/PublishDialog";
 
+const tiddlers = [
+  { title: "Home" },
+  { title: "Getting Started", tags: "drafts" },
+  { title: "$:/StoryList" },
+  { title: "Secret Plan", tags: "private" },
+];
 const props = (over: Partial<PublishDialogProps> = {}): PublishDialogProps => ({
   open: true,
   onOpenChange: vi.fn(),
@@ -11,22 +17,13 @@ const props = (over: Partial<PublishDialogProps> = {}): PublishDialogProps => ({
   username: "alice",
   wikiName: "Garden Notes",
   defaultSlug: "notes",
-  defaultHome: "",
   published: [],
-  selection: {
-    included: ["Getting Started", "Home"],
-    excluded: [
-      { title: "$:/StoryList", reason: "system" },
-      { title: "Secret Plan", reason: "excluded tag: private" },
-    ],
-    images: [],
-  },
+  snapshot: { tiddlers, defaultHome: () => "" },
   progress: null,
   result: null,
   error: null,
   onSignIn: vi.fn(),
   onClaim: vi.fn(async () => {}),
-  onPreview: vi.fn(),
   onPublish: vi.fn(async () => {}),
   onUnpublish: vi.fn(async () => {}),
   ...over,
@@ -67,22 +64,41 @@ describe("PublishDialog", () => {
   });
 
   it("says which images go along, when the wiki has any", () => {
-    const { selection } = props();
     const { rerender } = render(<PublishDialog {...props()} />);
     const line = "An image is public only if one of these tiddlers shows it.";
     expect(screen.queryByText(line)).toBeNull();
-    rerender(<PublishDialog {...props({ selection: { ...selection!, images: ["Photo"] } })} />);
+    const snapshot = { tiddlers: [...tiddlers, { title: "Photo", type: "image/png" }], defaultHome: () => "" };
+    rerender(<PublishDialog {...props({ snapshot })} />);
     expect(screen.getByText(line)).toBeTruthy();
   });
 
-  it("re-previews when the excluded tags change", async () => {
+  it("previews and publishes with the same excluded tags", async () => {
     const p = props();
     render(<PublishDialog {...p} />);
     const user = userEvent.setup();
     const tags = screen.getByLabelText("Leave out tiddlers tagged");
+    const listed = () =>
+      within(screen.getByRole("list", { name: "Will be public" }))
+        .getAllByRole("listitem")
+        .map((li) => li.textContent);
     await user.clear(tags);
+    expect(listed()).toEqual(["Getting Started", "Home", "Secret Plan"]);
     await user.type(tags, "private, drafts");
-    expect(p.onPreview).toHaveBeenLastCalledWith(["private", "drafts"]);
+    expect(listed()).toEqual(["Home"]);
+    await user.click(screen.getByRole("button", { name: "Publish" }));
+    expect(p.onPublish).toHaveBeenCalledWith({
+      slug: "notes",
+      mode: "static",
+      excludeTags: ["private", "drafts"],
+      home: "",
+    });
+  });
+
+  it("waits for the preview before it can publish", () => {
+    render(<PublishDialog {...props({ snapshot: null })} />);
+    expect(screen.getByText("Reading your tiddlers…")).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Will be public" })).toBeNull();
+    expect((screen.getByRole("button", { name: "Publish" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
   it("publishes with the chosen slug and mode", async () => {
@@ -140,8 +156,8 @@ describe("PublishDialog", () => {
   });
 
   it("offers a home page, and forgets a choice that is left out", async () => {
-    const p = props({ defaultHome: "Home" });
-    const { rerender } = render(<PublishDialog {...p} />);
+    const p = props({ snapshot: { tiddlers, defaultHome: () => "Home" } });
+    render(<PublishDialog {...p} />);
     const home = screen.getByLabelText("Home page") as HTMLSelectElement;
     expect([...home.options].map((o) => o.text)).toEqual(["A list of all tiddlers", "Getting Started", "Home"]);
     expect(home.value).toBe("Home");
@@ -151,7 +167,7 @@ describe("PublishDialog", () => {
     await user.click(screen.getByRole("button", { name: "Publish" }));
     expect(p.onPublish).toHaveBeenLastCalledWith(expect.objectContaining({ home: "Getting Started" }));
 
-    rerender(<PublishDialog {...p} selection={{ included: ["Home"], excluded: [], images: [] }} />);
+    await user.type(screen.getByLabelText("Leave out tiddlers tagged"), ", drafts");
     expect(home.value).toBe("Home");
   });
 

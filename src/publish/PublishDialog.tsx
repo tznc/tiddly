@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
   AlertDialog,
@@ -17,9 +17,15 @@ import { RadioGroup, RadioGroupItem } from "../components/radio-group";
 import { addressProblem } from "./address";
 import type { PublishMode, PublishOptions } from "./client";
 import type { PublishedWiki } from "./deps";
-import type { Selection } from "./site";
+import { type Fields, selectTiddlers } from "./site";
 
 export type PublishProgress = { step: "building" | "uploading" | "finishing"; done?: number; total?: number };
+
+export type WikiSnapshot = {
+  tiddlers: Fields[];
+  /** The home page until the user picks one; "" for the list of all tiddlers. */
+  defaultHome: (included: string[]) => string;
+};
 
 export interface PublishDialogProps {
   open: boolean;
@@ -28,16 +34,14 @@ export interface PublishDialogProps {
   username: string | null;
   wikiName: string;
   defaultSlug: string;
-  /** The home page until the user picks one; "" for the list of all tiddlers. */
-  defaultHome: string;
   published: PublishedWiki[];
-  selection: Selection | null;
+  /** The wiki as it was when the dialog opened; null while it loads. */
+  snapshot: WikiSnapshot | null;
   progress: PublishProgress | null;
   result: string | null;
   error: string | null;
   onSignIn: () => void;
   onClaim: (name: string) => Promise<void>;
-  onPreview: (excludeTags: string[]) => void;
   onPublish: (options: PublishOptions) => Promise<void>;
   onUnpublish: (slug: string) => Promise<void>;
 }
@@ -114,17 +118,25 @@ const CopyLink = ({ url, name }: { url: string; name: string }) => {
 };
 
 export const PublishDialog = (props: PublishDialogProps) => {
-  const { username, selection, progress, published } = props;
+  const { username, snapshot, progress, published } = props;
   const [slug, setSlug] = useState(props.defaultSlug);
   const [mode, setMode] = useState<PublishMode>("static");
   const [tagText, setTagText] = useState("private");
   const [chosenHome, setChosenHome] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<PublishedWiki | null>(null);
   useEffect(() => setSlug(props.defaultSlug), [props.defaultSlug]);
+  const selection = useMemo(
+    () => snapshot && selectTiddlers(snapshot.tiddlers, parseTags(tagText)),
+    [snapshot, tagText],
+  );
+  const defaultHome = useMemo(
+    () => (snapshot && selection ? snapshot.defaultHome(selection.included) : ""),
+    [snapshot, selection],
+  );
   const busy = progress !== null;
   const slugProblem = addressProblem(slug);
   const homes = ["", ...(selection?.included ?? [])];
-  const home = chosenHome !== null && homes.includes(chosenHome) ? chosenHome : props.defaultHome;
+  const home = chosenHome !== null && homes.includes(chosenHome) ? chosenHome : defaultHome;
 
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
@@ -205,13 +217,11 @@ export const PublishDialog = (props: PublishDialogProps) => {
                 className={TOUCH}
                 value={tagText}
                 disabled={busy}
-                onChange={(e) => {
-                  setTagText(e.target.value);
-                  props.onPreview(parseTags(e.target.value));
-                }}
+                onChange={(e) => setTagText(e.target.value)}
               />
             </Field>
 
+            {!selection && !props.error && <p className="text-sm">Reading your tiddlers…</p>}
             {selection && (
               <div className="grid gap-2 rounded-md border p-3 text-sm">
                 <p className="font-medium">
@@ -256,7 +266,7 @@ export const PublishDialog = (props: PublishDialogProps) => {
 
             <Button
               className={TOUCH}
-              disabled={busy || slugProblem !== null}
+              disabled={busy || !selection || slugProblem !== null}
               onClick={() => void props.onPublish({ slug, mode, excludeTags: parseTags(tagText), home })}
             >
               {published.some((w) => w.slug === slug && w.live) ? "Republish" : "Publish"}

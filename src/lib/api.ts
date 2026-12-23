@@ -742,3 +742,9 @@ export const webMoveToAccount = (wikiId: string) => tauriInvoke<void>("web_move_
 
 /** Runs one push/pull round for the open wiki. */
 export const syncNow = () => tauriInvoke<SyncReport>("sync_now", withWindowLabel());
+
+/** macOS title bar (src/title-bar.ts): the header moves the window. */
+export const windowStartDragging = () => tauriInvoke<void>("plugin:window|start_dragging");
+export const windowIsFullscreen = () => tauriInvoke<boolean>("plugin:window|is_fullscreen");
+/** Zooms or minimises the window, as set in macOS System Settings. */
+export const titleBarDoubleClick = () => tauriInvoke<void>("title_bar_double_click");
