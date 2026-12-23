@@ -46,6 +46,8 @@ mod rag;
 pub mod registry;
 pub mod sync;
 mod sync_commands;
+#[cfg(any(target_os = "macos", test))]
+mod title_bar;
 pub mod tool_channel;
 mod zoom;
 mod zotero;
@@ -2596,6 +2598,8 @@ pub fn run() {
     // app instead. Left out of e2e builds, which run two apps as two devices.
     #[cfg(all(any(target_os = "linux", target_os = "windows"), not(feature = "e2e")))]
     let builder = builder.plugin(tauri_plugin_single_instance::init(|_app, _argv, _cwd| {}));
+    #[cfg(target_os = "macos")]
+    let builder = builder.plugin(title_bar::init());
     #[cfg(desktop)]
     let builder = builder.plugin(zoom::init());
     let builder = builder
@@ -2769,15 +2773,14 @@ pub fn run() {
                 let Ok(shared) = shared_result else {
                     return;
                 };
-                if tauri::WebviewWindowBuilder::new(
+                let window = tauri::WebviewWindowBuilder::new(
                     &app_handle,
                     &label,
                     tauri::WebviewUrl::App("index.html".into()),
                 )
-                .title("tiddly")
-                .build()
-                .is_err()
-                {
+                .title("tiddly");
+                let window = title_bar::overlay(window, app_handle.config());
+                if window.build().is_err() {
                     return;
                 }
                 let _ = app_handle.emit_to(&label, APP_STATE_CHANGED_EVENT, shared);
@@ -2814,15 +2817,15 @@ pub fn run() {
                     let Ok(shared) = shared_result else {
                         return;
                     };
-                    if tauri::WebviewWindowBuilder::new(
+                    let window = tauri::WebviewWindowBuilder::new(
                         &app_handle,
                         &label,
                         tauri::WebviewUrl::App("index.html".into()),
                     )
-                    .title("tiddly")
-                    .build()
-                    .is_err()
-                    {
+                    .title("tiddly");
+                    #[cfg(target_os = "macos")]
+                    let window = title_bar::overlay(window, app_handle.config());
+                    if window.build().is_err() {
                         let state = app_handle.state::<AppHost>();
                         if let Ok(mut core) = state.core.lock() {
                             core.detach_window_binding(&label);
@@ -2836,6 +2839,8 @@ pub fn run() {
         }
     });
     let builder = builder.invoke_handler(tauri::generate_handler![
+        #[cfg(target_os = "macos")]
+        title_bar::title_bar_double_click,
         zoom::ui_zoom,
         zoom::set_ui_zoom,
         zoom::step_ui_zoom,
