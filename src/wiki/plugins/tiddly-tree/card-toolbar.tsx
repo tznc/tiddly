@@ -17,6 +17,7 @@ import { Button } from "../components/ui/button";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "../components/ui/tooltip";
 import { cn } from "../lib/utils";
 import type { CardAction } from "./board";
+import { MIN_BOARD_WIDTH } from "./column-scroll";
 
 type ActionItem = { id: CardAction; label: string; icon: LucideIcon; shortcut?: string };
 
@@ -45,9 +46,6 @@ function clippingBoundary(element: HTMLElement | null): HTMLElement[] {
   }
   return boundary;
 }
-
-/** A 260px card plus the toolbar. A narrower board has no room on either side of a card. */
-const MIN_BOARD_WIDTH = 320;
 
 interface CardToolbarProps {
   toolbarRef: Ref<HTMLDivElement>;
