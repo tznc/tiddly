@@ -200,6 +200,20 @@ describe("home integration", () => {
     await waitFor(() => expect(river.scrollTop).toBe(0));
   });
 
+  it("shows a note although Trash holds a deleted one with the same title", async () => {
+    const { iframeDoc } = await openHome({
+      Untitled: { text: "the live one" },
+      "$:/TiddlyTrash": {
+        type: "application/json",
+        text: JSON.stringify({
+          version: 1,
+          items: { Untitled: { trashedAt: "20260101000000000", fields: { title: "Untitled", text: "old" } } },
+        }),
+      },
+    });
+    await notesWidget(iframeDoc).findByRole("button", { name: "Untitled" });
+  });
+
   it("offers the whole Inbox when the tile shows only a part of it", async () => {
     const waiting = Object.fromEntries(
       ["A", "B", "C", "D"].map((name) => [`Item ${name}`, { text: "", tags: "Inbox" }]),

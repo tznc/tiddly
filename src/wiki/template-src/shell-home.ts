@@ -48,12 +48,11 @@ function byRecentDesc(a: HomeCandidate, b: HomeCandidate): number {
   return a.title.localeCompare(b.title);
 }
 
-function isExcludedHomeTitle(title: string, trashed: ReadonlySet<string>): boolean {
+function isExcludedHomeTitle(title: string): boolean {
   if (title === HOME_TITLE) return true;
   if (title.startsWith("$:/")) return true;
   if (title === "$:/plugins/tiddly-trash/ui/TrashView") return true;
-  if (title === "$:/TiddlyTrash") return true;
-  return trashed.has(title);
+  return title === "$:/TiddlyTrash";
 }
 
 /** True when a note has been pinned to the top of Home (Google-Keep style). */
@@ -65,10 +64,10 @@ export function isHomePinned(candidate: Pick<HomeCandidate, "pinned">): boolean 
  * Splits eligible notes into a pinned section (unbounded, most-recent first) and a
  * recent section (unpinned, capped to {@link MAX_HOME_RECENTS}, most-recent first).
  */
-export function computeHomeSections(candidates: HomeCandidate[], trashed: ReadonlySet<string>): HomeSections {
+export function computeHomeSections(candidates: HomeCandidate[]): HomeSections {
   const eligible = candidates
     .filter((candidate) => !candidate.draftOf)
-    .filter((candidate) => !isExcludedHomeTitle(candidate.title, trashed))
+    .filter((candidate) => !isExcludedHomeTitle(candidate.title))
     .sort(byRecentDesc);
 
   const pinned = eligible.filter(isHomePinned).map((candidate) => candidate.title);

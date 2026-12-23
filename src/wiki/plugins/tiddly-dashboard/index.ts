@@ -30,7 +30,6 @@ import { lucideSvg } from "../lib/lucide-dom";
 import { keepFocus, tileButton, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import { parseTwList, stringifyTwList } from "../shared-tags";
-import { TRASH_STORE_TITLE, parseStore } from "../tiddly-trash/trash-core";
 import {
   computeHomeSections,
   HOME_PINNED_FIELD,
@@ -98,11 +97,6 @@ function removeTitleFromStoryList(wiki: Wiki, storyTitle: string, title: string)
   if (!changed) return;
   const storyTiddler = wiki.getTiddler(storyTitle);
   wiki.addTiddler(new $tw.Tiddler({ title: storyTitle }, storyTiddler, { list: next }));
-}
-
-function trashedTitleSet(wiki: Wiki): Set<string> {
-  const store = parseStore(wiki.getTiddlerText(TRASH_STORE_TITLE, ""));
-  return new Set(Object.keys(store.items));
 }
 
 function excerpt(text: unknown): string {
@@ -183,8 +177,7 @@ function toggleNotePinned(wiki: Wiki, title: string): void {
 
 NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, container: HTMLElement) {
   const wiki = this.wiki;
-  const trashed = trashedTitleSet(wiki);
-  const { pinned, recent } = computeHomeSections(listNoteCandidates(wiki), trashed);
+  const { pinned, recent } = computeHomeSections(listNoteCandidates(wiki));
   const mkCard = (title: string, isPinned: boolean): HTMLElement => {
     const tiddler = wiki.getTiddler(title);
     const fields = tiddler?.fields ?? {};
