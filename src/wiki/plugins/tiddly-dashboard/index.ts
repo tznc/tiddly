@@ -539,7 +539,7 @@ if (typeof $tw !== "undefined" && $tw.browser) {
     {
       id: "dashboard-new",
       label: "New dashboard",
-      anywhere: true,
+      scope: "app",
       run: () => window.dispatchEvent(new CustomEvent(NEW_DASHBOARD_EVENT)),
     },
   ]);

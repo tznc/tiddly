@@ -1,8 +1,10 @@
+import { createElement } from "react";
+import { cleanup, render } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { Editor as TiptapEditor } from "@tiptap/core";
 import StarterKit from "@tiptap/starter-kit";
 
-import {
+import Editor, {
   canOpenSlashCommand,
   filterSlashItems,
   isReadonlyEditor,
@@ -11,6 +13,7 @@ import {
   WIKITEXT_SLASH_ITEMS,
 } from "./Editor";
 import { wikitextExtensions } from "./wikitext/extensions";
+import { serializeDocToWikitext } from "./wikitext/serializeWikitext";
 import { isTableToolbarActive } from "./TableToolbar";
 
 describe("tiddly-editor slash helpers", () => {
@@ -87,4 +90,18 @@ describe("table floating toolbar", () => {
   it("stays hidden when the selection defaults inside a table without real focus", () => {
     expect(isTableToolbarActive(fakeEditor({ isFocused: false, activeNode: "table" }))).toBe(false);
   });
+});
+
+describe("a wikitext note in the editor", () => {
+  it.each(["''a `b` c''", "//''x''// and //a ''b'' c//", "''[[Home]]'' and //[[the page|Home]]//"])(
+    "keeps the marks of %s when the editor reads its page back, as it does while someone types",
+    (text) => {
+      const tiddler = { fields: { text } };
+      const { container } = render(createElement(Editor, { tiddlerTitle: "Note", tiddler, readonly: true }));
+      const { editor } = container.querySelector(".ProseMirror") as unknown as { editor: TiptapEditor };
+      editor.commands.setContent(editor.getHTML());
+      expect(serializeDocToWikitext(editor.getJSON() as never)).toBe(text);
+      cleanup();
+    },
+  );
 });
