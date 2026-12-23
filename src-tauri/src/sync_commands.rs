@@ -74,7 +74,7 @@ pub fn sync_status(
 
 fn status(state: &AppHost, label: &str) -> SyncResult<SyncStatus> {
     let (linked_wiki_id, pending) = {
-        let mut core = lock(&state.core)?;
+        let mut core = state.core.lock().map_err(|error| error.to_string())?;
         let conn = core.connection()?;
         let root = core
             .wiki_store_for_invocation_mut(label)?
@@ -191,7 +191,7 @@ pub fn sync_enable(
         .create_remote_wiki(&state.secrets)
         .map_err(SyncCommandError::from)?;
     let name = {
-        let mut core = lock(&state.core)?;
+        let mut core = state.core.lock().map_err(|error| error.to_string())?;
         core.link_wiki_for_window(&label, wiki_id)?;
         core.shared_app_state_for_window(&label, false)?
             .current_wiki
@@ -221,7 +221,11 @@ pub fn sync_join(
     lock(&state.sync)?
         .wiki_crypto(&state.secrets, wiki_id)
         .map_err(SyncCommandError::from)?;
-    lock(&state.core)?.join_wiki_for_window(&label, wiki_id)?;
+    state
+        .core
+        .lock()
+        .map_err(|error| error.to_string())?
+        .join_wiki_for_window(&label, wiki_id)?;
     Ok(())
 }
 
@@ -235,7 +239,7 @@ pub fn sync_now(
 
 /// The remote wiki the window's open wiki syncs with.
 fn linked_wiki_id(state: &AppHost, label: &str) -> SyncResult<Uuid> {
-    let mut core = lock(&state.core)?;
+    let mut core = state.core.lock().map_err(|error| error.to_string())?;
     let conn = core.connection()?;
     let root = core
         .wiki_store_for_invocation_mut(label)?
