@@ -10,6 +10,8 @@ const SIGN_BATCH = 1000;
 
 export type PublishMode = "static" | "interactive";
 export type PublishOptions = { slug: string; mode: PublishMode; excludeTags: string[]; home?: string };
+/** Where the site is, and which tiddlers have a part that only works in the app. */
+export type PublishResult = { url: string; appOnly: string[] };
 export type PublishStep = { step: "building" | "uploading" | "finishing" };
 
 export type PublishDeps = {
@@ -39,7 +41,7 @@ export const publishWiki = async (
   deps: PublishDeps,
   options: PublishOptions,
   onStep: (step: PublishStep) => void = () => {},
-): Promise<string> => {
+): Promise<PublishResult> => {
   const username = await deps.username();
   if (!username) throw new Error("Claim a username first");
 
@@ -54,7 +56,7 @@ export const publishWiki = async (
     publicOrigin: PUBLIC_ORIGIN,
     home: options.home,
   };
-  const files =
+  const { files, appOnly } =
     options.mode === "static"
       ? buildStaticSite(tw, tiddlers, site)
       : buildInteractiveSite(tw, tiddlers, site, await deps.coreJs(tw.version));
@@ -79,7 +81,7 @@ export const publishWiki = async (
 
   onStep({ step: "finishing" });
   const done = await deps.call({ action: "commit", wikiId, version });
-  return String(done.url);
+  return { url: String(done.url), appOnly };
 };
 
 export const unpublishWiki = async (deps: PublishDeps, slug: string) => {
