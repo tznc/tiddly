@@ -29,7 +29,7 @@ tags: $:/tags/tiddly/anchor/sidebar-nav
 <$link class="reading-nav" to="$:/plugins/user/reading-views/tab">Unread books</$link>
 ```
 
-The link opens the tab tiddler directly in the story. It does not select a Calendar tab. This gives readers a second way to reach the same list when Calendar is disabled. For more insertion points see [UI anchors](../reference/plugin-api/anchors.md).
+The link opens Calendar on the Books tab. When Calendar is disabled, it opens the tab tiddler in the story, so readers can still reach the list. For more insertion points see [UI anchors](../reference/plugin-api/anchors.md).
 
 ## Style your link
 
@@ -45,7 +45,7 @@ Scope styling to your contribution. Other sidebar links should keep their existi
 
 ## Verify both paths
 
-Import and [approve](../guides/review-plugins.md) the pack. Open **Calendar → Books** and then **Unread books** in the sidebar. Compare their results. Use the Home card to finish a book, then reopen both views. If the tab is missing, check the exact anchor tag and Calendar’s enabled state. If the tab is empty, inspect the notes' tags and `reading-status`.
+Import and [approve](../guides/review-plugins.md) the pack. Open **Calendar → Books** and note the list. Open another page, then select **Unread books** in the sidebar: it shows the same list. Use the Home card to finish a book, then open the list again. If the tab is missing, check the exact anchor tag and Calendar’s enabled state. If the tab is empty, inspect the notes' tags and `reading-status`.
 
 Upstream references include [SystemTags](https://tiddlywiki.com/#SystemTags), [Filters](https://tiddlywiki.com/#Filters) and [ShadowTiddlers](https://tiddlywiki.com/#ShadowTiddlers).
 

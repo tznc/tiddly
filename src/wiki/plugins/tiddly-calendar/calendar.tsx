@@ -44,8 +44,12 @@ export interface CalendarWikiAdapter {
   saveTiddler(title: string, fields: Record<string, string>): void;
   deleteTiddler(title: string): void;
   navigate(title: string): void;
+  /** True once after the New… menu asks for an event. */
+  takeNewRequest(): boolean;
   /** Tiddlers tagged for the `calendar-views` anchor, shown as tabs after Events. */
   listViews(): { title: string; caption: string }[];
+  /** The view whose link opened the page, once. */
+  takeRequestedView(): string | null;
   /** Renders a view tiddler into `container`; returns a cleanup function. */
   mountView(container: HTMLElement, title: string): () => void;
   /** False while the Reminders plugin is off. */
@@ -383,7 +387,7 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
   return (
     <Card data-tiddly-part="calendar:event" className={CARD_ROW} style={{ borderLeftColor: color.bar }}>
       <span className={CARD_MARKER}>
-        <CalendarDaysIcon aria-hidden className="size-4" style={{ color: color.dot }} />
+        <CalendarDaysIcon aria-hidden style={{ color: color.dot }} />
       </span>
       <div className={CARD_BODY}>
         <div className="min-w-0 @lg:flex-1">
@@ -394,7 +398,7 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
             <span>{formatEventTimeRange(event)}</span>
             {event.location ? (
               <span className="flex min-w-0 items-center gap-1">
-                <MapPin aria-hidden className="shrink-0" size={12} />
+                <MapPin aria-hidden className="shrink-0" />
                 {event.location}
               </span>
             ) : null}
@@ -462,7 +466,7 @@ function ReminderCard({
         </label>
       ) : (
         <span className={CARD_MARKER}>
-          <BellIcon aria-hidden className="size-4 text-muted-foreground" />
+          <BellIcon aria-hidden className="text-muted-foreground" />
         </span>
       )}
       <div className={CARD_BODY}>
@@ -477,9 +481,7 @@ function ReminderCard({
           {item.overdue ? (
             <Badge className="border-transparent bg-destructive/15 text-destructive">Overdue</Badge>
           ) : null}
-          {item.kind === "reminder" && item.recurring ? (
-            <RepeatIcon aria-label="Repeats" className="size-3.5 shrink-0" />
-          ) : null}
+          {item.kind === "reminder" && item.recurring ? <RepeatIcon aria-label="Repeats" className="shrink-0" /> : null}
           <span>{reminderWhen(item)}</span>
         </div>
       </div>
@@ -493,6 +495,9 @@ function ViewHost({ title, mount }: { title: string; mount: CalendarWikiAdapter[
   return <div ref={ref} data-tiddly-part="calendar:view" />;
 }
 
+/** Tells an open Calendar page that a link to one of its views was followed. */
+export const CALENDAR_VIEW_REQUESTED_EVENT = "tiddly-calendar:view-requested";
+
 export interface CalendarPageProps {
   wiki: CalendarWikiAdapter;
 }
@@ -505,9 +510,15 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
   const [pendingImportPaths, setPendingImportPaths] = useState<string[] | null>(null);
   const [importMessage, setImportMessage] = useState<string | null>(null);
   const [activeSource, setActiveSource] = useState<string | "all">("all");
-  const [activeView, setActiveView] = useState<string | null>(null);
+  const [activeView, setActiveView] = useState(() => wiki.takeRequestedView());
   /** `null` = closed, `"new"` = creating, else the reminder being edited. */
   const [editingReminder, setEditingReminder] = useState<ReminderV1 | "new" | null>(null);
+
+  useEffect(() => {
+    const showRequested = () => setActiveView(wiki.takeRequestedView());
+    window.addEventListener(CALENDAR_VIEW_REQUESTED_EVENT, showRequested);
+    return () => window.removeEventListener(CALENDAR_VIEW_REQUESTED_EVENT, showRequested);
+  }, [wiki]);
 
   useEffect(() => {
     const handler = () => setRefreshToken((token) => token + 1);
@@ -571,6 +582,10 @@ export function CalendarPage({ wiki }: CalendarPageProps): ReactElement {
     setForm(blankForm());
     setDialogOpen(true);
   };
+
+  useEffect(() => {
+    if (wiki.takeNewRequest()) openCreateDialog();
+  }, [wiki, refreshToken]);
 
   const openEditDialog = (event: CalendarEvent) => {
     setEditingTitle(event.title);

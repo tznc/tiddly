@@ -23,6 +23,10 @@ on:
 permissions:
   contents: read
 
+# Fail on compiler warnings.
+env:
+  RUSTFLAGS: -D warnings
+
 jobs:
   check:
     name: cargo check -p tiddly-web-core
@@ -37,6 +41,11 @@ jobs:
         with:
           workspaces: src-tauri
       - run: cargo check -p tiddly-web-core --locked
+        working-directory: src-tauri
+      # The benchmarks run by hand, so check here that they still build and measure the right thing.
+      - run: cargo check -p tiddly-web-core --benches --locked
+        working-directory: src-tauri
+      - run: cargo test -p tiddly-web-core --test bench_api --locked
         working-directory: src-tauri
 
   wasm:

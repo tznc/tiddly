@@ -5,6 +5,8 @@ import { Collapsible } from "radix-ui";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { NoteKind } from "../components/note-type-icon";
+import { listNoteTypes, noteTypeOf, type NoteType } from "../lib/note-types";
 import { WikitextPreview } from "../tiddly-editor/wikitext/WikitextPreview";
 import { collectAllTags, filterNoteSummaries, listAllNoteSummaries, type AllNoteSummary } from "./all-core";
 
@@ -48,10 +50,11 @@ async function loadNoteBody(title: string): Promise<NoteBody> {
 
 interface AllListRowProps {
   note: AllNoteSummary;
+  kind?: NoteType;
   navigate: (title: string) => void;
 }
 
-function AllListRow({ note, navigate }: AllListRowProps): ReactElement {
+function AllListRow({ note, kind, navigate }: AllListRowProps): ReactElement {
   const [open, setOpen] = useState(false);
   const [body, setBody] = useState<NoteBody | null>(null);
   const [loading, setLoading] = useState(false);
@@ -89,14 +92,18 @@ function AllListRow({ note, navigate }: AllListRowProps): ReactElement {
               className={`shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`}
               aria-hidden
             >
-              <ChevronRight size={14} />
+              <ChevronRight />
             </span>
             <span className="truncate font-medium text-foreground">{note.title}</span>
           </span>
           <span className="flex shrink-0 items-center gap-1">
-            {note.tags.slice(0, 4).map((tag) => (
-              <Badge key={tag}>{tag}</Badge>
-            ))}
+            {note.tags
+              .filter((tag) => !kind || !tag.startsWith("$:/"))
+              .slice(0, 4)
+              .map((tag) => (
+                <Badge key={tag}>{tag}</Badge>
+              ))}
+            {kind && <NoteKind type={kind} />}
           </span>
         </button>
       </Collapsible.Trigger>
@@ -113,7 +120,9 @@ function AllListRow({ note, navigate }: AllListRowProps): ReactElement {
             {error}
           </div>
         ) : null}
-        {body ? (
+        {body && kind && !body.type.startsWith("text/") ? (
+          <div className="text-xs text-muted-foreground">{kind.description}</div>
+        ) : body ? (
           <WikitextPreview text={body.text} title={note.title} className="tiddly-all-body max-w-none text-sm" />
         ) : null}
       </Collapsible.Content>
@@ -140,6 +149,7 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
   }, [version]);
 
   const allTags = useMemo(() => collectAllTags(notes), [notes]);
+  const types = listNoteTypes($tw.wiki);
   const filtered = useMemo(() => filterNoteSummaries(notes, { query, tags: activeTags }), [notes, query, activeTags]);
 
   const toggleTag = (tag: string): void => {
@@ -167,7 +177,7 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
                 className="h-7 px-2 py-0 text-xs"
                 onClick={() => toggleTag(tag)}
               >
-                {tag}
+                {noteTypeOf(types, { tags: [tag] })?.name ?? tag}
               </Button>
             ))}
           </div>
@@ -180,7 +190,12 @@ export function AllListPage({ navigate, version }: AllListPageProps): ReactEleme
 
       <div className="flex flex-col gap-2">
         {filtered.map((note) => (
-          <AllListRow key={note.title} note={note} navigate={navigate} />
+          <AllListRow
+            key={note.title}
+            note={note}
+            kind={noteTypeOf(types, $tw.wiki.getTiddler(note.title)?.fields ?? {})}
+            navigate={navigate}
+          />
         ))}
         {filtered.length === 0 ? (
           <div className="text-sm text-muted-foreground">No notes match the current filters.</div>

@@ -14,7 +14,7 @@ Define a workflow with trigger fields and a JSON list of actions that Tiddly run
 
 ## Definition
 
-`<$tiddly-workflows-page/>` renders the workflow manager. The scheduler reads tiddlers tagged `$:/tags/Workflow` with type `application/json`. Set `workflow-enabled` to `yes` or `no`. The UI reads the following `workflow-trigger` values.
+`<$tiddly-workflows-page/>` renders the workflow manager. **New…**, then **Workflow** opens its dialog. The scheduler reads tiddlers tagged `$:/tags/Workflow` with type `application/json`. Set `workflow-enabled` to `yes` or `no`. The UI reads the following `workflow-trigger` values.
 
 | Trigger | Additional fields |
 | --- | --- |

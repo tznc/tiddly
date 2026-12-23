@@ -9,6 +9,8 @@ import {
   supabaseConfig,
   inlineScriptHashes,
   pagesHeaders,
+  docsRedirects,
+  MOVED_DOCS,
   pagesRedirects,
 } from "./app-shell.ts";
 
@@ -54,6 +56,11 @@ test("pagesRedirects serves each wildcard app route's page for paths below it", 
     pagesRedirects(["/try", "/settings/*", "/invite/*"]),
     "/settings/* /settings/ 200\n/invite/* /invite/ 200\n",
   );
+});
+
+test("docsRedirects sends the old address of a renamed page to the new one, with and without the slash", () => {
+  assert.equal(docsRedirects({ "/docs/old/": "/docs/new/" }), "/docs/old /docs/new/ 301\n/docs/old/ /docs/new/ 301\n");
+  assert.equal(MOVED_DOCS["/docs/reference/plugins/tiddly-home/"], "/docs/reference/plugins/tiddly-dashboard/");
 });
 
 test("contentSecurityPolicy keeps scripts to the site's own files and the given hashes", () => {
