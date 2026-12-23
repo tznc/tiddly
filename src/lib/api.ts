@@ -52,10 +52,12 @@ function tauriWindowLabelForInvoke(): string | undefined {
 }
 
 /** Resolves the desktop shell wiki window; NAPI / Vitest fall back to `main`. */
+export const windowLabel = () => tauriWindowLabelForInvoke() ?? "main";
+
 function withWindowLabel(args: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     ...args,
-    windowLabel: tauriWindowLabelForInvoke() ?? "main",
+    windowLabel: windowLabel(),
   };
 }
 
@@ -83,7 +85,8 @@ export const getSharedAppState = () => tauriInvoke<SharedAppState>("get_shared_a
 export const openDesktopWiki = (path: string) =>
   tauriInvoke<SharedAppState>("open_desktop_wiki", withWindowLabel({ path: path }));
 
-export const openDesktopPath = (path: string) => tauriInvoke<SharedAppState>("open_desktop_path", { path });
+export const openDesktopPath = (path: string) =>
+  tauriInvoke<SharedAppState>("open_desktop_path", withWindowLabel({ path }));
 
 export const openRecentWiki = (id: string) => tauriInvoke<SharedAppState>("open_recent_wiki", withWindowLabel({ id }));
 

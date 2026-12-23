@@ -82,6 +82,8 @@ pub(crate) use app_core::{
 pub use app_core::{AppCore, PlatformMode, SharedAppState};
 
 #[cfg(desktop)]
+const OPEN_FOLDER_EVENT: &str = "open-folder";
+#[cfg(desktop)]
 const APP_STATE_CHANGED_EVENT: &str = "app-state-changed";
 #[cfg(desktop)]
 const OPEN_WIKI_MENU_ID: &str = "file-open-wiki";
@@ -362,14 +364,18 @@ async fn open_desktop_wiki(
     host.snapshot_for_window(&label)
 }
 
-/// Programmatic desktop wiki open (picker: [`open_desktop_wiki`]). Binds `main` for tests/automation.
 #[tauri::command]
-fn open_desktop_path(path: String, host: State<'_, AppHost>) -> AppResult<SharedAppState> {
+fn open_desktop_path(
+    path: String,
+    host: State<'_, AppHost>,
+    window_label: Option<String>,
+) -> AppResult<SharedAppState> {
+    let label = window_label_from_invoke(window_label);
     {
         let mut core = host.core.lock().map_err(|error| error.to_string())?;
-        core.open_desktop_path_for_window(PathBuf::from(path), DEFAULT_DESKTOP_WINDOW_LABEL)?;
+        core.open_desktop_path_for_window(PathBuf::from(path), label.as_str())?;
     }
-    host.snapshot_for_window(DEFAULT_DESKTOP_WINDOW_LABEL)
+    host.snapshot_for_window(&label)
 }
 
 #[tauri::command]
@@ -2721,9 +2727,8 @@ pub fn run() {
                         return;
                     };
 
-                    if let Ok(state) = open_desktop_path_from_menu(&app_handle, path, &target) {
-                        let _ = app_handle.emit_to(&target, APP_STATE_CHANGED_EVENT, state);
-                    }
+                    // The page opens it, because it must first save the open wiki.
+                    let _ = app_handle.emit_to(&target, OPEN_FOLDER_EVENT, path);
                 });
             }
             FILE_REINDEX_SEARCH_MENU_ID => {
@@ -2993,20 +2998,6 @@ pub fn run() {
     builder
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
-}
-
-#[cfg(desktop)]
-fn open_desktop_path_from_menu<R: tauri::Runtime>(
-    app: &tauri::AppHandle<R>,
-    path: PathBuf,
-    target_window_label: &str,
-) -> AppResult<SharedAppState> {
-    let host = app.state::<AppHost>();
-    {
-        let mut core = host.core.lock().map_err(|error| error.to_string())?;
-        core.open_desktop_path_for_window(path, target_window_label)?;
-    }
-    host.snapshot_for_window(target_window_label)
 }
 
 #[cfg(desktop)]
