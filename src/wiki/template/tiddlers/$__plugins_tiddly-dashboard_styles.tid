@@ -15,9 +15,9 @@ type: text/css
 
 .home-widget-card { min-width: 0; border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; background: var(--card); }
 
-.tiddly-tile-title { margin: 0 0 6px; font-family: var(--font-display); font-size: 15px; font-weight: 600; line-height: 20px; color: var(--foreground); }
+.tiddly-tile-title { margin: 0 0 6px; font-family: var(--font-display); font-size: 15px; font-weight: 600; line-height: 20px; color: var(--foreground); overflow-wrap: anywhere; }
 .tiddly-tile-title a { display: inline-flex; align-items: center; gap: 4px; margin: -4px -6px; padding: 4px 6px; border-radius: 6px; color: inherit; font-weight: inherit; text-decoration: none; }
-.tiddly-tile-title svg { color: var(--muted-foreground); transition: transform 120ms; }
+.tiddly-tile-title svg { flex-shrink: 0; color: var(--muted-foreground); transition: transform 120ms; }
 .tiddly-tile-title a:hover { background: var(--accent); color: var(--accent-foreground); text-decoration: none; }
 .tiddly-tile-title a:is(:hover, :focus-visible) svg { transform: translateX(2px); }
 /* A tile that draws its own heading keeps it as its only title. */

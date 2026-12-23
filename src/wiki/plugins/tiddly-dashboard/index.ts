@@ -245,12 +245,15 @@ const MAX_LIST_ROWS = 10;
 interface HomeGridInstance extends WidgetInstance {
   isDashboard: true;
   childWidgets: ChildWidget[];
+  /** Filters of the lists that show all their notes. */
+  openLists: Set<string>;
   headerRoot?: Root;
   onDestroy?(): void;
 }
 
 function HomeGridWidget(this: HomeGridInstance, parseTreeNode: unknown, options: unknown) {
   this.childWidgets = [];
+  this.openLists = new Set();
   this.initialise(parseTreeNode, options);
 }
 HomeGridWidget.prototype = new Widget(undefined, undefined);
@@ -413,7 +416,7 @@ HomeGridWidget.prototype.renderTransclusion = function (this: HomeGridInstance, 
   child.render(body, null);
 };
 
-/** Buttons that open notes, at most MAX_LIST_ROWS of them. */
+/** Buttons that open notes: MAX_LIST_ROWS of them, and a button for the rest. */
 HomeGridWidget.prototype.renderNoteRows = function (this: HomeGridInstance, body: HTMLElement, filter: string) {
   const wiki = this.wiki;
   try {
@@ -428,13 +431,23 @@ HomeGridWidget.prototype.renderNoteRows = function (this: HomeGridInstance, body
     body.appendChild(tileText("No notes match yet."));
     return;
   }
-  const rows = titles.slice(0, MAX_LIST_ROWS).map((title) => {
+  const rows = titles.map((title) => {
     const caption = wiki.getTiddler(title)?.fields.caption;
     const open = () => this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     return tileButton(typeof caption === "string" && caption ? caption : title, open, "tiddly-tile-row");
   });
-  body.appendChild(tileGroup("tiddly-tile-list", rows));
-  if (titles.length > rows.length) body.appendChild(tileText(`${titles.length - rows.length} more`));
+  const isLong = rows.length > MAX_LIST_ROWS && !this.openLists.has(filter);
+  const rest = isLong ? rows.splice(MAX_LIST_ROWS) : [];
+  const list = tileGroup("tiddly-tile-list", rows);
+  body.appendChild(list);
+  if (rest.length === 0) return;
+  const showRest = () => {
+    this.openLists.add(filter);
+    more.replaceWith(...rest);
+    rest[0].focus();
+  };
+  const more = tileButton(`Show ${rest.length} more`, showRest, "tiddly-tile-row");
+  list.append(more);
 };
 
 HomeGridWidget.prototype.renderLinks = function (this: HomeGridInstance, body: HTMLElement, value: string) {
