@@ -961,8 +961,15 @@ fn record_sync_save(
     }
 }
 
-fn record_sync_delete(connection: &rusqlite::Connection, wiki_root: &str, title: &str) {
-    if let Err(error) = sync::local::record_delete(connection, wiki_root, title, sync_wall_ms()) {
+fn record_sync_delete(
+    connection: &rusqlite::Connection,
+    wiki_root: &str,
+    title: &str,
+    old: &TwFields,
+) {
+    if let Err(error) =
+        sync::local::record_delete(connection, wiki_root, title, old, sync_wall_ms())
+    {
         eprintln!("[tiddly] sync: could not queue delete of {title:?}: {error}");
     }
 }
@@ -1294,7 +1301,7 @@ fn tw_delete_tiddler(
                 history::CHANGE_TYPE_DELETE,
                 &now,
             );
-            record_sync_delete(&connection, &wiki_root, &title);
+            record_sync_delete(&connection, &wiki_root, &title, &fields_before_delete);
         }
     }
     Ok(())
@@ -1326,6 +1333,39 @@ fn read_canvas_source(path: &Path) -> AppResult<String> {
         return Err(format!("Not a .canvas file: {}", path.display()));
     }
     fs::read_to_string(path).map_err(|error| error.to_string())
+}
+
+/// File types a workshop plugin can carry. Keep in step with `tiddly-workshop/assets.ts`.
+const PLUGIN_ASSET_TYPES: [&str; 12] = [
+    "png", "jpg", "jpeg", "gif", "webp", "mp3", "svg", "css", "json", "csv", "txt", "md",
+];
+const PLUGIN_ASSET_LIMIT: u64 = 2 * 1024 * 1024;
+
+/// Reads a file dropped on the plugin workshop, as base64. Tauri hands a drop to the shell
+/// as paths only. Refuses other types and large files.
+fn read_plugin_asset(path: &Path) -> AppResult<String> {
+    use base64::Engine;
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    let known = path
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| PLUGIN_ASSET_TYPES.contains(&ext.to_ascii_lowercase().as_str()));
+    if !known {
+        return Err(format!(
+            "{name} cannot be added. Use PNG, JPG, GIF, WebP, SVG, MP3, CSS, JSON, CSV, TXT or MD files."
+        ));
+    }
+    let size = fs::metadata(path).map_err(|error| error.to_string())?.len();
+    if size > PLUGIN_ASSET_LIMIT {
+        return Err(format!("{name} is larger than 2 MB."));
+    }
+    let bytes = fs::read(path).map_err(|error| error.to_string())?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+#[tauri::command]
+fn read_plugin_asset_file(path: String) -> AppResult<String> {
+    read_plugin_asset(Path::new(&path))
 }
 
 #[tauri::command]
@@ -1570,8 +1610,10 @@ fn set_plugin_disabled(
                     before.as_ref(),
                     fields,
                 ),
-                None if before.is_some() => {
-                    record_sync_delete(&connection, &wiki_root, config_title)
+                None => {
+                    if let Some(before) = before {
+                        record_sync_delete(&connection, &wiki_root, config_title, before)
+                    }
                 }
                 _ => {}
             }
@@ -2375,7 +2417,12 @@ fn tw_rename_tiddler(
             history::CHANGE_TYPE_DELETE,
             &now,
         );
-        record_sync_delete(&connection, &wiki_root_path, &old_title);
+        record_sync_delete(
+            &connection,
+            &wiki_root_path,
+            &old_title,
+            &fields_before_delete,
+        );
         if let Some(saved_fields) = saved_fields {
             let _ = graph::incremental_upsert(
                 &connection,
@@ -3019,6 +3066,7 @@ pub fn run() {
         publish_upload,
         publish_upload_progress,
         read_canvas_file,
+        read_plugin_asset_file,
         list_plugins,
         set_plugin_disabled,
         get_markdown_storage,
@@ -3283,6 +3331,27 @@ mod tests {
     use super::*;
     use crate::app_core::{btree_map, export_static_site_dir, ExportTheme};
     use tempfile::tempdir;
+
+    #[test]
+    fn read_plugin_asset_reads_only_small_files_of_known_types() {
+        let dir = tempdir().expect("create temp dir");
+        let write = |name: &str, size: usize| {
+            let path = dir.path().join(name);
+            fs::write(&path, vec![b'a'; size]).expect("write file");
+            path
+        };
+        assert_eq!(read_plugin_asset(&write("Note.TXT", 3)), Ok("YWFh".into()));
+        for name in ["id_rsa", "run.exe", "page.html"] {
+            let error = read_plugin_asset(&write(name, 3)).unwrap_err();
+            assert!(error.starts_with(&format!("{name} cannot be added")));
+        }
+        assert!(read_plugin_asset(&write("max.css", 2 * 1024 * 1024)).is_ok());
+        assert_eq!(
+            read_plugin_asset(&write("big.css", 2 * 1024 * 1024 + 1)),
+            Err("big.css is larger than 2 MB.".into())
+        );
+        assert!(read_plugin_asset(&dir.path().join("gone.png")).is_err());
+    }
 
     #[test]
     fn read_canvas_source_reads_only_canvas_files() {

@@ -13,15 +13,27 @@ type: text/css
 }
 .home-empty { grid-column: 1 / -1; padding: 32px 16px; border: 1px dashed var(--border); border-radius: 10px; text-align: center; }
 .home-tile-tools { display: none; align-items: center; gap: 4px; }
-[data-editing] .home-tile-tools { display: flex; margin: -6px -8px 8px; }
-[data-editing] .home-widget-card { border-style: dashed; border-color: var(--muted-foreground); transition: opacity 120ms; }
+[data-editing] .home-tile-tools { display: flex; margin: -6px -8px 8px 0; }
+[data-editing] .home-widget-card { border-style: dashed; border-color: var(--muted-foreground); position: relative; transition: opacity 120ms; }
 [data-editing] .tiddly-tile-title { display: none; }
 [data-editing] .home-widget-body { max-height: 180px; overflow: hidden; opacity: 0.6; }
+.tiddly-tile-corner { position: absolute; right: -4px; bottom: -4px; width: 24px; min-width: 0; height: 24px; min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; cursor: nwse-resize; touch-action: none; opacity: 0; }
+.tiddly-tile-corner::after { content: ""; position: absolute; right: 2px; bottom: 2px; width: 14px; height: 14px; border: solid var(--muted-foreground); border-width: 0 3px 3px 0; border-bottom-right-radius: 10px; }
+.tiddly-tile-corner:hover::after, [data-resizing] .tiddly-tile-corner::after { border-color: var(--ring); }
+.home-widget-card:hover .tiddly-tile-corner, .tiddly-tile-corner:focus-visible, [data-resizing] .tiddly-tile-corner { opacity: 1; }
+@media (pointer: coarse) {
+  .tiddly-tile-corner { width: 40px; height: 40px; opacity: 1; }
+}
+.home-widget-card[data-resizing] { outline: 2px solid var(--ring); outline-offset: 2px; user-select: none; }
 .home-widget-card[data-dragging] { opacity: 0.5; outline: 2px solid var(--ring); outline-offset: 2px; }
 /* A dashboard shows its title itself, so the note title bar, date and tags above it only repeat things. */
 .tc-tiddler-frame:has(.tiddly-dashboard-page) :is(.tc-tiddler-title, .tc-subtitle, .tc-tags-wrapper) { display: none; }
 
 .home-widget-card { min-width: 0; border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; background: var(--card); }
+
+.home-widget-card[data-height] { box-sizing: border-box; display: flex; flex-direction: column; }
+.home-widget-card[data-height] .home-widget-body { flex: 1; min-height: 0; max-height: none; margin: 0 -6px; padding: 0 6px; overflow: auto; }
+[data-editing] [data-height] .home-widget-body { overflow: hidden; }
 
 .tiddly-tile-title { margin: 0 0 6px; font-family: var(--font-display); font-size: 15px; font-weight: 600; line-height: 20px; color: var(--foreground); overflow-wrap: anywhere; }
 .tiddly-tile-title a { display: inline-flex; align-items: center; gap: 4px; margin: -4px -6px; padding: 4px 6px; border-radius: 6px; color: inherit; font-weight: inherit; text-decoration: none; }

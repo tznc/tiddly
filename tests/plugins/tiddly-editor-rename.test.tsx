@@ -50,6 +50,18 @@ describe("typing on after a note gets its name", () => {
     await expectSaved("Groceries", "eggs");
   });
 
+  it("points a note's links to itself at its new title", async () => {
+    const { iframeBody, iframeWin, user } = await wiki.open();
+    const { wiki: tw } = (iframeWin as unknown as TwWindow).$tw;
+    tw.addTiddler({ title: "Shopping", text: "See [[Shopping]] or [[this|Shopping]]", type: "text/vnd.tiddlywiki" });
+    tw.addTiddler({ title: "$:/StoryList", list: "Shopping" });
+    await inNote(iframeBody, "Shopping", ".ProseMirror a");
+    await user.click(await inNote(iframeBody, "Shopping", ".tc-title"));
+    await user.keyboard("{Control>}a{/Control}Food{Enter}");
+
+    await expectSaved("Food", "See [[Food]] or [[this|Food]]");
+  });
+
   it("types where the tap was", async () => {
     const { iframeBody, iframeWin, user } = await wiki.open();
     const { wiki: tw } = (iframeWin as unknown as TwWindow).$tw;

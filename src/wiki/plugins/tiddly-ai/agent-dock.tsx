@@ -473,7 +473,7 @@ export function AgentDock({
             onClick={() => setExpanded(!expanded)}
             type="button"
           >
-            <span className="flex-1">Agents</span>
+            <span className="flex-1">AI Agents</span>
             {needsInput.length > 0 && (
               <Badge className="bg-primary/10">
                 {needsInput.length} {needsInput.length === 1 ? "needs" : "need"} input

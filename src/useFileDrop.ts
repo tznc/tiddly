@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 
-const hasFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes("Files");
+/** The plugin workshop takes every file dropped on it, `.json` too, for the plugin that is open there. */
+const isOnWorkshop = ({ target }: DragEvent) => !!(target as Partial<Element> | null)?.closest?.(".tiddly-workshop");
+
+const hasFiles = (event: DragEvent) => !!event.dataTransfer?.types.includes("Files") && !isOnWorkshop(event);
 
 /** The browser gives no name before the drop, and no type for `.tid`. */
 const mayHoldTiddlers = (event: DragEvent) =>
