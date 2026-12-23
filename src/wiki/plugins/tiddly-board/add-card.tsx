@@ -1,5 +1,5 @@
 import { Plus } from "lucide-react";
-import { useId, useState, type ReactElement } from "react";
+import { useId, useRef, useState, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -15,13 +15,15 @@ interface AddCardProps {
   onAdd: (title: string) => string | null;
 }
 
-/** "Add card": type to find a note, or press Enter to create one with that title. */
+/** "Add card": type to find a note, or create one with that title. */
 export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
   const [active, setActive] = useState(0);
   const [problem, setProblem] = useState("");
+  /** Escape closes the field and puts the focus back on the button. */
+  const escaped = useRef(false);
   const typed = text.replace(/\s+/g, " ").trim();
 
   const titles = open ? wiki.filterTiddlers("[all[tiddlers]!is[system]!has[draft.of]sort[title]]") : [];
@@ -35,9 +37,10 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
     const existing = found.slice(0, SUGGESTIONS).map((title) => ({ title, isNew: false }));
     // Titles that differ only in case would be the same file on most disks.
     const taken = titles.some((title) => title.toLowerCase() === needle);
-    return taken ? existing : [{ title: typed, isNew: true }, ...existing];
+    return taken ? existing : [...existing, { title: typed, isNew: true }];
   };
   const options = findOptions();
+  const message = problem || (typed.toLowerCase() === board.toLowerCase() ? "A board cannot be a card on itself." : "");
 
   const pick = (title: string | undefined) => {
     if (!title) return;
@@ -50,8 +53,12 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
   if (!open) {
     return (
       <Button
+        autoFocus={escaped.current}
         className="w-full justify-start gap-1 px-2 py-1 text-xs text-muted-foreground"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          escaped.current = false;
+          setOpen(true);
+        }}
         type="button"
         variant="ghost"
       >
@@ -88,7 +95,12 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
             setActive((active + step + options.length) % options.length);
           }
           if (event.key === "Enter" && !event.nativeEvent.isComposing) pick(options[active]?.title);
-          if (event.key === "Escape") setOpen(false);
+          if (event.key === "Escape") {
+            escaped.current = true;
+            setOpen(false);
+            setText("");
+            setProblem("");
+          }
         }}
         placeholder="Find a note or type a new title"
         role="combobox"
@@ -109,9 +121,9 @@ export function AddCard({ board, wiki, onAdd }: AddCardProps): ReactElement {
           </div>
         ))}
       </div>
-      {problem && (
+      {message && (
         <p className="px-1 py-1 text-xs text-destructive" role="alert">
-          {problem}
+          {message}
         </p>
       )}
     </div>

@@ -165,6 +165,26 @@ describe("Kanban", () => {
     expect(onOpen).toHaveBeenCalledWith("a");
   });
 
+  it("drops into the nearest column from the gaps and from the space after the last one", () => {
+    render(<Board start={start} />);
+    const layout = layOutColumns100WideCards40High().getMockImplementation()!;
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const rect = layout.call(this);
+      return this.closest("[data-kanban-column]")
+        ? new DOMRect(rect.x, rect.y, 88, rect.height)
+        : new DOMRect(0, 0, 450, 500);
+    });
+    const drag = (x: number) => {
+      fireEvent.pointerDown(card("a"), at(50, 30));
+      fireEvent.pointerMove(window, at(x, 30));
+      fireEvent.pointerUp(window, at(x, 30));
+    };
+    drag(430);
+    expect(onMove).toHaveBeenLastCalledWith("a", "Done", 0);
+    drag(191);
+    expect(onMove).toHaveBeenLastCalledWith("a", "Doing", 0);
+  });
+
   it("drops nothing after Escape, outside the board, or when the pointer hardly moved", () => {
     render(<Board start={start} />);
     layOutColumns100WideCards40High();

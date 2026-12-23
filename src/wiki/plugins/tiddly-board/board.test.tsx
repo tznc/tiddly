@@ -45,6 +45,8 @@ const pick = async (user: ReturnType<typeof userEvent.setup>, menu: string, item
   await user.click(await screen.findByRole("button", { name: item }));
 };
 
+const focused = () => document.activeElement?.getAttribute("aria-label") ?? document.activeElement?.textContent;
+
 beforeEach(async () => {
   vi.stubGlobal("window", undefined);
   tw = require("tiddlywiki").TiddlyWiki() as Tw;
@@ -75,6 +77,7 @@ describe("BoardView", () => {
     const note = tw.wiki.getTiddler("Call Ana");
     await pick(user, "Card actions for Call Ana", "Move to Doing");
     await waitFor(() => expect(cards("Doing")).toEqual(["Call Ana"]));
+    await waitFor(() => expect(focused()).toBe("Call Ana"));
     expect(text()).toBe("! Todo\n* [[Buy paint]]\n\n! Doing\n* [[Call Ana]]\n\n! Done\n* [[Gone]]\n");
     expect(tw.wiki.getTiddler("Plan")?.fields.modified).toBeTruthy();
     await user.click(screen.getByRole("button", { name: "Undo" }));
@@ -110,8 +113,8 @@ describe("BoardView", () => {
       column("Doing")
         .getAllByRole("option")
         .map((option) => option.textContent),
-    ).toEqual(["Create “ORDER”", "Order wood"]);
-    await user.keyboard("{ArrowDown}{Enter}");
+    ).toEqual(["Order wood", "Create “ORDER”"]);
+    await user.keyboard("{Enter}");
     await waitFor(() => expect(cards("Doing")).toEqual(["Order wood"]));
     await user.type(input, "Sand  the door{Enter}");
     await waitFor(() => expect(cards("Doing")).toEqual(["Order wood", "Sand the door"]));
@@ -120,6 +123,40 @@ describe("BoardView", () => {
     await user.type(input, "buy paint{Enter}");
     expect(await column("Doing").findByText("“Buy paint” is already on this board.")).toBeTruthy();
     expect(cards("Doing")).toHaveLength(2);
+    await user.clear(input);
+    await user.type(input, "plan");
+    expect(column("Doing").getByText("A board cannot be a card on itself.")).toBeTruthy();
+    await user.keyboard("{Enter}{Escape}");
+    await waitFor(() => expect(focused()).toBe("Add card"));
+    expect(cards("Doing")).toHaveLength(2);
+  });
+
+  it("undoes a new card together with its note, unless the note is in use by then", async () => {
+    const user = await open();
+    const addNew = async (title: string) => {
+      await user.click(column("Doing").getByRole("button", { name: "Add card" }));
+      await user.type(column("Doing").getByRole("combobox"), `${title}{Enter}{Escape}`);
+      await waitFor(() => expect(cards("Doing")).toEqual([title]));
+    };
+    const undo = async () => {
+      await user.click(screen.getByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(cards("Doing")).toEqual([]));
+    };
+    await addNew("Unused");
+    await undo();
+    expect(tw.wiki.tiddlerExists("Unused")).toBe(false);
+    await addNew("Written");
+    await add({ ...tw.wiki.getTiddler("Written")!.fields, text: "Words" });
+    await undo();
+    expect(tw.wiki.tiddlerExists("Written")).toBe(true);
+    await addNew("Linked");
+    await add({ title: "Other", text: "[[Linked]]" });
+    await undo();
+    expect(tw.wiki.tiddlerExists("Linked")).toBe(true);
+    await addNew("Being edited");
+    await add({ title: "Draft of 'Being edited'", "draft.of": "Being edited", "draft.title": "Being edited" });
+    await undo();
+    expect(tw.wiki.tiddlerExists("Being edited")).toBe(true);
   });
 
   it("adds, renames and reorders columns", async () => {
@@ -128,12 +165,17 @@ describe("BoardView", () => {
       await user.click(screen.getByRole("button", { name: "Add column" }));
       await user.type(screen.getByRole("textbox", { name: "Column name" }), `${name}{Enter}`);
       await screen.findByRole("region", { name });
+      await waitFor(() => expect(focused()).toBe(`Column actions for ${name}`));
     }
+    await user.click(screen.getByRole("button", { name: "Add column" }));
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(focused()).toBe("Add column"));
     await pick(user, "Column actions for Done", "Rename");
     const input = await screen.findByRole("textbox", { name: "Column name" });
     await user.clear(input);
     await user.type(input, "Finished{Enter}");
     await screen.findByRole("region", { name: "Finished" });
+    await waitFor(() => expect(focused()).toBe("Column actions for Finished"));
     await pick(user, "Column actions for Finished", "Move left");
     await waitFor(() => expect(text()).toBe("! Finished\n\n! Todo\n"));
   });
@@ -148,5 +190,20 @@ describe("BoardView", () => {
     await user.click(dialog.getByRole("button", { name: "Delete column" }));
     await waitFor(() => expect(text()).toBe("! Done\n* [[Gone]]\n"));
     expect(tw.wiki.getTiddler("Buy paint")).toBeTruthy();
+  });
+
+  it("says before deleting a column that its own text goes too", async () => {
+    const user = await open("! Todo\nOne at a time.\n* [[Buy paint]]\n\n! Later\nIdeas.\n");
+    const warning = async (name: string) => {
+      await pick(user, `Column actions for ${name}`, "Delete column");
+      const dialog = await screen.findByRole("dialog");
+      const said = within(dialog).getByText(/deleted/).textContent;
+      await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+      return said;
+    };
+    expect(await warning("Later")).toBe("The text in this column is deleted.");
+    expect(await warning("Todo")).toBe(
+      "Its card leaves the board. The note stays in your wiki. The text in this column is deleted.",
+    );
   });
 });

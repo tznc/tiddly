@@ -10,11 +10,20 @@ const MOVE_PX = 5;
 const EDGE_PX = 48;
 const SCROLL_PX = 12;
 
-const columnAt = (root: Element, x: number) =>
-  [...root.querySelectorAll(COLUMN)].find((column) => {
+/** The column nearest to a point, so a drop between columns or on "Add column" counts too. */
+const columnAt = (root: Element, x: number): Element | null => {
+  const board = root.getBoundingClientRect();
+  if (x < board.left || x > board.right) return null;
+  const distance = (column: Element) => {
     const rect = column.getBoundingClientRect();
-    return x >= rect.left && x <= rect.right;
-  });
+    return Math.max(rect.left - x, x - rect.right, 0);
+  };
+  // A plugin's own column takes no cards, so a drop on it must not land in its neighbour.
+  const [nearest] = [...root.querySelectorAll(`${COLUMN}, :scope > [data-tiddly-anchor] > *`)].sort(
+    (a, b) => distance(a) - distance(b),
+  );
+  return nearest?.matches(COLUMN) ? nearest : null;
+};
 
 /** The place under a point, or null outside the board and over a column that takes no cards. */
 const dropAt = (root: Element, dragged: string, x: number, y: number): Drop | null => {
