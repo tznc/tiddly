@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   buildNodeMap,
   childrenOf,
-  columnsForSelection,
+  columnsByDepth,
   computeAddChild,
   computeAddSiblingAfter,
   computeIndent,
@@ -11,6 +11,7 @@ import {
   computeMoveUp,
   computeOutdent,
   descendantsOf,
+  groupedColumns,
   nextCardTitle,
   nextSelectionAfterDelete,
   orderBetween,
@@ -170,23 +171,43 @@ describe("tree-core", () => {
     expect(pathToRoot(nodes, ROOT, "Self")).toEqual([]);
   });
 
-  it("columnsForSelection fans out along the selected path and stops at leaves", () => {
-    const nodes = tree({
-      A: { parent: ROOT, order: 1000 },
-      B: { parent: ROOT, order: 2000 },
-      A1: { parent: "A", order: 1000 },
-      A2: { parent: "A", order: 2000 },
-    });
-    expect(columnsForSelection(nodes, ROOT, [])).toEqual([["A", "B"]]);
-    expect(columnsForSelection(nodes, ROOT, ["A"])).toEqual([
-      ["A", "B"],
-      ["A1", "A2"],
-    ]);
-    expect(columnsForSelection(nodes, ROOT, ["B"])).toEqual([["A", "B"]]);
-    expect(columnsForSelection(nodes, ROOT, ["A", "A1"])).toEqual([
-      ["A", "B"],
-      ["A1", "A2"],
-    ]);
+  const branching = tree({
+    B: { parent: ROOT, order: 2000 },
+    A: { parent: ROOT, order: 1000 },
+    C: { parent: ROOT, order: 3000 },
+    C1: { parent: "C", order: 1 },
+    A2: { parent: "A", order: 2000 },
+    A1: { parent: "A", order: 1000 },
+    C1a: { parent: "C1", order: 1 },
+  });
+
+  it("columnsByDepth lists every card at each depth, in reading order", () => {
+    expect(columnsByDepth(branching, ROOT, 7)).toEqual([["A", "B", "C"], ["A1", "A2", "C1"], ["C1a"]]);
+    expect(columnsByDepth({}, ROOT, 0)).toEqual([]);
+  });
+
+  it("columnsByDepth ends on a tree-parent cycle through the root", () => {
+    const nodes = tree({ A: { parent: ROOT, order: 1 }, [ROOT]: { parent: "A", order: 1 } });
+    expect(columnsByDepth(nodes, ROOT, 2)).toEqual([["A"], [ROOT]]);
+  });
+
+  it("groupedColumns keeps every parent's group, whatever is selected", () => {
+    const columns = [
+      [{ parent: ROOT, cards: ["A", "B", "C"] }],
+      [
+        { parent: "A", cards: ["A1", "A2"] },
+        { parent: "C", cards: ["C1"] },
+      ],
+      [{ parent: "C1", cards: ["C1a"] }],
+    ];
+    expect(groupedColumns(branching, ROOT, "")).toEqual(columns);
+    expect(groupedColumns(branching, ROOT, "A")).toEqual(columns);
+  });
+
+  it("groupedColumns adds an empty group for a selected card without children", () => {
+    expect(groupedColumns(branching, ROOT, "B")[1].map((group) => group.parent)).toEqual(["A", "B", "C"]);
+    expect(groupedColumns(branching, ROOT, "C1a")[3]).toEqual([{ parent: "C1a", cards: [] }]);
+    expect(groupedColumns({}, ROOT, "")).toEqual([]);
   });
 
   it("nextCardTitle skips already-used titles", () => {

@@ -1,0 +1,5 @@
+title: $:/plugins/tiddly-shell/ui/AgentBoardOffFilter
+tags: $:/tags/ViewTemplateBodyFilter
+list-before:
+
+[all[current]match[$:/plugins/tiddly-ai/ui/BoardView]] :filter[[$:/plugins/tiddly-board/board.js]!is[shadow]] [all[current]match[$:/plugins/tiddly-ai/ui/BoardView]!is[shadow]] +[then[$:/plugins/tiddly-shell/ui/AgentBoardOff]]
