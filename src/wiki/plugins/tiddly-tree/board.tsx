@@ -157,7 +157,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     if (stored !== savedTextRef.current) {
       // The text also changed elsewhere, for example by a sync. Keep that version in a card below.
       const below = computeAddSiblingAfter(loadNodes(rootTitle), editingTitle);
-      if (below) writeNodeFields(createCard(rootTitle, below), { text: stored });
+      if (below) createCard(rootTitle, below, stored);
     }
     writeNodeFields(editingTitle, { text: draftText });
     savedTextRef.current = draftText;
