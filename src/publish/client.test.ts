@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { createRequire } from "node:module";
-import { beforeAll, describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { claimUsername, type PublishDeps, publishWiki, unpublishWiki } from "./client";
 import type { Tw } from "./site";
@@ -36,6 +36,7 @@ const fakeDeps = (over: Partial<PublishDeps> = {}) => {
     username: () => Promise.resolve("alice"),
     publishedSlugs: () => Promise.resolve([]),
     claim: (name) => Promise.resolve(name),
+    drawings: () => Promise.resolve({}),
     call: (body) => {
       calls.push(body);
       switch (body.action) {
@@ -66,7 +67,7 @@ describe("publishWiki", () => {
   it("builds, reserves, uploads every file and commits", async () => {
     const { deps, calls, uploaded } = fakeDeps();
     const steps: string[] = [];
-    const url = await publishWiki(deps, OPTIONS, (s) => steps.push(s.step));
+    const { url } = await publishWiki(deps, OPTIONS, (s) => steps.push(s.step));
 
     expect(url).toBe("https://pub.tiddly.app/alice/notes/");
     expect(steps).toEqual(["building", "uploading", "finishing"]);
@@ -95,6 +96,33 @@ describe("publishWiki", () => {
       `https://r2.test/tiddlywikicore-${tw.version}.js`,
     ]);
     expect(uploaded.find((f) => f.url.endsWith(".js"))?.body).toBe("/* core */");
+  });
+
+  it("names the tiddlers with parts that only work in the app", async () => {
+    const agenda = { title: "Agenda", text: "<$tiddly-org-agenda/>" };
+    const { deps } = fakeDeps({ tiddlers: () => Promise.resolve([...TIDDLERS, agenda]) });
+    expect(await publishWiki(deps, OPTIONS)).toEqual({
+      url: "https://pub.tiddly.app/alice/notes/",
+      appOnly: ["Agenda"],
+    });
+  });
+
+  it("renders the drawings it publishes, and no others", async () => {
+    const type = "application/vnd.excalidraw+json";
+    const drawings = vi.fn(async (scenes: string[]) => Object.fromEntries(scenes.map((s) => [s, `<svg>${s}</svg>`])));
+    const { deps, uploaded } = fakeDeps({
+      drawings,
+      tiddlers: () =>
+        Promise.resolve([
+          { title: "Plan", type, text: "plan" },
+          { title: "Diary sketch", type, text: "secret", tags: "private" },
+        ]),
+    });
+    expect((await publishWiki(deps, OPTIONS)).appOnly).toEqual([]);
+    expect(drawings).toHaveBeenCalledWith(["plan"]);
+    expect(uploaded.find((f) => f.url.endsWith("/plan/index.html"))?.body).toContain(
+      encodeURIComponent("<svg>plan</svg>"),
+    );
   });
 
   it("needs a username first", async () => {
