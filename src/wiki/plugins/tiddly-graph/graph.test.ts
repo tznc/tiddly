@@ -4,7 +4,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   GraphInspector,
-  deriveGraphAnalysis,
   loadGraphNetwork,
   loadGraphNodeDetail,
   requireGraphBridge,
@@ -128,11 +127,9 @@ describe("GraphPage + GraphInspector", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("inspector tabs switch and filters change visible counts", async () => {
-    setBridge({
-      graph_network: vi.fn().mockResolvedValue(exampleNetwork),
-      graph_node_detail: vi.fn().mockResolvedValue(exampleDetail),
-    });
+  it("counts the wiki and lists its most linked notes, and choosing one selects it", async () => {
+    const graphNodeDetail = vi.fn().mockResolvedValue(exampleDetail);
+    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: graphNodeDetail });
     render(
       React.createElement(
         React.Fragment,
@@ -142,33 +139,12 @@ describe("GraphPage + GraphInspector", () => {
       ),
     );
 
-    await screen.findByText("Node", {}, { timeout: 1000 });
-    fireEvent.click(screen.getByText("Filter"));
-    fireEvent.change(screen.getByLabelText("Relation"), { target: { value: "tag" } });
-    await screen.findByText(/2 visible nodes · 1 visible edges/i, {}, { timeout: 1000 });
-    fireEvent.change(screen.getByLabelText("Node type"), { target: { value: "project" } });
-    await screen.findByText(/1 visible nodes · 0 visible edges/i, {}, { timeout: 1000 });
-  });
-
-  it("node selection fetches detail and analysis shows selected rank", async () => {
-    const graphNodeDetail = vi.fn().mockResolvedValue(exampleDetail);
-    const navigate = vi.fn();
-    setBridge({ graph_network: vi.fn().mockResolvedValue(exampleNetwork), graph_node_detail: graphNodeDetail });
-    render(
-      React.createElement(
-        React.Fragment,
-        undefined,
-        React.createElement(GraphPage, { navigate }),
-        React.createElement(GraphInspector, { navigate }),
-      ),
-    );
-
-    await screen.findByText("3 notes, 1 link, 1 tag");
-    selectGraphNode("Node A");
-    await waitFor(() => expect(graphNodeDetail).toHaveBeenCalledWith("Node A"), { timeout: 1000 });
-    await screen.findByText("project", {}, { timeout: 1000 });
-    fireEvent.click(screen.getByText("Analysis"));
-    await screen.findByText(/Node A · degree/i, {}, { timeout: 1000 });
+    fireEvent.click(screen.getByText("Overview"));
+    await screen.findByText("Most linked");
+    expect(screen.getByText("Not linked").nextSibling?.textContent).toBe("1");
+    fireEvent.click(screen.getByRole("button", { name: /^Node A/ }));
+    expect(graphNodeDetail).toHaveBeenCalledWith("Node A");
+    await screen.findByText("Inspected");
   });
 
   it("inspector from a separate bundle sees selections made by the graph page", async () => {
@@ -301,18 +277,5 @@ describe("GraphPage + GraphInspector", () => {
     });
     render(React.createElement(GraphPage, { navigate: vi.fn() }));
     await screen.findByText(/Failed to load graph network: forced network failure/i, {}, { timeout: 1000 });
-  });
-});
-
-describe("deriveGraphAnalysis", () => {
-  it("computes top-degree, distribution and selected summary", () => {
-    const analysis = deriveGraphAnalysis(exampleNetwork.nodes, exampleNetwork.edges, "Node B");
-    expect(analysis.topDegree[0].title).toBe("Node B");
-    expect(analysis.nodeTypeDistribution).toEqual([
-      ["note", 2],
-      ["project", 1],
-    ]);
-    expect(analysis.selected?.title).toBe("Node B");
-    expect(analysis.selected?.rank).toBe(1);
   });
 });
