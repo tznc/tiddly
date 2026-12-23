@@ -24,9 +24,11 @@ export function NewMenu({ listTypes, onCreate }: NewMenuProps): ReactElement {
       modal={false}
       open={open}
       onOpenChange={(next) => {
-        noteTakesFocus.current = false;
         justOpened.current = next;
-        if (next) setTypes(listTypes());
+        if (next) {
+          noteTakesFocus.current = false;
+          setTypes(listTypes());
+        }
         setOpen(next);
       }}
     >
