@@ -1,6 +1,16 @@
 import { createRequire } from "node:module";
 import { beforeEach, describe, expect, it } from "vitest";
-import { createDashboard, renameDashboard, type ActionWiki } from "./dashboard-actions";
+import { HOME_VIEW_TITLE } from "../../template-src/shell-home";
+import {
+  createDashboard,
+  duplicateDashboard,
+  renameDashboard,
+  resetHome,
+  setStartPage,
+  startPage,
+  type ActionWiki,
+} from "./dashboard-actions";
+import { readTiles } from "./dashboard-core";
 
 const require = createRequire(import.meta.url);
 type Tw = { boot: { argv: string[]; boot(callback: () => void): void }; wiki: ActionWiki };
@@ -23,11 +33,13 @@ describe("dashboard actions", () => {
     expect(wiki.getTiddler("New dashboard")?.fields.tags).toEqual(["$:/tags/Dashboard"]);
   });
 
-  it("renames a dashboard", () => {
+  it("renames a dashboard and keeps it as the start page", () => {
     add("Reading", { tags: "$:/tags/Dashboard", text: "T" });
+    setStartPage(wiki, "Reading");
     expect(renameDashboard(wiki, "Reading", " Books ")).toBeNull();
     expect(text("Books")).toBe("T");
     expect(wiki.getTiddler("Reading")).toBeUndefined();
+    expect(text("$:/DefaultTiddlers")).toBe("[[Books]]");
   });
 
   it("refuses a name that is empty, taken or reserved, and changes nothing", () => {
@@ -38,5 +50,40 @@ describe("dashboard actions", () => {
     expect(renameDashboard(wiki, "Reading", "$:/x")).toMatch(/\$:\//);
     expect(text("Reading")).toBe("T");
     expect(text("Shop")).toBe("S");
+  });
+
+  it("copies a dashboard's text as it is, and Home as the tiles it shows now", () => {
+    add("Reading", { tags: "$:/tags/Dashboard", text: "Words\n\n<$tiddly-dashboard/>" });
+    expect(duplicateDashboard(wiki, "Reading", [])).toBe("Reading copy");
+    expect(text("Reading copy")).toBe("Words\n\n<$tiddly-dashboard/>");
+
+    const tiles = [
+      { show: "$:/a", size: "wide" },
+      { list: '[tag["A"]]', title: "It's" },
+    ];
+    expect(duplicateDashboard(wiki, HOME_VIEW_TITLE, tiles)).toBe("Home copy");
+    expect(readTiles(wiki.parseTiddler("Home copy").tree)).toEqual(tiles);
+  });
+
+  it("resets Home without touching a tile's own text", () => {
+    add(HOME_VIEW_TITLE, { text: "changed" });
+    add("Quote", { tags: "$:/tags/HomeWidget $:/tags/HomeWidgetHidden", text: "Less, but better" });
+    resetHome(wiki);
+    expect(wiki.getTiddler(HOME_VIEW_TITLE)).toBeUndefined();
+    expect(wiki.getTiddler("Quote")?.fields).toMatchObject({ tags: ["$:/tags/HomeWidget"], text: "Less, but better" });
+  });
+
+  it("opens the chosen dashboard at start, Home when it is gone, and otherwise leaves the wiki alone", () => {
+    add("Reading", { tags: "$:/tags/Dashboard" });
+    add("Plan", { text: "A note" });
+    const chosen = (defaults: string) => {
+      add("$:/DefaultTiddlers", { text: defaults });
+      return startPage(wiki, ["GettingStarted"]);
+    };
+    expect(chosen("[[Reading]]")).toBe("Reading");
+    expect(chosen("[[Gone]]")).toBe(HOME_VIEW_TITLE);
+    expect(chosen("[[Plan]]")).toBeNull();
+    expect(chosen("[[GettingStarted]]")).toBeNull();
+    expect(chosen("[[Reading]] [[Plan]]")).toBeNull();
   });
 });
