@@ -49,7 +49,7 @@ const collectMessages = () => {
 };
 
 const iframeDisabledPlugins = () => {
-  const src = screen.getByTitle("TiddlyWiki").getAttribute("src") ?? "";
+  const src = screen.getByLabelText("TiddlyWiki").getAttribute("src") ?? "";
   return JSON.parse(new URL(src, "http://localhost").searchParams.get("disabledPlugins") ?? "[]") as string[];
 };
 

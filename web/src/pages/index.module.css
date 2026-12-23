@@ -67,6 +67,26 @@
   margin: 0 10px;
 }
 
+/* On a phone the list wraps, so gaps replace the dots. */
+@media (max-width: 599px) {
+  .platforms {
+    gap: 6px 16px;
+  }
+
+  .platforms li + li::before {
+    content: none;
+  }
+}
+
+.preview {
+  margin-left: 2px;
+  padding: 1px 6px;
+  border-radius: var(--r-pill);
+  box-shadow: inset 0 0 0 1px var(--color-line);
+  font-size: var(--t-label);
+  vertical-align: 1px;
+}
+
 /* The one secondary style: a hairline on the surface, ink text. */
 .secondary {
   border: 0;
