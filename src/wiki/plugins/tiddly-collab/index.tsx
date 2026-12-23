@@ -38,7 +38,7 @@ const reactWidget = (element: (widget: WidgetApi) => ReactElement) =>
       return false;
     }
 
-    destroy(): void {
+    onDestroy(): void {
       this.root?.unmount();
       this.root = null;
     }
