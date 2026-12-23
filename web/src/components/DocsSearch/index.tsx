@@ -1,3 +1,4 @@
+import Head from "@docusaurus/Head";
 import Link from "@docusaurus/Link";
 import Layout from "@theme/Layout";
 import { useState } from "react";
@@ -12,6 +13,9 @@ export default function DocsSearch({ docs }: { docs: SearchDoc[] }) {
       title="Search the documentation"
       description="Search TiddlyWiki guides, hosted service instructions and Tiddly plugin APIs."
     >
+      <Head>
+        <meta name="robots" content="noindex" />
+      </Head>
       <main className={styles.page}>
         <h1>Search the documentation</h1>
         <label htmlFor="docs-query">Find a task, widget or field</label>
