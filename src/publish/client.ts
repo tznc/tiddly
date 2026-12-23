@@ -3,7 +3,8 @@
 // file to its presigned R2 URL from Rust, then commit. Nothing goes live
 // unless every file uploaded.
 
-import { buildInteractiveSite, buildStaticSite, type Fields, type Tw } from "./site";
+import { EXCALIDRAW_TYPE } from "../wiki/plugins/tiddly-excalidraw/excalidraw-core";
+import { buildInteractiveSite, buildStaticSite, selectTiddlers, type Fields, type Tw } from "./site";
 
 export const PUBLIC_ORIGIN = "https://pub.tiddly.app";
 const SIGN_BATCH = 1000;
@@ -20,6 +21,8 @@ export type PublishDeps = {
   /** The app's external TiddlyWiki core, for interactive sites. */
   coreJs: (version: string) => Promise<string>;
   tiddlers: () => Promise<Fields[]>;
+  /** Renders drawing scenes to SVG, leaving out any it cannot render. */
+  drawings: (scenes: string[]) => Promise<Record<string, string>>;
   username: () => Promise<string | null>;
   publishedSlugs: () => Promise<string[]>;
   /** claim_username(), straight to the database. */
@@ -48,6 +51,10 @@ export const publishWiki = async (
   onStep({ step: "building" });
   const tw = deps.tw();
   const tiddlers = await deps.tiddlers();
+  const included = new Set(selectTiddlers(tiddlers, options.excludeTags).included);
+  const scenes = tiddlers
+    .filter((t) => t.type === EXCALIDRAW_TYPE && included.has(t.title ?? ""))
+    .map((t) => t.text ?? "");
   const site = {
     username,
     slug: options.slug,
@@ -55,6 +62,7 @@ export const publishWiki = async (
     excludeTags: options.excludeTags,
     publicOrigin: PUBLIC_ORIGIN,
     home: options.home,
+    drawings: scenes.length > 0 ? await deps.drawings(scenes) : {},
   };
   const { files, appOnly } =
     options.mode === "static"
