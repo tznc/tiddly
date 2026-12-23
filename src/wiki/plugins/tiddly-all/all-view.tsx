@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
+import { ChevronRight } from "lucide-react";
 import { Collapsible } from "radix-ui";
 
 import { Badge } from "../components/ui/badge";
@@ -88,7 +89,7 @@ function AllListRow({ note, navigate }: AllListRowProps): ReactElement {
               className={`shrink-0 text-muted-foreground transition-transform ${open ? "rotate-90" : ""}`}
               aria-hidden
             >
-              ▶
+              <ChevronRight size={14} />
             </span>
             <span className="truncate font-medium text-foreground">{note.title}</span>
           </span>
