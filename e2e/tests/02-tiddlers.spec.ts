@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 import { capture } from "../capture.ts";
 import { tidFiles } from "../disk.ts";
 import { button, wiki } from "../dom.ts";
-import { openNewWiki } from "../flows.ts";
+import { newNote, openNewWiki } from "../flows.ts";
 import { useApp } from "../harness.ts";
 
 const app = useApp("tiddlers");
@@ -17,7 +17,7 @@ test.beforeAll(async () => {
 
 test("New note creates Untitled.tid", async () => {
   const ui = wiki(app.page);
-  await ui.click(button("New note"));
+  await newNote(ui);
   await expect.poll(() => ui.count({ css: frame("Untitled") })).toBe(1);
   await expect.poll(onDisk("Untitled"), { message: "Untitled.tid is written" }).toBeTruthy();
   await capture(app.page, "tiddlers-01-new-note", [
@@ -61,7 +61,7 @@ test("Move to trash removes the file from disk", async () => {
 
 test("renaming a note moves its file and keeps it open", async () => {
   const ui = wiki(app.page);
-  await ui.click(button("New note"));
+  await newNote(ui);
   await expect.poll(() => ui.count({ css: frame("Untitled") })).toBe(1);
   await ui.fill({ css: `${frame("Untitled")} .tc-title` }, "Shopping list");
   await ui.press("Enter");

@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../../src/App";
 import { twPutTiddler, twRenameTiddler } from "../../src/lib/api";
-import { TestWiki } from "../test-utils";
+import { clickNewNote, TestWiki } from "../test-utils";
 
 const findTidFileByTitle = (wiki: TestWiki, title: string): string | null => {
   for (const basename of wiki.listTidBasenames()) {
@@ -126,7 +126,7 @@ describe("tiddly-editor integration", () => {
     wiki = new TestWiki();
     const { iframeQueries, user } = await wiki.open();
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    await clickNewNote(iframeQueries, user);
     await waitFor(() => expect(findTidFileByTitle(wiki!, "Untitled")).toBeTruthy());
 
     await twRenameTiddler("Untitled", "Renamed Note Live");
@@ -146,7 +146,7 @@ describe("tiddly-editor integration", () => {
     wiki = new TestWiki();
     const { iframeQueries, iframeBody, user } = await wiki.open();
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    await clickNewNote(iframeQueries, user);
     await typeBodyAndWait(wiki, iframeBody, user, "Untitled", "river-button-created-body");
 
     await waitFor(() => {
@@ -177,7 +177,7 @@ describe("tiddly-editor integration", () => {
       expect(tw.wiki.getTiddler("Untitled")?.fields?.["editor.readonly"]).toBe("yes");
     });
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    await clickNewNote(iframeQueries, user);
 
     const frame = await waitFor(
       () => {
@@ -212,7 +212,7 @@ describe("tiddly-editor integration", () => {
     wiki = new TestWiki();
     const { iframeQueries, iframeBody, user } = await wiki.open();
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    await clickNewNote(iframeQueries, user);
     await typeBodyAndWait(
       wiki,
       iframeBody,
@@ -366,7 +366,7 @@ describe("tiddly-editor integration", () => {
     wiki = new TestWiki();
     const { iframeQueries, iframeBody, user } = await wiki.open();
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    await clickNewNote(iframeQueries, user);
     await typeBodyAndWait(wiki, iframeBody, user, "Untitled", '<<now "YYYY">> custom-macro');
 
     await waitFor(() => {

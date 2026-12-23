@@ -315,8 +315,7 @@ a {
   color: var(--foreground);
 }
 
-.river-act-active,
-.river-act-new {
+.river-act-active {
   background: color-mix(in srgb, var(--primary) 13%, transparent);
   color: var(--primary);
 }

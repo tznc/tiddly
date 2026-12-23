@@ -2,7 +2,7 @@ import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler } from "../../src/lib/api";
-import { TestWiki, waitForTiddlerSynced } from "../test-utils";
+import { clickNewNote, TestWiki, waitForTiddlerSynced } from "../test-utils";
 
 describe("cmdk integration", () => {
   let wiki: TestWiki | undefined;
@@ -71,8 +71,7 @@ describe("cmdk integration", () => {
       expect(tw.wiki.getTiddler("Untitled")?.fields?.["editor.readonly"]).toBe("yes");
     });
 
-    const newNoteButton = await iframeQueries.findByRole("button", { name: "New note" });
-    await user.click(newNoteButton);
+    await clickNewNote(iframeQueries, user);
 
     await waitFor(() => {
       const frame = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Untitled"]');

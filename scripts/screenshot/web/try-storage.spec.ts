@@ -32,7 +32,8 @@ test("try-storage: an unsaved wiki survives a reload", async ({ page }, info) =>
     ],
   });
 
-  await wiki(page).getByRole("button", { name: "New note" }).click();
+  await wiki(page).getByRole("button", { name: "New…" }).click();
+  await wiki(page).getByRole("menuitem", { name: "Note", exact: true }).click();
   await wiki(page).getByRole("textbox").first().click();
   await page.keyboard.type(NOTE);
   await expect.poll(() => savedFiles(page), { timeout: 15_000 }).toContain(NOTE);

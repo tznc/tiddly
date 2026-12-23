@@ -33,7 +33,7 @@ Create Reading list first. To remove the link, remove the tag or disable the con
 
 ## Note types
 
-Tag a tiddler `$:/tags/tiddly/note-type` to offer a kind of note. The [command palette](../plugins/tiddly-cmdk.md) lists every kind. A disabled pack's kinds disappear.
+Tag a tiddler `$:/tags/tiddly/note-type` to offer a kind of note. The **New…** menu in the header and the [command palette](../plugins/tiddly-cmdk.md) list every kind. A disabled pack's kinds disappear.
 
 | Field | Meaning |
 | --- | --- |

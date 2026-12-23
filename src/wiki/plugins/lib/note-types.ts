@@ -5,6 +5,8 @@
  */
 
 export const NOTE_TYPE_TAG = "$:/tags/tiddly/note-type";
+/** Window event that asks the shell for a new note; `detail` is the kind's id. */
+export const NEW_NOTE_EVENT = "tiddly-ui-new-note";
 
 const FIELD_PREFIX = "new-";
 const NAME_MAX = 40;

@@ -46,7 +46,7 @@ Built-in parts carry `data-tiddly-part` attributes. Hide one with a stylesheet t
 
 Parts: `sidebar:<view>` for each sidebar entry (`home`, `inbox`, `reminders`, `review`,
 `journal`, `all`, `calendar`, `zettelkasten`, `trees`, `canvas`, `workflows`, `board`,
-`trash`, `settings`), `header:controls`, `header:search`, `inbox:tabs`, `inbox:count`,
+`trash`, `settings`), `header:controls`, `header:search`, `header:new`, `inbox:tabs`, `inbox:count`,
 `inbox:list`, `inbox:item` (with `data-tiddly-title`), `board:column:<name>` (`todo`,
 `running`, `needs-input`, `done`) and `board:card` (with `data-tiddly-status`). Anchor
 containers carry `data-tiddly-anchor="<name>"`. Inbox items set inline styles, so override

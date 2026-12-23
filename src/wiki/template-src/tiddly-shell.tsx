@@ -18,7 +18,6 @@ import {
   Menu,
   Moon,
   Network,
-  Plus,
   Rows3,
   Search,
   Settings,
@@ -31,6 +30,7 @@ import {
 
 import { runPreview } from "./plugin-preview";
 import { Anchor } from "../plugins/components/anchor";
+import { NewMenu } from "../plugins/components/new-menu";
 import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
 import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
@@ -112,6 +112,8 @@ import {
   SidebarSeparator,
   useSidebar,
 } from "../../components/sidebar";
+import { focusNote } from "../plugins/lib/focus-note";
+import { createNote, listNoteTypes, NEW_NOTE_EVENT, type NoteType, type NoteTypeTw } from "../plugins/lib/note-types";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
@@ -196,6 +198,7 @@ interface HeaderProps {
   navigate: (title: string) => void;
   navigateOpenSolo: (title: string) => void;
   openCmdk: () => void;
+  createFromType: (type: NoteType) => boolean;
   switchToMainWiki: () => Promise<void>;
   switchToSubwiki: (id: string) => Promise<void>;
   configureActiveSubwiki: () => Promise<void>;
@@ -248,7 +251,6 @@ type HeaderSubwikiRecord = {
 interface RiverHeaderProps {
   openCount: number;
   workspaceCount: number;
-  createNewNote: () => void;
   onFilterChange: (mode: RiverFilterMode) => void;
   onSortChange: (mode: RiverSortMode) => void;
   filterEnabled: boolean;
@@ -268,6 +270,7 @@ function Header({
   navigate: _navigate,
   navigateOpenSolo,
   openCmdk,
+  createFromType,
   switchToMainWiki,
   switchToSubwiki,
   configureActiveSubwiki,
@@ -543,6 +546,7 @@ function Header({
       </nav>
       <div className="tb-spacer" />
       <Anchor name="header-actions" className="tb-anchor [-webkit-app-region:no-drag]" />
+      <NewMenu listTypes={() => listNoteTypes($tw.wiki)} onCreate={createFromType} />
       <div
         className="tb-seg [-webkit-app-region:no-drag]"
         role="group"
@@ -558,7 +562,7 @@ function Header({
             onClick={() => navigateOpenSolo(GRAPH_VIEW_TITLE)}
           >
             <DocIcon />
-            <span>Graph</span>
+            <span className="max-md:hidden">Graph</span>
           </button>
         )}
         {canToggleColorScheme && (
@@ -963,7 +967,6 @@ function Header({
 function RiverHeader({
   openCount,
   workspaceCount,
-  createNewNote,
   onFilterChange,
   onSortChange,
   filterEnabled,
@@ -1181,15 +1184,6 @@ function RiverHeader({
         </div>
         <button className="river-act" type="button" title="More" aria-label="More actions">
           <MoreIcon />
-        </button>
-        <button
-          className="river-act river-act-new"
-          type="button"
-          title="New note"
-          aria-label="New note"
-          onClick={createNewNote}
-        >
-          <PlusIcon />
         </button>
       </div>
     </div>
@@ -1955,14 +1949,11 @@ function MoreIcon() {
   return <Ellipsis aria-hidden size={13} />;
 }
 
-function PlusIcon() {
-  return <Plus aria-hidden size={13} />;
-}
-
 const RIVER_FILTER_MODE_TITLE = "$:/state/tiddly-ui/river/filter";
 const RIVER_SORT_MODE_TITLE = "$:/state/tiddly-ui/river/sort";
 const RIVER_FILTER_BACKUP_TITLE = "$:/state/tiddly-ui/river/filter-backup";
 const RIVER_STORY_TITLE = "$:/StoryList";
+const HISTORY_TITLE = "$:/HistoryList";
 const GRAPH_LOCKED_BODY_CLASS = "tiddly-graph-locked";
 const GRAPH_LOCK_STATE_TITLE = "$:/state/tiddly-ui/graph/locked";
 
@@ -1993,7 +1984,6 @@ function applyGraphLockedUi(locked: boolean): void {
     else element.removeAttribute("hidden");
   });
   const buttonSelectors = [
-    'button[aria-label="New note"]',
     'button[aria-label="Filter"]',
     'button[aria-label="Sort"]',
     'button[aria-label="More actions"]',
@@ -2175,7 +2165,7 @@ class ReactWidget extends BaseWidget {
 // ─── Header widget ──────────────────────────────────────────────────────────
 
 class HeaderWidget extends ReactWidget {
-  private hasNavigateOpenSoloListener = false;
+  private hasListeners = false;
 
   private onNavigateOpenSolo = (event: Event): void => {
     const detail = (event as CustomEvent<{ title?: unknown }>).detail;
@@ -2184,24 +2174,52 @@ class HeaderWidget extends ReactWidget {
     this.navigateOpenSolo(title);
   };
 
-  private ensureNavigateOpenSoloListener = (): void => {
-    if (this.hasNavigateOpenSoloListener) return;
+  /** The command palette asks for a new note by its kind. */
+  private onNewNote = (event: Event): void => {
+    const id = (event as CustomEvent<string>).detail;
+    const type = listNoteTypes($tw.wiki).find((entry) => entry.id === id);
+    if (type) this.createFromType(type);
+  };
+
+  private ensureListeners = (): void => {
+    if (this.hasListeners) return;
     window.addEventListener(NAVIGATE_OPEN_SOLO_EVENT, this.onNavigateOpenSolo as EventListener);
-    this.hasNavigateOpenSoloListener = true;
+    window.addEventListener(NEW_NOTE_EVENT, this.onNewNote);
+    this.hasListeners = true;
   };
 
   execute(): void {
-    this.ensureNavigateOpenSoloListener();
+    this.ensureListeners();
     super.execute();
   }
 
   onDestroy(): void {
-    if (this.hasNavigateOpenSoloListener) {
+    if (this.hasListeners) {
       window.removeEventListener(NAVIGATE_OPEN_SOLO_EVENT, this.onNavigateOpenSolo as EventListener);
-      this.hasNavigateOpenSoloListener = false;
+      window.removeEventListener(NEW_NOTE_EVENT, this.onNewNote);
+      this.hasListeners = false;
     }
     super.onDestroy();
   }
+
+  /** Creates a note of this kind and opens it. Returns true when the note takes the focus. */
+  private createFromType = (type: NoteType): boolean => {
+    const { wiki } = $tw;
+    // The graph page allows no other tiddler beside it, so leave it before opening one.
+    if (isGraphLocked(getStoryTitles(wiki))) {
+      writeStringState(GRAPH_LOCK_STATE_TITLE, "");
+      this.dispatchEvent({ type: "tm-close-tiddler", param: GRAPH_VIEW_TITLE, tiddlerTitle: GRAPH_VIEW_TITLE });
+    }
+    const topBefore = getStoryTitles(wiki)[0];
+    const historyBefore = wiki.getTiddler(HISTORY_TITLE);
+    const created = createNote($tw as unknown as NoteTypeTw, this, type);
+    if (created) this.navigate(created);
+    const top = getStoryTitles(wiki)[0];
+    const navigated = top !== topBefore || wiki.getTiddler(HISTORY_TITLE) !== historyBefore;
+    const title = created ?? (navigated ? top : undefined);
+    if (title) focusNote(document, title, type.focus);
+    return Boolean(title);
+  };
 
   private openCmdk = (): void => {
     window.dispatchEvent(new CustomEvent("tiddly-ui-cmdk-open"));
@@ -2319,6 +2337,7 @@ class HeaderWidget extends ReactWidget {
         navigate={this.navigate}
         navigateOpenSolo={this.navigateOpenSolo}
         openCmdk={this.openCmdk}
+        createFromType={this.createFromType}
         switchToMainWiki={this.switchToMainWiki}
         switchToSubwiki={this.switchToSubwiki}
         configureActiveSubwiki={this.configureActiveSubwiki}
@@ -2356,10 +2375,6 @@ class RiverHeaderWidget extends ReactWidget {
       }
     }
     return [...values].sort((a, b) => normalizeValue(a).localeCompare(normalizeValue(b)));
-  };
-
-  private createNewNote = (): void => {
-    window.dispatchEvent(new CustomEvent("tiddly-ui-new-note"));
   };
 
   private getFilterMode = (): RiverFilterMode => {
@@ -2470,7 +2485,6 @@ class RiverHeaderWidget extends ReactWidget {
       <RiverHeader
         openCount={openCount}
         workspaceCount={workspaceCount}
-        createNewNote={this.createNewNote}
         onFilterChange={this.setFilterMode}
         onSortChange={this.setSortMode}
         filterEnabled={openCount > 0}
