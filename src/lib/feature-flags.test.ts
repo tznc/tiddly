@@ -15,9 +15,9 @@ const dev = { dev: true };
 describe("feature flags", () => {
   afterEach(() => localStorage.clear());
 
-  it("lists boards, kanban, tree, org, collab, cite, canvas and srs as previews, each with a package.json flag", () => {
+  it("lists ai, kanban, tree, org, collab, cite, canvas and srs as previews, each with a package.json flag", () => {
     expect(PREVIEW_FEATURES.map((feature) => feature.id)).toEqual([
-      "boards",
+      "ai",
       "kanban",
       "tree",
       "org",
@@ -56,13 +56,20 @@ describe("feature flags", () => {
     expect(isFeatureEnabled("tree", dev)).toBe(false);
   });
 
+  it("keeps the choice a user made for AI Agents under its old name, until they choose again", () => {
+    localStorage.setItem("tiddly.featurePreview.boards", "true");
+    expect(isFeatureEnabled("ai", release)).toBe(true);
+    setFeatureEnabled("ai", false);
+    expect(isFeatureEnabled("ai", release)).toBe(false);
+  });
+
   it("keeps the board for people who turned Agent board on before boards had their own switch", () => {
     expect(isFeatureEnabled("kanban", release)).toBe(false);
-    setFeatureEnabled("boards", true);
+    localStorage.setItem("tiddly.featurePreview.boards", "true");
     expect(isFeatureEnabled("kanban", release)).toBe(true);
     setFeatureEnabled("kanban", false);
     expect(isFeatureEnabled("kanban", release)).toBe(false);
-    expect(isFeatureEnabled("boards", release)).toBe(true);
+    expect(isFeatureEnabled("ai", release)).toBe(true);
   });
 
   it("ignores a stored value that is not true or false", () => {
@@ -86,7 +93,7 @@ describe("feature flags", () => {
   });
 
   it("disables the plugins of previews that are off", () => {
-    setFeatureEnabled("boards", false);
+    setFeatureEnabled("ai", false);
     setFeatureEnabled("cite", false);
     expect(previewDisabledPlugins(dev)).toEqual(["$:/plugins/tiddly-ai", "$:/plugins/tiddly-cite"]);
   });
