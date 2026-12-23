@@ -208,6 +208,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     return draftRef.current.trim() || $tw.wiki.getTiddlerText(card.title, "").trim() ? null : card;
   };
 
+  /** Runs when the text loses focus. The focus stays where it went, so the next keys do not reach the board. */
   const commitEdit = (): void => {
     if (!editingTitle) return;
     const unused = unusedNewCard();
@@ -216,7 +217,6 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
       select(unused.from);
     } else saveDraft();
     setEditingTitle(null);
-    focusBoard();
   };
 
   /** Ends the edit when focus leaves both the text and the toolbar. */
@@ -366,7 +366,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
       // Without text there is nothing to go on from, so pressing the keys again leaves no row of empty cards.
       if (editingTitle && draftRef.current.trim() !== "") addSiblingAfter(editingTitle);
     },
-    commitEdit,
+    leaveEditor: focusBoard,
     editBlur: handleEditBlur,
     leaveToToolbar: focusToolbar,
     hover,
@@ -467,7 +467,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 interface CardHandlers {
   addChild: (parent: string) => void;
   addAfterEdited: () => void;
-  commitEdit: () => void;
+  leaveEditor: () => void;
   editBlur: (event: ReactFocusEvent<HTMLElement>) => void;
   leaveToToolbar: () => void;
   hover: (title: string | null) => void;
@@ -591,7 +591,7 @@ const Card = memo(function Card({ title, text, selected, editing, dimmed, handle
               if (!event.repeat) board().addAfterEdited();
             } else if (event.key === "Escape") {
               event.preventDefault();
-              board().commitEdit();
+              board().leaveEditor();
             }
           }}
           onBlur={(event) => board().editBlur(event)}

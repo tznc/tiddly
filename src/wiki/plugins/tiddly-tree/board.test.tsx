@@ -680,6 +680,27 @@ describe("Board: leaving a card and the board", () => {
     expect(texts()).toEqual(["Beta", "Gamma"]);
   });
 
+  it("leaves the focus where the user clicked outside the board, and saves the card", async () => {
+    const { user, board, texts } = await setup(true);
+    const takeFocus = vi.spyOn(board, "focus");
+    const outside = document.body.appendChild(document.createElement("textarea"));
+    await user.keyboard("!");
+    await user.click(outside);
+    expect(takeFocus).not.toHaveBeenCalled();
+    await user.keyboard("note{Backspace}{Enter}");
+    expect(document.activeElement).toBe(outside);
+    expect(outside.value).toBe("not\n");
+    expect(texts()).toEqual(["Alpha!", "Beta", "Gamma"]);
+    outside.remove();
+  });
+
+  it("returns the focus to the board when a key ends the edit", async () => {
+    const { user, board, texts } = await setup(true);
+    await user.keyboard("!{Escape}");
+    expect(document.activeElement).toBe(board);
+    expect(texts()).toEqual(["Alpha!", "Beta", "Gamma"]);
+  });
+
   it("deletes one card for one press, however long the key is held", async () => {
     const { board, texts } = await setup();
     fireEvent.keyDown(board, { key: "Backspace" });
