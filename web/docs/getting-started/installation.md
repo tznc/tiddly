@@ -9,7 +9,7 @@ Tiddly runs on macOS, Windows, Linux, iOS and Android.
 
 ## Download
 
-Get Tiddly for your system from the [download page](/download/). On iOS, install Tiddly from the App Store. On Android, install it from Google Play or from the APK file.
+Get Tiddly for your system from the [download page](/download/). The iOS and Android apps are in preview. On Android, install Tiddly from the APK file. The App Store and Google Play listings are not live yet.
 
 ## Open a wiki
 

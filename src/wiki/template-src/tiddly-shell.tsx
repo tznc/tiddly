@@ -24,12 +24,14 @@ import {
   SquareTerminal,
   Sun,
   Trash2,
+  Waypoints,
   Workflow,
   Zap,
 } from "lucide-react";
 
 import { runPreview } from "./plugin-preview";
 import { Anchor } from "../plugins/components/anchor";
+import { installConfirmDialog } from "../plugins/components/confirm-dialog";
 import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
 import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
@@ -70,7 +72,7 @@ import { CANVAS_OPEN_STATE_TITLE, CANVAS_PANE_TITLE } from "../plugins/tiddly-ca
 import { openCanvasPane } from "../plugins/tiddly-canvas/canvas-wiki";
 import { TREE_VIEW_TITLE } from "../plugins/tiddly-tree/tree-core";
 import { WORKFLOWS_VIEW_TITLE } from "../plugins/tiddly-workflows/shared";
-import { GraphInspector } from "../plugins/tiddly-graph/graph";
+import { GraphInspector, useGraphSelectionCount } from "../plugins/tiddly-graph/graph";
 import { AiActionsMenu } from "../plugins/tiddly-ai/actions-menu";
 import { AgentDock, PLUGIN_INSTRUCTIONS, WIKI_SYSTEM_PROMPT } from "../plugins/tiddly-ai/agent-dock";
 import { AgentBoard, BOARD_VIEW_TITLE } from "../plugins/tiddly-ai/board";
@@ -87,6 +89,7 @@ import {
   saveOrchestrator,
 } from "../plugins/tiddly-ai/orchestrator";
 import { installTiddlyAi, type AiProvider, type TiddlyAiApi } from "../plugins/tiddly-ai/client";
+import { openTodaysJournal, todaysJournalTitle } from "../plugins/tiddly-inbox/journal-entry";
 import { listJournalTitles } from "../plugins/tiddly-inbox/journal-list";
 import { listInboxTitles } from "../plugins/tiddly-inbox/inbox-core";
 import { JournalManagerWidget } from "../plugins/tiddly-inbox/journal-manager-widget";
@@ -95,8 +98,10 @@ import { Badge } from "../plugins/components/ui/badge";
 import { Button } from "../plugins/components/ui/button";
 import { Card, CardContent, CardHeader } from "../plugins/components/ui/card";
 import { Popover, PopoverContent, PopoverTrigger } from "../plugins/components/ui/popover";
+import { canPublish, openPublish, PUBLISH_LABEL } from "../plugins/lib/publish-entry";
 import { Tabs, TabsTrigger } from "../plugins/components/ui/tabs";
 import { useIsMobile } from "../plugins/hooks/use-mobile";
+import { confirmInWiki } from "../plugins/lib/confirm";
 import { cn } from "../plugins/lib/utils";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "../../components/sheet";
 import {
@@ -111,6 +116,8 @@ import {
   SidebarSeparator,
   useSidebar,
 } from "../../components/sidebar";
+import { revealDetailsPanel, useDetailsPanelOpen } from "./details-panel";
+import { DetailsPanelToggle } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
@@ -504,6 +511,18 @@ function Header({
               >
                 Create sub wiki…
               </button>
+              {canPublish() && (
+                <button
+                  className="river-menu-item"
+                  type="button"
+                  onClick={() => {
+                    setMenuOpen(false);
+                    openPublish();
+                  }}
+                >
+                  {PUBLISH_LABEL}
+                </button>
+              )}
               {activeSubwikiId && (
                 <button
                   className="river-menu-item"
@@ -521,6 +540,8 @@ function Header({
                   className="river-menu-item"
                   type="button"
                   onClick={() => {
+                    // This item goes away with the menu, so the focus returns to the menu button.
+                    menuRootRef.current?.querySelector("button")?.focus();
                     setMenuOpen(false);
                     void deleteActiveSubwiki();
                   }}
@@ -556,7 +577,7 @@ function Header({
             title="Graph"
             onClick={() => navigateOpenSolo(GRAPH_VIEW_TITLE)}
           >
-            <DocIcon />
+            <GraphIcon />
             <span>Graph</span>
           </button>
         )}
@@ -588,6 +609,7 @@ function Header({
         <span>Search, jump, or run a command…</span>
         <span className="kbd">⌘K</span>
       </button>
+      {!isMobile && <DetailsPanelToggle hasDetails={inspectedTitle($tw.wiki, currentTiddler) !== ""} />}
       {createOpen && (
         <div
           style={{
@@ -1703,13 +1725,31 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
   }
 };
 
+/** The panel is the only place that shows a selected node, so selecting one brings a hidden panel back. */
+function GraphSelectionReveal(): null {
+  const count = useGraphSelectionCount();
+  const seen = useRef(count);
+  useEffect(() => {
+    if (count === seen.current) return;
+    seen.current = count;
+    // Not in the effect itself: revealing flushes a render, which React does not allow there.
+    queueMicrotask(revealDetailsPanel);
+  }, [count]);
+  return null;
+}
+
 /** The right-hand pane on desktop; on a phone, a sheet opened from a tiddler's More menu. */
 function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement | null {
   const isMobile = useIsMobile();
+  const isOpen = useDetailsPanelOpen();
   const title = inspectedTitle($tw.wiki, (isMobile && detailsTitle) || focusedTitle);
   if (!isMobile)
     return title ? (
-      <InspectorPanel focusedTitle={title} navigate={navigate} className="w-[304px] shrink-0 border-l" />
+      // Hidden, not unmounted, so the panel comes back on the tab it was on.
+      <div className={cn("h-full", isOpen ? "flex" : "hidden")}>
+        {title === GRAPH_VIEW_TITLE && <GraphSelectionReveal />}
+        <InspectorPanel focusedTitle={title} navigate={navigate} className="w-[304px] shrink-0 border-l" />
+      </div>
     ) : null;
   return (
     <Sheet open={detailsTitle !== "" && title !== ""} onOpenChange={(open) => !open && closeDetails()}>
@@ -1856,6 +1896,14 @@ function DocIcon() {
   return (
     <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
       <FileText aria-hidden />
+    </span>
+  );
+}
+
+function GraphIcon() {
+  return (
+    <span className="grid size-[14px] shrink-0 place-items-center text-muted-foreground [&_svg]:size-[13px]">
+      <Waypoints aria-hidden />
     </span>
   );
 }
@@ -2238,18 +2286,23 @@ class HeaderWidget extends ReactWidget {
     const bridge = (
       window as typeof window & {
         __TW_TAURI_BRIDGE__?: {
-          subwiki_list?: () => Promise<{ activeSubwikiId?: string | null }>;
+          subwiki_list?: () => Promise<{ activeSubwikiId?: string | null; subwikis?: HeaderSubwikiRecord[] }>;
           subwiki_delete?: (id: string) => Promise<void>;
         };
       }
     ).__TW_TAURI_BRIDGE__;
     if (!bridge?.subwiki_list || !bridge.subwiki_delete) return;
     const list = await bridge.subwiki_list();
-    const activeId = list.activeSubwikiId;
-    if (!activeId) return;
-    const proceed = window.confirm("Delete active subwiki? This removes the subwiki folder from disk.");
-    if (!proceed) return;
-    await bridge.subwiki_delete(activeId);
+    const active = list.subwikis?.find((entry) => entry.id === list.activeSubwikiId);
+    if (!active) return;
+    const confirmed = await confirmInWiki({
+      title: `Delete the subwiki “${active.name}”?`,
+      text: "This permanently deletes its folder and every note in it.",
+      action: "Delete subwiki",
+    });
+    if (!confirmed) return;
+    const { subwikis } = await bridge.subwiki_list();
+    if (subwikis?.some((entry) => entry.id === active.id)) await bridge.subwiki_delete(active.id);
     reloadPage();
   };
 
@@ -2466,20 +2519,23 @@ class RiverHeaderWidget extends ReactWidget {
 class SidebarWidget extends ReactWidget {
   private openJournal = (): void => {
     const wiki = $tw.wiki;
+    const titles = listJournalTitles(wiki, $tw.utils.formatDateString.bind($tw.utils));
+    if (titles.length === 0) {
+      openTodaysJournal($tw, this.navigateOpenSolo);
+      return;
+    }
     const prevMode = wiki.getTiddler(JOURNAL_MODE_STATE_TITLE);
     wiki.addTiddler(new $tw.Tiddler(prevMode, { title: JOURNAL_MODE_STATE_TITLE, text: "yes" }));
     const prevPage = wiki.getTiddler("$:/state/tiddly-ui/journal/page");
     wiki.addTiddler(new $tw.Tiddler(prevPage, { title: "$:/state/tiddly-ui/journal/page", text: "1" }));
-    const titles = listJournalTitles(wiki, $tw.utils.formatDateString.bind($tw.utils));
-    const first = titles[0];
-    if (first) this.navigateOpenSolo(first);
-    else this.navigateOpenSolo(HOME_VIEW_TITLE);
+    this.navigateOpenSolo(titles[0]);
   };
 
   protected renderReact(): ReactElement {
     const wiki = $tw.wiki;
     const activeTiddler = wiki.filterTiddlers("[list[$:/StoryList]]")[0] ?? "";
-    const journalMode = wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "").trim() === "yes";
+    const journalMode =
+      wiki.getTiddlerText(JOURNAL_MODE_STATE_TITLE, "").trim() === "yes" || activeTiddler === todaysJournalTitle($tw);
     const inboxCount = listInboxTitles(wiki).length;
     const remindersStore = parseReminderStore(wiki.getTiddlerText(REMINDERS_STORE_TITLE, ""));
     const remindersCount =
@@ -2600,6 +2656,7 @@ if ($tw.browser) {
   exports["tiddly-agent-board"] = AgentBoardWidget;
   exports["tiddly-agent-dock"] = AgentDockWidget;
   watchAgentBoard(installTiddlyAi($tw));
+  installConfirmDialog();
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
   installPluginTools(window, $tw as unknown as Parameters<typeof installPluginTools>[1]);
   installMarkdownConvert(window, $tw as unknown as Parameters<typeof installMarkdownConvert>[1]);
