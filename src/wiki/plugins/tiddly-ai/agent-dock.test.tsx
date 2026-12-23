@@ -48,7 +48,7 @@ const windows = () => screen.queryAllByRole("region");
 const list = () => within(screen.getByRole("list", { name: "Agent chats" }));
 const expandDock = async (user: ReturnType<typeof userEvent.setup>) => {
   if (!screen.queryByRole("list", { name: "Agent chats" }))
-    await user.click(screen.getByRole("button", { name: /^Agents/ }));
+    await user.click(screen.getByRole("button", { name: /^AI Agents/ }));
 };
 const newChat = async (user: ReturnType<typeof userEvent.setup>) => {
   await expandDock(user);
@@ -64,7 +64,7 @@ afterEach(() => cleanup());
 describe("AgentDock", () => {
   it("starts as a collapsed bar and expands to the chat list above the always-open orchestrator", async () => {
     const { user } = setup();
-    const toggle = screen.getByRole("button", { name: /^Agents/ });
+    const toggle = screen.getByRole("button", { name: /^AI Agents/ });
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByRole("list", { name: "Agent chats" })).toBeNull();
     expect(windows()).toHaveLength(0);
@@ -98,7 +98,7 @@ describe("AgentDock", () => {
     expect(chat.getByRole("button", { name: "Stop" })).toBeTruthy();
     expect(list().getByRole("status", { name: "Working" })).toBeTruthy();
     expect(chat.getByRole("status", { name: "Working" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Agents/ }).querySelector('[role="status"]')).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^AI Agents/ }).querySelector('[role="status"]')).toBeTruthy();
     await act(async () =>
       runs[0].resolve({ text: "Done.", providerSessionId: "s1", costUsd: null, editedFiles: false }),
     );
@@ -350,7 +350,7 @@ describe("AgentDock", () => {
 
     it("counts them in the collapsed bar and opens a task's chat from the list", async () => {
       const { user } = waiting([]);
-      expect(screen.getByRole("button", { name: /^Agents/ }).textContent).toContain("1 needs input");
+      expect(screen.getByRole("button", { name: /^AI Agents/ }).textContent).toContain("1 needs input");
       await expandDock(user);
       const tasks = within(screen.getByRole("list", { name: "Needs your input" }));
       await user.click(tasks.getByRole("button", { name: "Pick name" }));
@@ -391,7 +391,7 @@ describe("AgentDock", () => {
     const { rerender } = render(dock(onOpenBoard));
     const user = userEvent.setup();
     const names = () => screen.getAllByRole("button").map((button) => button.getAttribute("aria-label"));
-    const toggle = screen.getByRole("button", { name: /^Agents/ });
+    const toggle = screen.getByRole("button", { name: /^AI Agents/ });
 
     expect(names()).toEqual([null, "Agent board", "Expand agents"]);
     await user.click(screen.getByRole("button", { name: "Agent board" }));
@@ -415,7 +415,7 @@ describe("AgentDock", () => {
     const user = userEvent.setup();
     await user.click(screen.getByRole("button", { name: "Expand agents" }));
     await user.click(screen.getByRole("button", { name: "Agent board" }));
-    expect(screen.getByRole("button", { name: /^Agents/ }).getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("button", { name: /^AI Agents/ }).getAttribute("aria-expanded")).toBe("false");
     vi.unstubAllGlobals();
   });
 });
