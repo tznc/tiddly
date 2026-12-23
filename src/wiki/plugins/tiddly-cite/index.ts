@@ -57,23 +57,19 @@ class CiteWidget extends BaseWidget {
     }
     const wiki = this.wiki as {
       getTiddlerText(title: string, fallback?: string): string;
-      getTiddler(
-        title: string,
-      ): { fields: Record<string, unknown> } | undefined;
+      getTiddler(title: string): { fields: Record<string, unknown> } | undefined;
     };
     if (!api?.cite_render) {
       const cached = cachedIntext(
         items,
-        (title) =>
-          wiki.getTiddler(title)?.fields["cite-intext"] as string | undefined,
+        (title) => wiki.getTiddler(title)?.fields["cite-intext"] as string | undefined,
       );
       if (cached) span.textContent = cached;
       return;
     }
     if (items.length === 0) return;
     const style = wiki.getTiddlerText(STYLE_CONFIG, "").trim();
-    const field: FieldReader = (title, name) =>
-      wiki.getTiddler(title)?.fields[name] as string | undefined;
+    const field: FieldReader = (title, name) => wiki.getTiddler(title)?.fields[name] as string | undefined;
     queueFor(api as CiteBridge, style, field)
       .request(this.getVariable("currentTiddler"), items)
       .then(({ html, missing, warning }) => {
@@ -98,11 +94,7 @@ class CiteWidget extends BaseWidget {
 
   refresh(changedTiddlers: Record<string, boolean>): boolean {
     const changedAttributes = this.computeAttributes();
-    if (
-      changedTiddlers[STYLE_CONFIG] ||
-      changedAttributes.source ||
-      changedAttributes.items
-    ) {
+    if (changedTiddlers[STYLE_CONFIG] || changedAttributes.source || changedAttributes.items) {
       this.refreshSelf();
       return true;
     }

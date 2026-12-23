@@ -38,10 +38,6 @@ describe("tiddly-docs shell wrappers", () => {
     await bridge.docs_formats();
     await bridge.docs_render(request, "html");
     await bridge.docs_export(request, ["pdf"], "/out", "Paper");
-    expect(invoke.mock.calls.map(([name]) => name)).toEqual([
-      "docs_formats",
-      "docs_render",
-      "docs_export",
-    ]);
+    expect(invoke.mock.calls.map(([name]) => name)).toEqual(["docs_formats", "docs_render", "docs_export"]);
   });
 });

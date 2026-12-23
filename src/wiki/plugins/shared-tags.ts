@@ -17,9 +17,7 @@ interface MutableTagTreeNode {
 
 export function parseTwList(value: unknown): string[] {
   if (Array.isArray(value)) {
-    return value
-      .map((item) => String(item).trim())
-      .filter(Boolean);
+    return value.map((item) => String(item).trim()).filter(Boolean);
   }
   if (typeof value !== "string") return [];
 
@@ -61,7 +59,10 @@ export function buildTagTree(tagToTitles: Map<string, string[]>): TagTreeNode[] 
     const cleanTag = fullTag.trim();
     if (!cleanTag) continue;
 
-    const segments = cleanTag.split("/").map((seg) => seg.trim()).filter(Boolean);
+    const segments = cleanTag
+      .split("/")
+      .map((seg) => seg.trim())
+      .filter(Boolean);
     if (segments.length === 0) continue;
 
     let currentMap = roots;

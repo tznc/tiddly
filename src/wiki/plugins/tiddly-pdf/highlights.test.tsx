@@ -56,7 +56,12 @@ describe("selectionOnPage", () => {
     range.setStart(from, 0);
     range.setEnd(to, 8);
     range.getClientRects = () => rects as unknown as DOMRectList;
-    return { isCollapsed: false, rangeCount: 1, getRangeAt: () => range, toString: () => " selected " } as unknown as Selection;
+    return {
+      isCollapsed: false,
+      rangeCount: 1,
+      getRangeAt: () => range,
+      toString: () => " selected ",
+    } as unknown as Selection;
   };
 
   it("returns the page, normalized line rects and the quote", () => {

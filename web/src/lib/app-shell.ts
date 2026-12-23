@@ -95,10 +95,13 @@ export const inlineScriptHashes = async (html: string): Promise<string[]> => {
  * Cloudflare Pages `_headers`: the CSP and noindex on each app page. Paths are
  * exact, so the files below /app/ (the wiki iframe) keep the site defaults.
  */
+// Build assets carry a content hash in their names, so they never change in place.
+const IMMUTABLE_ASSETS = "/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n";
+
 export const pagesHeaders = (appRoutes: readonly string[], scriptHashes: readonly string[]): string =>
+  IMMUTABLE_ASSETS +
   [APP_SHELL_BASE, ...appRoutes.map((route) => (route.endsWith("/*") ? route : `${route}/`))]
     .map(
-      (path) =>
-        `${path}\n  Content-Security-Policy: ${contentSecurityPolicy(scriptHashes)}\n  X-Robots-Tag: noindex\n`,
+      (path) => `${path}\n  Content-Security-Policy: ${contentSecurityPolicy(scriptHashes)}\n  X-Robots-Tag: noindex\n`,
     )
     .join("");

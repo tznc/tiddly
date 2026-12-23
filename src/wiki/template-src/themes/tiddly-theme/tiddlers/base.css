@@ -265,7 +265,6 @@ a {
   padding: 0;
 }
 
-
 .river-hd {
   display: flex;
   align-items: center;
@@ -294,7 +293,9 @@ a {
 .river-tab.active {
   background: var(--card);
   color: var(--foreground);
-  box-shadow: 0 0 0 0.5px var(--input), 0 1px 2px rgba(0, 0, 0, 0.04);
+  box-shadow:
+    0 0 0 0.5px var(--input),
+    0 1px 2px rgba(0, 0, 0, 0.04);
 }
 
 .river-tab svg {
@@ -622,4 +623,40 @@ body.tc-body.tiddly-graph-locked button[aria-label="Move to trash"] {
 .tiddly-nav-item:hover {
   background: var(--sidebar-accent);
   color: var(--sidebar-accent-foreground);
+}
+
+@media (min-width: 768px) {
+  .tiddly-phone-only {
+    display: none;
+  }
+}
+
+@media (max-width: 767px) {
+  /* Long titles push the toolbar, and its More menu, to a second row instead of off screen. */
+  .tc-titlebar,
+  .tc-tiddler-controls {
+    flex-wrap: wrap;
+  }
+
+  .tc-tiddler-controls .tc-drop-down {
+    max-height: 60vh;
+    overflow-y: auto;
+    padding: 4px;
+    background: var(--popover);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+
+  .tc-tiddler-controls .tc-drop-down button {
+    display: flex;
+    justify-content: flex-start;
+    gap: 8px;
+    width: 100%;
+    height: 40px;
+    padding: 0 12px;
+  }
+
+  .tc-tiddler-controls .tc-drop-down .tc-btn-text {
+    display: inline;
+  }
 }

@@ -31,7 +31,14 @@ export function ClipScene({ clip, track, eyebrow, title, mute, hue }: ClipSceneP
   return (
     <AbsoluteFill>
       <Backdrop hue={hue} />
-      <Headline eyebrow={eyebrow} title={title} mute={mute} inline size={50} style={{ position: "absolute", left: 260, top: 28 }} />
+      <Headline
+        eyebrow={eyebrow}
+        title={title}
+        mute={mute}
+        inline
+        size={50}
+        style={{ position: "absolute", left: 260, top: 28 }}
+      />
       <div
         style={{
           position: "absolute",

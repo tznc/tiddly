@@ -7,15 +7,7 @@ import { destToPage, flattenOutline, type OutlineEntry } from "./outline-core";
 const THUMB_WIDTH = 110;
 
 /** Outline and page thumbnails beside the pages; both jump the viewer to a page. */
-export const PdfSidebar = ({
-  doc,
-  page,
-  onGo,
-}: {
-  doc: PDFDocumentProxy;
-  page: number;
-  onGo: (n: number) => void;
-}) => {
+export const PdfSidebar = ({ doc, page, onGo }: { doc: PDFDocumentProxy; page: number; onGo: (n: number) => void }) => {
   const [tab, setTab] = useState<"outline" | "pages">("outline");
   const [outline, setOutline] = useState<OutlineEntry[] | null>(null);
 
@@ -23,9 +15,7 @@ export const PdfSidebar = ({
     let cancelled = false;
     doc.getOutline().then((nodes) => {
       if (cancelled) return;
-      const entries = flattenOutline(
-        nodes as Parameters<typeof flattenOutline>[0],
-      );
+      const entries = flattenOutline(nodes as Parameters<typeof flattenOutline>[0]);
       setOutline(entries);
       if (entries.length === 0) setTab("pages");
     });
@@ -37,10 +27,7 @@ export const PdfSidebar = ({
   return (
     <nav className="tiddly-pdf-sidebar" aria-label="PDF contents">
       <Tabs className="border-b border-border">
-        <TabsTrigger
-          active={tab === "outline"}
-          onClick={() => setTab("outline")}
-        >
+        <TabsTrigger active={tab === "outline"} onClick={() => setTab("outline")}>
           Outline
         </TabsTrigger>
         <TabsTrigger active={tab === "pages"} onClick={() => setTab("pages")}>
@@ -49,16 +36,9 @@ export const PdfSidebar = ({
       </Tabs>
       {tab === "outline" ? (
         <ul className="tiddly-pdf-outline">
-          {outline?.length === 0 && (
-            <li className="p-2 text-sm text-muted-foreground">
-              This PDF has no outline.
-            </li>
-          )}
+          {outline?.length === 0 && <li className="p-2 text-sm text-muted-foreground">This PDF has no outline.</li>}
           {outline?.map((entry, i) => (
-            <li
-              key={`${i}-${entry.title}`}
-              style={{ paddingLeft: 8 + entry.depth * 12 }}
-            >
+            <li key={`${i}-${entry.title}`} style={{ paddingLeft: 8 + entry.depth * 12 }}>
               <button
                 type="button"
                 className="tiddly-pdf-outline-item"
@@ -79,27 +59,12 @@ export const PdfSidebar = ({
   );
 };
 
-const Thumbnails = ({
-  doc,
-  page,
-  onGo,
-}: {
-  doc: PDFDocumentProxy;
-  page: number;
-  onGo: (n: number) => void;
-}) => {
+const Thumbnails = ({ doc, page, onGo }: { doc: PDFDocumentProxy; page: number; onGo: (n: number) => void }) => {
   const listRef = useRef<HTMLDivElement>(null);
   return (
     <div ref={listRef} className="tiddly-pdf-thumbs">
       {Array.from({ length: doc.numPages }, (_, i) => (
-        <Thumb
-          key={i + 1}
-          doc={doc}
-          n={i + 1}
-          current={page === i + 1}
-          onGo={onGo}
-          root={listRef}
-        />
+        <Thumb key={i + 1} doc={doc} n={i + 1} current={page === i + 1} onGo={onGo} root={listRef} />
       ))}
     </div>
   );
@@ -124,15 +89,11 @@ const Thumb = ({
 
   useEffect(() => {
     const el = ref.current;
-    if (!el || typeof IntersectionObserver === "undefined")
-      return setVisible(true);
-    const io = new IntersectionObserver(
-      ([entry]) => entry.isIntersecting && setVisible(true),
-      {
-        root: root.current,
-        rootMargin: "200% 0px",
-      },
-    );
+    if (!el || typeof IntersectionObserver === "undefined") return setVisible(true);
+    const io = new IntersectionObserver(([entry]) => entry.isIntersecting && setVisible(true), {
+      root: root.current,
+      rootMargin: "200% 0px",
+    });
     io.observe(el);
     return () => io.disconnect();
   }, [root]);

@@ -75,7 +75,10 @@ describe("Drawing slash command with embed nodes", () => {
     g.$tw = fakeTw();
     const editor = new TiptapEditor({ extensions: [StarterKit, EmbedBlockSchema], content: "<p>/draw</p>" });
     SLASH_ITEMS.find((entry) => entry.id === "drawing")!.run(editor, { from: 1, to: 6 });
-    expect(editor.getJSON().content?.find((node) => node.type === "embedBlock")?.attrs).toEqual({ title: "Drawing", syntax: "curly" });
+    expect(editor.getJSON().content?.find((node) => node.type === "embedBlock")?.attrs).toEqual({
+      title: "Drawing",
+      syntax: "curly",
+    });
     editor.destroy();
   });
 });

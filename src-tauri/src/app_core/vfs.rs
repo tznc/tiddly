@@ -1,7 +1,11 @@
 //! File system seam under `WikiStore`. `StdFs` is the real disk; a web
 //! build can back the same trait with IndexedDB.
 
-use std::{io, path::{Path, PathBuf}, time::SystemTime};
+use std::{
+    io,
+    path::{Path, PathBuf},
+    time::SystemTime,
+};
 
 /// Size and modification time of a file or directory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,7 +20,8 @@ pub(crate) struct FsMetadata {
 pub(crate) trait Fs: Send + Sync {
     fn read(&self, path: &Path) -> io::Result<Vec<u8>>;
     fn read_to_string(&self, path: &Path) -> io::Result<String> {
-        String::from_utf8(self.read(path)?).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+        String::from_utf8(self.read(path)?)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
     }
     /// Creates or truncates `path`; its parent directory must exist.
     fn write(&self, path: &Path, contents: &[u8]) -> io::Result<()>;
@@ -46,13 +51,25 @@ pub(crate) trait Fs: Send + Sync {
 pub(crate) struct StdFs;
 
 impl Fs for StdFs {
-    fn read(&self, path: &Path) -> io::Result<Vec<u8>> { std::fs::read(path) }
-    fn write(&self, path: &Path, contents: &[u8]) -> io::Result<()> { std::fs::write(path, contents) }
-    fn create_dir_all(&self, path: &Path) -> io::Result<()> { std::fs::create_dir_all(path) }
-    fn remove_file(&self, path: &Path) -> io::Result<()> { std::fs::remove_file(path) }
-    fn remove_dir(&self, path: &Path) -> io::Result<()> { std::fs::remove_dir(path) }
+    fn read(&self, path: &Path) -> io::Result<Vec<u8>> {
+        std::fs::read(path)
+    }
+    fn write(&self, path: &Path, contents: &[u8]) -> io::Result<()> {
+        std::fs::write(path, contents)
+    }
+    fn create_dir_all(&self, path: &Path) -> io::Result<()> {
+        std::fs::create_dir_all(path)
+    }
+    fn remove_file(&self, path: &Path) -> io::Result<()> {
+        std::fs::remove_file(path)
+    }
+    fn remove_dir(&self, path: &Path) -> io::Result<()> {
+        std::fs::remove_dir(path)
+    }
     fn read_dir(&self, path: &Path) -> io::Result<Vec<PathBuf>> {
-        std::fs::read_dir(path)?.map(|entry| entry.map(|entry| entry.path())).collect()
+        std::fs::read_dir(path)?
+            .map(|entry| entry.map(|entry| entry.path()))
+            .collect()
     }
     fn walk_files(&self, root: &Path, keep: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
         walkdir::WalkDir::new(root)
@@ -65,9 +82,15 @@ impl Fs for StdFs {
     }
     fn metadata(&self, path: &Path) -> io::Result<FsMetadata> {
         let meta = std::fs::metadata(path)?;
-        Ok(FsMetadata { len: meta.len(), modified: meta.modified()?, is_dir: meta.is_dir() })
+        Ok(FsMetadata {
+            len: meta.len(),
+            modified: meta.modified()?,
+            is_dir: meta.is_dir(),
+        })
     }
-    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> { std::fs::rename(from, to) }
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
+        std::fs::rename(from, to)
+    }
 }
 
 // The web core (web.rs) keeps its wiki here; the desktop crate uses it in tests.
@@ -136,7 +159,10 @@ mod mem {
         fn remove_file(&self, path: &Path) -> io::Result<()> {
             let mut nodes = self.0.lock().unwrap();
             match nodes.get(path) {
-                Some((Some(_), _)) => { nodes.remove(path); Ok(()) }
+                Some((Some(_), _)) => {
+                    nodes.remove(path);
+                    Ok(())
+                }
                 Some((None, _)) => fail(ErrorKind::IsADirectory, path),
                 None => fail(ErrorKind::NotFound, path),
             }
@@ -144,7 +170,10 @@ mod mem {
         fn remove_dir(&self, path: &Path) -> io::Result<()> {
             let mut nodes = self.0.lock().unwrap();
             match nodes.get(path) {
-                Some((None, _)) if children(&nodes, path).next().is_none() => { nodes.remove(path); Ok(()) }
+                Some((None, _)) if children(&nodes, path).next().is_none() => {
+                    nodes.remove(path);
+                    Ok(())
+                }
                 Some(_) => fail(ErrorKind::DirectoryNotEmpty, path),
                 None => fail(ErrorKind::NotFound, path),
             }
@@ -158,10 +187,13 @@ mod mem {
         }
         fn walk_files(&self, root: &Path, keep: &dyn Fn(&Path) -> bool) -> Vec<PathBuf> {
             let nodes = self.0.lock().unwrap();
-            let below_root = |path: &Path| path.ancestors().take_while(|dir| *dir != root).all(keep);
+            let below_root =
+                |path: &Path| path.ancestors().take_while(|dir| *dir != root).all(keep);
             nodes
                 .iter()
-                .filter(|(path, (bytes, _))| bytes.is_some() && path.starts_with(root) && below_root(path))
+                .filter(|(path, (bytes, _))| {
+                    bytes.is_some() && path.starts_with(root) && below_root(path)
+                })
                 .map(|(path, _)| path.clone())
                 .collect()
         }
@@ -172,20 +204,59 @@ mod mem {
                 None if path.parent().is_none() => (0, SystemTime::UNIX_EPOCH),
                 None => return fail(ErrorKind::NotFound, path),
             };
-            Ok(FsMetadata { len, modified, is_dir: is_dir(&nodes, path) })
+            Ok(FsMetadata {
+                len,
+                modified,
+                is_dir: is_dir(&nodes, path),
+            })
         }
         fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
             let mut nodes = self.0.lock().unwrap();
             if !nodes.contains_key(from) || !has_parent_dir(&nodes, to) {
                 return fail(ErrorKind::NotFound, from);
             }
-            let moved: Vec<PathBuf> = nodes.keys().filter(|path| path.starts_with(from)).cloned().collect();
+            let moved: Vec<PathBuf> = nodes
+                .keys()
+                .filter(|path| path.starts_with(from))
+                .cloned()
+                .collect();
             for path in moved {
                 let node = nodes.remove(&path).expect("listed above");
                 nodes.insert(to.join(path.strip_prefix(from).expect("under from")), node);
             }
             Ok(())
         }
+    }
+}
+
+/// Orders walked files so shallower paths come first, then by path. Titles are
+/// claimed first come, first served, so a root-level page keeps its basename and
+/// a nested page with the same basename is folder-qualified, whatever order the
+/// filesystem lists them in.
+pub(crate) fn shallow_first(mut paths: Vec<PathBuf>) -> Vec<PathBuf> {
+    paths.sort_by(|a, b| (a.components().count(), a).cmp(&(b.components().count(), b)));
+    paths
+}
+
+#[cfg(test)]
+mod shallow_first_tests {
+    use super::*;
+
+    #[test]
+    fn shallow_first_orders_by_depth_then_path() {
+        let paths = vec![
+            PathBuf::from("/g/pages/Personal/Ideas.md"),
+            PathBuf::from("/g/pages/b.md"),
+            PathBuf::from("/g/pages/Ideas.md"),
+        ];
+        assert_eq!(
+            shallow_first(paths),
+            vec![
+                PathBuf::from("/g/pages/Ideas.md"),
+                PathBuf::from("/g/pages/b.md"),
+                PathBuf::from("/g/pages/Personal/Ideas.md"),
+            ]
+        );
     }
 }
 
@@ -206,7 +277,9 @@ mod tests {
 
         pub(super) fn overwrite(fs: &dyn Fs, root: &Path) {
             let file = root.join("a.txt");
-            ["a longer body", "short"].iter().for_each(|body| fs.write(&file, body.as_bytes()).unwrap());
+            ["a longer body", "short"]
+                .iter()
+                .for_each(|body| fs.write(&file, body.as_bytes()).unwrap());
             assert_eq!(fs.read_to_string(&file).unwrap(), "short");
             assert_eq!(fs.metadata(&file).unwrap().len, 5);
         }
@@ -217,7 +290,10 @@ mod tests {
             fs.create_dir_all(&deep).unwrap();
             assert!(fs.is_dir(&root.join("x/y")) && fs.metadata(&deep).unwrap().is_dir);
             fs.write(&deep.join("f"), b"").unwrap();
-            assert!(fs.write(&root.join("missing/f"), b"").is_err(), "write needs an existing parent");
+            assert!(
+                fs.write(&root.join("missing/f"), b"").is_err(),
+                "write needs an existing parent"
+            );
         }
 
         pub(super) fn remove_file(fs: &dyn Fs, root: &Path) {
@@ -225,7 +301,10 @@ mod tests {
             fs.write(&file, b"x").unwrap();
             fs.remove_file(&file).unwrap();
             assert!(!fs.exists(&file));
-            assert!(fs.remove_file(root).is_err(), "remove_file refuses a directory");
+            assert!(
+                fs.remove_file(root).is_err(),
+                "remove_file refuses a directory"
+            );
         }
 
         pub(super) fn remove_empty_dir(fs: &dyn Fs, root: &Path) {
@@ -241,27 +320,58 @@ mod tests {
         }
 
         pub(super) fn walk(fs: &dyn Fs, root: &Path) {
-            ["a/b", ".hidden"].iter().for_each(|dir| fs.create_dir_all(&root.join(dir)).unwrap());
-            for file in [".dot.tid", ".hidden/h.tid", "a/b/two.tid", "a/one.tid", "top.tid"] {
+            ["a/b", ".hidden"]
+                .iter()
+                .for_each(|dir| fs.create_dir_all(&root.join(dir)).unwrap());
+            for file in [
+                ".dot.tid",
+                ".hidden/h.tid",
+                "a/b/two.tid",
+                "a/one.tid",
+                "top.tid",
+            ] {
                 fs.write(&root.join(file), b"x").unwrap();
             }
             let walk = |keep: &dyn Fn(&Path) -> bool| {
-                let relative = |path: PathBuf| path.strip_prefix(root).unwrap().display().to_string();
-                let mut found: Vec<String> = fs.walk_files(root, keep).into_iter().map(relative).collect();
+                let relative =
+                    |path: PathBuf| path.strip_prefix(root).unwrap().display().to_string();
+                let mut found: Vec<String> = fs
+                    .walk_files(root, keep)
+                    .into_iter()
+                    .map(relative)
+                    .collect();
                 found.sort();
                 found
             };
-            assert_eq!(walk(&|_| true), [".dot.tid", ".hidden/h.tid", "a/b/two.tid", "a/one.tid", "top.tid"]);
-            let visible = |path: &Path| !path.file_name().unwrap().to_string_lossy().starts_with('.');
-            assert_eq!(walk(&visible), ["a/b/two.tid", "a/one.tid", "top.tid"], "keep prunes dirs too");
+            assert_eq!(
+                walk(&|_| true),
+                [
+                    ".dot.tid",
+                    ".hidden/h.tid",
+                    "a/b/two.tid",
+                    "a/one.tid",
+                    "top.tid"
+                ]
+            );
+            let visible =
+                |path: &Path| !path.file_name().unwrap().to_string_lossy().starts_with('.');
+            assert_eq!(
+                walk(&visible),
+                ["a/b/two.tid", "a/one.tid", "top.tid"],
+                "keep prunes dirs too"
+            );
             assert!(fs.walk_files(&root.join("nope"), &|_| true).is_empty());
         }
 
         pub(super) fn rename_file_and_dir(fs: &dyn Fs, root: &Path) {
             fs.create_dir_all(&root.join("src/inner")).unwrap();
             fs.write(&root.join("src/inner/f"), b"body").unwrap();
-            fs.rename(&root.join("src/inner/f"), &root.join("src/g")).unwrap();
-            assert!(!fs.exists(&root.join("src/inner/f")) && fs.read(&root.join("src/g")).unwrap() == b"body");
+            fs.rename(&root.join("src/inner/f"), &root.join("src/g"))
+                .unwrap();
+            assert!(
+                !fs.exists(&root.join("src/inner/f"))
+                    && fs.read(&root.join("src/g")).unwrap() == b"body"
+            );
             fs.rename(&root.join("src"), &root.join("dst")).unwrap();
             assert!(!fs.exists(&root.join("src")) && fs.is_dir(&root.join("dst/inner")));
             assert_eq!(fs.read(&root.join("dst/g")).unwrap(), b"body");
@@ -270,10 +380,22 @@ mod tests {
 
         pub(super) fn missing_file_errors(fs: &dyn Fs, root: &Path) {
             let missing = root.join("missing");
-            assert_eq!(fs.read(&missing).unwrap_err().kind(), io::ErrorKind::NotFound);
-            assert_eq!(fs.read_to_string(&missing).unwrap_err().kind(), io::ErrorKind::NotFound);
-            assert_eq!(fs.metadata(&missing).unwrap_err().kind(), io::ErrorKind::NotFound);
-            assert_eq!(fs.remove_file(&missing).unwrap_err().kind(), io::ErrorKind::NotFound);
+            assert_eq!(
+                fs.read(&missing).unwrap_err().kind(),
+                io::ErrorKind::NotFound
+            );
+            assert_eq!(
+                fs.read_to_string(&missing).unwrap_err().kind(),
+                io::ErrorKind::NotFound
+            );
+            assert_eq!(
+                fs.metadata(&missing).unwrap_err().kind(),
+                io::ErrorKind::NotFound
+            );
+            assert_eq!(
+                fs.remove_file(&missing).unwrap_err().kind(),
+                io::ErrorKind::NotFound
+            );
             assert!(fs.read_dir(&missing).is_err() && fs.remove_dir(&missing).is_err());
             assert!(!fs.exists(&missing) && !fs.is_file(&missing) && !fs.is_dir(&missing));
         }
@@ -301,7 +423,14 @@ mod tests {
         (super::super::StdFs, temp.path().to_path_buf(), temp)
     });
 
-    fs_conformance!(mem_fs, (super::super::MemFs::default(), std::path::PathBuf::from("/"), ()));
+    fs_conformance!(
+        mem_fs,
+        (
+            super::super::MemFs::default(),
+            std::path::PathBuf::from("/"),
+            ()
+        )
+    );
 
     mod wiki_store_tests {
         use std::{path::Path, sync::Arc};
@@ -313,16 +442,34 @@ mod tests {
         /// returns each title with its text.
         fn round_trip(fs: Arc<dyn Fs>, root: &Path) -> Vec<(String, String)> {
             let mut store = WikiStore::with_fs(root.to_path_buf(), fs.clone()).unwrap();
-            store.save_tiddler("Note", btree_map([("text", "hello"), ("tags", "a")])).unwrap();
+            store
+                .save_tiddler("Note", btree_map([("text", "hello"), ("tags", "a")]))
+                .unwrap();
             store.delete_tiddler("GettingStarted").unwrap();
-            assert!(fs.is_file(&root.join("tiddlers/Note.tid")) && fs.is_file(&root.join("tiddlywiki.info")));
+            assert!(
+                fs.is_file(&root.join("tiddlers/Note.tid"))
+                    && fs.is_file(&root.join("tiddlywiki.info"))
+            );
             assert!(!fs.exists(&root.join("tiddlers/GettingStarted.tid")));
             store.reload_from_disk().unwrap();
             let titles = |store: &WikiStore| -> Vec<(String, String)> {
-                let titles = store.get_skinny_tiddlers().into_iter().map(|fields| fields["title"].clone());
-                titles.map(|title| (title.clone(), store.get_tiddler(&title).unwrap()["text"].clone())).collect()
+                let titles = store
+                    .get_skinny_tiddlers()
+                    .into_iter()
+                    .map(|fields| fields["title"].clone());
+                titles
+                    .map(|title| {
+                        (
+                            title.clone(),
+                            store.get_tiddler(&title).unwrap()["text"].clone(),
+                        )
+                    })
+                    .collect()
             };
-            assert_eq!(titles(&store), titles(&WikiStore::with_fs(root.to_path_buf(), fs).unwrap()));
+            assert_eq!(
+                titles(&store),
+                titles(&WikiStore::with_fs(root.to_path_buf(), fs).unwrap())
+            );
             titles(&store)
         }
 

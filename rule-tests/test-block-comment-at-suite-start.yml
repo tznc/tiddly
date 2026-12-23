@@ -7,6 +7,8 @@ valid:
   - |
     /* Drives the real app. */
     test.describe("onboarding", () => {});
+  - |
+    const mod = await import(/* @vite-ignore */ url);
 invalid:
   - |
     /* Opens the wiki. */

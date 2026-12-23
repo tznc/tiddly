@@ -37,11 +37,18 @@ pub(crate) fn call(base: &str, method: &str, params: Value) -> AppResult<Value> 
         "POST /api/v1 HTTP/1.1\r\nHost: {authority}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
-    let mut stream = TcpStream::connect(authority).map_err(|_| format!("Anki is not running (no AnkiConnect at {base})"))?;
-    stream.set_read_timeout(Some(TIMEOUT)).map_err(|error| error.to_string())?;
-    stream.write_all(request.as_bytes()).map_err(|error| error.to_string())?;
+    let mut stream = TcpStream::connect(authority)
+        .map_err(|_| format!("Anki is not running (no AnkiConnect at {base})"))?;
+    stream
+        .set_read_timeout(Some(TIMEOUT))
+        .map_err(|error| error.to_string())?;
+    stream
+        .write_all(request.as_bytes())
+        .map_err(|error| error.to_string())?;
     let mut raw = Vec::new();
-    stream.read_to_end(&mut raw).map_err(|error| error.to_string())?;
+    stream
+        .read_to_end(&mut raw)
+        .map_err(|error| error.to_string())?;
 
     let split = raw
         .windows(4)
@@ -52,9 +59,13 @@ pub(crate) fn call(base: &str, method: &str, params: Value) -> AppResult<Value> 
     if head.contains("transfer-encoding: chunked") {
         payload = dechunk(&payload)?;
     }
-    let reply: Value = serde_json::from_slice(&payload).map_err(|error| format!("AnkiConnect reply is not JSON: {error}"))?;
+    let reply: Value = serde_json::from_slice(&payload)
+        .map_err(|error| format!("AnkiConnect reply is not JSON: {error}"))?;
     if let Some(error) = reply.get("error").filter(|error| !error.is_null()) {
-        let message = error.get("message").and_then(Value::as_str).unwrap_or("unknown error");
+        let message = error
+            .get("message")
+            .and_then(Value::as_str)
+            .unwrap_or("unknown error");
         return Err(format!("AnkiConnect {method} failed: {message}"));
     }
     Ok(reply.get("result").cloned().unwrap_or(Value::Null))
@@ -63,7 +74,10 @@ pub(crate) fn call(base: &str, method: &str, params: Value) -> AppResult<Value> 
 pub(crate) fn dechunk(mut data: &[u8]) -> AppResult<Vec<u8>> {
     let mut out = Vec::new();
     loop {
-        let line_end = data.windows(2).position(|w| w == b"\r\n").ok_or("bad chunked body")?;
+        let line_end = data
+            .windows(2)
+            .position(|w| w == b"\r\n")
+            .ok_or("bad chunked body")?;
         let size_text = String::from_utf8_lossy(&data[..line_end]);
         let size = usize::from_str_radix(size_text.split(';').next().unwrap_or("").trim(), 16)
             .map_err(|_| "bad chunk size")?;
@@ -88,10 +102,17 @@ pub(crate) fn status(base: &str) -> AnkiStatus {
     match call(base, "profiles.getActive", json!({})) {
         Ok(profile) => AnkiStatus {
             connected: true,
-            profile: profile.get("name").and_then(Value::as_str).map(str::to_string),
+            profile: profile
+                .get("name")
+                .and_then(Value::as_str)
+                .map(str::to_string),
             error: None,
         },
-        Err(error) => AnkiStatus { connected: false, profile: None, error: Some(error) },
+        Err(error) => AnkiStatus {
+            connected: false,
+            profile: None,
+            error: Some(error),
+        },
     }
 }
 
@@ -113,7 +134,11 @@ pub(crate) fn decks(base: &str) -> AppResult<Vec<AnkiDeck>> {
         if deck.get("kind").and_then(Value::as_str) == Some("filtered") {
             continue;
         }
-        let name = deck.get("name").and_then(Value::as_str).unwrap_or_default().to_string();
+        let name = deck
+            .get("name")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
         // Anki has no counts for a hidden deck (an empty Default deck), so skip it.
         let Ok(counts) = call(base, "decks.getCounts", json!({ "deck": { "name": name } })) else {
             continue;
@@ -154,7 +179,11 @@ pub(crate) fn due_card_ids(base: &str, deck: &str) -> AppResult<Vec<String>> {
     let counts = call(base, "decks.getCounts", json!({ "deck": { "name": deck } }))?;
     let new_limit = counts.get("new").and_then(Value::as_u64).unwrap_or(0) as usize;
     let mut ids = search(base, &format!("{quoted} is:due -is:suspended -is:buried"))?;
-    ids.extend(search(base, &format!("{quoted} is:new -is:suspended -is:buried"))?.into_iter().take(new_limit));
+    ids.extend(
+        search(base, &format!("{quoted} is:new -is:suspended -is:buried"))?
+            .into_iter()
+            .take(new_limit),
+    );
     Ok(ids)
 }
 
@@ -180,7 +209,13 @@ pub(crate) struct AnkiCard {
 pub(crate) fn card(base: &str, id: &str) -> AppResult<AnkiCard> {
     let rendered = call(base, "cards.render", json!({ "id": id }))?;
     let prediction = call(base, "scheduling.predict", json!({ "cardId": id }))?;
-    let text = |value: &Value, key: &str| value.get(key).and_then(Value::as_str).unwrap_or_default().to_string();
+    let text = |value: &Value, key: &str| {
+        value
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string()
+    };
     Ok(AnkiCard {
         id: id.to_string(),
         question_html: text(&rendered, "questionHtml"),
@@ -192,13 +227,22 @@ pub(crate) fn card(base: &str, id: &str) -> AppResult<AnkiCard> {
             .and_then(Value::as_array)
             .into_iter()
             .flatten()
-            .map(|answer| AnkiAnswerOption { rating: text(answer, "rating"), label: text(answer, "label") })
+            .map(|answer| AnkiAnswerOption {
+                rating: text(answer, "rating"),
+                label: text(answer, "label"),
+            })
             .collect(),
     })
 }
 
 /// Records a review in Anki. `rating` is again, hard, good or easy.
-pub(crate) fn answer(base: &str, id: &str, rating: &str, state_token: &str, elapsed_ms: u64) -> AppResult<()> {
+pub(crate) fn answer(
+    base: &str,
+    id: &str,
+    rating: &str,
+    state_token: &str,
+    elapsed_ms: u64,
+) -> AppResult<()> {
     call(
         base,
         "scheduling.answer",
@@ -210,12 +254,20 @@ pub(crate) fn answer(base: &str, id: &str, rating: &str, state_token: &str, elap
 /// A media file from the collection as a `data:` URL, for card images.
 pub(crate) fn media_data_url(base: &str, filename: &str) -> AppResult<String> {
     let media = call(base, "media.get", json!({ "filename": filename }))?;
-    let data = media.get("data").and_then(Value::as_str).unwrap_or_default();
+    let data = media
+        .get("data")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
     Ok(format!("data:{};base64,{data}", mime_for(filename)))
 }
 
 fn mime_for(filename: &str) -> &'static str {
-    match filename.rsplit('.').next().map(str::to_ascii_lowercase).as_deref() {
+    match filename
+        .rsplit('.')
+        .next()
+        .map(str::to_ascii_lowercase)
+        .as_deref()
+    {
         Some("png") => "image/png",
         Some("jpg" | "jpeg") => "image/jpeg",
         Some("gif") => "image/gif",
@@ -249,7 +301,11 @@ mod tests {
                     if let Some((head, body)) = text.split_once("\r\n\r\n") {
                         let length: usize = head
                             .lines()
-                            .find_map(|line| line.to_ascii_lowercase().strip_prefix("content-length: ").map(str::to_string))
+                            .find_map(|line| {
+                                line.to_ascii_lowercase()
+                                    .strip_prefix("content-length: ")
+                                    .map(str::to_string)
+                            })
                             .unwrap()
                             .parse()
                             .unwrap();
@@ -259,7 +315,11 @@ mod tests {
                         }
                     }
                 }
-                let reply = if result.get("error").is_some() { result } else { json!({ "jsonrpc": "2.0", "id": 1, "result": result }) };
+                let reply = if result.get("error").is_some() {
+                    result
+                } else {
+                    json!({ "jsonrpc": "2.0", "id": 1, "result": result })
+                };
                 let body = reply.to_string();
                 let chunked = format!("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n{:x}\r\n{body}\r\n0\r\n\r\n", body.len());
                 stream.write_all(chunked.as_bytes()).unwrap();
@@ -271,13 +331,24 @@ mod tests {
     #[test]
     fn status_reports_the_active_profile() {
         let (base, requests) = fake_anki(vec![json!({ "name": "User 1" })]);
-        assert_eq!(status(&base), AnkiStatus { connected: true, profile: Some("User 1".into()), error: None });
+        assert_eq!(
+            status(&base),
+            AnkiStatus {
+                connected: true,
+                profile: Some("User 1".into()),
+                error: None
+            }
+        );
         assert_eq!(requests.recv().unwrap()["method"], "profiles.getActive");
     }
 
     #[test]
     fn status_is_disconnected_when_anki_is_closed() {
-        let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+        let port = TcpListener::bind("127.0.0.1:0")
+            .unwrap()
+            .local_addr()
+            .unwrap()
+            .port();
         let status = status(&format!("http://127.0.0.1:{port}"));
         assert!(!status.connected);
         assert!(status.error.unwrap().contains("Anki is not running"));
@@ -285,8 +356,13 @@ mod tests {
 
     #[test]
     fn rpc_errors_become_messages() {
-        let (base, _) = fake_anki(vec![json!({ "jsonrpc": "2.0", "id": 1, "error": { "code": -32001, "message": "stale token" } })]);
-        assert_eq!(answer(&base, "1", "good", "t", 0).unwrap_err(), "AnkiConnect scheduling.answer failed: stale token");
+        let (base, _) = fake_anki(vec![
+            json!({ "jsonrpc": "2.0", "id": 1, "error": { "code": -32001, "message": "stale token" } }),
+        ]);
+        assert_eq!(
+            answer(&base, "1", "good", "t", 0).unwrap_err(),
+            "AnkiConnect scheduling.answer failed: stale token"
+        );
     }
 
     #[test]
@@ -295,7 +371,16 @@ mod tests {
             json!([{ "id": "1", "name": "Spanish", "kind": "normal", "presetId": null }, { "id": "2", "name": "Cram", "kind": "filtered", "presetId": null }]),
             json!({ "deckId": "1", "new": 5, "learning": 1, "review": 2, "total": 30 }),
         ]);
-        assert_eq!(decks(&base).unwrap(), vec![AnkiDeck { id: "1".into(), name: "Spanish".into(), new: 5, learning: 1, review: 2 }]);
+        assert_eq!(
+            decks(&base).unwrap(),
+            vec![AnkiDeck {
+                id: "1".into(),
+                name: "Spanish".into(),
+                new: 5,
+                learning: 1,
+                review: 2
+            }]
+        );
     }
 
     #[test]
@@ -307,7 +392,10 @@ mod tests {
         ]);
         assert_eq!(due_card_ids(&base, "Spanish").unwrap(), vec!["10", "20"]);
         requests.recv().unwrap();
-        assert_eq!(requests.recv().unwrap()["params"]["query"], "\"deck:Spanish\" is:due -is:suspended -is:buried");
+        assert_eq!(
+            requests.recv().unwrap()["params"]["query"],
+            "\"deck:Spanish\" is:due -is:suspended -is:buried"
+        );
     }
 
     #[test]
@@ -319,20 +407,34 @@ mod tests {
         let card = card(&base, "10").unwrap();
         assert_eq!(card.answer_html, "perro<hr id=answer>dog");
         assert_eq!(card.state_token, "tok");
-        assert_eq!(card.answers, vec![AnkiAnswerOption { rating: "again".into(), label: "1m".into() }]);
+        assert_eq!(
+            card.answers,
+            vec![AnkiAnswerOption {
+                rating: "again".into(),
+                label: "1m".into()
+            }]
+        );
     }
 
     #[test]
     fn answer_sends_the_state_token() {
-        let (base, requests) = fake_anki(vec![json!({ "cardId": "10", "reviewId": "99", "scheduling": {} })]);
+        let (base, requests) = fake_anki(vec![
+            json!({ "cardId": "10", "reviewId": "99", "scheduling": {} }),
+        ]);
         answer(&base, "10", "good", "tok", 1500).unwrap();
-        assert_eq!(requests.recv().unwrap()["params"], json!({ "cardId": "10", "rating": "good", "stateToken": "tok", "elapsedMs": 1500 }));
+        assert_eq!(
+            requests.recv().unwrap()["params"],
+            json!({ "cardId": "10", "rating": "good", "stateToken": "tok", "elapsedMs": 1500 })
+        );
     }
 
     #[test]
     fn media_is_a_data_url() {
         let (base, _) = fake_anki(vec![json!({ "filename": "a.png", "data": "AAAA" })]);
-        assert_eq!(media_data_url(&base, "a.png").unwrap(), "data:image/png;base64,AAAA");
+        assert_eq!(
+            media_data_url(&base, "a.png").unwrap(),
+            "data:image/png;base64,AAAA"
+        );
     }
 
     /// Needs Anki seeded by e2e/anki/real-anki.sh; run with
@@ -342,14 +444,26 @@ mod tests {
     fn real_anki_round_trip() {
         let base = base_url();
         assert!(status(&base).connected);
-        let deck = decks(&base).unwrap().into_iter().find(|deck| deck.name == "tiddly-e2e::Basic").unwrap();
+        let deck = decks(&base)
+            .unwrap()
+            .into_iter()
+            .find(|deck| deck.name == "tiddly-e2e::Basic")
+            .unwrap();
         let ids = due_card_ids(&base, &deck.name).unwrap();
         assert_eq!(ids.len() as u64, deck.new + deck.learning + deck.review);
         let card = card(&base, &ids[0]).unwrap();
         assert!(!card.question_html.is_empty());
-        assert_eq!(card.answers.iter().map(|a| a.rating.as_str()).collect::<Vec<_>>(), ["again", "hard", "good", "easy"]);
+        assert_eq!(
+            card.answers
+                .iter()
+                .map(|a| a.rating.as_str())
+                .collect::<Vec<_>>(),
+            ["again", "hard", "good", "easy"]
+        );
         answer(&base, &card.id, "good", &card.state_token, 1000).unwrap();
         assert!(!due_card_ids(&base, &deck.name).unwrap().contains(&card.id) || deck.new > 0);
-        assert!(media_data_url(&base, "tiddly-e2e.png").unwrap().starts_with("data:image/png;base64,"));
+        assert!(media_data_url(&base, "tiddly-e2e.png")
+            .unwrap()
+            .starts_with("data:image/png;base64,"));
     }
 }

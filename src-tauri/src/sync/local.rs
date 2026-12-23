@@ -46,7 +46,10 @@ pub fn linked_wiki(conn: &Connection, wiki_root: &str) -> StoreResult<Option<Uui
 }
 
 /// The local folder linked to `remote_wiki_id` on this device, if any.
-pub fn wiki_root_for_remote(conn: &Connection, remote_wiki_id: Uuid) -> StoreResult<Option<String>> {
+pub fn wiki_root_for_remote(
+    conn: &Connection,
+    remote_wiki_id: Uuid,
+) -> StoreResult<Option<String>> {
     conn.query_row(
         "SELECT wiki_root FROM sync_links WHERE remote_wiki_id = ?1 LIMIT 1",
         params![remote_wiki_id.to_string()],
@@ -130,7 +133,12 @@ fn record_save_in(
     let change = Change {
         title: title.into(),
         hlc,
-        op: Op::Put { fields, text, asset: None, text_asset: None },
+        op: Op::Put {
+            fields,
+            text,
+            asset: None,
+            text_asset: None,
+        },
     };
     store::record_local(conn, wiki_root, &change)?;
     Ok(true)

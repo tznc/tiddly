@@ -1,5 +1,13 @@
 import { LinkIcon, XIcon } from "lucide-react";
-import { useEffect, useRef, useState, type DragEvent, type PointerEvent, type ReactElement, type WheelEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type DragEvent,
+  type PointerEvent,
+  type ReactElement,
+  type WheelEvent,
+} from "react";
 
 import { Button } from "../components/ui/button";
 import { cardExcerpt, type Layout, parseLayout, type Point, readCanvasLinks } from "./canvas-core";
@@ -34,10 +42,10 @@ type Edge = { from: string; to: string; kind: "canvas" | "link" };
 /** Canvas links drawn on this canvas, plus ordinary links, between cards on it. */
 const edgesOf = (canvas: string, layout: Layout): Edge[] =>
   Object.keys(layout).flatMap((from) => {
-    const drawn = readCanvasLinks($tw.wiki.getTiddlerText(from, ""), canvas).filter((to) => to in layout && to !== from);
-    const linked = $tw.wiki
-      .getTiddlerLinks(from)
-      .filter((to) => to in layout && to !== from && !drawn.includes(to));
+    const drawn = readCanvasLinks($tw.wiki.getTiddlerText(from, ""), canvas).filter(
+      (to) => to in layout && to !== from,
+    );
+    const linked = $tw.wiki.getTiddlerLinks(from).filter((to) => to in layout && to !== from && !drawn.includes(to));
     return [
       ...drawn.map((to): Edge => ({ from, to, kind: "canvas" })),
       ...[...new Set(linked)].map((to): Edge => ({ from, to, kind: "link" })),
@@ -63,7 +71,17 @@ type CanvasSurfaceProps = {
 };
 
 /** Pannable, zoomable world of tiddler cards for one canvas. */
-export const CanvasSurface = ({ canvas, onOpen, locate, onLocated, onPlace, onMove, onRemove, onConnect, onDisconnect }: CanvasSurfaceProps): ReactElement => {
+export const CanvasSurface = ({
+  canvas,
+  onOpen,
+  locate,
+  onLocated,
+  onPlace,
+  onMove,
+  onRemove,
+  onConnect,
+  onDisconnect,
+}: CanvasSurfaceProps): ReactElement => {
   const layout = parseLayout($tw.wiki.getTiddlerText(canvas, "{}"));
   const [view, setView] = useState<View>({ x: 0, y: 0, zoom: 1 });
   const surfaceRef = useRef<HTMLDivElement>(null);
@@ -200,7 +218,10 @@ export const CanvasSurface = ({ canvas, onOpen, locate, onLocated, onPlace, onMo
                 variant="ghost"
                 aria-label={`Remove link from ${from} to ${to}`}
                 className="pointer-events-auto absolute h-6 w-6 rounded-full bg-card p-0"
-                style={{ left: `${(ends.from.x + ends.to.x) / 2 - 12}px`, top: `${(ends.from.y + ends.to.y) / 2 - 12}px` }}
+                style={{
+                  left: `${(ends.from.x + ends.to.x) / 2 - 12}px`,
+                  top: `${(ends.from.y + ends.to.y) / 2 - 12}px`,
+                }}
                 onClick={() => onDisconnect?.(from, to)}
               >
                 <XIcon aria-hidden className="size-3" />

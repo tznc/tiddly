@@ -16,10 +16,8 @@
   "formatter": {
     "indentStyle": "space",
     "indentWidth": 2,
-    "includes": [
-      "README.md",
-      "**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,css,json,jsonc}"
-    ]
+    "includes": ["README.md", "**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts,css,json,jsonc}"],
+    "lineWidth": 120
   },
   "css": {
     "parser": {

@@ -39,7 +39,11 @@ const openAndWaitForTable = async (
 ): Promise<HTMLElement> => {
   await waitFor(
     () => {
-      const tw = (iframeWin as unknown as { $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } } }).$tw;
+      const tw = (
+        iframeWin as unknown as {
+          $tw: { wiki: { getTiddler(t: string): { fields?: Record<string, unknown> } | undefined } };
+        }
+      ).$tw;
       expect(tw.wiki.getTiddler(title)?.fields?.text).toBe(tableText);
     },
     { timeout: 15000 },
@@ -58,7 +62,8 @@ const openAndWaitForTable = async (
 const getCellByText = (frame: HTMLElement, text: string): HTMLElement => {
   const cells = Array.from(frame.querySelectorAll<HTMLElement>(".ProseMirror td, .ProseMirror th"));
   const found = cells.find((cellEl) => cellEl.textContent?.trim() === text);
-  if (!found) throw new Error(`cell with text "${text}" not found among [${cells.map((c) => c.textContent).join(", ")}]`);
+  if (!found)
+    throw new Error(`cell with text "${text}" not found among [${cells.map((c) => c.textContent).join(", ")}]`);
   return found;
 };
 
@@ -77,8 +82,7 @@ const focusCell = async (
         { timeout: 500 },
       );
       return;
-    } catch {
-    }
+    } catch {}
   }
   throw new Error("table floating toolbar never appeared after repeated clicks into the cell");
 };
@@ -286,7 +290,9 @@ it("delete table button removes the entire table", async () => {
 
   await captureDocument(iframeDoc, {
     name: "table-toolbar-delete-table-02-after",
-    expectations: ["The table is completely gone from the tiddler body -- no Name/Age header or Alice/30 row is visible anywhere."],
+    expectations: [
+      "The table is completely gone from the tiddler body -- no Name/Age header or Alice/30 row is visible anywhere.",
+    ],
   });
 
   wiki.disposeWikiShellIframe();

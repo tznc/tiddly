@@ -62,7 +62,11 @@ function setChildren(tree: BulletTree, parentId: string, children: string[]): Bu
 function removeFromParent(tree: BulletTree, id: string): BulletTree {
   const node = tree[id];
   if (!node) return tree;
-  return setChildren(tree, node.parent, getChildren(tree, node.parent).filter((childId) => childId !== id));
+  return setChildren(
+    tree,
+    node.parent,
+    getChildren(tree, node.parent).filter((childId) => childId !== id),
+  );
 }
 
 function attachToParent(tree: BulletTree, id: string, parentId: string, index: number): BulletTree {
@@ -106,7 +110,11 @@ export function renameNode(tree: BulletTree, oldId: string, newId: string): Bull
     const child = next[childId];
     if (child) next[childId] = { ...child, parent: newId };
   }
-  return setChildren(next, node.parent, getChildren(next, node.parent).map((id) => (id === oldId ? newId : id)));
+  return setChildren(
+    next,
+    node.parent,
+    getChildren(next, node.parent).map((id) => (id === oldId ? newId : id)),
+  );
 }
 
 /** Moves a node to become the last child of its immediately preceding sibling. No-op if it is already the first child. */

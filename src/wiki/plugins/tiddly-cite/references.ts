@@ -14,34 +14,24 @@ export const referenceTitle = (key: string): string => `@${key}`;
 
 /** Each cited key once, in order of first appearance. */
 export const citedKeys = (text: string): string[] => [
-  ...new Set(
-    findCitations(text).flatMap((citation) =>
-      citation.items.map((item) => item.key),
-    ),
-  ),
+  ...new Set(findCitations(text).flatMap((citation) => citation.items.map((item) => item.key))),
 ];
 
 type CslName = { family?: string; given?: string; literal?: string };
 
 const authors = (item: CslItem): string =>
   ((item.author as CslName[] | undefined) ?? [])
-    .map(
-      (name) =>
-        name.literal ?? [name.family, name.given].filter(Boolean).join(", "),
-    )
+    .map((name) => name.literal ?? [name.family, name.given].filter(Boolean).join(", "))
     .join("; ");
 
 const year = (item: CslItem): string => {
-  const parts = (item.issued as { "date-parts"?: unknown[][] } | undefined)?.[
-    "date-parts"
-  ];
+  const parts = (item.issued as { "date-parts"?: unknown[][] } | undefined)?.["date-parts"];
   return parts?.[0]?.[0] !== undefined ? String(parts[0][0]) : "";
 };
 
 /** Plain text of an HTML fragment, so the cached in-text citation can never carry markup. */
 const plainText = (html: string): string =>
-  new DOMParser().parseFromString(html, "text/html").body.textContent?.trim() ??
-  "";
+  new DOMParser().parseFromString(html, "text/html").body.textContent?.trim() ?? "";
 
 /**
  * The cite fields of a reference tiddler. `entry` stays HTML: it is shown through TiddlyWiki's own
@@ -85,33 +75,19 @@ export interface SyncDeps {
 }
 
 /** Creates or refreshes the reference tiddlers of `keys` that are in the library. */
-export const syncReferences = async (
-  keys: string[],
-  { wiki, library, render, style }: SyncDeps,
-): Promise<void> => {
+export const syncReferences = async (keys: string[], { wiki, library, render, style }: SyncDeps): Promise<void> => {
   if (keys.length === 0) return;
   const byKey = new Map((await library(keys)).map((item) => [item.id, item]));
   const known = keys.filter((key) => byKey.has(key));
   if (known.length === 0) return;
   const rendered = await render(known.map((key) => [{ key }]));
-  const entries = new Map(
-    rendered.bibliography.map((entry) => [entry.key, entry.html]),
-  );
+  const entries = new Map(rendered.bibliography.map((entry) => [entry.key, entry.html]));
   known.forEach((key, index) => {
-    const next = referenceFields(
-      byKey.get(key)!,
-      rendered.citations[index] ?? "",
-      entries.get(key) ?? "",
-      style,
-    );
+    const next = referenceFields(byKey.get(key)!, rendered.citations[index] ?? "", entries.get(key) ?? "", style);
     const existing = wiki.getFields(next.title);
-    const tags = existing?.tags?.includes(REFERENCE_TAG)
-      ? existing.tags
-      : next.tags;
+    const tags = existing?.tags?.includes(REFERENCE_TAG) ? existing.tags : next.tags;
     const merged: Record<string, string> = { ...existing, ...next, tags };
-    const changed =
-      !existing ||
-      Object.keys(merged).some((field) => merged[field] !== existing[field]);
+    const changed = !existing || Object.keys(merged).some((field) => merged[field] !== existing[field]);
     if (changed) wiki.putFields(merged);
   });
 };
@@ -120,14 +96,10 @@ export const syncReferences = async (
  * The cached in-text citation for a group, for wikis shown without the Rust side. Only a plain
  * single-key group can use it; anything with a locator or several keys keeps its source text.
  */
-export const cachedIntext = (
-  items: CiteItem[],
-  field: (title: string) => string | undefined,
-): string | null => {
+export const cachedIntext = (items: CiteItem[], field: (title: string) => string | undefined): string | null => {
   if (items.length !== 1) return null;
   const [item] = items;
-  if (item.prefix || item.suffix || item.suppressAuthor || item.authorInText)
-    return null;
+  if (item.prefix || item.suffix || item.suppressAuthor || item.authorInText) return null;
   return field(referenceTitle(item.key)) || null;
 };
 
@@ -135,10 +107,7 @@ export const cachedIntext = (
  * The CSL items saved in the `@key` tiddlers of `keys`, so citations still format when a source
  * (Zotero, usually) is not available. `field` reads a tiddler's `cite-csl` field.
  */
-export const savedReferences = (
-  keys: string[],
-  field: (title: string) => string | undefined,
-): CslItem[] =>
+export const savedReferences = (keys: string[], field: (title: string) => string | undefined): CslItem[] =>
   [...new Set(keys)].flatMap((key) => {
     try {
       const item = JSON.parse(field(referenceTitle(key)) ?? "") as CslItem;

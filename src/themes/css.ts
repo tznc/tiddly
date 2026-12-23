@@ -1,19 +1,8 @@
-import {
-  type FirstPartyTheme,
-  THEME_TOKENS,
-  type ThemeTokens,
-} from "./first-party";
+import { type FirstPartyTheme, THEME_TOKENS, type ThemeTokens } from "./first-party";
 
-const declarations = (
-  tokens: ThemeTokens,
-  fonts?: FirstPartyTheme["fonts"],
-): string => {
-  const colours = THEME_TOKENS.map(
-    (token) => `--color-${token}:${tokens[token]};`,
-  ).join("");
-  return fonts
-    ? `${colours}--font-display:${fonts.display};--font-text:${fonts.text};`
-    : colours;
+const declarations = (tokens: ThemeTokens, fonts?: FirstPartyTheme["fonts"]): string => {
+  const colours = THEME_TOKENS.map((token) => `--color-${token}:${tokens[token]};`).join("");
+  return fonts ? `${colours}--font-display:${fonts.display};--font-text:${fonts.text};` : colours;
 };
 
 /**

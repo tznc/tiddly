@@ -4,14 +4,7 @@ import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 
 import App from "../src/App";
-import {
-  openDesktopPath,
-  subwikiAdd,
-  subwikiDelete,
-  subwikiList,
-  subwikiSwitch,
-  twPutTiddler,
-} from "../src/lib/api";
+import { openDesktopPath, subwikiAdd, subwikiDelete, subwikiList, subwikiSwitch, twPutTiddler } from "../src/lib/api";
 import { TestWiki } from "./test-utils";
 
 describe("subwiki", () => {

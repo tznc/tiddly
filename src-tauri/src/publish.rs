@@ -118,25 +118,45 @@ mod tests {
     use std::sync::atomic::AtomicUsize;
 
     fn file(url: &str) -> PublishFile {
-        PublishFile { url: url.into(), body: "x".into(), content_type: "text/html".into() }
+        PublishFile {
+            url: url.into(),
+            body: "x".into(),
+            content_type: "text/html".into(),
+        }
     }
 
     #[test]
     fn all_tiddlers_keeps_system_tiddlers_and_sets_titles() {
         let mut site_title = BTreeMap::new();
         site_title.insert("text".to_string(), "Notes".to_string());
-        let got = all_tiddlers(vec![("$:/SiteTitle".into(), site_title), ("Home".into(), BTreeMap::new())]);
-        assert_eq!(got[0].get("title").map(String::as_str), Some("$:/SiteTitle"));
+        let got = all_tiddlers(vec![
+            ("$:/SiteTitle".into(), site_title),
+            ("Home".into(), BTreeMap::new()),
+        ]);
+        assert_eq!(
+            got[0].get("title").map(String::as_str),
+            Some("$:/SiteTitle")
+        );
         assert_eq!(got[0].get("text").map(String::as_str), Some("Notes"));
         assert_eq!(got[1].get("title").map(String::as_str), Some("Home"));
     }
 
     #[test]
     fn upload_puts_every_file_and_reports_progress_to_the_total() {
-        let files: Vec<_> = (0..20).map(|i| file(&format!("https://r2.test/{i}"))).collect();
+        let files: Vec<_> = (0..20)
+            .map(|i| file(&format!("https://r2.test/{i}")))
+            .collect();
         let puts = AtomicUsize::new(0);
         let mut seen = Vec::new();
-        upload(&files, |_| { puts.fetch_add(1, Ordering::SeqCst); Ok(()) }, |p| seen.push(p)).unwrap();
+        upload(
+            &files,
+            |_| {
+                puts.fetch_add(1, Ordering::SeqCst);
+                Ok(())
+            },
+            |p| seen.push(p),
+        )
+        .unwrap();
         assert_eq!(puts.load(Ordering::SeqCst), 20);
         assert_eq!(seen.len(), 20);
         assert_eq!(seen.iter().map(|p| p.done).max(), Some(20));
@@ -146,14 +166,25 @@ mod tests {
     #[test]
     fn upload_retries_a_flaky_put() {
         let tries = AtomicUsize::new(0);
-        let flaky = |_: &PublishFile| if tries.fetch_add(1, Ordering::SeqCst) < 2 { Err("503".to_string()) } else { Ok(()) };
+        let flaky = |_: &PublishFile| {
+            if tries.fetch_add(1, Ordering::SeqCst) < 2 {
+                Err("503".to_string())
+            } else {
+                Ok(())
+            }
+        };
         upload(&[file("https://r2.test/a")], flaky, |_| {}).unwrap();
         assert_eq!(tries.load(Ordering::SeqCst), 3);
     }
 
     #[test]
     fn upload_fails_when_a_file_keeps_failing() {
-        let err = upload(&[file("https://r2.test/a")], |_| Err("HTTP 403".to_string()), |_| {}).unwrap_err();
+        let err = upload(
+            &[file("https://r2.test/a")],
+            |_| Err("HTTP 403".to_string()),
+            |_| {},
+        )
+        .unwrap_err();
         assert_eq!(err, "upload failed: HTTP 403");
     }
 
@@ -164,7 +195,9 @@ mod tests {
         let server = thread::spawn(move || {
             use std::io::{Read, Write};
             let (mut stream, _) = listener.accept().unwrap();
-            stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
             // Headers and body can arrive in separate reads.
             let mut bytes = Vec::new();
             let mut buf = [0u8; 4096];
@@ -176,10 +209,16 @@ mod tests {
                 bytes.extend_from_slice(&buf[..n]);
             }
             let request = String::from_utf8_lossy(&bytes).to_string();
-            stream.write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n").unwrap();
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n")
+                .unwrap();
             request
         });
-        let f = PublishFile { url: format!("http://{addr}/w/a/v1/index.html"), body: "<p>hi</p>".into(), content_type: "text/html; charset=utf-8".into() };
+        let f = PublishFile {
+            url: format!("http://{addr}/w/a/v1/index.html"),
+            body: "<p>hi</p>".into(),
+            content_type: "text/html; charset=utf-8".into(),
+        };
         http_put(&f).unwrap();
         let request = server.join().unwrap().to_lowercase();
         assert!(request.starts_with("put /w/a/v1/index.html"));

@@ -35,7 +35,11 @@ describe("SyncProvider presence", () => {
   });
 
   it("seals what the wiki iframe says this window edits, and tracks again when it changes", async () => {
-    render(<SyncProvider wikiId="local" onPulled={() => {}} onPeers={() => {}}>{null}</SyncProvider>);
+    render(
+      <SyncProvider wikiId="local" onPulled={() => {}} onPeers={() => {}}>
+        {null}
+      </SyncProvider>,
+    );
     const presence = await presenceOptions();
     expect(await presence.seal()).toBe('sealed:{"editing":null}');
 
@@ -48,7 +52,11 @@ describe("SyncProvider presence", () => {
 
   it("opens peers' presence and hands them to the wiki", async () => {
     const onPeers = vi.fn();
-    render(<SyncProvider wikiId="local" onPulled={() => {}} onPeers={onPeers}>{null}</SyncProvider>);
+    render(
+      <SyncProvider wikiId="local" onPulled={() => {}} onPeers={onPeers}>
+        {null}
+      </SyncProvider>,
+    );
     const presence = await presenceOptions();
     expect(await presence.open("ok")).toEqual({ userId: "u-gina", deviceId: "d-gina", state: '{"editing":"Plan"}' });
     expect(await presence.open("bad")).toBeNull();

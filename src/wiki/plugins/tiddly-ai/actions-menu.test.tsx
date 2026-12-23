@@ -33,7 +33,10 @@ describe("AiActionsMenu", () => {
 
     await user.click(screen.getByRole("button", { name: "AI actions" }));
     await user.click(await screen.findByRole("button", { name: "Summarize" }));
-    expect(api.complete).toHaveBeenCalledWith(expect.stringContaining("Long body"), expect.objectContaining({ systemPrompt: expect.any(String) }));
+    expect(api.complete).toHaveBeenCalledWith(
+      expect.stringContaining("Long body"),
+      expect.objectContaining({ systemPrompt: expect.any(String) }),
+    );
     expect(screen.getByText(/working/i)).toBeTruthy();
 
     await act(async () => finish("A summary."));

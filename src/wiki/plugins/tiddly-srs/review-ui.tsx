@@ -40,10 +40,16 @@ export function ReviewPage({ navigate }: { navigate: (title: string) => void }):
   };
   return (
     <div className="flex flex-col gap-3">
-      <DeckBar decks={decks} ankiDecks={ankiDecks} selected={ankiDeck ? deckTitle : (deck?.title ?? "")} onSelect={choose} onCreated={(created) => {
-        setDecks(listDecks());
-        choose(created.title);
-      }} />
+      <DeckBar
+        decks={decks}
+        ankiDecks={ankiDecks}
+        selected={ankiDeck ? deckTitle : (deck?.title ?? "")}
+        onSelect={choose}
+        onCreated={(created) => {
+          setDecks(listDecks());
+          choose(created.title);
+        }}
+      />
       {ankiDeck ? (
         <AnkiReviewSession key={deckTitle} deck={ankiDeck} onAnswered={reloadAnkiDecks} />
       ) : (
@@ -63,7 +69,10 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
     if (!current) return {} as Record<SrsGrade, string>;
     const now = new Date();
     return Object.fromEntries(
-      GRADES.map(({ grade }) => [grade, formatInterval(now, gradeCard(current.state, grade, now, { fuzz: false }).state.due)]),
+      GRADES.map(({ grade }) => [
+        grade,
+        formatInterval(now, gradeCard(current.state, grade, now, { fuzz: false }).state.due),
+      ]),
     ) as Record<SrsGrade, string>;
   }, [current]);
 
@@ -104,9 +113,7 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
             {reviewed > 0 ? `You reviewed ${reviewed} card${reviewed === 1 ? "" : "s"}. ` : ""}
             Add cards to any note with a <code>question :: answer</code> line.
           </p>
-          <Button onClick={() => setQueue(loadDueCards(new Date(), filter))}>
-            Check again
-          </Button>
+          <Button onClick={() => setQueue(loadDueCards(new Date(), filter))}>Check again</Button>
         </CardContent>
       </Card>
     );
@@ -120,11 +127,17 @@ function ReviewSession({ navigate, filter }: { navigate: (title: string) => void
       </div>
       <Card>
         <CardContent className="flex flex-col gap-4 p-6">
-          <div className="tiddly-srs-question text-lg" dangerouslySetInnerHTML={{ __html: renderCardText(current.source, current.card.question) }} />
+          <div
+            className="tiddly-srs-question text-lg"
+            dangerouslySetInnerHTML={{ __html: renderCardText(current.source, current.card.question) }}
+          />
           {revealed && (
             <>
               <hr className="border-border" />
-              <div className="tiddly-srs-answer" dangerouslySetInnerHTML={{ __html: renderCardText(current.source, current.card.answer) }} />
+              <div
+                className="tiddly-srs-answer"
+                dangerouslySetInnerHTML={{ __html: renderCardText(current.source, current.card.answer) }}
+              />
             </>
           )}
           <button

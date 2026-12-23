@@ -23,7 +23,6 @@ use super::AppResult;
 use crate::TwFields;
 
 const LOGSEQ_MARKER_DIR: &str = "logseq";
-const HIDDEN_STATE_SUBDIR: &str = "tiddly";
 pub(crate) const PAGES_DIR: &str = "pages";
 pub(crate) const JOURNALS_DIR: &str = "journals";
 pub(crate) const ASSETS_DIR: &str = "assets";
@@ -34,20 +33,15 @@ const DEFAULT_JOURNAL_PAGE_TITLE_FORMAT: &str = "MMM do, yyyy";
 
 /// Tiddler fields that are TW-internal bookkeeping and must never leak into
 /// a page's visible `key:: value` properties block.
-const BOOKKEEPING_FIELDS: [&str; 7] = ["title", "text", "bag", "revision", "type", "created", "modified"];
+const BOOKKEEPING_FIELDS: [&str; 7] = [
+    "title", "text", "bag", "revision", "type", "created", "modified",
+];
 
 /// A folder is treated as a Logseq graph iff it has a `logseq/` config
 /// directory — deterministic, no content sniffing, no false positives on
 /// arbitrary markdown folders.
 pub(crate) fn is_graph(root_dir: &Path) -> bool {
     root_dir.join(LOGSEQ_MARKER_DIR).is_dir()
-}
-
-/// Where TW-internal `$:/`-prefixed state tiddlers live for a graph-backed
-/// wiki, kept out of `pages/`/`journals/` by reusing Logseq's own config
-/// folder convention.
-pub(crate) fn hidden_state_dir(graph_root: &Path) -> PathBuf {
-    graph_root.join(LOGSEQ_MARKER_DIR).join(HIDDEN_STATE_SUBDIR)
 }
 
 pub(crate) fn is_state_title(title: &str) -> bool {
@@ -111,8 +105,9 @@ fn extract_edn_string(source: &str, key: &str) -> Option<String> {
 /// Recognized format tokens, longest-first so `MMM` is tried before `MM`.
 const DATE_TOKENS: [&str; 5] = ["yyyy", "MMM", "MM", "dd", "do"];
 
-const MONTH_NAMES: [&str; 12] =
-    ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTH_NAMES: [&str; 12] = [
+    "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
+];
 
 fn ordinal_suffix(day: u32) -> &'static str {
     if (11..=13).contains(&(day % 100)) {
@@ -267,7 +262,11 @@ fn percent_decode(input: &str) -> String {
 /// folder-qualified on collision with an already-claimed title (a user
 /// organizing `pages/` into real subfolders, rather than relying on the
 /// `%2F` namespace convention).
-pub(crate) fn title_from_page_path(pages_root: &Path, path: &Path, existing_titles: &HashSet<String>) -> String {
+pub(crate) fn title_from_page_path(
+    pages_root: &Path,
+    path: &Path,
+    existing_titles: &HashSet<String>,
+) -> String {
     let basename = path
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -299,7 +298,11 @@ pub(crate) fn title_from_page_path(pages_root: &Path, path: &Path, existing_titl
 /// Title for an `assets/` attachment already on disk: same basename +
 /// folder-qualify-on-collision scheme as pages, without percent-decoding
 /// (asset filenames aren't namespace-encoded).
-pub(crate) fn title_from_asset_path(assets_root: &Path, path: &Path, existing_titles: &HashSet<String>) -> String {
+pub(crate) fn title_from_asset_path(
+    assets_root: &Path,
+    path: &Path,
+    existing_titles: &HashSet<String>,
+) -> String {
     let basename = path
         .file_stem()
         .and_then(|stem| stem.to_str())
@@ -333,12 +336,20 @@ pub(crate) fn title_from_asset_path(assets_root: &Path, path: &Path, existing_ti
 /// Logseq's own concept of "today's page" and aren't synthesized here),
 /// with numeric suffix collision handling identical to the native `.tid`
 /// allocator.
-pub(crate) fn allocate_page_path(graph_root: &Path, title: &str, in_use: &HashSet<PathBuf>) -> PathBuf {
+pub(crate) fn allocate_page_path(
+    graph_root: &Path,
+    title: &str,
+    in_use: &HashSet<PathBuf>,
+) -> PathBuf {
     let pages_dir = graph_root.join(PAGES_DIR);
     let base_name = percent_encode_unsafe(title);
     let mut counter = 0_u32;
     loop {
-        let suffix = if counter == 0 { String::new() } else { format!("_{counter}") };
+        let suffix = if counter == 0 {
+            String::new()
+        } else {
+            format!("_{counter}")
+        };
         let candidate = pages_dir.join(format!("{base_name}{suffix}.md"));
         if !candidate.exists() && !in_use.contains(&candidate) {
             return candidate;
@@ -373,10 +384,14 @@ pub(crate) fn read_page_file(path: &Path) -> AppResult<TwFields> {
 
     let metadata = fs::metadata(path).ok();
     if let Some(created) = metadata.as_ref().and_then(|meta| meta.created().ok()) {
-        fields.entry("created".to_string()).or_insert_with(|| format_tw_timestamp(created));
+        fields
+            .entry("created".to_string())
+            .or_insert_with(|| format_tw_timestamp(created));
     }
     if let Some(modified) = metadata.as_ref().and_then(|meta| meta.modified().ok()) {
-        fields.entry("modified".to_string()).or_insert_with(|| format_tw_timestamp(modified));
+        fields
+            .entry("modified".to_string())
+            .or_insert_with(|| format_tw_timestamp(modified));
     }
 
     fields.insert("text".to_string(), body.to_string());
@@ -428,7 +443,9 @@ fn split_properties(normalized: &str) -> (Vec<(String, String)>, &str) {
             Some(newline_idx) => (&rest[..newline_idx], &rest[newline_idx + 1..]),
             None => (rest, ""),
         };
-        let Some((key, value)) = parse_property_line(line) else { break };
+        let Some((key, value)) = parse_property_line(line) else {
+            break;
+        };
         properties.push((key, value));
         rest = remainder;
     }
@@ -442,10 +459,18 @@ fn split_properties(normalized: &str) -> (Vec<(String, String)>, &str) {
 
 fn parse_property_line(line: &str) -> Option<(String, String)> {
     let (key, rest) = line.split_once("::")?;
-    if !key.chars().next().map(|c| c.is_ascii_alphabetic()).unwrap_or(false) {
+    if !key
+        .chars()
+        .next()
+        .map(|c| c.is_ascii_alphabetic())
+        .unwrap_or(false)
+    {
         return None;
     }
-    if !key.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    if !key
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
         return None;
     }
     let value = rest.strip_prefix(' ').unwrap_or(rest);
@@ -453,8 +478,12 @@ fn parse_property_line(line: &str) -> Option<(String, String)> {
 }
 
 fn properties_tags_to_tw_tags(value: &str) -> Option<String> {
-    let raw_tags: Vec<String> =
-        value.split(',').map(str::trim).filter(|s| !s.is_empty()).map(str::to_string).collect();
+    let raw_tags: Vec<String> = value
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect();
     if raw_tags.is_empty() {
         return None;
     }
@@ -463,7 +492,13 @@ fn properties_tags_to_tw_tags(value: &str) -> Option<String> {
 
 fn tw_tags_field_from_list(tags: &[String]) -> String {
     tags.iter()
-        .map(|tag| if tag.chars().any(char::is_whitespace) { format!("[[{tag}]]") } else { tag.clone() })
+        .map(|tag| {
+            if tag.chars().any(char::is_whitespace) {
+                format!("[[{tag}]]")
+            } else {
+                tag.clone()
+            }
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -529,7 +564,9 @@ pub(crate) fn write_attachment_file(path: &Path, fields: &TwFields) -> AppResult
         fs::create_dir_all(parent).map_err(|error| error.to_string())?;
     }
     let encoded = fields.get("text").cloned().unwrap_or_default();
-    let bytes = STANDARD.decode(encoded.as_bytes()).map_err(|error| error.to_string())?;
+    let bytes = STANDARD
+        .decode(encoded.as_bytes())
+        .map_err(|error| error.to_string())?;
     fs::write(path, bytes).map_err(|error| error.to_string())
 }
 
@@ -538,7 +575,10 @@ mod tests {
     use super::*;
 
     fn fields<const N: usize>(pairs: [(&str, &str); N]) -> TwFields {
-        pairs.into_iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+        pairs
+            .into_iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
     }
 
     #[test]
@@ -561,12 +601,19 @@ mod tests {
 
         let read = read_page_file(&path).unwrap();
         assert_eq!(read.get("status").map(String::as_str), Some("draft"));
-        assert_eq!(read.get("title"), None, "properties title must not become a field");
+        assert_eq!(
+            read.get("title"),
+            None,
+            "properties title must not become a field"
+        );
         assert_eq!(
             read.get("text").map(String::as_str),
             Some("- First block with [[World]].\n- Second block.")
         );
-        assert_eq!(read.get("tags").map(String::as_str), Some("alpha [[beta gamma]]"));
+        assert_eq!(
+            read.get("tags").map(String::as_str),
+            Some("alpha [[beta gamma]]")
+        );
 
         let mut to_write = read.clone();
         to_write.insert("title".to_string(), "Note".to_string());
@@ -575,14 +622,20 @@ mod tests {
         write_page_file(&path, &to_write).unwrap();
 
         let rewritten = fs::read_to_string(&path).unwrap();
-        assert!(!rewritten.contains("title::"), "bookkeeping title must never be re-emitted");
+        assert!(
+            !rewritten.contains("title::"),
+            "bookkeeping title must never be re-emitted"
+        );
         assert!(!rewritten.contains("revision::"));
         assert!(rewritten.contains("status:: draft"));
         assert!(rewritten.ends_with("- First block with [[World]].\n- Second block."));
 
         let reread = read_page_file(&path).unwrap();
         assert_eq!(reread.get("status").map(String::as_str), Some("draft"));
-        assert_eq!(reread.get("tags").map(String::as_str), Some("alpha [[beta gamma]]"));
+        assert_eq!(
+            reread.get("tags").map(String::as_str),
+            Some("alpha [[beta gamma]]")
+        );
     }
 
     #[test]
@@ -592,9 +645,16 @@ mod tests {
         fs::write(&path, "- Just a plain block.").unwrap();
 
         let read = read_page_file(&path).unwrap();
-        assert_eq!(read.get("text").map(String::as_str), Some("- Just a plain block."));
+        assert_eq!(
+            read.get("text").map(String::as_str),
+            Some("- Just a plain block.")
+        );
 
-        let mut to_write = fields([("title", "Plain"), ("text", "- Just a plain block."), ("type", "text/x-markdown")]);
+        let mut to_write = fields([
+            ("title", "Plain"),
+            ("text", "- Just a plain block."),
+            ("type", "text/x-markdown"),
+        ]);
         to_write.remove("title");
         to_write.insert("title".to_string(), "Plain".to_string());
         write_page_file(&path, &to_write).unwrap();
@@ -611,7 +671,10 @@ mod tests {
 
         let namespaced = pages_root.join("Project%2FTasks.md");
         let mut existing = HashSet::new();
-        assert_eq!(title_from_page_path(&pages_root, &namespaced, &existing), "Project/Tasks");
+        assert_eq!(
+            title_from_page_path(&pages_root, &namespaced, &existing),
+            "Project/Tasks"
+        );
 
         let work = pages_root.join("Work").join("Ideas.md");
         let personal = pages_root.join("Personal").join("Ideas.md");
@@ -665,17 +728,31 @@ mod tests {
             file_name_format: DEFAULT_JOURNAL_FILE_NAME_FORMAT.to_string(),
             page_title_format: DEFAULT_JOURNAL_PAGE_TITLE_FORMAT.to_string(),
         };
-        assert_eq!(journal_title_from_stem("2026_08_14", &formats), Some("Aug 14th, 2026".to_string()));
-        assert_eq!(journal_title_from_stem("2026_08_01", &formats), Some("Aug 1st, 2026".to_string()));
-        assert_eq!(journal_title_from_stem("2026_08_11", &formats), Some("Aug 11th, 2026".to_string()));
+        assert_eq!(
+            journal_title_from_stem("2026_08_14", &formats),
+            Some("Aug 14th, 2026".to_string())
+        );
+        assert_eq!(
+            journal_title_from_stem("2026_08_01", &formats),
+            Some("Aug 1st, 2026".to_string())
+        );
+        assert_eq!(
+            journal_title_from_stem("2026_08_11", &formats),
+            Some("Aug 11th, 2026".to_string())
+        );
         assert_eq!(journal_title_from_stem("not-a-date", &formats), None);
     }
 
     #[test]
     fn journal_title_from_stem_supports_custom_formats() {
-        let formats =
-            JournalFormats { file_name_format: "yyyy-MM-dd".to_string(), page_title_format: "dd/MM/yyyy".to_string() };
-        assert_eq!(journal_title_from_stem("2026-08-14", &formats), Some("14/08/2026".to_string()));
+        let formats = JournalFormats {
+            file_name_format: "yyyy-MM-dd".to_string(),
+            page_title_format: "dd/MM/yyyy".to_string(),
+        };
+        assert_eq!(
+            journal_title_from_stem("2026-08-14", &formats),
+            Some("14/08/2026".to_string())
+        );
     }
 
     #[test]

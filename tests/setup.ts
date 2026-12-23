@@ -75,10 +75,7 @@ if (typeof globalThis.matchMedia === "undefined") {
       args[1].length > 500 &&
       args[1].includes("/*! tailwindcss")
     ) {
-      orig(
-        args[0],
-        `[vitest] omitted ${args[1].length} chars of stylesheet (jsdom cannot parse Tailwind v4 CSS)`,
-      );
+      orig(args[0], `[vitest] omitted ${args[1].length} chars of stylesheet (jsdom cannot parse Tailwind v4 CSS)`);
       return;
     }
     orig(...args);
@@ -113,8 +110,7 @@ let prevAsyncUtilTimeout: number;
 
 beforeEach(() => {
   /** Skip jsdom fetching `/wiki/index.html` → `http://localhost:3000/...` (no dev server); {@link tests/test-utils.ts} swaps in real HTML in `open()`. */
-  (globalThis as unknown as Window & { __TIDDLY_WIKI_IFRAME_SRC__: string }).__TIDDLY_WIKI_IFRAME_SRC__ =
-    "about:blank";
+  (globalThis as unknown as Window & { __TIDDLY_WIKI_IFRAME_SRC__: string }).__TIDDLY_WIKI_IFRAME_SRC__ = "about:blank";
 
   const cfg = getConfig();
   prevGetElementError = cfg.getElementError;

@@ -12,7 +12,9 @@ it("captures the wiki switcher chevron closed and rotated open", async () => {
   const switcher = iframeDoc.querySelector(".tb-title") as HTMLButtonElement;
   await captureDocument(iframeDoc, {
     name: "wiki-switcher-01-closed",
-    expectations: ["At the top left, the wiki name is followed by a small down-pointing chevron icon (no '▾' character)."],
+    expectations: [
+      "At the top left, the wiki name is followed by a small down-pointing chevron icon (no '▾' character).",
+    ],
   });
   await user.click(switcher);
   await iframeQueries.findByRole("menu", { name: "Wiki selector" });

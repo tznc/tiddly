@@ -197,7 +197,9 @@ export function fromStateFields(fields: Record<string, unknown>): StoredCard | n
  * then new cards up to `newLimit`.
  */
 export function dueQueue<T extends StoredCard>(cards: T[], now: Date, options: { newLimit?: number } = {}): T[] {
-  const due = cards.filter((card) => isDue(card.state, now)).sort((a, b) => a.state.due.getTime() - b.state.due.getTime());
+  const due = cards
+    .filter((card) => isDue(card.state, now))
+    .sort((a, b) => a.state.due.getTime() - b.state.due.getTime());
   const seen = due.filter((card) => card.state.phase !== "new");
   const fresh = due.filter((card) => card.state.phase === "new").slice(0, options.newLimit ?? Infinity);
   return [...seen, ...fresh];
