@@ -3,13 +3,17 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  type MutableRefObject,
+  type FocusEvent as ReactFocusEvent,
   type KeyboardEvent as ReactKeyboardEvent,
+  type PointerEvent as ReactPointerEvent,
   type ReactElement,
   type Ref,
+  type RefObject,
 } from "react";
 
-import { ArrowDown, ArrowUp } from "lucide-react";
 import { Button } from "../components/ui/button";
+import { CardToolbar } from "./card-toolbar";
 import {
   TREE_ORDER_FIELD,
   TREE_PARENT_FIELD,
@@ -82,6 +86,11 @@ function pathFor(nodes: TreeNodeMap, rootTitle: string, title: string): string[]
   return [...pathToRoot(nodes, rootTitle, title), title];
 }
 
+/** Time for the pointer to cross other cards on its way to the toolbar, or to come back to it. */
+const HOVER_DELAY_MS = 200;
+
+type Cursor = { start: number; end: number };
+
 export type CardAction = "edit" | "addChild" | "addAfter" | "outdent" | "indent" | "moveUp" | "moveDown" | "delete";
 
 interface BoardProps {
@@ -95,7 +104,14 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const [draftText, setDraftText] = useState("");
   // The card's text when the draft was opened or last saved. A different text in the wiki came from elsewhere.
   const savedTextRef = useRef("");
+  const [hoveredTitle, setHoveredTitle] = useState<string | null>(null);
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const editorRef = useRef<HTMLTextAreaElement>(null);
+  const hoverTimerRef = useRef(0);
+  const hoverNextRef = useRef<string | null>(null);
+  // Where the cursor was, for an edited card that an action moves to another column. Null when editing starts.
+  const cursorRef = useRef<Cursor | null>(null);
   // The card under the first press of a click or double-click. Closing an editor and selecting a card both move the
   // cards, so another card can be under the pointer by the release or the second click.
   const pressedCardRef = useRef<string | null>(null);
@@ -132,6 +148,14 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     container?.focus();
   };
 
+  useEffect(() => () => window.clearTimeout(hoverTimerRef.current), []);
+  const hover = (title: string | null): void => {
+    if (hoverNextRef.current === title) return;
+    hoverNextRef.current = title;
+    window.clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = window.setTimeout(() => setHoveredTitle(title), HOVER_DELAY_MS);
+  };
+
   const select = (title: string): void => {
     setSelectedPath(pathFor(nodes, rootTitle, title));
   };
@@ -141,6 +165,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   // the closed-over `nodes` snapshot predates and so can't recompute a path
   // for).
   const openEditor = (title: string, overrideText?: string): void => {
+    cursorRef.current = null;
     setEditingTitle(title);
     savedTextRef.current = $tw.wiki.getTiddlerText(title, "");
     setDraftText(overrideText ?? savedTextRef.current);
@@ -172,6 +197,20 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     setEditingTitle(null);
   };
 
+  /** Ends the edit when focus leaves both the text and the toolbar. */
+  const handleEditBlur = (event: ReactFocusEvent<HTMLElement>): void => {
+    const next = event.relatedTarget;
+    if (next && (next === editorRef.current || toolbarRef.current?.contains(next))) return;
+    // The window lost focus, for example to a confirm dialog: the element gets focus back with the window.
+    if (document.activeElement === event.target) saveDraft();
+    else commitEdit();
+  };
+
+  const focusToolbar = (): void => {
+    const toolbar = toolbarRef.current;
+    (toolbar?.querySelector<HTMLElement>('button[tabindex="0"]') ?? toolbar?.querySelector("button"))?.focus();
+  };
+
   const cancelEdit = (): void => {
     setEditingTitle(null);
     focusBoard();
@@ -180,6 +219,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const addSiblingAfter = (title: string): void => {
     const placement = computeAddSiblingAfter(nodes, title);
     if (!placement) return;
+    saveDraft();
     const created = createCard(rootTitle, placement);
     setSelectedPath(pathFor(nodes, rootTitle, title).slice(0, -1).concat(created));
     openEditor(created, "");
@@ -187,6 +227,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 
   const addChild = (parentTitle: string): void => {
     const placement = computeAddChild(nodes, parentTitle);
+    saveDraft();
     const created = createCard(rootTitle, placement);
     const parentPath = parentTitle === rootTitle ? [] : pathFor(nodes, rootTitle, parentTitle);
     setSelectedPath([...parentPath, created]);
@@ -213,6 +254,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     }
     const fallback = nextSelectionAfterDelete(nodes, title);
     deleteCardCascade(nodes, title);
+    setEditingTitle(null);
     if (fallback) {
       setSelectedPath(pathFor(loadNodes(rootTitle), rootTitle, fallback));
     } else {
@@ -220,6 +262,10 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
     }
     focusBoard();
   };
+
+  // The edited card keeps the toolbar, so passing over another card cannot take it away mid-edit.
+  const shownTitles = [editingTitle, hoveredTitle, selected];
+  const toolbarTitle = shownTitles.find((title) => title && columns.some((column) => column.includes(title)));
 
   const runAction = (title: string, action: CardAction): void => {
     if (action === "edit") beginEdit(title);
@@ -235,6 +281,13 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>): void => {
     if (editingTitle) return;
     switch (event.key) {
+      // Tab indents here, so the toolbar needs a key of its own.
+      case "F10": {
+        if (!event.altKey) break;
+        event.preventDefault();
+        focusToolbar();
+        break;
+      }
       case "ArrowUp":
       case "ArrowDown": {
         event.preventDefault();
@@ -309,7 +362,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
         </Button>
         <span className="truncate text-[13.5px] font-semibold text-foreground">{rootTitle}</span>
         <span className="ml-auto text-[11px] text-muted-foreground">
-          ↑↓ move · →/Enter open/edit · ⌘Enter new card · Tab indent · ⇧Tab outdent
+          ↑↓ move · →/Enter open/edit · ⌘Enter new card · Tab indent · ⇧Tab outdent · ⌥F10 actions
         </span>
       </div>
       <div
@@ -328,7 +381,7 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
           if (event.detail === 2) beginEdit(pressedCardRef.current);
           else select(pressedCardRef.current);
         }}
-        className="flex min-h-0 flex-1 gap-3 overflow-x-auto overflow-y-hidden bg-muted/25 px-5 py-4 outline-none"
+        className="flex min-h-0 flex-1 gap-[56px] overflow-x-auto overflow-y-hidden bg-muted/25 py-4 pl-5 pr-[56px] outline-none"
       >
         {columns.length === 0 ? (
           <div className="flex w-full items-center justify-center">
@@ -344,16 +397,42 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
               selectedTitle={activePath[depth]}
               editingTitle={editingTitle}
               draftText={draftText}
-              onCommitEdit={commitEdit}
               onCancelEdit={cancelEdit}
+              onEditBlur={handleEditBlur}
+              onLeaveToToolbar={focusToolbar}
               onDraftChange={setDraftText}
+              onHover={hover}
               onAddSiblingAfter={addSiblingAfter}
-              onAction={runAction}
+              editorRef={editorRef}
+              cursorRef={cursorRef}
               hasChildren={(title) => childrenOf(nodes, title).length > 0}
             />
           ))
         )}
       </div>
+      {toolbarTitle && (
+        <CardToolbar
+          toolbarRef={toolbarRef}
+          getCard={() =>
+            [...(container?.querySelectorAll<HTMLElement>("[data-card]") ?? [])].find(
+              (card) => card.dataset.card === toolbarTitle,
+            ) ?? null
+          }
+          board={container}
+          editing={toolbarTitle === editingTitle}
+          disabled={{
+            edit: toolbarTitle === editingTitle,
+            outdent: !computeOutdent(nodes, toolbarTitle),
+            indent: !computeIndent(nodes, toolbarTitle),
+            moveUp: !computeMoveUp(nodes, toolbarTitle),
+            moveDown: !computeMoveDown(nodes, toolbarTitle),
+          }}
+          onAction={(action) => runAction(toolbarTitle, action)}
+          onEscape={() => (editingTitle ? editorRef.current?.focus() : focusBoard())}
+          onHover={(inside) => hover(inside ? toolbarTitle : null)}
+          onBlur={handleEditBlur}
+        />
+      )}
     </div>
   );
 }
@@ -361,9 +440,13 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
 /** What a card needs from the board, passed through its column. */
 interface CardHandlers {
   draftText: string;
-  onCommitEdit: () => void;
   onCancelEdit: () => void;
+  onEditBlur: (event: ReactFocusEvent<HTMLElement>) => void;
+  onLeaveToToolbar: () => void;
   onDraftChange: (text: string) => void;
+  onHover: (title: string | null) => void;
+  editorRef: RefObject<HTMLTextAreaElement>;
+  cursorRef: MutableRefObject<Cursor | null>;
 }
 
 interface ColumnProps extends CardHandlers {
@@ -371,7 +454,6 @@ interface ColumnProps extends CardHandlers {
   selectedTitle: string | undefined;
   editingTitle: string | null;
   onAddSiblingAfter: (title: string) => void;
-  onAction: (title: string, action: CardAction) => void;
   hasChildren: (title: string) => boolean;
 }
 
@@ -380,7 +462,6 @@ function Column({
   selectedTitle,
   editingTitle,
   onAddSiblingAfter,
-  onAction,
   hasChildren,
   ...handlers
 }: ColumnProps): ReactElement {
@@ -406,7 +487,6 @@ function Column({
           selected={title === selectedTitle}
           editing={title === editingTitle}
           hasChildren={hasChildren(title)}
-          onAction={(action) => onAction(title, action)}
         />
       ))}
       <button
@@ -426,7 +506,6 @@ interface CardProps extends CardHandlers {
   editing: boolean;
   hasChildren: boolean;
   cardRef?: Ref<HTMLDivElement>;
-  onAction: (action: CardAction) => void;
 }
 
 function Card({
@@ -436,50 +515,65 @@ function Card({
   draftText,
   hasChildren,
   cardRef,
-  onCommitEdit,
   onCancelEdit,
+  onEditBlur,
+  onLeaveToToolbar,
   onDraftChange,
-  onAction,
+  onHover,
+  editorRef,
+  cursorRef,
 }: CardProps): ReactElement {
   const text = editing ? draftText : $tw.wiki.getTiddlerText(title, "");
-  const editorRef = useRef<HTMLTextAreaElement | null>(null);
 
   // Browsers focus a new textarea with the cursor at the start. Runs only when editing starts, so a later click
   // in the text puts the cursor where the user clicked.
   useLayoutEffect(() => {
     const editor = editorRef.current;
     if (!editing || !editor) return;
-    editor.setSelectionRange(editor.value.length, editor.value.length);
-    editor.scrollTop = editor.scrollHeight;
-  }, [editing]);
+    const cursor = cursorRef.current;
+    // An action from the keyboard moved the card: the focus stays on its toolbar button.
+    if (!cursor || !document.activeElement?.closest('[role="toolbar"]')) editor.focus();
+    editor.setSelectionRange(cursor?.start ?? editor.value.length, cursor?.end ?? editor.value.length);
+    if (!cursor) editor.scrollTop = editor.scrollHeight;
+  }, [editing, editorRef, cursorRef]);
 
   return (
     <div
       ref={cardRef}
       data-card={title}
       className={
-        "group rounded-lg border border-l-4 border-border bg-background px-3 py-2.5 text-[13px] leading-[1.45] text-foreground" +
+        "scroll-mx-[56px] rounded-lg border border-l-4 border-border bg-background px-3 py-2.5 text-[13px] leading-[1.45] text-foreground" +
         " transition-[opacity,box-shadow,border-color] duration-150 " +
         (selected || editing
           ? "border-l-primary opacity-100 shadow-md"
           : "border-l-transparent opacity-55 shadow-sm hover:opacity-90")
       }
+      onPointerMove={({ pointerType, nativeEvent }: ReactPointerEvent) => {
+        // Selecting a card scrolls the column. A card that slides under a still pointer is not hovered.
+        if (pointerType !== "touch" && (nativeEvent.movementX !== 0 || nativeEvent.movementY !== 0)) onHover(title);
+      }}
+      onPointerLeave={() => onHover(null)}
     >
       {editing ? (
         <textarea
           ref={editorRef}
-          autoFocus
           aria-label="Card text"
           value={draftText}
           onChange={(event) => onDraftChange(event.target.value)}
           onClick={(event) => event.stopPropagation()}
+          onSelect={({ currentTarget }) => {
+            cursorRef.current = { start: currentTarget.selectionStart, end: currentTarget.selectionEnd };
+          }}
           onKeyDown={(event) => {
-            if (event.key === "Escape" || ((event.metaKey || event.ctrlKey) && event.key === "Enter")) {
+            if (event.key === "Tab" && !event.shiftKey) {
+              event.preventDefault();
+              onLeaveToToolbar();
+            } else if (event.key === "Escape" || ((event.metaKey || event.ctrlKey) && event.key === "Enter")) {
               event.preventDefault();
               onCancelEdit();
             }
           }}
-          onBlur={onCommitEdit}
+          onBlur={onEditBlur}
           rows={4}
           className="w-full resize-none border-0 bg-transparent p-0 text-[13px] leading-[1.45] text-foreground outline-none"
         />
@@ -489,50 +583,6 @@ function Card({
         <div className="italic text-muted-foreground">Empty card</div>
       )}
       {hasChildren && !editing && <div className="mt-1 text-[10.5px] text-muted-foreground">has nested cards →</div>}
-      {selected && !editing && (
-        <div className="mt-1.5 flex flex-wrap gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
-          <CardActionButton label="Edit" onClick={() => onAction("edit")} />
-          <CardActionButton label="+ Child" onClick={() => onAction("addChild")} />
-          <CardActionButton label="+ Sibling" onClick={() => onAction("addAfter")} />
-          <CardActionButton label="Indent" onClick={() => onAction("indent")} />
-          <CardActionButton label="Outdent" onClick={() => onAction("outdent")} />
-          <CardActionButton
-            label="Move up"
-            icon={<ArrowUp aria-hidden size={11} />}
-            onClick={() => onAction("moveUp")}
-          />
-          <CardActionButton
-            label="Move down"
-            icon={<ArrowDown aria-hidden size={11} />}
-            onClick={() => onAction("moveDown")}
-          />
-          <CardActionButton label="Delete" onClick={() => onAction("delete")} />
-        </div>
-      )}
     </div>
-  );
-}
-
-function CardActionButton({
-  label,
-  icon,
-  onClick,
-}: {
-  label: string;
-  icon?: ReactElement;
-  onClick: () => void;
-}): ReactElement {
-  return (
-    <button
-      type="button"
-      aria-label={icon ? label : undefined}
-      className="rounded border border-border bg-secondary px-1.5 py-0.5 text-[10.5px] text-muted-foreground hover:text-foreground"
-      onClick={(event) => {
-        event.stopPropagation();
-        onClick();
-      }}
-    >
-      {icon ?? label}
-    </button>
   );
 }
