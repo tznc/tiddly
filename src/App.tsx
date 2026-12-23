@@ -9,11 +9,14 @@ import Wiki from "./Wiki";
 import { useWikiDeepLinks } from "./deep-link";
 import {
   getSharedAppState,
+  type Leave,
+  leaveWindow,
   openDesktopPath,
   openRecentWiki,
   openSyncedWiki,
   pickFolder,
   type SharedAppState,
+  stayInWindow,
   WikiSummary,
   windowLabel,
 } from "./lib/api";
@@ -22,7 +25,8 @@ import { leaveWiki } from "./lib/leave-wiki";
 /** Under the macOS title bar, screens scroll below it instead of behind the window buttons. */
 const SHELL_SCREEN = cn(
   "grid min-h-screen place-items-center p-4 md:p-8",
-  "in-[.overlay-title-bar]:mt-10 in-[.overlay-title-bar]:h-[calc(100vh-2.5rem)]",
+  "in-[.overlay-title-bar]:mt-(--title-bar-height)",
+  "in-[.overlay-title-bar]:h-[calc(100vh-var(--title-bar-height))]",
   "in-[.overlay-title-bar]:min-h-0 in-[.overlay-title-bar]:overflow-y-auto",
 );
 
@@ -54,6 +58,7 @@ function App() {
         },
         { target: windowLabel() },
       ),
+      listen<Leave>("leave-window", (event) => void saveAndLeave(event.payload), { target: windowLabel() }),
       listen<WikiSummary[]>("open-recent-wikis", (event) => setRecentPickerWikis(event.payload), {
         target: windowLabel(),
       }),
@@ -85,6 +90,20 @@ function App() {
       import.meta.hot?.off?.("tiddlywiki:rebuilt", onRebuilt);
     };
   }, []);
+
+  async function saveAndLeave(leave: Leave) {
+    try {
+      await leaveWiki(iframeRef.current, () => leaveWindow(leave));
+    } catch (reason) {
+      void stayInWindow();
+      toast.error(String(reason).replace(/^Error: /, ""), {
+        id: "leave-window",
+        duration: Number.POSITIVE_INFINITY,
+        action: { label: leave === "close" ? "Close anyway" : "Reload anyway", onClick: () => void leaveWindow(leave) },
+        cancel: { label: "Cancel", onClick: () => {} },
+      });
+    }
+  }
 
   async function runTransition(factory: () => Promise<SharedAppState>) {
     setError(null);

@@ -25,6 +25,7 @@ import type {
   OrgItem,
   OrgItemUpdate,
   PluginBootState,
+  PluginReview,
   CatalogEntry,
   RegistryListing,
   PluginList,
@@ -88,6 +89,13 @@ export const openDesktopWiki = (path: string) =>
 export const openDesktopPath = (path: string) =>
   tauriInvoke<SharedAppState>("open_desktop_path", withWindowLabel({ path }));
 
+/** Closing the window, quitting and Window > Reload wait for the page to save. */
+export type Leave = "close" | "reload";
+
+export const leaveWindow = (asked: Leave) => tauriInvoke<void>("leave_window", { asked });
+
+export const stayInWindow = () => tauriInvoke<void>("stay_in_window");
+
 export const openRecentWiki = (id: string) => tauriInvoke<SharedAppState>("open_recent_wiki", withWindowLabel({ id }));
 
 export const listMobileWikis = () => tauriInvoke<WikiSummary[]>("list_mobile_wikis");
@@ -130,10 +138,12 @@ export interface PublishFile {
   url: string;
   body: string;
   contentType: string;
+  /** Upload the image this tiddler holds instead of `body`. */
+  tiddler?: string;
 }
 
 /** PUTs a built site to presigned R2 URLs; poll {@link publishUploadProgress} meanwhile. */
-export const publishUpload = (files: PublishFile[]) => tauriInvoke<void>("publish_upload", { files });
+export const publishUpload = (files: PublishFile[]) => tauriInvoke<void>("publish_upload", withWindowLabel({ files }));
 
 export const publishUploadProgress = () => tauriInvoke<{ done: number; total: number }>("publish_upload_progress");
 
@@ -146,8 +156,12 @@ export const listPlugins = () => tauriInvoke<PluginList>("list_plugins", withWin
 /** Approved packs to preload, pending packs, and titles to boot disabled. */
 export const pluginBootState = () => tauriInvoke<PluginBootState>("plugin_boot_state", withWindowLabel({}));
 
-/** Approves a plugin pack's current content. Applies the next time the wiki boots. */
-export const approvePlugin = (title: string) => tauriInvoke<void>("approve_plugin", withWindowLabel({ title }));
+/** A plugin pack's fields to review, with the hash to pass to {@link approvePlugin}. */
+export const pluginReview = (title: string) => tauriInvoke<PluginReview>("plugin_review", withWindowLabel({ title }));
+
+/** Approves the plugin content with this hash; refused if the pack changed since. Applies the next time the wiki boots. */
+export const approvePlugin = (title: string, hash: string) =>
+  tauriInvoke<void>("approve_plugin", withWindowLabel({ title, hash }));
 
 /** Saves a plugin pack as a `.json` file the user picks. Resolves with the path, or null if cancelled. */
 export const exportPlugin = (title: string) => tauriInvoke<string | null>("export_plugin", withWindowLabel({ title }));
@@ -744,8 +758,12 @@ export const webMoveToAccount = (wikiId: string) => tauriInvoke<void>("web_move_
 /** Runs one push/pull round for the open wiki. */
 export const syncNow = () => tauriInvoke<SyncReport>("sync_now", withWindowLabel());
 
+export const setUiZoom = (percent: number) => tauriInvoke<void>("set_ui_zoom", { percent });
+
 /** macOS title bar (src/title-bar.ts): the header moves the window. */
 export const windowStartDragging = () => tauriInvoke<void>("plugin:window|start_dragging");
 export const windowIsFullscreen = () => tauriInvoke<boolean>("plugin:window|is_fullscreen");
+/** The app's zoom on this computer in percent, or null where the app has no zoom of its own. */
+export const uiZoom = () => tauriInvoke<number | null>("ui_zoom");
 /** Zooms or minimises the window, as set in macOS System Settings. */
 export const titleBarDoubleClick = () => tauriInvoke<void>("title_bar_double_click");

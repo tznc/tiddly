@@ -24,8 +24,10 @@ import { createCitationExtension, keepCitations } from "./citation-picker";
 import { menuRowClass } from "./menu-row";
 import { createOrgShortcutExtension, ORG_SLASH_IDS, orgSlashItems } from "./org-commands";
 import { createDrawingTiddler, type DrawingTw, drawingEmbedContent, hideDrawingWhenUnavailable } from "./drawing";
+import { askFor, InsertDialog } from "./insert-dialog";
 import { EmbedBlock } from "./markdown-embed";
 import { BabelCodeBlock } from "./babel-codeblock-view";
+import { selectTitle } from "./title-editor";
 
 declare const $tw: UnwrittenNoteTw;
 
@@ -113,43 +115,6 @@ function insertPlainBlock(editor: TiptapEditor, range: { from: number; to: numbe
   chain(editor).focus().deleteRange(range).insertContent(text).run();
 }
 
-function insertLinkBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
-  const url = typeof window !== "undefined" ? window.prompt("Link URL") : null;
-  if (!url) {
-    chain(editor).focus().deleteRange(range).run();
-    return;
-  }
-  const label = typeof window !== "undefined" ? window.prompt("Link text", url) : url;
-  chain(editor)
-    .focus()
-    .deleteRange(range)
-    .insertContent({
-      type: "text",
-      text: label || url,
-      marks: [{ type: "link", attrs: { href: url } }],
-    })
-    .run();
-}
-
-function insertImageBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
-  const src = typeof window !== "undefined" ? window.prompt("Image URL") : null;
-  if (!src) {
-    chain(editor).focus().deleteRange(range).run();
-    return;
-  }
-  const alt = typeof window !== "undefined" ? (window.prompt("Alt text", "") ?? "") : "";
-  chain(editor).focus().deleteRange(range).setImage({ src, alt }).run();
-}
-
-function insertAssetBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
-  const title = typeof window !== "undefined" ? window.prompt("Tiddler title to embed") : null;
-  if (!title) {
-    chain(editor).focus().deleteRange(range).run();
-    return;
-  }
-  insertPlainBlock(editor, range, `{{${title}}}`);
-}
-
 function insertDrawingBlock(editor: TiptapEditor, range: { from: number; to: number }): void {
   const title = createDrawingTiddler($tw as unknown as DrawingTw);
   chain(editor).focus().deleteRange(range).insertContent(drawingEmbedContent(editor.schema.nodes, title)).run();
@@ -210,10 +175,10 @@ export const SLASH_ITEMS: SlashItem[] = [
     title: "Divider",
     run: (editor, range) => chain(editor).focus().deleteRange(range).setHorizontalRule().run(),
   },
-  { id: "link", title: "Link", run: insertLinkBlock },
-  { id: "image", title: "Image", run: insertImageBlock },
+  { id: "link", title: "Link", run: askFor("link") },
+  { id: "image", title: "Image", run: askFor("image") },
   { id: "table", title: "Table", run: insertTableBlock },
-  { id: "asset", title: "Asset / Tiddler Embed", run: insertAssetBlock },
+  { id: "asset", title: "Asset / Tiddler Embed", run: askFor("embed") },
   { id: "drawing", title: "Drawing", run: insertDrawingBlock },
   {
     id: "custom",
@@ -369,6 +334,24 @@ function createDebouncedSaver(
   };
 }
 
+/**
+ * Shift+Tab outdents a nested list item. An item that is not nested stays in its list, and the title takes the cursor.
+ * Goes before the menus in `extensions`: the last one gets a key first.
+ */
+const TitleKey = Extension.create({
+  name: "titleKey",
+  addKeyboardShortcuts() {
+    return {
+      "Shift-Tab": () => {
+        const { $from } = this.editor.state.selection;
+        const parents = Array.from({ length: $from.depth }, (_, depth) => $from.node(depth).type.name);
+        const items = parents.filter((name) => name === "listItem" || name === "taskItem");
+        return items.length === 1 && selectTitle(this.editor.view.dom);
+      },
+    };
+  },
+});
+
 export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
   return Extension.create({
     name: "slashCommands",
@@ -445,6 +428,7 @@ export function createSlashExtension(items: SlashItem[] = SLASH_ITEMS) {
                   return false;
                 }
                 if (items.length === 0) return false;
+                if (props.event.key === "Tab" && props.event.shiftKey) return true;
                 if (props.event.key === "ArrowDown" || props.event.key === "ArrowUp") {
                   selectedIndex = nextSlashIndex(selectedIndex, props.event.key, items.length);
                   renderItems();
@@ -486,7 +470,8 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
 
   const editor = useEditor({
     editable: !readonly,
-    autofocus: unwritten ? "end" : false,
+    // Not while someone types elsewhere: the Journal adds the new day at midnight.
+    autofocus: unwritten && !document.activeElement?.matches("input, textarea, [contenteditable]") ? "end" : false,
     extensions: markdown
       ? [
           // Markdown has no underline: the note would lose it on save.
@@ -494,11 +479,13 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
           BabelCodeBlock.configure({ title: tiddlerTitle }),
           TaskList,
           TaskItem.configure({ nested: true }),
-          Image,
+          // As a block of its own, an image is saved on the same line as the block after it.
+          Image.configure({ inline: true }),
           TableKit.configure({ table: { resizable: false } }),
           Placeholder.configure({ placeholder: "Type '/' for commands" }),
           Markdown.configure({ html: false, tightLists: true, linkify: false, breaks: false }),
           EmbedBlock,
+          TitleKey,
           createSlashExtension([...SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
           createOrgShortcutExtension(tiddlerTitle),
           createCitationExtension(),
@@ -516,6 +503,7 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
           TableKit.configure({ table: { resizable: false } }),
           Placeholder.configure({ placeholder: "Type '/' for commands" }),
           ...wikitextExtensions(tiddlerTitle),
+          TitleKey,
           createSlashExtension([...WIKITEXT_SLASH_ITEMS, ...orgSlashItems(tiddlerTitle)]),
           createOrgShortcutExtension(tiddlerTitle),
           createCitationExtension(),
@@ -531,6 +519,8 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
       saver.schedule(text);
     },
     onSelectionUpdate: () => forceToolbarUpdate((n) => n + 1),
+    // Whatever takes the focus, such as New note, must find the text saved.
+    onBlur: () => saver.flush(),
   });
 
   useEffect(() => {
@@ -546,6 +536,7 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
   return (
     <div className={`group/editor relative w-full ${readonly ? "" : "mt-6"}`}>
       {!readonly ? <Toolbar editor={editor} /> : null}
+      {!readonly ? <InsertDialog editor={editor} tiddlerTitle={tiddlerTitle} /> : null}
       <div className="rounded-[10px] border border-border bg-card">
         {!readonly ? <TableToolbar editor={editor} /> : null}
         <EditorContent
