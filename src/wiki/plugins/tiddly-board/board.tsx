@@ -6,7 +6,9 @@ import { Input } from "../components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "../components/ui/popover";
 import { confirmInWiki } from "../lib/confirm";
 import { cn } from "../lib/utils";
+import { AddCard } from "./add-card";
 import {
+  addCard,
   addColumn,
   BOARD_TAG,
   deleteColumn,
@@ -25,10 +27,21 @@ import { Kanban } from "./kanban";
 type Fields = Record<string, unknown>;
 type Listener = (changes: Record<string, unknown>) => void;
 
+interface Note {
+  fields: Fields;
+  isEqual(other: unknown): boolean;
+}
+
 export interface BoardWiki {
-  getTiddler(title: string): { fields: Fields } | undefined;
+  getTiddler(title: string): Note | undefined;
+  tiddlerExists(title: string): boolean;
   isShadowTiddler(title: string): boolean;
+  filterTiddlers(filter: string): string[];
   addTiddler(tiddler: unknown): void;
+  deleteTiddler(title: string): void;
+  findDraft(title: string): string | undefined;
+  getTiddlerBacklinks(title: string): string[];
+  getCreationFields(): Fields;
   getModificationFields(): Fields;
   addEventListener(type: "change", listener: Listener): void;
   removeEventListener(type: "change", listener: Listener): void;
@@ -43,9 +56,16 @@ interface BoardViewProps {
   renderText: (element: HTMLElement, text: string, type: string) => (() => void) | void;
 }
 
+interface UndoStep {
+  before: string;
+  after: string;
+  /** The empty note that this step made for its new card. */
+  created?: Note;
+}
+
 const UNDO_MAX = 50;
 /** Undo steps by board. Kept here because the view is built again each time the board opens. */
-const undoSteps = new Map<string, { before: string; after: string }[]>();
+const undoSteps = new Map<string, UndoStep[]>();
 
 const readSource = (wiki: BoardWiki, title: string): BoardSource => {
   const fields = wiki.getTiddler(title)?.fields ?? {};
@@ -150,12 +170,12 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
     setVersion((count) => count + 1);
   };
   /** Applies a change to the board's text as it is now, which may be newer than what is drawn. */
-  const edit = (change: (current: BoardSource) => string) => {
+  const edit = (change: (current: BoardSource) => string, created?: Note) => {
     const current = readSource(wiki, title);
     const after = change(current);
     if (after === current.text) return;
     const valid = steps[steps.length - 1]?.after === current.text ? steps : [];
-    undoSteps.set(title, [...valid, { before: current.text, after }].slice(-UNDO_MAX));
+    undoSteps.set(title, [...valid, { before: current.text, after, created }].slice(-UNDO_MAX));
     write(after);
   };
   /** Moves focus to `target` if a redraw took it away. */
@@ -169,11 +189,27 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
     undoSteps.set(title, steps.slice(0, -1));
     const card = document.activeElement?.getAttribute("data-kanban-card");
     write(last.before);
+    const name = String(last.created?.fields.title ?? "");
+    const unused = name && !wiki.findDraft(name) && !wiki.getTiddlerBacklinks(name).length;
+    if (unused && wiki.getTiddler(name)?.isEqual(last.created)) wiki.deleteTiddler(name);
     rescueFocus(() => (card ? findCardElement(root.current, card) : null));
   };
   const editAndOfferUndo = (change: (current: BoardSource) => string) => {
     edit(change);
     rescueFocus(() => null);
+  };
+
+  const add = (column: BoardColumn, name: string): string | null => {
+    const now = parseBoard(readSource(wiki, title));
+    if (now.columns.some((entry) => entry.cards.some((card) => card.title === name))) {
+      return `“${name}” is already on this board.`;
+    }
+    const isNew = !wiki.tiddlerExists(name) && !wiki.isShadowTiddler(name);
+    if (isNew) {
+      wiki.addTiddler(new Tiddler(wiki.getCreationFields(), { title: name, text: "" }, wiki.getModificationFields()));
+    }
+    edit((current) => addCard(current, column.key, name), isNew ? wiki.getTiddler(name) : undefined);
+    return null;
   };
 
   const cardContent = (card: BoardCard, column: BoardColumn): ReactNode => {
@@ -256,6 +292,7 @@ export function BoardView({ title, wiki, Tiddler, navigate, renderText }: BoardV
         title: naming === column.key ? <ColumnName onDone={nameColumn} value={column.name} /> : undefined,
         actions: <Menu items={columnMenu(column, index)} label={`Column actions for ${column.name}`} />,
         intro: <BoardText render={renderText} text={column.text} type={type} />,
+        footer: <AddCard board={title} onAdd={(name) => add(column, name)} wiki={wiki} />,
         cards: column.cards.map((card) => ({
           id: card.key,
           name: card.title,
