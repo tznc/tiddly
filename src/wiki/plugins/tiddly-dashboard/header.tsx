@@ -1,5 +1,5 @@
 import { Check, Copy, Ellipsis, Pencil, RotateCcw, Settings, Trash2 } from "lucide-react";
-import { useRef, useState, type ReactElement } from "react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
 import {
@@ -25,12 +25,12 @@ export interface HeaderProps {
   /** False for Home's tiles inside an ordinary note, which has its own menu. */
   hasMenu: boolean;
   isStart: boolean;
-  /** Start with the name open for editing, as a new dashboard does. */
-  startRenaming: boolean;
+  /** A new dashboard starts with its name open for editing, and a renamed one with its name focused. */
+  nameOnOpen?: "edit" | "focus";
   /** Every tile that a plugin or note offers to Home. */
   widgets: Array<{ title: string; caption: string; hidden: boolean }>;
-  /** Returns what is wrong with the name, or null. */
-  rename: (name: string) => string | null;
+  /** Returns what is wrong with the name, or null. `keepFocus` is false when the user clicked elsewhere. */
+  rename: (name: string, keepFocus: boolean) => string | null;
   duplicate: () => void;
   openAtStart: () => void;
   /** Missing when the Trash plugin is off. */
@@ -39,20 +39,24 @@ export interface HeaderProps {
   setHidden: (title: string, hidden: boolean) => void;
 }
 
-function NameField({ title, rename, close }: Pick<HeaderProps, "title" | "rename"> & { close: () => void }) {
+function NameField({
+  title,
+  rename,
+  close,
+}: Pick<HeaderProps, "title" | "rename"> & { close: (keepFocus: boolean) => void }) {
   const [error, setError] = useState<string | null>(null);
   const cancelled = useRef(false);
-  const save = (name: string) => {
-    const problem = cancelled.current ? null : rename(name);
+  const save = (name: string, keepFocus: boolean) => {
+    const problem = cancelled.current ? null : rename(name, keepFocus);
     setError(problem);
-    if (!problem) close();
+    if (!problem) close(keepFocus);
   };
   return (
     <form
-      className="min-w-0 flex-1"
+      className="min-w-0 flex-[1_1_12rem]"
       onSubmit={(event) => {
         event.preventDefault();
-        save(new FormData(event.currentTarget).get("name") as string);
+        save(new FormData(event.currentTarget).get("name") as string, true);
       }}
     >
       <Input
@@ -64,13 +68,13 @@ function NameField({ title, rename, close }: Pick<HeaderProps, "title" | "rename
         autoFocus
         className="max-w-sm selection:bg-accent selection:text-accent-foreground"
         defaultValue={title}
-        onBlur={(event) => save(event.target.value)}
+        onBlur={(event) => save(event.target.value, false)}
         onFocus={(event) => event.target.select()}
         onKeyDown={(event) => {
           if (event.key !== "Escape") return;
           event.stopPropagation();
           cancelled.current = true;
-          close();
+          close(true);
         }}
       />
       {error && (
@@ -109,12 +113,32 @@ function Customize({ widgets, setHidden }: Pick<HeaderProps, "widgets" | "setHid
 
 export function DashboardHeader(props: HeaderProps): ReactElement {
   const { title, isHome, isStart, moveToTrash } = props;
-  const [renaming, setRenaming] = useState(props.startRenaming);
+  const [renaming, setRenaming] = useState(props.nameOnOpen === "edit");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const focusHeading = useRef(props.nameOnOpen === "focus");
+  useEffect(() => {
+    if (renaming || !focusHeading.current) return;
+    focusHeading.current = false;
+    heading.current?.focus({ preventScroll: true });
+  }, [renaming]);
   const [resetting, setResetting] = useState(false);
   const editName = useRef(false);
   return (
     <>
-      {renaming ? <NameField title={title} rename={props.rename} close={() => setRenaming(false)} /> : <h1>{title}</h1>}
+      {renaming ? (
+        <NameField
+          title={title}
+          rename={props.rename}
+          close={(keepFocus) => {
+            focusHeading.current = keepFocus;
+            setRenaming(false);
+          }}
+        />
+      ) : (
+        <h1 ref={heading} tabIndex={-1}>
+          {title}
+        </h1>
+      )}
       <div className="ml-auto flex shrink-0 gap-2">
         {isHome && <Customize widgets={props.widgets} setHidden={props.setHidden} />}
         {props.hasMenu && (
