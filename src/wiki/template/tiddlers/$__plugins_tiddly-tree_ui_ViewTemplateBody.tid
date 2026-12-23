@@ -1,0 +1,6 @@
+title: $:/plugins/tiddly-tree/ui/ViewTemplateBody
+
+<$list filter="[{!!text}trim[]!is[blank]then[yes]]" variable="ignore">
+<$transclude tiddler="$:/plugins/tiddly-editor/ViewTemplateBody" mode="block"><$transclude mode="block"/></$transclude>
+</$list>
+<$tiddly-tree-board tiddler=<<currentTiddler>>/>

@@ -1,7 +1,7 @@
 import { render, waitFor } from "@testing-library/react";
 import { it, expect } from "vitest";
 import App from "../../../src/App";
-import { TestWiki } from "../../../tests/test-utils";
+import { clickNewNote, TestWiki } from "../../../tests/test-utils";
 import { twPutTiddler } from "../../../src/lib/api";
 import { captureDocument } from "../capture";
 
@@ -10,7 +10,7 @@ it("captures the always-editable markdown card (no draft/edit-mode split)", asyn
   const wiki = new TestWiki();
   const { iframeDoc, iframeBody, iframeQueries, user } = await wiki.open();
 
-  await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+  await clickNewNote(iframeQueries, user);
 
   const frame = await waitFor(
     () => {
@@ -59,7 +59,7 @@ it("captures a read-only card with no toolbar or edit affordance", async () => {
     expect(tw.wiki.getTiddler("Untitled")?.fields?.["editor.readonly"]).toBe("yes");
   });
 
-  await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+  await clickNewNote(iframeQueries, user);
 
   const frame = await waitFor(
     () => {

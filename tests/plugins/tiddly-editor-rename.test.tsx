@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import App from "../../src/App";
 import { twGetTiddler } from "../../src/lib/api";
-import { TestWiki } from "../test-utils";
+import { clickNewNote, TestWiki } from "../test-utils";
 
 type TwWindow = Window & { $tw: { wiki: { addTiddler(fields: Record<string, unknown>): void } } };
 
@@ -29,7 +29,7 @@ describe("typing on after a note gets its name", () => {
   it("keeps the text typed in the body of a new note", async () => {
     const { iframeQueries, iframeBody, user } = await wiki.open();
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    await clickNewNote(iframeQueries, user);
     await user.click(await inNote(iframeBody, "Untitled", ".tc-title"));
     await user.keyboard("{Control>}a{/Control}Groceries");
     await user.click(await inNote(iframeBody, "Untitled", ".ProseMirror"));
@@ -42,7 +42,7 @@ describe("typing on after a note gets its name", () => {
   it("starts a new note in its title and goes on to the body on Enter", async () => {
     const { iframeQueries, iframeDoc, user } = await wiki.open();
 
-    await user.click(await iframeQueries.findByRole("button", { name: "New note" }));
+    await clickNewNote(iframeQueries, user);
     await waitFor(() => expect(iframeDoc.activeElement?.className).toContain("tc-title"));
     expect(iframeDoc.activeElement?.getAttribute("aria-placeholder")).toBe("Untitled");
     await user.keyboard("Groceries{Enter}eggs");
