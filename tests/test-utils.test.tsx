@@ -3,9 +3,10 @@ import { fileURLToPath } from "node:url";
 import { render, waitFor } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import App from "../src/App";
-import { TestWiki } from "./test-utils";
+import { twPutTiddler } from "../src/lib/api";
+import { TestWiki, waitForTiddlerSynced } from "./test-utils";
 
-type SyncerWindow = Window & { $tw: { syncer: { updateDirtyStatus(): void } } };
+type SyncerWindow = Window & { $tw: { syncer: { updateDirtyStatus(): void; numTasksInProgress: number } } };
 
 /* A late callback that throws after teardown makes vitest exit 1 with every test passing. */
 describe("test teardown", () => {
@@ -40,5 +41,17 @@ describe("test teardown", () => {
 
   it("unmounts the app that the previous test rendered", () => {
     expect(document.body.childElementCount).toBe(0);
+  });
+});
+
+describe("waitForTiddlerSynced", () => {
+  it("loads a note that was written after the wiki last looked at the disk", async () => {
+    render(<App />);
+    const { iframeWin } = await new TestWiki().open();
+    const { syncer } = (iframeWin as SyncerWindow).$tw;
+    await waitFor(() => expect(syncer.numTasksInProgress).toBe(0));
+
+    await twPutTiddler("Late note", { text: "Written between two polls" });
+    await waitForTiddlerSynced(iframeWin, "Late note");
   });
 });

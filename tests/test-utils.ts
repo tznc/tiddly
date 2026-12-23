@@ -46,19 +46,34 @@ const tauriTest = require("../src-tauri/target/index.cjs");
 
 export const getAppState = () => tauriTest.getAppState();
 
+type SyncedWindow = Window & {
+  $tw: {
+    syncer: { numTasksInProgress: number; syncFromServer(): void };
+    wiki: { getTiddler(title: string): unknown };
+  };
+};
+
 /**
  * Waits until `title` has synced from disk into the wiki iframe's own `$tw.wiki` --
  * i.e. the syncer's async getUpdatedTiddlers/loadTiddler sequence has caught up.
  * A tiddler written via `twPutTiddler` after `wiki.open()` is not immediately visible
  * to $tw.wiki; UI assertions that race ahead of this will flake. Use before navigating
  * to a view that reads the new tiddler.
+ * Asks for a sync, as the app does on window focus: the wiki's own poll can be 60 s away.
+ * It asks once the syncer is idle, because TiddlyWiki drops a request made during a sync.
  */
 export const waitForTiddlerSynced = async (iframeWin: Window, title: string): Promise<void> => {
+  const { syncer, wiki } = (iframeWin as SyncedWindow).$tw;
+  await waitFor(() => expect(syncer.numTasksInProgress).toBe(0));
+  syncer.syncFromServer();
   await waitFor(() => {
-    const tw = (iframeWin as Window & { $tw?: { wiki?: { getTiddler(t: string): unknown } } }).$tw;
-    expect(tw?.wiki?.getTiddler(title)).toBeTruthy();
+    expect(wiki.getTiddler(title)).toBeTruthy();
   });
 };
+
+/** Titles of the notes and pages open in the story, top first. */
+export const openTitles = (iframeDoc: Document): (string | null)[] =>
+  Array.from(iframeDoc.querySelectorAll(".tc-tiddler-frame"), (frame) => frame.getAttribute("data-tiddler-title"));
 
 export const typeInTiddlyEditor = async (wikiIframeBody: HTMLElement, text: string): Promise<void> => {
   const proseMirror = await waitFor(() => {
@@ -129,7 +144,7 @@ export class TestWiki {
     });
 
     const iframe = await waitFor(() => {
-      const iframeCandidates = screen.getAllByTitle("TiddlyWiki") as HTMLIFrameElement[];
+      const iframeCandidates = screen.getAllByLabelText("TiddlyWiki") as HTMLIFrameElement[];
       const candidate = iframeCandidates[iframeCandidates.length - 1];
       expect(candidate).toBeTruthy();
       return candidate;
