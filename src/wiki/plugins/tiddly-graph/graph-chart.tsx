@@ -1,0 +1,263 @@
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactElement } from "react";
+import { GraphChart as GraphSeries } from "echarts/charts";
+import * as echarts from "echarts/core";
+import { CanvasRenderer } from "echarts/renderers";
+
+import {
+  fitZoom,
+  LABEL_GAP,
+  nodeRadius,
+  pickLabels,
+  type GraphModel,
+  type LabelSpot,
+  type Point,
+} from "./graph-layout";
+import { readGraphTheme, watchGraphTheme, type GraphTheme } from "./graph-theme";
+
+echarts.use([GraphSeries, CanvasRenderer]);
+
+const SERIES_ID = "graph";
+const FONT_SIZE = 12;
+const LABEL_MAX_WIDTH = 150;
+/** Nodes shrink and grow a little slower than the distances between them. */
+const NODE_SCALE_RATIO = 0.75;
+
+export type GraphChartHandle = {
+  zoomBy: (factor: number) => void;
+  fit: () => void;
+  reveal: (id: string) => void;
+};
+
+type GraphChartProps = {
+  model: GraphModel;
+  positions: Map<string, Point>;
+  selected: string;
+  label: string;
+  onSelect: (id: string) => void;
+  onOpen: (id: string) => void;
+};
+
+const middle = (values: number[]): number => (Math.min(...values) + Math.max(...values)) / 2;
+/** ECharts widens a span of zero to two units; the chart box has to match it to keep one unit at one pixel. */
+const spanOf = (values: number[]): number => Math.max(...values) - Math.min(...values) || 2;
+
+const zoomOf = (chart: echarts.ECharts): number => {
+  const [left, right] = [0, 100].map((x) => chart.convertToPixel({ seriesId: SERIES_ID }, [x, 0])?.[0] ?? 0);
+  return (right - left) / 100;
+};
+
+const measureLabels = (ids: string[], font: string): Map<string, number> => {
+  const context = document.createElement("canvas").getContext("2d");
+  if (!context) return new Map();
+  context.font = `500 ${FONT_SIZE}px ${font}`;
+  return new Map(ids.map((id) => [id, Math.min(LABEL_MAX_WIDTH, context.measureText(id).width)]));
+};
+
+const seriesData = (
+  model: GraphModel,
+  positions: Map<string, Point>,
+  theme: GraphTheme,
+  selected: string,
+  labels: Set<string>,
+) => ({
+  data: model.nodes.map(({ id, kind, degree }) => ({
+    id,
+    name: id,
+    ...positions.get(id),
+    symbol: kind === "tag" ? "roundRect" : "circle",
+    symbolSize: 2 * nodeRadius(degree) * (kind === "tag" ? 0.86 : 1),
+    itemStyle: {
+      color: kind === "tag" ? theme.tag : theme.note,
+      borderColor: id === selected ? theme.ink : theme.background,
+      borderWidth: id === selected ? 2.5 : 1.5,
+    },
+    label: { show: labels.has(id), fontWeight: id === selected ? 600 : 500 },
+    // ECharts copies a node's own label.show into its emphasis, so the series setting alone is not enough.
+    emphasis: { label: { show: true } },
+  })),
+  links: model.edges.map(({ source, target, relation }) => {
+    const active = source === selected || target === selected;
+    return {
+      source,
+      target,
+      // Links cover a dense graph, so only nodes react to the pointer.
+      emphasis: { disabled: true },
+      lineStyle: {
+        color: active ? theme.note : relation === "tag" ? theme.tag : theme.line,
+        opacity: active ? 0.9 : relation === "tag" ? 0.45 : 1,
+        type: relation === "tag" ? [4, 4] : "solid",
+      },
+    };
+  }),
+});
+
+/** The drawing. It is one image to a screen reader; the page around it lists the same notes as text. */
+export const GraphChart = forwardRef<GraphChartHandle, GraphChartProps>(function GraphChart(
+  { model, positions, selected, label, onSelect, onOpen },
+  ref,
+): ReactElement {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<echarts.ECharts | null>(null);
+  const [theme, setTheme] = useState(readGraphTheme);
+  const widths = useMemo(
+    () =>
+      measureLabels(
+        model.nodes.map((node) => node.id),
+        theme.font,
+      ),
+    [model, theme.font],
+  );
+
+  const place = (): void => {
+    const chart = chartRef.current;
+    if (!chart || positions.size === 0) return;
+    const [width, height] = [chart.getWidth(), chart.getHeight()];
+    const points = [...positions.values()];
+    const [xs, ys] = [points.map((point) => point.x), points.map((point) => point.y)];
+    const [boxWidth, boxHeight] = [spanOf(xs), spanOf(ys)];
+    // Room for the controls above and below, which stack on a phone, and for half a label at the sides.
+    const [top, bottom] = width < 640 ? [124, 132] : [76, 96];
+    const free = height - top - bottom;
+    const zoom = fitZoom(points, width - 2 * Math.min(88, width * 0.16), free);
+    chart.setOption({
+      series: [
+        {
+          id: SERIES_ID,
+          left: (width - boxWidth) / 2,
+          top: top + (free - boxHeight) / 2,
+          width: boxWidth,
+          height: boxHeight,
+          center: [middle(xs), middle(ys)],
+          zoom,
+          scaleLimit: { min: zoom * 0.6, max: 5 },
+          // Pixels map onto the drawn nodes, so the new nodes have to be in place before draw() picks labels.
+          ...seriesData(model, positions, theme, selected, new Set()),
+        },
+      ],
+    });
+  };
+
+  const draw = (): void => {
+    const chart = chartRef.current;
+    if (!chart || positions.size === 0) return;
+    const nodeScale = (zoomOf(chart) - 1) * NODE_SCALE_RATIO + 1;
+    const spots = model.nodes.flatMap(({ id, degree }): LabelSpot[] => {
+      const point = positions.get(id);
+      if (!point) return [];
+      const [x, y] = chart.convertToPixel({ seriesId: SERIES_ID }, [point.x, point.y]);
+      if (x < 0 || y < 0 || x > chart.getWidth() || y > chart.getHeight()) return [];
+      return [{ id, x, y, degree, radius: nodeRadius(degree) * nodeScale, width: widths.get(id) ?? 0 }];
+    });
+    chart.setOption({
+      series: [{ id: SERIES_ID, ...seriesData(model, positions, theme, selected, pickLabels(spots, selected)) }],
+    });
+  };
+
+  // The chart lives as long as the page, so its listeners read the newest props from here.
+  const latest = useRef({ place, draw, onSelect, onOpen, size: model.nodes.length });
+  latest.current = { place, draw, onSelect, onOpen, size: model.nodes.length };
+
+  useEffect(() => watchGraphTheme(setTheme), []);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const chart = echarts.init(container);
+    chartRef.current = chart;
+    chart.on("click", ({ dataType, name }) => latest.current.onSelect(dataType === "node" ? name : ""));
+    chart.on("dblclick", ({ dataType, name }) => dataType === "node" && latest.current.onOpen(name));
+    chart.getZr().on("click", (event) => !event.target && latest.current.onSelect(""));
+    // Picking labels again costs a full redraw, so a large graph waits until the zoom or drag pauses.
+    let relabel = 0;
+    chart.on("graphroam", () => {
+      window.clearTimeout(relabel);
+      relabel = window.setTimeout(() => latest.current.draw(), latest.current.size > 500 ? 150 : 0);
+    });
+    const resize = new ResizeObserver(() => {
+      chart.resize();
+      latest.current.place();
+      latest.current.draw();
+    });
+    resize.observe(container);
+    return () => {
+      resize.disconnect();
+      window.clearTimeout(relabel);
+      chart.dispose();
+      chartRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    chartRef.current?.setOption({
+      animation: false,
+      stateAnimation: { duration: still ? 0 : 160 },
+      series: [
+        {
+          id: SERIES_ID,
+          type: "graph",
+          layout: "none",
+          roam: true,
+          nodeScaleRatio: NODE_SCALE_RATIO,
+          label: {
+            position: "bottom",
+            distance: LABEL_GAP,
+            color: theme.ink,
+            fontFamily: theme.font,
+            fontSize: FONT_SIZE,
+            width: LABEL_MAX_WIDTH,
+            overflow: "truncate",
+            textBorderColor: theme.background,
+            textBorderWidth: 3,
+          },
+          lineStyle: { width: 1, curveness: 0 },
+          emphasis: { focus: "adjacency" },
+          blur: { itemStyle: { opacity: 0.18 }, label: { opacity: 0.12 }, lineStyle: { opacity: 0.12 } },
+        },
+      ],
+    });
+    // A theme switch keeps the reader's place, so it redraws without a new fit.
+    latest.current.draw();
+  }, [theme]);
+
+  // A tap leaves its node highlighted, as there is no pointer to move away.
+  useEffect(() => {
+    if (!selected) chartRef.current?.dispatchAction({ type: "downplay", seriesId: SERIES_ID });
+  }, [selected]);
+  useEffect(() => latest.current.place(), [positions]);
+  useEffect(() => latest.current.draw(), [model, positions, selected, widths]);
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      zoomBy: (factor) => {
+        const chart = chartRef.current;
+        if (!chart) return;
+        chart.dispatchAction({
+          type: "graphRoam",
+          seriesId: SERIES_ID,
+          zoom: factor,
+          originX: chart.getWidth() / 2,
+          originY: chart.getHeight() / 2,
+        });
+      },
+      fit: () => {
+        latest.current.place();
+        latest.current.draw();
+      },
+      reveal: (id) => {
+        const chart = chartRef.current;
+        const point = positions.get(id);
+        if (!chart || !point) return;
+        const [x, y] = chart.convertToPixel({ seriesId: SERIES_ID }, [point.x, point.y]);
+        const inView = x > 80 && y > 80 && x < chart.getWidth() - 80 && y < chart.getHeight() - 80;
+        if (inView && zoomOf(chart) > 0.8) return;
+        chart.setOption({ series: [{ id: SERIES_ID, center: [point.x, point.y], zoom: 1.2 }] });
+        latest.current.draw();
+      },
+    }),
+    [positions],
+  );
+
+  return <div ref={containerRef} role="img" aria-label={label} className="absolute inset-0" />;
+});
