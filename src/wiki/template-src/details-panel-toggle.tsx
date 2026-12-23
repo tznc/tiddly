@@ -62,7 +62,7 @@ export const DetailsPanelToggle = (): ReactElement => {
             variant={isOpen ? "ghost" : "default"}
             className={cn(
               isOpen &&
-                "top-[6px] right-[8px] size-[24px] rounded-md text-muted-foreground shadow-none pointer-coarse:w-[24px]",
+                "top-[6px] right-[8px] size-[24px] rounded-md border-0 text-muted-foreground shadow-none pointer-coarse:w-[24px]",
             )}
             // Keeps the caret in the note being edited.
             onMouseDown={(event) => event.preventDefault()}
