@@ -507,7 +507,8 @@ export const noteExtensions = (tiddlerTitle: string, markdown: boolean): Extensi
         BabelCodeBlock.configure({ title: tiddlerTitle }),
         TaskList,
         TaskItem.configure({ nested: true }),
-        Image,
+        // TiddlyWiki images sit inside a line of text; as a block of its own, an image was not saved.
+        Image.configure({ inline: true }),
         TableKit.configure({ table: { resizable: false } }),
         Placeholder.configure({ placeholder: "Type '/' for commands" }),
         ...wikitextExtensions(tiddlerTitle),
