@@ -132,6 +132,14 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     },
   ],
   [
+    "Journal",
+    "tiddly-journal",
+    {
+      views: ["tiddly-journal-page", "tiddly-journal-manager"],
+      "entry-titles": ["$:/config/NewJournal/Title", "$:/config/NewJournal/Tags", "$:/config/NewJournal/Text"],
+    },
+  ],
+  [
     "Markdown",
     "tiddlywiki-markdown",
     {
@@ -250,13 +258,7 @@ export const shared: typeof entries = [
     "Shell",
     "shell",
     {
-      "shell-widgets": [
-        "tiddly-header",
-        "tiddly-river-header",
-        "tiddly-sidebar",
-        "tiddly-inspector",
-        "tiddly-journal-manager",
-      ],
+      "shell-widgets": ["tiddly-header", "tiddly-river-header", "tiddly-sidebar", "tiddly-inspector"],
       "story-and-history": ["$:/StoryList", "$:/HistoryList"],
     },
   ],

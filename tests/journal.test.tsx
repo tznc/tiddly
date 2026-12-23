@@ -6,7 +6,9 @@ import { TestWiki, waitForTiddlerSynced } from "./test-utils";
 
 type JournalWindow = Window & {
   $tw: {
+    Tiddler: new (fields: Record<string, unknown>) => unknown;
     utils: { formatDateString(date: Date, template: string): string };
+    wiki: { addTiddler(tiddler: unknown): void; getTiddlerText(title: string, fallback: string): string };
   };
 };
 
@@ -64,6 +66,15 @@ describe("journal", () => {
     const keys = days().map((day) => day.dataset.day);
     expect(keys).toEqual([...keys].sort().reverse());
     expect(iframeQueries.queryByText("Show earlier days")).toBeNull();
+  });
+
+  it("opens the page from the state that used to show the journal", async () => {
+    const { iframeQueries, $tw, frame } = await openWiki();
+    await iframeQueries.findByText("Journal", { selector: "button *" });
+    const title = "$:/state/tiddly-ui/journal-mode";
+    $tw.wiki.addTiddler(new $tw.Tiddler({ title, text: "yes" }));
+    await waitFor(() => expect(frame()).toBeTruthy());
+    expect($tw.wiki.getTiddlerText(title, "")).toBe("");
   });
 
   it("leaves the sidebar when the plugin is off", async () => {

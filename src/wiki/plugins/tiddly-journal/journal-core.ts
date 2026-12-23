@@ -139,9 +139,6 @@ function journalTags({ wiki, utils }: JournalTw): string[] {
   return [...new Set([...(utils.parseStringArray(wiki.getTiddlerText(config, "")) ?? []), ...(field ?? [])])];
 }
 
-/** Every entry, newest day first. */
-export const journalTitles = (tw: JournalTw): string[] => [...readJournal(tw).days.values()].flat();
-
 /** Makes a day's entry ready to type in. It is saved once something is typed. */
 export function prepareEntry(tw: JournalTw, journal: Journal, day: string): void {
   prepareUnwrittenNote(tw, {

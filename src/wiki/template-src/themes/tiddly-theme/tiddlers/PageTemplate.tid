@@ -18,11 +18,6 @@ title: $:/core/ui/PageTemplate
 <$list filter="[all[shadows+tiddlers]tag[$:/tags/PageTemplate]!has[draft.of]!is[system]]" variable="listItem">
 <$transclude tiddler=<<listItem>>/>
 </$list>
-<$reveal state="$:/state/tiddly-ui/journal-mode" type="match" text="yes">
-<div class="mx-auto max-w-[800px] px-7 pt-3">
-<$tiddly-journal-manager/>
-</div>
-</$reveal>
 <$tiddly-river-header/>
 <$transclude tiddler="$:/core/ui/PageTemplate/story"/>
 </main>

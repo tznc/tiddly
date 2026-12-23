@@ -9,9 +9,6 @@ export const TRASH_STORE_TITLE = "$:/TiddlyTrash" as const;
 
 export const TRASH_VIEW_TITLE = "$:/plugins/tiddly-trash/ui/TrashView" as const;
 export const INBOX_VIEW_TITLE = "$:/plugins/tiddly-inbox/ui/InboxView" as const;
-export const JOURNAL_VIEW_TITLE = "$:/plugins/tiddly-inbox/ui/JournalView" as const;
-/** When text is `yes`, the journal pager is shown and the story lists journal entries only. */
-export const JOURNAL_MODE_STATE_TITLE = "$:/state/tiddly-ui/journal-mode" as const;
 export const INBOX_LABEL = "inbox" as const;
 export const ARCHIVE_LABEL = "archive" as const;
 export const SNOOZE_UNTIL_FIELD = "inbox-snooze-until" as const;

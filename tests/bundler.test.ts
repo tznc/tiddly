@@ -56,13 +56,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-shell/widgets",
-    browserExportKeys: [
-      "tiddly-header",
-      "tiddly-journal-manager",
-      "tiddly-ai-actions",
-      "tiddly-agent-board",
-      "tiddly-agent-dock",
-    ],
+    browserExportKeys: ["tiddly-header", "tiddly-ai-actions", "tiddly-agent-board", "tiddly-agent-dock"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-cmdk/cmdk.js",
@@ -126,7 +120,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-journal/journal.js",
-    browserExportKeys: ["tiddly-journal-page"],
+    browserExportKeys: ["tiddly-journal-page", "tiddly-journal-manager"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-zettelkasten/zettelkasten.js",
@@ -188,6 +182,7 @@ function evalWidgetBundle(
     };
     rootWidget: { dispatchEvent: () => void };
     hooks: { addHook: () => void };
+    wiki: { addEventListener: () => void; getTiddler: () => undefined };
   },
 ): Record<string, unknown> {
   const exports: Record<string, unknown> = {};
@@ -218,6 +213,7 @@ for (const { moduleTitle, browserExportKeys } of widgetBundleCases) {
         },
         rootWidget: { dispatchEvent: () => {} },
         hooks: { addHook: () => {} },
+        wiki: { addEventListener: () => {}, getTiddler: () => undefined },
       });
       for (const key of browserExportKeys) {
         expect(typeof exports[key]).toBe("function");

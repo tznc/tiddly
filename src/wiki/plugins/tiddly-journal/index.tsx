@@ -14,6 +14,7 @@ declare const exports: Record<string, unknown>;
 declare const $tw: JournalTw & {
   browser?: boolean;
   wiki: {
+    addEventListener(type: "change", listener: (changes: Record<string, unknown>) => void): void;
     getTiddlerList(title: string): string[];
     isShadowTiddler(title: string): boolean;
     makeTranscludeWidget(title: string, options: Record<string, unknown>): TwWidget;
@@ -22,6 +23,9 @@ declare const $tw: JournalTw & {
 };
 
 const EDITOR_TITLE = "$:/plugins/tiddly-editor/ViewTemplateBody";
+/** The page's old title, and the state that used to open it. Other plugins may still use them. */
+const OLD_VIEW_TITLE = "$:/plugins/tiddly-inbox/ui/JournalView";
+const OLD_MODE_TITLE = "$:/state/tiddly-ui/journal-mode";
 const STORY_TITLE = "$:/StoryList";
 const BaseWidget = require("$:/core/modules/widgets/widget.js").widget;
 
@@ -105,8 +109,11 @@ class JournalPageWidget extends BaseWidget {
 
 if ($tw.browser) {
   exports["tiddly-journal-page"] = JournalPageWidget;
+  // The name that this page's widget had in tiddly-shell.
+  exports["tiddly-journal-manager"] = JournalPageWidget;
 
   $tw.hooks.addHook("th-navigating", (event) => {
+    if (event?.navigateTo === OLD_VIEW_TITLE) event.navigateTo = JOURNAL_VIEW_TITLE;
     if (!event?.navigateTo || event.navigateTo === JOURNAL_VIEW_TITLE) return event;
     const story = $tw.wiki.getTiddlerList(STORY_TITLE);
     if (story.includes(JOURNAL_VIEW_TITLE)) {
@@ -114,5 +121,11 @@ if ($tw.browser) {
       $tw.wiki.addTiddler(new $tw.Tiddler($tw.wiki.getTiddler(STORY_TITLE), { title: STORY_TITLE, list }));
     }
     return event;
+  });
+
+  $tw.wiki.addEventListener("change", (changes) => {
+    if (!changes[OLD_MODE_TITLE] || $tw.wiki.getTiddlerText(OLD_MODE_TITLE, "").trim() !== "yes") return;
+    $tw.wiki.deleteTiddler(OLD_MODE_TITLE);
+    window.dispatchEvent(new CustomEvent("tiddly-shell:navigate-open-solo", { detail: { title: JOURNAL_VIEW_TITLE } }));
   });
 }
