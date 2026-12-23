@@ -44,9 +44,11 @@ const ROLE_LABEL: Record<CollabRole, string> = {
   viewer: "Viewer",
 };
 
+const errorText = (error: unknown): string => (error instanceof Error ? error.message : String(error));
+
 /** Commands reject with `"<code>: <message>"`; show the message. */
 const readable = (error: unknown): string => {
-  const text = error instanceof Error ? error.message : String(error);
+  const text = errorText(error);
   const match = /^[a-z_]+: (.*)$/s.exec(text);
   return match ? match[1] : text;
 };
@@ -59,23 +61,36 @@ export function ShareButton({ onOpen }: { onOpen?: (title: string) => void }): R
     setOpen(false);
     onOpen?.(title);
   };
+  const setUpSync = () => {
+    setOpen(false);
+    window.parent.postMessage({ type: "tiddly:open-sync" }, "*");
+  };
   return (
     <>
       <Button variant="ghost" aria-label="Share" title="Share this wiki" onClick={() => setOpen(true)}>
         <Users className="size-4" aria-hidden />
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-xl">{open && <ShareDialogBody onOpen={openTiddler} />}</DialogContent>
+        <DialogContent className="sm:max-w-xl">
+          {open && <ShareDialogBody onOpen={openTiddler} onSetUpSync={setUpSync} />}
+        </DialogContent>
       </Dialog>
     </>
   );
 }
 
-function ShareDialogBody({ onOpen }: { onOpen: (title: string) => void }): ReactElement {
+function ShareDialogBody({
+  onOpen,
+  onSetUpSync,
+}: {
+  onOpen: (title: string) => void;
+  onSetUpSync: () => void;
+}): ReactElement {
   const [tab, setTab] = useState<"members" | "activity">("members");
   const [members, setMembers] = useState<CollabMember[] | null>(null);
   const [invites, setInvites] = useState<CollabWikiInvite[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [notSynced, setNotSynced] = useState(false);
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState<CollabMember | null>(null);
   const [verifying, setVerifying] = useState<CollabMember | null>(null);
@@ -86,7 +101,8 @@ function ShareDialogBody({ onOpen }: { onOpen: (title: string) => void }): React
     try {
       await action();
     } catch (reason) {
-      setError(readable(reason));
+      if (errorText(reason).startsWith("not_linked:")) setNotSynced(true);
+      else setError(readable(reason));
     } finally {
       setBusy(false);
     }
@@ -100,16 +116,19 @@ function ShareDialogBody({ onOpen }: { onOpen: (title: string) => void }): React
     return { members: nextMembers, invites: nextInvites };
   }, []);
 
-  useEffect(() => {
-    void run(async () => {
-      const loaded = await reload();
-      const amOwner = loaded.members.some((m) => m.isMe && m.role === "owner");
-      // Invitees who accepted get the wiki key from the owner's device.
-      if (amOwner && loaded.invites.some((i) => i.accepted)) {
-        if ((await requireBridge().collab_add_accepted()) > 0) await reload();
-      }
-    });
-  }, [reload, run]);
+  const load = useCallback(
+    () =>
+      run(async () => {
+        const loaded = await reload();
+        const amOwner = loaded.members.some((m) => m.isMe && m.role === "owner");
+        // Invitees who accepted get the wiki key from the owner's device.
+        if (amOwner && loaded.invites.some((i) => i.accepted)) {
+          if ((await requireBridge().collab_add_accepted()) > 0) await reload();
+        }
+      }),
+    [reload, run],
+  );
+  useEffect(() => void load(), [load]);
 
   const amOwner = members?.some((m) => m.isMe && m.role === "owner") ?? false;
 
@@ -148,8 +167,19 @@ function ShareDialogBody({ onOpen }: { onOpen: (title: string) => void }): React
             {error}
           </p>
         )}
-        {members === null ? (
-          <p className="text-muted-foreground text-sm">Loading members…</p>
+        {notSynced ? (
+          <div className="flex flex-col items-start gap-3 text-sm">
+            <p>This wiki is only on this device. Set up sync to share it with other people.</p>
+            <Button onClick={onSetUpSync}>Set up sync</Button>
+          </div>
+        ) : members === null ? (
+          error ? (
+            <Button className="self-start" onClick={load}>
+              Try again
+            </Button>
+          ) : (
+            <p className="text-muted-foreground text-sm">Loading members…</p>
+          )
         ) : (
           <ul className="flex flex-col divide-y rounded-md border">
             {members.map((member) => (
