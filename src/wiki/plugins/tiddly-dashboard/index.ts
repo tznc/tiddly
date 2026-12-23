@@ -65,7 +65,6 @@ import {
   HOME_WIDGET_PRIORITY_FIELD,
   HOME_WIDGET_TAG,
   TILE_PAGE_FIELD,
-  isHomePinned,
   type HomeCandidate,
 } from "../../template-src/shell-home";
 

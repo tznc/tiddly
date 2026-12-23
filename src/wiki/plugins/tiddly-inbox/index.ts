@@ -47,6 +47,7 @@ import {
   serializeStore,
 } from "../tiddly-trash/trash-core";
 import { AlarmClock, Check, createElement as createIcon, type IconNode, Tag, Trash2 } from "lucide";
+import { stashNotes } from "../lib/stash-notes";
 import { tileButton, tileGroup, tileText } from "../lib/tile-dom";
 import { isProtectedTitle } from "../shared-utils";
 import { effectiveInboxTags, listInboxTitles, listSnoozedTitles, stringifyTags, tagsFromFields } from "./inbox-core";
