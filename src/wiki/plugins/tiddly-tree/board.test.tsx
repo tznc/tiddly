@@ -100,6 +100,15 @@ describe("Board: every column shows every card", () => {
     expect([...group.querySelectorAll<HTMLElement>("[data-card]")].at(-1)?.dataset.card).toBe(added);
   });
 
+  it("adds to the group whose button has focus when Enter is pressed", async () => {
+    const { store, user } = setup();
+    const group = document.querySelector<HTMLElement>('[data-group="Root/Card 1"]') as HTMLElement;
+    within(group).getByRole("button", { name: "+ Add card" }).focus();
+    await user.keyboard("{Enter}");
+    const added = document.activeElement?.closest<HTMLElement>("[data-card]")?.dataset.card ?? "";
+    expect(store.get(added)?.fields[TREE_PARENT_FIELD]).toBe("Root/Card 1");
+  });
+
   it("moves up and down across groups, and left and right between parent and last visited child", async () => {
     const { user } = setup();
     await user.click(screen.getByText("Alpha two"));

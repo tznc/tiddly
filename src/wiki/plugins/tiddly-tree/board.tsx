@@ -279,6 +279,8 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
         break;
       }
       case "Enter": {
+        // An "+ Add card" button has the focus and adds to its own group.
+        if (event.target !== event.currentTarget) break;
         event.preventDefault();
         if (event.metaKey || event.ctrlKey) {
           if (selected) addSiblingAfter(selected);
