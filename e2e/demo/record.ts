@@ -300,7 +300,7 @@ async function record(app: App): Promise<void> {
   await show(ui, "Reading list");
   await r.start("agent");
   await sleep(1000);
-  await r.click(on(ui, { css: "button[aria-expanded]", text: "Agents" }));
+  await r.click(on(ui, { css: "button[aria-expanded]", text: "AI Agents" }));
   const orchestrator = "[role=group][aria-label=Orchestrator]";
   const input = `${orchestrator} textarea`;
   await r.click(on(ui, { css: input }), { ms: 800 });
@@ -316,7 +316,7 @@ async function record(app: App): Promise<void> {
   await r.stop();
 
   // The board: a task card that Tiddly hands to its own agent.
-  await ui.click({ css: "button[aria-expanded=true]", text: "Agents" });
+  await ui.click({ css: "button[aria-expanded=true]", text: "AI Agents" });
   await show(ui, "Reading list");
   await r.start("board");
   await sleep(800);

@@ -6673,6 +6673,8 @@ dependencies = [
  "napi-build",
  "napi-derive",
  "notify",
+ "objc2",
+ "objc2-app-kit",
  "objc2-foundation",
  "portable-pty",
  "rmcp",

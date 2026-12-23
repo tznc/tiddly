@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { shell } from "../dom.ts";
 import { openNewWiki } from "../flows.ts";
 import { useApp } from "../harness.ts";
 import { appWindows, chooseFolder, menu } from "../native.ts";
@@ -32,4 +33,14 @@ test("File > Open changes the wiki of its own window only", async () => {
   );
   await chooseFolder(app.pid, third);
   await expect.poll(openFoldersMainFirst, { timeout: 15_000 }).toEqual([first, third]);
+});
+
+test("File > Settings opens in its own window only", async () => {
+  const [main, second] = appWindows(app.pid);
+  const settings = () => shell(app.page).count({ role: "dialog" });
+  await menu(app.pid, 1, 6, second);
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  expect(await settings()).toBe(0);
+  await menu(app.pid, 1, 6, main);
+  await expect.poll(settings).toBe(1);
 });

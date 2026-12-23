@@ -4,7 +4,9 @@
 use std::{collections::HashMap, sync::Mutex, thread, time::Duration};
 
 use serde::{Deserialize, Serialize};
-use tauri::{command, plugin::TauriPlugin, AppHandle, Emitter, Manager, WebviewWindow, Wry};
+use tauri::{
+    command, plugin::TauriPlugin, AppHandle, Emitter, Manager, RunEvent, WebviewWindow, Wry,
+};
 
 const LEAVE_WINDOW_EVENT: &str = "leave-window";
 /// A page that hangs must not keep the window open.
@@ -17,10 +19,22 @@ pub enum Leave {
     Reload,
 }
 
+/// The answer when macOS asks to quit, from the Dock or at logout.
+#[derive(Debug, PartialEq)]
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+enum Quit {
+    Now,
+    Later,
+    /// An earlier question still waits for its answer.
+    Refused,
+}
+
 /// What each window does once its page has saved.
 #[derive(Default)]
 struct Waiting {
     turn: u64,
+    /// macOS waits for `answer_quit`.
+    quitting: bool,
     windows: HashMap<String, (u64, Leave)>,
 }
 
@@ -47,6 +61,23 @@ impl Waiting {
         let (waiting, _) = self.windows.get(label)?;
         (*waiting == turn).then(|| self.stop(label)).flatten()
     }
+
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    fn start_quit(&mut self, open_windows: usize) -> Quit {
+        if self.quitting {
+            return Quit::Refused;
+        }
+        self.quitting = open_windows > 0;
+        if self.quitting {
+            Quit::Later
+        } else {
+            Quit::Now
+        }
+    }
+
+    fn stop_quit(&mut self) -> bool {
+        std::mem::take(&mut self.quitting)
+    }
 }
 
 type WaitingState = Mutex<Waiting>;
@@ -55,7 +86,15 @@ pub fn init() -> TauriPlugin<Wry> {
     tauri::plugin::Builder::new("leaving")
         .setup(|app, _| {
             app.manage(WaitingState::default());
+            #[cfg(target_os = "macos")]
+            macos::ask_before_quit(app);
             Ok(())
+        })
+        .on_event(|app, event| {
+            // The last window has closed.
+            if let RunEvent::ExitRequested { .. } = event {
+                answer_quit(app, true);
+            }
         })
         .build()
 }
@@ -89,6 +128,16 @@ pub fn quit(app: &AppHandle) {
     }
 }
 
+/// Answers macOS if it asked to quit.
+fn answer_quit(app: &AppHandle, quit: bool) {
+    if waiting(app, Waiting::stop_quit) {
+        #[cfg(target_os = "macos")]
+        macos::answer_quit(app, quit);
+        #[cfg(not(target_os = "macos"))]
+        let _ = quit;
+    }
+}
+
 fn perform(window: &WebviewWindow, leave: Leave) -> tauri::Result<()> {
     match leave {
         Leave::Close => window.destroy(),
@@ -106,6 +155,88 @@ pub fn leave_window(window: WebviewWindow, asked: Leave) -> tauri::Result<()> {
 #[command]
 pub fn stay_in_window(window: WebviewWindow) {
     waiting(window.app_handle(), |waiting| waiting.stop(window.label()));
+    answer_quit(window.app_handle(), false);
+}
+
+/// The Dock and a logout quit through `terminate:`, which tao does not let the app delay.
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::sync::OnceLock;
+
+    use objc2::{
+        ffi::class_addMethod,
+        runtime::{AnyClass, AnyObject, Imp, Sel},
+        sel, MainThreadMarker,
+    };
+    use objc2_app_kit::{NSApplication, NSApplicationTerminateReply as Reply};
+    use tauri::{AppHandle, Manager};
+
+    use super::{quit, waiting, Quit};
+
+    static APP: OnceLock<AppHandle> = OnceLock::new();
+
+    unsafe extern "C-unwind" fn should_terminate(
+        _delegate: &AnyObject,
+        _selector: Sel,
+        _sender: *mut AnyObject,
+    ) -> Reply {
+        let Some(app) = APP.get() else {
+            return Reply::TerminateNow;
+        };
+        let open_windows = app.webview_windows().len();
+        match waiting(app, |waiting| waiting.start_quit(open_windows)) {
+            Quit::Now => Reply::TerminateNow,
+            Quit::Refused => Reply::TerminateCancel,
+            Quit::Later => {
+                quit(app);
+                Reply::TerminateLater
+            }
+        }
+    }
+
+    /// Adds `applicationShouldTerminate:` to tao's app delegate, which has none.
+    pub fn ask_before_quit(app: &AppHandle) {
+        let Some(main_thread) = MainThreadMarker::new() else {
+            return;
+        };
+        let ns_app = NSApplication::sharedApplication(main_thread);
+        let Some(delegate) = ns_app.delegate() else {
+            return;
+        };
+        let _ = APP.set(app.clone());
+        let object: &AnyObject = (*delegate).as_ref();
+        let class: *const AnyClass = object.class();
+        // SAFETY: the function has the signature that the type string gives:
+        // an NSUInteger result, then self, the selector and one object.
+        unsafe {
+            let function: Imp = std::mem::transmute(
+                should_terminate
+                    as unsafe extern "C-unwind" fn(
+                        &'static AnyObject,
+                        Sel,
+                        *mut AnyObject,
+                    ) -> Reply,
+            );
+            class_addMethod(
+                class.cast_mut(),
+                sel!(applicationShouldTerminate:),
+                function,
+                c"Q@:@".as_ptr(),
+            );
+        }
+        // AppKit may remember which methods a delegate has, so set it anew.
+        ns_app.setDelegate(None);
+        ns_app.setDelegate(Some(&delegate));
+    }
+
+    pub fn answer_quit(app: &AppHandle, quit: bool) {
+        let _ = app.run_on_main_thread(move || {
+            if let Some(main_thread) = MainThreadMarker::new() {
+                NSApplication::sharedApplication(main_thread)
+                    .replyToApplicationShouldTerminate(quit);
+            }
+        });
+    }
 }
 
 #[cfg(test)]
@@ -132,5 +263,17 @@ mod tests {
         let second = waiting.start("main", Leave::Close).unwrap();
         assert_eq!(waiting.expire("main", first), None);
         assert_eq!(waiting.expire("main", second), Some(Leave::Close));
+    }
+
+    #[test]
+    fn a_system_quit_waits_for_open_windows_and_is_answered_once() {
+        let mut waiting = Waiting::default();
+        assert_eq!(waiting.start_quit(0), Quit::Now);
+        assert!(!waiting.stop_quit());
+        assert_eq!(waiting.start_quit(2), Quit::Later);
+        assert_eq!(waiting.start_quit(2), Quit::Refused);
+        assert!(waiting.stop_quit());
+        assert!(!waiting.stop_quit());
+        assert_eq!(waiting.start_quit(1), Quit::Later);
     }
 }

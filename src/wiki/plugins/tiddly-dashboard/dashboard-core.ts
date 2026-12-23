@@ -12,8 +12,8 @@ export interface Tile {
   links?: string;
   title?: string;
   size?: string;
-  /** The tile as someone wrote it, with the place of its `size`. It is saved like this, whatever it holds. */
-  written?: { text: string; start: number; size?: [start: number, end: number] };
+  /** The tile as someone wrote it, with the place of each attribute. It is saved like this, whatever it holds. */
+  written?: { text: string; start: number; places: Record<string, [start: number, end: number]> };
 }
 
 export interface ParseNode {
@@ -35,15 +35,18 @@ export const readTiles = (nodes: ParseNode[] = [], source = ""): Tile[] =>
     const strings = Object.entries(attributes).filter(([, attribute]) => attribute.type === "string");
     const tile: Tile = Object.fromEntries(strings.map(([name, attribute]) => [name, String(attribute.value)]));
     if (!source) return tile;
-    const { size } = attributes;
-    const place = size && ([(size.start ?? 0) - start, (size.end ?? 0) - start] as [number, number]);
-    return { ...tile, written: { text: source.slice(start, end), start, size: place } };
+    const places = Object.entries(attributes).map(([name, attribute]) => [
+      name,
+      [(attribute.start ?? 0) - start, (attribute.end ?? 0) - start],
+    ]);
+    return { ...tile, written: { text: source.slice(start, end), start, places: Object.fromEntries(places) } };
   });
 
 const quoted = (value: string): string => {
   if (!value.includes('"')) return `"${value}"`;
   if (!value.includes("'")) return `'${value}'`;
-  return `"""${value}${value.endsWith('"') ? " " : ""}"""`;
+  // Wikitext cannot write both kinds of quote together with three in a row.
+  return `"""${value.replace(/"{3,}/g, '""')}${value.endsWith('"') ? " " : ""}"""`;
 };
 
 const tileText = ({ written, ...tile }: Tile): string => {
@@ -52,13 +55,15 @@ const tileText = ({ written, ...tile }: Tile): string => {
   return `<$tile${attributes.join("")}/>`;
 };
 
-/** An empty `size` is the normal size. */
-export const resizeTile = ({ size: _size, written, ...tile }: Tile, size: string): Tile => {
-  const next: Tile = size ? { ...tile, size } : tile;
+/** Changes one attribute. An empty value removes it, for the normal size or the tile's own name. */
+export const changeTile = ({ written, ...tile }: Tile, name: "size" | "title", value: string): Tile => {
+  const next: Tile = { ...tile, [name]: value };
+  if (!value) delete next[name];
   if (!written) return next;
-  const [start, end] = written.size ?? ["<$tile".length, "<$tile".length];
-  const text = written.text.slice(0, start) + (size && ` size=${quoted(size)}`) + written.text.slice(end);
-  return { ...next, written: { text, start: written.start } };
+  const [start, end] = written.places[name] ?? ["<$tile".length, "<$tile".length];
+  const text = written.text.slice(0, start) + (value && ` ${name}=${quoted(value)}`) + written.text.slice(end);
+  // The places are those of the old text.
+  return { ...next, written: { text, start: written.start, places: {} } };
 };
 
 /** The sizes that look different in a grid with this many columns, and the tile's own size. */

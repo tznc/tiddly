@@ -144,13 +144,15 @@ fn record_save_in(
     Ok(true)
 }
 
+/// `old` tells a draft, which never syncs, from a note.
 pub fn record_delete(
     conn: &Connection,
     wiki_root: &str,
     title: &str,
+    old: &TwFields,
     wall_ms: u64,
 ) -> StoreResult<bool> {
-    if !is_synced(title, &TwFields::new()) || linked_wiki(conn, wiki_root)?.is_none() {
+    if !is_synced(title, old) || linked_wiki(conn, wiki_root)?.is_none() {
         return Ok(false);
     }
     store::atomic(conn, |conn| {

@@ -76,7 +76,7 @@ const widgetBundleCases: WidgetBundleCase[] = [
   },
   {
     moduleTitle: "$:/plugins/tiddly-dashboard/dashboard.js",
-    browserExportKeys: ["tiddly-notes-home-widget", "tiddly-dashboard", "tiddly-home-grid"],
+    browserExportKeys: ["action-new-dashboard", "tiddly-notes-home-widget", "tiddly-dashboard", "tiddly-home-grid"],
   },
   {
     moduleTitle: "$:/plugins/tiddly-all/all.js",
@@ -217,7 +217,7 @@ for (const { moduleTitle, browserExportKeys } of widgetBundleCases) {
           formatDateString: () => "",
         },
         rootWidget: { dispatchEvent: () => {} },
-        modules: { execute: () => ({ navigator: { prototype: {} } }) },
+        modules: { execute: () => ({ navigator: { prototype: {} }, "action-confirm": { prototype: {} } }) },
         hooks: { addHook: () => {} },
         wiki: { addEventListener: () => {}, getTiddler: () => undefined, getTiddlerList: () => [] },
       });
@@ -272,6 +272,10 @@ describe("bundler: tiddly-editor plugin pack", () => {
   it("contains plugin.info-derived metadata and widget module", () => {
     expect(tiddlers["$:/plugins/tiddly-editor/widgets"]).toBeDefined();
     expect(tiddlers["$:/plugins/tiddly-editor/widgets"]["module-type"]).toBe("widget");
+  });
+
+  it("ships the relinker that keeps links to a renamed note", () => {
+    expect(tiddlers["$:/plugins/tiddly-editor/link-relinker.js"]["module-type"]).toBe("relinker");
   });
 
   it("ships the Markdown storage save transform", () => {

@@ -1,12 +1,21 @@
-import { GripVertical, X } from "lucide-react";
-import { useEffect, useState, type ReactElement } from "react";
+import { GripVertical, Pencil, X } from "lucide-react";
+import { useEffect, useRef, useState, type ReactElement } from "react";
 
 import { Button } from "../components/ui/button";
+import { Input } from "../components/ui/input";
 import { NativeSelect, NativeSelectOption } from "../components/ui/native-select";
 import { sizeChoices } from "./dashboard-core";
 
 export interface TileToolsProps {
   name: string;
+  /** The name in the tile's heading, or "". */
+  heading: string;
+  /** The name of the tile when nobody gave it one, or "". */
+  ownName: string;
+  /** Keeps the tiles as they are until `rename`, so that a change elsewhere does not end the typing. */
+  startRename: () => void;
+  /** `name` is null after Escape. `next` is the control that gets the focus, or undefined to stay on the name. */
+  rename: (name: string | null, next?: Element | null) => void;
   size: string;
   /** The element that lays out the tiles. */
   grid: HTMLElement;
@@ -32,31 +41,128 @@ const useColumns = (grid: HTMLElement): number => {
   return columns;
 };
 
+function NameField({ heading, ownName, end }: { heading: string; ownName: string; end: TileToolsProps["rename"] }) {
+  const pressed = useRef(false);
+  const afterPress = useRef<() => void>(undefined);
+  const ended = useRef(false);
+  const endOnce: typeof end = (name, next) => {
+    if (ended.current) return;
+    ended.current = true;
+    end(name, next);
+  };
+  useEffect(() => {
+    const listening = new AbortController();
+    const options = { capture: true, signal: listening.signal };
+    const release = () => {
+      pressed.current = false;
+      afterPress.current?.();
+    };
+    window.addEventListener("pointerdown", () => (pressed.current = true), options);
+    window.addEventListener("pointerup", release, options);
+    window.addEventListener("pointercancel", release, options);
+    return () => listening.abort();
+  }, []);
+  return (
+    <form
+      className="-ml-[9.5px] min-w-0 flex-1"
+      onSubmit={(event) => {
+        event.preventDefault();
+        endOnce(new FormData(event.currentTarget).get("name") as string);
+      }}
+    >
+      <Input
+        name="name"
+        aria-label="Tile name"
+        autoComplete="off"
+        autoFocus
+        className="h-8 selection:bg-accent selection:text-accent-foreground"
+        defaultValue={heading}
+        placeholder={ownName || "No name"}
+        onFocus={(event) => event.target.select()}
+        onBlur={(event) => {
+          const save = () => endOnce(event.target.value, event.relatedTarget ?? null);
+          // Saving replaces the tiles. Doing that during a press would take away the button that was pressed.
+          if (pressed.current) afterPress.current = save;
+          else save();
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== "Escape") return;
+          event.stopPropagation();
+          endOnce(null);
+        }}
+      />
+    </form>
+  );
+}
+
 /** The row of controls on a tile while its dashboard is being edited. */
-export function TileTools({ name, size, grid, move, drag, resize, remove }: TileToolsProps): ReactElement {
+export function TileTools({
+  name,
+  heading,
+  ownName,
+  startRename,
+  rename,
+  size,
+  grid,
+  move,
+  drag,
+  resize,
+  remove,
+}: TileToolsProps): ReactElement {
+  const [renaming, setRenaming] = useState(false);
   const sizes = sizeChoices(useColumns(grid), size);
   return (
     <>
-      <Button
-        variant="ghost"
-        data-tool="move"
-        aria-label={`Move ${name}. Use the arrow keys or drag.`}
-        title="Drag to move, or use the arrow keys"
-        className="touch-none cursor-grab px-2 active:cursor-grabbing pointer-coarse:min-h-10 pointer-coarse:min-w-10"
-        onPointerDown={(event) => {
-          if (event.button === 0) drag(event.currentTarget, event.nativeEvent);
-        }}
-        onKeyDown={(event) => {
-          const by = STEPS[event.key];
-          if (!by) return;
-          event.preventDefault();
-          move(by);
-        }}
-      >
-        <GripVertical aria-hidden />
-      </Button>
-      <span className="min-w-0 flex-1 truncate text-sm font-medium">{name}</span>
-      {sizes.length > 0 && (
+      {/* In the space between the border and the name, so that the name lines up with the content. */}
+      {!renaming && (
+        <Button
+          variant="ghost"
+          data-tool="move"
+          aria-label={`Move ${name}. Use the arrow keys or drag.`}
+          title="Drag to move, or use the arrow keys"
+          className="absolute -left-[8px] w-[24px] touch-none cursor-grab justify-end border-0 px-0 opacity-0 hover:bg-transparent focus-visible:opacity-100 active:cursor-grabbing pointer-coarse:min-h-10 pointer-coarse:opacity-100 [.home-widget-card:hover_&]:opacity-100"
+          onPointerDown={(event) => {
+            if (event.button === 0) drag(event.currentTarget, event.nativeEvent);
+          }}
+          onKeyDown={(event) => {
+            const by = STEPS[event.key];
+            if (!by) return;
+            event.preventDefault();
+            move(by);
+          }}
+        >
+          <GripVertical aria-hidden />
+        </Button>
+      )}
+      {renaming ? (
+        <NameField
+          heading={heading}
+          ownName={ownName}
+          end={(value, next) => {
+            setRenaming(false);
+            rename(value, next);
+          }}
+        />
+      ) : (
+        <Button
+          variant="ghost"
+          data-tool="rename"
+          aria-label={`Rename ${name}`}
+          title="Rename"
+          className="group/name -ml-[6px] min-w-0 flex-1 justify-start gap-1.5 px-1.5 font-medium pointer-coarse:min-h-10"
+          onClick={() => {
+            startRename();
+            setRenaming(true);
+          }}
+        >
+          <span className="truncate">{name}</span>
+          <Pencil
+            aria-hidden
+            className="shrink-0 text-muted-foreground opacity-0 group-hover/name:opacity-100 group-focus-visible/name:opacity-100 pointer-coarse:opacity-100"
+          />
+        </Button>
+      )}
+      {!renaming && sizes.length > 0 && (
         <NativeSelect
           size="sm"
           data-tool="size"
