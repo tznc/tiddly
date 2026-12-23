@@ -485,11 +485,11 @@ describe("tiddly-editor integration", () => {
     const { iframeBody, iframeWin, user } = await wiki.open();
     wikiOf(iframeWin).addTiddler({ title: "Dune", pages: "412" });
     const text =
-      'Read {{Dune!!pages}} pages, <<qualify "x">> and press <kbd>Enter</kbd>.\n\n* {{{ [[Dune]get[pages]] }}} in a list';
+      'Read {{Dune!!pages}} pages, printed in <<now "YYYY">>, and press <kbd>Enter</kbd>.\n\n* {{{ [[Dune]get[pages]] }}} in a list';
     const frame = await showNote(iframeBody, iframeWin, "Reading", text);
 
     const shown = frame.querySelector(".tiddly-source-note")?.textContent;
-    expect(shown).toMatch(/Read 412 pages, x-\S+ and press Enter\./);
+    expect(shown).toMatch(/Read 412 pages, printed in \d{4}, and press Enter\./);
     expect(shown).toContain("412 in a list");
     expect(frame.querySelector("kbd")?.textContent).toBe("Enter");
 
