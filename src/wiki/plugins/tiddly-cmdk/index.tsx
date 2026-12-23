@@ -55,6 +55,8 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
   // Each semantic search scans every note in Rust, so wait for typing to pause.
   const searchQuery = useDebouncedValue(query, SEMANTIC_SEARCH_DELAY_MS);
   const [semanticResults, setSemanticResults] = useState<SemanticSearchResult[]>([]);
+  // The text `semanticResults` is for; the input can be ahead of it.
+  const [semanticQuery, setSemanticQuery] = useState("");
   const [searching, setSearching] = useState(false);
   const [semanticFailed, setSemanticFailed] = useState(false);
   const entries = useMemo(() => buildSearchEntries($tw.wiki), [open]);
@@ -130,6 +132,7 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
       .then((response: { results: SemanticSearchResult[] }) => {
         if (cancelled) return;
         setSemanticResults(response.results ?? []);
+        setSemanticQuery(trimmed);
         setSemanticFailed(false);
       })
       .catch(() => {
@@ -153,7 +156,8 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
       })
     : entries;
 
-  const visibleSemantic = semanticResults.slice(0, 25);
+  // Until the search for the typed text returns, list its title and text matches.
+  const visibleSemantic = semanticQuery === query.trim() ? semanticResults.slice(0, 25) : [];
   const visibleLexical = lexicalResults.slice(0, 25);
   const tiddlerCommands = target
     ? listPaletteCommands($tw as unknown as Record<string, unknown>).filter((command) =>
