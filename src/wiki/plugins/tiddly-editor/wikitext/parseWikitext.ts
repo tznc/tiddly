@@ -269,7 +269,7 @@ function parseListBlock(lines: string[], startIdx: number): { nodes: WikiNodeJSO
       j++;
       continue;
     }
-    const m = line.match(LIST_ITEM_RE);
+    const m = line.trim().match(LIST_ITEM_RE);
     if (!m) break;
     items.push({ markers: m[1], text: m[2].trim() });
     j++;
