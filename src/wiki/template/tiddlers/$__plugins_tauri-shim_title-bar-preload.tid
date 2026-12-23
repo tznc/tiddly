@@ -1,0 +1,18 @@
+title: $:/plugins/tauri-shim/title-bar-preload
+tags: $:/tags/RawMarkup
+type: text/plain
+
+<script>
+/* On macOS the wiki header is the window's title bar. The shell handles dragging and the gap
+ * for the window buttons (src/title-bar.ts). Hand it this frame before TiddlyWiki boots, so
+ * the window also moves while the wiki loads or when it fails to start. */
+(function () {
+  try {
+    if (window.parent !== window && window.parent.__TIDDLY_ATTACH_TITLE_BAR__) {
+      window.parent.__TIDDLY_ATTACH_TITLE_BAR__(window);
+    }
+  } catch (error) {
+    /* A cross-origin parent is not the app shell. */
+  }
+})();
+</script>
