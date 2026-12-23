@@ -210,7 +210,7 @@ function Wiki({ wikiId, iframeRef }: WikiProps) {
         {safeMode && (
           <div
             role="status"
-            className="flex items-center justify-between gap-4 border-b border-border bg-muted px-4 py-2 text-sm in-[.overlay-title-bar]:pl-20"
+            className="flex items-center justify-between gap-4 border-b border-border bg-muted px-4 py-2 text-sm in-[.overlay-title-bar]:min-h-(--title-bar-height) in-[.overlay-title-bar]:pl-(--window-buttons-width)"
           >
             <span>Safe mode: an installed plugin stopped the wiki from starting, so installed plugins are off.</span>
             <Button size="sm" variant="outline" onClick={() => setSafeMode(false)}>

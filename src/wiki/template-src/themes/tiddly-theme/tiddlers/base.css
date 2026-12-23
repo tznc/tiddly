@@ -177,12 +177,16 @@ a {
 
 /* macOS: the traffic lights sit in the header (src/title-bar.ts). A margin on the first item,
    not padding, keeps the search box in the centre of the window. */
+.overlay-title-bar .tb {
+  height: var(--title-bar-height);
+}
+
 .overlay-title-bar .tb > :first-child {
-  margin-left: 68px;
+  margin-left: calc(var(--window-buttons-width) - 12px);
 }
 
 .overlay-title-bar .tb-brand {
-  max-width: calc(var(--tb-side, 100vw) - 178px);
+  max-width: calc(var(--tb-side, 100vw) - 98px - var(--window-buttons-width));
 }
 
 .tb-brand {

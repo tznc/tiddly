@@ -22,7 +22,8 @@ import { leaveWiki } from "./lib/leave-wiki";
 /** Under the macOS title bar, screens scroll below it instead of behind the window buttons. */
 const SHELL_SCREEN = cn(
   "grid min-h-screen place-items-center p-4 md:p-8",
-  "in-[.overlay-title-bar]:mt-10 in-[.overlay-title-bar]:h-[calc(100vh-2.5rem)]",
+  "in-[.overlay-title-bar]:mt-(--title-bar-height)",
+  "in-[.overlay-title-bar]:h-[calc(100vh-var(--title-bar-height))]",
   "in-[.overlay-title-bar]:min-h-0 in-[.overlay-title-bar]:overflow-y-auto",
 );
 
