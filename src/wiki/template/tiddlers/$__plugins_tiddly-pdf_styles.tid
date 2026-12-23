@@ -9,7 +9,7 @@ type: text/css
 html.dark .tiddly-pdf-page { background: #222; }
 html.dark .tiddly-pdf-canvas { filter: invert(0.9) hue-rotate(180deg); }
 .tiddly-pdf-page .textLayer { position: absolute; inset: 0; overflow: clip; line-height: 1; text-align: initial; transform-origin: 0 0; z-index: 1;
-  --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * var(--min-font-size)); --min-font-size-inv: calc(1 / var(--min-font-size)); }
+  --min-font-size: 1; --text-scale-factor: calc(var(--total-scale-factor) * max(4, var(--min-font-size))); --min-font-size-inv: calc(1 / max(4, var(--min-font-size))); }
 .tiddly-pdf-page .textLayer span, .tiddly-pdf-page .textLayer br { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; user-select: text; -webkit-user-select: text; }
 .tiddly-pdf-page .textLayer > :not(.markedContent), .tiddly-pdf-page .textLayer .markedContent span:not(.markedContent) { z-index: 1; --font-height: 0;
   font-size: calc(var(--text-scale-factor) * var(--font-height)); --scale-x: 1; --rotate: 0deg;
