@@ -79,11 +79,11 @@ test("the publication exercise keeps the private body out of both outputs", asyn
     excludeTags: ["private"],
     publicOrigin: "https://pub.tiddly.app",
   };
-  const files = buildStaticSite(tw, notes, options);
+  const { files } = buildStaticSite(tw, notes, options);
   expect(files["field-guide/index.html"]).toContain("Meet at the north gate.");
   expect(files["sitemap.xml"]).toContain("https://pub.tiddly.app/river-lab/field-notes/field-guide/");
   expect(Object.values(files).join("")).not.toContain("Bring the spare map.");
-  const interactive = buildInteractiveSite(tw, notes, { ...options, mode: "interactive" });
+  const interactive = buildInteractiveSite(tw, notes, { ...options, mode: "interactive" }).files;
   expect(interactive["index.html"]).toContain("Meet at the north gate.");
   expect(interactive["index.html"]).not.toContain("Bring the spare map.");
   expect([...pageSlugs(["!!!", "Field Notes", "Field-Notes", "Index"]).values()]).toEqual([
@@ -99,7 +99,7 @@ test("optional task controls follow the installed module and priority edits stay
   const conditional = guide.split(/\x60{3}text\n/)[3].split(/\n\x60{3}/)[0];
   const action = guide.match(/<\$action-cyclepriority .*?\/>/)![0];
   const plain = await makeWiki([]);
-  expect(plain.wiki.renderText("text/plain", "text/vnd.tiddlywiki", conditional)).toContain("Tasks unavailable");
+  expect(plain.wiki.renderText("text/plain", "text/vnd.tiddlywiki", conditional)).toContain("Org-mode unavailable");
   const { wiki } = await makeWiki(["tiddly-org"]);
   expect(wiki.renderText("text/plain", "text/vnd.tiddlywiki", conditional)).toContain("Next state");
   wiki.addTiddlers([{ title: "Book A" }, { title: "Book B" }]);
