@@ -1553,9 +1553,14 @@ function isEligibleFocusedTiddler(wiki: typeof $tw.wiki, title: string): boolean
   return !tiddler.fields["draft.of"];
 }
 
-/** The tiddler to show details for, or "" on plugin pages and with nothing open. */
+/** The tiddler to show details for: a draft stands for the note it edits. "" on plugin pages and with nothing open. */
 function inspectedTitle(wiki: typeof $tw.wiki, title: string): string {
-  return title === GRAPH_VIEW_TITLE || isEligibleFocusedTiddler(wiki, title) ? title : "";
+  if (title === GRAPH_VIEW_TITLE) return title;
+  const draftOf = wiki.getTiddler(title)?.fields["draft.of"];
+  const note = typeof draftOf === "string" ? draftOf : title;
+  if (isEligibleFocusedTiddler(wiki, note)) return note;
+  // Until it is saved, a new note has only its draft.
+  return note !== title && !note.startsWith("$:/") ? title : "";
 }
 
 function getWordCount(text: string): number {
@@ -1727,6 +1732,7 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
   }
   const wiki = $tw.wiki;
   const fields = wiki.getTiddler(focusedTitle)?.fields ?? {};
+  const name = String(fields["draft.title"] ?? focusedTitle);
   const rawText = String(fields.text ?? "");
   const wordCount = getWordCount(rawText);
 
@@ -1759,11 +1765,11 @@ function InspectorPanel({ focusedTitle, navigate, className }: InspectorPanelPro
               <CardContent>
                 <div className="insp-row">
                   <span className="k">Title</span>
-                  <span className="v">{focusedTitle}</span>
+                  <span className="v">{name}</span>
                 </div>
                 <div className="insp-row">
                   <span className="k">Path</span>
-                  <span className="v mono">{focusedTitle}</span>
+                  <span className="v mono">{name}</span>
                 </div>
                 <div className="insp-row">
                   <span className="k">Type</span>
