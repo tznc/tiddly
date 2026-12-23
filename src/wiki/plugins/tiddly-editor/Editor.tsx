@@ -10,6 +10,7 @@ import Suggestion, { type SuggestionProps } from "@tiptap/suggestion";
 import { Extension, type Editor as TiptapEditor } from "@tiptap/core";
 import { Markdown } from "tiptap-markdown";
 
+import { SAVE_NOW_EVENT } from "../lib/save-now";
 import { Toolbar } from "./Toolbar";
 import { TableToolbar } from "./TableToolbar";
 import { wikitextExtensions } from "./wikitext/extensions";
@@ -346,16 +347,21 @@ function saveText(title: string, text: string, markdown: boolean): void {
 function createDebouncedSaver(
   save: (text: string) => void,
   delayMs: number,
-): { schedule: (text: string) => void; clear: () => void } {
+): { schedule: (text: string) => void; flush: () => void; clear: () => void } {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pendingText = "";
+  const flush = () => {
+    if (!timer) return;
+    clearTimeout(timer);
+    timer = null;
+    save(pendingText);
+  };
   return {
+    flush,
     schedule(text: string) {
       pendingText = text;
       if (timer) clearTimeout(timer);
-      timer = setTimeout(() => {
-        save(pendingText);
-      }, delayMs);
+      timer = setTimeout(flush, delayMs);
     },
     clear() {
       if (!timer) return;
@@ -525,7 +531,9 @@ export default function Editor({ tiddlerTitle, tiddler, readonly = false, onSave
   });
 
   useEffect(() => {
+    window.addEventListener(SAVE_NOW_EVENT, saver.flush);
     return () => {
+      window.removeEventListener(SAVE_NOW_EVENT, saver.flush);
       saver.clear();
     };
   }, [saver]);

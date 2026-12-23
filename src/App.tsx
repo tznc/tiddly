@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { X } from "lucide-react";
 import { toast } from "sonner";
@@ -16,6 +16,7 @@ import {
   type SharedAppState,
   WikiSummary,
 } from "./lib/api";
+import { leaveWiki } from "./lib/leave-wiki";
 
 function App() {
   const [sharedAppState, setSharedAppState] = useState<SharedAppState | null>(null);
@@ -25,6 +26,8 @@ function App() {
   const [unlistens, setUnlistens] = useState<(() => void)[]>([]);
   // Set by the native "Recent Wikis" menu item. Null keeps the picker closed.
   const [recentPickerWikis, setRecentPickerWikis] = useState<WikiSummary[] | null>(null);
+  // The event listeners outlive the render that added them.
+  const latestTransition = useRef(runTransition);
   const startup = async () => {
     // fetch app initial state
     const state = await getSharedAppState();
@@ -33,6 +36,9 @@ function App() {
     const toUnlisten = await Promise.all([
       listen("app-state-changed", (event) => {
         setSharedAppState(event.payload as SharedAppState);
+      }),
+      listen<string>("open-folder", (event) => {
+        void latestTransition.current(() => openDesktopPath(event.payload));
       }),
       listen<WikiSummary[]>("open-recent-wikis", (event) => {
         setRecentPickerWikis(event.payload);
@@ -50,7 +56,7 @@ function App() {
 
   // "Open in app" on the tiddly.app dashboard.
   useWikiDeepLinks((wikiId) => {
-    openSyncedWiki(wikiId).then(setSharedAppState, (reason: unknown) => {
+    leaveWiki(() => openSyncedWiki(wikiId)).then(setSharedAppState, (reason: unknown) => {
       toast.error(String(reason));
     });
   });
@@ -70,14 +76,17 @@ function App() {
     setError(null);
     setIsMutating(true);
     try {
-      const nextState = await factory();
+      const nextState = await leaveWiki(factory);
       setSharedAppState(nextState);
     } catch (reason) {
-      setError(String(reason));
+      if (sharedAppState?.currentWiki) toast.error(String(reason));
+      else setError(String(reason));
     } finally {
       setIsMutating(false);
     }
   }
+
+  latestTransition.current = runTransition;
 
   const recentPickerModal = (
     <RecentWikisPickerModal

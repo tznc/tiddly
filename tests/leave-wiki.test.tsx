@@ -1,0 +1,87 @@
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+import { act, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
+import App from "../src/App";
+import { openDesktopPath, subwikiAdd, subwikiList } from "../src/lib/api";
+import { emitEvent } from "./setup";
+import { getAppState, TestWiki, type WikiOpenSession } from "./test-utils";
+
+const DEBOUNCE_IS_OVER_MS = 2500;
+
+describe("changes made just before the wiki changes", () => {
+  let wiki: TestWiki | undefined;
+
+  afterEach(() => {
+    wiki?.disposeWikiShellIframe();
+    wiki = undefined;
+    vi.restoreAllMocks();
+  });
+
+  const noteIn = (root: string) => path.join(root, "tiddlers", "Late.tid");
+
+  const addNote = ({ iframeWin }: WikiOpenSession, text = "late") => {
+    const { $tw } = iframeWin as Window & { $tw?: any };
+    $tw.wiki.addTiddler(new $tw.Tiddler({ title: "Late", text }));
+  };
+
+  const openWithSubwiki = async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    await openDesktopPath(wiki.rootPath);
+    const alpha = path.join(wiki.rootPath, "alpha");
+    const { id } = await subwikiAdd("Alpha", alpha);
+    const session = await wiki.open();
+    const switchToAlpha = async () => {
+      await session.user.click(session.iframeBody.querySelector(".tb-title") as HTMLButtonElement);
+      await session.user.click(await session.iframeQueries.findByRole("button", { name: "Alpha" }));
+    };
+    return { alpha, id, main: wiki.rootPath, session, switchToAlpha };
+  };
+
+  it("are saved in the old wiki before a sub wiki switch", async () => {
+    const { alpha, id, main, session, switchToAlpha } = await openWithSubwiki();
+    addNote(session, "first");
+    await waitFor(() => expect(existsSync(noteIn(main))).toBe(true), { timeout: 4000 });
+    addNote(session, "second");
+    await switchToAlpha();
+    await waitFor(async () => expect((await subwikiList()).activeSubwikiId).toBe(id));
+    expect(readFileSync(noteIn(main), "utf8")).toContain("second");
+    await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_IS_OVER_MS));
+    expect(existsSync(noteIn(alpha))).toBe(false);
+  });
+
+  it("keep the old wiki open when they cannot be saved", async () => {
+    const { alpha, main, session, switchToAlpha } = await openWithSubwiki();
+    const bridge = session.iframeWin.__TW_TAURI_BRIDGE__!;
+    const put = vi.spyOn(bridge, "tw_put_tiddler").mockRejectedValue(new Error("disk full"));
+    addNote(session);
+    await switchToAlpha();
+    expect(await session.iframeQueries.findByText(/disk full/, { selector: "[role=status] *" })).toBeTruthy();
+    expect((await subwikiList()).activeSubwikiId ?? null).toBe(null);
+    put.mockRestore();
+    await switchToAlpha();
+    await waitFor(() => expect(existsSync(noteIn(main))).toBe(true));
+    expect(existsSync(noteIn(alpha))).toBe(false);
+  });
+
+  it("are saved in the old wiki before File > Open changes the folder", async () => {
+    const { main, session } = await openWithSubwiki();
+    const other = new TestWiki();
+    const bridge = session.iframeWin.__TW_TAURI_BRIDGE__!;
+    const put = vi.spyOn(bridge, "tw_put_tiddler").mockRejectedValue(new Error("disk full"));
+    addNote(session);
+    await act(async () => emitEvent("open-folder", other.rootPath));
+    await screen.findByText(/disk full/);
+    expect(getAppState().currentWiki.rootPath).toBe(main);
+    expect(screen.getByTitle("TiddlyWiki")).toBe(session.iframe);
+
+    put.mockRestore();
+    await act(async () => emitEvent("open-folder", other.rootPath));
+    await waitFor(() => expect(getAppState().currentWiki.rootPath).toBe(other.rootPath), { timeout: 4000 });
+    expect(existsSync(noteIn(main))).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_IS_OVER_MS));
+    expect(existsSync(noteIn(other.rootPath))).toBe(false);
+  });
+});

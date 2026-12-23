@@ -30,6 +30,7 @@ import {
 
 import { runPreview } from "./plugin-preview";
 import { Anchor } from "../plugins/components/anchor";
+import { installLeaveWiki, type LeaveWiki } from "./leave-wiki";
 import { installMarkdownConvert } from "./markdown-convert";
 import { installPluginTools } from "./plugin-tools";
 import { HOME_TITLE, HOME_VIEW_TITLE } from "./shell-home";
@@ -236,6 +237,8 @@ function reloadPage(): void {
   }
 }
 
+let leaveWiki: LeaveWiki = (change) => change();
+
 type HeaderSubwikiRecord = {
   id: string;
   name: string;
@@ -393,6 +396,10 @@ function Header({
     return () => window.removeEventListener("mousedown", onDown, true);
   }, [menuOpen]);
 
+  const changeWiki = (change: () => Promise<void>) => {
+    leaveWiki(change).catch((error) => setToast({ message: errorMessage(error), outputDir: "" }));
+  };
+
   useEffect(() => {
     if (!toast) return;
     const timer = window.setTimeout(() => setToast(null), 6000);
@@ -468,7 +475,7 @@ function Header({
                 type="button"
                 onClick={() => {
                   setMenuOpen(false);
-                  void switchToMainWiki().then(() => reloadPage());
+                  changeWiki(() => switchToMainWiki().then(reloadPage));
                 }}
               >
                 {siteTitle || "Main wiki"}
@@ -484,7 +491,7 @@ function Header({
                   type="button"
                   onClick={() => {
                     setMenuOpen(false);
-                    void switchToSubwiki(entry.id).then(() => reloadPage());
+                    changeWiki(() => switchToSubwiki(entry.id).then(reloadPage));
                   }}
                 >
                   {entry?.name}
@@ -522,7 +529,7 @@ function Header({
                   type="button"
                   onClick={() => {
                     setMenuOpen(false);
-                    void deleteActiveSubwiki();
+                    changeWiki(deleteActiveSubwiki);
                   }}
                 >
                   Delete subwiki…
@@ -930,21 +937,23 @@ function Header({
           <div className="text-sm font-semibold text-foreground">{toast.message}</div>
           <div className="mt-1 break-all text-xs text-muted-foreground">{toast.outputDir}</div>
           <div className="mt-2 flex items-center gap-2">
-            <button
-              type="button"
-              className="rounded-md border border-border bg-muted px-2.5 py-1 text-xs text-foreground"
-              onClick={() => {
-                const bridge = (
-                  window as typeof window & {
-                    __TW_TAURI_BRIDGE__?: { open_directory?: (path: string) => Promise<void> };
-                  }
-                ).__TW_TAURI_BRIDGE__;
-                if (!bridge?.open_directory) return;
-                void bridge.open_directory(toast.outputDir);
-              }}
-            >
-              {/Mac|iPhone|iPad/.test(navigator.userAgent) ? "Open in Finder" : "Open Folder"}
-            </button>
+            {toast.outputDir && (
+              <button
+                type="button"
+                className="rounded-md border border-border bg-muted px-2.5 py-1 text-xs text-foreground"
+                onClick={() => {
+                  const bridge = (
+                    window as typeof window & {
+                      __TW_TAURI_BRIDGE__?: { open_directory?: (path: string) => Promise<void> };
+                    }
+                  ).__TW_TAURI_BRIDGE__;
+                  if (!bridge?.open_directory) return;
+                  void bridge.open_directory(toast.outputDir);
+                }}
+              >
+                {/Mac|iPhone|iPad/.test(navigator.userAgent) ? "Open in Finder" : "Open Folder"}
+              </button>
+            )}
             <button
               type="button"
               className="rounded-md border border-border bg-transparent px-2.5 py-1 text-xs text-muted-foreground"
@@ -2594,6 +2603,7 @@ if ($tw.browser) {
   watchAgentBoard(installTiddlyAi($tw));
   // The declared $tw type covers the shell only; the full wiki has allTitles/getPluginInfo.
   installPluginTools(window, $tw as unknown as Parameters<typeof installPluginTools>[1]);
+  leaveWiki = installLeaveWiki(window, () => $tw.syncer as ReturnType<Parameters<typeof installLeaveWiki>[1]>);
   installMarkdownConvert(window, $tw as unknown as Parameters<typeof installMarkdownConvert>[1]);
   void runPreview(window, $tw as unknown as Parameters<typeof runPreview>[1]);
 }
