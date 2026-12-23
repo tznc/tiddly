@@ -1,8 +1,8 @@
-import { render } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler } from "../../src/lib/api";
-import { TestWiki } from "../test-utils";
+import { TestWiki, waitForTiddlerSynced } from "../test-utils";
 
 type LiveWiki = {
   $tw: {
@@ -46,5 +46,29 @@ describe("all integration", () => {
     await user.type(filterInput, "Note B");
     await iframeQueries.findByText("All View Note B");
     expect(iframeQueries.queryByText("All View Note A")).toBeNull();
+  });
+
+  it("shows what kind of note each one is, and lists trees by the name of their kind", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeQueries, iframeWin, user } = await wiki.open();
+    await twPutTiddler("Plain", { text: "alpha" });
+    await twPutTiddler("Atlas", { tags: "$:/tags/Canvas", type: "application/json", text: '{"Plain":"1,2"}' } as never);
+    await twPutTiddler("Plan", { tags: "$:/tags/TreeRoot Work" });
+    await waitForTiddlerSynced(iframeWin, "Plan");
+    await user.click(await iframeQueries.findByText("All", { selector: "button *" }));
+
+    const row = (name: RegExp) => iframeQueries.findByRole("button", { name });
+    await row(/^Plain$/);
+    await row(/^Plan ?Work ?Tree$/);
+    const canvas = await row(/^Atlas ?Canvas$/);
+    await user.click(canvas);
+    const body = canvas.parentElement as HTMLElement;
+    await waitFor(() => expect(within(body).getByRole("button", { name: "Open" })).toBeTruthy());
+    expect(within(body).queryByText(/1,2/)).toBeNull();
+
+    await user.click(iframeQueries.getByRole("button", { name: "Tree" }));
+    await waitFor(() => expect(iframeQueries.queryByText("Atlas")).toBeNull());
+    await row(/^Plan ?Work ?Tree$/);
   });
 });

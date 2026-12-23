@@ -1,0 +1,11 @@
+title: $:/plugins/tiddly-workflows/note-types/workflow
+tags: $:/tags/tiddly/note-type
+caption: Workflow
+description: Steps that run on a schedule or on save
+icon: zap
+order: 60
+new-tags: $:/tags/Workflow
+new-type: application/json
+
+<$action-setfield $tiddler="$:/temp/tiddly-workflows/new" text="yes"/>
+<$action-navigate $to="$:/plugins/tiddly-workflows/ui/WorkflowsView"/>

@@ -57,6 +57,16 @@ export const pagesRedirects = (appRoutes: readonly string[]): string =>
     .map((route) => `${route} ${route.slice(0, -1)} 200\n`)
     .join("");
 
+/** Docs pages that moved: the old address and the new one. */
+export const MOVED_DOCS: Record<string, string> = {
+  "/docs/reference/plugins/tiddly-home/": "/docs/reference/plugins/tiddly-dashboard/",
+};
+
+export const docsRedirects = (moved: Record<string, string>): string =>
+  Object.entries(moved)
+    .map(([from, to]) => `${from.slice(0, -1)} ${to} 301\n${from} ${to} 301\n`)
+    .join("");
+
 /**
  * CSP for the app pages. Inline scripts run only by hash: each Docusaurus page
  * has one, which sets the colour mode. The wiki iframe (/app/wiki/index.html)

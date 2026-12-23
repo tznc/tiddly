@@ -31,7 +31,7 @@ type AdaptorInstance = {
     options?: { tiddlerInfo?: { adaptorInfo?: { bag?: string } } },
   ): void;
   getUpdatedTiddlers(
-    syncer: { tiddlerInfo: Record<string, { revision?: string | null }> },
+    syncer: { tiddlerInfo: Record<string, { revision?: string | null; changeCount?: number }> },
     callback: (err: Error | null, updates?: { modifications: string[]; deletions: string[] }) => void,
   ): void;
 };
@@ -139,7 +139,7 @@ function evalAdaptor(bridge: MockBridge, windowStub?: WindowStub, saveTransforms
   return exports.adaptorClass as AdaptorClass;
 }
 
-const stubWiki = { getTiddler: (_title: string) => undefined };
+const stubWiki = { getTiddler: (_title: string) => undefined, getChangeCount: (_title: string) => 0 };
 
 /* Checks the compiled syncadaptor's contracts in a sandbox with stub $tw, exports and bridge. */
 describe("compiled syncadaptor module shape", () => {
@@ -506,6 +506,197 @@ describe("syncadaptor getUpdatedTiddlers", () => {
     expect(updates.modifications).not.toContain("Unchanged");
     expect(updates.deletions).toContain("Deleted");
     expect(updates.deletions).not.toContain("Unchanged");
+  });
+
+  it("prefetches modified tiddlers so later loads finish without IPC before the next macrotask", async () => {
+    const skinny = [
+      { title: "A", revision: "1" },
+      { title: "B", revision: "1" },
+    ];
+    const bridge = makeBridge({
+      tw_get_skinny_tiddlers: vi.fn().mockResolvedValue(skinny),
+      tw_get_tiddler: vi.fn((title: string) => Promise.resolve({ title, text: `${title} body` })),
+    });
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    await new Promise<void>((resolve, reject) => {
+      adaptor.getUpdatedTiddlers({ tiddlerInfo: {} }, (err) => (err ? reject(err) : resolve()));
+    });
+    expect(bridge.tw_get_tiddler).toHaveBeenCalledTimes(2);
+
+    const loaded: unknown[] = [];
+    let macrotaskRan = false;
+    setTimeout(() => {
+      macrotaskRan = true;
+    }, 0);
+    const loadNext = (titles: string[], done: () => void) => {
+      const [title, ...rest] = titles;
+      if (!title) return done();
+      adaptor.loadTiddler(title, (err, fields) => {
+        if (err) throw err;
+        loaded.push({ fields, macrotaskRan });
+        loadNext(rest, done);
+      });
+    };
+    await new Promise<void>((resolve) => loadNext(["A", "B"], resolve));
+
+    expect(loaded).toEqual([
+      { fields: { title: "A", text: "A body" }, macrotaskRan: false },
+      { fields: { title: "B", text: "B body" }, macrotaskRan: false },
+    ]);
+    expect(bridge.tw_get_tiddler).toHaveBeenCalledTimes(2);
+  });
+
+  it("uses each prefetched tiddler once, then loads from the bridge again", async () => {
+    const bridge = makeBridge({
+      tw_get_skinny_tiddlers: vi.fn().mockResolvedValue([{ title: "A", revision: "1" }]),
+      tw_get_tiddler: vi.fn((title: string) => Promise.resolve({ title, text: "body" })),
+    });
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+    await new Promise<void>((resolve, reject) => {
+      adaptor.getUpdatedTiddlers({ tiddlerInfo: {} }, (err) => (err ? reject(err) : resolve()));
+    });
+    const load = () =>
+      new Promise((resolve, reject) => adaptor.loadTiddler("A", (err, f) => (err ? reject(err) : resolve(f))));
+
+    await load();
+    await load();
+
+    expect(bridge.tw_get_tiddler).toHaveBeenCalledTimes(2);
+  });
+
+  it("still reports updates when a prefetch fails, and loads that tiddler from the bridge later", async () => {
+    const tw_get_tiddler = vi
+      .fn()
+      .mockRejectedValueOnce(new Error("gone"))
+      .mockResolvedValue({ title: "A", text: "body" });
+    const bridge = makeBridge({
+      tw_get_skinny_tiddlers: vi.fn().mockResolvedValue([{ title: "A", revision: "1" }]),
+      tw_get_tiddler,
+    });
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+
+    const updates = await new Promise<{ modifications: string[] }>((resolve, reject) => {
+      adaptor.getUpdatedTiddlers({ tiddlerInfo: {} }, (err, u) => (err ? reject(err) : resolve(u!)));
+    });
+    const fields = await new Promise((resolve, reject) =>
+      adaptor.loadTiddler("A", (err, f) => (err ? reject(err) : resolve(f))),
+    );
+
+    expect(updates.modifications).toEqual(["A"]);
+    expect(fields).toEqual({ title: "A", text: "body" });
+    expect(tw_get_tiddler).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not load a prefetched copy over an edit or delete made in the window since", async () => {
+    const changeCounts: Record<string, number> = { Edited: 1, Untouched: 1, Unsaved: 2 };
+    const titles = Object.keys(changeCounts);
+    const bridge = makeBridge({
+      tw_get_skinny_tiddlers: vi.fn().mockResolvedValue(titles.map((title) => ({ title, revision: "2" }))),
+      tw_get_tiddler: vi.fn((title: string) => Promise.resolve({ title, text: "from disk" })),
+    });
+    const AdaptorClass = evalAdaptor(bridge);
+    const wiki = { ...stubWiki, getChangeCount: (title: string) => changeCounts[title] ?? 0 };
+    const adaptor = new AdaptorClass({ wiki }) as AdaptorInstance;
+    const tiddlerInfo = Object.fromEntries(titles.map((title) => [title, { revision: "1", changeCount: 1 }]));
+    await new Promise((resolve) => adaptor.getStatus(resolve));
+    await new Promise<void>((resolve, reject) => {
+      adaptor.getUpdatedTiddlers({ tiddlerInfo }, (err) => (err ? reject(err) : resolve()));
+    });
+
+    changeCounts.Edited = 2;
+
+    const load = (title: string) =>
+      new Promise((resolve, reject) => adaptor.loadTiddler(title, (err, f) => (err ? reject(err) : resolve(f))));
+    expect(await load("Edited")).toBeUndefined();
+    expect(await load("Unsaved")).toBeUndefined();
+    expect(await load("Untouched")).toEqual({ title: "Untouched", text: "from disk" });
+    expect(bridge.tw_get_tiddler).toHaveBeenCalledTimes(titles.length);
+  });
+
+  it("syncs again when a sync is asked for while it fetches the notes, or when it fails", async () => {
+    const bridge = makeBridge({
+      tw_get_skinny_tiddlers: vi.fn().mockResolvedValue([{ title: "A", revision: "1" }]),
+    });
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+    const syncer = { tiddlerInfo: {}, forceSyncFromServer: true, syncFromServer: vi.fn() };
+    const syncThatForgetsRequests = () =>
+      new Promise<void>((resolve) => {
+        adaptor.getUpdatedTiddlers(syncer, (err) => {
+          if (!err) syncer.forceSyncFromServer = false;
+          resolve();
+        });
+      });
+
+    await syncThatForgetsRequests();
+    expect(syncer.syncFromServer).not.toHaveBeenCalled();
+
+    bridge.tw_get_tiddler.mockImplementation((title: string) => {
+      syncer.forceSyncFromServer = true;
+      return Promise.resolve({ title, text: "body" });
+    });
+    await syncThatForgetsRequests();
+    expect(syncer.syncFromServer).toHaveBeenCalledTimes(1);
+
+    syncer.forceSyncFromServer = true;
+    bridge.tw_get_skinny_tiddlers.mockRejectedValueOnce(new Error("busy"));
+    await syncThatForgetsRequests();
+    expect(syncer.forceSyncFromServer).toBe(true);
+  });
+
+  it("loads the other wiki's note over an unsaved edit after a switch to that wiki", async () => {
+    const bridge = makeBridge({
+      tw_get_skinny_tiddlers: vi.fn().mockResolvedValue([{ title: "Plan", revision: "2" }]),
+      tw_get_tiddler: vi.fn().mockResolvedValue({ title: "Plan", text: "from the other wiki" }),
+    });
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: { ...stubWiki, getChangeCount: () => 2 } }) as AdaptorInstance;
+    const tiddlerInfo = { Plan: { revision: "1", changeCount: 1 } };
+    const syncAndLoad = async () => {
+      await new Promise<void>((resolve, reject) => {
+        adaptor.getUpdatedTiddlers({ tiddlerInfo }, (err) => (err ? reject(err) : resolve()));
+      });
+      return new Promise((resolve, reject) =>
+        adaptor.loadTiddler("Plan", (err, f) => (err ? reject(err) : resolve(f))),
+      );
+    };
+
+    await new Promise((resolve) => adaptor.getStatus(resolve));
+    expect(await syncAndLoad()).toBeUndefined();
+    bridge.tw_get_status.mockResolvedValue({ wikiRootPath: "/wiki/other" });
+    expect(await syncAndLoad()).toEqual({ title: "Plan", text: "from the other wiki" });
+  });
+
+  it("pauses a long run of prefetched loads so the window can handle input", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const titles = ["A", "B", "C", "D"];
+    const bridge = makeBridge({
+      tw_get_skinny_tiddlers: vi.fn().mockResolvedValue(titles.map((title) => ({ title, revision: "1" }))),
+      tw_get_tiddler: vi.fn((title: string) => Promise.resolve({ title, text: "body" })),
+    });
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+    await new Promise<void>((resolve, reject) => {
+      adaptor.getUpdatedTiddlers({ tiddlerInfo: {} }, (err) => (err ? reject(err) : resolve()));
+    });
+
+    const loadedBeforeInput: string[] = [];
+    let inputHandled = false;
+    setTimeout(() => {
+      inputHandled = true;
+    }, 0);
+    for (const title of titles) {
+      await new Promise<void>((resolve) => adaptor.loadTiddler(title, () => resolve()));
+      if (!inputHandled) loadedBeforeInput.push(title);
+      vi.setSystemTime(Date.now() + 30);
+    }
+    vi.useRealTimers();
+
+    expect(loadedBeforeInput).toEqual(["A", "B"]);
   });
 
   it("reports a draft as deleted only after a switch to another wiki", async () => {

@@ -11,16 +11,18 @@ title: $:/core/ui/PageTemplate
 <$tiddly-cmdk/>
 <div class="flex min-h-0 flex-1 overflow-hidden">
 <$tiddly-sidebar/>
+<div class="tiddly-main flex min-h-0 min-w-0 flex-1">
 <$list filter="[all[shadows+tiddlers]tag[$:/tags/tiddly/MainPane]!has[draft.of]]" variable="listItem">
 <$transclude tiddler=<<listItem>>/>
 </$list>
-<main class="min-w-0 flex-1 overflow-y-auto px-[12px] md:px-[32px]">
+<main class="min-h-0 min-w-0 flex-1 overflow-y-auto px-[12px] md:px-[32px]">
 <$list filter="[all[shadows+tiddlers]tag[$:/tags/PageTemplate]!has[draft.of]!is[system]]" variable="listItem">
 <$transclude tiddler=<<listItem>>/>
 </$list>
 <$tiddly-river-header/>
 <$transclude tiddler="$:/core/ui/PageTemplate/story"/>
 </main>
+</div>
 <$tiddly-inspector/>
 </div>
 <$tiddly-agent-dock/>
