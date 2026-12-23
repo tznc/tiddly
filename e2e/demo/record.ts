@@ -221,8 +221,6 @@ async function record(app: App): Promise<void> {
   const ui = wiki(app.page);
   const btn = (name: string | RegExp, scope?: string): Target =>
     on(ui, { role: "button", name, ...(scope ? { in: scope } : {}) });
-  /** A view in the wiki's sidebar. */
-  const nav = (text: string | RegExp): Target => on(ui, { css: "[data-sidebar=menu-button]", text });
   const bodyOf = (title: string) => `${frame(title)} .ProseMirror`;
   /** Waits until the app has caught up with what xdotool typed. */
   const shows = (css: string, text: string) =>
