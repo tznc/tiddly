@@ -30,5 +30,5 @@ describe("zettelkasten integration", () => {
     expect(String(tiddler?.tags ?? "")).toContain("Zettel");
     expect(tiddler?.["note-stage"]).toBe("fleeting");
     expect(String(tiddler?.["zettel-id"] ?? "").length).toBeGreaterThan(0);
-  }, 15000);
+  });
 });
