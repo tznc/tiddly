@@ -7,7 +7,7 @@ tags: $:/tags/tiddly/MainPane
 <$link to={{$:/state/tiddly-pdf/pane}}><$text text={{$:/state/tiddly-pdf/pane}}/></$link>
 <$button class="tc-btn-invisible" tooltip="Close the PDF pane" aria-label="Close the PDF pane">
 <$action-deletetiddler $tiddler="$:/state/tiddly-pdf/pane"/>
-{{$:/core/images/close-button}}
+{{$:/plugins/tiddly-pdf/images/close}}
 </$button>
 </div>
 <$tiddly-pdf-viewer tiddler={{$:/state/tiddly-pdf/pane}} note={{$:/state/tiddly-pdf/pane!!note}}/>
