@@ -150,8 +150,9 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
 
   const visibleSemantic = semanticResults.slice(0, 25);
   const visibleLexical = lexicalResults.slice(0, 25);
+  const matches = (label: string) => label.toLowerCase().includes(lowered);
   const commands = listPaletteCommands($tw as unknown as Record<string, unknown>).filter(
-    (command) => !command.disabled && command.label.toLowerCase().includes(lowered),
+    (command) => !command.disabled && matches(command.label),
   );
   const tiddlerCommands = target ? commands.filter((command) => command.scope !== "app") : [];
   const appCommands = commands.filter((command) => command.scope === "app");
@@ -243,41 +244,51 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
                     ))}
                   </Command.Group>
                 )}
-                <Command.Group heading="Actions" className={groupCls}>
-                  <Command.Item
-                    className={itemCls}
-                    onSelect={() => {
-                      createNewNote();
-                      closeAndReset();
-                    }}
-                  >
-                    <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New note</span>
-                  </Command.Item>
-                  <Command.Item
-                    className={itemCls}
-                    onSelect={() => {
-                      createNewJournal();
-                      closeAndReset();
-                    }}
-                  >
-                    <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New journal</span>
-                  </Command.Item>
-                  {appCommands.map((command) => (
-                    <Command.Item
-                      key={command.id}
-                      className={itemCls}
-                      value={command.id}
-                      onSelect={() => {
-                        command.run(target);
-                        closeAndReset();
-                      }}
-                    >
-                      <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
-                        {command.label}
-                      </span>
-                    </Command.Item>
-                  ))}
-                </Command.Group>
+                {appCommands.length > 0 && (
+                  <Command.Group heading="View" className={groupCls}>
+                    {appCommands.map((command) => (
+                      <Command.Item
+                        key={command.id}
+                        className={itemCls}
+                        value={command.id}
+                        onSelect={() => {
+                          command.run(target);
+                          closeAndReset();
+                        }}
+                      >
+                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+                          {command.label}
+                        </span>
+                      </Command.Item>
+                    ))}
+                  </Command.Group>
+                )}
+                {(matches("New note") || matches("New journal")) && (
+                  <Command.Group heading="Actions" className={groupCls}>
+                    {matches("New note") && (
+                      <Command.Item
+                        className={itemCls}
+                        onSelect={() => {
+                          createNewNote();
+                          closeAndReset();
+                        }}
+                      >
+                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New note</span>
+                      </Command.Item>
+                    )}
+                    {matches("New journal") && (
+                      <Command.Item
+                        className={itemCls}
+                        onSelect={() => {
+                          createNewJournal();
+                          closeAndReset();
+                        }}
+                      >
+                        <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New journal</span>
+                      </Command.Item>
+                    )}
+                  </Command.Group>
+                )}
                 <Command.Group heading="Notes" className={groupCls}>
                   {visibleSemantic.length > 0
                     ? visibleSemantic.map((entry) => (

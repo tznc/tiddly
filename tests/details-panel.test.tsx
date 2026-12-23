@@ -4,7 +4,9 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import App from "../src/App";
 import { TestWiki } from "./test-utils";
 
-type TwWindow = Window & { $tw: { wiki: { addTiddler(fields: Record<string, unknown>): void } } };
+type TwWindow = Window & {
+  $tw: { wiki: { addTiddler(fields: Record<string, unknown>): void; getTiddler(title: string): unknown } };
+};
 
 let wiki: TestWiki;
 
@@ -56,6 +58,23 @@ it("is in the command palette, under the name of what it will do", async () => {
   expect(isPanelShown()).toBe(false);
   await user.keyboard("{Control>}k{/Control}");
   expect(await iframeQueries.findByText("Show details panel")).toBeTruthy();
+}, 30000);
+
+it("is what Enter runs after typing its name in the palette", async () => {
+  const { iframeQueries, iframeWin, isPanelShown, user } = await open();
+  await user.keyboard("{Control>}k{/Control}");
+  await user.type(await iframeQueries.findByPlaceholderText("Search, jump, or run a command…"), "hide details{Enter}");
+  expect(isPanelShown()).toBe(false);
+  expect((iframeWin as unknown as TwWindow).$tw.wiki.getTiddler("Untitled")).toBeUndefined();
+}, 30000);
+  expect(iframeWin.localStorage.getItem("tiddly-details-panel")).toBe("closed");
+
+  await user.click(toggle);
+  expect(isPanelShown()).toBe(false);
+  await waitFor(() => {
+    select();
+    expect(isPanelShown()).toBe(true);
+  });
 }, 30000);
 
 it("covers the graph's panel, and is off on a page without details", async () => {
