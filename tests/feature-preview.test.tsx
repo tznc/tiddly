@@ -46,8 +46,8 @@ describe("preview plugins in Settings > Plugins", () => {
       await waitFor(() => expect(toggle.getAttribute("aria-checked")).toBe("true"));
     }
     expect(within(dialog).getByRole("switch", { name: "Excalidraw" })).toBeTruthy();
-    const home = within(dialog).getByRole("switch", { name: "Home" });
-    expect(within(rowOf(home)).queryByText("Preview")).toBeNull();
+    const dashboards = within(dialog).getByRole("switch", { name: "Dashboards" });
+    expect(within(rowOf(dashboards)).queryByText("Preview")).toBeNull();
   }, 30000);
 
   it("turning a preview plugin off saves it on this device and keeps it from booting", async () => {
