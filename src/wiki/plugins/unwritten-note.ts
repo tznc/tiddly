@@ -33,7 +33,7 @@ export function writeUnwrittenNote(tw: UnwrittenNoteTw, title: string, text: str
   const fields = readUnwrittenNote(tw.wiki, title);
   if (!fields || text === String(fields.text ?? "")) return;
   const now = new Date();
-  tw.wiki.addTiddler(new tw.Tiddler(fields, { text, created: now, modified: now }));
+  tw.wiki.addTiddler(new tw.Tiddler({ created: now, modified: now }, fields, { text }));
   tw.wiki.deleteTiddler(UNWRITTEN_PREFIX + title);
 }
 
@@ -44,4 +44,8 @@ export function eraseUnwrittenNote(tw: UnwrittenNoteTw, fields: NoteFields, text
   tw.wiki.deleteTiddler(title);
   prepareUnwrittenNote(tw, { ...fields, title });
   return true;
+}
+
+export function discardUnwrittenNote(wiki: UnwrittenNoteTw["wiki"], title: string): void {
+  wiki.deleteTiddler(UNWRITTEN_PREFIX + title);
 }

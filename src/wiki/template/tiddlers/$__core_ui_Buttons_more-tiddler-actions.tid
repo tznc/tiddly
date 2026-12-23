@@ -8,6 +8,7 @@ description: {{$:/language/Buttons/More/Hint}}
 <$button popup=<<qualify "$:/state/popup/more">>
 	tooltip={{$:/language/Buttons/More/Hint}}
 	aria-label={{$:/language/Buttons/More/Caption}}
+	aria-haspopup="menu"
 	class=<<tv-config-toolbar-class>>
 	selectedClass="tc-selected"
 >
@@ -20,8 +21,8 @@ description: {{$:/language/Buttons/More/Hint}}
 		</span>
 	<%endif%>
 </$button>
-<$reveal state=<<qualify "$:/state/popup/more">> type="popup" position="belowleft" animate="yes">
-	<div class="tc-drop-down">
+<$reveal state=<<qualify "$:/state/popup/more">> type="popup" position="belowleft">
+	<div class="tc-drop-down tiddly-note-menu" role="menu" aria-label={{$:/language/Buttons/More/Hint}}>
 		<$let tv-config-toolbar-icons="yes" tv-config-toolbar-text="yes" tv-config-toolbar-class="tc-btn-invisible">
 			<$list filter="[all[shadows+tiddlers]tag[$:/tags/ViewToolbar]!has[draft.of]] -[[$:/core/ui/Buttons/more-tiddler-actions]]"
 				variable="listItem"

@@ -1,0 +1,5 @@
+title: $:/plugins/tiddly-board/ViewTemplateBodyFilter
+tags: $:/tags/ViewTemplateBodyFilter
+list-before:
+
+[all[current]is[tiddler]tag[$:/tags/Board]!has[draft.of]!has[type]then[$:/plugins/tiddly-board/ViewTemplateBody]] [all[current]is[tiddler]tag[$:/tags/Board]!has[draft.of]type[text/vnd.tiddlywiki]then[$:/plugins/tiddly-board/ViewTemplateBody]] [all[current]is[tiddler]tag[$:/tags/Board]!has[draft.of]type[text/x-markdown]then[$:/plugins/tiddly-board/ViewTemplateBody]]
