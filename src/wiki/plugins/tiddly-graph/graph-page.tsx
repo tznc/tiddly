@@ -1,11 +1,20 @@
 import { MaximizeIcon, MinusIcon, PlusIcon, XIcon } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import { Button } from "../components/ui/button";
-import { OpenNoteButton, reloadNetwork, selectGraphNode, useFullModel, useGraphStore } from "./graph";
+import { EMPTY_NETWORK, OpenNoteButton, reloadNetwork, selectGraphNode, useFullModel, useGraphStore } from "./graph";
 import { FindNote } from "./find-note";
 import { GraphChart, type GraphChartHandle } from "./graph-chart";
-import { buildGraphModel, describeCounts, describeNode, layoutGraph, type GraphShown } from "./graph-layout";
+import {
+  buildGraphModel,
+  describeCounts,
+  describeNode,
+  layoutGraph,
+  type GraphModel,
+  type GraphShown,
+  type Point,
+} from "./graph-layout";
+import { useGraphTheme } from "./graph-theme";
 
 const GRAPH_SELECT_NODE_EVENT = "tiddly-graph:select-node";
 
@@ -13,6 +22,31 @@ declare const window: Window & typeof globalThis & { __TW_WIKI_IFRAME_PRELOAD__?
 
 /** Three steps only, so dragging the window edge does not lay the graph out again and again. */
 const roughAspect = (ratio: number): number => (ratio > 1.25 ? 1.5 : ratio < 0.8 ? 0.65 : 1);
+
+/** Above this many nodes the layout takes long enough to notice. */
+const LARGE = 500;
+const NO_POSITIONS = new Map<string, Point>();
+type Layout = { model: GraphModel; aspect: number; positions: Map<string, Point> };
+
+/** The layout, and whether a newer one is on its way. Until then the page keeps the last one. */
+const useLayout = (model: GraphModel, aspect: number): { layout: Layout | null; pending: boolean } => {
+  const large = model.nodes.length > LARGE;
+  const small = useMemo(
+    () => (large ? null : { model, aspect, positions: layoutGraph(model, aspect) }),
+    [model, aspect, large],
+  );
+  const [late, setLate] = useState<Layout | null>(null);
+  useEffect(() => {
+    if (!large) return;
+    // The layout blocks the page, so the first frame is left to paint the message.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => setLate({ model, aspect, positions: layoutGraph(model, aspect) }));
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [model, aspect, large]);
+  const layout = small ?? late;
+  return { layout, pending: layout?.model !== model || layout.aspect !== aspect };
+};
 
 function Notice({ title, children }: { title: string; children: ReactNode }): ReactElement {
   return (
@@ -40,6 +74,7 @@ function ZoomButton({ label, onClick, children }: { label: string; onClick: () =
 
 /** Names a kind of line and switches it on or off. */
 function LegendToggle({ kind, on, onToggle }: { kind: "Links" | "Tags"; on: boolean; onToggle: () => void }) {
+  const theme = useGraphTheme();
   return (
     <Button
       type="button"
@@ -53,19 +88,46 @@ function LegendToggle({ kind, on, onToggle }: { kind: "Links" | "Tags"; on: bool
       <svg aria-hidden viewBox="0 0 22 10" className="h-2.5 w-[22px] shrink-0">
         {kind === "Links" ? (
           <>
-            <path d="M5 5h12" className="stroke-foreground/40" />
-            <circle cx="4" cy="5" r="3.5" className="fill-primary" />
-            <circle cx="18" cy="5" r="3.5" className="fill-primary" />
+            <path d="M5 5h12" stroke={theme.line} />
+            <circle cx="4" cy="5" r="3.5" fill={theme.note} />
+            <circle cx="18" cy="5" r="3.5" fill={theme.note} />
           </>
         ) : (
           <>
-            <path d="M0 5h13" strokeDasharray="3 2" className="stroke-chart-3" />
-            <rect x="14" y="1.5" width="7" height="7" rx="1.5" className="fill-chart-3" />
+            <path d="M0 5h13" strokeDasharray="3 2" stroke={theme.tag} />
+            <rect x="14" y="1.5" width="7" height="7" rx="1.5" fill={theme.tag} />
           </>
         )}
       </svg>
       {kind}
     </Button>
+  );
+}
+
+/** The selection, for when no details panel shows it. */
+function SelectionCard({ title, about, side }: { title: string; about: string; side: "top" | "bottom" }): ReactElement {
+  return (
+    <div
+      role="group"
+      aria-label="Selected"
+      data-side={side}
+      className="pointer-events-auto flex w-full max-w-md items-center gap-2 rounded-lg border border-border bg-card p-3 shadow-lg"
+    >
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-semibold text-foreground">{title}</p>
+        <p className="text-[13px] text-muted-foreground">{about}</p>
+      </div>
+      <OpenNoteButton title={title} />
+      <Button
+        type="button"
+        variant="ghost"
+        aria-label="Clear selection"
+        className="size-9 justify-center p-0 text-muted-foreground pointer-coarse:size-11 [&_svg]:size-4"
+        onClick={() => selectGraphNode("")}
+      >
+        <XIcon aria-hidden />
+      </Button>
+    </div>
   );
 }
 
@@ -104,13 +166,35 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
   const model = useFullModel(network);
   const [shown, setShown] = useState<GraphShown>({ links: true, tags: true });
   const drawn = useMemo(() => (network ? buildGraphModel(network, shown) : model), [network, shown, model]);
-  const positions = useMemo(() => layoutGraph(drawn, aspect), [drawn, aspect]);
+  const { layout, pending } = useLayout(drawn, aspect);
   const counts = network ? describeCounts(network) : "";
   const exampleTitle = (network?.nodes ?? []).reduce(
     (shortest, { title }) => (shortest && shortest.length <= title.length ? shortest : title),
     "",
   );
+  const toggle = (kind: keyof GraphShown): void => {
+    const next = { ...shown, [kind]: !shown[kind] };
+    setShown(next);
+    // A tag that is no longer drawn cannot stay selected.
+    const { nodes } = buildGraphModel(network ?? EMPTY_NETWORK, next);
+    if (selectedTitle && !nodes.some((node) => node.id === selectedTitle)) selectGraphNode("");
+  };
   const isNote = (title: string): boolean => network?.nodes.some((node) => node.id === title) ?? false;
+
+  const hasCard = selectedTitle !== "" && panels === 0;
+  const [onTop, setOnTop] = useState(false);
+  // Away from the node: the click that follows a tap would press the card, and a double-click would miss the node.
+  useLayoutEffect(() => {
+    if (hasCard) setOnTop(chartRef.current?.isLow(selectedTitle) ?? false);
+  }, [hasCard, selectedTitle]);
+  const card =
+    hasCard && network ? (
+      <SelectionCard
+        title={selectedTitle}
+        about={describeNode(network, selectedTitle)}
+        side={onTop ? "top" : "bottom"}
+      />
+    ) : null;
 
   return (
     <section
@@ -122,8 +206,8 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
         canDraw ? (
           <GraphChart
             ref={chartRef}
-            model={drawn}
-            positions={positions}
+            model={layout?.model ?? drawn}
+            positions={layout?.positions ?? NO_POSITIONS}
             selected={selectedTitle}
             label={`Graph of ${counts}`}
             onSelect={selectGraphNode}
@@ -134,6 +218,13 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
         )
       ) : null}
 
+      {pending ? (
+        <div className="pointer-events-none absolute inset-0 grid place-content-center">
+          <p className="rounded-md border border-border bg-card px-3 py-2 text-sm text-foreground">
+            Drawing the graph…
+          </p>
+        </div>
+      ) : null}
       {networkError ? (
         <Notice title="The graph did not load">
           <p role="alert">{networkError}</p>
@@ -149,45 +240,32 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
       {network && network.nodes.length > 0 ? (
         <>
           <p role="status" className="sr-only">
-            {selectedTitle ? `Selected ${selectedTitle}. ${describeNode(model, selectedTitle)}.` : ""}
+            {selectedTitle ? `Selected ${selectedTitle}. ${describeNode(network, selectedTitle)}.` : ""}
           </p>
-          <div className="pointer-events-none absolute inset-x-4 top-4 flex items-start justify-between gap-x-6 gap-y-2.5 text-[13px] text-muted-foreground *:pointer-events-auto max-md:flex-col-reverse">
-            <div className="rounded-md bg-background/85">
-              <p>{counts}</p>
-              {network.edges.length === 0 && network.nodes.length > 1 ? (
-                <p className="mt-1">
-                  Write <code className="font-mono text-foreground">[[{exampleTitle}]]</code> in another note to link
-                  them.
-                </p>
-              ) : null}
+          <div className="pointer-events-none absolute inset-x-4 top-4 flex flex-col gap-2.5">
+            <div className="flex items-start justify-between gap-x-6 gap-y-2.5 text-[13px] text-muted-foreground *:pointer-events-auto max-md:flex-col-reverse">
+              <div className="rounded-md bg-background/85">
+                <p>{counts}</p>
+                {network.edges.length === 0 && network.nodes.length > 1 ? (
+                  <p className="mt-1">
+                    Write <code className="font-mono text-foreground">[[{exampleTitle}]]</code> in another note to link
+                    them.
+                  </p>
+                ) : null}
+              </div>
+              <FindNote
+                network={network}
+                model={drawn}
+                onPick={(id) => {
+                  selectGraphNode(id);
+                  chartRef.current?.reveal(id);
+                }}
+              />
             </div>
-            <FindNote
-              model={drawn}
-              onPick={(id) => {
-                selectGraphNode(id);
-                chartRef.current?.reveal(id);
-              }}
-            />
+            {onTop ? card : null}
           </div>
           <div className="pointer-events-none absolute inset-x-4 bottom-4 flex flex-col items-start gap-2 *:pointer-events-auto max-lg:bottom-12">
-            {selectedTitle && panels === 0 ? (
-              <div className="flex w-full max-w-md items-center gap-2 rounded-lg border border-border bg-card p-3 shadow-lg">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-semibold text-foreground">{selectedTitle}</p>
-                  <p className="text-[13px] text-muted-foreground">{describeNode(model, selectedTitle)}</p>
-                </div>
-                <OpenNoteButton title={selectedTitle} />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  aria-label="Clear selection"
-                  className="size-9 justify-center p-0 text-muted-foreground pointer-coarse:size-11 [&_svg]:size-4"
-                  onClick={() => selectGraphNode("")}
-                >
-                  <XIcon aria-hidden />
-                </Button>
-              </div>
-            ) : null}
+            {onTop ? null : card}
             <div className="flex gap-2">
               <div
                 role="group"
@@ -210,16 +288,8 @@ export const GraphPage = ({ navigate }: GraphPageProps): ReactElement => {
                   aria-label="Show"
                   className="flex divide-x divide-border overflow-hidden rounded-md border border-border bg-card"
                 >
-                  <LegendToggle
-                    kind="Links"
-                    on={shown.links}
-                    onToggle={() => setShown((prev) => ({ ...prev, links: !prev.links }))}
-                  />
-                  <LegendToggle
-                    kind="Tags"
-                    on={shown.tags}
-                    onToggle={() => setShown((prev) => ({ ...prev, tags: !prev.tags }))}
-                  />
+                  <LegendToggle kind="Links" on={shown.links} onToggle={() => toggle("links")} />
+                  <LegendToggle kind="Tags" on={shown.tags} onToggle={() => toggle("tags")} />
                 </div>
               ) : null}
             </div>

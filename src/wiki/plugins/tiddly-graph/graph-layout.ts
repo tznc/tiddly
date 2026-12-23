@@ -44,13 +44,25 @@ export const describeCounts = (network: GraphNetworkLite): string => {
   ].join(", ");
 };
 
-/** What a node is joined to, in plain words. */
-export const describeNode = (model: GraphModel, id: string): string => {
-  const touching = model.edges.filter((edge) => edge.source === id || edge.target === id);
-  const links = touching.filter((edge) => edge.relation === "wikilink").length;
+/** What a node is joined to, in plain words. Links to missing notes are not drawn, so they are named apart. */
+export const describeNode = (network: GraphNetworkLite, id: string): string => {
+  const drawn = new Set(buildGraphModel(network, { links: true, tags: true }).nodes.map((node) => node.id));
+  const touching = network.edges.filter(({ source, target }) => source !== target && (source === id || target === id));
+  const links = touching.filter((edge) => edge.relation === "wikilink");
+  if (!drawn.has(id)) return `Missing note, linked from ${plural(links.length, "note")}`;
+  const missing = links.filter((edge) => !drawn.has(edge.target)).length;
+  const found = links.length - missing;
   const tagged = touching.filter((edge) => edge.relation === "tag" && edge.target === id).length;
-  if (tagged > 0) return `Tag on ${plural(tagged, "note")}`;
-  return links === 0 ? "Not linked yet" : plural(links, "link");
+  const tags = touching.filter((edge) => isUserTag(edge) && edge.source === id).length;
+  const toMissing = `to ${missing === 1 ? "a missing note" : "missing notes"}`;
+  const parts = [
+    tagged > 0 && `Tag on ${plural(tagged, "note")}`,
+    found > 0 && plural(found, "link"),
+    missing > 0 && `${found > 0 ? missing : plural(missing, "link")} ${toMissing}`,
+    links.length === 0 && tagged === 0 && tags > 0 && "No links yet",
+    tags > 0 && plural(tags, "tag"),
+  ].filter(Boolean);
+  return parts.join(", ") || "Not linked yet";
 };
 
 export const nodeRadius = (degree: number): number => Math.min(18, 5 + 1.8 * Math.sqrt(degree));
@@ -130,13 +142,15 @@ const LABEL_HEIGHT = 16;
 /** One in this many notes, up to eight, keeps its label in a crowd, even across a smaller node. */
 const LANDMARK_SHARE = 25;
 
-/** The labels that fit below their nodes without touching each other or a node, most linked first. */
-export const pickLabels = (spots: LabelSpot[], selected: string): Set<string> => {
+/**
+ * The labels that fit below their nodes without touching each other or a node, most linked first.
+ * `active` is the node in use. It always has its label, and its neighbours come before all other nodes.
+ */
+export const pickLabels = (spots: LabelSpot[], active: string, neighbours = new Set<string>()): Set<string> => {
   const taken: Array<{ x: number; y: number; width: number }> = [];
   const chosen = new Set<string>();
-  const byImportance = [...spots].sort(
-    (a, b) => Number(b.id === selected) - Number(a.id === selected) || b.degree - a.degree || a.id.localeCompare(b.id),
-  );
+  const rank = ({ id }: LabelSpot): number => (id === active ? 2 : Number(neighbours.has(id)));
+  const byImportance = [...spots].sort((a, b) => rank(b) - rank(a) || b.degree - a.degree || a.id.localeCompare(b.id));
   const landmarks = new Set(byImportance.slice(0, Math.min(8, Math.floor(spots.length / LANDMARK_SHARE))));
   for (const spot of byImportance) {
     const y = spot.y + spot.radius + LABEL_GAP;
@@ -152,7 +166,7 @@ export const pickLabels = (spots: LabelSpot[], selected: string): Set<string> =>
         other.y + other.radius > y &&
         other.y - other.radius < y + LABEL_HEIGHT,
     );
-    if (spot.id !== selected && (hitsLabel || hitsNode)) continue;
+    if (rank(spot) < 2 && (hitsLabel || (hitsNode && rank(spot) === 0))) continue;
     taken.push({ x: spot.x, y, width: spot.width });
     chosen.add(spot.id);
   }

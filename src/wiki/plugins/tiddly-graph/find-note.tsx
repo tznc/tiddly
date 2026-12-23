@@ -2,7 +2,8 @@ import { Command } from "cmdk";
 import { SearchIcon } from "lucide-react";
 import { useState, type ReactElement } from "react";
 
-import type { GraphModel, GraphModelNode } from "./graph-layout";
+import type { GraphNetworkLite } from "./graph";
+import { describeNode, type GraphModel, type GraphModelNode } from "./graph-layout";
 
 const RESULTS = 8;
 
@@ -17,7 +18,15 @@ export const findNodes = (model: GraphModel, query: string): GraphModelNode[] =>
 };
 
 /** Reaches every node by name: the way in for a keyboard or a screen reader, and for a crowded graph. */
-export function FindNote({ model, onPick }: { model: GraphModel; onPick: (id: string) => void }): ReactElement {
+export function FindNote({
+  network,
+  model,
+  onPick,
+}: {
+  network: GraphNetworkLite;
+  model: GraphModel;
+  onPick: (id: string) => void;
+}): ReactElement {
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
   const found = open ? findNodes(model, query) : [];
@@ -60,12 +69,10 @@ export function FindNote({ model, onPick }: { model: GraphModel; onPick: (id: st
               setOpen(false);
               onPick(node.id);
             }}
-            className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1.5 text-[13px] data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground pointer-coarse:py-2.5"
+            className="cursor-pointer rounded-sm px-2 py-1.5 text-[13px] data-[selected=true]:bg-accent data-[selected=true]:text-accent-foreground pointer-coarse:py-2.5"
           >
-            <span className="min-w-0 flex-1 truncate">{node.id}</span>
-            <span className="text-xs text-muted-foreground">
-              {node.kind === "tag" ? "tag" : node.degree > 0 ? node.degree : "not linked"}
-            </span>
+            <span className="block truncate">{node.id}</span>
+            <span className="block truncate text-xs text-muted-foreground">{describeNode(network, node.id)}</span>
           </Command.Item>
         ))}
       </Command.List>
