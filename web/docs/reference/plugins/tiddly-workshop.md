@@ -62,7 +62,7 @@ Select **Turn on**. Tiddly saves the plugin and shows what it contains. After yo
 
 The web app cannot turn plugins on yet. There you can write and preview them, and **Save plugin** adds one to your wiki, turned off.
 
-Widget module in this build — `$:/plugins/tiddly-workshop/workshop.js`.
+Widget module in this build — `$:/plugins/tiddly-workshop/workshop.js`. Preview module — `$:/plugins/tiddly-workshop/frame.js`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/7edb1fd761aa17936be9f0ed76dadfbd5952f8c6/src/wiki/plugins/tiddly-workshop/frame.ts) · [Related tests](https://github.com/tznc/tiddly/blob/7edb1fd761aa17936be9f0ed76dadfbd5952f8c6/src/wiki/plugins/tiddly-workshop/frame.test.tsx) · [Version and scope](../compatibility.md#version-and-verification)
 
