@@ -75,26 +75,6 @@
 .pulses circle {
   fill: var(--color-action);
 }
-.pause {
-  position: absolute;
-  top: 16px;
-  right: 16px;
-  height: 44px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: var(--r-md);
-  background: var(--color-accent-soft);
-  color: var(--color-accent-soft-ink);
-  font: 500 14px / 1 var(--font-text);
-  cursor: pointer;
-  transition: transform var(--dur-1) var(--ease-out);
-}
-.pause:hover {
-  transform: translateY(-1px);
-}
-.pause:active {
-  transform: scale(var(--press));
-}
 
 /* Agents and questions: text on the left, the figure or the list on the right. */
 .split {
@@ -408,7 +388,7 @@
     row-gap: 32px;
   }
   .diagram {
-    padding: 72px 24px 24px;
+    padding: 32px 24px 24px;
   }
   .dockScene {
     height: 480px;
@@ -424,7 +404,7 @@
     margin-bottom: 32px;
   }
   .diagram {
-    padding: 64px 12px 12px;
+    padding: 12px;
     border-radius: var(--r-lg);
   }
   .wide {
@@ -434,10 +414,6 @@
     display: block !important;
     max-width: 340px;
     margin-inline: auto;
-  }
-  .pause {
-    top: 12px;
-    right: 12px;
   }
   .agents,
   .faq {
