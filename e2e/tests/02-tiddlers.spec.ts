@@ -22,8 +22,20 @@ test("New note creates Untitled.tid", async () => {
   await expect.poll(onDisk("Untitled"), { message: "Untitled.tid is written" }).toBeTruthy();
   await capture(app.page, "tiddlers-01-new-note", [
     "An 'Untitled' tiddler is open at the top of the story river.",
-    "Its body editor is empty and shows the editor toolbar.",
+    "Its body editor is empty and shows no editor toolbar.",
   ]);
+});
+
+test("the editor toolbar shows only while the editor has focus", async () => {
+  const ui = wiki(app.page);
+  const undo = button("Undo", { in: frame("Untitled") });
+  expect(await ui.count(undo), "hidden while viewing").toBe(0);
+  await ui.click({ css: `${frame("Untitled")} .ProseMirror` });
+  expect(await ui.count(undo), "shown while editing").toBe(1);
+  await ui.click(undo);
+  expect(await ui.count(undo), "a toolbar click keeps it open").toBe(1);
+  await ui.click({ css: `${frame("Untitled")} .tc-title` });
+  expect(await ui.count(undo), "hidden after leaving the editor").toBe(0);
 });
 
 test("typing in the body saves the text to disk", async () => {
