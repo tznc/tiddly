@@ -38,6 +38,8 @@ interface Tiddler {
 
 interface Wiki {
   getTiddler(title: string): Tiddler | undefined;
+  /** Goes up each time the tiddler is changed or deleted in this window. */
+  getChangeCount(title: string): number;
 }
 
 interface SyncAdaptorOptions {
@@ -155,8 +157,16 @@ type LocalAdaptorInstance = SyncAdaptor & {
   flushTimer: ReturnType<typeof setTimeout> | null;
   flushInProgress: Promise<void> | null;
   hasPendingEdits: boolean;
-  /** Full fields fetched by `getUpdatedTiddlers`, used once by `loadTiddler`. */
-  prefetched: Map<string, TwFields>;
+  /** Tiddlers fetched by `getUpdatedTiddlers`, used once by `loadTiddler`. */
+  prefetched: Map<string, PrefetchedTiddler>;
+  /** When the current run of prefetched loads began. */
+  loadsStartedAt: number;
+};
+
+type PrefetchedTiddler = {
+  fields: TwFields;
+  /** The window's change count for the copy this one replaces. */
+  changeCount: number;
 };
 
 type PendingSaveEntry = {
@@ -172,6 +182,8 @@ type PendingSaveEntry = {
 
   const DEFAULT_BAG = "default";
   const SAVE_DEBOUNCE_MS = 800;
+  /** Longest run of prefetched loads before the window gets to handle input and redraw. */
+  const MAX_LOAD_RUN_MS = 50;
 
   function toError(error: unknown): Error {
     return error instanceof Error ? error : new Error(String(error));
@@ -187,19 +199,26 @@ type PendingSaveEntry = {
   }
 
   /** Fills `instance.prefetched`. A failed fetch is skipped: `loadTiddler` retries it. */
-  function prefetchTiddlers(instance: LocalAdaptorInstance, titles: string[]): Promise<void> {
+  function prefetchTiddlers(
+    instance: LocalAdaptorInstance,
+    syncer: SyncerForUpdatedTiddlers,
+    titles: string[],
+  ): Promise<void> {
     const bridge = getBridge();
     instance.prefetched.clear();
     return Promise.all(
-      titles.map((title) =>
-        bridge.tw_get_tiddler(title).then(
+      titles.map((title) => {
+        const changeCount = syncer.tiddlerInfo[title]?.changeCount ?? instance.wiki.getChangeCount(title);
+        return bridge.tw_get_tiddler(title).then(
           (fields) => {
-            instance.prefetched.set(title, fields);
+            instance.prefetched.set(title, { fields, changeCount });
           },
           () => undefined,
-        ),
-      ),
-    ).then(() => undefined);
+        );
+      }),
+    ).then(() => {
+      instance.loadsStartedAt = Date.now();
+    });
   }
 
   function normalizeFieldValue(value: unknown): string {
@@ -357,6 +376,7 @@ type PendingSaveEntry = {
     this.flushInProgress = null;
     this.hasPendingEdits = false;
     this.prefetched = new Map();
+    this.loadsStartedAt = 0;
     this.logger.log("constructed LocalTauriAdaptor");
     if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
       const flushOnUnload = () => {
@@ -499,7 +519,7 @@ type PendingSaveEntry = {
         // The syncer loads each modification as its own task. If each load waits on IPC, TW
         // dispatches a "change" event and refreshes the page once per tiddler, which freezes
         // the UI on startup. Fetch them all now so `loadTiddler` can answer from memory.
-        return prefetchTiddlers(this, modifications).then(() => callback(null, { modifications, deletions }));
+        return prefetchTiddlers(this, syncer, modifications).then(() => callback(null, { modifications, deletions }));
       })
       .catch((error) => {
         const err = toError(error);
@@ -557,10 +577,20 @@ type PendingSaveEntry = {
     const prefetched = this.prefetched.get(title);
     if (prefetched) {
       this.prefetched.delete(title);
+      // An edit or delete made here since the last sync is newer than the prefetched copy.
+      const answer = () =>
+        callback(null, this.wiki.getChangeCount(title) > prefetched.changeCount ? undefined : prefetched.fields);
+      if (Date.now() - this.loadsStartedAt >= MAX_LOAD_RUN_MS) {
+        setTimeout(() => {
+          this.loadsStartedAt = Date.now();
+          answer();
+        }, 0);
+        return;
+      }
       // A microtask, not a direct call: the syncer chains the next load from this callback,
       // and a direct call would recurse once per tiddler. Microtasks still finish before TW's
-      // setTimeout-based change dispatch, so all loads land in one change event.
-      queueMicrotask(() => callback(null, prefetched));
+      // setTimeout-based change dispatch, so a run of loads lands in one change event.
+      queueMicrotask(answer);
       return;
     }
     this.logger.log("loadTiddler: tw_get_tiddler", title);

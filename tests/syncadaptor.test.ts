@@ -31,7 +31,7 @@ type AdaptorInstance = {
     options?: { tiddlerInfo?: { adaptorInfo?: { bag?: string } } },
   ): void;
   getUpdatedTiddlers(
-    syncer: { tiddlerInfo: Record<string, { revision?: string | null }> },
+    syncer: { tiddlerInfo: Record<string, { revision?: string | null; changeCount?: number }> },
     callback: (err: Error | null, updates?: { modifications: string[]; deletions: string[] }) => void,
   ): void;
 };
@@ -139,7 +139,7 @@ function evalAdaptor(bridge: MockBridge, windowStub?: WindowStub, saveTransforms
   return exports.adaptorClass as AdaptorClass;
 }
 
-const stubWiki = { getTiddler: (_title: string) => undefined };
+const stubWiki = { getTiddler: (_title: string) => undefined, getChangeCount: (_title: string) => 0 };
 
 /* Checks the compiled syncadaptor's contracts in a sandbox with stub $tw, exports and bridge. */
 describe("compiled syncadaptor module shape", () => {
@@ -496,10 +496,6 @@ describe("syncadaptor getUpdatedTiddlers", () => {
     expect(updates.deletions).not.toContain("Unchanged");
   });
 
-  /* On startup every tiddler is a modification. TW's syncer then loads them one by one, and
-     a load that waits on IPC lets TW dispatch a "change" event (and refresh the page) per
-     tiddler. Prefetching lets every load finish before the next macrotask, so TW batches
-     all of them into one change event. */
   it("prefetches modified tiddlers so later loads finish without IPC before the next macrotask", async () => {
     const skinny = [
       { title: "A", revision: "1" },
@@ -581,5 +577,57 @@ describe("syncadaptor getUpdatedTiddlers", () => {
     expect(updates.modifications).toEqual(["A"]);
     expect(fields).toEqual({ title: "A", text: "body" });
     expect(tw_get_tiddler).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not load a prefetched copy over an edit or delete made in the window since", async () => {
+    const changeCounts: Record<string, number> = { Edited: 1, Untouched: 1, Unsaved: 2 };
+    const titles = Object.keys(changeCounts);
+    const bridge = makeBridge({
+      tw_get_skinny_tiddlers: vi.fn().mockResolvedValue(titles.map((title) => ({ title, revision: "2" }))),
+      tw_get_tiddler: vi.fn((title: string) => Promise.resolve({ title, text: "from disk" })),
+    });
+    const AdaptorClass = evalAdaptor(bridge);
+    const wiki = { ...stubWiki, getChangeCount: (title: string) => changeCounts[title] ?? 0 };
+    const adaptor = new AdaptorClass({ wiki }) as AdaptorInstance;
+    const tiddlerInfo = Object.fromEntries(titles.map((title) => [title, { revision: "1", changeCount: 1 }]));
+    await new Promise<void>((resolve, reject) => {
+      adaptor.getUpdatedTiddlers({ tiddlerInfo }, (err) => (err ? reject(err) : resolve()));
+    });
+
+    changeCounts.Edited = 2;
+
+    const load = (title: string) =>
+      new Promise((resolve, reject) => adaptor.loadTiddler(title, (err, f) => (err ? reject(err) : resolve(f))));
+    expect(await load("Edited")).toBeUndefined();
+    expect(await load("Unsaved")).toBeUndefined();
+    expect(await load("Untouched")).toEqual({ title: "Untouched", text: "from disk" });
+    expect(bridge.tw_get_tiddler).toHaveBeenCalledTimes(titles.length);
+  });
+
+  it("pauses a long run of prefetched loads so the window can handle input", async () => {
+    const titles = ["A", "B", "C", "D"];
+    const bridge = makeBridge({
+      tw_get_skinny_tiddlers: vi.fn().mockResolvedValue(titles.map((title) => ({ title, revision: "1" }))),
+      tw_get_tiddler: vi.fn((title: string) => Promise.resolve({ title, text: "body" })),
+    });
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+    await new Promise<void>((resolve, reject) => {
+      adaptor.getUpdatedTiddlers({ tiddlerInfo: {} }, (err) => (err ? reject(err) : resolve()));
+    });
+
+    const loadedBeforeInput: string[] = [];
+    let inputHandled = false;
+    setTimeout(() => {
+      inputHandled = true;
+    }, 0);
+    for (const title of titles) {
+      await new Promise<void>((resolve) => adaptor.loadTiddler(title, () => resolve()));
+      if (!inputHandled) loadedBeforeInput.push(title);
+      const busyUntil = Date.now() + 30;
+      while (Date.now() < busyUntil);
+    }
+
+    expect(loadedBeforeInput).toEqual(["A", "B"]);
   });
 });
