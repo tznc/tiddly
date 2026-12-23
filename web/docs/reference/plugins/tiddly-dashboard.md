@@ -70,6 +70,6 @@ Create two cards with the same numeric priority and different titles. Swapping t
 
 Widget module in this build — `$:/plugins/tiddly-dashboard/dashboard.js`.
 
-[Implementation](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/src/wiki/plugins/tiddly-home/index.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6aa7b4fee31c170bf33ccaaa3d61e992ee9a1cce/tests/bundler.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
+[Implementation](https://github.com/tznc/tiddly/blob/7c238d25ad9c1c6bd1f40b3d38934d7864acdf80/src/wiki/plugins/tiddly-dashboard/index.ts) · [Related tests](https://github.com/tznc/tiddly/blob/7c238d25ad9c1c6bd1f40b3d38934d7864acdf80/tests/bundler.test.ts) · [Version and scope](../compatibility.md#version-and-verification)
 
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)
