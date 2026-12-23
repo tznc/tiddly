@@ -315,7 +315,11 @@ describe("home integration", () => {
   });
 
   it("moves, resizes and removes tiles on Home with the keyboard, and puts a removed tile back", async () => {
-    const { iframeDoc, iframeQueries, user } = await openHome();
+    const { iframeDoc, iframeQueries, iframeWin, user } = await openHome();
+    const threeColumns = { display: "grid", gridTemplateColumns: "300px 300px 300px" } as CSSStyleDeclaration;
+    const computed = iframeWin.getComputedStyle.bind(iframeWin);
+    iframeWin.getComputedStyle = (element, pseudo) =>
+      element.matches(".home-grid-body") ? threeColumns : computed(element, pseudo);
     const names = () => [...iframeDoc.querySelectorAll(".home-widget-card > h2")].map((heading) => heading.textContent);
     const control = (role: string, name: RegExp) => iframeQueries.findByRole(role, { name });
     await user.click(await control("button", /^Edit tiles$/));
