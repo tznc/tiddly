@@ -62,6 +62,6 @@ Select **Turn on**. Tiddly saves the plugin and shows what it contains. After yo
 
 Widget module in this build — `$:/plugins/tiddly-workshop/workshop.js`. Preview module — `$:/plugins/tiddly-workshop/frame.js`.
 
-[Implementation](https://github.com/tznc/tiddly/blob/7edb1fd761aa17936be9f0ed76dadfbd5952f8c6/src/wiki/plugins/tiddly-workshop/frame.ts) · [Related tests](https://github.com/tznc/tiddly/blob/7edb1fd761aa17936be9f0ed76dadfbd5952f8c6/src/wiki/plugins/tiddly-workshop/frame.test.tsx) · [Version and scope](../compatibility.md#version-and-verification)
+[Implementation](https://github.com/tznc/tiddly/blob/78a9e99362922785cf426c010d585de85430a953/src/wiki/plugins/tiddly-workshop/frame.ts) · [Related tests](https://github.com/tznc/tiddly/blob/78a9e99362922785cf426c010d585de85430a953/src/wiki/plugins/tiddly-workshop/frame.test.tsx) · [Version and scope](../compatibility.md#version-and-verification)
 
 [Built-in plugin index](./index.md) · [Extension points](../plugin-api/anchors.md)

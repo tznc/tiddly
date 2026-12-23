@@ -38,7 +38,7 @@ it("captures a board task card run by a subagent and reported to the orchestrato
     expectations: [
       "The main area shows the board: an add-task row above four columns Todo, Running, Needs input and Done.",
       "The add-task row holds 'Collect links', its brief, a Claude/Codex switch with Codex active, and Add task.",
-      "The Agents bar at the bottom right shows a kanban button before its arrow, and the sidebar has no Board item.",
+      "The AI Agents bar at the bottom right shows a kanban button before its arrow, and the sidebar has no Board item.",
     ],
   });
 
@@ -47,7 +47,7 @@ it("captures a board task card run by a subagent and reported to the orchestrato
     expect(requests[0]).toMatchObject({ prompt: "Find five links about TiddlyWiki plugins", provider: "codex" }),
   );
   await column("Running").findByText("Collect links");
-  await user.click(await iframeQueries.findByRole("button", { name: /^Agents/ }));
+  await user.click(await iframeQueries.findByRole("button", { name: /^AI Agents/ }));
   const chats = within(iframeQueries.getByRole("list", { name: "Agent chats" }));
   await user.click(chats.getByRole("button", { name: "Collect links" }));
   await iframeQueries.findByRole("region", { name: "Collect links" });
@@ -61,7 +61,7 @@ it("captures a board task card run by a subagent and reported to the orchestrato
     name: "ai-board-02-running",
     expectations: [
       "The 'Collect links' card sits in the Running column with a Codex badge.",
-      "The bottom-right Agents panel shows a spinner badge with 1 and lists 'Collect links', which has a spinner, above the Orchestrator.",
+      "The bottom-right AI Agents panel shows a spinner badge with 1 and lists 'Collect links', which has a spinner, above the Orchestrator.",
       "A 'Collect links' window docked left of it shows the brief as the user message and a 'Bash curl tiddlywiki.com' tool line.",
     ],
   });
