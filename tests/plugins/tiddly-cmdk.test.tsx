@@ -2,7 +2,7 @@ import { render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twPutTiddler } from "../../src/lib/api";
-import { clickNewNote, TestWiki, waitForTiddlerSynced } from "../test-utils";
+import { openNote, TestWiki, waitForTiddlerSynced } from "../test-utils";
 
 describe("cmdk integration", () => {
   let wiki: TestWiki | undefined;
@@ -81,7 +81,7 @@ describe("cmdk integration", () => {
     render(<App />);
     wiki = new TestWiki();
 
-    const { iframeBody, iframeQueries, iframeWin, user } = await wiki.open();
+    const { iframeBody, iframeWin } = await wiki.open();
 
     await twPutTiddler("Untitled", {
       text: "Read-only note",
@@ -98,7 +98,7 @@ describe("cmdk integration", () => {
       expect(tw.wiki.getTiddler("Untitled")?.fields?.["editor.readonly"]).toBe("yes");
     });
 
-    await clickNewNote(iframeQueries, user);
+    openNote(iframeWin, "Untitled");
 
     await waitFor(() => {
       const frame = iframeBody.querySelector('.tc-tiddler-frame[data-tiddler-title="Untitled"]');
