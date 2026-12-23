@@ -39,5 +39,5 @@ These rules keep a plugin's interface consistent with Tiddly and usable with a k
 
 ## Widgets
 
-- Mount once per DOM node with `kit.mount`, and unmount from `removeChildDomNodes`.
+- Mount once per DOM node with `kit.mount`, and unmount from `onDestroy`.
 - Keep what the user is typing in component state. Write to the wiki when they save, not on every key: each write is a save to disk.

@@ -23,9 +23,8 @@ NameForm.prototype.render = function (parent, nextSibling) {
   ));
 };
 
-NameForm.prototype.removeChildDomNodes = function () {
+NameForm.prototype.onDestroy = function () {
   if (this.unmount) this.unmount();
-  Widget.prototype.removeChildDomNodes.call(this);
 };
 
 exports["name-form"] = NameForm;
@@ -33,7 +32,7 @@ exports["name-form"] = NameForm;
 
 Rules:
 
-- Call `kit.mount(node, element)` once per DOM node the widget owns. Mounting again on the same node re-renders in place. Call the function it returns from `removeChildDomNodes`.
+- Call `kit.mount(node, element)` once per DOM node the widget owns. Mounting again on the same node re-renders in place. Call the function it returns from `onDestroy`.
 - Give each control an `id` and point a `FieldLabel` at it with `htmlFor`. Screen readers then read the label, and clicking the label focuses the control.
 - Style with component props (`variant`, `size`, `orientation`). The theme only compiles the classes the kit uses, so arbitrary Tailwind classes in a plugin may not exist.
 
@@ -256,7 +255,7 @@ These rules keep a plugin's interface consistent with Tiddly and usable with a k
 
 ### Widgets
 
-- Mount once per DOM node with `kit.mount`, and unmount from `removeChildDomNodes`.
+- Mount once per DOM node with `kit.mount`, and unmount from `onDestroy`.
 - Keep what the user is typing in component state. Write to the wiki when they save, not on every key: each write is a save to disk.
 
 ## Field
