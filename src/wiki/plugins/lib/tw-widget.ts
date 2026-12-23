@@ -14,6 +14,8 @@ export interface TwWidget {
   getAttribute(name: string, defaultText?: string): string;
   getVariable(name: string, options?: unknown): string;
   dispatchEvent(event: Record<string, unknown>): boolean;
+  /** Runs action wikitext as a child of this widget. */
+  invokeActionString(actions: string, widget: unknown, event: unknown, variables: Record<string, string>): boolean;
 }
 
 export type TwWidgetClass = new (parseTreeNode?: unknown, options?: unknown) => TwWidget;

@@ -1,0 +1,80 @@
+name: unit
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened]
+  merge_group:
+  # A PR can restore a cache saved on main, but not one saved by another PR.
+  push:
+    branches: [main]
+
+# A new push to the same PR cancels its run in progress.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_INCREMENTAL: 0
+  # Without debug info the test library is 160 MB, not 840 MB. Panics still name file and line.
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  vitest:
+    name: unit / vitest + cargo test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+
+      # The vitest N-API build links Tauri, which needs WebKitGTK on Linux.
+      # A stale runner apt index resolves versions the mirror no longer has.
+      - name: Refresh the apt index
+        run: sudo apt-get update
+      - name: Install system packages
+        uses: awalsh128/cache-apt-pkgs-action@553a35bb8ebd9fcabcb1c9451aa4c98e1b4ca8a9 # v1.6.3
+        with:
+          packages: libwebkit2gtk-4.1-dev librsvg2-dev libxdo-dev patchelf
+          version: tauri-unit-1
+          execute_install_scripts: true
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: |
+            src-tauri -> target
+          # Copies from every PR would push main's cache out of the 10 GB limit.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install packages
+        run: npm ci
+
+      # TestWiki loads the built wiki from public/wiki/index.html.
+      - name: Build the wiki
+        run: npm run build:wiki
+
+      # pretest builds the N-API backend (src-tauri/target/index.cjs) that vitest dispatches to.
+      - name: Run vitest
+        run: npm test
+
+      - name: Run Rust unit tests
+        working-directory: src-tauri
+        run: cargo test --lib

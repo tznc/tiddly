@@ -173,7 +173,7 @@ export function AnkiReviewSession({ deck, onAnswered }: { deck: string; onAnswer
           {card ? (
             <iframe
               className="tiddly-srs-anki-card h-64 w-full border-0"
-              title={revealed ? "Anki card answer" : "Anki card question"}
+              aria-label={revealed ? "Anki card answer" : "Anki card question"}
               sandbox=""
               srcDoc={cardDocument(revealed ? card.answerHtml : card.questionHtml, card.css)}
             />

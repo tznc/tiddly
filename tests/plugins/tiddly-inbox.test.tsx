@@ -1,8 +1,8 @@
-import { render, waitFor } from "@testing-library/react";
+import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twGetTiddler, twPutTiddler } from "../../src/lib/api";
-import { TestWiki } from "../test-utils";
+import { openTitles, TestWiki } from "../test-utils";
 
 const clickInboxItemAction = async (
   iframeBody: HTMLElement,
@@ -97,5 +97,44 @@ describe("inbox integration", () => {
 
     await user.click(await iframeQueries.findByRole("tab", { name: "Snoozed" }));
     await iframeQueries.findByText("1 snoozed item");
+  });
+
+  it.each([
+    ["the title of a card in Inbox", "Inbox", "Inbox Open Target", ".tiddly-inbox-manager *"],
+    ["the text of a card in Inbox", "Inbox", "open me", ".tiddly-inbox-manager *"],
+    ["a row in the Inbox tile on Home", "Home", "Inbox Open Target", ".home-inbox-widget *"],
+  ])("clicking %s opens the note", async (_control, page, text, selector) => {
+    render(<App />);
+    wiki = new TestWiki();
+
+    const title = "Inbox Open Target";
+    const { iframeDoc, iframeQueries, user } = await wiki.open();
+    await twPutTiddler(title, { text: "open me", tag: "inbox" });
+
+    await user.click(await iframeQueries.findByText(page, { selector: "button *" }));
+    await user.click(await iframeQueries.findByText(text, { selector }));
+
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual([title]));
+  });
+
+  it("marks only the open note as done when it is not in the inbox", async () => {
+    render(<App />);
+    wiki = new TestWiki();
+    const { iframeBody, iframeWin, user } = await wiki.open();
+
+    const { $tw } = iframeWin as Window & { $tw?: any };
+
+    $tw.wiki.addTiddler({ title: "Call the bank", text: "waiting", tag: "inbox" });
+    $tw.wiki.addTiddler({ title: "Soup", text: "a recipe", tag: "cooking" });
+    $tw.wiki.addTiddler({ title: "$:/StoryList", list: ["Soup"] });
+    const note = await waitFor(() => {
+      const frame = iframeBody.querySelector<HTMLElement>('[data-tiddler-title="Soup"]');
+      expect(frame).toBeTruthy();
+      return within(frame!);
+    });
+    await user.click(await note.findByTitle("Mark done"));
+
+    await waitFor(() => expect($tw.wiki.getTiddler("Soup").fields.tag).toBe("cooking archive"));
+    expect($tw.wiki.getTiddler("Call the bank").fields.tag).toBe("inbox");
   });
 });

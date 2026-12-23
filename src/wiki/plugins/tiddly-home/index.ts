@@ -16,13 +16,16 @@ declare const exports: Record<string, unknown>;
 declare const $tw: {
   browser?: boolean;
   Tiddler: new (...args: unknown[]) => unknown;
-  rootWidget: { dispatchEvent: (e: Record<string, unknown>) => void };
   hooks?: {
     addHook: (name: string, fn: (event: Record<string, unknown>) => Record<string, unknown>) => void;
   };
   wiki?: Wiki;
 };
 
+import { __iconNode as pinOffIcon } from "lucide-react/dist/esm/icons/pin-off.js";
+import { __iconNode as pinIcon } from "lucide-react/dist/esm/icons/pin.js";
+import { __iconNode as settingsIcon } from "lucide-react/dist/esm/icons/settings.js";
+import { lucideSvg } from "../lib/lucide-dom";
 import { isProtectedTitle } from "../shared-utils";
 import { parseTwList, stringifyTwList } from "../shared-tags";
 import { TRASH_STORE_TITLE, parseStore } from "../tiddly-trash/trash-core";
@@ -59,6 +62,7 @@ interface WidgetInstance {
   computeAttributes(): Record<string, boolean>;
   render(parent: Element, nextSibling: Element | null): void;
   execute(): void;
+  dispatchEvent(event: Record<string, unknown>): boolean;
   domNodes: Element[];
   parentDomNode?: Element | null;
   wiki: Wiki;
@@ -176,7 +180,7 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
     card.style.cssText =
       "border:1px solid var(--border);border-radius:10px;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;gap:6px;background:var(--card);";
     card.onclick = () => {
-      $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     };
 
     const head = document.createElement("div");
@@ -190,7 +194,7 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
     pinBtn.className = "tc-btn-invisible home-note-pin-btn";
     pinBtn.setAttribute("aria-label", isPinned ? "Unpin note" : "Pin note to top of Home");
     pinBtn.title = isPinned ? "Unpin" : "Pin to top";
-    pinBtn.textContent = isPinned ? "\u{1F4CC}" : "\u{1F4CD}";
+    pinBtn.append(lucideSvg(isPinned ? pinOffIcon : pinIcon, 14));
     pinBtn.style.cssText = "border:none;background:transparent;cursor:pointer;line-height:1;flex-shrink:0;";
     pinBtn.onclick = (event) => {
       event.stopPropagation();
@@ -358,7 +362,8 @@ HomeGridWidget.prototype.renderGrid = function (this: HomeGridInstance, containe
   const customizeBtn = document.createElement("button");
   customizeBtn.type = "button";
   customizeBtn.className = "tc-btn";
-  customizeBtn.textContent = "⚙ Customize";
+  customizeBtn.style.cssText = "display:inline-flex;align-items:center;gap:6px;";
+  customizeBtn.append(lucideSvg(settingsIcon, 14), "Customize");
   customizeWrap.appendChild(customizeBtn);
 
   const panel = document.createElement("div");

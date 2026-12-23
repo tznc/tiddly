@@ -4,6 +4,7 @@ name: Web core
 # them depend on Tauri, the terminal, the OS keychain or the MCP server.
 on:
   pull_request:
+    branches: [main]
     paths:
       - "src-tauri/src/**"
       - "src-tauri/Cargo.toml"

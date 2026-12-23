@@ -12,7 +12,13 @@ import { organization, website } from "../lib/structured-data";
 import Tour from "../components/Tour";
 import styles from "./index.module.css";
 
-const PLATFORMS = ["macOS", "Windows", "Linux", "iOS", "Android"];
+const PLATFORMS = [
+  { name: "macOS" },
+  { name: "Windows" },
+  { name: "Linux" },
+  { name: "iOS", preview: true },
+  { name: "Android", preview: true },
+];
 
 // Layout F: the centred night layout on the light paper theme.
 export default function Home(): ReactNode {
@@ -44,16 +50,20 @@ export default function Home(): ReactNode {
             </Link>
           </div>
           <ul className={styles.platforms} aria-label="Platforms">
-            {PLATFORMS.map((name) => (
-              <li key={name}>{name}</li>
+            {PLATFORMS.map(({ name, preview }) => (
+              <li key={name}>
+                {name} {preview ? <span className={styles.preview}>Preview</span> : null}
+              </li>
             ))}
           </ul>
-          <div className={styles.stage}>
-            <div className={styles.frame}>
-              <AppWindow />
-            </div>
-            <div className={styles.phone}>
-              <PhoneWindow />
+          <div className={styles.stage} data-testid="hero-stage">
+            <div className={styles.canvas}>
+              <div className={styles.frame}>
+                <AppWindow />
+              </div>
+              <div className={styles.phone}>
+                <PhoneWindow />
+              </div>
             </div>
           </div>
         </div>

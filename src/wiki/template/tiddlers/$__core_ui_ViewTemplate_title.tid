@@ -3,6 +3,19 @@ tags: $:/tags/ViewTemplate
 
 \whitespace trim
 \define title-styles() fill:$(foregroundColor)$;
+\procedure title-content()
+\whitespace trim
+<$list filter="[<currentTiddler>] :cascade[all[shadows+tiddlers]tag[$:/tags/TiddlerIconFilter]!is[draft]get[text]] +[!is[blank]]"
+	variable="ignore"
+>
+	<$let foregroundColor={{{ [<currentTiddler>] :cascade[all[shadows+tiddlers]tag[$:/tags/TiddlerColourFilter]!is[draft]get[text]] }}}>
+		<span class="tc-tiddler-title-icon" style=<<title-styles>>>
+			{{||$:/core/ui/TiddlerIcon}}
+		</span>
+	</$let>
+</$list>
+<$transclude tiddler={{{ [<currentTiddler>] :cascade[all[shadows+tiddlers]tag[$:/tags/ViewTemplateTitleFilter]!is[draft]get[text]] :and[!is[blank]else[$:/core/ui/ViewTemplate/title/default]] }}} />
+\end
 
 <$list filter="[all[current]!field:editor.readonly[yes]]">
 <div class="tc-tiddler-title tc-clearfix">
@@ -21,20 +34,12 @@ tags: $:/tags/ViewTemplate
 				</$let>
 			</$list>
 		</span>
-		<$set name="tv-wikilinks" value={{$:/config/Tiddlers/TitleLinks}}>
-			<$link>
-				<$list filter="[<currentTiddler>] :cascade[all[shadows+tiddlers]tag[$:/tags/TiddlerIconFilter]!is[draft]get[text]] +[!is[blank]]"
-					variable="ignore"
-				>
-					<$let foregroundColor={{{ [<currentTiddler>] :cascade[all[shadows+tiddlers]tag[$:/tags/TiddlerColourFilter]!is[draft]get[text]] }}}>
-						<span class="tc-tiddler-title-icon" style=<<title-styles>>>
-							{{||$:/core/ui/TiddlerIcon}}
-						</span>
-					</$let>
-				</$list>
-				<$transclude tiddler={{{ [<currentTiddler>] :cascade[all[shadows+tiddlers]tag[$:/tags/ViewTemplateTitleFilter]!is[draft]get[text]] :and[!is[blank]else[$:/core/ui/ViewTemplate/title/default]] }}} />
-			</$link>
-		</$set>
+		<!-- A $link redraws its content on every save, which makes the title flicker. -->
+		<%if [{$:/config/Tiddlers/TitleLinks}match[yes]] %>
+			<$set name="tv-wikilinks" value="yes"><$link><<title-content>></$link></$set>
+		<%else%>
+			<<title-content>>
+		<%endif%>
 	</div>
 	<$reveal tag="div" type="nomatch" text="" default="" state=<<tiddlerInfoState>> class="tc-tiddler-info tc-popup-handle" animate="yes" retain="yes">
 		<$list filter="[all[shadows+tiddlers]tag[$:/tags/TiddlerInfoSegment]!has[draft.of]] [[$:/core/ui/TiddlerInfo]]" variable="listItem">
