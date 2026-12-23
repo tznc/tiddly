@@ -349,7 +349,11 @@ export function Board({ rootTitle, onBack }: BoardProps): ReactElement {
   };
 
   const handlers: CardHandlers = {
-    addChild,
+    addChild: (parent) => {
+      // The end of the edit can remove a new empty card, which must not be the parent.
+      if (parent !== editingTitle) commitEdit();
+      addChild(parent);
+    },
     addAfterEdited: () => {
       // Without text there is nothing to go on from, so pressing the keys again leaves no row of empty cards.
       if (editingTitle && draftRef.current.trim() !== "") addSiblingAfter(editingTitle);
@@ -492,6 +496,8 @@ function Column({ groups, selectedTitle, editingTitle, branch, handlersRef }: Co
             <button
               type="button"
               className="flex justify-between rounded-md border border-dashed border-border px-3 py-2 text-left text-[12px] text-muted-foreground hover:border-foreground/30 hover:text-foreground"
+              // Keeps the editor open until the click. Closing it on the press would move the button away.
+              onMouseDown={(event) => event.preventDefault()}
               onClick={() => handlersRef.current?.addChild(parent)}
             >
               {cards.length > 0 ? "+ Add card" : "+ Add child card"}
