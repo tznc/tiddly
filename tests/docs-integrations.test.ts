@@ -99,7 +99,7 @@ test("optional task controls follow the installed module and priority edits stay
   const conditional = guide.split(/\x60{3}text\n/)[3].split(/\n\x60{3}/)[0];
   const action = guide.match(/<\$action-cyclepriority .*?\/>/)![0];
   const plain = await makeWiki([]);
-  expect(plain.wiki.renderText("text/plain", "text/vnd.tiddlywiki", conditional)).toContain("Tasks unavailable");
+  expect(plain.wiki.renderText("text/plain", "text/vnd.tiddlywiki", conditional)).toContain("Org-mode unavailable");
   const { wiki } = await makeWiki(["tiddly-org"]);
   expect(wiki.renderText("text/plain", "text/vnd.tiddlywiki", conditional)).toContain("Next state");
   wiki.addTiddlers([{ title: "Book A" }, { title: "Book B" }]);

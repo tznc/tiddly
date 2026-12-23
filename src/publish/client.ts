@@ -10,7 +10,7 @@ export const PUBLIC_ORIGIN = "https://pub.tiddly.app";
 const SIGN_BATCH = 1000;
 
 export type PublishMode = "static" | "interactive";
-export type PublishOptions = { slug: string; mode: PublishMode; excludeTags: string[] };
+export type PublishOptions = { slug: string; mode: PublishMode; excludeTags: string[]; home?: string };
 /** Where the site is, and which tiddlers have a part that only works in the app. */
 export type PublishResult = { url: string; appOnly: string[] };
 export type PublishStep = { step: "building" | "uploading" | "finishing" };
@@ -61,6 +61,7 @@ export const publishWiki = async (
     mode: options.mode,
     excludeTags: options.excludeTags,
     publicOrigin: PUBLIC_ORIGIN,
+    home: options.home,
     drawings: scenes.length > 0 ? await deps.drawings(scenes) : {},
   };
   const { files, appOnly } =

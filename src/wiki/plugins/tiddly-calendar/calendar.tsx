@@ -1,3 +1,4 @@
+import { MapPin } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactElement } from "react";
 
 import { Badge } from "../components/ui/badge";
@@ -364,7 +365,12 @@ function EventCard({ event, onEdit }: { event: CalendarEvent; onEdit: (event: Ca
           ) : null}
         </div>
         <div className="mt-0.5 text-xs text-muted-foreground">{formatEventTimeRange(event)}</div>
-        {event.location ? <div className="mt-0.5 text-xs text-muted-foreground">📍 {event.location}</div> : null}
+        {event.location ? (
+          <div className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
+            <MapPin aria-hidden size={12} />
+            {event.location}
+          </div>
+        ) : null}
         {event.description ? (
           <div className="mt-1 line-clamp-2 text-xs text-muted-foreground">{event.description}</div>
         ) : null}
