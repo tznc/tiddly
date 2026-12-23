@@ -20,8 +20,10 @@ cd e2e
 npm ci
 # Builds dist/ and the debug app with the plugin. Run again after a change.
 npm run build:app
-# Headless, under Xvfb (Linux):
+# Headless, under Xvfb (Linux). Critical flows (what CI runs):
 xvfb-run -a -s "-screen 0 1280x800x24" npm test
+# Ad-hoc QA specs:
+xvfb-run -a -s "-screen 0 1280x800x24" npm run qa
 ```
 
 The specs open wikis through the native File menu and the GTK folder dialog.
@@ -34,6 +36,21 @@ The webview cannot reach those, so `native.ts` sends real X key events with
 `npm run build:app` runs `vite build`, not `npm run build`, because `tsc`
 reports errors on `main`. The `tauri/custom-protocol` feature makes the app
 load the built `dist/`, so you do not need a Vite dev server.
+
+## Critical flows and QA specs
+
+The specs are in two folders. Playwright runs each folder as a project.
+
+- `tests/` holds **critical user flows**, one flow per spec file: for
+  example, create a wiki and write a tiddler in it. CI runs this folder
+  (`npm test`) and every spec must pass. Add a spec here only for a flow
+  that a release must not break and that only the real app can check
+  (native menus and dialogs, the webview, files on disk). Check a single
+  widget, view or plugin with vitest (`tests/` at the repository root)
+  instead: it is much faster.
+- `qa/` holds **ad-hoc QA**: screenshots, layout and contrast checks, and
+  one-off checks of a change. CI does not run this folder (`npm run qa`).
+  It is the default place for a new spec.
 
 ## Write tests
 

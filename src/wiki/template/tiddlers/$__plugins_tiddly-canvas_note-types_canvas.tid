@@ -1,0 +1,10 @@
+title: $:/plugins/tiddly-canvas/note-types/canvas
+tags: $:/tags/tiddly/note-type
+caption: Canvas
+description: A board beside your notes to arrange and link them
+icon: layout-dashboard
+order: 50
+new-title: Untitled canvas
+
+<$action-createtiddler $basetitle=<<noteTitle>> tags="$:/tags/Canvas" type="application/json" text="{}"/>
+<$action-setfield $tiddler="$:/state/tiddly-canvas/open" text=<<noteTitle>>/>
