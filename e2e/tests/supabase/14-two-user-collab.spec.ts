@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { tidFiles } from "../../disk.ts";
 import { button, shell, wiki } from "../../dom.ts";
-import { openNewWiki } from "../../flows.ts";
+import { newNote, openNewWiki } from "../../flows.ts";
 import type { App } from "../../harness.ts";
 import { useApps } from "../../harness.ts";
 import { menu } from "../../native.ts";
@@ -149,7 +149,7 @@ test("opening the share dialog shares the key, and the friend joins", async () =
 
 test("they edit the same note, see each other, and the owner sees the friend in activity", async () => {
   const ownerUi = wiki(owner.page);
-  await ownerUi.click(button("New note"));
+  await newNote(ownerUi);
   await expect.poll(() => ownerUi.count({ css: frame("Untitled") })).toBe(1);
   await ownerUi.fill({ css: `${frame("Untitled")} .tc-title` }, "Meeting notes");
   await ownerUi.press("Enter");

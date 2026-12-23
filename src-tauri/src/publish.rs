@@ -18,12 +18,17 @@ pub static PROGRESS: Mutex<PublishProgress> = Mutex::new(PublishProgress { done:
 const WORKERS: usize = 6;
 const ATTEMPTS: usize = 3;
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PublishFile {
     pub url: String,
     pub body: String,
     pub content_type: String,
+    /// An image tiddler to upload instead of `body`, so its bytes never pass through the webview.
+    #[serde(default)]
+    pub tiddler: Option<String>,
+    #[serde(skip)]
+    pub bytes: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
@@ -101,7 +106,7 @@ pub fn http_put(file: &PublishFile) -> Result<(), String> {
     let response = agent
         .put(&file.url)
         .header("content-type", &file.content_type)
-        .send(file.body.as_bytes())
+        .send(file.bytes.as_deref().unwrap_or(file.body.as_bytes()))
         .map_err(|e| e.to_string())?;
     let status = response.status().as_u16();
     if (200..300).contains(&status) {
@@ -122,6 +127,7 @@ mod tests {
             url: url.into(),
             body: "x".into(),
             content_type: "text/html".into(),
+            ..PublishFile::default()
         }
     }
 
@@ -218,6 +224,7 @@ mod tests {
             url: format!("http://{addr}/w/a/v1/index.html"),
             body: "<p>hi</p>".into(),
             content_type: "text/html; charset=utf-8".into(),
+            ..PublishFile::default()
         };
         http_put(&f).unwrap();
         let request = server.join().unwrap().to_lowercase();

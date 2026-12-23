@@ -1,0 +1,6 @@
+title: $:/plugins/tiddly-journal/ui/JournalView
+caption: Journal
+type: text/vnd.tiddlywiki
+editor.readonly: yes
+
+<$tiddly-journal-page/>

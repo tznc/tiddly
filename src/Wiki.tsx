@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 
 import { listen } from "@tauri-apps/api/event";
 
@@ -13,11 +13,15 @@ import { usePluginTools } from "./usePluginTools";
 import TiddlerImportDropzone from "./TiddlerImportDropzone";
 import { PublishHost } from "./publish/PublishHost";
 import { SaveToAccount } from "./sync/SaveToAccountBanner";
+import { BrowserWikisHost } from "./web/BrowserWikisHost";
+import { openedWiki } from "./web/open-wiki";
 import { SyncPanelHost } from "./sync/SyncPanelHost";
 import type { PresencePeer } from "./sync/realtime";
 import { SyncProvider } from "./sync/SyncProvider";
 import { applyThemeModeClass, THEME_MODE_STORAGE_KEY, THEME_TIDDLER_TITLE } from "./wiki/theme-mode";
 import { bridge, installTauriBridge, removeTauriBridge } from "./wiki/bridge";
+
+const goTo = (url: string, replace = false) => (replace ? window.location.replace(url) : window.location.assign(url));
 
 // Install the bridge on the parent window eagerly so window.parent.__TW_TAURI_BRIDGE__
 // is already set before any iframe element is created. This prevents a race where
@@ -28,6 +32,7 @@ type IframeTw = Window & { $tw?: { wiki?: { getTiddlerText: (title: string) => s
 
 interface WikiProps {
   wikiId: string;
+  iframeRef: RefObject<HTMLIFrameElement>;
 }
 
 /** The wiki reads `disabledPlugins` before TiddlyWiki boots (disabled-plugins-preload). */
@@ -43,8 +48,7 @@ function wikiIframeSrc(disabledPlugins: string[]): string {
 /**
  * Wiki component that wraps the TiddlyWiki iframe.
  */
-function Wiki({ wikiId }: WikiProps) {
-  const iframeRef = useRef<HTMLIFrameElement>(null);
+function Wiki({ wikiId, iframeRef }: WikiProps) {
   const [disabledPlugins, setDisabledPlugins] = useState<string[] | null>(null);
   // Bumped when Settings changes a plugin, to re-read the boot state and reboot the wiki.
   const [bootRequest, setBootRequest] = useState(0);
@@ -210,7 +214,7 @@ function Wiki({ wikiId }: WikiProps) {
         {safeMode && (
           <div
             role="status"
-            className="flex items-center justify-between gap-4 border-b border-border bg-muted px-4 py-2 text-sm in-[.overlay-title-bar]:pl-20"
+            className="flex items-center justify-between gap-4 border-b border-border bg-muted px-4 py-2 text-sm in-[.overlay-title-bar]:min-h-(--title-bar-height) in-[.overlay-title-bar]:pl-(--window-buttons-width)"
           >
             <span>Safe mode: an installed plugin stopped the wiki from starting, so installed plugins are off.</span>
             <Button size="sm" variant="outline" onClick={() => setSafeMode(false)}>
@@ -218,7 +222,8 @@ function Wiki({ wikiId }: WikiProps) {
             </Button>
           </div>
         )}
-        <SaveToAccount />
+        <SaveToAccount frame={iframeRef} />
+        {import.meta.env.MODE === "web" && <BrowserWikisHost frame={iframeRef} activeId={openedWiki.id} go={goTo} />}
         {disabledPlugins && (
           <iframe
             className="block min-h-0 w-full flex-1 border-0 bg-background"
@@ -241,7 +246,7 @@ function Wiki({ wikiId }: WikiProps) {
         {pluginReview}
       </section>
       <SyncPanelHost />
-      <PublishHost />
+      <PublishHost wikiId={wikiId} />
       <SettingsDialog
         open={settingsOpen}
         tab={settingsTab}

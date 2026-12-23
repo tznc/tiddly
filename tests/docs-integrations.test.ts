@@ -79,11 +79,11 @@ test("the publication exercise keeps the private body out of both outputs", asyn
     excludeTags: ["private"],
     publicOrigin: "https://pub.tiddly.app",
   };
-  const files = buildStaticSite(tw, notes, options);
+  const { files } = buildStaticSite(tw, notes, options);
   expect(files["field-guide/index.html"]).toContain("Meet at the north gate.");
   expect(files["sitemap.xml"]).toContain("https://pub.tiddly.app/river-lab/field-notes/field-guide/");
   expect(Object.values(files).join("")).not.toContain("Bring the spare map.");
-  const interactive = buildInteractiveSite(tw, notes, { ...options, mode: "interactive" });
+  const interactive = buildInteractiveSite(tw, notes, { ...options, mode: "interactive" }).files;
   expect(interactive["index.html"]).toContain("Meet at the north gate.");
   expect(interactive["index.html"]).not.toContain("Bring the spare map.");
   expect([...pageSlugs(["!!!", "Field Notes", "Field-Notes", "Index"]).values()]).toEqual([

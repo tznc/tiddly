@@ -62,6 +62,6 @@ describe("tiddler inspector visibility", () => {
 
     await user.click(await iframeQueries.findByTitle("More actions", { selector: "button" }));
     expect(await iframeQueries.findByText("permalink", { exact: false })).toBeTruthy();
-    expect(iframeQueries.queryByRole("button", { name: "Details" })).toBeNull();
+    expect(iframeQueries.queryByRole("menuitem", { name: "Details" })).toBeNull();
   }, 30000);
 });
