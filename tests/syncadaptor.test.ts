@@ -617,6 +617,38 @@ describe("syncadaptor getUpdatedTiddlers", () => {
     expect(bridge.tw_get_tiddler).toHaveBeenCalledTimes(titles.length);
   });
 
+  it("syncs again when a sync is asked for while it fetches the notes, or when it fails", async () => {
+    const bridge = makeBridge({
+      tw_get_skinny_tiddlers: vi.fn().mockResolvedValue([{ title: "A", revision: "1" }]),
+    });
+    const AdaptorClass = evalAdaptor(bridge);
+    const adaptor = new AdaptorClass({ wiki: stubWiki }) as AdaptorInstance;
+    const syncer = { tiddlerInfo: {}, forceSyncFromServer: true, syncFromServer: vi.fn() };
+    // As in TiddlyWiki's syncer: the end of a sync forgets every request made so far.
+    const sync = () =>
+      new Promise<void>((resolve) => {
+        adaptor.getUpdatedTiddlers(syncer, (err) => {
+          if (!err) syncer.forceSyncFromServer = false;
+          resolve();
+        });
+      });
+
+    await sync();
+    expect(syncer.syncFromServer).not.toHaveBeenCalled();
+
+    bridge.tw_get_tiddler.mockImplementation((title: string) => {
+      syncer.forceSyncFromServer = true;
+      return Promise.resolve({ title, text: "body" });
+    });
+    await sync();
+    expect(syncer.syncFromServer).toHaveBeenCalledTimes(1);
+
+    syncer.forceSyncFromServer = true;
+    bridge.tw_get_skinny_tiddlers.mockRejectedValueOnce(new Error("busy"));
+    await sync();
+    expect(syncer.forceSyncFromServer).toBe(true);
+  });
+
   it("loads the other wiki's note over an unsaved edit after a switch to that wiki", async () => {
     const bridge = makeBridge({
       tw_get_skinny_tiddlers: vi.fn().mockResolvedValue([{ title: "Plan", revision: "2" }]),

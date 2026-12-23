@@ -95,6 +95,8 @@ type TiddlerInfoForSync = {
 /** Minimal syncer surface for `getUpdatedTiddlers` (see TiddlyWiki5 syncer.js). */
 type SyncerForUpdatedTiddlers = {
   tiddlerInfo: Record<string, TiddlerInfoForSync>;
+  forceSyncFromServer?: boolean;
+  syncFromServer?(): void;
 };
 
 type GetUpdatedTiddlersCallback = (
@@ -499,6 +501,7 @@ type PendingSaveEntry = {
     const tracked = Object.keys(syncer.tiddlerInfo).length;
     this.logger.log("getUpdatedTiddlers: start, syncer tiddlerInfo count", tracked);
     const bridge = getBridge();
+    syncer.forceSyncFromServer = false;
     bridge
       .tw_get_skinny_tiddlers()
       .then(async (tiddlers) => {
@@ -538,13 +541,18 @@ type PendingSaveEntry = {
         // The syncer loads each modification as its own task. If each load waits on IPC, TW
         // dispatches a "change" event and refreshes the page once per tiddler, which freezes
         // the UI on startup. Fetch them all now so `loadTiddler` can answer from memory.
-        return prefetchTiddlers(this, syncer, modifications, sameWiki).then(() =>
-          callback(null, { modifications, deletions }),
-        );
+        return prefetchTiddlers(this, syncer, modifications, sameWiki).then(() => {
+          // At the end of a sync the syncer forgets a request made during it, such as a window
+          // focus after an outside edit. The fetch makes that likely, so ask again.
+          const askedAgain = syncer.forceSyncFromServer;
+          callback(null, { modifications, deletions });
+          if (askedAgain) syncer.syncFromServer?.();
+        });
       })
       .catch((error) => {
         const err = toError(error);
         this.logger.log("getUpdatedTiddlers: error", err);
+        syncer.forceSyncFromServer = true;
         callback(err);
       });
   };
