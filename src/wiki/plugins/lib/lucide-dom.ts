@@ -7,11 +7,10 @@ export type LucideIconNode = ReadonlyArray<readonly [string, Readonly<Record<str
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-export const lucideSvg = (node: LucideIconNode, size = 16): SVGSVGElement => {
+export const lucideSvg = (node: LucideIconNode): SVGSVGElement => {
   const svg = document.createElementNS(SVG_NS, "svg");
   const attrs: Record<string, string> = {
-    width: String(size),
-    height: String(size),
+    class: "lucide",
     viewBox: "0 0 24 24",
     fill: "none",
     stroke: "currentColor",

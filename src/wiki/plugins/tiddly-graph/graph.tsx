@@ -191,19 +191,6 @@ export const EMPTY_NETWORK: GraphNetworkLite = { nodes: [], edges: [], stats: { 
 export const useFullModel = (network: GraphNetworkLite | null): GraphModel =>
   useMemo(() => buildGraphModel(network ?? EMPTY_NETWORK, { links: true, tags: true }), [network]);
 
-const narrowQuery = () =>
-  typeof window.matchMedia === "function" ? window.matchMedia("(max-width: 1023px)") : undefined;
-
-const useRoomForPanel = (): boolean =>
-  useSyncExternalStore(
-    (onChange) => {
-      const query = narrowQuery();
-      query?.addEventListener("change", onChange);
-      return () => query?.removeEventListener("change", onChange);
-    },
-    () => !narrowQuery()?.matches,
-  );
-
 function Section({ title, children }: { title?: string; children: ReactNode }): ReactElement {
   return (
     <Card className="insp-sect">
@@ -341,18 +328,17 @@ function Overview({ model }: { model: GraphModel }): ReactElement | null {
   );
 }
 
-/** The graph's side of the details panel. On narrow screens the page shows the selection instead. */
-export const GraphInspector = (_props: { navigate: (title: string) => void }): ReactElement | null => {
+/** The graph's side of the details panel. While none is on screen, the page shows the selection instead. */
+export const GraphInspector = (_props: { navigate: (title: string) => void }): ReactElement => {
   const { network, selectedTitle } = useGraphStore();
   const [tab, setTab] = useState<"details" | "overview">("overview");
   const model = useFullModel(network);
-  const hasRoom = useRoomForPanel();
 
   const panelRef = useRef<HTMLElement | null>(null);
 
   // The shell hides the panel with CSS and keeps it mounted, so its width tells whether it is on screen.
   useEffect(() => {
-    if (!hasRoom || !panelRef.current) return;
+    if (!panelRef.current) return;
     let unregister: (() => void) | undefined = registerPanel();
     const resize = new ResizeObserver(([{ contentRect }]) => {
       if (contentRect.width > 0) {
@@ -367,10 +353,9 @@ export const GraphInspector = (_props: { navigate: (title: string) => void }): R
       resize.disconnect();
       unregister?.();
     };
-  }, [hasRoom]);
+  }, []);
   useEffect(() => setTab(selectedTitle ? "details" : "overview"), [selectedTitle]);
 
-  if (!hasRoom) return null;
   return (
     <aside
       ref={panelRef}
