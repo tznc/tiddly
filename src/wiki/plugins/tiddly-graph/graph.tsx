@@ -347,7 +347,10 @@ export const GraphPage = ({ navigate: _navigate }: GraphPageProps): ReactElement
     chart.on("click", (payload: unknown) => {
       selectGraphNode(parseGraphSelectionTitle(payload));
     });
+    const resizes = new ResizeObserver(() => chart.resize());
+    resizes.observe(container);
     return () => {
+      resizes.disconnect();
       chart.dispose();
       chartRef.current = null;
     };

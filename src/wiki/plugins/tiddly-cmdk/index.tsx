@@ -150,11 +150,11 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
 
   const visibleSemantic = semanticResults.slice(0, 25);
   const visibleLexical = lexicalResults.slice(0, 25);
-  const tiddlerCommands = target
-    ? listPaletteCommands($tw as unknown as Record<string, unknown>).filter((command) =>
-        command.label.toLowerCase().includes(lowered),
-      )
-    : [];
+  const commands = listPaletteCommands($tw as unknown as Record<string, unknown>).filter(
+    (command) => !command.disabled && command.label.toLowerCase().includes(lowered),
+  );
+  const tiddlerCommands = target ? commands.filter((command) => command.scope !== "app") : [];
+  const appCommands = commands.filter((command) => command.scope === "app");
   const pendingOptions = pending?.options?.(target, query) ?? [];
 
   const closeAndReset = () => {
@@ -262,6 +262,21 @@ function Palette({ navigate, createNewNote, createNewJournal }: PaletteProps): R
                   >
                     <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">New journal</span>
                   </Command.Item>
+                  {appCommands.map((command) => (
+                    <Command.Item
+                      key={command.id}
+                      className={itemCls}
+                      value={command.id}
+                      onSelect={() => {
+                        command.run(target);
+                        closeAndReset();
+                      }}
+                    >
+                      <span className="lbl flex-1 overflow-hidden text-ellipsis whitespace-nowrap">
+                        {command.label}
+                      </span>
+                    </Command.Item>
+                  ))}
                 </Command.Group>
                 <Command.Group heading="Notes" className={groupCls}>
                   {visibleSemantic.length > 0

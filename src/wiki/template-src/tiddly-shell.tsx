@@ -90,6 +90,8 @@ import {
   SidebarSeparator,
   useSidebar,
 } from "../../components/sidebar";
+import { useDetailsPanelOpen } from "./details-panel";
+import { DetailsPanelToggle } from "./details-panel-toggle";
 import { formatInspectorTimestamp } from "./inspector-timestamp";
 import type { TwRequire } from "../plugins/lib/tw-widget";
 import { collectDrawingSvgs, loadSceneRenderer } from "../plugins/tiddly-excalidraw/export-svgs";
@@ -569,6 +571,7 @@ function Header({
         <span>Search, jump, or run a command…</span>
         <span className="kbd">⌘K</span>
       </button>
+      {!isMobile && <DetailsPanelToggle hasDetails={inspectedTitle($tw.wiki, currentTiddler) !== ""} />}
       {createOpen && (
         <div
           style={{
@@ -1700,10 +1703,14 @@ const watchAgentBoard = (api: TiddlyAiApi) => {
 /** The right-hand pane on desktop; on a phone, a sheet opened from a tiddler's More menu. */
 function Inspector({ focusedTitle, detailsTitle, closeDetails, navigate }: InspectorProps): ReactElement | null {
   const isMobile = useIsMobile();
+  const isOpen = useDetailsPanelOpen();
   const title = inspectedTitle($tw.wiki, (isMobile && detailsTitle) || focusedTitle);
   if (!isMobile)
     return title ? (
-      <InspectorPanel focusedTitle={title} navigate={navigate} className="w-[304px] shrink-0 border-l" />
+      // Hidden, not unmounted, so the panel comes back on the tab it was on.
+      <div className={cn("h-full", isOpen ? "flex" : "hidden")}>
+        <InspectorPanel focusedTitle={title} navigate={navigate} className="w-[304px] shrink-0 border-l" />
+      </div>
     ) : null;
   return (
     <Sheet open={detailsTitle !== "" && title !== ""} onOpenChange={(open) => !open && closeDetails()}>
