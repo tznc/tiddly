@@ -41,7 +41,7 @@ type: text/vnd.tiddlywiki
 
 To make one in the app, choose **New…**, then **Dashboard**. **New dashboard** in the sidebar and the command palette do the same. The menu on a dashboard renames it, duplicates it, moves it to the Trash, or makes it the page that opens at start. That choice is saved in `$:/DefaultTiddlers`. Home cannot be renamed or deleted. **Reset Home** shows every card again.
 
-**Add tile** offers lists by tag, common lists, single notes, links and plugin cards. Your own tiddlers tagged `$:/tags/Filter` appear with the common lists.
+**Add tile** offers lists by tag, common lists, single notes, links and plugin cards. Your own tiddlers tagged `$:/tags/Filter` appear with the common lists. A list by tag shows the notes that have all of the tags you pick, or any of them.
 
 **Edit tiles** moves, renames, resizes and removes tiles. Choose a tile's name to change it. An empty name brings back the tile's own name. To change the width and height of a tile, drag its bottom right corner, or focus the corner and press the arrow keys. Double-click the corner to fit the content again. Drag a tile by its handle, or focus the handle and press the arrow keys. Only the tiles you change are rewritten. Other text in the note stays as you wrote it.
 
