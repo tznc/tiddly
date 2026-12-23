@@ -92,6 +92,7 @@ The Docusaurus site in [`web/`](web/) hosts the web app. There is no separate Vi
 - [`web/plugins/app-shell.ts`](web/plugins/app-shell.ts) adds a route for each entry in `APP_ROUTES` ([`src/web/routes.ts`](src/web/routes.ts)) and for `/app/`. Each route renders [`AppShell`](web/src/components/AppShell/index.tsx), which lazy-loads `src/App` through [`src/web/entry.tsx`](src/web/entry.tsx) in the browser only. The plugin aliases `react` to the site's copy, so only one React loads.
 - The plugin runs `npm run build:wiki` (wiki iframe → `/app/wiki/index.html`) and `npm run build:app-css` (Tailwind → `/app/app.css`) from the repository root. Only app routes link `app.css`. The script removes Tailwind's cascade layers, so the site's layered CSS cannot override the app.
 - No middleware runs on tiddly.app. After the build, the plugin writes Cloudflare Pages `_redirects` (`/settings/*` and `/invite/*` serve their page) and `_headers` (CSP with the pages' inline-script hash, and noindex). The dashboard opens a synced wiki at `/app/?wiki=<owner>/<slug>`. Published wikis are on pub.tiddly.app, served by [`cloudflare/pub-worker`](cloudflare/pub-worker/).
+- Plugins pass the same approval gate as on the desktop (`plugin_approvals.rs`). Each wiki keeps its approval key in its own IndexedDB record (`approval` in [`wiki-storage.ts`](src/web/wiki-storage.ts)), apart from the shared device keys.
 - Deploy Web builds the wasm core (`src-tauri/web-core`) into `web/build/app/core/` and deploys `web/build`.
 
 ## Syncadaptor Lifecycle
