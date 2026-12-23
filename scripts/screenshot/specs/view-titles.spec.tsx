@@ -7,14 +7,15 @@ import { captureDocument } from "../capture";
 it("captures first-party views with their captions as titles", async () => {
   render(<App />);
   const wiki = new TestWiki();
-  const { iframeDoc, iframeQueries, user } = await wiki.open();
+  const calendarOff = encodeURIComponent(JSON.stringify(["$:/plugins/tiddly-calendar"]));
+  const { iframeDoc, iframeQueries, user } = await wiki.open({ search: `?disabledPlugins=${calendarOff}` });
 
   await user.click(await iframeQueries.findByText("Reminders", { selector: "button *" }));
   await iframeQueries.findByText("Reminders", { selector: ".tc-title" });
   await captureDocument(iframeDoc, {
     name: "view-titles-01-reminders",
     expectations: [
-      "The card title and the top-bar breadcrumb both read 'Reminders'.",
+      "With Calendar off, the sidebar lists Reminders; the card title and the top-bar breadcrumb both read 'Reminders'.",
       "No '$:/plugins/...' text appears anywhere on screen.",
       "The card body does not repeat 'Reminders' as a second heading.",
     ],
