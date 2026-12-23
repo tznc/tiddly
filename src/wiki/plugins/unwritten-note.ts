@@ -45,3 +45,7 @@ export function eraseUnwrittenNote(tw: UnwrittenNoteTw, fields: NoteFields, text
   prepareUnwrittenNote(tw, { ...fields, title });
   return true;
 }
+
+export function discardUnwrittenNote(wiki: UnwrittenNoteTw["wiki"], title: string): void {
+  wiki.deleteTiddler(UNWRITTEN_PREFIX + title);
+}

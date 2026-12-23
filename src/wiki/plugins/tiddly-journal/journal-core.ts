@@ -158,6 +158,7 @@ export function stateOfDay({ days }: Journal, day: string, today: string): DaySt
 
 /** Makes a day's entry ready to type in. It is saved once something is typed. */
 export function prepareEntry(tw: JournalTw, journal: Journal, day: string): void {
+  if (journal.days.has(day)) return;
   prepareUnwrittenNote(tw, {
     title: journal.entryOf(day),
     text: tw.wiki.getTiddlerText("$:/config/NewJournal/Text", ""),
