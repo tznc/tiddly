@@ -1,7 +1,7 @@
 // Group symbols by their owning section so the catalog can link directly to each definition.
 export const entries: [name: string, slug: string, sections: Record<string, string[]>][] = [
   [
-    "Agents",
+    "AI Agents",
     "tiddly-ai",
     {
       "board-contributions": ["board-top", "board-columns"],
@@ -92,10 +92,10 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     },
   ],
   [
-    "Drawings",
+    "Excalidraw",
     "tiddly-excalidraw",
     {
-      excalidraw: ["excalidraw"],
+      "excalidraw-widget": ["excalidraw"],
       "drawing-data": ["application/vnd.excalidraw+json", "$:/config/tiddly-excalidraw/library"],
     },
   ],
@@ -181,7 +181,7 @@ export const entries: [name: string, slug: string, sections: Record<string, stri
     },
   ],
   [
-    "Tasks",
+    "Org-mode",
     "tiddly-org",
     {
       "action-settodo": ["action-settodo", "scheduled", "deadline", "closed", "last-repeat"],

@@ -72,6 +72,7 @@ interface WidgetInstance {
   refresh?(changedTiddlers: Record<string, boolean>): boolean;
   render(parent: Element, nextSibling: Element | null): void;
   execute(): void;
+  dispatchEvent(event: Record<string, unknown>): boolean;
   domNodes: Element[];
   parentDomNode?: Element | null;
   invokeAction(triggeringWidget: unknown, event: unknown): boolean;
@@ -475,7 +476,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     item.dataset.tiddlyPart = "inbox:item";
     item.dataset.tiddlyTitle = title;
     item.onclick = () => {
-      $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     };
     const head = document.createElement("div");
     head.style.cssText = "display:flex;justify-content:space-between;gap:10px;align-items:flex-start;";
@@ -484,7 +485,7 @@ InboxManagerWidget.prototype.renderList = function (this: InboxManager, containe
     hTitle.style.cursor = "pointer";
     hTitle.onclick = (event) => {
       event.stopPropagation();
-      $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+      this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
     };
     const actions = document.createElement("div");
     actions.style.cssText = "display:flex;gap:6px;flex-wrap:wrap;";
@@ -621,7 +622,7 @@ InboxHomeWidget.prototype.renderSummary = function (this: InboxHomeInstance, con
       row.textContent = title;
       row.style.cssText = "cursor:pointer;font-size:12.5px;";
       row.onclick = () => {
-        $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: title });
+        this.dispatchEvent({ type: "tm-navigate", navigateTo: title });
       };
       preview.appendChild(row);
     }
@@ -633,7 +634,7 @@ InboxHomeWidget.prototype.renderSummary = function (this: InboxHomeInstance, con
   openBtn.className = "tc-btn";
   openBtn.textContent = "Open Inbox";
   openBtn.onclick = () => {
-    $tw.rootWidget.dispatchEvent({ type: "tm-navigate", navigateTo: INBOX_VIEW_TITLE });
+    this.dispatchEvent({ type: "tm-navigate", navigateTo: INBOX_VIEW_TITLE });
   };
   container.appendChild(openBtn);
 };
