@@ -101,6 +101,7 @@ describe("changes made just before the wiki changes", () => {
   });
 
   it("are saved before the window closes, or the user decides", async () => {
+    Element.prototype.setPointerCapture = () => {};
     const { main, session } = await openWithSubwiki();
     const answers: string[] = [];
     setCommandHandler(

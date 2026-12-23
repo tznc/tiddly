@@ -4,7 +4,11 @@
  * `src-tauri/src/plugin_guide/anchors.md`.
  */
 
+import { parseTwList } from "../shared-tags";
+
 export const NOTE_TYPE_TAG = "$:/tags/tiddly/note-type";
+/** Window event that asks the shell for a new note; `detail` is the kind's id. */
+export const NEW_NOTE_EVENT = "tiddly-ui-new-note";
 
 const FIELD_PREFIX = "new-";
 const NAME_MAX = 40;
@@ -30,8 +34,8 @@ export interface NoteType {
   titlePattern: string;
   /** Fields of the new tiddler, without its title. */
   fields: Record<string, string>;
-  /** Open a tiddler that already has the title, instead of numbering a new one. */
-  reuse: boolean;
+  /** Which tiddler that already has the title to open, instead of numbering a new one. */
+  reuse: "any" | "blank" | "none";
   /** Where the cursor goes. */
   focus: "title" | "text";
   /** Action wikitext that creates the tiddler, or "". */
@@ -69,7 +73,7 @@ const PLAIN_NOTE: NoteType = {
   order: Number.NEGATIVE_INFINITY,
   titlePattern: UNTITLED,
   fields: { type: "text/vnd.tiddlywiki", text: "" },
-  reuse: true,
+  reuse: "blank",
   focus: "title",
   actions: "",
 };
@@ -104,7 +108,7 @@ const parseNoteType = (id: string, tiddler: Fields): NoteType | null => {
     order: Number.isFinite(order) ? order : DEFAULT_ORDER,
     titlePattern: String(tiddler["new-title"] ?? ""),
     fields: { text: "", ...fields },
-    reuse: tiddler["if-exists"] === "open",
+    reuse: tiddler["if-exists"] === "open" ? "any" : "none",
     focus: tiddler.focus === "text" ? "text" : "title",
     actions: String(tiddler.text ?? "").trim(),
   };
@@ -120,12 +124,42 @@ export const listNoteTypes = (wiki: NoteTypeWiki): NoteType[] => {
   return [PLAIN_NOTE, ...offered];
 };
 
+/**
+ * True once after a kind's actions set `title`. A page whose dialog creates the note opens the
+ * dialog then.
+ */
+export const takeNewRequest = (
+  wiki: { getTiddler(title: string): unknown; deleteTiddler(title: string): void },
+  title: string,
+): boolean => {
+  if (!wiki.getTiddler(title)) return false;
+  wiki.deleteTiddler(title);
+  return true;
+};
+
+/**
+ * The kind of an existing note: the first kind whose tags it has. A kind without tags is known by
+ * its content type, unless that is text, which any note can have.
+ */
+export const noteTypeOf = (types: NoteType[], fields: Fields): NoteType | undefined => {
+  const noteTags = new Set(parseTwList(fields.tags));
+  return types.find((type) => {
+    const tags = parseTwList(type.fields.tags);
+    if (tags.length > 0) return tags.every((tag) => noteTags.has(tag));
+    return Boolean(type.fields.type) && !type.fields.type.startsWith("text/") && type.fields.type === fields.type;
+  });
+};
+
 /** `{YYYY-0MM-0DD}` is a date; characters that break links are dropped. System titles are refused. */
 const userTitle = (pattern: string, formatDate: (template: string) => string): string => {
   const dated = pattern.replace(/\{([^{}]+)\}/g, (_match, template: string) => formatDate(template));
   const title = line(dated.replace(/[[\]{}|]/g, ""), TITLE_MAX);
   return title.startsWith("$:/") ? "" : title;
 };
+
+/** No text and no tags. A note whose text has not loaded yet is not blank. */
+const isBlank = (fields: Fields | undefined): boolean =>
+  typeof fields?.text === "string" && !fields.text.trim() && !String(fields.tags ?? "");
 
 /**
  * Creates a tiddler of this kind. Returns the title to open, or null when the kind's own
@@ -141,9 +175,13 @@ export const createNote = (
   const formatDate = (template: string) => tw.utils.formatDateString(now, template);
   const base = userTitle(type.titlePattern, formatDate) || userTitle(type.name, formatDate) || UNTITLED;
   const taken = (title: string) => wiki.tiddlerExists(title) || wiki.isShadowTiddler(title);
-  if (type.reuse && !type.actions && taken(base)) return base;
+  const reusable = (title: string) =>
+    !type.actions && (type.reuse === "any" || (type.reuse === "blank" && isBlank(wiki.getTiddler(title)?.fields)));
   let title = base;
-  for (let n = 2; taken(title); n++) title = `${base} ${n}`;
+  for (let n = 2; taken(title); n++) {
+    if (reusable(title)) return title;
+    title = `${base} ${n}`;
+  }
   if (type.actions) {
     widget.invokeActionString(type.actions, widget, null, { noteTitle: title });
     return null;

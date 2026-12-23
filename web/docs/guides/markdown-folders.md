@@ -10,7 +10,7 @@ Tiddly desktop can work directly with these Markdown folders. Changes can rewrit
 
 | Collection | Select the folder containing | Check on disk |
 | --- | --- | --- |
-| Obsidian vault | `.obsidian/` | Markdown notes with YAML front matter, images and PDFs. Tiddly system state lives under `.tiddly/tiddlers/`. |
+| Obsidian vault | `.obsidian/` | Markdown notes with YAML front matter, images and PDFs. Tiddly system state lives under `.tiddly/tiddlers/`. Files in a top-level `exports/` folder are not read as notes, because exported documents go there. |
 | Logseq file graph | `logseq/` | `pages/`, `journals/` and `assets/`. Tiddly system state lives under `.tiddly/tiddlers/`. |
 | Node.js TiddlyWiki | `tiddlywiki.info` and `tiddlers/` | Use the [native folder guide](./open-tiddlywiki-folder.md). |
 

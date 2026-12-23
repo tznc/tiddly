@@ -19,6 +19,6 @@ var kit = require("$:/plugins/tiddly-ui/kit.js");
 this.unmount = kit.mount(node, kit.h(kit.Button, { onClick: save }, "Save"));
 ```
 
-`mount(node, element)` renders into a DOM node the widget owns and returns a function that unmounts it. Call that function from the widget's `removeChildDomNodes`.
+`mount(node, element)` renders into a DOM node the widget owns and returns a function that unmounts it. Call that function from the widget's `onDestroy`.
 
 [Implementation](https://github.com/tznc/tiddly/blob/6b42bd9073a259ffae7913da0862464689f1953f/src/wiki/plugins/tiddly-ui/kit.ts) · [Related tests](https://github.com/tznc/tiddly/blob/6b42bd9073a259ffae7913da0862464689f1953f/src/wiki/plugins/tiddly-ui/kit.test.tsx) · [Version and scope](../compatibility.md#version-and-verification)
