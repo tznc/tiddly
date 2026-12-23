@@ -50,8 +50,9 @@ jobs:
   # merge queue requires this job instead of verify-lean / verify.
   result:
     name: LemmaScript / result
-    needs: verify-lean
+    needs: [changes, verify-lean]
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - run: '[[ "${{ needs.verify-lean.result }}" =~ ^(success|skipped)$ ]]'
+      # A failed changes job skips verify-lean, so it must not pass as a skip.
+      - run: '[[ "${{ needs.changes.result }}" == success && "${{ needs.verify-lean.result }}" =~ ^(success|skipped)$ ]]'

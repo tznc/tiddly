@@ -26,9 +26,9 @@
   font: 400 13.5px / 1.5 var(--font-text);
   text-align: left;
 }
-.tw-app h4,
-.tw-app h5,
-.tw-app h6,
+.tw-app .tw-h4,
+.tw-app .tw-h5,
+.tw-app .tw-h6,
 .tw-app p {
   margin: 0;
   letter-spacing: normal;
@@ -208,7 +208,7 @@
   border-radius: 10px;
   background: var(--card);
 }
-.tw-card h4 {
+.tw-card .tw-h4 {
   font: var(--weight-display) 21px / 1.2 var(--font-display);
   letter-spacing: -0.01em;
 }
@@ -234,7 +234,7 @@
   color: var(--primary);
   border-bottom: 1px solid color-mix(in srgb, var(--primary) 35%, transparent);
 }
-.tw-card h5 {
+.tw-card .tw-h5 {
   margin: 12px 0 6px;
   font: 600 14px / 1.5 var(--font-text);
 }
@@ -269,7 +269,7 @@
   padding: 14px;
   border-left: 1px solid var(--line);
 }
-.tw-inspect h6 {
+.tw-inspect .tw-h6 {
   margin-bottom: 2px;
   color: var(--muted-fg);
   font: 500 11px / 1.5 var(--font-text);
@@ -389,7 +389,7 @@
 .tw-phone .tw-card {
   padding: 14px 16px;
 }
-.tw-phone .tw-card h4 {
+.tw-phone .tw-card .tw-h4 {
   font-size: 19px;
 }
 .tw-tabbar {
