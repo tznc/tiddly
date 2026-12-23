@@ -2,7 +2,7 @@ import { render, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import App from "../../src/App";
 import { twGetTiddler, twPutTiddler } from "../../src/lib/api";
-import { TestWiki } from "../test-utils";
+import { openTitles, TestWiki } from "../test-utils";
 
 const clickInboxItemAction = async (
   iframeBody: HTMLElement,
@@ -97,6 +97,24 @@ describe("inbox integration", () => {
 
     await user.click(await iframeQueries.findByRole("tab", { name: "Snoozed" }));
     await iframeQueries.findByText("1 snoozed item");
+  });
+
+  it.each([
+    ["the title of a card in Inbox", "Inbox", "Inbox Open Target", ".tiddly-inbox-manager *"],
+    ["the text of a card in Inbox", "Inbox", "open me", ".tiddly-inbox-manager *"],
+    ["a row in the Inbox tile on Home", "Home", "Inbox Open Target", ".home-inbox-widget *"],
+  ])("clicking %s opens the note", async (_control, page, text, selector) => {
+    render(<App />);
+    wiki = new TestWiki();
+
+    const title = "Inbox Open Target";
+    const { iframeDoc, iframeQueries, user } = await wiki.open();
+    await twPutTiddler(title, { text: "open me", tag: "inbox" });
+
+    await user.click(await iframeQueries.findByText(page, { selector: "button *" }));
+    await user.click(await iframeQueries.findByText(text, { selector }));
+
+    await waitFor(() => expect(openTitles(iframeDoc)).toEqual([title]));
   });
 
   it("marks only the open note as done when it is not in the inbox", async () => {
