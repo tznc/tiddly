@@ -254,7 +254,7 @@ NotesHomeWidget.prototype.renderNotes = function (this: NotesHomeInstance, conta
 interface HomeGridInstance extends WidgetInstance {
   childWidgets: Array<{ destroy?(): void }>;
   outsideClickHandler?: (event: MouseEvent) => void;
-  destroy?(): void;
+  onDestroy?(): void;
 }
 
 function HomeGridWidget(this: HomeGridInstance, parseTreeNode: unknown, options: unknown) {
@@ -263,7 +263,7 @@ function HomeGridWidget(this: HomeGridInstance, parseTreeNode: unknown, options:
 }
 HomeGridWidget.prototype = new Widget(undefined, undefined);
 
-HomeGridWidget.prototype.destroy = function (this: HomeGridInstance) {
+HomeGridWidget.prototype.onDestroy = function (this: HomeGridInstance) {
   if (this.outsideClickHandler) {
     document.removeEventListener("click", this.outsideClickHandler);
     this.outsideClickHandler = undefined;
